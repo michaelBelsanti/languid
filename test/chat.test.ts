@@ -139,6 +139,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.match(emptyHtml, new RegExp(`<div id="chat" data-agent="${entry.name}" data-thread="">`))
   assert.match(emptyHtml, /Nothing here yet/)
   assert.match(emptyHtml, /Machines: box</)
+  assert.doesNotMatch(emptyHtml, /<footer>/, 'nothing below the composer')
   const src = emptyHtml.match(/<script src="(\/chat\.js\?v=[0-9a-f]{10})" defer><\/script>/)?.[1]
   assert.ok(src, 'the page loads its script by a versioned address')
   assert.doesNotMatch(emptyHtml.replace(/<script src="[^"]+" defer><\/script>/, ''), /<script/, 'no inline script')

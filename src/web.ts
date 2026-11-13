@@ -104,7 +104,11 @@ const STYLE = [
   '.center{text-align:center}',
   'footer{margin-top:3rem;font-size:.85rem;color:var(--muted);text-align:center}',
   // The chat page.
-  'body.wide{max-width:48rem}',
+  // The chat fills the window and ends at the composer: the log takes the spare height, so the composer
+  // sits at the bottom whether the thread is short or long, and nothing follows it.
+  'body.wide{max-width:48rem;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding-bottom:0}',
+  'body.wide>main,#chat{flex:1;display:flex;flex-direction:column}',
+  '#chat>#log{flex:1}',
   '.chat-meta{color:var(--muted);font-size:.85rem}',
   '.threads li.on a{color:var(--green)}',
   '#log{margin:1.5rem 0}',
@@ -166,7 +170,7 @@ export function page(
   status: number,
   title: string,
   main: string,
-  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean; wide?: boolean } = {},
+  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean; wide?: boolean; footer?: boolean } = {},
 ): Page {
   return {
     status,
@@ -179,7 +183,7 @@ export function page(
       `<link rel="preload" href="${INTER_HREF}" as="font" type="font/woff2" crossorigin><style>${STYLE}</style>${opts.wide ? '<body class="wide">' : ''}` +
       `<header><a class="mark" href="/"><svg class="logo" ${SNAIL_ATTRS.replace('0 0 64 64', SNAIL_INK_VIEWBOX)} aria-hidden="true">${SNAIL}</svg>` +
       `<span><b>languid.ai</b><span class="path">${esc(opts.path ?? '/')}</span></span></a><nav>${opts.nav ?? NAV}</nav></header><hr>` +
-      `<main>${main}</main><footer>languid.ai · Slow language since 2024</footer></html>`,
+      `<main>${main}</main>${opts.footer === false ? '' : '<footer>languid.ai · Slow language since 2024</footer>'}</html>`,
   }
 }
 
@@ -499,7 +503,7 @@ export function chatPage(v: ChatView): Page {
       `<button type="button" id="stop" hidden>Stop</button><span class="status" id="status" role="status"></span></div></form></div>` +
       `<noscript><p class="error">The chat needs JavaScript. <code>languid chat ${esc(v.agent)}</code> works from a terminal.</p></noscript>` +
       `<script src="${CHAT_JS_HREF}" defer></script>`,
-    { path: base, script: true, wide: true },
+    { path: base, script: true, wide: true, footer: false },
   )
 }
 
