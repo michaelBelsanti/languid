@@ -138,26 +138,47 @@ const STYLE = [
   '.approval pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:.5rem 0}',
   '.approval .answer{color:var(--muted)}',
   // Its background spans the body's side padding too, so text scrolling under it doesn't show at the edges.
-  'form.composer{position:sticky;bottom:0;background:var(--bg);margin:0 -1rem;padding:.75rem 1rem .5rem}',
-  // One box holds the text, the pickers and the send button. Its border brightens while you're in it.
-  'form.composer .box{border:1px solid color-mix(in srgb,var(--fg) 20%,transparent);border-radius:18px;background:var(--box);padding:.7rem .6rem .45rem 1rem;cursor:text;transition:border-color .15s}',
-  'form.composer .box:focus-within{border-color:color-mix(in srgb,var(--fg) 55%,transparent)}',
-  'form.composer textarea{display:block;width:100%;font:inherit;line-height:1.6;height:1.6em;max-height:14rem;overflow-y:hidden;resize:none;padding:0 .4rem 0 0;border:0;outline:0;background:transparent;color:var(--fg)}',
+  // The composer: a soft card that floats over the end of the thread, which fades out beneath it.
+  ':root{--card:#fff;--on-green:#fff;--shadow:0 1px 2px rgb(0 0 0/.04),0 8px 28px rgb(0 0 0/.07)}',
+  '@media (prefers-color-scheme:dark){:root{--card:#303030;--on-green:#052e16;--shadow:0 1px 2px rgb(0 0 0/.3),0 8px 28px rgb(0 0 0/.35)}}',
+  'form.composer{position:sticky;bottom:0;z-index:2;margin:0 -1rem;padding:1.75rem 1rem .9rem;background:linear-gradient(to bottom,transparent,var(--bg) 1.5rem)}',
+  'form.composer .activity{display:flex;align-items:center;gap:.5rem;height:1.4rem;margin:0 .6rem .35rem;font-size:.82rem;color:var(--muted)}',
+  'form.composer .dot{width:7px;height:7px;border-radius:50%;background:var(--green);flex:none;display:none}',
+  'form.composer.busy .dot{display:block;animation:breathe 2.6s ease-in-out infinite}',
+  '@keyframes breathe{0%,100%{opacity:.3;transform:scale(.75)}50%{opacity:1;transform:scale(1)}}',
+  'form.composer .box{position:relative;background:var(--card);border:1px solid color-mix(in srgb,var(--fg) 11%,transparent);border-radius:24px;padding:.95rem .7rem .7rem 1.15rem;box-shadow:var(--shadow);cursor:text;transition:border-color .3s ease}',
+  'form.composer .box:focus-within{border-color:color-mix(in srgb,var(--fg) 24%,transparent)}',
+  'form.composer textarea{display:block;width:100%;font:inherit;font-size:1.0625rem;line-height:1.55;height:1.55em;max-height:14rem;overflow-y:hidden;resize:none;padding:0 .4rem 0 0;border:0;outline:0;background:transparent;color:var(--fg)}',
   'form.composer textarea::placeholder{color:var(--muted)}',
-  'form.composer .bar{display:flex;flex-wrap:wrap;align-items:center;gap:.15rem;margin:.4rem 0 0 -.5rem}',
-  // The pickers are real selects, dressed as quiet chips; field-sizing fits each to its choice where supported.
-  'form.composer .chip{display:inline-flex;align-items:center;gap:.3rem;min-width:0;padding:.2rem .5rem;border-radius:8px;font-size:.85rem;color:var(--muted);cursor:pointer}',
-  'form.composer .chip:hover,form.composer .chip:focus-within{background:color-mix(in srgb,var(--fg) 8%,transparent);color:var(--fg)}',
-  'form.composer .chip svg{width:14px;height:14px;flex:none}',
-  'form.composer select{appearance:none;-webkit-appearance:none;font:inherit;color:inherit;background:transparent;border:0;outline:0;padding:0;margin:0;cursor:pointer;min-width:0;max-width:15rem;field-sizing:content}',
-  'form.composer option,form.composer optgroup{color:var(--fg);background:var(--bg)}',
-  // Send, and in its place during a run, stop. The one round button on the site.
-  'form.composer .send{margin-left:auto;flex:none;width:2.1rem;height:2.1rem;padding:0;border:0;border-radius:50%;background:var(--fg);color:var(--bg);display:inline-flex;align-items:center;justify-content:center}',
-  'form.composer .send:hover{background:var(--green);color:#000}',
-  'form.composer .send:disabled{opacity:1;background:color-mix(in srgb,var(--fg) 14%,transparent);color:var(--muted)}',
-  'form.composer .send svg{width:18px;height:18px}',
-  'form.composer .row{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .75rem;min-height:1.5rem;margin:.3rem .25rem 0;font-size:.8rem;color:var(--muted)}',
-  'form.composer .row .status{margin-left:auto}',
+  'form.composer .bar{display:flex;align-items:center;gap:.4rem;margin-top:.75rem;min-width:0}',
+  // Pills open menus; the global bevelled-button look doesn't apply here.
+  'form.composer .pill{display:inline-flex;align-items:center;gap:.4rem;height:2.25rem;flex:0 1 auto;min-width:0;margin:0;padding:0 .9rem;border:0;border-radius:999px;background:color-mix(in srgb,var(--fg) 7%,transparent);color:var(--fg);font:inherit;font-size:.9rem;cursor:pointer;transition:background .2s ease}',
+  'form.composer .pill:hover,form.composer .pill[aria-expanded=true]{background:color-mix(in srgb,var(--fg) 12%,transparent);color:var(--fg);border:0}',
+  'form.composer .pill:disabled{opacity:.5;cursor:default}',
+  // Machine names are short; when space runs out, the model's name gives way first.
+  'form.composer #computer{flex-shrink:0;max-width:45%}',
+  'form.composer .pill svg{width:15px;height:15px;flex:none;color:var(--muted)}',
+  'form.composer .pill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;max-width:14rem}',
+  'form.composer .send{margin:0 0 0 auto;flex:none;width:2.5rem;height:2.5rem;padding:0;border:0;border-radius:50%;background:var(--green);color:var(--on-green);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background .2s ease,transform .2s ease}',
+  'form.composer .send:hover{background:var(--green);color:var(--on-green);border:0;transform:translateY(-1px)}',
+  'form.composer .send:disabled{opacity:1;transform:none;cursor:default;background:color-mix(in srgb,var(--fg) 9%,transparent);color:var(--muted)}',
+  'form.composer .send.stop,form.composer .send.stop:hover{background:var(--fg);color:var(--bg)}',
+  'form.composer .send svg{width:19px;height:19px}',
+  // The menus a pill opens, above the card.
+  'form.composer .menu{position:absolute;left:.5rem;bottom:calc(100% + .5rem);z-index:3;width:min(23rem,calc(100% - 1rem));max-height:min(26rem,55vh);overflow-y:auto;padding:.4rem;background:var(--card);border:1px solid color-mix(in srgb,var(--fg) 11%,transparent);border-radius:20px;box-shadow:var(--shadow),0 16px 48px rgb(0 0 0/.12);cursor:default;animation:rise .2s ease}',
+  '@keyframes rise{from{opacity:0;transform:translateY(6px)}}',
+  'form.composer .menu-head{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;padding:.45rem .65rem .25rem;font-size:.8rem;color:var(--muted)}',
+  'form.composer .menu-head b{font-weight:600;color:var(--fg)}',
+  'form.composer .menu-label{padding:.55rem .65rem .2rem;font-size:.75rem;color:var(--muted)}',
+  'form.composer .opt{display:flex;align-items:center;gap:.65rem;width:100%;margin:0;padding:.6rem .65rem;border:0;border-radius:12px;background:transparent;color:var(--fg);font:inherit;font-size:.93rem;text-align:left;cursor:pointer}',
+  'form.composer .opt:hover,form.composer .opt:focus-visible{background:color-mix(in srgb,var(--fg) 7%,transparent);color:var(--fg);border:0;outline:0}',
+  'form.composer .opt-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  'form.composer .opt-note{color:var(--muted);font-size:.82rem;white-space:nowrap;font-variant-numeric:tabular-nums}',
+  'form.composer .opt svg{width:16px;height:16px;flex:none;color:var(--green);visibility:hidden}',
+  'form.composer .opt[aria-selected=true] svg{visibility:visible}',
+  'form.composer .mdot{width:8px;height:8px;border-radius:50%;flex:none;background:color-mix(in srgb,var(--fg) 25%,transparent)}',
+  'form.composer .mdot.on{background:var(--green)}',
+  '@media (prefers-reduced-motion:reduce){form.composer.busy .dot,form.composer .menu{animation:none}form.composer .send:hover{transform:none}}',
   '[hidden]{display:none!important}',
 ].join('')
 
@@ -547,7 +568,7 @@ const ICON_SEND = icon('<path d="M12 19V5M5 12l7-7 7 7"/>')
 const ICON_STOP = icon('<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>')
 const ICON_MODEL = icon('<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>')
 const ICON_MACHINE = icon('<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>')
-const ICON_CHEVRON = icon('<path d="M7 10l5 5 5-5"/>')
+const ICON_CHECK = icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>')
 
 /** The chat page: an agent's threads, the one being shown, and a box to talk in. */
 export function chatPage(v: ChatView): Page {
@@ -564,41 +585,54 @@ export function chatPage(v: ChatView): Page {
     `</ul>`
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
-    (v.items.length ? v.items.map(itemHtml).join('') : `<p class="muted empty">Nothing here yet. Say something.</p>`) +
+    (v.items.length ? v.items.map(itemHtml).join('') : `<p class="muted empty">Say hello to ${esc(v.agent)}. It asks you here before it runs <code>bash</code>, <code>edit</code> or <code>write</code>.</p>`) +
     (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, a)).join('') : '')
   const budget = v.budget ? ` · $${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent` : ''
-  // The agent's model, grouped by provider. Changing it saves the agent's config (chat.js posts it).
-  // The current model is listed even if the service can no longer call it, so the picker shows the truth.
+  // The agent's model, grouped by provider. Choosing one saves the agent's config (chat.js posts it).
+  // The current model is listed even if the service can no longer call it, so the pill shows the truth.
   const current = v.model
   const options = v.models.some((m) => `${m.provider}/${m.id}` === current)
     ? v.models
     : [{ provider: current.split('/')[0], id: current.slice(current.indexOf('/') + 1), name: `${current} (unavailable)` }, ...v.models]
   const usd = (n: number) => `$${Number(n.toFixed(2))}`
   const providers = [...new Set(options.map((m) => m.provider))]
-  const modelPicker =
-    `<label class="chip model" title="The agent's model, saved for pi and languid run too. Prices are US dollars per million input/output tokens.">` +
-    `${ICON_MODEL}<select id="model" name="model" aria-label="Model" data-current="${esc(current)}">` +
+  const currentName = options.find((m) => `${m.provider}/${m.id}` === current)?.name ?? current
+  const option = (value: string, label: string, selected: boolean, lead: string, note: string) =>
+    `<button type="button" role="option" class="opt" data-value="${esc(value)}" data-label="${esc(label)}" aria-selected="${selected}">` +
+    `${lead}<span class="opt-name">${esc(label)}</span>${note ? `<span class="opt-note">${esc(note)}</span>` : ''}${ICON_CHECK}</button>`
+  const modelPill =
+    `<button type="button" class="pill" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" data-value="${esc(current)}" ` +
+    `title="The agent's model, also used by pi and languid run">${ICON_MODEL}<span>${esc(currentName)}</span></button>`
+  const modelMenu =
+    `<div class="menu" id="model-menu" role="listbox" aria-label="Model" hidden>` +
+    `<div class="menu-head"><b>Model</b><span>$ per million tokens, in / out</span></div>` +
     providers
       .map(
         (p) =>
-          `<optgroup label="${esc(p)}">` +
+          `<div role="group" aria-label="${esc(p)}"><div class="menu-label">${esc(p)}</div>` +
           options
             .filter((m) => m.provider === p)
             .map((m) => {
               const value = `${m.provider}/${m.id}`
-              const cost = 'cost' in m && m.cost && (m.cost.input || m.cost.output) ? ` · ${usd(m.cost.input)}/${usd(m.cost.output)}` : ''
-              return `<option value="${esc(value)}"${value === current ? ' selected' : ''}>${esc(m.name)}${esc(cost)}</option>`
+              const cost = 'cost' in m && m.cost && (m.cost.input || m.cost.output) ? `${usd(m.cost.input)} / ${usd(m.cost.output)}` : ''
+              return option(value, m.name, value === current, '', cost)
             })
             .join('') +
-          `</optgroup>`,
+          `</div>`,
       )
       .join('') +
-    `</select>${ICON_CHEVRON}</label>`
+    `</div>`
   // Where machine tools run: "any" lets the service place each call; chat.js remembers the choice per agent.
-  const picker = v.machines.length
-    ? `<label class="chip computer" title="Where its machine tools run">${ICON_MACHINE}<select id="computer" name="computer" aria-label="Works on"><option value="">Any machine</option>` +
-      v.machines.map((m) => `<option value="${esc(m.name)}">${esc(m.name)}${m.online ? '' : ' (offline)'}</option>`).join('') +
-      `</select>${ICON_CHEVRON}</label>`
+  const machinePill = v.machines.length
+    ? `<button type="button" class="pill" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value="" ` +
+      `title="Where its machine tools run">${ICON_MACHINE}<span>Any machine</span></button>`
+    : ''
+  const machineMenu = v.machines.length
+    ? `<div class="menu" id="computer-menu" role="listbox" aria-label="Works on" hidden>` +
+      `<div class="menu-head"><b>Works on</b><span>where its tools run</span></div>` +
+      option('', 'Any machine', true, '<span class="mdot on"></span>', 'the service picks') +
+      v.machines.map((m) => option(m.name, m.name, false, `<span class="mdot${m.online ? ' on' : ''}"></span>`, m.online ? '' : 'offline')).join('') +
+      `</div>`
     : ''
   return page(
     200,
@@ -610,11 +644,12 @@ export function chatPage(v: ChatView): Page {
       `<div id="chat" data-agent="${esc(v.agent)}" data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
       `><div id="log">${log}</div>` +
-      `<form class="composer" id="composer"><div class="box" id="box"><textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(v.agent)}" required></textarea>` +
-      `<div class="bar">${modelPicker}${picker}` +
+      `<form class="composer" id="composer"><div class="activity"><span class="dot" aria-hidden="true"></span><span id="status" role="status"></span></div>` +
+      `<div class="box" id="box"><textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(v.agent)}" required></textarea>` +
+      `<div class="bar">${modelPill}${machinePill}` +
       `<button type="submit" class="send" aria-label="Send" title="Send (Enter). Shift+Enter starts a new line.">${ICON_SEND}</button>` +
-      `<button type="button" id="stop" class="send" aria-label="Stop" title="Stop the run" hidden>${ICON_STOP}</button></div></div>` +
-      `<div class="row"><span class="hint">Asks before bash, edit and write</span><span class="status" id="status" role="status"></span></div></form></div>` +
+      `<button type="button" id="stop" class="send stop" aria-label="Stop" title="Stop the run" hidden>${ICON_STOP}</button></div>` +
+      `${modelMenu}${machineMenu}</div></form></div>` +
       `<noscript><p class="error">The chat needs JavaScript. <code>languid chat ${esc(v.agent)}</code> works from a terminal.</p></noscript>` +
       `<script src="${CHAT_JS_HREF}" defer></script>`,
     { path: base, script: true, wide: true, footer: false },
@@ -813,47 +848,105 @@ export const CHAT_JS = String.raw`(() => {
     return node
   }
   const byId = (sel, id) => [...log.querySelectorAll(sel)].find((n) => n.dataset.id === id)
-  // The machine picker, if the agent has machines. Remembered per agent in this browser only.
+  // The pills open menus of options. Arrow keys move through them, Escape or a click elsewhere closes.
+  const menus = []
+  function menu(pill, list, choose) {
+    if (!pill || !list) return
+    const options = () => [...list.querySelectorAll('[role=option]')]
+    const close = (refocus) => {
+      if (list.hidden) return
+      list.hidden = true
+      pill.setAttribute('aria-expanded', 'false')
+      if (refocus) pill.focus()
+    }
+    const open = () => {
+      for (const m of menus) m.close(false)
+      list.hidden = false
+      pill.setAttribute('aria-expanded', 'true')
+      ;(options().find((o) => o.getAttribute('aria-selected') === 'true') || options()[0])?.focus()
+    }
+    pill.addEventListener('click', () => (list.hidden ? open() : close(true)))
+    list.addEventListener('click', (ev) => {
+      const o = ev.target.closest('[role=option]')
+      if (!o) return
+      close(true)
+      choose(o)
+    })
+    list.addEventListener('keydown', (ev) => {
+      const all = options()
+      const i = all.indexOf(document.activeElement)
+      const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[ev.key]
+      if (to !== undefined) {
+        ev.preventDefault()
+        all[(to + all.length) % all.length].focus()
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault()
+        close(true)
+      } else if (ev.key === 'Tab') close(false)
+    })
+    document.addEventListener('click', (ev) => {
+      if (!list.contains(ev.target) && !pill.contains(ev.target)) close(false)
+    })
+    menus.push({ close })
+  }
+  /** Show value as the pill's choice: its label, and the check in its menu. */
+  function setChoice(pill, list, value) {
+    const o = [...list.querySelectorAll('[role=option]')].find((x) => x.dataset.value === value)
+    if (!o) return false
+    pill.dataset.value = value
+    pill.querySelector('span').textContent = o.dataset.label
+    for (const x of list.querySelectorAll('[role=option]')) x.setAttribute('aria-selected', String(x === o))
+    return true
+  }
+
+  // The machine: sent with each message. Remembered per agent in this browser only.
   const picker = document.getElementById('computer')
+  const pickerMenu = document.getElementById('computer-menu')
   const pickKey = 'languid.computer.' + root.dataset.agent
   if (picker) {
     try {
       const saved = localStorage.getItem(pickKey)
-      if (saved !== null && [...picker.options].some((o) => o.value === saved)) picker.value = saved
+      if (saved !== null) setChoice(picker, pickerMenu, saved)
     } catch {}
-    picker.addEventListener('change', () => {
+    menu(picker, pickerMenu, (o) => {
+      setChoice(picker, pickerMenu, o.dataset.value)
       try {
-        localStorage.setItem(pickKey, picker.value)
+        localStorage.setItem(pickKey, o.dataset.value)
       } catch {}
     })
   }
 
-  // The model picker saves the agent's model as soon as it changes; a refusal puts the old one back.
+  // The model: saved to the agent as soon as it's chosen; a refusal puts the old one back.
   const modelPicker = document.getElementById('model')
-  if (modelPicker) {
-    modelPicker.addEventListener('change', async () => {
-      const value = modelPicker.value
-      const slash = value.indexOf('/')
-      modelPicker.disabled = true
-      try {
-        await api('/model', { provider: value.slice(0, slash), model: value.slice(slash + 1) })
-        modelPicker.dataset.current = value
-        status.textContent = 'Model saved'
-      } catch (err) {
-        modelPicker.value = modelPicker.dataset.current
-        status.textContent = err.message
-      } finally {
-        modelPicker.disabled = !!run
-      }
-    })
-  }
+  const modelMenu = document.getElementById('model-menu')
+  menu(modelPicker, modelMenu, async (o) => {
+    const before = modelPicker.dataset.value
+    const value = o.dataset.value
+    if (value === before) return
+    setChoice(modelPicker, modelMenu, value)
+    modelPicker.disabled = true
+    const slash = value.indexOf('/')
+    try {
+      await api('/model', { provider: value.slice(0, slash), model: value.slice(slash + 1) })
+      status.textContent = 'Model saved'
+    } catch (err) {
+      setChoice(modelPicker, modelMenu, before)
+      status.textContent = err.message
+    } finally {
+      modelPicker.disabled = !!run
+      // Disabling it while saving dropped the focus it had; give it back.
+      if (!run && document.activeElement === document.body) modelPicker.focus()
+    }
+  })
 
   // Send is dim until there's something to send; during a run, stop takes its place.
   const canSend = () => {
     sendButton.disabled = !input.value.trim()
   }
   const setBusy = (busy, text) => {
+    form.classList.toggle('busy', busy)
     sendButton.hidden = busy
+    for (const m of menus) m.close(false)
     if (picker) picker.disabled = busy
     if (modelPicker) modelPicker.disabled = busy
     stopButton.hidden = !busy
@@ -1053,7 +1146,7 @@ export const CHAT_JS = String.raw`(() => {
     try {
       const body = { text }
       if (thread) body.thread = thread
-      if (picker && picker.value) body.computer = picker.value
+      if (picker && picker.dataset.value) body.computer = picker.dataset.value
       const r = await api('/send', body)
       input.value = ''
       grow()
@@ -1097,7 +1190,7 @@ export const CHAT_JS = String.raw`(() => {
   canSend()
   // The whole box is the place to type: a click on its padding focuses the text.
   document.getElementById('box').addEventListener('click', (ev) => {
-    if (!ev.target.closest('label, button, select')) input.focus()
+    if (!ev.target.closest('button, .menu')) input.focus()
   })
 
   for (const m of log.querySelectorAll('.msg.assistant')) render(m, m.textContent)

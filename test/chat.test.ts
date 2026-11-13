@@ -140,11 +140,12 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.match(csp, /script-src 'self'; connect-src 'self'/)
   const emptyHtml = await empty.text()
   assert.match(emptyHtml, new RegExp(`<div id="chat" data-agent="${entry.name}" data-thread="">`))
-  assert.match(emptyHtml, /Nothing here yet/)
+  assert.match(emptyHtml, /Say hello to /)
   assert.match(emptyHtml, /Machines: box</)
   assert.doesNotMatch(emptyHtml, /<footer>/, 'nothing below the composer')
   // A picker for the machine the agent works on: any (the service places each call), or one of its machines.
-  assert.match(emptyHtml, /<select id="computer" name="computer" aria-label="Works on"><option value="">Any machine<\/option><option value="box">box<\/option><\/select>/)
+  assert.match(emptyHtml, /<button type="button" class="pill" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value=""[^>]*>.*?<span>Any machine<\/span><\/button>/)
+  assert.match(emptyHtml, /<div class="menu" id="computer-menu" role="listbox" aria-label="Works on" hidden>.*?<button type="button" role="option" class="opt" data-value="box" data-label="box" aria-selected="false"><span class="mdot on"><\/span><span class="opt-name">box<\/span>/)
   const src = emptyHtml.match(/<script src="(\/chat\.js\?v=[0-9a-f]{10})" defer><\/script>/)?.[1]
   assert.ok(src, 'the page loads its script by a versioned address')
   assert.doesNotMatch(emptyHtml.replace(/<script src="[^"]+" defer><\/script>/, ''), /<script/, 'no inline script')
@@ -161,10 +162,12 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   const form = await fetch(`${base}/send`, { method: 'POST', headers: { cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: 'text=hi' })
   assert.equal(form.status, 400)
   assert.equal((await post('/send', { text: '  ' })).status, 400)
-  // The model picker: the service's models by provider, the agent's own selected, names escaped.
+  // The model picker: a pill naming the agent's model, and a menu of the service's models by provider,
+  // with prices; names escaped.
+  assert.match(emptyHtml, /<button type="button" class="pill" id="model" [^>]*data-value="faux\/faux-1"[^>]*>.*?<span>faux-1<\/span><\/button>/)
   assert.match(
     emptyHtml,
-    /<select id="model" name="model" aria-label="Model" data-current="faux\/faux-1"><optgroup label="faux"><option value="faux\/faux-1" selected>faux-1<\/option><option value="faux\/faux-2">Faux &#60;Two&#62; · \$1\/\$5<\/option><\/optgroup><\/select>/,
+    /<div role="group" aria-label="faux"><div class="menu-label">faux<\/div><button type="button" role="option" class="opt" data-value="faux\/faux-1" data-label="faux-1" aria-selected="true">.*?<button type="button" role="option" class="opt" data-value="faux\/faux-2" data-label="Faux &#60;Two&#62;" aria-selected="false"><span class="opt-name">Faux &#60;Two&#62;<\/span><span class="opt-note">\$1 \/ \$5<\/span>/,
   )
   // Picking one saves it to the agent's config, for every client; only models the service can call.
   const unknownModel = await post('/model', { provider: 'faux', model: 'faux-9' })
@@ -173,7 +176,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.equal((await post('/model', { provider: 'faux', model: 'faux-2' }, { origin: 'https://evil.example' })).status, 403)
   assert.equal((await post('/model', { provider: 'faux', model: 'faux-2' })).status, 200)
   assert.equal((await client.describe()).model.id, 'faux-2')
-  assert.match(await (await page()).text(), /<option value="faux\/faux-2" selected>/)
+  assert.match(await (await page()).text(), /data-value="faux\/faux-2" data-label="Faux &#60;Two&#62;" aria-selected="true"/)
   assert.equal((await post('/model', { provider: 'faux', model: 'faux-1' })).status, 200)
   assert.equal((await client.describe()).model.id, 'faux-1')
 
