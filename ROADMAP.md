@@ -29,6 +29,7 @@ Working today, on a local dev stack and on the hosted service at [languid.ai](ht
   - [ ] The service has no agent list, so `languid chat` remembers the last agent instead of offering a choice.
   - [ ] Agents created after a machine joined don't get its record; re-invite, or copy machine records into new agents.
 - [x] **Chat in the browser** (Nov 13). `/agents/<name>` lists an agent's threads and talks to it through service-side runs, streaming the reply and asking in the page before each `bash`, `edit` or `write`.
+  - [x] Pick the agent's model from the service's models (saved to its config, for every client).
   - [x] Pick the machine the agent works on (the session's computer), or any machine. No working directory yet: calls start in the machine's home.
   - [ ] Approvals are one at a time: no "yes for this tool this session" or "always" as pi offers.
   - [x] Markdown in replies (rendered in the page, as DOM nodes only).

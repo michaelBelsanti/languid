@@ -1001,6 +1001,18 @@ export function createService(opts: ServeOptions) {
         log(`chat: ${who.handle} -> ${name} (run ${started.run})`)
         return send(200, started)
       }
+      if (req.method === 'POST' && rest.length === 1 && rest[0] === 'model') {
+        // The agent's model, saved to its config record: pi and languid run use it too.
+        own()
+        const { provider, model } = await readJson(req, MAX_BODY.register)
+        if (typeof provider !== 'string' || typeof model !== 'string') throw invalid('provider and model are required')
+        const available = await (await getModels()).getAvailable()
+        if (!available.some((m) => m.provider === provider && m.id === model)) throw invalid(`this service can't call ${provider}/${model}`)
+        const h = await store(name, caller.did)
+        await withLock(h.entry.name, () => h.setModel(provider, model))
+        log(`chat: ${who.handle} set ${name}'s model to ${provider}/${model}`)
+        return send(200, { model: { provider, id: model } })
+      }
       if (rest[0] === 'runs' && rest.length >= 2) {
         own()
         const r = ownRun(rest[1], caller)
@@ -1048,6 +1060,7 @@ export function createService(opts: ServeOptions) {
       agent: name,
       handle: h.entry.agent.handle,
       model: `${h.config.provider}/${h.config.model}`,
+      models: (await (await getModels()).getAvailable()).map((m) => ({ provider: m.provider, id: m.id, name: m.name, cost: m.cost })),
       machines: [...h.machines.keys()].map((m) => ({ name: m, online: hub.online(m) })),
       threads,
       thread,

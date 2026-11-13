@@ -417,6 +417,8 @@ export interface ChatView {
   agent: string
   handle: string
   model: string
+  /** Models the service can call, for the picker. */
+  models: { provider: string; id: string; name: string; cost?: { input: number; output: number } }[]
   machines: { name: string; online: boolean }[]
   threads: { rkey: string; title: string; preview: string; updatedAt: string }[]
   /** The thread shown, or undefined for a new one. */
@@ -543,6 +545,33 @@ export function chatPage(v: ChatView): Page {
     (v.items.length ? v.items.map(itemHtml).join('') : `<p class="muted empty">Nothing here yet. Say something.</p>`) +
     (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, a)).join('') : '')
   const budget = v.budget ? ` · $${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent` : ''
+  // The agent's model, grouped by provider. Changing it saves the agent's config (chat.js posts it).
+  // The current model is listed even if the service can no longer call it, so the picker shows the truth.
+  const current = v.model
+  const options = v.models.some((m) => `${m.provider}/${m.id}` === current)
+    ? v.models
+    : [{ provider: current.split('/')[0], id: current.slice(current.indexOf('/') + 1), name: `${current} (unavailable)` }, ...v.models]
+  const usd = (n: number) => `$${Number(n.toFixed(2))}`
+  const providers = [...new Set(options.map((m) => m.provider))]
+  const modelPicker =
+    `<label class="model">Model <select id="model" name="model" data-current="${esc(current)}" ` +
+    `title="Saved to the agent: pi and languid run use it too. Prices are US dollars per million input/output tokens.">` +
+    providers
+      .map(
+        (p) =>
+          `<optgroup label="${esc(p)}">` +
+          options
+            .filter((m) => m.provider === p)
+            .map((m) => {
+              const value = `${m.provider}/${m.id}`
+              const cost = 'cost' in m && m.cost && (m.cost.input || m.cost.output) ? ` · ${usd(m.cost.input)}/${usd(m.cost.output)}` : ''
+              return `<option value="${esc(value)}"${value === current ? ' selected' : ''}>${esc(m.name)}${esc(cost)}</option>`
+            })
+            .join('') +
+          `</optgroup>`,
+      )
+      .join('') +
+    `</select></label>`
   // Where machine tools run: "any" lets the service place each call; chat.js remembers the choice per agent.
   const picker = v.machines.length
     ? `<label class="computer">Works on <select id="computer" name="computer"><option value="">Any machine</option>` +
@@ -553,7 +582,7 @@ export function chatPage(v: ChatView): Page {
     200,
     `${v.agent} · Languid`,
     `<h2>${esc(v.agent)}</h2>` +
-      `<p class="chat-meta">${esc(v.handle)} · ${esc(v.model)}${budget}<br>Machines: ${machines}</p>` +
+      `<p class="chat-meta">${esc(v.handle)}${budget}<br>Machines: ${machines}</p>` +
       `<details${v.thread ? '' : ' open'}><summary>Threads</summary>${threads}</details>` +
       (v.busyElsewhere ? `<p class="error">${esc(v.agent)} is busy on <a href="${base}?thread=${encodeURIComponent(v.busyElsewhere)}">another thread</a>. You can send once it's done.</p>` : '') +
       `<div id="chat" data-agent="${esc(v.agent)}" data-thread="${esc(v.thread ?? '')}"` +
@@ -561,7 +590,7 @@ export function chatPage(v: ChatView): Page {
       `><div id="log">${log}</div>` +
       `<form class="composer" id="composer"><div class="input"><textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(v.agent)}" required></textarea>` +
       `<button type="submit">Send</button></div>` +
-      `<div class="row">${picker}<span class="hint">Asks before bash, edit and write · Shift+Enter for a new line</span>` +
+      `<div class="row">${modelPicker}${picker}<span class="hint">Asks before bash, edit and write · Shift+Enter for a new line</span>` +
       `<button type="button" id="stop" hidden>Stop</button><span class="status" id="status" role="status"></span></div></form></div>` +
       `<noscript><p class="error">The chat needs JavaScript. <code>languid chat ${esc(v.agent)}</code> works from a terminal.</p></noscript>` +
       `<script src="${CHAT_JS_HREF}" defer></script>`,
@@ -776,9 +805,30 @@ export const CHAT_JS = String.raw`(() => {
     })
   }
 
+  // The model picker saves the agent's model as soon as it changes; a refusal puts the old one back.
+  const modelPicker = document.getElementById('model')
+  if (modelPicker) {
+    modelPicker.addEventListener('change', async () => {
+      const value = modelPicker.value
+      const slash = value.indexOf('/')
+      modelPicker.disabled = true
+      try {
+        await api('/model', { provider: value.slice(0, slash), model: value.slice(slash + 1) })
+        modelPicker.dataset.current = value
+        status.textContent = 'Model saved'
+      } catch (err) {
+        modelPicker.value = modelPicker.dataset.current
+        status.textContent = err.message
+      } finally {
+        modelPicker.disabled = !!run
+      }
+    })
+  }
+
   const setBusy = (busy, text) => {
     sendButton.disabled = busy
     if (picker) picker.disabled = busy
+    if (modelPicker) modelPicker.disabled = busy
     stopButton.hidden = !busy
     status.textContent = text || ''
   }
@@ -789,7 +839,9 @@ export const CHAT_JS = String.raw`(() => {
       : { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body) }
     const r = await fetch(base + path, init)
     const j = await r.json().catch(() => ({}))
-    if (!r.ok) throw Object.assign(new Error(j.message || 'request failed (' + r.status + ')'), { status: r.status })
+    const message = j.message || 'request failed (' + r.status + ')'
+    // The service writes errors for the CLI, lowercase; the page shows them as sentences.
+    if (!r.ok) throw Object.assign(new Error(message.charAt(0).toUpperCase() + message.slice(1)), { status: r.status })
     return j
   }
 

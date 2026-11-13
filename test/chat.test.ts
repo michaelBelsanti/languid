@@ -60,7 +60,10 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
     forget: async () => {},
   }
 
-  const faux = fauxProvider({ tokensPerSecond: 200 })
+  const faux = fauxProvider({
+    tokensPerSecond: 200,
+    models: [{ id: 'faux-1' }, { id: 'faux-2', name: 'Faux <Two>', cost: { input: 1, output: 5, cacheRead: 0, cacheWrite: 0 } }],
+  })
   const models = createModels()
   models.setProvider(faux.provider)
   const port = await freePort()
@@ -158,6 +161,22 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   const form = await fetch(`${base}/send`, { method: 'POST', headers: { cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: 'text=hi' })
   assert.equal(form.status, 400)
   assert.equal((await post('/send', { text: '  ' })).status, 400)
+  // The model picker: the service's models by provider, the agent's own selected, names escaped.
+  assert.match(
+    emptyHtml,
+    /<label class="model">Model <select id="model" name="model" data-current="faux\/faux-1" title="[^"]+"><optgroup label="faux"><option value="faux\/faux-1" selected>faux-1<\/option><option value="faux\/faux-2">Faux &#60;Two&#62; · \$1\/\$5<\/option><\/optgroup><\/select><\/label>/,
+  )
+  // Picking one saves it to the agent's config, for every client; only models the service can call.
+  const unknownModel = await post('/model', { provider: 'faux', model: 'faux-9' })
+  assert.equal(unknownModel.status, 400)
+  assert.match(((await unknownModel.json()) as any).message, /can't call faux\/faux-9/)
+  assert.equal((await post('/model', { provider: 'faux', model: 'faux-2' }, { origin: 'https://evil.example' })).status, 403)
+  assert.equal((await post('/model', { provider: 'faux', model: 'faux-2' })).status, 200)
+  assert.equal((await client.describe()).model.id, 'faux-2')
+  assert.match(await (await page()).text(), /<option value="faux\/faux-2" selected>/)
+  assert.equal((await post('/model', { provider: 'faux', model: 'faux-1' })).status, 200)
+  assert.equal((await client.describe()).model.id, 'faux-1')
+
   const nowhere = await post('/send', { text: 'hi', computer: 'nowhere' })
   assert.equal(nowhere.status, 400)
   assert.match(((await nowhere.json()) as any).message, /no computer named "nowhere"/)
@@ -197,6 +216,10 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   // Someone else's agent and runs don't exist for her browser, and hers don't for theirs.
   const bobCookie = await signIn(bob.handle)
   assert.equal((await page('', bobCookie)).status, 404)
+  assert.equal(
+    (await fetch(`${base}/model`, { method: 'POST', headers: { cookie: bobCookie, origin: url, 'content-type': 'application/json' }, body: JSON.stringify({ provider: 'faux', model: 'faux-2' }) })).status,
+    404,
+  )
   assert.equal((await fetch(`${base}/runs/${run}`, { headers: { cookie: bobCookie } })).status, 404)
   assert.equal(
     (await fetch(`${base}/runs/${run}/approve`, { method: 'POST', headers: { cookie: bobCookie, origin: url, 'content-type': 'application/json' }, body: JSON.stringify({ id: ask.id, approved: true }) })).status,
