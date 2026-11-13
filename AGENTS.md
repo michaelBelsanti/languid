@@ -1,0 +1,25 @@
+# Working on languid
+
+Notes for coding agents, and people, working in this repo. The design is in [docs/design.md](docs/design.md), and why things are the way they are is in [docs/decisions.md](docs/decisions.md).
+
+## Checks
+
+`just check` typechecks and runs the tests. The tests need the local dev stack running (`just dev-up`).
+
+## Deploying
+
+Production runs exactly what is on `origin/main`, and nothing else.
+
+- **Push, then deploy.** Never deploy a commit that exists only on your machine. If it isn't on `origin/main`, it doesn't go live.
+- **Deploy through `just`** (`just deploy`, `just deploy-host`, `just deploy-runner`), never with a bare `fly deploy`. The recipes fetch, then refuse unless the checkout is clean (no modified or untracked files) and `HEAD` is `origin/main`.
+- **Pull before deploying.** If `origin/main` has moved on, deploying your older commit rolls back whatever someone else shipped.
+- **Don't get around the gate.** If it refuses, push, pull or rebase until it passes. Don't edit the check or run `fly deploy` by hand.
+- **When several agents or people share a checkout, deploy from a fresh worktree** of `origin/main`, so nobody's uncommitted work goes along:
+
+  ```sh
+  git fetch origin && git worktree add ../languid-deploy origin/main --detach
+  cd ../languid-deploy && just deploy-host
+  cd - && git worktree remove ../languid-deploy
+  ```
+
+- **Check what's live** with `fly releases -a <app> --image`. Each image is labelled `git-<commit>` with the commit it was built from.

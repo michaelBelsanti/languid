@@ -1,8 +1,10 @@
-# languid tasks. `just` lists them. Deploys ship committed main only.
+# languid tasks. `just` lists them. Deploys ship exactly what's pushed to origin/main (see AGENTS.md).
 
 host_app := "languid-nimbus"
 runner_app := "nimbus-runner-4167fc"
 pds_app := "languid-pds"
+# Each image is tagged with the commit it was built from: fly releases -a <app> --image
+label := "git-" + `git rev-parse --short=12 HEAD`
 
 # List recipes
 default:
@@ -23,15 +25,15 @@ deploy: _clean check deploy-host deploy-runner restart-local-runner
 
 # Deploy the languid service (Fly, tailnet only)
 deploy-host: _clean
-    fly deploy . -a {{host_app}} --config deploy/fly/host.toml
+    fly deploy . -a {{host_app}} --config deploy/fly/host.toml --image-label {{label}}
 
 # Deploy a Fly runner (default: the "fly" machine)
 deploy-runner app=runner_app: _clean
-    fly deploy . -a {{app}} --config deploy/fly/runner.toml
+    fly deploy . -a {{app}} --config deploy/fly/runner.toml --image-label {{label}}
 
 # Deploy the PDS (rarely needed: it doesn't run languid code)
 deploy-pds: _clean
-    fly deploy . -a {{pds_app}} --config deploy/fly/pds.toml --ha=false
+    fly deploy . -a {{pds_app}} --config deploy/fly/pds.toml --image-label {{label}} --ha=false
 
 # Restart this machine's runner (systemd user unit) so it runs the checked-out code
 restart-local-runner:
@@ -64,10 +66,25 @@ remote +args:
 secrets role app:
     deploy/fly/secrets.sh {{role}} {{app}}
 
-# Refuse to deploy anything but a clean, committed main
+# Refuse to deploy anything but what's pushed: a clean checkout whose HEAD is origin/main
 _clean:
     #!/usr/bin/env sh
     set -eu
-    branch=$(git rev-parse --abbrev-ref HEAD)
-    [ "$branch" = main ] || { echo "deploy from main (on $branch)" >&2; exit 1; }
-    git diff --quiet HEAD -- src packages deploy package.json pnpm-lock.yaml || { echo "uncommitted changes under src/packages/deploy; commit first" >&2; exit 1; }
+    git fetch --quiet origin main
+    if [ -n "$(git status --porcelain)" ]; then
+      echo "uncommitted or untracked files; deploy from a clean checkout of origin/main:" >&2
+      git status --short >&2
+      exit 1
+    fi
+    head=$(git rev-parse HEAD)
+    pushed=$(git rev-parse origin/main)
+    [ "$head" = "$pushed" ] && exit 0
+    short() { git rev-parse --short "$1"; }
+    if git merge-base --is-ancestor "$pushed" "$head"; then
+      echo "$(short HEAD) has commits that aren't on origin/main ($(short origin/main)); push first" >&2
+    elif git merge-base --is-ancestor "$head" "$pushed"; then
+      echo "$(short HEAD) is behind origin/main ($(short origin/main)); pull first, or you'd roll back what's pushed" >&2
+    else
+      echo "$(short HEAD) and origin/main ($(short origin/main)) have diverged; rebase onto origin/main and push first" >&2
+    fi
+    exit 1
