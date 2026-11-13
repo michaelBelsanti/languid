@@ -107,6 +107,8 @@ test('landing page and web sign-in', async (t) => {
   // It says it's open source, and under which license.
   assert.match(landingHtml, /Open source, under the AGPL: <a href="https:\/\/tangled\.org\/cameron\.stream\/languid">the code<\/a>/)
   assert.match(landingHtml, /<section class="box" id="sign-in"><div class="box-title">Sign in<\/div>/)
+  // Someone without an invite is told where to ask for one.
+  assert.match(landingHtml, /For an invite, message <a href="https:\/\/bsky\.app\/profile\/cameron\.stream">@cameron\.stream<\/a> on Bluesky/)
   // Versioned by content, so a changed icon replaces cached ones.
   const iconHref = landingHtml.match(/<link rel="icon" href="(\/favicon\.svg\?v=[0-9a-f]{10})" type="image\/svg\+xml">/)?.[1]
   assert.ok(iconHref, 'favicon link carries a content hash')
@@ -208,6 +210,7 @@ test('landing page and web sign-in', async (t) => {
   assert.equal(m.back.status, 403)
   const mHtml = await m.back.text()
   assert.match(mHtml, /invite-only/)
+  assert.match(mHtml, /message <a href="https:\/\/bsky\.app\/profile\/cameron\.stream">@cameron\.stream<\/a> on Bluesky with this DID/)
   assert.ok(mHtml.includes(mallory.did))
   assert.ok(!m.back.headers.getSetCookie().some((c) => c.startsWith('languid_session=')))
   assert.equal(Object.values(loadState().sessions!).filter((s) => s.did === mallory.did).length, 0)

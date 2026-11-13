@@ -70,7 +70,7 @@ const STYLE = [
   '.logo{width:1.81rem;height:1.2rem;flex:none;position:relative;top:-.05rem}',
   '.path{color:var(--muted)}',
   'hr{border:0;border-top:2px dashed var(--line);margin:.6rem 0 1.5rem}',
-  'h1{font-size:1.15rem;line-height:1.5;margin:1.5rem 0 1rem}',
+  'h1{font-size:1.5rem;line-height:1.3;margin:1.75rem 0 .75rem}',
   'h2{font-size:1.05rem;margin:2.25rem 0 .5rem}',
   'p{margin:.6rem 0}',
   'a{color:inherit}',
@@ -162,7 +162,7 @@ function headers(formAction = "'self'", script = false): Record<string, string> 
   }
 }
 
-const DESCRIPTION = "Agents on atproto. Fast when you need it, slow when you don't. Slow is what makes scale work."
+const DESCRIPTION = 'Agents that carry their own house: each one its own atproto account, with its memory in your space and its tools on your machines.'
 
 const NAV = `<a href="/docs">Docs</a>`
 
@@ -222,20 +222,24 @@ export function landingPage(
   return page(
     attempt.status ?? 200,
     'Languid',
-    `<h1>Languid runs agents. Fast when you need it, slow when you don't. Slow is what makes scale work.</h1>` +
-      `<h2>Why slow</h2>` +
-      `<p>Your software factories, your code, your workflows: none of that shit needs to happen in the next 400 milliseconds. ` +
-      `It needs to happen. Let it wait for cheap compute and you can run a thousand agents instead of one.</p>` +
-      `<ul><li>Fast when a human is waiting</li><li>Slow when nobody is</li><li>Slow is how you run a fleet without going broke</li></ul>` +
-      `<p>You get cheap tokens, we don't have to work too hard. Win-win.</p>` +
-      `<h2>How</h2>` +
-      `<ul><li>Every agent is its own atproto account</li>` +
-      `<li>Its memory and history live in your space, not our database. Like the snail, it carries its house.</li>` +
-      `<li>Its tools run on your own machines</li>` +
+    // What works today comes first; the slow lane is what's next, and says so.
+    `<h1>Agents that carry their own house.</h1>` +
+      `<p>Every Languid agent is its own atproto account, like scout.languid.ai. Its memory lives in your space, and its tools run on your machines.</p>` +
+      `<pre><code>languid agent create scout\nlanguid chat scout</code></pre>` +
+      `<p class="muted">After a one-time install and sign-in: <a href="/docs">four commands in all</a>.</p>` +
+      `<h2>How it works</h2>` +
+      `<ul><li>Its memory and history are records in a space on your account, not rows in our database. Like the snail, it carries its house.</li>` +
+      `<li>Its tools run on your own computer, and it asks before every bash, edit and write</li>` +
+      `<li>Model calls go through Languid, so you don't need API keys</li>` +
       `<li>Anything that can read its records can move it forward: our service, your cron job, a friend's GPU</li></ul>` +
-      `<h2>Status</h2>` +
-      `<ul><li>Invite-only alpha. It's early, no bullshit.</li>` +
-      `<li>Today everything runs fast. The slow lane (batch APIs, overnight queues, spare compute) is what we're building next.</li>` +
+      `<h2>Next: the slow lane</h2>` +
+      `<p>Most of what agents do, nobody is watching: refactors, reviews, overnight research. ` +
+      `None of that shit needs to happen in the next 400 milliseconds. It needs to happen.</p>` +
+      `<p>Today everything runs fast. Next is a slow lane (batch APIs, overnight queues, spare compute) for work nobody is waiting on. ` +
+      `Fast when a human is waiting, slow when nobody is: cheap enough to run a thousand agents instead of one.</p>` +
+      `<h2>Getting in</h2>` +
+      `<ul><li>Invite-only alpha. It's early.</li>` +
+      (INVITES_FROM ? `<li>For an invite, message ${bluesky(INVITES_FROM)} on Bluesky</li>` : '') +
       `<li>Open source, under the AGPL${SOURCE_URL ? `: <a href="${esc(SOURCE_URL)}">the code</a>` : ''}.</li></ul>` +
       `<section class="box" id="sign-in"><div class="box-title">Sign in</div>${form}</section>`,
     { formAction, nav: `${NAV} · <a href="#sign-in">Sign in</a>` },
@@ -316,6 +320,14 @@ export function signupGonePage(): Page {
 export const SOURCE_URL: string | undefined = 'https://tangled.org/cameron.stream/languid'
 
 /**
+ * Who hands out invites, by Bluesky handle: the landing page and the not-invited page point there.
+ * A service run by someone else changes it, or sets it to undefined to leave the line out.
+ */
+export const INVITES_FROM: string | undefined = 'cameron.stream'
+
+const bluesky = (handle: string) => `<a href="https://bsky.app/profile/${esc(handle)}">@${esc(handle)}</a>`
+
+/**
  * How to install the CLI. From a checkout until there's a published package: Node won't strip
  * TypeScript from files under node_modules, so a package needs a build step first.
  */
@@ -361,7 +373,10 @@ export function notInvitedPage(who: { handle: string; did: string }, extra: Reco
     `<h2>Not invited</h2>` +
       `<p>You signed in as <b>${esc(who.handle)}</b>, but this Languid service is invite-only and that account isn't on its list. ` +
       `Nothing from this sign-in was kept.</p>` +
-      `<p>To ask for access, send this DID to whoever runs the service:</p><pre><code>${esc(who.did)}</code></pre>` +
+      (INVITES_FROM
+        ? `<p>To ask for access, message ${bluesky(INVITES_FROM)} on Bluesky with this DID:</p>`
+        : `<p>To ask for access, send this DID to whoever runs the service:</p>`) +
+      `<pre><code>${esc(who.did)}</code></pre>` +
       `<p><a href="/">Back</a></p>`,
     { headers: extra },
   )
