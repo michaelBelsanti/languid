@@ -46,8 +46,8 @@ test('agent turn loop writes its trajectory as space records', { skip: !up && 'd
   fs.writeFileSync(path.join(dir, 'hello.txt'), 'hi')
 
   faux.setResponses([
-    fauxAssistantMessage([fauxText('Looking.'), fauxToolCall('ls', { path: dir })], { stopReason: 'toolUse' }),
-    fauxAssistantMessage([fauxToolCall('block_append', { label: 'notes', text: 'saw hello.txt' })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxText('Looking.'), fauxToolCall('ls', { call_intention: 'Test the tool', path: dir })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxToolCall('block_append', { call_intention: 'Test the tool', label: 'notes', text: 'saw hello.txt' })], { stopReason: 'toolUse' }),
     fauxAssistantMessage([fauxText('There is one file, hello.txt.')]),
   ])
   const models = createModels()
@@ -107,7 +107,7 @@ test('agent turn loop writes its trajectory as space records', { skip: !up && 'd
   const marker = path.join(dir, 'should-not-exist')
   faux.setResponses([
     fauxAssistantMessage(
-      [fauxToolCall('bash', { command: `touch ${marker}` }), fauxToolCall('ls', { path: dir, machine: 'ghost' })],
+      [fauxToolCall('bash', { call_intention: 'Test the tool', command: `touch ${marker}` }), fauxToolCall('ls', { call_intention: 'Test the tool', path: dir, machine: 'ghost' })],
       { stopReason: 'toolUse' },
     ),
     fauxAssistantMessage([fauxText('Stopping.')]),

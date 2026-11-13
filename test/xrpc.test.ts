@@ -40,7 +40,7 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   faux.setResponses([
     fauxAssistantMessage(
       [
-        fauxToolCall('xrpc', {
+        fauxToolCall('xrpc', { call_intention: 'Test the tool',
           code: `
             const persona = await tools.com_atproto_repo_getRecord({ collection: 'ai.languid.memory.block', rkey: 'persona' })
             const r = await tools['ai.languid.memory.appendBlock']({ label: 'notes', text: 'zebra crossing' })
@@ -58,7 +58,7 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
 
   // Search leaves out the turn it runs in: this prompt and this script say "zebra", and so did the last turn.
   faux.setResponses([
-    fauxAssistantMessage([fauxToolCall('xrpc', { code: `return await tools.ai_languid_memory_searchRecords({ text: 'zebra' })` })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxToolCall('xrpc', { call_intention: 'Test the tool', code: `return await tools.ai_languid_memory_searchRecords({ text: 'zebra' })` })], { stopReason: 'toolUse' }),
     fauxAssistantMessage([fauxText('Found them.')]),
   ])
   const thread2 = await h.newThread('search')

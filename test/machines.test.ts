@@ -105,8 +105,8 @@ test('a machine joins with an invite and runs tools for the service', { skip: !u
   const msg: AssistantMessage = {
     role: 'assistant',
     content: [
-      { type: 'toolCall', id: 't1', name: 'ls', arguments: { path: dir } },
-      { type: 'toolCall', id: 't2', name: 'bash', arguments: { command: 'sleep 0.3; echo slept' } },
+      { type: 'toolCall', id: 't1', name: 'ls', arguments: { call_intention: 'Test the tool', path: dir } },
+      { type: 'toolCall', id: 't2', name: 'bash', arguments: { call_intention: 'Test the tool', command: 'sleep 0.3; echo slept' } },
     ],
     api: 'faux', provider: 'faux', model: 'faux',
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
@@ -115,7 +115,7 @@ test('a machine joins with an invite and runs tools for the service', { skip: !u
   const rec = await client.recordMessage(thread, msg)
   assert.equal(rec.calls![0].machine, 'joined')
   // Both at once: the runner runs jobs concurrently.
-  const [ls, sh] = await Promise.all([client.executeTool('t1', 'ls', { path: dir }), client.executeTool('t2', 'bash', { command: 'sleep 0.3; echo slept' }, true)])
+  const [ls, sh] = await Promise.all([client.executeTool('t1', 'ls', { call_intention: 'Test the tool', path: dir }), client.executeTool('t2', 'bash', { call_intention: 'Test the tool', command: 'sleep 0.3; echo slept' }, true)])
   assert.equal(ls.isError, false, ls.output)
   assert.match(ls.output, /on-the-machine\.txt/)
   assert.equal(sh.isError, false, sh.output)
@@ -126,12 +126,13 @@ test('a machine joins with an invite and runs tools for the service', { skip: !u
   let rerun = cli(machineHome, ['machine', 'run'])
   children.push(rerun)
   await waitFor(rerun, /connected to/)
-  const again = await client.executeTool('t1', 'ls', { path: dir })
+  const again = await client.executeTool('t1', 'ls', { call_intention: 'Test the tool', path: dir })
   assert.match(again.output, /on-the-machine\.txt/)
 
   // A long bash command becomes a background job: the call returns its id, <jobs> lists it, and
   // its end is recorded, even when it ends while the runner is down.
-  const call = async (id: string, name: string, args: Record<string, string>, approved = false) => {
+  const call = async (id: string, name: string, bare: Record<string, string>, approved = false) => {
+    const args = { call_intention: 'Test the tool', ...bare }
     await client.recordMessage(thread, { ...msg, content: [{ type: 'toolCall', id, name, arguments: args }], timestamp: Date.now() })
     return client.executeTool(id, name, args, approved)
   }

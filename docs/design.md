@@ -91,6 +91,8 @@ A tool call is a record. The service assigns each call to exactly one machine wh
 
 A runner is a small process on a machine the owner controls. It long-polls the service for its machine's calls, runs them with pi's tool implementations (`read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`) and posts results back. It listens on nothing, so a machine needs no open port or public address. The owner approves `bash`, `edit` and `write` from the client; the others run without asking.
 
+Every tool call states its purpose in a required `call_intention` argument, listed first in each tool's schema, so a client can show what a call is for while it runs. The service checks it before a call is placed, asked about or run, and strips it from the arguments a tool receives. It is the model's own text: clients show it as a label, and approval questions show the command beside it.
+
 Tool calls run at most once: a call whose runner restarts mid-call fails rather than running again, since a shell command can't safely be replayed. A `bash` command still running after 10 seconds becomes a background job that outlives the call; its end is recorded as an `ai.languid.tool.job` record.
 
 Planned:

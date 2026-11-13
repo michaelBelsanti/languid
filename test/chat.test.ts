@@ -160,7 +160,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   // ---- a run that asks: approve one bash call ----
   const marker = path.join(dir, 'approved')
   faux.setResponses([
-    fauxAssistantMessage([fauxText('Making it.'), fauxToolCall('bash', { command: `touch ${marker}` })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxText('Making it.'), fauxToolCall('bash', { call_intention: 'Make <the> file', command: `touch ${marker}` })], { stopReason: 'toolUse' }),
     fauxAssistantMessage([fauxText('Done.')]),
   ])
   const sent = await post('/send', { text: 'make <the> file' })
@@ -178,7 +178,11 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   // A reload while it waits shows the question, and picks the run up where the page is.
   const reloaded = await (await page(`?thread=${thread}`)).text()
   assert.match(reloaded, new RegExp(`data-run="${run}" data-since="${waiting.next}"`))
-  assert.match(reloaded, new RegExp(`<div class="approval" data-id="${ask.id}" data-run="${run}"><b>Run bash on box\\?</b>`))
+  // The agent's intention heads the question, escaped; the command is still shown in full.
+  assert.match(
+    reloaded,
+    new RegExp(`<div class="approval" data-id="${ask.id}" data-run="${run}"><p class="intention">Make &#60;the&#62; file</p><b>Run bash on box\\?</b><pre>touch [^<]*approved</pre>`),
+  )
   // Someone else's agent and runs don't exist for her browser, and hers don't for theirs.
   const bobCookie = await signIn(bob.handle)
   assert.equal((await page('', bobCookie)).status, 404)
@@ -202,7 +206,12 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   const transcript = await (await page(`?thread=${thread}`)).text()
   assert.match(transcript, /<div class="msg user"><span class="who">You<\/span>make &#60;the&#62; file<\/div>/)
   assert.match(transcript, /<div class="msg assistant">Making it\.<\/div>/)
-  assert.match(transcript, new RegExp(`<details class="tool" data-id="${ask.id}"><summary>⚙ bash <code>touch [^<]*approved</code> @box<span class="state"> ✓</span>`))
+  assert.match(
+    transcript,
+    new RegExp(
+      `<details class="tool" data-id="${ask.id}"><summary>⚙ <span class="intention">Make &#60;the&#62; file</span> <span class="tool-name"><code>bash</code> @box</span><span class="state"> ✓</span></summary><pre class="args">touch [^<]*approved</pre>`,
+    ),
+  )
   assert.match(transcript, /<div class="msg assistant">Done\.<\/div>/)
   assert.doesNotMatch(transcript, /data-run=/, 'no run to pick up once it ended')
   // And it's the default thread now, listed by its first message.
@@ -214,7 +223,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   // ---- deny ----
   const denied = path.join(dir, 'denied')
   faux.setResponses([
-    fauxAssistantMessage([fauxToolCall('bash', { command: `touch ${denied}` })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxToolCall('bash', { call_intention: 'Test the tool', command: `touch ${denied}` })], { stopReason: 'toolUse' }),
     fauxAssistantMessage([fauxText('Okay, not doing that.')]),
   ])
   const second = (await (await post('/send', { text: 'try again', thread })).json()) as any
@@ -228,7 +237,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.equal(fs.existsSync(denied), false)
 
   // ---- stop while it waits ----
-  faux.setResponses([fauxAssistantMessage([fauxToolCall('bash', { command: 'true' })], { stopReason: 'toolUse' }), fauxAssistantMessage([fauxText('never')])])
+  faux.setResponses([fauxAssistantMessage([fauxToolCall('bash', { call_intention: 'Test the tool', command: 'true' })], { stopReason: 'toolUse' }), fauxAssistantMessage([fauxText('never')])])
   const third = (await (await post('/send', { text: 'one more' })).json()) as any
   assert.notEqual(third.thread, thread, 'no thread: a new one')
   await until(third.run, (st) => st.events.some((e: any) => e.type === 'approval'))
@@ -245,6 +254,24 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   faux.setResponses([fauxAssistantMessage([fauxText('hi')])])
   const fourth = (await (await post('/send', { text: 'hello', thread: third.thread })).json()) as any
   assert.equal((await until(fourth.run, (st) => st.status !== 'running')).status, 'done')
+
+  // ---- a call with no intention ----
+  // It's refused before the owner is asked, and nothing runs.
+  const unlabeled = path.join(dir, 'unlabeled')
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall('bash', { command: `touch ${unlabeled}` })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxText('Sorry.')]),
+  ])
+  const fifth = (await (await post('/send', { text: 'no label', thread: third.thread })).json()) as any
+  const refused = await until(fifth.run, (st) => st.status !== 'running')
+  assert.equal(refused.status, 'done', refused.error ?? '')
+  assert.ok(!refused.events.some((e: any) => e.type === 'approval'), 'not asked')
+  const why = refused.events.find((e: any) => e.type === 'tool_result')
+  assert.equal(why.isError, true)
+  assert.match(why.output, /call_intention/)
+  assert.equal(fs.existsSync(unlabeled), false)
+  // It has no label of its own, so the page shows the tool and its command.
+  assert.match(await (await page(`?thread=${third.thread}`)).text(), /<summary>⚙ bash <code>touch [^<]*unlabeled<\/code> @box<span class="state"> <span class="err">✗<\/span><\/span><\/summary>/)
 
   // A page for an agent that doesn't exist, or a thread that doesn't.
   assert.equal((await fetch(`${url}/agents/nope`, { headers: { cookie, accept: 'text/html' } })).status, 404)

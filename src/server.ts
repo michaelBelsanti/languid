@@ -568,7 +568,7 @@ export function createService(opts: ServeOptions) {
               tool: tc.name,
               machine: s.getCall(tc.id)?.value.assignedMachine,
               needsApproval: needsApproval(tc.name),
-              blocked: s.placementProblem(tc.id, tc.name),
+              blocked: s.callProblem(tc.id, tc.name),
             })),
           }
         } else throw invalid(`unsupported message role ${message.role}`)
@@ -583,7 +583,7 @@ export function createService(opts: ServeOptions) {
       const call = s.getCall(callId)
       if (!call) throw invalid(`tool call ${callId} was not recorded; record its assistant message first`)
       if (call.value.tool !== tool) throw invalid(`tool call ${callId} is ${call.value.tool}, not ${tool}`)
-      const blocked = s.placementProblem(callId, tool)
+      const blocked = s.callProblem(callId, tool)
       if (blocked) return { output: blocked, isError: true }
       if (needsApproval(tool) && approved !== true) return { output: 'the owner did not approve this tool call', isError: true }
       const run = async () => {

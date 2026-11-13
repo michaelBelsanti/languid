@@ -5,6 +5,10 @@
 // Machine tools are pi's own built-ins (read, bash, edit, write, grep, find, ls): same names,
 // descriptions and parameters, plus one optional `machine` argument, so each call can target a
 // different machine. The runner executes them with pi's implementations (see runner.ts).
+//
+// Every tool also takes a required `call_intention`, listed first: a short phrase saying what the
+// call is for, which clients show as the call's label (the same field Identity uses). It's checked
+// and removed before the tool runs, so no implementation sees it.
 
 import type { Tool } from '@earendil-works/pi-ai'
 import {
@@ -31,6 +35,47 @@ const obj = (properties: Record<string, Schema>, required: string[]): Schema => 
 const machineParam = str(
   'Machine to run on (a name from <machines>). Omit to use your computer for this session. Calls on different machines run at the same time.',
 )
+
+/** The field every tool call carries for display. */
+export const CALL_INTENTION = 'call_intention'
+
+const CALL_INTENTION_GUIDANCE =
+  'Always give call_intention first: a short phrase, shown to your owner while the call runs, saying what the call does (the action, not your reasoning).'
+
+const intentionParam: Schema = {
+  type: 'string',
+  minLength: 3,
+  // Some providers' constrained decoding treats a bare \S pattern as one whole character.
+  pattern: '[\\s\\S]*\\S[\\s\\S]*',
+  description: "What this call does, for your owner, e.g. 'Check which tests fail'. A few words; write it before the other arguments.",
+}
+
+/** The schema with call_intention as its first, required property. */
+function withIntention(schema: Schema): Schema {
+  const { [CALL_INTENTION]: _reserved, ...properties } = (schema.properties ?? {}) as Record<string, Schema>
+  const required = ((schema.required ?? []) as string[]).filter((k) => k !== CALL_INTENTION)
+  return { ...schema, properties: { [CALL_INTENTION]: intentionParam, ...properties }, required: [CALL_INTENTION, ...required] }
+}
+
+/** A call's stated intention, trimmed, if it has one. */
+export function callIntention(args: unknown): string | undefined {
+  const v = args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, unknown>)[CALL_INTENTION] : undefined
+  const t = typeof v === 'string' ? v.trim() : ''
+  return t || undefined
+}
+
+/** Why a call's arguments can't run for lack of an intention, if they can't. */
+export function intentionProblem(tool: string, args: unknown): string | undefined {
+  if ((callIntention(args)?.length ?? 0) >= 3) return undefined
+  return `${tool} requires call_intention: a short phrase saying what the call does. Nothing was run.`
+}
+
+/** The arguments a tool's implementation gets: everything but call_intention. */
+export function withoutIntention<T>(args: T): T {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return args
+  const { [CALL_INTENTION]: _i, ...rest } = args as Record<string, unknown>
+  return rest as T
+}
 
 interface Spec {
   name: string
@@ -149,6 +194,11 @@ export const TOOL_SPECS: Spec[] = [
   },
   ...machineSpecs(),
 ]
+
+for (const spec of TOOL_SPECS) {
+  spec.parameters = withIntention(spec.parameters)
+  spec.description = `${CALL_INTENTION_GUIDANCE} ${spec.description}`
+}
 
 export const specByName = new Map(TOOL_SPECS.map((s) => [s.name, s]))
 

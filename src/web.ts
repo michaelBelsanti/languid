@@ -131,6 +131,8 @@ const STYLE = [
   'details.tool{margin:.4rem 0;font-size:.85rem}',
   'details.tool summary{cursor:pointer;color:var(--muted);overflow-wrap:anywhere}',
   'details.tool summary .err{color:#dc2626}',
+  'details.tool summary .intention{color:var(--fg)}',
+  '.approval .intention{margin:0 0 .4rem}',
   'details.tool pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow-y:auto}',
   '.approval{border:2px solid var(--green);border-radius:12px;padding:.75rem 1rem;margin:1rem 0}',
   '.approval pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:.5rem 0}',
@@ -138,7 +140,7 @@ const STYLE = [
   // Its background spans the body's side padding too, so text scrolling under it doesn't show at the edges.
   'form.composer{position:sticky;bottom:0;background:var(--bg);margin:0 -1rem;padding:.75rem 1rem .5rem}',
   'form.composer .input{display:flex;align-items:flex-end;gap:.5rem}',
-  'form.composer textarea{font:inherit;flex:1;min-width:0;height:2.9rem;max-height:14rem;resize:none;padding:.55rem .75rem;border:2px solid var(--fg);border-radius:12px;background:var(--bg);color:var(--fg)}',
+  'form.composer textarea{font:inherit;flex:1;min-width:0;height:calc(1.6em + 1.1rem + 4px);max-height:14rem;overflow-y:hidden;resize:none;padding:.55rem .75rem;border:2px solid var(--fg);border-radius:12px;background:var(--bg);color:var(--fg)}',
   'form.composer .row{display:flex;align-items:center;gap:.5rem;min-height:1.6rem;margin-top:.35rem;font-size:.8rem;color:var(--muted)}',
   'form.composer .row .status{margin-left:auto}',
   'form.composer #stop{font-size:.8rem;padding:.1rem .6rem;border-radius:8px}',
@@ -431,45 +433,83 @@ export interface ChatView {
 /** Tool output shown in a transcript is cut to this many characters. */
 const OUTPUT_SHOWN = 4000
 
+/** Longest intention a call's label shows. */
+const INTENTION_SHOWN = 160
+
+const parseArgs = (args: string): Record<string, unknown> | undefined => {
+  try {
+    const a = JSON.parse(args)
+    return a && typeof a === 'object' && !Array.isArray(a) ? a : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The call_intention a call states (see tools.ts), on one line and cut to length; undefined for
+ * calls without one, such as those recorded before tools had it. It's the agent's own words: shown
+ * as a label, never in place of what the call does.
+ */
+export function callIntention(args: string): string | undefined {
+  const v = parseArgs(args)?.call_intention
+  const t = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : ''
+  if (!t) return undefined
+  return t.length > INTENTION_SHOWN ? `${t.slice(0, INTENTION_SHOWN - 1)}…` : t
+}
+
 /** A tool call's arguments in one line: the command for bash, the path for file tools, else the JSON. */
 export function callSummary(tool: string, args: string): string {
   let shown = args
-  try {
-    const a = JSON.parse(args)
+  const a = parseArgs(args)
+  if (a) {
+    const { call_intention: _i, ...rest } = a
     if (tool === 'bash' && typeof a.command === 'string') shown = a.command
     else if (typeof a.path === 'string') shown = a.path
     else if (typeof a.label === 'string') shown = a.label
-  } catch {}
+    else shown = JSON.stringify(rest)
+  }
   shown = shown.replace(/\s+/g, ' ').trim()
   return shown.length > 120 ? `${shown.slice(0, 119)}…` : shown
 }
 
-/** What an approval shows of a call: the whole command for bash, else the arguments, indented. */
+/** What a call does, in full: the whole command for bash, else its arguments but the intention, indented. */
 export function callDetail(tool: string, args: string): string {
-  try {
-    const a = JSON.parse(args)
-    if (tool === 'bash' && typeof a.command === 'string') return a.command
-    return JSON.stringify(a, null, 2)
-  } catch {
-    return args
-  }
+  const a = parseArgs(args)
+  if (!a) return args
+  if (tool === 'bash' && typeof a.command === 'string') return a.command
+  const { call_intention: _i, ...rest } = a
+  return JSON.stringify(rest, null, 2)
 }
 
 const clip = (s: string) => (s.length > OUTPUT_SHOWN ? `${s.slice(0, OUTPUT_SHOWN)}\n… (${s.length - OUTPUT_SHOWN} more characters)` : s)
 
+/**
+ * A call's one-line label: its intention, then the tool and machine; a call without an intention
+ * shows the tool and its arguments instead. chat.js builds the same markup.
+ */
+function callLabel(tool: string, args: string, machine?: string): string {
+  const intention = callIntention(args)
+  const where = machine ? ` @${esc(machine)}` : ''
+  return intention
+    ? `⚙ <span class="intention">${esc(intention)}</span> <span class="tool-name"><code>${esc(tool)}</code>${where}</span>`
+    : `⚙ ${esc(tool)} <code>${esc(callSummary(tool, args))}</code>${where}`
+}
+
 function callHtml(c: ChatCall): string {
   const state = c.output === undefined ? '' : c.isError ? ' <span class="err">✗</span>' : ' ✓'
   return (
-    `<details class="tool" data-id="${esc(c.id)}"><summary>⚙ ${esc(c.tool)} <code>${esc(callSummary(c.tool, c.arguments))}</code>` +
-    `${c.machine ? ` @${esc(c.machine)}` : ''}<span class="state">${state}</span></summary>` +
-    `<pre class="args">${esc(c.arguments)}</pre><pre class="out">${c.output === undefined ? '' : esc(clip(c.output))}</pre></details>`
+    `<details class="tool" data-id="${esc(c.id)}"><summary>${callLabel(c.tool, c.arguments, c.machine)}<span class="state">${state}</span></summary>` +
+    `<pre class="args">${esc(callDetail(c.tool, c.arguments))}</pre><pre class="out">${c.output === undefined ? '' : esc(clip(c.output))}</pre></details>`
   )
 }
 
 /** The box asking the owner about one call. chat.js renders the same markup for new ones. */
 function approvalHtml(run: string, a: { id: string; tool: string; arguments: string; machine?: string }): string {
+  const intention = callIntention(a.arguments)
   return (
-    `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}"><b>Run ${esc(a.tool)}${a.machine ? ` on ${esc(a.machine)}` : ''}?</b>` +
+    `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}">` +
+    (intention ? `<p class="intention">${esc(intention)}</p>` : '') +
+    `<b>Run ${esc(a.tool)}${a.machine ? ` on ${esc(a.machine)}` : ''}?</b>` +
     `<pre>${esc(callDetail(a.tool, a.arguments))}</pre>` +
     `<div class="buttons"><button type="button" data-approve="yes">Approve</button><button type="button" data-approve="no">Deny</button></div></div>`
   )
@@ -730,26 +770,59 @@ export const CHAT_JS = String.raw`(() => {
     return j
   }
 
-  function summary(tool, args) {
-    let shown = args
+  // The same labels as callIntention, callSummary and callDetail in web.ts.
+  const parse = (args) => {
     try {
       const a = JSON.parse(args)
+      return a && typeof a === 'object' && !Array.isArray(a) ? a : null
+    } catch {
+      return null
+    }
+  }
+  function intention(args) {
+    const v = parse(args)?.call_intention
+    const t = typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : ''
+    return t.length > 160 ? t.slice(0, 159) + '…' : t
+  }
+  function summary(tool, args) {
+    let shown = args
+    const a = parse(args)
+    if (a) {
+      const { call_intention, ...rest } = a
       if (tool === 'bash' && typeof a.command === 'string') shown = a.command
       else if (typeof a.path === 'string') shown = a.path
       else if (typeof a.label === 'string') shown = a.label
-    } catch {}
+      else shown = JSON.stringify(rest)
+    }
     shown = shown.replace(/\s+/g, ' ').trim()
     return shown.length > 120 ? shown.slice(0, 119) + '…' : shown
+  }
+  function detail(tool, args) {
+    const a = parse(args)
+    if (!a) return args
+    if (tool === 'bash' && typeof a.command === 'string') return a.command
+    const { call_intention, ...rest } = a
+    return JSON.stringify(rest, null, 2)
   }
 
   function callNode(e) {
     const d = el('details', 'tool')
     d.dataset.id = e.id
-    const s = el('summary', null, '⚙ ' + e.tool + ' ')
-    s.appendChild(el('code', null, summary(e.tool, e.arguments)))
-    if (e.machine) s.appendChild(document.createTextNode(' @' + e.machine))
+    const s = el('summary', null, '⚙ ')
+    const said = intention(e.arguments)
+    if (said) {
+      s.appendChild(el('span', 'intention', said))
+      s.appendChild(document.createTextNode(' '))
+      const name = s.appendChild(el('span', 'tool-name'))
+      name.appendChild(el('code', null, e.tool))
+      if (e.machine) name.appendChild(document.createTextNode(' @' + e.machine))
+    } else {
+      s.appendChild(document.createTextNode(e.tool + ' '))
+      s.appendChild(el('code', null, summary(e.tool, e.arguments)))
+      if (e.machine) s.appendChild(document.createTextNode(' @' + e.machine))
+    }
     s.appendChild(el('span', 'state'))
-    d.append(s, el('pre', 'args', e.arguments), el('pre', 'out'))
+    d.append(s, el('pre', 'args', detail(e.tool, e.arguments)), el('pre', 'out'))
     return d
   }
 
@@ -757,13 +830,10 @@ export const CHAT_JS = String.raw`(() => {
     const box = el('div', 'approval')
     box.dataset.id = e.id
     box.dataset.run = run
+    const said = intention(e.arguments)
+    if (said) box.appendChild(el('p', 'intention', said))
     box.appendChild(el('b', null, 'Run ' + e.tool + (e.machine ? ' on ' + e.machine : '') + '?'))
-    let detail = e.arguments
-    try {
-      const a = JSON.parse(e.arguments)
-      detail = e.tool === 'bash' && typeof a.command === 'string' ? a.command : JSON.stringify(a, null, 2)
-    } catch {}
-    box.appendChild(el('pre', null, detail))
+    box.appendChild(el('pre', null, detail(e.tool, e.arguments)))
     const buttons = el('div', 'buttons')
     const yes = el('button', null, 'Approve')
     yes.type = 'button'
@@ -912,6 +982,7 @@ export const CHAT_JS = String.raw`(() => {
   const grow = () => {
     input.style.height = ''
     input.style.height = Math.min(input.scrollHeight + 4, 224) + 'px'
+    input.style.overflowY = input.scrollHeight + 4 > 224 ? 'auto' : 'hidden'
   }
   input.addEventListener('input', grow)
 

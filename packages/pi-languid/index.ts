@@ -29,7 +29,7 @@ import { keyHint, keyText, rawKeyHint, truncateToVisualLines, type ExtensionAPI,
 import { allowAlways, isAllowed, listRules, revoke } from '../../src/approvals.ts'
 import { LanguidClient, type RecordedCall, type ThreadInfo } from '../../src/client.ts'
 import { loadState } from '../../src/state.ts'
-import { PI_TOOLS, TOOL_SPECS, type PiToolName } from '../../src/tools.ts'
+import { callIntention, PI_TOOLS, TOOL_SPECS, withoutIntention, type PiToolName } from '../../src/tools.ts'
 
 const THREAD_ENTRY = 'languid-thread'
 const LANGUID_TOOLS = TOOL_SPECS.map((s) => s.name)
@@ -75,7 +75,7 @@ export default function languid(pi: ExtensionAPI) {
       async execute(toolCallId, params, signal, onUpdate, ctx) {
         if (!client) {
           if (!builtin) throw new Error('not attached to a languid agent (start pi with --languid <agent>)')
-          const { machine: _m, ...args } = params as any
+          const { machine: _m, ...args } = withoutIntention(params) as any
           const local: any = PI_TOOLS[spec.name as PiToolName].create(ctx.cwd)
           return local.execute(toolCallId, args, signal, onUpdate, ctx)
         }
@@ -303,13 +303,15 @@ export default function languid(pi: ExtensionAPI) {
     if (!ctx.hasUI) return { block: true, reason: 'needs approval; rerun with --languid-yes, or allow it in an interactive session' }
     const input = event.input as any
     const what = String(tool === 'bash' ? input.command : input.path)
+    // The intention is the agent's own words: shown as the question's heading, never instead of the command.
+    const intention = callIntention(input)
     const turn = asking.then(async () => {
       if (allowed()) return true // an earlier answer covered this call
       const ONCE = 'Yes'
       const SESSION = `Yes, and allow ${tool} on ${machine} for this session`
       const ALWAYS = `Yes, and always allow ${tool} on ${machine}`
       const NO = 'No'
-      const picked = await ctx.ui.select(`Allow ${tool} on ${machine}?\n${what}`, [ONCE, SESSION, ALWAYS, NO])
+      const picked = await ctx.ui.select(`${intention ? `${intention}\n` : ''}Allow ${tool} on ${machine}?\n${what}`, [ONCE, SESSION, ALWAYS, NO])
       if (picked === SESSION) sessionAllowed.add(pairKey(machine, tool))
       if (picked === ALWAYS && agent) {
         try {

@@ -20,6 +20,7 @@ import { createService, localClientUrl } from './server.ts'
 import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient } from './client.ts'
 import { getAgent, home, loadState, saveState } from './state.ts'
+import { callIntention, callSummary } from './web.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const RUNNER_UNIT = 'languid-runner.service'
@@ -397,7 +398,11 @@ async function main() {
           cwd,
           onEvent: (e) => {
             if (e.type === 'text') console.log(e.text)
-            else if (e.type === 'tool_call') console.error(c.dim(`  ⚙ ${e.tool} ${oneLine(e.arguments, 120)}${e.machine ? ` @${e.machine}` : ''}`))
+            else if (e.type === 'tool_call') {
+              const label = callIntention(e.arguments)
+              const what = label ? `${label} (${e.tool})` : `${e.tool} ${callSummary(e.tool, e.arguments)}`
+              console.error(c.dim(`  ⚙ ${what}${e.machine ? ` @${e.machine}` : ''}`))
+            }
             else if (e.type === 'tool_result') console.error(e.isError ? c.red(`    ✗ ${oneLine(e.output, 120)}`) : c.dim(`    ✓ ${oneLine(e.output, 120)}`))
           },
         })

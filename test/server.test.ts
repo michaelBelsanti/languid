@@ -99,11 +99,12 @@ test('service records turns, compiles context, and runs tools', { skip: !up && '
     thread,
     assistant([
       { type: 'text', text: 'Looking.' },
-      { type: 'toolCall', id: 'c1', name: 'ls', arguments: { path: dir } },
-      { type: 'toolCall', id: 'c2', name: 'bash', arguments: { command: `touch ${marker}` } },
-      { type: 'toolCall', id: 'c3', name: 'block_append', arguments: { label: 'notes', text: 'first' } },
-      { type: 'toolCall', id: 'c4', name: 'block_append', arguments: { label: 'notes', text: 'second' } },
-      { type: 'toolCall', id: 'c5', name: 'xrpc', arguments: { code: xrpcCode } },
+      { type: 'toolCall', id: 'c1', name: 'ls', arguments: { call_intention: 'Test the tool', path: dir } },
+      { type: 'toolCall', id: 'c2', name: 'bash', arguments: { call_intention: 'Test the tool', command: `touch ${marker}` } },
+      { type: 'toolCall', id: 'c3', name: 'block_append', arguments: { call_intention: 'Test the tool', label: 'notes', text: 'first' } },
+      { type: 'toolCall', id: 'c4', name: 'block_append', arguments: { call_intention: 'Test the tool', label: 'notes', text: 'second' } },
+      { type: 'toolCall', id: 'c5', name: 'xrpc', arguments: { call_intention: 'Test the tool', code: xrpcCode } },
+      { type: 'toolCall', id: 'c6', name: 'bash', arguments: { command: `touch ${marker}` } },
     ]),
   )
   const byId = Object.fromEntries((rec.calls ?? []).map((c) => [c.callId, c]))
@@ -112,6 +113,9 @@ test('service records turns, compiles context, and runs tools', { skip: !up && '
   assert.equal(byId.c2.needsApproval, true)
   assert.equal(byId.c3.machine, undefined)
   assert.equal(byId.c5.needsApproval, false)
+  // A call without a call_intention comes back blocked, so a client doesn't ask the owner about it.
+  assert.match(byId.c6.blocked ?? '', /bash requires call_intention/)
+  assert.equal(byId.c1.blocked, undefined)
 
   // Threads are listed most recently active first, with the first user message as a preview.
   const listed = await client.listThreads()
@@ -119,16 +123,21 @@ test('service records turns, compiles context, and runs tools', { skip: !up && '
   assert.deepEqual(listed.map((t) => t.updatedAt), listed.map((t) => t.updatedAt).sort().reverse())
 
   // Unapproved writes are refused by the service, whatever the client does.
-  const denied = await client.executeTool('c2', 'bash', { command: `touch ${marker}` })
+  const denied = await client.executeTool('c2', 'bash', { call_intention: 'Test the tool', command: `touch ${marker}` })
   assert.equal(denied.isError, true)
+  assert.equal(fs.existsSync(marker), false)
+  // And one without an intention is refused even when approved.
+  const unlabeled = await client.executeTool('c6', 'bash', { command: `touch ${marker}` }, true)
+  assert.equal(unlabeled.isError, true)
+  assert.match(unlabeled.output, /requires call_intention/)
   assert.equal(fs.existsSync(marker), false)
 
   // Concurrent block edits are serialized, including one from an xrpc script: no append is lost.
   const [ls, a, b, x] = await Promise.all([
-    client.executeTool('c1', 'ls', { path: dir }),
-    client.executeTool('c3', 'block_append', { label: 'notes', text: 'first' }),
-    client.executeTool('c4', 'block_append', { label: 'notes', text: 'second' }),
-    client.executeTool('c5', 'xrpc', { code: xrpcCode }),
+    client.executeTool('c1', 'ls', { call_intention: 'Test the tool', path: dir }),
+    client.executeTool('c3', 'block_append', { call_intention: 'Test the tool', label: 'notes', text: 'first' }),
+    client.executeTool('c4', 'block_append', { call_intention: 'Test the tool', label: 'notes', text: 'second' }),
+    client.executeTool('c5', 'xrpc', { call_intention: 'Test the tool', code: xrpcCode }),
   ])
   assert.equal(ls.isError, false)
   assert.match(ls.output, /one\.txt/)
@@ -137,9 +146,9 @@ test('service records turns, compiles context, and runs tools', { skip: !up && '
   assert.deepEqual(notes.split('\n').sort(), ['first', 'second', 'third'])
 
   // A call that was never recorded is refused.
-  await assert.rejects(client.executeTool('nope', 'ls', { path: dir }), /was not recorded/)
+  await assert.rejects(client.executeTool('nope', 'ls', { call_intention: 'Test the tool', path: dir }), /was not recorded/)
 
-  for (const [id, r] of [['c1', ls], ['c2', denied], ['c3', a], ['c4', b], ['c5', x]] as const) {
+  for (const [id, r] of [['c1', ls], ['c2', denied], ['c3', a], ['c4', b], ['c5', x], ['c6', unlabeled]] as const) {
     await client.recordMessage(thread, {
       role: 'toolResult', toolCallId: id, toolName: byId[id].tool, content: [{ type: 'text', text: r.output }], isError: r.isError, timestamp: Date.now(),
     })
@@ -148,12 +157,12 @@ test('service records turns, compiles context, and runs tools', { skip: !up && '
 
   // The compiled context: system message with blocks and tools, then the thread from records.
   const ctx = await client.getContext(thread)
-  assert.deepEqual(ctx.map((m) => m.role), ['system', 'user', 'assistant', 'toolResult', 'toolResult', 'toolResult', 'toolResult', 'toolResult', 'assistant'])
+  assert.deepEqual(ctx.map((m) => m.role), ['system', 'user', 'assistant', 'toolResult', 'toolResult', 'toolResult', 'toolResult', 'toolResult', 'toolResult', 'assistant'])
   const system = ctx[0] as any
   assert.match(String(system.content), /<machines>[\s\S]*box/)
   assert.equal(system.toolsAdded.length, 13)
   const toolCallIds = (ctx[2] as AssistantMessage).content.filter((x) => x.type === 'toolCall').map((x: any) => x.id)
-  assert.deepEqual(toolCallIds, ['c1', 'c2', 'c3', 'c4', 'c5'])
+  assert.deepEqual(toolCallIds, ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'])
   // The service recorded which methods the script called, not the client.
   const { SpaceRepo } = await import('../src/atproto/space.ts')
   const { NSID } = await import('../src/records.ts')
@@ -170,19 +179,19 @@ test('service records turns, compiles context, and runs tools', { skip: !up && '
   const pinned = await client.recordMessage(
     thread,
     assistant([
-      { type: 'toolCall', id: 'k1', name: 'ls', arguments: {} },
-      { type: 'toolCall', id: 'k2', name: 'read', arguments: { path: 'one.txt' } },
-      { type: 'toolCall', id: 'k3', name: 'edit', arguments: { path: 'two.txt', edits: [{ oldText: 'old', newText: 'new' }] } },
+      { type: 'toolCall', id: 'k1', name: 'ls', arguments: { call_intention: 'Test the tool' } },
+      { type: 'toolCall', id: 'k2', name: 'read', arguments: { call_intention: 'Test the tool', path: 'one.txt' } },
+      { type: 'toolCall', id: 'k3', name: 'edit', arguments: { call_intention: 'Test the tool', path: 'two.txt', edits: [{ oldText: 'old', newText: 'new' }] } },
     ]),
     { computer: 'box', cwd: dir },
   )
   assert.equal(pinned.calls![0].machine, 'box')
-  const [here, one] = await Promise.all([client.executeTool('k1', 'ls', {}), client.executeTool('k2', 'read', { path: 'one.txt' })])
+  const [here, one] = await Promise.all([client.executeTool('k1', 'ls', { call_intention: 'Test the tool' }), client.executeTool('k2', 'read', { call_intention: 'Test the tool', path: 'one.txt' })])
   assert.match(here.output, /one\.txt/)
   assert.equal(one.isError, false, one.output)
   // pi's own result details (here the edit's diff) come back for pi's renderers.
   fs.writeFileSync(path.join(dir, 'two.txt'), 'old\n')
-  const edited = await client.executeTool('k3', 'edit', { path: 'two.txt', edits: [{ oldText: 'old', newText: 'new' }] }, true)
+  const edited = await client.executeTool('k3', 'edit', { call_intention: 'Test the tool', path: 'two.txt', edits: [{ oldText: 'old', newText: 'new' }] }, true)
   assert.equal(edited.isError, false, edited.output)
   assert.equal(fs.readFileSync(path.join(dir, 'two.txt'), 'utf8'), 'new\n')
   assert.match(String((edited.details as any)?.diff), /new/)
@@ -196,7 +205,7 @@ test('service records turns, compiles context, and runs tools', { skip: !up && '
   await client.setModel(faux.provider.id, faux.getModel().id)
   const marker2 = path.join(dir, 'made-by-run')
   faux.setResponses([
-    fauxAssistantMessage([fauxText('Checking.'), fauxToolCall('ls', { path: dir }), fauxToolCall('bash', { command: `touch ${marker2}` })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxText('Checking.'), fauxToolCall('ls', { call_intention: 'Test the tool', path: dir }), fauxToolCall('bash', { call_intention: 'Test the tool', command: `touch ${marker2}` })], { stopReason: 'toolUse' }),
     fauxAssistantMessage([fauxText('There is one file.')]),
   ])
   const started = await client.run('what is in the dir?', { continue: true })

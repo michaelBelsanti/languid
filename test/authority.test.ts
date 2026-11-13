@@ -85,7 +85,7 @@ test('agents get spaces under their owner\'s own DID; old-layout agents migrate'
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   fs.writeFileSync(path.join(dir, 'hello.txt'), 'hi')
   faux.setResponses([
-    fauxAssistantMessage([fauxText('Looking.'), fauxToolCall('ls', { path: dir })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxText('Looking.'), fauxToolCall('ls', { call_intention: 'Test the tool', path: dir })], { stopReason: 'toolUse' }),
     fauxAssistantMessage([fauxText('One file.')]),
   ])
   const models = createModels()

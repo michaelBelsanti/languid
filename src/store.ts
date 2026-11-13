@@ -48,7 +48,7 @@ import type { AgentEntry, State } from './state.ts'
 import { renderXrpcContext, runScript } from './codemode.ts'
 import { SPACE_COLLECTIONS } from './methods.ts'
 import { DEFAULT_POLICY, parsePolicy, type Policy } from './policy.ts'
-import { BLOCK_READ_HINT, LEGACY_BLOCK_READ_HINT, piTools, specByName, takesLock } from './tools.ts'
+import { BLOCK_READ_HINT, intentionProblem, LEGACY_BLOCK_READ_HINT, piTools, specByName, takesLock, withoutIntention } from './tools.ts'
 
 export interface StoreHooks {
   onTextDelta?: (delta: string) => void
@@ -343,6 +343,9 @@ export class AgentStore {
   async executeTool(name: string, toolCallId: string, params: any, signal?: AbortSignal): Promise<ToolOutcome> {
     const spec = specByName.get(name)
     if (!spec) throw new Error(`unknown tool ${name}`)
+    const missing = intentionProblem(name, params)
+    if (missing) return { text: missing, isError: true }
+    params = withoutIntention(params)
     if (name === 'xrpc') {
       const r = await runScript(this, params?.code, signal, this.turnRecords(toolCallId))
       if (r.calls.length) this.nestedCalls.set(toolCallId, r.calls)
@@ -460,15 +463,29 @@ export class AgentStore {
       .slice(0, 16)
   }
 
-  /** Checks before a tool runs: placement, then owner approval. Returns a reason to block, if any. */
+  /** Checks before a tool runs: its intention and placement, then owner approval. Returns a reason to block, if any. */
   async checkToolCall(toolCallId: string, toolName: string): Promise<string | undefined> {
-    const blocked = this.placementProblem(toolCallId, toolName)
+    const blocked = this.callProblem(toolCallId, toolName)
     if (blocked) return blocked
     const rec = this.callsById.get(toolCallId)
     if (rec && needsApproval(toolName) && this.hooks.approve && !(await this.hooks.approve(rec.value))) {
       return 'the owner denied this tool call'
     }
     return undefined
+  }
+
+  /** Why a recorded call can't run, if it can't: it states no intention, or (machine tools) can't be placed. */
+  callProblem(toolCallId: string, toolName: string): string | undefined {
+    const rec = this.callsById.get(toolCallId)
+    if (rec) {
+      let args: unknown
+      try {
+        args = JSON.parse(rec.value.argumentsJson)
+      } catch {}
+      const missing = intentionProblem(toolName, args)
+      if (missing) return missing
+    }
+    return this.placementProblem(toolCallId, toolName)
   }
 
   /** Why a machine tool call can't be placed, if it can't. */
