@@ -139,12 +139,25 @@ const STYLE = [
   '.approval .answer{color:var(--muted)}',
   // Its background spans the body's side padding too, so text scrolling under it doesn't show at the edges.
   'form.composer{position:sticky;bottom:0;background:var(--bg);margin:0 -1rem;padding:.75rem 1rem .5rem}',
-  'form.composer .input{display:flex;align-items:flex-end;gap:.5rem}',
-  'form.composer textarea{font:inherit;flex:1;min-width:0;height:calc(1.6em + 1.1rem + 4px);max-height:14rem;overflow-y:hidden;resize:none;padding:.55rem .75rem;border:2px solid var(--fg);border-radius:12px;background:var(--bg);color:var(--fg)}',
-  'form.composer .row{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .5rem;min-height:1.6rem;margin-top:.35rem;font-size:.8rem;color:var(--muted)}',
-  'form.composer select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:.05rem .3rem;max-width:12rem}',
+  // One box holds the text, the pickers and the send button. Its border brightens while you're in it.
+  'form.composer .box{border:1px solid color-mix(in srgb,var(--fg) 20%,transparent);border-radius:18px;background:var(--box);padding:.7rem .6rem .45rem 1rem;cursor:text;transition:border-color .15s}',
+  'form.composer .box:focus-within{border-color:color-mix(in srgb,var(--fg) 55%,transparent)}',
+  'form.composer textarea{display:block;width:100%;font:inherit;line-height:1.6;height:1.6em;max-height:14rem;overflow-y:hidden;resize:none;padding:0 .4rem 0 0;border:0;outline:0;background:transparent;color:var(--fg)}',
+  'form.composer textarea::placeholder{color:var(--muted)}',
+  'form.composer .bar{display:flex;flex-wrap:wrap;align-items:center;gap:.15rem;margin:.4rem 0 0 -.5rem}',
+  // The pickers are real selects, dressed as quiet chips; field-sizing fits each to its choice where supported.
+  'form.composer .chip{display:inline-flex;align-items:center;gap:.3rem;min-width:0;padding:.2rem .5rem;border-radius:8px;font-size:.85rem;color:var(--muted);cursor:pointer}',
+  'form.composer .chip:hover,form.composer .chip:focus-within{background:color-mix(in srgb,var(--fg) 8%,transparent);color:var(--fg)}',
+  'form.composer .chip svg{width:14px;height:14px;flex:none}',
+  'form.composer select{appearance:none;-webkit-appearance:none;font:inherit;color:inherit;background:transparent;border:0;outline:0;padding:0;margin:0;cursor:pointer;min-width:0;max-width:15rem;field-sizing:content}',
+  'form.composer option,form.composer optgroup{color:var(--fg);background:var(--bg)}',
+  // Send, and in its place during a run, stop. The one round button on the site.
+  'form.composer .send{margin-left:auto;flex:none;width:2.1rem;height:2.1rem;padding:0;border:0;border-radius:50%;background:var(--fg);color:var(--bg);display:inline-flex;align-items:center;justify-content:center}',
+  'form.composer .send:hover{background:var(--green);color:#000}',
+  'form.composer .send:disabled{opacity:1;background:color-mix(in srgb,var(--fg) 14%,transparent);color:var(--muted)}',
+  'form.composer .send svg{width:18px;height:18px}',
+  'form.composer .row{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .75rem;min-height:1.5rem;margin:.3rem .25rem 0;font-size:.8rem;color:var(--muted)}',
   'form.composer .row .status{margin-left:auto}',
-  'form.composer #stop{font-size:.8rem;padding:.1rem .6rem;border-radius:8px}',
   '[hidden]{display:none!important}',
 ].join('')
 
@@ -527,6 +540,15 @@ function itemHtml(item: ChatItem): string {
   )
 }
 
+/** Small stroked icons for the composer, drawn in the text color. */
+const icon = (body: string) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
+const ICON_SEND = icon('<path d="M12 19V5M5 12l7-7 7 7"/>')
+const ICON_STOP = icon('<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>')
+const ICON_MODEL = icon('<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>')
+const ICON_MACHINE = icon('<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>')
+const ICON_CHEVRON = icon('<path d="M7 10l5 5 5-5"/>')
+
 /** The chat page: an agent's threads, the one being shown, and a box to talk in. */
 export function chatPage(v: ChatView): Page {
   const base = `/agents/${encodeURIComponent(v.agent)}`
@@ -554,8 +576,8 @@ export function chatPage(v: ChatView): Page {
   const usd = (n: number) => `$${Number(n.toFixed(2))}`
   const providers = [...new Set(options.map((m) => m.provider))]
   const modelPicker =
-    `<label class="model">Model <select id="model" name="model" data-current="${esc(current)}" ` +
-    `title="Saved to the agent: pi and languid run use it too. Prices are US dollars per million input/output tokens.">` +
+    `<label class="chip model" title="The agent's model, saved for pi and languid run too. Prices are US dollars per million input/output tokens.">` +
+    `${ICON_MODEL}<select id="model" name="model" aria-label="Model" data-current="${esc(current)}">` +
     providers
       .map(
         (p) =>
@@ -571,12 +593,12 @@ export function chatPage(v: ChatView): Page {
           `</optgroup>`,
       )
       .join('') +
-    `</select></label>`
+    `</select>${ICON_CHEVRON}</label>`
   // Where machine tools run: "any" lets the service place each call; chat.js remembers the choice per agent.
   const picker = v.machines.length
-    ? `<label class="computer">Works on <select id="computer" name="computer"><option value="">Any machine</option>` +
+    ? `<label class="chip computer" title="Where its machine tools run">${ICON_MACHINE}<select id="computer" name="computer" aria-label="Works on"><option value="">Any machine</option>` +
       v.machines.map((m) => `<option value="${esc(m.name)}">${esc(m.name)}${m.online ? '' : ' (offline)'}</option>`).join('') +
-      `</select></label>`
+      `</select>${ICON_CHEVRON}</label>`
     : ''
   return page(
     200,
@@ -588,10 +610,11 @@ export function chatPage(v: ChatView): Page {
       `<div id="chat" data-agent="${esc(v.agent)}" data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
       `><div id="log">${log}</div>` +
-      `<form class="composer" id="composer"><div class="input"><textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(v.agent)}" required></textarea>` +
-      `<button type="submit">Send</button></div>` +
-      `<div class="row">${modelPicker}${picker}<span class="hint">Asks before bash, edit and write · Shift+Enter for a new line</span>` +
-      `<button type="button" id="stop" hidden>Stop</button><span class="status" id="status" role="status"></span></div></form></div>` +
+      `<form class="composer" id="composer"><div class="box" id="box"><textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(v.agent)}" required></textarea>` +
+      `<div class="bar">${modelPicker}${picker}` +
+      `<button type="submit" class="send" aria-label="Send" title="Send (Enter). Shift+Enter starts a new line.">${ICON_SEND}</button>` +
+      `<button type="button" id="stop" class="send" aria-label="Stop" title="Stop the run" hidden>${ICON_STOP}</button></div></div>` +
+      `<div class="row"><span class="hint">Asks before bash, edit and write</span><span class="status" id="status" role="status"></span></div></form></div>` +
       `<noscript><p class="error">The chat needs JavaScript. <code>languid chat ${esc(v.agent)}</code> works from a terminal.</p></noscript>` +
       `<script src="${CHAT_JS_HREF}" defer></script>`,
     { path: base, script: true, wide: true, footer: false },
@@ -825,8 +848,12 @@ export const CHAT_JS = String.raw`(() => {
     })
   }
 
+  // Send is dim until there's something to send; during a run, stop takes its place.
+  const canSend = () => {
+    sendButton.disabled = !input.value.trim()
+  }
   const setBusy = (busy, text) => {
-    sendButton.disabled = busy
+    sendButton.hidden = busy
     if (picker) picker.disabled = busy
     if (modelPicker) modelPicker.disabled = busy
     stopButton.hidden = !busy
@@ -1030,6 +1057,7 @@ export const CHAT_JS = String.raw`(() => {
       const r = await api('/send', body)
       input.value = ''
       grow()
+      canSend()
       const msg = el('div', 'msg user')
       msg.appendChild(el('span', 'who', 'You'))
       msg.appendChild(document.createTextNode(text))
@@ -1059,10 +1087,18 @@ export const CHAT_JS = String.raw`(() => {
 
   const grow = () => {
     input.style.height = ''
-    input.style.height = Math.min(input.scrollHeight + 4, 224) + 'px'
-    input.style.overflowY = input.scrollHeight + 4 > 224 ? 'auto' : 'hidden'
+    input.style.height = Math.min(input.scrollHeight, 224) + 'px'
+    input.style.overflowY = input.scrollHeight > 224 ? 'auto' : 'hidden'
   }
-  input.addEventListener('input', grow)
+  input.addEventListener('input', () => {
+    grow()
+    canSend()
+  })
+  canSend()
+  // The whole box is the place to type: a click on its padding focuses the text.
+  document.getElementById('box').addEventListener('click', (ev) => {
+    if (!ev.target.closest('label, button, select')) input.focus()
+  })
 
   for (const m of log.querySelectorAll('.msg.assistant')) render(m, m.textContent)
 

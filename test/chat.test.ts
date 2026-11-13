@@ -144,7 +144,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.match(emptyHtml, /Machines: box</)
   assert.doesNotMatch(emptyHtml, /<footer>/, 'nothing below the composer')
   // A picker for the machine the agent works on: any (the service places each call), or one of its machines.
-  assert.match(emptyHtml, /<label class="computer">Works on <select id="computer" name="computer"><option value="">Any machine<\/option><option value="box">box<\/option><\/select><\/label>/)
+  assert.match(emptyHtml, /<select id="computer" name="computer" aria-label="Works on"><option value="">Any machine<\/option><option value="box">box<\/option><\/select>/)
   const src = emptyHtml.match(/<script src="(\/chat\.js\?v=[0-9a-f]{10})" defer><\/script>/)?.[1]
   assert.ok(src, 'the page loads its script by a versioned address')
   assert.doesNotMatch(emptyHtml.replace(/<script src="[^"]+" defer><\/script>/, ''), /<script/, 'no inline script')
@@ -164,7 +164,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   // The model picker: the service's models by provider, the agent's own selected, names escaped.
   assert.match(
     emptyHtml,
-    /<label class="model">Model <select id="model" name="model" data-current="faux\/faux-1" title="[^"]+"><optgroup label="faux"><option value="faux\/faux-1" selected>faux-1<\/option><option value="faux\/faux-2">Faux &#60;Two&#62; · \$1\/\$5<\/option><\/optgroup><\/select><\/label>/,
+    /<select id="model" name="model" aria-label="Model" data-current="faux\/faux-1"><optgroup label="faux"><option value="faux\/faux-1" selected>faux-1<\/option><option value="faux\/faux-2">Faux &#60;Two&#62; · \$1\/\$5<\/option><\/optgroup><\/select>/,
   )
   // Picking one saves it to the agent's config, for every client; only models the service can call.
   const unknownModel = await post('/model', { provider: 'faux', model: 'faux-9' })
