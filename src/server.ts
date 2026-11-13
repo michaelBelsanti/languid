@@ -995,8 +995,9 @@ export function createService(opts: ServeOptions) {
         own()
         const modelRetry = limit('model', caller.did)
         if (modelRetry) return tooMany(res, modelRetry)
-        const { text, thread } = await readJson(req, MAX_BODY.register * 4)
-        const started = await startRun(caller, { agent: name, prompt: text, thread: thread || undefined, via: 'web' }, 'ask')
+        const { text, thread, computer } = await readJson(req, MAX_BODY.register * 4)
+        // The machine picked in the page: machine tools run there unless the agent names another.
+        const started = await startRun(caller, { agent: name, prompt: text, thread: thread || undefined, computer: computer || undefined, via: 'web' }, 'ask')
         log(`chat: ${who.handle} -> ${name} (run ${started.run})`)
         return send(200, started)
       }

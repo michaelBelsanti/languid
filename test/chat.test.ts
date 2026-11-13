@@ -140,6 +140,8 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.match(emptyHtml, /Nothing here yet/)
   assert.match(emptyHtml, /Machines: box</)
   assert.doesNotMatch(emptyHtml, /<footer>/, 'nothing below the composer')
+  // A picker for the machine the agent works on: any (the service places each call), or one of its machines.
+  assert.match(emptyHtml, /<label class="computer">Works on <select id="computer" name="computer"><option value="">Any machine<\/option><option value="box">box<\/option><\/select><\/label>/)
   const src = emptyHtml.match(/<script src="(\/chat\.js\?v=[0-9a-f]{10})" defer><\/script>/)?.[1]
   assert.ok(src, 'the page loads its script by a versioned address')
   assert.doesNotMatch(emptyHtml.replace(/<script src="[^"]+" defer><\/script>/, ''), /<script/, 'no inline script')
@@ -156,14 +158,21 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   const form = await fetch(`${base}/send`, { method: 'POST', headers: { cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: 'text=hi' })
   assert.equal(form.status, 400)
   assert.equal((await post('/send', { text: '  ' })).status, 400)
+  const nowhere = await post('/send', { text: 'hi', computer: 'nowhere' })
+  assert.equal(nowhere.status, 400)
+  assert.match(((await nowhere.json()) as any).message, /no computer named "nowhere"/)
 
   // ---- a run that asks: approve one bash call ----
   const marker = path.join(dir, 'approved')
+  let firstRequest = ''
   faux.setResponses([
-    fauxAssistantMessage([fauxText('Making it.'), fauxToolCall('bash', { call_intention: 'Make <the> file', command: `touch ${marker}` })], { stopReason: 'toolUse' }),
+    (context) => {
+      firstRequest = JSON.stringify(context)
+      return fauxAssistantMessage([fauxText('Making it.'), fauxToolCall('bash', { call_intention: 'Make <the> file', command: `touch ${marker}` })], { stopReason: 'toolUse' })
+    },
     fauxAssistantMessage([fauxText('Done.')]),
   ])
-  const sent = await post('/send', { text: 'make <the> file' })
+  const sent = await post('/send', { text: 'make <the> file', computer: 'box' })
   assert.equal(sent.status, 200)
   const { run, thread } = (await sent.json()) as any
   assert.ok(run && thread)
@@ -173,6 +182,8 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   const ask = waiting.events.find((e: any) => e.type === 'approval')
   assert.equal(ask.tool, 'bash')
   assert.equal(ask.machine, 'box')
+  // The machine picked in the page is the run's computer: the agent is told it works there.
+  assert.match(firstRequest, /<computer>[^<]*working on box/)
   assert.equal(JSON.parse(ask.arguments).command, `touch ${marker}`)
   assert.equal(fs.existsSync(marker), false, 'nothing runs before the owner answers')
   // A reload while it waits shows the question, and picks the run up where the page is.

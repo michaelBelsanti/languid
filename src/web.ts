@@ -141,7 +141,8 @@ const STYLE = [
   'form.composer{position:sticky;bottom:0;background:var(--bg);margin:0 -1rem;padding:.75rem 1rem .5rem}',
   'form.composer .input{display:flex;align-items:flex-end;gap:.5rem}',
   'form.composer textarea{font:inherit;flex:1;min-width:0;height:calc(1.6em + 1.1rem + 4px);max-height:14rem;overflow-y:hidden;resize:none;padding:.55rem .75rem;border:2px solid var(--fg);border-radius:12px;background:var(--bg);color:var(--fg)}',
-  'form.composer .row{display:flex;align-items:center;gap:.5rem;min-height:1.6rem;margin-top:.35rem;font-size:.8rem;color:var(--muted)}',
+  'form.composer .row{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .5rem;min-height:1.6rem;margin-top:.35rem;font-size:.8rem;color:var(--muted)}',
+  'form.composer select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:.05rem .3rem;max-width:12rem}',
   'form.composer .row .status{margin-left:auto}',
   'form.composer #stop{font-size:.8rem;padding:.1rem .6rem;border-radius:8px}',
   '[hidden]{display:none!important}',
@@ -542,6 +543,12 @@ export function chatPage(v: ChatView): Page {
     (v.items.length ? v.items.map(itemHtml).join('') : `<p class="muted empty">Nothing here yet. Say something.</p>`) +
     (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, a)).join('') : '')
   const budget = v.budget ? ` · $${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent` : ''
+  // Where machine tools run: "any" lets the service place each call; chat.js remembers the choice per agent.
+  const picker = v.machines.length
+    ? `<label class="computer">Works on <select id="computer" name="computer"><option value="">Any machine</option>` +
+      v.machines.map((m) => `<option value="${esc(m.name)}">${esc(m.name)}${m.online ? '' : ' (offline)'}</option>`).join('') +
+      `</select></label>`
+    : ''
   return page(
     200,
     `${v.agent} · Languid`,
@@ -554,7 +561,7 @@ export function chatPage(v: ChatView): Page {
       `><div id="log">${log}</div>` +
       `<form class="composer" id="composer"><div class="input"><textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(v.agent)}" required></textarea>` +
       `<button type="submit">Send</button></div>` +
-      `<div class="row"><span class="hint">Asks before bash, edit and write · Shift+Enter for a new line</span>` +
+      `<div class="row">${picker}<span class="hint">Asks before bash, edit and write · Shift+Enter for a new line</span>` +
       `<button type="button" id="stop" hidden>Stop</button><span class="status" id="status" role="status"></span></div></form></div>` +
       `<noscript><p class="error">The chat needs JavaScript. <code>languid chat ${esc(v.agent)}</code> works from a terminal.</p></noscript>` +
       `<script src="${CHAT_JS_HREF}" defer></script>`,
@@ -754,8 +761,24 @@ export const CHAT_JS = String.raw`(() => {
     return node
   }
   const byId = (sel, id) => [...log.querySelectorAll(sel)].find((n) => n.dataset.id === id)
+  // The machine picker, if the agent has machines. Remembered per agent in this browser only.
+  const picker = document.getElementById('computer')
+  const pickKey = 'languid.computer.' + root.dataset.agent
+  if (picker) {
+    try {
+      const saved = localStorage.getItem(pickKey)
+      if (saved !== null && [...picker.options].some((o) => o.value === saved)) picker.value = saved
+    } catch {}
+    picker.addEventListener('change', () => {
+      try {
+        localStorage.setItem(pickKey, picker.value)
+      } catch {}
+    })
+  }
+
   const setBusy = (busy, text) => {
     sendButton.disabled = busy
+    if (picker) picker.disabled = busy
     stopButton.hidden = !busy
     status.textContent = text || ''
   }
@@ -949,7 +972,10 @@ export const CHAT_JS = String.raw`(() => {
     if (!text || run) return
     setBusy(true, 'Sending')
     try {
-      const r = await api('/send', thread ? { text, thread } : { text })
+      const body = { text }
+      if (thread) body.thread = thread
+      if (picker && picker.value) body.computer = picker.value
+      const r = await api('/send', body)
       input.value = ''
       grow()
       const msg = el('div', 'msg user')
