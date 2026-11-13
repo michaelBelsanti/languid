@@ -119,7 +119,7 @@ test('the service applies the limits', async (t) => {
       body: new URLSearchParams({ handle: 'alice.test' }),
     })
     assert.equal(web.status, 429)
-    assert.match(await web.text(), /role="alert">too many sign-in attempts from this address; try again in \d+s/)
+    assert.match(await web.text(), /role="alert">Too many sign-in attempts from this address; try again in \d+s/)
     for (let i = 0; i < 5; i++) assert.equal((await fetch(`${url}/oauth/client-metadata.json`)).status, 200)
   }
 

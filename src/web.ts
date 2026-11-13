@@ -44,6 +44,9 @@ const ART_404 = `____________/\\\\\\________/\\\\\\\\\\\\\\_______________/\\\\\
        ___________\\/\\\\\\_____\\///\\\\\\\\\\\\\\/_____________\\/\\\\\\____ 
         ___________\\///________\\///////_______________\\///_____`
 
+/** A message that may start lowercase (errors are written for the CLI), capitalized for a page. */
+export const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+
 export const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
 
 /** Inter (OFL, src/fonts/inter-license.txt): Fontsource's Latin subset, one variable-weight file. */
@@ -60,15 +63,15 @@ const STYLE = [
   '*{box-sizing:border-box}',
   `body{font:16px/1.6 ${SANS};color:var(--fg);background:var(--bg);max-width:36rem;margin:0 auto;padding:1.25rem 1rem 3rem}`,
   'header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.25rem 1rem}',
-  '.mark{display:inline-flex;align-items:center;gap:.6rem;color:var(--fg);text-decoration:none;text-transform:uppercase}',
+  '.mark{display:inline-flex;align-items:center;gap:.6rem;color:var(--fg);text-decoration:none}',
   '.mark:hover{color:var(--green)}',
   // Lifted to the caps' middle: centering in the flex row aligns it with the line box, whose middle
   // sits a little lower, to leave room for descenders. Measured for Inter at 16px.
   '.logo{width:1.81rem;height:1.2rem;flex:none;position:relative;top:-.05rem}',
-  '.path{color:var(--muted);text-transform:none}',
+  '.path{color:var(--muted)}',
   'hr{border:0;border-top:2px dashed var(--line);margin:.6rem 0 1.5rem}',
   'h1{font-size:1.15rem;line-height:1.5;margin:1.5rem 0 1rem}',
-  'h2{font-size:1rem;text-transform:uppercase;margin:2.25rem 0 .5rem}',
+  'h2{font-size:1.05rem;margin:2.25rem 0 .5rem}',
   'p{margin:.6rem 0}',
   'a{color:inherit}',
   'a:hover{color:var(--green)}',
@@ -79,7 +82,7 @@ const STYLE = [
   '.muted,.did{color:var(--muted)}',
   `.did{font-family:${MONO};font-size:.85rem;word-break:break-all}`,
   '.box{position:relative;border:2px solid var(--line);border-radius:12px;padding:1.4rem 1rem 1rem;margin:2.5rem 0 1.5rem}',
-  '.box-title{position:absolute;top:-.85rem;left:.75rem;background:var(--bg);padding:0 .5rem;text-transform:uppercase}',
+  '.box-title{position:absolute;top:-.85rem;left:.75rem;background:var(--bg);padding:0 .5rem;font-weight:600}',
   'form.signin{display:flex;gap:.5rem;flex-wrap:wrap}',
   'form.signup{display:grid;gap:.9rem}form.signup label{display:block}form.signup input{display:block;width:100%;margin-top:.3rem}form.signup .handle{display:flex;align-items:center;gap:.5rem;margin-top:.3rem}form.signup .handle input{margin:0}form.signup button{justify-self:start}',
   'input{font:inherit;flex:1 1 14rem;min-width:0;padding:.5rem .75rem;border:2px solid var(--fg);border-radius:12px;background:var(--bg);color:var(--fg)}',
@@ -155,9 +158,9 @@ function headers(formAction = "'self'", script = false): Record<string, string> 
   }
 }
 
-const DESCRIPTION = "agents on atproto. fast when you need it, slow when you don't. slow is what makes scale work."
+const DESCRIPTION = "Agents on atproto. Fast when you need it, slow when you don't. Slow is what makes scale work."
 
-const NAV = `<a href="/docs">docs</a>`
+const NAV = `<a href="/docs">Docs</a>`
 
 export function page(
   status: number,
@@ -171,18 +174,18 @@ export function page(
     body:
       `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
       `<title>${esc(title)}</title><meta name="description" content="${esc(DESCRIPTION)}">` +
-      `<meta property="og:title" content="languid.ai"><meta property="og:description" content="${esc(DESCRIPTION)}">` +
+      `<meta property="og:title" content="Languid"><meta property="og:description" content="${esc(DESCRIPTION)}">` +
       `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml">` +
       `<link rel="preload" href="${INTER_HREF}" as="font" type="font/woff2" crossorigin><style>${STYLE}</style>${opts.wide ? '<body class="wide">' : ''}` +
       `<header><a class="mark" href="/"><svg class="logo" ${SNAIL_ATTRS.replace('0 0 64 64', SNAIL_INK_VIEWBOX)} aria-hidden="true">${SNAIL}</svg>` +
       `<span><b>languid.ai</b><span class="path">${esc(opts.path ?? '/')}</span></span></a><nav>${opts.nav ?? NAV}</nav></header><hr>` +
-      `<main>${main}</main><footer>languid.ai · slow language since 2024</footer></html>`,
+      `<main>${main}</main><footer>languid.ai · Slow language since 2024</footer></html>`,
   }
 }
 
 /** A page with the title as its heading: the sign-in steps and errors. */
 export function simplePage(status: number, title: string, body: string, extra: Record<string, string | string[]> = {}): Page {
-  return page(status, 'languid.ai', `<h2># ${esc(title)}</h2>${body}`, { headers: extra })
+  return page(status, 'Languid', `<h2>${esc(title)}</h2>${body}`, { headers: extra })
 }
 
 /**
@@ -197,41 +200,41 @@ export function landingPage(
   let formAction: string | undefined
   if ('elsewhere' in signIn) {
     // Reached under another name (a tailnet address, say): sign-in only works on the service's origin.
-    form = `<p>sign in at <a href="${esc(signIn.elsewhere)}/">${esc(new URL(signIn.elsewhere).host)}</a>.</p>`
+    form = `<p>Sign in at <a href="${esc(signIn.elsewhere)}/">${esc(new URL(signIn.elsewhere).host)}</a>.</p>`
   } else if ('origin' in signIn) {
     // The form posts here, then the service redirects to the owner's PDS, which can be any HTTPS
     // origin (or http on a loopback dev stack).
     formAction = signIn.origin.startsWith('http:') ? "'self' https: http:" : "'self' https:"
     form =
-      (attempt.error ? `<p class="error" role="alert">${esc(attempt.error)}</p>` : '') +
+      (attempt.error ? `<p class="error" role="alert">${esc(sentence(attempt.error))}</p>` : '') +
       `<form class="signin" method="post" action="/oauth/web/start">` +
       `<input name="handle" aria-label="Your atproto handle" placeholder="you.languid.ai" value="${esc(attempt.handle ?? '')}" ` +
       `autocomplete="username" autocapitalize="none" spellcheck="false" required>` +
-      `<button>sign in</button></form>` +
-      `<p class="muted">you sign in at your own pds. languid learns who you are, and gets to create your agents' spaces and manage who's in them. nothing else in your account.</p>`
+      `<button>Sign in</button></form>` +
+      `<p class="muted">You sign in at your own PDS. Languid learns who you are, and gets to create your agents' spaces and manage who's in them. Nothing else in your account.</p>`
   } else {
-    form = `<p class="muted">sign-in isn't available on this service: ${esc(signIn.reason)}.</p>`
+    form = `<p class="muted">Sign-in isn't available on this service: ${esc(signIn.reason)}.</p>`
   }
   return page(
     attempt.status ?? 200,
-    'languid.ai',
-    `<h1>languid runs agents. fast when you need it, slow when you don't. slow is what makes scale work.</h1>` +
-      `<h2># why slow</h2>` +
-      `<p>your software factories, your code, your workflows: none of that shit needs to happen in the next 400 milliseconds. ` +
-      `it needs to happen. let it wait for cheap compute and you can run a thousand agents instead of one.</p>` +
-      `<ul><li>fast when a human is waiting</li><li>slow when nobody is</li><li>slow is how you run a fleet without going broke</li></ul>` +
-      `<p>you get cheap tokens, we don't have to work too hard. win win.</p>` +
-      `<h2># how</h2>` +
-      `<ul><li>every agent is its own atproto account</li>` +
-      `<li>its memory and history live in your space, not our database. like the snail, it carries its house.</li>` +
-      `<li>its tools run on your own machines</li>` +
-      `<li>anything that can read its records can move it forward: our service, your cron job, a friend's gpu</li></ul>` +
-      `<h2># status</h2>` +
-      `<ul><li>invite-only alpha. it's early, no bullshit.</li>` +
-      `<li>today everything runs fast. the slow lane (batch apis, overnight queues, spare compute) is what we're building next.</li>` +
-      `<li>open source, under the agpl${SOURCE_URL ? `: <a href="${esc(SOURCE_URL)}">the code</a>` : ''}.</li></ul>` +
-      `<section class="box" id="sign-in"><div class="box-title">sign in</div>${form}</section>`,
-    { formAction, nav: `${NAV} · <a href="#sign-in">sign in</a>` },
+    'Languid',
+    `<h1>Languid runs agents. Fast when you need it, slow when you don't. Slow is what makes scale work.</h1>` +
+      `<h2>Why slow</h2>` +
+      `<p>Your software factories, your code, your workflows: none of that shit needs to happen in the next 400 milliseconds. ` +
+      `It needs to happen. Let it wait for cheap compute and you can run a thousand agents instead of one.</p>` +
+      `<ul><li>Fast when a human is waiting</li><li>Slow when nobody is</li><li>Slow is how you run a fleet without going broke</li></ul>` +
+      `<p>You get cheap tokens, we don't have to work too hard. Win-win.</p>` +
+      `<h2>How</h2>` +
+      `<ul><li>Every agent is its own atproto account</li>` +
+      `<li>Its memory and history live in your space, not our database. Like the snail, it carries its house.</li>` +
+      `<li>Its tools run on your own machines</li>` +
+      `<li>Anything that can read its records can move it forward: our service, your cron job, a friend's GPU</li></ul>` +
+      `<h2>Status</h2>` +
+      `<ul><li>Invite-only alpha. It's early, no bullshit.</li>` +
+      `<li>Today everything runs fast. The slow lane (batch APIs, overnight queues, spare compute) is what we're building next.</li>` +
+      `<li>Open source, under the AGPL${SOURCE_URL ? `: <a href="${esc(SOURCE_URL)}">the code</a>` : ''}.</li></ul>` +
+      `<section class="box" id="sign-in"><div class="box-title">Sign in</div>${form}</section>`,
+    { formAction, nav: `${NAV} · <a href="#sign-in">Sign in</a>` },
   )
 }
 
@@ -239,21 +242,21 @@ export function landingPage(
 export function accountPage(who: { handle: string; did: string; agents: string[]; origin: string; budget?: { budgetUsd: number; spentUsd: number } }): Page {
   const agents = who.agents.length
     ? `<ul>${who.agents.map((a) => `<li><a href="/agents/${encodeURIComponent(a)}">${esc(a)}</a></li>`).join('')}</ul>`
-    : `<p class="muted">no agents yet.</p>`
+    : `<p class="muted">No agents yet.</p>`
   return page(
     200,
-    'languid.ai',
-    `<h2># signed in</h2>` +
-      `<p>you're signed in as <b>${esc(who.handle)}</b>.<br><span class="did">${esc(who.did)}</span></p>` +
-      `<h2># your agents</h2>${agents}` +
+    'Languid',
+    `<h2>Signed in</h2>` +
+      `<p>You're signed in as <b>${esc(who.handle)}</b>.<br><span class="did">${esc(who.did)}</span></p>` +
+      `<h2>Your agents</h2>${agents}` +
       (who.budget
-        ? `<h2># model budget</h2><p>$${who.budget.spentUsd.toFixed(2)} of $${who.budget.budgetUsd.toFixed(2)} spent. ` +
-          `when it's gone, your agents stop until whoever runs languid adds more.</p>`
+        ? `<h2>Model budget</h2><p>$${who.budget.spentUsd.toFixed(2)} of $${who.budget.budgetUsd.toFixed(2)} spent. ` +
+          `When it's gone, your agents stop until whoever runs Languid adds more.</p>`
         : '') +
-      `<h2># from a terminal</h2>` +
+      `<h2>From a terminal</h2>` +
       `<pre><code>languid login ${esc(who.handle)} --url ${esc(who.origin)}\nlanguid chat ${esc(who.agents[0] ?? '<agent>')}</code></pre>` +
-      `<p class="muted">new here? <a href="/docs">the four commands</a>.</p>` +
-      `<form method="post" action="/oauth/web/logout"><button>sign out</button></form>`,
+      `<p class="muted">New here? <a href="/docs">The four commands</a>.</p>` +
+      `<form method="post" action="/oauth/web/logout"><button>Sign out</button></form>`,
   )
 }
 
@@ -261,19 +264,19 @@ export function accountPage(who: { handle: string; did: string; agents: string[]
 export function signupPage(code: string, domain: string, attempt: { error?: string; handle?: string; status?: number } = {}): Page {
   return page(
     attempt.status ?? 200,
-    'languid.ai',
-    `<h2># you're invited</h2>` +
-      `<p>pick a handle and a password. you get an atproto account on languid's pds, and you sign in to languid with it.</p>` +
-      `<section class="box"><div class="box-title">sign up</div>` +
+    'Languid',
+    `<h2>You're invited</h2>` +
+      `<p>Pick a handle and a password. You get an atproto account on Languid's PDS, and you sign in to Languid with it.</p>` +
+      `<section class="box"><div class="box-title">Sign up</div>` +
       (attempt.error ? `<p class="error" role="alert">${esc(attempt.error)}</p>` : '') +
       `<form class="signup" method="post" action="/signup">` +
       `<input type="hidden" name="code" value="${esc(code)}">` +
-      `<label>handle<span class="handle"><input name="handle" aria-label="Handle" placeholder="you" value="${esc(attempt.handle ?? '')}" ` +
+      `<label>Handle<span class="handle"><input name="handle" aria-label="Handle" placeholder="you" value="${esc(attempt.handle ?? '')}" ` +
       `autocomplete="username" autocapitalize="none" spellcheck="false" pattern="[a-z0-9][a-z0-9-]{1,18}[a-z0-9]" required>` +
       `<span class="muted">${esc(domain)}</span></span></label>` +
-      `<label>password<input type="password" name="password" aria-label="Password" autocomplete="new-password" minlength="10" required></label>` +
-      `<button>make my account</button></form>` +
-      `<p class="muted">3 to 20 characters: a-z, 0-9, hyphens in the middle. the password is for your pds, which asks for it when you sign in. there's no email reset yet, so keep it somewhere.</p>` +
+      `<label>Password<input type="password" name="password" aria-label="Password" autocomplete="new-password" minlength="10" required></label>` +
+      `<button>Make my account</button></form>` +
+      `<p class="muted">3 to 20 characters: a–z, 0–9, and hyphens in the middle. The password is for your PDS, which asks for it when you sign in. There's no email reset yet, so keep it somewhere safe.</p>` +
       `</section>`,
     { path: '/signup' },
   )
@@ -283,14 +286,14 @@ export function signupPage(code: string, domain: string, attempt: { error?: stri
 export function signupDonePage(handle: string, origin: string): Page {
   return page(
     201,
-    'languid.ai',
-    `<h2># welcome</h2>` +
-      `<p>your account is <b>${esc(handle)}</b>. sign in with it now; your pds asks for the password you just picked.</p>` +
-      `<section class="box"><div class="box-title">sign in</div>` +
+    'Languid',
+    `<h2>Welcome</h2>` +
+      `<p>Your account is <b>${esc(handle)}</b>. Sign in with it now; your PDS asks for the password you just picked.</p>` +
+      `<section class="box"><div class="box-title">Sign in</div>` +
       `<form class="signin" method="post" action="/oauth/web/start">` +
       `<input name="handle" aria-label="Your atproto handle" value="${esc(handle)}" autocomplete="username" readonly>` +
-      `<button>sign in</button></form></section>` +
-      `<p>then set up a terminal: <a href="/docs">the four commands</a>.</p>`,
+      `<button>Sign in</button></form></section>` +
+      `<p>Then set up a terminal: <a href="/docs">the four commands</a>.</p>`,
     { formAction: origin.startsWith('http:') ? "'self' https: http:" : "'self' https:", path: '/signup' },
   )
 }
@@ -299,8 +302,8 @@ export function signupDonePage(handle: string, origin: string): Page {
 export function signupGonePage(): Page {
   return page(
     410,
-    'languid.ai',
-    `<h2># invite used up</h2><p>this invite link has been used, has expired, or was never real. ask whoever sent it for a new one.</p><p><a href="/">home</a></p>`,
+    'Languid',
+    `<h2>Invite used up</h2><p>This invite link has been used, has expired, or was never real. Ask whoever sent it for a new one.</p><p><a href="/">Home</a></p>`,
     { path: '/signup' },
   )
 }
@@ -321,27 +324,27 @@ export function docsPage(origin: string): Page {
   const pre = (s: string) => `<pre><code>${esc(s)}</code></pre>`
   return page(
     200,
-    'languid.ai docs',
-    `<h1>four commands, and you're talking to an agent.</h1>` +
-      `<p>you need an account: an invite link gets you one (<b>you.languid.ai</b>). you also need node 22.18 or newer.</p>` +
-      `<h2># 1. install</h2>` +
-      (INSTALL_COMMAND ? pre(INSTALL_COMMAND) + `<p class="muted">needs git, node 22.18+ and pnpm. a one-line install is coming.</p>` : `<p>the code is going up shortly; until then, ask whoever invited you for a copy.</p>`) +
-      `<h2># 2. sign in</h2>` +
+    'Languid docs',
+    `<h1>Four commands, and you're talking to an agent.</h1>` +
+      `<p>You need an account: an invite link gets you one (<b>you.languid.ai</b>). You also need Node 22.18 or newer.</p>` +
+      `<h2>1. Install</h2>` +
+      (INSTALL_COMMAND ? pre(INSTALL_COMMAND) + `<p class="muted">Needs git, Node 22.18+ and pnpm. A one-line install is coming.</p>` : `<p>The code is going up shortly; until then, ask whoever invited you for a copy.</p>`) +
+      `<h2>2. Sign in</h2>` +
       pre(`languid login you.languid.ai --url ${origin}`) +
-      `<p class="muted">opens your browser. approve only if the code there matches the one in your terminal.</p>` +
-      `<h2># 3. make an agent</h2>` +
+      `<p class="muted">Opens your browser. Approve only if the code there matches the one in your terminal.</p>` +
+      `<h2>3. Make an agent</h2>` +
       pre('languid agent create scout') +
-      `<p class="muted">any name. it gets its own account (scout.languid.ai), and its memory lives in a space on yours.</p>` +
-      `<h2># 4. talk to it</h2>` +
+      `<p class="muted">Any name. It gets its own account (scout.languid.ai), and its memory lives in a space on yours.</p>` +
+      `<h2>4. Talk to it</h2>` +
       pre('languid chat scout') +
-      `<p class="muted">works in the directory you run it from. after the first time, plain <code>languid</code> opens the last agent.</p>` +
-      `<h2 id="machines"># let it use this computer</h2>` +
+      `<p class="muted">Works in the directory you run it from. After the first time, plain <code>languid</code> opens the last agent.</p>` +
+      `<h2 id="machines">Let it use this computer</h2>` +
       pre('languid machine setup') +
-      `<p>lets your agents read files and run commands here. it asks before every <code>bash</code>, <code>edit</code> and <code>write</code>. ` +
-      `on linux it keeps running in the background (systemd); elsewhere, leave <code>languid machine run</code> going.</p>` +
-      `<h2># models</h2>` +
-      `<p>model calls go through languid, so you don't need api keys. an invite can come with a budget; <a href="/">your page</a> shows what's left. ` +
-      `<code>languid models</code> lists what's available, <code>/model</code> in a chat switches.</p>`,
+      `<p>Lets your agents read files and run commands here. It asks before every <code>bash</code>, <code>edit</code> and <code>write</code>. ` +
+      `On Linux it keeps running in the background (systemd); elsewhere, leave <code>languid machine run</code> going.</p>` +
+      `<h2>Models</h2>` +
+      `<p>Model calls go through Languid, so you don't need API keys. An invite can come with a budget; <a href="/">your page</a> shows what's left. ` +
+      `<code>languid models</code> lists what's available, and <code>/model</code> in a chat switches.</p>`,
     { path: '/docs' },
   )
 }
@@ -350,12 +353,12 @@ export function docsPage(origin: string): Page {
 export function notInvitedPage(who: { handle: string; did: string }, extra: Record<string, string | string[]> = {}): Page {
   return page(
     403,
-    'languid.ai',
-    `<h2># not invited</h2>` +
-      `<p>you signed in as <b>${esc(who.handle)}</b>, but this languid service is invite-only and that account isn't on its list. ` +
-      `nothing from this sign-in was kept.</p>` +
-      `<p>to ask for access, send this did to whoever runs the service:</p><pre><code>${esc(who.did)}</code></pre>` +
-      `<p><a href="/">back</a></p>`,
+    'Languid',
+    `<h2>Not invited</h2>` +
+      `<p>You signed in as <b>${esc(who.handle)}</b>, but this Languid service is invite-only and that account isn't on its list. ` +
+      `Nothing from this sign-in was kept.</p>` +
+      `<p>To ask for access, send this DID to whoever runs the service:</p><pre><code>${esc(who.did)}</code></pre>` +
+      `<p><a href="/">Back</a></p>`,
     { headers: extra },
   )
 }
@@ -364,9 +367,9 @@ export function notInvitedPage(who: { handle: string; did: string }, extra: Reco
 export function notFoundPage(path: string): Page {
   return page(
     404,
-    'languid.ai',
+    'Languid',
     `<section class="box"><div class="box-title">404</div><pre class="art" aria-label="404">${esc(ART_404)}</pre></section>` +
-      `<p class="center">nothing at ${esc(path)}. <a href="/">go home</a></p>`,
+      `<p class="center">Nothing at ${esc(path)}. <a href="/">Go home</a>.</p>`,
     { path },
   )
 }
@@ -447,14 +450,14 @@ function callHtml(c: ChatCall): string {
 /** The box asking the owner about one call. chat.js renders the same markup for new ones. */
 function approvalHtml(run: string, a: { id: string; tool: string; arguments: string; machine?: string }): string {
   return (
-    `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}"><b>run ${esc(a.tool)}${a.machine ? ` on ${esc(a.machine)}` : ''}?</b>` +
+    `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}"><b>Run ${esc(a.tool)}${a.machine ? ` on ${esc(a.machine)}` : ''}?</b>` +
     `<pre>${esc(callDetail(a.tool, a.arguments))}</pre>` +
-    `<div class="buttons"><button type="button" data-approve="yes">approve</button><button type="button" data-approve="no">deny</button></div></div>`
+    `<div class="buttons"><button type="button" data-approve="yes">Approve</button><button type="button" data-approve="no">Deny</button></div></div>`
   )
 }
 
 function itemHtml(item: ChatItem): string {
-  if (item.role === 'user') return `<div class="msg user"><span class="who">${esc(item.from ?? 'you')}</span>${esc(item.text)}</div>`
+  if (item.role === 'user') return `<div class="msg user"><span class="who">${esc(item.from ?? 'You')}</span>${esc(item.text)}</div>`
   return (
     (item.text ? `<div class="msg assistant">${esc(item.text)}</div>` : '') +
     (item.error ? `<p class="error">${esc(item.error)}</p>` : '') +
@@ -467,9 +470,9 @@ export function chatPage(v: ChatView): Page {
   const base = `/agents/${encodeURIComponent(v.agent)}`
   const machines = v.machines.length
     ? v.machines.map((m) => `${esc(m.name)}${m.online ? '' : ' (offline)'}`).join(', ')
-    : 'none yet: <a href="/docs#machines">languid machine setup</a> lets it use a computer'
+    : 'None yet: <a href="/docs#machines">languid machine setup</a> lets it use a computer'
   const threads =
-    `<ul class="threads"><li${v.thread ? '' : ' class="on"'}><a href="${base}?new">new thread</a></li>` +
+    `<ul class="threads"><li${v.thread ? '' : ' class="on"'}><a href="${base}?new">New thread</a></li>` +
     v.threads
       .slice(0, 12)
       .map((t) => `<li${t.rkey === v.thread ? ' class="on"' : ''}><a href="${base}?thread=${encodeURIComponent(t.rkey)}">${esc(t.preview || t.title)}</a></li>`)
@@ -477,24 +480,24 @@ export function chatPage(v: ChatView): Page {
     `</ul>`
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
-    (v.items.length ? v.items.map(itemHtml).join('') : `<p class="muted empty">nothing here yet. say something.</p>`) +
+    (v.items.length ? v.items.map(itemHtml).join('') : `<p class="muted empty">Nothing here yet. Say something.</p>`) +
     (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, a)).join('') : '')
   const budget = v.budget ? ` · $${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent` : ''
   return page(
     200,
-    `${v.agent} · languid.ai`,
-    `<h2># ${esc(v.agent)}</h2>` +
-      `<p class="chat-meta">${esc(v.handle)} · ${esc(v.model)}${budget}<br>machines: ${machines}</p>` +
-      `<details${v.thread ? '' : ' open'}><summary>threads</summary>${threads}</details>` +
-      (v.busyElsewhere ? `<p class="error">${esc(v.agent)} is busy on <a href="${base}?thread=${encodeURIComponent(v.busyElsewhere)}">another thread</a>. you can send once it's done.</p>` : '') +
+    `${v.agent} · Languid`,
+    `<h2>${esc(v.agent)}</h2>` +
+      `<p class="chat-meta">${esc(v.handle)} · ${esc(v.model)}${budget}<br>Machines: ${machines}</p>` +
+      `<details${v.thread ? '' : ' open'}><summary>Threads</summary>${threads}</details>` +
+      (v.busyElsewhere ? `<p class="error">${esc(v.agent)} is busy on <a href="${base}?thread=${encodeURIComponent(v.busyElsewhere)}">another thread</a>. You can send once it's done.</p>` : '') +
       `<div id="chat" data-agent="${esc(v.agent)}" data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
       `><div id="log">${log}</div>` +
-      `<form class="composer" id="composer"><div class="input"><textarea name="text" rows="1" aria-label="message" placeholder="message ${esc(v.agent)}" required></textarea>` +
-      `<button type="submit">send</button></div>` +
-      `<div class="row"><span class="hint">asks before bash, edit and write · shift+enter for a new line</span>` +
-      `<button type="button" id="stop" hidden>stop</button><span class="status" id="status" role="status"></span></div></form></div>` +
-      `<noscript><p class="error">the chat needs javascript. <code>languid chat ${esc(v.agent)}</code> works from a terminal.</p></noscript>` +
+      `<form class="composer" id="composer"><div class="input"><textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(v.agent)}" required></textarea>` +
+      `<button type="submit">Send</button></div>` +
+      `<div class="row"><span class="hint">Asks before bash, edit and write · Shift+Enter for a new line</span>` +
+      `<button type="button" id="stop" hidden>Stop</button><span class="status" id="status" role="status"></span></div></form></div>` +
+      `<noscript><p class="error">The chat needs JavaScript. <code>languid chat ${esc(v.agent)}</code> works from a terminal.</p></noscript>` +
       `<script src="${CHAT_JS_HREF}" defer></script>`,
     { path: base, script: true, wide: true },
   )
@@ -521,6 +524,8 @@ export const CHAT_JS = String.raw`(() => {
   let live = null
   let failures = 0
 
+  // Errors from the service are written for the CLI and may start lowercase.
+  const upper = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s)
   const el = (tag, cls, text) => {
     const e = document.createElement(tag)
     if (cls) e.className = cls
@@ -733,7 +738,7 @@ export const CHAT_JS = String.raw`(() => {
     const box = el('div', 'approval')
     box.dataset.id = e.id
     box.dataset.run = run
-    box.appendChild(el('b', null, 'run ' + e.tool + (e.machine ? ' on ' + e.machine : '') + '?'))
+    box.appendChild(el('b', null, 'Run ' + e.tool + (e.machine ? ' on ' + e.machine : '') + '?'))
     let detail = e.arguments
     try {
       const a = JSON.parse(e.arguments)
@@ -741,10 +746,10 @@ export const CHAT_JS = String.raw`(() => {
     } catch {}
     box.appendChild(el('pre', null, detail))
     const buttons = el('div', 'buttons')
-    const yes = el('button', null, 'approve')
+    const yes = el('button', null, 'Approve')
     yes.type = 'button'
     yes.dataset.approve = 'yes'
-    const no = el('button', null, 'deny')
+    const no = el('button', null, 'Deny')
     no.type = 'button'
     no.dataset.approve = 'no'
     buttons.append(yes, no)
@@ -755,7 +760,7 @@ export const CHAT_JS = String.raw`(() => {
   function answered(box, approved, reason) {
     const buttons = box.querySelector('.buttons')
     if (!buttons) return
-    buttons.replaceWith(el('div', 'answer', (approved ? 'approved' : 'denied') + (reason ? ': ' + reason : '')))
+    buttons.replaceWith(el('div', 'answer', (approved ? 'Approved' : 'Denied') + (reason ? ': ' + reason : '')))
   }
 
   function handle(e) {
@@ -772,11 +777,11 @@ export const CHAT_JS = String.raw`(() => {
       state.className = e.isError ? 'state err' : 'state'
     } else if (e.type === 'approval') {
       if (!byId('.approval', e.id)) add(approvalNode(e))
-      status.textContent = 'waiting for you'
+      status.textContent = 'Waiting for you'
     } else if (e.type === 'decision') {
       const box = byId('.approval', e.id)
       if (box) answered(box, e.approved, e.reason)
-      status.textContent = 'working'
+      status.textContent = 'Working'
     }
   }
 
@@ -802,9 +807,9 @@ export const CHAT_JS = String.raw`(() => {
       st = await api('/runs/' + encodeURIComponent(run) + '?since=' + since)
       failures = 0
     } catch (err) {
-      if (err.status === 404) return finish({ status: 'error', error: 'the service lost this run (it may have restarted). what was recorded is in the thread.' })
+      if (err.status === 404) return finish({ status: 'error', error: 'The service lost this run (it may have restarted). What was recorded is in the thread.' })
       failures++
-      status.textContent = 'reconnecting'
+      status.textContent = 'Reconnecting'
       return setTimeout(poll, Math.min(10000, 1000 * failures))
     }
     for (const e of st.events) handle(e)
@@ -818,9 +823,9 @@ export const CHAT_JS = String.raw`(() => {
   function finish(st) {
     showPartial('')
     run = ''
-    setBusy(false, st.stopped ? 'stopped' : '')
+    setBusy(false, st.stopped ? 'Stopped' : '')
     for (const box of log.querySelectorAll('.approval .buttons')) box.remove()
-    if (st.status === 'error') add(el('p', 'error', st.error || 'the run failed'))
+    if (st.status === 'error') add(el('p', 'error', upper(st.error || 'the run failed.')))
     input.focus()
   }
 
@@ -833,7 +838,7 @@ export const CHAT_JS = String.raw`(() => {
       await api('/runs/' + encodeURIComponent(box.dataset.run) + '/approve', { id: box.dataset.id, approved: b.dataset.approve === 'yes' })
     } catch (err) {
       for (const x of box.querySelectorAll('button')) x.disabled = false
-      status.textContent = err.message
+      status.textContent = upper(err.message)
     }
   })
 
@@ -843,7 +848,7 @@ export const CHAT_JS = String.raw`(() => {
     try {
       await api('/runs/' + encodeURIComponent(run) + '/stop', {})
     } catch (err) {
-      status.textContent = err.message
+      status.textContent = upper(err.message)
     } finally {
       stopButton.disabled = false
     }
@@ -853,13 +858,13 @@ export const CHAT_JS = String.raw`(() => {
     ev.preventDefault()
     const text = input.value.trim()
     if (!text || run) return
-    setBusy(true, 'sending')
+    setBusy(true, 'Sending')
     try {
       const r = await api('/send', thread ? { text, thread } : { text })
       input.value = ''
       grow()
       const msg = el('div', 'msg user')
-      msg.appendChild(el('span', 'who', 'you'))
+      msg.appendChild(el('span', 'who', 'You'))
       msg.appendChild(document.createTextNode(text))
       add(msg)
       window.scrollTo(0, document.body.scrollHeight)
@@ -870,11 +875,11 @@ export const CHAT_JS = String.raw`(() => {
         root.dataset.thread = thread
         history.replaceState(null, '', base + '?thread=' + encodeURIComponent(thread))
       }
-      setBusy(true, 'working')
+      setBusy(true, 'Working')
       poll()
     } catch (err) {
       setBusy(false, '')
-      add(el('p', 'error', err.message))
+      add(el('p', 'error', upper(err.message)))
     }
   })
 
@@ -894,7 +899,7 @@ export const CHAT_JS = String.raw`(() => {
   for (const m of log.querySelectorAll('.msg.assistant')) render(m, m.textContent)
 
   if (run) {
-    setBusy(true, log.querySelector('.approval .buttons') ? 'waiting for you' : 'working')
+    setBusy(true, log.querySelector('.approval .buttons') ? 'Waiting for you' : 'Working')
     poll()
   } else {
     window.scrollTo(0, document.body.scrollHeight)

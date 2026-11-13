@@ -21,7 +21,7 @@ import path from 'node:path'
 import { NodeOAuthClient, type NodeSavedSession, type NodeSavedState } from '@atproto/oauth-client-node'
 import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
 import { NSID } from './records.ts'
-import { esc, notInvitedPage, simplePage, type Page } from './web.ts'
+import { esc, notInvitedPage, sentence, simplePage, type Page } from './web.ts'
 
 export type { Page }
 
@@ -401,9 +401,9 @@ export class Logins {
     l.status = 'signed-in'
     return simplePage(
       200,
-      'Sign in to languid',
+      'Sign in to Languid',
       `<p>Signed in as <b>${esc(l.handle)}</b> (${esc(l.did)}).</p>` +
-        `<p>A terminal is asking to use languid as you. It should be showing this code:</p><p><code class="big">${esc(l.code)}</code></p>` +
+        `<p>A terminal is asking to use Languid as you. It should be showing this code:</p><p><code class="big">${esc(l.code)}</code></p>` +
         `<p>Approve only if you started this from your own terminal and the code matches.</p>` +
         `<form method="post" action="/oauth/login/decide"><input type="hidden" name="flow" value="${esc(l.id)}">` +
         `<button name="decision" value="approve">Approve</button><button name="decision" value="deny">Deny</button></form>`,
@@ -442,6 +442,6 @@ export class Logins {
 
   /** A page for a failed browser step. */
   static errorPage(e: LoginError): Page {
-    return simplePage(e.status, 'Sign-in failed', `<p>${esc(e.message)}</p>`)
+    return simplePage(e.status, 'Sign-in failed', `<p>${esc(sentence(e.message))}</p>`)
   }
 }

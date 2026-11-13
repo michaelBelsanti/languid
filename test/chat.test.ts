@@ -137,8 +137,8 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.match(csp, /script-src 'self'; connect-src 'self'/)
   const emptyHtml = await empty.text()
   assert.match(emptyHtml, new RegExp(`<div id="chat" data-agent="${entry.name}" data-thread="">`))
-  assert.match(emptyHtml, /nothing here yet/)
-  assert.match(emptyHtml, /machines: box</)
+  assert.match(emptyHtml, /Nothing here yet/)
+  assert.match(emptyHtml, /Machines: box</)
   const src = emptyHtml.match(/<script src="(\/chat\.js\?v=[0-9a-f]{10})" defer><\/script>/)?.[1]
   assert.ok(src, 'the page loads its script by a versioned address')
   assert.doesNotMatch(emptyHtml.replace(/<script src="[^"]+" defer><\/script>/, ''), /<script/, 'no inline script')
@@ -177,7 +177,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   // A reload while it waits shows the question, and picks the run up where the page is.
   const reloaded = await (await page(`?thread=${thread}`)).text()
   assert.match(reloaded, new RegExp(`data-run="${run}" data-since="${waiting.next}"`))
-  assert.match(reloaded, new RegExp(`<div class="approval" data-id="${ask.id}" data-run="${run}"><b>run bash on box\\?</b>`))
+  assert.match(reloaded, new RegExp(`<div class="approval" data-id="${ask.id}" data-run="${run}"><b>Run bash on box\\?</b>`))
   // Someone else's agent and runs don't exist for her browser, and hers don't for theirs.
   const bobCookie = await signIn(bob.handle)
   assert.equal((await page('', bobCookie)).status, 404)
@@ -199,7 +199,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
 
   // The thread, rendered from its records, escaped.
   const transcript = await (await page(`?thread=${thread}`)).text()
-  assert.match(transcript, /<div class="msg user"><span class="who">you<\/span>make &#60;the&#62; file<\/div>/)
+  assert.match(transcript, /<div class="msg user"><span class="who">You<\/span>make &#60;the&#62; file<\/div>/)
   assert.match(transcript, /<div class="msg assistant">Making it\.<\/div>/)
   assert.match(transcript, new RegExp(`<details class="tool" data-id="${ask.id}"><summary>⚙ bash <code>touch [^<]*approved</code> @box<span class="state"> ✓</span>`))
   assert.match(transcript, /<div class="msg assistant">Done\.<\/div>/)

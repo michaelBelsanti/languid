@@ -127,7 +127,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const badHandle = await signup({ ...good, handle: '<b>x' })
   assert.equal(badHandle.status, 400)
   const badHtml = await badHandle.text()
-  assert.match(badHtml, /handles are 3 to 20 characters/)
+  assert.match(badHtml, /Handles are 3 to 20 characters/)
   assert.doesNotMatch(badHtml, /<b>x/)
   assert.match(await (await signup({ ...good, password: 'short' })).text(), /at least 10 characters/)
   assert.match(await (await signup({ ...good, handle: 'scout' })).text(), /scout\.languid\.test is taken/)
@@ -137,7 +137,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const done = await signup(good)
   assert.equal(done.status, 201)
   const doneHtml = await done.text()
-  assert.match(doneHtml, /your account is <b>robin\.languid\.test<\/b>/)
+  assert.match(doneHtml, /Your account is <b>robin\.languid\.test<\/b>/)
   assert.match(done.headers.get('content-security-policy')!, /form-action 'self' https: http:;/)
   const made = pds.accounts.get('robin.languid.test')!
   assert.equal(made.password, good.password, 'the account has the password they picked')
@@ -153,7 +153,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.match(docsHtml, new RegExp(`languid login you\\.languid\\.ai --url ${url.replace(/[.]/g, '\\.')}`))
   assert.match(docsHtml, /git clone https:\/\/tangled\.org\/cameron\.stream\/languid languid/)
   assert.match(docsHtml, /languid agent create scout[\s\S]*languid chat scout[\s\S]*languid machine setup/)
-  assert.match(formHtml, /<nav><a href="\/docs">docs<\/a><\/nav>/)
+  assert.match(formHtml, /<nav><a href="\/docs">Docs<\/a><\/nav>/)
   // One use.
   assert.equal((await signup({ ...good, handle: 'robin2' })).status, 410)
   assert.equal(pds.accounts.has('robin2.languid.test'), false)

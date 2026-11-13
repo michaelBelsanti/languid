@@ -27,7 +27,7 @@ import { isVia, NSID } from './records.ts'
 import { getAgent, home, loadState, saveState, type State } from './state.ts'
 import { hashToken, RunnerHub } from './hub.ts'
 import { atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
-import { accountPage, CHAT_JS, chatPage, docsPage, esc, FAVICON, INTER, landingPage, notFoundPage, signupDonePage, signupGonePage, signupPage, simplePage, type ChatItem } from './web.ts'
+import { accountPage, CHAT_JS, chatPage, docsPage, esc, FAVICON, INTER, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, findOwnerInvite, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { needsApproval, type Sender, type SessionOptions } from './store.ts'
@@ -969,7 +969,7 @@ export function createService(opts: ServeOptions) {
     // (it polls a run twice a second) per owner, like XRPC calls.
     if (isPage || !who) {
       const retry = limit('pages', ip)
-      if (retry) return isPage ? writePage(req, res, withRetry(simplePage(429, 'slow down', `<p>too many requests from this address. try again in ${retry} seconds.</p>`), retry)) : tooMany(res, retry)
+      if (retry) return isPage ? writePage(req, res, withRetry(simplePage(429, 'Slow down', `<p>Too many requests from this address. Try again in ${retry} seconds.</p>`), retry)) : tooMany(res, retry)
     }
     if (!who) {
       if (isPage) {
@@ -1021,11 +1021,11 @@ export function createService(opts: ServeOptions) {
       return send(404, { error: 'NotFound', message: `${req.method} ${url.pathname}` })
     } catch (e: any) {
       if (e instanceof XrpcHttpError) {
-        if (isPage) return writePage(req, res, e.status === 404 ? notFoundPage(url.pathname) : simplePage(e.status, 'chat unavailable', `<p>${esc(e.message)}</p>`))
+        if (isPage) return writePage(req, res, e.status === 404 ? notFoundPage(url.pathname) : simplePage(e.status, 'Chat unavailable', `<p>${esc(sentence(e.message))}</p>`))
         return send(e.status, { error: e.error, message: e.message })
       }
       log(`${url.pathname} failed: ${e?.stack ?? e}`)
-      if (isPage) return writePage(req, res, simplePage(500, 'chat unavailable', `<p>something broke on the service; try again shortly.</p>`))
+      if (isPage) return writePage(req, res, simplePage(500, 'Chat unavailable', `<p>Something broke on the service. Try again shortly.</p>`))
       return send(500, { error: 'InternalServerError', message: e?.message ?? String(e) })
     }
   }
@@ -1075,7 +1075,7 @@ export function createService(opts: ServeOptions) {
    */
   async function signupRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const page = (p: Page) => writePage(req, res, p)
-    if (!logins || !('origin' in signIn)) return page(simplePage(404, 'no sign-up', `<p>this service doesn't offer sign-up: ${esc('reason' in signIn ? signIn.reason : 'sign-in is off')}.</p>`))
+    if (!logins || !('origin' in signIn)) return page(simplePage(404, 'No sign-up', `<p>This service doesn't offer sign-up: ${esc('reason' in signIn ? signIn.reason : 'sign-in is off')}.</p>`))
     if (req.method === 'GET' || req.method === 'HEAD') {
       const retry = limit('pages', ip)
       if (retry) return tooMany(res, retry)
@@ -1085,29 +1085,29 @@ export function createService(opts: ServeOptions) {
     }
     if (req.method !== 'POST') return page(notFoundPage(url.pathname))
     const retry = limit('signIn', ip)
-    if (retry) return page(withRetry(simplePage(429, 'slow down', `<p>too many sign-up attempts from this address. try again in ${retry} seconds.</p>`), retry))
+    if (retry) return page(withRetry(simplePage(429, 'Slow down', `<p>Too many sign-up attempts from this address. Try again in ${retry} seconds.</p>`), retry))
     const form = new URLSearchParams(await readText(req, MAX_BODY.register))
     const code = form.get('code') ?? ''
     const label = (form.get('handle') ?? '').trim().toLowerCase().replace(/^@/, '')
     const password = form.get('password') ?? ''
-    if (!logins.sameOrigin(req.headers.origin)) return page(simplePage(403, 'not from here', `<p>this sign-up didn't come from this service's own page.</p>`))
+    if (!logins.sameOrigin(req.headers.origin)) return page(simplePage(403, 'Not from here', `<p>This sign-up didn't come from this service's own page.</p>`))
     const domain = await ownerDomain()
     const again = (error: string, status = 400) => page(signupPage(code, domain, { error, handle: label, status }))
     if (!findOwnerInvite(readState(), code)) return page(signupGonePage())
-    if (!HANDLE_LABEL.test(label) || label.includes('--')) return again('handles are 3 to 20 characters: a-z, 0-9, and hyphens in the middle')
-    if (password.length < MIN_PASSWORD) return again(`passwords need at least ${MIN_PASSWORD} characters`)
+    if (!HANDLE_LABEL.test(label) || label.includes('--')) return again('Handles are 3 to 20 characters: a–z, 0–9, and hyphens in the middle.')
+    if (password.length < MIN_PASSWORD) return again(`Passwords need at least ${MIN_PASSWORD} characters.`)
     const handle = `${label}${domain}`
     try {
       checkHandle(handle)
     } catch (e: any) {
-      return again(e.message)
+      return again(sentence(e.message))
     }
     return withLock('signup', async () => {
       // Take the invite first, so two submissions of one link can't both make accounts; put it back if this fails.
       const state = readState()
       const found = findOwnerInvite(state, code)
       if (!found) return page(signupGonePage())
-      if (state.agents[label]) return again(`${handle} is taken`, 409)
+      if (state.agents[label]) return again(`${handle} is taken.`, 409)
       delete state.ownerInvites![found.key]
       saveState(state)
       let did: string
@@ -1119,9 +1119,9 @@ export function createService(opts: ServeOptions) {
         saveState(back)
         const message = String(e?.message ?? e)
         log(`sign-up as ${handle} failed: ${message}`)
-        if (/handle/i.test(message) && /taken|exists|unavailable/i.test(message)) return again(`${handle} is taken`, 409)
-        if (/handle/i.test(message)) return again(message)
-        return again("the pds didn't make the account; try again in a minute", 502)
+        if (/handle/i.test(message) && /taken|exists|unavailable/i.test(message)) return again(`${handle} is taken.`, 409)
+        if (/handle/i.test(message)) return again(sentence(message))
+        return again("The PDS didn't make the account. Try again in a minute.", 502)
       }
       const after = readState()
       after.owners = {
@@ -1296,7 +1296,7 @@ export function createService(opts: ServeOptions) {
         return await signupRequest(url, req, res, ip)
       } catch (e: any) {
         log(`/signup failed: ${e?.stack ?? e}`)
-        return writePage(req, res, simplePage(e?.status ?? 500, 'sign-up failed', `<p>something broke on the service; try again shortly.</p>`))
+        return writePage(req, res, simplePage(e?.status ?? 500, 'Sign-up failed', `<p>Something broke on the service. Try again shortly.</p>`))
       }
     }
     if (url.pathname === '/chat.js' && (req.method === 'GET' || req.method === 'HEAD')) {

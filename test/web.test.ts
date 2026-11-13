@@ -105,8 +105,8 @@ test('landing page and web sign-in', async (t) => {
   // The snail: inline in the header (no fetch), and the tab icon at /favicon.svg.
   assert.match(landingHtml, /<a class="mark" href="\/"><svg class="logo" viewBox="2 18.5 58 38.5" fill="none" stroke="currentColor"[^>]*aria-hidden="true"><path d="M/)
   // It says it's open source, and under which license.
-  assert.match(landingHtml, /open source, under the agpl: <a href="https:\/\/tangled\.org\/cameron\.stream\/languid">the code<\/a>/)
-  assert.match(landingHtml, /<section class="box" id="sign-in"><div class="box-title">sign in<\/div>/)
+  assert.match(landingHtml, /Open source, under the AGPL: <a href="https:\/\/tangled\.org\/cameron\.stream\/languid">the code<\/a>/)
+  assert.match(landingHtml, /<section class="box" id="sign-in"><div class="box-title">Sign in<\/div>/)
   // Versioned by content, so a changed icon replaces cached ones.
   const iconHref = landingHtml.match(/<link rel="icon" href="(\/favicon\.svg\?v=[0-9a-f]{10})" type="image\/svg\+xml">/)?.[1]
   assert.ok(iconHref, 'favicon link carries a content hash')
@@ -141,7 +141,7 @@ test('landing page and web sign-in', async (t) => {
   assert.equal(missing.status, 404)
   const missingHtml = await missing.text()
   assert.match(missingHtml, /<div class="box-title">404<\/div><pre class="art"/)
-  assert.match(missingHtml, /nothing at \/nope%3Cscript%3E\./)
+  assert.match(missingHtml, /Nothing at \/nope%3Cscript%3E\./)
   assert.doesNotMatch(missingHtml, /<script>/)
   assert.equal((await fetch(`${url}/nope`)).status, 401)
   assert.equal((await fetch(`${url}/xrpc/nope`, { headers: { accept: 'text/html' } })).status, 401)
@@ -150,7 +150,7 @@ test('landing page and web sign-in', async (t) => {
 
   // No sign-in on this service: the landing page says why and has no form.
   const off = await (await fetch(`http://127.0.0.1:${port2}/`)).text()
-  assert.match(off, /sign-in isn't available on this service: http:\/\/nimbus-host\.example\.ts\.net:2590 is not HTTPS/)
+  assert.match(off, /Sign-in isn't available on this service: http:\/\/nimbus-host\.example\.ts\.net:2590 is not HTTPS/)
   assert.doesNotMatch(off, /<form/)
 
   // The form must come from this service's own page.
@@ -160,13 +160,13 @@ test('landing page and web sign-in', async (t) => {
   const bad = await startWeb('<script>x</script>')
   assert.equal(bad.status, 400)
   const badHtml = await bad.text()
-  assert.match(badHtml, /role="alert">handle must look like/)
+  assert.match(badHtml, /role="alert">Handle must look like/)
   assert.match(badHtml, /value="&#60;script&#62;x&#60;\/script&#62;"/)
   assert.doesNotMatch(badHtml, /<script>/)
   // A handle the PDS side can't start a sign-in for.
   const unknown = await startWeb('nobody.test')
   assert.equal(unknown.status, 400)
-  assert.match(await unknown.text(), /could not start sign-in for nobody\.test: handle not found/)
+  assert.match(await unknown.text(), /Could not start sign-in for nobody\.test: handle not found/)
 
   // Alice signs in: no code to confirm, a session cookie, and back to /.
   const a = await signIn(alice)
@@ -216,13 +216,13 @@ test('landing page and web sign-in', async (t) => {
   const b = await signIn(bob)
   assert.equal(b.back.status, 303)
   const bobSession = b.back.headers.getSetCookie()[1].split(';')[0]
-  assert.match(await (await home(bobSession)).text(), /no agents yet/)
+  assert.match(await (await home(bobSession)).text(), /No agents yet/)
 
   // Signing out needs this service's page; then the session is gone and the cookie cleared.
   const logout = (cookie: string, origin?: string) =>
     fetch(`${url}/oauth/web/logout`, { method: 'POST', redirect: 'manual', headers: { cookie, ...(origin ? { origin } : {}) } })
   assert.equal((await logout(session, 'https://evil.example')).status, 403)
-  assert.match(await (await home(session)).text(), /# signed in/)
+  assert.match(await (await home(session)).text(), /<h2>Signed in<\/h2>/)
   const out = await logout(session, url)
   assert.equal(out.status, 303)
   assert.equal(out.headers.get('location'), '/')
@@ -240,7 +240,7 @@ test('landing page and web sign-in', async (t) => {
   assert.match(await (await home(`languid_session=${cliToken}`)).text(), /action="\/oauth\/web\/start"/)
 
   // An expired browser session doesn't open them either.
-  assert.match(await (await home(bobSession)).text(), /# signed in/)
+  assert.match(await (await home(bobSession)).text(), /<h2>Signed in<\/h2>/)
   const st3 = loadState()
   for (const s of Object.values(st3.sessions!)) s.expiresAt = new Date(Date.now() - 1000).toISOString()
   saveState(st3)
@@ -288,7 +288,7 @@ test('a public service: www goes to the origin, other names link to it', async (
   const other = await get('nimbus-host.example.ts.net:2590')
   assert.equal(other.statusCode, 200)
   const otherHtml = await body(other)
-  assert.match(otherHtml, /sign in at <a href="https:\/\/languid\.example\/">languid\.example<\/a>/)
+  assert.match(otherHtml, /Sign in at <a href="https:\/\/languid\.example\/">languid\.example<\/a>/)
   assert.doesNotMatch(otherHtml, /<form/)
   const origin = await get('languid.example')
   assert.equal(origin.statusCode, 200)
