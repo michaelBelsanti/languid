@@ -31,7 +31,8 @@ Working today, on a local dev stack and on the hosted service at [languid.ai](ht
 - [x] **Chat in the browser** (Nov 13). `/agents/<name>` lists an agent's threads and talks to it through service-side runs, streaming the reply and asking in the page before each `bash`, `edit` or `write`.
   - [ ] Pick the machine the agent works on (the session's computer); today calls with no machine named go to any connected one.
   - [ ] Approvals are one at a time: no "yes for this tool this session" or "always" as pi offers.
-  - [ ] Plain text only: no markdown, images or thinking shown.
+  - [x] Markdown in replies (rendered in the page, as DOM nodes only).
+  - [ ] Images and thinking aren't shown.
   - [ ] When a turn has a call waiting for approval, the read-only calls in the same turn wait too.
   - [ ] Creating agents and joining machines still need the CLI.
 - [x] **Background jobs** (Nov 12). A `bash` command still running after 10s keeps running as a job: the call returns its id, `<jobs>` lists it, and its end is recorded (`ai.languid.tool.job`), even if it ends while the runner is down. `job_stop` kills one.

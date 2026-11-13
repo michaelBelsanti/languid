@@ -96,9 +96,21 @@ const STYLE = [
   '.threads li.on a{color:var(--green)}',
   '#log{margin:1.5rem 0}',
   '.msg{white-space:pre-wrap;overflow-wrap:anywhere;margin:1rem 0}',
-  '.msg.user{border-left:3px solid var(--line);padding:.1rem .75rem}',
-  '.msg .who{display:block;color:var(--muted);font-size:.8rem;text-transform:uppercase}',
-  '.msg.live{color:var(--muted)}',
+  '.msg.user{background:var(--box);border-radius:12px;padding:.5rem .9rem;margin-left:auto;width:fit-content;max-width:85%}',
+  '.msg.user .who{display:none}',
+  '.msg.live{opacity:.75}',
+  // Assistant text after chat.js renders its markdown.
+  '.msg.md{white-space:normal}',
+  '.md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}',
+  '.md h3,.md h4,.md h5{font-size:1em;margin:1.2rem 0 .4rem}',
+  '.md ul,.md ol{padding-left:2.5ch;margin:.5rem 0}.md ul{list-style:disc}.md ol{list-style:decimal}',
+  '.md li{padding-left:0;text-indent:0;margin:.15rem 0}.md li::before{content:none}.md li>ul,.md li>ol{margin:.15rem 0}',
+  '.md code{background:var(--box);border-radius:4px;padding:0 .3ch}.md pre code{background:none;padding:0}',
+  '.md pre{white-space:pre;margin:.75rem 0}',
+  '.md blockquote{margin:.6rem 0;padding-left:1rem;border-left:3px solid var(--line);color:var(--muted)}',
+  '.md .table{overflow-x:auto;margin:.75rem 0}.md table{border-collapse:collapse;font-size:.9rem}',
+  '.md th,.md td{border:1px solid var(--line);padding:.25rem .6rem;text-align:left;vertical-align:top}',
+  '.md hr{margin:1rem 0}',
   'details.tool{margin:.4rem 0;font-size:.85rem}',
   'details.tool summary{cursor:pointer;color:var(--muted);overflow-wrap:anywhere}',
   'details.tool summary .err{color:#dc2626}',
@@ -106,10 +118,13 @@ const STYLE = [
   '.approval{border:2px solid var(--green);border-radius:12px;padding:.75rem 1rem;margin:1rem 0}',
   '.approval pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:.5rem 0}',
   '.approval .answer{color:var(--muted)}',
-  'form.composer{display:grid;gap:.5rem;position:sticky;bottom:0;background:var(--bg);padding:.5rem 0}',
-  'form.composer textarea{font:inherit;width:100%;min-height:4.5rem;resize:vertical;padding:.5rem .75rem;border:2px solid var(--fg);border-radius:12px;background:var(--bg);color:var(--fg)}',
-  'form.composer .row{display:flex;align-items:center;gap:.5rem}',
-  'form.composer .row .status{color:var(--muted);font-size:.85rem;margin-left:auto}',
+  // Its background spans the body's side padding too, so text scrolling under it doesn't show at the edges.
+  'form.composer{position:sticky;bottom:0;background:var(--bg);margin:0 -1rem;padding:.75rem 1rem .5rem}',
+  'form.composer .input{display:flex;align-items:flex-end;gap:.5rem}',
+  'form.composer textarea{font:inherit;flex:1;min-width:0;height:2.9rem;max-height:14rem;resize:none;padding:.55rem .75rem;border:2px solid var(--fg);border-radius:12px;background:var(--bg);color:var(--fg)}',
+  'form.composer .row{display:flex;align-items:center;gap:.5rem;min-height:1.6rem;margin-top:.35rem;font-size:.8rem;color:var(--muted)}',
+  'form.composer .row .status{margin-left:auto}',
+  'form.composer #stop{font-size:.8rem;padding:.1rem .6rem;border-radius:8px}',
   '[hidden]{display:none!important}',
 ].join('')
 
@@ -464,10 +479,11 @@ export function chatPage(v: ChatView): Page {
       `<div id="chat" data-agent="${esc(v.agent)}" data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
       `><div id="log">${log}</div>` +
-      `<form class="composer" id="composer"><textarea name="text" aria-label="message" placeholder="message ${esc(v.agent)}" required></textarea>` +
-      `<div class="row"><button type="submit">send</button><button type="button" id="stop" hidden>stop</button><span class="status" id="status" role="status"></span></div></form></div>` +
+      `<form class="composer" id="composer"><div class="input"><textarea name="text" rows="1" aria-label="message" placeholder="message ${esc(v.agent)}" required></textarea>` +
+      `<button type="submit">send</button></div>` +
+      `<div class="row"><span class="hint">asks before bash, edit and write · shift+enter for a new line</span>` +
+      `<button type="button" id="stop" hidden>stop</button><span class="status" id="status" role="status"></span></div></form></div>` +
       `<noscript><p class="error">the chat needs javascript. <code>languid chat ${esc(v.agent)}</code> works from a terminal.</p></noscript>` +
-      `<p class="muted">${esc(v.agent)} asks here before each <code>bash</code>, <code>edit</code> and <code>write</code>. reads run without asking. enter sends, shift+enter is a new line.</p>` +
       `<script src="${CHAT_JS_HREF}" defer></script>`,
     { path: base, script: true, wide: true },
   )
@@ -477,7 +493,7 @@ export function chatPage(v: ChatView): Page {
  * The chat page's script: sends messages, polls the run, shows text, tool calls and approvals as they
  * come. Everything from the service goes in through textContent, never as HTML.
  */
-export const CHAT_JS = `(() => {
+export const CHAT_JS = String.raw`(() => {
   'use strict'
   const root = document.getElementById('chat')
   if (!root) return
@@ -500,6 +516,159 @@ export const CHAT_JS = `(() => {
     if (text !== undefined && text !== null) e.textContent = text
     return e
   }
+  // Markdown, the subset models write: paragraphs, headings, lists, fences, quotes, tables, rules,
+  // and inline code, bold, italics and links. Builds nodes with textContent only; links must be
+  // http(s) or mailto.
+  const INLINE = /(\`+)([\s\S]*?[^\`])\1(?!\`)|\*\*(?=\S)([\s\S]*?\S)\*\*|__(?=\S)([\s\S]*?\S)__|(?<![\w*])\*(?=[^\s*])([\s\S]*?[^\s*])\*(?![\w*])|(?<![\w_])_(?=[^\s_])([\s\S]*?[^\s_])_(?![\w_])|\[([^\]\n]+)\]\(<?([^\s)>]+)>?\)|(https?:\/\/[^\s<>]*[^\s<>.,;:!?'")\]*_])/g
+  const link = (href, label, bare) => {
+    const a = /^(https?:\/\/|mailto:)/i.test(href) ? el('a') : document.createDocumentFragment()
+    if (a.nodeName === 'A') {
+      a.href = href
+      a.rel = 'noopener noreferrer nofollow'
+      a.target = '_blank'
+    }
+    if (bare) a.appendChild(document.createTextNode(label))
+    else inline(a, label, true)
+    return a
+  }
+  /** Inline markup into parent. Inside a link's text, bare URLs stay text. */
+  function inline(parent, text, inLink) {
+    const re = new RegExp(INLINE.source, 'g')
+    let at = 0
+    let m
+    while ((m = re.exec(text))) {
+      if (m.index > at) parent.appendChild(document.createTextNode(text.slice(at, m.index)))
+      if (m[1]) {
+        const c = m[2]
+        parent.appendChild(el('code', null, /^ .*[^ ].* $/.test(c) ? c.slice(1, -1) : c))
+      } else if (m[3] || m[4]) parent.appendChild(inline(el('strong'), m[3] || m[4], inLink))
+      else if (m[5] || m[6]) parent.appendChild(inline(el('em'), m[5] || m[6], inLink))
+      else if (m[7] && !inLink) parent.appendChild(link(m[8], m[7]))
+      else if (m[9] && !inLink) parent.appendChild(link(m[9], m[9], true))
+      else parent.appendChild(document.createTextNode(m[0]))
+      at = re.lastIndex
+    }
+    if (at < text.length) parent.appendChild(document.createTextNode(text.slice(at)))
+    return parent
+  }
+  const lines = (parent, ls) => {
+    ls.forEach((l, i) => {
+      if (i) parent.appendChild(el('br'))
+      inline(parent, l)
+    })
+    return parent
+  }
+  const FENCE = /^ {0,3}(\`{3,}|~{3,})/
+  const RULE = /^ {0,3}([-*_])( *\1){2,} *$/
+  const HEADING = /^ {0,3}(#{1,6}) +(.*?)(?: +#+)? *$/
+  const ITEM = /^( *)([-*+]|\d{1,9}[.)]) +(.*)$/
+  const QUOTE = /^ {0,3}> ?(.*)$/
+  const ROW = /^ *\|.*\| *$|^[^|]*\|[^|]*/
+  const DIVIDER = /^ *\|? *:?-+:? *(\| *:?-+:? *)*\|? *$/
+  const cells = (row) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim())
+  const special = (l) => FENCE.test(l) || RULE.test(l) || HEADING.test(l) || ITEM.test(l) || QUOTE.test(l)
+
+  function list(ls) {
+    // ls: lines of one list block, items and their continuation lines. Nests by indent; a change
+    // between bullets and numbers at the same depth starts a new list.
+    const out = document.createDocumentFragment()
+    const stack = []
+    let last = null
+    for (const l of ls) {
+      const m = ITEM.exec(l)
+      if (!m) {
+        if (last) {
+          last.appendChild(el('br'))
+          inline(last, l.trim())
+        }
+        continue
+      }
+      const indent = m[1].length
+      const ordered = /\d/.test(m[2])
+      while (stack.length && indent < stack[stack.length - 1].indent) stack.pop()
+      let cur = stack[stack.length - 1]
+      if (cur && indent <= cur.indent + 1 && cur.ordered !== ordered) {
+        stack.pop()
+        cur = stack[stack.length - 1]
+      }
+      if (!cur || indent > cur.indent + 1) {
+        const node = el(ordered ? 'ol' : 'ul')
+        if (ordered && parseInt(m[2], 10) !== 1) node.start = parseInt(m[2], 10)
+        ;(stack.length ? stack[stack.length - 1].li : out).appendChild(node)
+        cur = { indent, ordered, node, li: null }
+        stack.push(cur)
+      }
+      last = cur.li = inline(el('li'), m[3])
+      cur.node.appendChild(last)
+    }
+    return out
+  }
+
+  function md(text) {
+    const out = document.createDocumentFragment()
+    const ls = text.replace(/\r\n?/g, '\n').split('\n')
+    let i = 0
+    while (i < ls.length) {
+      const l = ls[i]
+      let m
+      if (!l.trim()) {
+        i++
+      } else if ((m = FENCE.exec(l))) {
+        const close = new RegExp('^ {0,3}' + m[1][0] + '{' + m[1].length + ',} *$')
+        const body = []
+        for (i++; i < ls.length && !close.test(ls[i]); i++) body.push(ls[i])
+        i++
+        out.appendChild(el('pre')).appendChild(el('code', null, body.join('\n')))
+      } else if (RULE.test(l)) {
+        out.appendChild(el('hr'))
+        i++
+      } else if ((m = HEADING.exec(l))) {
+        out.appendChild(inline(el('h' + Math.min(5, m[1].length + 2)), m[2]))
+        i++
+      } else if (QUOTE.test(l)) {
+        const body = []
+        for (; i < ls.length && (m = QUOTE.exec(ls[i])); i++) body.push(m[1])
+        out.appendChild(el('blockquote')).appendChild(md(body.join('\n')))
+      } else if (ITEM.test(l)) {
+        const body = []
+        for (; i < ls.length; i++) {
+          const x = ls[i]
+          if (ITEM.test(x) || (x.trim() && /^\s/.test(x))) body.push(x)
+          else if (!x.trim() && i + 1 < ls.length && (ITEM.test(ls[i + 1]) || /^\s+\S/.test(ls[i + 1]))) continue
+          else break
+        }
+        out.appendChild(list(body))
+      } else if (ROW.test(l) && i + 1 < ls.length && DIVIDER.test(ls[i + 1]) && ls[i + 1].includes('-')) {
+        const wrap = el('div', 'table')
+        const table = wrap.appendChild(el('table'))
+        const head = table.appendChild(el('thead')).appendChild(el('tr'))
+        for (const c of cells(l)) head.appendChild(inline(el('th'), c))
+        const tbody = table.appendChild(el('tbody'))
+        for (i += 2; i < ls.length && ls[i].trim() && ls[i].includes('|'); i++) {
+          const tr = tbody.appendChild(el('tr'))
+          for (const c of cells(ls[i])) tr.appendChild(inline(el('td'), c))
+        }
+        out.appendChild(wrap)
+      } else {
+        const body = []
+        for (; i < ls.length && ls[i].trim() && !(body.length && special(ls[i])); i++) body.push(ls[i])
+        out.appendChild(lines(el('p'), body))
+      }
+    }
+    return out
+  }
+  /** Shows text as markdown, or as plain text if rendering fails. */
+  const render = (node, text) => {
+    try {
+      node.replaceChildren(md(text))
+      node.classList.add('md')
+    } catch {
+      node.textContent = text
+      node.classList.remove('md')
+    }
+    return node
+  }
+
   const atBottom = () => window.innerHeight + window.scrollY >= document.body.scrollHeight - 80
   const add = (node) => {
     const stick = atBottom()
@@ -534,7 +703,7 @@ export const CHAT_JS = `(() => {
       else if (typeof a.path === 'string') shown = a.path
       else if (typeof a.label === 'string') shown = a.label
     } catch {}
-    shown = shown.replace(/\\s+/g, ' ').trim()
+    shown = shown.replace(/\s+/g, ' ').trim()
     return shown.length > 120 ? shown.slice(0, 119) + '…' : shown
   }
 
@@ -580,12 +749,12 @@ export const CHAT_JS = `(() => {
 
   function handle(e) {
     if (e.type === 'text') {
-      add(el('div', 'msg assistant', e.text))
+      add(render(el('div', 'msg assistant'), e.text))
     } else if (e.type === 'tool_call') {
       if (!byId('details.tool', e.id)) add(callNode(e))
     } else if (e.type === 'tool_result') {
       const d = byId('details.tool', e.id) || add(callNode({ id: e.id, tool: e.tool, arguments: '' }))
-      const out = e.output.length > 4000 ? e.output.slice(0, 4000) + '\\n… (' + (e.output.length - 4000) + ' more characters)' : e.output
+      const out = e.output.length > 4000 ? e.output.slice(0, 4000) + '\n… (' + (e.output.length - 4000) + ' more characters)' : e.output
       d.querySelector('.out').textContent = out
       const state = d.querySelector('.state')
       state.textContent = e.isError ? ' ✗' : ' ✓'
@@ -612,7 +781,7 @@ export const CHAT_JS = `(() => {
       log.appendChild(live)
       if (stick) window.scrollTo(0, document.body.scrollHeight)
     }
-    live.textContent = text
+    render(live, text)
   }
 
   async function poll() {
@@ -677,6 +846,7 @@ export const CHAT_JS = `(() => {
     try {
       const r = await api('/send', thread ? { text, thread } : { text })
       input.value = ''
+      grow()
       const msg = el('div', 'msg user')
       msg.appendChild(el('span', 'who', 'you'))
       msg.appendChild(document.createTextNode(text))
@@ -703,6 +873,14 @@ export const CHAT_JS = `(() => {
       form.requestSubmit()
     }
   })
+
+  const grow = () => {
+    input.style.height = ''
+    input.style.height = Math.min(input.scrollHeight + 4, 224) + 'px'
+  }
+  input.addEventListener('input', grow)
+
+  for (const m of log.querySelectorAll('.msg.assistant')) render(m, m.textContent)
 
   if (run) {
     setBusy(true, log.querySelector('.approval .buttons') ? 'waiting for you' : 'working')
