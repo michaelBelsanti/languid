@@ -2,10 +2,11 @@
 // shell the sign-in pages in src/oauth.ts share. Server-rendered, no external assets. Only the chat
 // page runs a script, its own (/chat.js), and nothing inline.
 //
-// The look follows the first languid.ai (2024): monospace, lowercase, `# headings`, dashed rules,
-// green on hover, and the snail.
+// The look follows the first languid.ai (2024): lowercase, `# headings`, dashed rules, green on
+// hover, and the snail. The text is Inter, served from src/fonts; code stays monospace.
 
 import crypto from 'node:crypto'
+import fs from 'node:fs'
 
 export interface Page {
   status: number
@@ -45,19 +46,25 @@ const ART_404 = `____________/\\\\\\________/\\\\\\\\\\\\\\_______________/\\\\\
 
 export const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
 
+/** Inter (OFL, src/fonts/inter-license.txt): Fontsource's Latin subset, one variable-weight file. */
+export const INTER = fs.readFileSync(new URL('./fonts/inter-latin-wght-normal.woff2', import.meta.url))
+export const INTER_HREF = `/fonts/inter.woff2?v=${crypto.createHash('sha256').update(INTER).digest('hex').slice(0, 10)}`
+
+const SANS = 'Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif'
 const MONO = 'ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace'
 
 const STYLE = [
   ':root{color-scheme:light dark;--fg:#111;--muted:#6b6b6b;--bg:#fff;--line:#9ca3af;--green:#16a34a;--box:#f4f4f4}',
   '@media (prefers-color-scheme:dark){:root{--fg:#f2f2f2;--muted:#a3a3a3;--bg:#242424;--line:#6b7280;--green:#4ade80;--box:#2e2e2e}}',
+  `@font-face{font-family:Inter;src:url(${INTER_HREF}) format("woff2");font-weight:100 900;font-display:swap}`,
   '*{box-sizing:border-box}',
-  `body{font:15px/1.65 ${MONO};color:var(--fg);background:var(--bg);max-width:36rem;margin:0 auto;padding:1.25rem 1rem 3rem}`,
+  `body{font:16px/1.6 ${SANS};color:var(--fg);background:var(--bg);max-width:36rem;margin:0 auto;padding:1.25rem 1rem 3rem}`,
   'header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.25rem 1rem}',
   '.mark{display:inline-flex;align-items:center;gap:.6rem;color:var(--fg);text-decoration:none;text-transform:uppercase}',
   '.mark:hover{color:var(--green)}',
   // Lifted to the caps' middle: centering in the flex row aligns it with the line box, whose middle
-  // sits lower, below the caps, to leave room for descenders.
-  '.logo{width:1.81rem;height:1.2rem;flex:none;position:relative;top:-.15rem}',
+  // sits a little lower, to leave room for descenders. Measured for Inter at 16px.
+  '.logo{width:1.81rem;height:1.2rem;flex:none;position:relative;top:-.05rem}',
   '.path{color:var(--muted);text-transform:none}',
   'hr{border:0;border-top:2px dashed var(--line);margin:.6rem 0 1.5rem}',
   'h1{font-size:1.15rem;line-height:1.5;margin:1.5rem 0 1rem}',
@@ -66,10 +73,11 @@ const STYLE = [
   'a{color:inherit}',
   'a:hover{color:var(--green)}',
   'ul{list-style:none;padding:0;margin:.6rem 0}',
-  'li{padding-left:2ch;text-indent:-2ch}',
-  'li::before{content:"- ";color:var(--muted)}',
+  // A hanging dash: in a proportional font "- " isn't 2ch wide, so the dash gets a box of its own.
+  'li{padding-left:1em;text-indent:-1em}',
+  'li::before{content:"-";display:inline-block;width:1em;text-indent:0;color:var(--muted)}',
   '.muted,.did{color:var(--muted)}',
-  '.did{font-size:.85rem;word-break:break-all}',
+  `.did{font-family:${MONO};font-size:.85rem;word-break:break-all}`,
   '.box{position:relative;border:2px solid var(--line);border-radius:12px;padding:1.4rem 1rem 1rem;margin:2.5rem 0 1.5rem}',
   '.box-title{position:absolute;top:-.85rem;left:.75rem;background:var(--bg);padding:0 .5rem;text-transform:uppercase}',
   'form.signin{display:flex;gap:.5rem;flex-wrap:wrap}',
@@ -82,8 +90,10 @@ const STYLE = [
   'button+button{margin-left:.5rem}',
   'button:disabled{opacity:.45;cursor:default;background:transparent;color:var(--fg)}',
   '.error{border-left:3px solid #dc2626;padding:.25rem .75rem;margin:0 0 1rem}',
-  // Inherit the page's font stack: a bare "monospace" (the browser default for pre and code) rescales font sizes.
-  'pre,code{font-family:inherit}',
+  // The full stack, not a bare "monospace": that one makes browsers rescale font sizes.
+  `pre,code{font-family:${MONO}}`,
+  // Monospace looks larger than Inter at the same size.
+  ':not(pre)>code{font-size:.92em}',
   'pre{font-size:.85rem;background:var(--box);padding:.75rem 1rem;border-radius:12px;overflow-x:auto}',
   // About 66 columns: sized to fit a phone, centered as one block so the staircase stays aligned.
   'pre.art{background:none;padding:0;margin:0 auto;width:max-content;max-width:100%;font-size:min(11px,1.95vw);line-height:1.15;overflow:hidden}',
@@ -139,7 +149,7 @@ function headers(formAction = "'self'", script = false): Record<string, string> 
   return {
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
-    'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action ${formAction}; base-uri 'none'; frame-ancestors 'none'${scripts}`,
+    'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action ${formAction}; base-uri 'none'; frame-ancestors 'none'${scripts}`,
     // Not no-referrer: that makes browsers send "Origin: null" on forms, and the service checks Origin.
     'referrer-policy': 'same-origin',
   }
@@ -162,7 +172,8 @@ export function page(
       `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
       `<title>${esc(title)}</title><meta name="description" content="${esc(DESCRIPTION)}">` +
       `<meta property="og:title" content="languid.ai"><meta property="og:description" content="${esc(DESCRIPTION)}">` +
-      `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml"><style>${STYLE}</style>${opts.wide ? '<body class="wide">' : ''}` +
+      `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml">` +
+      `<link rel="preload" href="${INTER_HREF}" as="font" type="font/woff2" crossorigin><style>${STYLE}</style>${opts.wide ? '<body class="wide">' : ''}` +
       `<header><a class="mark" href="/"><svg class="logo" ${SNAIL_ATTRS.replace('0 0 64 64', SNAIL_INK_VIEWBOX)} aria-hidden="true">${SNAIL}</svg>` +
       `<span><b>languid.ai</b><span class="path">${esc(opts.path ?? '/')}</span></span></a><nav>${opts.nav ?? NAV}</nav></header><hr>` +
       `<main>${main}</main><footer>languid.ai · slow language since 2024</footer></html>`,

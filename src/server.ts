@@ -27,7 +27,7 @@ import { isVia, NSID } from './records.ts'
 import { getAgent, home, loadState, saveState, type State } from './state.ts'
 import { hashToken, RunnerHub } from './hub.ts'
 import { atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
-import { accountPage, CHAT_JS, chatPage, docsPage, esc, FAVICON, landingPage, notFoundPage, signupDonePage, signupGonePage, signupPage, simplePage, type ChatItem } from './web.ts'
+import { accountPage, CHAT_JS, chatPage, docsPage, esc, FAVICON, INTER, landingPage, notFoundPage, signupDonePage, signupGonePage, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, findOwnerInvite, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { needsApproval, type Sender, type SessionOptions } from './store.ts'
@@ -1251,6 +1251,17 @@ export function createService(opts: ServeOptions) {
         'x-content-type-options': 'nosniff',
       })
       return res.end(req.method === 'HEAD' ? undefined : FAVICON)
+    }
+    // The page font. Its URL carries a hash of the file, so it can be cached for good.
+    if (url.pathname === '/fonts/inter.woff2' && (req.method === 'GET' || req.method === 'HEAD')) {
+      const retry = limit('pages', ip)
+      if (retry) return tooMany(res, retry)
+      res.writeHead(200, {
+        'content-type': 'font/woff2',
+        'cache-control': 'public, max-age=31536000, immutable',
+        'x-content-type-options': 'nosniff',
+      })
+      return res.end(req.method === 'HEAD' ? undefined : INTER)
     }
     if (url.pathname === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
       const retry = limit('pages', ip)

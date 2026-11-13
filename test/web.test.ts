@@ -119,6 +119,16 @@ test('landing page and web sign-in', async (t) => {
   const iconSvg = await icon.text()
   assert.match(iconSvg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/)
   assert.doesNotMatch(iconSvg, /<script|on[a-z]+=/i)
+  // The text font comes from the service too, versioned by content and cached for good.
+  const fontHref = landingHtml.match(/@font-face\{font-family:Inter;src:url\((\/fonts\/inter\.woff2\?v=[0-9a-f]{10})\)/)?.[1]
+  assert.ok(fontHref, 'font URL carries a content hash')
+  assert.match(landingHtml, new RegExp(`<link rel="preload" href="${fontHref.replace(/[?.]/g, '\\$&')}" as="font" type="font/woff2" crossorigin>`))
+  assert.match(landing.headers.get('content-security-policy')!, /font-src 'self';/)
+  const font = await fetch(`${url}${fontHref}`)
+  assert.equal(font.status, 200)
+  assert.equal(font.headers.get('content-type'), 'font/woff2')
+  assert.match(font.headers.get('cache-control')!, /immutable/)
+  assert.equal(Buffer.from(await font.arrayBuffer()).subarray(0, 4).toString('latin1'), 'wOF2')
   const head = await fetch(`${url}/`, { method: 'HEAD' })
   assert.equal(head.status, 200)
   assert.equal(await head.text(), '')
