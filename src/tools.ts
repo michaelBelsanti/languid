@@ -1,0 +1,169 @@
+// Tool catalog. Harness tools run in the service: block edits on the agent's own records, and
+// xrpc, which runs a script that calls XRPC methods (src/codemode.ts). Machine tools run on a
+// runner on one of the owner's machines.
+//
+// Machine tools are pi's own built-ins (read, bash, edit, write, grep, find, ls): same names,
+// descriptions and parameters, plus one optional `machine` argument, so each call can target a
+// different machine. The runner executes them with pi's implementations (see runner.ts).
+
+import type { Tool } from '@earendil-works/pi-ai'
+import {
+  createBashToolDefinition,
+  createEditToolDefinition,
+  createFindToolDefinition,
+  createGrepToolDefinition,
+  createLsToolDefinition,
+  createReadToolDefinition,
+  createWriteToolDefinition,
+} from '@earendil-works/pi-coding-agent'
+import { now, type ToolDefinition } from './records.ts'
+
+type Schema = Record<string, unknown>
+const str = (description: string): Schema => ({ type: 'string', description })
+const bool = (description: string): Schema => ({ type: 'boolean', description })
+const obj = (properties: Record<string, Schema>, required: string[]): Schema => ({
+  type: 'object',
+  properties,
+  required,
+  additionalProperties: false,
+})
+
+const machineParam = str(
+  'Machine to run on (a name from <machines>). Omit to use your computer for this session. Calls on different machines run at the same time.',
+)
+
+interface Spec {
+  name: string
+  description: string
+  parameters: Schema
+  executor: 'harness' | 'machine'
+  /** Machine tools that only read are dispatched without asking for approval. */
+  readOnly?: boolean
+  /**
+   * Harness tools only: false runs the tool without the agent's write lock and alongside other
+   * tools. xrpc takes the lock per write instead, so a slow network read doesn't hold up block edits.
+   */
+  locks?: boolean
+}
+
+/** Whether a tool runs under the agent's write lock. */
+export const takesLock = (spec: Spec) => spec.executor === 'harness' && spec.locks !== false
+
+/** How the default system prompt tells the agent to read a block that isn't loaded. */
+export const BLOCK_READ_HINT =
+  "Blocks listed under <available_blocks> are not loaded; read one with the xrpc tool: `return await tools.com_atproto_repo_getRecord({ collection: 'ai.languid.memory.block', rkey: '<label>' })`. Everything else in your space (threads, messages, tool results) can be looked up the same way; see <xrpc>."
+/** The same sentence before the xrpc tool existed; config records that still carry it are updated on load. */
+export const LEGACY_BLOCK_READ_HINT = 'Blocks listed under <available_blocks> are not loaded; use block_load to read one.'
+
+/** pi's built-in tools, by name, and whether each only reads. */
+export const PI_TOOLS = {
+  read: { create: createReadToolDefinition, readOnly: true },
+  bash: { create: createBashToolDefinition, readOnly: false },
+  edit: { create: createEditToolDefinition, readOnly: false },
+  write: { create: createWriteToolDefinition, readOnly: false },
+  grep: { create: createGrepToolDefinition, readOnly: true },
+  find: { create: createFindToolDefinition, readOnly: true },
+  ls: { create: createLsToolDefinition, readOnly: true },
+} as const
+export type PiToolName = keyof typeof PI_TOOLS
+
+/** How bash differs from pi's own: long commands keep running as background jobs (src/jobs.ts). */
+const BASH_JOBS =
+  'A command still running after 10 seconds keeps running in the background as a job: the call returns its job id and log file, ' +
+  'and the job is listed in <jobs> until it ends. Start long work (builds, training, servers) normally and check on it later; ' +
+  'there is no time limit unless you pass a timeout. Read its log with read, and stop it with job_stop.'
+
+/** pi's guidelines that only make sense inside pi itself. */
+const SKIP_GUIDELINES = /PI_\* environment variables/
+
+function machineSpecs(): Spec[] {
+  return Object.entries(PI_TOOLS).map(([name, t]) => {
+    const def = t.create(process.cwd())
+    const params = def.parameters as unknown as { properties?: Record<string, Schema> }
+    const guidelines = (def.promptGuidelines ?? []).filter((g) => !SKIP_GUIDELINES.test(g))
+    if (name === 'bash') guidelines.push(BASH_JOBS)
+    return {
+      name,
+      executor: 'machine' as const,
+      readOnly: t.readOnly,
+      description: [def.description, ...guidelines].join(' '),
+      parameters: { ...params, properties: { ...params.properties, machine: machineParam } },
+    }
+  })
+}
+
+export const TOOL_SPECS: Spec[] = [
+  {
+    name: 'block_append',
+    executor: 'harness',
+    description: 'Append text to the end of a block (a newline is inserted).',
+    parameters: obj({ label: str('Block label'), text: str('Text to append') }, ['label', 'text']),
+  },
+  {
+    name: 'block_replace',
+    executor: 'harness',
+    description: 'Replace an exact substring in a block. old_text must occur exactly once.',
+    parameters: obj(
+      { label: str('Block label'), old_text: str('Exact text to replace'), new_text: str('Replacement') },
+      ['label', 'old_text', 'new_text'],
+    ),
+  },
+  {
+    name: 'block_rewrite',
+    executor: 'harness',
+    description: "Replace a block's entire value.",
+    parameters: obj({ label: str('Block label'), value: str('New value') }, ['label', 'value']),
+  },
+  {
+    name: 'block_create',
+    executor: 'harness',
+    description: 'Create a new block.',
+    parameters: obj(
+      {
+        label: str('Short label, letters/digits/dashes/underscores'),
+        description: str('What belongs in this block'),
+        value: str('Initial value'),
+        in_context: bool('Render in every turn (true) or list by label only (false)'),
+        subject: str('Optional: the account this block is about: "self", "owner", a handle or a DID. It is stored as the DID, and the current handle is shown with the block.'),
+      },
+      ['label', 'description', 'value', 'in_context'],
+    ),
+  },
+  {
+    name: 'xrpc',
+    executor: 'harness',
+    locks: false,
+    description: [
+      'Run JavaScript that calls XRPC methods, e.g. `return await tools.com_atproto_repo_getRecord({ collection, rkey })`.',
+      'The methods you may call are listed in <xrpc>; in the script, ALL_TOOLS lists them too, `await describeTool(name)` returns one\'s TypeScript declaration, and `await searchTools(query)` finds them by words.',
+      'The code is the body of an async function: await calls (Promise.all runs several at once), and output with text(value) or by returning a value, which comes back as JSON.',
+      'There is no fetch, timers, modules or filesystem: only the methods. Output past 30000 characters is cut off.',
+    ].join(' '),
+    parameters: obj({ code: str('JavaScript: the body of an async function') }, ['code']),
+  },
+  {
+    name: 'job_stop',
+    executor: 'harness',
+    description: 'Stop a background job (listed in <jobs>): kills its command and everything it started.',
+    parameters: obj({ job: str('Job id, e.g. job_3fa9c1d2e0') }, ['job']),
+  },
+  ...machineSpecs(),
+]
+
+export const specByName = new Map(TOOL_SPECS.map((s) => [s.name, s]))
+
+export function piTools(): Tool[] {
+  return TOOL_SPECS.map((s) => ({ name: s.name, description: s.description, parameters: s.parameters as any }))
+}
+
+export function toolDefinitionRecords(): ToolDefinition[] {
+  const t = now()
+  return TOOL_SPECS.map((s) => ({
+    name: s.name,
+    description: s.description,
+    parametersJson: JSON.stringify(s.parameters),
+    executor: s.executor,
+    capabilities: s.executor === 'machine' ? ['posix-shell'] : [],
+    createdAt: t,
+  }))
+}

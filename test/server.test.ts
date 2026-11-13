@@ -1,0 +1,271 @@
+// The languid service, driven through LanguidClient the way pi-languid drives it:
+// record turns, fetch compiled context, execute tools. Against the dev stack.
+
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, PI_ATTRIBUTION, type AssistantMessage } from '@earendil-works/pi-ai'
+
+const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
+const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
+
+const assistant = (content: AssistantMessage['content'], stopReason: AssistantMessage['stopReason'] = 'toolUse'): AssistantMessage => ({
+  role: 'assistant',
+  content,
+  api: 'faux',
+  provider: 'faux',
+  model: 'faux-1',
+  usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+  stopReason,
+  timestamp: Date.now(),
+})
+
+test('service records turns, compiles context, and runs tools', { skip: !up && 'dev PDS not running' }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-svc-'))
+  const { loadState } = await import('../src/state.ts')
+  const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')
+  const { connect, register } = await import('../src/runner.ts')
+  const { createService } = await import('../src/server.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  await ensureOwner(state, `svc${sfx}.test`)
+  const entry = await createAgent(state, `s${sfx}`)
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-svc-ls-'))
+  fs.writeFileSync(path.join(dir, 'one.txt'), '1')
+
+  const token = crypto.randomBytes(16).toString('hex')
+  // Scripted model for service-side runs; slow enough to observe a run while it's active.
+  const faux = fauxProvider({ tokensPerSecond: 40 })
+  const fauxModels = createModels()
+  fauxModels.setProvider(faux.provider)
+  const svc = createService({ host: '127.0.0.1', port: 0, token, models: async () => fauxModels })
+  const url = `http://127.0.0.1:${((await svc.listen()).address() as any).port}`
+  const stopRunner = new AbortController()
+  t.after(async () => {
+    stopRunner.abort()
+    await svc.close()
+    for (const did of [entry.agent.did, ...Object.values(state.authorities ?? {}).map((a) => a.did), state.owner!.did]) await deleteAccount(pds, did)
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  // Auth is required.
+  await assert.rejects(new LanguidClient(url, 'wrong', entry.name).describe(), /401|AuthRequired/)
+  await assert.rejects(new LanguidClient(url, token, 'nope').describe(), /AgentNotFound/)
+
+  const client = new LanguidClient(url, token, entry.name)
+
+  // Unauthenticated endpoints refuse big bodies before buffering them, declared or streamed.
+  const big = JSON.stringify({ code: 'x'.repeat(64 * 1024) })
+  const declared = await fetch(`${url}/xrpc/ai.languid.machine.register`, { method: 'POST', body: big })
+  assert.equal(declared.status, 413)
+  const chunked = await fetch(`${url}/xrpc/ai.languid.machine.register`, {
+    method: 'POST',
+    body: new Blob([big]).stream(),
+    duplex: 'half',
+  } as any)
+  assert.equal(chunked.status, 413)
+
+  // ---- machines: invite -> register -> the runner polls the service for jobs ----
+  const invite = await client.inviteMachine([entry.name], 5)
+  await assert.rejects(register(url, 'not-a-code', 'box'), /InvalidInvite/)
+  const joined = await register(url, invite.code, 'box')
+  assert.deepEqual(joined.agents, [entry.name])
+  await assert.rejects(register(url, invite.code, 'again'), /InvalidInvite/, 'an invite works once')
+  assert.equal(loadState().runners.box.tokenHash.length, 64, 'the service keeps only a hash of the token')
+  assert.ok(!JSON.stringify(loadState()).includes(joined.token))
+  const runnerDone = connect({ serviceUrl: url, token: joined.token, signal: stopRunner.signal, log: () => {} })
+  // Runner endpoints refuse other tokens, including the owner's.
+  for (const bad of ['nope', token]) {
+    const r = await fetch(`${url}/xrpc/ai.languid.runner.poll`, { method: 'POST', headers: { authorization: `Bearer ${bad}` }, body: '{}' })
+    assert.equal(r.status, 401)
+  }
+  for (let i = 0; i < 50 && !(await client.listMachines()).find((m) => m.name === 'box')?.online; i++) await new Promise((r) => setTimeout(r, 50))
+  assert.deepEqual((await client.listMachines()).map((m) => [m.name, m.online]), [['box', true]])
+  const info = await client.describe()
+  assert.deepEqual(info.machines, ['box'])
+  const thread = await client.createThread('svc')
+
+  // A user turn, then an assistant turn with a read-only machine call, a write call, and two block edits.
+  await client.recordMessage(thread, { role: 'user', content: 'look around', timestamp: Date.now() })
+  const xrpcCode = `return await tools.ai_languid_memory_appendBlock({ label: 'notes', text: 'third' })`
+  const marker = path.join(dir, 'made-by-shell')
+  const rec = await client.recordMessage(
+    thread,
+    assistant([
+      { type: 'text', text: 'Looking.' },
+      { type: 'toolCall', id: 'c1', name: 'ls', arguments: { path: dir } },
+      { type: 'toolCall', id: 'c2', name: 'bash', arguments: { command: `touch ${marker}` } },
+      { type: 'toolCall', id: 'c3', name: 'block_append', arguments: { label: 'notes', text: 'first' } },
+      { type: 'toolCall', id: 'c4', name: 'block_append', arguments: { label: 'notes', text: 'second' } },
+      { type: 'toolCall', id: 'c5', name: 'xrpc', arguments: { code: xrpcCode } },
+    ]),
+  )
+  const byId = Object.fromEntries((rec.calls ?? []).map((c) => [c.callId, c]))
+  assert.equal(byId.c1.machine, 'box')
+  assert.equal(byId.c1.needsApproval, false)
+  assert.equal(byId.c2.needsApproval, true)
+  assert.equal(byId.c3.machine, undefined)
+  assert.equal(byId.c5.needsApproval, false)
+
+  // Threads are listed most recently active first, with the first user message as a preview.
+  const listed = await client.listThreads()
+  assert.deepEqual([listed[0].rkey, listed[0].messages, listed[0].preview], [thread, 2, 'look around'])
+  assert.deepEqual(listed.map((t) => t.updatedAt), listed.map((t) => t.updatedAt).sort().reverse())
+
+  // Unapproved writes are refused by the service, whatever the client does.
+  const denied = await client.executeTool('c2', 'bash', { command: `touch ${marker}` })
+  assert.equal(denied.isError, true)
+  assert.equal(fs.existsSync(marker), false)
+
+  // Concurrent block edits are serialized, including one from an xrpc script: no append is lost.
+  const [ls, a, b, x] = await Promise.all([
+    client.executeTool('c1', 'ls', { path: dir }),
+    client.executeTool('c3', 'block_append', { label: 'notes', text: 'first' }),
+    client.executeTool('c4', 'block_append', { label: 'notes', text: 'second' }),
+    client.executeTool('c5', 'xrpc', { code: xrpcCode }),
+  ])
+  assert.equal(ls.isError, false)
+  assert.match(ls.output, /one\.txt/)
+  assert.equal(a.isError || b.isError || x.isError, false, x.output)
+  const notes = (await client.describe()).blocks.find((bl) => bl.label === 'notes')!.value
+  assert.deepEqual(notes.split('\n').sort(), ['first', 'second', 'third'])
+
+  // A call that was never recorded is refused.
+  await assert.rejects(client.executeTool('nope', 'ls', { path: dir }), /was not recorded/)
+
+  for (const [id, r] of [['c1', ls], ['c2', denied], ['c3', a], ['c4', b], ['c5', x]] as const) {
+    await client.recordMessage(thread, {
+      role: 'toolResult', toolCallId: id, toolName: byId[id].tool, content: [{ type: 'text', text: r.output }], isError: r.isError, timestamp: Date.now(),
+    })
+  }
+  await client.recordMessage(thread, assistant([{ type: 'text', text: 'Done.' }], 'stop'))
+
+  // The compiled context: system message with blocks and tools, then the thread from records.
+  const ctx = await client.getContext(thread)
+  assert.deepEqual(ctx.map((m) => m.role), ['system', 'user', 'assistant', 'toolResult', 'toolResult', 'toolResult', 'toolResult', 'toolResult', 'assistant'])
+  const system = ctx[0] as any
+  assert.match(String(system.content), /<machines>[\s\S]*box/)
+  assert.equal(system.toolsAdded.length, 13)
+  const toolCallIds = (ctx[2] as AssistantMessage).content.filter((x) => x.type === 'toolCall').map((x: any) => x.id)
+  assert.deepEqual(toolCallIds, ['c1', 'c2', 'c3', 'c4', 'c5'])
+  // The service recorded which methods the script called, not the client.
+  const { SpaceRepo } = await import('../src/atproto/space.ts')
+  const { NSID } = await import('../src/records.ts')
+  const results = await new SpaceRepo(await agentSession(state, entry), entry.space).list<any>(NSID.toolResult)
+  const script = results.find((r) => r.value.callId === 'c5')!
+  assert.deepEqual(script.value.nestedCalls.map((c: any) => [c.method, c.status]), [['ai.languid.memory.appendBlock', 'ok']])
+
+  // ---- --computer: a session picks the machine its tools run on ----
+  const onBox = await client.getContext(thread, { computer: 'box', cwd: dir })
+  assert.match(String((onBox[0] as any).content), new RegExp(`<computer>[\\s\\S]*working on box, in ${dir}`))
+  assert.doesNotMatch(String((ctx[0] as any).content), /<computer>/)
+  await assert.rejects(client.getContext(thread, { computer: 'nope' }), /UnknownComputer/)
+  // The session's cwd applies to calls on its computer: relative paths resolve there.
+  const pinned = await client.recordMessage(
+    thread,
+    assistant([
+      { type: 'toolCall', id: 'k1', name: 'ls', arguments: {} },
+      { type: 'toolCall', id: 'k2', name: 'read', arguments: { path: 'one.txt' } },
+      { type: 'toolCall', id: 'k3', name: 'edit', arguments: { path: 'two.txt', edits: [{ oldText: 'old', newText: 'new' }] } },
+    ]),
+    { computer: 'box', cwd: dir },
+  )
+  assert.equal(pinned.calls![0].machine, 'box')
+  const [here, one] = await Promise.all([client.executeTool('k1', 'ls', {}), client.executeTool('k2', 'read', { path: 'one.txt' })])
+  assert.match(here.output, /one\.txt/)
+  assert.equal(one.isError, false, one.output)
+  // pi's own result details (here the edit's diff) come back for pi's renderers.
+  fs.writeFileSync(path.join(dir, 'two.txt'), 'old\n')
+  const edited = await client.executeTool('k3', 'edit', { path: 'two.txt', edits: [{ oldText: 'old', newText: 'new' }] }, true)
+  assert.equal(edited.isError, false, edited.output)
+  assert.equal(fs.readFileSync(path.join(dir, 'two.txt'), 'utf8'), 'new\n')
+  assert.match(String((edited.details as any)?.diff), /new/)
+  for (const [id, tool] of [['k1', 'ls'], ['k2', 'read'], ['k3', 'edit']]) {
+    await client.recordMessage(thread, { role: 'toolResult', toolCallId: id, toolName: tool, content: [{ type: 'text', text: 'ok' }], isError: false, timestamp: Date.now() })
+  }
+  await client.recordMessage(thread, assistant([{ type: 'text', text: 'ok' }], 'stop'))
+  await assert.rejects(client.run('x', { computer: 'nope' }), /UnknownComputer/)
+
+  // ---- service-side runs (ai.languid.agent.run) ----
+  await client.setModel(faux.provider.id, faux.getModel().id)
+  const marker2 = path.join(dir, 'made-by-run')
+  faux.setResponses([
+    fauxAssistantMessage([fauxText('Checking.'), fauxToolCall('ls', { path: dir }), fauxToolCall('bash', { command: `touch ${marker2}` })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxText('There is one file.')]),
+  ])
+  const started = await client.run('what is in the dir?', { continue: true })
+  assert.equal(started.thread, thread, 'continue picks the latest thread')
+  // While it runs: one run per agent, and nobody else writes to its thread.
+  await assert.rejects(client.run('again'), /AgentBusy/)
+  await assert.rejects(client.recordMessage(thread, { role: 'user', content: 'hi', timestamp: Date.now() }), /ThreadBusy/)
+  let st = await client.getRun(started.run)
+  while (st.status === 'running') {
+    await new Promise((r) => setTimeout(r, 100))
+    st = await client.getRun(started.run)
+  }
+  assert.equal(st.status, 'done', st.error ?? '')
+  assert.deepEqual(st.events.map((e) => e.type), ['text', 'tool_call', 'tool_call', 'tool_result', 'tool_result', 'text'])
+  const shellResult = st.events.find((e) => e.type === 'tool_result' && e.tool === 'bash') as any
+  assert.equal(shellResult.isError, true, 'writes are denied without approveWrites')
+  assert.equal(fs.existsSync(marker2), false)
+  const later = await client.getRun(started.run, 3)
+  assert.equal(later.events[0].seq, 3, 'since skips seen events')
+  // The run's turns are in the records: same thread, after the earlier turns.
+  const after = await client.getContext(thread)
+  assert.deepEqual(after.slice(-5).map((m) => m.role), ['user', 'assistant', 'toolResult', 'toolResult', 'assistant'])
+  // And the agent is free again.
+  faux.setResponses([fauxAssistantMessage([fauxText('ok')])])
+  const done = await client.runToCompletion('ping', { pollMs: 50 })
+  assert.equal(done.status, 'done')
+  assert.notEqual(done.thread, thread, 'a run without thread/continue gets a new thread')
+
+  // ---- model calls through the service (ai.languid.model.stream), as pi makes them ----
+  const offered = await client.listModels()
+  assert.ok(offered.some((m) => m.provider === faux.provider.id && m.id === faux.getModel().id), 'the service offers models it can call')
+  const reply = 'streamed through the service, one token at a time'
+  const identity = { userAgent: 'detailed' as const, version: '1.5.2', attribution: PI_ATTRIBUTION }
+  faux.setResponses([(_context, options) => {
+    assert.deepEqual(options?.identity, identity, 'Pi identity reaches the model provider through the service')
+    return fauxAssistantMessage([fauxText(reply)])
+  }])
+  const label = { ...faux.getModel(), provider: 'languid', id: `${faux.provider.id}/${faux.getModel().id}` } as any
+  const streamed = client.streamModel(label, done.thread, { identity })
+  let lastPartial = ''
+  let deltas = 0
+  for await (const e of streamed) {
+    if (e.type === 'text_delta') {
+      deltas++
+      lastPartial = (e.partial.content[e.contentIndex] as any).text
+    }
+  }
+  const final = await streamed.result()
+  assert.equal(final.stopReason, 'stop', final.errorMessage ?? '')
+  assert.equal((final.content[0] as any).text, reply)
+  assert.ok(deltas > 1, 'streams deltas')
+  assert.equal(lastPartial, reply, 'partials are rebuilt from deltas')
+  assert.equal(final.provider, faux.provider.id, 'the service picks the model from the config record')
+  faux.setResponses([(_context, options) => {
+    assert.equal(options?.identity?.attribution, null, 'Pi can disable attribution')
+    return fauxAssistantMessage('ok')
+  }])
+  const unattributed = await client.streamModel(label, done.thread, { identity: { attribution: null } }).result()
+  assert.equal(unattributed.stopReason, 'stop', unattributed.errorMessage ?? '')
+  const bad = await client.streamModel(label, 'no-such-thread').result()
+  assert.equal(bad.stopReason, 'error')
+  assert.match(bad.errorMessage ?? '', /unknown thread/)
+
+  // ---- compaction through the service: nothing to do on a short thread ----
+  assert.deepEqual(await client.compact(done.thread, { force: false }), { compacted: false, reason: 'below the threshold' })
+  await assert.rejects(client.compact('no-such-thread'), /unknown thread/)
+
+  // ---- removing a machine revokes its runner ----
+  assert.deepEqual(await client.removeMachine('box'), { removedFrom: 1, hadRunner: true })
+  await assert.rejects(runnerDone, /no longer accepts this runner/)
+  assert.deepEqual((await client.describe()).machines, [])
+})

@@ -1,0 +1,128 @@
+# Design
+
+What languid is, the principles it follows, and how the pieces fit. This describes the design as it stands; where the code doesn't do something yet, the section says so. Why individual choices were made is in [decisions.md](decisions.md), and what's left to build is in the [roadmap](../ROADMAP.md).
+
+## What it is
+
+languid hosts agents on the AT Protocol. Each agent is its own atproto account, with its own DID and handle. Its state (blocks, conversations, tool calls and their results, configuration) lives as `ai.languid.*` records in a private [Space](https://atproto.com) that belongs to its owner. Tool calls run on the owner's own machines, through a small runner that dials out to the service. Inference goes to whatever model provider the service, or the owner, has keys for.
+
+Because the state is records rather than rows in a private database, an agent isn't tied to the service that runs it. Another host, another harness, or the owner's own scripts can read the same records and carry the agent forward.
+
+## Principles
+
+- **Portability is the product.** An agent's identity, blocks and history live in records that move with it. No host is load-bearing.
+- **The agent is a first-class account.** It authors its records under its own DID. The owner relationship is a link between two accounts, not a delegation.
+- **Private by default.** Blocks, messages and trajectories go in a space. Only what the agent chooses to publish goes in its public repo.
+- **The harness is replaceable.** Anything that can read the agent's space can run the agent.
+- **Records are the source of truth; indexes are caches.** Search indexes and pending-work queues are derived from records and can be rebuilt from them.
+- **Access control is not confidentiality.** The PDS host and every authorized reader see plaintext. Keys and secrets never go in records.
+
+## Accounts and identity
+
+- **Agents.** Each agent is an account on the service's PDS, created by the service's manager through the PDS's invite codes. Its handle is `<name>.<domain>` (`scout.languid.ai` on the hosted service).
+- **Owners.** An owner is any atproto account on a PDS that runs Spaces. They sign in to the service with atproto OAuth. On the hosted service, invited people get an account on its PDS through a sign-up page.
+- **The link.** The agent's public repo holds `ai.languid.agent.profile` and `ai.languid.agent.owner`; the owner's repo can hold `ai.languid.agent.link`, so either side can prove the relationship. (A signed-in owner's repo doesn't get the link yet: the OAuth grant doesn't cover their public repo.)
+
+## Spaces
+
+Each agent has one space, of type `ai.languid.space.agent`, at `at://<owner DID>/space/ai.languid.space.agent/<agent name>`. It's a memberspace whose authority is the owner's own DID, with the owner and the agent as read/write members.
+
+The authority is part of a space's identity, and whoever holds it controls who's in the space. Anchoring it on the owner's DID means the owner controls their agents' spaces outright, the space moves when the owner migrates their account, and no account exists only to hold authority. The service creates the space as the owner, through the OAuth grant, which is limited to creating and managing `ai.languid.space.agent` spaces.
+
+The space type's lexicon must be published and resolvable, or authorization servers refuse the grant: `languid admin publish-lexicon` publishes it and prints the DNS record that points to it.
+
+Planned: a shared space type, `ai.languid.space.shared`, for blocks several agents share.
+
+## Records
+
+All under `ai.languid.*`. Shapes are TypeScript in `src/records.ts` for now; published lexicons are on the roadmap.
+
+| NSID | rkey | lives in | holds |
+| --- | --- | --- | --- |
+| `ai.languid.agent.profile` | `self` | agent's public repo | name, description |
+| `ai.languid.agent.owner` | `self` | agent's public repo | owner DID, space |
+| `ai.languid.agent.link` | agent DID | owner's public repo | the agent, confirming the owner side |
+| `ai.languid.agent.config` | `self` | space | model, system prompt, compaction settings, script policy |
+| `ai.languid.memory.block` | label | space | label, description, value, limit, read-only, in-context, subject |
+| `ai.languid.conversation.thread` | tid | space | title |
+| `ai.languid.conversation.message` | tid | space | thread, role, author DID, client, content |
+| `ai.languid.conversation.summary` | tid | space | thread, first message kept, summary |
+| `ai.languid.tool.definition` | tool name | space | schema, description |
+| `ai.languid.tool.call` | tid | space | tool, arguments, the message that issued it, placement, assigned machine |
+| `ai.languid.tool.result` | tid | space | call, machine, output or error, timing |
+| `ai.languid.tool.job` | tid | space | a background command's end: status, exit code, last output |
+| `ai.languid.machine.node` | machine name | space | a machine that runs the agent's tools: hostname, OS, capabilities |
+
+Planned: `ai.languid.memory.passage` (archival text) and `ai.languid.run.schedule` (interval, cron or one-off; prompt; thread).
+
+Model JSON (tool arguments, schemas) is stored as a JSON string, because the atproto data model has no floats. Each lexicon group (`agent`, `memory`, `conversation`, `tool`, `machine`, `run`, `space`) needs its own `_lexicon.<group>.languid.ai` TXT record once lexicons are published.
+
+## The service
+
+The languid service (`languid serve`) is the only reader and writer of agent records. Clients (pi, the CLI) call it over XRPC with a session token, and the web chat calls it with the browser's session cookie; none of them holds an agent's credentials. Every call is scoped to the caller's own agents.
+
+One writer is a deliberate choice. The Spaces alpha has no compare-and-swap on writes, so two writers editing one block would silently overwrite each other. The service serializes writes per agent, and conflict handling lives in its methods rather than in the storage layer.
+
+The locks are in-process, which is right for one service instance. Running several needs a shared lock.
+
+## Context
+
+Every model call's context is compiled from records, in a fixed order:
+
+1. the system prompt, from the config record;
+2. blocks marked in-context, in full;
+3. the other blocks, by label and description only, so the agent knows they exist and can look them up;
+4. the machines the agent can use, and which one it's on;
+5. the thread: its latest summary, if any, then every message after it.
+
+Clients never assemble context themselves. pi fetches it from the service before every request, so pi's own session file is just a cache.
+
+**Blocks** are the agent's editable memory: a persona, notes about its owner, a scratchpad. The agent edits them with tools (create, append, replace, rewrite), and each edit is a record update. A block can name the account it's about (`subject`); the harness renders that account's current handle, so a block never holds a stale copy of one.
+
+**Messages** are one record per turn. A thread groups them, so one agent can hold many conversations over the same blocks. Each user turn reaches the model in an envelope naming its sender, its relation to the agent and the client it came through.
+
+**Compaction** never deletes messages. Near the context window, the service writes a summary record covering the older messages, and the compiled thread becomes that summary plus what follows. The full history stays in the space.
+
+**Lookups** go through scripts. Rather than one tool per query, the agent writes a short JavaScript program against XRPC methods (`com.atproto.repo.*` and `ai.languid.memory.*`), run in a sandbox whose only capability is those calls, under a policy that decides by method, collection and repo.
+
+## Tool calls and machines
+
+A tool call is a record. The service assigns each call to exactly one machine when it records the assistant message: the one the model or session names, otherwise an online machine. Runners never race for calls.
+
+A runner is a small process on a machine the owner controls. It long-polls the service for its machine's calls, runs them with pi's tool implementations (`read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`) and posts results back. It listens on nothing, so a machine needs no open port or public address. The owner approves `bash`, `edit` and `write` from the client; the others run without asking.
+
+Tool calls run at most once: a call whose runner restarts mid-call fails rather than running again, since a shell command can't safely be replayed. A `bash` command still running after 10 seconds becomes a background job that outlives the call; its end is recorded as an `ai.languid.tool.job` record.
+
+Planned:
+
+- **Placement** with preferences. A call's record already carries a mode (`pinned`, `preferred` or `any`) and machines; only pinning is enforced, and capability matching isn't done.
+- **Tools defined by records**, and MCP servers configured per runner.
+
+## Inference
+
+Model access goes through pi's ModelRuntime, so every provider pi supports works, including subscription logins. The model is part of the agent's config record. Clients never call a provider themselves: they stream each model call through the service (`ai.languid.model.stream`), which uses its own credentials. That keeps keys in one place and lets the service meter use per owner.
+
+Self-hosters bring their own keys. The hosted service can give an owner a budget in US dollars, metered from each call's cost; per-owner keys are on the roadmap.
+
+## Work items
+
+Planned, and the direction the runtime is heading. A work item is one piece of pending agent work: a tool call with no result, or a thread whose next step is a model call. Pending is derived from which records exist; nothing records a status, so a result and its "done" mark can never disagree.
+
+Any worker that can read pending items and write results can move an agent forward: the service, the owner's own machine waking once a day, a provider's batch API, a pool of spare compute. The service arbitrates claims, so it remains the only writer. Each item can carry a latency class, which lets an owner trade speed for cost per item. Interactive chat is the same records, claimed immediately.
+
+Today only tool calls can be pending, and the queue is held in the service's memory. The [roadmap](../ROADMAP.md) has the steps.
+
+## Moving an agent
+
+An agent moves to another host as an account migration: its public repo goes as a CAR file and its DID document points at the new PDS. Its space travels separately: the Spaces alpha exports a member's repo in a space (`com.atproto.space.getRepo` / `importRepo`) and the space's host-side state (`exportSpaceMeta` / `importSpaceMeta`). languid doesn't use these yet.
+
+## Out of scope for now
+
+- End-to-end encryption of records.
+- Model training or fine-tuning.
+
+## Open questions
+
+- **Where the search index runs**: in the service, on the PDS host, or on the owner's machine.
+- **Access control beyond two members**: when several agents and people share a space, whether it needs an arbiter layer of its own.
+- **Spaces maturity**: the alpha has no backups and may still change before its beta.

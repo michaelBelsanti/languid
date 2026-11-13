@@ -1,0 +1,93 @@
+// XRPC policy decisions and the network guard. No dev stack needed.
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { guardedFetch, isPrivateAddress } from '../src/atproto/identity.ts'
+import { decide, DEFAULT_POLICY, glob, parsePolicy, visible, type Policy } from '../src/policy.ts'
+
+const read = (method: string, collection?: string, repo: 'self' | 'network' = 'self') => ({ method, repo, collection, write: false })
+
+test('glob matches whole NSIDs, * spanning dots', () => {
+  assert.ok(glob('com.atproto.repo.*', 'com.atproto.repo.getRecord'))
+  assert.ok(glob('*', 'anything.at.all'))
+  assert.ok(!glob('com.atproto.repo.*', 'com.atproto.repository'))
+  assert.ok(!glob('ai.languid.memory.block', 'ai.languid.memory.blocks'))
+  assert.ok(!glob('a.b', 'aXb'), 'dots are literal')
+})
+
+test('default policy: read any repo, edit own blocks, nothing else', () => {
+  assert.equal(decide(DEFAULT_POLICY, read('com.atproto.repo.getRecord', 'ai.languid.memory.block')).effect, 'allow')
+  assert.equal(decide(DEFAULT_POLICY, read('com.atproto.repo.listRecords', 'app.bsky.feed.post', 'network')).effect, 'allow')
+  assert.equal(decide(DEFAULT_POLICY, { method: 'ai.languid.memory.appendBlock', repo: 'self', collection: 'ai.languid.memory.block', write: true }).effect, 'allow')
+  const post = { method: 'com.atproto.repo.createRecord', repo: 'self' as const, collection: 'app.bsky.feed.post', write: true }
+  assert.equal(decide(DEFAULT_POLICY, post).effect, 'deny')
+  assert.ok(visible(DEFAULT_POLICY, 'com.atproto.repo.getRecord'))
+  assert.ok(!visible(DEFAULT_POLICY, 'com.atproto.repo.createRecord'))
+})
+
+test('the hard floor holds against a policy that allows everything', () => {
+  const all: Policy = { rules: [{ method: '*', effect: 'allow' }] }
+  for (const m of ['com.atproto.server.getServiceAuth', 'com.atproto.server.deleteAccount', 'com.atproto.identity.updateHandle', 'com.atproto.space.getRecord', 'com.atproto.admin.getAccountInfo']) {
+    assert.equal(decide(all, read(m)).effect, 'deny', m)
+    assert.ok(!visible(all, m), m)
+  }
+  for (const collection of ['ai.languid.memory.block', 'ai.languid.agent.config', 'ai.languid.conversation.message', undefined]) {
+    const d = decide(all, { method: 'com.atproto.repo.putRecord', repo: 'self', collection, write: true })
+    assert.equal(d.effect, 'deny', String(collection))
+    assert.match(d.reason, /never allowed/)
+  }
+  // Writes outside the service's collections are up to the policy.
+  assert.equal(decide(all, { method: 'com.atproto.repo.createRecord', repo: 'self', collection: 'app.bsky.feed.post', write: true }).effect, 'allow')
+})
+
+test('rules match by collection and repo; the first match wins', () => {
+  const p: Policy = {
+    rules: [
+      { method: 'com.atproto.repo.*', collection: 'ai.languid.memory.*', effect: 'deny' },
+      { method: 'com.atproto.repo.getRecord', repo: 'self', effect: 'allow' },
+      { method: 'com.atproto.repo.listRecords', collection: 'app.bsky.*', repo: 'network', effect: 'approve' },
+    ],
+  }
+  assert.equal(decide(p, read('com.atproto.repo.getRecord', 'ai.languid.memory.block')).effect, 'deny')
+  assert.equal(decide(p, read('com.atproto.repo.getRecord', 'ai.languid.conversation.message')).effect, 'allow')
+  assert.equal(decide(p, read('com.atproto.repo.getRecord', 'app.bsky.feed.post', 'network')).effect, 'deny')
+  assert.equal(decide(p, read('com.atproto.repo.listRecords', 'app.bsky.feed.post', 'network')).effect, 'approve')
+  // A rule naming a collection never matches a request without one.
+  assert.equal(decide(p, read('com.atproto.repo.listRecords', undefined, 'network')).effect, 'deny')
+  assert.ok(visible(p, 'com.atproto.repo.getRecord'))
+  assert.ok(visible(p, 'com.atproto.repo.listRecords'), 'a constrained approve makes it visible')
+  assert.ok(!visible(p, 'com.atproto.repo.describeRepo'))
+  assert.ok(!visible({ rules: [{ method: 'com.atproto.repo.*', effect: 'deny' }, { method: '*', effect: 'allow' }] }, 'com.atproto.repo.getRecord'))
+})
+
+test('visibility skips rules that cannot match the method', () => {
+  const noCollection = { collection: false, repos: ['self', 'network'] as ('self' | 'network')[] }
+  const selfOnly = { collection: true, repos: ['self'] as ('self' | 'network')[] }
+  const byCollection: Policy = { rules: [{ method: 'com.atproto.repo.*', collection: 'app.bsky.*', effect: 'allow' }] }
+  assert.ok(!visible(byCollection, 'com.atproto.repo.describeRepo', noCollection), 'describeRepo never names a collection')
+  assert.ok(visible(byCollection, 'com.atproto.repo.getRecord'))
+  assert.ok(!visible({ rules: [{ method: '*', repo: 'network', effect: 'allow' }] }, 'ai.languid.memory.searchRecords', selfOnly))
+  // A repo rule covering every repo the method reaches decides outright.
+  assert.ok(!visible({ rules: [{ method: '*', repo: 'self', effect: 'deny' }, { method: '*', effect: 'allow' }] }, 'ai.languid.memory.searchRecords', selfOnly))
+  assert.ok(visible({ rules: [{ method: '*', repo: 'self', effect: 'deny' }, { method: '*', effect: 'allow' }] }, 'com.atproto.repo.getRecord'))
+})
+
+test('policies from config records are checked, not trusted', () => {
+  assert.deepEqual(parsePolicy({ rules: [{ method: 'a.*', effect: 'allow', extra: 1 }] }), { rules: [{ method: 'a.*', effect: 'allow' }] })
+  assert.throws(() => parsePolicy({}), /rules must be an array/)
+  assert.throws(() => parsePolicy({ rules: [{ method: 'a.*', effect: 'permit' }] }), /effect/)
+  assert.throws(() => parsePolicy({ rules: [{ method: 'a.*', effect: 'allow', repo: 'mine' }] }), /repo/)
+  assert.throws(() => parsePolicy({ rules: [{ method: '', effect: 'allow' }] }), /method/)
+})
+
+test('private, loopback, link-local and tailnet addresses are refused', async () => {
+  for (const a of ['127.0.0.1', '10.1.2.3', '172.20.0.1', '192.168.1.1', '100.100.1.1', '169.254.169.254', '0.0.0.0', '::1', '::', '::ffff:127.0.0.1', 'fd00::1', 'fe80::1', 'not-an-ip']) {
+    assert.ok(isPrivateAddress(a), a)
+  }
+  for (const a of ['8.8.8.8', '100.128.0.1', '2606:4700::1111', '::ffff:1.1.1.1']) assert.ok(!isPrivateAddress(a), a)
+
+  await assert.rejects(guardedFetch('http://example.com/x', []), /only https/)
+  await assert.rejects(guardedFetch('https://localhost/x', []), /private address/)
+  await assert.rejects(guardedFetch('https://127.0.0.1/x', []), /private address/)
+  await assert.rejects(guardedFetch('https://[::1]/x', []), /private address/)
+})

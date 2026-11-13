@@ -1,0 +1,717 @@
+// The service's HTML: the landing page at `/`, the signed-in page, the chat page, the 404, and the
+// shell the sign-in pages in src/oauth.ts share. Server-rendered, no external assets. Only the chat
+// page runs a script, its own (/chat.js), and nothing inline.
+//
+// The look follows the first languid.ai (2024): monospace, lowercase, `# headings`, dashed rules,
+// green on hover, and the snail.
+
+import crypto from 'node:crypto'
+
+export interface Page {
+  status: number
+  headers: Record<string, string | string[]>
+  body: string
+}
+
+/**
+ * The snail: one line from tail to head, a spiral shell, two stalks. Drawn for languid, 64x64. The
+ * stalks end in their round caps; dots on the tips, wider than the stroke, left a step on each.
+ */
+const SNAIL_ATTRS = 'viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"'
+/**
+ * The header's viewBox: SNAIL_ATTRS's cropped to the ink (strokes included), which sits low and to
+ * the right in the 64x64 box. Centering the cropped box beside the text centers the drawing itself.
+ */
+const SNAIL_INK_VIEWBOX = '2 18.5 58 38.5'
+const SNAIL = '<path d="M24.12 32.05 L23.90 32.08 L23.68 32.12 L23.46 32.18 L23.24 32.26 L23.02 32.35 L22.80 32.46 L22.59 32.59 L22.38 32.73 L22.17 32.89 L21.98 33.06 L21.78 33.25 L21.60 33.45 L21.43 33.67 L21.27 33.90 L21.12 34.15 L20.98 34.41 L20.86 34.68 L20.76 34.96 L20.67 35.26 L20.59 35.56 L20.54 35.88 L20.50 36.20 L20.48 36.53 L20.48 36.86 L20.50 37.20 L20.54 37.54 L20.61 37.89 L20.69 38.23 L20.80 38.57 L20.93 38.92 L21.08 39.25 L21.25 39.59 L21.45 39.91 L21.67 40.23 L21.90 40.54 L22.16 40.84 L22.44 41.13 L22.75 41.40 L23.07 41.66 L23.40 41.90 L23.76 42.13 L24.14 42.34 L24.53 42.52 L24.93 42.69 L25.35 42.83 L25.78 42.95 L26.22 43.05 L26.68 43.12 L27.14 43.17 L27.61 43.19 L28.08 43.18 L28.56 43.14 L29.04 43.08 L29.52 42.99 L30.00 42.87 L30.48 42.72 L30.95 42.54 L31.42 42.33 L31.88 42.10 L32.33 41.83 L32.77 41.54 L33.19 41.22 L33.60 40.87 L34.00 40.49 L34.37 40.09 L34.72 39.67 L35.06 39.22 L35.37 38.75 L35.65 38.25 L35.91 37.74 L36.14 37.21 L36.34 36.66 L36.52 36.09 L36.66 35.52 L36.77 34.92 L36.84 34.32 L36.88 33.71 L36.89 33.10 L36.86 32.47 L36.80 31.85 L36.70 31.22 L36.56 30.60 L36.39 29.98 L36.18 29.37 L35.94 28.76 L35.66 28.16 L35.34 27.58 L34.99 27.01 L34.60 26.46 L34.18 25.92 L33.73 25.41 L33.24 24.92 L32.72 24.45 L32.18 24.01 L31.60 23.60 L31.00 23.22 L30.37 22.87 L29.72 22.55 L29.05 22.27 L28.36 22.03 L27.65 21.82 L26.92 21.65 L26.19 21.52 L25.44 21.44 L24.68 21.39 L23.91 21.39 L23.14 21.43 L22.37 21.52 L21.60 21.65 L20.83 21.82 L20.07 22.04 L19.32 22.30 L18.57 22.61 L17.85 22.96 L17.13 23.35 L16.44 23.78 L15.77 24.26 L15.12 24.78 L14.49 25.33 L13.90 25.93 L13.34 26.55 L12.80 27.22 L12.31 27.92 L11.85 28.65 L11.43 29.40 L11.05 30.19 L10.71 31.00 L10.42 31.83 L10.17 32.68 L9.97 33.55 L9.82 34.44 L9.72 35.34 L9.66 36.25 L9.66 37.16 L9.71 38.08 L9.81 39.00 L9.97 39.92 L10.17 40.83 L10.43 41.74 L10.74 42.63 L11.10 43.51 L11.51 44.38 L11.98 45.22 L12.49 46.04 L13.05 46.84 L13.65 47.61 L14.31 48.34 L15.00 49.04 L15.74 49.71 L16.52 50.34 L17.34 50.92 L18.19 51.47 L19.08 51.96 L19.99 52.41 L20.94 52.81 L21.91 53.16 L22.91 53.45 L23.92 53.69 L24.95 53.87 L26.00 54.00"/><path d="M5 54 H44 Q53 54 53 45 C53 39 50 35 49 30"/><path d="M53 45 C53 39 56 35 57 31"/>'
+
+/** The tab icon: the snail, dark on light tab bars and light on dark ones. */
+export const FAVICON =
+  `<svg xmlns="http://www.w3.org/2000/svg" ${SNAIL_ATTRS}><style>svg{color:#111}@media (prefers-color-scheme:dark){svg{color:#f2f2f2}}</style>${SNAIL}</svg>`
+
+/** The favicon's address carries a hash of it, so browsers that cached an older icon fetch this one. */
+const FAVICON_HREF = `/favicon.svg?v=${crypto.createHash('sha256').update(FAVICON).digest('hex').slice(0, 10)}`
+
+/** The 404 from the first languid.ai. */
+const ART_404 = `____________/\\\\\\________/\\\\\\\\\\\\\\_______________/\\\\\\____        
+ __________/\\\\\\\\\\______/\\\\\\/////\\\\\\___________/\\\\\\\\\\____       
+  ________/\\\\\\/\\\\\\_____/\\\\\\____\\//\\\\\\________/\\\\\\/\\\\\\____      
+   ______/\\\\\\/\\/\\\\\\____\\/\\\\\\_____\\/\\\\\\______/\\\\\\/\\/\\\\\\____     
+    ____/\\\\\\/__\\/\\\\\\____\\/\\\\\\_____\\/\\\\\\____/\\\\\\/__\\/\\\\\\____    
+     __/\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_\\/\\\\\\_____\\/\\\\\\__/\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_   
+      _\\///////////\\\\\\//__\\//\\\\\\____/\\\\\\__\\///////////\\\\\\//__  
+       ___________\\/\\\\\\_____\\///\\\\\\\\\\\\\\/_____________\\/\\\\\\____ 
+        ___________\\///________\\///////_______________\\///_____`
+
+export const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
+
+const MONO = 'ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace'
+
+const STYLE = [
+  ':root{color-scheme:light dark;--fg:#111;--muted:#6b6b6b;--bg:#fff;--line:#9ca3af;--green:#16a34a;--box:#f4f4f4}',
+  '@media (prefers-color-scheme:dark){:root{--fg:#f2f2f2;--muted:#a3a3a3;--bg:#242424;--line:#6b7280;--green:#4ade80;--box:#2e2e2e}}',
+  '*{box-sizing:border-box}',
+  `body{font:15px/1.65 ${MONO};color:var(--fg);background:var(--bg);max-width:36rem;margin:0 auto;padding:1.25rem 1rem 3rem}`,
+  'header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.25rem 1rem}',
+  '.mark{display:inline-flex;align-items:center;gap:.6rem;color:var(--fg);text-decoration:none;text-transform:uppercase}',
+  '.mark:hover{color:var(--green)}',
+  // Lifted to the caps' middle: centering in the flex row aligns it with the line box, whose middle
+  // sits lower, below the caps, to leave room for descenders.
+  '.logo{width:1.81rem;height:1.2rem;flex:none;position:relative;top:-.15rem}',
+  '.path{color:var(--muted);text-transform:none}',
+  'hr{border:0;border-top:2px dashed var(--line);margin:.6rem 0 1.5rem}',
+  'h1{font-size:1.15rem;line-height:1.5;margin:1.5rem 0 1rem}',
+  'h2{font-size:1rem;text-transform:uppercase;margin:2.25rem 0 .5rem}',
+  'p{margin:.6rem 0}',
+  'a{color:inherit}',
+  'a:hover{color:var(--green)}',
+  'ul{list-style:none;padding:0;margin:.6rem 0}',
+  'li{padding-left:2ch;text-indent:-2ch}',
+  'li::before{content:"- ";color:var(--muted)}',
+  '.muted,.did{color:var(--muted)}',
+  '.did{font-size:.85rem;word-break:break-all}',
+  '.box{position:relative;border:2px solid var(--line);border-radius:12px;padding:1.4rem 1rem 1rem;margin:2.5rem 0 1.5rem}',
+  '.box-title{position:absolute;top:-.85rem;left:.75rem;background:var(--bg);padding:0 .5rem;text-transform:uppercase}',
+  'form.signin{display:flex;gap:.5rem;flex-wrap:wrap}',
+  'form.signup{display:grid;gap:.9rem}form.signup label{display:block}form.signup input{display:block;width:100%;margin-top:.3rem}form.signup .handle{display:flex;align-items:center;gap:.5rem;margin-top:.3rem}form.signup .handle input{margin:0}form.signup button{justify-self:start}',
+  'input{font:inherit;flex:1 1 14rem;min-width:0;padding:.5rem .75rem;border:2px solid var(--fg);border-radius:12px;background:var(--bg);color:var(--fg)}',
+  // The first languid.ai's bevelled buttons: lighter on the top and left, darker on the bottom and right.
+  'button{font:inherit;padding:.5rem 1rem;border:2px solid;border-radius:12px;background:transparent;color:var(--fg);cursor:pointer;' +
+    'border-color:color-mix(in srgb,var(--fg) 50%,transparent) color-mix(in srgb,var(--fg) 75%,transparent) color-mix(in srgb,var(--fg) 75%,transparent) color-mix(in srgb,var(--fg) 50%,transparent)}',
+  'button:hover{background:var(--green);color:#000;border-color:color-mix(in srgb,var(--fg) 75%,transparent) color-mix(in srgb,var(--fg) 50%,transparent) color-mix(in srgb,var(--fg) 50%,transparent) color-mix(in srgb,var(--fg) 75%,transparent)}',
+  'button+button{margin-left:.5rem}',
+  'button:disabled{opacity:.45;cursor:default;background:transparent;color:var(--fg)}',
+  '.error{border-left:3px solid #dc2626;padding:.25rem .75rem;margin:0 0 1rem}',
+  // Inherit the page's font stack: a bare "monospace" (the browser default for pre and code) rescales font sizes.
+  'pre,code{font-family:inherit}',
+  'pre{font-size:.85rem;background:var(--box);padding:.75rem 1rem;border-radius:12px;overflow-x:auto}',
+  // About 66 columns: sized to fit a phone, centered as one block so the staircase stays aligned.
+  'pre.art{background:none;padding:0;margin:0 auto;width:max-content;max-width:100%;font-size:min(11px,1.95vw);line-height:1.15;overflow:hidden}',
+  'p code.big{font-size:1.5rem;letter-spacing:.1em}',
+  '.center{text-align:center}',
+  'footer{margin-top:3rem;font-size:.85rem;color:var(--muted);text-align:center}',
+  // The chat page.
+  'body.wide{max-width:48rem}',
+  '.chat-meta{color:var(--muted);font-size:.85rem}',
+  '.threads li.on a{color:var(--green)}',
+  '#log{margin:1.5rem 0}',
+  '.msg{white-space:pre-wrap;overflow-wrap:anywhere;margin:1rem 0}',
+  '.msg.user{border-left:3px solid var(--line);padding:.1rem .75rem}',
+  '.msg .who{display:block;color:var(--muted);font-size:.8rem;text-transform:uppercase}',
+  '.msg.live{color:var(--muted)}',
+  'details.tool{margin:.4rem 0;font-size:.85rem}',
+  'details.tool summary{cursor:pointer;color:var(--muted);overflow-wrap:anywhere}',
+  'details.tool summary .err{color:#dc2626}',
+  'details.tool pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow-y:auto}',
+  '.approval{border:2px solid var(--green);border-radius:12px;padding:.75rem 1rem;margin:1rem 0}',
+  '.approval pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:.5rem 0}',
+  '.approval .answer{color:var(--muted)}',
+  'form.composer{display:grid;gap:.5rem;position:sticky;bottom:0;background:var(--bg);padding:.5rem 0}',
+  'form.composer textarea{font:inherit;width:100%;min-height:4.5rem;resize:vertical;padding:.5rem .75rem;border:2px solid var(--fg);border-radius:12px;background:var(--bg);color:var(--fg)}',
+  'form.composer .row{display:flex;align-items:center;gap:.5rem}',
+  'form.composer .row .status{color:var(--muted);font-size:.85rem;margin-left:auto}',
+  '[hidden]{display:none!important}',
+].join('')
+
+/**
+ * A page's headers. `formAction` widens where forms on the page may go: Chrome checks a form's
+ * redirects against it too, so the sign-in form, whose POST redirects to the owner's PDS, needs more
+ * than 'self'.
+ */
+function headers(formAction = "'self'", script = false): Record<string, string> {
+  // The chat page loads /chat.js and talks to the service with fetch; no other page runs scripts.
+  const scripts = script ? "; script-src 'self'; connect-src 'self'" : ''
+  return {
+    'content-type': 'text/html; charset=utf-8',
+    'cache-control': 'no-store',
+    'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; form-action ${formAction}; base-uri 'none'; frame-ancestors 'none'${scripts}`,
+    // Not no-referrer: that makes browsers send "Origin: null" on forms, and the service checks Origin.
+    'referrer-policy': 'same-origin',
+  }
+}
+
+const DESCRIPTION = "agents on atproto. fast when you need it, slow when you don't. slow is what makes scale work."
+
+const NAV = `<a href="/docs">docs</a>`
+
+export function page(
+  status: number,
+  title: string,
+  main: string,
+  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean; wide?: boolean } = {},
+): Page {
+  return {
+    status,
+    headers: { ...headers(opts.formAction, opts.script), ...opts.headers },
+    body:
+      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+      `<title>${esc(title)}</title><meta name="description" content="${esc(DESCRIPTION)}">` +
+      `<meta property="og:title" content="languid.ai"><meta property="og:description" content="${esc(DESCRIPTION)}">` +
+      `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml"><style>${STYLE}</style>${opts.wide ? '<body class="wide">' : ''}` +
+      `<header><a class="mark" href="/"><svg class="logo" ${SNAIL_ATTRS.replace('0 0 64 64', SNAIL_INK_VIEWBOX)} aria-hidden="true">${SNAIL}</svg>` +
+      `<span><b>languid.ai</b><span class="path">${esc(opts.path ?? '/')}</span></span></a><nav>${opts.nav ?? NAV}</nav></header><hr>` +
+      `<main>${main}</main><footer>languid.ai · slow language since 2024</footer></html>`,
+  }
+}
+
+/** A page with the title as its heading: the sign-in steps and errors. */
+export function simplePage(status: number, title: string, body: string, extra: Record<string, string | string[]> = {}): Page {
+  return page(status, 'languid.ai', `<h2># ${esc(title)}</h2>${body}`, { headers: extra })
+}
+
+/**
+ * The landing page. `signIn` is the service's origin when sign-in is on, or why it is off.
+ * `error` and `handle` come back from a failed attempt so the form can be fixed and resent.
+ */
+export function landingPage(
+  signIn: { origin: string } | { reason: string } | { elsewhere: string },
+  attempt: { error?: string; handle?: string; status?: number } = {},
+): Page {
+  let form: string
+  let formAction: string | undefined
+  if ('elsewhere' in signIn) {
+    // Reached under another name (a tailnet address, say): sign-in only works on the service's origin.
+    form = `<p>sign in at <a href="${esc(signIn.elsewhere)}/">${esc(new URL(signIn.elsewhere).host)}</a>.</p>`
+  } else if ('origin' in signIn) {
+    // The form posts here, then the service redirects to the owner's PDS, which can be any HTTPS
+    // origin (or http on a loopback dev stack).
+    formAction = signIn.origin.startsWith('http:') ? "'self' https: http:" : "'self' https:"
+    form =
+      (attempt.error ? `<p class="error" role="alert">${esc(attempt.error)}</p>` : '') +
+      `<form class="signin" method="post" action="/oauth/web/start">` +
+      `<input name="handle" aria-label="Your atproto handle" placeholder="you.languid.ai" value="${esc(attempt.handle ?? '')}" ` +
+      `autocomplete="username" autocapitalize="none" spellcheck="false" required>` +
+      `<button>sign in</button></form>` +
+      `<p class="muted">you sign in at your own pds. languid learns who you are, and gets to create your agents' spaces and manage who's in them. nothing else in your account.</p>`
+  } else {
+    form = `<p class="muted">sign-in isn't available on this service: ${esc(signIn.reason)}.</p>`
+  }
+  return page(
+    attempt.status ?? 200,
+    'languid.ai',
+    `<h1>languid runs agents. fast when you need it, slow when you don't. slow is what makes scale work.</h1>` +
+      `<h2># why slow</h2>` +
+      `<p>your software factories, your code, your workflows: none of that shit needs to happen in the next 400 milliseconds. ` +
+      `it needs to happen. let it wait for cheap compute and you can run a thousand agents instead of one.</p>` +
+      `<ul><li>fast when a human is waiting</li><li>slow when nobody is</li><li>slow is how you run a fleet without going broke</li></ul>` +
+      `<p>you get cheap tokens, we don't have to work too hard. win win.</p>` +
+      `<h2># how</h2>` +
+      `<ul><li>every agent is its own atproto account</li>` +
+      `<li>its memory and history live in your space, not our database. like the snail, it carries its house.</li>` +
+      `<li>its tools run on your own machines</li>` +
+      `<li>anything that can read its records can move it forward: our service, your cron job, a friend's gpu</li></ul>` +
+      `<h2># status</h2>` +
+      `<ul><li>invite-only alpha. it's early, no bullshit.</li>` +
+      `<li>today everything runs fast. the slow lane (batch apis, overnight queues, spare compute) is what we're building next.</li>` +
+      `<li>open source, under the agpl${SOURCE_URL ? `: <a href="${esc(SOURCE_URL)}">the code</a>` : ''}.</li></ul>` +
+      `<section class="box" id="sign-in"><div class="box-title">sign in</div>${form}</section>`,
+    { formAction, nav: `${NAV} · <a href="#sign-in">sign in</a>` },
+  )
+}
+
+/** The page a signed-in owner sees at `/`. */
+export function accountPage(who: { handle: string; did: string; agents: string[]; origin: string; budget?: { budgetUsd: number; spentUsd: number } }): Page {
+  const agents = who.agents.length
+    ? `<ul>${who.agents.map((a) => `<li><a href="/agents/${encodeURIComponent(a)}">${esc(a)}</a></li>`).join('')}</ul>`
+    : `<p class="muted">no agents yet.</p>`
+  return page(
+    200,
+    'languid.ai',
+    `<h2># signed in</h2>` +
+      `<p>you're signed in as <b>${esc(who.handle)}</b>.<br><span class="did">${esc(who.did)}</span></p>` +
+      `<h2># your agents</h2>${agents}` +
+      (who.budget
+        ? `<h2># model budget</h2><p>$${who.budget.spentUsd.toFixed(2)} of $${who.budget.budgetUsd.toFixed(2)} spent. ` +
+          `when it's gone, your agents stop until whoever runs languid adds more.</p>`
+        : '') +
+      `<h2># from a terminal</h2>` +
+      `<pre><code>languid login ${esc(who.handle)} --url ${esc(who.origin)}\nlanguid chat ${esc(who.agents[0] ?? '<agent>')}</code></pre>` +
+      `<p class="muted">new here? <a href="/docs">the four commands</a>.</p>` +
+      `<form method="post" action="/oauth/web/logout"><button>sign out</button></form>`,
+  )
+}
+
+/** The sign-up form an owner invite links to. */
+export function signupPage(code: string, domain: string, attempt: { error?: string; handle?: string; status?: number } = {}): Page {
+  return page(
+    attempt.status ?? 200,
+    'languid.ai',
+    `<h2># you're invited</h2>` +
+      `<p>pick a handle and a password. you get an atproto account on languid's pds, and you sign in to languid with it.</p>` +
+      `<section class="box"><div class="box-title">sign up</div>` +
+      (attempt.error ? `<p class="error" role="alert">${esc(attempt.error)}</p>` : '') +
+      `<form class="signup" method="post" action="/signup">` +
+      `<input type="hidden" name="code" value="${esc(code)}">` +
+      `<label>handle<span class="handle"><input name="handle" aria-label="Handle" placeholder="you" value="${esc(attempt.handle ?? '')}" ` +
+      `autocomplete="username" autocapitalize="none" spellcheck="false" pattern="[a-z0-9][a-z0-9-]{1,18}[a-z0-9]" required>` +
+      `<span class="muted">${esc(domain)}</span></span></label>` +
+      `<label>password<input type="password" name="password" aria-label="Password" autocomplete="new-password" minlength="10" required></label>` +
+      `<button>make my account</button></form>` +
+      `<p class="muted">3 to 20 characters: a-z, 0-9, hyphens in the middle. the password is for your pds, which asks for it when you sign in. there's no email reset yet, so keep it somewhere.</p>` +
+      `</section>`,
+    { path: '/signup' },
+  )
+}
+
+/** After sign-up: the new account, and the way in. */
+export function signupDonePage(handle: string, origin: string): Page {
+  return page(
+    201,
+    'languid.ai',
+    `<h2># welcome</h2>` +
+      `<p>your account is <b>${esc(handle)}</b>. sign in with it now; your pds asks for the password you just picked.</p>` +
+      `<section class="box"><div class="box-title">sign in</div>` +
+      `<form class="signin" method="post" action="/oauth/web/start">` +
+      `<input name="handle" aria-label="Your atproto handle" value="${esc(handle)}" autocomplete="username" readonly>` +
+      `<button>sign in</button></form></section>` +
+      `<p>then set up a terminal: <a href="/docs">the four commands</a>.</p>`,
+    { formAction: origin.startsWith('http:') ? "'self' https: http:" : "'self' https:", path: '/signup' },
+  )
+}
+
+/** An invite link that was used, expired, or never existed. */
+export function signupGonePage(): Page {
+  return page(
+    410,
+    'languid.ai',
+    `<h2># invite used up</h2><p>this invite link has been used, has expired, or was never real. ask whoever sent it for a new one.</p><p><a href="/">home</a></p>`,
+    { path: '/signup' },
+  )
+}
+
+/** Where the source is published, linked from the landing page (the AGPL asks a network service to offer it). */
+export const SOURCE_URL: string | undefined = 'https://tangled.org/cameron.stream/languid'
+
+/**
+ * How to install the CLI. From a checkout until there's a published package: Node won't strip
+ * TypeScript from files under node_modules, so a package needs a build step first.
+ */
+export const INSTALL_COMMAND: string | undefined = SOURCE_URL
+  ? `git clone ${SOURCE_URL} languid && cd languid && pnpm install\necho "alias languid='node $PWD/src/cli.ts'" >> ~/.zshrc   # or ~/.bashrc`
+  : undefined
+
+/** Getting started: the commands, and nothing else. */
+export function docsPage(origin: string): Page {
+  const pre = (s: string) => `<pre><code>${esc(s)}</code></pre>`
+  return page(
+    200,
+    'languid.ai docs',
+    `<h1>four commands, and you're talking to an agent.</h1>` +
+      `<p>you need an account: an invite link gets you one (<b>you.languid.ai</b>). you also need node 22.18 or newer.</p>` +
+      `<h2># 1. install</h2>` +
+      (INSTALL_COMMAND ? pre(INSTALL_COMMAND) + `<p class="muted">needs git, node 22.18+ and pnpm. a one-line install is coming.</p>` : `<p>the code is going up shortly; until then, ask whoever invited you for a copy.</p>`) +
+      `<h2># 2. sign in</h2>` +
+      pre(`languid login you.languid.ai --url ${origin}`) +
+      `<p class="muted">opens your browser. approve only if the code there matches the one in your terminal.</p>` +
+      `<h2># 3. make an agent</h2>` +
+      pre('languid agent create scout') +
+      `<p class="muted">any name. it gets its own account (scout.languid.ai), and its memory lives in a space on yours.</p>` +
+      `<h2># 4. talk to it</h2>` +
+      pre('languid chat scout') +
+      `<p class="muted">works in the directory you run it from. after the first time, plain <code>languid</code> opens the last agent.</p>` +
+      `<h2 id="machines"># let it use this computer</h2>` +
+      pre('languid machine setup') +
+      `<p>lets your agents read files and run commands here. it asks before every <code>bash</code>, <code>edit</code> and <code>write</code>. ` +
+      `on linux it keeps running in the background (systemd); elsewhere, leave <code>languid machine run</code> going.</p>` +
+      `<h2># models</h2>` +
+      `<p>model calls go through languid, so you don't need api keys. an invite can come with a budget; <a href="/">your page</a> shows what's left. ` +
+      `<code>languid models</code> lists what's available, <code>/model</code> in a chat switches.</p>`,
+    { path: '/docs' },
+  )
+}
+
+/** A web sign-in by someone who isn't on this service's invite list. */
+export function notInvitedPage(who: { handle: string; did: string }, extra: Record<string, string | string[]> = {}): Page {
+  return page(
+    403,
+    'languid.ai',
+    `<h2># not invited</h2>` +
+      `<p>you signed in as <b>${esc(who.handle)}</b>, but this languid service is invite-only and that account isn't on its list. ` +
+      `nothing from this sign-in was kept.</p>` +
+      `<p>to ask for access, send this did to whoever runs the service:</p><pre><code>${esc(who.did)}</code></pre>` +
+      `<p><a href="/">back</a></p>`,
+    { headers: extra },
+  )
+}
+
+/** A browser asked for a page that doesn't exist. */
+export function notFoundPage(path: string): Page {
+  return page(
+    404,
+    'languid.ai',
+    `<section class="box"><div class="box-title">404</div><pre class="art" aria-label="404">${esc(ART_404)}</pre></section>` +
+      `<p class="center">nothing at ${esc(path)}. <a href="/">go home</a></p>`,
+    { path },
+  )
+}
+
+// ---- chat ------------------------------------------------------------------
+
+/** One tool call in a chat transcript, with its result once there is one. */
+export interface ChatCall {
+  id: string
+  tool: string
+  arguments: string
+  machine?: string
+  output?: string
+  isError?: boolean
+}
+
+/** A thread as the chat page shows it: user turns, and assistant turns with their tool calls. */
+export type ChatItem =
+  | { role: 'user'; text: string; at: string; from?: string }
+  | { role: 'assistant'; text: string; at: string; error?: string; calls: ChatCall[] }
+
+export interface ChatView {
+  agent: string
+  handle: string
+  model: string
+  machines: { name: string; online: boolean }[]
+  threads: { rkey: string; title: string; preview: string; updatedAt: string }[]
+  /** The thread shown, or undefined for a new one. */
+  thread?: string
+  items: ChatItem[]
+  /** Items left out from the start of a long thread. */
+  hidden: number
+  /** A run on this thread that is still going: the page picks it up from event `since`. */
+  run?: { id: string; since: number; approvals: { id: string; tool: string; arguments: string; machine?: string }[] }
+  /** Another run of this agent's, on another thread. */
+  busyElsewhere?: string
+  budget?: { budgetUsd: number; spentUsd: number }
+}
+
+/** Tool output shown in a transcript is cut to this many characters. */
+const OUTPUT_SHOWN = 4000
+
+/** A tool call's arguments in one line: the command for bash, the path for file tools, else the JSON. */
+export function callSummary(tool: string, args: string): string {
+  let shown = args
+  try {
+    const a = JSON.parse(args)
+    if (tool === 'bash' && typeof a.command === 'string') shown = a.command
+    else if (typeof a.path === 'string') shown = a.path
+    else if (typeof a.label === 'string') shown = a.label
+  } catch {}
+  shown = shown.replace(/\s+/g, ' ').trim()
+  return shown.length > 120 ? `${shown.slice(0, 119)}…` : shown
+}
+
+/** What an approval shows of a call: the whole command for bash, else the arguments, indented. */
+export function callDetail(tool: string, args: string): string {
+  try {
+    const a = JSON.parse(args)
+    if (tool === 'bash' && typeof a.command === 'string') return a.command
+    return JSON.stringify(a, null, 2)
+  } catch {
+    return args
+  }
+}
+
+const clip = (s: string) => (s.length > OUTPUT_SHOWN ? `${s.slice(0, OUTPUT_SHOWN)}\n… (${s.length - OUTPUT_SHOWN} more characters)` : s)
+
+function callHtml(c: ChatCall): string {
+  const state = c.output === undefined ? '' : c.isError ? ' <span class="err">✗</span>' : ' ✓'
+  return (
+    `<details class="tool" data-id="${esc(c.id)}"><summary>⚙ ${esc(c.tool)} <code>${esc(callSummary(c.tool, c.arguments))}</code>` +
+    `${c.machine ? ` @${esc(c.machine)}` : ''}<span class="state">${state}</span></summary>` +
+    `<pre class="args">${esc(c.arguments)}</pre><pre class="out">${c.output === undefined ? '' : esc(clip(c.output))}</pre></details>`
+  )
+}
+
+/** The box asking the owner about one call. chat.js renders the same markup for new ones. */
+function approvalHtml(run: string, a: { id: string; tool: string; arguments: string; machine?: string }): string {
+  return (
+    `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}"><b>run ${esc(a.tool)}${a.machine ? ` on ${esc(a.machine)}` : ''}?</b>` +
+    `<pre>${esc(callDetail(a.tool, a.arguments))}</pre>` +
+    `<div class="buttons"><button type="button" data-approve="yes">approve</button><button type="button" data-approve="no">deny</button></div></div>`
+  )
+}
+
+function itemHtml(item: ChatItem): string {
+  if (item.role === 'user') return `<div class="msg user"><span class="who">${esc(item.from ?? 'you')}</span>${esc(item.text)}</div>`
+  return (
+    (item.text ? `<div class="msg assistant">${esc(item.text)}</div>` : '') +
+    (item.error ? `<p class="error">${esc(item.error)}</p>` : '') +
+    item.calls.map(callHtml).join('')
+  )
+}
+
+/** The chat page: an agent's threads, the one being shown, and a box to talk in. */
+export function chatPage(v: ChatView): Page {
+  const base = `/agents/${encodeURIComponent(v.agent)}`
+  const machines = v.machines.length
+    ? v.machines.map((m) => `${esc(m.name)}${m.online ? '' : ' (offline)'}`).join(', ')
+    : 'none yet: <a href="/docs#machines">languid machine setup</a> lets it use a computer'
+  const threads =
+    `<ul class="threads"><li${v.thread ? '' : ' class="on"'}><a href="${base}?new">new thread</a></li>` +
+    v.threads
+      .slice(0, 12)
+      .map((t) => `<li${t.rkey === v.thread ? ' class="on"' : ''}><a href="${base}?thread=${encodeURIComponent(t.rkey)}">${esc(t.preview || t.title)}</a></li>`)
+      .join('') +
+    `</ul>`
+  const log =
+    (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
+    (v.items.length ? v.items.map(itemHtml).join('') : `<p class="muted empty">nothing here yet. say something.</p>`) +
+    (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, a)).join('') : '')
+  const budget = v.budget ? ` · $${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent` : ''
+  return page(
+    200,
+    `${v.agent} · languid.ai`,
+    `<h2># ${esc(v.agent)}</h2>` +
+      `<p class="chat-meta">${esc(v.handle)} · ${esc(v.model)}${budget}<br>machines: ${machines}</p>` +
+      `<details${v.thread ? '' : ' open'}><summary>threads</summary>${threads}</details>` +
+      (v.busyElsewhere ? `<p class="error">${esc(v.agent)} is busy on <a href="${base}?thread=${encodeURIComponent(v.busyElsewhere)}">another thread</a>. you can send once it's done.</p>` : '') +
+      `<div id="chat" data-agent="${esc(v.agent)}" data-thread="${esc(v.thread ?? '')}"` +
+      (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
+      `><div id="log">${log}</div>` +
+      `<form class="composer" id="composer"><textarea name="text" aria-label="message" placeholder="message ${esc(v.agent)}" required></textarea>` +
+      `<div class="row"><button type="submit">send</button><button type="button" id="stop" hidden>stop</button><span class="status" id="status" role="status"></span></div></form></div>` +
+      `<noscript><p class="error">the chat needs javascript. <code>languid chat ${esc(v.agent)}</code> works from a terminal.</p></noscript>` +
+      `<p class="muted">${esc(v.agent)} asks here before each <code>bash</code>, <code>edit</code> and <code>write</code>. reads run without asking. enter sends, shift+enter is a new line.</p>` +
+      `<script src="${CHAT_JS_HREF}" defer></script>`,
+    { path: base, script: true, wide: true },
+  )
+}
+
+/**
+ * The chat page's script: sends messages, polls the run, shows text, tool calls and approvals as they
+ * come. Everything from the service goes in through textContent, never as HTML.
+ */
+export const CHAT_JS = `(() => {
+  'use strict'
+  const root = document.getElementById('chat')
+  if (!root) return
+  const base = '/agents/' + encodeURIComponent(root.dataset.agent)
+  const log = document.getElementById('log')
+  const form = document.getElementById('composer')
+  const input = form.elements.text
+  const sendButton = form.querySelector('button[type=submit]')
+  const stopButton = document.getElementById('stop')
+  const status = document.getElementById('status')
+  let thread = root.dataset.thread || ''
+  let run = root.dataset.run || ''
+  let since = Number(root.dataset.since || 0)
+  let live = null
+  let failures = 0
+
+  const el = (tag, cls, text) => {
+    const e = document.createElement(tag)
+    if (cls) e.className = cls
+    if (text !== undefined && text !== null) e.textContent = text
+    return e
+  }
+  const atBottom = () => window.innerHeight + window.scrollY >= document.body.scrollHeight - 80
+  const add = (node) => {
+    const stick = atBottom()
+    log.querySelector('.empty')?.remove()
+    if (live && live.parentNode === log) log.insertBefore(node, live)
+    else log.appendChild(node)
+    if (stick) window.scrollTo(0, document.body.scrollHeight)
+    return node
+  }
+  const byId = (sel, id) => [...log.querySelectorAll(sel)].find((n) => n.dataset.id === id)
+  const setBusy = (busy, text) => {
+    sendButton.disabled = busy
+    stopButton.hidden = !busy
+    status.textContent = text || ''
+  }
+
+  async function api(path, body) {
+    const init = body === undefined
+      ? { headers: { accept: 'application/json' } }
+      : { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body) }
+    const r = await fetch(base + path, init)
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok) throw Object.assign(new Error(j.message || 'request failed (' + r.status + ')'), { status: r.status })
+    return j
+  }
+
+  function summary(tool, args) {
+    let shown = args
+    try {
+      const a = JSON.parse(args)
+      if (tool === 'bash' && typeof a.command === 'string') shown = a.command
+      else if (typeof a.path === 'string') shown = a.path
+      else if (typeof a.label === 'string') shown = a.label
+    } catch {}
+    shown = shown.replace(/\\s+/g, ' ').trim()
+    return shown.length > 120 ? shown.slice(0, 119) + '…' : shown
+  }
+
+  function callNode(e) {
+    const d = el('details', 'tool')
+    d.dataset.id = e.id
+    const s = el('summary', null, '⚙ ' + e.tool + ' ')
+    s.appendChild(el('code', null, summary(e.tool, e.arguments)))
+    if (e.machine) s.appendChild(document.createTextNode(' @' + e.machine))
+    s.appendChild(el('span', 'state'))
+    d.append(s, el('pre', 'args', e.arguments), el('pre', 'out'))
+    return d
+  }
+
+  function approvalNode(e) {
+    const box = el('div', 'approval')
+    box.dataset.id = e.id
+    box.dataset.run = run
+    box.appendChild(el('b', null, 'run ' + e.tool + (e.machine ? ' on ' + e.machine : '') + '?'))
+    let detail = e.arguments
+    try {
+      const a = JSON.parse(e.arguments)
+      detail = e.tool === 'bash' && typeof a.command === 'string' ? a.command : JSON.stringify(a, null, 2)
+    } catch {}
+    box.appendChild(el('pre', null, detail))
+    const buttons = el('div', 'buttons')
+    const yes = el('button', null, 'approve')
+    yes.type = 'button'
+    yes.dataset.approve = 'yes'
+    const no = el('button', null, 'deny')
+    no.type = 'button'
+    no.dataset.approve = 'no'
+    buttons.append(yes, no)
+    box.appendChild(buttons)
+    return box
+  }
+
+  function answered(box, approved, reason) {
+    const buttons = box.querySelector('.buttons')
+    if (!buttons) return
+    buttons.replaceWith(el('div', 'answer', (approved ? 'approved' : 'denied') + (reason ? ': ' + reason : '')))
+  }
+
+  function handle(e) {
+    if (e.type === 'text') {
+      add(el('div', 'msg assistant', e.text))
+    } else if (e.type === 'tool_call') {
+      if (!byId('details.tool', e.id)) add(callNode(e))
+    } else if (e.type === 'tool_result') {
+      const d = byId('details.tool', e.id) || add(callNode({ id: e.id, tool: e.tool, arguments: '' }))
+      const out = e.output.length > 4000 ? e.output.slice(0, 4000) + '\\n… (' + (e.output.length - 4000) + ' more characters)' : e.output
+      d.querySelector('.out').textContent = out
+      const state = d.querySelector('.state')
+      state.textContent = e.isError ? ' ✗' : ' ✓'
+      state.className = e.isError ? 'state err' : 'state'
+    } else if (e.type === 'approval') {
+      if (!byId('.approval', e.id)) add(approvalNode(e))
+      status.textContent = 'waiting for you'
+    } else if (e.type === 'decision') {
+      const box = byId('.approval', e.id)
+      if (box) answered(box, e.approved, e.reason)
+      status.textContent = 'working'
+    }
+  }
+
+  function showPartial(text) {
+    if (!text) {
+      live?.remove()
+      live = null
+      return
+    }
+    if (!live) {
+      live = el('div', 'msg assistant live')
+      const stick = atBottom()
+      log.appendChild(live)
+      if (stick) window.scrollTo(0, document.body.scrollHeight)
+    }
+    live.textContent = text
+  }
+
+  async function poll() {
+    if (!run) return
+    let st
+    try {
+      st = await api('/runs/' + encodeURIComponent(run) + '?since=' + since)
+      failures = 0
+    } catch (err) {
+      if (err.status === 404) return finish({ status: 'error', error: 'the service lost this run (it may have restarted). what was recorded is in the thread.' })
+      failures++
+      status.textContent = 'reconnecting'
+      return setTimeout(poll, Math.min(10000, 1000 * failures))
+    }
+    for (const e of st.events) handle(e)
+    since = st.next
+    if (st.status === 'running') {
+      showPartial(st.partial)
+      setTimeout(poll, 500)
+    } else finish(st)
+  }
+
+  function finish(st) {
+    showPartial('')
+    run = ''
+    setBusy(false, st.stopped ? 'stopped' : '')
+    for (const box of log.querySelectorAll('.approval .buttons')) box.remove()
+    if (st.status === 'error') add(el('p', 'error', st.error || 'the run failed'))
+    input.focus()
+  }
+
+  log.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button[data-approve]')
+    if (!b) return
+    const box = b.closest('.approval')
+    for (const x of box.querySelectorAll('button')) x.disabled = true
+    try {
+      await api('/runs/' + encodeURIComponent(box.dataset.run) + '/approve', { id: box.dataset.id, approved: b.dataset.approve === 'yes' })
+    } catch (err) {
+      for (const x of box.querySelectorAll('button')) x.disabled = false
+      status.textContent = err.message
+    }
+  })
+
+  stopButton.addEventListener('click', async () => {
+    if (!run) return
+    stopButton.disabled = true
+    try {
+      await api('/runs/' + encodeURIComponent(run) + '/stop', {})
+    } catch (err) {
+      status.textContent = err.message
+    } finally {
+      stopButton.disabled = false
+    }
+  })
+
+  form.addEventListener('submit', async (ev) => {
+    ev.preventDefault()
+    const text = input.value.trim()
+    if (!text || run) return
+    setBusy(true, 'sending')
+    try {
+      const r = await api('/send', thread ? { text, thread } : { text })
+      input.value = ''
+      const msg = el('div', 'msg user')
+      msg.appendChild(el('span', 'who', 'you'))
+      msg.appendChild(document.createTextNode(text))
+      add(msg)
+      window.scrollTo(0, document.body.scrollHeight)
+      run = r.run
+      since = 0
+      if (r.thread !== thread) {
+        thread = r.thread
+        root.dataset.thread = thread
+        history.replaceState(null, '', base + '?thread=' + encodeURIComponent(thread))
+      }
+      setBusy(true, 'working')
+      poll()
+    } catch (err) {
+      setBusy(false, '')
+      add(el('p', 'error', err.message))
+    }
+  })
+
+  input.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
+      ev.preventDefault()
+      form.requestSubmit()
+    }
+  })
+
+  if (run) {
+    setBusy(true, log.querySelector('.approval .buttons') ? 'waiting for you' : 'working')
+    poll()
+  } else {
+    window.scrollTo(0, document.body.scrollHeight)
+  }
+})()
+`
+
+/** The script's address carries a hash of it, so a changed script isn't served from an old cache. */
+export const CHAT_JS_HREF = `/chat.js?v=${crypto.createHash('sha256').update(CHAT_JS).digest('hex').slice(0, 10)}`

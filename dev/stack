@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Manage the local languid dev stack (PDS + PLC).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+umask 077
+export LANGUID_UID=$(id -u) LANGUID_GID=$(id -g)
+compose() { docker compose -f dev/compose.yaml "$@"; }
+
+init_env() {
+  mkdir -p .dev/pds/blobs .dev/plc
+  [[ -f .dev/pds.env ]] && return
+  hex() { openssl rand -hex 32; }
+  cat > .dev/pds.env <<EOF
+PDS_PORT=2583
+PDS_HOSTNAME=localhost
+PDS_DEV_MODE=true
+PDS_DATA_DIRECTORY=/state
+PDS_BLOBSTORE_DISK_LOCATION=/state/blobs
+PDS_DID_PLC_URL=http://plc:2582
+PDS_SERVICE_HANDLE_DOMAINS=.test
+PDS_INVITE_REQUIRED=true
+PDS_JWT_SECRET=$(hex)
+PDS_ADMIN_PASSWORD=$(hex)
+PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX=$(hex)
+PDS_CRAWLERS=
+LOG_ENABLED=false
+EOF
+  echo "Generated .dev/pds.env"
+}
+
+wait_ready() {
+  for _ in {1..150}; do
+    if curl -fs http://127.0.0.1:2583/xrpc/_health >/dev/null && curl -fs http://127.0.0.1:2582/_health >/dev/null; then
+      echo "PDS http://127.0.0.1:2583  PLC http://127.0.0.1:2582"; return
+    fi
+    sleep 0.2
+  done
+  echo "Stack did not become ready; see ./dev/stack logs" >&2; exit 1
+}
+
+case "${1:-}" in
+  up) init_env; compose up -d; wait_ready ;;
+  down) compose down ;;
+  logs) compose logs --tail=100 "${@:2}" ;;
+  status) compose ps; curl -fs http://127.0.0.1:2583/xrpc/_health && echo ;;
+  reset)
+    read -r -p "Delete all dev identities and data in .dev? [y/N] " ok
+    [[ $ok == y ]] || exit 1
+    compose down; rm -rf .dev; echo "Removed .dev" ;;
+  *) echo "Usage: dev/stack {up|down|logs|status|reset}" >&2; exit 2 ;;
+esac

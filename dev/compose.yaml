@@ -1,0 +1,33 @@
+# Local languid dev stack: a Spaces-capable PDS and a private PLC directory.
+# Ports bind to loopback only. Disposable dev data; never use real identities.
+# Start with ./dev/stack up (it generates .dev/pds.env first).
+name: languid-dev
+
+x-image: &image ghcr.io/bluesky-social/atproto@sha256:1b3113b40eac2581b8f928bcec8840c8a0912c3a3d90bf3b965a775f8a97067a
+
+services:
+  plc:
+    image: *image
+    user: "${LANGUID_UID}:${LANGUID_GID}"
+    working_dir: /plc
+    entrypoint: ["node", "plc.cjs"]
+    environment:
+      PLC_PORT: "2582"
+      PLC_JOURNAL: /state/plc-ops.json
+    volumes:
+      - ./plc:/plc:ro
+      - ../.dev/plc:/state
+    ports:
+      - "127.0.0.1:2582:2582"
+    restart: unless-stopped
+
+  pds:
+    image: *image
+    user: "${LANGUID_UID}:${LANGUID_GID}"
+    depends_on: [plc]
+    env_file: ../.dev/pds.env
+    volumes:
+      - ../.dev/pds:/state
+    ports:
+      - "127.0.0.1:2583:2583"
+    restart: unless-stopped

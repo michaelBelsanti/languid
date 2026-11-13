@@ -1,0 +1,19 @@
+{
+  "name": "pi-languid",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Attach pi to a languid agent: context from the agent's atproto space, every turn written back as records.",
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.5.2"
+  },
+  "license": "AGPL-3.0-only"
+}

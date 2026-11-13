@@ -1,0 +1,146 @@
+// Which XRPC methods an agent may call from its scripts, and on which collections.
+//
+// A request is a method NSID plus what it touches: the agent's own space ("self") or another repo
+// on the network, the collection, and whether it writes. The hard floor comes first and no policy
+// can lift it; then the agent's rules apply in order, the first match deciding. Nothing matched
+// means denied.
+
+export type Effect = 'allow' | 'approve' | 'deny'
+
+export interface PolicyRule {
+  /** Method NSID; `*` matches any run of characters (`com.atproto.repo.*`). */
+  method: string
+  /** Collection NSID glob. A rule with one never matches a request that touches no collection. */
+  collection?: string
+  /** Omit to match both. */
+  repo?: 'self' | 'network'
+  effect: Effect
+}
+
+export interface Policy {
+  rules: PolicyRule[]
+}
+
+export interface PolicyRequest {
+  method: string
+  repo: 'self' | 'network'
+  collection?: string
+  write: boolean
+}
+
+export interface Decision {
+  effect: Effect
+  reason: string
+}
+
+/** Every agent's policy unless its config record sets one: read any repo, edit its own blocks. */
+export const DEFAULT_POLICY: Policy = {
+  rules: [
+    { method: 'com.atproto.repo.describeRepo', effect: 'allow' },
+    { method: 'com.atproto.repo.getRecord', effect: 'allow' },
+    { method: 'com.atproto.repo.listRecords', effect: 'allow' },
+    { method: 'ai.languid.memory.*', effect: 'allow' },
+  ],
+}
+
+/**
+ * Never callable, whatever the policy says: account, credential and moderation methods (some of
+ * them are GETs that mint tokens, such as getServiceAuth), and raw space access, which goes through
+ * the service so it stays the single writer.
+ */
+const FLOOR_METHODS = [
+  'com.atproto.server.*',
+  'com.atproto.admin.*',
+  'com.atproto.identity.*',
+  'com.atproto.space.*',
+  'com.atproto.temp.*',
+  'tools.ozone.*',
+]
+/** Collections only the service writes; generic record writes to them are refused. */
+const SERVICE_COLLECTIONS = 'ai.languid.*'
+
+export function glob(pattern: string, value: string): boolean {
+  const re = new RegExp(`^${pattern.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`)
+  return re.test(value)
+}
+
+function floorMethod(method: string) {
+  return FLOOR_METHODS.find((p) => glob(p, method))
+}
+
+/** Why the floor refuses a request, if it does. */
+export function floor(req: PolicyRequest): string | undefined {
+  const m = floorMethod(req.method)
+  if (m) return `${req.method} is never allowed (${m})`
+  if (req.write && req.method.startsWith('com.atproto.repo.') && (req.collection === undefined || glob(SERVICE_COLLECTIONS, req.collection))) {
+    return `generic record writes to ${req.collection ?? 'unnamed collections'} are never allowed; use the ai.languid.* methods`
+  }
+  return undefined
+}
+
+function matches(rule: PolicyRule, req: PolicyRequest): boolean {
+  if (!glob(rule.method, req.method)) return false
+  if (rule.repo && rule.repo !== req.repo) return false
+  if (rule.collection !== undefined && (req.collection === undefined || !glob(rule.collection, req.collection))) return false
+  return true
+}
+
+export function decide(policy: Policy, req: PolicyRequest): Decision {
+  const refused = floor(req)
+  if (refused) return { effect: 'deny', reason: refused }
+  const where = `${req.repo === 'self' ? 'your space' : 'the network'}${req.collection ? `, ${req.collection}` : ''}`
+  for (const rule of policy.rules) {
+    if (!matches(rule, req)) continue
+    return { effect: rule.effect, reason: `${req.method} on ${where}: ${rule.effect} (rule ${JSON.stringify(rule)})` }
+  }
+  return { effect: 'deny', reason: `${req.method} on ${where}: no policy rule allows it` }
+}
+
+/** What a method's requests can carry: whether they name a collection, and which repos they reach. */
+export interface MethodShape {
+  collection: boolean
+  repos: ('self' | 'network')[]
+}
+
+const ANY_SHAPE: MethodShape = { collection: true, repos: ['self', 'network'] }
+
+/**
+ * Whether some request to `method` could be allowed: such methods are shown to the agent, the rest
+ * are hidden. Rules that can't match the method's requests (a collection rule for a method without
+ * collections, a repo the method never reaches) are skipped; a rule that matches all of them decides
+ * outright; a narrower one that allows makes the method visible.
+ */
+export function visible(policy: Policy, method: string, shape: MethodShape = ANY_SHAPE): boolean {
+  if (floorMethod(method)) return false
+  for (const rule of policy.rules) {
+    if (!glob(rule.method, method)) continue
+    if (rule.collection !== undefined && !shape.collection) continue
+    if (rule.repo && !shape.repos.includes(rule.repo)) continue
+    const all = rule.collection === undefined && (rule.repo === undefined || shape.repos.every((r) => r === rule.repo))
+    if (all) return rule.effect !== 'deny'
+    if (rule.effect !== 'deny') return true
+  }
+  return false
+}
+
+const EFFECTS = new Set<Effect>(['allow', 'approve', 'deny'])
+
+/** A policy from a config record. Throws on anything malformed, so a typo can't widen access. */
+export function parsePolicy(value: unknown): Policy {
+  const rules = (value as Policy | undefined)?.rules
+  if (!Array.isArray(rules)) throw new Error('policy.rules must be an array')
+  return {
+    rules: rules.map((r, i) => {
+      const at = `policy.rules[${i}]`
+      if (!r || typeof r !== 'object') throw new Error(`${at} must be an object`)
+      if (typeof r.method !== 'string' || !r.method) throw new Error(`${at}.method must be a non-empty string`)
+      if (r.collection !== undefined && (typeof r.collection !== 'string' || !r.collection)) throw new Error(`${at}.collection must be a non-empty string`)
+      if (r.repo !== undefined && r.repo !== 'self' && r.repo !== 'network') throw new Error(`${at}.repo must be "self" or "network"`)
+      if (!EFFECTS.has(r.effect)) throw new Error(`${at}.effect must be allow, approve or deny`)
+      const rule: PolicyRule = { method: r.method, effect: r.effect }
+      if (r.collection !== undefined) rule.collection = r.collection
+      if (r.repo !== undefined) rule.repo = r.repo
+      return rule
+    }),
+  }
+}

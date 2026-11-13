@@ -1,0 +1,1362 @@
+// languid service: the one place that reads and writes agent records.
+//
+// Clients (pi-languid, future UIs, the hosted harness) never touch the PDS or
+// hold agent credentials. They call these XRPC methods with a bearer token
+// that identifies an owner (a session from `languid login`, which signs in
+// with the owner's atproto account, or the installation's own token), and see
+// only that owner's agents, machines and runs. Browsers get a landing page at
+// `/` and can sign in there too (src/web.ts); a browser's session cookie opens
+// the service's pages and the chat at /agents/<name>, never its XRPC methods.
+// The service:
+//   - compiles each request's context from the agent's records,
+//   - records turns, assigning machine tool calls to exactly one machine,
+//   - executes tools (block edits here, machine tools on runners, which
+//     long-poll this service for jobs: see src/hub.ts and src/runner.ts),
+//   - serializes every write per agent. The Spaces alpha has no
+//     compare-and-swap, so a single writer is what keeps block edits from
+//     overwriting each other.
+
+import crypto from 'node:crypto'
+import http from 'node:http'
+import type { AssistantMessage, Models, ToolResultMessage, UserMessage } from '@earendil-works/pi-ai'
+import { Harness } from './harness.ts'
+import { agentSession, checkHandle, createAccount, createAgent, handleDomain } from './manager.ts'
+import type { PdsCall } from './atproto/xrpc.ts'
+import { createModels } from './models.ts'
+import { isVia, NSID } from './records.ts'
+import { getAgent, home, loadState, saveState, type State } from './state.ts'
+import { hashToken, RunnerHub } from './hub.ts'
+import { atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
+import { accountPage, CHAT_JS, chatPage, docsPage, esc, FAVICON, landingPage, notFoundPage, signupDonePage, signupGonePage, signupPage, simplePage, type ChatItem } from './web.ts'
+import { budgetRefusal, BudgetError, findOwnerInvite, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
+import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
+import { needsApproval, type Sender, type SessionOptions } from './store.ts'
+import { specByName, takesLock } from './tools.ts'
+
+export class XrpcHttpError extends Error {
+  status: number
+  error: string
+  constructor(status: number, error: string, message: string) {
+    super(message)
+    this.status = status
+    this.error = error
+  }
+}
+const invalid = (message: string) => new XrpcHttpError(400, 'InvalidRequest', message)
+
+/** Body size limits: unauthenticated registration, runners and owner calls (both may carry images: pi's read attaches them). */
+const MAX_BODY = { register: 16 * 1024, runner: 16 * 1024 * 1024, owner: 16 * 1024 * 1024 }
+
+/** Read a request body, refusing anything over `max` bytes before buffering it. */
+async function readText(req: http.IncomingMessage, max: number): Promise<string> {
+  const tooLarge = () => new XrpcHttpError(413, 'PayloadTooLarge', `request body is over ${max} bytes`)
+  if (Number(req.headers['content-length'] ?? 0) > max) throw tooLarge()
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > max) throw tooLarge()
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+/** A 429 with Retry-After, as XRPC errors are shaped. */
+function tooMany(res: http.ServerResponse, retry: number, message = `too many requests; try again in ${retry}s`) {
+  if (res.headersSent || res.destroyed) return
+  res.writeHead(429, { 'content-type': 'application/json', 'retry-after': String(retry) })
+  res.end(JSON.stringify({ error: 'RateLimitExceeded', message }))
+}
+
+const withRetry = (p: Page, retry: number): Page => ({ ...p, headers: { ...p.headers, 'retry-after': String(retry) } })
+
+async function readJson(req: http.IncomingMessage, max: number): Promise<any> {
+  const body = await readText(req, max)
+  try {
+    return body ? JSON.parse(body) : {}
+  } catch {
+    throw invalid('body must be JSON')
+  }
+}
+
+/** Who is calling: an owner DID, from a login session or the installation's token. */
+interface Caller {
+  did: string
+  via: 'session' | 'token'
+  handle?: string
+  /** For sessions: the state key, so the session can be ended. */
+  session?: string
+}
+
+type Handler = (input: any, caller: Caller) => Promise<unknown>
+
+const SESSION_TTL_MS = 30 * 24 * 60 * 60_000
+/** Agents a signed-in owner may have. Each one is an account on the PDS and a DID on the PLC directory, which is permanent. */
+const MAX_AGENTS_PER_OWNER = Number(process.env.LANGUID_MAX_AGENTS_PER_OWNER ?? 5)
+
+export interface ServeOptions {
+  host: string
+  port: number
+  /** The installation's own token: it acts as the installation owner (state.owner). */
+  token: string
+  /** The address clients use. Sign-in needs it to be HTTPS on port 443, or loopback. */
+  url?: string
+  /** The sign-in protocol; defaults to atproto OAuth when `url` allows it. Tests pass a fake. */
+  oauth?: OAuthProtocol
+  log?: (s: string) => void
+  /** State source; reloaded on each store load so new agents/runners are picked up. */
+  state?: () => State
+  /** Models for service-side runs. Defaults to pi's ModelRuntime (auth.json + env keys). */
+  models?: () => Promise<Models>
+  /**
+   * Rate limits (src/limits.ts); false turns them off. The client-address header defaults to
+   * LANGUID_CLIENT_IP_HEADER, and LANGUID_RATE_LIMITS=off turns them off.
+   */
+  limits?: LimitOptions | false
+}
+
+export type RunEvent =
+  | { seq: number; type: 'text'; text: string }
+  | { seq: number; type: 'tool_call'; id: string; tool: string; arguments: string; machine?: string }
+  | { seq: number; type: 'tool_result'; id: string; tool: string; output: string; isError: boolean }
+  /** A run that asks (web chat) is waiting for the owner to approve or deny this call. */
+  | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; machine?: string }
+  | { seq: number; type: 'decision'; id: string; approved: boolean; reason?: string }
+
+interface Run {
+  id: string
+  agent: string
+  owner: string
+  thread: string
+  status: 'running' | 'done' | 'error'
+  error?: string
+  events: RunEvent[]
+  /** The assistant text streamed so far in the current turn, until the turn ends and it becomes a text event. */
+  partial?: string
+  /** The owner stopped it. */
+  stopped?: boolean
+  startedAt: string
+  finishedAt?: string
+}
+
+/**
+ * What a run does with machine tool calls that change things (bash, edit, write): deny them, allow
+ * them, or ask the owner and wait (the web chat, where someone is watching).
+ */
+export type ApprovalMode = 'deny' | 'allow' | 'ask'
+
+/** How long a run waits for the owner to answer an approval before denying the call. */
+const APPROVAL_TIMEOUT_MS = 10 * 60_000
+
+type NewRunEvent = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, 'seq'> : never) : never
+
+const MAX_RUNS_KEPT = 200
+
+/**
+ * The address clients on the service's own machine should use. A public URL goes through a proxy,
+ * which the installation token isn't accepted from, so they get a direct one instead: loopback when
+ * the service listens on every interface, else the address it listens on.
+ */
+export function localClientUrl(url: string, host: string, port: number, tailnetName?: string) {
+  const o = oauthOrigin(url)
+  if (!('origin' in o) || o.loopback) return url
+  if (host === '0.0.0.0' || host === '::') return `http://127.0.0.1:${port}`
+  if (tailnetName) return `http://${tailnetName}:${port}`
+  return `http://${host.includes(':') ? `[${host}]` : host}:${port}`
+}
+
+export function createService(opts: ServeOptions) {
+  const readState = opts.state ?? loadState
+  const log = opts.log ?? (() => {})
+  const getModels = opts.models ?? createModels
+  const stores = new Map<string, Promise<Harness>>()
+  /** The space each store was opened on. */
+  const storeSpaces = new Map<string, string>()
+  const locks = new Map<string, Promise<unknown>>()
+  const runs = new Map<string, Run>()
+  /** agent name -> id of its active run. One run per agent at a time. */
+  const activeRuns = new Map<string, string>()
+  /** Live controls of active runs: their open approvals, and stopping them. Not part of what getRun returns. */
+  const runControls = new Map<string, { approvals: Map<string, (approved: boolean, reason?: string) => void>; stop: () => void }>()
+  const hub = new RunnerHub(() => readState().runners)
+  /** The header a proxy in front of the service puts the client's address in, if there is one. */
+  const clientIpHeader = ((opts.limits && opts.limits.clientIpHeader) || process.env.LANGUID_CLIENT_IP_HEADER || '').toLowerCase() || undefined
+  const limiter =
+    opts.limits === false || (opts.limits === undefined && process.env.LANGUID_RATE_LIMITS === 'off')
+      ? undefined
+      : new RateLimiter({ ...opts.limits, clientIpHeader })
+  /** Seconds until `key` may make a request of this kind, or 0 (and the request is counted). */
+  const limit = (name: Parameters<RateLimiter['take']>[0], key: string) => limiter?.take(name, key) ?? 0
+
+  /** Run fn with exclusive write access to one agent. */
+  function withLock<T>(agent: string, fn: () => Promise<T>): Promise<T> {
+    const prev = locks.get(agent) ?? Promise.resolve()
+    const next = prev.then(fn, fn)
+    locks.set(agent, next.catch(() => {}))
+    return next
+  }
+
+  /** The owner of things recorded before sign-in existed. */
+  const installOwner = (state: State) => state.owner?.did ?? ''
+  const agentsOf = (state: State, did: string) => Object.values(state.agents).filter((a) => a.owner === did).map((a) => a.name)
+  const runnerOwner = (state: State, name: string) => state.runners[name]?.owner ?? installOwner(state)
+
+  /**
+   * An agent's store. `owner` is the caller's DID: someone else's agent is reported as not found,
+   * the same as one that doesn't exist. Pass null only for the service's own work.
+   */
+  function store(agent: unknown, owner: string | null): Promise<Harness> {
+    if (typeof agent !== 'string' || !agent) throw invalid('agent is required')
+    const known = readState().agents[agent]
+    if (owner !== null && (!known || known.owner !== owner)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
+    let s = stores.get(agent)
+    // The agent's space can move (admin migrate-authority): drop a store opened on the old one.
+    if (s && known && storeSpaces.get(agent) !== known.space) {
+      stores.delete(agent)
+      s = undefined
+    }
+    if (!s) {
+      if (known) storeSpaces.set(agent, known.space)
+      s = (async () => {
+        const state = readState()
+        let entry
+        try {
+          entry = getAgent(state, agent)
+        } catch {
+          throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
+        }
+        // Model calls are metered against the agent's owner (their budget, if they have one).
+        const models = meteredModels(await getModels(), entry.owner ?? installOwner(state), readState, saveState, log)
+        const st = new Harness(state, entry, await agentSession(state, entry), models)
+        st.runners = hub
+        await st.load()
+        return st
+      })()
+      stores.set(agent, s)
+      s.catch(() => stores.delete(agent))
+    }
+    return s
+  }
+
+  /** Machines can be added or removed by other requests; re-read them before placing calls. */
+  async function refreshRunners(s: Harness) {
+    await s.refreshMachines()
+  }
+
+  const requireThread = (s: Harness, thread: unknown) => {
+    if (typeof thread !== 'string' || !s.threads.some((t) => t.rkey === thread)) throw invalid(`unknown thread ${thread}`)
+    return thread
+  }
+  const requireComputer = (s: Harness, computer: unknown) => {
+    if (computer === undefined || computer === '') return undefined
+    try {
+      return s.requireComputer(String(computer))
+    } catch (e: any) {
+      throw new XrpcHttpError(400, 'UnknownComputer', e.message)
+    }
+  }
+  /** A client's session: its computer, and its working directory there (only meaningful with a computer). */
+  const sessionOf = (s: Harness, input: { computer?: unknown; cwd?: unknown }): SessionOptions => {
+    const computer = requireComputer(s, input.computer)
+    const cwd = computer && typeof input.cwd === 'string' && input.cwd.startsWith('/') ? input.cwd : undefined
+    return { computer, ...(cwd ? { cwd } : {}) }
+  }
+  /** Who sent a user turn: always the authenticated caller. `via` is the client's own label. */
+  const senderOf = (caller: { did: string }, via: unknown): Sender => ({ did: caller.did, via: isVia(via) ? via : 'api' })
+  const busyThread = (s: Harness, thread: string) => {
+    const id = activeRuns.get(s.entry.name)
+    if (id && runs.get(id)?.thread === thread) {
+      throw new XrpcHttpError(409, 'ThreadBusy', `a service-side run (${id}) is active on thread ${thread}`)
+    }
+  }
+
+  /** The OAuth client, when sign-in is on. Also how the service acts as a signed-in owner (creating their agents' spaces). */
+  let protocol: OAuthProtocol | undefined
+
+  /**
+   * Start a run inside the service: the agent works through `prompt` on its own (model calls, tools,
+   * records) while the caller polls getRun. `approval` says what happens to machine tool calls that
+   * change things; see ApprovalMode.
+   */
+  async function startRun(
+    caller: Caller,
+    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown },
+    approval: ApprovalMode,
+  ) {
+    const { agent, prompt, thread, continue: latest, computer, cwd, via } = input
+    const h = await store(agent, caller.did)
+    const name = h.entry.name
+    if (typeof prompt !== 'string' || !prompt.trim()) throw invalid('prompt is required')
+    if (thread !== undefined && latest) throw invalid('pass thread or continue, not both')
+    await refreshRunners(h)
+    const runSession = { ...sessionOf(h, { computer, cwd }), from: senderOf(caller, via) }
+    if (activeRuns.has(name)) throw new XrpcHttpError(409, 'AgentBusy', `${name} already has an active run (${activeRuns.get(name)})`)
+    let model
+    try {
+      model = h.model()
+    } catch (e: any) {
+      throw new XrpcHttpError(400, 'ModelUnavailable', e.message)
+    }
+    const auth = await h.models.getAuth(model.provider as any).catch(() => undefined)
+    if (!auth) throw new XrpcHttpError(400, 'NoCredentials', `no credentials for ${model.provider} on the service host`)
+    const refusal = budgetRefusal(readState(), caller.did, model)
+    if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
+    let th: string | undefined = latest ? h.latestThread()?.rkey : thread === undefined ? undefined : requireThread(h, thread)
+    // Checked again: another request may have started a run while this one awaited.
+    if (activeRuns.has(name)) throw new XrpcHttpError(409, 'AgentBusy', `${name} already has an active run (${activeRuns.get(name)})`)
+    const run: Run = { id: crypto.randomUUID(), agent: name, owner: caller.did, thread: th ?? '', status: 'running', events: [], startedAt: new Date().toISOString() }
+    activeRuns.set(name, run.id)
+    try {
+      th ??= await withLock(name, async () => (await h.newThread(`${via === 'web' ? 'chat' : 'run'} ${new Date().toISOString().slice(0, 16)}`)).rkey)
+    } catch (e) {
+      activeRuns.delete(name)
+      throw e
+    }
+    run.thread = th
+    runs.set(run.id, run)
+    for (const old of [...runs.keys()].slice(0, Math.max(0, runs.size - MAX_RUNS_KEPT))) runs.delete(old)
+    const push = (e: NewRunEvent) => run.events.push({ seq: run.events.length, ...e } as RunEvent)
+
+    const approvals = new Map<string, (approved: boolean, reason?: string) => void>()
+    let stopped = false
+    runControls.set(run.id, {
+      approvals,
+      stop: () => {
+        stopped = true
+        run.stopped = true
+        for (const answer of [...approvals.values()]) answer(false, 'the run was stopped')
+        h.abort()
+      },
+    })
+    /** Ask the owner about one call, and wait for their answer (or the timeout). */
+    const ask = (call: { callId: string; tool: string; argumentsJson: string; assignedMachine?: string }) =>
+      new Promise<boolean>((resolve) => {
+        if (stopped) return resolve(false)
+        const answer = (approved: boolean, reason?: string) => {
+          if (!approvals.delete(call.callId)) return
+          clearTimeout(timer)
+          push({ type: 'decision', id: call.callId, approved, ...(reason ? { reason } : {}) })
+          resolve(approved)
+        }
+        const timer = setTimeout(() => answer(false, 'no answer in time'), APPROVAL_TIMEOUT_MS)
+        approvals.set(call.callId, answer)
+        push({ type: 'approval', id: call.callId, tool: call.tool, arguments: call.argumentsJson, machine: call.assignedMachine })
+      })
+
+    Object.assign(h.hooks, {
+      onTextDelta: (d: string) => (run.partial = (run.partial ?? '') + d),
+      onAssistantDone: () => {
+        const text = (run.partial ?? '').trim()
+        if (text) push({ type: 'text', text })
+        run.partial = undefined
+      },
+      onToolCall: (call: any) => push({ type: 'tool_call', id: call.callId, tool: call.tool, arguments: call.argumentsJson, machine: call.assignedMachine }),
+      onToolResult: (r: any) => push({ type: 'tool_result', id: r.callId, tool: r.tool, output: r.output, isError: r.isError }),
+      approve: approval === 'allow' ? undefined : approval === 'ask' ? ask : async () => false,
+    })
+    log(`run ${run.id} started for ${name} on thread ${th} (${model.provider}/${model.id}, ${auth.source}, writes: ${approval})`)
+    void h
+      .prompt(th, prompt.trim(), runSession)
+      .then(
+        () => (run.status = 'done'),
+        (e: any) => {
+          run.status = stopped ? 'done' : 'error'
+          if (!stopped) run.error = e?.message ?? String(e)
+        },
+      )
+      .finally(() => {
+        run.finishedAt = new Date().toISOString()
+        run.partial = undefined
+        activeRuns.delete(name)
+        runControls.delete(run.id)
+        for (const k of ['onTextDelta', 'onAssistantDone', 'onToolCall', 'onToolResult', 'approve'] as const) delete h.hooks[k]
+        log(`run ${run.id} ${stopped ? 'stopped' : run.status}${run.error ? `: ${run.error}` : ''}`)
+      })
+    return { run: run.id, thread: th }
+  }
+
+  /** A run of the caller's, by id; someone else's is not found. */
+  function ownRun(id: unknown, caller: { did: string }) {
+    const r = typeof id === 'string' ? runs.get(id) : undefined
+    if (!r || r.owner !== caller.did) throw new XrpcHttpError(404, 'RunNotFound', `no run ${id}`)
+    return r
+  }
+
+  /** The events of a run from `since` on, and where to continue. */
+  function runStatus(r: Run, since: unknown) {
+    const from = Math.max(0, Number(since ?? 0) || 0)
+    const { events, ...rest } = r
+    return { ...rest, run: r.id, events: events.slice(from), next: events.length }
+  }
+
+  const queries: Record<string, Handler> = {
+    'ai.languid.agent.describe': async ({ agent }, caller) => {
+      const s = await store(agent, caller.did)
+      await refreshRunners(s)
+      return {
+        name: s.entry.name,
+        did: s.entry.agent.did,
+        handle: s.entry.agent.handle,
+        space: s.entry.space,
+        model: { provider: s.config.provider, id: s.config.model },
+        blocks: [...s.blocks.values()].map((b) => b.value),
+        machines: [...s.machines.keys()],
+        threads: s.threads.map((t) => ({ rkey: t.rkey, title: t.value.title })),
+      }
+    },
+    // The agent's threads, most recently active first (pi's /threads).
+    'ai.languid.thread.list': async ({ agent }, caller) => ({ threads: (await store(agent, caller.did)).threadList() }),
+    // Models this service can call (it has credentials for their provider). Clients offer these
+    // for an agent's model; calls themselves go through ai.languid.model.stream.
+    // Registered machines and whether their runners are connected.
+    'ai.languid.machine.list': async (_input, caller) => {
+      const state = readState()
+      return {
+        machines: Object.values(state.runners).filter((r) => runnerOwner(state, r.name) === caller.did).map((r) => ({
+          name: r.name,
+          online: hub.online(r.name),
+          lastSeenAt: hub.lastSeen(r.name),
+          registeredAt: r.registeredAt,
+          legacy: !r.tokenHash || undefined,
+        })),
+      }
+    },
+    'ai.languid.model.list': async () => {
+      const models = await (await getModels()).getAvailable()
+      return {
+        models: models.map((m) => ({
+          provider: m.provider,
+          id: m.id,
+          name: m.name,
+          reasoning: m.reasoning,
+          input: m.input,
+          cost: m.cost,
+          contextWindow: m.contextWindow,
+          maxTokens: m.maxTokens,
+        })),
+      }
+    },
+    // Status and events of a service-side run, from event `since` on.
+    'ai.languid.agent.getRun': async ({ run, since }, caller) => runStatus(ownRun(run, caller), since),
+    // The full transcript for the next model request: system message (prompt, blocks, tools), then the thread.
+    'ai.languid.agent.getContext': async ({ agent, thread, ...session }, caller) => {
+      const s = await store(agent, caller.did)
+      await refreshRunners(s)
+      const th = requireThread(s, thread)
+      return { messages: s.compileTranscript(th, undefined, sessionOf(s, session)) }
+    },
+  }
+
+  // Who the caller is, and ending a login session.
+  queries['ai.languid.session.get'] = async (_input, caller) => {
+    const state = readState()
+    const o = state.owners?.[caller.did]
+    const budget = o?.budgetUsd !== undefined ? { budgetUsd: o.budgetUsd, spentUsd: Number((o.spentUsd ?? 0).toFixed(4)) } : {}
+    return { did: caller.did, handle: caller.handle, via: caller.via, agents: agentsOf(state, caller.did), ...budget }
+  }
+
+  // Inviting owners and setting their budgets: the installation owner only.
+  const requireInstallOwner = (caller: Caller) => {
+    if (caller.did !== installOwner(readState())) throw new XrpcHttpError(403, 'Forbidden', 'only the installation owner can do this')
+  }
+  const usd = (v: unknown, what: string) => {
+    if (v === undefined || v === null) return undefined
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100_000) throw invalid(`${what} must be a number of US dollars`)
+    return v
+  }
+  queries['ai.languid.admin.listOwners'] = async (_input, caller) => {
+    requireInstallOwner(caller)
+    const state = readState()
+    const owners = Object.entries(state.owners ?? {}).map(([did, o]) => ({ ...ownerSummary(did, o), agents: agentsOf(state, did) }))
+    const invites = Object.values(state.ownerInvites ?? {}).filter((v) => Date.parse(v.expiresAt) > Date.now())
+    return { owners, openInvites: invites.length }
+  }
+
+  const procedures: Record<string, Handler> = {
+    'ai.languid.admin.inviteOwner': async ({ ttlDays, budgetUsd, model }, caller) => {
+      requireInstallOwner(caller)
+      const days = ttlDays === undefined ? 7 : Number(ttlDays)
+      if (!Number.isFinite(days) || days <= 0 || days > 90) throw invalid('ttlDays must be between 0 and 90')
+      if (model !== undefined && (typeof model?.provider !== 'string' || typeof model?.model !== 'string')) throw invalid('model must be { provider, model }')
+      if (model && !(await getModels()).getModel(model.provider as any, model.model)) throw invalid(`unknown model ${model.provider}/${model.model}`)
+      const state = readState()
+      const { code, invite } = newOwnerInvite(state, { ttlDays: days, budgetUsd: usd(budgetUsd, 'budgetUsd'), model })
+      saveState(state)
+      log(`owner invite made (expires ${invite.expiresAt}${invite.budgetUsd !== undefined ? `, budget $${invite.budgetUsd}` : ''})`)
+      const base = 'origin' in where ? where.origin : opts.url
+      return { code, url: base ? `${base}/signup?code=${code}` : undefined, ...invite }
+    },
+    'ai.languid.admin.setBudget': async ({ owner, budgetUsd }, caller) => {
+      requireInstallOwner(caller)
+      const state = readState()
+      const did = Object.entries(state.owners ?? {}).find(([d, o]) => d === owner || o.handle === owner)?.[0]
+      if (!did) throw new XrpcHttpError(404, 'OwnerNotFound', `no invited owner ${owner}`)
+      const entry = state.owners![did]
+      const amount = usd(budgetUsd, 'budgetUsd')
+      if (amount === undefined) entry.budgetUsd = undefined
+      else entry.budgetUsd = amount
+      saveState(state)
+      log(`budget for ${entry.handle}: ${amount === undefined ? 'none' : `$${amount}`}`)
+      return ownerSummary(did, entry)
+    },
+    'ai.languid.session.delete': async (_input, caller) => {
+      if (!caller.session) throw invalid('the installation token is not a login session; it cannot be signed out')
+      const state = readState()
+      delete state.sessions?.[caller.session]
+      saveState(state)
+      // The last session of this owner: also give up the access they granted to their agent spaces.
+      const now = Date.now()
+      if (!Object.values(state.sessions ?? {}).some((v) => v.did === caller.did && Date.parse(v.expiresAt) > now)) await protocol?.forget(caller.did)
+      return {}
+    },
+    // Create an agent for the caller: its account on this PDS, its space under the caller's own DID.
+    'ai.languid.agent.create': async ({ name, model }, caller) => {
+      if (typeof name !== 'string' || !name) throw invalid('name is required')
+      if (model !== undefined && (typeof model?.provider !== 'string' || typeof model?.model !== 'string')) throw invalid('model must be { provider, model }')
+      return withLock('agent.create', async () => {
+        const state = readState()
+        const own = caller.did === installOwner(state)
+        if (!own && agentsOf(state, caller.did).length >= MAX_AGENTS_PER_OWNER) {
+          throw new XrpcHttpError(403, 'AgentLimit', `you have ${MAX_AGENTS_PER_OWNER} agents, the most this service allows`)
+        }
+        if (state.agents[name]) throw new XrpcHttpError(409, 'AgentNameTaken', `the agent name "${name}" is taken on this service`)
+        let owner: { did: string; handle: string; call: PdsCall } | undefined
+        if (!own) {
+          if (!protocol) throw new XrpcHttpError(400, 'SignInOff', 'this service has sign-in off, so it cannot create a space as you')
+          try {
+            owner = { did: caller.did, handle: caller.handle ?? caller.did, call: await protocol.act(caller.did) }
+          } catch (e: any) {
+            if (e instanceof LoginError) throw new XrpcHttpError(401, 'OwnerSignInRequired', e.message)
+            throw e
+          }
+        }
+        let entry
+        try {
+          entry = await createAgent(state, name, { model: model ?? state.owners?.[caller.did]?.model, owner })
+        } catch (e: any) {
+          log(`agent.create ${name} for ${caller.did} failed: ${e?.message ?? e}`)
+          throw new XrpcHttpError(400, 'AgentNotCreated', e?.message ?? String(e))
+        }
+        log(`agent ${entry.name} (${entry.agent.did}) created for ${caller.did} in ${entry.space}`)
+        return { name: entry.name, did: entry.agent.did, handle: entry.agent.handle, space: entry.space }
+      })
+    },
+    'ai.languid.thread.create': async ({ agent, title }, caller) => {
+      const s = await store(agent, caller.did)
+      return withLock(s.entry.name, async () => {
+        const t = await s.newThread(typeof title === 'string' && title ? title : `thread ${new Date().toISOString().slice(0, 16)}`)
+        return { thread: t.rkey }
+      })
+    },
+    // Record one finished message. For an assistant message, also records its tool calls and
+    // returns where each will run and whether it needs the owner's approval.
+    'ai.languid.message.record': async ({ agent, thread, message, computer, cwd, via }, caller) => {
+      const s = await store(agent, caller.did)
+      const th = requireThread(s, thread)
+      busyThread(s, th)
+      if (!message || typeof message !== 'object') throw invalid('message is required')
+      return withLock(s.entry.name, async () => {
+        if (message.role === 'user') await s.persistUser(th, message as UserMessage, senderOf(caller, via))
+        else if (message.role === 'toolResult') await s.persistToolResult(th, message as ToolResultMessage)
+        else if (message.role === 'assistant') {
+          await refreshRunners(s)
+          await s.persistAssistant(th, message as AssistantMessage, sessionOf(s, { computer, cwd }))
+          const calls = (message as AssistantMessage).content.filter((b) => b.type === 'toolCall')
+          return {
+            calls: calls.map((tc) => ({
+              callId: tc.id,
+              tool: tc.name,
+              machine: s.getCall(tc.id)?.value.assignedMachine,
+              needsApproval: needsApproval(tc.name),
+              blocked: s.placementProblem(tc.id, tc.name),
+            })),
+          }
+        } else throw invalid(`unsupported message role ${message.role}`)
+        return {}
+      })
+    },
+    // Execute a recorded tool call. Machine tools that change things need approved: true.
+    'ai.languid.tool.execute': async ({ agent, callId, tool, args, approved }, caller) => {
+      const s = await store(agent, caller.did)
+      if (typeof callId !== 'string' || typeof tool !== 'string') throw invalid('callId and tool are required')
+      if (!specByName.has(tool)) throw invalid(`unknown tool ${tool}`)
+      const call = s.getCall(callId)
+      if (!call) throw invalid(`tool call ${callId} was not recorded; record its assistant message first`)
+      if (call.value.tool !== tool) throw invalid(`tool call ${callId} is ${call.value.tool}, not ${tool}`)
+      const blocked = s.placementProblem(callId, tool)
+      if (blocked) return { output: blocked, isError: true }
+      if (needsApproval(tool) && approved !== true) return { output: 'the owner did not approve this tool call', isError: true }
+      const run = async () => {
+        try {
+          const r = await s.executeTool(tool, callId, args ?? {})
+          return { output: r.text, isError: r.isError, machine: r.machine, content: r.content, details: r.details }
+        } catch (e: any) {
+          return { output: e.message, isError: true }
+        }
+      }
+      // Block edits write records, so they take the lock; machine tools and xrpc scripts (which lock
+      // per write) run concurrently.
+      return takesLock(specByName.get(tool)!) ? withLock(s.entry.name, run) : run()
+    },
+    // Start a run inside the service: the agent works through `prompt` on its own (model calls,
+    // tools, records) while the caller polls agent.getRun. Machine tools that change things are
+    // denied unless approveWrites is true, since there's no one to ask.
+    'ai.languid.agent.run': async ({ agent, prompt, thread, continue: latest, approveWrites, computer, cwd, via }, caller) =>
+      startRun(caller, { agent, prompt, thread, continue: latest, computer, cwd, via }, approveWrites === true ? 'allow' : 'deny'),
+    // A one-time code a new machine passes to ai.languid.machine.register (`languid machine join`).
+    'ai.languid.machine.invite': async ({ agents, ttlMinutes }, caller) => {
+      const state = readState()
+      const names: string[] = Array.isArray(agents) ? agents.map(String) : []
+      const mine = agentsOf(state, caller.did)
+      for (const a of names) if (!mine.includes(a)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${a}"`)
+      const minutes = ttlMinutes === undefined ? 15 : Number(ttlMinutes)
+      if (!(minutes > 0 && minutes <= 24 * 60)) throw invalid('ttlMinutes is 1-1440')
+      const code = crypto.randomBytes(12).toString('base64url')
+      const expiresAt = new Date(Date.now() + minutes * 60_000).toISOString()
+      const fresh = Object.fromEntries(Object.entries(state.invites ?? {}).filter(([, v]) => Date.parse(v.expiresAt) > Date.now()))
+      state.invites = { ...fresh, [code]: { expiresAt, agents: names, owner: caller.did } }
+      saveState(state)
+      // The service's own address, for the join command: the caller may reach it under a local one.
+      return { code, expiresAt, agents: names.length ? names : mine, ...(opts.url ? { url: opts.url } : {}) }
+    },
+    // Forget a machine: its record in every agent, its runner token, and its queued calls.
+    'ai.languid.machine.remove': async ({ name }, caller) => {
+      if (typeof name !== 'string' || !name) throw invalid('name is required')
+      const state = readState()
+      // Someone else's machine is treated like one that doesn't exist.
+      if (state.runners[name] && runnerOwner(state, name) !== caller.did) return { removedFrom: 0, hadRunner: false }
+      let removed = 0
+      for (const agent of agentsOf(state, caller.did)) {
+        const s = await store(agent, caller.did)
+        await withLock(s.entry.name, async () => {
+          if (await s.repo.get(NSID.machine, name)) {
+            await s.repo.delete(NSID.machine, name)
+            removed++
+          }
+          await s.refreshMachines()
+        })
+      }
+      const hadRunner = !!state.runners[name]
+      delete state.runners[name]
+      saveState(state)
+      hub.forget(name)
+      return { removedFrom: removed, hadRunner }
+    },
+    // Summarize a thread's older messages now (pi's /compact). Without force, only if over the threshold.
+    'ai.languid.thread.compact': async ({ agent, thread, instructions, force, trigger }, caller) => {
+      const s = await store(agent, caller.did)
+      const th = requireThread(s, thread)
+      busyThread(s, th)
+      let model
+      try {
+        model = s.model()
+      } catch (e: any) {
+        throw new XrpcHttpError(400, 'ModelUnavailable', e.message)
+      }
+      if (!(await s.models.getAuth(model.provider as any).catch(() => undefined))) {
+        throw new XrpcHttpError(400, 'NoCredentials', `no credentials for ${model.provider} on the service host`)
+      }
+      const opts = {
+        instructions: typeof instructions === 'string' && instructions.trim() ? instructions.trim() : undefined,
+        trigger: trigger === 'overflow' || trigger === 'threshold' ? trigger : force === false ? 'threshold' : 'manual',
+      } as const
+      const result = force === false ? ((await s.compactIfNeeded(th)) ?? { compacted: false, reason: 'below the threshold' }) : await s.compact(th, { ...opts, force: true })
+      if (result.compacted) log(`compacted ${s.entry.name} thread ${th} (${opts.trigger})`)
+      return result
+    },
+    'ai.languid.agent.setModel': async ({ agent, provider, model }, caller) => {
+      const s = await store(agent, caller.did)
+      if (typeof provider !== 'string' || typeof model !== 'string') throw invalid('provider and model are required')
+      return withLock(s.entry.name, async () => {
+        await s.setModel(provider, model)
+        return { model: { provider, id: model } }
+      })
+    },
+  }
+
+  /**
+   * Register a machine that ran `languid machine join`. The one-time invite code proves the owner sent
+   * it. Returns a runner token: the machine keeps it, this service keeps only its hash.
+   */
+  async function registerMachine(input: any) {
+    const { code, name: wanted, hostname, os: osName, capabilities } = input ?? {}
+    const state = readState()
+    const invite = typeof code === 'string' ? state.invites?.[code] : undefined
+    if (!invite || Date.parse(invite.expiresAt) < Date.now()) throw new XrpcHttpError(403, 'InvalidInvite', 'invite code is unknown, used, or expired')
+    const host = typeof hostname === 'string' ? hostname : ''
+    const name = typeof wanted === 'string' && wanted ? wanted : host.toLowerCase().split('.')[0].replace(/[^a-z0-9-]/g, '-')
+    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) throw invalid('machine name: lowercase letters, digits, dashes (max 40)')
+    const owner = invite.owner ?? installOwner(state)
+    if (state.runners[name] && runnerOwner(state, name) !== owner) {
+      throw new XrpcHttpError(409, 'MachineNameTaken', `another owner on this service already has a machine named "${name}"; pick another with --name`)
+    }
+    const token = crypto.randomBytes(32).toString('base64url')
+
+    delete state.invites![code]
+    // Re-joining under an existing name replaces its token; the old runner is cut off.
+    hub.forget(name)
+    state.runners[name] = { name, tokenHash: hashToken(token), registeredAt: new Date().toISOString(), owner }
+    saveState(state)
+
+    const mine = agentsOf(state, owner)
+    const agents = invite.agents.length ? invite.agents.filter((a) => mine.includes(a)) : mine
+    const t = new Date().toISOString()
+    for (const agent of agents) {
+      const s = await store(agent, null)
+      await withLock(s.entry.name, async () => {
+        const prior = s.machines.get(name)
+        await s.repo.put(NSID.machine, name, {
+          name,
+          hostname: host || name,
+          os: typeof osName === 'string' ? osName : 'unknown',
+          capabilities: Array.isArray(capabilities) ? capabilities.map(String) : ['posix-shell'],
+          createdAt: prior?.value.createdAt ?? t,
+          lastSeenAt: t,
+        })
+        await s.refreshMachines()
+      })
+    }
+    return { name, token, agents }
+  }
+
+  const RUNNER_METHODS = new Set(['poll', 'result', 'jobDone'].map((m) => `/xrpc/ai.languid.runner.${m}`))
+
+  /** Runner endpoints (poll, result, jobDone) authenticate with the runner's own token, not the owner's. */
+  async function runnerRequest(nsid: string, req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void, ip: string) {
+    const token = (req.headers.authorization ?? '').replace(/^Bearer /, '')
+    const name = token ? hub.authenticate(token) : undefined
+    if (!name) {
+      if (token) limit('authFailures', ip)
+      return send(401, { error: 'AuthRequired', message: 'unknown runner token' })
+    }
+    const retry = limit('runner', name)
+    if (retry) return tooMany(res, retry)
+    let input: any
+    try {
+      input = await readJson(req, MAX_BODY.runner)
+    } catch (e: any) {
+      return send(e.status ?? 400, { error: e.error ?? 'InvalidRequest', message: e.message })
+    }
+    if (nsid === 'ai.languid.runner.poll') {
+      const closed = new AbortController()
+      res.on('close', () => closed.abort())
+      const wasOnline = hub.online(name)
+      const running = Array.isArray(input.running) ? input.running.map(String) : []
+      const pending = hub.poll(name, String(input.session ?? ''), running, closed.signal)
+      if (!wasOnline) log(`machine ${name} connected`)
+      return send(200, await pending)
+    }
+    if (nsid === 'ai.languid.runner.jobDone') return send(...(await jobDone(name, input)))
+    const ok = hub.result(name, String(input.id ?? ''), input)
+    return ok ? send(200, {}) : send(404, { error: 'JobNotFound', message: 'no such job (it may have timed out)' })
+  }
+
+  /** A runner's background job ended. Only the agent whose call started it, on that machine, takes the report. */
+  async function jobDone(machine: string, report: any): Promise<[number, unknown]> {
+    const notFound: [number, unknown] = [404, { error: 'JobNotFound', message: 'no such background job' }]
+    const agent = report?.origin?.agent
+    if (typeof report?.id !== 'string' || typeof agent !== 'string') return notFound
+    const state = readState()
+    if (!state.agents[agent] || state.agents[agent].owner !== runnerOwner(state, machine)) return notFound
+    const s = await store(agent, null)
+    const ok = await s.finishJob(machine, report)
+    if (ok) log(`job ${report.id} on ${machine} ${report.status}`)
+    return ok ? [200, {}] : notFound
+  }
+
+  /**
+   * One model call for an agent, streamed as NDJSON pi-ai events. The service compiles the context from
+   * the agent's records and calls the model named in its config record, with the service's credentials:
+   * clients (pi) never call a model provider themselves and need no model keys.
+   * Text and thinking deltas omit `partial` (clients apply the delta to the previous partial), so a long
+   * response doesn't resend the whole message for every token.
+   */
+  async function streamModel(req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void, caller: Caller) {
+    let input: any
+    try {
+      input = await readJson(req, MAX_BODY.owner)
+    } catch (e: any) {
+      return send(e.status ?? 400, { error: e.error ?? 'InvalidRequest', message: e.message })
+    }
+    const abort = new AbortController()
+    res.on('close', () => abort.abort())
+    let s: Harness
+    let model
+    let messages
+    let stream: ReturnType<Models['streamSimple']>
+    try {
+      s = await store(input.agent, caller.did)
+      await refreshRunners(s)
+      const thread = requireThread(s, input.thread)
+      busyThread(s, thread)
+      try {
+        model = s.model()
+      } catch (e: any) {
+        throw new XrpcHttpError(400, 'ModelUnavailable', e.message)
+      }
+      const auth = await s.models.getAuth(model.provider as any).catch(() => undefined)
+      if (!auth) throw new XrpcHttpError(400, 'NoCredentials', `no credentials for ${model.provider} on the service host`)
+      // Near the context window: summarize older messages first. A failed compaction doesn't block the call.
+      try {
+        const c = await s.compactIfNeeded(thread, abort.signal)
+        if (c?.compacted) log(`compacted ${s.entry.name} thread ${thread}: ~${c.tokensBefore} -> ~${c.tokensAfter} tokens`)
+      } catch (e: any) {
+        log(`compaction of ${s.entry.name} thread ${thread} failed: ${e?.message ?? e}`)
+      }
+      messages = s.compileTranscript(thread, undefined, sessionOf(s, input))
+      stream = s.models.streamSimple(model, { messages } as any, {
+        signal: abort.signal,
+        reasoning: typeof input.reasoning === 'string' ? input.reasoning : undefined,
+        identity: input.identity,
+      } as any)
+    } catch (e: any) {
+      if (e instanceof BudgetError) return send(402, { error: 'BudgetExhausted', message: e.message })
+      if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
+      log(`ai.languid.model.stream failed: ${e?.stack ?? e}`)
+      return send(500, { error: 'InternalServerError', message: e?.message ?? String(e) })
+    }
+    const started = Date.now()
+    res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' })
+    let stop = ''
+    for await (const event of stream) {
+      if (res.destroyed) break
+      const out: any = { ...event }
+      if (event.type === 'text_delta' || event.type === 'thinking_delta') delete out.partial
+      if (event.type === 'done' || event.type === 'error') stop = event.type === 'done' ? event.reason : `${event.reason}: ${event.error.errorMessage ?? ''}`
+      res.write(JSON.stringify(out) + '\n')
+    }
+    res.end()
+    log(`ai.languid.model.stream ${s.entry.name} ${model.provider}/${model.id} ${stop} ${Date.now() - started}ms`)
+  }
+
+  // Sign-in with an atproto account. Needs an address an authorization server accepts as a client.
+  const where = opts.url ? oauthOrigin(opts.url) : { reason: 'the service has no URL configured' }
+  let logins: Logins | undefined
+  if ('origin' in where) {
+    const state = readState()
+    protocol =
+      opts.oauth ??
+      atprotoProtocol({
+        origin: where.origin,
+        loopback: where.loopback,
+        dir: `${home()}/oauth`,
+        resolver: state.pds,
+        plc: process.env.LANGUID_PLC,
+        allowHttp: state.pds.startsWith('http:'),
+      })
+    logins = new Logins({
+      protocol,
+      origin: where.origin,
+      // Invite-only: the installation owner, invited owners, owners of existing agents, and allowedDids.
+      allowed: (did) => {
+        const st = readState()
+        return did === installOwner(st) || !!st.owners?.[did] || Object.values(st.agents).some((a) => a.owner === did) || (st.allowedDids ?? []).includes(did)
+      },
+      mint: (did, handle, kind) => {
+        const token = `lgs_${crypto.randomBytes(32).toString('base64url')}`
+        const st = readState()
+        const now = Date.now()
+        const live = Object.fromEntries(Object.entries(st.sessions ?? {}).filter(([, v]) => Date.parse(v.expiresAt) > now))
+        const expiresAt = new Date(now + SESSION_TTL_MS).toISOString()
+        st.sessions = { ...live, [hashToken(token)]: { did, handle, createdAt: new Date(now).toISOString(), expiresAt, ...(kind === 'web' ? { kind } : {}) } }
+        saveState(st)
+        log(`sign-in${kind === 'web' ? ' (web)' : ''}: ${handle} (${did})`)
+        return { token, expiresAt }
+      },
+    })
+  } else {
+    log(`sign-in with an atproto account is off: ${where.reason}`)
+  }
+
+  const signIn: { origin: string } | { reason: string } = logins && 'origin' in where ? { origin: where.origin } : { reason: 'reason' in where ? where.reason : 'it is off' }
+
+  function writePage(req: http.IncomingMessage, res: http.ServerResponse, p: Page) {
+    res.writeHead(p.status, p.headers)
+    res.end(req.method === 'HEAD' ? undefined : p.body)
+  }
+
+  /** The browser session a request's cookie stands for (web sign-in only), and its state key. */
+  function webSession(cookieHeader: string | undefined) {
+    const token = cookie(cookieHeader, SESSION_COOKIE)
+    if (!token || !/^lgs_[A-Za-z0-9_-]{43}$/.test(token)) return undefined
+    const key = hashToken(token)
+    const session = readState().sessions?.[key]
+    if (!session || session.kind !== 'web' || Date.parse(session.expiresAt) <= Date.now()) return undefined
+    return { key, ...session }
+  }
+
+  /** `/`: the landing page, or the signed-in page for a browser with a session. */
+  function frontPage(req: http.IncomingMessage, res: http.ServerResponse) {
+    // Sign-in is tied to one origin (the OAuth client and the Origin checks). A browser on another
+    // name is sent there when that's safe: on loopback (localhost:<port> to 127.0.0.1), and from
+    // www.<origin host>. Anywhere else (a tailnet address, or behind a proxy that rewrites Host, where
+    // a redirect could loop) the page links to the origin instead of showing the form.
+    if ('origin' in signIn && req.headers.host !== new URL(signIn.origin).host) {
+      const originHost = new URL(signIn.origin).host
+      const loopback = 'loopback' in where && where.loopback
+      if (loopback || req.headers.host === `www.${originHost}`) {
+        res.writeHead(loopback ? 302 : 301, { location: `${signIn.origin}/`, 'cache-control': 'no-store' })
+        return res.end()
+      }
+      return writePage(req, res, landingPage({ elsewhere: signIn.origin }))
+    }
+    const who = webSession(req.headers.cookie)
+    if (who && 'origin' in signIn) {
+      const state = readState()
+      const o = state.owners?.[who.did]
+      const budget = o?.budgetUsd !== undefined ? { budgetUsd: o.budgetUsd, spentUsd: o.spentUsd ?? 0 } : undefined
+      return writePage(req, res, accountPage({ handle: who.handle, did: who.did, agents: agentsOf(state, who.did), origin: signIn.origin, budget }))
+    }
+    writePage(req, res, landingPage(signIn))
+  }
+
+  /** Messages the chat page shows of a thread, at most. */
+  const CHAT_ITEMS_SHOWN = 200
+
+  /** A thread's messages as the chat page shows them, with each assistant turn's tool calls and results. */
+  function chatItems(h: Harness, thread: string, viewer: string): { items: ChatItem[]; hidden: number } {
+    const all: ChatItem[] = []
+    for (const m of h.messages) {
+      if (m.value.thread !== thread) continue
+      const text = m.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim()
+      if (m.value.role === 'user') {
+        const from = m.value.author === viewer ? undefined : (h.handles.get(m.value.author) ?? m.value.author)
+        all.push({ role: 'user', text, at: m.value.createdAt, ...(from ? { from } : {}) })
+        continue
+      }
+      const calls = h.calls
+        .filter((c) => c.value.message === m.rkey)
+        .sort((a, b) => a.value.index - b.value.index)
+        .map((c) => {
+          const r = h.results.find((r) => r.value.call === c.rkey)
+          return {
+            id: c.value.callId,
+            tool: c.value.tool,
+            arguments: c.value.argumentsJson,
+            machine: r?.value.machine ?? c.value.assignedMachine,
+            ...(r ? { output: r.value.output, isError: r.value.isError } : {}),
+          }
+        })
+      const error = m.value.stopReason === 'aborted' ? 'stopped' : m.value.stopReason === 'error' ? (m.value.errorMessage ?? 'the model call failed') : undefined
+      all.push({ role: 'assistant', text, at: m.value.createdAt, calls, ...(error ? { error } : {}) })
+    }
+    const hidden = Math.max(0, all.length - CHAT_ITEMS_SHOWN)
+    return { items: all.slice(hidden), hidden }
+  }
+
+  /**
+   * The chat: `/agents/<name>` (the page), and the calls its script makes, all authenticated by the
+   * browser's session cookie, never a bearer token. Calls that change anything must come from this
+   * service's own pages (the Origin header) and be JSON, which a cross-site form can't send; the
+   * cookie is SameSite=Lax as well. Paths under /agents/<name>:
+   *   POST send {text, thread?}             start a run (a new thread without one)
+   *   GET  runs/<id>?since=n                its events, as agent.getRun
+   *   POST runs/<id>/approve {id, approved} answer an approval
+   *   POST runs/<id>/stop                   stop it
+   */
+  async function chatRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void, ip: string) {
+    const parts = url.pathname.split('/').slice(2)
+    let name: string
+    try {
+      name = decodeURIComponent(parts[0] ?? '')
+    } catch {
+      name = ''
+    }
+    const rest = parts.slice(1)
+    const isPage = rest.length === 0 && (req.method === 'GET' || req.method === 'HEAD')
+    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
+    // Pages, and anything without a session, are limited per address; a signed-in browser's calls
+    // (it polls a run twice a second) per owner, like XRPC calls.
+    if (isPage || !who) {
+      const retry = limit('pages', ip)
+      if (retry) return isPage ? writePage(req, res, withRetry(simplePage(429, 'slow down', `<p>too many requests from this address. try again in ${retry} seconds.</p>`), retry)) : tooMany(res, retry)
+    }
+    if (!who) {
+      if (isPage) {
+        res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+        return res.end()
+      }
+      return send(401, { error: 'AuthRequired', message: 'sign in again: your browser session has ended' })
+    }
+    const caller: Caller = { did: who.did, handle: who.handle, via: 'session' }
+    const ownerRetry = limit('owner', caller.did)
+    if (ownerRetry) return tooMany(res, ownerRetry)
+    try {
+      if (isPage) return writePage(req, res, await chatView(name, caller, url))
+      if (req.method === 'POST') {
+        if (!logins!.sameOrigin(req.headers.origin)) throw new XrpcHttpError(403, 'Forbidden', "this request didn't come from this service's own page")
+        if (!/^application\/json(;|$)/i.test(req.headers['content-type'] ?? '')) throw invalid('send JSON')
+      }
+      const own = () => {
+        const known = readState().agents[name]
+        if (!known || known.owner !== caller.did) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${name}"`)
+      }
+      if (req.method === 'POST' && rest.length === 1 && rest[0] === 'send') {
+        own()
+        const modelRetry = limit('model', caller.did)
+        if (modelRetry) return tooMany(res, modelRetry)
+        const { text, thread } = await readJson(req, MAX_BODY.register * 4)
+        const started = await startRun(caller, { agent: name, prompt: text, thread: thread || undefined, via: 'web' }, 'ask')
+        log(`chat: ${who.handle} -> ${name} (run ${started.run})`)
+        return send(200, started)
+      }
+      if (rest[0] === 'runs' && rest.length >= 2) {
+        own()
+        const r = ownRun(rest[1], caller)
+        if (r.agent !== name) throw new XrpcHttpError(404, 'RunNotFound', `no run ${rest[1]}`)
+        if (req.method === 'GET' && rest.length === 2) return send(200, runStatus(r, url.searchParams.get('since')))
+        if (req.method === 'POST' && rest.length === 3 && rest[2] === 'approve') {
+          const { id, approved } = await readJson(req, MAX_BODY.register)
+          const answer = typeof id === 'string' ? runControls.get(r.id)?.approvals.get(id) : undefined
+          if (!answer) throw new XrpcHttpError(409, 'NotWaiting', 'that call is not waiting for an answer (it was answered, timed out, or the run ended)')
+          answer(approved === true)
+          log(`chat: ${who.handle} ${approved === true ? 'approved' : 'denied'} ${id} in run ${r.id}`)
+          return send(200, {})
+        }
+        if (req.method === 'POST' && rest.length === 3 && rest[2] === 'stop') {
+          runControls.get(r.id)?.stop()
+          return send(200, {})
+        }
+      }
+      return send(404, { error: 'NotFound', message: `${req.method} ${url.pathname}` })
+    } catch (e: any) {
+      if (e instanceof XrpcHttpError) {
+        if (isPage) return writePage(req, res, e.status === 404 ? notFoundPage(url.pathname) : simplePage(e.status, 'chat unavailable', `<p>${esc(e.message)}</p>`))
+        return send(e.status, { error: e.error, message: e.message })
+      }
+      log(`${url.pathname} failed: ${e?.stack ?? e}`)
+      if (isPage) return writePage(req, res, simplePage(500, 'chat unavailable', `<p>something broke on the service; try again shortly.</p>`))
+      return send(500, { error: 'InternalServerError', message: e?.message ?? String(e) })
+    }
+  }
+
+  /** The chat page's contents for one of the caller's agents. */
+  async function chatView(name: string, caller: Caller, url: URL) {
+    const h = await store(name, caller.did)
+    await refreshRunners(h)
+    const threads = h.threadList()
+    const wanted = url.searchParams.get('thread')
+    const thread = url.searchParams.has('new') ? undefined : wanted ? requireThread(h, wanted) : threads[0]?.rkey
+    const active = activeRuns.get(name)
+    const r = active ? runs.get(active) : undefined
+    const live = r && r.status === 'running' && r.thread === thread ? r : undefined
+    const decided = new Set(live?.events.flatMap((e) => (e.type === 'decision' ? [e.id] : [])))
+    const state = readState()
+    const o = state.owners?.[caller.did]
+    return chatPage({
+      agent: name,
+      handle: h.entry.agent.handle,
+      model: `${h.config.provider}/${h.config.model}`,
+      machines: [...h.machines.keys()].map((m) => ({ name: m, online: hub.online(m) })),
+      threads,
+      thread,
+      ...(thread ? chatItems(h, thread, caller.did) : { items: [], hidden: 0 }),
+      ...(live
+        ? {
+            run: {
+              id: live.id,
+              since: live.events.length,
+              approvals: live.events.flatMap((e) => (e.type === 'approval' && !decided.has(e.id) ? [{ id: e.id, tool: e.tool, arguments: e.arguments, machine: e.machine }] : [])),
+            },
+          }
+        : {}),
+      ...(r && r.status === 'running' && r.thread !== thread ? { busyElsewhere: r.thread } : {}),
+      ...(o?.budgetUsd !== undefined ? { budget: { budgetUsd: o.budgetUsd, spentUsd: o.spentUsd ?? 0 } } : {}),
+    })
+  }
+
+  let domainCache: string | undefined
+  /** The handle suffix new owners get: the PDS's first handle domain. */
+  const ownerDomain = async () => (domainCache ??= await handleDomain(readState().pds))
+
+  /**
+   * Sign-up with an owner invite: GET shows the form, POST makes the account on this service's PDS
+   * and adds its DID to the owners who may sign in. The invite is used up only when that works.
+   */
+  async function signupRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const page = (p: Page) => writePage(req, res, p)
+    if (!logins || !('origin' in signIn)) return page(simplePage(404, 'no sign-up', `<p>this service doesn't offer sign-up: ${esc('reason' in signIn ? signIn.reason : 'sign-in is off')}.</p>`))
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const retry = limit('pages', ip)
+      if (retry) return tooMany(res, retry)
+      const code = url.searchParams.get('code') ?? ''
+      if (!findOwnerInvite(readState(), code)) return page(signupGonePage())
+      return page(signupPage(code, await ownerDomain()))
+    }
+    if (req.method !== 'POST') return page(notFoundPage(url.pathname))
+    const retry = limit('signIn', ip)
+    if (retry) return page(withRetry(simplePage(429, 'slow down', `<p>too many sign-up attempts from this address. try again in ${retry} seconds.</p>`), retry))
+    const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+    const code = form.get('code') ?? ''
+    const label = (form.get('handle') ?? '').trim().toLowerCase().replace(/^@/, '')
+    const password = form.get('password') ?? ''
+    if (!logins.sameOrigin(req.headers.origin)) return page(simplePage(403, 'not from here', `<p>this sign-up didn't come from this service's own page.</p>`))
+    const domain = await ownerDomain()
+    const again = (error: string, status = 400) => page(signupPage(code, domain, { error, handle: label, status }))
+    if (!findOwnerInvite(readState(), code)) return page(signupGonePage())
+    if (!HANDLE_LABEL.test(label) || label.includes('--')) return again('handles are 3 to 20 characters: a-z, 0-9, and hyphens in the middle')
+    if (password.length < MIN_PASSWORD) return again(`passwords need at least ${MIN_PASSWORD} characters`)
+    const handle = `${label}${domain}`
+    try {
+      checkHandle(handle)
+    } catch (e: any) {
+      return again(e.message)
+    }
+    return withLock('signup', async () => {
+      // Take the invite first, so two submissions of one link can't both make accounts; put it back if this fails.
+      const state = readState()
+      const found = findOwnerInvite(state, code)
+      if (!found) return page(signupGonePage())
+      if (state.agents[label]) return again(`${handle} is taken`, 409)
+      delete state.ownerInvites![found.key]
+      saveState(state)
+      let did: string
+      try {
+        did = (await createAccount(state.pds, handle, password)).did
+      } catch (e: any) {
+        const back = readState()
+        back.ownerInvites = { ...back.ownerInvites, [found.key]: found.invite }
+        saveState(back)
+        const message = String(e?.message ?? e)
+        log(`sign-up as ${handle} failed: ${message}`)
+        if (/handle/i.test(message) && /taken|exists|unavailable/i.test(message)) return again(`${handle} is taken`, 409)
+        if (/handle/i.test(message)) return again(message)
+        return again("the pds didn't make the account; try again in a minute", 502)
+      }
+      const after = readState()
+      after.owners = {
+        ...after.owners,
+        [did]: {
+          handle,
+          createdAt: new Date().toISOString(),
+          ...(found.invite.budgetUsd !== undefined ? { budgetUsd: found.invite.budgetUsd, spentUsd: 0 } : {}),
+          ...(found.invite.model ? { model: found.invite.model } : {}),
+        },
+      }
+      saveState(after)
+      log(`sign-up: ${handle} (${did})${found.invite.budgetUsd !== undefined ? `, budget $${found.invite.budgetUsd}` : ''}`)
+      return page(signupDonePage(handle, (signIn as { origin: string }).origin))
+    })
+  }
+
+  /** The sign-in pages and the CLI's side of a login. None of it needs a token. */
+  async function oauthRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void, ip: string) {
+    if (!logins) return send(404, { error: 'SignInUnavailable', message: `this service doesn't offer sign-in: ${'reason' in where ? where.reason : ''}` })
+    const page = (p: Page) => writePage(req, res, p)
+    const browser = url.pathname === '/oauth/login' || url.pathname === '/oauth/callback' || url.pathname === '/oauth/login/decide' || url.pathname.startsWith('/oauth/web/')
+    // Client metadata is fetched by authorization servers, often, for every sign-in: not limited.
+    if (!(req.method === 'GET' && url.pathname === '/oauth/client-metadata.json')) {
+      const starting = req.method === 'POST' && (url.pathname === '/oauth/login/start' || url.pathname === '/oauth/web/start')
+      const retry = limit(starting ? 'signIn' : 'oauth', ip)
+      if (retry) {
+        const message = `too many sign-in attempts from this address; try again in ${retry}s`
+        if (url.pathname === '/oauth/web/start') return page(withRetry(landingPage(signIn, { error: message, status: 429 }), retry))
+        if (browser) return page(withRetry(Logins.errorPage(new LoginError(429, message)), retry))
+        return tooMany(res, retry, message)
+      }
+    }
+    try {
+      if (req.method === 'POST' && url.pathname === '/oauth/web/start') {
+        const handle = new URLSearchParams(await readText(req, MAX_BODY.register)).get('handle') ?? ''
+        try {
+          return page(await logins.startWeb(handle, req.headers.origin))
+        } catch (e) {
+          // Back to the form, with the reason and what was typed.
+          if (e instanceof LoginError) return page(landingPage(signIn, { error: e.message, handle, status: e.status }))
+          throw e
+        }
+      }
+      if (req.method === 'POST' && url.pathname === '/oauth/web/logout') {
+        if (!logins.sameOrigin(req.headers.origin)) throw new LoginError(403, "this sign-out didn't come from this service's own page")
+        const who = webSession(req.headers.cookie)
+        if (who) {
+          const state = readState()
+          delete state.sessions?.[who.key]
+          saveState(state)
+          log(`sign-out (web): ${who.handle} (${who.did})`)
+        }
+        res.writeHead(303, { location: '/', 'set-cookie': logins.sessionCookie('', 0), 'cache-control': 'no-store' })
+        return res.end()
+      }
+      if (req.method === 'GET' && url.pathname === '/oauth/client-metadata.json') return send(200, logins.metadata())
+      if (req.method === 'POST' && url.pathname === '/oauth/login/start') return send(200, logins.start((await readJson(req, MAX_BODY.register)).handle))
+      if (req.method === 'POST' && url.pathname === '/oauth/login/poll') {
+        const { login, secret } = await readJson(req, MAX_BODY.register)
+        return send(200, logins.poll(login, secret))
+      }
+      if (req.method === 'GET' && url.pathname === '/oauth/login') return page(await logins.browse(url.searchParams.get('flow')))
+      if (req.method === 'GET' && url.pathname === '/oauth/callback') return page(await logins.callback(url.searchParams, req.headers.cookie))
+      if (req.method === 'POST' && url.pathname === '/oauth/login/decide') {
+        const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+        return page(logins.decide(form, req.headers.cookie, req.headers.origin))
+      }
+      return send(404, { error: 'NotFound', message: `${req.method} ${url.pathname}` })
+    } catch (e: any) {
+      const err = e instanceof LoginError ? e : e instanceof XrpcHttpError ? new LoginError(e.status, e.message) : undefined
+      if (!err) log(`${url.pathname} failed: ${e?.stack ?? e}`)
+      const shown = err ?? new LoginError(500, 'sign-in failed on the service; see its log')
+      return browser ? page(Logins.errorPage(shown)) : send(shown.status, { error: 'LoginFailed', message: shown.message })
+    }
+  }
+
+  const expected = Buffer.from(`Bearer ${opts.token}`)
+  /**
+   * On a service with a public HTTPS address, the installation token (which acts as the installation
+   * owner, and can approve tool calls on their machines) is accepted only from this host or the
+   * tailnet. Everyone else signs in. Decided by the socket's address, which a client can't choose; a
+   * request carrying the proxy's client-address header came through the proxy, so it is never local,
+   * even when the proxy runs on this host.
+   */
+  const publicUrl = 'origin' in where && !where.loopback
+  const tokenAllowed = (req: http.IncomingMessage) =>
+    !publicUrl || (hostOrTailnet(req.socket.remoteAddress) && !(clientIpHeader && req.headers[clientIpHeader] !== undefined))
+  /** The owner a bearer token stands for: a login session, or the installation's token. */
+  function authenticate(header: string | undefined, req: http.IncomingMessage): Caller | 'token-elsewhere' | undefined {
+    const auth = Buffer.from(header ?? '')
+    if (auth.length === expected.length && crypto.timingSafeEqual(auth, expected)) {
+      return tokenAllowed(req) ? { did: installOwner(readState()), via: 'token' } : 'token-elsewhere'
+    }
+    const token = (header ?? '').match(/^Bearer (lgs_[A-Za-z0-9_-]{43})$/)?.[1]
+    if (!token) return undefined
+    const key = hashToken(token)
+    const session = readState().sessions?.[key]
+    // A browser's session cookie opens pages only; it is never an XRPC bearer token.
+    if (!session || session.kind === 'web' || Date.parse(session.expiresAt) <= Date.now()) return undefined
+    return { did: session.did, handle: session.handle, via: 'session', session: key }
+  }
+
+  /** Model calls and runs spend the service's model credentials: a tighter limit, and a cap on concurrent streams. */
+  const MODEL_METHODS = new Set(['ai.languid.model.stream', 'ai.languid.agent.run'])
+
+  const server = http.createServer(async (req, res) => {
+    const send = (status: number, body: unknown) => {
+      if (res.headersSent || res.destroyed) return
+      // After a refused body the rest of it is unread: close the connection rather than reuse it.
+      res.writeHead(status, { 'content-type': 'application/json', ...(status === 413 ? { connection: 'close' } : {}) })
+      res.end(JSON.stringify(body))
+    }
+    const url = new URL(req.url ?? '/', 'http://localhost')
+    if (url.pathname === '/xrpc/_health') return send(200, { ok: true })
+    const ip = limiter?.client(req) ?? ''
+    // An address that keeps presenting wrong tokens gets nothing until its bucket refills.
+    const cooling = limiter?.wait('authFailures', ip) ?? 0
+    if (cooling) return tooMany(res, cooling, `too many requests with a wrong token from this address; try again in ${cooling}s`)
+    if (url.pathname === '/favicon.svg' && (req.method === 'GET' || req.method === 'HEAD')) {
+      const retry = limit('pages', ip)
+      if (retry) return tooMany(res, retry)
+      res.writeHead(200, {
+        'content-type': 'image/svg+xml',
+        'cache-control': 'public, max-age=86400',
+        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
+        'x-content-type-options': 'nosniff',
+      })
+      return res.end(req.method === 'HEAD' ? undefined : FAVICON)
+    }
+    if (url.pathname === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
+      const retry = limit('pages', ip)
+      if (retry) return writePage(req, res, withRetry(simplePage(429, 'Slow down', `<p>Too many requests from this address. Try again in ${retry} seconds.</p>`), retry))
+      return frontPage(req, res)
+    }
+    // Machine registration is authenticated by a one-time invite code.
+    if (url.pathname === '/xrpc/ai.languid.machine.register' && req.method === 'POST') {
+      const retry = limit('register', ip)
+      if (retry) return tooMany(res, retry)
+      try {
+        const result = await registerMachine(await readJson(req, MAX_BODY.register))
+        log(`ai.languid.machine.register ${result.name} for ${result.agents.join(', ')}`)
+        return send(200, result)
+      } catch (e: any) {
+        if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
+        log(`ai.languid.machine.register failed: ${e?.stack ?? e}`)
+        return send(500, { error: 'InternalServerError', message: e?.message ?? String(e) })
+      }
+    }
+    if (RUNNER_METHODS.has(url.pathname) && req.method === 'POST') {
+      return runnerRequest(url.pathname.slice(6), req, res, send, ip)
+    }
+    if (url.pathname.startsWith('/oauth/')) return oauthRequest(url, req, res, send, ip)
+    if (url.pathname === '/docs' && (req.method === 'GET' || req.method === 'HEAD')) {
+      const retry = limit('pages', ip)
+      if (retry) return tooMany(res, retry)
+      return writePage(req, res, docsPage('origin' in signIn ? signIn.origin : opts.url ?? 'https://languid.ai'))
+    }
+    if (url.pathname === '/signup') {
+      try {
+        return await signupRequest(url, req, res, ip)
+      } catch (e: any) {
+        log(`/signup failed: ${e?.stack ?? e}`)
+        return writePage(req, res, simplePage(e?.status ?? 500, 'sign-up failed', `<p>something broke on the service; try again shortly.</p>`))
+      }
+    }
+    if (url.pathname === '/chat.js' && (req.method === 'GET' || req.method === 'HEAD')) {
+      const retry = limit('pages', ip)
+      if (retry) return tooMany(res, retry)
+      res.writeHead(200, {
+        'content-type': 'text/javascript; charset=utf-8',
+        'cache-control': 'public, max-age=86400',
+        'x-content-type-options': 'nosniff',
+      })
+      return res.end(req.method === 'HEAD' ? undefined : CHAT_JS)
+    }
+    if (url.pathname.startsWith('/agents/')) return chatRequest(url, req, res, send, ip)
+    // A browser asking for a page that doesn't exist gets the 404 page; API clients keep JSON errors.
+    if ((req.method === 'GET' || req.method === 'HEAD') && !url.pathname.startsWith('/xrpc/') && (req.headers.accept ?? '').includes('text/html')) {
+      const retry = limit('pages', ip)
+      if (retry) return tooMany(res, retry)
+      return writePage(req, res, notFoundPage(url.pathname))
+    }
+    const caller = authenticate(req.headers.authorization, req)
+    if (!caller || caller === 'token-elsewhere') {
+      // Only a token that was presented and refused counts; a request without one (a browser's /favicon.ico) doesn't.
+      if (req.headers.authorization) limit('authFailures', ip)
+      const message =
+        caller === 'token-elsewhere'
+          ? "the installation token works only from this service's host or its tailnet; sign in with: languid login"
+          : 'missing, invalid or expired bearer token; sign in with: languid login'
+      return send(401, { error: 'AuthRequired', message })
+    }
+    const nsid = url.pathname.startsWith('/xrpc/') ? url.pathname.slice(6) : ''
+    const retry =
+      limit('owner', caller.did) ||
+      (MODEL_METHODS.has(nsid) ? limit('model', caller.did) : 0) ||
+      (nsid === 'ai.languid.agent.create' ? limit('createAgent', caller.did) : 0)
+    if (retry) return tooMany(res, retry)
+    const started = Date.now()
+    if (nsid === 'ai.languid.model.stream' && req.method === 'POST') {
+      const end = limiter ? limiter.startStream(caller.did) : () => {}
+      if (!end) return tooMany(res, 5, `too many model calls at once (at most ${limiter!.modelStreams}); try again shortly`)
+      try {
+        return await streamModel(req, res, send, caller)
+      } finally {
+        end()
+      }
+    }
+    try {
+      let result: unknown
+      if (req.method === 'GET' && queries[nsid]) {
+        result = await queries[nsid](Object.fromEntries(url.searchParams), caller)
+      } else if (req.method === 'POST' && procedures[nsid]) {
+        result = await procedures[nsid](await readJson(req, MAX_BODY.owner), caller)
+      } else {
+        return send(404, { error: 'MethodNotImplemented', message: `${req.method} ${nsid || url.pathname}` })
+      }
+      log(`${nsid} ${Date.now() - started}ms`)
+      send(200, result ?? {})
+    } catch (e: any) {
+      if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
+      log(`${nsid} failed: ${e?.stack ?? e}`)
+      send(500, { error: 'InternalServerError', message: e?.message ?? String(e) })
+    }
+  })
+
+  return {
+    server,
+    listen: () => new Promise<http.Server>((resolve) => server.listen(opts.port, opts.host, () => resolve(server))),
+    close: () => {
+      hub.close()
+      limiter?.close()
+      server.closeAllConnections()
+      return new Promise<void>((resolve) => server.close(() => resolve()))
+    },
+  }
+}

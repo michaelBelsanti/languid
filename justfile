@@ -1,0 +1,73 @@
+# languid tasks. `just` lists them. Deploys ship committed main only.
+
+host_app := "languid-nimbus"
+runner_app := "nimbus-runner-4167fc"
+pds_app := "languid-pds"
+
+# List recipes
+default:
+    @just --list --unsorted
+
+# Typecheck and run the tests (the tests need the dev stack: just dev-up)
+check:
+    npx tsc -p .
+    npm test
+
+# Start the local dev stack (PDS on :2583, PLC on :2582)
+dev-up:
+    ./dev/stack up
+
+# Ship languid code everywhere: check, then the service, the Fly runner and this machine's runner
+deploy: _clean check deploy-host deploy-runner restart-local-runner
+    @echo "deployed $(git rev-parse --short HEAD)"
+
+# Deploy the languid service (Fly, tailnet only)
+deploy-host: _clean
+    fly deploy . -a {{host_app}} --config deploy/fly/host.toml
+
+# Deploy a Fly runner (default: the "fly" machine)
+deploy-runner app=runner_app: _clean
+    fly deploy . -a {{app}} --config deploy/fly/runner.toml
+
+# Deploy the PDS (rarely needed: it doesn't run languid code)
+deploy-pds: _clean
+    fly deploy . -a {{pds_app}} --config deploy/fly/pds.toml --ha=false
+
+# Restart this machine's runner (systemd user unit) so it runs the checked-out code
+restart-local-runner:
+    systemctl --user restart languid-runner
+    @sleep 2 && systemctl --user is-active languid-runner
+
+# The service, runners and machines at a glance
+status:
+    fly status -a {{host_app}}
+    fly status -a {{runner_app}}
+    systemctl --user is-active languid-runner
+    node src/cli.ts machine list
+
+# Follow logs: host, runner, pds or local
+logs which="host":
+    #!/usr/bin/env sh
+    case "{{which}}" in
+      host) exec fly logs -a {{host_app}} ;;
+      runner) exec fly logs -a {{runner_app}} ;;
+      pds) exec fly logs -a {{pds_app}} ;;
+      local) exec journalctl --user -u languid-runner -f ;;
+      *) echo "logs: host, runner, pds or local" >&2; exit 1 ;;
+    esac
+
+# Run a languid command on the hosted service, e.g. just remote agent list
+remote +args:
+    fly ssh console -a {{host_app}} -C "languid {{args}}"
+
+# Stage an app's secrets from ~/.config/languid/hosted.env (role: pds, host or runner)
+secrets role app:
+    deploy/fly/secrets.sh {{role}} {{app}}
+
+# Refuse to deploy anything but a clean, committed main
+_clean:
+    #!/usr/bin/env sh
+    set -eu
+    branch=$(git rev-parse --abbrev-ref HEAD)
+    [ "$branch" = main ] || { echo "deploy from main (on $branch)" >&2; exit 1; }
+    git diff --quiet HEAD -- src packages deploy package.json pnpm-lock.yaml || { echo "uncommitted changes under src/packages/deploy; commit first" >&2; exit 1; }

@@ -1,0 +1,309 @@
+// Client for the languid service (src/server.ts). Holds no agent credentials:
+// only the service URL and the owner's bearer token.
+
+import {
+  createAssistantMessageEventStream,
+  type AssistantMessage,
+  type AssistantMessageEvent,
+  type AssistantMessageEventStream,
+  type ClientIdentity,
+  type Message,
+  type Model,
+  type SystemMessage,
+  type ToolResultMessage,
+  type UserMessage,
+} from '@earendil-works/pi-ai'
+import { xrpc } from './atproto/xrpc.ts'
+import type { Block, Via } from './records.ts'
+import type { ToolContent } from './runner.ts'
+import type { State } from './state.ts'
+
+export interface AgentInfo {
+  name: string
+  did: string
+  handle: string
+  space: string
+  model: { provider: string; id: string }
+  blocks: Block[]
+  machines: string[]
+  threads: { rkey: string; title: string }[]
+}
+
+export type RunEvent =
+  | { seq: number; type: 'text'; text: string }
+  | { seq: number; type: 'tool_call'; id: string; tool: string; arguments: string; machine?: string }
+  | { seq: number; type: 'tool_result'; id: string; tool: string; output: string; isError: boolean }
+  /** Only in runs that ask the owner (the web chat). */
+  | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; machine?: string }
+  | { seq: number; type: 'decision'; id: string; approved: boolean; reason?: string }
+
+export interface RunStatus {
+  run: string
+  agent: string
+  thread: string
+  status: 'running' | 'done' | 'error'
+  error?: string
+  events: RunEvent[]
+  /** Assistant text streamed so far in the current turn. */
+  partial?: string
+  stopped?: boolean
+  next: number
+  startedAt: string
+  finishedAt?: string
+}
+
+export interface ServiceModel {
+  provider: string
+  id: string
+  name: string
+  reasoning: boolean
+  input: ('text' | 'image')[]
+  cost: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  contextWindow: number
+  maxTokens: number
+}
+
+export interface MachineStatus {
+  name: string
+  online: boolean
+  lastSeenAt?: string
+  registeredAt?: string
+  /** Registered by an older version (tailnet runner); can't connect until it joins again. */
+  legacy?: boolean
+}
+
+export interface ThreadInfo {
+  rkey: string
+  title: string
+  createdAt: string
+  updatedAt: string
+  messages: number
+  /** Start of the first user message. */
+  preview: string
+}
+
+/** Where a client works: the computer its machine tools default to, and its working directory there. */
+export interface Session {
+  computer?: string
+  cwd?: string
+}
+
+export interface RecordedCall {
+  callId: string
+  tool: string
+  machine?: string
+  needsApproval: boolean
+  blocked?: string
+}
+
+export type OwnerSummary = { did: string; handle: string; createdAt: string; budgetUsd?: number; spentUsd: number; model?: { provider: string; model: string }; agents?: string[] }
+
+export class LanguidClient {
+  url: string
+  agent: string
+  /** The client label recorded on user turns this client sends (see VIA in records.ts). */
+  via: Via = 'api'
+  private headers: Record<string, string>
+
+  constructor(url: string, token: string, agent: string) {
+    this.url = url
+    this.agent = agent
+    this.headers = { authorization: `Bearer ${token}` }
+  }
+
+  /** A client for the service configured in local state (`languid serve` writes it). */
+  static fromState(state: State, agent: string) {
+    const url = process.env.LANGUID_SERVER ?? state.server?.url
+    const token = process.env.LANGUID_SERVER_TOKEN ?? state.server?.token
+    if (!url || !token) throw new Error('no languid service configured; start one with: languid serve')
+    return new LanguidClient(url, token, agent)
+  }
+
+  private get<T>(nsid: string, params: Record<string, unknown> = {}) {
+    return xrpc<T>(this.url, nsid, { params: { agent: this.agent, ...params }, headers: this.headers })
+  }
+  private post<T>(nsid: string, body: Record<string, unknown> = {}) {
+    return xrpc<T>(this.url, nsid, { body: { agent: this.agent, ...body }, headers: this.headers })
+  }
+
+  describe() {
+    return this.get<AgentInfo>('ai.languid.agent.describe')
+  }
+
+  /** Create an agent for the signed-in owner. Its space is created under the owner's own DID. */
+  createAgent(name: string, model?: { provider: string; model: string }) {
+    return xrpc<{ name: string; did: string; handle: string; space: string }>(this.url, 'ai.languid.agent.create', { body: { name, model }, headers: this.headers })
+  }
+
+  /** Models the service can call for its agents. */
+  async listModels() {
+    return (await this.get<{ models: ServiceModel[] }>('ai.languid.model.list')).models
+  }
+
+  /**
+   * One model call, made by the service: it compiles the context from the agent's records and calls
+   * the agent's configured model with its own credentials. Returns pi-ai's event stream, so it can be a
+   * pi provider's streamSimple. `model` only labels errors; the service decides which model answers.
+   */
+  streamModel(model: Model<any>, thread: string, opts: Session & { reasoning?: string; identity?: ClientIdentity; signal?: AbortSignal } = {}): AssistantMessageEventStream {
+    const stream = createAssistantMessageEventStream()
+    const fail = (message: string, reason: 'error' | 'aborted' = 'error') => {
+      const error: AssistantMessage = {
+        role: 'assistant',
+        content: [],
+        api: model.api,
+        provider: model.provider,
+        model: model.id,
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+        stopReason: reason,
+        errorMessage: message,
+        timestamp: Date.now(),
+      }
+      stream.push({ type: 'error', reason, error })
+    }
+    ;(async () => {
+      let res: Response
+      try {
+        res = await fetch(new URL('/xrpc/ai.languid.model.stream', this.url), {
+          method: 'POST',
+          headers: { ...this.headers, 'content-type': 'application/json' },
+          body: JSON.stringify({ agent: this.agent, thread, computer: opts.computer, cwd: opts.cwd, reasoning: opts.reasoning, identity: opts.identity }),
+          signal: opts.signal,
+        })
+      } catch (e: any) {
+        return fail(opts.signal?.aborted ? 'aborted' : `languid service unreachable: ${e.message}`, opts.signal?.aborted ? 'aborted' : 'error')
+      }
+      if (!res.ok || !res.body) {
+        const body: any = await res.json().catch(() => ({}))
+        return fail(`languid service: ${body.error ?? res.status}${body.message ? `: ${body.message}` : ''}`)
+      }
+      let partial: AssistantMessage | undefined
+      let buffer = ''
+      let ended = false
+      const handle = (line: string) => {
+        if (!line.trim()) return
+        const event = JSON.parse(line) as AssistantMessageEvent
+        if ('partial' in event && event.partial) partial = event.partial
+        else if (partial && (event.type === 'text_delta' || event.type === 'thinking_delta')) {
+          const block: any = partial.content[event.contentIndex]
+          if (block?.type === 'text' && event.type === 'text_delta') block.text += event.delta
+          if (block?.type === 'thinking' && event.type === 'thinking_delta') block.thinking += event.delta
+          ;(event as any).partial = partial
+        }
+        if (event.type === 'done' || event.type === 'error') ended = true
+        stream.push(event)
+      }
+      try {
+        const decoder = new TextDecoder()
+        for await (const chunk of res.body as any) {
+          buffer += decoder.decode(chunk, { stream: true })
+          let nl
+          while ((nl = buffer.indexOf('\n')) >= 0) {
+            handle(buffer.slice(0, nl))
+            buffer = buffer.slice(nl + 1)
+          }
+        }
+        handle(buffer)
+        if (!ended) fail('languid service closed the stream early')
+      } catch (e: any) {
+        if (!ended) fail(opts.signal?.aborted ? 'aborted' : `languid stream failed: ${e.message}`, opts.signal?.aborted ? 'aborted' : 'error')
+      }
+    })()
+    return stream
+  }
+
+  async getContext(thread: string, session: Session = {}) {
+    return (await this.get<{ messages: (SystemMessage | Message)[] }>('ai.languid.agent.getContext', { thread, ...session })).messages
+  }
+
+  /** The agent's threads, most recently active first. */
+  async listThreads() {
+    return (await this.get<{ threads: ThreadInfo[] }>('ai.languid.thread.list', {})).threads
+  }
+
+  async createThread(title?: string) {
+    return (await this.post<{ thread: string }>('ai.languid.thread.create', { title })).thread
+  }
+
+  async recordMessage(thread: string, message: UserMessage | AssistantMessage | ToolResultMessage, session: Session = {}) {
+    return this.post<{ calls?: RecordedCall[] }>('ai.languid.message.record', { thread, message, via: this.via, ...session })
+  }
+
+  executeTool(callId: string, tool: string, args: unknown, approved = false) {
+    return this.post<{ output: string; isError: boolean; machine?: string; content?: ToolContent[]; details?: unknown }>('ai.languid.tool.execute', {
+      callId,
+      tool,
+      args,
+      approved,
+    })
+  }
+
+  /** Start a service-side run. Poll getRun for progress. */
+  run(prompt: string, opts: Session & { thread?: string; continue?: boolean; approveWrites?: boolean } = {}) {
+    return this.post<{ run: string; thread: string }>('ai.languid.agent.run', { prompt, via: this.via, ...opts })
+  }
+
+  getRun(run: string, since = 0) {
+    return this.get<RunStatus>('ai.languid.agent.getRun', { run, since })
+  }
+
+  /** Start a run and wait for it, calling onEvent for each event as it arrives. */
+  async runToCompletion(prompt: string, opts: Parameters<LanguidClient['run']>[1] & { onEvent?: (e: RunEvent) => void; pollMs?: number } = {}) {
+    const { onEvent, pollMs = 500, ...runOpts } = opts
+    const { run, thread } = await this.run(prompt, runOpts)
+    let since = 0
+    for (;;) {
+      const st = await this.getRun(run, since)
+      for (const e of st.events) onEvent?.(e)
+      since = st.next
+      if (st.status !== 'running') return { ...st, thread }
+      await new Promise((r) => setTimeout(r, pollMs))
+    }
+  }
+
+  /** Summarize the thread's older messages now. `force: false` compacts only if it's over the threshold. */
+  compact(thread: string, opts: { instructions?: string; force?: boolean; trigger?: 'manual' | 'threshold' | 'overflow' } = {}) {
+    return this.post<{ compacted: boolean; reason?: string; summary?: string; tokensBefore?: number; tokensAfter?: number }>(
+      'ai.languid.thread.compact',
+      { thread, ...opts },
+    )
+  }
+
+  // ---- machines (owner-wide, not per agent) ----
+
+  /** A one-time join code for a new machine; no agents means all of them. */
+  /** A one-time sign-up link for a new owner (installation owner only). */
+  inviteOwner(opts: { ttlDays?: number; budgetUsd?: number; model?: { provider: string; model: string } }) {
+    return xrpc<{ code: string; url?: string; expiresAt: string; budgetUsd?: number; model?: { provider: string; model: string } }>(
+      this.url,
+      'ai.languid.admin.inviteOwner',
+      { body: opts, headers: this.headers },
+    )
+  }
+
+  /** Invited owners, what they've spent, and how many invites are still open (installation owner only). */
+  listOwners() {
+    return xrpc<{ owners: OwnerSummary[]; openInvites: number }>(this.url, 'ai.languid.admin.listOwners', { headers: this.headers })
+  }
+
+  /** Set (or with undefined, remove) an invited owner's model budget, in US dollars (installation owner only). */
+  setBudget(owner: string, budgetUsd: number | undefined) {
+    return xrpc<OwnerSummary>(this.url, 'ai.languid.admin.setBudget', { body: { owner, budgetUsd }, headers: this.headers })
+  }
+
+  inviteMachine(agents?: string[], ttlMinutes?: number) {
+    return this.post<{ code: string; expiresAt: string; agents: string[]; url?: string }>('ai.languid.machine.invite', { agents, ttlMinutes })
+  }
+
+  async listMachines() {
+    return (await this.get<{ machines: MachineStatus[] }>('ai.languid.machine.list')).machines
+  }
+
+  removeMachine(name: string) {
+    return this.post<{ removedFrom: number; hadRunner: boolean }>('ai.languid.machine.remove', { name })
+  }
+
+  setModel(provider: string, model: string) {
+    return this.post('ai.languid.agent.setModel', { provider, model })
+  }
+}

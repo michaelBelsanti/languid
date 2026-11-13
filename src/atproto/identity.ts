@@ -1,0 +1,233 @@
+// Reading other accounts' public repos: resolve a handle or DID to its PDS, then make
+// unauthenticated XRPC queries there.
+//
+// The agent picks the repo, and a DID document can name any URL as its PDS, so every request to a
+// host the operator didn't configure goes through guardedFetch: https only, no redirects, no private,
+// loopback, link-local or tailnet (100.64/10) addresses, a timeout and a size cap. The address check
+// happens before connecting; fetch resolves the name again, so a DNS answer that changes between the
+// two (rebinding) is not covered.
+
+import dns from 'node:dns/promises'
+import net from 'node:net'
+
+const TIMEOUT_MS = 10_000
+const MAX_BYTES = 4 * 1024 * 1024
+
+const PUBLIC_PLC = 'https://plc.directory'
+export const PLC_URL = () => process.env.LANGUID_PLC || PUBLIC_PLC
+
+export class IdentityError extends Error {}
+
+const blocked = new net.BlockList()
+for (const [addr, bits] of [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['224.0.0.0', 3], // multicast and reserved, up to 255.255.255.255
+] as const) {
+  blocked.addSubnet(addr, bits, 'ipv4')
+}
+for (const [addr, bits] of [
+  ['::', 128],
+  ['::1', 128],
+  ['fc00::', 7],
+  ['fe80::', 10],
+  ['ff00::', 8],
+  ['64:ff9b::', 96],
+] as const) {
+  blocked.addSubnet(addr, bits, 'ipv6')
+}
+
+/** Whether an IP address is one an agent must not reach. */
+export function isPrivateAddress(address: string): boolean {
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)
+  if (mapped) return isPrivateAddress(mapped[1])
+  const family = net.isIP(address)
+  if (family === 4) return blocked.check(address, 'ipv4')
+  if (family === 6) return blocked.check(address, 'ipv6')
+  return true
+}
+
+/** Refuse hosts an agent must not reach, unless the operator configured them (`trusted` origins). */
+async function checkHost(u: URL, trusted: string[]) {
+  if (trusted.includes(u.origin)) return
+  if (u.protocol !== 'https:') throw new IdentityError(`refusing ${u.origin}: only https hosts can be read`)
+  const host = u.hostname.replace(/^\[|\]$/g, '')
+  const addresses = net.isIP(host) ? [host] : (await dns.lookup(host, { all: true }).catch(() => [])).map((a) => a.address)
+  if (!addresses.length) throw new IdentityError(`cannot resolve ${host}`)
+  if (addresses.some(isPrivateAddress)) throw new IdentityError(`refusing ${host}: it resolves to a private address`)
+}
+
+/** GET a URL after checking its host. Redirects are not followed. */
+async function guardedGet(url: string, trusted: string[], signal?: AbortSignal): Promise<{ status: number; ok: boolean; text: string }> {
+  const u = new URL(url)
+  await checkHost(u, trusted)
+  const timeout = AbortSignal.timeout(TIMEOUT_MS)
+  const res = await fetch(u, {
+    redirect: 'manual',
+    headers: { accept: 'application/json' },
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  })
+  if (res.status >= 300 && res.status < 400) throw new IdentityError(`${u.origin} answered with a redirect, which is not followed`)
+  return { status: res.status, ok: res.ok, text: await readCapped(res) }
+}
+
+/**
+ * GET a JSON document. `trusted` origins (the installation's own PDS and PLC) skip the address
+ * checks: they're configured by the operator, and on a dev stack they're on localhost.
+ */
+export async function guardedFetch(url: string, trusted: string[], signal?: AbortSignal): Promise<any> {
+  const { status, ok, text } = await guardedGet(url, trusted, signal)
+  let data: any
+  try {
+    data = text ? JSON.parse(text) : {}
+  } catch {
+    const u = new URL(url)
+    throw new IdentityError(`${u.origin}${u.pathname} did not return JSON (status ${status})`)
+  }
+  if (!ok) {
+    const e = new IdentityError(`${new URL(url).pathname}: ${status} ${data.error ?? ''} ${data.message ?? ''}`.trim())
+    ;(e as any).error = data.error
+    throw e
+  }
+  return data
+}
+
+async function readCapped(res: Response): Promise<string> {
+  if (!res.body) return ''
+  const reader = res.body.getReader()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > MAX_BYTES) {
+      await reader.cancel()
+      throw new IdentityError(`response larger than ${MAX_BYTES} bytes`)
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks).toString('utf8')
+}
+
+const HANDLE = /^([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/
+const DID = /^did:[a-z]+:[a-zA-Z0-9._:%-]+$/
+
+export interface ResolvedRepo {
+  did: string
+  /** Base URL of the account's PDS. */
+  pds: string
+}
+
+/**
+ * Resolve a handle or DID to its DID and PDS. Accounts on the installation's own PDS are found there
+ * first, which is also how a dev stack's private PLC is handled.
+ */
+export async function resolveRepo(identifier: string, localPds: string, signal?: AbortSignal): Promise<ResolvedRepo> {
+  const id = identifier.trim().replace(/^@/, '').replace(/^at:\/\//, '')
+  const trusted = [new URL(localPds).origin, new URL(PLC_URL()).origin]
+  let did: string
+  if (DID.test(id)) did = id
+  else if (HANDLE.test(id)) did = await resolveHandle(id.toLowerCase(), localPds, trusted, signal)
+  else throw new IdentityError(`"${identifier}" is not a handle or DID`)
+
+  try {
+    await guardedFetch(xrpcUrl(localPds, 'com.atproto.repo.describeRepo', { repo: did }), trusted, signal)
+    return { did, pds: new URL(localPds).origin }
+  } catch {
+    // Not an account on this PDS.
+  }
+  const doc = await didDocument(did, trusted, signal)
+  const service = (doc.service ?? []).find((s: any) => typeof s?.id === 'string' && s.id.endsWith('#atproto_pds'))
+  const endpoint = typeof service?.serviceEndpoint === 'string' ? service.serviceEndpoint : undefined
+  if (!endpoint) throw new IdentityError(`${did} names no PDS in its DID document`)
+  let pds: URL
+  try {
+    pds = new URL(endpoint)
+  } catch {
+    throw new IdentityError(`${did} has an invalid PDS endpoint`)
+  }
+  return { did, pds: pds.origin }
+}
+
+/**
+ * The handle a DID claims, only if that handle resolves back to the same DID; undefined otherwise.
+ * Accounts on the installation's own PDS are asked there (it checks the handle itself). Anyone can
+ * put any handle in their DID document, so a one-way claim is never returned.
+ */
+export async function verifiedHandle(did: string, localPds: string, signal?: AbortSignal): Promise<string | undefined> {
+  if (!DID.test(did)) return undefined
+  const trusted = [new URL(localPds).origin, new URL(PLC_URL()).origin]
+  try {
+    const r = await guardedFetch(xrpcUrl(localPds, 'com.atproto.repo.describeRepo', { repo: did }), trusted, signal)
+    if (r.did === did && r.handleIsCorrect === true && typeof r.handle === 'string' && HANDLE.test(r.handle)) return r.handle.toLowerCase()
+  } catch {
+    // Not an account on this PDS.
+  }
+  try {
+    const doc = await didDocument(did, trusted, signal)
+    const aka = (Array.isArray(doc.alsoKnownAs) ? doc.alsoKnownAs : []).find((a: unknown) => typeof a === 'string' && a.startsWith('at://'))
+    const handle = typeof aka === 'string' ? aka.slice('at://'.length).toLowerCase() : ''
+    if (!HANDLE.test(handle)) return undefined
+    return (await resolveHandle(handle, localPds, trusted, signal)) === did ? handle : undefined
+  } catch {
+    return undefined
+  }
+}
+
+async function resolveHandle(handle: string, localPds: string, trusted: string[], signal?: AbortSignal): Promise<string> {
+  try {
+    const r = await guardedFetch(xrpcUrl(localPds, 'com.atproto.identity.resolveHandle', { handle }), trusted, signal)
+    if (typeof r.did === 'string' && DID.test(r.did)) return r.did
+  } catch {
+    // The PDS only knows its own handles unless it has an AppView to ask; resolve it ourselves.
+  }
+  try {
+    const records = await dns.resolveTxt(`_atproto.${handle}`)
+    for (const r of records) {
+      const m = /^did=(did:[^\s]+)$/.exec(r.join(''))
+      if (m && DID.test(m[1])) return m[1]
+    }
+  } catch {
+    // No TXT record: try the well-known file.
+  }
+  const res = await guardedGet(`https://${handle}/.well-known/atproto-did`, trusted, signal).catch(() => undefined)
+  const did = res?.ok ? res.text.trim().slice(0, 2048) : ''
+  if (DID.test(did)) return did
+  throw new IdentityError(`cannot resolve handle ${handle}`)
+}
+
+async function didDocument(did: string, trusted: string[], signal?: AbortSignal): Promise<any> {
+  if (did.startsWith('did:plc:')) {
+    if (!/^did:plc:[a-z2-7]{24}$/.test(did)) throw new IdentityError(`malformed did:plc: ${did}`)
+    // A dev stack's private PLC (LANGUID_PLC) knows only its own DIDs; everything else is on the public one.
+    const directories = [...new Set([PLC_URL(), PUBLIC_PLC])]
+    for (const [i, plc] of directories.entries()) {
+      try {
+        return await guardedFetch(`${plc}/${did}`, trusted, signal)
+      } catch (e: any) {
+        const unknown = e instanceof IdentityError && /: 404\b/.test(e.message)
+        if (!unknown || i === directories.length - 1) throw new IdentityError(`${new URL(plc).host} cannot resolve ${did}: ${e.message}`)
+      }
+    }
+  }
+  if (did.startsWith('did:web:')) {
+    const host = decodeURIComponent(did.slice('did:web:'.length))
+    if (host.includes(':') || host.includes('/')) throw new IdentityError(`did:web with a port or path is not supported: ${did}`)
+    return guardedFetch(`https://${host}/.well-known/did.json`, trusted, signal)
+  }
+  throw new IdentityError(`unsupported DID method: ${did}`)
+}
+
+export function xrpcUrl(base: string, nsid: string, params: Record<string, unknown> = {}): string {
+  const u = new URL(`/xrpc/${nsid}`, base)
+  for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null) u.searchParams.set(k, String(v))
+  return u.toString()
+}

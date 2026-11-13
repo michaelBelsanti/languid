@@ -1,0 +1,7 @@
+node_modules/
+.dev/
+*.log
+.languid/
+dev/plc/node_modules/
+.env
+.env.*

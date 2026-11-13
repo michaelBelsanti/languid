@@ -1,0 +1,230 @@
+// ai.languid.* record types. Draft shapes; no published lexicons yet.
+//
+// atproto's data model has no floats, so anything that may hold arbitrary
+// JSON from a model (tool arguments, tool schemas) is stored as a JSON string.
+
+export const NSID = {
+  agentProfile: 'ai.languid.agent.profile',
+  agentOwner: 'ai.languid.agent.owner',
+  agentLink: 'ai.languid.agent.link',
+  agentConfig: 'ai.languid.agent.config',
+  block: 'ai.languid.memory.block',
+  thread: 'ai.languid.conversation.thread',
+  message: 'ai.languid.conversation.message',
+  summary: 'ai.languid.conversation.summary',
+  toolDefinition: 'ai.languid.tool.definition',
+  toolCall: 'ai.languid.tool.call',
+  toolResult: 'ai.languid.tool.result',
+  toolJob: 'ai.languid.tool.job',
+  machine: 'ai.languid.machine.node',
+  spaceAgent: 'ai.languid.space.agent',
+} as const
+
+/** Collections that live in public repos, not in an agent's space. */
+const PUBLIC_COLLECTIONS: string[] = [NSID.agentProfile, NSID.agentOwner, NSID.agentLink]
+
+export interface AgentProfile {
+  name: string
+  description?: string
+  createdAt: string
+}
+
+export interface AgentOwner {
+  owner: string // owner DID
+  space: string // agent space ref
+  createdAt: string
+}
+
+export interface AgentLink {
+  agent: string // agent DID
+  createdAt: string
+}
+
+export interface AgentConfig {
+  provider: string
+  model: string
+  systemPrompt: string
+  /** Unused since compaction (Nov 11); older config records still carry it. */
+  messageWindow?: number
+  /** Context compaction tuning; defaults in src/compaction.ts. */
+  compaction?: { reserveTokens?: number; keepRecentTokens?: number }
+  /** Which XRPC methods the agent's scripts may call (src/policy.ts). Absent: DEFAULT_POLICY. */
+  policy?: { rules: { method: string; collection?: string; repo?: 'self' | 'network'; effect: 'allow' | 'approve' | 'deny' }[] }
+  createdAt: string
+  updatedAt: string
+}
+
+export interface Block {
+  label: string
+  description: string
+  value: string
+  /** Max characters in value. */
+  limit: number
+  readOnly: boolean
+  /** Rendered in full in every compiled context when true. */
+  inContext: boolean
+  /** DID of the account the block is about, if the agent tied it to one. The harness renders its current handle. */
+  subject?: string
+  updatedAt: string
+}
+
+export interface Thread {
+  title: string
+  createdAt: string
+}
+
+export type MessagePart =
+  | { type: 'text'; text: string }
+  | { type: 'thinking'; thinking: string; signature?: string; redacted?: boolean }
+
+/**
+ * Where a user turn came from. Set by the client, so it is a label, not proof: who sent a turn is
+ * `author`, which the service takes from the caller's session.
+ */
+export const VIA = ['cli', 'pi', 'web', 'api'] as const
+export type Via = (typeof VIA)[number]
+export const isVia = (v: unknown): v is Via => typeof v === 'string' && (VIA as readonly string[]).includes(v)
+
+export interface Message {
+  thread: string // thread rkey
+  role: 'user' | 'assistant'
+  author: string // DID of the account that authored the turn
+  /** User turns: the client the turn came through (see VIA). Absent on turns recorded before it was tracked. */
+  via?: Via
+  parts: MessagePart[]
+  /** Assistant only: which model produced it. */
+  api?: string
+  provider?: string
+  model?: string
+  stopReason?: string
+  errorMessage?: string
+  usage?: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  createdAt: string
+}
+
+export interface Placement {
+  mode: 'pinned' | 'preferred' | 'any'
+  machines: string[] // machine record keys
+}
+
+export interface ToolCall {
+  thread: string
+  message: string // rkey of the assistant message that issued it
+  callId: string // provider tool-call id
+  index: number // position within the message's tool calls
+  tool: string
+  argumentsJson: string
+  placement?: Placement
+  /** Machine the harness assigned the call to; absent for harness-side tools. */
+  assignedMachine?: string
+  /** Working directory the call ran in on its machine, when the session gave one. */
+  cwd?: string
+  createdAt: string
+}
+
+export interface ToolResult {
+  thread: string
+  call: string // rkey of the tool.call
+  callId: string
+  tool: string
+  machine?: string
+  output: string
+  isError: boolean
+  /** xrpc tool only: the methods its script called, in order. */
+  nestedCalls?: NestedCall[]
+  startedAt: string
+  finishedAt: string
+}
+
+/** One XRPC method call made by an xrpc tool script. */
+export interface NestedCall {
+  method: string
+  /** Arguments as JSON, cut short past 2000 characters. */
+  argumentsJson: string
+  status: 'ok' | 'error' | 'denied'
+  error?: string
+  /** Whole milliseconds: the atproto data model has no floats. */
+  durationMs: number
+}
+
+/**
+ * A command left running in the background by a bash call (see src/jobs.ts). Keyed by the job id
+ * the runner gave it. Created when the call returns; updated when the runner reports its end.
+ */
+export interface ToolJob {
+  thread: string
+  call: string // rkey of the tool.call that started it
+  callId: string
+  machine: string
+  command: string
+  /** Full output, on the machine. */
+  logPath: string
+  status: 'running' | 'exited' | 'killed' | 'timeout' | 'lost'
+  exitCode?: number
+  /** The last lines of output, once it has finished. */
+  tail?: string
+  startedAt: string
+  finishedAt?: string
+}
+
+/**
+ * A compaction of a thread: `summary` stands in for every message before `firstKept` in the
+ * compiled context. The messages themselves stay in the space. Each summary folds in the previous one.
+ */
+export interface Summary {
+  thread: string
+  /** rkey of the first message kept verbatim. */
+  firstKept: string
+  summary: string
+  /** Messages this summary covers, including those covered by earlier summaries. */
+  messageCount: number
+  /** Estimated context tokens before compacting. */
+  tokensBefore: number
+  trigger: 'threshold' | 'manual' | 'overflow'
+  provider: string
+  model: string
+  usage?: { input: number; output: number; cacheRead: number; cacheWrite: number }
+  createdAt: string
+}
+
+export interface MachineNode {
+  name: string
+  hostname: string
+  os: string
+  capabilities: string[]
+  createdAt: string
+  lastSeenAt: string
+}
+
+export interface ToolDefinition {
+  name: string
+  description: string
+  parametersJson: string
+  executor: 'harness' | 'machine'
+  capabilities: string[]
+  createdAt: string
+}
+
+export const now = () => new Date().toISOString()
+
+/**
+ * The space type declaration for agent spaces, published as a `com.atproto.lexicon.schema` record
+ * (`languid admin publish-lexicon`). An authorization server resolves it to show the consent screen
+ * for the `space:` scope and to list the collections the grant covers; without it, sign-in fails.
+ */
+export function spaceAgentLexicon() {
+  return {
+    $type: 'com.atproto.lexicon.schema',
+    lexicon: 1,
+    id: NSID.spaceAgent,
+    defs: {
+      main: {
+        type: 'space',
+        key: 'any',
+        title: 'Languid agent',
+        description: "An agent's private state: its blocks, conversations, tools and machines.",
+        collections: Object.values(NSID).filter((n) => n.startsWith('ai.languid.') && n !== NSID.spaceAgent && !PUBLIC_COLLECTIONS.includes(n)).sort(),
+      },
+    },
+  }
+}

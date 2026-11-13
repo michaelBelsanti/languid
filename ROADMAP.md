@@ -1,0 +1,104 @@
+# languid roadmap
+
+What's left to build, measured against the [design](docs/design.md). Last updated 2026-11-13.
+
+## Where things stand
+
+Working today, on a local dev stack and on the hosted service at [languid.ai](https://languid.ai):
+
+- Each agent is its own atproto account. Its space belongs to its owner's own DID (`at://<owner DID>/space/ai.languid.space.agent/<name>`), a memberspace with the owner and agent as read/write members.
+- Blocks, threads, messages, summaries, tool calls, tool results, background jobs, config, tool definitions and machines are `ai.languid.*` records in the agent's space.
+- The languid service (`languid serve`) is the only reader and writer of agent records. It compiles each request's context from records, records turns, places and executes tools, and serializes writes per agent.
+- pi is the client (`packages/pi-languid`): it gets its context from the service, records every turn, and streams model calls through the service.
+- Headless runs (`languid run`) and service-side runs (`ai.languid.agent.run` / `getRun`) on pi-agent-core.
+- Runners execute pi's built-in tools on the owner's machines, dialing out to the service, with owner approval for `bash`, `edit` and `write`.
+- Owners sign in with atproto OAuth, from the CLI or a browser. The hosted service has invite-only sign-up, rate limits and per-owner model budgets.
+- Owners can chat with their agents in the browser (`/agents/<name>`), approving machine tool calls there.
+
+## Suggested order
+
+1. Work items (section 4): pending model turns and tool calls, derived from records, that any worker can claim.
+2. Schedules, as a source of work items.
+3. Easy self-hosting: one image, one command.
+4. Installing the CLI without a checkout.
+
+## 1. Using it
+
+- [x] **Machines** (Nov 10–12). Runners long-poll the service with their own token and listen on nothing, over a tailnet or plain HTTPS. One-time invite codes to join; `languid machine setup` registers a machine and runs its runner as a systemd user unit. Tool calls run at most once.
+  - [ ] Install languid on a new machine without a git checkout: a build step and a published package. No launchd unit for macOS yet.
+  - [ ] The service has no agent list, so `languid chat` remembers the last agent instead of offering a choice.
+  - [ ] Agents created after a machine joined don't get its record; re-invite, or copy machine records into new agents.
+- [x] **Chat in the browser** (Nov 13). `/agents/<name>` lists an agent's threads and talks to it through service-side runs, streaming the reply and asking in the page before each `bash`, `edit` or `write`.
+  - [ ] Pick the machine the agent works on (the session's computer); today calls with no machine named go to any connected one.
+  - [ ] Approvals are one at a time: no "yes for this tool this session" or "always" as pi offers.
+  - [ ] Plain text only: no markdown, images or thinking shown.
+  - [ ] When a turn has a call waiting for approval, the read-only calls in the same turn wait too.
+  - [ ] Creating agents and joining machines still need the CLI.
+- [x] **Background jobs** (Nov 12). A `bash` command still running after 10s keeps running as a job: the call returns its id, `<jobs>` lists it, and its end is recorded (`ai.languid.tool.job`), even if it ends while the runner is down. `job_stop` kills one.
+  - [ ] Wake the agent when a job ends: a notification in the thread that starts a turn, delivered to an attached pi session if there is one, otherwise a service-side run (needs a per-agent lease).
+  - [ ] If the service restarts between a call yielding and returning, the job is never recorded: its end report is held in memory for a record that never comes.
+- [x] **Sign-in and per-owner scoping** (Nov 12). `languid login` and browser sign-in with atproto OAuth; sessions tied to a DID; every method scoped to the caller's agents, machines and runs. The grant also covers creating the owner's agent spaces, so `languid agent create` works for any signed-in owner.
+  - [x] Landing page, browser sign-in, rate limits, and the installation token restricted to the host and tailnet on a public service (Nov 12).
+  - [x] Invite-only sign-up and per-owner model budgets (Nov 13): `languid admin invite-owner` makes a one-time link; the invitee picks a handle and gets an account on the service's PDS.
+  - [ ] Per-owner model keys: model calls use the service's credentials for everyone, within budgets.
+  - [ ] Agent and machine names are unique per service, not per owner.
+  - [ ] An owner on another Spaces PDS: should work (the space lives on the owner's PDS, the agent's records on the service's), not tried.
+- [x] **Hosted service** (Nov 10–13). PDS at `pds.languid.ai` on the real PLC, `name.languid.ai` handles, invite-only with crawlers off; the service public at https://languid.ai. See [docs/hosting.md](docs/hosting.md).
+  - [ ] The hosted PDS is the Spaces alpha; volume snapshots are its only backup.
+- [ ] **Easy self-hosting.** Self-hosting today needs two apps, wildcard DNS with an ACME challenge, and hand-made secrets. Simplify toward:
+  - one image with the PDS and the service on one volume and one domain, started with `docker compose up` on any VPS, or one Fly app;
+  - Caddy with on-demand TLS (as Bluesky's PDS installer does), so handles need only a wildcard A record;
+  - `languid setup` generating secrets and printing the DNS records to add.
+- [ ] **Lexicons.** Record shapes exist only as TypeScript (`src/records.ts`). Needed: JSON lexicon schemas for every `ai.languid.*` record and XRPC method, published with DNS TXT records for each NSID group, and validation on write.
+
+## 2. Memory
+
+- [x] **Compaction and summaries** (Nov 11). Before a model call that would come near the context window, the service summarizes older messages into an `ai.languid.conversation.summary` record. Rolling summaries, recent turns kept whole, a memory-pressure warning so the agent saves to its blocks first, and pi's `/compact` routed to the service.
+  - [ ] Check summary quality on a real model's long thread.
+  - [ ] Token counts are estimates (chars / 4, or the provider's count from the latest turn); no tokenizer.
+  - [ ] A cheaper summarizer model as a config option.
+- [ ] **Conversation search and archival memory.** A crude form exists (Nov 12): `ai.languid.memory.searchRecords` in scripts matches fields exactly and searches substrings over the agent's own records, in memory. Still needed: `ai.languid.memory.passage` records, search tools over messages and passages, and a derived index (full text plus embeddings), rebuildable from records.
+- [ ] **Schedules and background runs.** `ai.languid.run.schedule` records (interval, cron or one-off; prompt; thread; enabled) and a scheduler that starts runs. Once work items exist, a schedule creates a pending model turn instead of starting a run itself. Step-count and compaction triggers drive background runs that tidy and consolidate blocks.
+- [ ] **Shared blocks and multiple agents.** A shared space type (`ai.languid.space.shared`) several agents belong to. Subagents as other agent DIDs.
+
+## 3. Portability
+
+- [x] **Owners are the authority of their agents' spaces** (Nov 12). `languid admin migrate-authority` moves agents created under the earlier per-owner or per-agent authority accounts.
+  - [ ] A command to delete an old space and its authority account once an agent has moved.
+- [ ] **Export and import.** Move an agent to another host: its public repo as a CAR, plus its space through the alpha's `getRepo` / `importRepo` and `exportSpaceMeta` / `importSpaceMeta`. Bring-your-own PDS through scoped OAuth.
+- [ ] **Space-credential reads.** Each member reads only its own repo in a space; reading another member's needs the delegation token → space credential → signed request flow (`@atproto/space`). Until then:
+  - `ai.languid.machine.node` records live in the agent's repo, not the owner's;
+  - user turns are written into the agent's repo, with the sender's DID in `author`;
+  - the owner can't read the agent's records as themselves.
+
+## 4. Robustness
+
+- [ ] **Work items: pending work any worker can claim** (see [design](docs/design.md#work-items), [decisions](docs/decisions.md) and [economics](docs/economics.md)). Pending is derived from which records exist; no status field is ever updated. Today only tool calls can be pending, the job queue and in-flight set are in-memory maps in `src/hub.ts`, and only registered runners can take work. Needed:
+  - **pending, derived**: a tool call is pending while no `ai.languid.tool.result` names it; a model turn is pending while its thread ends in a user message or a complete set of tool results. Writing the output is the completion, in one write;
+  - a **latency class** on the tool call or message, set when it's created and never changed;
+  - `claim` and `complete` XRPC methods that generalize `ai.languid.runner.poll` / `.result`, so a runner, a serverless function or a cron job are the same kind of client. The service stays the only writer, orders work per thread, accepts the first result for an item and refuses later ones;
+  - **leases in the dispatcher**, not in the PDS (the Spaces alpha has no compare-and-swap). A restart loses them: model turns are redelivered; a tool call isn't, so the service writes one claim record, created once and never updated, before handing a tool call out, and a claimed call with no result stays at-most-once unless the tool is declared replay-safe;
+  - a **pending index** in the dispatcher, derived from records and rebuildable;
+  - model turns that run as one step (compile context, one completion, persist, dispatch tool calls), holding nothing in memory between steps, so a worker can drain the queue and exit;
+  - the interactive path on the same records, claimed immediately by the service;
+  - per-owner counts of completed items, tokens and runner-seconds.
+
+  This replaces the in-memory run bookkeeping, so it covers the next two items.
+- [ ] **Runs survive a service restart.** Run status and event logs are in memory; the records survive, the bookkeeping doesn't.
+- [ ] **Crash recovery for tool calls.** A runner that dies mid-call leaves a call with no result. Context compilation marks it "interrupted", but nothing retries it. Tools declared replay-safe could rerun; others return an interrupted error.
+- [ ] **Placement.** `preferred` mode and capability matching aren't enforced. A call pinned to an offline machine fails.
+- [ ] **Custom tools.** Tools are hard-coded in `src/tools.ts`; `ai.languid.tool.definition` records are written but never read. Needed: tools defined by records, and MCP servers configured per runner.
+- [ ] **More script methods.** Next: AppView queries (`app.bsky.*`) and backlinks, writes to the agent's public repo behind owner approval, machine tools inside scripts, methods generated from lexicons resolved over the network, a CLI to edit an agent's policy. Pin DNS answers for network reads, so rebinding can't reach a private address.
+- [ ] **Images and attachments.** User images are recorded as `[image]`. Store them as blobs and replay them into context.
+
+## 5. pi-languid
+
+- [ ] `languid run -c` and `agent.run`'s `continue` pick the newest thread by creation, not the most recently active one.
+- [ ] pi auto-compacts its own session file on long chats, which wastes model calls because the context comes from the service. Disable it, or hook it to languid's compaction.
+- [ ] AGENTS.md files and pi skills don't reach the model, because languid replaces the system prompt. Decide whether any should be passed through.
+- [ ] Publish as an installable pi package instead of `pi -e ./packages/pi-languid`.
+
+## 6. Housekeeping
+
+- [ ] CI.
+- [ ] Unit tests below the end-to-end tests (`test/e2e.test.ts`, `test/server.test.ts`).

@@ -1,0 +1,162 @@
+# Hosting languid on Fly.io
+
+A hosted setup keeps agents running while your own machines are off. This guide sets one up on [Fly.io](https://fly.io) with three apps, all built from the repo root with configs in `deploy/fly/`. The configs are the ones [languid.ai](https://languid.ai) runs; change the app names, domains and region to your own. (The build context is filtered by `/.dockerignore`, an allowlist.)
+
+| config | role | public? |
+|---|---|---|
+| `pds.toml` + `pds.Dockerfile` | the Spaces-alpha PDS: owner and agent accounts and their spaces | yes, HTTPS |
+| `host.toml` | the languid service: runs agents, owns their records | optional: tailnet only, or public with sign-in |
+| `runner.toml` | a machine that runs tools (pi's `bash`, `read`, `edit`, …) for the service | no: it dials out to the service |
+
+`host.toml` and `runner.toml` share one image (`deploy/fly/Dockerfile`). `deploy/fly/languid.sh` joins the tailnet (`TS_AUTHKEY`), then runs the role set by `LANGUID_ROLE`.
+
+```
+ owners (pi, languid, browser) ──HTTPS or tailnet──▶ service ◀──long poll── runners (Fly, owners' machines)
+                                                        │  HTTPS
+                                                        ▼
+                                                       PDS ──▶ plc.directory
+                                                        │
+                                                 model provider
+```
+
+Making this one image and one command is on the [roadmap](../ROADMAP.md).
+
+## Secrets
+
+Never in the repo, never in records. Keep one file as the source for every app: `~/.config/languid/hosted.env` (mode 0600, `KEY=value` lines). `deploy/fly/secrets.sh <pds|host|runner> <app>` stages the keys each app needs, so every value is entered once. Fly secrets are per-app and can't be read back, so apps can't share them directly.
+
+| secret | app | what |
+|---|---|---|
+| `PDS_JWT_SECRET`, `PDS_ADMIN_PASSWORD`, `PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX` | PDS | generate them yourself (see Bluesky's PDS docs) |
+| `LANGUID_PDS_ADMIN_PASSWORD` (= `PDS_ADMIN_PASSWORD`), `LANGUID_SERVER_TOKEN` | service | the service creates accounts with the PDS admin password; the server token is the installation's own token (random, 32 bytes or more) |
+| `TS_AUTHKEY` | service, runners | a Tailscale OAuth client secret (below) |
+| `*_API_KEY` (`OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `RADIUS_API_KEY`, …) | service | model provider keys |
+| `LANGUID_SERVICE_URL`, `LANGUID_JOIN_CODE` | runners | set by hand per runner (see Runners); the code works once |
+
+To add a key without it passing through anyone else: `echo 'OPENROUTER_API_KEY=…' >> ~/.config/languid/hosted.env`.
+
+The PLC rotation key can rewrite every account's DID document. Keep a copy somewhere safe, such as a password manager: Fly secrets can't be read back.
+
+## Setting it up
+
+### 1. Tailscale
+
+The configs put the service and runners on a tailnet: the installation token is accepted there, and runners can reach a service that has no public address. They join as tagged nodes using one OAuth client secret as `TS_AUTHKEY`, which doesn't expire, and keep their Tailscale state on a volume, so they log in once.
+
+1. Tailnet policy file: add a tag (the configs use `tag:nimbus`) with `"tagOwners": { "tag:nimbus": ["autogroup:admin"] }`. If the policy restricts traffic beyond the default allow-all, allow your devices and the tag to reach the tag on tcp 2590 (the service). Runners need no inbound port.
+2. Admin console → Settings → OAuth clients → Generate: scope **Auth Keys** (write), with that tag.
+3. Add the `tskey-client-…` secret to `hosted.env` as `TS_AUTHKEY`.
+
+Without `TS_AUTHKEY`, the service listens on all interfaces at `LANGUID_URL`, for setups that put it behind TLS themselves. A plain auth key (`tskey-auth-…`) also works if you clear `TS_TAGS` in the toml.
+
+### 2. PDS
+
+The PDS uses the real PLC directory (`plc.directory`), so DIDs are public and permanent. Handles are `<name>.<your domain>`. It's invite-only with crawlers off, so nothing is announced to relays. Fly takes daily volume snapshots and keeps five. `pds.Dockerfile` hands the volume to the `node` user and drops root before starting the PDS.
+
+```sh
+fly apps create <pds-app>
+fly volumes create pds_data -a <pds-app> -r <region> -s 1
+deploy/fly/secrets.sh pds <pds-app>
+fly deploy . -a <pds-app> --config deploy/fly/pds.toml --ha=false
+fly certs add pds.<domain> -a <pds-app>
+fly certs add '*.<domain>' -a <pds-app>     # handles
+```
+
+Set `PDS_HOSTNAME` and `PDS_SERVICE_HANDLE_DOMAINS` in `pds.toml` to your domain first. Then add the DNS records below and wait for both certificates before creating accounts: DIDs on plc.directory can't be deleted.
+
+If a deploy fails with "insufficient resources … existing volume", the volume's host is full: create a new empty volume with the same name and destroy the old one (only while it's empty).
+
+### 3. Service
+
+```sh
+fly apps create <service-app>
+fly volumes create nimbus_data -a <service-app> -r <region> -s 1
+deploy/fly/secrets.sh host <service-app>
+fly deploy . -a <service-app> --config deploy/fly/host.toml
+
+# the installation owner, and a first agent
+fly ssh console -a <service-app> -C "languid init you.<domain>"
+fly ssh console -a <service-app> -C "languid admin publish-lexicon"
+fly ssh console -a <service-app> -C "languid agent create scout --model openrouter/deepseek/deepseek-v4-flash"
+```
+
+`publish-lexicon` publishes the agent space type from the owner's repo and prints the TXT record to add (`_lexicon.space.languid.ai` for languid's NSIDs). Without it, every OAuth sign-in is refused.
+
+**Models.** The service calls models with its own keys: any provider pi-ai supports, from the `*_API_KEY` secrets. `languid models` lists what's available. Subscription logins work only where pi's `auth.json` is, so not on the host.
+
+### 4. A public address and sign-in
+
+Optional: without it, the service is reachable only over the tailnet with the installation token. With it, owners sign in with their atproto accounts and you can invite people.
+
+1. In `host.toml`, set `LANGUID_URL=https://<host>` and keep the `[http_service]` section. atproto authorization servers fetch `https://<host>/oauth/client-metadata.json`, so it must be HTTPS on port 443. With an `https://` URL, `languid.sh` starts the service on every interface (tailnet included) so Fly's proxy can reach it.
+2. Set `LANGUID_CLIENT_IP_HEADER=fly-client-ip`, so rate limits see each client's address rather than the proxy's, and requests through the proxy are never taken as local.
+3. `fly certs add <host> -a <service-app>` and point DNS at the service's addresses (`fly ips list`).
+4. Invite owners: `languid admin invite-owner` prints a one-time sign-up link (README, "Inviting owners").
+
+The installation token then works only from the service's host and the tailnet, so `fly ssh console … languid …` and tailnet clients keep working. `https://<host>/` is the landing page, so the host can be the site's own name; reserved names (`www`, `pds`, `api`, …) can't be taken as handles.
+
+### 5. Clients
+
+```sh
+languid login you.<domain> --url https://<host>   # with a public address
+languid chat scout
+languid machine setup                              # let agents run tools on this machine
+```
+
+Without a public address, a client on the tailnet uses the installation token instead: `~/.languid/state.json` with `{"pds": "https://pds.<domain>", "agents": {}, "runners": {}, "server": {"url": "http://<service node>.<tailnet>.ts.net:2590", "token": "<LANGUID_SERVER_TOKEN>"}}`.
+
+### 6. Runners on Fly
+
+```sh
+languid machine invite --agent scout --ttl 60   # prints a join code
+fly apps create <runner-app>
+fly volumes create runner_data -a <runner-app> -r <region> -s 1
+deploy/fly/secrets.sh runner <runner-app>
+fly secrets set -a <runner-app> --stage LANGUID_SERVICE_URL=<service URL> LANGUID_JOIN_CODE=<code>
+fly deploy . -a <runner-app> --config deploy/fly/runner.toml
+```
+
+The runner joins once: its registration and tailnet node live on its volume, so restarts and redeploys need no new invite. To re-join (after `machine remove`, say), delete `/data/nimbus/state.json` on it and set a new code.
+
+## DNS
+
+For a domain whose apex is the service and whose subdomains are handles, as languid.ai's is:
+
+| type | host | value |
+|---|---|---|
+| A / AAAA | `pds` | the PDS app's addresses |
+| A / AAAA | `*` | the PDS app's addresses (for `name.<domain>` handles) |
+| CNAME | `_acme-challenge` | from `fly certs setup '*.<domain>' -a <pds-app>` (wildcard certificate) |
+| A / AAAA | `@` | the service app's addresses |
+| CNAME | `www` | `<service-app>.fly.dev.` (the service redirects it to the apex) |
+| TXT | `_lexicon.space` | `did=<owner DID>`, from `publish-lexicon` |
+
+Explicit records win over the `*` wildcard, so every other name under the domain goes to the PDS. Check certificates with `fly certs check <name> -a <app>`.
+
+## Upgrading the PDS image
+
+Dev (`dev/compose.yaml`) and hosted (`deploy/fly/pds.Dockerfile`) pin the same image digest. A new Spaces alpha release usually needs code changes too, so the image and the code move in one commit, and a hosted service gets both close together. The PDS's database migrations are one-way: there's no going back to the old image on migrated data, only to a snapshot.
+
+1. Snapshot the PDS volume: `fly volumes snapshots create <volume-id>`, and note its id.
+2. Deploy the PDS. The account database migrates at start; each account's store migrates when it's first opened. Check that `https://pds.<domain>/xrpc/_health` reports the new version.
+3. Deploy the service right after, so it runs matching code.
+4. Check an agent's records (`languid records <agent>`) and run a turn.
+
+To go back: restore the snapshot into a new volume, pin the old digest again, and redeploy the PDS and the old code. Anything written after the snapshot is lost. Rehearse each upgrade on the dev stack with existing data first.
+
+## Day to day
+
+The `justfile` at the repo root has recipes for languid.ai's apps (`just` lists them); set `host_app`, `runner_app` and `pds_app` at its top to yours. Deploys refuse to run from anything but a clean, committed `main`.
+
+| task | command |
+|---|---|
+| test, then deploy the service, the Fly runner and this machine's runner | `just deploy` |
+| only the service / a Fly runner / the PDS | `just deploy-host` / `just deploy-runner [app]` / `just deploy-pds` |
+| the service, runners and machines at a glance | `just status` |
+| logs | `just logs host` (or `runner`, `pds`, `local`) |
+| a languid command on the service host | `just remote agent list` |
+| stage an app's secrets | `just secrets host <service-app>` |
+| invite someone | `languid admin invite-owner --budget 10` |
+| tear down a runner | `languid machine remove <name>`, then `fly apps destroy <app>` |
+
+Costs on Fly: a shared-cpu-1x 512 MB machine and a 1 GB volume per app, a few dollars a month each.

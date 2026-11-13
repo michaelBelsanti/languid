@@ -1,0 +1,813 @@
+#!/usr/bin/env node
+// languid CLI.
+
+import { spawn, spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import readline from 'node:readline/promises'
+import { parseArgs } from 'node:util'
+import { SpaceRepo } from './atproto/space.ts'
+import { Session, XrpcError, xrpc } from './atproto/xrpc.ts'
+import { Harness } from './harness.ts'
+import { createModels } from './models.ts'
+import { agentSession, createAgent, deleteAccount, ensureOwner, findOrphans, handleDomain, rehandle } from './manager.ts'
+import { migrateAuthority } from './migrate.ts'
+import { NSID, spaceAgentLexicon } from './records.ts'
+import { connect, register, RunnerRevoked } from './runner.ts'
+import { createService, localClientUrl } from './server.ts'
+import { tailnetSelf } from './tailscale.ts'
+import { LanguidClient } from './client.ts'
+import { getAgent, home, loadState, saveState } from './state.ts'
+
+const ROOT = path.resolve(import.meta.dirname, '..')
+const RUNNER_UNIT = 'languid-runner.service'
+/** Exit status of a runner whose token was revoked; systemd doesn't restart it. */
+const EXIT_REVOKED = 3
+
+const c = {
+  dim: (s: string) => `\x1b[2m${s}\x1b[0m`,
+  cyan: (s: string) => `\x1b[36m${s}\x1b[0m`,
+  yellow: (s: string) => `\x1b[33m${s}\x1b[0m`,
+  red: (s: string) => `\x1b[31m${s}\x1b[0m`,
+  bold: (s: string) => `\x1b[1m${s}\x1b[0m`,
+}
+
+const COMMANDS: Record<string, string[]> = {
+  chat: [
+    'languid [chat] [agent] [pi options…]          talk to an agent in pi, from any directory (default: the last agent used)',
+    '    tools run on this machine when it is set up (languid machine setup); --computer <name> picks another',
+  ],
+  login: [
+    'languid login [handle] [--url service-url]    sign in to a languid service with your atproto account (opens a browser)',
+    'languid logout                                end this sign-in',
+    'languid whoami                                who this machine is signed in as, and their agents',
+  ],
+  init: ['languid init [owner-handle]             create the owner account (default: $USER.<PDS handle domain>)'],
+  agent: [
+    'languid agent create <name> [--model provider/id]',
+    'languid agent model <name> [provider/id]     show or change the model',
+    'languid agent list',
+  ],
+  run: [
+    'languid run <agent> [prompt…] [-c | --thread rkey] [--computer name] [--yes]',
+    '    one headless run; prompt from arguments or stdin; new thread unless -c (latest) or --thread',
+  ],
+  serve: [
+    'languid serve [--host 127.0.0.1] [--port 2590] [--url public-url] [--tailnet]   run the languid service',
+    '    --url (or LANGUID_URL): the address machines and clients use; --tailnet: listen on this node\'s tailnet address',
+  ],
+  machine: [
+    'languid machine setup [--name n] [--agent a,b]    make this machine run tools: register it and start its runner at login (systemd)',
+    'languid machine invite [--agent a,b] [--ttl 15]   one-time join command for a machine without the owner token',
+    'languid machine join <service-url> <code> [--name n]   (new machine) register and start its runner',
+    'languid machine run                               (joined machine) start its runner again',
+    'languid machine list                              registered machines and whether they are connected',
+    'languid machine remove <name>                     forget a machine: its record in every agent and its token',
+  ],
+  models: ['languid models [filter]                   list available models (provider/id)'],
+  records: ['languid records <agent> [collection] [--json] [--public]'],
+  blocks: ['languid blocks <agent>'],
+  admin: [
+    'languid admin invite-owner [--budget usd] [--model provider/id] [--days 7]   one-time sign-up link for a new owner',
+    'languid admin owners                     invited owners, their agents, and what their model calls have cost',
+    'languid admin budget <handle> <usd|none>  set an invited owner\'s model budget',
+    'languid admin prune [--yes]               delete PDS accounts this installation does not know about',
+    'languid admin rehandle [--yes]            move this installation\'s accounts to the PDS\'s first handle domain (DIDs stay)',
+    'languid admin migrate-authority <agent> [--apply]   move an agent\'s space under its owner\'s own DID (dry run without --apply)',
+    'languid admin publish-lexicon            publish the agent space type from the owner\'s account (sign-in needs it resolvable)',
+  ],
+}
+const USAGE = `languid — atproto-native agent hosting\n\n${Object.values(COMMANDS).flat().map((l) => `  ${l}`).join('\n')}\n`
+
+/** A mistake in how the CLI was invoked: printed with the relevant usage, exit 2. */
+class UsageError extends Error {
+  cmd?: string
+  constructor(message: string, cmd?: string) {
+    super(message)
+    this.cmd = cmd
+  }
+}
+
+function requireAgent(state: ReturnType<typeof loadState>, name: string | undefined, cmd: string) {
+  const known = Object.keys(state.agents)
+  const hint = known.length ? `known agents: ${known.join(', ')}` : 'no agents yet; create one with: languid agent create <name>'
+  if (!name) throw new UsageError(`missing <agent> argument (${hint})`, cmd)
+  if (!state.agents[name]) throw new UsageError(`no agent named "${name}" (${hint})`, cmd)
+  return getAgent(state, name)
+}
+
+/** Whether a languid service is configured and answering. Clients of a remote service need no local agent credentials. */
+async function serviceUp(state: ReturnType<typeof loadState>) {
+  const url = process.env.LANGUID_SERVER ?? state.server?.url
+  if (!url) return false
+  return fetch(new URL('/xrpc/_health', url), { signal: AbortSignal.timeout(3000) }).then((r) => r.ok, () => false)
+}
+
+/** An agent name: known locally, or (when a service is up) left for the service to check. */
+function agentName(state: ReturnType<typeof loadState>, name: string | undefined, cmd: string, remote: boolean) {
+  if (remote && name) return name
+  return requireAgent(state, name, cmd).name
+}
+
+/** Parse and validate "provider/model-id", suggesting close matches on a miss. */
+async function parseModel(spec: string, cmd: string) {
+  const [provider, ...rest] = spec.split('/')
+  const model = rest.join('/')
+  if (!provider || !model) throw new UsageError(`model must be provider/id, e.g. anthropic/claude-sonnet-5-5`, cmd)
+  const models = await createModels()
+  if (models.getModel(provider as any, model)) return { provider, model }
+  const ids = models.getModels(provider as any).map((m) => m.id)
+  if (!ids.length) {
+    const providers = [...new Set(models.getModels().map((m) => m.provider))].join(', ')
+    throw new UsageError(`unknown provider "${provider}" (available: ${providers})`, cmd)
+  }
+  const needle = model.toLowerCase().replace(/[^a-z0-9]/g, '')
+  const close = ids.filter((id) => id.toLowerCase().replace(/[^a-z0-9]/g, '').includes(needle)).slice(0, 5)
+  const hint = close.length ? `did you mean: ${close.map((id) => `${provider}/${id}`).join(', ')}?` : `see: languid models ${provider}/`
+  throw new UsageError(`unknown model "${model}" for ${provider}; ${hint}`, cmd)
+}
+
+/**
+ * `languid chat [agent] [pi options…]`: open pi attached to an agent, in the current directory.
+ * Uses the pi pinned in this checkout, so the extension and pi always match.
+ */
+async function chatCommand(args: string[]) {
+  const state = loadState()
+  if (!(await serviceUp(state))) {
+    const url = process.env.LANGUID_SERVER ?? state.server?.url
+    throw new Error(url ? `the languid service at ${url} is not answering` : `no languid service configured in ${home()}/state.json; start one with: languid serve`)
+  }
+  const named = args[0] && !args[0].startsWith('-') ? args[0] : undefined
+  const rest = named ? args.slice(1) : args
+  const local = Object.keys(state.agents)
+  const agent = named ?? state.defaultAgent ?? (local.length === 1 ? local[0] : undefined)
+  if (!agent) throw new UsageError('which agent? languid chat <agent> (remembered after the first time)', 'chat')
+  let info
+  try {
+    info = await LanguidClient.fromState(state, agent).describe()
+  } catch (e: any) {
+    throw new Error(`cannot open ${agent}: ${e.message}`)
+  }
+  if (state.defaultAgent !== agent) {
+    const current = loadState()
+    current.defaultAgent = agent
+    saveState(current)
+  }
+  // Work on this machine unless told otherwise.
+  const piArgs = [...rest]
+  if (!rest.some((a) => a === '--computer' || a.startsWith('--computer='))) {
+    const here = state.machine?.name
+    if (here && info.machines.includes(here)) piArgs.unshift('--computer', here)
+    else console.error(c.yellow(`this machine does not run tools for ${agent} yet; set it up with: languid machine setup`))
+  }
+  const pkg = path.join(ROOT, 'packages/pi-languid')
+  const pi = path.join(pkg, 'node_modules/.bin/pi')
+  if (!fs.existsSync(pi)) throw new Error(`pi is not installed in ${pkg}; run pnpm install in ${ROOT}`)
+  const child = spawn(pi, ['-e', pkg, '--languid', agent, ...piArgs], { stdio: 'inherit' })
+  for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => {})
+  const code: number = await new Promise((resolve, reject) => {
+    child.on('error', reject)
+    child.on('exit', (status, signal) => resolve(status ?? (signal ? 1 : 0)))
+  })
+  process.exit(code)
+}
+
+/** Sign in to a service with an atproto account: the browser does the sign-in, this terminal gets the session. */
+async function loginCommand(state: ReturnType<typeof loadState>, handleArg: string | undefined, urlArg: string | undefined) {
+  const url = urlArg ?? process.env.LANGUID_SERVER ?? state.server?.url
+  if (!url) throw new UsageError('which service? pass --url https://…', 'login')
+  const handle = handleArg ?? state.login?.handle ?? state.owner?.handle
+  if (!handle) throw new UsageError('which account? pass your handle, e.g. languid login you.languid.ai', 'login')
+  const post = async (p: string, body: unknown) => {
+    const res = await fetch(new URL(p, url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    const data: any = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(data.message ?? `${p}: HTTP ${res.status}`)
+    return data
+  }
+  const started = await post('/oauth/login/start', { handle })
+  console.log(`Open this to sign in as ${c.bold(handle)}:\n\n  ${c.cyan(started.url)}\n`)
+  console.log(`Then approve only if the page shows this code: ${c.bold(started.code)}\n`)
+  const opener = process.platform === 'darwin' ? ['open'] : process.platform === 'win32' ? ['cmd', '/c', 'start', ''] : ['xdg-open']
+  if (process.stdout.isTTY && !process.env.LANGUID_NO_BROWSER) {
+    try {
+      const child = spawn(opener[0], [...opener.slice(1), started.url], { stdio: 'ignore', detached: true })
+      child.on('error', () => {})
+      child.unref()
+    } catch {}
+  }
+  const until = Date.parse(started.expiresAt)
+  while (Date.now() < until) {
+    await new Promise((r) => setTimeout(r, 2000))
+    const r = await post('/oauth/login/poll', { login: started.login, secret: started.secret })
+    if (r.status === 'pending') continue
+    if (r.status === 'denied') throw new Error(r.message)
+    const fresh = loadState() // `languid serve` may have written state meanwhile
+    fresh.server = { url, token: r.token }
+    fresh.login = { did: r.did, handle: r.handle }
+    saveState(fresh)
+    console.log(`signed in as ${r.handle} ${c.dim(r.did)} until ${r.expiresAt.slice(0, 10)}`)
+    return
+  }
+  throw new Error('the sign-in was not completed in time; run languid login again')
+}
+
+const dollars = (v: string, flag: string) => {
+  const n = Number(v.replace(/^\$/, ''))
+  if (!Number.isFinite(n) || n < 0) throw new UsageError(`${flag} must be a number of US dollars`, 'admin')
+  return n
+}
+
+/** `languid admin invite-owner | owners | budget`: through the service, as the installation owner. */
+async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], values: { budget?: string; model?: string; days?: string }) {
+  const client = LanguidClient.fromState(state, '')
+  if (rest[0] === 'invite-owner') {
+    const slash = values.model?.indexOf('/') ?? -1
+    if (values.model && slash < 1) throw new UsageError('--model is provider/id, e.g. openrouter/deepseek/deepseek-v4-flash', 'admin')
+    const inv = await client.inviteOwner({
+      ttlDays: values.days ? Number(values.days) : undefined,
+      budgetUsd: values.budget ? dollars(values.budget, '--budget') : undefined,
+      model: values.model ? { provider: values.model.slice(0, slash), model: values.model.slice(slash + 1) } : undefined,
+    })
+    console.log(inv.url ?? `code ${inv.code} (the service has no public URL; the sign-up page is /signup?code=<code>)`)
+    const extras = [
+      `expires ${inv.expiresAt.slice(0, 16).replace('T', ' ')} UTC`,
+      inv.budgetUsd !== undefined ? `budget $${inv.budgetUsd}` : 'no budget',
+      inv.model ? `new agents use ${inv.model.provider}/${inv.model.model}` : undefined,
+    ].filter(Boolean)
+    console.log(c.dim(`one use; ${extras.join(', ')}`))
+    return
+  }
+  if (rest[0] === 'owners') {
+    const { owners, openInvites } = await client.listOwners()
+    if (!owners.length) console.log(c.dim('no invited owners yet; make an invite with: languid admin invite-owner'))
+    for (const o of owners) {
+      const budget = o.budgetUsd !== undefined ? `$${o.spentUsd.toFixed(2)} of $${o.budgetUsd}` : `$${o.spentUsd.toFixed(2)}, no budget`
+      console.log(`${o.handle.padEnd(28)} ${budget.padEnd(22)} ${(o.agents ?? []).join(', ') || c.dim('no agents')}  ${c.dim(o.did)}`)
+    }
+    if (openInvites) console.log(c.dim(`${openInvites} unused invite(s)`))
+    return
+  }
+  const [, who, amount] = rest
+  if (!who || !amount) throw new UsageError('languid admin budget <handle> <usd|none>', 'admin')
+  const o = await client.setBudget(who, amount === 'none' ? undefined : dollars(amount, 'the budget'))
+  console.log(`${o.handle}: ${o.budgetUsd !== undefined ? `$${o.spentUsd.toFixed(2)} of $${o.budgetUsd}` : 'no budget'}`)
+}
+
+async function main() {
+  const argv = process.argv.slice(2)
+  // chat passes its options through to pi, so it is handled before languid's own option parsing.
+  if (argv[0] === 'chat' && !['-h', '--help'].includes(argv[1])) return chatCommand(argv.slice(1))
+  if (!argv.length && process.stdin.isTTY && process.stdout.isTTY && (process.env.LANGUID_SERVER ?? loadState().server?.url)) return chatCommand([])
+  let parsed
+  try {
+    parsed = parseArgs({
+    allowPositionals: true,
+    options: {
+      model: { type: 'string' },
+      name: { type: 'string' },
+      port: { type: 'string' },
+      host: { type: 'string' },
+      url: { type: 'string' },
+      tailnet: { type: 'boolean', default: false },
+      agent: { type: 'string' },
+      ttl: { type: 'string', default: '15' },
+      days: { type: 'string' },
+      budget: { type: 'string' },
+      new: { type: 'boolean', default: false },
+      thread: { type: 'string' },
+      computer: { type: 'string' },
+      continue: { type: 'boolean', short: 'c', default: false },
+      yes: { type: 'boolean', default: false },
+      apply: { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+      public: { type: 'boolean', default: false },
+      help: { type: 'boolean', short: 'h', default: false },
+    },
+  })
+  } catch (e: any) {
+    const cmd = process.argv.slice(2).find((a) => !a.startsWith('-'))
+    const msg = String(e.message).split('. ')[0].replace(/\.$/, '')
+    throw new UsageError(msg.charAt(0).toLowerCase() + msg.slice(1), cmd && COMMANDS[cmd] ? cmd : undefined)
+  }
+  const { values, positionals } = parsed
+  const [cmd, ...rest] = positionals
+  const state = loadState()
+
+  if (!cmd || (values.help && !COMMANDS[cmd])) return console.log(USAGE)
+  if (values.help) return console.log(COMMANDS[cmd].map((l) => `  ${l}`).join('\n'))
+
+  switch (cmd) {
+    case 'init': {
+      const user = (process.env.USER ?? 'owner').toLowerCase().replace(/[^a-z0-9-]/g, '')
+      const domain = await handleDomain(state.pds)
+      const handle = rest[0] ?? `${user}${domain}`
+      if (!handle.endsWith(domain) || !/^[a-z0-9][a-z0-9-]*$/.test(handle.slice(0, -domain.length))) {
+        throw new UsageError(`"${handle}" is not a valid handle on ${state.pds}; use <name>${domain} (e.g. ${user}${domain})`, 'init')
+      }
+      if (state.owner) {
+        if (state.owner.handle !== handle) {
+          throw new Error(`this installation already has owner ${state.owner.handle} (${state.owner.did}); state is in ${home()}`)
+        }
+        console.log(`owner ${state.owner.handle} ${state.owner.did} (already exists)`)
+        return
+      }
+      const owner = await ensureOwner(state, handle)
+      console.log(`owner ${owner.handle} ${owner.did}`)
+      console.log(c.dim('next: languid agent create <name>'))
+      return
+    }
+
+    case 'agent': {
+      if (rest[0] === 'create') {
+        const name = rest[1]
+        if (!name) throw new UsageError('missing <name> argument', 'agent')
+        let model
+        if (values.model) model = await parseModel(values.model, 'agent')
+        // A signed-in client has no accounts of its own: the service creates the agent, with its owner's sign-in.
+        if (!state.owner && (await serviceUp(state))) {
+          const made = await LanguidClient.fromState(state, '').createAgent(name, model)
+          console.log(`agent      ${made.handle} ${made.did}`)
+          console.log(`space      ${made.space}`)
+          return
+        }
+        const a = await createAgent(state, name, { model })
+        console.log(`agent      ${a.agent.handle} ${a.agent.did}`)
+        console.log(`space      ${a.space}`)
+        return
+      }
+      if (rest[0] === 'model') {
+        const m = rest[2] ? await parseModel(rest[2], 'agent') : undefined
+        // The service is the single writer: go through it when it's running, so its cache stays right.
+        if (await serviceUp(state)) {
+          const name = agentName(state, rest[1], 'agent', true)
+          const client = LanguidClient.fromState(state, name)
+          const before = (await client.describe()).model
+          if (!m) return console.log(`${name} uses ${before.provider}/${before.id}`)
+          await client.setModel(m.provider, m.model)
+          console.log(`${name}: ${before.provider}/${before.id} → ${m.provider}/${m.model} ${c.dim('(via service)')}`)
+          return
+        }
+        const entry = requireAgent(state, rest[1], 'agent')
+        const h = new Harness(state, entry, await agentSession(state, entry), await createModels())
+        await h.load()
+        if (!m) {
+          console.log(`${entry.name} uses ${h.config.provider}/${h.config.model}`)
+          console.log(c.dim('change it with: languid agent model <agent> <provider/id>   (list options: languid models [filter])'))
+          return
+        }
+        const before = `${h.config.provider}/${h.config.model}`
+        await h.setModel(m.provider, m.model)
+        console.log(`${entry.name}: ${before} → ${m.provider}/${m.model}`)
+        return
+      }
+      if (rest[0] === 'list') {
+        const agents = Object.values(state.agents)
+        if (!agents.length) console.log(c.dim('no agents yet; create one with: languid agent create <name>'))
+        for (const a of agents) console.log(`${a.name}\t${a.agent.did}\t${a.space}`)
+        return
+      }
+      throw new UsageError(rest[0] ? `unknown subcommand "agent ${rest[0]}"` : 'missing subcommand', 'agent')
+    }
+
+    case 'run': {
+      const remote = await serviceUp(state)
+      const name = agentName(state, rest[0], cmd, remote)
+      let prompt = rest.slice(1).join(' ').trim()
+      // No prompt arguments: read it from stdin (a pipe or heredoc avoids shell quoting).
+      if (!prompt && !process.stdin.isTTY) {
+        let input = ''
+        for await (const chunk of process.stdin) input += chunk
+        prompt = input.trim()
+      }
+      if (!prompt) throw new UsageError('missing <prompt> (pass it as arguments or on stdin)', 'run')
+      if (values.continue && values.thread) throw new UsageError('use --continue or --thread, not both', 'run')
+      // Relative paths resolve in this directory when the run's computer is this machine.
+      const cwd = values.computer && values.computer === state.machine?.name ? process.cwd() : undefined
+      // A running service owns the agent's records: run there (ai.languid.agent.run) instead of here.
+      if (remote) {
+        const client = LanguidClient.fromState(state, name)
+        client.via = 'cli'
+        const result = await client.runToCompletion(prompt, {
+          thread: values.thread,
+          continue: values.continue || undefined,
+          approveWrites: values.yes,
+          computer: values.computer,
+          cwd,
+          onEvent: (e) => {
+            if (e.type === 'text') console.log(e.text)
+            else if (e.type === 'tool_call') console.error(c.dim(`  ⚙ ${e.tool} ${oneLine(e.arguments, 120)}${e.machine ? ` @${e.machine}` : ''}`))
+            else if (e.type === 'tool_result') console.error(e.isError ? c.red(`    ✗ ${oneLine(e.output, 120)}`) : c.dim(`    ✓ ${oneLine(e.output, 120)}`))
+          },
+        })
+        console.error(c.dim(`${name} · thread ${result.thread} · via service`))
+        if (result.status === 'error') throw new Error(result.error ?? 'run failed')
+        return
+      }
+      const entry = getAgent(state, name)
+      let inText = false
+      const harness = new Harness(state, entry, await agentSession(state, entry), await createModels(), {
+        onTextDelta: (d) => {
+          inText = true
+          process.stdout.write(d)
+        },
+        onAssistantDone: () => {
+          if (inText) process.stdout.write('\n')
+          inText = false
+        },
+        onToolCall: (call) => console.error(c.dim(`  ⚙ ${call.tool} ${oneLine(call.argumentsJson, 120)}${call.assignedMachine ? ` @${call.assignedMachine}` : ''}`)),
+        onToolResult: (r) => console.error(r.isError ? c.red(`    ✗ ${oneLine(r.output, 120)}`) : c.dim(`    ✓ ${oneLine(r.output, 120)}`)),
+        // Nobody is there to ask: without --yes, machine tools that change things are denied.
+        approve: values.yes ? undefined : async () => false,
+      })
+      await harness.load()
+      const auth = await harness.models.getAuth(harness.config.provider as any).catch(() => undefined)
+      if (!auth) throw new Error(`no credentials for ${harness.config.provider}: log in with pi (/login) or set its API key`)
+      let thread = values.continue ? harness.latestThread()?.rkey : values.thread
+      if (values.continue && !thread) console.error(c.dim('no earlier thread; starting a new one'))
+      if (values.thread && !harness.threads.some((t) => t.rkey === thread)) throw new UsageError(`unknown thread ${thread}`, 'run')
+      thread ??= (await harness.newThread(`run ${new Date().toISOString().slice(0, 16)}`)).rkey
+      console.error(c.dim(`${entry.name} · ${harness.config.provider}/${harness.config.model} (${auth.source}) · thread ${thread}`))
+      await harness.prompt(thread, prompt, { computer: values.computer, cwd })
+      return
+    }
+
+    case 'serve': {
+      const port = Number(values.port ?? 2590)
+      // --tailnet: listen on this node's tailnet address, so runners on other machines can register.
+      const ts = values.tailnet ? await tailnetSelf() : undefined
+      // --host overrides the address to listen on (--tailnet --host 0.0.0.0: everywhere, with the tailnet name).
+      const host = values.host ?? (ts ? ts.ipv4 : '127.0.0.1')
+      const url = values.url ?? process.env.LANGUID_URL ?? (ts ? `http://${ts.dnsName}:${port}` : `http://${host}:${port}`)
+      // What clients on this machine use: not a public URL, whose proxy refuses the installation token.
+      const clientUrl = localClientUrl(url, host, port, ts?.dnsName)
+      // The installation's own token. A login session's token (lgs_…) in state.server is a client's, not this.
+      const prior = state.server?.token.startsWith('lgs_') ? undefined : state.server?.token
+      const token = process.env.LANGUID_SERVER_TOKEN || state.serviceToken || prior || crypto.randomBytes(32).toString('base64url')
+      state.serviceToken = token
+      // Clients on this machine use the installation token unless they signed in to this same service.
+      if (!(state.login && state.server?.url === clientUrl)) {
+        state.server = { url: clientUrl, token }
+        delete state.login
+      }
+      saveState(state)
+      const svc = createService({
+        host,
+        port,
+        token,
+        url,
+        log: (s) => console.log(c.dim(new Date().toISOString().slice(11, 19)), s),
+      })
+      await svc.listen()
+      console.log(`languid service listening on ${url}`)
+      console.log(c.dim(`clients on this machine find it via ${home()}/state.json`))
+      return // server keeps the process alive
+    }
+
+    case 'login':
+      return loginCommand(state, rest[0], values.url)
+
+    case 'logout': {
+      if (!state.login || !state.server) return console.log('not signed in')
+      await xrpc(state.server.url, 'ai.languid.session.delete', { body: {}, headers: { authorization: `Bearer ${state.server.token}` } }).catch(() => {})
+      console.log(`signed out ${state.login.handle} from ${state.server.url}`)
+      delete state.login
+      delete state.server
+      saveState(state)
+      return
+    }
+
+    case 'whoami': {
+      const url = process.env.LANGUID_SERVER ?? state.server?.url
+      const token = process.env.LANGUID_SERVER_TOKEN ?? state.server?.token
+      if (!url || !token) throw new Error('not signed in; run: languid login <handle> --url <service-url>')
+      const me = await xrpc<{ did: string; handle?: string; via: string; agents: string[] }>(url, 'ai.languid.session.get', { headers: { authorization: `Bearer ${token}` } })
+      console.log(`${me.handle ?? state.owner?.handle ?? '(installation owner)'} ${c.dim(me.did)}`)
+      console.log(c.dim(`${url} · ${me.via === 'session' ? 'signed in' : 'installation token'} · agents: ${me.agents.join(', ') || 'none'}`))
+      return
+    }
+
+    case 'machine':
+      return machineCommand(state, rest, values)
+
+    case 'models': {
+      const filter = (rest[0] ?? '').toLowerCase()
+      const all = (await createModels()).getModels().map((m) => `${m.provider}/${m.id}`)
+      const shown = all.filter((id) => id.toLowerCase().includes(filter))
+      for (const id of shown) console.log(id)
+      if (!shown.length) console.log(c.dim(`no models match "${filter}"`))
+      return
+    }
+
+    case 'admin': {
+      if (rest[0] === 'invite-owner' || rest[0] === 'owners' || rest[0] === 'budget') return ownerAdmin(state, rest, values)
+      if (rest[0] === 'rehandle') {
+        const domain = await handleDomain(state.pds)
+        const plan = await rehandle(state, domain, false)
+        if (!plan.length) return console.log(`every account already has a ${domain} handle`)
+        for (const m of plan) console.log(`  ${m.from.padEnd(32)} → ${m.to}  ${c.dim(m.did)}`)
+        if (!values.yes) {
+          const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+          const ans = await rl.question(`change ${plan.length} handle(s)? [y/N] `)
+          rl.close()
+          if (ans.trim().toLowerCase() !== 'y') return console.log('nothing changed')
+        }
+        await rehandle(state, domain, true)
+        console.log(`changed ${plan.length} handle(s); restart the languid service so it signs in with the new ones`)
+        return
+      }
+      if (rest[0] === 'publish-lexicon') {
+        const owner = state.owner
+        if (!owner) throw new Error('no owner account yet; create one first with: languid init')
+        const session = await Session.login(state.pds, owner.did, owner.password)
+        const record = spaceAgentLexicon()
+        const out = await session.call('com.atproto.repo.putRecord', { body: { repo: owner.did, collection: 'com.atproto.lexicon.schema', rkey: NSID.spaceAgent, record } })
+        const authority = NSID.spaceAgent.split('.').slice(0, -1).reverse().join('.')
+        console.log(`published ${out.uri}`)
+        console.log(`  ${record.defs.main.collections.length} collections: ${record.defs.main.collections.join(', ')}`)
+        console.log('for authorization servers to find it, one of:')
+        console.log(`  DNS      TXT _lexicon.${authority}  "did=${owner.did}"`)
+        console.log(`  dev PDS  PDS_LEXICON_AUTHORITY_DID=${owner.did} in .dev/pds.env, then ./dev/stack up`)
+        return
+      }
+      if (rest[0] === 'migrate-authority') {
+        const entry = requireAgent(state, rest[1], 'admin')
+        const r = await migrateAuthority(state, entry.name, values.apply)
+        const auth = r.authority
+        console.log(`${r.applied ? 'migrated' : c.bold('dry run:')} ${r.agent}`)
+        console.log(`  from       ${r.oldSpace}`)
+        console.log(`  to         ${r.newSpace}`)
+        console.log(`  authority  ${auth.handle} ${auth.did} ${c.dim('(the owner)')}`)
+        for (const repo of r.repos) {
+          console.log(`  ${repo.label} repo ${c.dim(repo.repo)}`)
+          for (const [col, n] of Object.entries(repo.counts)) {
+            const copied = repo.copied ? `  → ${repo.copied[col] ?? 0} in the new space` : ''
+            console.log(`    ${col.padEnd(34)} ${String(n).padStart(5)}${copied}`)
+          }
+        }
+        if (r.rewritten.length) console.log(`  space ref rewritten in: ${r.rewritten.join(', ')}`)
+        if (r.publicRewritten.length) console.log(`  public records ${r.applied ? 'updated' : 'to update'}: ${r.publicRewritten.join(', ')}`)
+        if (!r.applied) return console.log(c.dim(`nothing changed; run again with --apply`))
+        console.log(`state: ${r.agent} now uses ${r.newSpace}`)
+        console.log(`left in place, to delete by hand once checked:`)
+        for (const l of r.leftovers) console.log(`  - ${l}`)
+        return
+      }
+      if (rest[0] !== 'prune') throw new UsageError(rest[0] ? `unknown subcommand "admin ${rest[0]}"` : 'missing subcommand', 'admin')
+      const orphans = await findOrphans(state)
+      if (!orphans.length) return console.log(`no unknown accounts on ${state.pds}`)
+      console.log(`${orphans.length} account(s) on ${state.pds} not in ${home()}/state.json:`)
+      for (const o of orphans) console.log(`  ${o.handle.padEnd(28)} ${c.dim(o.did)}`)
+      if (!values.yes) {
+        const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+        const ans = await rl.question('delete them? [y/N] ')
+        rl.close()
+        if (ans.trim().toLowerCase() !== 'y') return console.log('nothing deleted')
+      }
+      for (const o of orphans) await deleteAccount(state.pds, o.did)
+      console.log(`deleted ${orphans.length} account(s)`)
+      return
+    }
+
+    case 'chat':
+      requireAgent(state, rest[0], cmd)
+      throw new UsageError(`chat moved to pi. Run: bun run pi ${rest[0]}`, 'chat')
+
+    case 'records': {
+      const entry = requireAgent(state, rest[0], cmd)
+      const session = await agentSession(state, entry)
+      const collection = rest[1]
+      let records: { collection: string; rkey: string; value: any }[]
+      if (values.public) {
+        records = []
+        const desc = await session.call('com.atproto.repo.describeRepo', { params: { repo: session.did } })
+        for (const col of collection ? [collection] : desc.collections) {
+          const page = await session.call('com.atproto.repo.listRecords', { params: { repo: session.did, collection: col, limit: 100 } })
+          for (const r of page.records) records.push({ collection: col, rkey: r.uri.split('/').pop(), value: r.value })
+        }
+      } else {
+        records = await new SpaceRepo(session, entry.space).list(collection)
+      }
+      if (values.json) return console.log(JSON.stringify(records, null, 2))
+      console.log(c.dim(values.public ? `public repo of ${session.did}` : `${entry.space}  repo ${session.did}`))
+      const groups = new Map<string, typeof records>()
+      for (const r of records) groups.set(r.collection, [...(groups.get(r.collection) ?? []), r])
+      for (const [col, rs] of [...groups].sort()) {
+        console.log(`\n${c.bold(col)} ${c.dim(`(${rs.length})`)}`)
+        for (const r of rs) console.log(`  ${c.cyan(r.rkey)}  ${summarize(col, r.value)}`)
+      }
+      return
+    }
+
+    case 'blocks': {
+      const entry = requireAgent(state, rest[0], cmd)
+      const session = await agentSession(state, entry)
+      for (const r of await new SpaceRepo(session, entry.space).list(NSID.block)) {
+        const b = r.value
+        console.log(`${c.bold(b.label)} ${c.dim(`${b.inContext ? 'in context' : 'not loaded'} · ${b.value.length}/${b.limit} · ${b.description}`)}`)
+        console.log(b.value || c.dim('(empty)'))
+        console.log()
+      }
+      return
+    }
+
+    default:
+      throw new UsageError(`unknown command "${cmd}"`)
+  }
+}
+
+async function machineCommand(state: ReturnType<typeof loadState>, rest: string[], values: any) {
+  const sub = rest[0]
+  if (sub === 'join') {
+    const [serviceUrl, code] = rest.slice(1)
+    if (!serviceUrl || !code) throw new UsageError('usage: machine join <service-url> <code>', 'machine')
+    const res = await register(serviceUrl, code, values.name)
+    // Re-read: register just wrote the runner token to this same file. Saving the
+    // copy loaded at startup would put the invite back and delete that token.
+    const current = loadState()
+    current.machine = { name: res.name, token: res.token, serviceUrl }
+    saveState(current)
+    console.log(`registered "${res.name}" for ${res.agents.join(', ') || 'no agents'}`)
+    return runMachine(current)
+  }
+  if (sub === 'run') return runMachine(state)
+  if (sub === 'setup') return setupMachine(state, values)
+
+  // The rest are the owner's: they go through the service, wherever it runs.
+  if (!(await serviceUp(state))) throw new Error('no languid service answering; start one with languid serve (or set LANGUID_SERVER)')
+  const client = LanguidClient.fromState(state, '')
+  if (sub === 'invite') {
+    const agents = values.agent ? String(values.agent).split(',').map((a: string) => a.trim()).filter(Boolean) : undefined
+    const minutes = Number(values.ttl)
+    if (!(minutes > 0 && minutes <= 24 * 60)) throw new UsageError('--ttl is minutes, 1-1440', 'machine')
+    const inv = await client.inviteMachine(agents, minutes)
+    const joinUrl = inv.url ?? client.url
+    const host = new URL(joinUrl).hostname
+    console.log(`On the new machine (with languid checked out), run within ${minutes} minutes:\n`)
+    console.log(`  bun run languid machine join ${joinUrl} ${inv.code}\n`)
+    console.log(c.dim(`registers it for ${inv.agents.join(', ') || 'no agents'}; the code works once`))
+    if (host === '127.0.0.1' || host === 'localhost') console.log(c.dim(`${joinUrl} is only reachable from this machine; for other machines use languid serve --url`))
+    return
+  }
+  if (sub === 'list') {
+    const machines = await client.listMachines()
+    if (!machines.length) return console.log(c.dim('no machines; add one with: languid machine invite'))
+    for (const m of machines) {
+      const status = m.legacy ? c.red('old ') : m.online ? c.cyan('up  ') : c.red('down')
+      const note = m.legacy ? 'registered over the tailnet; remove it and join again' : m.lastSeenAt ? `last seen ${m.lastSeenAt}` : 'not connected since the service started'
+      console.log(`${m.name.padEnd(16)} ${status} ${c.dim(note)}`)
+    }
+    return
+  }
+  if (sub === 'remove') {
+    const name = rest[1]
+    if (!name) throw new UsageError('missing <name>', 'machine')
+    const r = await client.removeMachine(name)
+    if (!r.removedFrom && !r.hadRunner) return console.log(c.dim(`no machine named "${name}"`))
+    console.log(`removed "${name}" from ${r.removedFrom} agent(s)${r.hadRunner ? ' and revoked its runner token' : ''}`)
+    return
+  }
+  throw new UsageError(sub ? `unknown subcommand "machine ${sub}"` : 'missing subcommand', 'machine')
+}
+
+/**
+ * Make this machine run tools for the owner's agents, in one step: register it with the service
+ * (the owner token mints the invite) and start its runner now and at every login.
+ */
+async function setupMachine(state: ReturnType<typeof loadState>, values: any) {
+  if (!(await serviceUp(state))) throw new Error('no languid service answering; this machine needs the service URL and owner token in its state.json first')
+  const client = LanguidClient.fromState(state, '')
+  let machine = state.machine
+  const registered = machine && machine.serviceUrl === client.url && (await client.listMachines()).some((m) => m.name === machine!.name && !m.legacy)
+  if (registered && !values.name && !values.agent) {
+    console.log(`"${machine!.name}" is already registered with ${client.url}`)
+  } else {
+    const agents = values.agent ? String(values.agent).split(',').map((a: string) => a.trim()).filter(Boolean) : undefined
+    const inv = await client.inviteMachine(agents, 5)
+    const res = await register(client.url, inv.code, values.name ?? machine?.name)
+    // Re-read: when the service runs on this machine, registering just changed this same file.
+    const current = loadState()
+    machine = current.machine = { name: res.name, token: res.token, serviceUrl: client.url }
+    saveState(current)
+    console.log(`registered "${res.name}" for ${res.agents.join(', ') || 'no agents'}`)
+  }
+  if (process.platform !== 'linux' || spawnSync('systemctl', ['--user', 'show-environment'], { stdio: 'ignore' }).status !== 0) {
+    console.log(c.dim('no systemd user session here; keep the runner going yourself with: languid machine run'))
+    return
+  }
+  const dir = path.join(os.homedir(), '.config/systemd/user')
+  const unit = `[Unit]
+Description=languid runner "${machine!.name}" (runs agent tools for ${client.url})
+
+[Service]
+ExecStart=${process.execPath} ${path.join(ROOT, 'src/cli.ts')} machine run
+Environment=LANGUID_HOME=${home()}
+WorkingDirectory=%h
+Restart=always
+RestartSec=5
+RestartPreventExitStatus=${EXIT_REVOKED}
+
+[Install]
+WantedBy=default.target
+`
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, RUNNER_UNIT), unit)
+  const systemctl = (...args: string[]) => {
+    const r = spawnSync('systemctl', ['--user', ...args], { encoding: 'utf8' })
+    if (r.status !== 0) throw new Error(`systemctl --user ${args.join(' ')} failed: ${(r.stderr || r.stdout).trim()}`)
+  }
+  systemctl('daemon-reload')
+  systemctl('enable', RUNNER_UNIT)
+  systemctl('restart', RUNNER_UNIT)
+  // The unit is up once the service sees the runner's first poll.
+  let online = false
+  for (let i = 0; i < 20 && !online; i++) {
+    await new Promise((r) => setTimeout(r, 500))
+    online = (await client.listMachines()).some((m) => m.name === machine!.name && m.online)
+  }
+  console.log(online ? `runner "${machine!.name}" is connected; it starts at login (${RUNNER_UNIT})` : c.yellow(`runner started but not connected yet; check: journalctl --user -u ${RUNNER_UNIT}`))
+  console.log(c.dim(`logs: journalctl --user -u ${RUNNER_UNIT} -f    stop: systemctl --user disable --now ${RUNNER_UNIT}`))
+}
+
+async function runMachine(state: ReturnType<typeof loadState>) {
+  const m = state.machine
+  if (!m) throw new Error('this machine has not joined a service; run: languid machine join <service-url> <code>')
+  const log = (s: string) => console.log(c.dim(new Date().toISOString().slice(11, 19)), s)
+  log(`runner "${m.name}" polling ${m.serviceUrl} for tool calls`)
+  try {
+    await connect({ serviceUrl: m.serviceUrl, token: m.token, log })
+  } catch (e) {
+    if (e instanceof RunnerRevoked) {
+      console.error(`${c.red('error:')} ${e.message}`)
+      process.exit(EXIT_REVOKED)
+    }
+    throw e
+  }
+}
+
+function oneLine(s: string, n = 100) {
+  const t = s.replace(/\s+/g, ' ').trim()
+  return t.length > n ? t.slice(0, n - 1) + '…' : t
+}
+
+function summarize(collection: string, v: any): string {
+  switch (collection) {
+    case NSID.message: {
+      const text = (v.parts ?? []).filter((p: any) => p.type === 'text').map((p: any) => p.text).join(' ')
+      return `${c.yellow(v.role)} ${oneLine(text) || c.dim('(no text)')}${v.stopReason ? c.dim(` [${v.stopReason}]`) : ''}`
+    }
+    case NSID.toolCall:
+      return `${c.yellow(v.tool)} ${oneLine(v.argumentsJson, 80)}${v.assignedMachine ? c.dim(` @${v.assignedMachine}`) : ''}`
+    case NSID.toolResult:
+      return `${v.isError ? c.red('error') : 'ok'} ${c.dim(v.tool)} ${oneLine(v.output, 80)}`
+    case NSID.block:
+      return `${c.dim(v.inContext ? '[ctx]' : '[   ]')} ${oneLine(v.value, 80) || c.dim('(empty)')}`
+    case NSID.thread:
+      return v.title
+    case NSID.machine:
+      return `${v.hostname} ${c.dim(v.os)}`
+    case NSID.agentConfig:
+      return `${v.provider}/${v.model}`
+    case NSID.toolDefinition:
+      return `${c.dim(v.executor)} ${oneLine(v.description, 80)}`
+    default:
+      return oneLine(JSON.stringify(v), 100)
+  }
+}
+
+function describeError(e: any): string {
+  // fetch() failures hide the useful part (ECONNREFUSED etc.) in e.cause.
+  const cause = e?.cause
+  if (e instanceof TypeError && e.message === 'fetch failed') {
+    const code = cause?.code ?? cause?.errors?.[0]?.code
+    const addr = cause?.address ? `${cause.address}:${cause.port}` : loadState().pds
+    if (code === 'ECONNREFUSED') return `cannot reach ${addr} (connection refused). Is the dev stack up? Run: ./dev/stack up`
+    return `request failed: ${cause?.message ?? code ?? 'unknown network error'}`
+  }
+  if (e instanceof XrpcError) {
+    const taken = e.message.match(/Handle already taken: (\S+)/)
+    if (taken) {
+      return `the handle ${taken[1]} is already registered on this PDS, but not by this installation.\n` +
+        `  Choose another name, or see leftover accounts with: languid admin prune`
+    }
+    return e.message
+  }
+  return e?.message ?? String(e)
+}
+
+main().catch((e) => {
+  if (e instanceof UsageError) {
+    console.error(`${c.red('error:')} ${e.message}\n`)
+    const lines = e.cmd ? COMMANDS[e.cmd] : Object.values(COMMANDS).flat()
+    console.error(`usage:\n${lines.map((l) => `  ${l}`).join('\n')}`)
+    process.exit(2)
+  }
+  console.error(`${c.red('error:')} ${describeError(e)}`)
+  if (process.env.LANGUID_DEBUG) console.error(e)
+  // Plain Errors are our own messages; anything else (TypeError, …) is likely a bug.
+  else if (e?.constructor !== Error && !(e instanceof XrpcError) && !(e instanceof TypeError && e.message === 'fetch failed')) {
+    console.error(c.dim('(set LANGUID_DEBUG=1 for a stack trace)'))
+  }
+  process.exit(1)
+})

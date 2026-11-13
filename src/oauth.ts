@@ -1,0 +1,447 @@
+// Sign-in with an atproto account (OAuth), for clients that aren't browsers.
+//
+// The service is the OAuth client. A CLI starts a login and gets a URL and a
+// short code; the owner opens the URL, signs in at their PDS, checks the code
+// against their terminal and approves; the CLI's poll then returns a session
+// token for that DID. The scope proves who the owner is (`atproto`) and lets the
+// service create and manage that owner's agent spaces, under the owner's own
+// DID. It grants nothing on their public repo and no access to other spaces.
+// The service keeps the owner's OAuth session for that: `act(did)` makes calls
+// with it, when an agent is created.
+//
+// The confirmation step is what stops a login link sent to someone else from
+// handing their session to the sender's terminal (device-code phishing).
+//
+// The sign-in mechanics (client metadata for loopback and public origins,
+// cookie handling, state checks) follow identity's cli/src/auth.ts.
+
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { NodeOAuthClient, type NodeSavedSession, type NodeSavedState } from '@atproto/oauth-client-node'
+import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
+import { NSID } from './records.ts'
+import { esc, notInvitedPage, simplePage, type Page } from './web.ts'
+
+export type { Page }
+
+/**
+ * `atproto` identifies the owner. The `space:` permission is for agent spaces under the owner's own
+ * DID (the default authority, `self`) and nothing else: create them and manage their members. The
+ * only data action is `read_self`, the narrowest there is; the agent, not the owner, writes records.
+ * The authorization server must be able to resolve the space type's lexicon (records.ts) or it
+ * refuses the request.
+ */
+export const OAUTH_SCOPE = `atproto space:${NSID.spaceAgent}?action=read_self&manage=create&manage=update`
+const FLOW_COOKIE = 'languid_login'
+/** A browser's signed-in session (web sign-in): a session token, the same kind the CLI gets. */
+export const SESSION_COOKIE = 'languid_session'
+const LOGIN_TTL_MS = 10 * 60_000
+const MAX_PENDING = 200
+const HANDLE = /^(did:(plc|web):[a-zA-Z0-9._:%-]+|[a-zA-Z0-9][a-zA-Z0-9.-]{1,252})$/
+
+/** The OAuth half that talks to the owner's PDS; replaced by a fake in tests. */
+export interface OAuthProtocol {
+  metadata(): unknown
+  authorize(handle: string, state: string): Promise<URL>
+  callback(params: URLSearchParams): Promise<{ did: string; state: string | null }>
+  /** Make calls as a signed-in owner on their PDS, within the scope they granted. Fails with LoginError 401 when their sign-in has lapsed. */
+  act(did: string): Promise<PdsCall>
+  /** Drop (and revoke) the owner's OAuth session. */
+  forget(did: string): Promise<void>
+}
+
+export class LoginError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+/**
+ * The origin atproto OAuth can use for a service URL, or why it can't. Authorization servers fetch
+ * client metadata from a public HTTPS origin on port 443; the only exception is a loopback client.
+ */
+export function oauthOrigin(serviceUrl: string): { origin: string; loopback: boolean } | { reason: string } {
+  let u: URL
+  try {
+    u = new URL(serviceUrl)
+  } catch {
+    return { reason: `"${serviceUrl}" is not a URL` }
+  }
+  if (u.protocol === 'http:' && (u.hostname === '127.0.0.1' || u.hostname === 'localhost')) {
+    // Redirects to a loopback client must use the IP literal, not "localhost".
+    return { origin: `http://127.0.0.1:${u.port || '80'}`, loopback: true }
+  }
+  if (u.protocol !== 'https:') return { reason: `${u.origin} is not HTTPS (or loopback)` }
+  if (u.port && u.port !== '443') return { reason: `${u.origin} is not on port 443` }
+  return { origin: u.origin, loopback: false }
+}
+
+export function clientMetadata(origin: string, loopback: boolean) {
+  const redirect = `${origin}/oauth/callback`
+  const client_id = loopback
+    ? `http://localhost?${new URLSearchParams({ redirect_uri: redirect, scope: OAUTH_SCOPE })}`
+    : `${origin}/oauth/client-metadata.json`
+  return {
+    client_id,
+    client_name: 'languid',
+    client_uri: origin,
+    redirect_uris: [redirect] as [string],
+    grant_types: ['authorization_code', 'refresh_token'] as ['authorization_code', 'refresh_token'],
+    scope: OAUTH_SCOPE,
+    response_types: ['code'] as ['code'],
+    application_type: (loopback ? 'native' : 'web') as 'native' | 'web',
+    token_endpoint_auth_method: 'none' as const,
+    dpop_bound_access_tokens: true,
+  }
+}
+
+/**
+ * A small JSON-file key/value store (0600), for the OAuth client's state and sessions. Entries older
+ * than `ttlMs` are dropped on the next write, so abandoned sign-ins don't pile up.
+ */
+function fileStore<T>(file: string, ttlMs?: number) {
+  let cache: Record<string, T> | undefined
+  const born = new Map<string, number>()
+  const load = () => {
+    if (cache) return cache
+    try {
+      cache = JSON.parse(fs.readFileSync(file, 'utf8'))
+    } catch {
+      cache = {}
+    }
+    return cache!
+  }
+  const save = () => {
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+    fs.writeFileSync(file + '.tmp', JSON.stringify(cache), { mode: 0o600 })
+    fs.renameSync(file + '.tmp', file)
+  }
+  return {
+    async set(key: string, value: T) {
+      const all = load()
+      if (ttlMs) {
+        // Entries from before this process started have no birth time: treat them as expired.
+        for (const k of Object.keys(all)) if ((born.get(k) ?? 0) + ttlMs < Date.now()) delete all[k]
+        born.set(key, Date.now())
+      }
+      all[key] = value
+      save()
+    },
+    async get(key: string) {
+      return load()[key]
+    },
+    async del(key: string) {
+      delete load()[key]
+      save()
+    },
+  }
+}
+
+/**
+ * The real protocol, on @atproto/oauth-client-node (PKCE, PAR and DPoP are inside it).
+ * `resolver` is an XRPC host that resolves handles (the service's PDS); `plc` overrides the PLC
+ * directory and `allowHttp` permits an http PDS, both for the dev stack.
+ */
+export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: string; resolver: string; plc?: string; allowHttp?: boolean }): OAuthProtocol {
+  const sessions = fileStore<NodeSavedSession>(path.join(opts.dir, 'sessions.json'))
+  const locks = new Map<string, Promise<unknown>>()
+  const client = new NodeOAuthClient({
+    clientMetadata: clientMetadata(opts.origin, opts.loopback) as any,
+    stateStore: fileStore<NodeSavedState>(path.join(opts.dir, 'state.json'), LOGIN_TTL_MS),
+    sessionStore: sessions,
+    handleResolver: opts.resolver,
+    allowHttp: opts.allowHttp,
+    ...(opts.plc ? { plcDirectoryUrl: opts.plc } : {}),
+    // One service process: an in-process lock is enough to keep token refreshes from racing.
+    requestLock: async (key, fn) => {
+      const prev = locks.get(key) ?? Promise.resolve()
+      const run = prev.then(fn, fn)
+      locks.set(key, run.catch(() => {}))
+      return run
+    },
+  })
+  return {
+    metadata: () => client.clientMetadata,
+    authorize: (handle, state) => client.authorize(handle, { state, scope: OAUTH_SCOPE }),
+    async callback(params) {
+      const { session, state } = await client.callback(params)
+      return { did: session.did, state: state ?? null }
+    },
+    async act(did) {
+      let session: Awaited<ReturnType<typeof client.restore>>
+      try {
+        session = await client.restore(did)
+      } catch {
+        throw new LoginError(401, 'your sign-in with your atproto account has lapsed; sign in again with: languid login')
+      }
+      return async (nsid, opts = {}) => {
+        const query = new URLSearchParams()
+        for (const [k, v] of Object.entries(opts.params ?? {})) if (v !== undefined && v !== null) query.set(k, String(v))
+        const res = await session.fetchHandler(`/xrpc/${nsid}${query.size ? `?${query}` : ''}`, {
+          method: opts.body !== undefined ? 'POST' : 'GET',
+          ...(opts.body !== undefined ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(opts.body) } : {}),
+        })
+        const text = await res.text()
+        let data: any = {}
+        try {
+          data = text ? JSON.parse(text) : {}
+        } catch {
+          data = { message: text }
+        }
+        if (!res.ok) throw new XrpcError(nsid, res.status, data.error, data.message)
+        return data
+      }
+    },
+    async forget(did) {
+      await client.revoke(did).catch(() => {})
+      await sessions.del(did).catch(() => {})
+    },
+  }
+}
+
+interface Login {
+  id: string
+  /** `cli`: started by `languid login`, approved in the browser, collected by the CLI's poll. `web`: started and finished in one browser. */
+  kind: 'cli' | 'web'
+  secretHash: string
+  code: string
+  handle: string
+  createdAt: number
+  /** Set when the browser opens the login URL; the callback and approval must carry it as a cookie. */
+  browser?: string
+  /** OAuth `state` for this login. */
+  state?: string
+  did?: string
+  status: 'pending' | 'signed-in' | 'approved' | 'denied'
+  reason?: string
+}
+
+const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
+const rand = (bytes = 32) => crypto.randomBytes(bytes).toString('base64url')
+const same = (a: string, b: string) => a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))
+
+function userCode() {
+  const alphabet = 'BCDFGHJKLMNPQRSTVWXZ23456789' // no vowels or look-alikes
+  const pick = () => Array.from(crypto.randomBytes(4), (b) => alphabet[b % alphabet.length]).join('')
+  return `${pick()}-${pick()}`
+}
+
+export function cookie(header: string | undefined, name: string) {
+  if (!header || header.length > 8192) return undefined
+  const found = header.split(';').flatMap((part) => {
+    const i = part.indexOf('=')
+    return i > 0 && part.slice(0, i).trim() === name ? [part.slice(i + 1).trim()] : []
+  })
+  return found.length === 1 ? found[0] : undefined
+}
+
+function parseHandle(handle: unknown) {
+  const h = typeof handle === 'string' ? handle.trim().replace(/^@/, '') : ''
+  if (!HANDLE.test(h)) throw new LoginError(400, 'handle must look like you.example.com (or a DID)')
+  return h
+}
+
+/**
+ * Pending logins. `allowed` decides whether a DID may sign in to this service; `mint` creates a
+ * session token: for a CLI login, handed to the CLI once the owner has approved; for a web login, set
+ * as the browser's session cookie.
+ *
+ * A web login skips the code confirmation. That step exists because a CLI login is started in one
+ * place (a terminal) and finished in another (a browser), so a link started by someone else could
+ * sign *their* terminal in as you. A web login starts and ends in the same browser, bound by the flow
+ * cookie, and the session it makes lives only in that browser.
+ */
+export class Logins {
+  private pending = new Map<string, Login>()
+  private protocol: OAuthProtocol
+  private origin: string
+  private secure: boolean
+  private allowed: (did: string) => boolean
+  private mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
+
+  constructor(opts: {
+    protocol: OAuthProtocol
+    origin: string
+    allowed: (did: string) => boolean
+    mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
+  }) {
+    this.protocol = opts.protocol
+    this.origin = opts.origin
+    this.secure = opts.origin.startsWith('https:')
+    this.allowed = opts.allowed
+    this.mint = opts.mint
+  }
+
+  metadata() {
+    return this.protocol.metadata()
+  }
+
+  private sweep() {
+    for (const [id, l] of this.pending) if (l.createdAt + LOGIN_TTL_MS < Date.now()) this.pending.delete(id)
+  }
+
+  private get(id: unknown) {
+    this.sweep()
+    const l = typeof id === 'string' ? this.pending.get(id) : undefined
+    if (!l) throw new LoginError(404, 'this sign-in link is unknown or has expired; start again with: languid login')
+    return l
+  }
+
+  private setCookie(value: string, maxAge: number) {
+    return `${FLOW_COOKIE}=${value}; Path=/oauth; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${this.secure ? '; Secure' : ''}`
+  }
+
+  /** The browser's session cookie; an empty value with maxAge 0 clears it. */
+  sessionCookie(value: string, maxAge: number) {
+    return `${SESSION_COOKIE}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${this.secure ? '; Secure' : ''}`
+  }
+
+  /** Whether a browser form came from this service's own pages. */
+  sameOrigin(originHeader: string | undefined) {
+    return originHeader === this.origin
+  }
+
+  private reserve() {
+    this.sweep()
+    if (this.pending.size >= MAX_PENDING) throw new LoginError(429, 'too many sign-ins in progress; try again in a few minutes')
+  }
+
+  /** The CLI starts a login. `secret` is the CLI's alone; `url` and `code` are for the owner. */
+  start(handle: unknown) {
+    const h = parseHandle(handle)
+    this.reserve()
+    const secret = rand()
+    const l: Login = { id: rand(16), kind: 'cli', secretHash: sha(secret), code: userCode(), handle: h, createdAt: Date.now(), status: 'pending' }
+    this.pending.set(l.id, l)
+    return {
+      login: l.id,
+      secret,
+      code: l.code,
+      url: `${this.origin}/oauth/login?flow=${l.id}`,
+      expiresAt: new Date(l.createdAt + LOGIN_TTL_MS).toISOString(),
+    }
+  }
+
+  /**
+   * A browser starts a web login from the sign-in form on `/`: bind this browser to it and send it to
+   * the PDS. The form must come from this service's own page.
+   */
+  async startWeb(handle: unknown, originHeader: string | undefined): Promise<Page> {
+    if (!this.sameOrigin(originHeader)) throw new LoginError(403, "this sign-in didn't come from this service's own page")
+    const h = parseHandle(handle)
+    this.reserve()
+    const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: h, createdAt: Date.now(), status: 'pending', browser: rand(), state: rand() }
+    let to: URL
+    try {
+      to = await this.protocol.authorize(h, l.state!)
+    } catch (e: any) {
+      throw new LoginError(400, `could not start sign-in for ${h}: ${e?.message ?? e}`)
+    }
+    this.pending.set(l.id, l)
+    return { status: 303, headers: { location: to.toString(), 'set-cookie': this.setCookie(l.browser!, LOGIN_TTL_MS / 1000), 'cache-control': 'no-store' }, body: '' }
+  }
+
+  /** The owner's browser opens the login URL: bind this browser to the login and send it to the PDS. */
+  async browse(id: unknown): Promise<Page> {
+    const l = this.get(id)
+    if (l.kind !== 'cli' || l.status !== 'pending' || l.browser) throw new LoginError(409, 'this sign-in link was already opened; start again with: languid login')
+    l.browser = rand()
+    l.state = rand()
+    let to: URL
+    try {
+      to = await this.protocol.authorize(l.handle, l.state)
+    } catch (e: any) {
+      l.status = 'denied'
+      l.reason = `could not start sign-in for ${l.handle}: ${e?.message ?? e}`
+      throw new LoginError(400, l.reason)
+    }
+    return { status: 302, headers: { location: to.toString(), 'set-cookie': this.setCookie(l.browser, LOGIN_TTL_MS / 1000), 'cache-control': 'no-store' }, body: '' }
+  }
+
+  /**
+   * The PDS sends the browser back. On success, a CLI login asks the owner to confirm the code their
+   * terminal shows; a web login sets the browser's session cookie and goes to `/`.
+   */
+  async callback(params: URLSearchParams, cookieHeader: string | undefined): Promise<Page> {
+    this.sweep()
+    const browser = cookie(cookieHeader, FLOW_COOKIE)
+    const l = browser ? [...this.pending.values()].find((p) => p.browser && same(p.browser, browser)) : undefined
+    if (!l || l.status !== 'pending') throw new LoginError(400, 'this sign-in could not be matched to one started from this browser; start it again')
+    let result
+    try {
+      result = await this.protocol.callback(params)
+    } catch (e: any) {
+      l.status = 'denied'
+      l.reason = `sign-in failed: ${e?.message ?? e}`
+      throw new LoginError(400, l.reason)
+    }
+    if (!result.state || !l.state || !same(result.state, l.state)) {
+      l.status = 'denied'
+      l.reason = 'sign-in could not be verified'
+      throw new LoginError(400, l.reason)
+    }
+    const clearFlow = this.setCookie('', 0)
+    if (!this.allowed(result.did)) {
+      l.status = 'denied'
+      l.reason = `${result.did} is not invited to this languid service`
+      if (l.kind === 'cli') throw new LoginError(403, l.reason)
+      this.pending.delete(l.id)
+      return notInvitedPage({ handle: l.handle, did: result.did }, { 'set-cookie': clearFlow })
+    }
+    l.did = result.did
+    if (l.kind === 'web') {
+      this.pending.delete(l.id)
+      const { token, expiresAt } = this.mint(l.did, l.handle, 'web')
+      const maxAge = Math.max(0, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000))
+      return { status: 303, headers: { location: `${this.origin}/`, 'set-cookie': [clearFlow, this.sessionCookie(token, maxAge)], 'cache-control': 'no-store' }, body: '' }
+    }
+    l.status = 'signed-in'
+    return simplePage(
+      200,
+      'Sign in to languid',
+      `<p>Signed in as <b>${esc(l.handle)}</b> (${esc(l.did)}).</p>` +
+        `<p>A terminal is asking to use languid as you. It should be showing this code:</p><p><code class="big">${esc(l.code)}</code></p>` +
+        `<p>Approve only if you started this from your own terminal and the code matches.</p>` +
+        `<form method="post" action="/oauth/login/decide"><input type="hidden" name="flow" value="${esc(l.id)}">` +
+        `<button name="decision" value="approve">Approve</button><button name="decision" value="deny">Deny</button></form>`,
+    )
+  }
+
+  /** The owner's decision, from the form on the confirmation page (same browser, by cookie). */
+  decide(form: URLSearchParams, cookieHeader: string | undefined, originHeader: string | undefined): Page {
+    const l = this.get(form.get('flow'))
+    const browser = cookie(cookieHeader, FLOW_COOKIE)
+    if (l.kind !== 'cli' || !this.sameOrigin(originHeader) || !browser || !l.browser || !same(browser, l.browser) || l.status !== 'signed-in') {
+      throw new LoginError(403, 'this approval did not come from the browser that signed in')
+    }
+    const clear = { 'set-cookie': this.setCookie('', 0) }
+    if (form.get('decision') !== 'approve') {
+      l.status = 'denied'
+      l.reason = 'the sign-in was denied in the browser'
+      return simplePage(200, 'Sign-in denied', '<p>Nothing was shared. You can close this tab.</p>', clear)
+    }
+    l.status = 'approved'
+    return simplePage(200, 'Signed in', '<p>Your terminal is signed in. You can close this tab.</p>', clear)
+  }
+
+  /** The CLI's poll: pending until the owner approves, then the session token (once). */
+  poll(id: unknown, secret: unknown) {
+    const l = this.get(id)
+    if (l.kind !== 'cli' || typeof secret !== 'string' || !same(sha(secret), l.secretHash)) throw new LoginError(403, 'wrong login secret')
+    if (l.status === 'denied') {
+      this.pending.delete(l.id)
+      return { status: 'denied' as const, message: l.reason ?? 'denied' }
+    }
+    if (l.status !== 'approved' || !l.did) return { status: 'pending' as const }
+    this.pending.delete(l.id)
+    return { status: 'done' as const, did: l.did, handle: l.handle, ...this.mint(l.did, l.handle, 'cli') }
+  }
+
+  /** A page for a failed browser step. */
+  static errorPage(e: LoginError): Page {
+    return simplePage(e.status, 'Sign-in failed', `<p>${esc(e.message)}</p>`)
+  }
+}

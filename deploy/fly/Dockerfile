@@ -1,0 +1,23 @@
+# languid on Fly.io: the service host or a runner, chosen by LANGUID_ROLE (see host.toml, runner.toml).
+# Build context is the repo root (see /.dockerignore, an allowlist).
+FROM node:22-slim
+
+# Tailscale's official binaries.
+COPY --from=docker.io/tailscale/tailscale:stable /usr/local/bin/tailscaled /usr/local/bin/tailscale /usr/local/bin/
+# ripgrep and fd for pi's grep and find tools (otherwise pi downloads them on first use); git for agents.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates iptables iproute2 \
+      ripgrep fd-find git \
+    && rm -rf /var/lib/apt/lists/* && mkdir -p /var/run/tailscale /var/lib/tailscale
+
+WORKDIR /app
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ./
+COPY packages/pi-languid/package.json packages/pi-languid/package.json
+RUN pnpm install --frozen-lockfile --prod
+COPY src ./src
+COPY deploy/fly/languid.sh /languid.sh
+# `fly ssh console -C "languid agent create scout"` on the host
+RUN chmod +x /languid.sh && printf '#!/bin/sh\ncd /app && exec node src/cli.ts "$@"\n' > /usr/local/bin/languid && chmod +x /usr/local/bin/languid
+
+ENV LANGUID_HOME=/var/lib/languid
+CMD ["/languid.sh"]

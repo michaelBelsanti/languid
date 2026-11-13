@@ -1,0 +1,169 @@
+// Machines join a service and run its tool calls: invite -> `languid machine join` in a separate
+// process (its own LANGUID_HOME) -> a tool call dispatched to it -> remove. The runner only makes
+// outbound requests to the service. Needs the dev stack.
+
+import assert from 'node:assert/strict'
+import { spawn, type ChildProcess } from 'node:child_process'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import type { AssistantMessage } from '@earendil-works/pi-ai'
+
+const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
+const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
+const root = path.resolve(import.meta.dirname, '..')
+const cli = (home: string, args: string[]) =>
+  spawn(process.execPath, [path.join(root, 'src/cli.ts'), ...args], { env: { ...process.env, LANGUID_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] })
+
+const output = (child: ChildProcess) =>
+  new Promise<{ code: number | null; out: string }>((resolve) => {
+    let out = ''
+    child.stdout!.on('data', (d) => (out += d))
+    child.stderr!.on('data', (d) => (out += d))
+    child.on('close', (code) => resolve({ code, out }))
+  })
+
+const waitFor = async (child: ChildProcess, re: RegExp) =>
+  new Promise<string>((resolve, reject) => {
+    let out = ''
+    const timer = setTimeout(() => reject(new Error(`timed out waiting for ${re}: ${out}`)), 20_000)
+    const on = (d: Buffer) => {
+      out += d
+      if (re.test(out)) {
+        clearTimeout(timer)
+        resolve(out)
+      }
+    }
+    child.stdout!.on('data', on)
+    child.stderr!.on('data', on)
+    child.on('close', () => reject(new Error(`exited before ${re}: ${out}`)))
+  })
+
+test('a machine joins with an invite and runs tools for the service', { skip: !up && 'dev PDS not running' }, async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-machines-'))
+  // Runners leave bash commands in the background after 1s instead of 10s.
+  process.env.LANGUID_JOB_YIELD_MS = '1000'
+  const serviceHome = path.join(tmp, 'service')
+  const machineHome = path.join(tmp, 'machine')
+  process.env.LANGUID_HOME = serviceHome
+  const { loadState, saveState } = await import('../src/state.ts')
+  const { createAgent, ensureOwner, deleteAccount } = await import('../src/manager.ts')
+  const { createService } = await import('../src/server.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  await ensureOwner(state, `mjowner${sfx}.test`)
+  const entry = await createAgent(state, `mj${sfx}`)
+
+  const token = crypto.randomBytes(16).toString('hex')
+  const svc = createService({ host: '127.0.0.1', port: 0, token })
+  const serviceUrl = `http://127.0.0.1:${((await svc.listen()).address() as any).port}`
+  state.server = { url: serviceUrl, token }
+  saveState(state)
+
+  const children: ChildProcess[] = []
+  t.after(async () => {
+    for (const c of children) c.kill()
+    await svc.close()
+    for (const did of [entry.agent.did, ...Object.values(state.authorities ?? {}).map((a) => a.did), state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    fs.rmSync(tmp, { recursive: true, force: true })
+  })
+
+  // Invite (owner, through the service), then join (the "other" machine).
+  const invite = await output(cli(serviceHome, ['machine', 'invite', '--agent', entry.name, '--ttl', '5']))
+  assert.equal(invite.code, 0, invite.out)
+  const code = invite.out.match(/machine join \S+ (\S+)/)![1]
+  const joiner = cli(machineHome, ['machine', 'join', serviceUrl, code, '--name', 'joined'])
+  children.push(joiner)
+  const joined = await waitFor(joiner, /connected to/)
+  assert.match(joined, new RegExp(`registered "joined" for ${entry.name}`))
+  const machineState = JSON.parse(fs.readFileSync(path.join(machineHome, 'state.json'), 'utf8'))
+  assert.equal(machineState.machine.serviceUrl, serviceUrl)
+
+  // The invite works once.
+  const reuse = await output(cli(path.join(tmp, 'third'), ['machine', 'join', serviceUrl, code, '--name', 'again']))
+  assert.notEqual(reuse.code, 0)
+  assert.match(reuse.out, /unknown, used, or expired/)
+
+  const list = await output(cli(serviceHome, ['machine', 'list']))
+  assert.match(list.out, /joined\s+.*up/)
+
+  // The service places a tool call on the machine and gets the result back.
+  const client = new LanguidClient(serviceUrl, token, entry.name)
+  assert.deepEqual((await client.describe()).machines, ['joined'])
+  const dir = fs.mkdtempSync(path.join(tmp, 'ls-'))
+  fs.writeFileSync(path.join(dir, 'on-the-machine.txt'), 'x')
+  const thread = await client.createThread('machines')
+  client.via = 'pi'
+  await client.recordMessage(thread, { role: 'user', content: 'ls', timestamp: Date.now() })
+  // The service records the caller as the sender; the model sees it in the envelope.
+  const ctx = await client.getContext(thread)
+  assert.match(String(ctx[1].content), new RegExp(`^<message from="[^"]+" did="${entry.owner}" relation="owner" via="pi" at="[^"]+">\\nls\\n</message>$`))
+  const msg: AssistantMessage = {
+    role: 'assistant',
+    content: [
+      { type: 'toolCall', id: 't1', name: 'ls', arguments: { path: dir } },
+      { type: 'toolCall', id: 't2', name: 'bash', arguments: { command: 'sleep 0.3; echo slept' } },
+    ],
+    api: 'faux', provider: 'faux', model: 'faux',
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+    stopReason: 'toolUse', timestamp: Date.now(),
+  }
+  const rec = await client.recordMessage(thread, msg)
+  assert.equal(rec.calls![0].machine, 'joined')
+  // Both at once: the runner runs jobs concurrently.
+  const [ls, sh] = await Promise.all([client.executeTool('t1', 'ls', { path: dir }), client.executeTool('t2', 'bash', { command: 'sleep 0.3; echo slept' }, true)])
+  assert.equal(ls.isError, false, ls.output)
+  assert.match(ls.output, /on-the-machine\.txt/)
+  assert.equal(sh.isError, false, sh.output)
+  assert.match(sh.output, /slept/)
+
+  // A restarted runner (same token, new process) picks up where the old one left off.
+  joiner.kill()
+  let rerun = cli(machineHome, ['machine', 'run'])
+  children.push(rerun)
+  await waitFor(rerun, /connected to/)
+  const again = await client.executeTool('t1', 'ls', { path: dir })
+  assert.match(again.output, /on-the-machine\.txt/)
+
+  // A long bash command becomes a background job: the call returns its id, <jobs> lists it, and
+  // its end is recorded, even when it ends while the runner is down.
+  const call = async (id: string, name: string, args: Record<string, string>, approved = false) => {
+    await client.recordMessage(thread, { ...msg, content: [{ type: 'toolCall', id, name, arguments: args }], timestamp: Date.now() })
+    return client.executeTool(id, name, args, approved)
+  }
+  const jobsBlock = async () => {
+    const sys: any = (await client.getContext(thread))[0]
+    const text = typeof sys.content === 'string' ? sys.content : sys.content.map((c: any) => c.text ?? '').join('')
+    return (text.match(/<jobs>[\s\S]*<\/jobs>/) ?? [''])[0]
+  }
+  const long = await call('t3', 'bash', { command: 'echo begin; sleep 3; echo end' }, true)
+  assert.equal(long.isError, false, long.output)
+  const job = (long.details as any).job.id as string
+  assert.match(long.output, /begin[\s\S]*Still running as background job job_/)
+  assert.match(await jobsBlock(), new RegExp(`${job} on joined \\[running`))
+  rerun.kill()
+  await new Promise((r) => setTimeout(r, 3_000))
+  rerun = cli(machineHome, ['machine', 'run'])
+  children.push(rerun)
+  await waitFor(rerun, new RegExp(`job ${job} exited with code 0`))
+  assert.match(await jobsBlock(), new RegExp(`${job} on joined \\[exited 0 `))
+
+  const forever = await call('t4', 'bash', { command: 'sleep 600' }, true)
+  const job2 = (forever.details as any).job.id as string
+  const stopped = await call('t5', 'job_stop', { job: job2 })
+  assert.equal(stopped.isError, false, stopped.output)
+  assert.match(stopped.output, new RegExp(`stopped job ${job2}`))
+  assert.match(await jobsBlock(), new RegExp(`${job2} on joined \\[killed `))
+
+  // Removing the machine revokes its token: the runner exits.
+  const exitP = output(rerun)
+  const removed = await output(cli(serviceHome, ['machine', 'remove', 'joined']))
+  assert.match(removed.out, /removed "joined" from 1 agent\(s\) and revoked its runner token/)
+  const exit = await exitP
+  assert.notEqual(exit.code, 0)
+  assert.match(exit.out, /no longer accepts this runner/)
+})

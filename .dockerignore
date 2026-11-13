@@ -1,0 +1,10 @@
+# Allowlist: the build context is uploaded (fly deploy sends it to Fly's builders).
+# Never let .env, .dev/ (PDS admin password, keys), .git, or local state in.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.json
+!src/**
+!packages/pi-languid/package.json
+!deploy/fly/languid.sh

@@ -1,0 +1,251 @@
+// The web chat: a signed-in browser talks to its agent at /agents/<name>, and approves or denies its
+// machine tool calls there. A fake OAuth protocol signs the browser in; the agent, its records and a
+// runner are real, on the dev stack. The model is scripted.
+
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
+
+const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
+const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
+
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = s.address() as net.AddressInfo
+      s.close(() => resolve(port))
+    })
+  })
+
+test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not running' }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-chat-'))
+  const { loadState, saveState } = await import('../src/state.ts')
+  const { createAgent, ensureOwner, deleteAccount } = await import('../src/manager.ts')
+  const { connect, register } = await import('../src/runner.ts')
+  const { createService } = await import('../src/server.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  await ensureOwner(state, `ch${sfx}.test`)
+  const entry = await createAgent(state, `c${sfx}`)
+  const alice = { handle: state.owner!.handle, did: state.owner!.did }
+  const bob = { handle: 'bob.test', did: 'did:plc:bobbobbobbobbobbobbobbob' }
+  const fresh = loadState()
+  fresh.allowedDids = [bob.did]
+  saveState(fresh)
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-chat-dir-'))
+
+  const handles = new Map<string, string>()
+  const oauth = {
+    metadata: () => ({ client_id: 'fake' }),
+    authorize: async (handle: string, st: string) => {
+      handles.set(st, handle)
+      return new URL(`https://pds.invalid/oauth/authorize?state=${st}`)
+    },
+    callback: async (params: URLSearchParams) => {
+      const st = params.get('state') ?? ''
+      const who = [alice, bob].find((p) => p.handle === handles.get(st))
+      if (!who) throw new Error('unknown state')
+      return { did: who.did, state: st }
+    },
+    act: async () => {
+      throw new Error('not used')
+    },
+    forget: async () => {},
+  }
+
+  const faux = fauxProvider({ tokensPerSecond: 200 })
+  const models = createModels()
+  models.setProvider(faux.provider)
+  const port = await freePort()
+  const url = `http://127.0.0.1:${port}`
+  const token = crypto.randomBytes(16).toString('hex')
+  const svc = createService({ host: '127.0.0.1', port, token, url, oauth, models: async () => models })
+  await svc.listen()
+  const stopRunner = new AbortController()
+  t.after(async () => {
+    stopRunner.abort()
+    await svc.close()
+    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  // The agent runs the scripted model, and has a machine.
+  const client = new LanguidClient(url, token, entry.name)
+  await client.setModel(faux.provider.id, faux.getModel().id)
+  const invite = await client.inviteMachine([entry.name], 5)
+  const joined = await register(url, invite.code, 'box')
+  void connect({ serviceUrl: url, token: joined.token, signal: stopRunner.signal, log: () => {} })
+  for (let i = 0; i < 50 && !(await client.listMachines()).find((m) => m.name === 'box')?.online; i++) await new Promise((r) => setTimeout(r, 50))
+
+  /** The browser's sign-in: the form, the PDS, the callback. Returns its session cookie. */
+  async function signIn(handle: string) {
+    const started = await fetch(`${url}/oauth/web/start`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url },
+      body: new URLSearchParams({ handle }),
+    })
+    const st = new URL(started.headers.get('location')!).searchParams.get('state')!
+    const flow = started.headers.get('set-cookie')!.split(';')[0]
+    const back = await fetch(`${url}/oauth/callback?state=${st}&code=x`, { redirect: 'manual', headers: { cookie: flow } })
+    return back.headers.getSetCookie().find((c) => c.startsWith('languid_session='))!.split(';')[0]
+  }
+  const cookie = await signIn(alice.handle)
+  const base = `${url}/agents/${entry.name}`
+  const page = (q = '', c: string | null = cookie) => fetch(`${base}${q}`, { redirect: 'manual', headers: c ? { cookie: c, accept: 'text/html' } : { accept: 'text/html' } })
+  const post = (p: string, body: unknown, headers: Record<string, string> = {}) =>
+    fetch(`${base}${p}`, { method: 'POST', headers: { cookie, origin: url, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
+  const getRun = async (run: string, since = 0, c = cookie) => {
+    const r = await fetch(`${base}/runs/${run}?since=${since}`, { headers: { cookie: c } })
+    assert.equal(r.status, 200)
+    return (await r.json()) as any
+  }
+  async function until(run: string, done: (st: any) => boolean) {
+    for (let i = 0; i < 200; i++) {
+      const st = await getRun(run)
+      if (done(st)) return st
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    throw new Error('timed out waiting for the run')
+  }
+
+  // Her page links to the chat.
+  const home = await (await fetch(`${url}/`, { headers: { cookie } })).text()
+  assert.ok(home.includes(`<a href="/agents/${entry.name}">${entry.name}</a>`))
+
+  // Signed out: the page sends you home, and its calls are refused.
+  const out = await page('', null)
+  assert.equal(out.status, 303)
+  assert.equal(out.headers.get('location'), '/')
+  assert.equal((await fetch(`${base}/send`, { method: 'POST', headers: { origin: url, 'content-type': 'application/json' }, body: '{"text":"hi"}' })).status, 401)
+  // A bearer token doesn't open the chat; only the browser session does.
+  assert.equal((await fetch(`${base}/send`, { method: 'POST', headers: { authorization: `Bearer ${token}`, origin: url, 'content-type': 'application/json' }, body: '{"text":"hi"}' })).status, 401)
+
+  // The page: no threads yet, a box to type in, and its script, the only one it may run.
+  const empty = await page()
+  assert.equal(empty.status, 200)
+  const csp = empty.headers.get('content-security-policy')!
+  assert.match(csp, /default-src 'none'/)
+  assert.match(csp, /script-src 'self'; connect-src 'self'/)
+  const emptyHtml = await empty.text()
+  assert.match(emptyHtml, new RegExp(`<div id="chat" data-agent="${entry.name}" data-thread="">`))
+  assert.match(emptyHtml, /nothing here yet/)
+  assert.match(emptyHtml, /machines: box</)
+  const src = emptyHtml.match(/<script src="(\/chat\.js\?v=[0-9a-f]{10})" defer><\/script>/)?.[1]
+  assert.ok(src, 'the page loads its script by a versioned address')
+  assert.doesNotMatch(emptyHtml.replace(/<script src="[^"]+" defer><\/script>/, ''), /<script/, 'no inline script')
+  const js = await fetch(`${url}${src}`)
+  assert.equal(js.status, 200)
+  assert.match(js.headers.get('content-type')!, /^text\/javascript/)
+  assert.equal(js.headers.get('x-content-type-options'), 'nosniff')
+  assert.doesNotMatch(await js.text(), /innerHTML/, 'the script never writes HTML')
+  // Other pages still run no scripts.
+  assert.doesNotMatch((await fetch(`${url}/`)).headers.get('content-security-policy')!, /script-src/)
+
+  // Changes must come from this service's own page, as JSON.
+  assert.equal((await post('/send', { text: 'hi' }, { origin: 'https://evil.example' })).status, 403)
+  const form = await fetch(`${base}/send`, { method: 'POST', headers: { cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: 'text=hi' })
+  assert.equal(form.status, 400)
+  assert.equal((await post('/send', { text: '  ' })).status, 400)
+
+  // ---- a run that asks: approve one bash call ----
+  const marker = path.join(dir, 'approved')
+  faux.setResponses([
+    fauxAssistantMessage([fauxText('Making it.'), fauxToolCall('bash', { command: `touch ${marker}` })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxText('Done.')]),
+  ])
+  const sent = await post('/send', { text: 'make <the> file' })
+  assert.equal(sent.status, 200)
+  const { run, thread } = (await sent.json()) as any
+  assert.ok(run && thread)
+  // One run per agent: a second message waits.
+  assert.equal((await post('/send', { text: 'again' })).status, 409)
+  const waiting = await until(run, (st) => st.events.some((e: any) => e.type === 'approval'))
+  const ask = waiting.events.find((e: any) => e.type === 'approval')
+  assert.equal(ask.tool, 'bash')
+  assert.equal(ask.machine, 'box')
+  assert.equal(JSON.parse(ask.arguments).command, `touch ${marker}`)
+  assert.equal(fs.existsSync(marker), false, 'nothing runs before the owner answers')
+  // A reload while it waits shows the question, and picks the run up where the page is.
+  const reloaded = await (await page(`?thread=${thread}`)).text()
+  assert.match(reloaded, new RegExp(`data-run="${run}" data-since="${waiting.next}"`))
+  assert.match(reloaded, new RegExp(`<div class="approval" data-id="${ask.id}" data-run="${run}"><b>run bash on box\\?</b>`))
+  // Someone else's agent and runs don't exist for her browser, and hers don't for theirs.
+  const bobCookie = await signIn(bob.handle)
+  assert.equal((await page('', bobCookie)).status, 404)
+  assert.equal((await fetch(`${base}/runs/${run}`, { headers: { cookie: bobCookie } })).status, 404)
+  assert.equal(
+    (await fetch(`${base}/runs/${run}/approve`, { method: 'POST', headers: { cookie: bobCookie, origin: url, 'content-type': 'application/json' }, body: JSON.stringify({ id: ask.id, approved: true }) })).status,
+    404,
+  )
+  assert.equal((await post(`/runs/${run}/approve`, { id: 'not-a-call', approved: true })).status, 409)
+  assert.equal((await post(`/runs/${run}/approve`, { id: ask.id, approved: true })).status, 200)
+  assert.equal((await post(`/runs/${run}/approve`, { id: ask.id, approved: true })).status, 409, 'an answer counts once')
+  const done = await until(run, (st) => st.status !== 'running')
+  assert.equal(done.status, 'done', done.error ?? '')
+  assert.deepEqual(done.events.map((e: any) => e.type), ['text', 'tool_call', 'approval', 'decision', 'tool_result', 'text'])
+  assert.equal(done.events[3].approved, true)
+  assert.equal(done.events[4].id, ask.id, 'results name their call')
+  assert.equal(done.events[4].isError, false, done.events[4].output)
+  assert.ok(fs.existsSync(marker), 'the approved call ran on the machine')
+
+  // The thread, rendered from its records, escaped.
+  const transcript = await (await page(`?thread=${thread}`)).text()
+  assert.match(transcript, /<div class="msg user"><span class="who">you<\/span>make &#60;the&#62; file<\/div>/)
+  assert.match(transcript, /<div class="msg assistant">Making it\.<\/div>/)
+  assert.match(transcript, new RegExp(`<details class="tool" data-id="${ask.id}"><summary>⚙ bash <code>touch [^<]*approved</code> @box<span class="state"> ✓</span>`))
+  assert.match(transcript, /<div class="msg assistant">Done\.<\/div>/)
+  assert.doesNotMatch(transcript, /data-run=/, 'no run to pick up once it ended')
+  // And it's the default thread now, listed by its first message.
+  assert.match(await (await page()).text(), new RegExp(`data-thread="${thread}"`))
+  // The turn came through the web, from her.
+  const records = await client.getContext(thread)
+  assert.match(String(records.find((m: any) => m.role === 'user')?.content), new RegExp(`did="${alice.did}" relation="owner" via="web"`))
+
+  // ---- deny ----
+  const denied = path.join(dir, 'denied')
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall('bash', { command: `touch ${denied}` })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxText('Okay, not doing that.')]),
+  ])
+  const second = (await (await post('/send', { text: 'try again', thread })).json()) as any
+  assert.equal(second.thread, thread, 'the message continues the thread it names')
+  const ask2 = (await until(second.run, (st) => st.events.some((e: any) => e.type === 'approval'))).events.find((e: any) => e.type === 'approval')
+  assert.equal((await post(`/runs/${second.run}/approve`, { id: ask2.id, approved: false })).status, 200)
+  const after = await until(second.run, (st) => st.status !== 'running')
+  const result = after.events.find((e: any) => e.type === 'tool_result')
+  assert.equal(result.isError, true)
+  assert.match(result.output, /denied/)
+  assert.equal(fs.existsSync(denied), false)
+
+  // ---- stop while it waits ----
+  faux.setResponses([fauxAssistantMessage([fauxToolCall('bash', { command: 'true' })], { stopReason: 'toolUse' }), fauxAssistantMessage([fauxText('never')])])
+  const third = (await (await post('/send', { text: 'one more' })).json()) as any
+  assert.notEqual(third.thread, thread, 'no thread: a new one')
+  await until(third.run, (st) => st.events.some((e: any) => e.type === 'approval'))
+  assert.equal((await post(`/runs/${third.run}/stop`, {})).status, 200)
+  const stopped = await until(third.run, (st) => st.status !== 'running')
+  assert.equal(stopped.stopped, true)
+  assert.equal(stopped.status, 'done')
+  assert.deepEqual(stopped.events.filter((e: any) => e.type === 'decision').map((e: any) => [e.approved, e.reason]), [[false, 'the run was stopped']])
+  // Reloaded, the stopped call shows as interrupted, and nothing is waiting.
+  const stoppedPage = await (await page(`?thread=${third.thread}`)).text()
+  assert.match(stoppedPage, /<span class="state"> <span class="err">✗<\/span><\/span>/)
+  assert.doesNotMatch(stoppedPage, /class="approval"/)
+  // The agent is free again.
+  faux.setResponses([fauxAssistantMessage([fauxText('hi')])])
+  const fourth = (await (await post('/send', { text: 'hello', thread: third.thread })).json()) as any
+  assert.equal((await until(fourth.run, (st) => st.status !== 'running')).status, 'done')
+
+  // A page for an agent that doesn't exist, or a thread that doesn't.
+  assert.equal((await fetch(`${url}/agents/nope`, { headers: { cookie, accept: 'text/html' } })).status, 404)
+  assert.equal((await page('?thread=nope')).status, 400)
+})

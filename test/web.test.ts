@@ -1,0 +1,304 @@
+// The landing page and web sign-in, with a fake OAuth protocol standing in for the owner's PDS.
+// Needs no dev stack: nothing here touches a PDS.
+
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import http from 'node:http'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = s.address() as net.AddressInfo
+      s.close(() => resolve(port))
+    })
+  })
+
+/** A request with headers fetch won't send (Host). */
+const raw = (port: number, p: string, headers: Record<string, string>) =>
+  new Promise<http.IncomingMessage>((resolve, reject) => {
+    http.request({ host: '127.0.0.1', port, path: p, headers }, (res) => (res.resume(), resolve(res))).on('error', reject).end()
+  })
+
+test('landing page and web sign-in', async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-web-'))
+  const { loadState, saveState } = await import('../src/state.ts')
+  const { createService } = await import('../src/server.ts')
+
+  const alice = { handle: 'alice.test', did: 'did:plc:alicealicealicealiceali' }
+  const bob = { handle: 'bob.test', did: 'did:plc:bobbobbobbobbobbobbobbob' }
+  const mallory = { handle: 'mallory.test', did: 'did:plc:mallorymallorymallorym' }
+  saveState({
+    pds: 'http://127.0.0.1:9',
+    owner: { ...alice, password: 'unused' },
+    agents: { scout: { name: 'scout', agent: { handle: 'scout.test', did: 'did:plc:scoutscoutscoutscoutsco', password: 'unused' }, owner: alice.did, space: 'at://x/space/y/scout' } },
+    runners: {},
+    allowedDids: [bob.did],
+  } as any)
+
+  // The fake PDS: "signs in" whoever the handle names and echoes the state back.
+  const handles = new Map<string, string>()
+  const oauth = {
+    metadata: () => ({ client_id: 'fake' }),
+    authorize: async (handle: string, st: string) => {
+      if (handle === 'nobody.test') throw new Error('handle not found')
+      handles.set(st, handle)
+      return new URL(`https://pds.invalid/oauth/authorize?state=${st}`)
+    },
+    callback: async (params: URLSearchParams) => {
+      const st = params.get('state') ?? ''
+      const who = [alice, bob, mallory].find((p) => p.handle === handles.get(st))
+      if (!who) throw new Error('unknown state')
+      return { did: who.did, state: st }
+    },
+    act: async () => {
+      throw new Error('not used')
+    },
+    forget: async () => {},
+  }
+
+  const port = await freePort()
+  const url = `http://127.0.0.1:${port}`
+  const svc = createService({ host: '127.0.0.1', port, token: 'install-token', url, oauth })
+  await svc.listen()
+  // A service whose URL can't be an OAuth client: no sign-in, but still a landing page.
+  const port2 = await freePort()
+  const svc2 = createService({ host: '127.0.0.1', port: port2, token: 'install-token', url: 'http://nimbus-host.example.ts.net:2590' })
+  await svc2.listen()
+  t.after(async () => {
+    await svc.close()
+    await svc2.close()
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+
+  const startWeb = (handle: string, origin: string | null = url) =>
+    fetch(`${url}/oauth/web/start`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', ...(origin ? { origin } : {}) },
+      body: new URLSearchParams({ handle }),
+    })
+  /** The browser's whole sign-in: the form, the PDS, the callback. */
+  async function signIn(who: { handle: string }) {
+    const started = await startWeb(who.handle)
+    assert.equal(started.status, 303)
+    const flow = started.headers.get('set-cookie')!
+    assert.match(flow, /^languid_login=[^;]+; Path=\/oauth; Max-Age=600; HttpOnly; SameSite=Lax$/)
+    const st = new URL(started.headers.get('location')!).searchParams.get('state')!
+    const flowCookie = flow.split(';')[0]
+    const back = await fetch(`${url}/oauth/callback?state=${st}&code=x`, { redirect: 'manual', headers: { cookie: flowCookie } })
+    return { back, st, flowCookie }
+  }
+  const home = (cookie?: string) => fetch(`${url}/`, { headers: cookie ? { cookie } : {} })
+
+  // Signed out: the landing page with the sign-in form. Its form may redirect off-site (to the PDS).
+  const landing = await home()
+  assert.equal(landing.status, 200)
+  const landingHtml = await landing.text()
+  assert.match(landingHtml, /<form class="signin" method="post" action="\/oauth\/web\/start">/)
+  assert.match(landing.headers.get('content-security-policy')!, /form-action 'self' https: http:;/)
+  assert.match(landing.headers.get('content-security-policy')!, /default-src 'none'/)
+  assert.equal(landing.headers.get('referrer-policy'), 'same-origin')
+  // The snail: inline in the header (no fetch), and the tab icon at /favicon.svg.
+  assert.match(landingHtml, /<a class="mark" href="\/"><svg class="logo" viewBox="2 18.5 58 38.5" fill="none" stroke="currentColor"[^>]*aria-hidden="true"><path d="M/)
+  // It says it's open source, and under which license.
+  assert.match(landingHtml, /open source, under the agpl: <a href="https:\/\/tangled\.org\/cameron\.stream\/languid">the code<\/a>/)
+  assert.match(landingHtml, /<section class="box" id="sign-in"><div class="box-title">sign in<\/div>/)
+  // Versioned by content, so a changed icon replaces cached ones.
+  const iconHref = landingHtml.match(/<link rel="icon" href="(\/favicon\.svg\?v=[0-9a-f]{10})" type="image\/svg\+xml">/)?.[1]
+  assert.ok(iconHref, 'favicon link carries a content hash')
+  assert.equal((await fetch(`${url}${iconHref}`)).status, 200)
+  assert.match(landing.headers.get('content-security-policy')!, /img-src 'self';/)
+  const icon = await fetch(`${url}/favicon.svg`)
+  assert.equal(icon.status, 200)
+  assert.equal(icon.headers.get('content-type'), 'image/svg+xml')
+  assert.equal(icon.headers.get('x-content-type-options'), 'nosniff')
+  const iconSvg = await icon.text()
+  assert.match(iconSvg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/)
+  assert.doesNotMatch(iconSvg, /<script|on[a-z]+=/i)
+  const head = await fetch(`${url}/`, { method: 'HEAD' })
+  assert.equal(head.status, 200)
+  assert.equal(await head.text(), '')
+  // localhost is sent to the origin sign-in is tied to.
+  const moved = await raw(port, '/', { host: `localhost:${port}` })
+  assert.equal(moved.statusCode, 302)
+  assert.equal(moved.headers.location, `${url}/`)
+  // A browser asking for a page that doesn't exist gets the 404 page; anything else keeps JSON.
+  const missing = await fetch(`${url}/nope<script>`, { headers: { accept: 'text/html,application/xhtml+xml' } })
+  assert.equal(missing.status, 404)
+  const missingHtml = await missing.text()
+  assert.match(missingHtml, /<div class="box-title">404<\/div><pre class="art"/)
+  assert.match(missingHtml, /nothing at \/nope%3Cscript%3E\./)
+  assert.doesNotMatch(missingHtml, /<script>/)
+  assert.equal((await fetch(`${url}/nope`)).status, 401)
+  assert.equal((await fetch(`${url}/xrpc/nope`, { headers: { accept: 'text/html' } })).status, 401)
+  // XRPC still needs a bearer token.
+  assert.equal((await fetch(`${url}/xrpc/ai.languid.session.get`)).status, 401)
+
+  // No sign-in on this service: the landing page says why and has no form.
+  const off = await (await fetch(`http://127.0.0.1:${port2}/`)).text()
+  assert.match(off, /sign-in isn't available on this service: http:\/\/nimbus-host\.example\.ts\.net:2590 is not HTTPS/)
+  assert.doesNotMatch(off, /<form/)
+
+  // The form must come from this service's own page.
+  assert.equal((await startWeb(alice.handle, null)).status, 403)
+  assert.equal((await startWeb(alice.handle, 'https://evil.example')).status, 403)
+  // A bad handle comes back to the form, with what was typed (escaped).
+  const bad = await startWeb('<script>x</script>')
+  assert.equal(bad.status, 400)
+  const badHtml = await bad.text()
+  assert.match(badHtml, /role="alert">handle must look like/)
+  assert.match(badHtml, /value="&#60;script&#62;x&#60;\/script&#62;"/)
+  assert.doesNotMatch(badHtml, /<script>/)
+  // A handle the PDS side can't start a sign-in for.
+  const unknown = await startWeb('nobody.test')
+  assert.equal(unknown.status, 400)
+  assert.match(await unknown.text(), /could not start sign-in for nobody\.test: handle not found/)
+
+  // Alice signs in: no code to confirm, a session cookie, and back to /.
+  const a = await signIn(alice)
+  assert.equal(a.back.status, 303)
+  assert.equal(a.back.headers.get('location'), `${url}/`)
+  const cookies = a.back.headers.getSetCookie()
+  assert.equal(cookies.length, 2)
+  assert.match(cookies[0], /^languid_login=; Path=\/oauth; Max-Age=0;/)
+  assert.match(cookies[1], /^languid_session=lgs_[A-Za-z0-9_-]{43}; Path=\/; Max-Age=\d+; HttpOnly; SameSite=Lax$/)
+  const session = cookies[1].split(';')[0]
+  const token = session.split('=')[1]
+  // Only the token's hash is kept, marked as a browser session.
+  const kept = Object.values(loadState().sessions!)
+  assert.deepEqual(kept.map((s) => [s.did, s.kind]), [[alice.did, 'web']])
+  assert.ok(!JSON.stringify(loadState()).includes(token))
+
+  // Signed in: her page, with her agents.
+  const mine = await home(session)
+  assert.equal(mine.status, 200)
+  const mineHtml = await mine.text()
+  assert.match(mineHtml, /signed in as <b>alice\.test<\/b>/)
+  assert.ok(mineHtml.includes(alice.did))
+  assert.match(mineHtml, /<li><a href="\/agents\/scout">scout<\/a><\/li>/)
+  assert.ok(mineHtml.includes(`languid login alice.test --url ${url}`))
+  assert.match(mineHtml, /action="\/oauth\/web\/logout"/)
+  // A browser session is never an XRPC bearer token.
+  assert.equal((await fetch(`${url}/xrpc/ai.languid.session.get`, { headers: { authorization: `Bearer ${token}` } })).status, 401)
+  assert.equal((await fetch(`${url}/xrpc/ai.languid.session.get`, { headers: { cookie: session } })).status, 401)
+
+  // The callback works once, and only for the browser that started it.
+  assert.equal((await fetch(`${url}/oauth/callback?state=${a.st}&code=x`, { redirect: 'manual', headers: { cookie: a.flowCookie } })).status, 400)
+  const started = await startWeb(bob.handle)
+  const st = new URL(started.headers.get('location')!).searchParams.get('state')!
+  assert.equal((await fetch(`${url}/oauth/callback?state=${st}&code=x`, { redirect: 'manual' })).status, 400)
+  assert.equal((await fetch(`${url}/oauth/callback?state=${st}&code=x`, { redirect: 'manual', headers: { cookie: 'languid_login=someone-else' } })).status, 400)
+
+  // Someone not invited sees why, gets no session, and nothing is kept.
+  const m = await signIn(mallory)
+  assert.equal(m.back.status, 403)
+  const mHtml = await m.back.text()
+  assert.match(mHtml, /invite-only/)
+  assert.ok(mHtml.includes(mallory.did))
+  assert.ok(!m.back.headers.getSetCookie().some((c) => c.startsWith('languid_session=')))
+  assert.equal(Object.values(loadState().sessions!).filter((s) => s.did === mallory.did).length, 0)
+
+  // A listed DID can sign in too.
+  const b = await signIn(bob)
+  assert.equal(b.back.status, 303)
+  const bobSession = b.back.headers.getSetCookie()[1].split(';')[0]
+  assert.match(await (await home(bobSession)).text(), /no agents yet/)
+
+  // Signing out needs this service's page; then the session is gone and the cookie cleared.
+  const logout = (cookie: string, origin?: string) =>
+    fetch(`${url}/oauth/web/logout`, { method: 'POST', redirect: 'manual', headers: { cookie, ...(origin ? { origin } : {}) } })
+  assert.equal((await logout(session, 'https://evil.example')).status, 403)
+  assert.match(await (await home(session)).text(), /# signed in/)
+  const out = await logout(session, url)
+  assert.equal(out.status, 303)
+  assert.equal(out.headers.get('location'), '/')
+  assert.match(out.headers.get('set-cookie')!, /^languid_session=; Path=\/; Max-Age=0;/)
+  assert.match(await (await home(session)).text(), /action="\/oauth\/web\/start"/)
+  assert.deepEqual(Object.values(loadState().sessions!).map((s) => s.did), [bob.did])
+
+  // A CLI session token in the cookie doesn't open the pages (and still works as a bearer token).
+  const { hashToken } = await import('../src/hub.ts')
+  const cliToken = `lgs_${'a'.repeat(43)}`
+  const st2 = loadState()
+  st2.sessions![hashToken(cliToken)] = { did: alice.did, handle: alice.handle, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60_000).toISOString() }
+  saveState(st2)
+  assert.equal((await fetch(`${url}/xrpc/ai.languid.session.get`, { headers: { authorization: `Bearer ${cliToken}` } })).status, 200)
+  assert.match(await (await home(`languid_session=${cliToken}`)).text(), /action="\/oauth\/web\/start"/)
+
+  // An expired browser session doesn't open them either.
+  assert.match(await (await home(bobSession)).text(), /# signed in/)
+  const st3 = loadState()
+  for (const s of Object.values(st3.sessions!)) s.expiresAt = new Date(Date.now() - 1000).toISOString()
+  saveState(st3)
+  assert.match(await (await home(bobSession)).text(), /action="\/oauth\/web\/start"/)
+})
+
+test('a public service: www goes to the origin, other names link to it', async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-web-public-'))
+  const { saveState } = await import('../src/state.ts')
+  const { createService } = await import('../src/server.ts')
+  const alice = { handle: 'alice.test', did: 'did:plc:alicealicealicealiceali' }
+  saveState({ pds: 'http://127.0.0.1:9', owner: { ...alice, password: 'unused' }, agents: {}, runners: {} } as any)
+  const oauth = {
+    metadata: () => ({ client_id: 'fake' }),
+    authorize: async () => new URL('https://pds.invalid/'),
+    callback: async () => ({ did: alice.did, state: null }),
+    act: async () => {
+      throw new Error('unused')
+    },
+    forget: async () => {},
+  }
+  const port = await freePort()
+  const svc = createService({ host: '127.0.0.1', port, token: 'install-token', url: 'https://languid.example', oauth })
+  await svc.listen()
+  t.after(async () => {
+    await svc.close()
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+  const body = (res: http.IncomingMessage) =>
+    new Promise<string>((resolve) => {
+      let s = ''
+      res.on('data', (d) => (s += d))
+      res.on('end', () => resolve(s))
+    })
+  const get = (host: string) =>
+    new Promise<http.IncomingMessage>((resolve, reject) => {
+      http.request({ host: '127.0.0.1', port, path: '/', headers: { host } }, resolve).on('error', reject).end()
+    })
+
+  const www = await get('www.languid.example')
+  www.resume()
+  assert.equal(www.statusCode, 301)
+  assert.equal(www.headers.location, 'https://languid.example/')
+  // Another name (the tailnet's, say): no redirect, no form; a link to where sign-in works.
+  const other = await get('nimbus-host.example.ts.net:2590')
+  assert.equal(other.statusCode, 200)
+  const otherHtml = await body(other)
+  assert.match(otherHtml, /sign in at <a href="https:\/\/languid\.example\/">languid\.example<\/a>/)
+  assert.doesNotMatch(otherHtml, /<form/)
+  const origin = await get('languid.example')
+  assert.equal(origin.statusCode, 200)
+  assert.match(await body(origin), /action="\/oauth\/web\/start"/)
+
+  // Invites carry the service's own address, for the join command.
+  const inv = await fetch(`http://127.0.0.1:${port}/xrpc/ai.languid.machine.invite`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer install-token', 'content-type': 'application/json' },
+    body: '{}',
+  })
+  assert.equal(((await inv.json()) as any).url, 'https://languid.example')
+})
+
+test('clients on the service host get a direct address when the URL is public', async () => {
+  const { localClientUrl } = await import('../src/server.ts')
+  assert.equal(localClientUrl('https://languid.ai', '0.0.0.0', 2590, 'nimbus-host.x.ts.net'), 'http://127.0.0.1:2590')
+  assert.equal(localClientUrl('https://languid.ai', '100.101.1.2', 2590, 'nimbus-host.x.ts.net'), 'http://nimbus-host.x.ts.net:2590')
+  assert.equal(localClientUrl('https://languid.ai', '::1', 2590), 'http://[::1]:2590')
+  // Not public: unchanged.
+  assert.equal(localClientUrl('http://nimbus-host.x.ts.net:2590', '100.101.1.2', 2590, 'nimbus-host.x.ts.net'), 'http://nimbus-host.x.ts.net:2590')
+  assert.equal(localClientUrl('http://127.0.0.1:2590', '127.0.0.1', 2590), 'http://127.0.0.1:2590')
+})

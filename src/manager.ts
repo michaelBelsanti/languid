@@ -1,0 +1,312 @@
+// Manager: mints accounts on the hosted PDS and sets up each agent's space.
+//
+// Accounts it creates:
+//   - the installation owner (once; other owners sign in with their own atproto account)
+//   - per agent, the agent account (its own DID; authors its records)
+// and per agent a space, at://<owner DID>/space/ai.languid.space.agent/<agent name>: a memberspace
+// whose authority is the owner's own account, with owner and agent as read/write members. The
+// space is created as the owner: with the installation owner's password, or for an owner who
+// signed in, with the OAuth session they granted (src/oauth.ts). The owner's PDS must run Spaces.
+//
+// Older agents have a space under an account this installation made: one per owner
+// (`State.authorities`, "<owner>-spaces") or, before that, one per agent (`AgentEntry.authority`,
+// skey "self"). `languid admin migrate-authority` moves them (src/migrate.ts).
+
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import { Session, XrpcError, xrpc, type PdsCall } from './atproto/xrpc.ts'
+import { SpaceRepo } from './atproto/space.ts'
+import { NSID, now, type AgentConfig, type Block } from './records.ts'
+import { type Account, type AgentEntry, type State, saveState, updateState } from './state.ts'
+import { BLOCK_READ_HINT, toolDefinitionRecords } from './tools.ts'
+
+export const DEFAULT_MODEL = { provider: 'anthropic', model: 'claude-haiku-5-5' }
+
+function adminPassword(): string {
+  if (process.env.LANGUID_PDS_ADMIN_PASSWORD) return process.env.LANGUID_PDS_ADMIN_PASSWORD
+  const env = new URL('../.dev/pds.env', import.meta.url)
+  const m = fs.existsSync(env) && fs.readFileSync(env, 'utf8').match(/^PDS_ADMIN_PASSWORD=(\S+)$/m)
+  if (!m) throw new Error('Set LANGUID_PDS_ADMIN_PASSWORD (or run ./dev/stack up for a local PDS)')
+  return m[1]
+}
+
+const adminAuth = () => ({ authorization: 'Basic ' + Buffer.from('admin:' + adminPassword()).toString('base64') })
+
+/** The PDS's handle suffix, the first one it offers: ".test" on the dev PDS, ".languid.ai" hosted. */
+export async function handleDomain(pds: string): Promise<string> {
+  const d = await xrpc(pds, 'com.atproto.server.describeServer')
+  const domain = d.availableUserDomains?.[0]
+  if (!domain) throw new Error(`${pds} offers no handle domains (PDS_SERVICE_HANDLE_DOMAINS)`)
+  return domain.startsWith('.') ? domain : `.${domain}`
+}
+
+/** DID registered for a handle on this PDS, or null if the handle is free. */
+export async function resolveHandle(pds: string, handle: string): Promise<string | null> {
+  try {
+    const r = await xrpc(pds, 'com.atproto.identity.resolveHandle', { params: { handle } })
+    return r.did
+  } catch (e) {
+    if (e instanceof XrpcError && e.status === 400) return null
+    throw e
+  }
+}
+
+/** Accounts on the PDS that this installation's state does not reference. */
+export async function findOrphans(state: State): Promise<{ did: string; handle: string }[]> {
+  const known = new Set<string>()
+  for (const a of knownAccounts(state)) known.add(a.did)
+  // Invited owners' accounts are theirs; the service never deletes them.
+  for (const did of Object.keys(state.owners ?? {})) known.add(did)
+  const dids: string[] = []
+  let cursor: string | undefined
+  do {
+    const page = await xrpc(state.pds, 'com.atproto.sync.listRepos', { params: { limit: 1000, cursor } })
+    dids.push(...page.repos.map((r: any) => r.did))
+    cursor = page.cursor
+  } while (cursor)
+  const orphans = dids.filter((d) => !known.has(d))
+  const out: { did: string; handle: string }[] = []
+  for (let i = 0; i < orphans.length; i += 50) {
+    const params = new URLSearchParams()
+    for (const d of orphans.slice(i, i + 50)) params.append('dids', d)
+    const res = await fetch(new URL(`/xrpc/com.atproto.admin.getAccountInfos?${params}`, state.pds), { headers: adminAuth() })
+    if (!res.ok) throw new XrpcError('com.atproto.admin.getAccountInfos', res.status)
+    for (const info of (await res.json()).infos) out.push({ did: info.did, handle: info.handle })
+  }
+  return out.sort((a, b) => a.handle.localeCompare(b.handle))
+}
+
+export async function deleteAccount(pds: string, did: string) {
+  await xrpc(pds, 'com.atproto.admin.deleteAccount', { body: { did }, headers: adminAuth() })
+}
+
+/**
+ * Names that can't be handles. With a handle domain like ".languid.ai", a handle is also a hostname
+ * beside the PDS and the site, so an account must not be able to take one of theirs.
+ */
+const RESERVED = new Set(
+  ('pds www api app admin root languid mail smtp imap ftp ns1 ns2 docs blog status help support about ' +
+    'auth oauth login signup account accounts cdn static assets dev test staging plc relay appview xrpc').split(' '),
+)
+
+export function checkHandle(handle: string) {
+  const label = handle.split('.')[0].toLowerCase()
+  if (RESERVED.has(label)) throw new Error(`"${label}" is a reserved name; choose another`)
+}
+
+/** Change an account's handle on its PDS (and so in its DID document). */
+export async function moveHandle(pds: string, account: Account, handle: string) {
+  checkHandle(handle)
+  const session = await Session.login(pds, account.did, account.password)
+  await session.call('com.atproto.identity.updateHandle', { body: { handle } })
+  account.handle = handle
+}
+
+/** Every account this installation made: the owner, space authorities (per owner, and old per-agent ones) and agents. */
+export function knownAccounts(state: State): Account[] {
+  return [
+    state.owner,
+    ...Object.values(state.authorities ?? {}),
+    ...Object.values(state.agents).flatMap((a) => [a.agent, a.authority]),
+  ].filter((a): a is Account => !!a)
+}
+
+/**
+ * Move every account this installation made (owner, space authorities, agents) to a handle
+ * domain: "scout.pds.languid.ai" becomes "scout.languid.ai". DIDs don't change. With `apply` false,
+ * only reports what would move. State is saved after each account, so a failure can be resumed.
+ */
+export async function rehandle(state: State, domain: string, apply: boolean) {
+  const accounts = knownAccounts(state)
+  const moves: { did: string; from: string; to: string }[] = []
+  for (const account of accounts) {
+    const to = `${account.handle.split('.')[0]}${domain}`
+    if (account.handle === to) continue
+    moves.push({ did: account.did, from: account.handle, to })
+    if (!apply) continue
+    await moveHandle(state.pds, account, to)
+    saveState(state)
+  }
+  return moves
+}
+
+export async function createAccount(pds: string, handle: string, password = crypto.randomBytes(24).toString('base64url')): Promise<Account> {
+  checkHandle(handle)
+  const { code } = await xrpc(pds, 'com.atproto.server.createInviteCode', { body: { useCount: 1 }, headers: adminAuth() })
+  const res = await xrpc(pds, 'com.atproto.server.createAccount', {
+    body: { handle, email: `${handle}@languid.invalid`, password, inviteCode: code },
+  })
+  return { handle, did: res.did, password }
+}
+
+export async function ensureOwner(state: State, handle: string): Promise<Account> {
+  if (state.owner) {
+    if (state.owner.handle !== handle) throw new Error(`Owner already set to ${state.owner.handle}`)
+    return state.owner
+  }
+  state.owner = await createAccount(state.pds, handle)
+  saveState(state)
+  return state.owner
+}
+
+const DEFAULT_SYSTEM_PROMPT = `You are an agent with your own atproto identity. Your state (blocks, messages, tool calls and results) is stored as records in your private space, so it persists across sessions and hosts.
+
+Your blocks appear below in <blocks>. They are recompiled every turn, so they always show the current value, including edits you made earlier in this conversation. Keep them current: record what you learn about your owner, yourself, and ongoing work using the block tools. ${BLOCK_READ_HINT}
+
+You can act on your owner's machines (listed in <machines>) with the machine tools. Prefer reading and listing before changing anything, keep shell commands non-interactive, and say what you are about to do before doing anything destructive.`
+
+function initialBlocks(name: string, agentDid: string, ownerDid: string): Block[] {
+  const t = now()
+  return [
+    {
+      label: 'persona',
+      description: 'Who you are: your name, character, and how you work.',
+      value: `I am ${name}, an agent hosted by languid. I am curious, direct, and careful with my owner's machines.`,
+      limit: 5000,
+      readOnly: false,
+      inContext: true,
+      subject: agentDid,
+      updatedAt: t,
+    },
+    {
+      label: 'owner',
+      description: 'What you know about your owner: preferences, projects, context.',
+      value: '',
+      limit: 5000,
+      readOnly: false,
+      inContext: true,
+      subject: ownerDid,
+      updatedAt: t,
+    },
+    {
+      label: 'notes',
+      description: 'Scratch notes: longer-lived facts that do not need to be in every turn.',
+      value: '',
+      limit: 20000,
+      readOnly: false,
+      inContext: false,
+      updatedAt: t,
+    },
+  ]
+}
+
+export function checkAgentName(name: string) {
+  if (!/^[a-z][a-z0-9-]{0,30}$/.test(name)) throw new Error('Agent name: lowercase letters, digits, dashes')
+}
+
+/** An agent's space: anchored on its owner's DID, keyed by the agent's name. */
+export const agentSpaceRef = (authorityDid: string, name: string) => `at://${authorityDid}/space/${NSID.spaceAgent}/${name}`
+
+/** The authority DID a space ref is anchored on. */
+export const spaceAuthorityDid = (space: string) => space.split('/')[2]
+
+/** An account acting as the authority of its own spaces. */
+export interface Authority {
+  did: string
+  call: PdsCall
+}
+
+/** The installation owner as the authority of their agents' spaces, signed in with the password this installation holds. */
+export async function installationAuthority(state: State): Promise<Authority> {
+  const owner = state.owner
+  if (!owner) throw new Error('no owner account yet; create one first with: languid init')
+  const session = await Session.login(state.pds, owner.did, owner.password)
+  return { did: owner.did, call: (nsid, opts) => session.call(nsid, opts) }
+}
+
+/**
+ * Create (or reopen) the agent space `name` under `authority`, with `members` as read/write members.
+ * Reopening an existing space keeps its records; that is what lets a failed migration be re-run.
+ */
+export async function openAgentSpace(authority: Authority, name: string, members: string[]): Promise<string> {
+  const space = agentSpaceRef(authority.did, name)
+  try {
+    await authority.call('com.atproto.space.getSpace', { params: { space } })
+  } catch (e) {
+    if (!(e instanceof XrpcError && e.error === 'SpaceNotFound')) throw e
+    const created = await authority.call('com.atproto.space.createSpace', {
+      body: { spaceType: NSID.spaceAgent, skey: name, policy: { $type: 'com.atproto.memberspace.policy' } },
+    })
+    if (created.space !== space) throw new Error(`createSpace returned ${created.space}, expected ${space}`)
+  }
+  await authority.call('com.atproto.memberspace.putMembers', {
+    body: { space, members: members.map((did) => ({ did, read: true, write: true })) },
+  })
+  return space
+}
+
+/**
+ * Create an agent: its account on this PDS, and its space under its owner's DID. Without `owner`
+ * the agent belongs to the installation owner. For any other owner, pass who they are and a way
+ * to act as them on their PDS (their OAuth session).
+ */
+export async function createAgent(
+  state: State,
+  name: string,
+  opts: { model?: { provider: string; model: string }; owner?: { did: string; handle: string; call: PdsCall } } = {},
+): Promise<AgentEntry> {
+  if (state.agents[name]) throw new Error(`Agent "${name}" already exists`)
+  checkAgentName(name)
+  const local = !opts.owner || opts.owner.did === state.owner?.did
+  const authority: Authority = local ? await installationAuthority(state) : { did: opts.owner!.did, call: opts.owner!.call }
+  const owner = { did: authority.did, handle: local ? state.owner!.handle : opts.owner!.handle }
+
+  // Check the handle before creating anything, so a clash can't leave half an agent behind.
+  const domain = await handleDomain(state.pds)
+  const handle = `${name}${domain}`
+  if (await resolveHandle(state.pds, handle)) {
+    throw new Error(
+      `can't create agent "${name}": the handle ${handle} is already registered on ${state.pds}, but not by this installation.\n` +
+        `  Use a different agent name, or see leftover accounts with: languid admin prune`,
+    )
+  }
+  // The owner's PDS creates the space; find out that it can before making an account that would be left over.
+  try {
+    await authority.call('com.atproto.space.getSpace', { params: { space: agentSpaceRef(authority.did, name) } })
+    throw new Error(`${owner.handle} already has a space for an agent named "${name}"; use a different name`)
+  } catch (e) {
+    if (!(e instanceof XrpcError)) throw e
+    if (e.error !== 'SpaceNotFound') throw new Error(`can't create a space as ${owner.handle}: ${e.message}. Their PDS has to support atproto Spaces.`)
+  }
+  const agent = await createAccount(state.pds, handle)
+  const space = await openAgentSpace(authority, name, [owner.did, agent.did])
+
+  const entry: AgentEntry = { name, agent, owner: owner.did, space }
+  updateState(state, (s) => {
+    s.agents[name] = entry
+  })
+
+  // Public records: the owner link, provable from both sides.
+  const agentSession = await Session.login(state.pds, agent.handle, agent.password)
+  const t = now()
+  const putPublic = (s: Session, collection: string, rkey: string, record: object) =>
+    s.call('com.atproto.repo.putRecord', {
+      body: { repo: s.did, collection, rkey, record: { $type: collection, ...record } },
+    })
+  await putPublic(agentSession, NSID.agentProfile, 'self', { name, createdAt: t })
+  await putPublic(agentSession, NSID.agentOwner, 'self', { owner: owner.did, space, createdAt: t })
+  // The owner's half of the link goes in the owner's public repo. Only the installation owner's:
+  // a signed-in owner grants nothing on their repo.
+  if (local) {
+    const ownerSession = await Session.login(state.pds, state.owner!.did, state.owner!.password)
+    await putPublic(ownerSession, NSID.agentLink, agent.did, { agent: agent.did, createdAt: t })
+  }
+
+  // Private state in the agent space, authored by the agent.
+  const repo = new SpaceRepo(agentSession, space)
+  const model = opts.model ?? DEFAULT_MODEL
+  const config: AgentConfig = {
+    ...model,
+    systemPrompt: DEFAULT_SYSTEM_PROMPT,
+    createdAt: t,
+    updatedAt: t,
+  }
+  await repo.put(NSID.agentConfig, 'self', { ...config })
+  for (const b of initialBlocks(name, agent.did, owner.did)) await repo.put(NSID.block, b.label, { ...b })
+  for (const d of toolDefinitionRecords()) await repo.put(NSID.toolDefinition, d.name, { ...d })
+  return entry
+}
+
+export async function agentSession(state: State, entry: AgentEntry) {
+  return Session.login(state.pds, entry.agent.handle, entry.agent.password)
+}

@@ -1,0 +1,217 @@
+// RunnerHub: the service side of outbound runners (see src/runner.ts).
+//
+// Each registered machine has a queue. A tool call for a machine is queued as a
+// job; the machine's runner picks it up with a long poll and posts the result.
+// A runner is online while it has a poll waiting or polled recently.
+//
+// Jobs run at most once: a job the runner lost (it restarted, or a poll response
+// never arrived) fails instead of being handed out again, since a shell command
+// may already have run.
+
+import crypto from 'node:crypto'
+import { execute, type Job, type PollResponse, type RunRequest, type RunResponse } from './runner.ts'
+import type { RunnerEntry } from './state.ts'
+
+/** How the agent store reaches machines. */
+export interface RunnerPool {
+  /** The machine has a registered runner. */
+  has(name: string): boolean
+  online(name: string): boolean
+  dispatch(name: string, req: RunRequest): Promise<RunResponse>
+}
+
+/** No runners: machine tools need the languid service. */
+export const noRunners: RunnerPool = {
+  has: () => false,
+  online: () => false,
+  dispatch: async (name) => ({ output: `machine ${name} is reachable only through the languid service`, isError: true }),
+}
+
+/** One machine whose tools run in this process (tests, scripts, a harness without a service). */
+export function inProcessRunner(name: string): RunnerPool {
+  return {
+    has: (n) => n === name,
+    online: (n) => n === name,
+    dispatch: async (n, req) => (n === name ? execute(req) : noRunners.dispatch(n, req)),
+  }
+}
+
+export const hashToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex')
+
+const POLL_WAIT_MS = 25_000
+/** A runner that hasn't polled for this long (and has no poll waiting) is offline. */
+const ONLINE_GRACE_MS = 45_000
+/** Queued jobs an online runner hasn't picked up in this long fail. */
+const PICKUP_MS = 30_000
+/** Upper bound on one job: the shell tool's own limit is 600s. */
+const JOB_MS = 660_000
+
+interface Pending {
+  job: Job
+  queuedAt: number
+  deliveredAt?: number
+  session?: string
+  resolve: (r: RunResponse) => void
+}
+
+interface Conn {
+  session?: string
+  lastSeen: number
+  waiter?: (r: PollResponse) => void
+  queue: Pending[]
+  inflight: Map<string, Pending>
+  cancel: string[]
+}
+
+export class RunnerHub implements RunnerPool {
+  private conns = new Map<string, Conn>()
+  private sweeper: NodeJS.Timeout
+  private runners: () => Record<string, RunnerEntry>
+
+  /** `runners` returns the registered runners (state.json), read fresh on each call. */
+  constructor(runners: () => Record<string, RunnerEntry>) {
+    this.runners = runners
+    this.sweeper = setInterval(() => this.sweep(), 5_000)
+    this.sweeper.unref()
+  }
+
+  close() {
+    clearInterval(this.sweeper)
+    for (const c of this.conns.values()) c.waiter?.({ jobs: [], cancel: [] })
+  }
+
+  private conn(name: string) {
+    let c = this.conns.get(name)
+    if (!c) this.conns.set(name, (c = { lastSeen: 0, queue: [], inflight: new Map(), cancel: [] }))
+    return c
+  }
+
+  /** The machine a runner token belongs to. */
+  authenticate(token: string): string | undefined {
+    const want = Buffer.from(hashToken(token))
+    for (const r of Object.values(this.runners())) {
+      if (!r.tokenHash) continue
+      const have = Buffer.from(r.tokenHash)
+      if (have.length === want.length && crypto.timingSafeEqual(have, want)) return r.name
+    }
+    return undefined
+  }
+
+  has(name: string) {
+    return !!this.runners()[name]?.tokenHash
+  }
+
+  online(name: string) {
+    const c = this.conns.get(name)
+    return !!c && (!!c.waiter || Date.now() - c.lastSeen < ONLINE_GRACE_MS)
+  }
+
+  lastSeen(name: string): string | undefined {
+    const t = this.conns.get(name)?.lastSeen
+    return t ? new Date(t).toISOString() : undefined
+  }
+
+  dispatch(name: string, req: RunRequest): Promise<RunResponse> {
+    if (!this.has(name)) return Promise.resolve({ output: `machine ${name} has no registered runner`, isError: true })
+    if (!this.online(name)) {
+      const seen = this.lastSeen(name)
+      return Promise.resolve({ output: `machine ${name} is offline${seen ? ` (last seen ${seen})` : ''}`, isError: true })
+    }
+    const c = this.conn(name)
+    return new Promise((resolve) => {
+      c.queue.push({ job: { id: crypto.randomUUID(), ...req }, queuedAt: Date.now(), resolve })
+      this.flush(c)
+    })
+  }
+
+  /** A runner's long poll: resolves with jobs as soon as there are any, or empty after a while. */
+  poll(name: string, session: string, running: string[], closed: AbortSignal): Promise<PollResponse> {
+    const c = this.conn(name)
+    c.lastSeen = Date.now()
+    if (c.session && c.session !== session) {
+      for (const p of c.inflight.values()) this.finish(c, p, `machine ${name}'s runner restarted while running this call; it may or may not have run`)
+    }
+    const fresh = c.session !== session
+    c.session = session
+    // Delivered jobs this runner doesn't know about were lost on the way (a dropped poll response).
+    const known = new Set(running)
+    for (const p of c.inflight.values()) {
+      if (p.session === session && !known.has(p.job.id)) this.finish(c, p, `machine ${name}'s runner never received this call`)
+    }
+    c.waiter?.({ jobs: [], cancel: [] }) // a newer poll replaces an older one
+    // A new runner process gets an immediate answer, so it knows it's connected.
+    if (fresh && !c.queue.length) return Promise.resolve({ jobs: [], cancel: c.cancel.splice(0) })
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => done({ jobs: [], cancel: [] }), POLL_WAIT_MS)
+      const done = (r: PollResponse) => {
+        clearTimeout(timer)
+        if (c.waiter === done) c.waiter = undefined
+        c.lastSeen = Date.now()
+        resolve(r)
+      }
+      // The runner hung up: don't hand this poll any jobs.
+      closed.addEventListener('abort', () => done({ jobs: [], cancel: [] }), { once: true })
+      c.waiter = done
+      this.flush(c)
+    })
+  }
+
+  /** A runner's result for a job it was given. False if the job is unknown (already failed or finished). */
+  result(name: string, id: string, r: RunResponse): boolean {
+    const c = this.conns.get(name)
+    const p = c?.inflight.get(id)
+    if (!c || !p) return false
+    c.lastSeen = Date.now()
+    c.inflight.delete(id)
+    const res: RunResponse = { output: String(r.output ?? ''), isError: !!r.isError }
+    if (Array.isArray(r.content)) res.content = r.content
+    if (r.details !== undefined) res.details = r.details
+    p.resolve(res)
+    return true
+  }
+
+  /** Forget a machine: fail its pending jobs. */
+  forget(name: string) {
+    const c = this.conns.get(name)
+    if (!c) return
+    for (const p of [...c.queue, ...c.inflight.values()]) p.resolve({ output: `machine ${name} was removed`, isError: true })
+    c.waiter?.({ jobs: [], cancel: [] })
+    this.conns.delete(name)
+  }
+
+  private flush(c: Conn) {
+    if (!c.waiter || (!c.queue.length && !c.cancel.length)) return
+    const jobs = c.queue.splice(0)
+    const t = Date.now()
+    for (const p of jobs) {
+      p.deliveredAt = t
+      p.session = c.session
+      c.inflight.set(p.job.id, p)
+    }
+    c.waiter({ jobs: jobs.map((p) => p.job), cancel: c.cancel.splice(0) })
+  }
+
+  private finish(c: Conn, p: Pending, error: string, cancel = false) {
+    c.inflight.delete(p.job.id)
+    c.queue = c.queue.filter((q) => q !== p)
+    if (cancel) {
+      c.cancel.push(p.job.id)
+      this.flush(c)
+    }
+    p.resolve({ output: error, isError: true })
+  }
+
+  private sweep() {
+    const t = Date.now()
+    for (const [name, c] of this.conns) {
+      const gone = !this.online(name)
+      for (const p of c.queue) {
+        if (gone || t - p.queuedAt > PICKUP_MS) this.finish(c, p, `machine ${name} did not pick up this call (offline?)`)
+      }
+      for (const p of c.inflight.values()) {
+        if (gone) this.finish(c, p, `machine ${name} went offline while running this call`)
+        else if (t - p.deliveredAt! > JOB_MS) this.finish(c, p, `machine ${name} did not finish this call in ${JOB_MS / 1000}s; cancelled`, true)
+      }
+    }
+  }
+}

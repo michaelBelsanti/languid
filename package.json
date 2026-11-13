@@ -1,0 +1,41 @@
+{
+  "name": "languid",
+  "version": "1.0.0",
+  "description": "Agent hosting on the AT Protocol",
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p .",
+    "languid": "node src/cli.ts",
+    "init": "node src/cli.ts init",
+    "agent": "node src/cli.ts agent",
+    "runner": "node src/cli.ts runner",
+    "records": "node src/cli.ts records",
+    "blocks": "node src/cli.ts blocks",
+    "pi": "packages/pi-languid/node_modules/.bin/pi -e ./packages/pi-languid --languid"
+  },
+  "keywords": [],
+  "author": "Cameron Pfiffer",
+  "homepage": "https://languid.ai",
+  "repository": { "type": "git", "url": "https://tangled.org/cameron.stream/languid" },
+  "license": "AGPL-3.0-only",
+  "packageManager": "pnpm@10.20.0",
+  "dependencies": {
+    "@atproto/oauth-client-node": "^0.5.16",
+    "@earendil-works/pi-agent-core": "1.5.2",
+    "@earendil-works/pi-ai": "1.5.2",
+    "@earendil-works/pi-codemode": "1.5.2",
+    "@earendil-works/pi-coding-agent": "1.5.2",
+    "@earendil-works/pi-schema": "1.5.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "^7.0.2"
+  },
+  "type": "module",
+  "bin": {
+    "languid": "src/cli.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

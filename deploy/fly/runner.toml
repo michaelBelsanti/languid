@@ -1,0 +1,24 @@
+# A machine that runs tools for the languid service. It joins the tailnet and dials out to the
+# service there; nothing dials in.
+# fly deploy . -a <app> --config deploy/fly/runner.toml
+# The volume keeps its runner registration and tailnet node across restarts, so it joins once.
+app = "nimbus-runner"
+primary_region = "sjc"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  LANGUID_ROLE = "runner"
+  LANGUID_HOME = "/data/nimbus"
+  TS_STATE_DIR = "/data/tailscale"
+  TS_TAGS = "tag:nimbus"
+  TS_EPHEMERAL = "false"
+
+[mounts]
+  source = "runner_data"
+  destination = "/data"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

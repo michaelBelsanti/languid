@@ -1,0 +1,380 @@
+// Background jobs on a runner: shell commands that outlive the tool call that started them.
+//
+// Every bash call starts as a job. If it finishes within YIELD_MS the call returns its output
+// as usual; otherwise the call returns a job id and the command keeps running, detached from
+// the runner. Each job lives in its own directory under <languid home>/jobs/<id>:
+//
+//   meta.json   what was run, where, when, its process group, and what became of it
+//   output.log  stdout and stderr, appended by the shell itself
+//   exit        the exit code, written by the wrapper shell when the command ends
+//
+// The shell writes the log and the exit code, not the runner, so a job survives the runner
+// restarting (or being upgraded) and its result is still there when the runner comes back.
+
+import { spawn } from 'node:child_process'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { home } from './state.ts'
+
+/** How long a bash call waits before leaving its command running as a background job. */
+export const YIELD_MS = 10_000
+/** Most jobs that may run at once on one machine. */
+export const MAX_RUNNING = 32
+/** How long a finished job's directory (and log) is kept. */
+export const KEEP_MS = 7 * 86_400_000
+/** Lines and bytes of output kept in a completion report. */
+const TAIL_LINES = 50
+const TAIL_BYTES = 8_000
+
+export type JobStatus = 'running' | 'exited' | 'killed' | 'timeout' | 'lost'
+
+export interface JobMeta {
+  id: string
+  command: string
+  cwd: string
+  /** Process group of the wrapper shell (it is the group leader). */
+  pgid: number
+  /** Linux boot id when it started: after a reboot the pgid may belong to something else. */
+  bootId?: string
+  startedAt: string
+  /** Kill the job at this time (ms since epoch), when the call gave a timeout. */
+  deadline?: number
+  /** Opaque context from the service (which agent and call started it), echoed in reports. */
+  origin?: Record<string, string>
+  /** Set once the command left the foreground, i.e. the bash call returned a job id. */
+  background?: boolean
+  status: JobStatus
+  exitCode?: number
+  finishedAt?: string
+  /** The service has this job's final state; nothing more to report. */
+  reported?: boolean
+}
+
+/** A finished background job, as reported to the service. */
+export interface JobReport {
+  id: string
+  status: JobStatus
+  exitCode?: number
+  startedAt: string
+  finishedAt: string
+  /** The last lines of output. */
+  tail: string
+  logPath: string
+  origin?: Record<string, string>
+}
+
+const readBootId = () => {
+  try {
+    return fs.readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim()
+  } catch {
+    return undefined
+  }
+}
+
+const alive = (pgid: number) => {
+  try {
+    process.kill(-pgid, 0)
+    return true
+  } catch (e: any) {
+    return e.code === 'EPERM'
+  }
+}
+
+// The wrapper runs the command in its own bash, appends all output to the log and records the
+// exit code atomically. Arguments travel in the environment, so the command needs no quoting.
+const WRAPPER =
+  'bash -c "$LANGUID_JOB_COMMAND" </dev/null >>"$LANGUID_JOB_LOG" 2>&1; code=$?; ' +
+  'printf %s "$code" >"$LANGUID_JOB_EXIT.tmp" && mv "$LANGUID_JOB_EXIT.tmp" "$LANGUID_JOB_EXIT"'
+
+export class JobManager {
+  readonly dir: string
+  /** How long a bash call waits before yielding (tests shorten it). */
+  readonly yieldMs: number
+  private bootId = readBootId()
+
+  constructor(dir = path.join(home(), 'jobs'), opts: { yieldMs?: number } = {}) {
+    this.dir = dir
+    this.yieldMs = opts.yieldMs ?? (Number(process.env.LANGUID_JOB_YIELD_MS) || YIELD_MS)
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
+  }
+
+  logPath = (id: string) => path.join(this.dir, id, 'output.log')
+  private metaPath = (id: string) => path.join(this.dir, id, 'meta.json')
+  private exitPath = (id: string) => path.join(this.dir, id, 'exit')
+
+  get(id: string): JobMeta | undefined {
+    if (!/^job_[0-9a-f]+$/.test(id)) return undefined
+    try {
+      return JSON.parse(fs.readFileSync(this.metaPath(id), 'utf8'))
+    } catch {
+      return undefined
+    }
+  }
+
+  private save(meta: JobMeta) {
+    const p = this.metaPath(meta.id)
+    fs.writeFileSync(p + '.tmp', JSON.stringify(meta, null, 2), { mode: 0o600 })
+    fs.renameSync(p + '.tmp', p)
+  }
+
+  update(id: string, patch: Partial<JobMeta>) {
+    const meta = this.get(id)
+    if (!meta) return undefined
+    Object.assign(meta, patch)
+    this.save(meta)
+    return meta
+  }
+
+  list(): JobMeta[] {
+    let ids: string[] = []
+    try {
+      ids = fs.readdirSync(this.dir)
+    } catch {}
+    return ids.map((id) => this.get(id)).filter((m): m is JobMeta => !!m)
+  }
+
+  running() {
+    return this.list().filter((m) => m.status === 'running')
+  }
+
+  /** Start a command as a job. Throws when too many are already running. */
+  start(command: string, cwd: string, opts: { env?: NodeJS.ProcessEnv; timeoutS?: number; origin?: Record<string, string> } = {}): JobMeta {
+    this.refresh()
+    if (this.running().length >= MAX_RUNNING) {
+      throw new Error(`too many jobs running on this machine (${MAX_RUNNING}); wait for some to finish or stop them with job_stop`)
+    }
+    const id = `job_${crypto.randomBytes(5).toString('hex')}`
+    fs.mkdirSync(path.join(this.dir, id), { mode: 0o700 })
+    fs.writeFileSync(this.logPath(id), '', { mode: 0o600 })
+    const child = spawn('bash', ['-c', WRAPPER], {
+      cwd,
+      env: {
+        ...(opts.env ?? process.env),
+        LANGUID_JOB_COMMAND: command,
+        LANGUID_JOB_LOG: this.logPath(id),
+        LANGUID_JOB_EXIT: this.exitPath(id),
+        LANGUID_JOB_ID: id,
+      },
+      detached: true,
+      stdio: 'ignore',
+    })
+    child.unref()
+    if (!child.pid) throw new Error('could not start bash')
+    const startedAt = new Date()
+    const meta: JobMeta = {
+      id,
+      command,
+      cwd,
+      pgid: child.pid,
+      bootId: this.bootId,
+      startedAt: startedAt.toISOString(),
+      deadline: opts.timeoutS && opts.timeoutS > 0 ? startedAt.getTime() + opts.timeoutS * 1000 : undefined,
+      origin: opts.origin,
+      status: 'running',
+    }
+    this.save(meta)
+    return meta
+  }
+
+  /** Bring a running job's recorded state up to date: exited, timed out, or lost. Returns the new state. */
+  check(id: string): JobMeta | undefined {
+    const meta = this.get(id)
+    if (!meta || meta.status !== 'running') return meta
+    const code = this.readExit(id)
+    if (code !== undefined) return this.update(id, { status: 'exited', exitCode: code, finishedAt: new Date().toISOString() })
+    const rebooted = meta.bootId && this.bootId && meta.bootId !== this.bootId
+    if (rebooted || !alive(meta.pgid)) {
+      // The group may have just finished: the exit file is written before the shell exits.
+      const late = rebooted ? undefined : this.readExit(id)
+      if (late !== undefined) return this.update(id, { status: 'exited', exitCode: late, finishedAt: new Date().toISOString() })
+      return this.update(id, { status: 'lost', finishedAt: new Date().toISOString() })
+    }
+    if (meta.deadline && Date.now() > meta.deadline) return this.kill(id, 'timeout')
+    return meta
+  }
+
+  /** Check every running job. */
+  refresh() {
+    for (const m of this.list()) if (m.status === 'running') this.check(m.id)
+  }
+
+  /** Kill a job's whole process group. */
+  kill(id: string, status: 'killed' | 'timeout' = 'killed'): JobMeta | undefined {
+    const meta = this.get(id)
+    if (!meta) return undefined
+    if (meta.status !== 'running') return meta
+    // Record the outcome first: once the group is gone, a missing exit file would read as "lost".
+    const updated = this.update(id, { status, finishedAt: new Date().toISOString() })
+    try {
+      process.kill(-meta.pgid, 'SIGTERM')
+    } catch {}
+    const pgid = meta.pgid
+    setTimeout(() => {
+      try {
+        if (alive(pgid)) process.kill(-pgid, 'SIGKILL')
+      } catch {}
+    }, 5_000).unref()
+    return updated
+  }
+
+  private readExit(id: string): number | undefined {
+    try {
+      const n = Number.parseInt(fs.readFileSync(this.exitPath(id), 'utf8'), 10)
+      return Number.isNaN(n) ? undefined : n
+    } catch {
+      return undefined
+    }
+  }
+
+  /** Read new output from `offset` on. */
+  readFrom(id: string, offset: number): { data: Buffer; offset: number } {
+    let fd: number | undefined
+    try {
+      fd = fs.openSync(this.logPath(id), 'r')
+      const size = fs.fstatSync(fd).size
+      if (size <= offset) return { data: Buffer.alloc(0), offset }
+      const data = Buffer.alloc(size - offset)
+      fs.readSync(fd, data, 0, data.length, offset)
+      return { data, offset: size }
+    } catch {
+      return { data: Buffer.alloc(0), offset }
+    } finally {
+      if (fd !== undefined) fs.closeSync(fd)
+    }
+  }
+
+  /** The end of a job's output: the last TAIL_LINES lines, at most TAIL_BYTES. */
+  tail(id: string): string {
+    let fd: number | undefined
+    try {
+      fd = fs.openSync(this.logPath(id), 'r')
+      const size = fs.fstatSync(fd).size
+      const len = Math.min(size, TAIL_BYTES)
+      const buf = Buffer.alloc(len)
+      fs.readSync(fd, buf, 0, len, size - len)
+      let text = buf.toString('utf8')
+      if (len < size) text = text.slice(text.indexOf('\n') + 1)
+      const lines = text.split('\n')
+      if (lines.at(-1) === '') lines.pop()
+      const kept = lines.slice(-TAIL_LINES).join('\n')
+      return len < size || lines.length > TAIL_LINES ? `[last ${Math.min(lines.length, TAIL_LINES)} lines]\n${kept}` : kept
+    } catch {
+      return ''
+    } finally {
+      if (fd !== undefined) fs.closeSync(fd)
+    }
+  }
+
+  report(meta: JobMeta): JobReport {
+    return {
+      id: meta.id,
+      status: meta.status,
+      exitCode: meta.exitCode,
+      startedAt: meta.startedAt,
+      finishedAt: meta.finishedAt ?? new Date().toISOString(),
+      tail: this.tail(meta.id),
+      logPath: this.logPath(meta.id),
+      origin: meta.origin,
+    }
+  }
+
+  /** Delete jobs that ended (and were reported) more than `maxAgeMs` ago, logs included. */
+  prune(maxAgeMs = KEEP_MS) {
+    const cutoff = Date.now() - maxAgeMs
+    for (const m of this.list()) {
+      if (m.status === 'running' || !m.reported || Date.parse(m.finishedAt ?? m.startedAt) > cutoff) continue
+      fs.rmSync(path.join(this.dir, m.id), { recursive: true, force: true })
+    }
+  }
+
+  /** Background jobs that finished and haven't been reported to the service yet. */
+  unreported(): JobMeta[] {
+    this.refresh()
+    return this.list().filter((m) => m.background && m.status !== 'running' && !m.reported)
+  }
+}
+
+/** Thrown by the bash operations when a command outlives YIELD_MS; the job keeps running. */
+export class JobYielded extends Error {
+  job: JobMeta
+  output: string
+  constructor(job: JobMeta, output: string) {
+    super(`job ${job.id} is still running`)
+    this.job = job
+    this.output = output
+  }
+}
+
+/**
+ * pi's bash tool calls `exec` and waits for an exit code. This one runs the command as a job,
+ * streams its log to pi while it runs, and if it's still running after `yieldMs`, throws
+ * JobYielded so the tool call can return the job id instead of waiting.
+ */
+export function jobBashOperations(jobs: JobManager, opts: { origin?: Record<string, string> } = {}) {
+  const yieldMs = jobs.yieldMs
+  return {
+    exec(command: string, cwd: string, o: { onData: (d: Buffer) => void; signal?: AbortSignal; timeout?: number; env?: NodeJS.ProcessEnv }) {
+      return new Promise<{ exitCode: number | null }>((resolve, reject) => {
+        let job: JobMeta
+        try {
+          job = jobs.start(command, cwd, { env: o.env, timeoutS: o.timeout, origin: opts.origin })
+        } catch (e) {
+          return reject(e)
+        }
+        let offset = 0
+        let seen = ''
+        const drain = () => {
+          const r = jobs.readFrom(job.id, offset)
+          offset = r.offset
+          if (r.data.length) {
+            seen = (seen + r.data.toString('utf8')).slice(-64_000)
+            o.onData(r.data)
+          }
+        }
+        const done = () => {
+          clearInterval(timer)
+          o.signal?.removeEventListener('abort', onAbort)
+        }
+        const onAbort = () => {
+          done()
+          jobs.kill(job.id)
+          drain()
+          jobs.update(job.id, { reported: true })
+          reject(new Error('aborted'))
+        }
+        const started = Date.now()
+        const timer = setInterval(() => {
+          drain()
+          const m = jobs.check(job.id)
+          if (!m) return
+          if (m.status === 'exited') {
+            done()
+            drain()
+            jobs.update(job.id, { reported: true })
+            return resolve({ exitCode: m.exitCode ?? null })
+          }
+          if (m.status === 'timeout') {
+            done()
+            drain()
+            jobs.update(job.id, { reported: true })
+            return reject(new Error(`timeout:${o.timeout}`))
+          }
+          if (m.status !== 'running') {
+            done()
+            drain()
+            jobs.update(job.id, { reported: true })
+            return resolve({ exitCode: null })
+          }
+          if (Date.now() - started >= yieldMs) {
+            done()
+            const yielded = jobs.update(job.id, { background: true }) ?? m
+            reject(new JobYielded(yielded, seen))
+          }
+        }, 100)
+        if (o.signal?.aborted) onAbort()
+        else o.signal?.addEventListener('abort', onAbort, { once: true })
+      })
+    },
+  }
+}

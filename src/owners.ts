@@ -1,0 +1,99 @@
+// Owners the service lets in, and what their model calls may cost.
+//
+// The installation owner invites people (`languid admin invite-owner`). An invite is a one-time
+// link to /signup, where the invitee picks a handle and a password: the service makes them an
+// account on its own PDS and adds them to `state.owners`, which is the sign-in allow list.
+//
+// An invite can carry a budget in US dollars. Every model call an owner's agents make (pi's turns,
+// service-side runs, compaction summaries) goes through `meteredModels`, which refuses calls once
+// the owner has spent their budget and adds each call's cost afterwards. The cost is pi-ai's: the
+// provider's billed cost where it reports one (OpenRouter does), otherwise the catalog price.
+
+import crypto from 'node:crypto'
+import type { Models } from '@earendil-works/pi-ai'
+import { hashToken } from './hub.ts'
+import type { OwnerEntry, State } from './state.ts'
+
+export type ModelRef = { provider: string; model: string }
+export type OwnerInvite = { expiresAt: string; budgetUsd?: number; model?: ModelRef }
+
+/** Handle labels people can pick at sign-up: 3 to 20 of a-z, 0-9 and inner hyphens. */
+export const HANDLE_LABEL = /^[a-z0-9](?:[a-z0-9-]{1,18})[a-z0-9]$/
+export const MIN_PASSWORD = 10
+
+/** A new invite. Only its hash is kept, so state.json alone can't be used to sign up. */
+export function newOwnerInvite(state: State, opts: { ttlDays?: number; budgetUsd?: number; model?: ModelRef } = {}) {
+  const code = crypto.randomBytes(18).toString('base64url')
+  const days = opts.ttlDays ?? 7
+  const expiresAt = new Date(Date.now() + days * 86_400_000).toISOString()
+  const live = Object.fromEntries(Object.entries(state.ownerInvites ?? {}).filter(([, v]) => Date.parse(v.expiresAt) > Date.now()))
+  const invite: OwnerInvite = { expiresAt, ...(opts.budgetUsd !== undefined ? { budgetUsd: opts.budgetUsd } : {}), ...(opts.model ? { model: opts.model } : {}) }
+  state.ownerInvites = { ...live, [hashToken(code)]: invite }
+  return { code, invite }
+}
+
+/** The unexpired invite a code stands for, and its key in state. */
+export function findOwnerInvite(state: State, code: unknown): { key: string; invite: OwnerInvite } | undefined {
+  if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{24}$/.test(code)) return undefined
+  const key = hashToken(code)
+  const invite = state.ownerInvites?.[key]
+  if (!invite || Date.parse(invite.expiresAt) <= Date.now()) return undefined
+  return { key, invite }
+}
+
+/** What an owner may still spend, in US dollars, or undefined when they have no budget. */
+export function budgetLeft(state: State, did: string): number | undefined {
+  const o = state.owners?.[did]
+  if (o?.budgetUsd === undefined) return undefined
+  return o.budgetUsd - (o.spentUsd ?? 0)
+}
+
+export class BudgetError extends Error {}
+
+/** Why `did` may not call `model` now, or undefined if they may. */
+export function budgetRefusal(state: State, did: string, model: { cost?: { input: number; output: number } }): string | undefined {
+  const left = budgetLeft(state, did)
+  if (left === undefined) return undefined
+  const spent = state.owners![did].spentUsd ?? 0
+  if (left <= 0) return `you've used your $${state.owners![did].budgetUsd} of model calls on this service ($${spent.toFixed(2)} spent); ask whoever runs it for more`
+  // A model with no price (a subscription login, say) can't be metered.
+  if (!model.cost || (model.cost.input === 0 && model.cost.output === 0)) return 'that model has no price this service can meter, so it is not available to accounts with a budget'
+  return undefined
+}
+
+/**
+ * The service's models, metered for one owner: calls are refused once their budget is spent, and
+ * each call's cost is added to what they've spent when it ends (also when it fails or is stopped).
+ */
+export function meteredModels(models: Models, did: string, readState: () => State, saveState: (s: State) => void, log: (msg: string) => void = () => {}): Models {
+  const streamSimple: Models['streamSimple'] = (model, context, options) => {
+    const refusal = budgetRefusal(readState(), did, model as any)
+    if (refusal) throw new BudgetError(refusal)
+    const stream = models.streamSimple(model, context, options)
+    stream
+      .result()
+      .then((message) => {
+        const cost = message?.usage?.cost?.total
+        if (typeof cost !== 'number' || !(cost > 0)) return
+        const state = readState()
+        const o = state.owners?.[did]
+        if (!o) return
+        o.spentUsd = (o.spentUsd ?? 0) + cost
+        saveState(state)
+      })
+      .catch((e) => log(`metering a model call for ${did} failed: ${e?.message ?? e}`))
+    return stream
+  }
+  return new Proxy(models, {
+    get(target, prop) {
+      if (prop === 'streamSimple') return streamSimple
+      const v = Reflect.get(target, prop, target)
+      return typeof v === 'function' ? v.bind(target) : v
+    },
+  })
+}
+
+/** An owner's record, for `languid admin owners`. */
+export function ownerSummary(did: string, o: OwnerEntry) {
+  return { did, handle: o.handle, createdAt: o.createdAt, budgetUsd: o.budgetUsd, spentUsd: Number((o.spentUsd ?? 0).toFixed(4)), model: o.model }
+}

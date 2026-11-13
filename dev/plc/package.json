@@ -1,0 +1,9 @@
+{
+  "name": "languid-dev-plc",
+  "private": true,
+  "type": "commonjs",
+  "dependencies": {
+    "@did-plc/server": "0.0.1",
+    "@did-plc/lib": "0.0.1"
+  }
+}

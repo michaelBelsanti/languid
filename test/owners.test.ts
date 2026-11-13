@@ -1,0 +1,231 @@
+// Owner invites, sign-up, and model budgets. A fake PDS and a fake OAuth protocol: no dev stack.
+
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import http from 'node:http'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = s.address() as net.AddressInfo
+      s.close(() => resolve(port))
+    })
+  })
+
+/** Just enough PDS for sign-up: a handle domain, invite codes, and accounts. */
+function fakePds() {
+  const accounts = new Map<string, { did: string; password: string; email: string }>()
+  let n = 0
+  const server = http.createServer(async (req, res) => {
+    let body = ''
+    for await (const chunk of req) body += chunk
+    const input = body ? JSON.parse(body) : {}
+    const send = (status: number, out: unknown) => (res.writeHead(status, { 'content-type': 'application/json' }), res.end(JSON.stringify(out)))
+    const nsid = new URL(req.url!, 'http://x').pathname.slice(6)
+    if (nsid === 'com.atproto.server.describeServer') return send(200, { availableUserDomains: ['.languid.test'] })
+    if (nsid === 'com.atproto.server.createInviteCode') {
+      if (req.headers.authorization !== 'Basic ' + Buffer.from('admin:pds-admin').toString('base64')) return send(401, { error: 'AuthRequired' })
+      return send(200, { code: `invite-${++n}` })
+    }
+    if (nsid === 'com.atproto.server.createAccount') {
+      if (!String(input.inviteCode).startsWith('invite-')) return send(400, { error: 'InvalidInviteCode', message: 'bad invite' })
+      if (input.handle === 'down.languid.test') return send(500, { error: 'InternalServerError', message: 'boom' })
+      if (accounts.has(input.handle)) return send(400, { error: 'HandleNotAvailable', message: 'Handle already taken' })
+      const did = `did:plc:${input.handle.split('.')[0].padEnd(24, 'x')}`
+      accounts.set(input.handle, { did, password: input.password, email: input.email })
+      return send(200, { did, handle: input.handle })
+    }
+    send(404, { error: 'NotFound' })
+  })
+  return { server, accounts }
+}
+
+test('owner invites, sign-up, and budgets', async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-owners-'))
+  process.env.LANGUID_PDS_ADMIN_PASSWORD = 'pds-admin'
+  const { loadState, saveState } = await import('../src/state.ts')
+  const { createService } = await import('../src/server.ts')
+  const { hashToken } = await import('../src/hub.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+
+  const pds = fakePds()
+  const pdsPort = await freePort()
+  await new Promise<void>((r) => pds.server.listen(pdsPort, '127.0.0.1', r))
+
+  const alice = { handle: 'alice.languid.test', did: 'did:plc:alicealicealicealiceali' }
+  const bob = { handle: 'bob.languid.test', did: 'did:plc:bobbobbobbobbobbobbobbob' }
+  const bobToken = `lgs_${'b'.repeat(43)}`
+  saveState({
+    pds: `http://127.0.0.1:${pdsPort}`,
+    owner: { ...alice, password: 'unused' },
+    agents: { scout: { name: 'scout', agent: { handle: 'scout.languid.test', did: 'did:plc:scoutscoutscoutscoutsco', password: 'unused' }, owner: alice.did, space: 'at://x/space/y/scout' } },
+    runners: {},
+    allowedDids: [bob.did],
+    sessions: { [hashToken(bobToken)]: { ...bob, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString() } },
+  } as any)
+
+  // A fake OAuth protocol: signs in whichever account on the fake PDS the handle names.
+  const handles = new Map<string, string>()
+  const oauth = {
+    metadata: () => ({ client_id: 'fake' }),
+    authorize: async (handle: string, st: string) => (handles.set(st, handle), new URL(`https://pds.invalid/oauth/authorize?state=${st}`)),
+    callback: async (params: URLSearchParams) => {
+      const st = params.get('state') ?? ''
+      const did = pds.accounts.get(handles.get(st) ?? '')?.did
+      if (!did) throw new Error('unknown state')
+      return { did, state: st }
+    },
+    act: async () => {
+      throw new Error('not used')
+    },
+    forget: async () => {},
+  }
+
+  const port = await freePort()
+  const url = `http://127.0.0.1:${port}`
+  const svc = createService({ host: '127.0.0.1', port, token: 'install-token', url, oauth, models: async () => ({ getModel: (p: string) => (p === 'openrouter' ? {} : undefined) }) as any })
+  await svc.listen()
+  t.after(async () => {
+    await svc.close()
+    pds.server.close()
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+
+  const admin = new LanguidClient(url, 'install-token', '')
+  // Only the installation owner invites.
+  await assert.rejects(new LanguidClient(url, bobToken, '').inviteOwner({}), /only the installation owner/)
+  await assert.rejects(admin.inviteOwner({ model: { provider: 'nope', model: 'x' } }), /unknown model nope\/x/)
+  await assert.rejects(admin.inviteOwner({ budgetUsd: -1 }), /budgetUsd must be a number/)
+  const inv = await admin.inviteOwner({ budgetUsd: 10, model: { provider: 'openrouter', model: 'deepseek/deepseek-v4-flash' } })
+  assert.equal(inv.url, `${url}/signup?code=${inv.code}`)
+  assert.equal(inv.budgetUsd, 10)
+  assert.ok(!JSON.stringify(loadState()).includes(inv.code), 'state keeps only a hash of the code')
+
+  // The sign-up page.
+  const html = { accept: 'text/html' }
+  assert.equal((await fetch(`${url}/signup?code=nope`, { headers: html })).status, 410)
+  const form = await fetch(inv.url!, { headers: html })
+  assert.equal(form.status, 200)
+  const formHtml = await form.text()
+  assert.match(formHtml, /<form class="signup" method="post" action="\/signup">/)
+  assert.match(formHtml, /\.languid\.test/)
+  assert.match(formHtml, /autocomplete="new-password"/)
+
+  const signup = (fields: Record<string, string>, origin: string | null = url) =>
+    fetch(`${url}/signup`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', ...(origin ? { origin } : {}) },
+      body: new URLSearchParams({ code: inv.code, ...fields }),
+    })
+  const good = { handle: 'robin', password: 'correct horse battery' }
+  assert.equal((await signup(good, null)).status, 403)
+  assert.equal((await signup(good, 'https://evil.example')).status, 403)
+  const badHandle = await signup({ ...good, handle: '<b>x' })
+  assert.equal(badHandle.status, 400)
+  const badHtml = await badHandle.text()
+  assert.match(badHtml, /handles are 3 to 20 characters/)
+  assert.doesNotMatch(badHtml, /<b>x/)
+  assert.match(await (await signup({ ...good, password: 'short' })).text(), /at least 10 characters/)
+  assert.match(await (await signup({ ...good, handle: 'scout' })).text(), /scout\.languid\.test is taken/)
+  // The PDS failing leaves the invite usable.
+  assert.equal((await signup({ ...good, handle: 'down' })).status, 502)
+
+  const done = await signup(good)
+  assert.equal(done.status, 201)
+  const doneHtml = await done.text()
+  assert.match(doneHtml, /your account is <b>robin\.languid\.test<\/b>/)
+  assert.match(done.headers.get('content-security-policy')!, /form-action 'self' https: http:;/)
+  const made = pds.accounts.get('robin.languid.test')!
+  assert.equal(made.password, good.password, 'the account has the password they picked')
+  const owner = loadState().owners?.[made.did]
+  assert.equal(owner?.handle, 'robin.languid.test')
+  assert.equal(owner?.budgetUsd, 10)
+  assert.deepEqual(owner?.model, { provider: 'openrouter', model: 'deepseek/deepseek-v4-flash' })
+  assert.match(doneHtml, /<a href="\/docs">the four commands<\/a>/)
+  // The docs: linked from every page's header, with this service's own URL in the commands.
+  const docs = await fetch(`${url}/docs`)
+  assert.equal(docs.status, 200)
+  const docsHtml = await docs.text()
+  assert.match(docsHtml, new RegExp(`languid login you\\.languid\\.ai --url ${url.replace(/[.]/g, '\\.')}`))
+  assert.match(docsHtml, /git clone https:\/\/tangled\.org\/cameron\.stream\/languid languid/)
+  assert.match(docsHtml, /languid agent create scout[\s\S]*languid chat scout[\s\S]*languid machine setup/)
+  assert.match(formHtml, /<nav><a href="\/docs">docs<\/a><\/nav>/)
+  // One use.
+  assert.equal((await signup({ ...good, handle: 'robin2' })).status, 410)
+  assert.equal(pds.accounts.has('robin2.languid.test'), false)
+
+  // Two invites racing for one handle: the second gets "taken", and keeps its invite.
+  const inv2 = await admin.inviteOwner({})
+  const taken = await fetch(`${url}/signup`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url },
+    body: new URLSearchParams({ code: inv2.code, ...good }),
+  })
+  assert.equal(taken.status, 409)
+  assert.equal((await fetch(inv2.url!, { headers: html })).status, 200, 'the invite is still good')
+
+  // The new owner can sign in on the web (they're on the allow list now), and sees their budget.
+  const started = await fetch(`${url}/oauth/web/start`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url },
+    body: new URLSearchParams({ handle: 'robin.languid.test' }),
+  })
+  assert.equal(started.status, 303)
+  const st = new URL(started.headers.get('location')!).searchParams.get('state')!
+  const back = await fetch(`${url}/oauth/callback?state=${st}&code=x`, { redirect: 'manual', headers: { cookie: started.headers.get('set-cookie')!.split(';')[0] } })
+  assert.equal(back.status, 303)
+  const session = back.headers.getSetCookie()[1].split(';')[0]
+  const account = await (await fetch(`${url}/`, { headers: { cookie: session } })).text()
+  assert.match(account, /signed in as <b>robin\.languid\.test<\/b>/)
+  assert.match(account, /\$0\.00 of \$10\.00 spent/)
+
+  // Budgets: listed, changed, removed.
+  const list = await admin.listOwners()
+  assert.equal(list.owners.length, 1)
+  assert.equal(list.owners[0].handle, 'robin.languid.test')
+  assert.equal(list.openInvites, 1)
+  await assert.rejects(new LanguidClient(url, bobToken, '').listOwners(), /only the installation owner/)
+  assert.equal((await admin.setBudget('robin.languid.test', 5)).budgetUsd, 5)
+  assert.equal((await admin.setBudget(made.did, undefined)).budgetUsd, undefined)
+  await assert.rejects(admin.setBudget('nobody.languid.test', 1), /no invited owner/)
+})
+
+test('metered models refuse calls past the budget and add up what calls cost', async () => {
+  const { meteredModels, budgetRefusal, BudgetError } = await import('../src/owners.ts')
+  let state: any = { owners: { 'did:x': { handle: 'x', createdAt: '', budgetUsd: 1, spentUsd: 0 } } }
+  const read = () => structuredClone(state)
+  const save = (s: any) => (state = structuredClone(s))
+  const priced = { cost: { input: 0.05, output: 0.45 } }
+  let calls = 0
+  const models: any = {
+    streamSimple: () => (calls++, { result: async () => ({ usage: { cost: { total: 0.6 } } }) }),
+    getModel: function () {
+      return this === models ? 'bound' : 'unbound'
+    },
+  }
+  const m = meteredModels(models, 'did:x', read, save)
+  assert.equal(m.getModel('a', 'b'), 'bound', 'other methods still work, on the real runtime')
+  await (m.streamSimple(priced as any, {} as any) as any).result()
+  await new Promise((r) => setImmediate(r))
+  assert.equal(state.owners['did:x'].spentUsd, 0.6)
+  await (m.streamSimple(priced as any, {} as any) as any).result()
+  await new Promise((r) => setImmediate(r))
+  assert.equal(state.owners['did:x'].spentUsd, 1.2)
+  // Over budget: refused before any call.
+  assert.throws(() => m.streamSimple(priced as any, {} as any), BudgetError)
+  assert.equal(calls, 2)
+  assert.match(budgetRefusal(state, 'did:x', priced)!, /used your \$1 of model calls/)
+  // A model with no price can't be metered, so budgeted owners can't use it.
+  state.owners['did:x'].budgetUsd = 100
+  assert.match(budgetRefusal(state, 'did:x', { cost: { input: 0, output: 0 } })!, /no price/)
+  // No budget: anything goes, and isn't metered against anyone missing from owners.
+  assert.equal(budgetRefusal(state, 'did:install', { cost: { input: 0, output: 0 } }), undefined)
+  const free = meteredModels(models, 'did:install', read, save)
+  await (free.streamSimple(priced as any, {} as any) as any).result()
+  assert.equal(state.owners['did:install'], undefined)
+})

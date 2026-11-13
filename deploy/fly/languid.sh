@@ -1,0 +1,53 @@
+#!/bin/sh
+# Run languid in one of two roles (LANGUID_ROLE, set in the fly.toml):
+#   host:   the languid service (`languid serve`). With TS_AUTHKEY it listens only on its tailnet address,
+#           unless LANGUID_URL is https:// (a public address through Fly's proxy): then on every
+#           interface, tailnet included. Without TS_AUTHKEY, on all interfaces (put it behind TLS).
+#           State on a volume.
+#   runner: a machine that runs tools for a service. It only dials out to the service (over the
+#           tailnet, or HTTPS): `languid machine join` once, then `machine run`.
+# Secrets (fly secrets set): TS_AUTHKEY; host: LANGUID_PDS_ADMIN_PASSWORD, LANGUID_SERVER_TOKEN, model keys;
+# runner: LANGUID_SERVICE_URL, LANGUID_JOIN_CODE (only needed for the first boot).
+set -eu
+: "${LANGUID_HOME:?}"
+mkdir -p "$LANGUID_HOME"
+
+if [ -n "${TS_AUTHKEY:-}" ]; then
+  TS_STATE="${TS_STATE_DIR:-/var/lib/tailscale}"
+  mkdir -p "$TS_STATE"
+  tailscaled --state="$TS_STATE/tailscaled.state" --socket=/var/run/tailscale/tailscaled.sock &
+  for i in $(seq 1 50); do [ -S /var/run/tailscale/tailscaled.sock ] && break; sleep 0.2; done
+  # An auth key (tskey-auth-...) or an OAuth client secret (tskey-client-...), which never expires.
+  # A client secret needs tags (TS_TAGS); TS_EPHEMERAL picks the node's lifetime.
+  KEY="$TS_AUTHKEY"
+  case "$KEY" in
+    tskey-client-*\?*) ;;
+    tskey-client-*) KEY="$KEY?ephemeral=${TS_EPHEMERAL:-true}&preauthorized=true" ;;
+  esac
+  tailscale up --authkey="$KEY" ${TS_TAGS:+--advertise-tags="$TS_TAGS"} --hostname="${TS_HOSTNAME:-nimbus-fly}"
+fi
+
+case "${LANGUID_ROLE:-runner}" in
+  host)
+    if [ -n "${TS_AUTHKEY:-}" ]; then
+      # A public HTTPS URL means Fly's proxy forwards to us too: listen everywhere, not just the tailnet.
+      case "${LANGUID_URL:-}" in
+        https://*) exec node src/cli.ts serve --tailnet --host 0.0.0.0 --port "${PORT:-2590}" ;;
+      esac
+      exec node src/cli.ts serve --tailnet --port "${PORT:-2590}"
+    fi
+    exec node src/cli.ts serve --host 0.0.0.0 --port "${PORT:-2590}"
+    ;;
+  runner)
+    if grep -q '"machine"' "$LANGUID_HOME/state.json" 2>/dev/null; then
+      exec node src/cli.ts machine run
+    fi
+    : "${LANGUID_SERVICE_URL:?set LANGUID_SERVICE_URL}"
+    : "${LANGUID_JOIN_CODE:?set LANGUID_JOIN_CODE (from: languid machine invite)}"
+    exec node src/cli.ts machine join "$LANGUID_SERVICE_URL" "$LANGUID_JOIN_CODE" --name "${LANGUID_MACHINE_NAME:-fly}"
+    ;;
+  *)
+    echo "unknown LANGUID_ROLE: $LANGUID_ROLE" >&2
+    exit 1
+    ;;
+esac
