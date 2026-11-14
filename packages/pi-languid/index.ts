@@ -32,6 +32,7 @@ import { LanguidClient, type RecordedCall, type ThreadInfo } from '../../src/cli
 import { loadState } from '../../src/state.ts'
 import { callIntention, PI_TOOLS, TOOL_SPECS, withoutIntention, type PiToolName } from '../../src/tools.ts'
 import { footerLine, statusLine } from './status.ts'
+import { registerToolIntentStatus } from './working-message.ts'
 
 const THREAD_ENTRY = 'languid-thread'
 /** How often the status line rechecks whether the agent's computers are online. */
@@ -72,6 +73,7 @@ export default function languid(pi: ExtensionAPI) {
   })
 
   let client: LanguidClient | undefined
+  registerToolIntentStatus(pi, () => !!client)
   let agent: string | undefined
   /** The languid thread; undefined until the first message, so a session nobody types in leaves no empty thread. */
   let thread: string | undefined
