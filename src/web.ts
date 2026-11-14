@@ -186,6 +186,12 @@ const STYLE = [
   '.md li{padding-left:0;text-indent:0;margin:.15rem 0}.md li::before{content:none}.md li>ul,.md li>ol{margin:.15rem 0}',
   '.md code{background:var(--code);border-radius:6px;padding:.08em .35em;font-size:.88em}.md pre code{background:none;padding:0;font-size:inherit}',
   '.md pre{white-space:pre;margin:.75rem 0;background:var(--code);border:1px solid var(--hair);border-radius:14px}',
+  '.md .code-block{margin:.75rem 0;border:1px solid var(--hair);border-radius:14px;overflow:hidden;background:var(--code)}',
+  '.md .code-block .code-toolbar{display:flex;justify-content:flex-end;padding:.35rem .6rem;border-bottom:1px solid var(--hair)}',
+  '.md .code-copy{font:inherit;font-size:.75rem;color:var(--muted);background:none;border:0;border-radius:5px;padding:.2rem .45rem;cursor:pointer}',
+  '.md .code-copy:hover{color:var(--fg);background:var(--hair)}.md .code-copy:focus-visible{outline:2px solid var(--fg);outline-offset:2px}',
+  '.md .code-block pre{margin:0;border:0;border-radius:0}',
+  '.md .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}',
   '.md blockquote{margin:.6rem 0;padding-left:1rem;border-left:2px solid var(--hair);color:var(--muted)}',
   '.md .table{overflow-x:auto;margin:.75rem 0}.md table{border-collapse:collapse;font-size:.9rem}',
   '.md th,.md td{border:1px solid var(--hair);padding:.3rem .65rem;text-align:left;vertical-align:top}',
@@ -942,6 +948,61 @@ export const CHAT_JS = String.raw`(() => {
     if (text !== undefined && text !== null) e.textContent = text
     return e
   }
+  // Copy only the code, never the toolbar or fence markers. The fallback also supports HTTP dev.
+  const copyText = async (text) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text)
+        return
+      }
+    } catch { /* Clipboard permission denied: try the selection-based fallback. */ }
+    const active = document.activeElement
+    const selection = window.getSelection()
+    const ranges = selection ? Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i).cloneRange()) : []
+    const area = el('textarea')
+    area.value = text
+    area.setAttribute('readonly', '')
+    area.style.cssText = 'position:fixed;left:-9999px;top:0'
+    document.body.appendChild(area)
+    try {
+      area.select()
+      if (!document.execCommand('copy')) throw new Error('Copy failed')
+    } finally {
+      area.remove()
+      active?.focus({ preventScroll: true })
+      if (selection) {
+        selection.removeAllRanges()
+        for (const range of ranges) selection.addRange(range)
+      }
+    }
+  }
+  const codeBlock = (text) => {
+    const block = el('div', 'code-block')
+    const toolbar = block.appendChild(el('div', 'code-toolbar'))
+    const button = toolbar.appendChild(el('button', 'code-copy', 'Copy'))
+    button.type = 'button'
+    button.setAttribute('aria-label', 'Copy code')
+    const feedback = toolbar.appendChild(el('span', 'sr-only'))
+    feedback.setAttribute('role', 'status')
+    let reset
+    button.addEventListener('click', async () => {
+      clearTimeout(reset)
+      button.disabled = true
+      try {
+        await copyText(text)
+        button.textContent = 'Copied!'
+        feedback.textContent = 'Code copied to clipboard'
+      } catch {
+        button.textContent = 'Copy failed'
+        feedback.textContent = 'Could not copy. Select the code and copy manually.'
+      } finally {
+        button.disabled = false
+        reset = setTimeout(() => { button.textContent = 'Copy'; feedback.textContent = '' }, 2000)
+      }
+    })
+    block.appendChild(el('pre')).appendChild(el('code', null, text))
+    return block
+  }
   // Markdown, the subset models write: paragraphs, headings, lists, fences, quotes, tables, rules,
   // and inline code, bold, italics and links. Builds nodes with textContent only; links must be
   // http(s) or mailto.
@@ -1044,7 +1105,7 @@ export const CHAT_JS = String.raw`(() => {
         const body = []
         for (i++; i < ls.length && !close.test(ls[i]); i++) body.push(ls[i])
         i++
-        out.appendChild(el('pre')).appendChild(el('code', null, body.join('\n')))
+        out.appendChild(codeBlock(body.join('\n')))
       } else if (RULE.test(l)) {
         out.appendChild(el('hr'))
         i++
