@@ -1,0 +1,107 @@
+// Real Spaces PDS, faux inference. No production service or accounts are touched.
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { createModels, fauxProvider, fauxAssistantMessage, fauxText } from '@earendil-works/pi-ai'
+import { NSID } from '../src/records.ts'
+
+const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
+const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
+test('wakeup XRPC scoping, bounded execution, job opt-in and restart recovery', { skip: !up && 'dev PDS not running' }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-wakeup-'))
+  const { loadState } = await import('../src/state.ts')
+  const { ensureOwner, createAgent, agentSession, deleteAccount } = await import('../src/manager.ts')
+  const { createService } = await import('../src/server.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+  const { SpaceRepo } = await import('../src/atproto/space.ts')
+  const { Harness } = await import('../src/harness.ts')
+  const { reconcileWakeups } = await import('../src/wakeups.ts')
+  const state = loadState()
+  const suffix = crypto.randomBytes(3).toString('hex')
+  await ensureOwner(state, `wake${suffix}.test`)
+  const entry = await createAgent(state, `w${suffix}`)
+  const faux = fauxProvider({ tokensPerSecond: 10000 })
+  const models = createModels()
+  models.setProvider(faux.provider)
+  const token = crypto.randomBytes(16).toString('hex')
+  const logs: string[] = []
+  const options = { host: '127.0.0.1', port: 0, token, models: async () => models, wakeups: false as const, log: (s: string) => logs.push(s) }
+  let svc = createService(options)
+  const urlOf = async () => `http://127.0.0.1:${((await svc.listen()).address() as any).port}`
+  let client = new LanguidClient(await urlOf(), token, entry.name)
+  t.after(async () => {
+    await svc.close()
+    for (const did of [entry.agent.did, ...Object.values(state.authorities ?? {}).map((a) => a.did), state.owner!.did]) await deleteAccount(pds, did)
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+  await client.setModel(faux.provider.id, faux.getModel().id)
+  const interactive = await client.createThread('owner conversation')
+  assert.equal((await client.listWakeups()).wakeOnJobEnd, false)
+  await assert.rejects(client.createSchedule({ prompt: 'x', startsAt: 'tomorrow' }), /InvalidRequest/)
+  await assert.rejects(client.createSchedule({ prompt: 'x', startsAt: new Date().toISOString(), intervalSeconds: 0 }), /InvalidRequest/)
+  const wrong = new LanguidClient(client.url, token, 'not-mine')
+  await assert.rejects(wrong.listWakeups(), /AgentNotFound/)
+  const s = (await client.createSchedule({ prompt: 'Review your notes.', startsAt: '2026-01-01T09:00:00Z' })).schedule
+  assert.equal(s.value.authorizedBy, state.owner!.did)
+  let calls = 0
+  faux.setResponses([ (context, options) => {
+    calls++
+    assert.ok(!(context as any).tools?.length, 'no tools granted')
+    assert.equal(options?.maxTokens, 1024)
+    const text = JSON.stringify(context)
+    assert.match(text, /Automated wakeup \(not an owner message\)/)
+    const automated = JSON.stringify((context as any).messages.filter((m: any) => m.role === 'user'))
+    assert.ok(!automated.includes('relation=\\"owner\\"'), 'no fabricated owner envelope')
+    return fauxAssistantMessage([fauxText('Nothing needs attention.')])
+  } ])
+  await Promise.all([svc.tickWakeups(), svc.tickWakeups()])
+  assert.equal(calls, 1, 'concurrent sweeps share a claim')
+  const listing = await client.listWakeups()
+  assert.equal(listing.wakeups.length, 1)
+  assert.deepEqual(listing.pending, [], 'the response itself removes the item from pending work')
+  const w = listing.wakeups[0]
+  const repo = new SpaceRepo(await agentSession(state, entry), entry.space)
+  const messages = await repo.list<any>(NSID.message)
+  const response = messages.find((m) => m.value.wakeup?.uri === w.uri)!
+  assert.ok(response, logs.join('\n'))
+  assert.equal(response.value.wakeup.cid, w.cid)
+  assert.equal(response.value.role, 'assistant')
+  assert.equal(response.value.author, entry.agent.did)
+  assert.equal(messages.filter((m) => m.value.role === 'user').length, 0)
+  assert.equal((await repo.list(NSID.toolCall)).length, 0)
+  await svc.tickWakeups()
+  assert.equal(calls, 1, 'completed output suppresses another attempt')
+  await client.setScheduleEnabled(s.rkey, false)
+
+  // Materialize an event, then replace the entire service before executing it.
+  await client.createSchedule({ prompt: 'Survive a restart.', startsAt: '2026-01-02T09:00:00Z' })
+  const h = new Harness(state, entry, await agentSession(state, entry), models)
+  await h.load()
+  assert.equal(h.latestThread()?.rkey, interactive, 'automated threads do not hijack interactive continuation')
+  assert.equal((await reconcileWakeups(h)).length, 1)
+  await svc.close()
+  svc = createService(options)
+  client = new LanguidClient(await urlOf(), token, entry.name)
+  faux.setResponses([fauxAssistantMessage([fauxText('Resumed from records.')])])
+  await svc.tickWakeups()
+  assert.equal((await repo.list<any>(NSID.message)).filter((m) => m.value.wakeup).length, 2)
+
+  // Background job reports become events only after explicit opt-in.
+  await repo.create(NSID.toolJob, { thread: interactive, call: 'call', callId: 'tc', machine: 'clipper', command: 'echo ok', logPath: '/tmp/log', status: 'exited', exitCode: 0, startedAt: '2026-01-03T09:00:00Z', finishedAt: '2026-01-03T09:01:00Z', tail: 'ok' }, 'job_aabb')
+  await svc.tickWakeups()
+  assert.equal((await client.listWakeups()).wakeups.length, 2)
+  await client.setJobWakeups(true)
+  faux.setResponses([fauxAssistantMessage([fauxText('Job succeeded.')])])
+  await svc.tickWakeups()
+  const job = (await client.listWakeups()).wakeups.find((w) => w.value.kind === 'job')!
+  assert.equal(job.value.sourceThread, interactive)
+  assert.notEqual(job.value.thread, interactive)
+  const ctx = await client.getContext(job.value.thread)
+  assert.match(JSON.stringify(ctx), /Automated wakeup/)
+  assert.match(JSON.stringify(ctx), /Job succeeded/)
+  await svc.tickWakeups()
+  assert.equal((await client.listWakeups()).wakeups.length, 3)
+})

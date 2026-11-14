@@ -52,6 +52,9 @@ export const SPACE_COLLECTIONS: Record<string, string> = {
   [NSID.toolResult]: 'tool results; `call` is the tool.call rkey',
   [NSID.toolDefinition]: 'definitions of your tools',
   [NSID.machine]: 'machines that run your machine tools',
+  [NSID.toolJob]: 'background jobs and their outcomes',
+  [NSID.schedule]: 'owner-authorized automated review schedules',
+  [NSID.wakeup]: 'automated inputs; assistant messages link back with wakeup URI and CID',
 }
 
 const LIST_LIMIT = 20

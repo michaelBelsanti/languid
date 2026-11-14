@@ -69,6 +69,12 @@ const COMMANDS: Record<string, string[]> = {
     'languid computer attach <name> --agent a,b          let existing agents use a registered computer',
     'languid computer remove <name>                     forget a computer: its record in every agent and its token',
   ],
+  wakeups: [
+    'languid wakeups add <agent> --at ISO-time [--every seconds] <prompt…>   schedule one bounded, tool-free review',
+    'languid wakeups list <agent>                       schedules and wakeup records as JSON',
+    'languid wakeups enable|disable <agent> <schedule-rkey>   enable or disable future occurrences',
+    'languid wakeups jobs <agent> on|off                 opt into reviews of completed background jobs',
+  ],
   models: ['languid models [filter]                   list available models (provider/id)'],
   records: ['languid records <agent> [collection] [--json] [--public]'],
   blocks: ['languid blocks <agent>'],
@@ -360,6 +366,8 @@ async function main() {
       agent: { type: 'string' },
       ttl: { type: 'string', default: '15' },
       days: { type: 'string' },
+      at: { type: 'string' },
+      every: { type: 'string' },
       budget: { type: 'string' },
       new: { type: 'boolean', default: false },
       thread: { type: 'string' },
@@ -576,6 +584,27 @@ async function main() {
 
     case 'computer':
       return machineCommand(state, rest, values)
+
+    case 'wakeups': {
+      const [action, name, ...args] = rest
+      if (!name || !['add', 'list', 'enable', 'disable', 'jobs'].includes(action ?? '')) throw new UsageError('expected a wakeups subcommand and agent', cmd)
+      if (!(await serviceUp(state))) throw new UsageError('wakeups requires a running languid service', cmd)
+      const client = LanguidClient.fromState(state, name)
+      if (action === 'list') return console.log(JSON.stringify(await client.listWakeups(), null, 2))
+      if (action === 'add') {
+        if (!values.at || !args.length) throw new UsageError('add requires --at and a prompt', cmd)
+        const made = await client.createSchedule({ prompt: args.join(' '), startsAt: values.at, ...(values.every === undefined ? {} : { intervalSeconds: Number(values.every) }) })
+        return console.log(JSON.stringify(made, null, 2))
+      }
+      if (action === 'jobs') {
+        if (args.length !== 1 || !['on', 'off'].includes(args[0])) throw new UsageError('jobs expects on or off', cmd)
+        await client.setJobWakeups(args[0] === 'on')
+      } else {
+        if (args.length !== 1) throw new UsageError('expected a schedule rkey', cmd)
+        await client.setScheduleEnabled(args[0], action === 'enable')
+      }
+      return
+    }
 
     case 'models': {
       const filter = (rest[0] ?? '').toLowerCase()

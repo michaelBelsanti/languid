@@ -52,8 +52,10 @@ All under `ai.languid.*`. Shapes are TypeScript in `src/records.ts` for now; pub
 | `ai.languid.tool.result` | tid | space | call, machine, output or error, timing |
 | `ai.languid.tool.job` | tid | space | a background command's end: status, exit code, last output |
 | `ai.languid.machine.node` | machine name | space | a machine that runs the agent's tools: hostname, OS, capabilities |
+| `ai.languid.run.schedule` | tid | space | owner-authorized one-off or UTC fixed-interval review |
+| `ai.languid.run.wakeup` | occurrence hash | space | automated input and source revision; assistant response links back to complete work |
 
-Planned: `ai.languid.memory.passage` (archival text) and `ai.languid.run.schedule` (interval, cron or one-off; prompt; thread).
+Planned: `ai.languid.memory.passage` (archival text), calendar/cron schedules and general model/tool work dispatch. Wakeup record lexicon drafts are in `lexicons/`; they are not published yet.
 
 Model JSON (tool arguments, schemas) is stored as a JSON string, because the atproto data model has no floats. Each lexicon group (`agent`, `memory`, `conversation`, `tool`, `machine`, `run`, `space`) needs its own `_lexicon.<group>.languid.ai` TXT record once lexicons are published.
 
@@ -108,7 +110,9 @@ Self-hosters bring their own keys. The hosted service can give an owner a budget
 
 ## Work items
 
-Planned, and the direction the runtime is heading. A work item is one piece of pending agent work: a tool call with no result, or a thread whose next step is a model call. Pending is derived from which records exist; nothing records a status, so a result and its "done" mark can never disagree.
+The first slice is implemented for [record-backed wakeups](wakeups.md): one-off/fixed-interval schedules and opt-in background-job reviews produce private event records. An event without a linked successful assistant response is pending work. A single dispatcher executes one bounded, tool-free model step; external claims and durable tool recovery are not implemented yet.
+
+The broader design remains planned, and is the direction the runtime is heading. A work item is one piece of pending agent work: a tool call with no result, or a thread whose next step is a model call. Pending is derived from which records exist; nothing records a status, so a result and its "done" mark can never disagree.
 
 Any worker that can read pending items and write results can move an agent forward: the service, the owner's own machine waking once a day, a provider's batch API, a pool of spare compute. The service arbitrates claims, so it remains the only writer. Each item can carry a latency class, which lets an owner trade speed for cost per item. Interactive chat is the same records, claimed immediately.
 

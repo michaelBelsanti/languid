@@ -38,6 +38,8 @@ import {
   type ToolJob,
   type ToolResult,
   type Via,
+  type Wakeup,
+  type StrongRef,
 } from './records.ts'
 import { resolveRepo, verifiedHandle } from './atproto/identity.ts'
 import { estimateContext, PRESSURE_NOTE, summaryMessage, type CompactionSettings } from './compaction.ts'
@@ -288,6 +290,22 @@ export class AgentStore {
     return { uri, cid, collection, rkey, value }
   }
 
+  /** Remember records written by the wakeup reconciler without reloading a live harness. */
+  remember(records: Rec<any>[]) {
+    for (const r of records) {
+      const list = r.collection === NSID.thread ? this.threads : r.collection === NSID.message ? this.messages : this.otherRecords.get(r.collection) ?? []
+      const i = list.findIndex((x) => x.rkey === r.rkey)
+      if (i < 0) list.push(r)
+      else list[i] = r
+      list.sort((a, b) => a.rkey.localeCompare(b.rkey))
+      if (r.collection !== NSID.thread && r.collection !== NSID.message) this.otherRecords.set(r.collection, list)
+    }
+  }
+
+  async setWakeOnJobEnd(enabled: boolean) {
+    return this.exclusive(() => this.putConfig({ ...this.config, wakeOnJobEnd: enabled, updatedAt: now() }))
+  }
+
   /** Switch the agent's model; persisted in its config record. */
   async setModel(provider: string, model: string) {
     return this.exclusive(async () => {
@@ -303,7 +321,8 @@ export class AgentStore {
   }
 
   latestThread(): Rec<Thread> | undefined {
-    return this.threads.at(-1)
+    const automated = new Set((this.otherRecords.get(NSID.wakeup) ?? []).map((r) => (r.value as Wakeup).thread))
+    return this.threads.findLast((t) => !automated.has(t.rkey))
   }
 
   /** Every thread, most recently active first, with enough to tell them apart in a picker. */
@@ -437,8 +456,8 @@ export class AgentStore {
       finishedAt: String(report.finishedAt ?? now()),
     }
     await this.exclusive(async () => {
-      await this.repo.put(NSID.toolJob, rec.rkey, value as unknown as Record<string, unknown>)
-      this.jobs.set(rec.rkey, { ...rec, value })
+      const ref = await this.repo.put(NSID.toolJob, rec.rkey, value as unknown as Record<string, unknown>)
+      this.jobs.set(rec.rkey, { ...rec, ...ref, value })
     })
     this.hooks.onJobEnd?.(value, rec.rkey)
     return true
@@ -521,7 +540,7 @@ export class AgentStore {
     await this.learnHandle(from.did)
   }
 
-  async persistAssistant(thread: string, msg: AssistantMessage, session: SessionOptions = {}) {
+  async persistAssistant(thread: string, msg: AssistantMessage, session: SessionOptions = {}, wakeup?: StrongRef) {
     this.hooks.onAssistantDone?.(msg)
     const parts: MessagePart[] = []
     for (const b of msg.content) {
@@ -545,6 +564,7 @@ export class AgentStore {
       usage: { input: msg.usage.input, output: msg.usage.output, cacheRead: msg.usage.cacheRead, cacheWrite: msg.usage.cacheWrite },
       createdAt: now(),
     }
+    if (wakeup) message.wakeup = wakeup
     if (msg.errorMessage) message.errorMessage = msg.errorMessage
     const msgRec = await this.create<Message>(NSID.message, message)
     this.messages.push(msgRec)
@@ -713,6 +733,14 @@ export class AgentStore {
   compileMessages(thread: string): PiMessage[] {
     const summary = this.latestSummary(thread)
     const out: PiMessage[] = summary ? [summaryMessage(summary.value.summary, summary.value.messageCount, summary.value.createdAt)] : []
+    if (!summary) {
+      for (const r of this.otherRecords.get(NSID.wakeup) ?? []) {
+        const w = r.value as Wakeup
+        if (w.thread !== thread) continue
+        // User role is a model API transport detail, not an assertion of owner authorship.
+        out.push({ role: 'user', content: `Automated wakeup (not an owner message). No tools or new permissions are granted.\n${JSON.stringify({ kind: w.kind, source: w.source, scheduledFor: w.scheduledFor, prompt: w.prompt })}`, timestamp: Date.parse(w.createdAt) })
+      }
+    }
     for (const m of this.liveMessages(thread)) out.push(...this.compileRecord(m))
     return out
   }

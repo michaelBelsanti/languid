@@ -32,6 +32,8 @@ import { budgetRefusal, BudgetError, findOwnerInvite, HANDLE_LABEL, meteredModel
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { needsApproval, type Sender, type SessionOptions } from './store.ts'
 import { specByName, takesLock } from './tools.ts'
+import { pendingWakeups, performWakeup, reconcileWakeups, ref, validateSchedule } from './wakeups.ts'
+import { tid } from './atproto/tid.ts'
 
 export class XrpcHttpError extends Error {
   status: number
@@ -113,6 +115,8 @@ export interface ServeOptions {
    * LANGUID_CLIENT_IP_HEADER, and LANGUID_RATE_LIMITS=off turns them off.
    */
   limits?: LimitOptions | false
+  /** Wakeup polling interval; false disables the automatic worker (manual tick still works). */
+  wakeups?: { intervalMs?: number } | false
 }
 
 export type RunEvent =
@@ -179,6 +183,53 @@ export function createService(opts: ServeOptions) {
   /** Live controls of active runs: their open approvals, and stopping them. Not part of what getRun returns. */
   const runControls = new Map<string, { approvals: Map<string, (approved: boolean, reason?: string) => void>; stop: () => void }>()
   const hub = new RunnerHub(() => readState().runners)
+  const wakeupAbort = new AbortController()
+  let wakeupTimer: ReturnType<typeof setInterval> | undefined
+  let ticking: Promise<void> | undefined
+  const wakeupRetry = new Map<string, { after: number; failures: number }>()
+  // One bounded item per agent per sweep. Agent lock is the claim: no second local worker can
+  // execute the same item. A crash loses that claim; only tool-free inference can be retried.
+  async function tickWakeups() {
+    if (ticking) return ticking
+    ticking = (async () => {
+      for (const name of Object.keys(readState().agents)) {
+        if (wakeupAbort.signal.aborted) return
+        if (activeRuns.has(name) || (wakeupRetry.get(name)?.after ?? 0) > Date.now()) continue
+        try {
+          await withLock(name, async () => {
+            if (activeRuns.has(name)) return
+            const h = await store(name, null)
+            const pending = await reconcileWakeups(h)
+            const w = pending[0]
+            // An interactive run may have reserved the agent while we scanned. Idle scans must
+            // not themselves make an agent busy. Reserve only a real step, without an intervening await.
+            if (!w || activeRuns.has(name)) return
+            const id = `wakeup:${crypto.randomUUID()}`
+            activeRuns.set(name, id)
+            runs.set(id, { id, agent: name, owner: h.entry.owner, thread: w.value.thread, status: 'running', events: [], startedAt: new Date().toISOString() })
+            try {
+              if (limit('model', h.entry.owner)) throw new Error('owner model rate limit reached')
+              const end = limiter ? limiter.startStream(h.entry.owner) : () => {}
+              if (!end) throw new Error('owner model concurrency limit reached')
+              try {
+                await performWakeup(h, w, wakeupAbort.signal)
+              } finally { end() }
+              wakeupRetry.delete(name)
+              log(`wakeup ${w.rkey} completed for ${name}`)
+            } finally {
+              runs.delete(id)
+              activeRuns.delete(name)
+            }
+          })
+        } catch (e: any) {
+          const failures = (wakeupRetry.get(name)?.failures ?? 0) + 1
+          wakeupRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
+          log(`wakeup for ${name} remains pending: ${e?.message ?? e}`)
+        }
+      }
+    })().finally(() => { ticking = undefined })
+    return ticking
+  }
   /** The header a proxy in front of the service puts the client's address in, if there is one. */
   const clientIpHeader = ((opts.limits && opts.limits.clientIpHeader) || process.env.LANGUID_CLIENT_IP_HEADER || '').toLowerCase() || undefined
   const limiter =
@@ -390,6 +441,11 @@ export function createService(opts: ServeOptions) {
   }
 
   const queries: Record<string, Handler> = {
+    'ai.languid.run.list': async ({ agent }, caller) => {
+      const h = await store(agent, caller.did)
+      const [schedules, wakeups, messages] = await Promise.all([h.repo.list(NSID.schedule), h.repo.list(NSID.wakeup), h.repo.list(NSID.message)])
+      return { schedules, wakeups, pending: pendingWakeups(wakeups, messages).map(ref), wakeOnJobEnd: h.config.wakeOnJobEnd ?? false }
+    },
     'ai.languid.agent.describe': async ({ agent }, caller) => {
       const s = await store(agent, caller.did)
       await refreshRunners(s)
@@ -540,6 +596,37 @@ export function createService(opts: ServeOptions) {
         log(`agent ${entry.name} (${entry.agent.did}) created for ${caller.did} in ${entry.space}`)
         return { name: entry.name, did: entry.agent.did, handle: entry.agent.handle, space: entry.space }
       })
+    },
+    'ai.languid.run.createSchedule': async ({ agent, ...input }, caller) => {
+      const h = await store(agent, caller.did)
+      let value
+      try { value = validateSchedule(input, caller.did) } catch (e: any) { throw invalid(e.message) }
+      return withLock(h.entry.name, async () => {
+        if ((await h.repo.list(NSID.schedule)).length >= 100) throw invalid('at most 100 schedules per agent')
+        const key = tid()
+        await h.repo.create(NSID.schedule, { ...value }, key)
+        const record = await h.repo.get(NSID.schedule, key)
+        if (record) h.remember([record])
+        return { schedule: record }
+      })
+    },
+    'ai.languid.run.setScheduleEnabled': async ({ agent, rkey, enabled }, caller) => {
+      const h = await store(agent, caller.did)
+      if (typeof rkey !== 'string' || typeof enabled !== 'boolean') throw invalid('rkey and enabled are required')
+      return withLock(h.entry.name, async () => {
+        const s = await h.repo.get(NSID.schedule, rkey)
+        if (!s) throw new XrpcHttpError(404, 'ScheduleNotFound', 'no such schedule')
+        const value = { ...s.value, enabled }
+        const ref = await h.repo.put(NSID.schedule, rkey, value)
+        h.remember([{ ...s, ...ref, value }])
+        return {}
+      })
+    },
+    'ai.languid.run.setJobWakeups': async ({ agent, enabled }, caller) => {
+      const h = await store(agent, caller.did)
+      if (typeof enabled !== 'boolean') throw invalid('enabled must be boolean')
+      await withLock(h.entry.name, () => h.setWakeOnJobEnd(enabled))
+      return {}
     },
     'ai.languid.thread.create': async ({ agent, title }, caller) => {
       const s = await store(agent, caller.did)
@@ -1410,8 +1497,19 @@ export function createService(opts: ServeOptions) {
 
   return {
     server,
-    listen: () => new Promise<http.Server>((resolve) => server.listen(opts.port, opts.host, () => resolve(server))),
-    close: () => {
+    tickWakeups,
+    listen: () => new Promise<http.Server>((resolve) => server.listen(opts.port, opts.host, () => {
+      if (opts.wakeups !== false) {
+        wakeupTimer = setInterval(() => { void tickWakeups() }, Math.max(1000, opts.wakeups?.intervalMs ?? 30000))
+        wakeupTimer.unref()
+        void tickWakeups()
+      }
+      resolve(server)
+    })),
+    close: async () => {
+      if (wakeupTimer) clearInterval(wakeupTimer)
+      wakeupAbort.abort()
+      await ticking
       hub.close()
       limiter?.close()
       server.closeAllConnections()

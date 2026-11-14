@@ -14,7 +14,8 @@ import {
   type UserMessage,
 } from '@earendil-works/pi-ai'
 import { xrpc } from './atproto/xrpc.ts'
-import type { Block, Via } from './records.ts'
+import type { Block, Via, Schedule, Wakeup, StrongRef } from './records.ts'
+import type { SpaceRecord } from './atproto/space.ts'
 import type { ToolContent } from './runner.ts'
 import type { State } from './state.ts'
 
@@ -109,6 +110,22 @@ export class LanguidClient {
     this.url = url
     this.agent = agent
     this.headers = { authorization: `Bearer ${token}` }
+  }
+
+  createSchedule(input: { prompt: string; startsAt: string; intervalSeconds?: number; enabled?: boolean }) {
+    return this.post<{ schedule: SpaceRecord<Schedule> }>('ai.languid.run.createSchedule', input)
+  }
+
+  setScheduleEnabled(rkey: string, enabled: boolean) {
+    return this.post('ai.languid.run.setScheduleEnabled', { rkey, enabled })
+  }
+
+  setJobWakeups(enabled: boolean) {
+    return this.post('ai.languid.run.setJobWakeups', { enabled })
+  }
+
+  listWakeups() {
+    return this.get<{ schedules: SpaceRecord<Schedule>[]; wakeups: SpaceRecord<Wakeup>[]; pending: StrongRef[]; wakeOnJobEnd: boolean }>('ai.languid.run.list')
   }
 
   /** A client for the service configured in local state (`languid serve` writes it). */

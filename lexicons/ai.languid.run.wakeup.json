@@ -1,0 +1,33 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.run.wakeup",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "An automated cause, not an owner message. Rkey is lowercase hex SHA-256 of UTF-8 JSON.stringify([source.uri, source.cid, scheduledFor]). Pending until a successful assistant message names its URI and CID in wakeup.",
+      "record": {
+        "type": "object",
+        "required": ["source", "kind", "scheduledFor", "prompt", "thread", "createdAt"],
+        "properties": {
+          "source": { "type": "ref", "ref": "#sourceRef" },
+          "kind": { "type": "string", "enum": ["schedule", "job"] },
+          "scheduledFor": { "type": "string", "format": "datetime" },
+          "prompt": { "type": "string", "maxLength": 20000 },
+          "thread": { "type": "string", "description": "Dedicated conversation thread record key in this same member repo and space." },
+          "sourceThread": { "type": "string", "description": "For a job, the thread that started it. Provenance only, not an instruction to merge into that conversation." },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    },
+    "sourceRef": {
+      "type": "object",
+      "description": "Versioned private-space record reference. Space record URIs include the space and member DID, unlike public-repo strong refs.",
+      "required": ["uri", "cid"],
+      "properties": {
+        "uri": { "type": "string", "format": "uri" },
+        "cid": { "type": "string", "format": "cid" }
+      }
+    }
+  }
+}

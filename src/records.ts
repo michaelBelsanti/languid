@@ -17,6 +17,8 @@ export const NSID = {
   toolResult: 'ai.languid.tool.result',
   toolJob: 'ai.languid.tool.job',
   machine: 'ai.languid.machine.node',
+  schedule: 'ai.languid.run.schedule',
+  wakeup: 'ai.languid.run.wakeup',
   spaceAgent: 'ai.languid.space.agent',
 } as const
 
@@ -50,6 +52,8 @@ export interface AgentConfig {
   compaction?: { reserveTokens?: number; keepRecentTokens?: number }
   /** Which XRPC methods the agent's scripts may call (src/policy.ts). Absent: DEFAULT_POLICY. */
   policy?: { rules: { method: string; collection?: string; repo?: 'self' | 'network'; effect: 'allow' | 'approve' | 'deny' }[] }
+  /** Opt-in: bounded, tool-free reviews when background jobs finish. */
+  wakeOnJobEnd?: boolean
   createdAt: string
   updatedAt: string
 }
@@ -85,7 +89,32 @@ export const VIA = ['cli', 'pi', 'web', 'api'] as const
 export type Via = (typeof VIA)[number]
 export const isVia = (v: unknown): v is Via => typeof v === 'string' && (VIA as readonly string[]).includes(v)
 
+export interface StrongRef { uri: string; cid: string }
+
+/** UTC-anchored schedules. Missed intervals coalesce to the latest occurrence. */
+export interface Schedule {
+  prompt: string
+  startsAt: string
+  intervalSeconds?: number
+  enabled: boolean
+  authorizedBy: string
+  createdAt: string
+}
+
+/** An automated cause, never an owner-authored message. Each has its own thread. */
+export interface Wakeup {
+  source: StrongRef
+  kind: 'schedule' | 'job'
+  scheduledFor: string
+  prompt: string
+  thread: string
+  sourceThread?: string
+  createdAt: string
+}
+
 export interface Message {
+  /** The automated input this response completes. Absent for interactive messages. */
+  wakeup?: StrongRef
   thread: string // thread rkey
   role: 'user' | 'assistant'
   author: string // DID of the account that authored the turn

@@ -1,0 +1,23 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.run.schedule",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "Owner-authorized, tool-free review. UTC-anchored; missed intervals coalesce to the latest due occurrence. Disabling stops future materialization, not existing wakeups.",
+      "record": {
+        "type": "object",
+        "required": ["prompt", "startsAt", "enabled", "authorizedBy", "createdAt"],
+        "properties": {
+          "prompt": { "type": "string", "minLength": 1, "maxLength": 8000 },
+          "startsAt": { "type": "string", "format": "datetime" },
+          "intervalSeconds": { "type": "integer", "minimum": 60, "maximum": 31622400 },
+          "enabled": { "type": "boolean" },
+          "authorizedBy": { "type": "string", "format": "did" },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}
