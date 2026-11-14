@@ -33,13 +33,14 @@ export interface Decision {
   reason: string
 }
 
-/** Default policy: read repos, edit own blocks, and rename own conversation threads. */
+/** Default policy: read repos, edit and write own blocks, and rename own conversation threads. */
 export const DEFAULT_POLICY: Policy = {
   rules: [
     { method: 'com.atproto.repo.describeRepo', effect: 'allow' },
     { method: 'com.atproto.repo.getRecord', effect: 'allow' },
     { method: 'com.atproto.repo.listRecords', effect: 'allow' },
     { method: 'ai.languid.memory.*', effect: 'allow' },
+    { method: 'com.atproto.repo.putRecord', repo: 'self', collection: 'ai.languid.memory.block', effect: 'allow' },
     { method: 'ai.languid.thread.rename', repo: 'self', collection: 'ai.languid.conversation.thread', effect: 'allow' },
   ],
 }
@@ -59,6 +60,12 @@ const FLOOR_METHODS = [
 ]
 /** Collections only the service writes; generic record writes to them are refused. */
 const SERVICE_COLLECTIONS = 'ai.languid.*'
+/**
+ * The exception: service collections an agent may write with putRecord. The service still writes
+ * them (src/methods.ts routes each to a store method that checks the record), and the list lives
+ * here rather than in the policy, so a policy can't add its own config or permissions to it.
+ */
+export const AGENT_WRITABLE: readonly string[] = ['ai.languid.memory.block']
 
 export function glob(pattern: string, value: string): boolean {
   const re = new RegExp(`^${pattern.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`)
@@ -73,7 +80,8 @@ function floorMethod(method: string) {
 export function floor(req: PolicyRequest): string | undefined {
   const m = floorMethod(req.method)
   if (m) return `${req.method} is never allowed (${m})`
-  if (req.write && req.method.startsWith('com.atproto.repo.') && (req.collection === undefined || glob(SERVICE_COLLECTIONS, req.collection))) {
+  const writable = req.method === 'com.atproto.repo.putRecord' && req.collection !== undefined && AGENT_WRITABLE.includes(req.collection)
+  if (req.write && !writable && req.method.startsWith('com.atproto.repo.') && (req.collection === undefined || glob(SERVICE_COLLECTIONS, req.collection))) {
     return `generic record writes to ${req.collection ?? 'unnamed collections'} are never allowed; use the ai.languid.* methods`
   }
   return undefined

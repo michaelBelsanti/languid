@@ -320,5 +320,42 @@ const renameThread: Method = {
   },
 }
 
-export const METHODS: Method[] = [describeRepo, listRecords, getRecord, searchRecords, ...blockMethods, renameThread]
+/** How each collection in AGENT_WRITABLE (src/policy.ts) is written: a store method that checks the record. */
+const WRITERS: Record<string, (s: AgentStore, rkey: string, record: any, swap?: string) => Promise<SpaceRecord>> = {
+  [NSID.block]: (s, rkey, record, swap) => s.putBlock(rkey, record, swap),
+}
+
+const putRecord: Method = {
+  nsid: 'com.atproto.repo.putRecord',
+  kind: 'procedure',
+  description:
+    'Write a whole record in your own space, creating it or replacing it. Writable: ai.languid.memory.block (rkey is the label). ' +
+    'Read the record first and write it back changed, e.g. `{ ...value, inContext: true }` to load a block into every turn, or false to list it by label only. ' +
+    'Pass swapRecord (the cid getRecord returned) so a newer version is never overwritten.',
+  input: obj(
+    {
+      repo: str('Omit, or "self": only your own space is writable'),
+      collection: str('Collection NSID'),
+      rkey: str('Record key'),
+      record: { type: 'object', description: 'The whole record' },
+      swapRecord: str('CID the record must still have; the write fails if it changed'),
+    },
+    ['collection', 'rkey', 'record'],
+  ),
+  output: obj({ uri: str('Record URI'), cid: str('Record CID') }, ['uri', 'cid']),
+  target: (args) => ({ repo: selfOrNetwork(args?.repo), collection: args?.collection, write: true }),
+  shape: { collection: true, repos: ['self'] },
+  async run(args, ctx) {
+    if (!isSelf(args?.repo)) throw new Error('putRecord writes only to your own space; omit repo')
+    const collection = need(args, 'collection')
+    const write = WRITERS[collection]
+    if (!write) throw new Error(`${collection} is not writable with putRecord; writable: ${Object.keys(WRITERS).join(', ')}`)
+    const rkey = need(args, 'rkey')
+    const swap = typeof args?.swapRecord === 'string' && args.swapRecord ? args.swapRecord : undefined
+    const r = await ctx.store.exclusive(() => write(ctx.store, rkey, args?.record, swap))
+    return { uri: r.uri, cid: r.cid }
+  },
+}
+
+export const METHODS: Method[] = [describeRepo, listRecords, getRecord, putRecord, searchRecords, ...blockMethods, renameThread]
 export const methodByNsid = new Map(METHODS.map((m) => [m.nsid, m]))

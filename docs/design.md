@@ -76,7 +76,7 @@ Every model call's context is compiled from records, in a fixed order:
 
 1. the system prompt, from the config record;
 2. blocks marked in-context, in full;
-3. the other blocks, by label and description only, so the agent knows they exist and can look them up;
+3. the other blocks, by label and description only, so the agent knows they exist and can look them up (`getRecord`) or load them (`putRecord` with `inContext: true`);
 4. the machines the agent can use, and which one it's on;
 5. the thread: its latest summary, if any, then every message after it.
 

@@ -126,6 +126,58 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   }
   assert.equal((await run(`return await tools.ai_languid_thread_rename({ thread: 'unknown-thread', title: 'No' })`)).isError, true)
 
+  // putRecord: blocks are records the agent writes back whole, e.g. to load or unload one.
+  const putNotes = (record: string, swap = '') =>
+    run(`return await tools.com_atproto_repo_putRecord({ collection: '${NSID.block}', rkey: 'notes', record: ${record}${swap ? `, swapRecord: '${swap}'` : ''} })`)
+  const notes = await run(`return await tools.com_atproto_repo_getRecord({ collection: '${NSID.block}', rkey: 'notes' })`)
+  assert.equal(notes.value.value.inContext, false)
+  const loaded = await run(`
+    const r = await tools.com_atproto_repo_getRecord({ collection: '${NSID.block}', rkey: 'notes' })
+    return await tools.com_atproto_repo_putRecord({ collection: '${NSID.block}', rkey: 'notes', record: { ...r.value, inContext: true }, swapRecord: r.cid })`)
+  assert.equal(loaded.isError, false, loaded.text)
+  assert.notEqual(loaded.value.cid, notes.value.cid)
+  assert.equal(fresh.blocks.get('notes')!.value.inContext, true)
+  assert.equal(fresh.blocks.get('notes')!.value.value, notes.value.value.value)
+  assert.match(fresh.renderSystemPrompt(), /<block label="notes"[^>]*>\n[^<]*zebra crossing/)
+  const stale = await putNotes(`{ ...${JSON.stringify(notes.value.value)}, inContext: false }`, notes.value.cid)
+  assert.equal(stale.isError, true)
+  assert.match(stale.text, /InvalidSwap/)
+  const unloaded = await putNotes(`{ ...${JSON.stringify(notes.value.value)}, inContext: false }`, loaded.value.cid)
+  assert.equal(unloaded.isError, false, unloaded.text)
+  assert.equal(fresh.blocks.get('notes')!.value.inContext, false)
+  assert.match(fresh.renderSystemPrompt(), /<available_blocks>[\s\S]*- notes \(/)
+  // The owner's fields stay put, records stay block-shaped, and other collections stay closed.
+  const base = JSON.stringify({ description: 'd', value: 'v', inContext: false })
+  for (const [record, why] of [
+    [`{ ...${base}, limit: 99999 }`, /limit is set by the owner/],
+    [`{ ...${base}, readOnly: true }`, /readOnly is set by the owner/],
+    [`{ ...${base}, extra: 1 }`, /unknown block fields: extra/],
+    [`{ description: 'd', value: 'v' }`, /inContext is required/],
+    [`{ ...${base}, value: 'x'.repeat(20001) }`, /limit is 20000/],
+  ] as const) {
+    const bad = await putNotes(record)
+    assert.equal(bad.isError, true, record)
+    assert.match(bad.text, why)
+  }
+  const created = await run(`return await tools.com_atproto_repo_putRecord({ collection: '${NSID.block}', rkey: 'scratch', record: { description: 'Scratch', value: 'hi', inContext: false, subject: 'owner' } })`)
+  assert.equal(created.isError, false, created.text)
+  assert.deepEqual(
+    (({ limit, readOnly, inContext, subject }) => ({ limit, readOnly, inContext, subject }))(fresh.blocks.get('scratch')!.value),
+    { limit: 5000, readOnly: false, inContext: false, subject: entry.owner },
+  )
+  const ro = fresh.blocks.get('scratch')!
+  fresh.blocks.set('scratch', { ...ro, value: { ...ro.value, readOnly: true } })
+  const roLoad = await run(`return await tools.com_atproto_repo_putRecord({ collection: '${NSID.block}', rkey: 'scratch', record: { description: 'Scratch', value: 'hi', inContext: true, subject: '${entry.owner}', readOnly: true } })`)
+  assert.equal(roLoad.isError, false, roLoad.text)
+  const roEdit = await run(`return await tools.com_atproto_repo_putRecord({ collection: '${NSID.block}', rkey: 'scratch', record: { description: 'Scratch', value: 'changed', inContext: true, subject: '${entry.owner}' } })`)
+  assert.equal(roEdit.isError, true)
+  assert.match(roEdit.text, /read-only: only inContext can change, not value/)
+  const cfgWrite = await run(`return await tools.com_atproto_repo_putRecord({ collection: '${NSID.agentConfig}', rkey: 'self', record: {} })`)
+  assert.equal(cfgWrite.isError, true)
+  assert.match(cfgWrite.text, /never allowed/)
+  const remote = await run(`return await tools.com_atproto_repo_putRecord({ repo: '${entry.agent.handle}', collection: '${NSID.block}', rkey: 'notes', record: {} })`)
+  assert.equal(remote.isError, true)
+
   // Discovery from inside a script.
   const found = await run(`return { all: ALL_TOOLS.map((t) => t.name), search: await searchTools('block append'), decl: await describeTool('com.atproto.repo.getRecord') }`)
   assert.ok(found.value.all.includes('ai_languid_memory_rewriteBlock'))
@@ -143,7 +195,7 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   // The policy hides methods and refuses calls, also for collections a call returns.
   fresh.config = { ...fresh.config, policy: { rules: [{ method: 'com.atproto.repo.*', collection: 'ai.languid.conversation.*', effect: 'allow' }] } }
   const narrow = await run(`return ALL_TOOLS.map((t) => t.name)`)
-  assert.deepEqual(narrow.value, ['com_atproto_repo_listRecords', 'com_atproto_repo_getRecord'])
+  assert.deepEqual(narrow.value, ['com_atproto_repo_listRecords', 'com_atproto_repo_getRecord', 'com_atproto_repo_putRecord'])
   const denied = await runScript(fresh, `return await tools.com_atproto_repo_getRecord({ collection: '${NSID.block}', rkey: 'persona' })`)
   assert.equal(denied.isError, true)
   assert.match(denied.text, /denied: .*no policy rule allows it/)

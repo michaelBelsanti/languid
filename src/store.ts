@@ -919,6 +919,53 @@ export class AgentStore {
     return b
   }
 
+  /**
+   * Write a whole block record, as putRecord from a script does: create the block or replace it.
+   * `swap` is the CID the caller read; the write fails if the block has changed since. The owner
+   * sets `limit` and `readOnly`, so a write must leave them as they are (new blocks get the
+   * defaults), and a read-only block can only be loaded or unloaded.
+   */
+  async putBlock(label: string, record: Record<string, unknown>, swap?: string): Promise<Rec<Block>> {
+    const rec = this.blocks.get(label)
+    if (swap !== undefined && rec?.cid !== swap) {
+      throw new Error(`InvalidSwap: block "${label}" ${rec ? `is now at ${rec.cid}` : 'does not exist'}, not ${swap}; read it again`)
+    }
+    if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('record must be an object')
+    const { $type, ...r } = record
+    if ($type !== undefined && $type !== NSID.block) throw new Error(`record $type must be ${NSID.block}`)
+    const fields = ['label', 'description', 'value', 'limit', 'readOnly', 'inContext', 'subject', 'updatedAt']
+    const unknown = Object.keys(r).filter((k) => !fields.includes(k))
+    if (unknown.length) throw new Error(`unknown block fields: ${unknown.join(', ')}; a block has ${fields.join(', ')}`)
+    if (r.label !== undefined && r.label !== label) throw new Error(`record label "${r.label}" must match the rkey "${label}"`)
+    if (!rec && !/^[A-Za-z0-9_-]{1,64}$/.test(label)) throw new Error('rkey (the label): 1-64 letters, digits, dashes, underscores')
+    if (typeof r.description !== 'string') throw new Error('record.description is required (a string)')
+    if (typeof r.value !== 'string') throw new Error('record.value is required (a string)')
+    if (typeof r.inContext !== 'boolean') throw new Error('record.inContext is required (true or false)')
+    if (r.subject !== undefined && (typeof r.subject !== 'string' || !r.subject)) throw new Error('record.subject must be a non-empty string, or left out')
+    const base = rec?.value ?? { limit: 5000, readOnly: false }
+    for (const k of ['limit', 'readOnly'] as const) {
+      if (r[k] !== undefined && r[k] !== base[k]) throw new Error(`${k} is set by the owner; leave it ${JSON.stringify(base[k])}`)
+    }
+    const subject = typeof r.subject === 'string' ? (r.subject.startsWith('did:') ? r.subject : await this.resolveSubject(r.subject)) : undefined
+    if (rec?.value.readOnly) {
+      const changed: string[] = (['description', 'value'] as const).filter((k) => r[k] !== rec.value[k])
+      if (subject !== rec.value.subject) changed.push('subject')
+      if (changed.length) throw new Error(`block "${label}" is read-only: only inContext can change, not ${changed.join(', ')}`)
+    }
+    const b: Block = {
+      label,
+      description: r.description,
+      value: r.value,
+      limit: base.limit,
+      readOnly: base.readOnly,
+      inContext: r.inContext,
+      ...(subject ? { subject } : {}),
+      updatedAt: now(),
+    }
+    await this.writeBlock(b)
+    return this.blocks.get(label)!
+  }
+
   protected async runHarnessTool(tool: string, args: any): Promise<string> {
     const size = (b: Block) => `${b.value.length}/${b.limit} chars`
     switch (tool) {
