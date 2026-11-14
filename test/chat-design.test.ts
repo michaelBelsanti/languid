@@ -142,8 +142,8 @@ test('a question about a call on a machine offers Always allow, and saved rules 
     threads: [{ rkey: 'thread-1', title: 'Hi', name: 'Hi', preview: 'Hi', updatedAt: '2026-11-14T00:00:00Z' }],
     items: [{ role: 'user', text: 'hi', at: '2026-11-14T00:00:00Z' }],
     run: { id: 'run-1', since: 0, approvals: [{ id: 'call-1', tool: 'bash', arguments: '{"command":"pwd"}', machine: 'box' }] },
-    alwaysAllowed: [{ machine: 'b<x', tool: 'edit' }],
+    alwaysAllowed: [{ computer: 'b<x', tool: 'edit' }],
   }).body)
   assert.match(html, /data-approve="yes">Allow<\/button><button type="button" data-approve="always" title="Allow, and from now on let scout run bash on box without asking">Always allow<\/button><button type="button" data-approve="no">Deny/)
-  assert.match(html, /<div class="rules" data-rules><div class="menu-label">Always allowed<\/div><div class="rule" data-machine="b&#60;x" data-tool="edit"><span><code>edit<\/code> on b&#60;x<\/span>/)
+  assert.match(html, /<div class="rules" data-rules><div class="menu-label">Always allowed<\/div><div class="rule" data-computer="b&#60;x" data-tool="edit"><span><code>edit<\/code> on b&#60;x<\/span>/)
 })

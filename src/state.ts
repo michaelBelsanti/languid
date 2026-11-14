@@ -102,8 +102,8 @@ export interface State {
   /** On a machine that joined a service: this machine's runner config (`languid machine join`). */
   machine?: { name: string; token: string; serviceUrl: string }
   /**
-   * Machine tools that run without asking, by agent then machine (see approvals.ts): on a client,
-   * pi's saved rules; on the service, the web chat's.
+   * Old always-allow rules, by agent then machine (see approvals.ts). They're
+   * ai.languid.computer.permissions records now; pi and the service move any found here into them.
    */
   approvals?: Record<string, Record<string, string[]>>
 }

@@ -348,7 +348,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.equal((await post(`/runs/${seventh.run}/approve`, { id: askAlways.id, approved: false, always: true })).status, 400, 'always means allow')
   const saved = await post(`/runs/${seventh.run}/approve`, { id: askAlways.id, approved: true, always: true })
   assert.equal(saved.status, 200)
-  assert.deepEqual(((await saved.json()) as any).rule, { machine: 'box', tool: 'bash' })
+  assert.deepEqual(((await saved.json()) as any).rule, { computer: 'box', tool: 'bash' })
   const both = await until(seventh.run, (st) => st.status !== 'running')
   assert.equal(both.status, 'done', both.error ?? '')
   // The calls are checked in parallel, so both were asked about; the one click answered both.
@@ -359,6 +359,9 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
     assert.match(d.reason, /from now on, bash runs on box without asking/)
   }
   assert.ok(fs.existsSync(first) && fs.existsSync(second2), 'both calls ran')
+  // The rule is a record in the agent's space, keyed by the computer, and pi's /approvals lists it.
+  const stored = await client.listPermissions()
+  assert.deepEqual(stored, [{ computer: 'box', tool: 'bash' }])
   // A later run doesn't ask, and the rule is listed in the permissions menu, escaped.
   const later = path.join(dir, 'always-3')
   faux.setResponses([fauxAssistantMessage([fauxToolCall('bash', { call_intention: 'Make three', command: `touch ${later}` })], { stopReason: 'toolUse' }), fauxAssistantMessage([fauxText('Made.')])])
@@ -368,7 +371,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.ok(fs.existsSync(later))
   assert.match(
     await (await page()).text(),
-    /<div class="rules" data-rules><div class="menu-label">Always allowed<\/div><div class="rule" data-machine="box" data-tool="bash"><span><code>bash<\/code> on box<\/span><button type="button" class="rule-remove" aria-label="Ask before bash on box again">Ask again<\/button><\/div><\/div>/,
+    /<div class="rules" data-rules><div class="menu-label">Always allowed<\/div><div class="rule" data-computer="box" data-tool="bash"><span><code>bash<\/code> on box<\/span><button type="button" class="rule-remove" aria-label="Ask before bash on box again">Ask again<\/button><\/div><\/div>/,
   )
   // `languid run` without --yes has no one to ask, but the saved rule still lets the call run.
   const viaRun = path.join(dir, 'always-run')
@@ -378,10 +381,10 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.ok(fs.existsSync(viaRun), 'the rule applies with no one to ask')
   // Only the owner can remove it; "Ask again" does, and the next call is asked about.
   assert.equal(
-    (await fetch(`${base}/approvals/revoke`, { method: 'POST', headers: { cookie: bobCookie, origin: url, 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'box', tool: 'bash' }) })).status,
+    (await fetch(`${base}/approvals/revoke`, { method: 'POST', headers: { cookie: bobCookie, origin: url, 'content-type': 'application/json' }, body: JSON.stringify({ computer: 'box', tool: 'bash' }) })).status,
     404,
   )
-  const revoked = await post('/approvals/revoke', { machine: 'box', tool: 'bash' })
+  const revoked = await post('/approvals/revoke', { computer: 'box', tool: 'bash' })
   assert.equal(revoked.status, 200)
   assert.deepEqual(((await revoked.json()) as any).alwaysAllowed, [])
   assert.match(await (await page()).text(), /<div class="rules" data-rules hidden>/)
@@ -390,6 +393,38 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   await until(ninth.run, (st) => st.events.some((e: any) => e.type === 'approval'))
   assert.equal((await post(`/runs/${ninth.run}/stop`, {})).status, 200)
   await until(ninth.run, (st) => st.status !== 'running')
+
+  // ---- pi reads and saves the same rules ----
+  // Only tools that ask, and only computers the agent has.
+  await assert.rejects(client.allowTool('box', 'read'), /doesn't ask/)
+  await assert.rejects(client.allowTool('nowhere', 'bash'), /UnknownComputer/)
+  assert.deepEqual(await client.allowTool('box', 'write'), [{ computer: 'box', tool: 'write' }])
+  // A call the rule covers comes back needing no approval, and runs without pi's yes.
+  const piThread = await client.createThread('pi')
+  const covered = await client.recordMessage(piThread, {
+    role: 'assistant',
+    content: [
+      { type: 'toolCall', id: 'pi-write-1', name: 'write', arguments: { call_intention: 'Write a note', path: path.join(dir, 'pi-note'), content: 'hi' } },
+      { type: 'toolCall', id: 'pi-bash-1', name: 'bash', arguments: { call_intention: 'Test the tool', command: 'true' } },
+    ],
+    api: 'faux', provider: 'faux', model: 'faux-1', stopReason: 'toolUse', timestamp: Date.now(),
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+  } as any, { computer: 'box' })
+  assert.deepEqual(covered.calls!.map((c: any) => [c.tool, c.needsApproval]), [['write', false], ['bash', true]])
+  const wrote = await client.executeTool('pi-write-1', 'write', { call_intention: 'Write a note', path: path.join(dir, 'pi-note'), content: 'hi' })
+  assert.equal(wrote.isError, false, wrote.output)
+  assert.equal(fs.readFileSync(path.join(dir, 'pi-note'), 'utf8'), 'hi')
+  const refusedBash = await client.executeTool('pi-bash-1', 'bash', { call_intention: 'Test the tool', command: 'true' })
+  assert.match(refusedBash.output, /did not approve/)
+  // The web chat lists what pi saved.
+  assert.match(await (await page()).text(), /<div class="rule" data-computer="box" data-tool="write">/)
+  assert.deepEqual(await client.revokeTool('box', 'write'), [])
+
+  // Removing a computer removes its permissions, so a computer named box later starts by asking.
+  await client.allowTool('box', 'bash')
+  stopRunner.abort() // its token stops working once the computer is removed
+  await client.removeMachine('box')
+  assert.deepEqual(await client.listPermissions(), [])
 
   // A page for an agent that doesn't exist, or a thread that doesn't.
   assert.equal((await fetch(`${url}/agents/nope`, { headers: { cookie, accept: 'text/html' } })).status, 404)

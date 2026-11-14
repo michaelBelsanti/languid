@@ -26,7 +26,7 @@ import { createModels } from './models.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT } from './chatgpt.ts'
 import { isVia, NSID, type MachineNode } from './records.ts'
 import { getAgent, home, loadState, saveState, type State } from './state.ts'
-import { addRule, isAllowed, listRules, removeRules } from './approvals.ts'
+import { moveRules } from './approvals.ts'
 import { hashToken, RunnerHub } from './hub.ts'
 import { atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
 import { accountPage, callChange, CHAT_JS, chatPage, docsPage, esc, FAVICON, INTER, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
@@ -275,6 +275,17 @@ export function createService(opts: ServeOptions) {
    * An agent's store. `owner` is the caller's DID: someone else's agent is reported as not found,
    * the same as one that doesn't exist. Pass null only for the service's own work.
    */
+  /**
+   * Always-allow rules this service kept in state.json before they were computer permissions
+   * records (Nov 14), or that a local pi saved there when it shares the service's state: moved into
+   * the agent's space, for computers it still has, then dropped from state.
+   */
+  async function importSavedRules(st: Harness) {
+    const allow = async (computer: string, tool: string) => (st.machines.has(computer) ? (await st.allowAlways(computer, tool), 'saved' as const) : 'dropped' as const)
+    const saved = await moveRules(st.entry.name, allow, { load: readState, save: saveState })
+    if (saved) log(`moved ${saved} saved approvals for ${st.entry.name} into its computer permissions records`)
+  }
+
   function store(agent: unknown, owner: string | null): Promise<Harness> {
     if (typeof agent !== 'string' || !agent) throw invalid('agent is required')
     const known = readState().agents[agent]
@@ -300,6 +311,7 @@ export function createService(opts: ServeOptions) {
         const st = new Harness(state, entry, await agentSession(state, entry), models)
         st.runners = hub
         await st.load()
+        await importSavedRules(st)
         return st
       })()
       stores.set(agent, s)
@@ -428,7 +440,7 @@ export function createService(opts: ServeOptions) {
         approval === 'allow'
           ? undefined
           : async (call: { callId: string; tool: string; argumentsJson: string; assignedMachine?: string }) =>
-              (!!call.assignedMachine && isAllowed(readState(), { agent: name, machine: call.assignedMachine, tool: call.tool })) ||
+              (!!call.assignedMachine && h.isAlwaysAllowed(call.assignedMachine, call.tool)) ||
               (approval === 'ask' ? ask(call) : false),
     })
     log(`run ${run.id} started for ${name} on thread ${th} (${model.provider}/${model.id}, ${auth.source}, writes: ${approval})`)
@@ -466,7 +478,15 @@ export function createService(opts: ServeOptions) {
     return { ...rest, run: r.id, events: events.slice(from), next: events.length }
   }
 
+  /** Whether a recorded call is one the owner always allows on the computer it's assigned to. */
+  function alwaysAllowedCall(s: Harness, callId: string, tool: string) {
+    const computer = s.getCall(callId)?.value.assignedMachine
+    return !!computer && s.isAlwaysAllowed(computer, tool)
+  }
+
   const queries: Record<string, Handler> = {
+    // The agent's always-allow rules: which tools run on which of its computers without asking (pi's /approvals).
+    'ai.languid.computer.listPermissions': async ({ agent }, caller) => ({ rules: (await store(agent, caller.did)).alwaysAllowed() }),
     'ai.languid.run.list': async ({ agent }, caller) => {
       const h = await store(agent, caller.did)
       const [schedules, wakeups, messages] = await Promise.all([h.repo.list(NSID.schedule), h.repo.list(NSID.wakeup), h.repo.list(NSID.message)])
@@ -555,6 +575,26 @@ export function createService(opts: ServeOptions) {
   }
 
   const procedures: Record<string, Handler> = {
+    // Always allow a tool on one of the agent's computers (pi's "Yes, and always allow"). Only tools
+    // that otherwise ask, and only computers the agent has: a rule for a name it doesn't have yet
+    // would quietly cover whichever computer later takes that name.
+    'ai.languid.computer.allowTool': async ({ agent, computer, tool }, caller) => {
+      if (typeof computer !== 'string' || !computer || typeof tool !== 'string') throw invalid('computer and tool are required')
+      if (!needsApproval(tool)) throw invalid(`${tool} doesn't ask, so there's nothing to always allow`)
+      const s = await store(agent, caller.did)
+      await refreshRunners(s)
+      if (!s.machines.has(computer)) throw new XrpcHttpError(400, 'UnknownComputer', `${s.entry.name} has no computer named "${computer}"`)
+      await s.allowAlways(computer, tool)
+      log(`${caller.handle ?? caller.did} always allowed ${tool} on ${computer} for ${s.entry.name}`)
+      return { rules: s.alwaysAllowed() }
+    },
+    // Ask before a tool on a computer again; without a tool, before every tool there.
+    'ai.languid.computer.revokeTool': async ({ agent, computer, tool }, caller) => {
+      if (typeof computer !== 'string' || !computer || (tool !== undefined && typeof tool !== 'string')) throw invalid('computer is required, and tool must be a string')
+      const s = await store(agent, caller.did)
+      await s.askAgain(computer, tool)
+      return { rules: s.alwaysAllowed() }
+    },
     'ai.languid.admin.inviteOwner': async ({ ttlDays, budgetUsd, model }, caller) => {
       requireInstallOwner(caller)
       const days = ttlDays === undefined ? 7 : Number(ttlDays)
@@ -689,7 +729,8 @@ export function createService(opts: ServeOptions) {
               callId: tc.id,
               tool: tc.name,
               machine: s.getCall(tc.id)?.value.assignedMachine,
-              needsApproval: needsApproval(tc.name),
+              // A call the owner always allows on its computer doesn't need pi to ask.
+              needsApproval: needsApproval(tc.name) && !alwaysAllowedCall(s, tc.id, tc.name),
               blocked: s.callProblem(tc.id, tc.name),
             })),
           }
@@ -707,7 +748,7 @@ export function createService(opts: ServeOptions) {
       if (call.value.tool !== tool) throw invalid(`tool call ${callId} is ${call.value.tool}, not ${tool}`)
       const blocked = s.callProblem(callId, tool)
       if (blocked) return { output: blocked, isError: true }
-      if (needsApproval(tool) && approved !== true) return { output: 'the owner did not approve this tool call', isError: true }
+      if (needsApproval(tool) && approved !== true && !alwaysAllowedCall(s, callId, tool)) return { output: 'the owner did not approve this tool call', isError: true }
       const run = async () => {
         try {
           const r = await s.executeTool(tool, callId, args ?? {})
@@ -789,6 +830,8 @@ export function createService(opts: ServeOptions) {
             await s.repo.delete(NSID.machine, name)
             removed++
           }
+          // Its permissions go with it, so another computer given this name later starts asking.
+          await s.askAgain(name)
           await s.refreshMachines()
         })
       }
@@ -1113,7 +1156,7 @@ export function createService(opts: ServeOptions) {
    *   POST runs/<id>/approve {id, approved, always?}
    *                                         answer an approval; always saves "always allow this
    *                                         tool on this machine" for the agent
-   *   POST approvals/revoke {machine, tool} remove a saved always-allow rule
+   *   POST approvals/revoke {computer, tool} remove an always-allow rule
    *   POST runs/<id>/stop                   stop it
    */
   async function chatRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void, ip: string) {
@@ -1211,13 +1254,12 @@ export function createService(opts: ServeOptions) {
       }
       if (req.method === 'POST' && rest.length === 2 && rest[0] === 'approvals' && rest[1] === 'revoke') {
         own()
-        const { machine, tool } = await readJson(req, MAX_BODY.register)
-        if (typeof machine !== 'string' || typeof tool !== 'string') throw invalid('machine and tool are required')
-        const state = readState()
-        removeRules(state, name, machine, tool)
-        saveState(state)
-        log(`chat: ${who.handle} removed always-allow ${tool} on ${machine} for ${name}`)
-        return send(200, { alwaysAllowed: listRules(state, name).map(({ machine, tool }) => ({ machine, tool })) })
+        const { computer, tool } = await readJson(req, MAX_BODY.register)
+        if (typeof computer !== 'string' || typeof tool !== 'string') throw invalid('computer and tool are required')
+        const h = await store(name, caller.did)
+        await h.askAgain(computer, tool)
+        log(`chat: ${who.handle} removed always-allow ${tool} on ${computer} for ${name}`)
+        return send(200, { alwaysAllowed: h.alwaysAllowed() })
       }
       if (rest[0] === 'runs' && rest.length >= 2) {
         own()
@@ -1241,15 +1283,14 @@ export function createService(opts: ServeOptions) {
             if (approved !== true) throw invalid('always goes with approved: true')
             const asked = r.events.find((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
             if (!asked?.machine) throw invalid("this call has no machine, so there's no rule to save")
-            const rule = { agent: name, machine: asked.machine, tool: asked.tool }
-            const state = readState()
-            addRule(state, rule)
-            saveState(state)
-            // This call, and any other in the run waiting on the same tool and machine, are allowed now.
-            const reason = `from now on, ${rule.tool} runs on ${rule.machine} without asking`
-            for (const e of [...r.events]) if (e.type === 'approval' && e.tool === rule.tool && e.machine === rule.machine) waiting!.get(e.id)?.(true, reason)
-            log(`chat: ${who.handle} always allowed ${rule.tool} on ${rule.machine} for ${name} (run ${r.id})`)
-            return send(200, { rule: { machine: rule.machine, tool: rule.tool } })
+            const rule = { computer: asked.machine, tool: asked.tool }
+            const h = await store(name, caller.did)
+            await h.allowAlways(rule.computer, rule.tool)
+            // This call, and any other in the run waiting on the same tool and computer, are allowed now.
+            const reason = `from now on, ${rule.tool} runs on ${rule.computer} without asking`
+            for (const e of [...r.events]) if (e.type === 'approval' && e.tool === rule.tool && e.machine === rule.computer) waiting!.get(e.id)?.(true, reason)
+            log(`chat: ${who.handle} always allowed ${rule.tool} on ${rule.computer} for ${name} (run ${r.id})`)
+            return send(200, { rule })
           }
           answer(approved === true)
           log(`chat: ${who.handle} ${approved === true ? 'approved' : 'denied'} ${id} in run ${r.id}`)
@@ -1331,7 +1372,7 @@ export function createService(opts: ServeOptions) {
       model: `${h.config.provider}/${h.config.model}`,
       models: (await (await ownerModels(caller.did)).getAvailable()).map((m) => ({ provider: m.provider, id: m.id, name: m.name, cost: m.cost })),
       favoriteModels: state.preferences?.[caller.did]?.favoriteModels ?? [],
-      alwaysAllowed: listRules(state, name).map(({ machine, tool }) => ({ machine, tool })),
+      alwaysAllowed: h.alwaysAllowed(),
       machines: [...h.machines.keys()].map((m) => ({ name: m, online: hub.online(m) })),
       threads,
       thread,

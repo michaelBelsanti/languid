@@ -52,6 +52,7 @@ All under `ai.languid.*`. Shapes are TypeScript in `src/records.ts` for now; pub
 | `ai.languid.tool.result` | tid | space | call, machine, output or error, timing |
 | `ai.languid.tool.job` | tid | space | a background command's end: status, exit code, last output |
 | `ai.languid.machine.node` | machine name | space | a machine that runs the agent's tools: hostname, OS, capabilities |
+| `ai.languid.computer.permissions` | computer name | space | tools that run on that computer without asking ("always allow"); written only by the service, deleted with the computer |
 | `ai.languid.run.schedule` | tid | space | owner-authorized one-off or UTC fixed-interval review |
 | `ai.languid.run.wakeup` | occurrence hash | space | automated input and source revision; assistant response links back to complete work |
 
@@ -93,7 +94,7 @@ Clients never assemble context themselves. pi fetches it from the service before
 
 A tool call is a record. The service assigns each call to exactly one machine when it records the assistant message: the one the model or session names, otherwise an online machine. Runners never race for calls.
 
-A runner is a small process on a machine the owner controls. It long-polls the service for its machine's calls, runs them with pi's tool implementations (`read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`) and posts results back. It listens on nothing, so a machine needs no open port or public address. The owner approves `bash`, `edit` and `write` from the client; the others run without asking.
+A runner is a small process on a machine the owner controls. It long-polls the service for its machine's calls, runs them with pi's tool implementations (`read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`) and posts results back. It listens on nothing, so a machine needs no open port or public address. The owner approves `bash`, `edit` and `write` from the client; the others run without asking. Tools the owner always allows on a computer are in its `ai.languid.computer.permissions` record, which every client goes by: the service tells pi such a call needs no approval, accepts it without one, and doesn't ask in the web chat.
 
 Every tool call states its purpose in a required `call_intention` argument, listed first in each tool's schema, so a client can show what a call is for while it runs. The service checks it before a call is placed, asked about or run, and strips it from the arguments a tool receives. It is the model's own text: clients show it as a label, and approval questions show the command beside it.
 

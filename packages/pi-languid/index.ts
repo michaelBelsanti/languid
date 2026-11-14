@@ -27,7 +27,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { getAgentDir, keyHint, keyText, rawKeyHint, truncateToVisualLines, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent'
-import { allowAlways, isAllowed, listRules, revoke } from '../../src/approvals.ts'
+import { moveRules } from '../../src/approvals.ts'
 import { LanguidClient, type RecordedCall, type ThreadInfo } from '../../src/client.ts'
 import { loadState } from '../../src/state.ts'
 import { callIntention, PI_TOOLS, TOOL_SPECS, withoutIntention, type PiToolName } from '../../src/tools.ts'
@@ -89,6 +89,8 @@ export default function languid(pi: ExtensionAPI) {
   const approved = new Set<string>()
   /** "machine tool" pairs the owner allowed for this pi session. */
   const sessionAllowed = new Set<string>()
+  /** Newly saved rules also cover calls already queued in this session. */
+  const alwaysHere = new Set<string>()
   const pairKey = (machine: string, tool: string) => `${machine} ${tool}`
   /** Approval questions are asked one at a time, so an answer can cover the calls queued behind it. */
   let asking: Promise<unknown> = Promise.resolve()
@@ -191,6 +193,7 @@ export default function languid(pi: ExtensionAPI) {
     calls.clear()
     approved.clear()
     sessionAllowed.clear()
+    alwaysHere.clear()
     clearInterval(statusTimer)
     statusTimer = undefined
     agentComputers = []
@@ -274,6 +277,34 @@ export default function languid(pi: ExtensionAPI) {
     }))
   }
 
+  /**
+   * Always-allow rules this client saved in its state.json before they were records (Nov 14): move
+   * them into the agent's space, where pi and the web chat both read them, then drop them here. A
+   * rule for a computer the agent no longer has (or "?", no computer) is dropped; anything else that
+   * fails stays for the next attach.
+   */
+  async function importLocalApprovals(c: LanguidClient, name: string, ctx: ExtensionContext) {
+    const allow = async (computer: string, tool: string) => {
+      if (computer === '?') return 'dropped' as const
+      try {
+        await c.allowTool(computer, tool)
+        return 'saved' as const
+      } catch (e: any) {
+        if (/UnknownComputer|doesn't ask/.test(e.message)) return 'dropped' as const
+        throw e
+      }
+    }
+    try {
+      const moved = await moveRules(name, allow)
+      if (moved) ctx.ui.notify(`languid: moved ${moved} saved approval${moved === 1 ? '' : 's'} into ${name}'s space, shared with the web chat (/approvals lists them)`, 'info')
+    } catch (e: any) {
+      const reason = /MethodNotImplemented/.test(e.message)
+        ? 'The service does not support shared tool approvals yet. Update the service, then reattach to retry.'
+        : `Could not sync saved tool approvals to the service. Reattach to retry. (${e.message})`
+      ctx.ui.notify(`languid: ${reason} Your saved approvals are still stored locally, but those tools will ask for permission until syncing succeeds.`, 'warning')
+    }
+  }
+
   async function attach(name: string, ctx: ExtensionContext) {
     const c = LanguidClient.fromState(loadState(), name)
     c.via = 'pi'
@@ -292,6 +323,7 @@ export default function languid(pi: ExtensionAPI) {
     }
     client = c
     agent = name
+    await importLocalApprovals(c, name, ctx)
     thread = t && info.threads.some((th) => th.rkey === t) ? t : undefined
     computer = typeof wanted === 'string' && wanted ? wanted : undefined
     // pi's directory only means something on the machine pi runs on.
@@ -437,8 +469,7 @@ export default function languid(pi: ExtensionAPI) {
     }
     const machine = call.machine ?? '?'
     const tool = event.toolName
-    const allowed = () =>
-      sessionAllowed.has(pairKey(machine, tool)) || (!!agent && isAllowed(loadState(), { agent, machine, tool }))
+    const allowed = () => sessionAllowed.has(pairKey(machine, tool)) || alwaysHere.has(pairKey(machine, tool))
     if (allowed()) {
       approved.add(event.toolCallId)
       return
@@ -454,12 +485,15 @@ export default function languid(pi: ExtensionAPI) {
       const SESSION = `Yes, and allow ${tool} on ${machine} for this session`
       const ALWAYS = `Yes, and always allow ${tool} on ${machine}`
       const NO = 'No'
-      const picked = await ctx.ui.select(`${intention ? `${intention}\n` : ''}Allow ${tool} on ${machine}?\n${what}`, [ONCE, SESSION, ALWAYS, NO])
+      // A call with no computer has nothing to save a rule for.
+      const options = call.machine ? [ONCE, SESSION, ALWAYS, NO] : [ONCE, SESSION, NO]
+      const picked = await ctx.ui.select(`${intention ? `${intention}\n` : ''}Allow ${tool} on ${machine}?\n${what}`, options)
       if (picked === SESSION) sessionAllowed.add(pairKey(machine, tool))
-      if (picked === ALWAYS && agent) {
+      if (picked === ALWAYS && client) {
         try {
-          allowAlways({ agent, machine, tool })
-          ctx.ui.notify(`languid: ${tool} on ${machine} now runs without asking (/approvals to undo)`, 'info')
+          await client.allowTool(machine, tool)
+          alwaysHere.add(pairKey(machine, tool))
+          ctx.ui.notify(`languid: ${tool} on ${machine} now runs without asking, from pi or the web (/approvals to undo)`, 'info')
         } catch (e: any) {
           sessionAllowed.add(pairKey(machine, tool))
           ctx.ui.notify(`languid: could not save the rule (${e.message}); allowed for this session`, 'warning')
@@ -475,16 +509,18 @@ export default function languid(pi: ExtensionAPI) {
   pi.registerCommand('approvals', {
     description: 'languid: show or remove tool approvals (which computer tools run without asking)',
     handler: async (_args, ctx) => {
-      if (!agent) return ctx.ui.notify('not attached; start pi with --languid <agent>', 'info')
+      if (!agent || !client) return ctx.ui.notify('not attached; start pi with --languid <agent>', 'info')
       const name = agent
+      const c = client
       for (;;) {
-        const saved = listRules(loadState(), name)
+        // Always-allow rules live in the agent's space, shared with the web chat.
+        const saved = await c.listPermissions()
         const session = [...sessionAllowed]
         if (!saved.length && !session.length) {
           return ctx.ui.notify(`languid: no approvals for ${name}; pi asks before bash, edit and write`, 'info')
         }
         const options = [
-          ...saved.map((r) => `always: ${r.tool} on ${r.machine}`),
+          ...saved.map((r) => `always: ${r.tool} on ${r.computer}`),
           ...session.map((k) => `this session: ${k.split(' ')[1]} on ${k.split(' ')[0]}`),
           'remove all',
           'done',
@@ -492,14 +528,17 @@ export default function languid(pi: ExtensionAPI) {
         const picked = await ctx.ui.select(`${name}: approvals (pick one to remove)`, options)
         if (!picked || picked === 'done') return
         if (picked === 'remove all') {
-          revoke(name)
+          for (const computer of new Set(saved.map((r) => r.computer))) await c.revokeTool(computer)
           sessionAllowed.clear()
+          alwaysHere.clear()
           return ctx.ui.notify('languid: removed all approvals; pi asks again', 'info')
         }
         const m = picked.match(/^(always|this session): (\S+) on (\S+)$/)
         if (!m) return
-        if (m[1] === 'always') revoke(name, m[3], m[2])
-        else sessionAllowed.delete(pairKey(m[3], m[2]))
+        if (m[1] === 'always') {
+          await c.revokeTool(m[3], m[2])
+          alwaysHere.delete(pairKey(m[3], m[2]))
+        } else sessionAllowed.delete(pairKey(m[3], m[2]))
       }
     },
   })

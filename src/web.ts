@@ -603,8 +603,8 @@ export interface ChatView {
   models: { provider: string; id: string; name: string; cost?: { input: number; output: number } }[]
   /** This owner's favorites, shared across agents and browsers. Values are provider/model IDs. */
   favoriteModels?: string[]
-  /** Tools that run on a machine without asking, saved from the chat's "Always allow". */
-  alwaysAllowed?: { machine: string; tool: string }[]
+  /** Tools that run on a computer without asking: its ai.languid.computer.permissions records. */
+  alwaysAllowed?: { computer: string; tool: string }[]
   machines: { name: string; online: boolean }[]
   threads: { rkey: string; title: string; name: string; preview: string; updatedAt: string }[]
   /** The thread shown, or undefined for a new one. */
@@ -1047,9 +1047,9 @@ export function chatPage(v: ChatView): Page {
     : ''
   const rules = v.alwaysAllowed ?? []
   // A saved rule, as chat.js's ruleNode draws one.
-  const ruleRow = (r: { machine: string; tool: string }) =>
-    `<div class="rule" data-machine="${esc(r.machine)}" data-tool="${esc(r.tool)}"><span><code>${esc(r.tool)}</code> on ${esc(r.machine)}</span>` +
-    `<button type="button" class="rule-remove" aria-label="${esc(`Ask before ${r.tool} on ${r.machine} again`)}">Ask again</button></div>`
+  const ruleRow = (r: { computer: string; tool: string }) =>
+    `<div class="rule" data-computer="${esc(r.computer)}" data-tool="${esc(r.tool)}"><span><code>${esc(r.tool)}</code> on ${esc(r.computer)}</span>` +
+    `<button type="button" class="rule-remove" aria-label="${esc(`Ask before ${r.tool} on ${r.computer} again`)}">Ask again</button></div>`
   const approvalMenu = v.machines.length
     ? `<div class="menu" id="approval-menu" role="listbox" aria-label="Permissions" hidden>` +
       `<div class="menu-head"><b>Permissions</b><span>for bash, edit and write</span></div>` +
@@ -1457,19 +1457,19 @@ export const CHAT_JS = String.raw`(() => {
   // A saved rule, as ruleRow in web.ts draws one.
   function ruleNode(r) {
     const row = el('div', 'rule')
-    row.dataset.machine = r.machine
+    row.dataset.computer = r.computer
     row.dataset.tool = r.tool
     const what = el('span')
-    what.append(el('code', null, r.tool), document.createTextNode(' on ' + r.machine))
+    what.append(el('code', null, r.tool), document.createTextNode(' on ' + r.computer))
     const remove = el('button', 'rule-remove', 'Ask again')
     remove.type = 'button'
-    remove.setAttribute('aria-label', 'Ask before ' + r.tool + ' on ' + r.machine + ' again')
+    remove.setAttribute('aria-label', 'Ask before ' + r.tool + ' on ' + r.computer + ' again')
     row.append(what, remove)
     return row
   }
   const ruleRows = () => [...(rules?.querySelectorAll('.rule') ?? [])]
   function addRule(r) {
-    if (!rules || ruleRows().some((x) => x.dataset.machine === r.machine && x.dataset.tool === r.tool)) return
+    if (!rules || ruleRows().some((x) => x.dataset.computer === r.computer && x.dataset.tool === r.tool)) return
     rules.appendChild(ruleNode(r))
     rules.hidden = false
   }
@@ -1479,10 +1479,10 @@ export const CHAT_JS = String.raw`(() => {
     const row = b.closest('.rule')
     b.disabled = true
     try {
-      await api('/approvals/revoke', { machine: row.dataset.machine, tool: row.dataset.tool })
+      await api('/approvals/revoke', { computer: row.dataset.computer, tool: row.dataset.tool })
       row.remove()
       rules.hidden = !ruleRows().length
-      status.textContent = 'It asks before ' + row.dataset.tool + ' on ' + row.dataset.machine + ' again'
+      status.textContent = 'It asks before ' + row.dataset.tool + ' on ' + row.dataset.computer + ' again'
       if (!approvalMenu.hidden) (rules.querySelector('.rule-remove') || approvalMenu.querySelector('[role=option][aria-selected=true]'))?.focus()
     } catch (err) {
       b.disabled = false

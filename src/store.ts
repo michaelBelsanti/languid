@@ -27,6 +27,7 @@ import {
   now,
   type AgentConfig,
   type Block,
+  type ComputerPermissions,
   type MachineNode,
   type Message,
   type MessagePart,
@@ -131,6 +132,8 @@ export class AgentStore {
   config!: AgentConfig
   blocks = new Map<string, Rec<Block>>()
   machines = new Map<string, Rec<MachineNode>>()
+  /** What runs without asking, by computer name (ai.languid.computer.permissions). */
+  permissions = new Map<string, Rec<ComputerPermissions>>()
   threads: Rec<Thread>[] = []
   messages: Rec<Message>[] = []
   calls: Rec<ToolCall>[] = []
@@ -182,6 +185,7 @@ export class AgentStore {
     this.configRef = { uri: cfg.uri, cid: cfg.cid }
     this.blocks = new Map(of<Block>(NSID.block).map((r) => [r.rkey, r]))
     this.machines = new Map(of<MachineNode>(NSID.machine).map((r) => [r.rkey, r]))
+    this.permissions = new Map(of<ComputerPermissions>(NSID.computerPermissions).map((r) => [r.rkey, r]))
     const byRkey = <T>(xs: Rec<T>[]) => xs.sort((a, b) => (a.rkey < b.rkey ? -1 : a.rkey > b.rkey ? 1 : 0))
     this.threads = byRkey(of<Thread>(NSID.thread))
     this.messages = byRkey(of<Message>(NSID.message))
@@ -190,7 +194,7 @@ export class AgentStore {
     this.summaries = byRkey(of<Summary>(NSID.summary))
     this.jobs = new Map(of<ToolJob>(NSID.toolJob).map((r) => [r.rkey, r]))
     this.callsById = new Map(this.calls.map((c) => [c.value.callId, c]))
-    const tracked = new Set<string>([NSID.agentConfig, NSID.block, NSID.machine, NSID.thread, NSID.message, NSID.toolCall, NSID.toolResult, NSID.summary])
+    const tracked = new Set<string>([NSID.agentConfig, NSID.block, NSID.machine, NSID.computerPermissions, NSID.thread, NSID.message, NSID.toolCall, NSID.toolResult, NSID.summary])
     this.otherRecords = new Map()
     for (const r of all) {
       if (tracked.has(r.collection)) continue
@@ -262,6 +266,7 @@ export class AgentStore {
     if (this.configRef) out.set(NSID.agentConfig, [{ ...this.configRef, collection: NSID.agentConfig, rkey: 'self', value: this.config }])
     out.set(NSID.block, [...this.blocks.values()])
     out.set(NSID.machine, [...this.machines.values()])
+    out.set(NSID.computerPermissions, [...this.permissions.values()])
     out.set(NSID.thread, this.threads)
     out.set(NSID.message, this.messages)
     out.set(NSID.toolCall, this.calls)
@@ -312,6 +317,50 @@ export class AgentStore {
       if (provider === this.config.provider && model === this.config.model) return
       await this.putConfig({ ...this.config, provider, model, updatedAt: now() })
     })
+  }
+
+  // ---- computer permissions ------------------------------------------------
+
+  /** Whether the owner always allows this tool on this computer, so it runs without asking. */
+  isAlwaysAllowed(computer: string, tool: string): boolean {
+    return !!this.permissions.get(computer)?.value.alwaysAllow.includes(tool)
+  }
+
+  /** Every always-allow rule, by computer then tool. */
+  alwaysAllowed(): { computer: string; tool: string }[] {
+    return [...this.permissions.values()]
+      .sort((a, b) => a.rkey.localeCompare(b.rkey))
+      .flatMap((r) => r.value.alwaysAllow.map((tool) => ({ computer: r.rkey, tool })))
+  }
+
+  /** Let a tool run on a computer without asking, from now on. */
+  async allowAlways(computer: string, tool: string) {
+    return this.exclusive(async () => {
+      const tools = this.permissions.get(computer)?.value.alwaysAllow ?? []
+      if (tools.includes(tool)) return
+      await this.putPermissions(computer, [...tools, tool])
+    })
+  }
+
+  /** Ask before a tool on a computer again; without a tool, before every tool there. */
+  async askAgain(computer: string, tool?: string) {
+    return this.exclusive(async () => {
+      const rec = this.permissions.get(computer)
+      if (!rec) return
+      await this.putPermissions(computer, tool ? rec.value.alwaysAllow.filter((t) => t !== tool) : [])
+    })
+  }
+
+  /** Write a computer's permissions, or delete the record once nothing is left in it. */
+  private async putPermissions(computer: string, alwaysAllow: string[]) {
+    if (!alwaysAllow.length) {
+      await this.repo.delete(NSID.computerPermissions, computer)
+      this.permissions.delete(computer)
+      return
+    }
+    const value: ComputerPermissions = { alwaysAllow, updatedAt: now() }
+    const { uri, cid } = await this.repo.put(NSID.computerPermissions, computer, { ...value })
+    this.permissions.set(computer, { uri, cid, collection: NSID.computerPermissions, rkey: computer, value })
   }
 
   async newThread(title: string) {

@@ -93,6 +93,12 @@ export interface Session {
   cwd?: string
 }
 
+/** A tool that runs on a computer without asking (ai.languid.computer.permissions). */
+export interface PermissionRule {
+  computer: string
+  tool: string
+}
+
 export interface RecordedCall {
   callId: string
   tool: string
@@ -267,6 +273,21 @@ export class LanguidClient {
   /** Start a service-side run. Poll getRun for progress. */
   run(prompt: string, opts: Session & { thread?: string; continue?: boolean; approveWrites?: boolean } = {}) {
     return this.post<{ run: string; thread: string }>('ai.languid.agent.run', { prompt, via: this.via, ...opts })
+  }
+
+  /** The agent's always-allow rules: which tools run on which of its computers without asking. */
+  async listPermissions() {
+    return (await this.get<{ rules: PermissionRule[] }>('ai.languid.computer.listPermissions')).rules
+  }
+
+  /** Always allow a tool on one of the agent's computers (saved in its space). */
+  async allowTool(computer: string, tool: string) {
+    return (await this.post<{ rules: PermissionRule[] }>('ai.languid.computer.allowTool', { computer, tool })).rules
+  }
+
+  /** Ask before a tool on a computer again; without a tool, before every tool there. */
+  async revokeTool(computer: string, tool?: string) {
+    return (await this.post<{ rules: PermissionRule[] }>('ai.languid.computer.revokeTool', { computer, tool })).rules
   }
 
   getRun(run: string, since = 0) {

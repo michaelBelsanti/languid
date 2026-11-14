@@ -17,6 +17,7 @@ export const NSID = {
   toolResult: 'ai.languid.tool.result',
   toolJob: 'ai.languid.tool.job',
   machine: 'ai.languid.machine.node',
+  computerPermissions: 'ai.languid.computer.permissions',
   schedule: 'ai.languid.run.schedule',
   wakeup: 'ai.languid.run.wakeup',
   spaceAgent: 'ai.languid.space.agent',
@@ -225,6 +226,18 @@ export interface MachineNode {
   capabilities: string[]
   createdAt: string
   lastSeenAt: string
+}
+
+/**
+ * What the owner lets the agent do on one computer without asking; the rkey is the computer's name,
+ * as for its machine record. Only the service writes it (from the web chat's or pi's "always
+ * allow"), never the agent: scripts can't write ai.languid.* records. Removing the computer
+ * deletes it, so a name used again later doesn't inherit it.
+ */
+export interface ComputerPermissions {
+  /** Computer tools that run here without asking the owner (of bash, edit and write). */
+  alwaysAllow: string[]
+  updatedAt: string
 }
 
 export interface ToolDefinition {
