@@ -2,6 +2,10 @@
 
 Why languid is the way it is, newest first. Add an entry when a choice would otherwise be lost: what was decided, by whom, and why. The design itself is in [design.md](design.md).
 
+## 2026-11-14
+
+- **The web chat can allow all changes, not only ask** (Cameron). A "Permissions" pill in the composer picks the run's approval mode: "Ask first" (the default) or "Allow all", which is `languid run --yes` for the browser. It's sent with each message rather than saved on the agent, because it's how you're working right now, not a property of the agent: it's remembered per browser and agent, like "Works on", and can't change a run already going, so a waiting question still needs its click. The service accepts only `ask` or `allow` and anything else is refused, so a page bug can't silently widen it. There's no "deny" choice: in the chat you're there to deny each call as it's asked. "Always allow this tool here" (pi's saved rules) isn't offered yet, since those live in the client's `state.json`, not the service.
+
 ## 2026-11-13
 
 - **The chat looks like calm technology** (Cameron: sleek and futuristic, but languid). Frosted glass over a warm dark or light page, one accent (green) meaning alive and amber meaning waiting on you, and motion only while the agent works: a slow band of light along the message box and a drifting glow, no spinners or timers. Tried and set aside: a generic Claude-style card, and a version in the site's older bordered, bevelled style.

@@ -26,6 +26,21 @@ test('a new thread opens on one greeting that says who the agent is and what it 
   assert.doesNotMatch(html, /class="aura"/)
 })
 
+test('with no computer there is nothing to allow: no permissions pill, and no mention of one', () => {
+  const html = String(chatPage(view).body)
+  assert.doesNotMatch(html, /id="approval"/)
+  assert.doesNotMatch(html, /Allow all/)
+})
+
+test('with a computer, the composer has a permissions pill that starts at Ask first', () => {
+  const html = String(chatPage({ ...view, machines: [{ name: 'box', online: true }] }).body)
+  assert.match(html, /<button type="button" class="pill" id="approval" [^>]*data-value="ask"[^>]*>.*?<span>Ask first<\/span><\/button>/)
+  assert.match(html, /<div class="menu" id="approval-menu" role="listbox" aria-label="Permissions" hidden>/)
+  assert.match(html, /data-value="ask" data-label="Ask first" aria-selected="true"/)
+  assert.match(html, /data-value="allow" data-label="Allow all" aria-selected="false"/)
+  assert.match(html, /Asks before <code>bash<\/code>, <code>edit<\/code> or <code>write<\/code>, unless set to <b>Allow all<\/b><\/li>/)
+})
+
 test('a thread with messages keeps the agent heading and its details', () => {
   const html = String(chatPage({ ...view, thread: 't', items: [{ role: 'user', text: 'hi', at: '2026-11-14T00:00:00Z' }] }).body)
   assert.match(html, /<h1>scout<\/h1>/)

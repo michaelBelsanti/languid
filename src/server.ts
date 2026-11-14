@@ -1097,7 +1097,9 @@ export function createService(opts: ServeOptions) {
    * browser's session cookie, never a bearer token. Calls that change anything must come from this
    * service's own pages (the Origin header) and be JSON, which a cross-site form can't send; the
    * cookie is SameSite=Lax as well. Paths under /agents/<name>:
-   *   POST send {text, thread?}             start a run (a new thread without one)
+   *   POST send {text, thread?, computer?, approval?}
+   *                                         start a run (a new thread without one); approval is
+   *                                         "ask" (default) or "allow"
    *   POST threads/rename {thread, title}   name a thread
    *   GET  runs/<id>?since=n                its events, as agent.getRun
    *   POST runs/<id>/approve {id, approved} answer an approval
@@ -1144,9 +1146,12 @@ export function createService(opts: ServeOptions) {
         own()
         const modelRetry = limit('model', caller.did)
         if (modelRetry) return tooMany(res, modelRetry)
-        const { text, thread, computer } = await readJson(req, MAX_BODY.register * 4)
+        const { text, thread, computer, approval = 'ask' } = await readJson(req, MAX_BODY.register * 4)
+        // The page's permissions pill: ask before each change (the default), or allow them all, as
+        // `languid run --yes` does.
+        if (approval !== 'ask' && approval !== 'allow') throw invalid('approval must be "ask" or "allow"')
         // The machine picked in the page: machine tools run there unless the agent names another.
-        const started = await startRun(caller, { agent: name, prompt: text, thread: thread || undefined, computer: computer || undefined, via: 'web' }, 'ask')
+        const started = await startRun(caller, { agent: name, prompt: text, thread: thread || undefined, computer: computer || undefined, via: 'web' }, approval)
         log(`chat: ${who.handle} -> ${name} (run ${started.run})`)
         return send(200, started)
       }

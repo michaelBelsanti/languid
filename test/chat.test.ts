@@ -316,6 +316,21 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
     /<details class="tool err" data-id="[^"]+"><summary><span class="dot" role="img" aria-label="failed"><\/span><span class="what"><code>touch [^<]*unlabeled<\/code><\/span> <span class="tool-name"><code>bash<\/code> · box<\/span><\/summary>/,
   )
 
+  // ---- allow all ----
+  // The permissions pill set to "Allow all": the call runs without a question, as with --yes.
+  assert.equal((await post('/send', { text: 'hi', approval: 'deny' })).status, 400, 'only ask or allow')
+  const allowed = path.join(dir, 'allowed')
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall('bash', { call_intention: 'Make the file', command: `touch ${allowed}` })], { stopReason: 'toolUse' }),
+    fauxAssistantMessage([fauxText('Made it.')]),
+  ])
+  const sixth = (await (await post('/send', { text: 'go ahead', thread: third.thread, computer: 'box', approval: 'allow' })).json()) as any
+  const ran = await until(sixth.run, (st) => st.status !== 'running')
+  assert.equal(ran.status, 'done', ran.error ?? '')
+  assert.deepEqual(ran.events.map((e: any) => e.type), ['tool_call', 'tool_result', 'text'], 'not asked')
+  assert.equal(ran.events[1].isError, false, ran.events[1].output)
+  assert.ok(fs.existsSync(allowed), 'the call ran on the machine')
+
   // A page for an agent that doesn't exist, or a thread that doesn't.
   assert.equal((await fetch(`${url}/agents/nope`, { headers: { cookie, accept: 'text/html' } })).status, 404)
   assert.equal((await page('?thread=nope')).status, 400)

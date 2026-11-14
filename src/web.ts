@@ -259,6 +259,9 @@ const STYLE = [
   'form.composer .pill:disabled{opacity:.5;cursor:default}',
   // Machine names are short; when space runs out, the model's name gives way first.
   'form.composer #computer{flex-shrink:0;max-width:45%}',
+  // Allow all stays in sight: the pill and its icon turn amber, like a run waiting on you.
+  'form.composer #approval{flex-shrink:0}',
+  'form.composer #approval[data-value=allow],form.composer #approval[data-value=allow] svg{color:var(--amber)}',
   'form.composer .pill svg{width:13px;height:13px;flex:none;color:var(--muted)}',
   'form.composer .pill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;max-width:14rem}',
   'form.composer .send{margin:0 0 0 auto;flex:none;width:2.4rem;height:2.4rem;padding:0;border:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;' +
@@ -724,6 +727,7 @@ const icon = (body: string) =>
 const ICON_SEND = icon('<path d="M12 19V5M5 12l7-7 7 7"/>')
 const ICON_STOP = icon('<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>')
 const ICON_MODEL = icon('<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>')
+const ICON_SHIELD = icon('<path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z"/>')
 const ICON_MACHINE = icon('<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>')
 const ICON_CHECK = icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>')
 const ICON_RENAME = icon('<path d="M4 20h4l10-10a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>')
@@ -787,7 +791,7 @@ export function chatPage(v: ChatView): Page {
   const facts = [
     ...v.machines.map((m) => `<li${m.online ? ' class="on"' : ''}><span class="dot" aria-hidden="true"></span>${esc(m.name)}${m.online ? '' : ' (offline)'}</li>`),
     v.machines.length ? '' : `<li><a href="/docs#machines">languid computer setup</a> gives it a computer</li>`,
-    `<li>Asks before <code>bash</code>, <code>edit</code> or <code>write</code></li>`,
+    `<li>Asks before <code>bash</code>, <code>edit</code> or <code>write</code>${v.machines.length ? ', unless set to <b>Allow all</b>' : ''}</li>`,
     v.budget ? `<li>$${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent</li>` : '',
   ].join('')
   const welcome =
@@ -850,6 +854,19 @@ export function chatPage(v: ChatView): Page {
       v.machines.map((m) => option(m.name, m.name, false, `<span class="mdot${m.online ? ' on' : ''}"></span>`, m.online ? '' : 'offline')).join('') +
       `</div>`
     : ''
+  // Whether machine tools that change things ask first or just run. Sent with each message, so it
+  // applies to the next run; chat.js remembers it per agent in this browser. Only machines run them.
+  const approvalPill = v.machines.length
+    ? `<button type="button" class="pill" id="approval" aria-haspopup="listbox" aria-expanded="false" aria-controls="approval-menu" data-value="ask" ` +
+      `title="Whether it asks before bash, edit and write">${ICON_SHIELD}<span>Ask first</span></button>`
+    : ''
+  const approvalMenu = v.machines.length
+    ? `<div class="menu" id="approval-menu" role="listbox" aria-label="Permissions" hidden>` +
+      `<div class="menu-head"><b>Permissions</b><span>for bash, edit and write</span></div>` +
+      option('ask', 'Ask first', true, '', 'you allow each one') +
+      option('allow', 'Allow all', false, '', 'they run without asking') +
+      `</div>`
+    : ''
   return page(
     200,
     `${v.agent} · Languid`,
@@ -867,10 +884,10 @@ export function chatPage(v: ChatView): Page {
       `<form class="composer" id="composer"><div class="activity"><span class="pip" aria-hidden="true"></span><span id="status" role="status"></span></div>` +
       `<div class="wrap">` +
       `<div class="card" id="card"><textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(v.agent)}…" required></textarea>` +
-      `<div class="bar">${modelPill}${machinePill}` +
+      `<div class="bar">${modelPill}${machinePill}${approvalPill}` +
       `<button type="submit" class="send" aria-label="Send" title="Send (Enter). Shift+Enter starts a new line.">${ICON_SEND}</button>` +
       `<button type="button" id="stop" class="send stop" aria-label="Stop" title="Stop the run" hidden>${ICON_STOP}</button></div></div>` +
-      `${modelMenu}${machineMenu}</div></form></div>` +
+      `${modelMenu}${machineMenu}${approvalMenu}</div></form></div>` +
       `<noscript><p class="error">The chat needs JavaScript. <code>languid chat ${esc(v.agent)}</code> works from a terminal.</p></noscript>` +
       `<script src="${CHAT_JS_HREF}" defer></script>`,
     { path: base, script: true, wide: true, footer: false },
@@ -1105,6 +1122,11 @@ export const CHAT_JS = String.raw`(() => {
       } else (options().find((o) => o.getAttribute('aria-selected') === 'true') || options()[0])?.focus()
     }
     pill.addEventListener('click', () => (list.hidden ? open() : close(true)))
+    // Safari (and some Chromium builds) don't focus a button on click: pressing one sends focus to
+    // the body, the focusout below closes the menu, and the click lands on nothing. Keep focus put.
+    list.addEventListener('mousedown', (ev) => {
+      if (ev.target.closest('button')) ev.preventDefault()
+    })
     list.addEventListener('click', (ev) => {
       const o = ev.target.closest('[role=option]')
       if (!o) return
@@ -1162,6 +1184,24 @@ export const CHAT_JS = String.raw`(() => {
       setChoice(picker, pickerMenu, o.dataset.value)
       try {
         localStorage.setItem(pickKey, o.dataset.value)
+      } catch {}
+    })
+  }
+
+  // Permissions: ask before each change, or allow them all. Sent with each message, so it applies
+  // to the next run, never one already going. Remembered per agent in this browser only.
+  const approvalPicker = document.getElementById('approval')
+  const approvalMenu = document.getElementById('approval-menu')
+  const approvalKey = 'languid.approval.' + root.dataset.agent
+  if (approvalPicker) {
+    try {
+      const saved = localStorage.getItem(approvalKey)
+      if (saved !== null) setChoice(approvalPicker, approvalMenu, saved)
+    } catch {}
+    menu(approvalPicker, approvalMenu, (o) => {
+      setChoice(approvalPicker, approvalMenu, o.dataset.value)
+      try {
+        localStorage.setItem(approvalKey, o.dataset.value)
       } catch {}
     })
   }
@@ -1229,6 +1269,7 @@ export const CHAT_JS = String.raw`(() => {
     sendButton.hidden = busy
     for (const m of menus) m.close(false)
     if (picker) picker.disabled = busy
+    if (approvalPicker) approvalPicker.disabled = busy
     if (modelPicker) modelPicker.disabled = busy
     stopButton.hidden = !busy
     status.textContent = text || ''
@@ -1540,6 +1581,7 @@ export const CHAT_JS = String.raw`(() => {
       const body = { text }
       if (thread) body.thread = thread
       if (picker && picker.dataset.value) body.computer = picker.dataset.value
+      if (approvalPicker) body.approval = approvalPicker.dataset.value
       const r = await api('/send', body)
       input.value = ''
       grow()
