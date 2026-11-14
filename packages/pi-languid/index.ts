@@ -118,7 +118,7 @@ export default function languid(pi: ExtensionAPI) {
       if (client !== c) return // detached or reattached while waiting
       const theme = ctx.ui.theme
       // A thread that doesn't exist yet is created by the first message.
-      const shown = thread ? threadInfo : { title: '', preview: '', messages: 0 }
+      const shown = thread ? threadInfo : { title: '', name: '', named: false, preview: '', messages: 0 }
       ctx.ui.setStatus(
         'languid',
         statusLine({ agent, computer, computers: agentComputers, machines, thread: shown }, (color, text) => theme.fg(color, text)),
@@ -513,7 +513,7 @@ export default function languid(pi: ExtensionAPI) {
       if (args.trim() === 'new') return void (await ctx.newSession())
       const threads = await c.listThreads()
       const label = (t: ThreadInfo) =>
-        `${t.updatedAt.slice(0, 16).replace('T', ' ')}  ${t.preview || t.title}  (${t.messages} message${t.messages === 1 ? '' : 's'})` +
+        `${t.updatedAt.slice(0, 16).replace('T', ' ')}  ${t.name}  (${t.messages} message${t.messages === 1 ? '' : 's'})` +
         (t.rkey === thread ? '  ← current' : '')
       // Labels are what the picker returns, so make each one unique.
       const options = threads.map((t, i) => `${i + 1}. ${label(t)}`)
@@ -529,6 +529,36 @@ export default function languid(pi: ExtensionAPI) {
           for (const m of messages) sm.appendMessage(m as any)
         },
       })
+    },
+  })
+
+  // The thread's title is a record field, so it follows the thread to every machine and client.
+  // pi's own /name renames its local session file; this names the languid thread.
+  pi.registerCommand('rename', {
+    description: "languid: name this thread (shows in /threads and the web picker)",
+    handler: async (args, ctx) => {
+      if (!client || !agent) return ctx.ui.notify('not attached; start pi with --languid <agent>', 'info')
+      const c = client
+      if (!thread) return ctx.ui.notify('languid: this thread starts with your first message; send one, then rename it', 'info')
+      const current = threadInfo?.title ?? ''
+      const typed = args.trim() || (await ctx.ui.input('Name this thread', current))
+      if (typed === undefined) return
+      const title = typed.replace(/\s+/g, ' ').trim()
+      if (!title) return ctx.ui.notify('languid: a thread name cannot be empty', 'warning')
+      try {
+        const saved = await c.renameThread(thread, title)
+        if (client !== c) return
+        threadInfo = {
+          ...(threadInfo ?? { rkey: thread, title: '', name: '', named: false, preview: '', messages: 0, createdAt: '', updatedAt: '' }),
+          title: saved.title,
+          name: saved.title,
+          named: true,
+        }
+        void refreshStatus(ctx)
+        ctx.ui.notify(`languid: named this thread "${saved.title}"`, 'info')
+      } catch (e: any) {
+        ctx.ui.notify(`languid: could not rename the thread: ${e.message}`, 'error')
+      }
     },
   })
 

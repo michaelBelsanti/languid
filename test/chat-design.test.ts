@@ -24,7 +24,7 @@ test('chat leads with identity and keeps supporting details available', () => {
 test('existing threads retain transcript, history links, and approval controls', () => {
   const html = String(chatPage({
     ...view, agent: 'scout<&', thread: 'thread-1',
-    threads: [{ rkey: 'thread-1', title: 'Hello', preview: 'A <thought>', updatedAt: '2026-11-14T00:00:00Z' }],
+    threads: [{ rkey: 'thread-1', title: 'Hello', name: 'A <thought>', preview: 'A <thought>', updatedAt: '2026-11-14T00:00:00Z' }],
     items: [{ role: 'user', text: 'Keep this conversation', at: '2026-11-14T00:00:00Z' }],
     run: { id: 'run-1', since: 0, approvals: [{ id: 'call-1', tool: 'bash', arguments: '{"command":"pwd"}' }] },
   }).body)
@@ -36,4 +36,16 @@ test('existing threads retain transcript, history links, and approval controls',
   assert.match(html, /data-approve="yes">Allow/)
   assert.match(html, /data-approve="no">Deny/)
   assert.match(html, /id="status" role="status"/)
+  // Each thread in the picker has a rename control, which the page's script wires up.
+  assert.match(html, /class="rename" data-thread="thread-1"/)
+})
+
+test('a thread the owner named shows its name instead of its first message', () => {
+  const html = String(chatPage({
+    ...view, thread: 'thread-1',
+    threads: [{ rkey: 'thread-1', title: 'deploy script', name: 'deploy script', preview: 'fix the deploy script', updatedAt: '2026-11-14T00:00:00Z' }],
+    items: [],
+  }).body)
+  assert.match(html, />deploy script<\/a>/)
+  assert.doesNotMatch(html, />fix the deploy script<\/a>/)
 })

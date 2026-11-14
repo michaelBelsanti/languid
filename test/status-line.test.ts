@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { ago, footerLine, statusLine, textWidth } from '../packages/pi-languid/status.ts'
 
 const now = Date.parse('2026-11-14T12:00:00Z')
-const thread = { title: 'pi 2026-11-14T10:23', preview: '', messages: 0 }
+const thread = { title: 'pi 2026-11-14T10:23', name: 'pi 2026-11-14T10:23', named: false, preview: '', messages: 0 }
 
 test('status line shows the computer, with a dot for whether its runner is online', () => {
   const machines = [{ name: 'clipper', online: true }]
@@ -44,6 +44,15 @@ test('status line names the thread by its first message, not its record key', ()
   )
   // A thread with messages but no user message yet falls back to its title.
   assert.equal(line({ ...thread, messages: 1 }), 'blip | ● clipper · pi 2026-11-14T10:23')
+})
+
+test('status line shows a name the owner gave the thread, unquoted', () => {
+  const machines = [{ name: 'clipper', online: true }]
+  const line = (t: typeof thread) => statusLine({ agent: 'blip', computers: ['clipper'], machines, thread: t, now })
+  // The name wins over the first message, which is still there as the preview.
+  assert.equal(line({ ...thread, name: 'deploy script', named: true, preview: 'fix the deploy script', messages: 4 }), 'blip | ● clipper · deploy script')
+  // An empty thread that has been named shows its name, not "new thread".
+  assert.equal(line({ ...thread, name: 'deploy script', named: true, messages: 0 }), 'blip | ● clipper · deploy script')
 })
 
 test('status line colors go through the theme', () => {

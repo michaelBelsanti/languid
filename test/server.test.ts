@@ -121,6 +121,17 @@ test('service records turns, compiles context, and runs tools', { skip: !up && '
   const listed = await client.listThreads()
   assert.deepEqual([listed[0].rkey, listed[0].messages, listed[0].preview], [thread, 2, 'look around'])
   assert.deepEqual(listed.map((t) => t.updatedAt), listed.map((t) => t.updatedAt).sort().reverse())
+  // Until it's named, a thread is known by its first message.
+  assert.deepEqual([listed[0].name, listed[0].named], ['look around', false])
+
+  // Renaming keeps the thread's rkey and messages and shows the name instead of the preview.
+  const renamed = await client.renameThread(thread, '  looking   around  ')
+  assert.deepEqual(renamed, { thread, title: 'looking around' })
+  const afterRename = (await client.listThreads()).find((t) => t.rkey === thread)!
+  assert.deepEqual([afterRename.name, afterRename.named, afterRename.messages, afterRename.preview], ['looking around', true, 2, 'look around'])
+  await assert.rejects(client.renameThread(thread, '   '), /title is required/)
+  await assert.rejects(client.renameThread('nope', 'x'), /unknown thread/)
+  await assert.rejects(client.renameThread(thread, 'x'.repeat(201)), /at most 200/)
 
   // Unapproved writes are refused by the service, whatever the client does.
   const denied = await client.executeTool('c2', 'bash', { call_intention: 'Test the tool', command: `touch ${marker}` })

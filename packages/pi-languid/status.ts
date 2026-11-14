@@ -20,7 +20,7 @@ export interface StatusInput {
   computers: string[]
   /** Runner status from ai.languid.machine.list; undefined when the service couldn't be reached. */
   machines: MachineStatus[] | undefined
-  thread?: Pick<ThreadInfo, 'title' | 'preview' | 'messages'>
+  thread?: Pick<ThreadInfo, 'title' | 'preview' | 'messages'> & { name?: string; named?: boolean }
   now?: number
 }
 
@@ -49,9 +49,11 @@ function computerPart({ computer, computers, machines, now = Date.now() }: Statu
 
 function threadPart(thread: StatusInput['thread']): string | undefined {
   if (!thread) return undefined
+  // A name the owner gave it is shown as itself, whether or not it has messages yet.
+  if (thread.named && thread.name) return thread.name
+  if (!thread.messages) return 'new thread'
   const preview = thread.preview.replace(/\s+/g, ' ').trim()
   if (preview) return `"${preview.length > PREVIEW_CHARS ? `${preview.slice(0, PREVIEW_CHARS - 1).trimEnd()}…` : preview}"`
-  if (!thread.messages) return 'new thread'
   return thread.title
 }
 

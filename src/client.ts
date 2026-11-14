@@ -76,6 +76,10 @@ export interface MachineStatus {
 export interface ThreadInfo {
   rkey: string
   title: string
+  /** What to show for it: its title if the owner named it, else the start of the first user message. */
+  name: string
+  /** The owner named this thread, so `title` is a name rather than the placeholder it was created with. */
+  named: boolean
   createdAt: string
   updatedAt: string
   messages: number
@@ -240,6 +244,11 @@ export class LanguidClient {
 
   async createThread(title?: string) {
     return (await this.post<{ thread: string }>('ai.languid.thread.create', { title })).thread
+  }
+
+  /** Retitle a thread. The rkey, its messages and its createdAt are unchanged. */
+  async renameThread(thread: string, title: string) {
+    return this.post<{ thread: string; title: string }>('ai.languid.thread.rename', { thread, title })
   }
 
   async recordMessage(thread: string, message: UserMessage | AssistantMessage | ToolResultMessage, session: Session = {}) {

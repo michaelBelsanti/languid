@@ -124,8 +124,12 @@ const STYLE = [
   '.chat-meta{color:var(--muted);font-size:.78rem;margin:.6rem 0 0}.chat-meta summary{cursor:pointer;width:fit-content}.chat-meta p{margin:.5rem 0}',
   '.thread-nav{border-bottom:1px solid var(--hair);padding-bottom:1rem;margin-bottom:.5rem;font-size:.82rem;color:var(--muted)}',
   '.thread-nav>summary{cursor:pointer;width:fit-content}.threads{margin:.75rem 0 0;display:grid;gap:.25rem}',
-  '.threads li{padding:0;text-indent:0}.threads li::before{content:none}.threads a{display:block;padding:.4rem .65rem;border-radius:6px;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.threads li{padding:0;text-indent:0;position:relative}.threads li::before{content:none}.threads a{display:block;padding:.4rem 2.1rem .4rem .65rem;border-radius:6px;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
   '.threads a:hover{background:var(--tint);color:var(--fg)}.threads li.on a{color:var(--fg);background:var(--tint)}',
+  '.threads .rename{position:absolute;right:.2rem;top:50%;transform:translateY(-50%);width:1.75rem;height:1.75rem;display:grid;place-items:center;padding:0;border:0;border-radius:6px;background:none;color:var(--muted);cursor:pointer;opacity:0;transition:opacity .12s}',
+  '.threads li:hover .rename,.threads .rename:focus-visible{opacity:1}.threads .rename:hover{background:var(--hair);color:var(--fg)}.threads .rename svg{width:.95rem;height:.95rem}',
+  '.threads .rename-input{width:100%;font:inherit;padding:.4rem .65rem;border:1px solid var(--green);border-radius:6px;background:var(--bg);color:var(--fg);outline:none}',
+  '@media(hover:none){.threads .rename{opacity:.6}}',
   '#log{margin:2rem 0 1.5rem;display:flex;flex-direction:column;gap:1.6rem}',
   '#log:has(>.empty:only-child){justify-content:center;min-height:14rem}.empty{padding:1rem 0 3rem;max-width:28rem}.empty .eyebrow{font-size:.75rem;color:var(--muted);margin-bottom:.65rem}.empty h2{font-size:1.6rem;font-weight:450;letter-spacing:-.035em;margin:0 0 .6rem}.empty p{font-size:.9rem;color:var(--muted);line-height:1.75}',
   '@media(max-width:540px){body.wide{padding:1rem 1rem 0}.agent-heading{margin:1.75rem 0 1.25rem}.agent-heading h1{font-size:1.75rem}#log{gap:1.25rem}}',
@@ -515,7 +519,7 @@ export interface ChatView {
   /** This owner's favorites, shared across agents and browsers. Values are provider/model IDs. */
   favoriteModels?: string[]
   machines: { name: string; online: boolean }[]
-  threads: { rkey: string; title: string; preview: string; updatedAt: string }[]
+  threads: { rkey: string; title: string; name: string; preview: string; updatedAt: string }[]
   /** The thread shown, or undefined for a new one. */
   thread?: string
   items: ChatItem[]
@@ -640,6 +644,7 @@ const ICON_STOP = icon('<rect x="7" y="7" width="10" height="10" rx="1.5" fill="
 const ICON_MODEL = icon('<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>')
 const ICON_MACHINE = icon('<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>')
 const ICON_CHECK = icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>')
+const ICON_RENAME = icon('<path d="M4 20h4l10-10a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>')
 
 /** The chat page: an agent's threads, the one being shown, and a box to talk in. */
 export function chatPage(v: ChatView): Page {
@@ -651,7 +656,10 @@ export function chatPage(v: ChatView): Page {
     `<ul class="threads"><li${v.thread ? '' : ' class="on"'}><a href="${base}?new">New thread</a></li>` +
     v.threads
       .slice(0, 12)
-      .map((t) => `<li${t.rkey === v.thread ? ' class="on"' : ''}><a href="${base}?thread=${encodeURIComponent(t.rkey)}">${esc(t.preview || t.title)}</a></li>`)
+      .map((t) =>
+        `<li${t.rkey === v.thread ? ' class="on"' : ''}><a href="${base}?thread=${encodeURIComponent(t.rkey)}">${esc(t.name)}</a>` +
+        `<button type="button" class="rename" data-thread="${esc(t.rkey)}" data-name="${esc(t.name)}" aria-label="Rename thread: ${esc(t.name)}" title="Rename">${ICON_RENAME}</button></li>`,
+      )
       .join('') +
     `</ul>`
   const log =
@@ -1281,6 +1289,54 @@ export const CHAT_JS = String.raw`(() => {
       for (const x of box.querySelectorAll('button')) x.disabled = false
       status.textContent = upper(err.message)
     }
+  })
+
+  // Renaming a thread from the picker: the name is a record field, so every client sees it.
+  // The link becomes a text field in place; Enter or leaving it saves, Escape cancels.
+  document.addEventListener('click', async (ev) => {
+    const button = ev.target.closest('.threads .rename')
+    if (!button) return
+    const item = button.parentElement
+    const link = item?.querySelector('a')
+    if (!item || !link || item.querySelector('.rename-input')) return
+    const rkey = button.dataset.thread
+    const before = link.textContent || ''
+    const field = el('input', 'rename-input')
+    field.type = 'text'
+    field.value = before
+    field.maxLength = 200
+    field.setAttribute('aria-label', 'Thread name')
+    let done = false
+    const finish = async (save) => {
+      if (done) return
+      done = true
+      const title = field.value.replace(/\s+/g, ' ').trim()
+      if (!save || !title || title === before) {
+        field.replaceWith(link)
+        button.hidden = false
+        return
+      }
+      try {
+        const saved = await api('/threads/rename', { thread: rkey, title })
+        link.textContent = saved.title
+        button.dataset.name = saved.title
+        button.setAttribute('aria-label', 'Rename thread: ' + saved.title)
+      } catch (err) {
+        status.textContent = upper(err.message)
+      } finally {
+        field.replaceWith(link)
+        button.hidden = false
+      }
+    }
+    link.replaceWith(field)
+    button.hidden = true
+    field.focus()
+    field.select()
+    field.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); void finish(true) }
+      else if (e.key === 'Escape') { e.preventDefault(); void finish(false) }
+    })
+    field.addEventListener('blur', () => void finish(true))
   })
 
   stopButton.addEventListener('click', async () => {

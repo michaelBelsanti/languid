@@ -47,6 +47,14 @@ export class XrpcHttpError extends Error {
 }
 const invalid = (message: string) => new XrpcHttpError(400, 'InvalidRequest', message)
 
+/** A thread title as it is stored: one line, trimmed, at most 200 characters. */
+function threadTitle(title: unknown): string {
+  const clean = typeof title === 'string' ? title.replace(/\s+/g, ' ').trim() : ''
+  if (!clean) throw invalid('a title is required')
+  if (clean.length > 200) throw invalid('at most 200 characters')
+  return clean
+}
+
 /** Body size limits: unauthenticated registration, runners and owner calls (both may carry images: pi's read attaches them). */
 const MAX_BODY = { register: 16 * 1024, runner: 16 * 1024 * 1024, owner: 16 * 1024 * 1024 }
 
@@ -645,6 +653,15 @@ export function createService(opts: ServeOptions) {
         return { thread: t.rkey }
       })
     },
+    'ai.languid.thread.rename': async ({ agent, thread, title }, caller) => {
+      const s = await store(agent, caller.did)
+      const th = requireThread(s, thread)
+      const clean = threadTitle(title)
+      return withLock(s.entry.name, async () => {
+        const rec = await s.renameThread(th, clean)
+        return { thread: rec.rkey, title: rec.value.title }
+      })
+    },
     // Record one finished message. For an assistant message, also records its tool calls and
     // returns where each will run and whether it needs the owner's approval.
     'ai.languid.message.record': async ({ agent, thread, message, computer, cwd, via }, caller) => {
@@ -1081,6 +1098,7 @@ export function createService(opts: ServeOptions) {
    * service's own pages (the Origin header) and be JSON, which a cross-site form can't send; the
    * cookie is SameSite=Lax as well. Paths under /agents/<name>:
    *   POST send {text, thread?}             start a run (a new thread without one)
+   *   POST threads/rename {thread, title}   name a thread
    *   GET  runs/<id>?since=n                its events, as agent.getRun
    *   POST runs/<id>/approve {id, approved} answer an approval
    *   POST runs/<id>/stop                   stop it
@@ -1163,6 +1181,17 @@ export function createService(opts: ServeOptions) {
         await withLock(h.entry.name, () => h.setModel(provider, model))
         log(`chat: ${who.handle} set ${name}'s model to ${provider}/${model}`)
         return send(200, { model: { provider, id: model } })
+      }
+      if (req.method === 'POST' && rest.length === 2 && rest[0] === 'threads' && rest[1] === 'rename') {
+        own()
+        const { thread, title } = await readJson(req, MAX_BODY.register)
+        if (typeof thread !== 'string') throw invalid('a thread is required')
+        const clean = threadTitle(title)
+        const h = await store(name, caller.did)
+        const th = requireThread(h, thread)
+        const rec = await withLock(h.entry.name, () => h.renameThread(th, clean))
+        log(`chat: ${who.handle} named ${name}'s thread ${th} "${rec.value.title}"`)
+        return send(200, { thread: th, title: rec.value.title })
       }
       if (rest[0] === 'runs' && rest.length >= 2) {
         own()

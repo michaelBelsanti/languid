@@ -320,6 +320,17 @@ export class AgentStore {
     return rec
   }
 
+  /** Retitle a thread, keeping its rkey, createdAt and every message in it. */
+  async renameThread(rkey: string, title: string) {
+    const thread = this.threads.find((t) => t.rkey === rkey)
+    if (!thread) throw new Error(`unknown thread ${rkey}`)
+    const value = { ...thread.value, title, named: true }
+    const { uri, cid } = await this.repo.put(NSID.thread, rkey, { ...value })
+    const rec: Rec<Thread> = { ...thread, uri, cid, value }
+    this.remember([rec])
+    return rec
+  }
+
   latestThread(): Rec<Thread> | undefined {
     const automated = new Set((this.otherRecords.get(NSID.wakeup) ?? []).map((r) => (r.value as Wakeup).thread))
     return this.threads.findLast((t) => !automated.has(t.rkey))
@@ -339,13 +350,18 @@ export class AgentStore {
       .map((t) => {
         const msgs = this.messages.filter((m) => m.value.thread === t.rkey)
         const first = msgs.find((m) => m.value.role === 'user')
+        const preview = first ? text(first) : ''
+        const named = t.value.named === true
         return {
           rkey: t.rkey,
           title: t.value.title,
+          // A name the owner set wins over the first message; otherwise the preview does.
+          name: named ? t.value.title : preview || t.value.title,
+          named,
           createdAt: t.value.createdAt,
           updatedAt: msgs.at(-1)?.value.createdAt ?? t.value.createdAt,
           messages: msgs.length,
-          preview: first ? text(first) : '',
+          preview,
         }
       })
       .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))

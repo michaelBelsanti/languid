@@ -75,6 +75,8 @@ export interface Block {
 export interface Thread {
   title: string
   createdAt: string
+  /** The owner gave it this name (renamed it), so show `title` instead of the first message's preview. */
+  named?: boolean
 }
 
 export type MessagePart =
