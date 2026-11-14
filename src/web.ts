@@ -219,6 +219,9 @@ const STYLE = [
   'form.composer .card{position:relative;overflow:hidden;border-radius:16px;padding:1.1rem .8rem .75rem 1.1rem;background:var(--glass);cursor:text;' +
     'border:1px solid var(--hair);box-shadow:var(--shadow);transition:border-color .2s ease}',
   'form.composer .card:focus-within{border-color:var(--muted)}',
+  // The card is the text box, so typing rings the card, not the textarea inside it.
+  'form.composer .card:has(textarea:focus-visible){outline:2px solid var(--green);outline-offset:4px}',
+  'body.wide form.composer textarea:focus-visible{outline:0}',
   'form.composer.waiting .card{border-color:rgb(var(--amber-rgb)/.3)}',
 
   'form.composer textarea{display:block;width:100%;font:inherit;font-size:1.03rem;line-height:1.5;height:1.5em;max-height:14rem;overflow-y:hidden;resize:none;padding:0 .4rem 0 0;border:0;outline:0;background:transparent;color:var(--fg);caret-color:var(--green)}',
