@@ -35,6 +35,17 @@ import { statusLine } from './status.ts'
 const THREAD_ENTRY = 'languid-thread'
 /** How often the status line rechecks whether the agent's computers are online. */
 const STATUS_POLL_MS = 15_000
+/** How long attaching waits for the service before giving up, so a service that never answers can't hang startup. */
+const ATTACH_TIMEOUT_MS = 15_000
+
+/** p, or an error once ms pass. (The request itself isn't cancelled; its answer is ignored.) */
+function deadline<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} didn't answer within ${ms / 1000}s`)), ms)
+  })
+  return Promise.race([p, late]).finally(() => clearTimeout(timer))
+}
 const LANGUID_TOOLS = TOOL_SPECS.map((s) => s.name)
 const BLOCK_TOOLS = TOOL_SPECS.filter((s) => s.executor === 'harness').map((s) => s.name)
 
@@ -49,7 +60,9 @@ export default function languid(pi: ExtensionAPI) {
 
   let client: LanguidClient | undefined
   let agent: string | undefined
+  /** The languid thread; undefined until the first message, so a session nobody types in leaves no empty thread. */
   let thread: string | undefined
+  let creatingThread: Promise<string> | undefined
   let computer: string | undefined
   /** pi's working directory, sent to the service when the computer is this machine. */
   let cwd: string | undefined
@@ -80,9 +93,10 @@ export default function languid(pi: ExtensionAPI) {
     try {
       let machines
       try {
-        machines = await c.listMachines()
-        if (threadStale) {
-          threadInfo = (await c.listThreads()).find((t) => t.rkey === thread) ?? threadInfo
+        const listThreads = threadStale && thread ? c.listThreads() : undefined
+        machines = await deadline(c.listMachines(), STATUS_POLL_MS, 'the languid service')
+        if (listThreads) {
+          threadInfo = (await deadline(listThreads, STATUS_POLL_MS, 'the languid service')).find((t) => t.rkey === thread) ?? threadInfo
           threadStale = !threadInfo?.preview
         }
       } catch {
@@ -90,13 +104,37 @@ export default function languid(pi: ExtensionAPI) {
       }
       if (client !== c) return // detached or reattached while waiting
       const theme = ctx.ui.theme
+      // A thread that doesn't exist yet is created by the first message.
+      const shown = thread ? threadInfo : { title: '', preview: '', messages: 0 }
       ctx.ui.setStatus(
         'languid',
-        statusLine({ agent, computer, computers: agentComputers, machines, thread: threadInfo }, (color, text) => theme.fg(color, text)),
+        statusLine({ agent, computer, computers: agentComputers, machines, thread: shown }, (color, text) => theme.fg(color, text)),
       )
     } finally {
       refreshing = false
     }
+  }
+
+  /** The thread, created on first use. Concurrent callers share one creation. */
+  function ensureThread(ctx: ExtensionContext): Promise<string> {
+    if (thread) return Promise.resolve(thread)
+    const c = client
+    const name = agent
+    if (!c || !name) return Promise.reject(new Error('not attached to a languid agent'))
+    creatingThread ??= c
+      .createThread(`pi ${new Date().toISOString().slice(0, 16)}`)
+      .then((t) => {
+        if (client !== c) throw new Error('detached while starting the thread')
+        thread = t
+        threadStale = true
+        pi.appendEntry(THREAD_ENTRY, { agent: name, thread: t })
+        void refreshStatus(ctx)
+        return t
+      })
+      .finally(() => {
+        creatingThread = undefined
+      })
+    return creatingThread
   }
 
   for (const spec of TOOL_SPECS) {
@@ -131,6 +169,7 @@ export default function languid(pi: ExtensionAPI) {
     client = undefined
     agent = undefined
     thread = undefined
+    creatingThread = undefined
     computer = undefined
     cwd = undefined
     agentModel = undefined
@@ -178,8 +217,7 @@ export default function languid(pi: ExtensionAPI) {
           ].join(theme.fg('muted', ' · '))
           const text = [
             `${theme.bold(theme.fg('accent', '🐌 languid'))}  ${theme.fg('dim', 'languid.ai')}`,
-            'Agents that keep their own state.',
-            theme.fg('muted', 'Memory that persists across conversations. Tools on your own computers.'),
+            "What's up?",
             '',
             commands,
             hints,
@@ -193,31 +231,28 @@ export default function languid(pi: ExtensionAPI) {
   async function attach(name: string, ctx: ExtensionContext) {
     const c = LanguidClient.fromState(loadState(), name)
     c.via = 'pi'
-    const info = await c.describe()
+    // Independent requests, made together: attaching costs one round trip, not several.
+    const [info, models] = await deadline(Promise.all([c.describe(), c.listModels()]), ATTACH_TIMEOUT_MS, new URL(c.url).host)
     const wanted = pi.getFlag('computer')
     if (typeof wanted === 'string' && wanted && !info.machines.includes(wanted)) {
       throw new Error(`no computer named "${wanted}"; ${name} has: ${info.machines.join(', ') || 'none'}`)
     }
 
-    // One languid thread per pi session: reuse it when the session is resumed.
+    // One languid thread per pi session: reuse it when the session is resumed. A new session's
+    // thread is created by its first message (ensureThread).
     let t: string | undefined
     for (const e of ctx.sessionManager.getEntries()) {
       if (e.type === 'custom' && e.customType === THREAD_ENTRY && (e.data as any)?.agent === name) t = (e.data as any).thread
     }
-    if (!t || !info.threads.some((th) => th.rkey === t)) {
-      t = await c.createThread(`pi ${new Date().toISOString().slice(0, 16)}`)
-      pi.appendEntry(THREAD_ENTRY, { agent: name, thread: t })
-    }
     client = c
     agent = name
-    thread = t
+    thread = t && info.threads.some((th) => th.rkey === t) ? t : undefined
     computer = typeof wanted === 'string' && wanted ? wanted : undefined
     // pi's directory only means something on the machine pi runs on.
     cwd = computer && computer === loadState().machine?.name ? ctx.cwd : undefined
     pi.setActiveTools(LANGUID_TOOLS)
 
     // Model calls go through the service: offer its models as provider "languid" and select the agent's.
-    const models = await c.listModels()
     pi.registerProvider('languid', {
       name: 'languid',
       baseUrl: c.url,
@@ -245,7 +280,8 @@ export default function languid(pi: ExtensionAPI) {
     agentComputers = info.machines
     threadStale = true
     if (ctx.hasUI) {
-      await refreshStatus(ctx)
+      // Not awaited: pi takes messages as soon as this returns, and "connecting…" stays up until the status arrives.
+      void refreshStatus(ctx)
       statusTimer = setInterval(() => void refreshStatus(ctx), STATUS_POLL_MS)
       statusTimer.unref()
     }
@@ -256,11 +292,16 @@ export default function languid(pi: ExtensionAPI) {
     const name = pi.getFlag('languid')
     if (typeof name !== 'string' || !name) return disableTools() // keep languid tools out of ordinary sessions
     showLanguidHeader(name, ctx)
+    // pi holds back messages until this handler returns; say why it isn't ready yet.
+    if (ctx.hasUI) ctx.ui.setStatus('languid', ctx.ui.theme.fg('muted', `connecting to ${name}…`))
     try {
       await attach(name, ctx)
     } catch (e: any) {
-      ctx.ui.notify(`languid: could not attach to "${name}": ${e.message}`, 'error')
+      detach()
       disableTools()
+      // The notice scrolls away; the status line keeps saying this session isn't the agent.
+      if (ctx.hasUI) ctx.ui.setStatus('languid', `${name} ${ctx.ui.theme.fg('error', `· not attached: ${e.message}`)}`)
+      ctx.ui.notify(`languid: could not attach to "${name}": ${e.message}. This session runs pi on its own; restart pi to try again.`, 'error')
     }
   })
 
@@ -288,15 +329,16 @@ export default function languid(pi: ExtensionAPI) {
 
   // The model sees the agent's records, compiled by the service.
   // (The service compiles the context again for the model call itself; this keeps pi's view the same.)
-  pi.on('context_with_system', async () => {
-    if (!client || !thread) return
-    return { messages: (await client.getContext(thread, session())) as any }
+  pi.on('context_with_system', async (_event, ctx) => {
+    if (!client) return
+    return { messages: (await client.getContext(await ensureThread(ctx), session())) as any }
   })
 
   // Compaction happens in the service, on the agent's records. pi's own entry only mirrors it so its
   // token accounting resets; the next context still comes from the service.
   pi.on('session_before_compact', async (event, ctx) => {
-    if (!client || !thread) return
+    if (!client) return
+    if (!thread) return { cancel: true } // no thread yet, so nothing to compact
     try {
       const r = await client.compact(thread, {
         instructions: event.customInstructions,
@@ -321,11 +363,11 @@ export default function languid(pi: ExtensionAPI) {
   })
 
   pi.on('message_end', async (event, ctx) => {
-    if (!client || !thread) return
+    if (!client) return
     const msg = event.message as any
     if (msg.role !== 'user' && msg.role !== 'assistant' && msg.role !== 'toolResult') return
     try {
-      const res = await client.recordMessage(thread, msg, session())
+      const res = await client.recordMessage(await ensureThread(ctx), msg, session())
       for (const call of res.calls ?? []) calls.set(call.callId, call)
       if (msg.role === 'user' && !threadInfo?.preview) {
         threadStale = true
@@ -456,7 +498,7 @@ export default function languid(pi: ExtensionAPI) {
         return ctx.ui.notify(text, 'info')
       }
       ctx.ui.notify(
-        `agent ${info.name} (${info.did})\nspace ${info.space}\nthread ${thread}\ncomputer ${computer ?? '(any)'}${cwd ? ` in ${cwd}` : ''}\n` +
+        `agent ${info.name} (${info.did})\nspace ${info.space}\nthread ${thread ?? '(starts with your first message)'}\ncomputer ${computer ?? '(any)'}${cwd ? ` in ${cwd}` : ''}\n` +
           `model ${info.model.provider}/${info.model.id}\ncomputers ${info.machines.join(', ') || 'none'}`,
         'info',
       )
