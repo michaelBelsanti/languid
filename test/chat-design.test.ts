@@ -7,18 +7,31 @@ const view: ChatView = {
   machines: [], threads: [], items: [], hidden: 0,
 }
 
-test('chat leads with identity and keeps supporting details available', () => {
-  const html = String(chatPage(view).body)
-  assert.match(html, /<h1>scout<\/h1>/)
-  assert.match(html, /@scout\.test/)
-  assert.match(html, /<details class="chat-meta"><summary>About this space<\/summary>/)
-  assert.match(html, /Computers: None yet:/)
+test('a new thread opens on one greeting that says who the agent is and what it can reach', () => {
+  const html = String(chatPage({
+    ...view, machines: [{ name: 'clipper', online: true }, { name: 'attic', online: false }], budget: { budgetUsd: 5, spentUsd: 1.5 },
+  }).body)
+  assert.match(html, /<section class="empty" aria-label="New thread"><h2>scout<\/h2><p class="handle">@scout\.test<\/p>/)
+  assert.match(html, /Its memory carries over from the others/)
+  assert.match(html, /<li class="on"><span class="dot" aria-hidden="true"><\/span>clipper<\/li>/)
+  assert.match(html, /<li><span class="dot" aria-hidden="true"><\/span>attic \(offline\)<\/li>/)
+  assert.match(html, /Asks before <code>bash<\/code>, <code>edit<\/code> or <code>write<\/code>/)
+  assert.match(html, /\$1\.50 of \$5\.00 spent/)
+  // The greeting takes the heading's place, so the name and memory line aren't said twice.
+  assert.doesNotMatch(html, /class="agent-heading"/)
+  assert.doesNotMatch(html, /About this space/)
   assert.match(html, /<details class="thread-nav"><summary>Threads/)
   assert.match(html, /href="\/agents\/scout\?new"/)
-  assert.match(html, /Its memory carries across conversations/)
-  assert.match(html, /before it runs <code>bash<\/code>, <code>edit<\/code> or <code>write<\/code>/)
   assert.match(html, /placeholder="Message scout…"/)
   assert.doesNotMatch(html, /class="aura"/)
+})
+
+test('a thread with messages keeps the agent heading and its details', () => {
+  const html = String(chatPage({ ...view, thread: 't', items: [{ role: 'user', text: 'hi', at: '2026-11-14T00:00:00Z' }] }).body)
+  assert.match(html, /<h1>scout<\/h1>/)
+  assert.match(html, /<details class="chat-meta"><summary>About this space<\/summary>/)
+  assert.match(html, /Computers: None yet:/)
+  assert.doesNotMatch(html, /class="empty"/)
 })
 
 test('existing threads retain transcript, history links, and approval controls', () => {

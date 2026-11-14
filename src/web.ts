@@ -158,8 +158,19 @@ const STYLE = [
     '.thread-panel .more{margin:.5rem .65rem 0;font-size:.76rem;color:var(--faint)}' +
     '}',
   '#log{margin:2rem 0 1.5rem;display:flex;flex-direction:column;gap:1.6rem}',
-  '#log:has(>.empty:only-child){justify-content:center;min-height:14rem}.empty{padding:1rem 0 3rem;max-width:28rem}.empty .eyebrow{font-size:.75rem;color:var(--muted);margin-bottom:.65rem}.empty h2{font-size:1.6rem;font-weight:450;letter-spacing:-.035em;margin:0 0 .6rem}.empty p{font-size:.9rem;color:var(--muted);line-height:1.75}',
-  '@media(max-width:540px){body.wide{padding:1rem 1rem 0}.agent-heading{margin:1.75rem 0 1.25rem}.agent-heading h1{font-size:1.75rem}#log{gap:1.25rem}}',
+  // A new thread is a greeting with the box right under it, together a little above the middle of the page.
+  // The first message removes the greeting, and the box settles at the bottom like any conversation.
+  '#chat:has(>#log>.empty:only-child){justify-content:center;padding-bottom:10vh}',
+  '#chat>#log:has(>.empty:only-child){flex:none;margin:0 0 1.5rem}',
+  '.empty{text-align:center}',
+  '.empty h2{font-size:2.6rem;font-weight:500;letter-spacing:-.05em;line-height:1.1;margin:0}',
+  '.empty .handle{margin:.4rem 0 0;font-size:.85rem;color:var(--muted)}',
+  '.empty .lede{margin:1.1rem auto 0;max-width:26rem;font-size:1rem;line-height:1.6;color:var(--muted)}',
+  '.empty .facts{display:flex;flex-wrap:wrap;justify-content:center;gap:.45rem 1.5rem;margin:1.35rem 0 0;padding:0;list-style:none;font-size:.78rem;color:var(--faint)}',
+  '.empty .facts li{padding:0;text-indent:0}.empty .facts li::before{content:none}',
+  '.empty .facts a{color:inherit}.empty .facts code{padding:0;background:none;font-size:.95em;color:var(--muted)}',
+  '.empty .facts .dot{display:inline-block;width:6px;height:6px;margin:0 .45rem .1em 0;border-radius:50%;vertical-align:middle;background:var(--faint)}.empty .facts .on .dot{background:var(--green)}',
+  '@media(max-width:540px){body.wide{padding:1rem 1rem 0}.agent-heading{margin:1.75rem 0 1.25rem}.agent-heading h1{font-size:1.75rem}#log{gap:1.25rem}.empty h2{font-size:2.1rem}}',
   '#log>*{margin:0}',
   '@keyframes settle{from{opacity:0;transform:translateY(6px)}}',
   '.msg{white-space:pre-wrap;overflow-wrap:anywhere}',
@@ -769,11 +780,24 @@ export function chatPage(v: ChatView): Page {
     `</ul>` +
     (v.threads.length > PANEL_THREADS ? `<p class="more">${v.threads.length - PANEL_THREADS} older threads aren't listed.</p>` : '') +
     `</aside>`
+  const budget = v.budget ? ` · $${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent` : ''
+  // A thread with nothing in it yet opens on a greeting that says who it is and what it can reach,
+  // in place of the agent heading, so the name and the memory line aren't said twice.
+  const fresh = !v.items.length && !v.hidden && !v.run
+  const facts = [
+    ...v.machines.map((m) => `<li${m.online ? ' class="on"' : ''}><span class="dot" aria-hidden="true"></span>${esc(m.name)}${m.online ? '' : ' (offline)'}</li>`),
+    v.machines.length ? '' : `<li><a href="/docs#machines">languid computer setup</a> gives it a computer</li>`,
+    `<li>Asks before <code>bash</code>, <code>edit</code> or <code>write</code></li>`,
+    v.budget ? `<li>$${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent</li>` : '',
+  ].join('')
+  const welcome =
+    `<section class="empty" aria-label="New thread"><h2>${esc(v.agent)}</h2><p class="handle">@${esc(v.handle)}</p>` +
+    `<p class="lede">A new thread. Its memory carries over from the others.</p>` +
+    `<ul class="facts">${facts}</ul></section>`
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
-    (v.items.length ? itemsHtml(v.items) :`<section class="empty"><p class="eyebrow">A new thread, not a fresh start.</p><h2>Say hello to ${esc(v.agent)}.</h2><p>Its memory carries across conversations. Pick up an idea, or start somewhere new.</p><p>It asks you here before it runs <code>bash</code>, <code>edit</code> or <code>write</code>.</p></section>`) +
+    (fresh ? welcome : itemsHtml(v.items)) +
     (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, v.agent, a)).join('') : '')
-  const budget = v.budget ? ` · $${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent` : ''
   // The agent's model, grouped by provider. Choosing one saves the agent's config (chat.js posts it).
   // The current model is listed even if the service can no longer call it, so the pill shows the truth.
   const current = v.model
@@ -830,9 +854,11 @@ export function chatPage(v: ChatView): Page {
     200,
     `${v.agent} · Languid`,
     panel +
-      `<section class="agent-heading" aria-label="Agent"><h1>${esc(v.agent)}</h1>` +
-      `<span class="handle">@${esc(v.handle)}</span>` +
-      `<details class="chat-meta"><summary>About this space</summary><p>Memory carries across threads.${budget}<br>Computers: ${machines}</p></details></section>` +
+      (fresh
+        ? ''
+        : `<section class="agent-heading" aria-label="Agent"><h1>${esc(v.agent)}</h1>` +
+          `<span class="handle">@${esc(v.handle)}</span>` +
+          `<details class="chat-meta"><summary>About this space</summary><p>Memory carries across threads.${budget}<br>Computers: ${machines}</p></details></section>`) +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
       (v.busyElsewhere ? `<p class="error">${esc(v.agent)} is busy on <a href="${base}?thread=${encodeURIComponent(v.busyElsewhere)}">another thread</a>. You can send once it's done.</p>` : '') +
       `<div id="chat" data-agent="${esc(v.agent)}" data-thread="${esc(v.thread ?? '')}"` +
