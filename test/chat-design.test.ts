@@ -63,6 +63,8 @@ test('existing threads retain transcript, history links, and approval controls',
   assert.doesNotMatch(html, /class="empty"/)
   assert.match(html, /data-approve="yes">Allow/)
   assert.match(html, /data-approve="no">Deny/)
+  // No machine named, so no rule to save: no "Always allow".
+  assert.doesNotMatch(html, /data-approve="always"/)
   assert.match(html, /id="status" role="status"/)
   // Each thread in the picker has a rename control, which the page's script wires up.
   assert.match(html, /class="rename" data-thread="thread-1"/)
@@ -132,4 +134,16 @@ test('calls in a row fold into one line showing the latest; text between them br
   // After the text, a lone call stands on its own.
   assert.match(html, /<div class="msg assistant">Found it\.<\/div><details class="tool ok" data-id="d">/)
   assert.equal(html.match(/<details class="calls/g)?.length, 1)
+})
+
+test('a question about a call on a machine offers Always allow, and saved rules are listed under Permissions', () => {
+  const html = String(chatPage({
+    ...view, machines: [{ name: 'box', online: true }], thread: 'thread-1',
+    threads: [{ rkey: 'thread-1', title: 'Hi', name: 'Hi', preview: 'Hi', updatedAt: '2026-11-14T00:00:00Z' }],
+    items: [{ role: 'user', text: 'hi', at: '2026-11-14T00:00:00Z' }],
+    run: { id: 'run-1', since: 0, approvals: [{ id: 'call-1', tool: 'bash', arguments: '{"command":"pwd"}', machine: 'box' }] },
+    alwaysAllowed: [{ machine: 'b<x', tool: 'edit' }],
+  }).body)
+  assert.match(html, /data-approve="yes">Allow<\/button><button type="button" data-approve="always" title="Allow, and from now on let scout run bash on box without asking">Always allow<\/button><button type="button" data-approve="no">Deny/)
+  assert.match(html, /<div class="rules" data-rules><div class="menu-label">Always allowed<\/div><div class="rule" data-machine="b&#60;x" data-tool="edit"><span><code>edit<\/code> on b&#60;x<\/span>/)
 })

@@ -1,5 +1,6 @@
-// Saved tool approvals: "always allow <tool> on <machine> for <agent>", kept in the client's
-// state.json. pi checks them before asking the owner; --languid-yes still skips every question.
+// Saved tool approvals: "always allow <tool> on <machine> for <agent>", kept in state.json. On a
+// client they are pi's: it checks them before asking the owner, and --languid-yes still skips every
+// question. On the service they are the web chat's, checked before a run asks.
 
 import { loadState, saveState, type State } from './state.ts'
 
@@ -16,17 +17,14 @@ export function isAllowed(state: State, { agent, machine, tool }: Rule): boolean
   return !!state.approvals?.[agent]?.[machine]?.includes(tool)
 }
 
-/** Save a rule. Re-reads state first, so other writers' changes survive. */
-export function allowAlways(rule: Rule) {
-  const state = loadState()
+/** Add a rule to state (in memory; the caller saves). */
+export function addRule(state: State, rule: Rule) {
   const tools = (((state.approvals ??= {})[rule.agent] ??= {})[rule.machine] ??= [])
   if (!tools.includes(rule.tool)) tools.push(rule.tool)
-  saveState(state)
 }
 
-/** Remove saved rules for an agent: all of them, one machine's, or one tool on one machine. */
-export function revoke(agent: string, machine?: string, tool?: string) {
-  const state = loadState()
+/** Remove rules for an agent from state (in memory): all of them, one machine's, or one tool on one machine. */
+export function removeRules(state: State, agent: string, machine?: string, tool?: string) {
   const mine = state.approvals?.[agent]
   if (!mine) return
   if (!machine) delete state.approvals![agent]
@@ -36,6 +34,20 @@ export function revoke(agent: string, machine?: string, tool?: string) {
     if (!mine[machine].length) delete mine[machine]
   }
   if (state.approvals?.[agent] && !Object.keys(state.approvals[agent]).length) delete state.approvals[agent]
+}
+
+/** Save a rule. Re-reads state first, so other writers' changes survive. */
+export function allowAlways(rule: Rule) {
+  const state = loadState()
+  addRule(state, rule)
+  saveState(state)
+}
+
+/** Remove saved rules for an agent, as removeRules, and save. */
+export function revoke(agent: string, machine?: string, tool?: string) {
+  const state = loadState()
+  if (!state.approvals?.[agent]) return
+  removeRules(state, agent, machine, tool)
   saveState(state)
 }
 

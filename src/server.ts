@@ -26,6 +26,7 @@ import { createModels } from './models.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT } from './chatgpt.ts'
 import { isVia, NSID, type MachineNode } from './records.ts'
 import { getAgent, home, loadState, saveState, type State } from './state.ts'
+import { addRule, isAllowed, listRules, removeRules } from './approvals.ts'
 import { hashToken, RunnerHub } from './hub.ts'
 import { atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
 import { accountPage, CHAT_JS, chatPage, docsPage, esc, FAVICON, INTER, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
@@ -421,7 +422,14 @@ export function createService(opts: ServeOptions) {
       },
       onToolCall: (call: any) => push({ type: 'tool_call', id: call.callId, tool: call.tool, arguments: call.argumentsJson, machine: call.assignedMachine }),
       onToolResult: (r: any) => push({ type: 'tool_result', id: r.callId, tool: r.tool, output: r.output, isError: r.isError }),
-      approve: approval === 'allow' ? undefined : approval === 'ask' ? ask : async () => false,
+      // Calls the owner always allowed (from the chat) run without asking, as pi's saved rules do,
+      // even in a run with no one to ask; the rest are asked about or denied.
+      approve:
+        approval === 'allow'
+          ? undefined
+          : async (call: { callId: string; tool: string; argumentsJson: string; assignedMachine?: string }) =>
+              (!!call.assignedMachine && isAllowed(readState(), { agent: name, machine: call.assignedMachine, tool: call.tool })) ||
+              (approval === 'ask' ? ask(call) : false),
     })
     log(`run ${run.id} started for ${name} on thread ${th} (${model.provider}/${model.id}, ${auth.source}, writes: ${approval})`)
     void h
@@ -1102,7 +1110,10 @@ export function createService(opts: ServeOptions) {
    *                                         "ask" (default) or "allow"
    *   POST threads/rename {thread, title}   name a thread
    *   GET  runs/<id>?since=n                its events, as agent.getRun
-   *   POST runs/<id>/approve {id, approved} answer an approval
+   *   POST runs/<id>/approve {id, approved, always?}
+   *                                         answer an approval; always saves "always allow this
+   *                                         tool on this machine" for the agent
+   *   POST approvals/revoke {machine, tool} remove a saved always-allow rule
    *   POST runs/<id>/stop                   stop it
    */
   async function chatRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void, ip: string) {
@@ -1198,15 +1209,40 @@ export function createService(opts: ServeOptions) {
         log(`chat: ${who.handle} named ${name}'s thread ${th} "${rec.value.title}"`)
         return send(200, { thread: th, title: rec.value.title })
       }
+      if (req.method === 'POST' && rest.length === 2 && rest[0] === 'approvals' && rest[1] === 'revoke') {
+        own()
+        const { machine, tool } = await readJson(req, MAX_BODY.register)
+        if (typeof machine !== 'string' || typeof tool !== 'string') throw invalid('machine and tool are required')
+        const state = readState()
+        removeRules(state, name, machine, tool)
+        saveState(state)
+        log(`chat: ${who.handle} removed always-allow ${tool} on ${machine} for ${name}`)
+        return send(200, { alwaysAllowed: listRules(state, name).map(({ machine, tool }) => ({ machine, tool })) })
+      }
       if (rest[0] === 'runs' && rest.length >= 2) {
         own()
         const r = ownRun(rest[1], caller)
         if (r.agent !== name) throw new XrpcHttpError(404, 'RunNotFound', `no run ${rest[1]}`)
         if (req.method === 'GET' && rest.length === 2) return send(200, runStatus(r, url.searchParams.get('since')))
         if (req.method === 'POST' && rest.length === 3 && rest[2] === 'approve') {
-          const { id, approved } = await readJson(req, MAX_BODY.register)
-          const answer = typeof id === 'string' ? runControls.get(r.id)?.approvals.get(id) : undefined
+          const { id, approved, always } = await readJson(req, MAX_BODY.register)
+          const waiting = runControls.get(r.id)?.approvals
+          const answer = typeof id === 'string' ? waiting?.get(id) : undefined
           if (!answer) throw new XrpcHttpError(409, 'NotWaiting', 'that call is not waiting for an answer (it was answered, timed out, or the run ended)')
+          if (always === true) {
+            if (approved !== true) throw invalid('always goes with approved: true')
+            const asked = r.events.find((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
+            if (!asked?.machine) throw invalid("this call has no machine, so there's no rule to save")
+            const rule = { agent: name, machine: asked.machine, tool: asked.tool }
+            const state = readState()
+            addRule(state, rule)
+            saveState(state)
+            // This call, and any other in the run waiting on the same tool and machine, are allowed now.
+            const reason = `from now on, ${rule.tool} runs on ${rule.machine} without asking`
+            for (const e of [...r.events]) if (e.type === 'approval' && e.tool === rule.tool && e.machine === rule.machine) waiting!.get(e.id)?.(true, reason)
+            log(`chat: ${who.handle} always allowed ${rule.tool} on ${rule.machine} for ${name} (run ${r.id})`)
+            return send(200, { rule: { machine: rule.machine, tool: rule.tool } })
+          }
           answer(approved === true)
           log(`chat: ${who.handle} ${approved === true ? 'approved' : 'denied'} ${id} in run ${r.id}`)
           return send(200, {})
@@ -1287,6 +1323,7 @@ export function createService(opts: ServeOptions) {
       model: `${h.config.provider}/${h.config.model}`,
       models: (await (await ownerModels(caller.did)).getAvailable()).map((m) => ({ provider: m.provider, id: m.id, name: m.name, cost: m.cost })),
       favoriteModels: state.preferences?.[caller.did]?.favoriteModels ?? [],
+      alwaysAllowed: listRules(state, name).map(({ machine, tool }) => ({ machine, tool })),
       machines: [...h.machines.keys()].map((m) => ({ name: m, online: hub.online(m) })),
       threads,
       thread,

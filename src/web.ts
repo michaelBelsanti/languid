@@ -285,6 +285,11 @@ const STYLE = [
   'form.composer .model-favorite{flex:none;margin:0;padding:.45rem;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:1.2rem;cursor:pointer}',
   'form.composer .model-favorite:hover,form.composer .model-favorite:focus-visible{background:var(--tint);color:var(--fg)}',
   'form.composer .model-favorite[aria-pressed=true]{color:var(--green)}',
+  // Saved "always allow" rules under the permissions choices, each with a button to ask again.
+  'form.composer .rule{display:flex;align-items:center;gap:.65rem;padding:.2rem .2rem .2rem .65rem;font-size:.88rem}',
+  'form.composer .rule span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  'form.composer .rule-remove{flex:none;margin:0;padding:.3rem .55rem;border:0;border-radius:8px;background:transparent;color:var(--muted);font:inherit;font-size:.8rem;cursor:pointer}',
+  'form.composer .rule-remove:hover,form.composer .rule-remove:focus-visible{background:var(--tint);color:var(--fg)}',
   'form.composer .opt{display:flex;align-items:center;gap:.65rem;width:100%;margin:0;padding:.6rem .65rem;border:0;border-radius:12px;background:transparent;color:var(--fg);font:inherit;font-size:.92rem;text-align:left;cursor:pointer}',
   'form.composer .opt:hover,form.composer .opt:focus-visible{background:var(--tint);color:var(--fg);border:0;outline:0}',
   'form.composer .opt-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
@@ -575,6 +580,8 @@ export interface ChatView {
   models: { provider: string; id: string; name: string; cost?: { input: number; output: number } }[]
   /** This owner's favorites, shared across agents and browsers. Values are provider/model IDs. */
   favoriteModels?: string[]
+  /** Tools that run on a machine without asking, saved from the chat's "Always allow". */
+  alwaysAllowed?: { machine: string; tool: string }[]
   machines: { name: string; online: boolean }[]
   threads: { rkey: string; title: string; name: string; preview: string; updatedAt: string }[]
   /** The thread shown, or undefined for a new one. */
@@ -687,6 +694,10 @@ function callsHtml(calls: ChatCall[]): string {
 }
 
 /** The question about one call: the agent's intention in its own words, where it runs, and the exact command. chat.js renders the same markup. */
+/** "Always allow": this call, and from now on the tool on that machine. Needs a machine to name. */
+const alwaysButton = (agent: string, tool: string, machine: string) =>
+  `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} run ${tool} on ${machine} without asking`)}">Always allow</button>`
+
 function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; machine?: string }): string {
   const intention = callIntention(a.arguments)
   return (
@@ -694,7 +705,9 @@ function approvalHtml(run: string, agent: string, a: { id: string; tool: string;
     `<p class="q">${esc(agent)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +
     `<p class="sub">${esc(a.tool)}${a.machine ? ` on ${esc(a.machine)}` : ''}</p>` +
     `<pre>${esc(callDetail(a.tool, a.arguments))}</pre>` +
-    `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button><button type="button" data-approve="no">Deny</button></div></div>`
+    `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button>` +
+    (a.machine ? alwaysButton(agent, a.tool, a.machine) : '') +
+    `<button type="button" data-approve="no">Deny</button></div></div>`
   )
 }
 
@@ -860,11 +873,17 @@ export function chatPage(v: ChatView): Page {
     ? `<button type="button" class="pill" id="approval" aria-haspopup="listbox" aria-expanded="false" aria-controls="approval-menu" data-value="ask" ` +
       `title="Whether it asks before bash, edit and write">${ICON_SHIELD}<span>Ask first</span></button>`
     : ''
+  const rules = v.alwaysAllowed ?? []
+  // A saved rule, as chat.js's ruleNode draws one.
+  const ruleRow = (r: { machine: string; tool: string }) =>
+    `<div class="rule" data-machine="${esc(r.machine)}" data-tool="${esc(r.tool)}"><span><code>${esc(r.tool)}</code> on ${esc(r.machine)}</span>` +
+    `<button type="button" class="rule-remove" aria-label="${esc(`Ask before ${r.tool} on ${r.machine} again`)}">Ask again</button></div>`
   const approvalMenu = v.machines.length
     ? `<div class="menu" id="approval-menu" role="listbox" aria-label="Permissions" hidden>` +
       `<div class="menu-head"><b>Permissions</b><span>for bash, edit and write</span></div>` +
       option('ask', 'Ask first', true, '', 'you allow each one') +
       option('allow', 'Allow all', false, '', 'they run without asking') +
+      `<div class="rules" data-rules${rules.length ? '' : ' hidden'}><div class="menu-label">Always allowed</div>${rules.map(ruleRow).join('')}</div>` +
       `</div>`
     : ''
   return page(
@@ -1206,6 +1225,44 @@ export const CHAT_JS = String.raw`(() => {
     })
   }
 
+  // Saved "always allow" rules, listed in the permissions menu. "Ask again" removes one.
+  const rules = approvalMenu?.querySelector('[data-rules]')
+  // A saved rule, as ruleRow in web.ts draws one.
+  function ruleNode(r) {
+    const row = el('div', 'rule')
+    row.dataset.machine = r.machine
+    row.dataset.tool = r.tool
+    const what = el('span')
+    what.append(el('code', null, r.tool), document.createTextNode(' on ' + r.machine))
+    const remove = el('button', 'rule-remove', 'Ask again')
+    remove.type = 'button'
+    remove.setAttribute('aria-label', 'Ask before ' + r.tool + ' on ' + r.machine + ' again')
+    row.append(what, remove)
+    return row
+  }
+  const ruleRows = () => [...(rules?.querySelectorAll('.rule') ?? [])]
+  function addRule(r) {
+    if (!rules || ruleRows().some((x) => x.dataset.machine === r.machine && x.dataset.tool === r.tool)) return
+    rules.appendChild(ruleNode(r))
+    rules.hidden = false
+  }
+  rules?.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('.rule-remove')
+    if (!b) return
+    const row = b.closest('.rule')
+    b.disabled = true
+    try {
+      await api('/approvals/revoke', { machine: row.dataset.machine, tool: row.dataset.tool })
+      row.remove()
+      rules.hidden = !ruleRows().length
+      status.textContent = 'It asks before ' + row.dataset.tool + ' on ' + row.dataset.machine + ' again'
+      if (!approvalMenu.hidden) (rules.querySelector('.rule-remove') || approvalMenu.querySelector('[role=option][aria-selected=true]'))?.focus()
+    } catch (err) {
+      b.disabled = false
+      status.textContent = upper(err.message)
+    }
+  })
+
   // The model: saved to the agent as soon as it's chosen; a refusal puts the old one back.
   const modelPicker = document.getElementById('model')
   const modelMenu = document.getElementById('model-menu')
@@ -1398,7 +1455,16 @@ export const CHAT_JS = String.raw`(() => {
     const no = el('button', null, 'Deny')
     no.type = 'button'
     no.dataset.approve = 'no'
-    buttons.append(yes, no)
+    buttons.append(yes)
+    // As alwaysButton in web.ts.
+    if (e.machine) {
+      const always = el('button', null, 'Always allow')
+      always.type = 'button'
+      always.dataset.approve = 'always'
+      always.title = 'Allow, and from now on let ' + agentName + ' run ' + e.tool + ' on ' + e.machine + ' without asking'
+      buttons.append(always)
+    }
+    buttons.append(no)
     box.appendChild(buttons)
     return box
   }
@@ -1496,7 +1562,9 @@ export const CHAT_JS = String.raw`(() => {
     const box = b.closest('.approval')
     for (const x of box.querySelectorAll('button')) x.disabled = true
     try {
-      await api('/runs/' + encodeURIComponent(box.dataset.run) + '/approve', { id: box.dataset.id, approved: b.dataset.approve === 'yes' })
+      const always = b.dataset.approve === 'always'
+      const r = await api('/runs/' + encodeURIComponent(box.dataset.run) + '/approve', { id: box.dataset.id, approved: always || b.dataset.approve === 'yes', ...(always ? { always } : {}) })
+      if (r.rule) addRule(r.rule)
     } catch (err) {
       for (const x of box.querySelectorAll('button')) x.disabled = false
       status.textContent = upper(err.message)

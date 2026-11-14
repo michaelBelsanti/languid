@@ -101,7 +101,10 @@ export interface State {
   login?: { did: string; handle: string }
   /** On a machine that joined a service: this machine's runner config (`languid machine join`). */
   machine?: { name: string; token: string; serviceUrl: string }
-  /** On a client: machine tools that run without asking, by agent then machine (see approvals.ts). */
+  /**
+   * Machine tools that run without asking, by agent then machine (see approvals.ts): on a client,
+   * pi's saved rules; on the service, the web chat's.
+   */
   approvals?: Record<string, Record<string, string[]>>
 }
 

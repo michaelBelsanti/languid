@@ -216,7 +216,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
     reloaded,
     new RegExp(
       `<div class="approval" data-id="${ask.id}" data-run="${run}"><p class="q">${entry.name} would like to make &#60;the&#62; file</p><p class="sub">bash on box</p><pre>touch [^<]*approved</pre>` +
-        `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button><button type="button" data-approve="no">Deny</button></div>`,
+        `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button><button type="button" data-approve="always" title="[^"]+">Always allow</button><button type="button" data-approve="no">Deny</button></div>`,
     ),
   )
   // Someone else's agent and runs don't exist for her browser, and hers don't for theirs.
@@ -330,6 +330,66 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.deepEqual(ran.events.map((e: any) => e.type), ['tool_call', 'tool_result', 'text'], 'not asked')
   assert.equal(ran.events[1].isError, false, ran.events[1].output)
   assert.ok(fs.existsSync(allowed), 'the call ran on the machine')
+
+  // ---- always allow ----
+  // One click allows the call, saves the rule, and covers the run's other bash call on box.
+  const first = path.join(dir, 'always-1')
+  const second2 = path.join(dir, 'always-2')
+  faux.setResponses([
+    fauxAssistantMessage(
+      [fauxToolCall('bash', { call_intention: 'Make one', command: `touch ${first}` }), fauxToolCall('bash', { call_intention: 'Make two', command: `touch ${second2}` })],
+      { stopReason: 'toolUse' },
+    ),
+    fauxAssistantMessage([fauxText('Both made.')]),
+  ])
+  const seventh = (await (await post('/send', { text: 'make two', thread: third.thread, computer: 'box' })).json()) as any
+  const askAlways = (await until(seventh.run, (st) => st.events.some((e: any) => e.type === 'approval'))).events.find((e: any) => e.type === 'approval')
+  assert.match(await (await page(`?thread=${third.thread}`)).text(), /<button type="button" data-approve="always" title="Allow, and from now on let [^"]+ run bash on box without asking">Always allow<\/button>/)
+  assert.equal((await post(`/runs/${seventh.run}/approve`, { id: askAlways.id, approved: false, always: true })).status, 400, 'always means allow')
+  const saved = await post(`/runs/${seventh.run}/approve`, { id: askAlways.id, approved: true, always: true })
+  assert.equal(saved.status, 200)
+  assert.deepEqual(((await saved.json()) as any).rule, { machine: 'box', tool: 'bash' })
+  const both = await until(seventh.run, (st) => st.status !== 'running')
+  assert.equal(both.status, 'done', both.error ?? '')
+  // The calls are checked in parallel, so both were asked about; the one click answered both.
+  const decisions = both.events.filter((e: any) => e.type === 'decision')
+  assert.equal(decisions.length, both.events.filter((e: any) => e.type === 'approval').length)
+  for (const d of decisions) {
+    assert.equal(d.approved, true)
+    assert.match(d.reason, /from now on, bash runs on box without asking/)
+  }
+  assert.ok(fs.existsSync(first) && fs.existsSync(second2), 'both calls ran')
+  // A later run doesn't ask, and the rule is listed in the permissions menu, escaped.
+  const later = path.join(dir, 'always-3')
+  faux.setResponses([fauxAssistantMessage([fauxToolCall('bash', { call_intention: 'Make three', command: `touch ${later}` })], { stopReason: 'toolUse' }), fauxAssistantMessage([fauxText('Made.')])])
+  const eighth = (await (await post('/send', { text: 'and another', thread: third.thread, computer: 'box' })).json()) as any
+  const quiet = await until(eighth.run, (st) => st.status !== 'running')
+  assert.ok(!quiet.events.some((e: any) => e.type === 'approval'), 'not asked')
+  assert.ok(fs.existsSync(later))
+  assert.match(
+    await (await page()).text(),
+    /<div class="rules" data-rules><div class="menu-label">Always allowed<\/div><div class="rule" data-machine="box" data-tool="bash"><span><code>bash<\/code> on box<\/span><button type="button" class="rule-remove" aria-label="Ask before bash on box again">Ask again<\/button><\/div><\/div>/,
+  )
+  // `languid run` without --yes has no one to ask, but the saved rule still lets the call run.
+  const viaRun = path.join(dir, 'always-run')
+  faux.setResponses([fauxAssistantMessage([fauxToolCall('bash', { call_intention: 'Make it', command: `touch ${viaRun}` })], { stopReason: 'toolUse' }), fauxAssistantMessage([fauxText('Made.')])])
+  const fromCli = await client.runToCompletion('from the terminal', { computer: 'box', pollMs: 50 })
+  assert.equal(fromCli.status, 'done', fromCli.error ?? '')
+  assert.ok(fs.existsSync(viaRun), 'the rule applies with no one to ask')
+  // Only the owner can remove it; "Ask again" does, and the next call is asked about.
+  assert.equal(
+    (await fetch(`${base}/approvals/revoke`, { method: 'POST', headers: { cookie: bobCookie, origin: url, 'content-type': 'application/json' }, body: JSON.stringify({ machine: 'box', tool: 'bash' }) })).status,
+    404,
+  )
+  const revoked = await post('/approvals/revoke', { machine: 'box', tool: 'bash' })
+  assert.equal(revoked.status, 200)
+  assert.deepEqual(((await revoked.json()) as any).alwaysAllowed, [])
+  assert.match(await (await page()).text(), /<div class="rules" data-rules hidden>/)
+  faux.setResponses([fauxAssistantMessage([fauxToolCall('bash', { call_intention: 'Test the tool', command: 'true' })], { stopReason: 'toolUse' }), fauxAssistantMessage([fauxText('never')])])
+  const ninth = (await (await post('/send', { text: 'once more', thread: third.thread, computer: 'box' })).json()) as any
+  await until(ninth.run, (st) => st.events.some((e: any) => e.type === 'approval'))
+  assert.equal((await post(`/runs/${ninth.run}/stop`, {})).status, 200)
+  await until(ninth.run, (st) => st.status !== 'running')
 
   // A page for an agent that doesn't exist, or a thread that doesn't.
   assert.equal((await fetch(`${url}/agents/nope`, { headers: { cookie, accept: 'text/html' } })).status, 404)
