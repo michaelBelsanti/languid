@@ -67,6 +67,8 @@ One writer is a deliberate choice. The Spaces alpha has no compare-and-swap on w
 
 The locks are in-process, which is right for one service instance. Running several needs a shared lock.
 
+The web model picker supports search and starred favorites. Favorites are UI preferences stored in the service's `state.json`, keyed by the signed-in owner's DID, so they apply across that owner's agents and browsers. They don't change an agent's configured model. Unlike agent records, these preferences don't yet move between hosts.
+
 ## Context
 
 Every model call's context is compiled from records, in a fixed order:

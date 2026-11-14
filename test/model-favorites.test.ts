@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import vm from 'node:vm'
+import { createModels, fauxProvider } from '@earendil-works/pi-ai'
+import { hashToken } from '../src/hub.ts'
+import { CHAT_JS, chatPage, type ChatView } from '../src/web.ts'
+import { loadState, saveState, type State } from '../src/state.ts'
+
+const view: ChatView = {
+  agent: 'test', handle: 'test.example', model: 'faux/one',
+  models: [{ provider: 'faux', id: 'one', name: 'One' }, { provider: 'faux', id: 'two', name: '<Two>' }],
+  favoriteModels: ['faux/two'], machines: [], threads: [], items: [], hidden: 0,
+}
+
+test('favorite models render first, once, and retain the current model selection', () => {
+  const html = String(chatPage(view).body)
+  const favorites = html.slice(html.indexOf('aria-label="Favorites"'), html.indexOf('aria-label="faux"'))
+  assert.match(favorites, /data-value="faux\/two"/)
+  assert.match(favorites, /aria-pressed="true" aria-label="Remove &#60;Two&#62; from favorites"/)
+  assert.equal((html.match(/role="option" class="opt" data-value="faux\/two"/g) ?? []).length, 1)
+  assert.match(html, /data-value="faux\/one" data-label="One" aria-selected="true"/)
+  assert.match(html, /aria-pressed="false" aria-label="Add One to favorites"/)
+  assert.match(String(chatPage({ ...view, favoriteModels: [] }).body), /aria-label="Favorites" data-favorites hidden/)
+})
+
+test('starring moves a model without choosing it, and failed saves leave it unchanged', async () => {
+  const attributes = new Map([['aria-pressed', 'false']])
+  const row = { dataset: { provider: 'faux' } }
+  const moves: string[] = []
+  let refiltered = 0
+  let focused = 0
+  const star = {
+    dataset: { value: 'faux/two' }, parentElement: row,
+    previousElementSibling: { dataset: { label: '<Two>' } },
+    getAttribute: (name: string) => attributes.get(name),
+    setAttribute: (name: string, value: string) => attributes.set(name, value),
+    removeAttribute: (name: string) => attributes.delete(name),
+    focus: () => focused++, title: '', textContent: '☆',
+  }
+  let handler: (event: unknown) => Promise<void>
+  const modelMenu = {
+    hidden: false,
+    addEventListener: (_: string, fn: typeof handler) => { handler = fn },
+    querySelector: (s: string) => s === '[data-favorites]' ? { appendChild: () => moves.push('favorites') } : { dispatchEvent: () => refiltered++ },
+    querySelectorAll: () => [{ dataset: { provider: 'faux' }, appendChild: () => moves.push('faux') }],
+  }
+  const status = { textContent: '' }
+  let fail = false
+  const calls: unknown[] = []
+  const api = async (route: string, body: unknown) => {
+    calls.push([route, body])
+    if (fail) throw new Error('Could not save')
+  }
+  const source = CHAT_JS.slice(CHAT_JS.indexOf("  modelMenu?.addEventListener('click'"), CHAT_JS.indexOf('  menu(modelPicker, modelMenu,'))
+  vm.runInNewContext(source, { modelMenu, api, status, Event })
+  const event = { target: { closest: () => star } }
+  await handler!(event)
+  assert.deepEqual(calls.map((c) => JSON.parse(JSON.stringify(c))), [['/model-favorite', { value: 'faux/two', favorite: true }]])
+  assert.equal(attributes.get('aria-pressed'), 'true')
+  assert.equal(star.textContent, '★')
+  assert.deepEqual(moves, ['favorites'])
+  assert.equal(refiltered, 1)
+  fail = true
+  await handler!(event)
+  assert.equal(attributes.get('aria-pressed'), 'true')
+  assert.deepEqual(moves, ['favorites'])
+  assert.equal(status.textContent, 'Could not save')
+  assert.equal(attributes.has('aria-disabled'), false)
+  fail = false
+  await handler!(event)
+  assert.equal(attributes.get('aria-pressed'), 'false')
+  assert.equal(star.textContent, '☆')
+  assert.deepEqual(moves, ['favorites', 'faux'])
+  assert.equal(focused, 3)
+})
+
+test('model favorites persist per account, without changing agent configuration', async (t) => {
+  const oldHome = process.env.LANGUID_HOME
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-favorites-'))
+  process.env.LANGUID_HOME = dir
+  t.after(() => {
+    if (oldHome === undefined) delete process.env.LANGUID_HOME
+    else process.env.LANGUID_HOME = oldHome
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  const alice = 'did:plc:alice'
+  const bob = 'did:plc:bob'
+  const token = () => `lgs_${crypto.randomBytes(32).toString('base64url')}`
+  const aliceToken = token(), otherBrowser = token(), bobToken = token()
+  const session = (did: string) => ({ did, handle: `${did.slice(8)}.test`, kind: 'web' as const, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60000).toISOString() })
+  const agent = (name: string, owner: string) => ({ name, owner, space: 'unused', agent: { did: `did:plc:${name}`, handle: `${name}.test`, password: 'unused' } })
+  const state: State = {
+    pds: 'http://127.0.0.1:9', agents: { first: agent('first', alice), second: agent('second', alice), bobs: agent('bobs', bob) }, runners: {},
+    sessions: { [hashToken(aliceToken)]: session(alice), [hashToken(otherBrowser)]: session(alice), [hashToken(bobToken)]: session(bob) },
+  }
+  saveState(state)
+  const port = await new Promise<number>((resolve) => {
+    const server = net.createServer().listen(0, '127.0.0.1', () => {
+      const port = (server.address() as net.AddressInfo).port
+      server.close(() => resolve(port))
+    })
+  })
+  const url = `http://127.0.0.1:${port}`
+  const models = createModels()
+  models.setProvider(fauxProvider({ models: [{ id: 'one' }, { id: 'two' }] }).provider)
+  const { createService } = await import('../src/server.ts')
+  const service = createService({ host: '127.0.0.1', port, url, token: 'service', models: async () => models })
+  await service.listen()
+  t.after(() => service.close())
+  const post = (body: unknown, auth = aliceToken, agent = 'first', origin = url, contentType = 'application/json') => fetch(`${url}/agents/${agent}/model-favorite`, {
+    method: 'POST', headers: { cookie: `languid_session=${auth}`, origin, 'content-type': contentType }, body: JSON.stringify(body),
+  })
+  const favorite = { value: 'faux/two', favorite: true }
+  assert.equal((await post(favorite, '')).status, 401)
+  assert.equal((await post(favorite, aliceToken, 'first', 'https://evil.example')).status, 403)
+  assert.equal((await post(favorite, aliceToken, 'first', url, 'text/plain')).status, 400)
+  assert.equal((await post(favorite, bobToken)).status, 404)
+  assert.equal((await post({ value: 'faux/missing', favorite: true })).status, 400)
+  assert.equal((await post({ value: 'faux/two', favorite: 'true' })).status, 400)
+  assert.equal((await post(favorite)).status, 200)
+  assert.deepEqual(loadState().preferences?.[alice].favoriteModels, ['faux/two'])
+  // Another browser and another agent share this account's preferences. Adding is idempotent.
+  const again = await post(favorite, otherBrowser, 'second')
+  assert.deepEqual(await again.json(), { favoriteModels: ['faux/two'] })
+  assert.equal((await post({ value: 'faux/one', favorite: true }, bobToken, 'bobs')).status, 200)
+  assert.deepEqual(loadState().preferences?.[bob].favoriteModels, ['faux/one'])
+  assert.equal((await post({ ...favorite, favorite: false }, otherBrowser, 'second')).status, 200)
+  assert.deepEqual(loadState().preferences?.[alice].favoriteModels, [])
+  assert.deepEqual(loadState().preferences?.[bob].favoriteModels, ['faux/one'])
+  assert.deepEqual(loadState().agents, state.agents)
+})

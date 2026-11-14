@@ -167,7 +167,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.match(emptyHtml, /<button type="button" class="pill" id="model" [^>]*data-value="faux\/faux-1"[^>]*>.*?<span>faux-1<\/span><\/button>/)
   assert.match(
     emptyHtml,
-    /<div role="group" aria-label="faux"><div class="menu-label">faux<\/div><button type="button" role="option" class="opt" data-value="faux\/faux-1" data-label="faux-1" aria-selected="true">.*?<button type="button" role="option" class="opt" data-value="faux\/faux-2" data-label="Faux &#60;Two&#62;" aria-selected="false"><span class="opt-name">Faux &#60;Two&#62;<\/span><span class="opt-note">\$1 \/ \$5<\/span>/,
+    /<div role="group" aria-label="faux" data-provider="faux"><div class="menu-label">faux<\/div><div class="model-row" data-provider="faux"><button type="button" role="option" class="opt" data-value="faux\/faux-1" data-label="faux-1" aria-selected="true">.*?<button type="button" role="option" class="opt" data-value="faux\/faux-2" data-label="Faux &#60;Two&#62;" aria-selected="false"><span class="opt-name">Faux &#60;Two&#62;<\/span><span class="opt-note">\$1 \/ \$5<\/span>/,
   )
   // Picking one saves it to the agent's config, for every client; only models the service can call.
   const unknownModel = await post('/model', { provider: 'faux', model: 'faux-9' })

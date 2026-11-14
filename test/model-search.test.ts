@@ -9,6 +9,7 @@ test('model search filters names, IDs and providers and navigates visible result
   const search = element({ value: '', addEventListener: (_: string, fn: any) => { listeners.input = fn }, focus: () => { document.activeElement = search } })
   const option = (label: string, value: string) => element({
     dataset: { label, value },
+    parentElement: element({ classList: { contains: (name: string) => name === 'model-row' } }),
     focus() { document.activeElement = this },
     click() { listeners.click({ target: { closest: () => this } }) },
   })
@@ -35,6 +36,7 @@ test('model search filters names, IDs and providers and navigates visible result
     listeners.input()
     assert.equal(a.hidden, false)
     assert.equal(b.hidden, true)
+    assert.equal(b.parentElement.hidden, true, 'search also hides the favorite button in the row')
     assert.equal(groups[1].hidden, true)
     assert.equal(empty.hidden, true)
   }

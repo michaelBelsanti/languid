@@ -103,27 +103,36 @@ const STYLE = [
   'p code.big{font-size:1.5rem;letter-spacing:.1em}',
   '.center{text-align:center}',
   'footer{margin-top:3rem;font-size:.85rem;color:var(--muted);text-align:center}',
-  // The chat page: calm technology. Frosted glass over a warm dark (or warm light) page, one accent
-  // that means "alive", and slow motion only while the agent is doing something.
+  // Chat is correspondence, not a dashboard: quiet surfaces, generous rhythm, and green
+  // reserved for actions and actual activity. Machine and model details stay close to the composer.
   // The chat fills the window and ends at the composer: the log takes the spare height, so the composer
   // sits at the bottom whether the thread is short or long, and nothing follows it.
-  'body.wide{max-width:48rem;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding-bottom:0}',
+  'body.wide{max-width:46rem;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding:1.75rem 1.5rem 0}',
+  'body.wide>header{font-size:.82rem}body.wide>header .path{display:none}body.wide>header nav a{text-decoration:none;color:var(--muted)}',
+  'body.wide>hr{border-top:1px solid var(--hair);margin:1.25rem 0 0}',
+  'body.wide :focus-visible{outline:2px solid var(--green);outline-offset:4px}',
   'body.wide>main,#chat{flex:1;display:flex;flex-direction:column}',
   '#chat>#log{flex:1}',
-  'body.wide{--bg:#f5f4f0;--fg:#1b1a18;--muted:#73716b;--faint:#a8a59e;--hair:rgb(0 0 0/.08);--hi:rgb(255 255 255/.9);' +
-    '--glass:rgb(255 255 255/.66);--tint:rgb(0 0 0/.035);--code:rgb(0 0 0/.045);--green:#16a34a;--green-rgb:22 163 74;' +
-    '--amber:#c27a0e;--amber-rgb:194 122 14;--red:#dc2626;--on-green:#fff;--shadow:0 24px 60px rgb(40 30 10/.10);' +
-    'background:radial-gradient(120% 50% at 50% 115%,rgb(var(--green-rgb)/.05),transparent 60%) fixed,var(--bg)}',
-  '@media (prefers-color-scheme:dark){body.wide{--bg:#121110;--fg:#ecebe8;--muted:#8f8c86;--faint:#5c5a56;--hair:rgb(255 255 255/.08);' +
-    '--hi:rgb(255 255 255/.07);--glass:rgb(32 31 29/.62);--tint:rgb(255 255 255/.045);--code:rgb(0 0 0/.28);' +
-    '--green:#4ade80;--green-rgb:74 222 128;--amber:#f2b552;--amber-rgb:242 181 82;--red:#f87171;--on-green:#052e16;--shadow:0 24px 60px rgb(0 0 0/.45)}}',
-  '.chat-meta{color:var(--muted);font-size:.85rem}',
-  '.threads li.on a{color:var(--green)}',
-  '#log{margin:1.5rem 0 .5rem;display:flex;flex-direction:column;gap:1.1rem}',
-  '#log>*{margin:0;animation:settle .6s cubic-bezier(.2,.7,.2,1)}',
+  'body.wide{--bg:#faf9f6;--fg:#242420;--muted:#706f67;--faint:#85847b;--hair:rgb(0 0 0/.10);--hi:rgb(255 255 255/.7);' +
+    '--glass:#fff;--tint:rgb(0 0 0/.035);--code:rgb(0 0 0/.045);--green:#16803c;--green-rgb:22 128 60;' +
+    '--amber:#98600b;--amber-rgb:152 96 11;--red:#dc2626;--on-green:#fff;--shadow:0 8px 28px rgb(40 30 10/.04);background:var(--bg)}',
+  '@media (prefers-color-scheme:dark){body.wide{--bg:#242424;--fg:#f2f2f2;--muted:#aaa8a1;--faint:#929089;--hair:rgb(255 255 255/.10);' +
+    '--hi:rgb(255 255 255/.03);--glass:#2a2a29;--tint:rgb(255 255 255/.045);--code:rgb(0 0 0/.18);' +
+    '--green:#4ade80;--green-rgb:74 222 128;--amber:#f2b552;--amber-rgb:242 181 82;--red:#f87171;--on-green:#052e16;--shadow:0 8px 28px rgb(0 0 0/.08)}}',
+  '.agent-heading{margin:2.75rem 0 1.75rem}.agent-heading h1{font-size:2rem;font-weight:500;letter-spacing:-.045em;margin:0 0 .25rem}',
+  '.agent-heading .handle{font-size:.82rem;color:var(--muted);text-decoration:none}',
+  '.chat-meta{color:var(--muted);font-size:.78rem;margin:.6rem 0 0}.chat-meta summary{cursor:pointer;width:fit-content}.chat-meta p{margin:.5rem 0}',
+  '.thread-nav{border-bottom:1px solid var(--hair);padding-bottom:1rem;margin-bottom:.5rem;font-size:.82rem;color:var(--muted)}',
+  '.thread-nav>summary{cursor:pointer;width:fit-content}.threads{margin:.75rem 0 0;display:grid;gap:.25rem}',
+  '.threads li{padding:0;text-indent:0}.threads li::before{content:none}.threads a{display:block;padding:.4rem .65rem;border-radius:6px;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.threads a:hover{background:var(--tint);color:var(--fg)}.threads li.on a{color:var(--fg);background:var(--tint)}',
+  '#log{margin:2rem 0 1.5rem;display:flex;flex-direction:column;gap:1.6rem}',
+  '#log:has(>.empty:only-child){justify-content:center;min-height:14rem}.empty{padding:1rem 0 3rem;max-width:28rem}.empty .eyebrow{font-size:.75rem;color:var(--muted);margin-bottom:.65rem}.empty h2{font-size:1.6rem;font-weight:450;letter-spacing:-.035em;margin:0 0 .6rem}.empty p{font-size:.9rem;color:var(--muted);line-height:1.75}',
+  '@media(max-width:540px){body.wide{padding:1rem 1rem 0}.agent-heading{margin:1.75rem 0 1.25rem}.agent-heading h1{font-size:1.75rem}#log{gap:1.25rem}}',
+  '#log>*{margin:0}',
   '@keyframes settle{from{opacity:0;transform:translateY(6px)}}',
   '.msg{white-space:pre-wrap;overflow-wrap:anywhere}',
-  '.msg.user{align-self:flex-end;max-width:82%;padding:.6rem .95rem;border-radius:20px 20px 6px 20px;background:var(--tint);border:1px solid var(--hair);box-shadow:inset 0 1px 0 var(--hi)}',
+  '.msg.user{align-self:flex-end;max-width:85%;padding:.75rem 1rem;border-radius:14px 14px 4px 14px;background:var(--tint)}',
   '.msg.user .who{display:none}',
   '.msg.assistant{font-size:1.03rem;line-height:1.65}',
   // Assistant text after chat.js renders its markdown.
@@ -145,7 +154,7 @@ const STYLE = [
   'details.tool summary::-webkit-details-marker{display:none}',
   'details.tool .dot{position:absolute;left:0;top:.55em;width:7px;height:7px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint);transition:background .6s ease,box-shadow .6s ease}',
   'details.tool.live .dot{animation:breathe 2.8s ease-in-out infinite}',
-  'details.tool.ok .dot{background:var(--green);box-shadow:0 0 10px rgb(var(--green-rgb)/.45);animation:none}',
+  'details.tool.ok .dot{background:var(--muted);box-shadow:none;animation:none}',
   'details.tool.err .dot{background:var(--red);box-shadow:none;animation:none}',
   'details.tool .what{color:var(--fg)}',
   'details.tool .tool-name{font-size:.8rem;color:var(--faint);white-space:nowrap}',
@@ -168,7 +177,7 @@ const STYLE = [
   '.approval .buttons .yes,.approval .buttons .yes:hover{background:var(--fg);color:var(--bg);border-color:transparent}',
   '.approval .answer{margin-top:.6rem;font-size:.85rem;color:var(--muted)}',
   '.approval:has(.answer){border-color:var(--hair);box-shadow:inset 0 1px 0 var(--hi)}',
-  // The composer: a glass card over the end of the thread, which fades out beneath it.
+  // A paper-like composer. The status dot is the only ambient motion; focus never lights up the page.
   'form.composer{position:sticky;bottom:0;z-index:2;margin:0 -1rem;padding:1rem 1rem 1rem;background:linear-gradient(to bottom,transparent,var(--bg) 1rem)}',
   'form.composer .activity{display:flex;align-items:center;gap:.55rem;height:1.4rem;margin:0 .4rem .6rem;font-size:.85rem;color:var(--muted);white-space:nowrap;overflow:hidden;transition:color .6s ease,height .6s ease,margin .6s ease}',
   // With nothing to say, the status line folds away, so the box sits right under the thread.
@@ -180,26 +189,17 @@ const STYLE = [
   'form.composer.waiting .activity{color:var(--fg)}',
   '@keyframes breathe{0%,100%{opacity:.35}50%{opacity:1}}',
   'form.composer .wrap{position:relative}',
-  'form.composer .aura{position:absolute;inset:30% 8% -18px;border-radius:50px;filter:blur(30px);opacity:0;pointer-events:none;transition:opacity 1.2s ease,background 1.2s ease;' +
-    'background:linear-gradient(100deg,rgb(var(--green-rgb)),#2dd4bf 50%,#818cf8)}',
-  'form.composer .wrap:focus-within .aura{opacity:.12}',
-  'form.composer.working .aura{opacity:.3;animation:drift 8s ease-in-out infinite alternate}',
-  'form.composer.waiting .aura{opacity:.2;background:rgb(var(--amber-rgb))}',
-  '@keyframes drift{0%{transform:translateX(-5%) scale(1)}100%{transform:translateX(5%) scale(1.06)}}',
-  'form.composer .card{position:relative;overflow:hidden;border-radius:24px;padding:.95rem .75rem .7rem 1.15rem;background:var(--glass);cursor:text;' +
-    'backdrop-filter:blur(22px) saturate(150%);-webkit-backdrop-filter:blur(22px) saturate(150%);border:1px solid var(--hair);' +
-    'box-shadow:inset 0 1px 0 var(--hi),var(--shadow);transition:border-color .6s ease,box-shadow .6s ease}',
-  'form.composer .card:focus-within{border-color:rgb(var(--green-rgb)/.38);box-shadow:inset 0 1px 0 var(--hi),0 0 0 4px rgb(var(--green-rgb)/.06),var(--shadow)}',
+
+  'form.composer .card{position:relative;overflow:hidden;border-radius:16px;padding:1.1rem .8rem .75rem 1.1rem;background:var(--glass);cursor:text;' +
+    'border:1px solid var(--hair);box-shadow:var(--shadow);transition:border-color .2s ease}',
+  'form.composer .card:focus-within{border-color:var(--muted)}',
   'form.composer.waiting .card{border-color:rgb(var(--amber-rgb)/.3)}',
-  // While the agent works, a band of light travels the card's top edge, slowly.
-  'form.composer .card::before{content:"";position:absolute;top:0;left:-45%;width:45%;height:1px;opacity:0;pointer-events:none;background:linear-gradient(90deg,transparent,rgb(var(--green-rgb)),transparent)}',
-  'form.composer.working .card::before{animation:sweep 6s cubic-bezier(.45,0,.55,1) infinite}',
-  '@keyframes sweep{0%{left:-45%;opacity:0}15%{opacity:1}85%{opacity:1}100%{left:100%;opacity:0}}',
+
   'form.composer textarea{display:block;width:100%;font:inherit;font-size:1.03rem;line-height:1.5;height:1.5em;max-height:14rem;overflow-y:hidden;resize:none;padding:0 .4rem 0 0;border:0;outline:0;background:transparent;color:var(--fg);caret-color:var(--green)}',
   'form.composer textarea::placeholder{color:var(--faint)}',
   'form.composer .bar{display:flex;align-items:center;gap:.4rem;margin-top:.75rem;min-width:0}',
   // Pills open menus; the global bevelled-button look doesn't apply here.
-  'form.composer .pill{display:inline-flex;align-items:center;gap:.45rem;height:2rem;flex:0 1 auto;min-width:0;margin:0;padding:0 .8rem;border:1px solid var(--hair);border-radius:999px;background:var(--tint);color:var(--fg);font:inherit;font-size:.82rem;cursor:pointer;transition:background .3s ease,opacity .6s ease}',
+  'form.composer .pill{display:inline-flex;align-items:center;gap:.45rem;height:2rem;flex:0 1 auto;min-width:0;margin:0;padding:0 .8rem;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font:inherit;font-size:.78rem;cursor:pointer;transition:background .2s ease,opacity .2s ease}',
   'form.composer .pill:hover,form.composer .pill[aria-expanded=true]{background:var(--hair);color:var(--fg);border-color:var(--hair)}',
   'form.composer .pill:disabled{opacity:.5;cursor:default}',
   // Machine names are short; when space runs out, the model's name gives way first.
@@ -207,8 +207,8 @@ const STYLE = [
   'form.composer .pill svg{width:13px;height:13px;flex:none;color:var(--muted)}',
   'form.composer .pill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;max-width:14rem}',
   'form.composer .send{margin:0 0 0 auto;flex:none;width:2.4rem;height:2.4rem;padding:0;border:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;' +
-    'background:rgb(var(--green-rgb));color:var(--on-green);box-shadow:0 0 24px rgb(var(--green-rgb)/.35);transition:background .6s ease,color .6s ease,box-shadow .6s ease}',
-  'form.composer .send:hover{background:rgb(var(--green-rgb));color:var(--on-green);border:0}',
+    'background:var(--fg);color:var(--bg);transition:background .2s ease,color .2s ease}',
+  'form.composer .send:hover{background:var(--green);color:var(--on-green);border:0}',
   'form.composer .send:disabled{opacity:1;cursor:default;background:var(--tint);color:var(--faint);box-shadow:none}',
   'form.composer .send.stop,form.composer .send.stop:hover{background:var(--fg);color:var(--bg);box-shadow:none}',
   'form.composer .send svg{width:18px;height:18px}',
@@ -222,6 +222,11 @@ const STYLE = [
   'form.composer .menu-search{display:block;box-sizing:border-box;width:calc(100% - 1.3rem);margin:.4rem .65rem;padding:.55rem .65rem;font:inherit}',
   'form.composer .menu-empty{padding:.6rem .65rem;color:var(--muted);font-size:.9rem}',
   'form.composer .menu [hidden]{display:none}',
+  'form.composer .model-row{display:flex;align-items:center}',
+  'form.composer .model-row .opt{flex:1;min-width:0;width:auto}',
+  'form.composer .model-favorite{flex:none;margin:0;padding:.45rem;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:1.2rem;cursor:pointer}',
+  'form.composer .model-favorite:hover,form.composer .model-favorite:focus-visible{background:var(--tint);color:var(--fg)}',
+  'form.composer .model-favorite[aria-pressed=true]{color:var(--green)}',
   'form.composer .opt{display:flex;align-items:center;gap:.65rem;width:100%;margin:0;padding:.6rem .65rem;border:0;border-radius:12px;background:transparent;color:var(--fg);font:inherit;font-size:.92rem;text-align:left;cursor:pointer}',
   'form.composer .opt:hover,form.composer .opt:focus-visible{background:var(--tint);color:var(--fg);border:0;outline:0}',
   'form.composer .opt-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
@@ -231,8 +236,7 @@ const STYLE = [
   'form.composer .mdot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--faint)}',
   'form.composer .mdot.on{background:var(--green)}',
   // Motion is ambient, never needed: with reduced motion the states are the same, just still.
-  '@media (prefers-reduced-motion:reduce){#log>*,details[open].tool .io,form.composer .menu,details.tool.live .dot,form.composer.working .pip,form.composer.working .aura{animation:none}' +
-    'form.composer.working .card::before{animation:none;opacity:1;left:28%}form.composer *{transition:none}}',
+  '@media (prefers-reduced-motion:reduce){#log>*,details[open].tool .io,form.composer .menu,details.tool.live .dot,form.composer.working .pip{animation:none}form.composer *{transition:none}}',
   '[hidden]{display:none!important}',
 ].join('')
 
@@ -507,6 +511,8 @@ export interface ChatView {
   model: string
   /** Models the service can call, for the picker. */
   models: { provider: string; id: string; name: string; cost?: { input: number; output: number } }[]
+  /** This owner's favorites, shared across agents and browsers. Values are provider/model IDs. */
+  favoriteModels?: string[]
   machines: { name: string; online: boolean }[]
   threads: { rkey: string; title: string; preview: string; updatedAt: string }[]
   /** The thread shown, or undefined for a new one. */
@@ -649,7 +655,7 @@ export function chatPage(v: ChatView): Page {
     `</ul>`
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
-    (v.items.length ? v.items.map(itemHtml).join('') : `<p class="muted empty">Say hello to ${esc(v.agent)}. It asks you here before it runs <code>bash</code>, <code>edit</code> or <code>write</code>.</p>`) +
+    (v.items.length ? v.items.map(itemHtml).join('') : `<section class="empty"><p class="eyebrow">A new thread, not a fresh start.</p><h2>Say hello to ${esc(v.agent)}.</h2><p>Its memory carries across conversations. Pick up an idea, or start somewhere new.</p><p>It asks you here before it runs <code>bash</code>, <code>edit</code> or <code>write</code>.</p></section>`) +
     (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, v.agent, a)).join('') : '')
   const budget = v.budget ? ` · $${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent` : ''
   // The agent's model, grouped by provider. Choosing one saves the agent's config (chat.js posts it).
@@ -667,23 +673,27 @@ export function chatPage(v: ChatView): Page {
   const modelPill =
     `<button type="button" class="pill" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" data-value="${esc(current)}" ` +
     `title="The agent's model, also used by pi and languid run">${ICON_MODEL}<span>${esc(currentName)}</span></button>`
+  const favorites = new Set(v.favoriteModels ?? [])
+  const modelRows = (models: typeof options) => models.map((m) => {
+    const value = `${m.provider}/${m.id}`
+    const favorite = favorites.has(value)
+    const cost = 'cost' in m && m.cost && (m.cost.input || m.cost.output) ? `${usd(m.cost.input)} / ${usd(m.cost.output)}` : ''
+    return `<div class="model-row" data-provider="${esc(m.provider)}">` +
+      option(value, m.name, value === current, '', cost) +
+      `<button type="button" class="model-favorite" data-value="${esc(value)}" aria-pressed="${favorite}" aria-label="${favorite ? 'Remove' : 'Add'} ${esc(m.name)} ${favorite ? 'from' : 'to'} favorites" title="${favorite ? 'Remove from' : 'Add to'} favorites">${favorite ? '★' : '☆'}</button></div>`
+  }).join('')
+  const favoriteRows = modelRows(options.filter((m) => favorites.has(`${m.provider}/${m.id}`)))
   const modelMenu =
     `<div class="menu" id="model-menu" role="listbox" aria-label="Model" hidden>` +
     `<div class="menu-head"><b>Model</b><span>$ per million tokens, in / out</span></div>` +
     `<input type="search" class="menu-search" aria-label="Search models" placeholder="Search models…" autocomplete="off">` +
     `<div class="menu-empty" role="status" hidden>No models found.</div>` +
+    `<div role="group" aria-label="Favorites" data-favorites${favoriteRows ? '' : ' hidden'}><div class="menu-label">Favorites</div>${favoriteRows}</div>` +
     providers
       .map(
         (p) =>
-          `<div role="group" aria-label="${esc(p)}"><div class="menu-label">${esc(p)}</div>` +
-          options
-            .filter((m) => m.provider === p)
-            .map((m) => {
-              const value = `${m.provider}/${m.id}`
-              const cost = 'cost' in m && m.cost && (m.cost.input || m.cost.output) ? `${usd(m.cost.input)} / ${usd(m.cost.output)}` : ''
-              return option(value, m.name, value === current, '', cost)
-            })
-            .join('') +
+          `<div role="group" aria-label="${esc(p)}" data-provider="${esc(p)}"${options.some((m) => m.provider === p && !favorites.has(`${m.provider}/${m.id}`)) ? '' : ' hidden'}><div class="menu-label">${esc(p)}</div>` +
+          modelRows(options.filter((m) => m.provider === p && !favorites.has(`${m.provider}/${m.id}`))) +
           `</div>`,
       )
       .join('') +
@@ -703,16 +713,17 @@ export function chatPage(v: ChatView): Page {
   return page(
     200,
     `${v.agent} · Languid`,
-    `<h2>${esc(v.agent)}</h2>` +
-      `<p class="chat-meta">${esc(v.handle)}${budget}<br>Computers: ${machines}</p>` +
-      `<details${v.thread ? '' : ' open'}><summary>Threads</summary>${threads}</details>` +
+    `<section class="agent-heading" aria-label="Agent"><h1>${esc(v.agent)}</h1>` +
+      `<span class="handle">@${esc(v.handle)}</span>` +
+      `<details class="chat-meta"><summary>About this space</summary><p>Memory carries across threads.${budget}<br>Computers: ${machines}</p></details></section>` +
+      `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
       (v.busyElsewhere ? `<p class="error">${esc(v.agent)} is busy on <a href="${base}?thread=${encodeURIComponent(v.busyElsewhere)}">another thread</a>. You can send once it's done.</p>` : '') +
       `<div id="chat" data-agent="${esc(v.agent)}" data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
       `><div id="log">${log}</div>` +
       `<form class="composer" id="composer"><div class="activity"><span class="pip" aria-hidden="true"></span><span id="status" role="status"></span></div>` +
-      `<div class="wrap"><div class="aura" aria-hidden="true"></div>` +
-      `<div class="card" id="card"><textarea name="text" rows="1" aria-label="Message" placeholder="Ask ${esc(v.agent)} something" required></textarea>` +
+      `<div class="wrap">` +
+      `<div class="card" id="card"><textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(v.agent)}…" required></textarea>` +
       `<div class="bar">${modelPill}${machinePill}` +
       `<button type="submit" class="send" aria-label="Send" title="Send (Enter). Shift+Enter starts a new line.">${ICON_SEND}</button>` +
       `<button type="button" id="stop" class="send stop" aria-label="Stop" title="Stop the run" hidden>${ICON_STOP}</button></div></div>` +
@@ -926,6 +937,7 @@ export const CHAT_JS = String.raw`(() => {
       for (const o of list.querySelectorAll('[role=option]')) {
         const text = (o.dataset.label + ' ' + o.dataset.value).toLowerCase()
         o.hidden = !terms.every((term) => text.includes(term))
+        if (o.parentElement?.classList.contains('model-row')) o.parentElement.hidden = o.hidden
       }
       for (const group of list.querySelectorAll('[role=group]')) {
         group.hidden = ![...group.querySelectorAll('[role=option]')].some((o) => !o.hidden)
@@ -972,7 +984,12 @@ export const CHAT_JS = String.raw`(() => {
       } else if (ev.key === 'Escape') {
         ev.preventDefault()
         close(true)
-      } else if (ev.key === 'Tab') close(false)
+      }
+    })
+    list.addEventListener('focusout', () => {
+      queueMicrotask(() => {
+        if (!list.contains(document.activeElement)) close(false)
+      })
     })
     document.addEventListener('click', (ev) => {
       if (!list.contains(ev.target) && !pill.contains(ev.target)) close(false)
@@ -1009,6 +1026,32 @@ export const CHAT_JS = String.raw`(() => {
   // The model: saved to the agent as soon as it's chosen; a refusal puts the old one back.
   const modelPicker = document.getElementById('model')
   const modelMenu = document.getElementById('model-menu')
+  modelMenu?.addEventListener('click', async (ev) => {
+    const star = ev.target.closest('.model-favorite')
+    if (!star || star.getAttribute('aria-disabled') === 'true') return
+    const favorite = star.getAttribute('aria-pressed') !== 'true'
+    star.setAttribute('aria-disabled', 'true')
+    try {
+      await api('/model-favorite', { value: star.dataset.value, favorite })
+      star.setAttribute('aria-pressed', String(favorite))
+      const label = star.previousElementSibling.dataset.label
+      star.setAttribute('aria-label', (favorite ? 'Remove ' : 'Add ') + label + (favorite ? ' from' : ' to') + ' favorites')
+      star.title = (favorite ? 'Remove from' : 'Add to') + ' favorites'
+      star.textContent = favorite ? '★' : '☆'
+      const row = star.parentElement
+      const group = favorite
+        ? modelMenu.querySelector('[data-favorites]')
+        : [...modelMenu.querySelectorAll('[role=group][data-provider]')].find((g) => g.dataset.provider === row.dataset.provider)
+      group.appendChild(row)
+      modelMenu.querySelector('input[type=search]').dispatchEvent(new Event('input'))
+      status.textContent = favorite ? 'Model added to favorites' : 'Model removed from favorites'
+    } catch (err) {
+      status.textContent = err.message
+    } finally {
+      star.removeAttribute('aria-disabled')
+      if (!modelMenu.hidden) star.focus()
+    }
+  })
   menu(modelPicker, modelMenu, async (o) => {
     const before = modelPicker.dataset.value
     const value = o.dataset.value

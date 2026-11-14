@@ -1122,6 +1122,26 @@ export function createService(opts: ServeOptions) {
         log(`chat: ${who.handle} -> ${name} (run ${started.run})`)
         return send(200, started)
       }
+      if (req.method === 'POST' && rest.length === 1 && rest[0] === 'model-favorite') {
+        own()
+        const { value, favorite } = await readJson(req, MAX_BODY.register)
+        if (typeof value !== 'string' || !value.includes('/') || value.length > 512 || typeof favorite !== 'boolean') throw invalid('a model value and favorite boolean are required')
+        if (favorite) {
+          const available = await (await getModels()).getAvailable()
+          if (!available.some((m) => `${m.provider}/${m.id}` === value)) throw invalid(`this service can't call ${value}`)
+        }
+        // Re-read after awaiting the catalog: another browser may have saved a different favorite.
+        const state = readState()
+        const preferences = (state.preferences ??= {})
+        const prefs = (preferences[caller.did] ??= {})
+        const models = new Set(prefs.favoriteModels ?? [])
+        if (favorite) models.add(value)
+        else models.delete(value)
+        if (models.size > 200) throw invalid('at most 200 favorite models')
+        prefs.favoriteModels = [...models]
+        saveState(state)
+        return send(200, { favoriteModels: prefs.favoriteModels })
+      }
       if (req.method === 'POST' && rest.length === 1 && rest[0] === 'model') {
         // The agent's model, saved to its config record: pi and languid run use it too.
         own()
@@ -1182,6 +1202,7 @@ export function createService(opts: ServeOptions) {
       handle: h.entry.agent.handle,
       model: `${h.config.provider}/${h.config.model}`,
       models: (await (await getModels()).getAvailable()).map((m) => ({ provider: m.provider, id: m.id, name: m.name, cost: m.cost })),
+      favoriteModels: state.preferences?.[caller.did]?.favoriteModels ?? [],
       machines: [...h.machines.keys()].map((m) => ({ name: m, online: hub.online(m) })),
       threads,
       thread,

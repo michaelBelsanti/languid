@@ -95,6 +95,8 @@ export interface State {
   owners?: Record<string, OwnerEntry>
   /** One-time owner invites, by sha256 of the code. */
   ownerInvites?: Record<string, { expiresAt: string; budgetUsd?: number; model?: { provider: string; model: string } }>
+  /** Account-scoped UI preferences on this service, keyed by owner DID (including external owners). */
+  preferences?: Record<string, { favoriteModels?: string[] }>
   /** On a client that signed in: who it is signed in as. */
   login?: { did: string; handle: string }
   /** On a machine that joined a service: this machine's runner config (`languid machine join`). */
