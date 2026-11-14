@@ -39,12 +39,12 @@ const c = {
 const COMMANDS: Record<string, string[]> = {
   chat: [
     'languid [chat] [agent] [pi options…]          talk to an agent in pi, from any directory (default: the last agent used)',
-    '    tools run on this machine when it is set up (languid machine setup); --computer <name> picks another',
+    '    tools run on this computer when it is set up (languid computer setup); --computer <name> picks another',
   ],
   login: [
     'languid login [handle] [--url service-url]    sign in to a languid service with your atproto account (opens a browser)',
     'languid logout                                end this sign-in',
-    'languid whoami                                who this machine is signed in as, and their agents',
+    'languid whoami                                who this computer is signed in as, and their agents',
   ],
   init: ['languid init [owner-handle]             create the owner account (default: $USER.<PDS handle domain>)'],
   agent: [
@@ -58,15 +58,15 @@ const COMMANDS: Record<string, string[]> = {
   ],
   serve: [
     'languid serve [--host 127.0.0.1] [--port 2590] [--url public-url] [--tailnet]   run the languid service',
-    '    --url (or LANGUID_URL): the address machines and clients use; --tailnet: listen on this node\'s tailnet address',
+    '    --url (or LANGUID_URL): the address computers and clients use; --tailnet: listen on this node\'s tailnet address',
   ],
-  machine: [
-    'languid machine setup [--name n] [--agent a,b]    make this machine run tools: register it and start its runner at login (macOS/Linux)',
-    'languid machine invite [--agent a,b] [--ttl 15]   one-time join command for a machine without the owner token',
-    'languid machine join <service-url> <code> [--name n]   (new machine) register and start its runner',
-    'languid machine run                               (joined machine) start its runner again',
-    'languid machine list                              registered machines and whether they are connected',
-    'languid machine remove <name>                     forget a machine: its record in every agent and its token',
+  computer: [
+    'languid computer setup [--name n] [--agent a,b]    make this computer run tools: register it and start its runner at login (macOS/Linux)',
+    'languid computer invite [--agent a,b] [--ttl 15]   one-time join command for a computer without the owner token',
+    'languid computer join <service-url> <code> [--name n]   (new computer) register and start its runner',
+    'languid computer run                               (joined computer) start its runner again',
+    'languid computer list                              registered computers and whether they are connected',
+    'languid computer remove <name>                     forget a computer: its record in every agent and its token',
   ],
   models: ['languid models [filter]                   list available models (provider/id)'],
   records: ['languid records <agent> [collection] [--json] [--public]'],
@@ -245,7 +245,7 @@ async function chatCommand(args: string[]) {
   if (!rest.some((a) => a === '--computer' || a.startsWith('--computer='))) {
     const here = state.machine?.name
     if (here && info.machines.includes(here)) piArgs.unshift('--computer', here)
-    else console.error(c.yellow(`this machine does not run tools for ${agent} yet; set it up with: languid machine setup`))
+    else console.error(c.yellow(`this computer does not run tools for ${agent} yet; set it up with: languid computer setup`))
   }
   const pkg = path.join(ROOT, 'packages/pi-languid')
   const pi = path.join(pkg, 'node_modules/.bin/pi')
@@ -372,12 +372,15 @@ async function main() {
     },
   })
   } catch (e: any) {
-    const cmd = process.argv.slice(2).find((a) => !a.startsWith('-'))
+    const raw = process.argv.slice(2).find((a) => !a.startsWith('-'))
+    const cmd = raw === 'machine' ? 'computer' : raw
     const msg = String(e.message).split('. ')[0].replace(/\.$/, '')
     throw new UsageError(msg.charAt(0).toLowerCase() + msg.slice(1), cmd && COMMANDS[cmd] ? cmd : undefined)
   }
   const { values, positionals } = parsed
-  const [cmd, ...rest] = positionals
+  const [rawCommand, ...rest] = positionals
+  // Keep existing scripts and installed runner services working.
+  const cmd = rawCommand === 'machine' ? 'computer' : rawCommand
   const state = loadState()
 
   if (!cmd || (values.help && !COMMANDS[cmd])) return console.log(USAGE)
@@ -543,7 +546,7 @@ async function main() {
       })
       await svc.listen()
       console.log(`languid service listening on ${url}`)
-      console.log(c.dim(`clients on this machine find it via ${home()}/state.json`))
+      console.log(c.dim(`clients on this computer find it via ${home()}/state.json`))
       return // server keeps the process alive
     }
 
@@ -570,7 +573,7 @@ async function main() {
       return
     }
 
-    case 'machine':
+    case 'computer':
       return machineCommand(state, rest, values)
 
     case 'models': {
@@ -703,7 +706,7 @@ async function machineCommand(state: ReturnType<typeof loadState>, rest: string[
   const sub = rest[0]
   if (sub === 'join') {
     const [serviceUrl, code] = rest.slice(1)
-    if (!serviceUrl || !code) throw new UsageError('usage: machine join <service-url> <code>', 'machine')
+    if (!serviceUrl || !code) throw new UsageError('usage: computer join <service-url> <code>', 'computer')
     const res = await register(serviceUrl, code, values.name)
     // Re-read: register just wrote the runner token to this same file. Saving the
     // copy loaded at startup would put the invite back and delete that token.
@@ -722,19 +725,19 @@ async function machineCommand(state: ReturnType<typeof loadState>, rest: string[
   if (sub === 'invite') {
     const agents = values.agent ? String(values.agent).split(',').map((a: string) => a.trim()).filter(Boolean) : undefined
     const minutes = Number(values.ttl)
-    if (!(minutes > 0 && minutes <= 24 * 60)) throw new UsageError('--ttl is minutes, 1-1440', 'machine')
+    if (!(minutes > 0 && minutes <= 24 * 60)) throw new UsageError('--ttl is minutes, 1-1440', 'computer')
     const inv = await client.inviteMachine(agents, minutes)
     const joinUrl = inv.url ?? client.url
     const host = new URL(joinUrl).hostname
-    console.log(`On the new machine (with languid checked out), run within ${minutes} minutes:\n`)
-    console.log(`  bun run languid machine join ${joinUrl} ${inv.code}\n`)
+    console.log(`On the new computer (with languid checked out), run within ${minutes} minutes:\n`)
+    console.log(`  bun run languid computer join ${joinUrl} ${inv.code}\n`)
     console.log(c.dim(`registers it for ${inv.agents.join(', ') || 'no agents'}; the code works once`))
-    if (host === '127.0.0.1' || host === 'localhost') console.log(c.dim(`${joinUrl} is only reachable from this machine; for other machines use languid serve --url`))
+    if (host === '127.0.0.1' || host === 'localhost') console.log(c.dim(`${joinUrl} is only reachable from this computer; for other computers use languid serve --url`))
     return
   }
   if (sub === 'list') {
     const machines = await client.listMachines()
-    if (!machines.length) return console.log(c.dim('no machines; add one with: languid machine invite'))
+    if (!machines.length) return console.log(c.dim('no computers; add one with: languid computer invite'))
     for (const m of machines) {
       const status = m.legacy ? c.red('old ') : m.online ? c.cyan('up  ') : c.red('down')
       const note = m.legacy ? 'registered over the tailnet; remove it and join again' : m.lastSeenAt ? `last seen ${m.lastSeenAt}` : 'not connected since the service started'
@@ -744,13 +747,13 @@ async function machineCommand(state: ReturnType<typeof loadState>, rest: string[
   }
   if (sub === 'remove') {
     const name = rest[1]
-    if (!name) throw new UsageError('missing <name>', 'machine')
+    if (!name) throw new UsageError('missing <name>', 'computer')
     const r = await client.removeMachine(name)
-    if (!r.removedFrom && !r.hadRunner) return console.log(c.dim(`no machine named "${name}"`))
+    if (!r.removedFrom && !r.hadRunner) return console.log(c.dim(`no computer named "${name}"`))
     console.log(`removed "${name}" from ${r.removedFrom} agent(s)${r.hadRunner ? ' and revoked its runner token' : ''}`)
     return
   }
-  throw new UsageError(sub ? `unknown subcommand "machine ${sub}"` : 'missing subcommand', 'machine')
+  throw new UsageError(sub ? `unknown subcommand "computer ${sub}"` : 'missing subcommand', 'computer')
 }
 
 /**
@@ -758,7 +761,7 @@ async function machineCommand(state: ReturnType<typeof loadState>, rest: string[
  * (the owner token mints the invite) and start its runner now and at every login.
  */
 async function setupMachine(state: ReturnType<typeof loadState>, values: any) {
-  if (!(await serviceUp(state))) throw new Error('no languid service answering; this machine needs the service URL and owner token in its state.json first')
+  if (!(await serviceUp(state))) throw new Error('no languid service answering; this computer needs the service URL and owner token in its state.json first')
   const client = LanguidClient.fromState(state, '')
   let machine = state.machine
   const registered = machine && machine.serviceUrl === client.url && (await client.listMachines()).some((m) => m.name === machine!.name && !m.legacy)
@@ -784,7 +787,7 @@ async function setupMachine(state: ReturnType<typeof loadState>, values: any) {
       if (r.status !== 0) throw new Error(`launchctl ${args.join(' ')} failed: ${r.error?.message || (r.stderr || r.stdout).trim()}`)
     }
     if (spawnSync('launchctl', ['print', domain], { stdio: 'ignore' }).status !== 0) {
-      throw new Error('no macOS login session; run setup from a logged-in desktop session, or run: languid machine run')
+      throw new Error('no macOS login session; run setup from a logged-in desktop session, or run: languid computer run')
     }
     fs.mkdirSync(path.dirname(plist), { recursive: true })
     fs.mkdirSync(path.dirname(log), { recursive: true })
@@ -802,7 +805,7 @@ async function setupMachine(state: ReturnType<typeof loadState>, values: any) {
     return
   }
   if (process.platform !== 'linux' || spawnSync('systemctl', ['--user', 'show-environment'], { stdio: 'ignore' }).status !== 0) {
-    console.log(c.dim('no systemd user session here; keep the runner going yourself with: languid machine run'))
+    console.log(c.dim('no systemd user session here; keep the runner going yourself with: languid computer run'))
     return
   }
   const dir = path.join(os.homedir(), '.config/systemd/user')
@@ -810,7 +813,7 @@ async function setupMachine(state: ReturnType<typeof loadState>, values: any) {
 Description=languid runner "${machine!.name}" (runs agent tools for ${client.url})
 
 [Service]
-ExecStart=${process.execPath} ${path.join(ROOT, 'src/cli.ts')} machine run
+ExecStart=${process.execPath} ${path.join(ROOT, 'src/cli.ts')} computer run
 Environment=LANGUID_HOME=${home()}
 WorkingDirectory=%h
 Restart=always
@@ -845,7 +848,7 @@ async function waitForRunner(client: LanguidClient, name: string) {
 
 async function runMachine(state: ReturnType<typeof loadState>) {
   const m = state.machine
-  if (!m) throw new Error('this machine has not joined a service; run: languid machine join <service-url> <code>')
+  if (!m) throw new Error('this computer has not joined a service; run: languid computer join <service-url> <code>')
   const log = (s: string) => console.log(c.dim(new Date().toISOString().slice(11, 19)), s)
   log(`runner "${m.name}" polling ${m.serviceUrl} for tool calls`)
   try {

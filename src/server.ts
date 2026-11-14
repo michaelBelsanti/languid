@@ -685,10 +685,10 @@ export function createService(opts: ServeOptions) {
     if (!invite || Date.parse(invite.expiresAt) < Date.now()) throw new XrpcHttpError(403, 'InvalidInvite', 'invite code is unknown, used, or expired')
     const host = typeof hostname === 'string' ? hostname : ''
     const name = typeof wanted === 'string' && wanted ? wanted : host.toLowerCase().split('.')[0].replace(/[^a-z0-9-]/g, '-')
-    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) throw invalid('machine name: lowercase letters, digits, dashes (max 40)')
+    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) throw invalid('computer name: lowercase letters, digits, dashes (max 40)')
     const owner = invite.owner ?? installOwner(state)
     if (state.runners[name] && runnerOwner(state, name) !== owner) {
-      throw new XrpcHttpError(409, 'MachineNameTaken', `another owner on this service already has a machine named "${name}"; pick another with --name`)
+      throw new XrpcHttpError(409, 'MachineNameTaken', `another owner on this service already has a computer named "${name}"; pick another with --name`)
     }
     const token = crypto.randomBytes(32).toString('base64url')
 

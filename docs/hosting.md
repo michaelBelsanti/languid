@@ -100,7 +100,7 @@ The installation token then works only from the service's host and the tailnet, 
 ```sh
 languid login you.<domain> --url https://<host>   # with a public address
 languid chat scout
-languid machine setup                              # let agents run tools on this machine
+languid computer setup                             # let agents run tools on this computer
 ```
 
 Without a public address, a client on the tailnet uses the installation token instead: `~/.languid/state.json` with `{"pds": "https://pds.<domain>", "agents": {}, "runners": {}, "server": {"url": "http://<service node>.<tailnet>.ts.net:2590", "token": "<LANGUID_SERVER_TOKEN>"}}`.
@@ -108,7 +108,7 @@ Without a public address, a client on the tailnet uses the installation token in
 ### 6. Runners on Fly
 
 ```sh
-languid machine invite --agent scout --ttl 60   # prints a join code
+languid computer invite --agent scout --ttl 60   # prints a join code
 fly apps create <runner-app>
 fly volumes create runner_data -a <runner-app> -r <region> -s 1
 deploy/fly/secrets.sh runner <runner-app>
@@ -157,6 +157,6 @@ The `justfile` at the repo root has recipes for languid.ai's apps (`just` lists 
 | a languid command on the service host | `just remote agent list` |
 | stage an app's secrets | `just secrets host <service-app>` |
 | invite someone | `languid admin invite-owner --budget 10` |
-| tear down a runner | `languid machine remove <name>`, then `fly apps destroy <app>` |
+| tear down a runner | `languid computer remove <name>`, then `fly apps destroy <app>` |
 
 Costs on Fly: a shared-cpu-1x 512 MB machine and a 1 GB volume per app, a few dollars a month each.

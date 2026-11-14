@@ -5,7 +5,7 @@ const xml = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').re
 const shell = (s: string) => `'${s.replaceAll("'", "'\\''")}'`
 
 export function runnerCommand(execPath: string, cli: string, revoked: number): string {
-  return `${[execPath, cli, 'machine', 'run'].map(shell).join(' ')}; status=$?; if [ "$status" -eq ${revoked} ]; then exit 0; fi; exit "$status"`
+  return `${[execPath, cli, 'computer', 'run'].map(shell).join(' ')}; status=$?; if [ "$status" -eq ${revoked} ]; then exit 0; fi; exit "$status"`
 }
 
 export function runnerPlist(options: { execPath: string; cli: string; home: string; cwd: string; path: string; log: string; revoked: number }): string {

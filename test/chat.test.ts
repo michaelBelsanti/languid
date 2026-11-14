@@ -144,7 +144,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.match(emptyHtml, /Machines: box</)
   assert.doesNotMatch(emptyHtml, /<footer>/, 'nothing below the composer')
   // A picker for the machine the agent works on: any (the service places each call), or one of its machines.
-  assert.match(emptyHtml, /<button type="button" class="pill" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value=""[^>]*>.*?<span>Any machine<\/span><\/button>/)
+  assert.match(emptyHtml, /<button type="button" class="pill" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value=""[^>]*>.*?<span>Any computer<\/span><\/button>/)
   assert.match(emptyHtml, /<div class="menu" id="computer-menu" role="listbox" aria-label="Works on" hidden>.*?<button type="button" role="option" class="opt" data-value="box" data-label="box" aria-selected="false"><span class="mdot on"><\/span><span class="opt-name">box<\/span>/)
   const src = emptyHtml.match(/<script src="(\/chat\.js\?v=[0-9a-f]{10})" defer><\/script>/)?.[1]
   assert.ok(src, 'the page loads its script by a versioned address')

@@ -37,9 +37,9 @@ const BLOCK_TOOLS = TOOL_SPECS.filter((s) => s.executor === 'harness').map((s) =
 
 export default function languid(pi: ExtensionAPI) {
   pi.registerFlag('languid', { description: 'Attach to a languid agent by name', type: 'string' })
-  pi.registerFlag('computer', { description: 'languid: the computer the agent works on (a machine name)', type: 'string' })
+  pi.registerFlag('computer', { description: 'languid: the computer the agent works on (a computer name)', type: 'string' })
   pi.registerFlag('languid-yes', {
-    description: 'Run languid machine tools without asking (required for bash/edit/write in print mode)',
+    description: 'Run languid computer tools without asking (required for bash/edit/write in print mode)',
     type: 'boolean',
     default: false,
   })
@@ -137,7 +137,7 @@ export default function languid(pi: ExtensionAPI) {
           const text = [
             `${theme.bold(theme.fg('accent', '🐌 languid'))}  ${theme.fg('dim', 'languid.ai')}`,
             'Agents that keep their own state.',
-            theme.fg('muted', 'Memory that persists across conversations. Tools on your own machines.'),
+            theme.fg('muted', 'Memory that persists across conversations. Tools on your own computers.'),
             '',
             commands,
             hints,
@@ -199,7 +199,7 @@ export default function languid(pi: ExtensionAPI) {
     const model = ctx.modelRegistry.find('languid', agentModel)
     if (!model) ctx.ui.notify(`languid: the service can't call ${agentModel} (no credentials for ${info.model.provider} there); pick another with /model`, 'warning')
     else await pi.setModel(model)
-    ctx.ui.setStatus('languid', `languid: ${name}${computer ? ` on ${computer}` : ''} · thread ${t} · ${info.machines.length} machine(s)`)
+    ctx.ui.setStatus('languid', `languid: ${name}${computer ? ` on ${computer}` : ''} · thread ${t} · ${info.machines.length} computer(s)`)
   }
 
   pi.on('session_start', async (_event, ctx) => {
@@ -330,7 +330,7 @@ export default function languid(pi: ExtensionAPI) {
   })
 
   pi.registerCommand('approvals', {
-    description: 'languid: show or remove tool approvals (which machine tools run without asking)',
+    description: 'languid: show or remove tool approvals (which computer tools run without asking)',
     handler: async (_args, ctx) => {
       if (!agent) return ctx.ui.notify('not attached; start pi with --languid <agent>', 'info')
       const name = agent
@@ -404,7 +404,7 @@ export default function languid(pi: ExtensionAPI) {
       }
       ctx.ui.notify(
         `agent ${info.name} (${info.did})\nspace ${info.space}\nthread ${thread}\ncomputer ${computer ?? '(any)'}${cwd ? ` in ${cwd}` : ''}\n` +
-          `model ${info.model.provider}/${info.model.id}\nmachines ${info.machines.join(', ') || 'none'}`,
+          `model ${info.model.provider}/${info.model.id}\ncomputers ${info.machines.join(', ') || 'none'}`,
         'info',
       )
     },

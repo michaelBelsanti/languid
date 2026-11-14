@@ -15,8 +15,8 @@ test('launch agent escapes XML and preserves the tool PATH and home', () => {
 
 test('runner wrapper preserves failures but stops on revocation', () => {
   for (const status of [0, 1, 3, 7]) {
-    // Use node as the runner; its -e argument ignores the trailing machine/run arguments.
-    const command = runnerCommand(process.execPath, '-e', 3).replace("'machine' 'run'", `'process.exit(${status})'`)
+    // Use node as the runner; its -e argument ignores the trailing computer/run arguments.
+    const command = runnerCommand(process.execPath, '-e', 3).replace("'computer' 'run'", `'process.exit(${status})'`)
     assert.equal(spawnSync('/bin/sh', ['-c', command]).status, status === 3 ? 0 : status)
   }
 })
@@ -25,5 +25,5 @@ test('runner command quotes executable and CLI paths for the shell', () => {
   const command = runnerCommand("/a'b/node", '/cli with spaces & stuff.ts', 3)
   const result = spawnSync('/bin/sh', ['-c', `set -- ${command.split(';')[0]}; printf '%s\\n' "$@"`], { encoding: 'utf8' })
   assert.equal(result.status, 0)
-  assert.deepEqual(result.stdout.trim().split('\n'), ["/a'b/node", '/cli with spaces & stuff.ts', 'machine', 'run'])
+  assert.deepEqual(result.stdout.trim().split('\n'), ["/a'b/node", '/cli with spaces & stuff.ts', 'computer', 'run'])
 })

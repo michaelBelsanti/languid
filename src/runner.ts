@@ -94,7 +94,7 @@ function yielded(jobs: JobManager, e: JobYielded): RunResponse {
 
 function stopJob(jobs: JobManager, id: string): RunResponse {
   const before = jobs.check(id)
-  if (!before) return { output: `no job ${id} on this machine`, isError: true }
+  if (!before) return { output: `no job ${id} on this computer`, isError: true }
   if (before.status !== 'running') {
     jobs.update(id, { reported: true })
     return { output: `job ${id} already ${describeEnd(before.status, before.exitCode)}`, isError: false, details: { job: jobs.report(before) } }

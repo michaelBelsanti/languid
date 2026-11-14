@@ -358,7 +358,7 @@ export class AgentStore {
     }
     const call = this.callsById.get(toolCallId)
     const machine = call?.value.assignedMachine
-    if (!call || !machine) throw new Error('no machine assigned to this call')
+    if (!call || !machine) throw new Error('no computer assigned to this call')
     const { machine: _m, ...args } = params ?? {}
     const cwd = call.value.cwd
     const origin = { agent: this.entry.name, call: call.rkey }
@@ -610,7 +610,7 @@ export class AgentStore {
     if (!computer) return undefined
     if (this.machines.has(computer)) return computer
     const known = [...this.machines.keys()]
-    throw new Error(`no computer named "${computer}" for ${this.entry.name}; known: ${known.join(', ') || 'none (add one with: languid machine invite)'}`)
+    throw new Error(`no computer named "${computer}" for ${this.entry.name}; known: ${known.join(', ') || 'none (add one with: languid computer invite)'}`)
   }
 
   /** Assign a call to exactly one machine, so runners never race for it. */
@@ -649,7 +649,7 @@ export class AgentStore {
     }
     parts.push(renderXrpcContext(this.policy(), SPACE_COLLECTIONS))
     parts.push('<machines>')
-    if (this.machines.size === 0) parts.push('No machines registered. Machine tools will fail.')
+    if (this.machines.size === 0) parts.push('No computers registered. Computer tools will fail.')
     for (const [key, m] of this.machines) {
       const status = this.runners.online(key) ? '' : ' [offline]'
       parts.push(`- ${key}${status}: ${m.value.hostname} (${m.value.os}), capabilities: ${m.value.capabilities.join(', ')}`)

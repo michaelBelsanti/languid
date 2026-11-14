@@ -33,7 +33,7 @@ const obj = (properties: Record<string, Schema>, required: string[]): Schema => 
 })
 
 const machineParam = str(
-  'Machine to run on (a name from <machines>). Omit to use your computer for this session. Calls on different machines run at the same time.',
+  'Computer to run on (a name from <machines>). Omit to use your computer for this session. Calls on different computers run at the same time.',
 )
 
 /** The field every tool call carries for display. */

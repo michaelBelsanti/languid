@@ -250,7 +250,7 @@ function headers(formAction = "'self'", script = false): Record<string, string> 
   }
 }
 
-const DESCRIPTION = 'Agents that carry their own house: each one its own atproto account, with its memory in your space and its tools on your machines.'
+const DESCRIPTION = 'Agents that carry their own house: each one its own atproto account, with its memory in your space and its tools on your computers.'
 
 const NAV = `<a href="/docs">Docs</a>`
 
@@ -312,7 +312,7 @@ export function landingPage(
     'Languid',
     // What works today comes first; the slow lane is what's next, and says so.
     `<h1>Agents that carry their own house.</h1>` +
-      `<p>Every Languid agent is its own atproto account, like scout.languid.ai. Its memory lives in your space, and its tools run on your machines.</p>` +
+      `<p>Every Languid agent is its own atproto account, like scout.languid.ai. Its memory lives in your space, and its tools run on your computers.</p>` +
       `<pre><code>languid agent create scout\nlanguid chat scout</code></pre>` +
       `<p class="muted">After a one-time install and sign-in: <a href="/docs">four commands in all</a>.</p>` +
       `<h2>How it works</h2>` +
@@ -443,9 +443,9 @@ export function docsPage(origin: string): Page {
       pre('languid chat scout') +
       `<p class="muted">Works in the directory you run it from. After the first time, plain <code>languid</code> opens the last agent.</p>` +
       `<h2 id="machines">Let it use this computer</h2>` +
-      pre('languid machine setup') +
+      pre('languid computer setup') +
       `<p>Lets your agents read files and run commands here. It asks before every <code>bash</code>, <code>edit</code> and <code>write</code>. ` +
-      `On Linux it keeps running in the background (systemd); elsewhere, leave <code>languid machine run</code> going.</p>` +
+      `On macOS (LaunchAgent) and Linux (systemd) it keeps running in the background and starts at login; elsewhere, leave <code>languid computer run</code> going.</p>` +
       `<h2>Models</h2>` +
       `<p>Model calls go through Languid, so you don't need API keys. An invite can come with a budget; <a href="/">your page</a> shows what's left. ` +
       `<code>languid models</code> lists what's available, and <code>/model</code> in a chat switches.</p>`,
@@ -636,7 +636,7 @@ export function chatPage(v: ChatView): Page {
   const base = `/agents/${encodeURIComponent(v.agent)}`
   const machines = v.machines.length
     ? v.machines.map((m) => `${esc(m.name)}${m.online ? '' : ' (offline)'}`).join(', ')
-    : 'None yet: <a href="/docs#machines">languid machine setup</a> lets it use a computer'
+    : 'None yet: <a href="/docs#machines">languid computer setup</a> lets it use a computer'
   const threads =
     `<ul class="threads"><li${v.thread ? '' : ' class="on"'}><a href="${base}?new">New thread</a></li>` +
     v.threads
@@ -686,12 +686,12 @@ export function chatPage(v: ChatView): Page {
   // Where machine tools run: "any" lets the service place each call; chat.js remembers the choice per agent.
   const machinePill = v.machines.length
     ? `<button type="button" class="pill" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value="" ` +
-      `title="Where its machine tools run">${ICON_MACHINE}<span>Any machine</span></button>`
+      `title="Where its tools run">${ICON_MACHINE}<span>Any computer</span></button>`
     : ''
   const machineMenu = v.machines.length
     ? `<div class="menu" id="computer-menu" role="listbox" aria-label="Works on" hidden>` +
       `<div class="menu-head"><b>Works on</b><span>where its tools run</span></div>` +
-      option('', 'Any machine', true, '<span class="mdot on"></span>', 'the service picks') +
+      option('', 'Any computer', true, '<span class="mdot on"></span>', 'the service picks') +
       v.machines.map((m) => option(m.name, m.name, false, `<span class="mdot${m.online ? ' on' : ''}"></span>`, m.online ? '' : 'offline')).join('') +
       `</div>`
     : ''
@@ -699,7 +699,7 @@ export function chatPage(v: ChatView): Page {
     200,
     `${v.agent} · Languid`,
     `<h2>${esc(v.agent)}</h2>` +
-      `<p class="chat-meta">${esc(v.handle)}${budget}<br>Machines: ${machines}</p>` +
+      `<p class="chat-meta">${esc(v.handle)}${budget}<br>Computers: ${machines}</p>` +
       `<details${v.thread ? '' : ' open'}><summary>Threads</summary>${threads}</details>` +
       (v.busyElsewhere ? `<p class="error">${esc(v.agent)} is busy on <a href="${base}?thread=${encodeURIComponent(v.busyElsewhere)}">another thread</a>. You can send once it's done.</p>` : '') +
       `<div id="chat" data-agent="${esc(v.agent)}" data-thread="${esc(v.thread ?? '')}"` +

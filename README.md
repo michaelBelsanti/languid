@@ -21,8 +21,8 @@ bun run agent create scout           # agent account, and its space under the ow
 # or pick a model: --model openrouter/anthropic/claude-sonnet-5.5
 
 bun run languid serve                 # terminal 1: the languid service (owns the agent's records)
-bun run languid machine invite        # prints a one-time join command; run it in terminal 2:
-bun run languid machine join http://127.0.0.1:2590 <code>   # this machine runs scout's tools
+bun run languid computer invite       # prints a one-time join command; run it in terminal 2:
+bun run languid computer join http://127.0.0.1:2590 <code>  # this computer runs scout's tools
 languid chat scout                    # terminal 3: talk to it in pi (pi-languid extension); later just `languid`
 
 bun run records scout                # see its records in the PDS
@@ -51,7 +51,7 @@ Headless runs use the same credentials as pi. `src/models.ts` builds pi's `Model
 
 ### Talking to an agent: pi-languid
 
-Agents are used through [pi](https://pi.dev) with the extension in `packages/pi-languid`. `languid chat scout` (or `bun run languid chat scout`) runs `pi -e <checkout>/packages/pi-languid --languid scout` in the directory you're in, using the pi version pinned in this repo. With `languid` on your PATH (a script that runs `node <checkout>/src/cli.ts "$@"`), it works from any directory; a bare `languid` opens the agent you used last. With none used yet, it opens your only agent, or asks which one, or, if you have none, offers to make one (a script gets the same as a hint instead). Tools run on the machine you start it on, once that machine is set up (`languid machine setup`); `--computer <name>` picks another. Options after the agent go to pi (`languid chat scout -c` continues this directory's last session). While pi is attached:
+Agents are used through [pi](https://pi.dev) with the extension in `packages/pi-languid`. `languid chat scout` (or `bun run languid chat scout`) runs `pi -e <checkout>/packages/pi-languid --languid scout` in the directory you're in, using the pi version pinned in this repo. With `languid` on your PATH (a script that runs `node <checkout>/src/cli.ts "$@"`), it works from any directory; a bare `languid` opens the agent you used last. With none used yet, it opens your only agent, or asks which one, or, if you have none, offers to make one (a script gets the same as a hint instead). Tools run on the computer you start it on, once that computer is set up (`languid computer setup`); `--computer <name>` picks another. Options after the agent go to pi (`languid chat scout -c` continues this directory's last session). While pi is attached:
 
 - before every request, pi fetches the context from the service (`ai.languid.agent.getContext`), which compiles it from the agent's records. pi's own session file is just a local cache.
 - every user turn, assistant turn and tool result is written back as records.
@@ -60,7 +60,7 @@ Agents are used through [pi](https://pi.dev) with the extension in `packages/pi-
 - model calls go through the service (pi provider `languid`): the service calls the model named in the agent's `ai.languid.agent.config` record with its own credentials, so pi needs no model keys. `/model` lists the service's models as `languid/<provider>/<id>`; choosing one saves it to the record. Choosing a non-languid model is refused.
 - each pi session gets its own languid thread; resuming the session (`--continue`, `/resume`) continues that thread.
 - `/threads` lists the agent's threads from the service, most recently active first, and switches to the one you pick, including threads started on another machine. It opens a new pi session seeded with that thread's compiled transcript. `/threads new` starts a new thread. (pi's `/resume` only knows this machine's session files.)
-- `/languid` shows the agent, space, thread and machines; `/languid blocks` shows its blocks.
+- `/languid` shows the agent, space, thread and computers; `/languid blocks` shows its blocks.
 
 Steering, Esc to stop, model selection and the terminal UI are pi's own.
 
@@ -91,7 +91,7 @@ languid logout
 
 The service's own URL serves a landing page at `/`, with a sign-in form. Signing in there goes through your PDS the same way, with no code to confirm, because the browser that starts the sign-in is the one that finishes it. Back on `/`, you see who you're signed in as, your agents, and the `languid login` command for a terminal. Sign out from the same page.
 
-Each agent on that page links to its chat, `/agents/<name>`: its threads (most recently active first, the latest one open), and a box to talk in. A message starts a service-side run, the same as `languid run`, sent `via: web`; the page polls it and shows the reply as it streams, with each tool call and its result. Each call is labeled by its `call_intention`; the approval question shows it too, above the command itself, since it's the agent's own description. Before a `bash`, `edit` or `write` call, the run stops and asks in the page, and the call waits until you allow or deny it (denied after 10 minutes without an answer). While a run goes, a line above the message box says what it's doing (the running call's intention, or that it's writing) or that it's waiting for you. `stop` ends the run and denies anything waiting. "Model" lists the models this service can call, by provider, with their prices; picking one saves it to the agent's config record, the same as pi's `/model`, so pi and `languid run` use it too. "Works on" picks the machine the agent works on, the same as `--computer`: its machine tools run there unless it names another, starting in that machine's home directory. "Any machine" lets the service place each call; the choice is remembered in the browser, per agent. Reloading picks a run back up, including a pending question. Calls with no machine named run on any connected machine of yours.
+Each agent on that page links to its chat, `/agents/<name>`: its threads (most recently active first, the latest one open), and a box to talk in. A message starts a service-side run, the same as `languid run`, sent `via: web`; the page polls it and shows the reply as it streams, with each tool call and its result. Each call is labeled by its `call_intention`; the approval question shows it too, above the command itself, since it's the agent's own description. Before a `bash`, `edit` or `write` call, the run stops and asks in the page, and the call waits until you allow or deny it (denied after 10 minutes without an answer). While a run goes, a line above the message box says what it's doing (the running call's intention, or that it's writing) or that it's waiting for you. `stop` ends the run and denies anything waiting. "Model" lists the models this service can call, by provider, with their prices; picking one saves it to the agent's config record, the same as pi's `/model`, so pi and `languid run` use it too. "Works on" picks the machine the agent works on, the same as `--computer`: its machine tools run there unless it names another, starting in that machine's home directory. "Any computer" lets the service place each call; the choice is remembered in the browser, per agent. Reloading picks a run back up, including a pending question. Calls with no machine named run on any connected machine of yours.
 
 - The browser's session is a cookie (`languid_session`: `HttpOnly`, `SameSite=Lax`, `Secure` on HTTPS, 30 days). It opens the service's pages and the chat's own calls, never XRPC methods: those still need a bearer token.
 - The chat's calls that change anything (send, approve, stop) must carry this service's `Origin` and a JSON body, which a form on another site can't send. The chat page is the only page that runs a script (`/chat.js`, no inline scripts, `script-src 'self'`), and the script puts everything from the service into the page as text, never HTML.
@@ -146,30 +146,30 @@ Owners also get at most 8 model streams at once. Requests without a token don't 
 - Behind a proxy, every request comes from the proxy's address. Set `LANGUID_CLIENT_IP_HEADER` to the header the proxy puts the client's address in (`fly-client-ip` on Fly). Only set it behind such a proxy: otherwise clients choose their own address. It also marks requests as proxied for the installation token (see "Signing in").
 - `LANGUID_RATE_LIMITS=off` turns the limits off.
 
-## Machines
+## Computers
 
-The service runs agents' machine tools (pi's `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`) on runners on your own machines. `grep` and `find` need `rg` and `fd`; pi downloads them on first use if they aren't installed. A runner only dials out: it long-polls the service over HTTPS for tool calls and posts the results back. So a machine needs no open port, no public address and no VPN, only a route to the service.
+The service runs agents' computer tools (pi's `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`) on runners on your own computers. `grep` and `find` need `rg` and `fd`; pi downloads them on first use if they aren't installed. A runner only dials out: it long-polls the service over HTTPS for tool calls and posts the results back. So a computer needs no open port, no public address and no VPN, only a route to the service.
 
 ```sh
-# your own machine, where the service is configured (state.json has its URL and the owner token):
-languid machine setup                            # registers this machine and starts its runner now and at login
+# your own computer, where the service is configured (state.json has its URL and the owner token):
+languid computer setup                            # registers this computer and starts its runner now and at login
 
-# a machine that shouldn't hold the owner token: invite it from one that does
-bun run languid machine invite --agent scout     # prints a one-time join command (15 min)
+# a computer that shouldn't hold the owner token: invite it from one that does
+bun run languid computer invite --agent scout     # prints a one-time join command (15 min)
 
-# on the new machine (with languid checked out and installed)
-bun run languid machine join https://<service> <code> [--name laptop]
-bun run languid machine run                      # later: start its runner again
+# on the new computer (with languid checked out and installed)
+bun run languid computer join https://<service> <code> [--name laptop]
+bun run languid computer run                      # later: start its runner again
 
-bun run languid machine list                     # which runners are connected
-bun run languid machine remove laptop            # revoke it
+bun run languid computer list                     # which runners are connected
+bun run languid computer remove laptop            # revoke it
 
 # pick the computer an agent works on, per session or run
 bun run pi scout --computer fly
 bun run languid run scout --computer fly "check disk space"
 ```
 
-`machine setup` starts the runner now and at login: a LaunchAgent (`ai.languid.runner`) on macOS, or a systemd user unit (`languid-runner.service`) on Linux. Both restart it after failures, except when its token was revoked. On macOS, run setup from a logged-in desktop session; logs are in `~/Library/Logs/languid/runner.log`. Stop it with `launchctl bootout gui/$(id -u)/ai.languid.runner`; run setup again to restart it. On systems without either service manager, keep `languid machine run` going yourself.
+`computer setup` starts the runner now and at login: a LaunchAgent (`ai.languid.runner`) on macOS, or a systemd user unit (`languid-runner.service`) on Linux. Both restart it after failures, except when its token was revoked. On macOS, run setup from a logged-in desktop session; logs are in `~/Library/Logs/languid/runner.log`. Stop it with `launchctl bootout gui/$(id -u)/ai.languid.runner`; run setup again to restart it. On systems without either service manager, keep `languid computer run` going yourself. The old `languid machine` commands remain supported as aliases; stored data and API field names are unchanged.
 
 For other machines to reach a service, either run `languid serve --tailnet`, which listens only on this node's [Tailscale](https://tailscale.com) address so runners on your tailnet dial out to it, or give it a public HTTPS address (`--host 0.0.0.0 --url https://…` behind TLS). With a public address, owners sign in and the installation token works only from the host and its tailnet (see [Signing in](#signing-in)).
 
@@ -178,7 +178,7 @@ With `--computer <name>`, the agent's machine tools run on that machine unless t
 How it's secured:
 
 - **Joining.** The invite code (96 random bits) proves you sent it, expires, and works once. The service writes the machine's `ai.languid.machine.node` record into each invited agent's space and returns a runner token. The machine keeps the token; the service keeps only its SHA-256.
-- **Calls.** Runner endpoints (`ai.languid.runner.poll`, `ai.languid.runner.result`) accept only a runner token, and a runner gets only the calls assigned to its machine. The owner's token doesn't work there, and a runner token doesn't work anywhere else. `languid machine remove` revokes the token, and the runner exits.
+- **Calls.** Runner endpoints (`ai.languid.runner.poll`, `ai.languid.runner.result`) accept only a runner token, and a runner gets only the calls assigned to its machine. The owner's token doesn't work there, and a runner token doesn't work anywhere else. `languid computer remove` revokes the token, and the runner exits.
 - **Background jobs.** `bash` runs each command as a job (`src/jobs.ts`). If it finishes within 10s, the call returns its output as usual. Otherwise the call returns the output so far and a job id, and the command keeps running with no time limit (unless the call passed `timeout`). The service records an `ai.languid.tool.job` record, and the agent's context lists recent jobs in `<jobs>`. The job's shell writes its output to `~/.languid/jobs/<id>/output.log` and its exit code to a file. Because the runner doesn't write either one, a job survives the runner restarting. The runner reports each job's end (`ai.languid.runner.jobDone`) once it can reach the service, with the last 50 lines of output. `job_stop` kills a job's whole process group. At most 32 jobs run at once per machine, and finished jobs' logs are deleted after 7 days. Nothing wakes the agent when a job ends yet; it sees the result in `<jobs>` on its next turn.
 - **At most once.** A call the runner loses (it restarted, or a poll response never arrived) fails with an error saying so, rather than being sent again, since a shell command may already have run. Calls an online runner doesn't pick up within 30s, or doesn't finish within 660s, fail; the runner is told to kill a call that timed out.
 

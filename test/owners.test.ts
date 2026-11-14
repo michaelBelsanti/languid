@@ -152,7 +152,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const docsHtml = await docs.text()
   assert.match(docsHtml, new RegExp(`languid login you\\.languid\\.ai --url ${url.replace(/[.]/g, '\\.')}`))
   assert.match(docsHtml, /git clone https:\/\/tangled\.org\/cameron\.stream\/languid languid/)
-  assert.match(docsHtml, /languid agent create scout[\s\S]*languid chat scout[\s\S]*languid machine setup/)
+  assert.match(docsHtml, /languid agent create scout[\s\S]*languid chat scout[\s\S]*languid computer setup/)
   assert.match(formHtml, /<nav><a href="\/docs">Docs<\/a><\/nav>/)
   // One use.
   assert.equal((await signup({ ...good, handle: 'robin2' })).status, 410)
