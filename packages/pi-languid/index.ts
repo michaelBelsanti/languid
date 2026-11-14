@@ -31,7 +31,7 @@ import { allowAlways, isAllowed, listRules, revoke } from '../../src/approvals.t
 import { LanguidClient, type RecordedCall, type ThreadInfo } from '../../src/client.ts'
 import { loadState } from '../../src/state.ts'
 import { callIntention, PI_TOOLS, TOOL_SPECS, withoutIntention, type PiToolName } from '../../src/tools.ts'
-import { statusLine } from './status.ts'
+import { footerLine, statusLine } from './status.ts'
 
 const THREAD_ENTRY = 'languid-thread'
 /** How often the status line rechecks whether the agent's computers are online. */
@@ -250,6 +250,28 @@ export default function languid(pi: ExtensionAPI) {
     if (theme) ctx.ui.setTheme(theme)
   }
 
+  // pi's footer shows the working directory, the context meter and the model's provider. Here the
+  // directory belongs to whichever computer the agent works on, the service compacts on its own, and
+  // the provider is always languid; so one line: the agent's status, and the model.
+  function showLanguidFooter(ctx: ExtensionContext) {
+    if (ctx.mode !== 'tui') return
+    ctx.ui.setFooter((_tui, theme, footerData) => ({
+      invalidate() {},
+      render(width: number) {
+        const statuses = [...footerData.getExtensionStatuses().entries()]
+        // Ours first; other extensions' statuses still show, after it.
+        const left = [...statuses.filter(([k]) => k === 'languid'), ...statuses.filter(([k]) => k !== 'languid')]
+          .map(([, text]) => text.replace(/[\r\n\t]+/g, ' ').trim())
+          .filter(Boolean)
+          .join('  ')
+        const model = ctx.model
+        const right = model ? theme.fg('muted', [model.id, model.reasoning ? pi.getThinkingLevel() : undefined].filter(Boolean).join(' · ')) : ''
+        const line = footerLine(left, right, width)
+        return truncateToVisualLines(line, 1, width, 0, 'start').visualLines
+      },
+    }))
+  }
+
   async function attach(name: string, ctx: ExtensionContext) {
     const c = LanguidClient.fromState(loadState(), name)
     c.via = 'pi'
@@ -315,6 +337,7 @@ export default function languid(pi: ExtensionAPI) {
     if (typeof name !== 'string' || !name) return disableTools() // keep languid tools out of ordinary sessions
     applyLanguidTheme(ctx)
     showLanguidHeader(name, ctx)
+    showLanguidFooter(ctx)
     // pi holds back messages until this handler returns; say why it isn't ready yet.
     if (ctx.hasUI) ctx.ui.setStatus('languid', ctx.ui.theme.fg('muted', `connecting to ${name}…`))
     try {

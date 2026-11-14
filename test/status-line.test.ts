@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ago, statusLine } from '../packages/pi-languid/status.ts'
+import { ago, footerLine, statusLine, textWidth } from '../packages/pi-languid/status.ts'
 
 const now = Date.parse('2026-11-14T12:00:00Z')
 const thread = { title: 'pi 2026-11-14T10:23', preview: '', messages: 0 }
@@ -56,6 +56,23 @@ test('status line colors go through the theme', () => {
     statusLine({ agent: 'blip', computers: ['clipper'], machines: [{ name: 'clipper', online: false, lastSeenAt: '2026-11-14T11:55:00Z' }], now }, paint),
     'blip<muted> | </muted><warning>○</warning> clipper<muted> (seen 5m ago)</muted>',
   )
+})
+
+test('footer puts the status left and the model right, dropping the model when both do not fit', () => {
+  assert.equal(footerLine('blip | ● clipper', 'radius/cheap · medium', 50), 'blip | ● clipper' + ' '.repeat(13) + 'radius/cheap · medium')
+  assert.equal(footerLine('blip | ● clipper', 'radius/cheap · medium', 39), 'blip | ● clipper' + '  ' + 'radius/cheap · medium')
+  assert.equal(footerLine('blip | ● clipper', 'radius/cheap · medium', 38), 'blip | ● clipper')
+  assert.equal(footerLine('blip | ● clipper', '', 80), 'blip | ● clipper')
+  // Color codes take no columns.
+  assert.equal(footerLine('\x1b[32m●\x1b[39m a', '\x1b[2mm\x1b[22m', 6), '\x1b[32m●\x1b[39m a' + '  ' + '\x1b[2mm\x1b[22m')
+})
+
+test('textWidth counts terminal columns', () => {
+  assert.equal(textWidth('blip | ● clipper'), 16)
+  assert.equal(textWidth('\x1b[38;2;74;222;128m●\x1b[39m'), 1)
+  assert.equal(textWidth('"修正して"'), 10)
+  assert.equal(textWidth('ship it 🚀'), 10)
+  assert.equal(textWidth('café'), 4)
 })
 
 test('ago rounds down to the largest unit', () => {

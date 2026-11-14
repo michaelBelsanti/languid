@@ -55,6 +55,30 @@ function threadPart(thread: StatusInput['thread']): string | undefined {
   return thread.title
 }
 
+/**
+ * The footer: the languid status on the left, the model on the right, one line. Drops the right
+ * side when both don't fit. (The caller still clips the result to the width, since textWidth is an
+ * estimate.)
+ */
+export function footerLine(left: string, right: string, width: number): string {
+  const gap = width - textWidth(left) - textWidth(right)
+  if (!right || gap < 2) return left
+  return left + ' '.repeat(gap) + right
+}
+
+const ANSI = /\x1b\[[0-9;]*m/g
+
+/** Terminal columns a string takes: escape codes take none, wide characters (CJK, emoji) two, combining marks none. */
+export function textWidth(s: string): number {
+  let n = 0
+  for (const ch of s.replace(ANSI, '')) {
+    const c = ch.codePointAt(0)!
+    if (/\p{Mn}|\p{Me}|\p{Cf}/u.test(ch)) continue
+    n += /\p{Extended_Pictographic}/u.test(ch) || (c >= 0x1100 && /\p{scx=Han}|\p{scx=Hiragana}|\p{scx=Katakana}|\p{scx=Hangul}/u.test(ch)) || (c >= 0xff00 && c <= 0xff60) ? 2 : 1
+  }
+  return n
+}
+
 /** "just now", "5m ago", "2h ago", "3d ago". */
 export function ago(then: number, now: number): string {
   const minutes = Math.floor((now - then) / 60_000)
