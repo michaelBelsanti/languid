@@ -138,6 +138,11 @@ const STYLE = [
     'body.wide .thread-nav{display:none}' +
     '.thread-panel{display:flex;flex-direction:column;position:fixed;top:0;left:0;bottom:0;width:16rem;z-index:4;padding:1.75rem .75rem 1rem;' +
     'border-right:1px solid var(--hair);background:var(--bg);font-size:.85rem;color:var(--muted)}' +
+    // The mark moves up into the panel, which stays put while the chat scrolls. The page's header
+    // keeps its place (and Docs) with the mark hidden, so the rules under each line up.
+    'body.wide>header .mark{visibility:hidden}' +
+    '.thread-panel>.mark{font-size:.82rem;padding:0 .65rem;align-self:flex-start}' +
+    '.thread-panel>hr{border:0;border-top:1px solid var(--hair);margin:1.25rem -.75rem 1rem}' +
     '.thread-panel .panel-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:0 .4rem 0 .65rem;min-height:1.85rem}' +
     '.thread-panel .panel-head h2{margin:0;font-size:.82rem;font-weight:500;color:var(--muted)}' +
     '.thread-panel .new{display:inline-flex;align-items:center;gap:.35rem;padding:.3rem .6rem;border-radius:6px;border:1px solid var(--hair);text-decoration:none;color:var(--fg);font-size:.8rem}' +
@@ -175,16 +180,26 @@ const STYLE = [
   '.md th,.md td{border:1px solid var(--hair);padding:.3rem .65rem;text-align:left;vertical-align:top}',
   '.md hr{margin:1rem 0;border-top:1px solid var(--hair)}',
   // Tool calls: quiet lines. A dot fades in when one is done (red if it failed); a faint ring while it runs.
-  'details.tool{font-size:.9rem;color:var(--muted)}',
-  'details.tool summary{list-style:none;cursor:pointer;position:relative;padding-left:17px;overflow-wrap:anywhere}',
-  'details.tool summary::-webkit-details-marker{display:none}',
-  'details.tool .dot{position:absolute;left:0;top:.55em;width:7px;height:7px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint);transition:background .6s ease,box-shadow .6s ease}',
-  'details.tool.live .dot{animation:breathe 2.8s ease-in-out infinite}',
-  'details.tool.ok .dot{background:var(--muted);box-shadow:none;animation:none}',
-  'details.tool.err .dot{background:var(--red);box-shadow:none;animation:none}',
-  'details.tool .what{color:var(--fg)}',
-  'details.tool .tool-name{font-size:.8rem;color:var(--faint);white-space:nowrap}',
-  'details.tool .tool-name code,details.tool .what code{font-size:.92em}',
+  'details.tool,details.calls{font-size:.9rem;color:var(--muted)}',
+  'details.tool>summary,details.calls>summary{list-style:none;cursor:pointer;position:relative;padding-left:17px;overflow-wrap:anywhere}',
+  'details.tool>summary::-webkit-details-marker,details.calls>summary::-webkit-details-marker{display:none}',
+  ':is(details.tool,details.calls)>summary .dot{position:absolute;left:0;top:.55em;width:7px;height:7px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint);transition:background .6s ease,box-shadow .6s ease}',
+  ':is(details.tool,details.calls).live>summary .dot{animation:breathe 2.8s ease-in-out infinite}',
+  ':is(details.tool,details.calls).ok>summary .dot{background:var(--muted);box-shadow:none;animation:none}',
+  ':is(details.tool,details.calls).err>summary .dot{background:var(--red);box-shadow:none;animation:none}',
+  'details.tool .what,details.calls .what{color:var(--fg)}',
+  'details.tool .tool-name,details.calls .tool-name{font-size:.8rem;color:var(--faint);white-space:nowrap}',
+  ':is(details.tool,details.calls) :is(.tool-name,.what) code{font-size:.92em}',
+  // A run of calls in a row folds into one line: the latest call, and how many there were. Open, the
+  // line gives way to the count, and every call is listed under it, each still opening on its own.
+  'details.calls>summary .count{font-size:.8rem;color:var(--faint);white-space:nowrap;margin-left:.5rem}',
+  'details.calls>summary .count::after{content:"";display:inline-block;width:.38em;height:.38em;margin-left:.45em;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-.2em) rotate(45deg);transition:transform .2s ease}',
+  'details.calls[open]>summary .latest{display:none}',
+  'details.calls[open]>summary{padding-left:0}',
+  'details.calls[open]>summary .count{margin-left:0}',
+  'details.calls[open]>summary .count::after{transform:translateY(0) rotate(-135deg)}',
+  'details.calls>.list{display:flex;flex-direction:column;gap:.7rem;margin:.7rem 0 0 3px;padding-left:14px;border-left:1px solid var(--hair)}',
+  'details[open].calls>.list{animation:settle .5s cubic-bezier(.2,.7,.2,1)}',
   'details.tool .io{margin:.5rem 0 0 17px;border-radius:14px;background:var(--code);border:1px solid var(--hair);overflow:hidden}',
   'details[open].tool .io{animation:settle .5s cubic-bezier(.2,.7,.2,1)}',
   'details.tool pre{margin:0;padding:.6rem .8rem;background:none;border-radius:0;font-size:.8rem;white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow-y:auto}',
@@ -265,7 +280,7 @@ const STYLE = [
   'form.composer .mdot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--faint)}',
   'form.composer .mdot.on{background:var(--green)}',
   // Motion is ambient, never needed: with reduced motion the states are the same, just still.
-  '@media (prefers-reduced-motion:reduce){#log>*,details[open].tool .io,form.composer .menu,details.tool.live .dot,form.composer.working .pip{animation:none}form.composer *{transition:none}}',
+  '@media (prefers-reduced-motion:reduce){#log>*,details[open].tool .io,details[open].calls>.list,form.composer .menu,:is(details.tool,details.calls).live>summary .dot,details.calls>summary .count::after,form.composer.working .pip{animation:none}form.composer *{transition:none}}',
   '[hidden]{display:none!important}',
 ].join('')
 
@@ -290,6 +305,9 @@ const DESCRIPTION = 'Agents that carry their own house: each one its own atproto
 
 const NAV = `<a href="/docs">Docs</a>`
 
+/** The snail as the header draws it, beside "languid.ai"; the chat's thread panel uses it too. */
+const LOGO = `<svg class="logo" ${SNAIL_ATTRS.replace('0 0 64 64', SNAIL_INK_VIEWBOX)} aria-hidden="true">${SNAIL}</svg>`
+
 export function page(
   status: number,
   title: string,
@@ -305,7 +323,7 @@ export function page(
       `<meta property="og:title" content="Languid"><meta property="og:description" content="${esc(DESCRIPTION)}">` +
       `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml">` +
       `<link rel="preload" href="${INTER_HREF}" as="font" type="font/woff2" crossorigin><style>${STYLE}</style>${opts.wide ? '<body class="wide">' : ''}` +
-      `<header><a class="mark" href="/"><svg class="logo" ${SNAIL_ATTRS.replace('0 0 64 64', SNAIL_INK_VIEWBOX)} aria-hidden="true">${SNAIL}</svg>` +
+      `<header><a class="mark" href="/">${LOGO}` +
       `<span><b>languid.ai</b><span class="path">${esc(opts.path ?? '/')}</span></span></a><nav>${opts.nav ?? NAV}</nav></header><hr>` +
       `<main>${main}</main>${opts.footer === false ? '' : '<footer>languid.ai · Slow language since 2024</footer>'}</html>`,
   }
@@ -631,12 +649,26 @@ function callLabel(tool: string, args: string, machine?: string, state = 'runnin
   )
 }
 
+const callState = (c: ChatCall) => (c.output === undefined ? '' : c.isError ? ' err' : ' ok')
+const callStateLabel = (c: ChatCall) => (c.output === undefined ? 'no result' : c.isError ? 'failed' : 'done')
+
 function callHtml(c: ChatCall): string {
-  const state = c.output === undefined ? '' : c.isError ? ' err' : ' ok'
-  const label = c.output === undefined ? 'no result' : c.isError ? 'failed' : 'done'
   return (
-    `<details class="tool${state}" data-id="${esc(c.id)}"><summary>${callLabel(c.tool, c.arguments, c.machine, label)}</summary>` +
+    `<details class="tool${callState(c)}" data-id="${esc(c.id)}"><summary>${callLabel(c.tool, c.arguments, c.machine, callStateLabel(c))}</summary>` +
     `<div class="io"><pre class="args">${esc(callDetail(c.tool, c.arguments))}</pre><pre class="out">${c.output === undefined ? '' : esc(clip(c.output))}</pre></div></details>`
+  )
+}
+
+/**
+ * Calls made one after another, with nothing said between them: one call stands alone; more fold
+ * into one line showing the latest, which opens to list them all. chat.js groups the same way.
+ */
+function callsHtml(calls: ChatCall[]): string {
+  if (calls.length === 1) return callHtml(calls[0])
+  const last = calls[calls.length - 1]
+  return (
+    `<details class="calls${callState(last)}"><summary><span class="latest">${callLabel(last.tool, last.arguments, last.machine, callStateLabel(last))}</span>` +
+    `<span class="count">${calls.length} calls</span></summary><div class="list">${calls.map(callHtml).join('')}</div></details>`
   )
 }
 
@@ -652,13 +684,27 @@ function approvalHtml(run: string, agent: string, a: { id: string; tool: string;
   )
 }
 
-function itemHtml(item: ChatItem): string {
-  if (item.role === 'user') return `<div class="msg user"><span class="who">${esc(item.from ?? 'You')}</span>${esc(item.text)}</div>`
-  return (
-    (item.text ? `<div class="msg assistant">${esc(item.text)}</div>` : '') +
-    (item.error ? `<p class="error">${esc(item.error)}</p>` : '') +
-    item.calls.map(callHtml).join('')
-  )
+/** A transcript: its turns in order, with each run of calls in a row, across turns, folded together. */
+function itemsHtml(items: ChatItem[]): string {
+  let html = ''
+  let run: ChatCall[] = []
+  const flush = () => {
+    if (run.length) html += callsHtml(run)
+    run = []
+  }
+  for (const item of items) {
+    if (item.role === 'user') {
+      flush()
+      html += `<div class="msg user"><span class="who">${esc(item.from ?? 'You')}</span>${esc(item.text)}</div>`
+      continue
+    }
+    if (item.text || item.error) flush()
+    if (item.text) html += `<div class="msg assistant">${esc(item.text)}</div>`
+    if (item.error) html += `<p class="error">${esc(item.error)}</p>`
+    run.push(...item.calls)
+  }
+  flush()
+  return html
 }
 
 /** Small stroked icons for the composer, drawn in the text color. */
@@ -708,7 +754,8 @@ export function chatPage(v: ChatView): Page {
     `</ul>`
   const now = Date.now()
   const panel =
-    `<aside class="thread-panel" aria-label="Threads"><div class="panel-head"><h2>Threads</h2>` +
+    `<aside class="thread-panel" aria-label="Threads"><a class="mark" href="/">${LOGO}<b>languid.ai</b></a><hr>` +
+    `<div class="panel-head"><h2>Threads</h2>` +
     `<a class="new${v.thread ? '' : ' on'}" href="${base}?new"${v.thread ? '' : ' aria-current="page"'}>${ICON_PLUS}New</a></div>` +
     `<ul class="threads">` +
     v.threads
@@ -724,7 +771,7 @@ export function chatPage(v: ChatView): Page {
     `</aside>`
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
-    (v.items.length ? v.items.map(itemHtml).join('') : `<section class="empty"><p class="eyebrow">A new thread, not a fresh start.</p><h2>Say hello to ${esc(v.agent)}.</h2><p>Its memory carries across conversations. Pick up an idea, or start somewhere new.</p><p>It asks you here before it runs <code>bash</code>, <code>edit</code> or <code>write</code>.</p></section>`) +
+    (v.items.length ? itemsHtml(v.items) :`<section class="empty"><p class="eyebrow">A new thread, not a fresh start.</p><h2>Say hello to ${esc(v.agent)}.</h2><p>Its memory carries across conversations. Pick up an idea, or start somewhere new.</p><p>It asks you here before it runs <code>bash</code>, <code>edit</code> or <code>write</code>.</p></section>`) +
     (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, v.agent, a)).join('') : '')
   const budget = v.budget ? ` · $${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent` : ''
   // The agent's model, grouped by provider. Choosing one saves the agent's config (chat.js posts it).
@@ -1233,6 +1280,41 @@ export const CHAT_JS = String.raw`(() => {
     return d
   }
 
+  // Calls in a row fold into one line showing the latest, as callsHtml in web.ts draws them. A call
+  // right after another (nothing said between) joins it: the first one gets wrapped when the second comes.
+  function groupNode() {
+    const g = el('details', 'calls')
+    const s = el('summary')
+    s.append(el('span', 'latest'), el('span', 'count'))
+    g.append(s, el('div', 'list'))
+    return g
+  }
+  function refreshGroup(g) {
+    const calls = g.querySelectorAll(':scope>.list>details.tool')
+    const last = calls[calls.length - 1]
+    if (!last) return
+    g.querySelector(':scope>summary>.latest').replaceChildren(...[...last.querySelector(':scope>summary').childNodes].map((n) => n.cloneNode(true)))
+    g.querySelector(':scope>summary>.count').textContent = calls.length + ' calls'
+    for (const c of ['live', 'ok', 'err']) g.classList.toggle(c, last.classList.contains(c))
+  }
+  function addCall(d) {
+    const prev = live && live.parentNode === log ? live.previousElementSibling : log.lastElementChild
+    if (!prev || !(prev.matches('details.calls') || prev.matches('details.tool'))) return add(d)
+    const stick = atBottom()
+    let g = prev
+    if (prev.matches('details.tool')) {
+      g = groupNode()
+      // A call the reader had open stays in view.
+      g.open = prev.open
+      prev.replaceWith(g)
+      g.querySelector('.list').appendChild(prev)
+    }
+    g.querySelector('.list').appendChild(d)
+    refreshGroup(g)
+    if (stick) window.scrollTo(0, document.body.scrollHeight)
+    return d
+  }
+
   // The question about a call, as approvalHtml in web.ts draws it.
   function approvalNode(e) {
     const box = el('div', 'approval')
@@ -1273,16 +1355,18 @@ export const CHAT_JS = String.raw`(() => {
     if (e.type === 'text') {
       add(render(el('div', 'msg assistant'), e.text))
     } else if (e.type === 'tool_call') {
-      if (!byId('details.tool', e.id)) add(callNode(e))
+      if (!byId('details.tool', e.id)) addCall(callNode(e))
       const said = intention(e.arguments)
       settle(said ? said + '…' : '')
     } else if (e.type === 'tool_result') {
-      const d = byId('details.tool', e.id) || add(callNode({ id: e.id, tool: e.tool, arguments: '' }))
+      const d = byId('details.tool', e.id) || addCall(callNode({ id: e.id, tool: e.tool, arguments: '' }))
       const out = e.output.length > 4000 ? e.output.slice(0, 4000) + '\n… (' + (e.output.length - 4000) + ' more characters)' : e.output
       d.querySelector('.out').textContent = out
       d.classList.remove('live')
       d.classList.add(e.isError ? 'err' : 'ok')
       d.querySelector('.dot').setAttribute('aria-label', e.isError ? 'failed' : 'done')
+      const g = d.closest('details.calls')
+      if (g) refreshGroup(g)
       settle('')
     } else if (e.type === 'approval') {
       if (!byId('.approval', e.id)) add(approvalNode(e))

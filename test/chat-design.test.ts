@@ -62,6 +62,8 @@ test('threads are listed in a panel on the left, newest first, with how long ago
   }).body)
   const panel = html.match(/<aside class="thread-panel" aria-label="Threads">.*?<\/aside>/)?.[0]
   assert.ok(panel, 'the page has a thread panel')
+  // The brand sits at the top of the panel, which stays in view while the chat scrolls.
+  assert.match(panel, /^<aside class="thread-panel" aria-label="Threads"><a class="mark" href="\/"><svg class="logo"[^>]*>.*?<\/svg><b>languid\.ai<\/b><\/a><hr>/)
   assert.match(panel, /<a class="new" href="\/agents\/scout\?new">/)
   assert.match(panel, /<li class="on"><a href="\/agents\/scout\?thread=b" aria-current="page"[^>]*><span class="t">Second &#60;one&#62;<\/span><time[^>]*>5m<\/time>/)
   assert.match(panel, /<li><a href="\/agents\/scout\?thread=a"[^>]*><span class="t">Named by hand<\/span><time[^>]*>3h<\/time><\/a><button type="button" class="rename" data-thread="a"/)
@@ -79,4 +81,27 @@ test('ago reads like a list, not a clock', () => {
   assert.equal(ago('2026-10-02T12:00:00Z', now), 'Oct 2')
   assert.equal(ago('2025-10-02T12:00:00Z', now), 'Oct 2, 2025')
   assert.equal(ago('not a date', now), '')
+})
+
+test('calls in a row fold into one line showing the latest; text between them breaks the run', () => {
+  const call = (id: string, intention: string, output?: string) =>
+    ({ id, tool: 'grep', arguments: JSON.stringify({ pattern: 'x', call_intention: intention }), machine: 'box', output })
+  const at = '2026-11-14T00:00:00Z'
+  const html = String(chatPage({
+    ...view, thread: 't',
+    items: [
+      { role: 'user', text: 'look around', at },
+      { role: 'assistant', text: '', at, calls: [call('a', 'First look', 'ok')] },
+      { role: 'assistant', text: '', at, calls: [call('b', 'Second look', 'ok'), call('c', 'Latest look', 'ok')] },
+      { role: 'assistant', text: 'Found it.', at, calls: [call('d', 'Alone', 'ok')] },
+    ],
+  }).body)
+  const group = html.match(/<details class="calls ok">.*?<\/div><\/details>(?=<div class="msg)/s)?.[0]
+  assert.ok(group, 'the three calls before the text are one group')
+  assert.match(group, /^<details class="calls ok"><summary><span class="latest"><span class="dot" role="img" aria-label="done"><\/span><span class="what">Latest look<\/span>/)
+  assert.match(group, /<span class="count">3 calls<\/span><\/summary><div class="list"><details class="tool ok" data-id="a">/)
+  assert.match(group, /data-id="b">.*data-id="c">/s)
+  // After the text, a lone call stands on its own.
+  assert.match(html, /<div class="msg assistant">Found it\.<\/div><details class="tool ok" data-id="d">/)
+  assert.equal(html.match(/<details class="calls/g)?.length, 1)
 })
