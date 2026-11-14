@@ -8,11 +8,12 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
+import { skipWithoutStack } from './stack.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
 
-test('agents get spaces under their owner\'s own DID; old-layout agents migrate', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('agents get spaces under their owner\'s own DID; old-layout agents migrate', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-authority-'))
   const { loadState, saveState } = await import('../src/state.ts')
   const m = await import('../src/manager.ts')

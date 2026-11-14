@@ -6,11 +6,12 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { skipWithoutStack } from './stack.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
 
-test('handles can be moved; reserved names are refused', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('handles can be moved; reserved names are refused', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-handles-'))
   const { loadState } = await import('../src/state.ts')
   const { checkHandle, createAccount, deleteAccount, ensureOwner, moveHandle, rehandle, resolveHandle } = await import('../src/manager.ts')

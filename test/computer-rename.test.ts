@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { skipWithoutStack } from './stack.ts'
 import { hashToken } from '../src/hub.ts'
 import { upgradeToolCall, upgradeToolJob, upgradeToolResult, type ToolCall, type ToolJob, type ToolResult } from '../src/records.ts'
 import { createService, LEGACY_METHODS } from '../src/server.ts'
@@ -82,7 +83,7 @@ test('tool records from before the rename read with the new field names', () => 
   assert.equal('machine' in job, false)
 })
 
-test('opening an agent moves its machine.node records to computer.node', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('opening an agent moves its machine.node records to computer.node', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-test-'))
   const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')
   const { AgentStore } = await import('../src/store.ts')

@@ -8,6 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, PI_ATTRIBUTION, type AssistantMessage } from '@earendil-works/pi-ai'
+import { skipWithoutStack } from './stack.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -23,7 +24,7 @@ const assistant = (content: AssistantMessage['content'], stopReason: AssistantMe
   timestamp: Date.now(),
 })
 
-test('service records turns, compiles context, and runs tools', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('service records turns, compiles context, and runs tools', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-svc-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')

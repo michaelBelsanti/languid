@@ -1,0 +1,26 @@
+# Typecheck and the tests that don't need the dev stack, on every push and pull request to main.
+#
+# The PDS-backed tests need Docker for the dev stack (PDS + PLC), which this engine doesn't
+# provide, so they skip here. `just check` runs them locally with LANGUID_REQUIRE_STACK=1, where a
+# missing stack is a failure.
+when:
+  - event: ["push"]
+    branch: ["main"]
+  - event: ["pull_request"]
+    branch: ["main"]
+  - event: ["manual"]
+
+engine: "nixery"
+
+dependencies:
+  nixpkgs:
+    - nodejs_22
+    - pnpm
+
+steps:
+  - name: "Install"
+    command: "pnpm install --frozen-lockfile"
+  - name: "Typecheck"
+    command: "npx tsc -p ."
+  - name: "Test"
+    command: "npm test"

@@ -10,6 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import type { AssistantMessage } from '@earendil-works/pi-ai'
+import { skipWithoutStack } from './stack.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -41,7 +42,7 @@ const waitFor = async (child: ChildProcess, re: RegExp) =>
     child.on('close', () => reject(new Error(`exited before ${re}: ${out}`)))
   })
 
-test('a computer joins with an invite and runs tools for the service', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('a computer joins with an invite and runs tools for the service', { skip: skipWithoutStack(up) }, async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-computers-'))
   // Runners leave bash commands in the background after 1s instead of 10s.
   process.env.LANGUID_JOB_YIELD_MS = '1000'

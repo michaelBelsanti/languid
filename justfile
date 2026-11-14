@@ -10,10 +10,10 @@ label := "git-" + `git rev-parse --short=12 HEAD`
 default:
     @just --list --unsorted
 
-# Typecheck and run the tests (the tests need the dev stack: just dev-up)
+# Typecheck and run every test; fails if the dev stack isn't up (just dev-up)
 check:
     npx tsc -p .
-    npm test
+    LANGUID_REQUIRE_STACK=1 npm test
 
 # Start the local dev stack (PDS on :2583, PLC on :2582)
 dev-up:

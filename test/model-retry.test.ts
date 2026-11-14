@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { skipWithoutStack } from './stack.ts'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
 import { isTransientModelError } from '../src/harness.ts'
 
@@ -19,7 +20,7 @@ test('which model errors are worth trying again', () => {
   for (const m of ['invalid api key', 'context length exceeded', 'model not found', undefined]) assert.ok(!isTransientModelError(m), String(m))
 })
 
-test('an overloaded model is tried again, and the thread gets the answer', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('an overloaded model is tried again, and the thread gets the answer', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-retry-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')

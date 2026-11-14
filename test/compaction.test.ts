@@ -10,6 +10,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
 import { compactionSettings, findCut, serializeConversation, SUMMARY_SYSTEM_PROMPT } from '../src/compaction.ts'
+import { skipWithoutStack } from './stack.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -51,7 +52,7 @@ test('serializeConversation drops thinking and truncates tool output', () => {
   assert.match(text, /3000 chars truncated/)
 })
 
-test('long threads are compacted into summary records', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('long threads are compacted into summary records', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-compact-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')

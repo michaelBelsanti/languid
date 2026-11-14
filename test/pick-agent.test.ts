@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { skipWithoutStack } from './stack.ts'
 
 const root = path.resolve(import.meta.dirname, '..')
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
@@ -24,7 +25,7 @@ const run = (home: string, args: string[]) =>
     child.on('close', (code) => resolve({ code, out }))
   })
 
-test('languid chat without an agent lists yours or says how to make one', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('languid chat without an agent lists yours or says how to make one', { skip: skipWithoutStack(up) }, async (t) => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-pick-'))
   const serviceHome = path.join(tmp, 'service')
   const clientHome = path.join(tmp, 'client')

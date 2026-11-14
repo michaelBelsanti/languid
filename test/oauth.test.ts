@@ -8,6 +8,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import { skipWithoutStack } from './stack.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -34,7 +35,7 @@ test('oauthOrigin accepts only loopback or HTTPS on 443', async () => {
   assert.equal(clientMetadata('https://languid.ai', false).client_id, 'https://languid.ai/oauth/client-metadata.json')
 })
 
-test('sign-in gives a session scoped to its owner', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('sign-in gives a session scoped to its owner', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-oauth-'))
   process.env.LANGUID_MAX_AGENTS_PER_OWNER = '1'
   const { loadState, saveState } = await import('../src/state.ts')
