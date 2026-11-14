@@ -51,7 +51,8 @@ export function budgetLeft(state: State, did: string): number | undefined {
 export class BudgetError extends Error {}
 
 /** Why `did` may not call `model` now, or undefined if they may. */
-export function budgetRefusal(state: State, did: string, model: { cost?: { input: number; output: number } }): string | undefined {
+export function budgetRefusal(state: State, did: string, model: { cost?: { input: number; output: number } }, ownerFunded = false): string | undefined {
+  if (ownerFunded) return undefined
   const left = budgetLeft(state, did)
   if (left === undefined) return undefined
   const spent = state.owners![did].spentUsd ?? 0
@@ -65,8 +66,9 @@ export function budgetRefusal(state: State, did: string, model: { cost?: { input
  * The service's models, metered for one owner: calls are refused once their budget is spent, and
  * each call's cost is added to what they've spent when it ends (also when it fails or is stopped).
  */
-export function meteredModels(models: Models, did: string, readState: () => State, saveState: (s: State) => void, log: (msg: string) => void = () => {}): Models {
+export function meteredModels(models: Models, did: string, readState: () => State, saveState: (s: State) => void, log: (msg: string) => void = () => {}, ownerFunded: (model: { provider: string }) => boolean = () => false): Models {
   const streamSimple: Models['streamSimple'] = (model, context, options) => {
+    if (ownerFunded(model)) return models.streamSimple(model, context, options)
     const refusal = budgetRefusal(readState(), did, model as any)
     if (refusal) throw new BudgetError(refusal)
     const stream = models.streamSimple(model, context, options)

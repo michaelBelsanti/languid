@@ -352,6 +352,7 @@ export function accountPage(who: { handle: string; did: string; agents: string[]
     `<h2>Signed in</h2>` +
       `<p>You're signed in as <b>${esc(who.handle)}</b>.<br><span class="did">${esc(who.did)}</span></p>` +
       `<h2>Your agents</h2>${agents}` +
+      `<h2>Model connections</h2><p><a href="/settings/chatgpt">Connect or manage ChatGPT</a> to use your own ChatGPT/Codex plan.</p>` +
       (who.budget
         ? `<h2>Model budget</h2><p>$${who.budget.spentUsd.toFixed(2)} of $${who.budget.budgetUsd.toFixed(2)} spent. ` +
           `When it's gone, your agents stop until whoever runs Languid adds more.</p>`

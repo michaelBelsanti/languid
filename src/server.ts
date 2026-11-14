@@ -23,6 +23,7 @@ import { Harness } from './harness.ts'
 import { agentSession, checkHandle, createAccount, createAgent, handleDomain } from './manager.ts'
 import type { PdsCall } from './atproto/xrpc.ts'
 import { createModels } from './models.ts'
+import { ChatGPTConnections, CODEX, withOwnerChatGPT } from './chatgpt.ts'
 import { isVia, NSID, type MachineNode } from './records.ts'
 import { getAgent, home, loadState, saveState, type State } from './state.ts'
 import { hashToken, RunnerHub } from './hub.ts'
@@ -110,6 +111,8 @@ export interface ServeOptions {
   state?: () => State
   /** Models for service-side runs. Defaults to pi's ModelRuntime (auth.json + env keys). */
   models?: () => Promise<Models>
+  /** Owner-scoped subscription storage/login; injectable for offline tests. */
+  chatgpt?: ChatGPTConnections
   /**
    * Rate limits (src/limits.ts); false turns them off. The client-address header defaults to
    * LANGUID_CLIENT_IP_HEADER, and LANGUID_RATE_LIMITS=off turns them off.
@@ -173,6 +176,13 @@ export function createService(opts: ServeOptions) {
   const readState = opts.state ?? loadState
   const log = opts.log ?? (() => {})
   const getModels = opts.models ?? createModels
+  const chatgpt = opts.chatgpt ?? new ChatGPTConnections()
+  const ownerModels = async (did: string) => {
+    const host = await getModels()
+    const owner = await chatgpt.runtime(did)
+    // Preserve pi credentials for the installation owner, never for invited owners.
+    return withOwnerChatGPT(host, owner, () => did === readState().owner?.did && !owner.hasConfiguredAuth(CODEX))
+  }
   const stores = new Map<string, Promise<Harness>>()
   /** The space each store was opened on. */
   const storeSpaces = new Map<string, string>()
@@ -277,7 +287,7 @@ export function createService(opts: ServeOptions) {
           throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
         }
         // Model calls are metered against the agent's owner (their budget, if they have one).
-        const models = meteredModels(await getModels(), entry.owner ?? installOwner(state), readState, saveState, log)
+        const models = meteredModels(await ownerModels(entry.owner ?? installOwner(state)), entry.owner ?? installOwner(state), readState, saveState, log, (m) => m.provider === CODEX)
         const st = new Harness(state, entry, await agentSession(state, entry), models)
         st.runners = hub
         await st.load()
@@ -350,7 +360,7 @@ export function createService(opts: ServeOptions) {
     }
     const auth = await h.models.getAuth(model.provider as any).catch(() => undefined)
     if (!auth) throw new XrpcHttpError(400, 'NoCredentials', `no credentials for ${model.provider} on the service host`)
-    const refusal = budgetRefusal(readState(), caller.did, model)
+    const refusal = budgetRefusal(readState(), caller.did, model, model.provider === CODEX)
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
     let th: string | undefined = latest ? h.latestThread()?.rkey : thread === undefined ? undefined : requireThread(h, thread)
     // Checked again: another request may have started a run while this one awaited.
@@ -477,8 +487,8 @@ export function createService(opts: ServeOptions) {
         })),
       }
     },
-    'ai.languid.model.list': async () => {
-      const models = await (await getModels()).getAvailable()
+    'ai.languid.model.list': async (_input, caller) => {
+      const models = await (await ownerModels(caller.did)).getAvailable()
       return {
         models: models.map((m) => ({
           provider: m.provider,
@@ -1127,7 +1137,7 @@ export function createService(opts: ServeOptions) {
         const { value, favorite } = await readJson(req, MAX_BODY.register)
         if (typeof value !== 'string' || !value.includes('/') || value.length > 512 || typeof favorite !== 'boolean') throw invalid('a model value and favorite boolean are required')
         if (favorite) {
-          const available = await (await getModels()).getAvailable()
+          const available = await (await ownerModels(caller.did)).getAvailable()
           if (!available.some((m) => `${m.provider}/${m.id}` === value)) throw invalid(`this service can't call ${value}`)
         }
         // Re-read after awaiting the catalog: another browser may have saved a different favorite.
@@ -1147,7 +1157,7 @@ export function createService(opts: ServeOptions) {
         own()
         const { provider, model } = await readJson(req, MAX_BODY.register)
         if (typeof provider !== 'string' || typeof model !== 'string') throw invalid('provider and model are required')
-        const available = await (await getModels()).getAvailable()
+        const available = await (await ownerModels(caller.did)).getAvailable()
         if (!available.some((m) => m.provider === provider && m.id === model)) throw invalid(`this service can't call ${provider}/${model}`)
         const h = await store(name, caller.did)
         await withLock(h.entry.name, () => h.setModel(provider, model))
@@ -1184,6 +1194,46 @@ export function createService(opts: ServeOptions) {
     }
   }
 
+  /** Website-only subscription management: a web session and same-origin forms. */
+  async function chatgptRequest(req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins ? webSession(req.headers.cookie) : undefined
+    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    if (retry) return tooMany(res, retry)
+    if (!who) {
+      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+      return res.end()
+    }
+    try {
+      if (req.method === 'POST') {
+        if (!logins!.sameOrigin(req.headers.origin)) throw new XrpcHttpError(403, 'Forbidden', 'This request must come from Languid.')
+        if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) throw invalid('send a form')
+        const action = new URLSearchParams(await readText(req, MAX_BODY.register)).get('action')
+        if (action === 'connect') {
+          const retry = limit('signIn', who.did)
+          if (retry) return tooMany(res, retry)
+          await chatgpt.start(who.did)
+        } else if (action === 'disconnect') await chatgpt.disconnect(who.did)
+        else throw invalid('unknown action')
+        res.writeHead(303, { location: '/settings/chatgpt', 'cache-control': 'no-store' })
+        return res.end()
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the connection form.</p>'))
+      const connection = await chatgpt.status(who.did)
+      const form = (action: string, label: string) => `<form method="post" action="/settings/chatgpt"><input type="hidden" name="action" value="${action}"><button>${label}</button></form>`
+      let body = '<p>Use your eligible ChatGPT/Codex plan for your agents. Your connection is private to your Languid account. Subscription usage limits still apply; these calls do not spend your Languid model budget.</p>'
+      if (connection.status === 'connected') body += '<p>ChatGPT is connected. Choose an <code>openai-codex</code> model in your agent’s model menu.</p>' + form('disconnect', 'Disconnect ChatGPT')
+      else if (connection.status === 'pending') body += (connection.code
+        ? `<p>Open <a href="${esc(connection.url!)}" target="_blank" rel="noopener noreferrer">OpenAI’s device approval page</a> and enter:</p><pre><code>${esc(connection.code)}</code></pre><p>Approve only the code you requested here. You may need to enable device-code authorization in your ChatGPT security settings.</p>`
+        : '<p>Requesting a code from OpenAI…</p>') + '<p>This code expires within 15 minutes. After approval, <a href="/settings/chatgpt">check connection</a>.</p>' + form('disconnect', 'Cancel')
+      else body += (connection.status === 'error' ? '<p role="alert">ChatGPT could not be connected. The code may have expired or device-code authorization may be disabled. Try again.</p>' : '') + form('connect', 'Connect ChatGPT')
+      body += '<p>Disconnecting removes the stored credentials from Languid; it does not revoke access at OpenAI or stop a model request already in progress.</p><p><a href="/">Back to your account</a></p>'
+      return writePage(req, res, simplePage(200, 'ChatGPT connection', body, connection.status === 'pending' ? { refresh: '3; url=/settings/chatgpt' } : {}))
+    } catch (e: any) {
+      // Deliberately do not expose OAuth provider responses or credentials.
+      return writePage(req, res, simplePage(e instanceof XrpcHttpError ? e.status : 500, 'Connection unavailable', '<p>Could not update your ChatGPT connection. Please try again.</p><p><a href="/settings/chatgpt">Back</a></p>'))
+    }
+  }
+
   /** The chat page's contents for one of the caller's agents. */
   async function chatView(name: string, caller: Caller, url: URL) {
     const h = await store(name, caller.did)
@@ -1201,7 +1251,7 @@ export function createService(opts: ServeOptions) {
       agent: name,
       handle: h.entry.agent.handle,
       model: `${h.config.provider}/${h.config.model}`,
-      models: (await (await getModels()).getAvailable()).map((m) => ({ provider: m.provider, id: m.id, name: m.name, cost: m.cost })),
+      models: (await (await ownerModels(caller.did)).getAvailable()).map((m) => ({ provider: m.provider, id: m.id, name: m.name, cost: m.cost })),
       favoriteModels: state.preferences?.[caller.did]?.favoriteModels ?? [],
       machines: [...h.machines.keys()].map((m) => ({ name: m, online: hub.online(m) })),
       threads,
@@ -1465,6 +1515,7 @@ export function createService(opts: ServeOptions) {
       })
       return res.end(req.method === 'HEAD' ? undefined : CHAT_JS)
     }
+    if (url.pathname === '/settings/chatgpt') return chatgptRequest(req, res, ip)
     if (url.pathname.startsWith('/agents/')) return chatRequest(url, req, res, send, ip)
     // A browser asking for a page that doesn't exist gets the 404 page; API clients keep JSON errors.
     if ((req.method === 'GET' || req.method === 'HEAD') && !url.pathname.startsWith('/xrpc/') && (req.headers.accept ?? '').includes('text/html')) {
@@ -1531,6 +1582,7 @@ export function createService(opts: ServeOptions) {
       if (wakeupTimer) clearInterval(wakeupTimer)
       wakeupAbort.abort()
       await ticking
+      await chatgpt.close()
       hub.close()
       limiter?.close()
       server.closeAllConnections()
