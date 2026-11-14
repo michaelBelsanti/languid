@@ -453,6 +453,17 @@ async function main() {
         return
       }
       if (rest[0] === 'list') {
+        // A signed-in machine keeps no agents of its own: ask the service for the owner's.
+        if (!state.owner && (await serviceUp(state))) {
+          const names = await ownerAgents(state)
+          if (!names.length) return console.log(c.dim('no agents yet; create one with: languid agent create <name>'))
+          const infos = await Promise.all(names.map((n) => LanguidClient.fromState(state, n).describe().catch(() => undefined)))
+          names.forEach((n, i) => {
+            const a = infos[i]
+            console.log(a ? `${n}\t${a.handle}\t${a.model.provider}/${a.model.id}\t${a.did}` : n)
+          })
+          return
+        }
         const agents = Object.values(state.agents)
         if (!agents.length) console.log(c.dim('no agents yet; create one with: languid agent create <name>'))
         for (const a of agents) console.log(`${a.name}\t${a.agent.did}\t${a.space}`)

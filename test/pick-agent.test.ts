@@ -1,5 +1,6 @@
-// `languid chat` with no agent named or remembered: from a signed-in client's home, it lists the
-// owner's agents or says how to make one. (At a terminal it asks instead; that part isn't covered here.)
+// From a signed-in client's home: `languid chat` with no agent named or remembered lists the owner's
+// agents or says how to make one (at a terminal it asks instead; that isn't covered here), and
+// `languid agent list` shows the owner's agents from the service.
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -53,9 +54,14 @@ test('languid chat without an agent lists yours or says how to make one', { skip
   const none = await run(clientHome, ['chat'])
   assert.notEqual(none.code, 0)
   assert.match(none.out, /you have no agents yet; make one with: languid agent create <name>/)
+  assert.match((await run(clientHome, ['agent', 'list'])).out, /no agents yet/)
 
   for (const n of ['a', 'b']) await createAgent(loadState(), `pk${n}${sfx}`)
   const two = await run(clientHome, ['chat'])
   assert.notEqual(two.code, 0)
   assert.match(two.out, new RegExp(`which agent\\? yours: pka${sfx}, pkb${sfx}; open one with: languid chat <agent>`))
+  // agent list on the signed-in machine shows the owner's agents from the service, with handle and model.
+  const list = await run(clientHome, ['agent', 'list'])
+  assert.equal(list.code, 0, list.out)
+  for (const n of ['a', 'b']) assert.match(list.out, new RegExp(`^pk${n}${sfx}\\tpk${n}${sfx}\\.\\S+\\t\\S+/\\S+\\tdid:plc:`, 'm'))
 })
