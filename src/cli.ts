@@ -12,6 +12,7 @@ import { SpaceRepo } from './atproto/space.ts'
 import { Session, XrpcError, xrpc } from './atproto/xrpc.ts'
 import { Harness } from './harness.ts'
 import { createModels } from './models.ts'
+import { RUNNER_LABEL, runnerPlist } from './launch-agent.ts'
 import { agentSession, checkAgentName, createAgent, deleteAccount, ensureOwner, findOrphans, handleDomain, rehandle } from './manager.ts'
 import { migrateAuthority } from './migrate.ts'
 import { NSID, spaceAgentLexicon } from './records.ts'
@@ -24,7 +25,7 @@ import { callIntention, callSummary } from './web.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 const RUNNER_UNIT = 'languid-runner.service'
-/** Exit status of a runner whose token was revoked; systemd doesn't restart it. */
+/** Exit status of a runner whose token was revoked; service managers don't restart it. */
 const EXIT_REVOKED = 3
 
 const c = {
@@ -60,7 +61,7 @@ const COMMANDS: Record<string, string[]> = {
     '    --url (or LANGUID_URL): the address machines and clients use; --tailnet: listen on this node\'s tailnet address',
   ],
   machine: [
-    'languid machine setup [--name n] [--agent a,b]    make this machine run tools: register it and start its runner at login (systemd)',
+    'languid machine setup [--name n] [--agent a,b]    make this machine run tools: register it and start its runner at login (macOS/Linux)',
     'languid machine invite [--agent a,b] [--ttl 15]   one-time join command for a machine without the owner token',
     'languid machine join <service-url> <code> [--name n]   (new machine) register and start its runner',
     'languid machine run                               (joined machine) start its runner again',
@@ -773,6 +774,33 @@ async function setupMachine(state: ReturnType<typeof loadState>, values: any) {
     saveState(current)
     console.log(`registered "${res.name}" for ${res.agents.join(', ') || 'no agents'}`)
   }
+  if (process.platform === 'darwin') {
+    const domain = `gui/${process.getuid!()}`
+    const service = `${domain}/${RUNNER_LABEL}`
+    const plist = path.join(os.homedir(), 'Library/LaunchAgents', `${RUNNER_LABEL}.plist`)
+    const log = path.join(os.homedir(), 'Library/Logs/languid/runner.log')
+    const launchctl = (...args: string[]) => {
+      const r = spawnSync('launchctl', args, { encoding: 'utf8' })
+      if (r.status !== 0) throw new Error(`launchctl ${args.join(' ')} failed: ${r.error?.message || (r.stderr || r.stdout).trim()}`)
+    }
+    if (spawnSync('launchctl', ['print', domain], { stdio: 'ignore' }).status !== 0) {
+      throw new Error('no macOS login session; run setup from a logged-in desktop session, or run: languid machine run')
+    }
+    fs.mkdirSync(path.dirname(plist), { recursive: true })
+    fs.mkdirSync(path.dirname(log), { recursive: true })
+    fs.writeFileSync(plist, runnerPlist({
+      execPath: process.execPath, cli: path.join(ROOT, 'src/cli.ts'), home: home(),
+      cwd: os.homedir(), path: process.env.PATH ?? '/usr/bin:/bin:/usr/sbin:/sbin', log, revoked: EXIT_REVOKED,
+    }), { mode: 0o600 })
+    // bootout waits for the old runner to stop before replacing it on repeat setup.
+    if (spawnSync('launchctl', ['print', service], { stdio: 'ignore' }).status === 0) launchctl('bootout', service)
+    launchctl('enable', service)
+    launchctl('bootstrap', domain, plist)
+    const online = await waitForRunner(client, machine!.name)
+    console.log(online ? `runner "${machine!.name}" is connected; it starts at login (${RUNNER_LABEL})` : c.yellow(`runner started but not connected yet; check: ${log}`))
+    console.log(c.dim(`logs: tail -f ${JSON.stringify(log)}    stop: launchctl bootout ${service}`))
+    return
+  }
   if (process.platform !== 'linux' || spawnSync('systemctl', ['--user', 'show-environment'], { stdio: 'ignore' }).status !== 0) {
     console.log(c.dim('no systemd user session here; keep the runner going yourself with: languid machine run'))
     return
@@ -802,13 +830,17 @@ WantedBy=default.target
   systemctl('enable', RUNNER_UNIT)
   systemctl('restart', RUNNER_UNIT)
   // The unit is up once the service sees the runner's first poll.
-  let online = false
-  for (let i = 0; i < 20 && !online; i++) {
-    await new Promise((r) => setTimeout(r, 500))
-    online = (await client.listMachines()).some((m) => m.name === machine!.name && m.online)
-  }
+  const online = await waitForRunner(client, machine!.name)
   console.log(online ? `runner "${machine!.name}" is connected; it starts at login (${RUNNER_UNIT})` : c.yellow(`runner started but not connected yet; check: journalctl --user -u ${RUNNER_UNIT}`))
   console.log(c.dim(`logs: journalctl --user -u ${RUNNER_UNIT} -f    stop: systemctl --user disable --now ${RUNNER_UNIT}`))
+}
+
+async function waitForRunner(client: LanguidClient, name: string) {
+  for (let i = 0; i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 500))
+    if ((await client.listMachines()).some((m) => m.name === name && m.online)) return true
+  }
+  return false
 }
 
 async function runMachine(state: ReturnType<typeof loadState>) {

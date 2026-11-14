@@ -169,7 +169,7 @@ bun run pi scout --computer fly
 bun run languid run scout --computer fly "check disk space"
 ```
 
-`machine setup` writes a systemd user unit (`languid-runner.service`) that runs `languid machine run` and restarts it, except when its token was revoked. Without systemd it only registers; keep `languid machine run` going yourself.
+`machine setup` starts the runner now and at login: a LaunchAgent (`ai.languid.runner`) on macOS, or a systemd user unit (`languid-runner.service`) on Linux. Both restart it after failures, except when its token was revoked. On macOS, run setup from a logged-in desktop session; logs are in `~/Library/Logs/languid/runner.log`. Stop it with `launchctl bootout gui/$(id -u)/ai.languid.runner`; run setup again to restart it. On systems without either service manager, keep `languid machine run` going yourself.
 
 For other machines to reach a service, either run `languid serve --tailnet`, which listens only on this node's [Tailscale](https://tailscale.com) address so runners on your tailnet dial out to it, or give it a public HTTPS address (`--host 0.0.0.0 --url https://…` behind TLS). With a public address, owners sign in and the installation token works only from the host and its tailnet (see [Signing in](#signing-in)).
 

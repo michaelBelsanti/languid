@@ -1,0 +1,29 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { test } from 'node:test'
+import { runnerCommand, runnerPlist } from '../src/launch-agent.ts'
+
+test('launch agent escapes XML and preserves the tool PATH and home', () => {
+  const plist = runnerPlist({ execPath: '/node', cli: '/a & b/cli.ts', home: '/home/<runner>', cwd: '/home/runner', path: '/custom/bin:/usr/bin', log: '/logs/runner.log', revoked: 3 })
+  assert.match(plist, /<key>Label<\/key><string>ai.languid.runner<\/string>/)
+  assert.match(plist, /a &amp; b/)
+  assert.match(plist, /<string>\/home\/&lt;runner&gt;<\/string>/)
+  assert.match(plist, /<string>\/custom\/bin:\/usr\/bin<\/string>/)
+  assert.match(plist, /<key>RunAtLoad<\/key><true\/>/)
+  assert.match(plist, /<key>SuccessfulExit<\/key><false\/>/)
+})
+
+test('runner wrapper preserves failures but stops on revocation', () => {
+  for (const status of [0, 1, 3, 7]) {
+    // Use node as the runner; its -e argument ignores the trailing machine/run arguments.
+    const command = runnerCommand(process.execPath, '-e', 3).replace("'machine' 'run'", `'process.exit(${status})'`)
+    assert.equal(spawnSync('/bin/sh', ['-c', command]).status, status === 3 ? 0 : status)
+  }
+})
+
+test('runner command quotes executable and CLI paths for the shell', () => {
+  const command = runnerCommand("/a'b/node", '/cli with spaces & stuff.ts', 3)
+  const result = spawnSync('/bin/sh', ['-c', `set -- ${command.split(';')[0]}; printf '%s\\n' "$@"`], { encoding: 'utf8' })
+  assert.equal(result.status, 0)
+  assert.deepEqual(result.stdout.trim().split('\n'), ["/a'b/node", '/cli with spaces & stuff.ts', 'machine', 'run'])
+})
