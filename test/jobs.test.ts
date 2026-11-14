@@ -137,7 +137,10 @@ test('background jobs', async (t) => {
     const { pgid } = jobs.get(id)!
     process.kill(-pgid, 'SIGKILL')
     await until(() => !alive(pgid))
-    assert.equal(jobs.check(id)?.status, 'lost')
+    // On macOS the killed group answers EPERM (not ESRCH) until node reaps it, and the manager
+    // counts EPERM as alive, so it may take another check or two to see the job gone.
+    await until(() => jobs.check(id)?.status !== 'running')
+    assert.equal(jobs.get(id)?.status, 'lost')
     jobs.update(id, { reported: true })
   })
 })
