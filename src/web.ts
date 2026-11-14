@@ -219,6 +219,9 @@ const STYLE = [
   'form.composer .menu-head{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;padding:.45rem .65rem .25rem;font-size:.78rem;color:var(--muted)}',
   'form.composer .menu-head b{font-weight:600;color:var(--fg)}',
   'form.composer .menu-label{padding:.55rem .65rem .2rem;font-size:.74rem;color:var(--muted)}',
+  'form.composer .menu-search{display:block;box-sizing:border-box;width:calc(100% - 1.3rem);margin:.4rem .65rem;padding:.55rem .65rem;font:inherit}',
+  'form.composer .menu-empty{padding:.6rem .65rem;color:var(--muted);font-size:.9rem}',
+  'form.composer .menu [hidden]{display:none}',
   'form.composer .opt{display:flex;align-items:center;gap:.65rem;width:100%;margin:0;padding:.6rem .65rem;border:0;border-radius:12px;background:transparent;color:var(--fg);font:inherit;font-size:.92rem;text-align:left;cursor:pointer}',
   'form.composer .opt:hover,form.composer .opt:focus-visible{background:var(--tint);color:var(--fg);border:0;outline:0}',
   'form.composer .opt-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
@@ -667,6 +670,8 @@ export function chatPage(v: ChatView): Page {
   const modelMenu =
     `<div class="menu" id="model-menu" role="listbox" aria-label="Model" hidden>` +
     `<div class="menu-head"><b>Model</b><span>$ per million tokens, in / out</span></div>` +
+    `<input type="search" class="menu-search" aria-label="Search models" placeholder="Search models…" autocomplete="off">` +
+    `<div class="menu-empty" role="status" hidden>No models found.</div>` +
     providers
       .map(
         (p) =>
@@ -914,7 +919,20 @@ export const CHAT_JS = String.raw`(() => {
   const menus = []
   function menu(pill, list, choose) {
     if (!pill || !list) return
-    const options = () => [...list.querySelectorAll('[role=option]')]
+    const search = list.querySelector('input[type=search]')
+    const options = () => [...list.querySelectorAll('[role=option]')].filter((o) => !o.hidden)
+    const filter = () => {
+      const terms = search.value.toLowerCase().trim().split(/\s+/)
+      for (const o of list.querySelectorAll('[role=option]')) {
+        const text = (o.dataset.label + ' ' + o.dataset.value).toLowerCase()
+        o.hidden = !terms.every((term) => text.includes(term))
+      }
+      for (const group of list.querySelectorAll('[role=group]')) {
+        group.hidden = ![...group.querySelectorAll('[role=option]')].some((o) => !o.hidden)
+      }
+      list.querySelector('.menu-empty').hidden = options().length > 0
+    }
+    search?.addEventListener('input', filter)
     const close = (refocus) => {
       if (list.hidden) return
       list.hidden = true
@@ -925,7 +943,11 @@ export const CHAT_JS = String.raw`(() => {
       for (const m of menus) m.close(false)
       list.hidden = false
       pill.setAttribute('aria-expanded', 'true')
-      ;(options().find((o) => o.getAttribute('aria-selected') === 'true') || options()[0])?.focus()
+      if (search) {
+        search.value = ''
+        filter()
+        search.focus()
+      } else (options().find((o) => o.getAttribute('aria-selected') === 'true') || options()[0])?.focus()
     }
     pill.addEventListener('click', () => (list.hidden ? open() : close(true)))
     list.addEventListener('click', (ev) => {
@@ -937,10 +959,16 @@ export const CHAT_JS = String.raw`(() => {
     list.addEventListener('keydown', (ev) => {
       const all = options()
       const i = all.indexOf(document.activeElement)
-      const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[ev.key]
-      if (to !== undefined) {
+      const inSearch = document.activeElement === search
+      const to = inSearch
+        ? { ArrowDown: 0, ArrowUp: all.length - 1 }[ev.key]
+        : { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[ev.key]
+      if (ev.key === 'Enter' && inSearch) {
         ev.preventDefault()
-        all[(to + all.length) % all.length].focus()
+        all[0]?.click()
+      } else if (to !== undefined) {
+        ev.preventDefault()
+        all[(to + all.length) % all.length]?.focus()
       } else if (ev.key === 'Escape') {
         ev.preventDefault()
         close(true)
