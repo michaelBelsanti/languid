@@ -304,5 +304,21 @@ const blockMethods: Method[] = [
   }),
 ]
 
-export const METHODS: Method[] = [describeRepo, listRecords, getRecord, searchRecords, ...blockMethods]
+const renameThread: Method = {
+  nsid: 'ai.languid.thread.rename',
+  kind: 'procedure',
+  description: 'Rename a conversation thread in your own space, preserving its messages. Find its key by listing conversation threads.',
+  input: obj({ thread: str('Thread record key in your own space'), title: str('New title: non-empty, at most 200 characters') }, ['thread', 'title']),
+  output: obj({ thread: str('Thread record key'), title: str('Saved title') }, ['thread', 'title']),
+  target: () => ({ repo: 'self', collection: NSID.thread, write: true }),
+  shape: { collection: true, repos: ['self'] },
+  async run(args, ctx) {
+    const thread = need(args, 'thread')
+    const title = need(args, 'title')
+    const rec = await ctx.store.exclusive(() => ctx.store.renameThread(thread, title))
+    return { thread: rec.rkey, title: rec.value.title }
+  },
+}
+
+export const METHODS: Method[] = [describeRepo, listRecords, getRecord, searchRecords, ...blockMethods, renameThread]
 export const methodByNsid = new Map(METHODS.map((m) => [m.nsid, m]))

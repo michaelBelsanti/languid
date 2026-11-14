@@ -110,6 +110,22 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   assert.equal(missing.isError, true)
   assert.match(missing.text, /RecordNotFound/)
 
+  // Agents can name only threads in their own space, with the same validation as owner routes.
+  const before = fresh.threads.find((t) => t.rkey === thread.rkey)!
+  const messageCount = fresh.messages.length
+  const renamed = await run(`return await tools.ai_languid_thread_rename({ thread: '${thread.rkey}', title: '  Model   config verified  ' })`)
+  assert.equal(renamed.isError, false, renamed.text)
+  assert.deepEqual(renamed.value, { thread: thread.rkey, title: 'Model config verified' })
+  const saved = await run(`return await tools.com_atproto_repo_getRecord({ collection: '${NSID.thread}', rkey: '${thread.rkey}' })`)
+  assert.equal(saved.value.value.named, true)
+  assert.equal(saved.value.value.createdAt, before.value.createdAt)
+  assert.equal(fresh.messages.length, messageCount)
+  for (const title of ['', '   ', 'x'.repeat(201)]) {
+    const bad = await run(`return await tools.ai_languid_thread_rename({ thread: '${thread.rkey}', title: ${JSON.stringify(title)} })`)
+    assert.equal(bad.isError, true)
+  }
+  assert.equal((await run(`return await tools.ai_languid_thread_rename({ thread: 'unknown-thread', title: 'No' })`)).isError, true)
+
   // Discovery from inside a script.
   const found = await run(`return { all: ALL_TOOLS.map((t) => t.name), search: await searchTools('block append'), decl: await describeTool('com.atproto.repo.getRecord') }`)
   assert.ok(found.value.all.includes('ai_languid_memory_rewriteBlock'))
@@ -132,6 +148,7 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   assert.equal(denied.isError, true)
   assert.match(denied.text, /denied: .*no policy rule allows it/)
   assert.deepEqual(denied.calls.map((c) => c.status), ['denied'])
+  assert.equal((await run(`return await tools.ai_languid_thread_rename({ thread: '${thread.rkey}', title: 'Denied' })`)).isError, true)
   const noWrite = await run(`return await tools.ai_languid_memory_appendBlock({ label: 'notes', text: 'x' })`)
   assert.equal(noWrite.isError, true)
   assert.match(noWrite.text, /does not exist/)

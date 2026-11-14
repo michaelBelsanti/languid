@@ -322,6 +322,9 @@ export class AgentStore {
 
   /** Retitle a thread, keeping its rkey, createdAt and every message in it. */
   async renameThread(rkey: string, title: string) {
+    title = typeof title === 'string' ? title.replace(/\s+/g, ' ').trim() : ''
+    if (!title) throw new Error('a title is required')
+    if (title.length > 200) throw new Error('at most 200 characters')
     const thread = this.threads.find((t) => t.rkey === rkey)
     if (!thread) throw new Error(`unknown thread ${rkey}`)
     const value = { ...thread.value, title, named: true }

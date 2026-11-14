@@ -15,7 +15,7 @@ test('glob matches whole NSIDs, * spanning dots', () => {
   assert.ok(!glob('a.b', 'aXb'), 'dots are literal')
 })
 
-test('default policy: read any repo, edit own blocks, nothing else', () => {
+test('default policy: read repos, edit own blocks and rename own threads', () => {
   assert.equal(decide(DEFAULT_POLICY, read('com.atproto.repo.getRecord', 'ai.languid.memory.block')).effect, 'allow')
   assert.equal(decide(DEFAULT_POLICY, read('com.atproto.repo.listRecords', 'app.bsky.feed.post', 'network')).effect, 'allow')
   assert.equal(decide(DEFAULT_POLICY, { method: 'ai.languid.memory.appendBlock', repo: 'self', collection: 'ai.languid.memory.block', write: true }).effect, 'allow')
@@ -23,6 +23,10 @@ test('default policy: read any repo, edit own blocks, nothing else', () => {
   assert.equal(decide(DEFAULT_POLICY, post).effect, 'deny')
   assert.ok(visible(DEFAULT_POLICY, 'com.atproto.repo.getRecord'))
   assert.ok(!visible(DEFAULT_POLICY, 'com.atproto.repo.createRecord'))
+  const rename = { method: 'ai.languid.thread.rename', repo: 'self' as const, collection: 'ai.languid.conversation.thread', write: true }
+  assert.equal(decide(DEFAULT_POLICY, rename).effect, 'allow')
+  assert.equal(decide(DEFAULT_POLICY, { ...rename, repo: 'network' }).effect, 'deny')
+  assert.equal(decide(DEFAULT_POLICY, { ...rename, collection: 'ai.languid.agent.config' }).effect, 'deny')
 })
 
 test('the hard floor holds against a policy that allows everything', () => {

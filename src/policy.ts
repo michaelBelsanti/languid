@@ -33,13 +33,14 @@ export interface Decision {
   reason: string
 }
 
-/** Every agent's policy unless its config record sets one: read any repo, edit its own blocks. */
+/** Default policy: read repos, edit own blocks, and rename own conversation threads. */
 export const DEFAULT_POLICY: Policy = {
   rules: [
     { method: 'com.atproto.repo.describeRepo', effect: 'allow' },
     { method: 'com.atproto.repo.getRecord', effect: 'allow' },
     { method: 'com.atproto.repo.listRecords', effect: 'allow' },
     { method: 'ai.languid.memory.*', effect: 'allow' },
+    { method: 'ai.languid.thread.rename', repo: 'self', collection: 'ai.languid.conversation.thread', effect: 'allow' },
   ],
 }
 
