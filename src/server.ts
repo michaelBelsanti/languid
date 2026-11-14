@@ -29,7 +29,7 @@ import { getAgent, home, loadState, saveState, type State } from './state.ts'
 import { addRule, isAllowed, listRules, removeRules } from './approvals.ts'
 import { hashToken, RunnerHub } from './hub.ts'
 import { atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
-import { accountPage, CHAT_JS, chatPage, docsPage, esc, FAVICON, INTER, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
+import { accountPage, callChange, CHAT_JS, chatPage, docsPage, esc, FAVICON, INTER, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, findOwnerInvite, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { needsApproval, type Sender, type SessionOptions } from './store.ts'
@@ -1223,7 +1223,15 @@ export function createService(opts: ServeOptions) {
         own()
         const r = ownRun(rest[1], caller)
         if (r.agent !== name) throw new XrpcHttpError(404, 'RunNotFound', `no run ${rest[1]}`)
-        if (req.method === 'GET' && rest.length === 2) return send(200, runStatus(r, url.searchParams.get('since')))
+        if (req.method === 'GET' && rest.length === 2) {
+          // The page draws calls that change a file as a diff, worked out here.
+          const st = runStatus(r, url.searchParams.get('since'))
+          const events = st.events.map((e) => {
+            const change = e.type === 'tool_call' || e.type === 'approval' ? callChange(e.tool, e.arguments) : undefined
+            return change ? { ...e, change } : e
+          })
+          return send(200, { ...st, events })
+        }
         if (req.method === 'POST' && rest.length === 3 && rest[2] === 'approve') {
           const { id, approved, always } = await readJson(req, MAX_BODY.register)
           const waiting = runControls.get(r.id)?.approvals

@@ -7,6 +7,7 @@
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import { diffLines, diffWordsWithSpace } from 'diff'
 
 export interface Page {
   status: number
@@ -115,10 +116,10 @@ const STYLE = [
   '#chat>#log{flex:1}',
   'body.wide{--bg:#faf9f6;--fg:#242420;--muted:#706f67;--faint:#85847b;--hair:rgb(0 0 0/.10);--hi:rgb(255 255 255/.7);' +
     '--glass:#fff;--tint:rgb(0 0 0/.035);--code:rgb(0 0 0/.045);--green:#16803c;--green-rgb:22 128 60;' +
-    '--amber:#98600b;--amber-rgb:152 96 11;--red:#dc2626;--on-green:#fff;--shadow:0 8px 28px rgb(40 30 10/.04);background:var(--bg)}',
+    '--amber:#98600b;--amber-rgb:152 96 11;--red:#dc2626;--red-rgb:220 38 38;--on-green:#fff;--shadow:0 8px 28px rgb(40 30 10/.04);background:var(--bg)}',
   '@media (prefers-color-scheme:dark){body.wide{--bg:#242424;--fg:#f2f2f2;--muted:#aaa8a1;--faint:#929089;--hair:rgb(255 255 255/.10);' +
     '--hi:rgb(255 255 255/.03);--glass:#2a2a29;--tint:rgb(255 255 255/.045);--code:rgb(0 0 0/.18);' +
-    '--green:#4ade80;--green-rgb:74 222 128;--amber:#f2b552;--amber-rgb:242 181 82;--red:#f87171;--on-green:#052e16;--shadow:0 8px 28px rgb(0 0 0/.08)}}',
+    '--green:#4ade80;--green-rgb:74 222 128;--amber:#f2b552;--amber-rgb:242 181 82;--red:#f87171;--red-rgb:248 113 113;--on-green:#052e16;--shadow:0 8px 28px rgb(0 0 0/.08)}}',
   '.agent-heading{margin:2.75rem 0 1.75rem}.agent-heading h1{font-size:2rem;font-weight:500;letter-spacing:-.045em;margin:0 0 .25rem}',
   '.agent-heading .handle{font-size:.82rem;color:var(--muted);text-decoration:none}',
   '.chat-meta{color:var(--muted);font-size:.78rem;margin:.6rem 0 0}.chat-meta summary{cursor:pointer;width:fit-content}.chat-meta p{margin:.5rem 0}',
@@ -230,6 +231,22 @@ const STYLE = [
   '.approval .sub{margin:.1rem 0 0;font-size:.82rem;color:var(--muted)}',
   '.approval pre{margin:.75rem 0 0;padding:.6rem .8rem;border-radius:12px;background:var(--code);font-size:.8rem;white-space:pre-wrap;overflow-wrap:anywhere}',
   '.approval .buttons{display:flex;gap:.5rem;margin-top:.85rem}',
+  // A diff of what a call changes in a file: the file and counts, then lines on green or red.
+  `.diff{font-family:${MONO};font-size:.78rem;line-height:1.5;color:var(--fg);max-height:24rem;overflow:auto}`,
+  '.approval .diff{margin-top:.75rem;border-radius:12px;background:var(--code);border:1px solid var(--hair)}',
+  'details.tool .diff{border-bottom:1px solid var(--hair)}details.tool .diff:has(+pre.out:empty){border-bottom:0}',
+  '.diff-head{position:sticky;top:0;z-index:1;display:flex;gap:.75rem;justify-content:space-between;padding:.45rem .7rem;border-bottom:1px solid var(--hair);' +
+    'background:color-mix(in srgb,var(--bg) 94%,var(--fg))}',
+  '.diff-path{min-width:0;overflow-wrap:anywhere;font-weight:600}.diff-path .dir{font-weight:400;color:var(--muted)}',
+  '.diff-n{flex-shrink:0;font-size:.95em}.diff-n .a{color:var(--green)}.diff-n .r{color:var(--red)}',
+  '.diff-hunk{padding:.3rem 0}.diff-hunk+.diff-hunk{border-top:1px dashed var(--hair)}',
+  '.dl{display:grid;grid-template-columns:1.6em minmax(0,1fr)}',
+  '.dg{text-align:center;color:var(--faint);user-select:none;-webkit-user-select:none}',
+  '.dt{min-height:1.5em;padding-right:.7rem;white-space:pre-wrap;overflow-wrap:anywhere}',
+  '.dl.add{background:rgb(var(--green-rgb)/.12)}.dl.add .dg{color:var(--green)}',
+  '.dl.del{background:rgb(var(--red-rgb)/.11)}.dl.del .dg{color:var(--red)}',
+  '.dl mark{color:inherit;border-radius:3px;padding:.05em 0}.dl.add mark{background:rgb(var(--green-rgb)/.32)}.dl.del mark{background:rgb(var(--red-rgb)/.3)}',
+  `.dl.fold .dt{font-family:${SANS};font-size:.9em;color:var(--faint);padding:.1rem 0}`,
   '.approval .buttons button{height:2.25rem;margin:0;padding:0 1rem;border-radius:12px;border:1px solid var(--hair);background:var(--tint);color:var(--fg);font-size:.9rem;transition:background .3s ease}',
   '.approval .buttons button:hover{background:var(--hair);color:var(--fg);border-color:var(--hair)}',
   '.approval .buttons .yes,.approval .buttons .yes:hover{background:var(--fg);color:var(--bg);border-color:transparent}',
@@ -655,6 +672,149 @@ export function callDetail(tool: string, args: string): string {
 
 const clip = (s: string) => (s.length > OUTPUT_SHOWN ? `${s.slice(0, OUTPUT_SHOWN)}\n… (${s.length - OUTPUT_SHOWN} more characters)` : s)
 
+// ---- diffs -----------------------------------------------------------------
+
+/**
+ * One line of a diff: unchanged (' '), added ('+') or removed ('-'), as spans of text with the
+ * changed words marked; or a fold ('…') standing for that many unchanged lines.
+ */
+export type DiffLine = [' ' | '+' | '-', [text: string, changed: boolean][]] | ['…', number]
+
+/** What a call would do to a file, as a diff: one hunk per replacement. */
+export interface FileChange {
+  path: string
+  hunks: DiffLine[][]
+  added: number
+  removed: number
+}
+
+/** Unchanged lines kept next to a change; longer runs fold. */
+const DIFF_CONTEXT = 3
+/** Lines longer than this aren't compared word by word. */
+const WORD_DIFF_MAX = 2000
+
+/** A removed line and the added line in its place, with the changed words marked, if enough stayed the same to be worth it. */
+function wordPair(del: string, add: string): [DiffLine, DiffLine] {
+  const plain: [DiffLine, DiffLine] = [['-', [[del, false]]], ['+', [[add, false]]]]
+  if (del.length > WORD_DIFF_MAX || add.length > WORD_DIFF_MAX) return plain
+  const parts = diffWordsWithSpace(del, add)
+  const same = parts.reduce((n, p) => (p.added || p.removed ? n : n + p.value.length), 0)
+  if (same < 0.4 * Math.max(del.length, add.length)) return plain
+  return [
+    ['-', parts.filter((p) => !p.added).map((p) => [p.value, !!p.removed])],
+    ['+', parts.filter((p) => !p.removed).map((p) => [p.value, !!p.added])],
+  ]
+}
+
+/** Long runs of unchanged lines fold, keeping DIFF_CONTEXT lines next to each change. */
+function fold(lines: DiffLine[]): DiffLine[] {
+  const out: DiffLine[] = []
+  for (let i = 0; i < lines.length; ) {
+    if (lines[i][0] !== ' ') {
+      out.push(lines[i++])
+      continue
+    }
+    let j = i
+    while (j < lines.length && lines[j][0] === ' ') j++
+    const head = i > 0 ? DIFF_CONTEXT : 0
+    const tail = j < lines.length ? DIFF_CONTEXT : 0
+    const hidden = j - i - head - tail
+    if (hidden >= 2) out.push(...lines.slice(i, i + head), ['…', hidden], ...lines.slice(j - tail, j))
+    else out.push(...lines.slice(i, j))
+    i = j
+  }
+  return out
+}
+
+/** The lines of a text, without a split-off empty last line. */
+const linesOf = (s: string) => s.replace(/\n$/, '').split('\n')
+
+/** A line diff of two texts, removed lines before added ones, changed words marked where lines pair up. */
+export function diffText(before: string, after: string): DiffLine[] {
+  // Both end in a newline, so a last line without one still compares equal to itself.
+  const parts = diffLines(`${before}\n`, `${after}\n`, { timeout: 200 }) ?? [
+    { value: `${before}\n`, removed: true, added: false, count: 0 },
+    { value: `${after}\n`, added: true, removed: false, count: 0 },
+  ]
+  const out: DiffLine[] = []
+  let dels: string[] = []
+  let adds: string[] = []
+  const flush = () => {
+    const pairs = dels.map((d, i) => (i < adds.length ? wordPair(d, adds[i]) : undefined))
+    for (let i = 0; i < dels.length; i++) out.push(pairs[i]?.[0] ?? ['-', [[dels[i], false]]])
+    for (let i = 0; i < adds.length; i++) out.push(pairs[i]?.[1] ?? ['+', [[adds[i], false]]])
+    dels = []
+    adds = []
+  }
+  for (const p of parts) {
+    const lines = linesOf(p.value)
+    if (p.removed) dels.push(...lines)
+    else if (p.added) adds.push(...lines)
+    else {
+      flush()
+      for (const l of lines) out.push([' ', [[l, false]]])
+    }
+  }
+  flush()
+  return fold(out)
+}
+
+/** An edit call's replacements, read as leniently as pi's edit tool reads them (a JSON string, a lone object, or legacy oldText/newText). */
+function replacements(a: Record<string, unknown>): { oldText: string; newText: string }[] {
+  let e: unknown = a.edits
+  if (typeof e === 'string') {
+    try {
+      e = JSON.parse(e)
+    } catch {
+      e = undefined
+    }
+  }
+  const list = (Array.isArray(e) ? e : e && typeof e === 'object' ? [e] : []).filter(
+    (x): x is { oldText: string; newText: string } => !!x && typeof x.oldText === 'string' && typeof x.newText === 'string',
+  )
+  if (typeof a.oldText === 'string' && typeof a.newText === 'string') list.push({ oldText: a.oldText, newText: a.newText })
+  return list
+}
+
+/**
+ * What a file-changing call would do, as a diff: edit (and block_replace) as each replacement's
+ * before and after, write as its whole content added. Undefined for other calls, and for
+ * arguments that don't parse.
+ */
+export function callChange(tool: string, args: string): FileChange | undefined {
+  const a = parseArgs(args)
+  if (!a) return undefined
+  let path: unknown
+  let hunks: DiffLine[][]
+  if (tool === 'write' && typeof a.content === 'string') {
+    path = a.path
+    hunks = [linesOf(a.content).map((l): DiffLine => ['+', [[l, false]]])]
+  } else if (tool === 'edit' || tool === 'block_replace') {
+    path = tool === 'edit' ? a.path : typeof a.label === 'string' ? `block ${a.label}` : undefined
+    hunks = replacements(a).map((r) => diffText(r.oldText, r.newText))
+  } else return undefined
+  if (typeof path !== 'string' || !hunks.length) return undefined
+  const count = (k: string) => hunks.reduce((n, h) => n + h.filter((l) => l[0] === k).length, 0)
+  return { path, hunks, added: count('+'), removed: count('-') }
+}
+
+const DIFF_KIND = { ' ': 'ctx', '+': 'add', '-': 'del' } as const
+
+/** A change as markup: the file and its counts, then each hunk's lines. chat.js builds the same in changeNode. */
+export function changeHtml(c: FileChange): string {
+  const cut = c.path.lastIndexOf('/') + 1
+  const line = (l: DiffLine) =>
+    l[0] === '…'
+      ? `<div class="dl fold"><span class="dg"></span><span class="dt">${l[1]} unchanged lines</span></div>`
+      : `<div class="dl ${DIFF_KIND[l[0]]}"><span class="dg">${l[0]}</span><span class="dt">${l[1].map(([t, ch]) => (ch ? `<mark>${esc(t)}</mark>` : esc(t))).join('')}</span></div>`
+  return (
+    `<div class="diff"><div class="diff-head"><span class="diff-path"><span class="dir">${esc(c.path.slice(0, cut))}</span>${esc(c.path.slice(cut))}</span>` +
+    `<span class="diff-n"><span class="a">+${c.added}</span> <span class="r">−${c.removed}</span></span></div>` +
+    c.hunks.map((h) => `<div class="diff-hunk">${h.map(line).join('')}</div>`).join('') +
+    `</div>`
+  )
+}
+
 /**
  * A call's one-line label: its intention, then the tool and machine; a call without an intention
  * shows the tool and its arguments instead. chat.js builds the same markup.
@@ -676,13 +836,19 @@ function callLabel(tool: string, args: string, machine?: string, state = 'runnin
   )
 }
 
+/** What a call does: a diff for calls that change a file, else its detail. */
+function argsHtml(tool: string, args: string, cls?: string): string {
+  const change = callChange(tool, args)
+  return change ? changeHtml(change) : `<pre${cls ? ` class="${cls}"` : ''}>${esc(callDetail(tool, args))}</pre>`
+}
+
 const callState = (c: ChatCall) => (c.output === undefined ? '' : c.isError ? ' err' : ' ok')
 const callStateLabel = (c: ChatCall) => (c.output === undefined ? 'no result' : c.isError ? 'failed' : 'done')
 
 function callHtml(c: ChatCall): string {
   return (
     `<details class="tool${callState(c)}" data-id="${esc(c.id)}"><summary>${callLabel(c.tool, c.arguments, c.machine, callStateLabel(c))}</summary>` +
-    `<div class="io"><pre class="args">${esc(callDetail(c.tool, c.arguments))}</pre><pre class="out">${c.output === undefined ? '' : esc(clip(c.output))}</pre></div></details>`
+    `<div class="io">${argsHtml(c.tool, c.arguments, 'args')}<pre class="out">${c.output === undefined ? '' : esc(clip(c.output))}</pre></div></details>`
   )
 }
 
@@ -710,7 +876,7 @@ function approvalHtml(run: string, agent: string, a: { id: string; tool: string;
     `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}">` +
     `<p class="q">${esc(agent)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +
     `<p class="sub">${esc(a.tool)}${a.machine ? ` on ${esc(a.machine)}` : ''}</p>` +
-    `<pre>${esc(callDetail(a.tool, a.arguments))}</pre>` +
+    argsHtml(a.tool, a.arguments) +
     `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button>` +
     (a.machine ? alwaysButton(agent, a.tool, a.machine) : '') +
     `<button type="button" data-approve="no">Deny</button></div></div>`
@@ -1440,6 +1606,28 @@ export const CHAT_JS = String.raw`(() => {
     return JSON.stringify(rest, null, 2)
   }
 
+  // A change to a file, as changeHtml in web.ts draws it: the file and counts, then each hunk's lines.
+  const DIFF_KIND = { ' ': 'ctx', '+': 'add', '-': 'del' }
+  function changeNode(c) {
+    const d = el('div', 'diff')
+    const head = d.appendChild(el('div', 'diff-head'))
+    const cut = c.path.lastIndexOf('/') + 1
+    head.appendChild(el('span', 'diff-path')).append(el('span', 'dir', c.path.slice(0, cut)), c.path.slice(cut))
+    head.appendChild(el('span', 'diff-n')).append(el('span', 'a', '+' + c.added), ' ', el('span', 'r', '−' + c.removed))
+    for (const h of c.hunks) {
+      const hunk = d.appendChild(el('div', 'diff-hunk'))
+      for (const l of h) {
+        const row = hunk.appendChild(el('div', 'dl ' + (l[0] === '…' ? 'fold' : DIFF_KIND[l[0]])))
+        row.appendChild(el('span', 'dg', l[0] === '…' ? '' : l[0]))
+        const t = row.appendChild(el('span', 'dt', l[0] === '…' ? l[1] + ' unchanged lines' : null))
+        if (l[0] !== '…') for (const [text, changed] of l[1]) t.append(changed ? el('mark', null, text) : text)
+      }
+    }
+    return d
+  }
+  // What a call does, as argsHtml in web.ts: the diff the service sent with it, else its detail.
+  const argsNode = (e, cls) => (e.change ? changeNode(e.change) : el('pre', cls, detail(e.tool, e.arguments)))
+
   const agentName = root.dataset.agent
   const lowerFirst = (t) => (/^[A-Z][a-z]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t)
 
@@ -1460,7 +1648,7 @@ export const CHAT_JS = String.raw`(() => {
     name.appendChild(el('code', null, e.tool))
     if (e.machine) name.appendChild(document.createTextNode(' · ' + e.machine))
     const io = el('div', 'io')
-    io.append(el('pre', 'args', detail(e.tool, e.arguments)), el('pre', 'out'))
+    io.append(argsNode(e, 'args'), el('pre', 'out'))
     d.append(s, io)
     return d
   }
@@ -1508,7 +1696,7 @@ export const CHAT_JS = String.raw`(() => {
     const said = intention(e.arguments)
     box.appendChild(el('p', 'q', agentName + ' would like to ' + (said ? lowerFirst(said) : 'run ' + e.tool)))
     box.appendChild(el('p', 'sub', e.tool + (e.machine ? ' on ' + e.machine : '')))
-    box.appendChild(el('pre', null, detail(e.tool, e.arguments)))
+    box.appendChild(argsNode(e))
     const buttons = el('div', 'buttons')
     const yes = el('button', 'yes', 'Allow')
     yes.type = 'button'
