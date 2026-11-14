@@ -12,7 +12,7 @@ import { SpaceRepo } from './atproto/space.ts'
 import { Session, XrpcError, xrpc } from './atproto/xrpc.ts'
 import { Harness } from './harness.ts'
 import { createModels } from './models.ts'
-import { agentSession, createAgent, deleteAccount, ensureOwner, findOrphans, handleDomain, rehandle } from './manager.ts'
+import { agentSession, checkAgentName, createAgent, deleteAccount, ensureOwner, findOrphans, handleDomain, rehandle } from './manager.ts'
 import { migrateAuthority } from './migrate.ts'
 import { NSID, spaceAgentLexicon } from './records.ts'
 import { connect, register, RunnerRevoked } from './runner.ts'
@@ -131,6 +131,89 @@ async function parseModel(spec: string, cmd: string) {
 }
 
 /**
+ * Make an agent for the owner. A signed-in client has no accounts of its own, so the service creates
+ * it with the owner's sign-in; on the service host it's created directly.
+ */
+async function makeAgent(state: ReturnType<typeof loadState>, name: string, model?: { provider: string; model: string }) {
+  if (!state.owner && (await serviceUp(state))) {
+    const made = await LanguidClient.fromState(state, '').createAgent(name, model)
+    return { name: made.name ?? name, handle: made.handle, did: made.did, space: made.space }
+  }
+  const a = await createAgent(state, name, { model })
+  return { name: a.name, handle: a.agent.handle, did: a.agent.did, space: a.space }
+}
+
+/** The signed-in owner's agents, as the service lists them; on the service host, the ones in local state. */
+async function ownerAgents(state: ReturnType<typeof loadState>): Promise<string[]> {
+  if (state.owner) return Object.keys(state.agents)
+  const url = process.env.LANGUID_SERVER ?? state.server?.url
+  const token = process.env.LANGUID_SERVER_TOKEN ?? state.server?.token
+  if (!url || !token) return []
+  try {
+    return (await xrpc<{ agents: string[] }>(url, 'ai.languid.session.get', { headers: { authorization: `Bearer ${token}` } })).agents ?? []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * No agent named and none remembered: open the only one, or ask which, or offer to make one.
+ * Without a terminal to ask in, say what to run instead.
+ */
+async function pickAgent(state: ReturnType<typeof loadState>): Promise<string> {
+  const agents = await ownerAgents(state)
+  if (agents.length === 1) return agents[0]
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    throw new UsageError(
+      agents.length
+        ? `which agent? yours: ${agents.join(', ')}; open one with: languid chat <agent> (remembered after the first time)`
+        : 'you have no agents yet; make one with: languid agent create <name>',
+      'chat',
+    )
+  }
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+  try {
+    if (agents.length) {
+      console.log('Which agent?')
+      agents.forEach((a, i) => console.log(`  ${i + 1}. ${a}`))
+      console.log(`  ${agents.length + 1}. make a new agent`)
+      for (;;) {
+        const ans = (await rl.question(`[1-${agents.length + 1}] `)).trim()
+        const n = Number(ans)
+        if (agents.includes(ans)) return ans
+        if (Number.isInteger(n) && n >= 1 && n <= agents.length) return agents[n - 1]
+        if (n === agents.length + 1 || /^(new|make)/i.test(ans)) break
+      }
+    } else {
+      console.log("You don't have an agent yet.")
+      const ans = (await rl.question('Make one now? [Y/n] ')).trim().toLowerCase()
+      if (ans && ans !== 'y' && ans !== 'yes') throw new UsageError('no agent to talk to; make one with: languid agent create <name>', 'chat')
+    }
+    console.log(c.dim('Its name becomes its handle: a lowercase letter, then letters, digits or dashes.'))
+    for (;;) {
+      const name = (await rl.question('Name: ')).trim()
+      if (!name) continue
+      try {
+        checkAgentName(name)
+      } catch {
+        console.log(c.red('  Use a lowercase letter, then lowercase letters, digits or dashes (up to 31), like scout or night-owl.'))
+        continue
+      }
+      try {
+        const made = await makeAgent(state, name)
+        console.log(`Made ${made.handle} ${c.dim(made.did)}`)
+        return made.name
+      } catch (e: any) {
+        // The service's errors read "nsid: status Code message"; the message is the part worth showing.
+        console.log(c.red(`  ${String(e.message).replace(/^[\w.]+: \d+ \w+ /, '')}`))
+      }
+    }
+  } finally {
+    rl.close()
+  }
+}
+
+/**
  * `languid chat [agent] [pi options…]`: open pi attached to an agent, in the current directory.
  * Uses the pi pinned in this checkout, so the extension and pi always match.
  */
@@ -143,8 +226,8 @@ async function chatCommand(args: string[]) {
   const named = args[0] && !args[0].startsWith('-') ? args[0] : undefined
   const rest = named ? args.slice(1) : args
   const local = Object.keys(state.agents)
-  const agent = named ?? state.defaultAgent ?? (local.length === 1 ? local[0] : undefined)
-  if (!agent) throw new UsageError('which agent? languid chat <agent> (remembered after the first time)', 'chat')
+  // Nothing named or remembered: open the owner's only agent, or ask (and offer to make one).
+  const agent = named ?? state.defaultAgent ?? (local.length === 1 ? local[0] : undefined) ?? (await pickAgent(state))
   let info
   try {
     info = await LanguidClient.fromState(state, agent).describe()
@@ -326,16 +409,9 @@ async function main() {
         if (!name) throw new UsageError('missing <name> argument', 'agent')
         let model
         if (values.model) model = await parseModel(values.model, 'agent')
-        // A signed-in client has no accounts of its own: the service creates the agent, with its owner's sign-in.
-        if (!state.owner && (await serviceUp(state))) {
-          const made = await LanguidClient.fromState(state, '').createAgent(name, model)
-          console.log(`agent      ${made.handle} ${made.did}`)
-          console.log(`space      ${made.space}`)
-          return
-        }
-        const a = await createAgent(state, name, { model })
-        console.log(`agent      ${a.agent.handle} ${a.agent.did}`)
-        console.log(`space      ${a.space}`)
+        const made = await makeAgent(state, name, model)
+        console.log(`agent      ${made.handle} ${made.did}`)
+        console.log(`space      ${made.space}`)
         return
       }
       if (rest[0] === 'model') {
