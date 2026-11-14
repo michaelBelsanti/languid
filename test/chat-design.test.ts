@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chatPage, type ChatView } from '../src/web.ts'
+import { ago, chatPage, type ChatView } from '../src/web.ts'
 
 const view: ChatView = {
   agent: 'scout', handle: 'scout.test', model: 'test/model', models: [],
@@ -48,4 +48,35 @@ test('a thread the owner named shows its name instead of its first message', () 
   }).body)
   assert.match(html, />deploy script<\/a>/)
   assert.doesNotMatch(html, />fix the deploy script<\/a>/)
+})
+
+test('threads are listed in a panel on the left, newest first, with how long ago', () => {
+  const now = Date.now()
+  const iso = (msAgo: number) => new Date(now - msAgo).toISOString()
+  const html = String(chatPage({
+    ...view, thread: 'b',
+    threads: [
+      { rkey: 'b', title: 'B', name: 'Second <one>', preview: 'Second <one>', updatedAt: iso(5 * 60_000) },
+      { rkey: 'a', title: 'A', name: 'Named by hand', preview: 'the first message', updatedAt: iso(3 * 3_600_000) },
+    ],
+  }).body)
+  const panel = html.match(/<aside class="thread-panel" aria-label="Threads">.*?<\/aside>/)?.[0]
+  assert.ok(panel, 'the page has a thread panel')
+  assert.match(panel, /<a class="new" href="\/agents\/scout\?new">/)
+  assert.match(panel, /<li class="on"><a href="\/agents\/scout\?thread=b" aria-current="page"[^>]*><span class="t">Second &#60;one&#62;<\/span><time[^>]*>5m<\/time>/)
+  assert.match(panel, /<li><a href="\/agents\/scout\?thread=a"[^>]*><span class="t">Named by hand<\/span><time[^>]*>3h<\/time><\/a><button type="button" class="rename" data-thread="a"/)
+  assert.ok(panel.indexOf('thread=b') < panel.indexOf('thread=a'))
+  // A new thread marks the panel's New link as the page you're on.
+  assert.match(String(chatPage(view).body), /<a class="new on" href="\/agents\/scout\?new" aria-current="page">/)
+})
+
+test('ago reads like a list, not a clock', () => {
+  const now = Date.parse('2026-11-14T12:00:00Z')
+  assert.equal(ago('2026-11-14T11:59:30Z', now), 'now')
+  assert.equal(ago('2026-11-14T11:15:00Z', now), '45m')
+  assert.equal(ago('2026-11-14T02:00:00Z', now), '10h')
+  assert.equal(ago('2026-11-11T12:00:00Z', now), '3d')
+  assert.equal(ago('2026-10-02T12:00:00Z', now), 'Oct 2')
+  assert.equal(ago('2025-10-02T12:00:00Z', now), 'Oct 2, 2025')
+  assert.equal(ago('not a date', now), '')
 })

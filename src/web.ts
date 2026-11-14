@@ -130,6 +130,28 @@ const STYLE = [
   '.threads li:hover .rename,.threads .rename:focus-visible{opacity:1}.threads .rename:hover{background:var(--hair);color:var(--fg)}.threads .rename svg{width:.95rem;height:.95rem}',
   '.threads .rename-input{width:100%;font:inherit;padding:.4rem .65rem;border:1px solid var(--green);border-radius:6px;background:var(--bg);color:var(--fg);outline:none}',
   '@media(hover:none){.threads .rename{opacity:.6}}',
+  // On a wide window the threads sit in a panel down the left, and the chat centers in what's left.
+  // Narrower, they fold back into the list above the chat.
+  '.thread-panel{display:none}',
+  '@media(min-width:64rem){' +
+    'body.wide{margin-left:calc(16rem + max(0rem,(100% - 16rem - 46rem)/2))}' +
+    'body.wide .thread-nav{display:none}' +
+    '.thread-panel{display:flex;flex-direction:column;position:fixed;top:0;left:0;bottom:0;width:16rem;z-index:4;padding:1.75rem .75rem 1rem;' +
+    'border-right:1px solid var(--hair);background:var(--bg);font-size:.85rem;color:var(--muted)}' +
+    '.thread-panel .panel-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:0 .4rem 0 .65rem;min-height:1.85rem}' +
+    '.thread-panel .panel-head h2{margin:0;font-size:.82rem;font-weight:500;color:var(--muted)}' +
+    '.thread-panel .new{display:inline-flex;align-items:center;gap:.35rem;padding:.3rem .6rem;border-radius:6px;border:1px solid var(--hair);text-decoration:none;color:var(--fg);font-size:.8rem}' +
+    '.thread-panel .new:hover{background:var(--tint);color:var(--fg)}.thread-panel .new.on{background:var(--tint)}' +
+    '.thread-panel .new svg{width:13px;height:13px}' +
+    '.thread-panel .threads{flex:1;overflow-y:auto;margin:.75rem -.25rem 0;padding:0 .25rem;align-content:start;grid-template-columns:minmax(0,1fr);gap:.1rem}' +
+    '.thread-panel .threads a{display:flex;align-items:baseline;gap:.5rem;padding-right:.65rem;color:var(--fg)}' +
+    '.thread-panel .threads .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}' +
+    '.thread-panel .threads time{flex:none;font-size:.74rem;color:var(--faint);font-variant-numeric:tabular-nums}' +
+    // The pencil takes the time's place while the pointer is over a thread; on touch it keeps its own room.
+    '.thread-panel .threads li:hover time,.thread-panel .threads li:focus-within time{visibility:hidden}' +
+    '@media(hover:none){.thread-panel .threads a{padding-right:2.1rem}}' +
+    '.thread-panel .more{margin:.5rem .65rem 0;font-size:.76rem;color:var(--faint)}' +
+    '}',
   '#log{margin:2rem 0 1.5rem;display:flex;flex-direction:column;gap:1.6rem}',
   '#log:has(>.empty:only-child){justify-content:center;min-height:14rem}.empty{padding:1rem 0 3rem;max-width:28rem}.empty .eyebrow{font-size:.75rem;color:var(--muted);margin-bottom:.65rem}.empty h2{font-size:1.6rem;font-weight:450;letter-spacing:-.035em;margin:0 0 .6rem}.empty p{font-size:.9rem;color:var(--muted);line-height:1.75}',
   '@media(max-width:540px){body.wide{padding:1rem 1rem 0}.agent-heading{margin:1.75rem 0 1.25rem}.agent-heading h1{font-size:1.75rem}#log{gap:1.25rem}}',
@@ -645,6 +667,24 @@ const ICON_MODEL = icon('<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 
 const ICON_MACHINE = icon('<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>')
 const ICON_CHECK = icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>')
 const ICON_RENAME = icon('<path d="M4 20h4l10-10a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>')
+const ICON_PLUS = icon('<path d="M12 5v14M5 12h14"/>')
+
+/** Threads the left panel lists; older ones are counted, not shown. */
+const PANEL_THREADS = 100
+
+/** How long ago, as the thread panel shows it: "now", "5m", "3h", "2d", then the date. */
+export function ago(iso: string, now = Date.now()): string {
+  const t = Date.parse(iso)
+  if (Number.isNaN(t)) return ''
+  const s = Math.max(0, (now - t) / 1000)
+  if (s < 60) return 'now'
+  if (s < 3600) return `${Math.floor(s / 60)}m`
+  if (s < 86400) return `${Math.floor(s / 3600)}h`
+  if (s < 7 * 86400) return `${Math.floor(s / 86400)}d`
+  const d = new Date(t)
+  const sameYear = d.getUTCFullYear() === new Date(now).getUTCFullYear()
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }), timeZone: 'UTC' })
+}
 
 /** The chat page: an agent's threads, the one being shown, and a box to talk in. */
 export function chatPage(v: ChatView): Page {
@@ -652,16 +692,33 @@ export function chatPage(v: ChatView): Page {
   const machines = v.machines.length
     ? v.machines.map((m) => `${esc(m.name)}${m.online ? '' : ' (offline)'}`).join(', ')
     : 'None yet: <a href="/docs#machines">languid computer setup</a> lets it use a computer'
+  const threadHref = (rkey: string) => `${base}?thread=${encodeURIComponent(rkey)}`
+  const on = (rkey: string) => (rkey === v.thread ? ' class="on"' : '')
+  const renameButton = (t: { rkey: string; name: string }) =>
+    `<button type="button" class="rename" data-thread="${esc(t.rkey)}" data-name="${esc(t.name)}" aria-label="Rename thread: ${esc(t.name)}" title="Rename">${ICON_RENAME}</button>`
   const threads =
-    `<ul class="threads"><li${v.thread ? '' : ' class="on"'}><a href="${base}?new">New thread</a></li>` +
+    `<ul class="threads"><li class="new${v.thread ? '' : ' on'}"><a href="${base}?new">New thread</a></li>` +
     v.threads
       .slice(0, 12)
-      .map((t) =>
-        `<li${t.rkey === v.thread ? ' class="on"' : ''}><a href="${base}?thread=${encodeURIComponent(t.rkey)}">${esc(t.name)}</a>` +
-        `<button type="button" class="rename" data-thread="${esc(t.rkey)}" data-name="${esc(t.name)}" aria-label="Rename thread: ${esc(t.name)}" title="Rename">${ICON_RENAME}</button></li>`,
-      )
+      .map((t) => `<li${on(t.rkey)}><a href="${threadHref(t.rkey)}">${esc(t.name)}</a>${renameButton(t)}</li>`)
       .join('') +
     `</ul>`
+  const now = Date.now()
+  const panel =
+    `<aside class="thread-panel" aria-label="Threads"><div class="panel-head"><h2>Threads</h2>` +
+    `<a class="new${v.thread ? '' : ' on'}" href="${base}?new"${v.thread ? '' : ' aria-current="page"'}>${ICON_PLUS}New</a></div>` +
+    `<ul class="threads">` +
+    v.threads
+      .slice(0, PANEL_THREADS)
+      .map(
+        (t) =>
+          `<li${on(t.rkey)}><a href="${threadHref(t.rkey)}"${t.rkey === v.thread ? ' aria-current="page"' : ''} title="${esc(t.name)}">` +
+          `<span class="t">${esc(t.name)}</span><time datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time></a>${renameButton(t)}</li>`,
+      )
+      .join('') +
+    `</ul>` +
+    (v.threads.length > PANEL_THREADS ? `<p class="more">${v.threads.length - PANEL_THREADS} older threads aren't listed.</p>` : '') +
+    `</aside>`
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
     (v.items.length ? v.items.map(itemHtml).join('') : `<section class="empty"><p class="eyebrow">A new thread, not a fresh start.</p><h2>Say hello to ${esc(v.agent)}.</h2><p>Its memory carries across conversations. Pick up an idea, or start somewhere new.</p><p>It asks you here before it runs <code>bash</code>, <code>edit</code> or <code>write</code>.</p></section>`) +
@@ -722,7 +779,8 @@ export function chatPage(v: ChatView): Page {
   return page(
     200,
     `${v.agent} · Languid`,
-    `<section class="agent-heading" aria-label="Agent"><h1>${esc(v.agent)}</h1>` +
+    panel +
+      `<section class="agent-heading" aria-label="Agent"><h1>${esc(v.agent)}</h1>` +
       `<span class="handle">@${esc(v.handle)}</span>` +
       `<details class="chat-meta"><summary>About this space</summary><p>Memory carries across threads.${budget}<br>Computers: ${machines}</p></details></section>` +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
@@ -1300,7 +1358,8 @@ export const CHAT_JS = String.raw`(() => {
     const link = item?.querySelector('a')
     if (!item || !link || item.querySelector('.rename-input')) return
     const rkey = button.dataset.thread
-    const before = link.textContent || ''
+    // In the panel the link also holds the time, so the name is its .t; elsewhere it's the whole link.
+    const before = button.dataset.name || (link.querySelector('.t') || link).textContent || ''
     const field = el('input', 'rename-input')
     field.type = 'text'
     field.value = before
@@ -1318,9 +1377,17 @@ export const CHAT_JS = String.raw`(() => {
       }
       try {
         const saved = await api('/threads/rename', { thread: rkey, title })
-        link.textContent = saved.title
-        button.dataset.name = saved.title
-        button.setAttribute('aria-label', 'Rename thread: ' + saved.title)
+        // The thread may be in both lists, the panel and the one above the chat: rename it in each.
+        for (const b of document.querySelectorAll('.threads .rename')) {
+          if (b.dataset.thread !== rkey) continue
+          const a = b === button ? link : b.parentElement.querySelector('a')
+          if (a) {
+            ;(a.querySelector('.t') || a).textContent = saved.title
+            if (a.title) a.title = saved.title
+          }
+          b.dataset.name = saved.title
+          b.setAttribute('aria-label', 'Rename thread: ' + saved.title)
+        }
       } catch (err) {
         status.textContent = upper(err.message)
       } finally {
@@ -1375,6 +1442,7 @@ export const CHAT_JS = String.raw`(() => {
         thread = r.thread
         root.dataset.thread = thread
         history.replaceState(null, '', base + '?thread=' + encodeURIComponent(thread))
+        listThread(thread, text)
       }
       setBusy(true, agentName + ' is working')
       poll()
@@ -1383,6 +1451,59 @@ export const CHAT_JS = String.raw`(() => {
       add(el('p', 'error', upper(err.message)))
     }
   })
+
+  // The pencil beside a thread, as chatPage draws it.
+  function renameButton(rkey, name) {
+    const b = el('button', 'rename')
+    b.type = 'button'
+    b.dataset.thread = rkey
+    b.dataset.name = name
+    b.title = 'Rename'
+    b.setAttribute('aria-label', 'Rename thread: ' + name)
+    const ns = 'http://www.w3.org/2000/svg'
+    const svg = document.createElementNS(ns, 'svg')
+    for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v)
+    for (const d of ['M4 20h4l10-10a2.8 2.8 0 0 0-4-4L4 16z', 'M13.5 6.5l4 4']) {
+      const path = document.createElementNS(ns, 'path')
+      path.setAttribute('d', d)
+      svg.appendChild(path)
+    }
+    b.appendChild(svg)
+    return b
+  }
+
+  // A thread the first message just started: listed at the top of the thread lists, and marked as the one open.
+  function listThread(rkey, text) {
+    const href = base + '?thread=' + encodeURIComponent(rkey)
+    const preview = text.replace(/\s+/g, ' ').trim().slice(0, 80)
+    for (const n of document.querySelectorAll('.thread-panel .new, .threads li.new')) n.classList.remove('on')
+    for (const n of document.querySelectorAll('.thread-panel .new[aria-current]')) n.removeAttribute('aria-current')
+    for (const list of document.querySelectorAll('ul.threads')) {
+      for (const li of list.querySelectorAll('li.on')) li.classList.remove('on')
+      for (const a of list.querySelectorAll('a[aria-current]')) a.removeAttribute('aria-current')
+      const li = el('li', 'on')
+      const a = el('a')
+      a.href = href
+      if (list.closest('.thread-panel')) {
+        a.title = preview
+        a.setAttribute('aria-current', 'page')
+        a.appendChild(el('span', 't', preview))
+        const time = el('time', '', 'now')
+        time.dateTime = new Date().toISOString()
+        a.appendChild(time)
+      } else {
+        a.textContent = preview
+      }
+      li.appendChild(a)
+      li.appendChild(renameButton(rkey, preview))
+      const first = list.querySelector('li.new')
+      list.insertBefore(li, first ? first.nextSibling : list.firstChild)
+    }
+  }
+
+  // The open thread, scrolled into view in the panel when the list is long.
+  const openThread = document.querySelector('.thread-panel li.on')
+  if (openThread) openThread.scrollIntoView({ block: 'nearest' })
 
   input.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
