@@ -66,6 +66,7 @@ const COMMANDS: Record<string, string[]> = {
     'languid computer join <service-url> <code> [--name n]   (new computer) register and start its runner',
     'languid computer run                               (joined computer) start its runner again',
     'languid computer list                              registered computers and whether they are connected',
+    'languid computer attach <name> --agent a,b          let existing agents use a registered computer',
     'languid computer remove <name>                     forget a computer: its record in every agent and its token',
   ],
   models: ['languid models [filter]                   list available models (provider/id)'],
@@ -719,6 +720,10 @@ async function machineCommand(state: ReturnType<typeof loadState>, rest: string[
   if (sub === 'run') return runMachine(state)
   if (sub === 'setup') return setupMachine(state, values)
 
+  if (sub === 'attach' && (!rest[1] || !values.agent || !String(values.agent).split(',').some((a) => a.trim()))) {
+    throw new UsageError('usage: computer attach <name> --agent <agent[,agent…]>', 'computer')
+  }
+
   // The rest are the owner's: they go through the service, wherever it runs.
   if (!(await serviceUp(state))) throw new Error('no languid service answering; start one with languid serve (or set LANGUID_SERVER)')
   const client = LanguidClient.fromState(state, '')
@@ -743,6 +748,12 @@ async function machineCommand(state: ReturnType<typeof loadState>, rest: string[
       const note = m.legacy ? 'registered over the tailnet; remove it and join again' : m.lastSeenAt ? `last seen ${m.lastSeenAt}` : 'not connected since the service started'
       console.log(`${m.name.padEnd(16)} ${status} ${c.dim(note)}`)
     }
+    return
+  }
+  if (sub === 'attach') {
+    const agents = String(values.agent).split(',').map((a) => a.trim()).filter(Boolean)
+    const result = await client.attachComputer(rest[1], agents)
+    console.log(`${result.attachedTo ? 'attached' : 'already attached'} "${result.name}" to ${result.agents.join(', ')}`)
     return
   }
   if (sub === 'remove') {

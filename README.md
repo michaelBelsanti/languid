@@ -162,6 +162,7 @@ bun run languid computer join https://<service> <code> [--name laptop]
 bun run languid computer run                      # later: start its runner again
 
 bun run languid computer list                     # which runners are connected
+languid computer attach laptop --agent scout,blip  # let existing agents use this computer
 bun run languid computer remove laptop            # revoke it
 
 # pick the computer an agent works on, per session or run
@@ -170,6 +171,8 @@ bun run languid run scout --computer fly "check disk space"
 ```
 
 `computer setup` starts the runner now and at login: a LaunchAgent (`ai.languid.runner`) on macOS, or a systemd user unit (`languid-runner.service`) on Linux. Both restart it after failures, except when its token was revoked. On macOS, run setup from a logged-in desktop session; logs are in `~/Library/Logs/languid/runner.log`. Stop it with `launchctl bootout gui/$(id -u)/ai.languid.runner`; run setup again to restart it. On systems without either service manager, keep `languid computer run` going yourself. The old `languid machine` commands remain supported as aliases; stored data and API field names are unchanged.
+
+To grant an agent created later access to an already-registered computer, use `languid computer attach <name> --agent <agent[,agent…]>`. Both the computer and every named agent must belong to you. This is safe to repeat, preserves existing assignments, and doesn't change the runner token or require a restart. It grants access to run tools on that computer; it does not automatically attach future agents.
 
 For other machines to reach a service, either run `languid serve --tailnet`, which listens only on this node's [Tailscale](https://tailscale.com) address so runners on your tailnet dial out to it, or give it a public HTTPS address (`--host 0.0.0.0 --url https://…` behind TLS). With a public address, owners sign in and the installation token works only from the host and its tailnet (see [Signing in](#signing-in)).
 
@@ -219,6 +222,7 @@ How it's secured:
   | `ai.languid.agent.create` | procedure | create an agent for the caller: `{ name, model? }`; its space is made under the caller's DID |
   | `ai.languid.machine.invite` | procedure | one-time join code (`agents`, `ttlMinutes`) |
   | `ai.languid.machine.list` | query | registered machines and whether their runners are connected |
+  | `ai.languid.machine.attach` | procedure | attach a registered computer to existing agents (`name`, `agents`); same owner only |
   | `ai.languid.machine.remove` | procedure | delete a machine's records and revoke its runner token |
   | `ai.languid.machine.register` | procedure | a new machine joins with an invite code; returns its runner token (no owner token) |
   | `ai.languid.runner.poll` / `.result` | procedure | the runner's long poll for calls and its results (runner token) |

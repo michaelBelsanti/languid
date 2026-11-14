@@ -24,7 +24,13 @@ test('computer commands are advertised and machine remains a compatible alias', 
   assert.equal(machine.status, 0, machine.stderr)
   assert.equal(machine.stdout, computer.stdout)
   assert.match(computer.stdout, /languid computer (setup|invite|join|run|list|remove)/)
+  assert.match(computer.stdout, /languid computer attach <name> --agent a,b/)
   for (const command of ['computer', 'machine']) {
+    for (const args of [['attach'], ['attach', 'clipper'], ['attach', 'clipper', '--agent', ',']]) {
+      const missing = run(command, ...args)
+      assert.notEqual(missing.status, 0)
+      assert.match(missing.stderr, /usage: computer attach/)
+    }
     const result = run(command, 'run')
     assert.equal(result.status, 1)
     assert.match(result.stderr, /this computer has not joined a service; run: languid computer join/)

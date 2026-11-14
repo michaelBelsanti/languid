@@ -23,7 +23,7 @@ import { Harness } from './harness.ts'
 import { agentSession, checkHandle, createAccount, createAgent, handleDomain } from './manager.ts'
 import type { PdsCall } from './atproto/xrpc.ts'
 import { createModels } from './models.ts'
-import { isVia, NSID } from './records.ts'
+import { isVia, NSID, type MachineNode } from './records.ts'
 import { getAgent, home, loadState, saveState, type State } from './state.ts'
 import { hashToken, RunnerHub } from './hub.ts'
 import { atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
@@ -618,6 +618,40 @@ export function createService(opts: ServeOptions) {
       saveState(state)
       // The service's own address, for the join command: the caller may reach it under a local one.
       return { code, expiresAt, agents: names.length ? names : mine, ...(opts.url ? { url: opts.url } : {}) }
+    },
+    // Grant existing agents access without re-registering the runner or rotating its token.
+    'ai.languid.machine.attach': async ({ name, agents }, caller) => {
+      if (typeof name !== 'string' || !name) throw invalid('name is required')
+      if (!Array.isArray(agents) || !agents.length || agents.some((a) => typeof a !== 'string' || !a.trim())) {
+        throw invalid('agents must be a non-empty array of agent names')
+      }
+      const state = readState()
+      const runner = state.runners[name]
+      if (!runner || runnerOwner(state, name) !== caller.did) throw new XrpcHttpError(404, 'ComputerNotFound', `no computer named "${name}"`)
+      const mine = agentsOf(state, caller.did)
+      const names = [...new Set<string>(agents)]
+      // Validate the whole request before granting any access. Don't reveal other owners' agents.
+      for (const agent of names) if (!mine.includes(agent)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
+      let node: MachineNode | undefined
+      for (const agent of mine) {
+        const s = await store(agent, caller.did)
+        node = (await s.repo.get<MachineNode>(NSID.machine, name))?.value
+        if (node) break
+      }
+      // A runner can have been registered before any agents existed.
+      node ??= { name, hostname: name, os: 'unknown', capabilities: ['posix-shell'], createdAt: runner.registeredAt, lastSeenAt: runner.registeredAt }
+      let attachedTo = 0
+      for (const agent of names) {
+        const s = await store(agent, caller.did)
+        await withLock(s.entry.name, async () => {
+          if (!(await s.repo.get(NSID.machine, name))) {
+            await s.repo.put(NSID.machine, name, { ...node! })
+            attachedTo++
+          }
+          await s.refreshMachines()
+        })
+      }
+      return { name, agents: names, attachedTo }
     },
     // Forget a machine: its record in every agent, its runner token, and its queued calls.
     'ai.languid.machine.remove': async ({ name }, caller) => {

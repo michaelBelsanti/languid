@@ -65,17 +65,18 @@ test('a machine joins with an invite and runs tools for the service', { skip: !u
   saveState(state)
 
   const children: ChildProcess[] = []
+  const extraAgents: string[] = []
   t.after(async () => {
     for (const c of children) c.kill()
     await svc.close()
-    for (const did of [entry.agent.did, ...Object.values(state.authorities ?? {}).map((a) => a.did), state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    for (const did of [entry.agent.did, ...extraAgents, ...Object.values(state.authorities ?? {}).map((a) => a.did), state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
     fs.rmSync(tmp, { recursive: true, force: true })
   })
 
   // Invite (owner, through the service), then join (the "other" machine).
   const invite = await output(cli(serviceHome, ['machine', 'invite', '--agent', entry.name, '--ttl', '5']))
   assert.equal(invite.code, 0, invite.out)
-  const code = invite.out.match(/machine join \S+ (\S+)/)![1]
+  const code = invite.out.match(/computer join \S+ (\S+)/)![1]
   const joiner = cli(machineHome, ['machine', 'join', serviceUrl, code, '--name', 'joined'])
   children.push(joiner)
   const joined = await waitFor(joiner, /connected to/)
@@ -94,6 +95,23 @@ test('a machine joins with an invite and runs tools for the service', { skip: !u
   // The service places a tool call on the machine and gets the result back.
   const client = new LanguidClient(serviceUrl, token, entry.name)
   assert.deepEqual((await client.describe()).machines, ['joined'])
+
+  // Agents created after registration start with no computers; attach without replacing the token.
+  const later = await client.createAgent(`later${sfx}`)
+  extraAgents.push(later.did)
+  const laterClient = new LanguidClient(serviceUrl, token, later.name)
+  assert.deepEqual((await laterClient.describe()).machines, [])
+  await assert.rejects(client.attachComputer('joined', [later.name, 'missing']), /no agent named/)
+  assert.deepEqual((await laterClient.describe()).machines, [])
+  await assert.rejects(client.attachComputer('missing', [later.name]), /no computer named/)
+  const attached = await output(cli(serviceHome, ['computer', 'attach', 'joined', '--agent', later.name]))
+  assert.equal(attached.code, 0, attached.out)
+  assert.match(attached.out, new RegExp(`attached "joined" to ${later.name}`))
+  assert.deepEqual((await laterClient.describe()).machines, ['joined'])
+  assert.equal((await client.attachComputer('joined', [later.name, later.name])).attachedTo, 0)
+  assert.equal(loadState().runners.joined.tokenHash, (await import('../src/hub.ts')).hashToken(machineState.machine.token))
+
+  // Calls below still use the already-running runner with its original token.
   const dir = fs.mkdtempSync(path.join(tmp, 'ls-'))
   fs.writeFileSync(path.join(dir, 'on-the-machine.txt'), 'x')
   const thread = await client.createThread('machines')
@@ -163,7 +181,7 @@ test('a machine joins with an invite and runs tools for the service', { skip: !u
   // Removing the machine revokes its token: the runner exits.
   const exitP = output(rerun)
   const removed = await output(cli(serviceHome, ['machine', 'remove', 'joined']))
-  assert.match(removed.out, /removed "joined" from 1 agent\(s\) and revoked its runner token/)
+  assert.match(removed.out, /removed "joined" from 2 agent\(s\) and revoked its runner token/)
   const exit = await exitP
   assert.notEqual(exit.code, 0)
   assert.match(exit.out, /no longer accepts this runner/)

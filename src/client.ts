@@ -299,6 +299,10 @@ export class LanguidClient {
     return (await this.get<{ machines: MachineStatus[] }>('ai.languid.machine.list')).machines
   }
 
+  attachComputer(name: string, agents: string[]) {
+    return this.post<{ name: string; agents: string[]; attachedTo: number }>('ai.languid.machine.attach', { name, agents })
+  }
+
   removeMachine(name: string) {
     return this.post<{ removedFrom: number; hadRunner: boolean }>('ai.languid.machine.remove', { name })
   }
