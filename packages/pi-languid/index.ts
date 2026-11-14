@@ -300,7 +300,7 @@ export default function languid(pi: ExtensionAPI) {
       detach()
       disableTools()
       // The notice scrolls away; the status line keeps saying this session isn't the agent.
-      if (ctx.hasUI) ctx.ui.setStatus('languid', `${name} ${ctx.ui.theme.fg('error', `· not attached: ${e.message}`)}`)
+      if (ctx.hasUI) ctx.ui.setStatus('languid', `${name}${ctx.ui.theme.fg('muted', ' | ')}${ctx.ui.theme.fg('error', `not attached: ${e.message}`)}`)
       ctx.ui.notify(`languid: could not attach to "${name}": ${e.message}. This session runs pi on its own; restart pi to try again.`, 'error')
     }
   })

@@ -1,11 +1,11 @@
 // The status line pi shows under the editor while attached to a languid agent:
 //
-//   blip on clipper ● online · "fix the deploy script"
-//   blip on clipper ○ offline, seen 2h ago · new thread
-//   blip · 2 of 3 computers online · "…"
+//   blip | ● clipper · "fix the deploy script"     (green dot: the runner is connected)
+//   blip | ○ clipper (seen 2h ago) · new thread     (hollow amber dot: it isn't)
+//   blip | 2 of 3 computers online · "…"
 //
 // Whether the agent's computer is up comes first: when its runner is down, tool calls wait
-// with nothing else on screen to say why.
+// with nothing else on screen to say why. The dot says it, so there's no "online" or "offline".
 
 import type { MachineStatus, ThreadInfo } from '../../src/client.ts'
 
@@ -27,25 +27,24 @@ export interface StatusInput {
 const PREVIEW_CHARS = 40
 
 export function statusLine(input: StatusInput, paint: Paint = (_c, t) => t): string {
-  return [input.agent + computerPart(input, paint), threadPart(input.thread)].filter(Boolean).join(paint('muted', ' · '))
+  const head = `${input.agent}${paint('muted', ' | ')}${computerPart(input, paint)}`
+  return [head, threadPart(input.thread)].filter(Boolean).join(paint('muted', ' · '))
 }
 
 function computerPart({ computer, computers, machines, now = Date.now() }: StatusInput, paint: Paint): string {
-  if (!machines) return paint('muted', ' · ') + paint('error', "can't reach the service")
+  if (!machines) return paint('error', "can't reach the service")
   const status = (name: string) => machines.find((m) => m.name === name)
   const one = computer ?? (computers.length === 1 ? computers[0] : undefined)
   if (one) {
     const m = status(one)
-    if (m?.online) return ` on ${one} ${paint('success', '● online')}`
-    if (m?.legacy) return ` on ${one} ${paint('warning', '○ needs to join again')}`
-    const seen = m?.lastSeenAt ? `, seen ${ago(Date.parse(m.lastSeenAt), now)}` : ''
-    return ` on ${one} ${paint('warning', `○ offline${seen}`)}`
+    if (m?.online) return `${paint('success', '●')} ${one}`
+    const why = m?.legacy ? 'needs to join again' : m?.lastSeenAt ? `seen ${ago(Date.parse(m.lastSeenAt), now)}` : ''
+    return `${paint('warning', '○')} ${one}${why ? paint('muted', ` (${why})`) : ''}`
   }
-  const sep = paint('muted', ' · ')
-  if (!computers.length) return sep + paint('warning', 'no computers')
+  if (!computers.length) return paint('warning', 'no computers')
   const online = computers.filter((c) => status(c)?.online).length
-  if (!online) return sep + paint('warning', 'no computers online')
-  return sep + `${online} of ${computers.length} computers online`
+  if (!online) return paint('warning', 'no computers online')
+  return `${online} of ${computers.length} computers online`
 }
 
 function threadPart(thread: StatusInput['thread']): string | undefined {

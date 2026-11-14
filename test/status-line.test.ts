@@ -5,52 +5,56 @@ import { ago, statusLine } from '../packages/pi-languid/status.ts'
 const now = Date.parse('2026-11-14T12:00:00Z')
 const thread = { title: 'pi 2026-11-14T10:23', preview: '', messages: 0 }
 
-test('status line shows the computer and whether its runner is online', () => {
+test('status line shows the computer, with a dot for whether its runner is online', () => {
   const machines = [{ name: 'clipper', online: true }]
-  assert.equal(statusLine({ agent: 'blip', computer: 'clipper', computers: ['clipper'], machines, thread, now }), 'blip on clipper ● online · new thread')
+  assert.equal(statusLine({ agent: 'blip', computer: 'clipper', computers: ['clipper'], machines, thread, now }), 'blip | ● clipper · new thread')
   // An agent with one computer works there whether or not --computer named it.
-  assert.equal(statusLine({ agent: 'blip', computers: ['clipper'], machines, now }), 'blip on clipper ● online')
+  assert.equal(statusLine({ agent: 'blip', computers: ['clipper'], machines, now }), 'blip | ● clipper')
 })
 
-test('status line says when the computer was last seen', () => {
+test('status line says when an offline computer was last seen', () => {
   const machines = [{ name: 'clipper', online: false, lastSeenAt: '2026-11-14T09:30:00Z' }]
-  assert.equal(statusLine({ agent: 'blip', computers: ['clipper'], machines, now }), 'blip on clipper ○ offline, seen 2h ago')
-  assert.equal(statusLine({ agent: 'blip', computers: ['clipper'], machines: [], now }), 'blip on clipper ○ offline')
+  assert.equal(statusLine({ agent: 'blip', computers: ['clipper'], machines, now }), 'blip | ○ clipper (seen 2h ago)')
+  assert.equal(statusLine({ agent: 'blip', computers: ['clipper'], machines: [], now }), 'blip | ○ clipper')
   assert.equal(
     statusLine({ agent: 'blip', computers: ['clipper'], machines: [{ name: 'clipper', online: false, legacy: true }], now }),
-    'blip on clipper ○ needs to join again',
+    'blip | ○ clipper (needs to join again)',
   )
 })
 
 test('status line counts computers when none is picked', () => {
   const machines = [{ name: 'a', online: true }, { name: 'b', online: false }, { name: 'c', online: true }]
-  assert.equal(statusLine({ agent: 'blip', computers: ['a', 'b', 'c'], machines, now }), 'blip · 2 of 3 computers online')
-  assert.equal(statusLine({ agent: 'blip', computers: ['b'], machines, now }), 'blip on b ○ offline')
-  assert.equal(statusLine({ agent: 'blip', computers: ['b', 'd'], machines, now }), 'blip · no computers online')
-  assert.equal(statusLine({ agent: 'blip', computers: [], machines, now }), 'blip · no computers')
+  assert.equal(statusLine({ agent: 'blip', computers: ['a', 'b', 'c'], machines, now }), 'blip | 2 of 3 computers online')
+  assert.equal(statusLine({ agent: 'blip', computers: ['b'], machines, now }), 'blip | ○ b')
+  assert.equal(statusLine({ agent: 'blip', computers: ['b', 'd'], machines, now }), 'blip | no computers online')
+  assert.equal(statusLine({ agent: 'blip', computers: [], machines, now }), 'blip | no computers')
 })
 
 test('status line says when the service is unreachable', () => {
-  assert.equal(statusLine({ agent: 'blip', computers: ['clipper'], machines: undefined, now }), "blip · can't reach the service")
+  assert.equal(statusLine({ agent: 'blip', computers: ['clipper'], machines: undefined, now }), "blip | can't reach the service")
 })
 
 test('status line names the thread by its first message, not its record key', () => {
   const machines = [{ name: 'clipper', online: true }]
   const line = (t: typeof thread) => statusLine({ agent: 'blip', computers: ['clipper'], machines, thread: t, now })
-  assert.equal(line({ ...thread, preview: 'fix the deploy script', messages: 2 }), 'blip on clipper ● online · "fix the deploy script"')
+  assert.equal(line({ ...thread, preview: 'fix the deploy script', messages: 2 }), 'blip | ● clipper · "fix the deploy script"')
   assert.equal(
     line({ ...thread, preview: 'please look at why the\nrunner keeps dropping its connection overnight', messages: 2 }),
-    'blip on clipper ● online · "please look at why the runner keeps dro…"',
+    'blip | ● clipper · "please look at why the runner keeps dro…"',
   )
   // A thread with messages but no user message yet falls back to its title.
-  assert.equal(line({ ...thread, messages: 1 }), 'blip on clipper ● online · pi 2026-11-14T10:23')
+  assert.equal(line({ ...thread, messages: 1 }), 'blip | ● clipper · pi 2026-11-14T10:23')
 })
 
 test('status line colors go through the theme', () => {
   const paint = (color: string, text: string) => `<${color}>${text}</${color}>`
   assert.equal(
     statusLine({ agent: 'blip', computers: ['clipper'], machines: [{ name: 'clipper', online: true }], thread, now }, paint),
-    'blip on clipper <success>● online</success><muted> · </muted>new thread',
+    'blip<muted> | </muted><success>●</success> clipper<muted> · </muted>new thread',
+  )
+  assert.equal(
+    statusLine({ agent: 'blip', computers: ['clipper'], machines: [{ name: 'clipper', online: false, lastSeenAt: '2026-11-14T11:55:00Z' }], now }, paint),
+    'blip<muted> | </muted><warning>○</warning> clipper<muted> (seen 5m ago)</muted>',
   )
 })
 
