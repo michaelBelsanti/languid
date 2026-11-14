@@ -119,7 +119,7 @@ const STYLE = [
     '--green:#4ade80;--green-rgb:74 222 128;--amber:#f2b552;--amber-rgb:242 181 82;--red:#f87171;--on-green:#052e16;--shadow:0 24px 60px rgb(0 0 0/.45)}}',
   '.chat-meta{color:var(--muted);font-size:.85rem}',
   '.threads li.on a{color:var(--green)}',
-  '#log{margin:1.5rem 0;display:flex;flex-direction:column;gap:1.1rem}',
+  '#log{margin:1.5rem 0 .5rem;display:flex;flex-direction:column;gap:1.1rem}',
   '#log>*{margin:0;animation:settle .6s cubic-bezier(.2,.7,.2,1)}',
   '@keyframes settle{from{opacity:0;transform:translateY(6px)}}',
   '.msg{white-space:pre-wrap;overflow-wrap:anywhere}',
@@ -169,8 +169,10 @@ const STYLE = [
   '.approval .answer{margin-top:.6rem;font-size:.85rem;color:var(--muted)}',
   '.approval:has(.answer){border-color:var(--hair);box-shadow:inset 0 1px 0 var(--hi)}',
   // The composer: a glass card over the end of the thread, which fades out beneath it.
-  'form.composer{position:sticky;bottom:0;z-index:2;margin:0 -1rem;padding:1.5rem 1rem 1rem;background:linear-gradient(to bottom,transparent,var(--bg) 1.75rem)}',
-  'form.composer .activity{display:flex;align-items:center;gap:.55rem;height:1.4rem;margin:0 .4rem .6rem;font-size:.85rem;color:var(--muted);white-space:nowrap;overflow:hidden;transition:color .6s ease}',
+  'form.composer{position:sticky;bottom:0;z-index:2;margin:0 -1rem;padding:1rem 1rem 1rem;background:linear-gradient(to bottom,transparent,var(--bg) 1rem)}',
+  'form.composer .activity{display:flex;align-items:center;gap:.55rem;height:1.4rem;margin:0 .4rem .6rem;font-size:.85rem;color:var(--muted);white-space:nowrap;overflow:hidden;transition:color .6s ease,height .6s ease,margin .6s ease}',
+  // With nothing to say, the status line folds away, so the box sits right under the thread.
+  'form.composer:not(.working):not(.waiting) .activity:has(#status:empty){height:0;margin-bottom:0}',
   'form.composer #status{overflow:hidden;text-overflow:ellipsis}',
   'form.composer .pip{width:6px;height:6px;border-radius:50%;flex:none;background:var(--green);opacity:0;transition:opacity .6s ease,background .6s ease}',
   'form.composer.working .pip{opacity:1;animation:breathe 2.8s ease-in-out infinite}',
