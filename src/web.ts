@@ -103,82 +103,131 @@ const STYLE = [
   'p code.big{font-size:1.5rem;letter-spacing:.1em}',
   '.center{text-align:center}',
   'footer{margin-top:3rem;font-size:.85rem;color:var(--muted);text-align:center}',
-  // The chat page.
+  // The chat page: calm technology. Frosted glass over a warm dark (or warm light) page, one accent
+  // that means "alive", and slow motion only while the agent is doing something.
   // The chat fills the window and ends at the composer: the log takes the spare height, so the composer
   // sits at the bottom whether the thread is short or long, and nothing follows it.
   'body.wide{max-width:48rem;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding-bottom:0}',
   'body.wide>main,#chat{flex:1;display:flex;flex-direction:column}',
   '#chat>#log{flex:1}',
+  'body.wide{--bg:#f5f4f0;--fg:#1b1a18;--muted:#73716b;--faint:#a8a59e;--hair:rgb(0 0 0/.08);--hi:rgb(255 255 255/.9);' +
+    '--glass:rgb(255 255 255/.66);--tint:rgb(0 0 0/.035);--code:rgb(0 0 0/.045);--green:#16a34a;--green-rgb:22 163 74;' +
+    '--amber:#c27a0e;--amber-rgb:194 122 14;--red:#dc2626;--on-green:#fff;--shadow:0 24px 60px rgb(40 30 10/.10);' +
+    'background:radial-gradient(120% 50% at 50% 115%,rgb(var(--green-rgb)/.05),transparent 60%) fixed,var(--bg)}',
+  '@media (prefers-color-scheme:dark){body.wide{--bg:#121110;--fg:#ecebe8;--muted:#8f8c86;--faint:#5c5a56;--hair:rgb(255 255 255/.08);' +
+    '--hi:rgb(255 255 255/.07);--glass:rgb(32 31 29/.62);--tint:rgb(255 255 255/.045);--code:rgb(0 0 0/.28);' +
+    '--green:#4ade80;--green-rgb:74 222 128;--amber:#f2b552;--amber-rgb:242 181 82;--red:#f87171;--on-green:#052e16;--shadow:0 24px 60px rgb(0 0 0/.45)}}',
   '.chat-meta{color:var(--muted);font-size:.85rem}',
   '.threads li.on a{color:var(--green)}',
-  '#log{margin:1.5rem 0}',
-  '.msg{white-space:pre-wrap;overflow-wrap:anywhere;margin:1rem 0}',
-  '.msg.user{background:var(--box);border-radius:12px;padding:.5rem .9rem;margin-left:auto;width:fit-content;max-width:85%}',
+  '#log{margin:1.5rem 0;display:flex;flex-direction:column;gap:1.1rem}',
+  '#log>*{margin:0;animation:settle .6s cubic-bezier(.2,.7,.2,1)}',
+  '@keyframes settle{from{opacity:0;transform:translateY(6px)}}',
+  '.msg{white-space:pre-wrap;overflow-wrap:anywhere}',
+  '.msg.user{align-self:flex-end;max-width:82%;padding:.6rem .95rem;border-radius:20px 20px 6px 20px;background:var(--tint);border:1px solid var(--hair);box-shadow:inset 0 1px 0 var(--hi)}',
   '.msg.user .who{display:none}',
-  '.msg.live{opacity:.75}',
+  '.msg.assistant{font-size:1.03rem;line-height:1.65}',
   // Assistant text after chat.js renders its markdown.
   '.msg.md{white-space:normal}',
   '.md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}',
+  '.md p{margin:.6rem 0}',
   '.md h3,.md h4,.md h5{font-size:1em;margin:1.2rem 0 .4rem}',
   '.md ul,.md ol{padding-left:2.5ch;margin:.5rem 0}.md ul{list-style:disc}.md ol{list-style:decimal}',
   '.md li{padding-left:0;text-indent:0;margin:.15rem 0}.md li::before{content:none}.md li>ul,.md li>ol{margin:.15rem 0}',
-  '.md code{background:var(--box);border-radius:4px;padding:0 .3ch}.md pre code{background:none;padding:0}',
-  '.md pre{white-space:pre;margin:.75rem 0}',
-  '.md blockquote{margin:.6rem 0;padding-left:1rem;border-left:3px solid var(--line);color:var(--muted)}',
+  '.md code{background:var(--code);border-radius:6px;padding:.08em .35em;font-size:.88em}.md pre code{background:none;padding:0;font-size:inherit}',
+  '.md pre{white-space:pre;margin:.75rem 0;background:var(--code);border:1px solid var(--hair);border-radius:14px}',
+  '.md blockquote{margin:.6rem 0;padding-left:1rem;border-left:2px solid var(--hair);color:var(--muted)}',
   '.md .table{overflow-x:auto;margin:.75rem 0}.md table{border-collapse:collapse;font-size:.9rem}',
-  '.md th,.md td{border:1px solid var(--line);padding:.25rem .6rem;text-align:left;vertical-align:top}',
-  '.md hr{margin:1rem 0}',
-  'details.tool{margin:.4rem 0;font-size:.85rem}',
-  'details.tool summary{cursor:pointer;color:var(--muted);overflow-wrap:anywhere}',
-  'details.tool summary .err{color:#dc2626}',
-  'details.tool summary .intention{color:var(--fg)}',
-  '.approval .intention{margin:0 0 .4rem}',
-  'details.tool pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow-y:auto}',
-  '.approval{border:2px solid var(--green);border-radius:12px;padding:.75rem 1rem;margin:1rem 0}',
-  '.approval pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:.5rem 0}',
-  '.approval .answer{color:var(--muted)}',
-  // Its background spans the body's side padding too, so text scrolling under it doesn't show at the edges.
-  // The composer: a soft card that floats over the end of the thread, which fades out beneath it.
-  ':root{--card:#fff;--on-green:#fff;--shadow:0 1px 2px rgb(0 0 0/.04),0 8px 28px rgb(0 0 0/.07)}',
-  '@media (prefers-color-scheme:dark){:root{--card:#303030;--on-green:#052e16;--shadow:0 1px 2px rgb(0 0 0/.3),0 8px 28px rgb(0 0 0/.35)}}',
-  'form.composer{position:sticky;bottom:0;z-index:2;margin:0 -1rem;padding:1.75rem 1rem .9rem;background:linear-gradient(to bottom,transparent,var(--bg) 1.5rem)}',
-  'form.composer .activity{display:flex;align-items:center;gap:.5rem;height:1.4rem;margin:0 .6rem .35rem;font-size:.82rem;color:var(--muted)}',
-  'form.composer .dot{width:7px;height:7px;border-radius:50%;background:var(--green);flex:none;display:none}',
-  'form.composer.busy .dot{display:block;animation:breathe 2.6s ease-in-out infinite}',
-  '@keyframes breathe{0%,100%{opacity:.3;transform:scale(.75)}50%{opacity:1;transform:scale(1)}}',
-  'form.composer .box{position:relative;background:var(--card);border:1px solid color-mix(in srgb,var(--fg) 11%,transparent);border-radius:24px;padding:.95rem .7rem .7rem 1.15rem;box-shadow:var(--shadow);cursor:text;transition:border-color .3s ease}',
-  'form.composer .box:focus-within{border-color:color-mix(in srgb,var(--fg) 24%,transparent)}',
-  'form.composer textarea{display:block;width:100%;font:inherit;font-size:1.0625rem;line-height:1.55;height:1.55em;max-height:14rem;overflow-y:hidden;resize:none;padding:0 .4rem 0 0;border:0;outline:0;background:transparent;color:var(--fg)}',
-  'form.composer textarea::placeholder{color:var(--muted)}',
+  '.md th,.md td{border:1px solid var(--hair);padding:.3rem .65rem;text-align:left;vertical-align:top}',
+  '.md hr{margin:1rem 0;border-top:1px solid var(--hair)}',
+  // Tool calls: quiet lines. A dot fades in when one is done (red if it failed); a faint ring while it runs.
+  'details.tool{font-size:.9rem;color:var(--muted)}',
+  'details.tool summary{list-style:none;cursor:pointer;position:relative;padding-left:17px;overflow-wrap:anywhere}',
+  'details.tool summary::-webkit-details-marker{display:none}',
+  'details.tool .dot{position:absolute;left:0;top:.55em;width:7px;height:7px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint);transition:background .6s ease,box-shadow .6s ease}',
+  'details.tool.live .dot{animation:breathe 2.8s ease-in-out infinite}',
+  'details.tool.ok .dot{background:var(--green);box-shadow:0 0 10px rgb(var(--green-rgb)/.45);animation:none}',
+  'details.tool.err .dot{background:var(--red);box-shadow:none;animation:none}',
+  'details.tool .what{color:var(--fg)}',
+  'details.tool .tool-name{font-size:.8rem;color:var(--faint);white-space:nowrap}',
+  'details.tool .tool-name code,details.tool .what code{font-size:.92em}',
+  'details.tool .io{margin:.5rem 0 0 17px;border-radius:14px;background:var(--code);border:1px solid var(--hair);overflow:hidden}',
+  'details[open].tool .io{animation:settle .5s cubic-bezier(.2,.7,.2,1)}',
+  'details.tool pre{margin:0;padding:.6rem .8rem;background:none;border-radius:0;font-size:.8rem;white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow-y:auto}',
+  'details.tool pre.args{color:var(--fg);border-bottom:1px solid var(--hair)}',
+  'details.tool pre.out:empty{display:none}',
+  'details.tool pre.args:has(+pre.out:empty){border-bottom:0}',
+  // The question before a call that changes things: a glass card with the agent's own words, then the command.
+  '.approval{position:relative;border-radius:22px;padding:1rem 1rem .9rem;background:var(--glass);backdrop-filter:blur(20px) saturate(140%);-webkit-backdrop-filter:blur(20px) saturate(140%);' +
+    'border:1px solid rgb(var(--amber-rgb)/.35);box-shadow:inset 0 1px 0 var(--hi),0 0 40px rgb(var(--amber-rgb)/.08);transition:border-color .6s ease}',
+  '.approval .q{margin:0;font-weight:550}',
+  '.approval .sub{margin:.1rem 0 0;font-size:.82rem;color:var(--muted)}',
+  '.approval pre{margin:.75rem 0 0;padding:.6rem .8rem;border-radius:12px;background:var(--code);font-size:.8rem;white-space:pre-wrap;overflow-wrap:anywhere}',
+  '.approval .buttons{display:flex;gap:.5rem;margin-top:.85rem}',
+  '.approval .buttons button{height:2.25rem;margin:0;padding:0 1rem;border-radius:12px;border:1px solid var(--hair);background:var(--tint);color:var(--fg);font-size:.9rem;transition:background .3s ease}',
+  '.approval .buttons button:hover{background:var(--hair);color:var(--fg);border-color:var(--hair)}',
+  '.approval .buttons .yes,.approval .buttons .yes:hover{background:var(--fg);color:var(--bg);border-color:transparent}',
+  '.approval .answer{margin-top:.6rem;font-size:.85rem;color:var(--muted)}',
+  '.approval:has(.answer){border-color:var(--hair);box-shadow:inset 0 1px 0 var(--hi)}',
+  // The composer: a glass card over the end of the thread, which fades out beneath it.
+  'form.composer{position:sticky;bottom:0;z-index:2;margin:0 -1rem;padding:1.5rem 1rem 1rem;background:linear-gradient(to bottom,transparent,var(--bg) 1.75rem)}',
+  'form.composer .activity{display:flex;align-items:center;gap:.55rem;height:1.4rem;margin:0 .4rem .6rem;font-size:.85rem;color:var(--muted);white-space:nowrap;overflow:hidden;transition:color .6s ease}',
+  'form.composer #status{overflow:hidden;text-overflow:ellipsis}',
+  'form.composer .pip{width:6px;height:6px;border-radius:50%;flex:none;background:var(--green);opacity:0;transition:opacity .6s ease,background .6s ease}',
+  'form.composer.working .pip{opacity:1;animation:breathe 2.8s ease-in-out infinite}',
+  'form.composer.waiting .pip{opacity:1;background:var(--amber)}',
+  'form.composer.waiting .activity{color:var(--fg)}',
+  '@keyframes breathe{0%,100%{opacity:.35}50%{opacity:1}}',
+  'form.composer .wrap{position:relative}',
+  'form.composer .aura{position:absolute;inset:30% 8% -18px;border-radius:50px;filter:blur(30px);opacity:0;pointer-events:none;transition:opacity 1.2s ease,background 1.2s ease;' +
+    'background:linear-gradient(100deg,rgb(var(--green-rgb)),#2dd4bf 50%,#818cf8)}',
+  'form.composer .wrap:focus-within .aura{opacity:.12}',
+  'form.composer.working .aura{opacity:.3;animation:drift 8s ease-in-out infinite alternate}',
+  'form.composer.waiting .aura{opacity:.2;background:rgb(var(--amber-rgb))}',
+  '@keyframes drift{0%{transform:translateX(-5%) scale(1)}100%{transform:translateX(5%) scale(1.06)}}',
+  'form.composer .card{position:relative;overflow:hidden;border-radius:24px;padding:.95rem .75rem .7rem 1.15rem;background:var(--glass);cursor:text;' +
+    'backdrop-filter:blur(22px) saturate(150%);-webkit-backdrop-filter:blur(22px) saturate(150%);border:1px solid var(--hair);' +
+    'box-shadow:inset 0 1px 0 var(--hi),var(--shadow);transition:border-color .6s ease,box-shadow .6s ease}',
+  'form.composer .card:focus-within{border-color:rgb(var(--green-rgb)/.38);box-shadow:inset 0 1px 0 var(--hi),0 0 0 4px rgb(var(--green-rgb)/.06),var(--shadow)}',
+  'form.composer.waiting .card{border-color:rgb(var(--amber-rgb)/.3)}',
+  // While the agent works, a band of light travels the card's top edge, slowly.
+  'form.composer .card::before{content:"";position:absolute;top:0;left:-45%;width:45%;height:1px;opacity:0;pointer-events:none;background:linear-gradient(90deg,transparent,rgb(var(--green-rgb)),transparent)}',
+  'form.composer.working .card::before{animation:sweep 6s cubic-bezier(.45,0,.55,1) infinite}',
+  '@keyframes sweep{0%{left:-45%;opacity:0}15%{opacity:1}85%{opacity:1}100%{left:100%;opacity:0}}',
+  'form.composer textarea{display:block;width:100%;font:inherit;font-size:1.03rem;line-height:1.5;height:1.5em;max-height:14rem;overflow-y:hidden;resize:none;padding:0 .4rem 0 0;border:0;outline:0;background:transparent;color:var(--fg);caret-color:var(--green)}',
+  'form.composer textarea::placeholder{color:var(--faint)}',
   'form.composer .bar{display:flex;align-items:center;gap:.4rem;margin-top:.75rem;min-width:0}',
   // Pills open menus; the global bevelled-button look doesn't apply here.
-  'form.composer .pill{display:inline-flex;align-items:center;gap:.4rem;height:2.25rem;flex:0 1 auto;min-width:0;margin:0;padding:0 .9rem;border:0;border-radius:999px;background:color-mix(in srgb,var(--fg) 7%,transparent);color:var(--fg);font:inherit;font-size:.9rem;cursor:pointer;transition:background .2s ease}',
-  'form.composer .pill:hover,form.composer .pill[aria-expanded=true]{background:color-mix(in srgb,var(--fg) 12%,transparent);color:var(--fg);border:0}',
+  'form.composer .pill{display:inline-flex;align-items:center;gap:.45rem;height:2rem;flex:0 1 auto;min-width:0;margin:0;padding:0 .8rem;border:1px solid var(--hair);border-radius:999px;background:var(--tint);color:var(--fg);font:inherit;font-size:.82rem;cursor:pointer;transition:background .3s ease,opacity .6s ease}',
+  'form.composer .pill:hover,form.composer .pill[aria-expanded=true]{background:var(--hair);color:var(--fg);border-color:var(--hair)}',
   'form.composer .pill:disabled{opacity:.5;cursor:default}',
   // Machine names are short; when space runs out, the model's name gives way first.
   'form.composer #computer{flex-shrink:0;max-width:45%}',
-  'form.composer .pill svg{width:15px;height:15px;flex:none;color:var(--muted)}',
+  'form.composer .pill svg{width:13px;height:13px;flex:none;color:var(--muted)}',
   'form.composer .pill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;max-width:14rem}',
-  'form.composer .send{margin:0 0 0 auto;flex:none;width:2.5rem;height:2.5rem;padding:0;border:0;border-radius:50%;background:var(--green);color:var(--on-green);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background .2s ease,transform .2s ease}',
-  'form.composer .send:hover{background:var(--green);color:var(--on-green);border:0;transform:translateY(-1px)}',
-  'form.composer .send:disabled{opacity:1;transform:none;cursor:default;background:color-mix(in srgb,var(--fg) 9%,transparent);color:var(--muted)}',
-  'form.composer .send.stop,form.composer .send.stop:hover{background:var(--fg);color:var(--bg)}',
-  'form.composer .send svg{width:19px;height:19px}',
+  'form.composer .send{margin:0 0 0 auto;flex:none;width:2.4rem;height:2.4rem;padding:0;border:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;' +
+    'background:rgb(var(--green-rgb));color:var(--on-green);box-shadow:0 0 24px rgb(var(--green-rgb)/.35);transition:background .6s ease,color .6s ease,box-shadow .6s ease}',
+  'form.composer .send:hover{background:rgb(var(--green-rgb));color:var(--on-green);border:0}',
+  'form.composer .send:disabled{opacity:1;cursor:default;background:var(--tint);color:var(--faint);box-shadow:none}',
+  'form.composer .send.stop,form.composer .send.stop:hover{background:var(--fg);color:var(--bg);box-shadow:none}',
+  'form.composer .send svg{width:18px;height:18px}',
   // The menus a pill opens, above the card.
-  'form.composer .menu{position:absolute;left:.5rem;bottom:calc(100% + .5rem);z-index:3;width:min(23rem,calc(100% - 1rem));max-height:min(26rem,55vh);overflow-y:auto;padding:.4rem;background:var(--card);border:1px solid color-mix(in srgb,var(--fg) 11%,transparent);border-radius:20px;box-shadow:var(--shadow),0 16px 48px rgb(0 0 0/.12);cursor:default;animation:rise .2s ease}',
-  '@keyframes rise{from{opacity:0;transform:translateY(6px)}}',
-  'form.composer .menu-head{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;padding:.45rem .65rem .25rem;font-size:.8rem;color:var(--muted)}',
+  'form.composer .menu{position:absolute;left:.5rem;bottom:calc(100% + .6rem);z-index:3;width:min(23rem,calc(100% - 1rem));max-height:min(26rem,55vh);overflow-y:auto;padding:.4rem;' +
+    'background:var(--glass);backdrop-filter:blur(24px) saturate(150%);-webkit-backdrop-filter:blur(24px) saturate(150%);border:1px solid var(--hair);border-radius:20px;' +
+    'box-shadow:inset 0 1px 0 var(--hi),var(--shadow);cursor:default;animation:settle .45s cubic-bezier(.2,.7,.2,1)}',
+  'form.composer .menu-head{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;padding:.45rem .65rem .25rem;font-size:.78rem;color:var(--muted)}',
   'form.composer .menu-head b{font-weight:600;color:var(--fg)}',
-  'form.composer .menu-label{padding:.55rem .65rem .2rem;font-size:.75rem;color:var(--muted)}',
-  'form.composer .opt{display:flex;align-items:center;gap:.65rem;width:100%;margin:0;padding:.6rem .65rem;border:0;border-radius:12px;background:transparent;color:var(--fg);font:inherit;font-size:.93rem;text-align:left;cursor:pointer}',
-  'form.composer .opt:hover,form.composer .opt:focus-visible{background:color-mix(in srgb,var(--fg) 7%,transparent);color:var(--fg);border:0;outline:0}',
+  'form.composer .menu-label{padding:.55rem .65rem .2rem;font-size:.74rem;color:var(--muted)}',
+  'form.composer .opt{display:flex;align-items:center;gap:.65rem;width:100%;margin:0;padding:.6rem .65rem;border:0;border-radius:12px;background:transparent;color:var(--fg);font:inherit;font-size:.92rem;text-align:left;cursor:pointer}',
+  'form.composer .opt:hover,form.composer .opt:focus-visible{background:var(--tint);color:var(--fg);border:0;outline:0}',
   'form.composer .opt-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-  'form.composer .opt-note{color:var(--muted);font-size:.82rem;white-space:nowrap;font-variant-numeric:tabular-nums}',
+  'form.composer .opt-note{color:var(--muted);font-size:.8rem;white-space:nowrap;font-variant-numeric:tabular-nums}',
   'form.composer .opt svg{width:16px;height:16px;flex:none;color:var(--green);visibility:hidden}',
   'form.composer .opt[aria-selected=true] svg{visibility:visible}',
-  'form.composer .mdot{width:8px;height:8px;border-radius:50%;flex:none;background:color-mix(in srgb,var(--fg) 25%,transparent)}',
+  'form.composer .mdot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--faint)}',
   'form.composer .mdot.on{background:var(--green)}',
-  '@media (prefers-reduced-motion:reduce){form.composer.busy .dot,form.composer .menu{animation:none}form.composer .send:hover{transform:none}}',
+  // Motion is ambient, never needed: with reduced motion the states are the same, just still.
+  '@media (prefers-reduced-motion:reduce){#log>*,details[open].tool .io,form.composer .menu,details.tool.live .dot,form.composer.working .pip,form.composer.working .aura{animation:none}' +
+    'form.composer.working .card::before{animation:none;opacity:1;left:28%}form.composer *{transition:none}}',
   '[hidden]{display:none!important}',
 ].join('')
 
@@ -524,31 +573,41 @@ const clip = (s: string) => (s.length > OUTPUT_SHOWN ? `${s.slice(0, OUTPUT_SHOW
  * A call's one-line label: its intention, then the tool and machine; a call without an intention
  * shows the tool and its arguments instead. chat.js builds the same markup.
  */
-function callLabel(tool: string, args: string, machine?: string): string {
-  const intention = callIntention(args)
-  const where = machine ? ` @${esc(machine)}` : ''
-  return intention
-    ? `⚙ <span class="intention">${esc(intention)}</span> <span class="tool-name"><code>${esc(tool)}</code>${where}</span>`
-    : `⚙ ${esc(tool)} <code>${esc(callSummary(tool, args))}</code>${where}`
-}
+/** "List the files" as it reads after "scout would like to": a leading capital lowered, unless it starts an acronym. */
+export const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s)
 
-function callHtml(c: ChatCall): string {
-  const state = c.output === undefined ? '' : c.isError ? ' <span class="err">✗</span>' : ' ✓'
+/**
+ * A call's one-line label: its intention, then the tool and machine; a call without an intention
+ * shows its arguments instead. A dot before it shows its state. chat.js builds the same markup.
+ */
+function callLabel(tool: string, args: string, machine?: string, state = 'running'): string {
+  const intention = callIntention(args)
+  const where = machine ? ` · ${esc(machine)}` : ''
   return (
-    `<details class="tool" data-id="${esc(c.id)}"><summary>${callLabel(c.tool, c.arguments, c.machine)}<span class="state">${state}</span></summary>` +
-    `<pre class="args">${esc(callDetail(c.tool, c.arguments))}</pre><pre class="out">${c.output === undefined ? '' : esc(clip(c.output))}</pre></details>`
+    `<span class="dot" role="img" aria-label="${state}"></span>` +
+    (intention ? `<span class="what">${esc(intention)}</span>` : `<span class="what"><code>${esc(callSummary(tool, args))}</code></span>`) +
+    ` <span class="tool-name"><code>${esc(tool)}</code>${where}</span>`
   )
 }
 
-/** The box asking the owner about one call. chat.js renders the same markup for new ones. */
-function approvalHtml(run: string, a: { id: string; tool: string; arguments: string; machine?: string }): string {
+function callHtml(c: ChatCall): string {
+  const state = c.output === undefined ? '' : c.isError ? ' err' : ' ok'
+  const label = c.output === undefined ? 'no result' : c.isError ? 'failed' : 'done'
+  return (
+    `<details class="tool${state}" data-id="${esc(c.id)}"><summary>${callLabel(c.tool, c.arguments, c.machine, label)}</summary>` +
+    `<div class="io"><pre class="args">${esc(callDetail(c.tool, c.arguments))}</pre><pre class="out">${c.output === undefined ? '' : esc(clip(c.output))}</pre></div></details>`
+  )
+}
+
+/** The question about one call: the agent's intention in its own words, where it runs, and the exact command. chat.js renders the same markup. */
+function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; machine?: string }): string {
   const intention = callIntention(a.arguments)
   return (
     `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}">` +
-    (intention ? `<p class="intention">${esc(intention)}</p>` : '') +
-    `<b>Run ${esc(a.tool)}${a.machine ? ` on ${esc(a.machine)}` : ''}?</b>` +
+    `<p class="q">${esc(agent)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +
+    `<p class="sub">${esc(a.tool)}${a.machine ? ` on ${esc(a.machine)}` : ''}</p>` +
     `<pre>${esc(callDetail(a.tool, a.arguments))}</pre>` +
-    `<div class="buttons"><button type="button" data-approve="yes">Approve</button><button type="button" data-approve="no">Deny</button></div></div>`
+    `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button><button type="button" data-approve="no">Deny</button></div></div>`
   )
 }
 
@@ -586,7 +645,7 @@ export function chatPage(v: ChatView): Page {
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
     (v.items.length ? v.items.map(itemHtml).join('') : `<p class="muted empty">Say hello to ${esc(v.agent)}. It asks you here before it runs <code>bash</code>, <code>edit</code> or <code>write</code>.</p>`) +
-    (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, a)).join('') : '')
+    (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, v.agent, a)).join('') : '')
   const budget = v.budget ? ` · $${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent` : ''
   // The agent's model, grouped by provider. Choosing one saves the agent's config (chat.js posts it).
   // The current model is listed even if the service can no longer call it, so the pill shows the truth.
@@ -644,11 +703,12 @@ export function chatPage(v: ChatView): Page {
       `<div id="chat" data-agent="${esc(v.agent)}" data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
       `><div id="log">${log}</div>` +
-      `<form class="composer" id="composer"><div class="activity"><span class="dot" aria-hidden="true"></span><span id="status" role="status"></span></div>` +
-      `<div class="box" id="box"><textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(v.agent)}" required></textarea>` +
+      `<form class="composer" id="composer"><div class="activity"><span class="pip" aria-hidden="true"></span><span id="status" role="status"></span></div>` +
+      `<div class="wrap"><div class="aura" aria-hidden="true"></div>` +
+      `<div class="card" id="card"><textarea name="text" rows="1" aria-label="Message" placeholder="Ask ${esc(v.agent)} something" required></textarea>` +
       `<div class="bar">${modelPill}${machinePill}` +
       `<button type="submit" class="send" aria-label="Send" title="Send (Enter). Shift+Enter starts a new line.">${ICON_SEND}</button>` +
-      `<button type="button" id="stop" class="send stop" aria-label="Stop" title="Stop the run" hidden>${ICON_STOP}</button></div>` +
+      `<button type="button" id="stop" class="send stop" aria-label="Stop" title="Stop the run" hidden>${ICON_STOP}</button></div></div>` +
       `${modelMenu}${machineMenu}</div></form></div>` +
       `<noscript><p class="error">The chat needs JavaScript. <code>languid chat ${esc(v.agent)}</code> works from a terminal.</p></noscript>` +
       `<script src="${CHAT_JS_HREF}" defer></script>`,
@@ -943,8 +1003,13 @@ export const CHAT_JS = String.raw`(() => {
   const canSend = () => {
     sendButton.disabled = !input.value.trim()
   }
+  // The composer's state: working (the light moves), waiting (on you), or at rest.
+  const mood = (m) => {
+    form.classList.toggle('working', m === 'working')
+    form.classList.toggle('waiting', m === 'waiting')
+  }
   const setBusy = (busy, text) => {
-    form.classList.toggle('busy', busy)
+    mood(busy ? (pendingApproval() ? 'waiting' : 'working') : '')
     sendButton.hidden = busy
     for (const m of menus) m.close(false)
     if (picker) picker.disabled = busy
@@ -1000,37 +1065,42 @@ export const CHAT_JS = String.raw`(() => {
     return JSON.stringify(rest, null, 2)
   }
 
+  const agentName = root.dataset.agent
+  const lowerFirst = (t) => (/^[A-Z][a-z]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t)
+
+  // A call's line, as callHtml in web.ts draws it: a dot for its state, its intention, the tool and machine.
   function callNode(e) {
-    const d = el('details', 'tool')
+    const d = el('details', 'tool live')
     d.dataset.id = e.id
-    const s = el('summary', null, '⚙ ')
+    const s = el('summary')
+    const dot = el('span', 'dot')
+    dot.setAttribute('role', 'img')
+    dot.setAttribute('aria-label', 'running')
+    s.appendChild(dot)
     const said = intention(e.arguments)
-    if (said) {
-      s.appendChild(el('span', 'intention', said))
-      s.appendChild(document.createTextNode(' '))
-      const name = s.appendChild(el('span', 'tool-name'))
-      name.appendChild(el('code', null, e.tool))
-      if (e.machine) name.appendChild(document.createTextNode(' @' + e.machine))
-    } else {
-      s.appendChild(document.createTextNode(e.tool + ' '))
-      s.appendChild(el('code', null, summary(e.tool, e.arguments)))
-      if (e.machine) s.appendChild(document.createTextNode(' @' + e.machine))
-    }
-    s.appendChild(el('span', 'state'))
-    d.append(s, el('pre', 'args', detail(e.tool, e.arguments)), el('pre', 'out'))
+    const what = s.appendChild(el('span', 'what', said || null))
+    if (!said) what.appendChild(el('code', null, summary(e.tool, e.arguments)))
+    s.appendChild(document.createTextNode(' '))
+    const name = s.appendChild(el('span', 'tool-name'))
+    name.appendChild(el('code', null, e.tool))
+    if (e.machine) name.appendChild(document.createTextNode(' · ' + e.machine))
+    const io = el('div', 'io')
+    io.append(el('pre', 'args', detail(e.tool, e.arguments)), el('pre', 'out'))
+    d.append(s, io)
     return d
   }
 
+  // The question about a call, as approvalHtml in web.ts draws it.
   function approvalNode(e) {
     const box = el('div', 'approval')
     box.dataset.id = e.id
     box.dataset.run = run
     const said = intention(e.arguments)
-    if (said) box.appendChild(el('p', 'intention', said))
-    box.appendChild(el('b', null, 'Run ' + e.tool + (e.machine ? ' on ' + e.machine : '') + '?'))
+    box.appendChild(el('p', 'q', agentName + ' would like to ' + (said ? lowerFirst(said) : 'run ' + e.tool)))
+    box.appendChild(el('p', 'sub', e.tool + (e.machine ? ' on ' + e.machine : '')))
     box.appendChild(el('pre', null, detail(e.tool, e.arguments)))
     const buttons = el('div', 'buttons')
-    const yes = el('button', null, 'Approve')
+    const yes = el('button', 'yes', 'Allow')
     yes.type = 'button'
     yes.dataset.approve = 'yes'
     const no = el('button', null, 'Deny')
@@ -1044,7 +1114,16 @@ export const CHAT_JS = String.raw`(() => {
   function answered(box, approved, reason) {
     const buttons = box.querySelector('.buttons')
     if (!buttons) return
-    buttons.replaceWith(el('div', 'answer', (approved ? 'Approved' : 'Denied') + (reason ? ': ' + reason : '')))
+    buttons.replaceWith(el('div', 'answer', (approved ? 'Allowed' : 'Denied') + (reason ? ': ' + reason : '')))
+  }
+
+  // What the composer says while a run goes: the call running now, in the agent's words, or that it's working.
+  const pendingApproval = () => !!log.querySelector('.approval .buttons')
+  function settle(text) {
+    if (!run) return
+    const waiting = pendingApproval()
+    mood(waiting ? 'waiting' : 'working')
+    status.textContent = waiting ? 'Waiting for you' : text || agentName + ' is working'
   }
 
   function handle(e) {
@@ -1052,20 +1131,23 @@ export const CHAT_JS = String.raw`(() => {
       add(render(el('div', 'msg assistant'), e.text))
     } else if (e.type === 'tool_call') {
       if (!byId('details.tool', e.id)) add(callNode(e))
+      const said = intention(e.arguments)
+      settle(said ? said + '…' : '')
     } else if (e.type === 'tool_result') {
       const d = byId('details.tool', e.id) || add(callNode({ id: e.id, tool: e.tool, arguments: '' }))
       const out = e.output.length > 4000 ? e.output.slice(0, 4000) + '\n… (' + (e.output.length - 4000) + ' more characters)' : e.output
       d.querySelector('.out').textContent = out
-      const state = d.querySelector('.state')
-      state.textContent = e.isError ? ' ✗' : ' ✓'
-      state.className = e.isError ? 'state err' : 'state'
+      d.classList.remove('live')
+      d.classList.add(e.isError ? 'err' : 'ok')
+      d.querySelector('.dot').setAttribute('aria-label', e.isError ? 'failed' : 'done')
+      settle('')
     } else if (e.type === 'approval') {
       if (!byId('.approval', e.id)) add(approvalNode(e))
-      status.textContent = 'Waiting for you'
+      settle('')
     } else if (e.type === 'decision') {
       const box = byId('.approval', e.id)
       if (box) answered(box, e.approved, e.reason)
-      status.textContent = 'Working'
+      settle('')
     }
   }
 
@@ -1076,6 +1158,7 @@ export const CHAT_JS = String.raw`(() => {
       return
     }
     if (!live) {
+      settle(agentName + ' is writing')
       live = el('div', 'msg assistant live')
       const stick = atBottom()
       log.appendChild(live)
@@ -1163,7 +1246,7 @@ export const CHAT_JS = String.raw`(() => {
         root.dataset.thread = thread
         history.replaceState(null, '', base + '?thread=' + encodeURIComponent(thread))
       }
-      setBusy(true, 'Working')
+      setBusy(true, agentName + ' is working')
       poll()
     } catch (err) {
       setBusy(false, '')
@@ -1189,14 +1272,14 @@ export const CHAT_JS = String.raw`(() => {
   })
   canSend()
   // The whole box is the place to type: a click on its padding focuses the text.
-  document.getElementById('box').addEventListener('click', (ev) => {
+  document.getElementById('card').addEventListener('click', (ev) => {
     if (!ev.target.closest('button, .menu')) input.focus()
   })
 
   for (const m of log.querySelectorAll('.msg.assistant')) render(m, m.textContent)
 
   if (run) {
-    setBusy(true, log.querySelector('.approval .buttons') ? 'Waiting for you' : 'Working')
+    setBusy(true, pendingApproval() ? 'Waiting for you' : agentName + ' is working')
     poll()
   } else {
     window.scrollTo(0, document.body.scrollHeight)

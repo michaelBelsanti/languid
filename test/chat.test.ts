@@ -214,7 +214,10 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   // The agent's intention heads the question, escaped; the command is still shown in full.
   assert.match(
     reloaded,
-    new RegExp(`<div class="approval" data-id="${ask.id}" data-run="${run}"><p class="intention">Make &#60;the&#62; file</p><b>Run bash on box\\?</b><pre>touch [^<]*approved</pre>`),
+    new RegExp(
+      `<div class="approval" data-id="${ask.id}" data-run="${run}"><p class="q">${entry.name} would like to make &#60;the&#62; file</p><p class="sub">bash on box</p><pre>touch [^<]*approved</pre>` +
+        `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button><button type="button" data-approve="no">Deny</button></div>`,
+    ),
   )
   // Someone else's agent and runs don't exist for her browser, and hers don't for theirs.
   const bobCookie = await signIn(bob.handle)
@@ -246,7 +249,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.match(
     transcript,
     new RegExp(
-      `<details class="tool" data-id="${ask.id}"><summary>⚙ <span class="intention">Make &#60;the&#62; file</span> <span class="tool-name"><code>bash</code> @box</span><span class="state"> ✓</span></summary><pre class="args">touch [^<]*approved</pre>`,
+      `<details class="tool ok" data-id="${ask.id}"><summary><span class="dot" role="img" aria-label="done"></span><span class="what">Make &#60;the&#62; file</span> <span class="tool-name"><code>bash</code> · box</span></summary><div class="io"><pre class="args">touch [^<]*approved</pre>`,
     ),
   )
   assert.match(transcript, /<div class="msg assistant">Done\.<\/div>/)
@@ -285,7 +288,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.deepEqual(stopped.events.filter((e: any) => e.type === 'decision').map((e: any) => [e.approved, e.reason]), [[false, 'the run was stopped']])
   // Reloaded, the stopped call shows as interrupted, and nothing is waiting.
   const stoppedPage = await (await page(`?thread=${third.thread}`)).text()
-  assert.match(stoppedPage, /<span class="state"> <span class="err">✗<\/span><\/span>/)
+  assert.match(stoppedPage, /<details class="tool err" data-id="[^"]+"><summary><span class="dot" role="img" aria-label="failed"><\/span>/)
   assert.doesNotMatch(stoppedPage, /class="approval"/)
   // The agent is free again.
   faux.setResponses([fauxAssistantMessage([fauxText('hi')])])
@@ -308,7 +311,10 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.match(why.output, /call_intention/)
   assert.equal(fs.existsSync(unlabeled), false)
   // It has no label of its own, so the page shows the tool and its command.
-  assert.match(await (await page(`?thread=${third.thread}`)).text(), /<summary>⚙ bash <code>touch [^<]*unlabeled<\/code> @box<span class="state"> <span class="err">✗<\/span><\/span><\/summary>/)
+  assert.match(
+    await (await page(`?thread=${third.thread}`)).text(),
+    /<details class="tool err" data-id="[^"]+"><summary><span class="dot" role="img" aria-label="failed"><\/span><span class="what"><code>touch [^<]*unlabeled<\/code><\/span> <span class="tool-name"><code>bash<\/code> · box<\/span><\/summary>/,
+  )
 
   // A page for an agent that doesn't exist, or a thread that doesn't.
   assert.equal((await fetch(`${url}/agents/nope`, { headers: { cookie, accept: 'text/html' } })).status, 404)
