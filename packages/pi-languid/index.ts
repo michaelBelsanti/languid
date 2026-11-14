@@ -24,8 +24,9 @@
 //     calls that would overflow. pi's own compaction (/compact, its threshold and
 //     overflow recovery) is routed to the service, so pi never summarizes its cache.
 
+import fs from 'node:fs'
 import path from 'node:path'
-import { keyHint, keyText, rawKeyHint, truncateToVisualLines, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent'
+import { getAgentDir, keyHint, keyText, rawKeyHint, truncateToVisualLines, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent'
 import { allowAlways, isAllowed, listRules, revoke } from '../../src/approvals.ts'
 import { LanguidClient, type RecordedCall, type ThreadInfo } from '../../src/client.ts'
 import { loadState } from '../../src/state.ts'
@@ -37,6 +38,18 @@ const THREAD_ENTRY = 'languid-thread'
 const STATUS_POLL_MS = 15_000
 /** How long attaching waits for the service before giving up, so a service that never answers can't hang startup. */
 const ATTACH_TIMEOUT_MS = 15_000
+
+/** Whether the owner picked a pi theme: --use-theme, or `theme` in their pi settings or the project's. */
+function themeChosen(cwd: string): boolean {
+  if (process.argv.includes('--use-theme')) return true
+  return [path.join(getAgentDir(), 'settings.json'), path.join(cwd, '.pi', 'settings.json')].some((file) => {
+    try {
+      return JSON.parse(fs.readFileSync(file, 'utf8'))?.theme !== undefined
+    } catch {
+      return false
+    }
+  })
+}
 
 /** p, or an error once ms pass. (The request itself isn't cancelled; its answer is ignored.) */
 function deadline<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
@@ -228,6 +241,15 @@ export default function languid(pi: ExtensionAPI) {
     })
   }
 
+  // The package ships languid-dark and languid-light (package.json "pi.themes"). A languid session
+  // wears them unless the owner chose a theme. Passing the Theme object, not its name, keeps it to
+  // this session: pi saves a theme chosen by name to the owner's settings.
+  function applyLanguidTheme(ctx: ExtensionContext) {
+    if (ctx.mode !== 'tui' || themeChosen(ctx.cwd)) return
+    const theme = ctx.ui.getTheme(ctx.ui.theme.appearance === 'light' ? 'languid-light' : 'languid-dark')
+    if (theme) ctx.ui.setTheme(theme)
+  }
+
   async function attach(name: string, ctx: ExtensionContext) {
     const c = LanguidClient.fromState(loadState(), name)
     c.via = 'pi'
@@ -291,6 +313,7 @@ export default function languid(pi: ExtensionAPI) {
     detach()
     const name = pi.getFlag('languid')
     if (typeof name !== 'string' || !name) return disableTools() // keep languid tools out of ordinary sessions
+    applyLanguidTheme(ctx)
     showLanguidHeader(name, ctx)
     // pi holds back messages until this handler returns; say why it isn't ready yet.
     if (ctx.hasUI) ctx.ui.setStatus('languid', ctx.ui.theme.fg('muted', `connecting to ${name}…`))
