@@ -30,8 +30,11 @@ import { allowAlways, isAllowed, listRules, revoke } from '../../src/approvals.t
 import { LanguidClient, type RecordedCall, type ThreadInfo } from '../../src/client.ts'
 import { loadState } from '../../src/state.ts'
 import { callIntention, PI_TOOLS, TOOL_SPECS, withoutIntention, type PiToolName } from '../../src/tools.ts'
+import { statusLine } from './status.ts'
 
 const THREAD_ENTRY = 'languid-thread'
+/** How often the status line rechecks whether the agent's computers are online. */
+const STATUS_POLL_MS = 15_000
 const LANGUID_TOOLS = TOOL_SPECS.map((s) => s.name)
 const BLOCK_TOOLS = TOOL_SPECS.filter((s) => s.executor === 'harness').map((s) => s.name)
 
@@ -61,6 +64,40 @@ export default function languid(pi: ExtensionAPI) {
   const pairKey = (machine: string, tool: string) => `${machine} ${tool}`
   /** Approval questions are asked one at a time, so an answer can cover the calls queued behind it. */
   let asking: Promise<unknown> = Promise.resolve()
+
+  /** The status line's inputs: the agent's computers, and the current thread as the service lists it. */
+  let agentComputers: string[] = []
+  let threadInfo: ThreadInfo | undefined
+  /** Set when the thread's listing may have changed (a new thread gets its preview from the first user message). */
+  let threadStale = false
+  let statusTimer: ReturnType<typeof setInterval> | undefined
+  let refreshing = false
+
+  async function refreshStatus(ctx: ExtensionContext) {
+    const c = client
+    if (!c || !agent || !ctx.hasUI || refreshing) return
+    refreshing = true
+    try {
+      let machines
+      try {
+        machines = await c.listMachines()
+        if (threadStale) {
+          threadInfo = (await c.listThreads()).find((t) => t.rkey === thread) ?? threadInfo
+          threadStale = !threadInfo?.preview
+        }
+      } catch {
+        machines = undefined
+      }
+      if (client !== c) return // detached or reattached while waiting
+      const theme = ctx.ui.theme
+      ctx.ui.setStatus(
+        'languid',
+        statusLine({ agent, computer, computers: agentComputers, machines, thread: threadInfo }, (color, text) => theme.fg(color, text)),
+      )
+    } finally {
+      refreshing = false
+    }
+  }
 
   for (const spec of TOOL_SPECS) {
     // Machine tools take pi's built-in names: pi keeps its renderers for them, and its prompt text comes along here.
@@ -100,6 +137,11 @@ export default function languid(pi: ExtensionAPI) {
     calls.clear()
     approved.clear()
     sessionAllowed.clear()
+    clearInterval(statusTimer)
+    statusTimer = undefined
+    agentComputers = []
+    threadInfo = undefined
+    threadStale = false
   }
   // Ordinary sessions keep pi's built-ins (which run locally then) and drop the block tools.
   const disableTools = () => pi.setActiveTools(pi.getActiveTools().filter((t) => !BLOCK_TOOLS.includes(t)))
@@ -199,7 +241,14 @@ export default function languid(pi: ExtensionAPI) {
     const model = ctx.modelRegistry.find('languid', agentModel)
     if (!model) ctx.ui.notify(`languid: the service can't call ${agentModel} (no credentials for ${info.model.provider} there); pick another with /model`, 'warning')
     else await pi.setModel(model)
-    ctx.ui.setStatus('languid', `languid: ${name}${computer ? ` on ${computer}` : ''} · thread ${t} · ${info.machines.length} computer(s)`)
+
+    agentComputers = info.machines
+    threadStale = true
+    if (ctx.hasUI) {
+      await refreshStatus(ctx)
+      statusTimer = setInterval(() => void refreshStatus(ctx), STATUS_POLL_MS)
+      statusTimer.unref()
+    }
   }
 
   pi.on('session_start', async (_event, ctx) => {
@@ -278,6 +327,10 @@ export default function languid(pi: ExtensionAPI) {
     try {
       const res = await client.recordMessage(thread, msg, session())
       for (const call of res.calls ?? []) calls.set(call.callId, call)
+      if (msg.role === 'user' && !threadInfo?.preview) {
+        threadStale = true
+        void refreshStatus(ctx)
+      }
     } catch (e: any) {
       ctx.ui.notify(`languid: failed to record ${msg.role} message: ${e.message}`, 'error')
     }
