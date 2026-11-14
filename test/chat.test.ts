@@ -141,7 +141,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   const emptyHtml = await empty.text()
   assert.match(emptyHtml, new RegExp(`<div id="chat" data-agent="${entry.name}" data-thread="">`))
   assert.match(emptyHtml, /Say hello to /)
-  assert.match(emptyHtml, /Machines: box</)
+  assert.match(emptyHtml, /Computers: box</)
   assert.doesNotMatch(emptyHtml, /<footer>/, 'nothing below the composer')
   // A picker for the machine the agent works on: any (the service places each call), or one of its machines.
   assert.match(emptyHtml, /<button type="button" class="pill" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value=""[^>]*>.*?<span>Any computer<\/span><\/button>/)

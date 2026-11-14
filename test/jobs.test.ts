@@ -18,12 +18,14 @@ const until = async (fn: () => boolean, ms = 10_000) => {
     await sleep(50)
   }
 }
+// Match src/jobs.ts: EPERM counts as alive. On macOS a group whose leader is an unreaped zombie
+// answers EPERM, and the manager rightly still sees it as running until it is reaped.
 const alive = (pgid: number) => {
   try {
     process.kill(-pgid, 0)
     return true
-  } catch {
-    return false
+  } catch (e: any) {
+    return e.code === 'EPERM'
   }
 }
 
