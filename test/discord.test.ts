@@ -29,6 +29,7 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
   const posted: { path: string; body: any }[] = []
   const realFetch = globalThis.fetch
   globalThis.fetch = (async (url: string, init: any) => {
+    if (String(url).startsWith('https://cdn.discordapp.com/')) return new Response(new Uint8Array([137, 80, 78, 71]), { status: 200 })
     const path = String(url).replace('https://discord.com/api/v10', '')
     const body = init?.body ? JSON.parse(init.body) : undefined
     posted.push({ path, body })
@@ -110,4 +111,34 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
   run.status = 'done'
   await new Promise((r) => setTimeout(r, 900))
   assert.deepEqual(posted.slice(before).filter((p) => p.body?.content), [], 'NO_REPLY posts nothing, and no thread is opened')
+
+  // An image attachment reaches the model as an image; other files as links.
+  await onMessage({
+    id: '40', type: 0, channel_id: 'dm1', author: { id: 'u1' }, content: 'look',
+    attachments: [
+      { filename: 'a.png', content_type: 'image/png', size: 4, url: 'https://cdn.discordapp.com/a.png' },
+      { filename: 'notes.pdf', content_type: 'application/pdf', size: 10, url: 'https://cdn.discordapp.com/notes.pdf' },
+    ],
+  })
+  const withImage = sends.at(-1)
+  assert.equal(withImage.text, 'look\n[image: a.png]\n[attachment: notes.pdf https://cdn.discordapp.com/notes.pdf]')
+  assert.deepEqual(withImage.images, [{ data: Buffer.from([137, 80, 78, 71]).toString('base64'), mimeType: 'image/png' }])
+})
+
+test('images are kept by hash, sealed with the key, and read back', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const crypto = await import('node:crypto')
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-images-'))
+  process.env.LANGUID_SECRET_KEY = crypto.randomBytes(32).toString('base64')
+  const { saveImage, loadImage } = await import('../src/images.ts')
+  const bytes = Buffer.from('not really a png')
+  const saved = saveImage(bytes, 'image/png')
+  assert.equal(saved.size, bytes.length)
+  assert.ok(!fs.readFileSync(path.join(process.env.LANGUID_HOME, 'images', saved.sha256), 'utf8').includes(bytes.toString('base64')), 'sealed on disk')
+  assert.equal(loadImage(saved.sha256), bytes.toString('base64'))
+  assert.equal(loadImage('0'.repeat(64)), undefined)
+  assert.throws(() => saveImage(bytes, 'text/plain'), /PNG, JPEG/)
+  delete process.env.LANGUID_SECRET_KEY
 })

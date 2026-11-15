@@ -32,6 +32,7 @@ import { atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKI
 import { computersPage, type ComputerRow } from './computers.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
+import { MAX_IMAGES } from './images.ts'
 import { accountPage, callChange, CHAT_JS, chatPage, docsPage, esc, FAVICON, INTER, installScript, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, findOwnerInvite, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
@@ -401,10 +402,11 @@ export function createService(opts: ServeOptions) {
    */
   async function startRun(
     caller: Caller,
-    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; clientMessageId?: unknown },
+    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; clientMessageId?: unknown; images?: { data: string; mimeType: string }[] },
     approval: ApprovalMode,
   ): Promise<{ run: string; thread: string; accepted: 'started' | 'queued' | 'duplicate'; since: number; message: string }> {
-    const { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId } = input
+    const { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images = [] } = input
+    if (images.length > MAX_IMAGES) throw invalid(`at most ${MAX_IMAGES} images a message`)
     const h = await store(agent, caller.did)
     const name = h.entry.name
     if (typeof prompt !== 'string' || !prompt.trim()) throw invalid('prompt is required')
@@ -422,7 +424,7 @@ export function createService(opts: ServeOptions) {
     if (keyed) {
       const seen = h.findClientMessage(caller.did, clientMessageId as string)
       if (seen) {
-        const same = seen.value.parts.map((p) => (p.type === 'text' ? p.text : '')).join('\n') === text && (th === undefined || seen.value.thread === th)
+        const same = seen.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n') === text && (th === undefined || seen.value.thread === th)
         if (!same) throw new XrpcHttpError(409, 'ClientMessageConflict', `clientMessageId ${clientMessageId} was already used for a different message`)
         const active = runs.get(activeRuns.get(runKey(name, seen.value.thread)) ?? '')
         return { run: active?.id ?? '', thread: seen.value.thread, accepted: 'duplicate', since: active?.events.length ?? 0, message: seen.uri }
@@ -452,7 +454,8 @@ export function createService(opts: ServeOptions) {
     if (keyed) sending.add(keyed)
     try {
       th ??= await withLock(name, async () => (await h.newThread(`${via === 'web' ? 'chat' : 'run'} ${new Date().toISOString().slice(0, 16)}`)).rkey)
-      sent = await h.persistUser(th, { role: 'user', content: text, timestamp: Date.now() }, runSession.from, clientMessageId as string | undefined)
+      const content = images.length ? [{ type: 'text' as const, text }, ...images.map((i) => ({ type: 'image' as const, data: i.data, mimeType: i.mimeType }))] : text
+      sent = await h.persistUser(th, { role: 'user', content, timestamp: Date.now() }, runSession.from, clientMessageId as string | undefined)
     } catch (e) {
       if (end) end()
       throw e
@@ -1562,7 +1565,7 @@ export function createService(opts: ServeOptions) {
       const h = await store(bot.agent, bot.owner)
       let thread = input.thread && h.threads.some((t) => t.rkey === input.thread) ? input.thread : undefined
       thread ??= await withLock(bot.agent, async () => (await h.newThread(input.title)).rkey)
-      const started = await startRun(caller, { agent: bot.agent, prompt: input.text, thread, via: 'discord', clientMessageId: input.clientMessageId }, 'ask')
+      const started = await startRun(caller, { agent: bot.agent, prompt: input.text, thread, via: 'discord', clientMessageId: input.clientMessageId, images: input.images }, 'ask')
       log(`discord: ${bot.name} -> ${bot.agent} (run ${started.run || 'none'}, ${started.accepted})`)
       return started
     },

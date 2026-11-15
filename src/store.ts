@@ -48,6 +48,7 @@ import {
 import { resolveRepo, verifiedHandle } from './atproto/identity.ts'
 import { estimateContext, PRESSURE_NOTE, summaryMessage, type CompactionSettings } from './compaction.ts'
 import { noRunners, type RunnerPool } from './hub.ts'
+import { loadImage, saveImage } from './images.ts'
 import type { JobReport } from './jobs.ts'
 import type { ToolContent } from './runner.ts'
 import type { AgentEntry, State } from './state.ts'
@@ -677,14 +678,19 @@ export class AgentStore {
     const text =
       typeof msg.content === 'string'
         ? msg.content
-        : msg.content.map((c) => (c.type === 'text' ? c.text : '[image]')).join('\n')
+        : msg.content.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text).join('\n')
+    // Images are kept by the service and named in the record by their hash.
+    const images: MessagePart[] =
+      typeof msg.content === 'string'
+        ? []
+        : msg.content.flatMap((c) => (c.type === 'image' ? [{ type: 'image' as const, mimeType: c.mimeType, ...saveImage(Buffer.from(c.data, 'base64'), c.mimeType) }] : []))
     const rec = await this.create<Message>(NSID.message, {
       thread,
       role: 'user',
       author: from.did,
       via: from.via,
       ...(clientMessageId ? { clientMessageId } : {}),
-      parts: [{ type: 'text', text }],
+      parts: [{ type: 'text', text }, ...images],
       createdAt: now(),
     })
     this.messages.push(rec)
@@ -928,14 +934,21 @@ export class AgentStore {
         uri: m.uri,
         cid: m.cid,
       })
-      return [{ role: 'user', content, timestamp: ts }]
+      const images = m.value.parts.filter((p): p is Extract<MessagePart, { type: 'image' }> => p.type === 'image')
+      if (!images.length) return [{ role: 'user', content, timestamp: ts }]
+      const blocks: UserMessage['content'] = [{ type: 'text', text: content }]
+      for (const i of images) {
+        const data = loadImage(i.sha256)
+        blocks.push(data ? { type: 'image', data, mimeType: i.mimeType } : { type: 'text', text: '[an image sent with this message is no longer available]' })
+      }
+      return [{ role: 'user', content: blocks, timestamp: ts }]
     }
     const out: PiMessage[] = []
     const calls = this.calls.filter((c) => c.value.message === m.rkey).sort((a, b) => a.value.index - b.value.index)
     const content: AssistantMessage['content'] = []
     for (const p of m.value.parts) {
       if (p.type === 'text') content.push({ type: 'text', text: p.text })
-      else content.push({ type: 'thinking', thinking: p.thinking, thinkingSignature: p.signature, redacted: p.redacted })
+      else if (p.type === 'thinking') content.push({ type: 'thinking', thinking: p.thinking, thinkingSignature: p.signature, redacted: p.redacted })
     }
     for (const c of calls) {
       content.push({ type: 'toolCall', id: c.value.callId, name: c.value.tool, arguments: JSON.parse(c.value.argumentsJson) })

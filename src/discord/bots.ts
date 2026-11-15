@@ -8,6 +8,7 @@ import crypto from 'node:crypto'
 import type { State } from '../state.ts'
 import { callDetail, callIntention } from '../web.ts'
 import { DiscordError, Gateway, INTENTS, rest, splitMessage } from './gateway.ts'
+import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from '../images.ts'
 
 export interface DiscordBotEntry {
   /** The Discord application's id; its key in state.discordBots. */
@@ -36,7 +37,7 @@ export interface BotHost {
   load(): State
   update(change: (s: State) => void): void
   /** Send a message into the agent's thread (a new one titled `title` if none), and start or join its run. */
-  send(bot: DiscordBotEntry, input: { thread?: string; title: string; text: string; clientMessageId: string }): Promise<{ run: string; thread: string; accepted: string; since: number }>
+  send(bot: DiscordBotEntry, input: { thread?: string; title: string; text: string; clientMessageId: string; images?: { data: string; mimeType: string }[] }): Promise<{ run: string; thread: string; accepted: string; since: number }>
   /** A run's state, by id. */
   run(id: string): { status: 'running' | 'done' | 'error'; error?: string; events: any[]; stopped?: boolean } | undefined
   /** Answer a call waiting in a run; false if it isn't waiting. */
@@ -342,7 +343,21 @@ export class DiscordBots {
       where = `#${c.name ?? m.channel_id}`
       title = `Discord #${c.name ?? m.channel_id}`
     }
-    const attachments = (m.attachments ?? []).map((a: any) => `[attachment: ${a.filename} ${a.url}]`)
+    // Images go to the model as images (up to MAX_IMAGES, each up to MAX_IMAGE_BYTES); anything else as a link.
+    const images: { data: string; mimeType: string }[] = []
+    const attachments: string[] = []
+    for (const a of m.attachments ?? []) {
+      const type = String(a.content_type ?? '').split(';')[0]
+      if (IMAGE_TYPES.has(type) && a.size <= MAX_IMAGE_BYTES && images.length < MAX_IMAGES) {
+        const bytes = await fetch(a.url).then((r) => (r.ok ? r.arrayBuffer() : undefined)).catch(() => undefined)
+        if (bytes && bytes.byteLength <= MAX_IMAGE_BYTES) {
+          images.push({ data: Buffer.from(bytes).toString('base64'), mimeType: type })
+          attachments.push(`[image: ${a.filename}]`)
+          continue
+        }
+      }
+      attachments.push(`[attachment: ${a.filename} ${a.url}]`)
+    }
     let content = String(m.content ?? '').replace(new RegExp(`<@!?${e.botUserId}>`, 'g'), '')
     for (const r of roles) content = content.replaceAll(`<@&${r}>`, '')
     const text = [content.trim(), ...attachments].filter(Boolean).join('\n')
@@ -375,7 +390,7 @@ export class DiscordBots {
     let sent
     try {
       const prompt = overheard ? `${text}\n\n${OVERHEARD_NOTE}` : text
-      sent = await this.host.send(e, { thread: route, title, text: prompt, clientMessageId: `discord:${m.id}` })
+      sent = await this.host.send(e, { thread: route, title, text: prompt, clientMessageId: `discord:${m.id}`, ...(images.length ? { images } : {}) })
     } catch (err: any) {
       this.note(appId, `couldn't send a message from ${where} to the agent: ${err?.message ?? err}`, true)
       await this.post(e, channel, `⚠️ ${err?.message ?? err}`, replyTo).catch(() => {})

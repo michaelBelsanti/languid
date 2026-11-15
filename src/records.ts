@@ -85,6 +85,8 @@ export interface Thread {
 export type MessagePart =
   | { type: 'text'; text: string }
   | { type: 'thinking'; thinking: string; signature?: string; redacted?: boolean }
+  /** User turns: an image sent with the message. The service keeps its bytes by sha256 (see images.ts). */
+  | { type: 'image'; mimeType: string; sha256: string; size: number }
 
 /**
  * Where a user turn came from. Set by the client, so it is a label, not proof: who sent a turn is
