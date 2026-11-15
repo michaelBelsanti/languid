@@ -105,10 +105,10 @@ test('landing page and web sign-in', async (t) => {
   // The snail: inline in the header (no fetch), and the tab icon at /favicon.svg.
   assert.match(landingHtml, /<a class="mark" href="\/"><svg class="logo" viewBox="2 18.5 58 38.5" fill="none" stroke="currentColor"[^>]*aria-hidden="true"><path d="M/)
   // It says it's open source, and under which license.
-  assert.match(landingHtml, /Open source, under the AGPL: <a href="https:\/\/tangled\.org\/cameron\.stream\/languid">the code<\/a>/)
+  assert.match(landingHtml, /<a href="https:\/\/tangled\.org\/cameron\.stream\/languid">Source code<\/a> · AGPL/)
   assert.match(landingHtml, /<section class="box" id="sign-in"><div class="box-title">Early access<\/div>/)
   // Someone without an invite is told where to ask for one.
-  assert.match(landingHtml, /Not in yet\? For an invite, message <a href="https:\/\/bsky\.app\/profile\/cameron\.stream">@cameron\.stream<\/a> on Bluesky/)
+  assert.match(landingHtml, /No invite\? Ask <a href="https:\/\/bsky\.app\/profile\/cameron\.stream">@cameron\.stream<\/a> on Bluesky/)
   // Versioned by content, so a changed icon replaces cached ones.
   const iconHref = landingHtml.match(/<link rel="icon" href="(\/favicon\.svg\?v=[0-9a-f]{10})" type="image\/svg\+xml">/)?.[1]
   assert.ok(iconHref, 'favicon link carries a content hash')

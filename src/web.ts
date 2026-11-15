@@ -83,7 +83,6 @@ const STYLE = [
   'li::before{content:"-";display:inline-block;width:1em;text-indent:0;color:var(--muted)}',
   '.muted,.did{color:var(--muted)}',
   `.did{font-family:${MONO};font-size:.85rem;word-break:break-all}`,
-  '.hero{margin:5rem 0 3rem}.hero h1{font-size:2.75rem;font-weight:500;letter-spacing:-.045em;margin:0}',
   '.box{position:relative;border:2px solid var(--line);border-radius:12px;padding:1.4rem 1rem 1rem;margin:2.5rem 0 1.5rem}',
   '.box-title{position:absolute;top:-.85rem;left:.75rem;background:var(--bg);padding:0 .5rem;font-weight:600}',
   'form.signin{display:flex;gap:.5rem;flex-wrap:wrap}',
@@ -400,20 +399,18 @@ export function landingPage(
       `<form class="signin" method="post" action="/oauth/web/start">` +
       `<input name="handle" aria-label="Your atproto handle" placeholder="you.languid.ai" value="${esc(attempt.handle ?? '')}" ` +
       `autocomplete="username" autocapitalize="none" spellcheck="false" required>` +
-      `<button>Sign in</button></form>` +
-      `<p class="muted">You sign in at your own PDS. Languid learns who you are, and gets to create your agents' spaces and manage who's in them. Nothing else in your account.</p>`
+      `<button>Sign in</button></form>`
   } else {
     form = `<p class="muted">Sign-in isn't available on this service: ${esc(signIn.reason)}.</p>`
   }
   return page(
     attempt.status ?? 200,
     'Languid',
-    // Deliberately vague for now: a line, and a way in for early access.
-    `<section class="hero"><h1>AI made simple.</h1></section>` +
-      `<section class="box" id="sign-in"><div class="box-title">Early access</div>${form}</section>` +
-      (INVITES_FROM ? `<p class="muted">Not in yet? For an invite, message ${bluesky(INVITES_FROM)} on Bluesky.</p>` : '') +
-      (SOURCE_URL ? `<p class="muted">Open source, under the AGPL: <a href="${esc(SOURCE_URL)}">the code</a>.</p>` : ''),
-    { formAction, nav: `<a href="#sign-in">Sign in</a>` },
+    // Deliberately bare for now: a way in for early access, and nothing else.
+    `<section class="box" id="sign-in"><div class="box-title">Early access</div>${form}</section>` +
+      (INVITES_FROM ? `<p class="muted">No invite? Ask ${bluesky(INVITES_FROM)} on Bluesky.</p>` : '') +
+      (SOURCE_URL ? `<p class="muted"><a href="${esc(SOURCE_URL)}">Source code</a> · AGPL</p>` : ''),
+    { formAction, nav: '', path: '', footer: false },
   )
 }
 
