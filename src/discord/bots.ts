@@ -53,8 +53,8 @@ export interface BotRow {
   invite: string
 }
 
-/** View channels, send messages, send in threads, read history, add reactions, embed links, attach files. */
-const PERMISSIONS = String(1024 + 2048 + 274877906944 + 65536 + 64 + 16384 + 32768)
+/** View channels, send messages, send in threads, create public threads, read history, add reactions, embed links, attach files. */
+const PERMISSIONS = String(1024 + 2048 + 274877906944 + 34359738368 + 65536 + 64 + 16384 + 32768)
 const inviteUrl = (appId: string) => `https://discord.com/oauth2/authorize?client_id=${appId}&scope=bot&permissions=${PERMISSIONS}`
 
 /** Channel types that are threads: announcement, public and private threads. */
@@ -258,10 +258,12 @@ export class DiscordBots {
       mentioned = (m.mention_roles as string[]).some((r) => roles.includes(r))
     }
     let title = 'Discord DM'
+    let inThread = false
     if (m.guild_id) {
       const c = await this.channel(appId, e.token, m.channel_id)
+      inThread = THREAD_TYPES.has(c.type)
       // In a server: answer when mentioned, and follow a Discord thread once it's talking there.
-      if (!mentioned && !(routed && THREAD_TYPES.has(c.type))) return this.host.log(`discord ${e.name}: ignored a message in ${where}: not mentioned`)
+      if (!mentioned && !(routed && inThread)) return this.host.log(`discord ${e.name}: ignored a message in ${where}: not mentioned`)
       title = `Discord #${c.name ?? m.channel_id}`
     }
     const attachments = (m.attachments ?? []).map((a: any) => `[attachment: ${a.filename} ${a.url}]`)
@@ -269,20 +271,43 @@ export class DiscordBots {
     for (const r of roles) content = content.replaceAll(`<@&${r}>`, '')
     const text = [content.trim(), ...attachments].filter(Boolean).join('\n')
     if (!text) return this.host.log(`discord ${e.name}: ignored an empty message in ${where} (no Message Content intent?)`)
+
+    // A mention in a server channel (not a thread) starts a piece of work: a Discord thread on the
+    // message, with a languid thread of its own, as a project gives each task its own thread. The
+    // channel keeps a list of them, and a line when each first finishes.
+    let channel = m.channel_id
+    let route = routed
+    let replyTo: string | undefined = m.id
+    let parent: { channel: string; thread: string; name: string } | undefined
+    if (m.guild_id && !inThread) {
+      const name = threadName(text)
+      const t = await rest(e.token, 'POST', `/channels/${m.channel_id}/messages/${m.id}/threads`, { name, auto_archive_duration: 1440 }).catch((err) => {
+        this.host.log(`discord ${e.name}: couldn't open a thread in ${where}, answering in the channel: ${err?.message ?? err}`)
+        return undefined
+      })
+      if (t?.id) {
+        this.live.get(appId)?.channels.set(t.id, { type: 11, name })
+        channel = t.id
+        route = undefined
+        replyTo = undefined
+        title = name
+        parent = { channel: m.channel_id, thread: t.id, name }
+      }
+    }
     let sent
     try {
-      sent = await this.host.send(e, { thread: routed, title, text, clientMessageId: `discord:${m.id}` })
+      sent = await this.host.send(e, { thread: route, title, text, clientMessageId: `discord:${m.id}` })
     } catch (err: any) {
-      await this.post(e, m.channel_id, `⚠️ ${err?.message ?? err}`, m.id).catch(() => {})
+      await this.post(e, channel, `⚠️ ${err?.message ?? err}`, replyTo).catch(() => {})
       return
     }
-    if (sent.thread !== routed) {
+    if (sent.thread !== route) {
       this.host.update((s) => {
         const b = s.discordBots?.[appId]
-        if (b) b.routes = { ...(b.routes ?? {}), [m.channel_id]: sent.thread }
+        if (b) b.routes = { ...(b.routes ?? {}), [channel]: sent.thread }
       })
     }
-    if (sent.run && sent.accepted !== 'duplicate' && !this.following.has(sent.run)) void this.follow(appId, sent.run, m.channel_id, sent.since, m.id)
+    if (sent.run && sent.accepted !== 'duplicate' && !this.following.has(sent.run)) void this.follow(appId, sent.run, channel, sent.since, replyTo, parent)
   }
 
   private async post(e: DiscordBotEntry, channel: string, text: string, replyTo?: string, components?: unknown[]) {
@@ -298,11 +323,12 @@ export class DiscordBots {
   }
 
   /** Post a run's text and approval questions in the channel as they come, with typing while it works. */
-  private async follow(appId: string, runId: string, channel: string, since: number, replyTo: string) {
+  private async follow(appId: string, runId: string, channel: string, since: number, replyTo?: string, parent?: { channel: string; thread: string; name: string }) {
     this.following.add(runId)
     let seen = since
     let lastTyping = 0
     let replied = false
+    let lastText = ''
     try {
       for (;;) {
         const e = this.entry(appId)
@@ -313,11 +339,17 @@ export class DiscordBots {
           if (ev.type === 'text') {
             await this.post(e, channel, ev.text, replied ? undefined : replyTo)
             replied = true
+            lastText = ev.text
           } else if (ev.type === 'approval') await this.ask(e, runId, channel, ev)
           else if (ev.type === 'decision') await this.decided(e, runId, ev.id, ev.approved, ev.reason)
         }
         if (r.status !== 'running') {
           if (r.status === 'error' && !r.stopped) await this.post(e, channel, `⚠️ The run failed: ${r.error ?? 'unknown error'}`)
+          // The thread's first answer, in a line in the channel it came from.
+          if (parent) {
+            const line = r.status === 'done' && !r.stopped ? `✅ <#${parent.thread}>: ${summaryLine(lastText) || 'done'}` : `⚠️ <#${parent.thread}> stopped`
+            await this.post(e, parent.channel, line).catch(() => {})
+          }
           return
         }
         const waiting = [...this.buttons.values()].some((b) => b.run === runId)
@@ -388,6 +420,19 @@ export class DiscordBots {
     this.buttons.delete(m[1])
     await reply({ type: 7, data: { content: `${b.text}\n${approved ? '✅ Allowed' : '❌ Denied'}`.slice(0, 2000), components: [] } })
   }
+}
+
+/** A Discord thread's name from the message that starts it: its first line, cut to fit. */
+export function threadName(text: string): string {
+  const line = text.split('\n').find((l) => l.trim())?.replace(/<[@#][!&]?\d+>/g, '').replace(/\s+/g, ' ').trim() || 'New thread'
+  return line.length > 80 ? `${line.slice(0, 79)}…` : line
+}
+
+/** A reply's first sentence or line, short enough for one line in a channel. */
+export function summaryLine(text: string): string {
+  const first = text.replace(/```[\s\S]*?```/g, ' ').split('\n').map((l) => l.replace(/^[#>*\-\s]+/, '').trim()).find(Boolean) ?? ''
+  const sentence = /^(.{20,}?[.!?])(\s|$)/.exec(first)?.[1] ?? first
+  return sentence.length > 160 ? `${sentence.slice(0, 159)}…` : sentence
 }
 
 /** A refusal to show the owner as is. */

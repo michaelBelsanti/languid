@@ -33,6 +33,8 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
     const body = init?.body ? JSON.parse(init.body) : undefined
     posted.push({ path, body })
     if (path.startsWith('/channels/') && path.endsWith('/messages')) return new Response(JSON.stringify({ id: `m${posted.length}` }), { status: 200 })
+    if (path === '/channels/dthread1' && init?.method === 'GET') return new Response(JSON.stringify({ id: 'dthread1', type: 11, name: 'fix the login page' }), { status: 200 })
+    if (path.endsWith('/threads')) return new Response(JSON.stringify({ id: 'dthread1' }), { status: 200 })
     return new Response(null, { status: 204 })
   }) as any
   t.after(() => {
@@ -48,7 +50,7 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
     update: (change) => change(state),
     send: async (_b, input) => {
       sends.push(input)
-      return { run: 'r1', thread: input.thread ?? 'th1', accepted: 'started', since: 0 }
+      return { run: `r${sends.length}`, thread: input.thread ?? 'th1', accepted: 'started', since: 0 }
     },
     run: () => run,
     answer: () => false,
@@ -73,4 +75,23 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
 
   await onMessage({ id: '12', type: 0, channel_id: 'dm1', author: { id: 'u1' }, content: 'again' })
   assert.equal(sends[1].thread, 'th1', 'the next message goes to the same thread')
+
+  // A mention in a server channel opens a Discord thread on the message, with a languid thread of its own.
+  run.events = []
+  run.status = 'running'
+  await new Promise((r) => setTimeout(r, 100))
+  await onMessage({ id: '20', type: 0, guild_id: 'g1', channel_id: 'c1', author: { id: 'u1' }, mentions: [{ id: 'bot1' }], content: '<@bot1> fix the login page\nplease' })
+  const opened = posted.find((p) => p.path === '/channels/c1/messages/20/threads')
+  assert.equal(opened?.body.name, 'fix the login page')
+  assert.deepEqual(sends[2], { thread: undefined, title: 'fix the login page', text: 'fix the login page\nplease', clientMessageId: 'discord:20' })
+  assert.equal(state.discordBots!.app1.routes!.dthread1, 'th1', 'the Discord thread is routed, not the channel')
+  run.events.push({ seq: 0, type: 'text', text: 'Fixed it. The form now checks the handle.' })
+  run.status = 'done'
+  for (let i = 0; i < 40 && !posted.some((p) => p.path === '/channels/c1/messages'); i++) await new Promise((r) => setTimeout(r, 50))
+  assert.ok(posted.some((p) => p.path === '/channels/dthread1/messages' && p.body.content.startsWith('Fixed it')), 'the answer goes in the thread')
+  assert.equal(posted.find((p) => p.path === '/channels/c1/messages')?.body.content, '✅ <#dthread1>: Fixed it. The form now checks the handle.', 'and a line in the channel')
+
+  // Further messages in that thread need no mention.
+  await onMessage({ id: '21', type: 0, guild_id: 'g1', channel_id: 'dthread1', author: { id: 'u1' }, content: 'thanks' })
+  assert.equal(sends[3].thread, 'th1')
 })
