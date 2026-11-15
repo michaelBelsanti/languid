@@ -15,6 +15,7 @@
 // The sign-in mechanics (client metadata for loopback and public origins,
 // cookie handling, state checks) follow identity's cli/src/auth.ts.
 
+import { isSealed, seal, unseal } from './secrets.ts'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -107,16 +108,27 @@ function fileStore<T>(file: string, ttlMs?: number) {
   const born = new Map<string, number>()
   const load = () => {
     if (cache) return cache
+    let raw: string
     try {
-      cache = JSON.parse(fs.readFileSync(file, 'utf8'))
+      raw = fs.readFileSync(file, 'utf8')
+    } catch {
+      return (cache = {})
+    }
+    // Sealed when LANGUID_SECRET_KEY is set: these hold OAuth tokens and DPoP keys. A file that
+    // won't open is an error, not an empty store, so the next save can't wipe it.
+    const text = unseal(raw.trim())
+    try {
+      cache = JSON.parse(text)
     } catch {
       cache = {}
     }
+    // Written before there was a key: seal it now rather than at the next change.
+    if (!isSealed(raw.trim()) && seal('x') !== 'x') save()
     return cache!
   }
   const save = () => {
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-    fs.writeFileSync(file + '.tmp', JSON.stringify(cache), { mode: 0o600 })
+    fs.writeFileSync(file + '.tmp', seal(JSON.stringify(cache)), { mode: 0o600 })
     fs.renameSync(file + '.tmp', file)
   }
   return {

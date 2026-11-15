@@ -1,0 +1,45 @@
+// Secrets at rest: with LANGUID_SECRET_KEY, state.json keeps passwords and tokens sealed and gives
+// them back plain; without the key a sealed file refuses to load rather than lose them.
+
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+
+test('state.json seals secrets with LANGUID_SECRET_KEY and opens them again', async () => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-secrets-'))
+  const { loadState, saveState } = await import('../src/state.ts')
+  const plain = {
+    pds: 'http://pds',
+    serviceToken: 'install-token',
+    owner: { handle: 'o', did: 'did:plc:o', password: 'owner-pw' },
+    agents: { scout: { name: 'scout', owner: 'did:plc:o', space: 'at://x', agent: { handle: 's', did: 'did:plc:s', password: 'agent-pw' } } },
+    runners: {},
+    discordBots: { app: { appId: 'app', token: 'bot-token', owner: 'did:plc:o', agent: 'scout', name: 'scout', botUserId: 'b', discordOwner: 'u', addedAt: '' } },
+  } as any
+
+  delete process.env.LANGUID_SECRET_KEY
+  saveState(plain)
+  const file = path.join(process.env.LANGUID_HOME, 'state.json')
+  assert.match(fs.readFileSync(file, 'utf8'), /agent-pw/, 'no key: kept as it was')
+
+  process.env.LANGUID_SECRET_KEY = crypto.randomBytes(32).toString('base64')
+  saveState(loadState())
+  const disk = fs.readFileSync(file, 'utf8')
+  for (const secret of ['install-token', 'owner-pw', 'agent-pw', 'bot-token']) assert.ok(!disk.includes(secret), `${secret} is sealed`)
+  const back = loadState()
+  assert.equal(back.agents.scout.agent.password, 'agent-pw')
+  assert.equal(back.owner!.password, 'owner-pw')
+  assert.equal(back.discordBots!.app.token, 'bot-token')
+  assert.equal(back.serviceToken, 'install-token')
+
+  process.env.LANGUID_SECRET_KEY = crypto.randomBytes(32).toString('base64')
+  assert.throws(() => loadState(), /wrong key/)
+  delete process.env.LANGUID_SECRET_KEY
+  assert.throws(() => loadState(), /set LANGUID_SECRET_KEY/)
+  process.env.LANGUID_SECRET_KEY = 'short'
+  assert.throws(() => loadState(), /32 bytes/)
+  delete process.env.LANGUID_SECRET_KEY
+})

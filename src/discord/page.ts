@@ -6,7 +6,8 @@ import type { BotRow } from './bots.ts'
 
 export interface DiscordView {
   bots: BotRow[]
-  agents: string[]
+  /** The owner's agents: name (the form value) and full handle (what's shown). */
+  agents: { name: string; handle: string }[]
   notice?: { text: string; error?: boolean }
 }
 
@@ -33,15 +34,15 @@ const CSS =
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
 
-const agentSelect = (agents: string[], chosen?: string) =>
-  `<select name="agent" required>${agents.map((a) => `<option value="${esc(a)}"${a === chosen ? ' selected' : ''}>${esc(a)}</option>`).join('')}</select>`
+const agentSelect = (agents: DiscordView['agents'], chosen?: string) =>
+  `<select name="agent" required>${agents.map((a) => `<option value="${esc(a.name)}"${a.name === chosen ? ' selected' : ''}>@${esc(a.handle)}</option>`).join('')}</select>`
 
 const since = (iso: string) => {
   const a = ago(iso)
   return a === 'now' ? 'just now' : /\d$/.test(a) ? `on ${a}` : `${a} ago`
 }
 
-function botHtml(b: BotRow, agents: string[]): string {
+function botHtml(b: BotRow, agents: DiscordView['agents']): string {
   const status = b.error
     ? `<span class="status bad"><span class="dot"></span>${esc(b.error)}</span>`
     : b.online
@@ -56,7 +57,7 @@ function botHtml(b: BotRow, agents: string[]): string {
     `<section class="bot"><h3>${esc(b.name)} ${status}</h3>` +
     `<p class="meta">${esc(meta.join(' · '))}</p>` +
     `<div class="row">` +
-    `<form method="post" action="/discord">${hidden('action', 'agent')}${hidden('app', b.appId)}<span class="muted">Speaks for</span>${agentSelect(agents, b.agent)}<button class="small">Save</button></form>` +
+    `<form method="post" action="/discord">${hidden('action', 'agent')}${hidden('app', b.appId)}<label class="muted" for="agent-${esc(b.appId)}">Agent</label>${agentSelect(agents, b.agent).replace('<select', `<select id="agent-${esc(b.appId)}"`)}<button class="small">Save</button></form>` +
     `<a href="${esc(b.invite)}" target="_blank" rel="noopener">Add to a server</a>` +
     `<form method="post" action="/discord" style="margin-left:auto">${hidden('action', 'remove')}${hidden('app', b.appId)}` +
     `<button class="small danger" title="Disconnect this bot. The agent keeps its threads.">Remove</button></form>` +
@@ -70,7 +71,7 @@ export function discordPage(v: DiscordView): Page {
   const add = v.agents.length
     ? `<form method="post" action="/discord" class="add">${hidden('action', 'add')}` +
       `<label for="token">Bot token</label><input id="token" name="token" type="password" autocomplete="off" required>` +
-      `<label for="agent">Speaks for</label>${agentSelect(v.agents).replace('<select', '<select id="agent"')}` +
+      `<label for="agent">Agent</label>${agentSelect(v.agents).replace('<select', '<select id="agent"')}` +
       `<p><button>Add bot</button></p></form>`
     : `<p class="muted">You need an agent first.</p>`
   return page(
@@ -78,7 +79,7 @@ export function discordPage(v: DiscordView): Page {
     'Discord · Languid',
     CSS +
       `<h1>Discord</h1>` +
-      `<p class="muted">Talk to your agents from Discord. Each bot speaks for one agent and answers only you. Every DM, channel or Discord thread it talks in is a thread of that agent, with the same memory. Changes it wants to make on your computers come with Allow and Deny buttons.</p>` +
+      `<p class="muted">Talk to your agents from Discord. Each bot is one of your agents on Discord, and answers only you. Every DM, channel or Discord thread it talks in is a thread of that agent, with the same memory. Changes it wants to make on your computers come with Allow and Deny buttons.</p>` +
       notice +
       list +
       `<h2>Add a bot</h2>` +

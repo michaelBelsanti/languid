@@ -1575,6 +1575,8 @@ export function createService(opts: ServeOptions) {
     log,
   })
 
+  const handleOf = (agent: string) => readState().agents[agent]?.agent.handle ?? agent
+
   async function discordRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
     const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
@@ -1600,11 +1602,11 @@ export function createService(opts: ServeOptions) {
         if (action === 'add') {
           const bot = await discord.add(who.did, form.get('token') ?? '', agent)
           log(`${who.handle} added Discord bot ${bot.name} for ${agent}`)
-          return back({ text: `Added ${bot.name}. It speaks for ${agent}. Invite it to a server with Add to a server.` })
+          return back({ text: `Added ${bot.name} as @${handleOf(agent)}. Invite it to a server with Add to a server.` })
         }
         if (action === 'agent') {
           const changed = discord.setAgent(who.did, app, agent)
-          return back({ text: changed ? `Saved: it speaks for ${agent} now, in new threads.` : 'No change.' })
+          return back({ text: changed ? `Saved: it's @${handleOf(agent)} now, in new threads.` : 'No change.' })
         }
         if (action === 'remove') {
           const gone = discord.remove(who.did, app)
@@ -1624,7 +1626,7 @@ export function createService(opts: ServeOptions) {
       res,
       discordPage({
         bots: discord.list(who.did),
-        agents: agentsOf(readState(), who.did),
+        agents: agentsOf(readState(), who.did).map((name) => ({ name, handle: readState().agents[name]?.agent.handle ?? name })),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
     )
@@ -2028,6 +2030,8 @@ export function createService(opts: ServeOptions) {
         wakeupTimer.unref()
         void tickWakeups()
       }
+      // Seal any secrets state.json still holds in plain text, now that there's a key (see secrets.ts).
+      if (process.env.LANGUID_SECRET_KEY && !opts.state) saveState(loadState())
       if (opts.discord !== false) discord.startAll()
       resolve(server)
     })),

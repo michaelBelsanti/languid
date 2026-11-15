@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { DiscordBotEntry } from './discord/bots.ts'
+import { seal, unseal } from './secrets.ts'
 
 export interface Account {
   handle: string
@@ -118,13 +119,35 @@ export const DEFAULT_SERVICE = 'https://languid.ai'
 export const home = () => process.env.LANGUID_HOME ?? path.join(os.homedir(), '.languid')
 const file = () => path.join(home(), 'state.json')
 
+/**
+ * Apply `f` to every secret in a state: account passwords, Discord bot tokens and service tokens.
+ * They're sealed on disk when LANGUID_SECRET_KEY is set (see secrets.ts) and plain in memory.
+ */
+function mapSecrets(state: State, f: (v: string) => string): State {
+  const s: State = structuredClone(state)
+  const account = (a?: Account) => {
+    if (a?.password) a.password = f(a.password)
+  }
+  account(s.owner)
+  for (const e of Object.values(s.agents ?? {})) {
+    account(e.agent)
+    account(e.authority)
+  }
+  for (const a of Object.values(s.authorities ?? {})) account(a)
+  for (const b of Object.values(s.discordBots ?? {})) if (b.token) b.token = f(b.token)
+  if (s.serviceToken) s.serviceToken = f(s.serviceToken)
+  if (s.server?.token) s.server.token = f(s.server.token)
+  if (s.computer?.token) s.computer.token = f(s.computer.token)
+  return s
+}
+
 export function loadState(): State {
   try {
     const state = JSON.parse(fs.readFileSync(file(), 'utf8'))
     // `machine` is `computer` in state files from before the rename (Nov 15); the next save renames it.
     if (state.machine && !state.computer) state.computer = state.machine
     delete state.machine
-    return state
+    return mapSecrets(state, unseal)
   } catch (e: any) {
     if (e.code !== 'ENOENT') throw e
     return { pds: process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583', agents: {}, runners: {} }
@@ -134,7 +157,7 @@ export function loadState(): State {
 export function saveState(state: State) {
   fs.mkdirSync(home(), { recursive: true, mode: 0o700 })
   const tmp = file() + '.tmp'
-  fs.writeFileSync(tmp, JSON.stringify(state, null, 2), { mode: 0o600 })
+  fs.writeFileSync(tmp, JSON.stringify(mapSecrets(state, seal), null, 2), { mode: 0o600 })
   fs.renameSync(tmp, file())
 }
 

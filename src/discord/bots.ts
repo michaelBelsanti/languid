@@ -121,6 +121,7 @@ export class DiscordBots {
           if (s.error) live.error = s.error
         },
         onDispatch: (type, data) => {
+          if (type === 'READY') this.host.log(`discord ${e.name}: connected as ${data.user?.username} in ${data.guilds?.length ?? 0} servers${noContent ? ', without Message Content' : ''}`)
           if (type === 'MESSAGE_CREATE') void this.onMessage(appId, data).catch((err) => this.host.log(`discord ${e.name}: message failed: ${err?.stack ?? err}`))
           else if (type === 'INTERACTION_CREATE') void this.onInteraction(appId, data).catch((err) => this.host.log(`discord ${e.name}: interaction failed: ${err?.stack ?? err}`))
           else if (type === 'CHANNEL_UPDATE' || type === 'THREAD_UPDATE') live.channels.delete(data.id)
@@ -230,23 +231,44 @@ export class DiscordBots {
     return info
   }
 
+  /** The bot's own role in a server (the one Discord makes when it joins), which people often @mention in place of the bot. */
+  private async botRoles(appId: string, token: string, guild: string, botUserId: string): Promise<string[]> {
+    const key = `roles:${guild}`
+    const live = this.live.get(appId)
+    const known = live?.channels.get(key)
+    if (known) return known.name ? known.name.split(',') : []
+    const roles: any[] = (await rest(token, 'GET', `/guilds/${guild}/roles`).catch(() => [])) ?? []
+    const ids = roles.filter((r) => r?.tags?.bot_id === botUserId).map((r) => String(r.id))
+    live?.channels.set(key, { type: -1, name: ids.join(',') })
+    return ids
+  }
+
   private async onMessage(appId: string, m: any) {
     const e = this.entry(appId)
-    if (!e || m.author?.bot || m.author?.id !== e.discordOwner) return
+    if (!e || m.author?.bot) return
+    const where = m.guild_id ? `channel ${m.channel_id}` : 'a DM'
+    if (m.author?.id !== e.discordOwner) return this.host.log(`discord ${e.name}: ignored a message in ${where} from ${m.author?.id}, who doesn't own the bot (${e.discordOwner} does)`)
     // Ordinary messages only (default and replies), not joins, pins and the like.
     if (m.type !== 0 && m.type !== 19) return
     const routed = e.routes?.[m.channel_id]
-    const mentioned = (m.mentions ?? []).some((u: any) => u.id === e.botUserId)
+    let mentioned = (m.mentions ?? []).some((u: any) => u.id === e.botUserId)
+    let roles: string[] = []
+    if (!mentioned && m.guild_id && (m.mention_roles ?? []).length) {
+      roles = await this.botRoles(appId, e.token, m.guild_id, e.botUserId)
+      mentioned = (m.mention_roles as string[]).some((r) => roles.includes(r))
+    }
     let title = 'Discord DM'
     if (m.guild_id) {
       const c = await this.channel(appId, e.token, m.channel_id)
       // In a server: answer when mentioned, and follow a Discord thread once it's talking there.
-      if (!mentioned && !(routed && THREAD_TYPES.has(c.type))) return
+      if (!mentioned && !(routed && THREAD_TYPES.has(c.type))) return this.host.log(`discord ${e.name}: ignored a message in ${where}: not mentioned`)
       title = `Discord #${c.name ?? m.channel_id}`
     }
     const attachments = (m.attachments ?? []).map((a: any) => `[attachment: ${a.filename} ${a.url}]`)
-    const text = [String(m.content ?? '').replace(new RegExp(`<@!?${e.botUserId}>`, 'g'), '').trim(), ...attachments].filter(Boolean).join('\n')
-    if (!text) return
+    let content = String(m.content ?? '').replace(new RegExp(`<@!?${e.botUserId}>`, 'g'), '')
+    for (const r of roles) content = content.replaceAll(`<@&${r}>`, '')
+    const text = [content.trim(), ...attachments].filter(Boolean).join('\n')
+    if (!text) return this.host.log(`discord ${e.name}: ignored an empty message in ${where} (no Message Content intent?)`)
     let sent
     try {
       sent = await this.host.send(e, { thread: routed, title, text, clientMessageId: `discord:${m.id}` })
