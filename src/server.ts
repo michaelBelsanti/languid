@@ -1609,6 +1609,11 @@ export function createService(opts: ServeOptions) {
           const changed = discord.setAgent(who.did, app, agent)
           return back({ text: changed ? `Saved: it's @${handleOf(agent)} now, in new threads.` : 'No change.' })
         }
+        if (action === 'listen') {
+          const on = form.get('listen') === 'on'
+          discord.setListen(who.did, app, on)
+          return back({ text: on ? 'It now reads your messages in its channels and decides whether to answer.' : 'It answers only when mentioned now.' })
+        }
         if (action === 'remove') {
           const gone = discord.remove(who.did, app)
           if (gone) log(`${who.handle} removed Discord bot ${gone.name}`)

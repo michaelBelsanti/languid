@@ -25,6 +25,8 @@ export interface DiscordBotEntry {
   addedAt: string
   /** Discord channel id (DM, channel or thread) -> languid thread rkey. */
   routes?: Record<string, string>
+  /** The agent sees the owner's unmentioned messages in servers too, and decides whether to answer. */
+  listen?: boolean
 }
 
 /** What the bots need from the service. */
@@ -49,6 +51,7 @@ export interface BotRow {
   /** It runs without the Message Content intent: it hears only DMs and mentions. */
   noContent?: boolean
   routes: number
+  listen: boolean
   addedAt: string
   invite: string
 }
@@ -152,6 +155,7 @@ export class DiscordBots {
           ...(l?.error ? { error: l.error } : {}),
           ...(l?.noContent ? { noContent: true } : {}),
           routes: Object.keys(e.routes ?? {}).length,
+          listen: !!e.listen,
           addedAt: e.addedAt,
           invite: inviteUrl(e.appId),
         }
@@ -200,6 +204,18 @@ export class DiscordBots {
     this.host.update((s) => {
       const b = s.discordBots?.[appId]
       if (b) Object.assign(b, { agent, routes: {} })
+    })
+    return true
+  }
+
+  /** Let the agent see unmentioned messages and decide whether to answer, or not. */
+  setListen(owner: string, appId: string, listen: boolean): boolean {
+    const e = this.entry(appId)
+    if (!e || e.owner !== owner) throw new UserError('There is no such bot.')
+    if (!!e.listen === listen) return false
+    this.host.update((s) => {
+      const b = s.discordBots?.[appId]
+      if (b) b.listen = listen
     })
     return true
   }
@@ -263,7 +279,7 @@ export class DiscordBots {
       const c = await this.channel(appId, e.token, m.channel_id)
       inThread = THREAD_TYPES.has(c.type)
       // In a server: answer when mentioned, and follow a Discord thread once it's talking there.
-      if (!mentioned && !(routed && inThread)) return this.host.log(`discord ${e.name}: ignored a message in ${where}: not mentioned`)
+      if (!mentioned && !(routed && inThread) && !e.listen) return this.host.log(`discord ${e.name}: ignored a message in ${where}: not mentioned`)
       title = `Discord #${c.name ?? m.channel_id}`
     }
     const attachments = (m.attachments ?? []).map((a: any) => `[attachment: ${a.filename} ${a.url}]`)
@@ -271,6 +287,8 @@ export class DiscordBots {
     for (const r of roles) content = content.replaceAll(`<@&${r}>`, '')
     const text = [content.trim(), ...attachments].filter(Boolean).join('\n')
     if (!text) return this.host.log(`discord ${e.name}: ignored an empty message in ${where} (no Message Content intent?)`)
+    // Heard without being spoken to: the agent decides whether to answer, and stays quiet meanwhile.
+    const overheard = !!m.guild_id && !mentioned && !(routed && inThread)
 
     // A mention in a server channel (not a thread) starts a piece of work: a Discord thread on the
     // message, with a languid thread of its own, as a project gives each task its own thread. The
@@ -279,7 +297,7 @@ export class DiscordBots {
     let route = routed
     let replyTo: string | undefined = m.id
     let parent: { channel: string; thread: string; name: string } | undefined
-    if (m.guild_id && !inThread) {
+    if (m.guild_id && !inThread && !overheard) {
       const name = threadName(text)
       const t = await rest(e.token, 'POST', `/channels/${m.channel_id}/messages/${m.id}/threads`, { name, auto_archive_duration: 1440 }).catch((err) => {
         this.host.log(`discord ${e.name}: couldn't open a thread in ${where}, answering in the channel: ${err?.message ?? err}`)
@@ -296,7 +314,8 @@ export class DiscordBots {
     }
     let sent
     try {
-      sent = await this.host.send(e, { thread: route, title, text, clientMessageId: `discord:${m.id}` })
+      const prompt = overheard ? `${text}\n\n${OVERHEARD_NOTE}` : text
+      sent = await this.host.send(e, { thread: route, title, text: prompt, clientMessageId: `discord:${m.id}` })
     } catch (err: any) {
       await this.post(e, channel, `⚠️ ${err?.message ?? err}`, replyTo).catch(() => {})
       return
@@ -307,7 +326,7 @@ export class DiscordBots {
         if (b) b.routes = { ...(b.routes ?? {}), [channel]: sent.thread }
       })
     }
-    if (sent.run && sent.accepted !== 'duplicate' && !this.following.has(sent.run)) void this.follow(appId, sent.run, channel, sent.since, replyTo, parent)
+    if (sent.run && sent.accepted !== 'duplicate' && !this.following.has(sent.run)) void this.follow(appId, sent.run, channel, sent.since, replyTo, parent, overheard)
   }
 
   private async post(e: DiscordBotEntry, channel: string, text: string, replyTo?: string, components?: unknown[]) {
@@ -323,7 +342,7 @@ export class DiscordBots {
   }
 
   /** Post a run's text and approval questions in the channel as they come, with typing while it works. */
-  private async follow(appId: string, runId: string, channel: string, since: number, replyTo?: string, parent?: { channel: string; thread: string; name: string }) {
+  private async follow(appId: string, runId: string, channel: string, since: number, replyTo?: string, parent?: { channel: string; thread: string; name: string }, quiet = false) {
     this.following.add(runId)
     let seen = since
     let lastTyping = 0
@@ -337,6 +356,8 @@ export class DiscordBots {
         for (const ev of r.events.slice(seen)) {
           seen++
           if (ev.type === 'text') {
+            if (isNoReply(ev.text)) continue
+            quiet = false
             await this.post(e, channel, ev.text, replied ? undefined : replyTo)
             replied = true
             lastText = ev.text
@@ -353,7 +374,7 @@ export class DiscordBots {
           return
         }
         const waiting = [...this.buttons.values()].some((b) => b.run === runId)
-        if (!waiting && Date.now() - lastTyping > 8000) {
+        if (!waiting && !quiet && Date.now() - lastTyping > 8000) {
           lastTyping = Date.now()
           void rest(e.token, 'POST', `/channels/${channel}/typing`).catch(() => {})
         }
@@ -421,6 +442,12 @@ export class DiscordBots {
     await reply({ type: 7, data: { content: `${b.text}\n${approved ? '✅ Allowed' : '❌ Denied'}`.slice(0, 2000), components: [] } })
   }
 }
+
+/** Added to a message the agent overheard, so it knows it may stay silent. */
+export const OVERHEARD_NOTE =
+  '[Discord: this message was not addressed to you. Answer only if you have something useful to add; otherwise reply with exactly NO_REPLY and nothing else.]'
+
+export const isNoReply = (text: string) => /^\W*no_reply\W*$/i.test(text.trim())
 
 /** A Discord thread's name from the message that starts it: its first line, cut to fit. */
 export function threadName(text: string): string {

@@ -94,4 +94,20 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
   // Further messages in that thread need no mention.
   await onMessage({ id: '21', type: 0, guild_id: 'g1', channel_id: 'dthread1', author: { id: 'u1' }, content: 'thanks' })
   assert.equal(sends[3].thread, 'th1')
+
+  // Unmentioned in a channel: ignored, unless the bot listens; then the agent may stay silent.
+  await onMessage({ id: '30', type: 0, guild_id: 'g1', channel_id: 'c1', author: { id: 'u1' }, content: 'lunch?' })
+  assert.equal(sends.length, 4, 'not mentioned, not listening: ignored')
+  state.discordBots!.app1.listen = true
+  run.events = []
+  run.status = 'running'
+  await new Promise((r) => setTimeout(r, 100))
+  const before = posted.length
+  await onMessage({ id: '31', type: 0, guild_id: 'g1', channel_id: 'c1', author: { id: 'u1' }, content: 'lunch?' })
+  assert.match(sends[4].text, /^lunch\?\n\n\[Discord: this message was not addressed to you/)
+  assert.equal(sends[4].title, 'Discord #c1')
+  run.events.push({ seq: 0, type: 'text', text: 'NO_REPLY' })
+  run.status = 'done'
+  await new Promise((r) => setTimeout(r, 900))
+  assert.deepEqual(posted.slice(before).filter((p) => p.body?.content), [], 'NO_REPLY posts nothing, and no thread is opened')
 })

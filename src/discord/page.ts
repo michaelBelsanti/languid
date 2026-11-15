@@ -58,6 +58,8 @@ function botHtml(b: BotRow, agents: DiscordView['agents']): string {
     `<p class="meta">${esc(meta.join(' · '))}</p>` +
     `<div class="row">` +
     `<form method="post" action="/discord">${hidden('action', 'agent')}${hidden('app', b.appId)}<label class="muted" for="agent-${esc(b.appId)}">Agent</label>${agentSelect(agents, b.agent).replace('<select', `<select id="agent-${esc(b.appId)}"`)}<button class="small">Save</button></form>` +
+    `<form method="post" action="/discord">${hidden('action', 'listen')}${hidden('app', b.appId)}${hidden('listen', b.listen ? '' : 'on')}` +
+    `<button class="small" title="${b.listen ? 'Answer only when mentioned' : 'Let the agent read your messages in its channels and decide whether to answer'}">${b.listen ? 'Answering without a mention: on' : 'Answer without a mention: off'}</button></form>` +
     `<a href="${esc(b.invite)}" target="_blank" rel="noopener">Add to a server</a>` +
     `<form method="post" action="/discord" style="margin-left:auto">${hidden('action', 'remove')}${hidden('app', b.appId)}` +
     `<button class="small danger" title="Disconnect this bot. The agent keeps its threads.">Remove</button></form>` +
