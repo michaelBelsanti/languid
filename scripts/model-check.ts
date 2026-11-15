@@ -5,6 +5,8 @@
 //   node scripts/model-check.ts xai/grok-4.7 [more/models ...]
 //   node scripts/model-check.ts --headless xai/grok-4.7   # the Harness (languid run) instead of pi
 //   node scripts/model-check.ts --service xai/grok-4.7    # a service-side run (ai.languid.agent.run)
+//   node scripts/model-check.ts --local ollama/lfm3:latest # pi calls the model itself (--languid-local);
+//                                                          # the agent's own model stays radius/cheap
 //
 // Needs the dev stack (./dev/stack up). Uses a throwaway owner/agent and deletes them after.
 // pi runs with your normal pi config (so /login credentials such as subscriptions work), but
@@ -18,8 +20,11 @@ import path from 'node:path'
 
 const headless = process.argv.includes('--headless')
 const viaService = process.argv.includes('--service')
-const models = process.argv.slice(2).filter((a) => a !== '--headless' && a !== '--service')
-const mode = headless ? 'headless' : viaService ? 'service' : 'pi'
+const local = process.argv.includes('--local')
+const models = process.argv.slice(2).filter((a) => a !== '--headless' && a !== '--service' && a !== '--local')
+const mode = headless ? 'headless' : viaService ? 'service' : local ? 'local' : 'pi'
+/** In --local mode, the agent's configured model: pi must not use it, so it needn't be callable. */
+const AGENT_MODEL = { provider: 'radius', model: 'cheap' }
 if (!models.length) {
   console.error('usage: node scripts/model-check.ts <provider/model> [...]')
   process.exit(2)
@@ -46,7 +51,7 @@ async function check(spec: string) {
   const name = `mc${sfx}`
   let entry
   try {
-    entry = await createAgent(state, name, { model: { provider, model } })
+    entry = await createAgent(state, name, { model: local ? AGENT_MODEL : { provider, model } })
   } catch (e) {
     await deleteAccount(state.pds, state.owner!.did) // don't leave the throwaway owner behind
     fs.rmSync(tmp, { recursive: true, force: true })
@@ -70,7 +75,8 @@ async function check(spec: string) {
   const pi = (prompt: string, extra: string[] = []) =>
     new Promise<string>((resolve, reject) => {
       // stdin must be closed: pi reads piped stdin as part of the prompt.
-      const child = spawn(piBin, ['-e', path.join(root, 'packages/pi-languid'), '--languid', name, '--session-dir', path.join(tmp, 'sessions'), ...extra, '--print', prompt], {
+      const localFlag = local ? ['--languid-local', spec] : []
+      const child = spawn(piBin, ['-e', path.join(root, 'packages/pi-languid'), '--languid', name, '--session-dir', path.join(tmp, 'sessions'), ...localFlag, ...extra, '--print', prompt], {
         cwd: root,
         env: process.env,
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -127,10 +133,13 @@ async function check(spec: string) {
       (u, m) => ({ in: u.in + (m.value.usage?.input ?? 0) + (m.value.usage?.cacheRead ?? 0), out: u.out + (m.value.usage?.output ?? 0) }),
       { in: 0, out: 0 },
     )
+    // In --local mode every assistant turn must have come from the local model, not the service's.
+    const answeredBy = [...new Set(s.messages.filter((m) => m.value.role === 'assistant').map((m) => `${m.value.provider}/${m.value.model}`))]
     const ok =
+      (!local || (answeredBy.length === 1 && answeredBy[0] === spec)) &&
       s.calls.some((c) => c.value.tool === 'ls' && c.value.assignedMachine === 'box') &&
       /alpha/.test(notes) && /beta/.test(notes) && /alpha/.test(second) && /beta/.test(second)
-    return { model: spec, mode, ok, secs: Math.round((Date.now() - t0) / 1000), tools: s.calls.map((c) => c.value.tool), tokens, first, second }
+    return { model: spec, mode, ok, secs: Math.round((Date.now() - t0) / 1000), answeredBy, tools: s.calls.map((c) => c.value.tool), tokens, first, second }
   } catch (e: any) {
     return { model: spec, ok: false, error: e.message }
   } finally {

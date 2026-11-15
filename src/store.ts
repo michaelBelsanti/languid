@@ -81,6 +81,8 @@ export interface SessionOptions {
   cwd?: string
   /** Who is sending this session's user turns. Defaults to the owner, through the CLI. */
   from?: Sender
+  /** The window of the model the client runs turns on, when that isn't the agent's (local inference). */
+  contextWindow?: number
 }
 
 /** The sender of a user turn: an authenticated DID, and the client it came through. */
@@ -776,7 +778,7 @@ export class AgentStore {
    * declarations), then the thread from records.
    */
   /** Context limits for the agent's model; the Harness knows the model, a bare store doesn't. */
-  compactionSettings(): CompactionSettings | undefined {
+  compactionSettings(_contextWindow?: number): CompactionSettings | undefined {
     return undefined
   }
 
@@ -784,7 +786,7 @@ export class AgentStore {
   compileTranscript(thread: string, tools = piTools(), session: SessionOptions = {}): (SystemMessage | PiMessage)[] {
     const messages = this.compileMessages(thread)
     const system = createInitialSystemMessage(this.renderSystemPrompt(session), tools)!
-    const limits = this.compactionSettings()
+    const limits = this.compactionSettings(session.contextWindow)
     if (limits && estimateContext([system, ...messages]) > limits.pressure) {
       return [createInitialSystemMessage(`${this.renderSystemPrompt(session)}\n${PRESSURE_NOTE}`, tools)!, ...messages]
     }

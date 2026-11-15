@@ -71,6 +71,10 @@ export default function languid(pi: ExtensionAPI) {
     type: 'boolean',
     default: false,
   })
+  pi.registerFlag('languid-local', {
+    description: "languid: run this session's turns on a model from pi's own models.json (provider/id), not the service's",
+    type: 'string',
+  })
 
   let client: LanguidClient | undefined
   registerToolIntentStatus(pi, () => !!client)
@@ -81,9 +85,14 @@ export default function languid(pi: ExtensionAPI) {
   let computer: string | undefined
   /** pi's working directory, sent to the service when the computer is this machine. */
   let cwd: string | undefined
-  const session = () => ({ computer, cwd })
   /** The agent's model as its config record names it, "provider/id". */
   let agentModel: string | undefined
+  /**
+   * A model outside the service that the owner picked for this session ("provider/id"), and its window.
+   * pi calls it directly; context and records still go through the service. Never saved to the config.
+   */
+  let localModel: { id: string; contextWindow: number } | undefined
+  const session = () => ({ computer, cwd, ...(localModel ? { contextWindow: localModel.contextWindow } : {}) })
   /** Calls from the latest recorded assistant messages, as the service placed them. */
   const calls = new Map<string, RecordedCall>()
   const approved = new Set<string>()
@@ -125,7 +134,7 @@ export default function languid(pi: ExtensionAPI) {
       const shown = thread ? threadInfo : { title: '', name: '', named: false, preview: '', messages: 0 }
       ctx.ui.setStatus(
         'languid',
-        statusLine({ agent, computer, computers: agentComputers, machines, thread: shown }, (color, text) => theme.fg(color, text)),
+        statusLine({ agent, computer, computers: agentComputers, machines, thread: shown, local: localModel?.id }, (color, text) => theme.fg(color, text)),
       )
     } finally {
       refreshing = false
@@ -190,6 +199,7 @@ export default function languid(pi: ExtensionAPI) {
     computer = undefined
     cwd = undefined
     agentModel = undefined
+    localModel = undefined
     calls.clear()
     approved.clear()
     sessionAllowed.clear()
@@ -351,9 +361,19 @@ export default function languid(pi: ExtensionAPI) {
       })),
     })
     agentModel = `${info.model.provider}/${info.model.id}`
-    const model = ctx.modelRegistry.find('languid', agentModel)
-    if (!model) ctx.ui.notify(`languid: the service can't call ${agentModel} (no credentials for ${info.model.provider} there); pick another with /model`, 'warning')
-    else await pi.setModel(model)
+    const local = pi.getFlag('languid-local')
+    if (typeof local === 'string' && local) {
+      // --languid-local: this session's turns run on a model from pi's own config (Ollama, say).
+      const slash = local.indexOf('/')
+      const model = slash > 0 ? ctx.modelRegistry.find(local.slice(0, slash), local.slice(slash + 1)) : undefined
+      if (!model) throw new Error(`no model ${local} in pi's models (use provider/id, as pi --list-models shows it)`)
+      if (model.provider === 'languid') throw new Error(`${local} is a service model; --languid-local takes one from pi's own config`)
+      await pi.setModel(model)
+    } else {
+      const model = ctx.modelRegistry.find('languid', agentModel)
+      if (!model) ctx.ui.notify(`languid: the service can't call ${agentModel} (no credentials for ${info.model.provider} there); pick another with /model`, 'warning')
+      else await pi.setModel(model)
+    }
 
     agentComputers = info.machines
     threadStale = true
@@ -387,15 +407,30 @@ export default function languid(pi: ExtensionAPI) {
 
   pi.on('session_shutdown', async () => detach())
 
-  // The agent's model is its config record. Choosing a languid/* model saves it there; a model
-  // outside languid would bypass the service, so switch back to the agent's.
+  // The agent's model is its config record. Choosing a languid/* model saves it there. Choosing a
+  // model from pi's own config (/model, Ctrl+P, --languid-local) runs this session's turns on it,
+  // locally, without touching the config. pi restoring a model by itself is not a choice: that is
+  // how it once fell back to its own model silently, so switch back to the agent's.
   pi.on('model_select', async (event, ctx) => {
     if (!client) return
     if (event.model.provider !== 'languid') {
-      ctx.ui.notify(`languid: agents use the service's models; pick a languid/… model. Staying on ${agentModel}`, 'warning')
-      const back = agentModel && ctx.modelRegistry.find('languid', agentModel)
-      if (back) await pi.setModel(back)
+      if (event.source === 'restore') {
+        const back = agentModel && ctx.modelRegistry.find('languid', agentModel)
+        if (back) await pi.setModel(back)
+        return
+      }
+      const id = `${event.model.provider}/${event.model.id}`
+      localModel = { id, contextWindow: event.model.contextWindow }
+      ctx.ui.notify(
+        `languid: this session's turns run on ${id}, on this machine. ${agent}'s context and records still come from the service, and its model stays ${agentModel}.`,
+        'info',
+      )
+      void refreshStatus(ctx)
       return
+    }
+    if (localModel) {
+      localModel = undefined
+      void refreshStatus(ctx)
     }
     if (event.model.id === agentModel) return
     const slash = event.model.id.indexOf('/')
@@ -424,6 +459,7 @@ export default function languid(pi: ExtensionAPI) {
         instructions: event.customInstructions,
         force: event.reason !== 'threshold',
         trigger: event.reason,
+        contextWindow: localModel?.contextWindow,
       })
       if (!r.compacted || !r.summary) {
         if (event.reason === 'manual') ctx.ui.notify(`languid: nothing to compact (${r.reason ?? 'unknown'})`, 'info')

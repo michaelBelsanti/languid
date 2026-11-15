@@ -9,10 +9,21 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from '@earendil-works/pi-ai'
-import { findCut, serializeConversation, SUMMARY_SYSTEM_PROMPT } from '../src/compaction.ts'
+import { compactionSettings, findCut, serializeConversation, SUMMARY_SYSTEM_PROMPT } from '../src/compaction.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
+
+test('a client on a smaller local model shrinks the window; it never grows it', () => {
+  const model = { contextWindow: 200_000 } as any
+  const own = compactionSettings({} as any, model)
+  assert.equal(own.contextWindow, 200_000)
+  const local = compactionSettings({} as any, model, 32_768)
+  assert.equal(local.contextWindow, 32_768)
+  assert.ok(local.threshold < 32_768 && local.keepRecent < local.threshold && local.pressure < local.threshold)
+  assert.deepEqual(compactionSettings({} as any, model, 1_000_000), own)
+  assert.deepEqual(compactionSettings({} as any, model, 0), own)
+})
 
 test('findCut keeps recent turns whole', () => {
   const roles = ['user', 'assistant', 'user', 'assistant', 'assistant', 'user', 'assistant'] as const

@@ -39,8 +39,13 @@ export interface CompactionSettings {
   keepRecent: number
 }
 
-export function compactionSettings(config: AgentConfig, model: Model<any>): CompactionSettings {
-  const window = model.contextWindow || 128_000
+/**
+ * Limits for the agent's model. A client running turns on a smaller local model passes its window,
+ * so compaction keeps the context inside it; a client can only shrink the window, never grow it.
+ */
+export function compactionSettings(config: AgentConfig, model: Model<any>, clientWindow?: number): CompactionSettings {
+  const own = model.contextWindow || 128_000
+  const window = clientWindow && clientWindow > 0 ? Math.min(own, clientWindow) : own
   // Small windows: don't reserve or keep more than a fraction of the window.
   const reserve = Math.min(config.compaction?.reserveTokens ?? DEFAULT_RESERVE_TOKENS, Math.floor(window * 0.25))
   const keepRecent = Math.min(config.compaction?.keepRecentTokens ?? DEFAULT_KEEP_RECENT_TOKENS, Math.floor(window * 0.3))

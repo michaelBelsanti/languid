@@ -342,10 +342,16 @@ export function createService(opts: ServeOptions) {
     }
   }
   /** A client's session: its computer, and its working directory there (only meaningful with a computer). */
-  const sessionOf = (s: Harness, input: { computer?: unknown; cwd?: unknown }): SessionOptions => {
+  const sessionOf = (s: Harness, input: { computer?: unknown; cwd?: unknown; contextWindow?: unknown }): SessionOptions => {
     const computer = requireComputer(s, input.computer)
     const cwd = computer && typeof input.cwd === 'string' && input.cwd.startsWith('/') ? input.cwd : undefined
-    return { computer, ...(cwd ? { cwd } : {}) }
+    const contextWindow = windowOf(input.contextWindow)
+    return { computer, ...(cwd ? { cwd } : {}), ...(contextWindow ? { contextWindow } : {}) }
+  }
+  /** A client's model window (local inference), from a query string or a body. */
+  const windowOf = (v: unknown): number | undefined => {
+    const n = typeof v === 'string' ? Number(v) : v
+    return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : undefined
   }
   /** Who sent a user turn: always the authenticated caller. `via` is the client's own label. */
   const senderOf = (caller: { did: string }, via: unknown): Sender => ({ did: caller.did, via: isVia(via) ? via : 'api' })
@@ -849,7 +855,7 @@ export function createService(opts: ServeOptions) {
       return { removedFrom: removed, hadRunner }
     },
     // Summarize a thread's older messages now (pi's /compact). Without force, only if over the threshold.
-    'ai.languid.thread.compact': async ({ agent, thread, instructions, force, trigger }, caller) => {
+    'ai.languid.thread.compact': async ({ agent, thread, instructions, force, trigger, contextWindow }, caller) => {
       const s = await store(agent, caller.did)
       const th = requireThread(s, thread)
       busyThread(s, th)
@@ -865,8 +871,13 @@ export function createService(opts: ServeOptions) {
       const opts = {
         instructions: typeof instructions === 'string' && instructions.trim() ? instructions.trim() : undefined,
         trigger: trigger === 'overflow' || trigger === 'threshold' ? trigger : force === false ? 'threshold' : 'manual',
+        // A client on a smaller local model measures against its own window.
+        contextWindow: windowOf(contextWindow),
       } as const
-      const result = force === false ? ((await s.compactIfNeeded(th)) ?? { compacted: false, reason: 'below the threshold' }) : await s.compact(th, { ...opts, force: true })
+      const result =
+        force === false
+          ? ((await s.compactIfNeeded(th, undefined, opts.contextWindow)) ?? { compacted: false, reason: 'below the threshold' })
+          : await s.compact(th, { ...opts, force: true })
       if (result.compacted) log(`compacted ${s.entry.name} thread ${th} (${opts.trigger})`)
       return result
     },

@@ -3,6 +3,7 @@
 //   blip | ● clipper · "fix the deploy script"     (green dot: the runner is connected)
 //   blip | ○ clipper (seen 2h ago) · new thread     (hollow amber dot: it isn't)
 //   blip | 2 of 3 computers online · "…"
+//   blip on ollama/lfm3:latest | ● clipper · …        (turns run on a local model, --languid-local or /model)
 //
 // Whether the agent's computer is up comes first: when its runner is down, tool calls wait
 // with nothing else on screen to say why. The dot says it, so there's no "online" or "offline".
@@ -21,13 +22,16 @@ export interface StatusInput {
   /** Runner status from ai.languid.machine.list; undefined when the service couldn't be reached. */
   machines: MachineStatus[] | undefined
   thread?: Pick<ThreadInfo, 'title' | 'preview' | 'messages'> & { name?: string; named?: boolean }
+  /** A model outside the service this session's turns run on ("provider/id"). */
+  local?: string
   now?: number
 }
 
 const PREVIEW_CHARS = 40
 
 export function statusLine(input: StatusInput, paint: Paint = (_c, t) => t): string {
-  const head = `${input.agent}${paint('muted', ' | ')}${computerPart(input, paint)}`
+  const who = input.local ? `${input.agent}${paint('muted', ' on ')}${paint('warning', input.local)}` : input.agent
+  const head = `${who}${paint('muted', ' | ')}${computerPart(input, paint)}`
   return [head, threadPart(input.thread)].filter(Boolean).join(paint('muted', ' · '))
 }
 

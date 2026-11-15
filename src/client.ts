@@ -91,6 +91,8 @@ export interface ThreadInfo {
 export interface Session {
   computer?: string
   cwd?: string
+  /** The window of the model this client runs turns on, when that isn't the agent's (local inference). */
+  contextWindow?: number
 }
 
 /** A tool that runs on a computer without asking (ai.languid.computer.permissions). */
@@ -309,7 +311,7 @@ export class LanguidClient {
   }
 
   /** Summarize the thread's older messages now. `force: false` compacts only if it's over the threshold. */
-  compact(thread: string, opts: { instructions?: string; force?: boolean; trigger?: 'manual' | 'threshold' | 'overflow' } = {}) {
+  compact(thread: string, opts: { instructions?: string; force?: boolean; trigger?: 'manual' | 'threshold' | 'overflow'; contextWindow?: number } = {}) {
     return this.post<{ compacted: boolean; reason?: string; summary?: string; tokensBefore?: number; tokensAfter?: number }>(
       'ai.languid.thread.compact',
       { thread, ...opts },

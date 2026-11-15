@@ -44,6 +44,8 @@ export interface CompactOptions {
   /** Extra focus for the summary. */
   instructions?: string
   signal?: AbortSignal
+  /** The window of the model the client runs turns on, when that isn't the agent's (local inference). */
+  contextWindow?: number
 }
 
 export interface CompactResult {
@@ -135,9 +137,9 @@ export class Harness extends AgentStore {
     }))
   }
 
-  override compactionSettings(): CompactionSettings | undefined {
+  override compactionSettings(contextWindow?: number): CompactionSettings | undefined {
     try {
-      return compactionSettings(this.config, this.model())
+      return compactionSettings(this.config, this.model(), contextWindow)
     } catch {
       return undefined // unknown model: no limits to enforce
     }
@@ -162,10 +164,10 @@ export class Harness extends AgentStore {
   }
 
   /** Compact the thread if its next request would be over the threshold. */
-  async compactIfNeeded(thread: string, signal?: AbortSignal): Promise<CompactResult | undefined> {
-    const limits = this.compactionSettings()
+  async compactIfNeeded(thread: string, signal?: AbortSignal, contextWindow?: number): Promise<CompactResult | undefined> {
+    const limits = this.compactionSettings(contextWindow)
     if (!limits || this.contextTokens(thread) <= limits.threshold) return undefined
-    return this.compact(thread, { trigger: 'threshold', signal })
+    return this.compact(thread, { trigger: 'threshold', signal, contextWindow })
   }
 
   /**
@@ -183,7 +185,7 @@ export class Harness extends AgentStore {
 
   private async doCompact(thread: string, opts: CompactOptions): Promise<CompactResult> {
     const model = this.model()
-    const limits = compactionSettings(this.config, model)
+    const limits = compactionSettings(this.config, model, opts.contextWindow)
     const tokensBefore = this.contextTokens(thread)
     const live = this.liveMessages(thread)
     const groups = live.map((m) => this.compileRecord(m))
