@@ -1248,7 +1248,7 @@ export function createService(opts: ServeOptions) {
       const state = readState()
       const o = state.owners?.[who.did]
       const budget = o?.budgetUsd !== undefined ? { budgetUsd: o.budgetUsd, spentUsd: o.spentUsd ?? 0 } : undefined
-      return writePage(req, res, accountPage({ handle: who.handle, did: who.did, agents: agentsOf(state, who.did), origin: signIn.origin, budget }))
+      return writePage(req, res, accountPage({ handle: who.handle, did: who.did, agents: agentsOf(state, who.did), origin: signIn.origin, budget, handles: Object.fromEntries(agentsOf(state, who.did).map((n) => [n, state.agents[n].agent.handle])) }))
     }
     writePage(req, res, landingPage(signIn))
   }
@@ -1537,6 +1537,7 @@ export function createService(opts: ServeOptions) {
     const p = computersPage({
       computers: [...rows.values()].sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name)),
       agents,
+      handles: Object.fromEntries(agents.map((n) => [n, state.agents[n].agent.handle])),
       ...(invite ? { invite } : {}),
       ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
     })

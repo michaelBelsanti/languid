@@ -451,9 +451,9 @@ export function landingPage(
 const loginCommand = (origin: string) => (origin === DEFAULT_SERVICE ? 'languid login' : `languid login --url ${origin}`)
 
 /** The page a signed-in owner sees at `/`. */
-export function accountPage(who: { handle: string; did: string; agents: string[]; origin: string; budget?: { budgetUsd: number; spentUsd: number } }): Page {
+export function accountPage(who: { handle: string; did: string; agents: string[]; origin: string; budget?: { budgetUsd: number; spentUsd: number }; handles?: Record<string, string> }): Page {
   const agents = who.agents.length
-    ? `<ul>${who.agents.map((a) => `<li><a href="/agents/${encodeURIComponent(a)}">${esc(a)}</a></li>`).join('')}</ul>`
+    ? `<ul>${who.agents.map((a) => `<li><a href="/agents/${encodeURIComponent(a)}">@${esc(who.handles?.[a] ?? a)}</a></li>`).join('')}</ul>`
     : `<p class="muted">No agents yet.</p>`
   return page(
     200,
@@ -1063,7 +1063,7 @@ export function chatPage(v: ChatView): Page {
     return `<li class="group" data-group="${g}" aria-hidden="true">${GROUP_LABEL[g]}</li>`
   }
   const agentCard =
-    `<div class="agent-card"><b>${esc(v.agent)}</b><span class="handle">@${esc(v.handle)}</span>` +
+    `<div class="agent-card"><b>@${esc(v.handle)}</b>` +
     (v.computers.length
       ? `<span class="computers">${v.computers.map((m) => `<span class="m${m.online ? ' on' : ''}" title="${esc(m.name)}${m.online ? ' is online' : ' is offline'}"><span class="dot" aria-hidden="true"></span>${esc(m.name)}</span>`).join('')}</span>`
       : '') +
@@ -1098,7 +1098,7 @@ export function chatPage(v: ChatView): Page {
     v.budget ? `<li>$${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent</li>` : '',
   ].join('')
   const welcome =
-    `<section class="empty" aria-label="New thread"><h2>${esc(v.agent)}</h2><p class="handle">@${esc(v.handle)}</p>` +
+    `<section class="empty" aria-label="New thread"><h2>@${esc(v.handle)}</h2>` +
     `<p class="lede">A new thread. Its memory carries over from the others.</p>` +
     `<ul class="facts">${facts}</ul></section>`
   const log =
@@ -1178,22 +1178,22 @@ export function chatPage(v: ChatView): Page {
     : ''
   return page(
     200,
-    `${v.agent} · Languid`,
+    `@${v.handle} · Languid`,
     panel +
       // The thread's name, which opens to rename it, and who it's with. A fresh thread gets it, filled in,
       // when its first message starts it.
       `<header class="thread-bar"${fresh ? ' hidden' : ''}><div class="tb-main">` +
       `<h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
-      `<span class="tb-sub">${esc(v.agent)} · @${esc(v.handle)}</span></div>` +
+      `<span class="tb-sub">@${esc(v.handle)}</span></div>` +
       `<details class="chat-meta"><summary>About</summary><p>Memory carries across threads.${budget}<br>Computers: ${computers}</p></details>` +
       `<nav class="tb-nav"><a href="/docs">Docs</a></nav></header>` +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
-      `<div id="chat" data-agent="${esc(v.agent)}" data-thread="${esc(v.thread ?? '')}"` +
+      `<div id="chat" data-agent="${esc(v.agent)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
       `><div id="log">${log}</div>` +
       `<form class="composer" id="composer"><div class="activity"><span class="pip" aria-hidden="true"></span><span id="status" role="status"></span></div>` +
       `<div class="wrap">` +
-      `<div class="card" id="card"><textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(v.agent)}…" required></textarea>` +
+      `<div class="card" id="card"><textarea name="text" rows="1" aria-label="Message" placeholder="Message @${esc(v.handle)}…" required></textarea>` +
       `<div class="bar">${modelPill}${computerPill}${approvalPill}` +
       `<button type="submit" class="send" aria-label="Send" title="Send (Enter). Shift+Enter starts a new line.">${ICON_SEND}</button>` +
       `<button type="button" id="stop" class="send stop" aria-label="Stop" title="Stop the run" hidden>${ICON_STOP}</button></div></div>` +
@@ -1747,7 +1747,7 @@ export const CHAT_JS = String.raw`(() => {
   // What a call does, as argsHtml in web.ts: the diff the service sent with it, else its detail.
   const argsNode = (e, cls) => (e.change ? changeNode(e.change) : el('pre', cls, detail(e.tool, e.arguments)))
 
-  const agentName = root.dataset.agent
+  const agentName = '@' + (root.dataset.handle || root.dataset.agent)
   const lowerFirst = (t) => (/^[A-Z][a-z]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t)
 
   // A call's line, as callHtml in web.ts draws it: a dot for its state, its intention, the tool and computer.

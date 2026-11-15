@@ -22,6 +22,8 @@ export interface ComputersView {
   computers: ComputerRow[]
   /** Every agent the owner has, for the assignment checkboxes. */
   agents: string[]
+  /** Each agent's full handle, by name: what the page shows. */
+  handles?: Record<string, string>
   /** A fresh join code, right after the owner asked for one. */
   invite?: { code: string; expiresAt: string; url: string; agents: string[] }
   /** What the last action did, or why it failed. */
@@ -57,7 +59,7 @@ const since = (iso: string) => {
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
 
-function computerHtml(c: ComputerRow, agents: string[]): string {
+function computerHtml(c: ComputerRow, agents: string[], handles: Record<string, string> = {}): string {
   const status = c.legacy
     ? `<span class="status">needs to join again</span>`
     : !c.registered
@@ -71,7 +73,7 @@ function computerHtml(c: ComputerRow, agents: string[]): string {
   ].filter(Boolean)
   const boxes = agents.length
     ? `<div class="assign">${agents
-        .map((a) => `<label><input type="checkbox" name="agent" value="${esc(a)}"${c.agents.includes(a) ? ' checked' : ''}> ${esc(a)}</label>`)
+        .map((a) => `<label><input type="checkbox" name="agent" value="${esc(a)}"${c.agents.includes(a) ? ' checked' : ''}> @${esc(handles[a] ?? a)}</label>`)
         .join('')}</div>`
     : `<p class="muted">You have no agents to give it to yet.</p>`
   return (
@@ -90,12 +92,12 @@ function computerHtml(c: ComputerRow, agents: string[]): string {
 export function computersPage(v: ComputersView): Page {
   const notice = v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : ''
   const list = v.computers.length
-    ? v.computers.map((c) => computerHtml(c, v.agents)).join('')
+    ? v.computers.map((c) => computerHtml(c, v.agents, v.handles)).join('')
     : `<p class="muted">No computers yet. Add one below, and your agents can read files and run commands on it, asking you before every change.</p>`
   const invite = v.invite
     ? `<p>On the new computer, with languid checked out, run this within ${Math.max(1, Math.round((Date.parse(v.invite.expiresAt) - Date.now()) / 60_000))} minutes:</p>` +
       `<pre><code>bun run languid computer join ${esc(v.invite.url)} ${esc(v.invite.code)}</code></pre>` +
-      `<p class="muted">It joins as the computer's hostname (add <code>--name</code> to pick one), for ${esc(v.invite.agents.join(', ') || 'no agents')}. The code works once.</p>`
+      `<p class="muted">It joins as the computer's hostname (add <code>--name</code> to pick one), for ${esc(v.invite.agents.map((a) => `@${v.handles?.[a] ?? a}`).join(', ') || 'no agents')}. The code works once.</p>`
     : `<form method="post" action="/computers">${hidden('action', 'invite')}<button>Get a join code</button></form>`
   return page(
     200,

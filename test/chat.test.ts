@@ -122,7 +122,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
 
   // Her page links to the chat.
   const home = await (await fetch(`${url}/`, { headers: { cookie } })).text()
-  assert.ok(home.includes(`<a href="/agents/${entry.name}">${entry.name}</a>`))
+  assert.ok(home.includes(`<a href="/agents/${entry.name}">@${entry.agent.handle}</a>`))
 
   // Signed out: the page sends you home, and its calls are refused.
   const out = await page('', null)
@@ -139,7 +139,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.match(csp, /default-src 'none'/)
   assert.match(csp, /script-src 'self'; connect-src 'self'/)
   const emptyHtml = await empty.text()
-  assert.match(emptyHtml, new RegExp(`<div id="chat" data-agent="${entry.name}" data-thread="">`))
+  assert.match(emptyHtml, new RegExp(`<div id="chat" data-agent="${entry.name}" data-handle="[^"]+" data-thread="">`))
   assert.match(emptyHtml, /<section class="empty" aria-label="New thread"><h2>/)
   assert.match(emptyHtml, /<li class="on"><span class="dot" aria-hidden="true"><\/span>box<\/li>/)
   assert.doesNotMatch(emptyHtml, /<footer>/, 'nothing below the composer')
