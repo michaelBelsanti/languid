@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { test } from 'node:test'
-import { runnerCommand, runnerPlist } from '../src/launch-agent.ts'
+import { runnerCommand, runnerPlist, runnerService } from '../src/launch-agent.ts'
 
 test('launch agent escapes XML and preserves the tool PATH and home', () => {
   const plist = runnerPlist({ execPath: '/node', cli: '/a & b/cli.ts', home: '/home/<runner>', cwd: '/home/runner', path: '/custom/bin:/usr/bin', log: '/logs/runner.log', revoked: 3 })
@@ -26,4 +26,14 @@ test('runner command quotes executable and CLI paths for the shell', () => {
   const result = spawnSync('/bin/sh', ['-c', `set -- ${command.split(';')[0]}; printf '%s\\n' "$@"`], { encoding: 'utf8' })
   assert.equal(result.status, 0)
   assert.deepEqual(result.stdout.trim().split('\n'), ["/a'b/node", '/cli with spaces & stuff.ts', 'computer', 'run'])
+})
+
+test('each languid home gets its own runner service; the default home keeps the plain names', () => {
+  const plain = runnerService('/Users/me/.languid/', '/Users/me/.languid')
+  assert.deepEqual(plain, { label: 'ai.languid.runner', unit: 'languid-runner.service', log: 'runner.log' })
+  const other = runnerService('/Users/me/.languid-larry', '/Users/me/.languid')
+  assert.match(other.label, /^ai\.languid\.runner\.[0-9a-f]{8}$/)
+  assert.equal(other.unit, `languid-runner-${other.label.split('.').pop()}.service`)
+  assert.notEqual(runnerService('/tmp/a', '/Users/me/.languid').label, runnerService('/tmp/b', '/Users/me/.languid').label)
+  assert.match(runnerPlist({ label: other.label, execPath: '/node', cli: '/cli.ts', home: '/h', cwd: '/', path: '/bin', log: '/l', revoked: 3 }), new RegExp(`<string>${other.label.replaceAll('.', '\\.')}</string>`))
 })

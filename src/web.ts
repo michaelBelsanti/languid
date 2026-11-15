@@ -447,8 +447,9 @@ export function accountPage(who: { handle: string; did: string; agents: string[]
           `When it's gone, your agents stop until whoever runs Languid adds more.</p>`
         : '') +
       `<h2>From a terminal</h2>` +
-      `<pre><code>languid login ${esc(who.handle)} --url ${esc(who.origin)}\nlanguid chat ${esc(who.agents[0] ?? '<agent>')}</code></pre>` +
-      `<p class="muted">New here? <a href="/docs">The four commands</a>.</p>` +
+      `<pre><code>languid login ${esc(who.handle)} --url ${esc(who.origin)}\nlanguid computer setup\nlanguid chat ${esc(who.agents[0] ?? '<agent>')}</code></pre>` +
+      `<p class="muted"><code>computer setup</code> lets your agents read files and run commands on that computer, asking you before every change. ` +
+      `<code>login</code> offers it too. New here? <a href="/docs">The four commands</a>.</p>` +
       `<form method="post" action="/oauth/web/logout"><button>Sign out</button></form>`,
   )
 }
@@ -532,7 +533,8 @@ export function docsPage(origin: string): Page {
       (INSTALL_COMMAND ? pre(INSTALL_COMMAND) + `<p class="muted">Needs git, Node 22.18+ and pnpm. A one-line install is coming.</p>` : `<p>The code is going up shortly; until then, ask whoever invited you for a copy.</p>`) +
       `<h2>2. Sign in</h2>` +
       pre(`languid login you.languid.ai --url ${origin}`) +
-      `<p class="muted">Opens your browser. Approve only if the code there matches the one in your terminal.</p>` +
+      `<p class="muted">Opens your browser. Approve only if the code there matches the one in your terminal. ` +
+      `Then it asks whether your agents can use this computer (<a href="#machines">below</a>).</p>` +
       `<h2>3. Make an agent</h2>` +
       pre('languid agent create scout') +
       `<p class="muted">Any name. It gets its own account (scout.languid.ai), and its memory lives in a space on yours.</p>` +

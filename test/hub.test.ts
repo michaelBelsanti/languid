@@ -62,3 +62,30 @@ test('runner hub', async (t) => {
   assert.match((await call5).output, /removed/)
   held.abort()
 })
+
+test('two owners can each have a computer by the same name; calls reach their own', async (t) => {
+  const both = {
+    box: { name: 'box', tokenHash: hashToken('alice-secret'), registeredAt: '', owner: 'did:alice' },
+    'box~b0b': { name: 'box', tokenHash: hashToken('bob-secret'), registeredAt: '', owner: 'did:bob' },
+  }
+  const hub = new RunnerHub(() => both)
+  t.after(() => hub.close())
+  const ownerOf = (r: { owner?: string }) => r.owner ?? ''
+  const alice = hub.forOwner('did:alice', ownerOf)
+  const bob = hub.forOwner('did:bob', ownerOf)
+  assert.equal(hub.authenticate('bob-secret'), 'box~b0b')
+  assert.equal(hub.label('box~b0b'), 'box')
+
+  // Only bob's runner is connected: bob's box is online, alice's isn't, and messages say "box".
+  await hub.poll('box~b0b', 's1', [], never)
+  assert.equal(bob.online('box'), true)
+  assert.equal(alice.online('box'), false)
+  assert.match((await alice.dispatch('box', { tool: 'ls', args: {} })).output, /^machine box is offline/)
+  assert.equal(hub.forOwner('did:carol', ownerOf).has('box'), false)
+
+  const waiting = hub.poll('box~b0b', 's1', [], never)
+  const call = bob.dispatch('box', { tool: 'ls', args: {} })
+  const [job] = (await waiting).jobs
+  assert.equal(hub.result('box~b0b', job.id, { output: "bob's", isError: false }), true)
+  assert.deepEqual(await call, { output: "bob's", isError: false })
+})

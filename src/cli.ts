@@ -12,7 +12,7 @@ import { SpaceRepo } from './atproto/space.ts'
 import { Session, XrpcError, xrpc } from './atproto/xrpc.ts'
 import { Harness } from './harness.ts'
 import { createModels } from './models.ts'
-import { RUNNER_LABEL, runnerPlist } from './launch-agent.ts'
+import { runnerPlist, runnerService } from './launch-agent.ts'
 import { agentSession, checkAgentName, createAgent, deleteAccount, ensureOwner, findOrphans, handleDomain, rehandle } from './manager.ts'
 import { migrateAuthority } from './migrate.ts'
 import { NSID, spaceAgentLexicon } from './records.ts'
@@ -24,7 +24,6 @@ import { getAgent, home, loadState, saveState } from './state.ts'
 import { callIntention, callSummary } from './web.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
-const RUNNER_UNIT = 'languid-runner.service'
 /** Exit status of a runner whose token was revoked; service managers don't restart it. */
 const EXIT_REVOKED = 3
 
@@ -300,9 +299,42 @@ async function loginCommand(state: ReturnType<typeof loadState>, handleArg: stri
     fresh.login = { did: r.did, handle: r.handle }
     saveState(fresh)
     console.log(`signed in as ${r.handle} ${c.dim(r.did)} until ${r.expiresAt.slice(0, 10)}`)
-    return
+    return offerComputerSetup()
   }
   throw new Error('the sign-in was not completed in time; run languid login again')
+}
+
+/**
+ * After a sign-in: offer to make this computer run tools for the owner's agents, unless it already
+ * does for this service. Without a terminal to ask in, say how. A failed setup leaves the sign-in standing.
+ */
+async function offerComputerSetup() {
+  const state = loadState()
+  const client = LanguidClient.fromState(state, '')
+  const here = state.machine?.serviceUrl === client.url ? state.machine.name : undefined
+  if (here) {
+    // Set up for this service, but maybe by another account: the service lists only the signed-in owner's computers.
+    const mine = await client.listMachines().then((ms) => ms.some((m) => m.name === here && !m.legacy), () => true)
+    if (mine) return
+    // This home's runner is the other account's; setting it up here would take it over. Another home gets its own.
+    console.log(c.dim(`this computer already runs tools for another account on ${client.url} (as "${here}") from ${home()}.`))
+    console.log(c.dim(`to run this account's too, sign in from a languid home of its own: LANGUID_HOME=<dir> languid login …`))
+    return
+  }
+  const hint = 'to let your agents run commands on this computer: languid computer setup'
+  if (!process.stdin.isTTY || !process.stdout.isTTY) return console.log(c.dim(hint))
+  console.log('\nYour agents can work on this computer: read files and run commands here.')
+  console.log(c.dim('You are asked before every bash, edit and write. It keeps running in the background and starts at login.'))
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+  const ans = (await rl.question('Set up this computer for your agents? [Y/n] ')).trim().toLowerCase()
+  rl.close()
+  if (ans && ans !== 'y' && ans !== 'yes') return console.log(c.dim(`skipped; ${hint}`))
+  try {
+    await setupMachine(state, {})
+  } catch (e: any) {
+    console.error(c.yellow(`could not set up this computer: ${e.message}`))
+    console.error(c.dim('try again with: languid computer setup'))
+  }
 }
 
 const dollars = (v: string, flag: string) => {
@@ -828,11 +860,14 @@ async function setupMachine(state: ReturnType<typeof loadState>, values: any) {
     saveState(current)
     console.log(`registered "${res.name}" for ${res.agents.join(', ') || 'no agents'}`)
   }
+  // One runner service per languid home, so another home's runner (another account's) keeps running.
+  const names = runnerService(home(), path.join(os.homedir(), '.languid'))
+  const RUNNER_UNIT = names.unit
   if (process.platform === 'darwin') {
     const domain = `gui/${process.getuid!()}`
-    const service = `${domain}/${RUNNER_LABEL}`
-    const plist = path.join(os.homedir(), 'Library/LaunchAgents', `${RUNNER_LABEL}.plist`)
-    const log = path.join(os.homedir(), 'Library/Logs/languid/runner.log')
+    const service = `${domain}/${names.label}`
+    const plist = path.join(os.homedir(), 'Library/LaunchAgents', `${names.label}.plist`)
+    const log = path.join(os.homedir(), 'Library/Logs/languid', names.log)
     const launchctl = (...args: string[]) => {
       const r = spawnSync('launchctl', args, { encoding: 'utf8' })
       if (r.status !== 0) throw new Error(`launchctl ${args.join(' ')} failed: ${r.error?.message || (r.stderr || r.stdout).trim()}`)
@@ -843,7 +878,7 @@ async function setupMachine(state: ReturnType<typeof loadState>, values: any) {
     fs.mkdirSync(path.dirname(plist), { recursive: true })
     fs.mkdirSync(path.dirname(log), { recursive: true })
     fs.writeFileSync(plist, runnerPlist({
-      execPath: process.execPath, cli: path.join(ROOT, 'src/cli.ts'), home: home(),
+      label: names.label, execPath: process.execPath, cli: path.join(ROOT, 'src/cli.ts'), home: home(),
       cwd: os.homedir(), path: process.env.PATH ?? '/usr/bin:/bin:/usr/sbin:/sbin', log, revoked: EXIT_REVOKED,
     }), { mode: 0o600 })
     // bootout waits for the old runner to stop before replacing it on repeat setup.
@@ -851,7 +886,7 @@ async function setupMachine(state: ReturnType<typeof loadState>, values: any) {
     launchctl('enable', service)
     launchctl('bootstrap', domain, plist)
     const online = await waitForRunner(client, machine!.name)
-    console.log(online ? `runner "${machine!.name}" is connected; it starts at login (${RUNNER_LABEL})` : c.yellow(`runner started but not connected yet; check: ${log}`))
+    console.log(online ? `runner "${machine!.name}" is connected; it starts at login (${names.label})` : c.yellow(`runner started but not connected yet; check: ${log}`))
     console.log(c.dim(`logs: tail -f ${JSON.stringify(log)}    stop: launchctl bootout ${service}`))
     return
   }
@@ -861,7 +896,7 @@ async function setupMachine(state: ReturnType<typeof loadState>, values: any) {
   }
   const dir = path.join(os.homedir(), '.config/systemd/user')
   const unit = `[Unit]
-Description=languid runner "${machine!.name}" (runs agent tools for ${client.url})
+Description=languid runner "${machine!.name}" (runs agent tools for ${client.url}, from ${home()})
 
 [Service]
 ExecStart=${process.execPath} ${path.join(ROOT, 'src/cli.ts')} computer run

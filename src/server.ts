@@ -269,7 +269,11 @@ export function createService(opts: ServeOptions) {
   /** The owner of things recorded before sign-in existed. */
   const installOwner = (state: State) => state.owner?.did ?? ''
   const agentsOf = (state: State, did: string) => Object.values(state.agents).filter((a) => a.owner === did).map((a) => a.name)
-  const runnerOwner = (state: State, name: string) => state.runners[name]?.owner ?? installOwner(state)
+  /** Whose a runner is, by its key in state.runners. */
+  const runnerOwner = (state: State, key: string) => state.runners[key]?.owner ?? installOwner(state)
+  /** The key of an owner's computer by name. Names are unique per owner; another owner can use the same one. */
+  const runnerKey = (state: State, owner: string, name: string) =>
+    Object.entries(state.runners).find(([key, r]) => r.name === name && runnerOwner(state, key) === owner)?.[0]
 
   /**
    * An agent's store. `owner` is the caller's DID: someone else's agent is reported as not found,
@@ -309,7 +313,7 @@ export function createService(opts: ServeOptions) {
         // Model calls are metered against the agent's owner (their budget, if they have one).
         const models = meteredModels(await ownerModels(entry.owner ?? installOwner(state)), entry.owner ?? installOwner(state), readState, saveState, log, (m) => m.provider === CODEX)
         const st = new Harness(state, entry, await agentSession(state, entry), models)
-        st.runners = hub
+        st.runners = hub.forOwner(entry.owner ?? installOwner(state), (r) => r.owner ?? installOwner(readState()))
         await st.load()
         await importSavedRules(st)
         return st
@@ -514,10 +518,10 @@ export function createService(opts: ServeOptions) {
     'ai.languid.machine.list': async (_input, caller) => {
       const state = readState()
       return {
-        machines: Object.values(state.runners).filter((r) => runnerOwner(state, r.name) === caller.did).map((r) => ({
+        machines: Object.entries(state.runners).filter(([key]) => runnerOwner(state, key) === caller.did).map(([key, r]) => ({
           name: r.name,
-          online: hub.online(r.name),
-          lastSeenAt: hub.lastSeen(r.name),
+          online: hub.online(key),
+          lastSeenAt: hub.lastSeen(key),
           registeredAt: r.registeredAt,
           legacy: !r.tokenHash || undefined,
         })),
@@ -789,8 +793,9 @@ export function createService(opts: ServeOptions) {
         throw invalid('agents must be a non-empty array of agent names')
       }
       const state = readState()
-      const runner = state.runners[name]
-      if (!runner || runnerOwner(state, name) !== caller.did) throw new XrpcHttpError(404, 'ComputerNotFound', `no computer named "${name}"`)
+      const key = runnerKey(state, caller.did, name)
+      const runner = key ? state.runners[key] : undefined
+      if (!runner) throw new XrpcHttpError(404, 'ComputerNotFound', `no computer named "${name}"`)
       const mine = agentsOf(state, caller.did)
       const names = [...new Set<string>(agents)]
       // Validate the whole request before granting any access. Don't reveal other owners' agents.
@@ -820,8 +825,8 @@ export function createService(opts: ServeOptions) {
     'ai.languid.machine.remove': async ({ name }, caller) => {
       if (typeof name !== 'string' || !name) throw invalid('name is required')
       const state = readState()
-      // Someone else's machine is treated like one that doesn't exist.
-      if (state.runners[name] && runnerOwner(state, name) !== caller.did) return { removedFrom: 0, hadRunner: false }
+      // Only the caller's own computer by that name: another owner's is left alone.
+      const key = runnerKey(state, caller.did, name)
       let removed = 0
       for (const agent of agentsOf(state, caller.did)) {
         const s = await store(agent, caller.did)
@@ -835,10 +840,12 @@ export function createService(opts: ServeOptions) {
           await s.refreshMachines()
         })
       }
-      const hadRunner = !!state.runners[name]
-      delete state.runners[name]
-      saveState(state)
-      hub.forget(name)
+      if (key) {
+        delete state.runners[key]
+        saveState(state)
+        hub.forget(key)
+      }
+      const hadRunner = !!key
       return { removedFrom: removed, hadRunner }
     },
     // Summarize a thread's older messages now (pi's /compact). Without force, only if over the threshold.
@@ -886,15 +893,15 @@ export function createService(opts: ServeOptions) {
     const name = typeof wanted === 'string' && wanted ? wanted : host.toLowerCase().split('.')[0].replace(/[^a-z0-9-]/g, '-')
     if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) throw invalid('computer name: lowercase letters, digits, dashes (max 40)')
     const owner = invite.owner ?? installOwner(state)
-    if (state.runners[name] && runnerOwner(state, name) !== owner) {
-      throw new XrpcHttpError(409, 'MachineNameTaken', `another owner on this service already has a computer named "${name}"; pick another with --name`)
-    }
+    // Names are unique per owner. Another owner's computer by this name keeps its key, and this one
+    // gets the name and a suffix from the owner's DID.
+    const key = runnerKey(state, owner, name) ?? (state.runners[name] ? `${name}~${hashToken(owner).slice(0, 12)}` : name)
     const token = crypto.randomBytes(32).toString('base64url')
 
     delete state.invites![code]
     // Re-joining under an existing name replaces its token; the old runner is cut off.
-    hub.forget(name)
-    state.runners[name] = { name, tokenHash: hashToken(token), registeredAt: new Date().toISOString(), owner }
+    hub.forget(key)
+    state.runners[key] = { name, tokenHash: hashToken(token), registeredAt: new Date().toISOString(), owner }
     saveState(state)
 
     const mine = agentsOf(state, owner)
@@ -923,12 +930,12 @@ export function createService(opts: ServeOptions) {
   /** Runner endpoints (poll, result, jobDone) authenticate with the runner's own token, not the owner's. */
   async function runnerRequest(nsid: string, req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void, ip: string) {
     const token = (req.headers.authorization ?? '').replace(/^Bearer /, '')
-    const name = token ? hub.authenticate(token) : undefined
-    if (!name) {
+    const key = token ? hub.authenticate(token) : undefined
+    if (!key) {
       if (token) limit('authFailures', ip)
       return send(401, { error: 'AuthRequired', message: 'unknown runner token' })
     }
-    const retry = limit('runner', name)
+    const retry = limit('runner', key)
     if (retry) return tooMany(res, retry)
     let input: any
     try {
@@ -939,24 +946,25 @@ export function createService(opts: ServeOptions) {
     if (nsid === 'ai.languid.runner.poll') {
       const closed = new AbortController()
       res.on('close', () => closed.abort())
-      const wasOnline = hub.online(name)
+      const wasOnline = hub.online(key)
       const running = Array.isArray(input.running) ? input.running.map(String) : []
-      const pending = hub.poll(name, String(input.session ?? ''), running, closed.signal)
-      if (!wasOnline) log(`machine ${name} connected`)
+      const pending = hub.poll(key, String(input.session ?? ''), running, closed.signal)
+      if (!wasOnline) log(`machine ${hub.label(key)} connected`)
       return send(200, await pending)
     }
-    if (nsid === 'ai.languid.runner.jobDone') return send(...(await jobDone(name, input)))
-    const ok = hub.result(name, String(input.id ?? ''), input)
+    if (nsid === 'ai.languid.runner.jobDone') return send(...(await jobDone(key, input)))
+    const ok = hub.result(key, String(input.id ?? ''), input)
     return ok ? send(200, {}) : send(404, { error: 'JobNotFound', message: 'no such job (it may have timed out)' })
   }
 
   /** A runner's background job ended. Only the agent whose call started it, on that machine, takes the report. */
-  async function jobDone(machine: string, report: any): Promise<[number, unknown]> {
+  async function jobDone(key: string, report: any): Promise<[number, unknown]> {
     const notFound: [number, unknown] = [404, { error: 'JobNotFound', message: 'no such background job' }]
     const agent = report?.origin?.agent
     if (typeof report?.id !== 'string' || typeof agent !== 'string') return notFound
     const state = readState()
-    if (!state.agents[agent] || state.agents[agent].owner !== runnerOwner(state, machine)) return notFound
+    const machine = state.runners[key]?.name
+    if (!machine || !state.agents[agent] || (state.agents[agent].owner ?? installOwner(state)) !== runnerOwner(state, key)) return notFound
     const s = await store(agent, null)
     const ok = await s.finishJob(machine, report)
     if (ok) log(`job ${report.id} on ${machine} ${report.status}`)
@@ -1373,7 +1381,7 @@ export function createService(opts: ServeOptions) {
       models: (await (await ownerModels(caller.did)).getAvailable()).map((m) => ({ provider: m.provider, id: m.id, name: m.name, cost: m.cost })),
       favoriteModels: state.preferences?.[caller.did]?.favoriteModels ?? [],
       alwaysAllowed: h.alwaysAllowed(),
-      machines: [...h.machines.keys()].map((m) => ({ name: m, online: hub.online(m) })),
+      machines: [...h.machines.keys()].map((m) => ({ name: m, online: h.runners.online(m) })),
       threads,
       thread,
       ...(thread ? chatItems(h, thread, caller.did) : { items: [], hidden: 0 }),

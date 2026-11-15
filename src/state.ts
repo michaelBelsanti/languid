@@ -38,7 +38,8 @@ export interface AgentEntry {
 export const previousSpacesOf = (e: AgentEntry) => [...(e.previousSpace ? [e.previousSpace] : []), ...(e.previousSpaces ?? [])]
 
 export interface RunnerEntry {
-  name: string // machine record key
+  /** The computer's name: unique per owner. Its key in state.runners is the same, or has a suffix when another owner took the name first. */
+  name: string
   /** sha256 of the runner's token; the token itself stays on the machine. */
   tokenHash: string
   registeredAt: string
