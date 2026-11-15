@@ -16,7 +16,10 @@
   "keywords": [],
   "author": "Cameron Pfiffer",
   "homepage": "https://languid.ai",
-  "repository": { "type": "git", "url": "https://tangled.org/cameron.stream/languid" },
+  "repository": {
+    "type": "git",
+    "url": "https://tangled.org/cameron.stream/languid"
+  },
   "license": "AGPL-3.0-only",
   "packageManager": "pnpm@10.20.0",
   "dependencies": {
@@ -29,6 +32,7 @@
     "diff": "^8.0.4"
   },
   "devDependencies": {
+    "@atproto/lexicon": "0.7.19",
     "@types/node": "^26.6.6",
     "typescript": "^7.0.2"
   },

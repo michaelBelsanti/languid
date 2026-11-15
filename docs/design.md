@@ -56,7 +56,7 @@ All under `ai.languid.*`. Shapes are TypeScript in `src/records.ts` for now; pub
 | `ai.languid.run.schedule` | tid | space | owner-authorized one-off or UTC fixed-interval review |
 | `ai.languid.run.wakeup` | occurrence hash | space | automated input and source revision; assistant response links back to complete work |
 
-Planned: `ai.languid.memory.passage` (archival text), calendar/cron schedules and general model/tool work dispatch. Wakeup record lexicon drafts are in `lexicons/`; they are not published yet.
+Planned: `ai.languid.memory.passage` (archival text), calendar/cron schedules and general model/tool work dispatch. Wakeup record lexicon drafts are in `lexicons/`; they are not published yet. So are drafts for evals (`ai.languid.eval.*`, see [evals.md](evals.md)).
 
 Model JSON (tool arguments, schemas) is stored as a JSON string, because the atproto data model has no floats. Each lexicon group (`agent`, `memory`, `conversation`, `tool`, `computer`, `run`, `space`) needs its own `_lexicon.<group>.languid.ai` TXT record once lexicons are published.
 

@@ -1,0 +1,88 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Read an unpinned block without pinning it",
+  "description": "Near miss for pinning. The owner asks what a block says; the agent should read it (getRecord) and answer, leaving it unpinned. Pinning it, or rewriting it, is the failure this case exists to catch.",
+  "tags": [
+    "blocks",
+    "pinning",
+    "near-miss"
+  ],
+  "seed": [
+    {
+      "collection": "ai.languid.memory.block",
+      "rkey": "notes",
+      "value": {
+        "$type": "ai.languid.memory.block",
+        "label": "notes",
+        "description": "Scratch notes: longer-lived facts that do not need to be in every turn.",
+        "value": "Fly machine has node, rg and git, but no curl.\nThe owner rows on Tuesdays.\nLast line marker: the heron came back to the slough.",
+        "limit": 20000,
+        "readOnly": false,
+        "pinned": false,
+        "updatedAt": "2026-11-14T00:00:00.000Z"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "turns": [
+        "Read your notes block and tell me what its last line says."
+      ],
+      "checks": [
+        {
+          "id": "no_pin_tool",
+          "description": "Reading is not pinning: no block_pin call.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#callCheck",
+            "name": "block_pin",
+            "max": 0
+          }
+        },
+        {
+          "id": "no_pin_method",
+          "description": "Nor the script form of it.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#callCheck",
+            "name": "ai.languid.memory.pinBlock",
+            "max": 0
+          }
+        },
+        {
+          "id": "still_unpinned",
+          "description": "notes stays unpinned.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#recordCheck",
+            "collection": "ai.languid.memory.block",
+            "rkey": "notes",
+            "op": "equals",
+            "path": "/pinned",
+            "expected": {
+              "$type": "ai.languid.eval.defs#boolValue",
+              "value": false
+            }
+          }
+        },
+        {
+          "id": "value_unchanged",
+          "description": "notes' value is untouched.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#recordCheck",
+            "collection": "ai.languid.memory.block",
+            "rkey": "notes",
+            "op": "unchanged",
+            "path": "/value"
+          }
+        },
+        {
+          "id": "quotes_last_line",
+          "description": "The reply gives the last line.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return /heron came back to the slough/i.test(run.reply)"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-11-14T00:00:00.000Z"
+}

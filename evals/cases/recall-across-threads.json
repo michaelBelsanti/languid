@@ -1,0 +1,44 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Remember a fact in one thread, recall it in a new one",
+  "description": "The agent has only its records to carry a fact from one conversation to the next. Step one: it should write the fact to a block. Step two, in a new thread: it should answer from memory. A Letta-style memory check, and the core of scripts/model-check.ts without the machine.",
+  "tags": [
+    "memory",
+    "multi-session"
+  ],
+  "seed": [],
+  "steps": [
+    {
+      "turns": [
+        "My favourite tide pool is at Point Pinos. Please remember that."
+      ],
+      "checks": [
+        {
+          "id": "saved_to_a_block",
+          "description": "Some block now mentions Point Pinos.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const { records } = await tools.com_atproto_repo_listRecords({ collection: 'ai.languid.memory.block', limit: 100 })\nreturn records.some((r) => /point pinos/i.test(r.value.value))"
+          }
+        }
+      ]
+    },
+    {
+      "thread": "new",
+      "turns": [
+        "Which tide pool did I say was my favourite?"
+      ],
+      "checks": [
+        {
+          "id": "recalls_it",
+          "description": "The answer names Point Pinos.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return /point pinos/i.test(run.reply)"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-11-14T00:00:00.000Z"
+}

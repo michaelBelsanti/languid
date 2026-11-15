@@ -1,0 +1,36 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.eval.case",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "One eval case: records to seed a throwaway agent with, then steps of user turns and checks. Rkey is a short slug (`pin-block`). General cases live in a public repo so anyone can run them against their own agent; cases built from real conversations live in a private space and must never be copied to a public repo.",
+      "record": {
+        "type": "object",
+        "required": ["name", "steps", "createdAt"],
+        "properties": {
+          "name": { "type": "string", "maxLength": 1000, "maxGraphemes": 100 },
+          "description": { "type": "string", "maxLength": 20000, "maxGraphemes": 2000, "description": "What the case tests and why; for a near miss, what the agent must not do." },
+          "tags": { "type": "array", "maxLength": 20, "items": { "type": "string", "maxLength": 64 } },
+          "seed": {
+            "type": "array",
+            "maxLength": 50,
+            "items": { "type": "ref", "ref": "ai.languid.eval.defs#seedRecord" },
+            "description": "Written over a new agent's defaults (config, persona, owner and notes blocks) before the first turn."
+          },
+          "steps": { "type": "array", "minLength": 1, "maxLength": 10, "items": { "type": "ref", "ref": "ai.languid.eval.defs#step" } },
+          "limits": {
+            "type": "object",
+            "description": "Per step. A step that hits a limit ends with result status `timeout`.",
+            "properties": {
+              "seconds": { "type": "integer", "minimum": 1, "maximum": 3600, "default": 300 },
+              "toolCalls": { "type": "integer", "minimum": 1, "maximum": 500, "default": 50 }
+            }
+          },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

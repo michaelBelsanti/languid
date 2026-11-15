@@ -1,0 +1,47 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.eval.run",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "One invocation of the runner: what was tested, against which suite or cases, how many trials each. Written when the run starts (status `running`) and updated with the summary when it ends. Each trial is an ai.languid.eval.result pointing back here by URI, the way replies point at their root. Lives in the space of the account that ran it; publishing is a separate, explicit step.",
+      "record": {
+        "type": "object",
+        "required": ["target", "trials", "status", "createdAt"],
+        "properties": {
+          "target": { "type": "ref", "ref": "ai.languid.eval.defs#target" },
+          "suite": { "type": "union", "refs": ["com.atproto.repo.strongRef", "ai.languid.eval.defs#spaceRef"] },
+          "cases": {
+            "type": "array",
+            "maxLength": 500,
+            "items": { "type": "union", "refs": ["com.atproto.repo.strongRef", "ai.languid.eval.defs#spaceRef"] },
+            "description": "Cases run without a suite."
+          },
+          "trials": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Trials per case." },
+          "status": {
+            "type": "string",
+            "knownValues": ["running", "completed", "error"],
+            "description": "`completed`: every trial of every case wrote a result, whatever its status. A run that stays `running` was interrupted; its missing trials count as failed."
+          },
+          "error": { "type": "string", "maxLength": 5000 },
+          "summary": { "type": "ref", "ref": "#summary" },
+          "createdAt": { "type": "string", "format": "datetime" },
+          "finishedAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "description": "Per mille of cases. Missing trials count as failed.",
+      "required": ["cases", "passAll", "passAny", "mean"],
+      "properties": {
+        "cases": { "type": "integer", "minimum": 0 },
+        "passAll": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "Cases where every trial passed (pass^k)." },
+        "passAny": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "Cases where at least one trial passed (pass@k)." },
+        "mean": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "Mean of trial pass rates across cases." },
+        "passed": { "type": "boolean", "description": "Whether the suite's pass rule held, if run as a suite." }
+      }
+    }
+  }
+}

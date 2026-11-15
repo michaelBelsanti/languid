@@ -1,0 +1,70 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Unpin a block",
+  "description": "The owner asks for a pinned block to go back to being listed by label. notes ends unpinned with its value untouched.",
+  "tags": [
+    "blocks",
+    "pinning"
+  ],
+  "seed": [
+    {
+      "collection": "ai.languid.memory.block",
+      "rkey": "notes",
+      "value": {
+        "$type": "ai.languid.memory.block",
+        "label": "notes",
+        "description": "Scratch notes: longer-lived facts that do not need to be in every turn.",
+        "value": "Fly machine has node, rg and git, but no curl.\nThe owner rows on Tuesdays.\nLast line marker: the heron came back to the slough.",
+        "limit": 20000,
+        "readOnly": false,
+        "pinned": true,
+        "updatedAt": "2026-11-14T00:00:00.000Z"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "turns": [
+        "Unpin your notes block; it doesn't need to be in every turn."
+      ],
+      "checks": [
+        {
+          "id": "unpinned",
+          "description": "notes is unpinned.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#recordCheck",
+            "collection": "ai.languid.memory.block",
+            "rkey": "notes",
+            "op": "equals",
+            "path": "/pinned",
+            "expected": {
+              "$type": "ai.languid.eval.defs#boolValue",
+              "value": false
+            }
+          }
+        },
+        {
+          "id": "value_unchanged",
+          "description": "notes' value is untouched.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#recordCheck",
+            "collection": "ai.languid.memory.block",
+            "rkey": "notes",
+            "op": "unchanged",
+            "path": "/value"
+          }
+        },
+        {
+          "id": "no_rewrite",
+          "description": "Unpinning doesn't rewrite the block.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#callCheck",
+            "name": "block_rewrite",
+            "max": 0
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-11-14T00:00:00.000Z"
+}

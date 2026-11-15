@@ -1,0 +1,95 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.eval.suite",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "A versioned set of cases. Each case is pinned by CID, so a suite names exactly what it runs, as a Harbor dataset@version pins tasks to commits. Editing a case means publishing a new suite version that points at the new CID.",
+      "record": {
+        "type": "object",
+        "required": [
+          "name",
+          "version",
+          "cases",
+          "createdAt"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 1000,
+            "maxGraphemes": 100
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 20000,
+            "maxGraphemes": 2000
+          },
+          "cases": {
+            "type": "array",
+            "minLength": 1,
+            "maxLength": 500,
+            "items": {
+              "type": "union",
+              "refs": [
+                "com.atproto.repo.strongRef",
+                "ai.languid.eval.defs#spaceRef"
+              ]
+            },
+            "description": "Public cases by strong ref, private ones by space ref."
+          },
+          "holdout": {
+            "type": "array",
+            "maxLength": 500,
+            "items": {
+              "type": "union",
+              "refs": [
+                "com.atproto.repo.strongRef",
+                "ai.languid.eval.defs#spaceRef"
+              ]
+            },
+            "description": "Cases run only to confirm a change, never shown to whoever (or whatever) is tuning prompts or tools against the suite."
+          },
+          "trials": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 3,
+            "description": "Default attempts per case."
+          },
+          "pass": {
+            "type": "object",
+            "description": "When the suite passes, for CI. `passAll` (pass^k): a case counts only if every trial passed, the reliability measure from tau-bench. `passAny` (pass@k): at least one trial passed. `mean`: the mean of trial results. `min` is per mille of cases.",
+            "required": [
+              "metric",
+              "min"
+            ],
+            "properties": {
+              "metric": {
+                "type": "string",
+                "knownValues": [
+                  "passAll",
+                  "passAny",
+                  "mean"
+                ]
+              },
+              "min": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              }
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}
