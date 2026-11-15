@@ -1,8 +1,8 @@
 // RunnerHub: the service side of outbound runners (see src/runner.ts).
 //
-// Each registered machine has a queue, under its key in state.runners (its name, or the name and a
-// suffix when another owner already has a computer by that name). A tool call for a machine is queued as a
-// job; the machine's runner picks it up with a long poll and posts the result.
+// Each registered computer has a queue, under its key in state.runners (its name, or the name and a
+// suffix when another owner already has a computer by that name). A tool call for a computer is queued as a
+// job; the computer's runner picks it up with a long poll and posts the result.
 // A runner is online while it has a poll waiting or polled recently.
 //
 // Jobs run at most once: a job the runner lost (it restarted, or a poll response
@@ -13,22 +13,22 @@ import crypto from 'node:crypto'
 import { execute, type Job, type PollResponse, type RunRequest, type RunResponse } from './runner.ts'
 import type { RunnerEntry } from './state.ts'
 
-/** How the agent store reaches machines. */
+/** How the agent store reaches computers. */
 export interface RunnerPool {
-  /** The machine has a registered runner. */
+  /** The computer has a registered runner. */
   has(name: string): boolean
   online(name: string): boolean
   dispatch(name: string, req: RunRequest): Promise<RunResponse>
 }
 
-/** No runners: machine tools need the languid service. */
+/** No runners: computer tools need the languid service. */
 export const noRunners: RunnerPool = {
   has: () => false,
   online: () => false,
-  dispatch: async (name) => ({ output: `machine ${name} is reachable only through the languid service`, isError: true }),
+  dispatch: async (name) => ({ output: `computer ${name} is reachable only through the languid service`, isError: true }),
 }
 
-/** One machine whose tools run in this process (tests, scripts, a harness without a service). */
+/** One computer whose tools run in this process (tests, scripts, a harness without a service). */
 export function inProcessRunner(name: string): RunnerPool {
   return {
     has: (n) => n === name,
@@ -120,7 +120,7 @@ export class RunnerHub implements RunnerPool {
       },
       dispatch: (name, req) => {
         const k = key(name)
-        return k ? this.dispatch(k, req) : Promise.resolve({ output: `machine ${name} has no registered runner`, isError: true })
+        return k ? this.dispatch(k, req) : Promise.resolve({ output: `computer ${name} has no registered runner`, isError: true })
       },
     }
   }
@@ -140,10 +140,10 @@ export class RunnerHub implements RunnerPool {
   }
 
   dispatch(name: string, req: RunRequest): Promise<RunResponse> {
-    if (!this.has(name)) return Promise.resolve({ output: `machine ${this.label(name)} has no registered runner`, isError: true })
+    if (!this.has(name)) return Promise.resolve({ output: `computer ${this.label(name)} has no registered runner`, isError: true })
     if (!this.online(name)) {
       const seen = this.lastSeen(name)
-      return Promise.resolve({ output: `machine ${this.label(name)} is offline${seen ? ` (last seen ${seen})` : ''}`, isError: true })
+      return Promise.resolve({ output: `computer ${this.label(name)} is offline${seen ? ` (last seen ${seen})` : ''}`, isError: true })
     }
     const c = this.conn(name)
     return new Promise((resolve) => {
@@ -157,14 +157,14 @@ export class RunnerHub implements RunnerPool {
     const c = this.conn(name)
     c.lastSeen = Date.now()
     if (c.session && c.session !== session) {
-      for (const p of c.inflight.values()) this.finish(c, p, `machine ${this.label(name)}'s runner restarted while running this call; it may or may not have run`)
+      for (const p of c.inflight.values()) this.finish(c, p, `computer ${this.label(name)}'s runner restarted while running this call; it may or may not have run`)
     }
     const fresh = c.session !== session
     c.session = session
     // Delivered jobs this runner doesn't know about were lost on the way (a dropped poll response).
     const known = new Set(running)
     for (const p of c.inflight.values()) {
-      if (p.session === session && !known.has(p.job.id)) this.finish(c, p, `machine ${this.label(name)}'s runner never received this call`)
+      if (p.session === session && !known.has(p.job.id)) this.finish(c, p, `computer ${this.label(name)}'s runner never received this call`)
     }
     c.waiter?.({ jobs: [], cancel: [] }) // a newer poll replaces an older one
     // A new runner process gets an immediate answer, so it knows it's connected.
@@ -198,11 +198,11 @@ export class RunnerHub implements RunnerPool {
     return true
   }
 
-  /** Forget a machine: fail its pending jobs. */
+  /** Forget a computer: fail its pending jobs. */
   forget(name: string) {
     const c = this.conns.get(name)
     if (!c) return
-    for (const p of [...c.queue, ...c.inflight.values()]) p.resolve({ output: `machine ${this.label(name)} was removed`, isError: true })
+    for (const p of [...c.queue, ...c.inflight.values()]) p.resolve({ output: `computer ${this.label(name)} was removed`, isError: true })
     c.waiter?.({ jobs: [], cancel: [] })
     this.conns.delete(name)
   }
@@ -234,11 +234,11 @@ export class RunnerHub implements RunnerPool {
     for (const [name, c] of this.conns) {
       const gone = !this.online(name)
       for (const p of c.queue) {
-        if (gone || t - p.queuedAt > PICKUP_MS) this.finish(c, p, `machine ${this.label(name)} did not pick up this call (offline?)`)
+        if (gone || t - p.queuedAt > PICKUP_MS) this.finish(c, p, `computer ${this.label(name)} did not pick up this call (offline?)`)
       }
       for (const p of c.inflight.values()) {
-        if (gone) this.finish(c, p, `machine ${this.label(name)} went offline while running this call`)
-        else if (t - p.deliveredAt! > JOB_MS) this.finish(c, p, `machine ${this.label(name)} did not finish this call in ${JOB_MS / 1000}s; cancelled`, true)
+        if (gone) this.finish(c, p, `computer ${this.label(name)} went offline while running this call`)
+        else if (t - p.deliveredAt! > JOB_MS) this.finish(c, p, `computer ${this.label(name)} did not finish this call in ${JOB_MS / 1000}s; cancelled`, true)
       }
     }
   }

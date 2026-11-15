@@ -51,7 +51,7 @@ export const SPACE_COLLECTIONS: Record<string, string> = {
   [NSID.toolCall]: 'tool calls you made; `message` is the assistant message rkey',
   [NSID.toolResult]: 'tool results; `call` is the tool.call rkey',
   [NSID.toolDefinition]: 'definitions of your tools',
-  [NSID.machine]: 'machines that run your machine tools',
+  [NSID.computer]: 'computers that run your computer tools',
   [NSID.toolJob]: 'background jobs and their outcomes',
   [NSID.schedule]: 'owner-authorized automated review schedules',
   [NSID.wakeup]: 'automated inputs; assistant messages link back with wakeup URI and CID',

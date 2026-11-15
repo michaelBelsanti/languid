@@ -26,16 +26,16 @@ export interface AgentInfo {
   space: string
   model: { provider: string; id: string }
   blocks: Block[]
-  machines: string[]
+  computers: string[]
   threads: { rkey: string; title: string }[]
 }
 
 export type RunEvent =
   | { seq: number; type: 'text'; text: string }
-  | { seq: number; type: 'tool_call'; id: string; tool: string; arguments: string; machine?: string }
+  | { seq: number; type: 'tool_call'; id: string; tool: string; arguments: string; computer?: string }
   | { seq: number; type: 'tool_result'; id: string; tool: string; output: string; isError: boolean }
   /** Only in runs that ask the owner (the web chat). */
-  | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; machine?: string }
+  | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; computer?: string }
   | { seq: number; type: 'decision'; id: string; approved: boolean; reason?: string }
 
 /** How the service took a message (ai.languid.agent.run). */
@@ -76,7 +76,7 @@ export interface ServiceModel {
   maxTokens: number
 }
 
-export interface MachineStatus {
+export interface ComputerStatus {
   name: string
   online: boolean
   lastSeenAt?: string
@@ -99,7 +99,7 @@ export interface ThreadInfo {
   preview: string
 }
 
-/** Where a client works: the computer its machine tools default to, and its working directory there. */
+/** Where a client works: the computer its computer tools default to, and its working directory there. */
 export interface Session {
   computer?: string
   cwd?: string
@@ -116,7 +116,7 @@ export interface PermissionRule {
 export interface RecordedCall {
   callId: string
   tool: string
-  machine?: string
+  computer?: string
   needsApproval: boolean
   blocked?: string
 }
@@ -276,7 +276,7 @@ export class LanguidClient {
   }
 
   executeTool(callId: string, tool: string, args: unknown, approved = false) {
-    return this.post<{ output: string; isError: boolean; machine?: string; content?: ToolContent[]; details?: unknown }>('ai.languid.tool.execute', {
+    return this.post<{ output: string; isError: boolean; computer?: string; content?: ToolContent[]; details?: unknown }>('ai.languid.tool.execute', {
       callId,
       tool,
       args,
@@ -335,9 +335,9 @@ export class LanguidClient {
     )
   }
 
-  // ---- machines (owner-wide, not per agent) ----
+  // ---- computers (owner-wide, not per agent) ----
 
-  /** A one-time join code for a new machine; no agents means all of them. */
+  /** A one-time join code for a new computer; no agents means all of them. */
   /** A one-time sign-up link for a new owner (installation owner only). */
   inviteOwner(opts: { ttlDays?: number; budgetUsd?: number; model?: { provider: string; model: string } }) {
     return xrpc<{ code: string; url?: string; expiresAt: string; budgetUsd?: number; model?: { provider: string; model: string } }>(
@@ -357,20 +357,20 @@ export class LanguidClient {
     return xrpc<OwnerSummary>(this.url, 'ai.languid.admin.setBudget', { body: { owner, budgetUsd }, headers: this.headers })
   }
 
-  inviteMachine(agents?: string[], ttlMinutes?: number) {
-    return this.post<{ code: string; expiresAt: string; agents: string[]; url?: string }>('ai.languid.machine.invite', { agents, ttlMinutes })
+  inviteComputer(agents?: string[], ttlMinutes?: number) {
+    return this.post<{ code: string; expiresAt: string; agents: string[]; url?: string }>('ai.languid.computer.invite', { agents, ttlMinutes })
   }
 
-  async listMachines() {
-    return (await this.get<{ machines: MachineStatus[] }>('ai.languid.machine.list')).machines
+  async listComputers() {
+    return (await this.get<{ computers: ComputerStatus[] }>('ai.languid.computer.list')).computers
   }
 
   attachComputer(name: string, agents: string[]) {
-    return this.post<{ name: string; agents: string[]; attachedTo: number }>('ai.languid.machine.attach', { name, agents })
+    return this.post<{ name: string; agents: string[]; attachedTo: number }>('ai.languid.computer.attach', { name, agents })
   }
 
-  removeMachine(name: string) {
-    return this.post<{ removedFrom: number; hadRunner: boolean }>('ai.languid.machine.remove', { name })
+  removeComputer(name: string) {
+    return this.post<{ removedFrom: number; hadRunner: boolean }>('ai.languid.computer.remove', { name })
   }
 
   setModel(provider: string, model: string) {

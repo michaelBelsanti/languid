@@ -1,10 +1,10 @@
 // Tool catalog. Harness tools run in the service: block edits on the agent's own records, and
-// xrpc, which runs a script that calls XRPC methods (src/codemode.ts). Machine tools run on a
-// runner on one of the owner's machines.
+// xrpc, which runs a script that calls XRPC methods (src/codemode.ts). Computer tools run on a
+// runner on one of the owner's computers.
 //
-// Machine tools are pi's own built-ins (read, bash, edit, write, grep, find, ls): same names,
-// descriptions and parameters, plus one optional `machine` argument, so each call can target a
-// different machine. The runner executes them with pi's implementations (see runner.ts).
+// Computer tools are pi's own built-ins (read, bash, edit, write, grep, find, ls): same names,
+// descriptions and parameters, plus one optional `computer` argument, so each call can target a
+// different computer. The runner executes them with pi's implementations (see runner.ts).
 //
 // Every tool also takes a required `call_intention`, listed first: a short phrase saying what the
 // call is for, which clients show as the call's label (the same field Identity uses). It's checked
@@ -32,8 +32,8 @@ const obj = (properties: Record<string, Schema>, required: string[]): Schema => 
   additionalProperties: false,
 })
 
-const machineParam = str(
-  'Computer to run on (a name from <machines>). Omit to use your computer for this session. Calls on different computers run at the same time.',
+const computerParam = str(
+  'Computer to run on (a name from <computers>). Omit to use your computer for this session. Calls on different computers run at the same time.',
 )
 
 /** The field every tool call carries for display. */
@@ -81,8 +81,8 @@ interface Spec {
   name: string
   description: string
   parameters: Schema
-  executor: 'harness' | 'machine'
-  /** Machine tools that only read are dispatched without asking for approval. */
+  executor: 'harness' | 'computer'
+  /** Computer tools that only read are dispatched without asking for approval. */
   readOnly?: boolean
   /**
    * Harness tools only: false runs the tool without the agent's write lock and alongside other
@@ -100,6 +100,8 @@ export const BLOCKS_INTRO =
   'Your pinned blocks appear below in <pinned_blocks>, in full. They are recompiled every turn, so they always show the current value, including edits you made earlier in this conversation. Keep them current: record what you learn about your owner, yourself, and ongoing work using the block tools.'
 export const BLOCK_READ_HINT =
   "Blocks listed under <unpinned_blocks> are shown by label only. To read one, use the xrpc tool: `return await tools.com_atproto_repo_getRecord({ collection: 'ai.languid.memory.block', rkey: '<label>' })`. Pin a block with block_pin only if you need it every turn; reading it once doesn't need pinning. Everything else in your space (threads, messages, tool results) can be looked up the same way; see <xrpc>."
+/** The system prompt's sentence about computer tools. */
+export const COMPUTERS_INTRO = "You can act on your owner's computers (listed in <computers>) with the computer tools."
 /** Earlier versions of those sentences, and what replaces each. */
 export const PROMPT_MIGRATIONS: [string, string][] = [
   ['Blocks listed under <available_blocks> are not loaded; use block_load to read one.', BLOCK_READ_HINT],
@@ -111,6 +113,8 @@ export const PROMPT_MIGRATIONS: [string, string][] = [
     'Your blocks appear below in <blocks>. They are recompiled every turn, so they always show the current value, including edits you made earlier in this conversation. Keep them current: record what you learn about your owner, yourself, and ongoing work using the block tools.',
     BLOCKS_INTRO,
   ],
+  // The default prompt's last paragraph, from before "machine" became "computer" (Nov 15).
+  ['You can act on your owner\'s machines (listed in <machines>) with the machine tools.', COMPUTERS_INTRO],
 ]
 
 /** pi's built-in tools, by name, and whether each only reads. */
@@ -134,7 +138,7 @@ const BASH_JOBS =
 /** pi's guidelines that only make sense inside pi itself. */
 const SKIP_GUIDELINES = /PI_\* environment variables/
 
-function machineSpecs(): Spec[] {
+function computerSpecs(): Spec[] {
   return Object.entries(PI_TOOLS).map(([name, t]) => {
     const def = t.create(process.cwd())
     const params = def.parameters as unknown as { properties?: Record<string, Schema> }
@@ -142,10 +146,10 @@ function machineSpecs(): Spec[] {
     if (name === 'bash') guidelines.push(BASH_JOBS)
     return {
       name,
-      executor: 'machine' as const,
+      executor: 'computer' as const,
       readOnly: t.readOnly,
       description: [def.description, ...guidelines].join(' '),
-      parameters: { ...params, properties: { ...params.properties, machine: machineParam } },
+      parameters: { ...params, properties: { ...params.properties, computer: computerParam } },
     }
   })
 }
@@ -212,7 +216,7 @@ export const TOOL_SPECS: Spec[] = [
     description: 'Stop a background job (listed in <jobs>): kills its command and everything it started.',
     parameters: obj({ job: str('Job id, e.g. job_3fa9c1d2e0') }, ['job']),
   },
-  ...machineSpecs(),
+  ...computerSpecs(),
 ]
 
 for (const spec of TOOL_SPECS) {
@@ -233,7 +237,7 @@ export function toolDefinitionRecords(): ToolDefinition[] {
     description: s.description,
     parametersJson: JSON.stringify(s.parameters),
     executor: s.executor,
-    capabilities: s.executor === 'machine' ? ['posix-shell'] : [],
+    capabilities: s.executor === 'computer' ? ['posix-shell'] : [],
     createdAt: t,
   }))
 }

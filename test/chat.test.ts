@@ -1,5 +1,5 @@
 // The web chat: a signed-in browser talks to its agent at /agents/<name>, and approves or denies its
-// machine tool calls there. A fake OAuth protocol signs the browser in; the agent, its records and a
+// computer tool calls there. A fake OAuth protocol signs the browser in; the agent, its records and a
 // runner are real, on the dev stack. The model is scripted.
 
 import assert from 'node:assert/strict'
@@ -80,13 +80,13 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
     fs.rmSync(dir, { recursive: true, force: true })
   })
 
-  // The agent runs the scripted model, and has a machine.
+  // The agent runs the scripted model, and has a computer.
   const client = new LanguidClient(url, token, entry.name)
   await client.setModel(faux.provider.id, faux.getModel().id)
-  const invite = await client.inviteMachine([entry.name], 5)
+  const invite = await client.inviteComputer([entry.name], 5)
   const joined = await register(url, invite.code, 'box')
   void connect({ serviceUrl: url, token: joined.token, signal: stopRunner.signal, log: () => {} })
-  for (let i = 0; i < 50 && !(await client.listMachines()).find((m) => m.name === 'box')?.online; i++) await new Promise((r) => setTimeout(r, 50))
+  for (let i = 0; i < 50 && !(await client.listComputers()).find((m) => m.name === 'box')?.online; i++) await new Promise((r) => setTimeout(r, 50))
 
   /** The browser's sign-in: the form, the PDS, the callback. Returns its session cookie. */
   async function signIn(handle: string) {
@@ -143,7 +143,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.match(emptyHtml, /<section class="empty" aria-label="New thread"><h2>/)
   assert.match(emptyHtml, /<li class="on"><span class="dot" aria-hidden="true"><\/span>box<\/li>/)
   assert.doesNotMatch(emptyHtml, /<footer>/, 'nothing below the composer')
-  // A picker for the machine the agent works on: any (the service places each call), or one of its machines.
+  // A picker for the computer the agent works on: any (the service places each call), or one of its computers.
   assert.match(emptyHtml, /<button type="button" class="pill" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value=""[^>]*>.*?<span>Any computer<\/span><\/button>/)
   assert.match(emptyHtml, /<div class="menu" id="computer-menu" role="listbox" aria-label="Works on" hidden>.*?<button type="button" role="option" class="opt" data-value="box" data-label="box" aria-selected="false"><span class="mdot on"><\/span><span class="opt-name">box<\/span>/)
   const src = emptyHtml.match(/<script src="(\/chat\.js\?v=[0-9a-f]{10})" defer><\/script>/)?.[1]
@@ -207,8 +207,8 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   const waiting = await until(run, (st) => st.events.some((e: any) => e.type === 'approval'))
   const ask = waiting.events.find((e: any) => e.type === 'approval')
   assert.equal(ask.tool, 'bash')
-  assert.equal(ask.machine, 'box')
-  // The machine picked in the page is the run's computer: the agent is told it works there.
+  assert.equal(ask.computer, 'box')
+  // The computer picked in the page is the run's computer: the agent is told it works there.
   assert.match(firstRequest, /<computer>[^<]*working on box/)
   assert.equal(JSON.parse(ask.arguments).command, `touch ${marker}`)
   assert.equal(fs.existsSync(marker), false, 'nothing runs before the owner answers')
@@ -244,7 +244,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.equal(done.events[3].approved, true)
   assert.equal(done.events[4].id, ask.id, 'results name their call')
   assert.equal(done.events[4].isError, false, done.events[4].output)
-  assert.ok(fs.existsSync(marker), 'the approved call ran on the machine')
+  assert.ok(fs.existsSync(marker), 'the approved call ran on the computer')
 
   // The thread, rendered from its records, escaped.
   const transcript = await (await page(`?thread=${thread}`)).text()
@@ -333,7 +333,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.equal(ran.status, 'done', ran.error ?? '')
   assert.deepEqual(ran.events.map((e: any) => e.type), ['tool_call', 'tool_result', 'text'], 'not asked')
   assert.equal(ran.events[1].isError, false, ran.events[1].output)
-  assert.ok(fs.existsSync(allowed), 'the call ran on the machine')
+  assert.ok(fs.existsSync(allowed), 'the call ran on the computer')
 
   // ---- always allow ----
   // One click allows the call, saves the rule, and covers the run's other bash call on box.
@@ -427,7 +427,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   // Removing a computer removes its permissions, so a computer named box later starts by asking.
   await client.allowTool('box', 'bash')
   stopRunner.abort() // its token stops working once the computer is removed
-  await client.removeMachine('box')
+  await client.removeComputer('box')
   assert.deepEqual(await client.listPermissions(), [])
 
   // A page for an agent that doesn't exist, or a thread that doesn't.

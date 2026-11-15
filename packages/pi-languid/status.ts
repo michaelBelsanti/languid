@@ -8,7 +8,7 @@
 // Whether the agent's computer is up comes first: when its runner is down, tool calls wait
 // with nothing else on screen to say why. The dot says it, so there's no "online" or "offline".
 
-import type { MachineStatus, ThreadInfo } from '../../src/client.ts'
+import type { ComputerStatus, ThreadInfo } from '../../src/client.ts'
 
 export type StatusColor = 'success' | 'error' | 'warning' | 'muted'
 export type Paint = (color: StatusColor, text: string) => string
@@ -19,8 +19,8 @@ export interface StatusInput {
   computer?: string
   /** The agent's computers, by name. */
   computers: string[]
-  /** Runner status from ai.languid.machine.list; undefined when the service couldn't be reached. */
-  machines: MachineStatus[] | undefined
+  /** Runner status from ai.languid.computer.list; undefined when the service couldn't be reached. */
+  runners: ComputerStatus[] | undefined
   thread?: Pick<ThreadInfo, 'title' | 'preview' | 'messages'> & { name?: string; named?: boolean }
   /** A model outside the service this session's turns run on ("provider/id"). */
   local?: string
@@ -35,9 +35,9 @@ export function statusLine(input: StatusInput, paint: Paint = (_c, t) => t): str
   return [head, threadPart(input.thread)].filter(Boolean).join(paint('muted', ' · '))
 }
 
-function computerPart({ computer, computers, machines, now = Date.now() }: StatusInput, paint: Paint): string {
-  if (!machines) return paint('error', "can't reach the service")
-  const status = (name: string) => machines.find((m) => m.name === name)
+function computerPart({ computer, computers, runners, now = Date.now() }: StatusInput, paint: Paint): string {
+  if (!runners) return paint('error', "can't reach the service")
+  const status = (name: string) => runners.find((m) => m.name === name)
   const one = computer ?? (computers.length === 1 ? computers[0] : undefined)
   if (one) {
     const m = status(one)

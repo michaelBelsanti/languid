@@ -16,10 +16,10 @@
 //     needs no model keys; /model picks among the service's models and saves the
 //     choice to the record.
 //   - tools: block tools plus pi's own built-ins (read, bash, edit, write, grep,
-//     find, ls) with one extra argument, `machine`. The service records each call
-//     and a runner on that machine executes it with pi's implementation. Without
+//     find, ls) with one extra argument, `computer`. The service records each call
+//     and a runner on that computer executes it with pi's implementation. Without
 //     --languid, the built-ins run locally as usual.
-//   - approval: pi asks before machine tools that change things.
+//   - approval: pi asks before computer tools that change things.
 //   - compaction: the service compacts the thread (summary records) before model
 //     calls that would overflow. pi's own compaction (/compact, its threshold and
 //     overflow recovery) is routed to the service, so pi never summarizes its cache.
@@ -83,7 +83,7 @@ export default function languid(pi: ExtensionAPI) {
   let thread: string | undefined
   let creatingThread: Promise<string> | undefined
   let computer: string | undefined
-  /** pi's working directory, sent to the service when the computer is this machine. */
+  /** pi's working directory, sent to the service when the session's computer is the one pi runs on. */
   let cwd: string | undefined
   /** The agent's model as its config record names it, "provider/id". */
   let agentModel: string | undefined
@@ -96,11 +96,11 @@ export default function languid(pi: ExtensionAPI) {
   /** Calls from the latest recorded assistant messages, as the service placed them. */
   const calls = new Map<string, RecordedCall>()
   const approved = new Set<string>()
-  /** "machine tool" pairs the owner allowed for this pi session. */
+  /** "computer tool" pairs the owner allowed for this pi session. */
   const sessionAllowed = new Set<string>()
   /** Newly saved rules also cover calls already queued in this session. */
   const alwaysHere = new Set<string>()
-  const pairKey = (machine: string, tool: string) => `${machine} ${tool}`
+  const pairKey = (computer: string, tool: string) => `${computer} ${tool}`
   /** Approval questions are asked one at a time, so an answer can cover the calls queued behind it. */
   let asking: Promise<unknown> = Promise.resolve()
 
@@ -117,16 +117,16 @@ export default function languid(pi: ExtensionAPI) {
     if (!c || !agent || !ctx.hasUI || refreshing) return
     refreshing = true
     try {
-      let machines
+      let runners
       try {
         const listThreads = threadStale && thread ? c.listThreads() : undefined
-        machines = await deadline(c.listMachines(), STATUS_POLL_MS, 'the languid service')
+        runners = await deadline(c.listComputers(), STATUS_POLL_MS, 'the languid service')
         if (listThreads) {
           threadInfo = (await deadline(listThreads, STATUS_POLL_MS, 'the languid service')).find((t) => t.rkey === thread) ?? threadInfo
           threadStale = !threadInfo?.preview
         }
       } catch {
-        machines = undefined
+        runners = undefined
       }
       if (client !== c) return // detached or reattached while waiting
       const theme = ctx.ui.theme
@@ -134,7 +134,7 @@ export default function languid(pi: ExtensionAPI) {
       const shown = thread ? threadInfo : { title: '', name: '', named: false, preview: '', messages: 0 }
       ctx.ui.setStatus(
         'languid',
-        statusLine({ agent, computer, computers: agentComputers, machines, thread: shown, local: localModel?.id }, (color, text) => theme.fg(color, text)),
+        statusLine({ agent, computer, computers: agentComputers, runners, thread: shown, local: localModel?.id }, (color, text) => theme.fg(color, text)),
       )
     } finally {
       refreshing = false
@@ -164,7 +164,7 @@ export default function languid(pi: ExtensionAPI) {
   }
 
   for (const spec of TOOL_SPECS) {
-    // Machine tools take pi's built-in names: pi keeps its renderers for them, and its prompt text comes along here.
+    // Computer tools take pi's built-in names: pi keeps its renderers for them, and its prompt text comes along here.
     const builtin = PI_TOOLS[spec.name as PiToolName]?.create(process.cwd())
     pi.registerTool({
       name: spec.name,
@@ -176,7 +176,7 @@ export default function languid(pi: ExtensionAPI) {
       async execute(toolCallId, params, signal, onUpdate, ctx) {
         if (!client) {
           if (!builtin) throw new Error('not attached to a languid agent (start pi with --languid <agent>)')
-          const { machine: _m, ...args } = withoutIntention(params) as any
+          const { computer: _c, ...args } = withoutIntention(params) as any
           const local: any = PI_TOOLS[spec.name as PiToolName].create(ctx.cwd)
           return local.execute(toolCallId, args, signal, onUpdate, ctx)
         }
@@ -184,7 +184,7 @@ export default function languid(pi: ExtensionAPI) {
         calls.delete(toolCallId)
         approved.delete(toolCallId)
         const content = r.content?.length ? r.content : [{ type: 'text', text: r.output }]
-        const details = r.details && typeof r.details === 'object' ? { ...r.details, machine: r.machine } : { machine: r.machine }
+        const details = r.details && typeof r.details === 'object' ? { ...r.details, computer: r.computer } : { computer: r.computer }
         return { content: content as any, details, isError: r.isError }
       },
     })
@@ -321,8 +321,8 @@ export default function languid(pi: ExtensionAPI) {
     // Independent requests, made together: attaching costs one round trip, not several.
     const [info, models] = await deadline(Promise.all([c.describe(), c.listModels()]), ATTACH_TIMEOUT_MS, new URL(c.url).host)
     const wanted = pi.getFlag('computer')
-    if (typeof wanted === 'string' && wanted && !info.machines.includes(wanted)) {
-      throw new Error(`no computer named "${wanted}"; ${name} has: ${info.machines.join(', ') || 'none'}`)
+    if (typeof wanted === 'string' && wanted && !info.computers.includes(wanted)) {
+      throw new Error(`no computer named "${wanted}"; ${name} has: ${info.computers.join(', ') || 'none'}`)
     }
 
     // One languid thread per pi session: reuse it when the session is resumed. A new session's
@@ -336,8 +336,8 @@ export default function languid(pi: ExtensionAPI) {
     await importLocalApprovals(c, name, ctx)
     thread = t && info.threads.some((th) => th.rkey === t) ? t : undefined
     computer = typeof wanted === 'string' && wanted ? wanted : undefined
-    // pi's directory only means something on the machine pi runs on.
-    cwd = computer && computer === loadState().machine?.name ? ctx.cwd : undefined
+    // pi's directory only means something on the computer pi runs on.
+    cwd = computer && computer === loadState().computer?.name ? ctx.cwd : undefined
     pi.setActiveTools(LANGUID_TOOLS)
 
     // Model calls go through the service: offer its models as provider "languid" and select the agent's.
@@ -375,7 +375,7 @@ export default function languid(pi: ExtensionAPI) {
       else await pi.setModel(model)
     }
 
-    agentComputers = info.machines
+    agentComputers = info.computers
     threadStale = true
     if (ctx.hasUI) {
       // Not awaited: pi takes messages as soon as this returns, and "connecting…" stays up until the status arrives.
@@ -422,7 +422,7 @@ export default function languid(pi: ExtensionAPI) {
       const id = `${event.model.provider}/${event.model.id}`
       localModel = { id, contextWindow: event.model.contextWindow }
       ctx.ui.notify(
-        `languid: this session's turns run on ${id}, on this machine. ${agent}'s context and records still come from the service, and its model stays ${agentModel}.`,
+        `languid: this session's turns run on ${id}, on this computer. ${agent}'s context and records still come from the service, and its model stays ${agentModel}.`,
         'info',
       )
       void refreshStatus(ctx)
@@ -503,9 +503,9 @@ export default function languid(pi: ExtensionAPI) {
       approved.add(event.toolCallId)
       return
     }
-    const machine = call.machine ?? '?'
+    const computer = call.computer ?? '?'
     const tool = event.toolName
-    const allowed = () => sessionAllowed.has(pairKey(machine, tool)) || alwaysHere.has(pairKey(machine, tool))
+    const allowed = () => sessionAllowed.has(pairKey(computer, tool)) || alwaysHere.has(pairKey(computer, tool))
     if (allowed()) {
       approved.add(event.toolCallId)
       return
@@ -518,20 +518,20 @@ export default function languid(pi: ExtensionAPI) {
     const turn = asking.then(async () => {
       if (allowed()) return true // an earlier answer covered this call
       const ONCE = 'Yes'
-      const SESSION = `Yes, and allow ${tool} on ${machine} for this session`
-      const ALWAYS = `Yes, and always allow ${tool} on ${machine}`
+      const SESSION = `Yes, and allow ${tool} on ${computer} for this session`
+      const ALWAYS = `Yes, and always allow ${tool} on ${computer}`
       const NO = 'No'
       // A call with no computer has nothing to save a rule for.
-      const options = call.machine ? [ONCE, SESSION, ALWAYS, NO] : [ONCE, SESSION, NO]
-      const picked = await ctx.ui.select(`${intention ? `${intention}\n` : ''}Allow ${tool} on ${machine}?\n${what}`, options)
-      if (picked === SESSION) sessionAllowed.add(pairKey(machine, tool))
+      const options = call.computer ? [ONCE, SESSION, ALWAYS, NO] : [ONCE, SESSION, NO]
+      const picked = await ctx.ui.select(`${intention ? `${intention}\n` : ''}Allow ${tool} on ${computer}?\n${what}`, options)
+      if (picked === SESSION) sessionAllowed.add(pairKey(computer, tool))
       if (picked === ALWAYS && client) {
         try {
-          await client.allowTool(machine, tool)
-          alwaysHere.add(pairKey(machine, tool))
-          ctx.ui.notify(`languid: ${tool} on ${machine} now runs without asking, from pi or the web (/approvals to undo)`, 'info')
+          await client.allowTool(computer, tool)
+          alwaysHere.add(pairKey(computer, tool))
+          ctx.ui.notify(`languid: ${tool} on ${computer} now runs without asking, from pi or the web (/approvals to undo)`, 'info')
         } catch (e: any) {
-          sessionAllowed.add(pairKey(machine, tool))
+          sessionAllowed.add(pairKey(computer, tool))
           ctx.ui.notify(`languid: could not save the rule (${e.message}); allowed for this session`, 'warning')
         }
       }
@@ -579,8 +579,8 @@ export default function languid(pi: ExtensionAPI) {
     },
   })
 
-  // Threads live in the agent's records, so any machine can pick one up. pi's /resume only knows
-  // this machine's session files; /threads opens a fresh pi session seeded from the service.
+  // Threads live in the agent's records, so any computer can pick one up. pi's /resume only knows
+  // this computer's session files; /threads opens a fresh pi session seeded from the service.
   pi.registerCommand('threads', {
     description: 'languid: switch to another of the agent\'s threads ("new" starts one)',
     handler: async (args, ctx) => {
@@ -609,7 +609,7 @@ export default function languid(pi: ExtensionAPI) {
     },
   })
 
-  // The thread's title is a record field, so it follows the thread to every machine and client.
+  // The thread's title is a record field, so it follows the thread to every computer and client.
   // pi's own /name renames its local session file; this names the languid thread.
   pi.registerCommand('rename', {
     description: "languid: name this thread (shows in /threads and the web picker)",
@@ -652,7 +652,7 @@ export default function languid(pi: ExtensionAPI) {
       }
       ctx.ui.notify(
         `agent ${info.name} (${info.did})\nspace ${info.space}\nthread ${thread ?? '(starts with your first message)'}\ncomputer ${computer ?? '(any)'}${cwd ? ` in ${cwd}` : ''}\n` +
-          `model ${info.model.provider}/${info.model.id}\ncomputers ${info.machines.join(', ') || 'none'}`,
+          `model ${info.model.provider}/${info.model.id}\ncomputers ${info.computers.join(', ') || 'none'}`,
         'info',
       )
     },

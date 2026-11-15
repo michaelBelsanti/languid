@@ -18,7 +18,7 @@ import { Session, XrpcError, xrpc, type PdsCall } from './atproto/xrpc.ts'
 import { SpaceRepo } from './atproto/space.ts'
 import { NSID, now, type AgentConfig, type Block } from './records.ts'
 import { type Account, type AgentEntry, type State, saveState, updateState } from './state.ts'
-import { BLOCK_READ_HINT, BLOCKS_INTRO, toolDefinitionRecords } from './tools.ts'
+import { BLOCK_READ_HINT, BLOCKS_INTRO, COMPUTERS_INTRO, toolDefinitionRecords } from './tools.ts'
 
 export const DEFAULT_MODEL = { provider: 'anthropic', model: 'claude-haiku-5-5' }
 
@@ -153,7 +153,7 @@ const DEFAULT_SYSTEM_PROMPT = `You are an agent with your own atproto identity. 
 
 ${BLOCKS_INTRO} ${BLOCK_READ_HINT}
 
-You can act on your owner's machines (listed in <machines>) with the machine tools. Prefer reading and listing before changing anything, keep shell commands non-interactive, and say what you are about to do before doing anything destructive.`
+${COMPUTERS_INTRO} Prefer reading and listing before changing anything, keep shell commands non-interactive, and say what you are about to do before doing anything destructive.`
 
 function initialBlocks(name: string, agentDid: string, ownerDid: string): Block[] {
   const t = now()
@@ -161,7 +161,7 @@ function initialBlocks(name: string, agentDid: string, ownerDid: string): Block[
     {
       label: 'persona',
       description: 'Who you are: your name, character, and how you work.',
-      value: `I am ${name}, an agent hosted by languid. I am curious, direct, and careful with my owner's machines.`,
+      value: `I am ${name}, an agent hosted by languid. I am curious, direct, and careful with my owner's computers.`,
       limit: 5000,
       readOnly: false,
       pinned: true,

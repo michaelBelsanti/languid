@@ -32,7 +32,7 @@ test('attaching computers requires explicit agents owned by the same caller', as
     await svc.close()
     fs.rmSync(home, { recursive: true, force: true })
   })
-  const attach = (body: unknown, token = 'owner-token') => fetch(`${url}/xrpc/ai.languid.machine.attach`, {
+  const attach = (body: unknown, token = 'owner-token') => fetch(`${url}/xrpc/ai.languid.computer.attach`, {
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
   })
   for (const body of [{}, { name: 'clipper' }, { name: 'clipper', agents: [] }, { name: 'clipper', agents: [''] }, { name: 'clipper', agents: [1] }]) {

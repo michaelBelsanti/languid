@@ -1,4 +1,4 @@
-// Machines join a service and run its tool calls: invite -> `languid machine join` in a separate
+// Computers join a service and run its tool calls: invite -> `languid computer join` in a separate
 // process (its own LANGUID_HOME) -> a tool call dispatched to it -> remove. The runner only makes
 // outbound requests to the service. Needs the dev stack.
 
@@ -41,12 +41,12 @@ const waitFor = async (child: ChildProcess, re: RegExp) =>
     child.on('close', () => reject(new Error(`exited before ${re}: ${out}`)))
   })
 
-test('a machine joins with an invite and runs tools for the service', { skip: !up && 'dev PDS not running' }, async (t) => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-machines-'))
+test('a computer joins with an invite and runs tools for the service', { skip: !up && 'dev PDS not running' }, async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-computers-'))
   // Runners leave bash commands in the background after 1s instead of 10s.
   process.env.LANGUID_JOB_YIELD_MS = '1000'
   const serviceHome = path.join(tmp, 'service')
-  const machineHome = path.join(tmp, 'machine')
+  const computerHome = path.join(tmp, 'computer')
   process.env.LANGUID_HOME = serviceHome
   const { loadState, saveState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, deleteAccount } = await import('../src/manager.ts')
@@ -73,48 +73,48 @@ test('a machine joins with an invite and runs tools for the service', { skip: !u
     fs.rmSync(tmp, { recursive: true, force: true })
   })
 
-  // Invite (owner, through the service), then join (the "other" machine).
-  const invite = await output(cli(serviceHome, ['machine', 'invite', '--agent', entry.name, '--ttl', '5']))
+  // Invite (owner, through the service), then join (the "other" computer).
+  const invite = await output(cli(serviceHome, ['computer', 'invite', '--agent', entry.name, '--ttl', '5']))
   assert.equal(invite.code, 0, invite.out)
   const code = invite.out.match(/computer join \S+ (\S+)/)![1]
-  const joiner = cli(machineHome, ['machine', 'join', serviceUrl, code, '--name', 'joined'])
+  const joiner = cli(computerHome, ['computer', 'join', serviceUrl, code, '--name', 'joined'])
   children.push(joiner)
   const joined = await waitFor(joiner, /connected to/)
   assert.match(joined, new RegExp(`registered "joined" for ${entry.name}`))
-  const machineState = JSON.parse(fs.readFileSync(path.join(machineHome, 'state.json'), 'utf8'))
-  assert.equal(machineState.machine.serviceUrl, serviceUrl)
+  const computerState = JSON.parse(fs.readFileSync(path.join(computerHome, 'state.json'), 'utf8'))
+  assert.equal(computerState.computer.serviceUrl, serviceUrl)
 
   // The invite works once.
-  const reuse = await output(cli(path.join(tmp, 'third'), ['machine', 'join', serviceUrl, code, '--name', 'again']))
+  const reuse = await output(cli(path.join(tmp, 'third'), ['computer', 'join', serviceUrl, code, '--name', 'again']))
   assert.notEqual(reuse.code, 0)
   assert.match(reuse.out, /unknown, used, or expired/)
 
-  const list = await output(cli(serviceHome, ['machine', 'list']))
+  const list = await output(cli(serviceHome, ['computer', 'list']))
   assert.match(list.out, /joined\s+.*up/)
 
-  // The service places a tool call on the machine and gets the result back.
+  // The service places a tool call on the computer and gets the result back.
   const client = new LanguidClient(serviceUrl, token, entry.name)
-  assert.deepEqual((await client.describe()).machines, ['joined'])
+  assert.deepEqual((await client.describe()).computers, ['joined'])
 
   // Agents created after registration start with no computers; attach without replacing the token.
   const later = await client.createAgent(`later${sfx}`)
   extraAgents.push(later.did)
   const laterClient = new LanguidClient(serviceUrl, token, later.name)
-  assert.deepEqual((await laterClient.describe()).machines, [])
+  assert.deepEqual((await laterClient.describe()).computers, [])
   await assert.rejects(client.attachComputer('joined', [later.name, 'missing']), /no agent named/)
-  assert.deepEqual((await laterClient.describe()).machines, [])
+  assert.deepEqual((await laterClient.describe()).computers, [])
   await assert.rejects(client.attachComputer('missing', [later.name]), /no computer named/)
   const attached = await output(cli(serviceHome, ['computer', 'attach', 'joined', '--agent', later.name]))
   assert.equal(attached.code, 0, attached.out)
   assert.match(attached.out, new RegExp(`attached "joined" to ${later.name}`))
-  assert.deepEqual((await laterClient.describe()).machines, ['joined'])
+  assert.deepEqual((await laterClient.describe()).computers, ['joined'])
   assert.equal((await client.attachComputer('joined', [later.name, later.name])).attachedTo, 0)
-  assert.equal(loadState().runners.joined.tokenHash, (await import('../src/hub.ts')).hashToken(machineState.machine.token))
+  assert.equal(loadState().runners.joined.tokenHash, (await import('../src/hub.ts')).hashToken(computerState.computer.token))
 
   // Calls below still use the already-running runner with its original token.
   const dir = fs.mkdtempSync(path.join(tmp, 'ls-'))
-  fs.writeFileSync(path.join(dir, 'on-the-machine.txt'), 'x')
-  const thread = await client.createThread('machines')
+  fs.writeFileSync(path.join(dir, 'on-the-computer.txt'), 'x')
+  const thread = await client.createThread('computers')
   client.via = 'pi'
   await client.recordMessage(thread, { role: 'user', content: 'ls', timestamp: Date.now() })
   // The service records the caller as the sender; the model sees it in the envelope.
@@ -139,21 +139,21 @@ test('a machine joins with an invite and runs tools for the service', { skip: !u
     stopReason: 'toolUse', timestamp: Date.now(),
   }
   const rec = await client.recordMessage(thread, msg)
-  assert.equal(rec.calls![0].machine, 'joined')
+  assert.equal(rec.calls![0].computer, 'joined')
   // Both at once: the runner runs jobs concurrently.
   const [ls, sh] = await Promise.all([client.executeTool('t1', 'ls', { call_intention: 'Test the tool', path: dir }), client.executeTool('t2', 'bash', { call_intention: 'Test the tool', command: 'sleep 0.3; echo slept' }, true)])
   assert.equal(ls.isError, false, ls.output)
-  assert.match(ls.output, /on-the-machine\.txt/)
+  assert.match(ls.output, /on-the-computer\.txt/)
   assert.equal(sh.isError, false, sh.output)
   assert.match(sh.output, /slept/)
 
   // A restarted runner (same token, new process) picks up where the old one left off.
   joiner.kill()
-  let rerun = cli(machineHome, ['machine', 'run'])
+  let rerun = cli(computerHome, ['computer', 'run'])
   children.push(rerun)
   await waitFor(rerun, /connected to/)
   const again = await client.executeTool('t1', 'ls', { call_intention: 'Test the tool', path: dir })
-  assert.match(again.output, /on-the-machine\.txt/)
+  assert.match(again.output, /on-the-computer\.txt/)
 
   // A long bash command becomes a background job: the call returns its id, <jobs> lists it, and
   // its end is recorded, even when it ends while the runner is down.
@@ -174,7 +174,7 @@ test('a machine joins with an invite and runs tools for the service', { skip: !u
   assert.match(await jobsBlock(), new RegExp(`${job} on joined \\[running`))
   rerun.kill()
   await new Promise((r) => setTimeout(r, 3_000))
-  rerun = cli(machineHome, ['machine', 'run'])
+  rerun = cli(computerHome, ['computer', 'run'])
   children.push(rerun)
   await waitFor(rerun, new RegExp(`job ${job} exited with code 0`))
   assert.match(await jobsBlock(), new RegExp(`${job} on joined \\[exited 0 `))
@@ -186,9 +186,9 @@ test('a machine joins with an invite and runs tools for the service', { skip: !u
   assert.match(stopped.output, new RegExp(`stopped job ${job2}`))
   assert.match(await jobsBlock(), new RegExp(`${job2} on joined \\[killed `))
 
-  // Removing the machine revokes its token: the runner exits.
+  // Removing the computer revokes its token: the runner exits.
   const exitP = output(rerun)
-  const removed = await output(cli(serviceHome, ['machine', 'remove', 'joined']))
+  const removed = await output(cli(serviceHome, ['computer', 'remove', 'joined']))
   assert.match(removed.out, /removed "joined" from 2 agent\(s\) and revoked its runner token/)
   const exit = await exitP
   assert.notEqual(exit.code, 0)

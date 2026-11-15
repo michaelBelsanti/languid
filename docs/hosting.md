@@ -1,17 +1,17 @@
 # Hosting languid on Fly.io
 
-A hosted setup keeps agents running while your own machines are off. This guide sets one up on [Fly.io](https://fly.io) with three apps, all built from the repo root with configs in `deploy/fly/`. The configs are the ones [languid.ai](https://languid.ai) runs; change the app names, domains and region to your own. (The build context is filtered by `/.dockerignore`, an allowlist.)
+A hosted setup keeps agents running while your own computers are off. This guide sets one up on [Fly.io](https://fly.io) with three apps, all built from the repo root with configs in `deploy/fly/`. The configs are the ones [languid.ai](https://languid.ai) runs; change the app names, domains and region to your own. (The build context is filtered by `/.dockerignore`, an allowlist.)
 
 | config | role | public? |
 |---|---|---|
 | `pds.toml` + `pds.Dockerfile` | the Spaces-alpha PDS: owner and agent accounts and their spaces | yes, HTTPS |
 | `host.toml` | the languid service: runs agents, owns their records | optional: tailnet only, or public with sign-in |
-| `runner.toml` | a machine that runs tools (pi's `bash`, `read`, `edit`, …) for the service | no: it dials out to the service |
+| `runner.toml` | a computer that runs tools (pi's `bash`, `read`, `edit`, …) for the service | no: it dials out to the service |
 
 `host.toml` and `runner.toml` share one image (`deploy/fly/Dockerfile`). `deploy/fly/languid.sh` joins the tailnet (`TS_AUTHKEY`), then runs the role set by `LANGUID_ROLE`.
 
 ```
- owners (pi, languid, browser) ──HTTPS or tailnet──▶ service ◀──long poll── runners (Fly, owners' machines)
+ owners (pi, languid, browser) ──HTTPS or tailnet──▶ service ◀──long poll── runners (Fly, owners' computers)
                                                         │  HTTPS
                                                         ▼
                                                        PDS ──▶ plc.directory
@@ -117,7 +117,7 @@ fly secrets set -a <runner-app> --stage LANGUID_SERVICE_URL=<service URL> LANGUI
 fly deploy . -a <runner-app> --config deploy/fly/runner.toml
 ```
 
-The runner joins once: its registration and tailnet node live on its volume, so restarts and redeploys need no new invite. To re-join (after `machine remove`, say), delete `/data/nimbus/state.json` on it and set a new code.
+The runner joins once: its registration and tailnet node live on its volume, so restarts and redeploys need no new invite. To re-join (after `computer remove`, say), delete `/data/nimbus/state.json` on it and set a new code.
 
 ## DNS
 
@@ -151,9 +151,9 @@ The `justfile` at the repo root has recipes for languid.ai's apps (`just` lists 
 
 | task | command |
 |---|---|
-| test, then deploy the service, the Fly runner and this machine's runner | `just deploy` |
+| test, then deploy the service, the Fly runner and this computer's runner | `just deploy` |
 | only the service / a Fly runner / the PDS | `just deploy-host` / `just deploy-runner [app]` / `just deploy-pds` |
-| the service, runners and machines at a glance | `just status` |
+| the service, runners and computers at a glance | `just status` |
 | logs | `just logs host` (or `runner`, `pds`, `local`) |
 | a languid command on the service host | `just remote agent list` |
 | stage an app's secrets | `just secrets host <service-app>` |

@@ -4,7 +4,7 @@ What languid is, the principles it follows, and how the pieces fit. This describ
 
 ## What it is
 
-languid hosts agents on the AT Protocol. Each agent is its own atproto account, with its own DID and handle. Its state (blocks, conversations, tool calls and their results, configuration) lives as `ai.languid.*` records in a private [Space](https://atproto.com) that belongs to its owner. Tool calls run on the owner's own machines, through a small runner that dials out to the service. Inference goes to whatever model provider the service, or the owner, has keys for.
+languid hosts agents on the AT Protocol. Each agent is its own atproto account, with its own DID and handle. Its state (blocks, conversations, tool calls and their results, configuration) lives as `ai.languid.*` records in a private [Space](https://atproto.com) that belongs to its owner. Tool calls run on the owner's own computers, through a small runner that dials out to the service. Inference goes to whatever model provider the service, or the owner, has keys for.
 
 Because the state is records rather than rows in a private database, an agent isn't tied to the service that runs it. Another host, another harness, or the owner's own scripts can read the same records and carry the agent forward.
 
@@ -48,17 +48,17 @@ All under `ai.languid.*`. Shapes are TypeScript in `src/records.ts` for now; pub
 | `ai.languid.conversation.message` | tid | space | thread, role, author DID, client, content |
 | `ai.languid.conversation.summary` | tid | space | thread, first message kept, summary |
 | `ai.languid.tool.definition` | tool name | space | schema, description |
-| `ai.languid.tool.call` | tid | space | tool, arguments, the message that issued it, placement, assigned machine |
-| `ai.languid.tool.result` | tid | space | call, machine, output or error, timing |
+| `ai.languid.tool.call` | tid | space | tool, arguments, the message that issued it, placement, assigned computer |
+| `ai.languid.tool.result` | tid | space | call, computer, output or error, timing |
 | `ai.languid.tool.job` | tid | space | a background command's end: status, exit code, last output |
-| `ai.languid.machine.node` | machine name | space | a machine that runs the agent's tools: hostname, OS, capabilities |
+| `ai.languid.computer.node` | computer name | space | a computer that runs the agent's tools: hostname, OS, capabilities (`ai.languid.machine.node` until Nov 15) |
 | `ai.languid.computer.permissions` | computer name | space | tools that run on that computer without asking ("always allow"); written only by the service, deleted with the computer |
 | `ai.languid.run.schedule` | tid | space | owner-authorized one-off or UTC fixed-interval review |
 | `ai.languid.run.wakeup` | occurrence hash | space | automated input and source revision; assistant response links back to complete work |
 
 Planned: `ai.languid.memory.passage` (archival text), calendar/cron schedules and general model/tool work dispatch. Wakeup record lexicon drafts are in `lexicons/`; they are not published yet.
 
-Model JSON (tool arguments, schemas) is stored as a JSON string, because the atproto data model has no floats. Each lexicon group (`agent`, `memory`, `conversation`, `tool`, `machine`, `run`, `space`) needs its own `_lexicon.<group>.languid.ai` TXT record once lexicons are published.
+Model JSON (tool arguments, schemas) is stored as a JSON string, because the atproto data model has no floats. Each lexicon group (`agent`, `memory`, `conversation`, `tool`, `computer`, `run`, `space`) needs its own `_lexicon.<group>.languid.ai` TXT record once lexicons are published.
 
 ## The service
 
@@ -79,7 +79,7 @@ Every model call's context is compiled from records, in a fixed order:
 1. the system prompt, from the config record;
 2. pinned blocks, in full;
 3. unpinned blocks, by label and description only, so the agent knows they exist and can read them (`getRecord`) when it needs one;
-4. the machines the agent can use, and which one it's on;
+4. the computers the agent can use, and which one it's on;
 5. the thread: its latest summary, if any, then every message after it.
 
 Clients never assemble context themselves. pi fetches it from the service before every request, so pi's own session file is just a cache.
@@ -92,11 +92,11 @@ Clients never assemble context themselves. pi fetches it from the service before
 
 **Lookups** go through scripts. Rather than one tool per query, the agent writes a short JavaScript program against XRPC methods (`com.atproto.repo.*` and `ai.languid.memory.*`), run in a sandbox whose only capability is those calls, under a policy that decides by method, collection and repo.
 
-## Tool calls and machines
+## Tool calls and computers
 
-A tool call is a record. The service assigns each call to exactly one machine when it records the assistant message: the one the model or session names, otherwise an online machine. Runners never race for calls.
+A tool call is a record. The service assigns each call to exactly one computer when it records the assistant message: the one the model or session names, otherwise an online computer. Runners never race for calls.
 
-A runner is a small process on a machine the owner controls. It long-polls the service for its machine's calls, runs them with pi's tool implementations (`read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`) and posts results back. It listens on nothing, so a machine needs no open port or public address. The owner approves `bash`, `edit` and `write` from the client; the others run without asking. Tools the owner always allows on a computer are in its `ai.languid.computer.permissions` record, which every client goes by: the service tells pi such a call needs no approval, accepts it without one, and doesn't ask in the web chat.
+A runner is a small process on a computer the owner controls. It long-polls the service for its computer's calls, runs them with pi's tool implementations (`read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`) and posts results back. It listens on nothing, so a computer needs no open port or public address. The owner approves `bash`, `edit` and `write` from the client; the others run without asking. Tools the owner always allows on a computer are in its `ai.languid.computer.permissions` record, which every client goes by: the service tells pi such a call needs no approval, accepts it without one, and doesn't ask in the web chat.
 
 Every tool call states its purpose in a required `call_intention` argument, listed first in each tool's schema, so a client can show what a call is for while it runs. The service checks it before a call is placed, asked about or run, and strips it from the arguments a tool receives. It is the model's own text: clients show it as a label, and approval questions show the command beside it.
 
@@ -104,7 +104,7 @@ Tool calls run at most once: a call whose runner restarts mid-call fails rather 
 
 Planned:
 
-- **Placement** with preferences. A call's record already carries a mode (`pinned`, `preferred` or `any`) and machines; only pinning is enforced, and capability matching isn't done.
+- **Placement** with preferences. A call's record already carries a mode (`pinned`, `preferred` or `any`) and computers; only pinning is enforced, and capability matching isn't done.
 - **Tools defined by records**, and MCP servers configured per runner: each computer declares its tools when it connects ([connectors.md](connectors.md#3-computers-bring-their-own-tools)).
 
 ## Inference
@@ -119,7 +119,7 @@ The first slice is implemented for [record-backed wakeups](wakeups.md): one-off/
 
 The broader design remains planned, and is the direction the runtime is heading. A work item is one piece of pending agent work: a tool call with no result, or a thread whose next step is a model call. Pending is derived from which records exist; nothing records a status, so a result and its "done" mark can never disagree.
 
-Any worker that can read pending items and write results can move an agent forward: the service, the owner's own machine waking once a day, a provider's batch API, a pool of spare compute. The service arbitrates claims, so it remains the only writer. Each item can carry a latency class, which lets an owner trade speed for cost per item. Interactive chat is the same records, claimed immediately.
+Any worker that can read pending items and write results can move an agent forward: the service, the owner's own computer waking once a day, a provider's batch API, a pool of spare compute. The service arbitrates claims, so it remains the only writer. Each item can carry a latency class, which lets an owner trade speed for cost per item. Interactive chat is the same records, claimed immediately.
 
 Today only tool calls can be pending, and the queue is held in the service's memory. The [roadmap](../ROADMAP.md) has the steps. [connectors.md](connectors.md) proposes the first of them: one queue per thread derived from records, with the result of a tool call as its approval.
 
@@ -134,6 +134,6 @@ An agent moves to another host as an account migration: its public repo goes as 
 
 ## Open questions
 
-- **Where the search index runs**: in the service, on the PDS host, or on the owner's machine.
+- **Where the search index runs**: in the service, on the PDS host, or on the owner's computer.
 - **Access control beyond two members**: when several agents and people share a space, whether it needs an arbiter layer of its own.
 - **Spaces maturity**: the alpha has no backups and may still change before its beta.

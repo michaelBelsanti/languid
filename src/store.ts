@@ -2,7 +2,7 @@
 //
 // Loads the agent's records once and keeps an in-memory copy that it updates
 // as it writes. It compiles the model context from records, persists turns
-// as records, and executes languid tools (block edits in-process, machine
+// as records, and executes languid tools (block edits in-process, computer
 // tools on a runner). Clients drive the loop: Harness (pi-agent-core,
 // headless) and pi-languid (the pi coding agent) both sit on top of this.
 //
@@ -28,7 +28,10 @@ import {
   type AgentConfig,
   type Block,
   type ComputerPermissions,
-  type MachineNode,
+  type ComputerNode,
+  upgradeToolCall,
+  upgradeToolJob,
+  upgradeToolResult,
   type Message,
   type MessagePart,
   type NestedCall,
@@ -59,7 +62,7 @@ export interface StoreHooks {
   onAssistantDone?: (msg: AssistantMessage) => void
   onToolCall?: (call: ToolCall, rkey: string) => void
   onToolResult?: (result: ToolResult) => void
-  /** Called before running a non-read-only machine tool. Return false to deny. */
+  /** Called before running a non-read-only computer tool. Return false to deny. */
   approve?: (call: ToolCall) => Promise<boolean>
   /** A background job ended (exited, stopped, timed out or lost). */
   onJobEnd?: (job: ToolJob, id: string) => void
@@ -67,17 +70,17 @@ export interface StoreHooks {
 
 type Rec<T> = SpaceRecord<T>
 
-/** Machine tools that change things need the owner's approval; read-only ones don't. */
+/** Computer tools that change things need the owner's approval; read-only ones don't. */
 export function needsApproval(toolName: string): boolean {
   const spec = specByName.get(toolName)
-  return spec?.executor === 'machine' && !spec.readOnly
+  return spec?.executor === 'computer' && !spec.readOnly
 }
 
 /** Per-session choices a client makes (a pi session, a run). */
 export interface SessionOptions {
-  /** The machine the agent works on: its machine tools run there unless the model names another. */
+  /** The computer the agent works on: its computer tools run there unless the model names another. */
   computer?: string
-  /** Working directory on `computer` (the client's cwd). Calls on other machines start in home. */
+  /** Working directory on `computer` (the client's cwd). Calls on other computers start in home. */
   cwd?: string
   /** Who is sending this session's user turns. Defaults to the owner, through the CLI. */
   from?: Sender
@@ -119,8 +122,8 @@ export function renderEnvelope(text: string, e: { did: string; handle?: string; 
 export interface ToolOutcome {
   text: string
   isError: boolean
-  machine?: string
-  /** pi's own result content and details, for pi's renderers (machine tools only). */
+  computer?: string
+  /** pi's own result content and details, for pi's renderers (computer tools only). */
   content?: ToolContent[]
   details?: unknown
 }
@@ -140,12 +143,12 @@ export class AgentStore {
   hooks: StoreHooks
   /** Hooks of the turn running in a thread, over the agent-wide ones (threads run at the same time). */
   threadHooks = new Map<string, StoreHooks>()
-  /** How machine tool calls reach runners; the service sets its RunnerHub. */
+  /** How computer tool calls reach runners; the service sets its RunnerHub. */
   runners: RunnerPool = noRunners
 
   config!: AgentConfig
   blocks = new Map<string, Rec<Block>>()
-  machines = new Map<string, Rec<MachineNode>>()
+  computers = new Map<string, Rec<ComputerNode>>()
   /** What runs without asking, by computer name (ai.languid.computer.permissions). */
   permissions = new Map<string, Rec<ComputerPermissions>>()
   threads: Rec<Thread>[] = []
@@ -198,17 +201,17 @@ export class AgentStore {
     this.config = cfg.value
     this.configRef = { uri: cfg.uri, cid: cfg.cid }
     this.blocks = new Map(of<Block>(NSID.block).map((r) => [r.rkey, r]))
-    this.machines = new Map(of<MachineNode>(NSID.machine).map((r) => [r.rkey, r]))
+    this.computers = new Map(of<ComputerNode>(NSID.computer).map((r) => [r.rkey, r]))
     this.permissions = new Map(of<ComputerPermissions>(NSID.computerPermissions).map((r) => [r.rkey, r]))
     const byRkey = <T>(xs: Rec<T>[]) => xs.sort((a, b) => (a.rkey < b.rkey ? -1 : a.rkey > b.rkey ? 1 : 0))
     this.threads = byRkey(of<Thread>(NSID.thread))
     this.messages = byRkey(of<Message>(NSID.message))
-    this.calls = byRkey(of<ToolCall>(NSID.toolCall))
-    this.results = byRkey(of<ToolResult>(NSID.toolResult))
+    this.calls = byRkey(of<ToolCall>(NSID.toolCall)).map((r) => ({ ...r, value: upgradeToolCall(r.value) }))
+    this.results = byRkey(of<ToolResult>(NSID.toolResult)).map((r) => ({ ...r, value: upgradeToolResult(r.value) }))
     this.summaries = byRkey(of<Summary>(NSID.summary))
-    this.jobs = new Map(of<ToolJob>(NSID.toolJob).map((r) => [r.rkey, r]))
+    this.jobs = new Map(of<ToolJob>(NSID.toolJob).map((r) => [r.rkey, { ...r, value: upgradeToolJob(r.value) }]))
     this.callsById = new Map(this.calls.map((c) => [c.value.callId, c]))
-    const tracked = new Set<string>([NSID.agentConfig, NSID.block, NSID.machine, NSID.computerPermissions, NSID.thread, NSID.message, NSID.toolCall, NSID.toolResult, NSID.summary])
+    const tracked = new Set<string>([NSID.agentConfig, NSID.block, NSID.computer, NSID.legacyMachine, NSID.computerPermissions, NSID.thread, NSID.message, NSID.toolCall, NSID.toolResult, NSID.summary])
     this.otherRecords = new Map()
     for (const r of all) {
       if (tracked.has(r.collection)) continue
@@ -218,6 +221,7 @@ export class AgentStore {
     }
     await this.migrateConfig()
     await this.migrateBlocks()
+    await this.migrateComputers(of<ComputerNode>(NSID.legacyMachine))
     const dids = [this.entry.owner, ...this.messages.map((m) => m.value.author), ...[...this.blocks.values()].flatMap((b) => b.value.subject ?? [])]
     await Promise.all([...new Set(dids)].map((did) => this.learnHandle(did)))
   }
@@ -237,6 +241,28 @@ export class AgentStore {
     if (!rec || rec.value.subject) return
     const value = rec.value.value.replace(/^My owner's handle is \S+?\.(?:\s+|$)/, '')
     await this.exclusive(() => this.writeBlock({ ...rec.value, value, subject: this.entry.owner }))
+  }
+
+  /**
+   * ai.languid.machine.node became ai.languid.computer.node (Nov 15). Move each old record to the new
+   * collection under the same key: copy, then delete, so a failure part way loses nothing and the
+   * next load finishes the move. If it fails (a space declaration not yet republished with the new
+   * collection, say), the old record stands in until then, so the computer keeps working.
+   */
+  private async migrateComputers(legacy: Rec<ComputerNode>[]) {
+    for (const old of legacy) {
+      try {
+        if (!this.computers.has(old.rkey)) {
+          const { $type: _t, ...value } = old.value as ComputerNode & { $type?: string }
+          const ref = await this.repo.put(NSID.computer, old.rkey, { ...value })
+          this.computers.set(old.rkey, { ...ref, collection: NSID.computer, rkey: old.rkey, value })
+        }
+        await this.repo.delete(NSID.legacyMachine, old.rkey)
+      } catch (e: any) {
+        if (!this.computers.has(old.rkey)) this.computers.set(old.rkey, old)
+        console.error(`${this.entry.name}: couldn't move ${NSID.legacyMachine}/${old.rkey} to ${NSID.computer}: ${e?.message ?? e}`)
+      }
+    }
   }
 
   relationOf(did: string): Relation {
@@ -285,7 +311,7 @@ export class AgentStore {
     const out = new Map<string, Rec<unknown>[]>()
     if (this.configRef) out.set(NSID.agentConfig, [{ ...this.configRef, collection: NSID.agentConfig, rkey: 'self', value: this.config }])
     out.set(NSID.block, [...this.blocks.values()])
-    out.set(NSID.machine, [...this.machines.values()])
+    out.set(NSID.computer, [...this.computers.values()])
     out.set(NSID.computerPermissions, [...this.permissions.values()])
     out.set(NSID.thread, this.threads)
     out.set(NSID.message, this.messages)
@@ -439,14 +465,28 @@ export class AgentStore {
       .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
   }
 
-  async refreshMachines() {
-    const machines = await this.repo.list<MachineNode>(NSID.machine)
-    this.machines = new Map(machines.map((m) => [m.rkey, m]))
+  async refreshComputers() {
+    const fresh = await this.repo.list<ComputerNode>(NSID.computer)
+    // Old records that couldn't be moved yet keep standing in (migrateComputers).
+    const standIns = [...this.computers.values()].filter((r) => r.collection === NSID.legacyMachine)
+    this.computers = new Map([...standIns, ...fresh].map((m) => [m.rkey, m]))
+  }
+
+  /** Delete a computer's record, under either collection name. True if there was one. */
+  async removeComputer(name: string): Promise<boolean> {
+    let removed = false
+    for (const c of [NSID.computer, NSID.legacyMachine]) {
+      if (!(await this.repo.get(c, name))) continue
+      await this.repo.delete(c, name)
+      removed = true
+    }
+    this.computers.delete(name)
+    return removed
   }
 
   // ---- tool execution ------------------------------------------------------
 
-  /** Run a languid tool. Throws on harness-tool failure; machine-tool failures come back as isError. */
+  /** Run a languid tool. Throws on harness-tool failure; computer-tool failures come back as isError. */
   async executeTool(name: string, toolCallId: string, params: any, signal?: AbortSignal): Promise<ToolOutcome> {
     const spec = specByName.get(name)
     if (!spec) throw new Error(`unknown tool ${name}`)
@@ -464,15 +504,16 @@ export class AgentStore {
       return { text: await (takesLock(spec) ? this.exclusive(run) : run()), isError: false }
     }
     const call = this.callsById.get(toolCallId)
-    const machine = call?.value.assignedMachine
-    if (!call || !machine) throw new Error('no computer assigned to this call')
-    const { machine: _m, ...args } = params ?? {}
+    const computer = call?.value.assignedComputer
+    if (!call || !computer) throw new Error('no computer assigned to this call')
+    // `machine` is the argument's name in calls from before the rename (src/records.ts).
+    const { computer: _c, machine: _m, ...args } = params ?? {}
     const cwd = call.value.cwd
     const origin = { agent: this.entry.name, call: call.rkey }
-    const res = await this.runners.dispatch(machine, { tool: name, args, ...(cwd ? { cwd } : {}), origin })
+    const res = await this.runners.dispatch(computer, { tool: name, args, ...(cwd ? { cwd } : {}), origin })
     const job = (res.details as any)?.job
-    if (name === 'bash' && job?.id) await this.recordJob(call, machine, job)
-    return { text: res.output, isError: res.isError, machine, content: res.content, details: res.details }
+    if (name === 'bash' && job?.id) await this.recordJob(call, computer, job)
+    return { text: res.output, isError: res.isError, computer, content: res.content, details: res.details }
   }
 
   /**
@@ -497,13 +538,13 @@ export class AgentStore {
   // ---- background jobs -----------------------------------------------------
 
   /** A bash call left its command running: record the job. */
-  private async recordJob(call: Rec<ToolCall>, machine: string, job: { id: string; command: string; logPath: string; startedAt: string }) {
+  private async recordJob(call: Rec<ToolCall>, computer: string, job: { id: string; command: string; logPath: string; startedAt: string }) {
     if (!/^job_[0-9a-f]+$/.test(String(job.id))) return
     const value: ToolJob = {
       thread: call.value.thread,
       call: call.rkey,
       callId: call.value.callId,
-      machine,
+      computer,
       command: String(job.command),
       logPath: String(job.logPath),
       status: 'running',
@@ -516,24 +557,24 @@ export class AgentStore {
     const early = this.earlyEnds.get(job.id)
     if (early) {
       this.earlyEnds.delete(job.id)
-      await this.finishJob(machine, early)
+      await this.finishJob(computer, early)
     }
   }
 
   /**
    * A runner reports that a background job ended. False if the job isn't this agent's, or isn't
-   * on that machine. A report that beats the call's own return is held until the job is recorded.
+   * on that computer. A report that beats the call's own return is held until the job is recorded.
    */
-  async finishJob(machine: string, report: JobReport): Promise<boolean> {
+  async finishJob(computer: string, report: JobReport): Promise<boolean> {
     const rec = this.jobs.get(report.id)
     if (!rec) {
       if (report.origin?.agent !== this.entry.name) return false
       const call = this.calls.find((c) => c.rkey === report.origin?.call)
-      if (!call || call.value.assignedMachine !== machine) return false
+      if (!call || call.value.assignedComputer !== computer) return false
       this.earlyEnds.set(report.id, report)
       return true
     }
-    if (rec.value.machine !== machine) return false
+    if (rec.value.computer !== computer) return false
     if (rec.value.status !== 'running') return true
     const status = (['exited', 'killed', 'timeout', 'lost'] as const).find((s) => s === report.status) ?? 'lost'
     const value: ToolJob = {
@@ -555,10 +596,10 @@ export class AgentStore {
     const rec = this.jobs.get(id)
     if (!rec) return { text: `no job ${id}`, isError: true }
     if (rec.value.status !== 'running') return { text: `job ${id} already ended (${rec.value.status})`, isError: false }
-    const res = await this.runners.dispatch(rec.value.machine, { tool: 'job_stop', args: { job: id } })
+    const res = await this.runners.dispatch(rec.value.computer, { tool: 'job_stop', args: { job: id } })
     const report = (res.details as any)?.job as JobReport | undefined
-    if (report?.id === id) await this.finishJob(rec.value.machine, report)
-    return { text: res.output, isError: res.isError, machine: rec.value.machine }
+    if (report?.id === id) await this.finishJob(rec.value.computer, report)
+    return { text: res.output, isError: res.isError, computer: rec.value.computer }
   }
 
   /** Jobs worth showing the model: running ones, and ones that ended in the last day. */
@@ -582,7 +623,7 @@ export class AgentStore {
     return undefined
   }
 
-  /** Why a recorded call can't run, if it can't: it states no intention, or (machine tools) can't be placed. */
+  /** Why a recorded call can't run, if it can't: it states no intention, or (computer tools) can't be placed. */
   callProblem(toolCallId: string, toolName: string): string | undefined {
     const rec = this.callsById.get(toolCallId)
     if (rec) {
@@ -596,14 +637,14 @@ export class AgentStore {
     return this.placementProblem(toolCallId, toolName)
   }
 
-  /** Why a machine tool call can't be placed, if it can't. */
+  /** Why a computer tool call can't be placed, if it can't. */
   placementProblem(toolCallId: string, toolName: string): string | undefined {
-    if (specByName.get(toolName)?.executor !== 'machine') return undefined
+    if (specByName.get(toolName)?.executor !== 'computer') return undefined
     const rec = this.callsById.get(toolCallId)
     if (!rec) return 'unknown tool call (its assistant message was not recorded)'
-    if (rec.value.assignedMachine) return undefined
-    const want = rec.value.placement?.machines.join(', ')
-    return want ? `machine ${want} is not registered or has no runner` : 'no machine with a runner is available'
+    if (rec.value.assignedComputer) return undefined
+    const want = rec.value.placement?.computers.join(', ')
+    return want ? `computer ${want} is not registered or has no runner` : 'no computer with a runner is available'
   }
 
   getCall(toolCallId: string) {
@@ -695,10 +736,10 @@ export class AgentStore {
         argumentsJson: JSON.stringify(tc.arguments ?? {}),
         createdAt: now(),
       }
-      if (specByName.get(tc.name)?.executor === 'machine') {
-        call.placement = this.placementFor(tc.arguments?.machine, session.computer)
+      if (specByName.get(tc.name)?.executor === 'computer') {
+        call.placement = this.placementFor(tc.arguments?.computer ?? tc.arguments?.machine, session.computer)
         const assigned = this.assign(call.placement)
-        if (assigned) call.assignedMachine = assigned
+        if (assigned) call.assignedComputer = assigned
         if (assigned && assigned === session.computer && session.cwd) call.cwd = session.cwd
       }
       const rec = await this.create<ToolCall>(NSID.toolCall, call)
@@ -721,7 +762,7 @@ export class AgentStore {
       startedAt: call?.value.createdAt ?? now(),
       finishedAt: now(),
     }
-    if (call?.value.assignedMachine) result.machine = call.value.assignedMachine
+    if (call?.value.assignedComputer) result.computer = call.value.assignedComputer
     const nested = this.nestedCalls.get(msg.toolCallId)
     if (nested) {
       result.nestedCalls = nested
@@ -732,30 +773,31 @@ export class AgentStore {
     this.hooksFor(thread).onToolResult?.(result)
   }
 
-  private placementFor(machine?: unknown, computer?: string): Placement {
-    if (typeof machine === 'string' && machine) return { mode: 'pinned', machines: [machine] }
-    if (computer) return { mode: 'pinned', machines: [computer] }
-    return { mode: 'any', machines: [] }
+  /** `wanted` is the call's `computer` argument (`machine` in calls from before the rename). */
+  private placementFor(wanted?: unknown, computer?: string): Placement {
+    if (typeof wanted === 'string' && wanted) return { mode: 'pinned', computers: [wanted] }
+    if (computer) return { mode: 'pinned', computers: [computer] }
+    return { mode: 'any', computers: [] }
   }
 
-  /** Check a session's chosen computer against the agent's registered machines. */
+  /** Check a session's chosen computer against the agent's registered computers. */
   requireComputer(computer: string | undefined): string | undefined {
     if (!computer) return undefined
-    if (this.machines.has(computer)) return computer
-    const known = [...this.machines.keys()]
+    if (this.computers.has(computer)) return computer
+    const known = [...this.computers.keys()]
     throw new Error(`no computer named "${computer}" for ${this.entry.name}; known: ${known.join(', ') || 'none (add one with: languid computer invite)'}`)
   }
 
-  /** Assign a call to exactly one machine, so runners never race for it. */
+  /** Assign a call to exactly one computer, so runners never race for it. */
   private assign(p: Placement): string | undefined {
-    const usable = (k: string) => this.machines.has(k) && this.runners.has(k)
-    const listed = p.machines.find(usable)
+    const usable = (k: string) => this.computers.has(k) && this.runners.has(k)
+    const listed = p.computers.find(usable)
     if (listed || p.mode === 'pinned') return listed
-    // Otherwise any online machine, preferring the one the harness itself is running on.
-    const keys = [...this.machines.keys()].filter(usable)
+    // Otherwise any online computer, preferring the one the harness itself is running on.
+    const keys = [...this.computers.keys()].filter(usable)
     const online = keys.filter((k) => this.runners.online(k))
     const pool = online.length ? online : keys
-    return pool.find((k) => this.machines.get(k)!.value.hostname === os.hostname()) ?? pool[0]
+    return pool.find((k) => this.computers.get(k)!.value.hostname === os.hostname()) ?? pool[0]
   }
 
   // ---- context compilation -------------------------------------------------
@@ -781,13 +823,13 @@ export class AgentStore {
       parts.push('</unpinned_blocks>')
     }
     parts.push(renderXrpcContext(this.policy(), SPACE_COLLECTIONS))
-    parts.push('<machines>')
-    if (this.machines.size === 0) parts.push('No computers registered. Computer tools will fail.')
-    for (const [key, m] of this.machines) {
+    parts.push('<computers>')
+    if (this.computers.size === 0) parts.push('No computers registered. Computer tools will fail.')
+    for (const [key, m] of this.computers) {
       const status = this.runners.online(key) ? '' : ' [offline]'
       parts.push(`- ${key}${status}: ${m.value.hostname} (${m.value.os}), capabilities: ${m.value.capabilities.join(', ')}`)
     }
-    parts.push('</machines>')
+    parts.push('</computers>')
     const jobs = this.visibleJobs()
     if (jobs.length) {
       parts.push('<jobs>')
@@ -797,8 +839,8 @@ export class AgentStore {
     if (session.computer) {
       const where = session.cwd ? `, in ${session.cwd}` : ''
       parts.push(
-        `<computer>\nYou are working on ${session.computer}${where} in this session: machine tools run there unless you pass another machine. ` +
-          `Other machines start in their home directory. Calls to different machines run at the same time.\n</computer>`,
+        `<computer>\nYou are working on ${session.computer}${where} in this session: computer tools run there unless you pass another computer. ` +
+          `Other computers start in their home directory. Calls to different computers run at the same time.\n</computer>`,
       )
     }
     parts.push(
@@ -1034,5 +1076,5 @@ function jobLine(id: string, j: ToolJob) {
     j.status === 'running'
       ? `running for ${ago(j.startedAt)}`
       : `${j.status === 'exited' ? `exited ${j.exitCode}` : j.status} ${ago(j.finishedAt ?? j.startedAt)} ago`
-  return `- ${id} on ${j.machine} [${state}]: ${cmd} (log: ${j.logPath})`
+  return `- ${id} on ${j.computer} [${state}]: ${cmd} (log: ${j.logPath})`
 }

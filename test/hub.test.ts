@@ -1,4 +1,4 @@
-// RunnerHub failure paths, without a PDS or network: offline machines, a runner that
+// RunnerHub failure paths, without a PDS or network: offline computers, a runner that
 // restarts mid-job, a job lost on the way, results for unknown jobs.
 
 import assert from 'node:assert/strict'
@@ -56,7 +56,7 @@ test('runner hub', async (t) => {
   hub.result('box', job4.id, { output: 'done', isError: false })
   assert.equal((await call4).output, 'done')
 
-  // Removing the machine fails what's pending.
+  // Removing the computer fails what's pending.
   const call5 = hub.dispatch('box', { tool: 'bash', args: { command: 'true' } })
   hub.forget('box')
   assert.match((await call5).output, /removed/)
@@ -80,7 +80,7 @@ test('two owners can each have a computer by the same name; calls reach their ow
   await hub.poll('box~b0b', 's1', [], never)
   assert.equal(bob.online('box'), true)
   assert.equal(alice.online('box'), false)
-  assert.match((await alice.dispatch('box', { tool: 'ls', args: {} })).output, /^machine box is offline/)
+  assert.match((await alice.dispatch('box', { tool: 'ls', args: {} })).output, /^computer box is offline/)
   assert.equal(hub.forOwner('did:carol', ownerOf).has('box'), false)
 
   const waiting = hub.poll('box~b0b', 's1', [], never)

@@ -36,7 +36,7 @@ This is what [Identity](https://github.com/just-cameron/identity) means by one q
 - **Pending is derived from records**, as the [work items design](design.md#work-items) says and as wakeups already do. A thread has work to do when it ends in a user message, a wakeup without a response, or a complete set of tool results. Nothing records a status, so a restart loses nothing: the service lists pending threads again.
 - **The message record is the admission.** A sent message is accepted once its record is written, and the reply says so. A client can send its own key with a message (`clientMessageId`; the bot uses the Discord message id): sending the same key and text again returns the first record instead of a second turn, and the same key with different text is refused. Identity's contract asks for the same, so a dropped connection or a redelivered Discord event never starts two turns.
 - **Each thread's queue has one worker**, which runs a turn and writes that thread's messages, calls and results in order. Nothing else writes them, so a thread's own records need no lock.
-- **Records threads share still need serializing.** Blocks, the config, computer permissions and machines are the agent's, not a thread's, and two threads can edit one block at once. The Spaces alpha has no compare-and-swap, so the service keeps serializing those writes. It already holds its per-agent lock only for a write, never for a whole turn; it can narrow to one lock per record later. Each model request compiles blocks fresh, so one thread's edit shows up in the other's next request.
+- **Records threads share still need serializing.** Blocks, the config, computer permissions and computers are the agent's, not a thread's, and two threads can edit one block at once. The Spaces alpha has no compare-and-swap, so the service keeps serializing those writes. It already holds its per-agent lock only for a write, never for a whole turn; it can narrow to one lock per record later. Each model request compiles blocks fresh, so one thread's edit shows up in the other's next request.
 - **Steering within a thread.** Letta's App Server "steers, it doesn't queue": before each model request in a turn, it adds whatever arrived for that conversation since the last one. Copy that, which matters in a busy Discord channel: three people talking at once becomes one turn that sees all three, not three turns.
 - **Parked threads.** A thread whose call is waiting for the owner isn't runnable (see [approvals](#2-the-result-is-the-approval)). Only that thread waits; the agent's other threads carry on.
 - **Stopping** a turn ends it with an aborted assistant message. Queued input for that thread stays queued; Letta holds it until the user's next message, which is worth copying.
@@ -51,7 +51,7 @@ The queues are in the service's memory, rebuilt from records at startup. A pendi
 **pi's place.** pi runs the agent loop itself: it fetches context, streams the model call through the service, and records each message. Two ways to fit it in:
 
 - pi attached to a thread is that thread's worker while it's attached, and the agent's other threads are unaffected.
-- pi sends its input through the thread's queue and watches the events, like any other client. This is Identity's rule ("never a second loop from TUI / prompt / web"), and it's the one that gets languid off being built around pi. What it costs is local inference (2026-11-14 decision), which runs on pi's own model. That can come back as a computer offering a model rather than a tool: the service sends the thread's model step to it, as the work items design already expects of a worker on the owner's machine.
+- pi sends its input through the thread's queue and watches the events, like any other client. This is Identity's rule ("never a second loop from TUI / prompt / web"), and it's the one that gets languid off being built around pi. What it costs is local inference (2026-11-14 decision), which runs on pi's own model. That can come back as a computer offering a model rather than a tool: the service sends the thread's model step to it, as the work items design already expects of a worker on the owner's computer.
 
 The second is the better end state; the first is less work now. To decide.
 
@@ -61,7 +61,7 @@ The second is the better end state; the first is less work now. To decide.
 
 **Proposed** (Cameron: "pending approval just means that there is no client that is willing to execute the work"; "a client choosing to return tool results is the approval"). A tool call is pending while it has no result. Whoever returns the result has approved the call: a computer that runs it and returns its output said yes, and a client that returns an error saying the owner declined said no. One write completes the call, and the thread becomes runnable again. Nothing else is needed when the one who decides is the one who runs:
 
-- pi asks you, then runs the call on your machine and returns the result;
+- pi asks you, then runs the call on your computer and returns the result;
 - the tool doesn't ask (`read`, `ls`, `discord_react`);
 - the owner always allows the tool on that computer (`ai.languid.computer.permissions`, a standing approval, as now).
 
@@ -79,14 +79,14 @@ This is part of the work items design: approving is letting a tool call be claim
 
 ## 3. Computers bring their own tools
 
-**Today.** The catalog is fixed in `src/tools.ts`: harness tools (blocks, `xrpc`) that run in the service, and machine tools that are pi's built-ins (`read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`), run by every runner with pi's implementations. `ai.languid.tool.definition` records are written once when an agent is created (`manager.ts`) and never read.
+**Today.** The catalog is fixed in `src/tools.ts`: harness tools (blocks, `xrpc`) that run in the service, and computer tools that are pi's built-ins (`read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`), run by every runner with pi's implementations. `ai.languid.tool.definition` records are written once when an agent is created (`manager.ts`) and never read.
 
 **Proposed.** A computer declares its tools when it connects: name, description, JSON schema, whether a call asks for approval by default, and whether it's safe to replay. The service writes them as `ai.languid.tool.definition` records, compiles each model call's tool list from those records, and places each call on a computer that offers the tool.
 
-- pi's built-ins become the set a pi-based runner declares, no longer the definition of a machine tool.
+- pi's built-ins become the set a pi-based runner declares, no longer the definition of a computer tool.
 - Harness tools stay in the service.
 - Every declared tool still gets `call_intention` first, added by the service.
-- A tool named by more than one computer must have the same schema on each; the second computer to declare a different one is refused. When several offer a tool, the call names one (`machine`, as now) or the service picks.
+- A tool named by more than one computer must have the same schema on each; the second computer to declare a different one is refused. When several offer a tool, the call names one (`computer`, as now) or the service picks.
 - A tool from a computer that's offline stays listed, so the model knows it exists, and a call to it waits until the computer comes back.
 
 Proactive posting falls out of this. A scheduled wakeup run can call `discord_send_message` even though the bot didn't start it, because the bot is a computer serving that tool, not the client that sent the turn.
@@ -181,4 +181,4 @@ A port of the [Letta Discord bot example](https://github.com/letta-ai/letta-disc
 - **Approvers besides the owner**: Discord server admins, say. Would need a delegate list the owner writes.
 - **Tool name collisions** across computers, beyond refusing different schemas.
 - **Where route mappings live**: the bot's database, or the thread record.
-- **Local inference without pi's loop**: a computer that offers a model, so a thread's model step can run on the owner's machine.
+- **Local inference without pi's loop**: a computer that offers a model, so a thread's model step can run on the owner's computer.

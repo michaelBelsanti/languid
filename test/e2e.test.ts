@@ -34,10 +34,10 @@ test('agent turn loop writes its trajectory as space records', { skip: !up && 'd
     fs.rmSync(dir, { recursive: true, force: true })
   })
 
-  // A machine record whose tools run in this process.
+  // A computer record whose tools run in this process.
   const session = await agentSession(state, entry)
   const repo = new SpaceRepo(session, entry.space)
-  await repo.put(NSID.machine, 'testbox', {
+  await repo.put(NSID.computer, 'testbox', {
     name: 'testbox', hostname: os.hostname(), os: 'test',
     capabilities: ['posix-shell'], createdAt: now(), lastSeenAt: now(),
   })
@@ -64,7 +64,7 @@ test('agent turn loop writes its trajectory as space records', { skip: !up && 'd
   const msgs = fresh.messages.filter((m) => m.value.thread === thread.rkey)
   assert.deepEqual(msgs.map((m) => m.value.role), ['user', 'assistant', 'assistant', 'assistant'])
   assert.equal(fresh.calls.length, 2)
-  assert.equal(fresh.calls[0].value.assignedMachine, 'testbox')
+  assert.equal(fresh.calls[0].value.assignedComputer, 'testbox')
   const ls = fresh.results.find((r) => r.value.tool === 'ls')!
   assert.equal(ls.value.isError, false)
   assert.match(ls.value.output, /hello\.txt/)
@@ -111,11 +111,11 @@ test('agent turn loop writes its trajectory as space records', { skip: !up && 'd
   assert.equal(renamed.blocks.get('notes')!.value.pinned, true)
   assert.equal(fresh.compileTranscript(thread.rkey)[0].role, 'system')
 
-  // Steering, a denied shell call, and a call pinned to a machine that doesn't exist.
+  // Steering, a denied shell call, and a call pinned to a computer that doesn't exist.
   const marker = path.join(dir, 'should-not-exist')
   faux.setResponses([
     fauxAssistantMessage(
-      [fauxToolCall('bash', { call_intention: 'Test the tool', command: `touch ${marker}` }), fauxToolCall('ls', { call_intention: 'Test the tool', path: dir, machine: 'ghost' })],
+      [fauxToolCall('bash', { call_intention: 'Test the tool', command: `touch ${marker}` }), fauxToolCall('ls', { call_intention: 'Test the tool', path: dir, computer: 'ghost' })],
       { stopReason: 'toolUse' },
     ),
     fauxAssistantMessage([fauxText('Stopping.')]),

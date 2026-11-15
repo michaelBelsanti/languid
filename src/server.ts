@@ -4,13 +4,13 @@
 // hold agent credentials. They call these XRPC methods with a bearer token
 // that identifies an owner (a session from `languid login`, which signs in
 // with the owner's atproto account, or the installation's own token), and see
-// only that owner's agents, machines and runs. Browsers get a landing page at
+// only that owner's agents, computers and runs. Browsers get a landing page at
 // `/` and can sign in there too (src/web.ts); a browser's session cookie opens
 // the service's pages and the chat at /agents/<name>, never its XRPC methods.
 // The service:
 //   - compiles each request's context from the agent's records,
-//   - records turns, assigning machine tool calls to exactly one machine,
-//   - executes tools (block edits here, machine tools on runners, which
+//   - records turns, assigning computer tool calls to exactly one computer,
+//   - executes tools (block edits here, computer tools on runners, which
 //     long-poll this service for jobs: see src/hub.ts and src/runner.ts),
 //   - serializes every write per agent. The Spaces alpha has no
 //     compare-and-swap, so a single writer is what keeps block edits from
@@ -24,7 +24,7 @@ import { agentSession, checkHandle, createAccount, createAgent, handleDomain } f
 import type { PdsCall } from './atproto/xrpc.ts'
 import { createModels } from './models.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT } from './chatgpt.ts'
-import { isVia, NSID, type MachineNode } from './records.ts'
+import { isVia, NSID, type ComputerNode } from './records.ts'
 import { DEFAULT_SERVICE, getAgent, home, loadState, saveState, type State } from './state.ts'
 import { moveRules } from './approvals.ts'
 import { hashToken, RunnerHub } from './hub.ts'
@@ -133,10 +133,11 @@ export interface ServeOptions {
 
 export type RunEvent =
   | { seq: number; type: 'text'; text: string }
-  | { seq: number; type: 'tool_call'; id: string; tool: string; arguments: string; machine?: string }
+  // `machine`: the same as `computer`, for clients from before the rename (see LEGACY_METHODS).
+  | { seq: number; type: 'tool_call'; id: string; tool: string; arguments: string; computer?: string; machine?: string }
   | { seq: number; type: 'tool_result'; id: string; tool: string; output: string; isError: boolean }
   /** A run that asks (web chat) is waiting for the owner to approve or deny this call. */
-  | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; machine?: string }
+  | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; computer?: string; machine?: string }
   | { seq: number; type: 'decision'; id: string; approved: boolean; reason?: string }
 
 interface Run {
@@ -156,7 +157,7 @@ interface Run {
 }
 
 /**
- * What a run does with machine tool calls that change things (bash, edit, write): deny them, allow
+ * What a run does with computer tool calls that change things (bash, edit, write): deny them, allow
  * them, or ask the owner and wait (the web chat, where someone is watching).
  */
 export type ApprovalMode = 'deny' | 'allow' | 'ask'
@@ -168,8 +169,17 @@ type NewRunEvent = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, 'seq
 
 const MAX_RUNS_KEPT = 200
 
+/** ai.languid.computer.* methods by their names before "machine" became "computer" (Nov 15). */
+export const LEGACY_METHODS = {
+  list: 'ai.languid.machine.list',
+  invite: 'ai.languid.machine.invite',
+  attach: 'ai.languid.machine.attach',
+  remove: 'ai.languid.machine.remove',
+  register: 'ai.languid.machine.register',
+} as const
+
 /**
- * The address clients on the service's own machine should use. A public URL goes through a proxy,
+ * The address clients on the service's own computer should use. A public URL goes through a proxy,
  * which the installation token isn't accepted from, so they get a direct one instead: loopback when
  * the service listens on every interface, else the address it listens on.
  */
@@ -291,7 +301,7 @@ export function createService(opts: ServeOptions) {
    * the agent's space, for computers it still has, then dropped from state.
    */
   async function importSavedRules(st: Harness) {
-    const allow = async (computer: string, tool: string) => (st.machines.has(computer) ? (await st.allowAlways(computer, tool), 'saved' as const) : 'dropped' as const)
+    const allow = async (computer: string, tool: string) => (st.computers.has(computer) ? (await st.allowAlways(computer, tool), 'saved' as const) : 'dropped' as const)
     const saved = await moveRules(st.entry.name, allow, { load: readState, save: saveState })
     if (saved) log(`moved ${saved} saved approvals for ${st.entry.name} into its computer permissions records`)
   }
@@ -330,9 +340,9 @@ export function createService(opts: ServeOptions) {
     return s
   }
 
-  /** Machines can be added or removed by other requests; re-read them before placing calls. */
+  /** Computers can be added or removed by other requests; re-read them before placing calls. */
   async function refreshRunners(s: Harness) {
-    await s.refreshMachines()
+    await s.refreshComputers()
   }
 
   const requireThread = (s: Harness, thread: unknown) => {
@@ -381,7 +391,7 @@ export function createService(opts: ServeOptions) {
    * returns. Each thread has one run at a time, and an agent's threads run at the same time: if the
    * thread already has a run, that run answers the message too, and the caller follows it from
    * `since` (accepted: "queued"). A message sent again with the same clientMessageId isn't recorded
-   * twice (accepted: "duplicate"). `approval` says what happens to machine tool calls that change
+   * twice (accepted: "duplicate"). `approval` says what happens to computer tool calls that change
    * things in a new run; a queued message goes by the run it joins. See ApprovalMode.
    */
   async function startRun(
@@ -482,7 +492,7 @@ export function createService(opts: ServeOptions) {
       },
     })
     /** Ask the owner about one call, and wait for their answer (or the timeout). */
-    const ask = (call: { callId: string; tool: string; argumentsJson: string; assignedMachine?: string }) =>
+    const ask = (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }) =>
       new Promise<boolean>((resolve) => {
         if (stopped) return resolve(false)
         const answer = (approved: boolean, reason?: string) => {
@@ -493,7 +503,7 @@ export function createService(opts: ServeOptions) {
         }
         const timer = setTimeout(() => answer(false, 'no answer in time'), APPROVAL_TIMEOUT_MS)
         approvals.set(call.callId, answer)
-        push({ type: 'approval', id: call.callId, tool: call.tool, arguments: call.argumentsJson, machine: call.assignedMachine })
+        push({ type: 'approval', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer })
       })
 
     turn.hooks = {
@@ -503,15 +513,15 @@ export function createService(opts: ServeOptions) {
         if (text) push({ type: 'text', text })
         run.partial = undefined
       },
-      onToolCall: (call: any) => push({ type: 'tool_call', id: call.callId, tool: call.tool, arguments: call.argumentsJson, machine: call.assignedMachine }),
+      onToolCall: (call: any) => push({ type: 'tool_call', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer }),
       onToolResult: (r: any) => push({ type: 'tool_result', id: r.callId, tool: r.tool, output: r.output, isError: r.isError }),
       // Calls the owner always allowed (from the chat) run without asking, as pi's saved rules do,
       // even in a run with no one to ask; the rest are asked about or denied.
       approve:
         approval === 'allow'
           ? undefined
-          : async (call: { callId: string; tool: string; argumentsJson: string; assignedMachine?: string }) =>
-              (!!call.assignedMachine && h.isAlwaysAllowed(call.assignedMachine, call.tool)) ||
+          : async (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }) =>
+              (!!call.assignedComputer && h.isAlwaysAllowed(call.assignedComputer, call.tool)) ||
               (approval === 'ask' ? ask(call) : false),
     }
     log(`run ${run.id} started for ${name} on thread ${th} (${model.provider}/${model.id}, ${auth.source}, writes: ${approval})`)
@@ -556,7 +566,7 @@ export function createService(opts: ServeOptions) {
 
   /** Whether a recorded call is one the owner always allows on the computer it's assigned to. */
   function alwaysAllowedCall(s: Harness, callId: string, tool: string) {
-    const computer = s.getCall(callId)?.value.assignedMachine
+    const computer = s.getCall(callId)?.value.assignedComputer
     return !!computer && s.isAlwaysAllowed(computer, tool)
   }
 
@@ -578,7 +588,8 @@ export function createService(opts: ServeOptions) {
         space: s.entry.space,
         model: { provider: s.config.provider, id: s.config.model },
         blocks: [...s.blocks.values()].map((b) => b.value),
-        machines: [...s.machines.keys()],
+        computers: [...s.computers.keys()],
+        machines: [...s.computers.keys()], // for clients from before the rename
         threads: s.threads.map((t) => ({ rkey: t.rkey, title: t.value.title })),
       }
     },
@@ -586,18 +597,17 @@ export function createService(opts: ServeOptions) {
     'ai.languid.thread.list': async ({ agent }, caller) => ({ threads: (await store(agent, caller.did)).threadList() }),
     // Models this service can call (it has credentials for their provider). Clients offer these
     // for an agent's model; calls themselves go through ai.languid.model.stream.
-    // Registered machines and whether their runners are connected.
-    'ai.languid.machine.list': async (_input, caller) => {
+    // Registered computers and whether their runners are connected.
+    'ai.languid.computer.list': async (_input, caller) => {
       const state = readState()
-      return {
-        machines: Object.entries(state.runners).filter(([key]) => runnerOwner(state, key) === caller.did).map(([key, r]) => ({
-          name: r.name,
-          online: hub.online(key),
-          lastSeenAt: hub.lastSeen(key),
-          registeredAt: r.registeredAt,
-          legacy: !r.tokenHash || undefined,
-        })),
-      }
+      const computers = Object.entries(state.runners).filter(([key]) => runnerOwner(state, key) === caller.did).map(([key, r]) => ({
+        name: r.name,
+        online: hub.online(key),
+        lastSeenAt: hub.lastSeen(key),
+        registeredAt: r.registeredAt,
+        legacy: !r.tokenHash || undefined,
+      }))
+      return { computers, machines: computers } // `machines` for clients from before the rename
     },
     'ai.languid.model.list': async (_input, caller) => {
       const models = await (await ownerModels(caller.did)).getAvailable()
@@ -659,7 +669,7 @@ export function createService(opts: ServeOptions) {
       if (!needsApproval(tool)) throw invalid(`${tool} doesn't ask, so there's nothing to always allow`)
       const s = await store(agent, caller.did)
       await refreshRunners(s)
-      if (!s.machines.has(computer)) throw new XrpcHttpError(400, 'UnknownComputer', `${s.entry.name} has no computer named "${computer}"`)
+      if (!s.computers.has(computer)) throw new XrpcHttpError(400, 'UnknownComputer', `${s.entry.name} has no computer named "${computer}"`)
       await s.allowAlways(computer, tool)
       log(`${caller.handle ?? caller.did} always allowed ${tool} on ${computer} for ${s.entry.name}`)
       return { rules: s.alwaysAllowed() }
@@ -805,7 +815,8 @@ export function createService(opts: ServeOptions) {
             calls: calls.map((tc) => ({
               callId: tc.id,
               tool: tc.name,
-              machine: s.getCall(tc.id)?.value.assignedMachine,
+              computer: s.getCall(tc.id)?.value.assignedComputer,
+              machine: s.getCall(tc.id)?.value.assignedComputer, // for clients from before the rename
               // A call the owner always allows on its computer doesn't need pi to ask.
               needsApproval: needsApproval(tc.name) && !alwaysAllowedCall(s, tc.id, tc.name),
               blocked: s.callProblem(tc.id, tc.name),
@@ -815,7 +826,7 @@ export function createService(opts: ServeOptions) {
         return {}
       })
     },
-    // Execute a recorded tool call. Machine tools that change things need approved: true.
+    // Execute a recorded tool call. Computer tools that change things need approved: true.
     'ai.languid.tool.execute': async ({ agent, callId, tool, args, approved }, caller) => {
       const s = await store(agent, caller.did)
       if (typeof callId !== 'string' || typeof tool !== 'string') throw invalid('callId and tool are required')
@@ -829,22 +840,22 @@ export function createService(opts: ServeOptions) {
       const run = async () => {
         try {
           const r = await s.executeTool(tool, callId, args ?? {})
-          return { output: r.text, isError: r.isError, machine: r.machine, content: r.content, details: r.details }
+          return { output: r.text, isError: r.isError, computer: r.computer, machine: r.computer, content: r.content, details: r.details }
         } catch (e: any) {
           return { output: e.message, isError: true }
         }
       }
-      // Block edits write records, so they take the lock; machine tools and xrpc scripts (which lock
+      // Block edits write records, so they take the lock; computer tools and xrpc scripts (which lock
       // per write) run concurrently.
       return takesLock(specByName.get(tool)!) ? withLock(s.entry.name, run) : run()
     },
     // Start a run inside the service: the agent works through `prompt` on its own (model calls,
-    // tools, records) while the caller polls agent.getRun. Machine tools that change things are
+    // tools, records) while the caller polls agent.getRun. Computer tools that change things are
     // denied unless approveWrites is true, since there's no one to ask.
     'ai.languid.agent.run': async ({ agent, prompt, thread, continue: latest, approveWrites, computer, cwd, via, clientMessageId }, caller) =>
       startRun(caller, { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId }, approveWrites === true ? 'allow' : 'deny'),
-    // A one-time code a new machine passes to ai.languid.machine.register (`languid machine join`).
-    'ai.languid.machine.invite': async ({ agents, ttlMinutes }, caller) => {
+    // A one-time code a new computer passes to ai.languid.computer.register (`languid computer join`).
+    'ai.languid.computer.invite': async ({ agents, ttlMinutes }, caller) => {
       const state = readState()
       const names: string[] = Array.isArray(agents) ? agents.map(String) : []
       const mine = agentsOf(state, caller.did)
@@ -860,7 +871,7 @@ export function createService(opts: ServeOptions) {
       return { code, expiresAt, agents: names.length ? names : mine, ...(opts.url ? { url: opts.url } : {}) }
     },
     // Grant existing agents access without re-registering the runner or rotating its token.
-    'ai.languid.machine.attach': async ({ name, agents }, caller) => {
+    'ai.languid.computer.attach': async ({ name, agents }, caller) => {
       if (typeof name !== 'string' || !name) throw invalid('name is required')
       if (!Array.isArray(agents) || !agents.length || agents.some((a) => typeof a !== 'string' || !a.trim())) {
         throw invalid('agents must be a non-empty array of agent names')
@@ -873,11 +884,16 @@ export function createService(opts: ServeOptions) {
       const names = [...new Set<string>(agents)]
       // Validate the whole request before granting any access. Don't reveal other owners' agents.
       for (const agent of names) if (!mine.includes(agent)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
-      let node: MachineNode | undefined
+      let node: ComputerNode | undefined
       for (const agent of mine) {
         const s = await store(agent, caller.did)
-        node = (await s.repo.get<MachineNode>(NSID.machine, name))?.value
+        // The store's copy covers an old machine.node record it couldn't move yet.
+        node = (await s.repo.get<ComputerNode>(NSID.computer, name))?.value ?? s.computers.get(name)?.value
         if (node) break
+      }
+      if (node) {
+        const { $type: _t, ...value } = node as ComputerNode & { $type?: string }
+        node = value
       }
       // A runner can have been registered before any agents existed.
       node ??= { name, hostname: name, os: 'unknown', capabilities: ['posix-shell'], createdAt: runner.registeredAt, lastSeenAt: runner.registeredAt }
@@ -885,17 +901,17 @@ export function createService(opts: ServeOptions) {
       for (const agent of names) {
         const s = await store(agent, caller.did)
         await withLock(s.entry.name, async () => {
-          if (!(await s.repo.get(NSID.machine, name))) {
-            await s.repo.put(NSID.machine, name, { ...node! })
+          if (!(await s.repo.get(NSID.computer, name))) {
+            await s.repo.put(NSID.computer, name, { ...node! })
             attachedTo++
           }
-          await s.refreshMachines()
+          await s.refreshComputers()
         })
       }
       return { name, agents: names, attachedTo }
     },
-    // Forget a machine: its record in every agent, its runner token, and its queued calls.
-    'ai.languid.machine.remove': async ({ name }, caller) => {
+    // Forget a computer: its record in every agent, its runner token, and its queued calls.
+    'ai.languid.computer.remove': async ({ name }, caller) => {
       if (typeof name !== 'string' || !name) throw invalid('name is required')
       const state = readState()
       // Only the caller's own computer by that name: another owner's is left alone.
@@ -904,13 +920,10 @@ export function createService(opts: ServeOptions) {
       for (const agent of agentsOf(state, caller.did)) {
         const s = await store(agent, caller.did)
         await withLock(s.entry.name, async () => {
-          if (await s.repo.get(NSID.machine, name)) {
-            await s.repo.delete(NSID.machine, name)
-            removed++
-          }
+          if (await s.removeComputer(name)) removed++
           // Its permissions go with it, so another computer given this name later starts asking.
           await s.askAgain(name)
-          await s.refreshMachines()
+          await s.refreshComputers()
         })
       }
       if (key) {
@@ -958,11 +971,18 @@ export function createService(opts: ServeOptions) {
     },
   }
 
+  // The computer methods' old names, still answered for runners and CLIs installed before the
+  // rename (Nov 15). Drop them once those have updated.
+  for (const [now, old] of Object.entries(LEGACY_METHODS)) {
+    if (queries[`ai.languid.computer.${now}`]) queries[old] = queries[`ai.languid.computer.${now}`]
+    if (procedures[`ai.languid.computer.${now}`]) procedures[old] = procedures[`ai.languid.computer.${now}`]
+  }
+
   /**
-   * Register a machine that ran `languid machine join`. The one-time invite code proves the owner sent
-   * it. Returns a runner token: the machine keeps it, this service keeps only its hash.
+   * Register a computer that ran `languid computer join`. The one-time invite code proves the owner sent
+   * it. Returns a runner token: the computer keeps it, this service keeps only its hash.
    */
-  async function registerMachine(input: any) {
+  async function registerComputer(input: any) {
     const { code, name: wanted, hostname, os: osName, capabilities } = input ?? {}
     const state = readState()
     const invite = typeof code === 'string' ? state.invites?.[code] : undefined
@@ -988,8 +1008,8 @@ export function createService(opts: ServeOptions) {
     for (const agent of agents) {
       const s = await store(agent, null)
       await withLock(s.entry.name, async () => {
-        const prior = s.machines.get(name)
-        await s.repo.put(NSID.machine, name, {
+        const prior = s.computers.get(name)
+        await s.repo.put(NSID.computer, name, {
           name,
           hostname: host || name,
           os: typeof osName === 'string' ? osName : 'unknown',
@@ -997,7 +1017,7 @@ export function createService(opts: ServeOptions) {
           createdAt: prior?.value.createdAt ?? t,
           lastSeenAt: t,
         })
-        await s.refreshMachines()
+        await s.refreshComputers()
       })
     }
     return { name, token, agents }
@@ -1027,7 +1047,7 @@ export function createService(opts: ServeOptions) {
       const wasOnline = hub.online(key)
       const running = Array.isArray(input.running) ? input.running.map(String) : []
       const pending = hub.poll(key, String(input.session ?? ''), running, closed.signal)
-      if (!wasOnline) log(`machine ${hub.label(key)} connected`)
+      if (!wasOnline) log(`computer ${hub.label(key)} connected`)
       return send(200, await pending)
     }
     if (nsid === 'ai.languid.runner.jobDone') return send(...(await jobDone(key, input)))
@@ -1035,17 +1055,17 @@ export function createService(opts: ServeOptions) {
     return ok ? send(200, {}) : send(404, { error: 'JobNotFound', message: 'no such job (it may have timed out)' })
   }
 
-  /** A runner's background job ended. Only the agent whose call started it, on that machine, takes the report. */
+  /** A runner's background job ended. Only the agent whose call started it, on that computer, takes the report. */
   async function jobDone(key: string, report: any): Promise<[number, unknown]> {
     const notFound: [number, unknown] = [404, { error: 'JobNotFound', message: 'no such background job' }]
     const agent = report?.origin?.agent
     if (typeof report?.id !== 'string' || typeof agent !== 'string') return notFound
     const state = readState()
-    const machine = state.runners[key]?.name
-    if (!machine || !state.agents[agent] || (state.agents[agent].owner ?? installOwner(state)) !== runnerOwner(state, key)) return notFound
+    const computer = state.runners[key]?.name
+    if (!computer || !state.agents[agent] || (state.agents[agent].owner ?? installOwner(state)) !== runnerOwner(state, key)) return notFound
     const s = await store(agent, null)
-    const ok = await s.finishJob(machine, report)
-    if (ok) log(`job ${report.id} on ${machine} ${report.status}`)
+    const ok = await s.finishJob(computer, report)
+    if (ok) log(`job ${report.id} on ${computer} ${report.status}`)
     return ok ? [200, {}] : notFound
   }
 
@@ -1218,7 +1238,7 @@ export function createService(opts: ServeOptions) {
             id: c.value.callId,
             tool: c.value.tool,
             arguments: c.value.argumentsJson,
-            machine: r?.value.machine ?? c.value.assignedMachine,
+            computer: r?.value.computer ?? c.value.assignedComputer,
             ...(r ? { output: r.value.output, isError: r.value.isError } : {}),
           }
         })
@@ -1241,7 +1261,7 @@ export function createService(opts: ServeOptions) {
    *   GET  runs/<id>?since=n                its events, as agent.getRun
    *   POST runs/<id>/approve {id, approved, always?}
    *                                         answer an approval; always saves "always allow this
-   *                                         tool on this machine" for the agent
+   *                                         tool on this computer" for the agent
    *   POST approvals/revoke {computer, tool} remove an always-allow rule
    *   POST runs/<id>/stop                   stop it
    */
@@ -1290,7 +1310,7 @@ export function createService(opts: ServeOptions) {
         // The page's permissions pill: ask before each change (the default), or allow them all, as
         // `languid run --yes` does.
         if (approval !== 'ask' && approval !== 'allow') throw invalid('approval must be "ask" or "allow"')
-        // The machine picked in the page: machine tools run there unless the agent names another.
+        // The computer picked in the page: computer tools run there unless the agent names another.
         const started = await startRun(caller, { agent: name, prompt: text, thread: thread || undefined, computer: computer || undefined, via: 'web', clientMessageId }, approval)
         log(`chat: ${who.handle} -> ${name} (run ${started.run})`)
         return send(200, started)
@@ -1368,13 +1388,13 @@ export function createService(opts: ServeOptions) {
           if (always === true) {
             if (approved !== true) throw invalid('always goes with approved: true')
             const asked = r.events.find((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
-            if (!asked?.machine) throw invalid("this call has no machine, so there's no rule to save")
-            const rule = { computer: asked.machine, tool: asked.tool }
+            if (!asked?.computer) throw invalid("this call has no computer, so there's no rule to save")
+            const rule = { computer: asked.computer, tool: asked.tool }
             const h = await store(name, caller.did)
             await h.allowAlways(rule.computer, rule.tool)
             // This call, and any other in the run waiting on the same tool and computer, are allowed now.
             const reason = `from now on, ${rule.tool} runs on ${rule.computer} without asking`
-            for (const e of [...r.events]) if (e.type === 'approval' && e.tool === rule.tool && e.machine === rule.computer) waiting!.get(e.id)?.(true, reason)
+            for (const e of [...r.events]) if (e.type === 'approval' && e.tool === rule.tool && e.computer === rule.computer) waiting!.get(e.id)?.(true, reason)
             log(`chat: ${who.handle} always allowed ${rule.tool} on ${rule.computer} for ${name} (run ${r.id})`)
             return send(200, { rule })
           }
@@ -1458,7 +1478,7 @@ export function createService(opts: ServeOptions) {
       models: (await (await ownerModels(caller.did)).getAvailable()).map((m) => ({ provider: m.provider, id: m.id, name: m.name, cost: m.cost })),
       favoriteModels: state.preferences?.[caller.did]?.favoriteModels ?? [],
       alwaysAllowed: h.alwaysAllowed(),
-      machines: [...h.machines.keys()].map((m) => ({ name: m, online: h.runners.online(m) })),
+      computers: [...h.computers.keys()].map((m) => ({ name: m, online: h.runners.online(m) })),
       threads,
       thread,
       ...(thread ? chatItems(h, thread, caller.did) : { items: [], hidden: 0 }),
@@ -1467,7 +1487,7 @@ export function createService(opts: ServeOptions) {
             run: {
               id: live.id,
               since: live.events.length,
-              approvals: live.events.flatMap((e) => (e.type === 'approval' && !decided.has(e.id) ? [{ id: e.id, tool: e.tool, arguments: e.arguments, machine: e.machine }] : [])),
+              approvals: live.events.flatMap((e) => (e.type === 'approval' && !decided.has(e.id) ? [{ id: e.id, tool: e.tool, arguments: e.arguments, computer: e.computer }] : [])),
             },
           }
         : {}),
@@ -1619,7 +1639,7 @@ export function createService(opts: ServeOptions) {
   const expected = Buffer.from(`Bearer ${opts.token}`)
   /**
    * On a service with a public HTTPS address, the installation token (which acts as the installation
-   * owner, and can approve tool calls on their machines) is accepted only from this host or the
+   * owner, and can approve tool calls on their computers) is accepted only from this host or the
    * tailnet. Everyone else signs in. Decided by the socket's address, which a client can't choose; a
    * request carrying the proxy's client-address header came through the proxy, so it is never local,
    * even when the proxy runs on this host.
@@ -1685,17 +1705,17 @@ export function createService(opts: ServeOptions) {
       if (retry) return writePage(req, res, withRetry(simplePage(429, 'Slow down', `<p>Too many requests from this address. Try again in ${retry} seconds.</p>`), retry))
       return frontPage(req, res)
     }
-    // Machine registration is authenticated by a one-time invite code.
-    if (url.pathname === '/xrpc/ai.languid.machine.register' && req.method === 'POST') {
+    // Computer registration is authenticated by a one-time invite code.
+    if ((url.pathname === '/xrpc/ai.languid.computer.register' || url.pathname === `/xrpc/${LEGACY_METHODS.register}`) && req.method === 'POST') {
       const retry = limit('register', ip)
       if (retry) return tooMany(res, retry)
       try {
-        const result = await registerMachine(await readJson(req, MAX_BODY.register))
-        log(`ai.languid.machine.register ${result.name} for ${result.agents.join(', ')}`)
+        const result = await registerComputer(await readJson(req, MAX_BODY.register))
+        log(`ai.languid.computer.register ${result.name} for ${result.agents.join(', ')}`)
         return send(200, result)
       } catch (e: any) {
         if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
-        log(`ai.languid.machine.register failed: ${e?.stack ?? e}`)
+        log(`ai.languid.computer.register failed: ${e?.stack ?? e}`)
         return send(500, { error: 'InternalServerError', message: e?.message ?? String(e) })
       }
     }

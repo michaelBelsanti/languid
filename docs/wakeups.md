@@ -8,7 +8,7 @@ Nothing is published to a public relay.
 ## Use
 
 Requires a service running this version; creating a schedule authorizes inference and
-its cost. It does **not** grant machine access or tool approval.
+its cost. It does **not** grant computer access or tool approval.
 
 ```sh
 # One review at this instant (replace the timestamp with your intended time):

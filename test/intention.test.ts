@@ -18,7 +18,7 @@ test('every tool lists call_intention first and requires it', () => {
   // The tools' own arguments are still there.
   const bash = TOOL_SPECS.find((s) => s.name === 'bash')!.parameters as any
   assert.ok(bash.required.includes('command'))
-  assert.ok('machine' in bash.properties)
+  assert.ok('computer' in bash.properties)
 })
 
 test('a call needs an intention of a few characters', () => {
@@ -30,7 +30,7 @@ test('a call needs an intention of a few characters', () => {
 })
 
 test('implementations get the arguments without the intention', () => {
-  assert.deepEqual(withoutIntention({ call_intention: 'List', path: '/tmp', machine: 'laptop' }), { path: '/tmp', machine: 'laptop' })
+  assert.deepEqual(withoutIntention({ call_intention: 'List', path: '/tmp', computer: 'laptop' }), { path: '/tmp', computer: 'laptop' })
   assert.equal(withoutIntention(undefined), undefined)
 })
 

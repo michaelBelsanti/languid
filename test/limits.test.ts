@@ -168,10 +168,10 @@ test('the service applies the limits', async (t) => {
     assert.equal((await create()).status, 429)
   }
 
-  // Machine registration.
+  // Computer registration.
   {
     const url = await service({ buckets: { register: one } })
-    const register = () => fetch(`${url}/xrpc/ai.languid.machine.register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: 'guess', name: 'box' }) })
+    const register = () => fetch(`${url}/xrpc/ai.languid.computer.register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: 'guess', name: 'box' }) })
     assert.equal((await register()).status, 403)
     assert.equal((await register()).status, 429)
   }

@@ -16,8 +16,10 @@ export const NSID = {
   toolCall: 'ai.languid.tool.call',
   toolResult: 'ai.languid.tool.result',
   toolJob: 'ai.languid.tool.job',
-  machine: 'ai.languid.machine.node',
+  computer: 'ai.languid.computer.node',
   computerPermissions: 'ai.languid.computer.permissions',
+  /** The computer.node collection's old name. Its records move to `computer` when an agent is opened (src/store.ts). */
+  legacyMachine: 'ai.languid.machine.node',
   schedule: 'ai.languid.run.schedule',
   wakeup: 'ai.languid.run.wakeup',
   spaceAgent: 'ai.languid.space.agent',
@@ -152,7 +154,7 @@ export interface Message {
 
 export interface Placement {
   mode: 'pinned' | 'preferred' | 'any'
-  machines: string[] // machine record keys
+  computers: string[] // computer record keys
 }
 
 export interface ToolCall {
@@ -163,9 +165,9 @@ export interface ToolCall {
   tool: string
   argumentsJson: string
   placement?: Placement
-  /** Machine the harness assigned the call to; absent for harness-side tools. */
-  assignedMachine?: string
-  /** Working directory the call ran in on its machine, when the session gave one. */
+  /** Computer the harness assigned the call to; absent for harness-side tools. */
+  assignedComputer?: string
+  /** Working directory the call ran in on its computer, when the session gave one. */
   cwd?: string
   createdAt: string
 }
@@ -175,7 +177,7 @@ export interface ToolResult {
   call: string // rkey of the tool.call
   callId: string
   tool: string
-  machine?: string
+  computer?: string
   output: string
   isError: boolean
   /** xrpc tool only: the methods its script called, in order. */
@@ -203,9 +205,9 @@ export interface ToolJob {
   thread: string
   call: string // rkey of the tool.call that started it
   callId: string
-  machine: string
+  computer: string
   command: string
-  /** Full output, on the machine. */
+  /** Full output, on the computer. */
   logPath: string
   status: 'running' | 'exited' | 'killed' | 'timeout' | 'lost'
   exitCode?: number
@@ -235,7 +237,7 @@ export interface Summary {
   createdAt: string
 }
 
-export interface MachineNode {
+export interface ComputerNode {
   name: string
   hostname: string
   os: string
@@ -246,7 +248,7 @@ export interface MachineNode {
 
 /**
  * What the owner lets the agent do on one computer without asking; the rkey is the computer's name,
- * as for its machine record. Only the service writes it (from the web chat's or pi's "always
+ * as for its computer.node record. Only the service writes it (from the web chat's or pi's "always
  * allow"), never the agent: scripts can't write ai.languid.* records. Removing the computer
  * deletes it, so a name used again later doesn't inherit it.
  */
@@ -260,7 +262,7 @@ export interface ToolDefinition {
   name: string
   description: string
   parametersJson: string
-  executor: 'harness' | 'machine'
+  executor: 'harness' | 'computer'
   capabilities: string[]
   createdAt: string
 }
@@ -282,9 +284,37 @@ export function spaceAgentLexicon() {
         type: 'space',
         key: 'any',
         title: 'Languid agent',
-        description: "An agent's private state: its blocks, conversations, tools and machines.",
+        description: "An agent's private state: its blocks, conversations, tools and computers.",
         collections: Object.values(NSID).filter((n) => n.startsWith('ai.languid.') && n !== NSID.spaceAgent && !PUBLIC_COLLECTIONS.includes(n)).sort(),
       },
     },
   }
+}
+
+/**
+ * Field names from before "machine" became "computer" (Nov 15): tool.call `assignedMachine` and
+ * `placement.machines`, tool.result and tool.job `machine`. Old records keep them; these read either,
+ * so the rest of the code sees only the new names. (Old tool.definition records keep
+ * `executor: "machine"` too; nothing reads it back.)
+ */
+export function upgradeToolCall(v: ToolCall): ToolCall {
+  const { assignedMachine, ...rest } = v as ToolCall & { assignedMachine?: string }
+  const out: ToolCall = rest
+  if (assignedMachine !== undefined && out.assignedComputer === undefined) out.assignedComputer = assignedMachine
+  const p = out.placement as (Placement & { machines?: string[] }) | undefined
+  if (p && !p.computers) {
+    const { machines, ...prest } = p
+    out.placement = { ...prest, computers: machines ?? [] }
+  }
+  return out
+}
+
+export function upgradeToolResult(v: ToolResult): ToolResult {
+  const { machine, ...rest } = v as ToolResult & { machine?: string }
+  return machine !== undefined && rest.computer === undefined ? { ...rest, computer: machine } : rest
+}
+
+export function upgradeToolJob(v: ToolJob): ToolJob {
+  const { machine, ...rest } = v as ToolJob & { machine?: string }
+  return machine !== undefined && rest.computer === undefined ? { ...rest, computer: machine } : (rest as ToolJob)
 }

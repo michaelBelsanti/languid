@@ -78,7 +78,7 @@ test('agents get spaces under their owner\'s own DID; old-layout agents migrate'
   const t0 = now()
   await oldRepo.put(NSID.agentConfig, 'self', { ...model, systemPrompt: 'test', createdAt: t0, updatedAt: t0 })
   await oldRepo.put(NSID.block, 'notes', { label: 'notes', description: 'n', value: `my space is ${oldSpace}`, limit: 5000, readOnly: false, inContext: true, updatedAt: t0 })
-  await oldRepo.put(NSID.machine, 'testbox', { name: 'testbox', hostname: 'x', os: 'test', capabilities: ['posix-shell'], createdAt: t0, lastSeenAt: t0 })
+  await oldRepo.put(NSID.computer, 'testbox', { name: 'testbox', hostname: 'x', os: 'test', capabilities: ['posix-shell'], createdAt: t0, lastSeenAt: t0 })
 
   // A real turn, so there are threads, messages, a tool call and its result.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-ls-'))

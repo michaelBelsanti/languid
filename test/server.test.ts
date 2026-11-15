@@ -62,17 +62,17 @@ test('service records turns, compiles context, and runs tools', { skip: !up && '
 
   // Unauthenticated endpoints refuse big bodies before buffering them, declared or streamed.
   const big = JSON.stringify({ code: 'x'.repeat(64 * 1024) })
-  const declared = await fetch(`${url}/xrpc/ai.languid.machine.register`, { method: 'POST', body: big })
+  const declared = await fetch(`${url}/xrpc/ai.languid.computer.register`, { method: 'POST', body: big })
   assert.equal(declared.status, 413)
-  const chunked = await fetch(`${url}/xrpc/ai.languid.machine.register`, {
+  const chunked = await fetch(`${url}/xrpc/ai.languid.computer.register`, {
     method: 'POST',
     body: new Blob([big]).stream(),
     duplex: 'half',
   } as any)
   assert.equal(chunked.status, 413)
 
-  // ---- machines: invite -> register -> the runner polls the service for jobs ----
-  const invite = await client.inviteMachine([entry.name], 5)
+  // ---- computers: invite -> register -> the runner polls the service for jobs ----
+  const invite = await client.inviteComputer([entry.name], 5)
   await assert.rejects(register(url, 'not-a-code', 'box'), /InvalidInvite/)
   const joined = await register(url, invite.code, 'box')
   assert.deepEqual(joined.agents, [entry.name])
@@ -85,13 +85,13 @@ test('service records turns, compiles context, and runs tools', { skip: !up && '
     const r = await fetch(`${url}/xrpc/ai.languid.runner.poll`, { method: 'POST', headers: { authorization: `Bearer ${bad}` }, body: '{}' })
     assert.equal(r.status, 401)
   }
-  for (let i = 0; i < 50 && !(await client.listMachines()).find((m) => m.name === 'box')?.online; i++) await new Promise((r) => setTimeout(r, 50))
-  assert.deepEqual((await client.listMachines()).map((m) => [m.name, m.online]), [['box', true]])
+  for (let i = 0; i < 50 && !(await client.listComputers()).find((m) => m.name === 'box')?.online; i++) await new Promise((r) => setTimeout(r, 50))
+  assert.deepEqual((await client.listComputers()).map((m) => [m.name, m.online]), [['box', true]])
   const info = await client.describe()
-  assert.deepEqual(info.machines, ['box'])
+  assert.deepEqual(info.computers, ['box'])
   const thread = await client.createThread('svc')
 
-  // A user turn, then an assistant turn with a read-only machine call, a write call, and two block edits.
+  // A user turn, then an assistant turn with a read-only computer call, a write call, and two block edits.
   await client.recordMessage(thread, { role: 'user', content: 'look around', timestamp: Date.now() })
   const xrpcCode = `return await tools.ai_languid_memory_appendBlock({ label: 'notes', text: 'third' })`
   const marker = path.join(dir, 'made-by-shell')
@@ -108,10 +108,10 @@ test('service records turns, compiles context, and runs tools', { skip: !up && '
     ]),
   )
   const byId = Object.fromEntries((rec.calls ?? []).map((c) => [c.callId, c]))
-  assert.equal(byId.c1.machine, 'box')
+  assert.equal(byId.c1.computer, 'box')
   assert.equal(byId.c1.needsApproval, false)
   assert.equal(byId.c2.needsApproval, true)
-  assert.equal(byId.c3.machine, undefined)
+  assert.equal(byId.c3.computer, undefined)
   assert.equal(byId.c5.needsApproval, false)
   // A call without a call_intention comes back blocked, so a client doesn't ask the owner about it.
   assert.match(byId.c6.blocked ?? '', /bash requires call_intention/)
@@ -170,7 +170,7 @@ test('service records turns, compiles context, and runs tools', { skip: !up && '
   const ctx = await client.getContext(thread)
   assert.deepEqual(ctx.map((m) => m.role), ['system', 'user', 'assistant', 'toolResult', 'toolResult', 'toolResult', 'toolResult', 'toolResult', 'toolResult', 'assistant'])
   const system = ctx[0] as any
-  assert.match(String(system.content), /<machines>[\s\S]*box/)
+  assert.match(String(system.content), /<computers>[\s\S]*box/)
   assert.equal(system.toolsAdded.length, 14)
   const toolCallIds = (ctx[2] as AssistantMessage).content.filter((x) => x.type === 'toolCall').map((x: any) => x.id)
   assert.deepEqual(toolCallIds, ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'])
@@ -181,7 +181,7 @@ test('service records turns, compiles context, and runs tools', { skip: !up && '
   const script = results.find((r) => r.value.callId === 'c5')!
   assert.deepEqual(script.value.nestedCalls.map((c: any) => [c.method, c.status]), [['ai.languid.memory.appendBlock', 'ok']])
 
-  // ---- --computer: a session picks the machine its tools run on ----
+  // ---- --computer: a session picks the computer its tools run on ----
   const onBox = await client.getContext(thread, { computer: 'box', cwd: dir })
   assert.match(String((onBox[0] as any).content), new RegExp(`<computer>[\\s\\S]*working on box, in ${dir}`))
   assert.doesNotMatch(String((ctx[0] as any).content), /<computer>/)
@@ -196,7 +196,7 @@ test('service records turns, compiles context, and runs tools', { skip: !up && '
     ]),
     { computer: 'box', cwd: dir },
   )
-  assert.equal(pinned.calls![0].machine, 'box')
+  assert.equal(pinned.calls![0].computer, 'box')
   const [here, one] = await Promise.all([client.executeTool('k1', 'ls', { call_intention: 'Test the tool' }), client.executeTool('k2', 'read', { call_intention: 'Test the tool', path: 'one.txt' })])
   assert.match(here.output, /one\.txt/)
   assert.equal(one.isError, false, one.output)
@@ -338,8 +338,8 @@ test('service records turns, compiles context, and runs tools', { skip: !up && '
   assert.deepEqual(await client.compact(done.thread, { force: false }), { compacted: false, reason: 'below the threshold' })
   await assert.rejects(client.compact('no-such-thread'), /unknown thread/)
 
-  // ---- removing a machine revokes its runner ----
-  assert.deepEqual(await client.removeMachine('box'), { removedFrom: 1, hadRunner: true })
+  // ---- removing a computer revokes its runner ----
+  assert.deepEqual(await client.removeComputer('box'), { removedFrom: 1, hadRunner: true })
   await assert.rejects(runnerDone, /no longer accepts this runner/)
-  assert.deepEqual((await client.describe()).machines, [])
+  assert.deepEqual((await client.describe()).computers, [])
 })

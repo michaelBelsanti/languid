@@ -104,12 +104,12 @@ export class Harness extends AgentStore {
       label: spec.name,
       description: spec.description,
       parameters: spec.parameters as any,
-      // Block edits must not interleave; machine tools and xrpc scripts may run in parallel.
+      // Block edits must not interleave; computer tools and xrpc scripts may run in parallel.
       executionMode: takesLock(spec) ? ('sequential' as const) : ('parallel' as const),
       execute: async (toolCallId: string, params: any, signal?: AbortSignal) => {
         const r = await this.executeTool(spec.name, toolCallId, params, signal)
         const content = r.content?.length ? (r.content as any[]) : [{ type: 'text' as const, text: r.text }]
-        return { content, details: r.details ?? { machine: r.machine }, isError: r.isError }
+        return { content, details: r.details ?? { computer: r.computer }, isError: r.isError }
       },
     }))
   }

@@ -4,8 +4,8 @@
 #           unless LANGUID_URL is https:// (a public address through Fly's proxy): then on every
 #           interface, tailnet included. Without TS_AUTHKEY, on all interfaces (put it behind TLS).
 #           State on a volume.
-#   runner: a machine that runs tools for a service. It only dials out to the service (over the
-#           tailnet, or HTTPS): `languid machine join` once, then `machine run`.
+#   runner: a computer that runs tools for a service. It only dials out to the service (over the
+#           tailnet, or HTTPS): `languid computer join` once, then `computer run`.
 # Secrets (fly secrets set): TS_AUTHKEY; host: LANGUID_PDS_ADMIN_PASSWORD, LANGUID_SERVER_TOKEN, model keys;
 # runner: LANGUID_SERVICE_URL, LANGUID_JOIN_CODE (only needed for the first boot).
 set -eu
@@ -39,12 +39,13 @@ case "${LANGUID_ROLE:-runner}" in
     exec node src/cli.ts serve --host 0.0.0.0 --port "${PORT:-2590}"
     ;;
   runner)
-    if grep -q '"machine"' "$LANGUID_HOME/state.json" 2>/dev/null; then
-      exec node src/cli.ts machine run
+    # Joined already. State files from before the rename say "machine" instead of "computer".
+    if grep -qE '"(computer|machine)"' "$LANGUID_HOME/state.json" 2>/dev/null; then
+      exec node src/cli.ts computer run
     fi
     : "${LANGUID_SERVICE_URL:?set LANGUID_SERVICE_URL}"
-    : "${LANGUID_JOIN_CODE:?set LANGUID_JOIN_CODE (from: languid machine invite)}"
-    exec node src/cli.ts machine join "$LANGUID_SERVICE_URL" "$LANGUID_JOIN_CODE" --name "${LANGUID_MACHINE_NAME:-fly}"
+    : "${LANGUID_JOIN_CODE:?set LANGUID_JOIN_CODE (from: languid computer invite)}"
+    exec node src/cli.ts computer join "$LANGUID_SERVICE_URL" "$LANGUID_JOIN_CODE" --name "${LANGUID_COMPUTER_NAME:-${LANGUID_MACHINE_NAME:-fly}}"
     ;;
   *)
     echo "unknown LANGUID_ROLE: $LANGUID_ROLE" >&2

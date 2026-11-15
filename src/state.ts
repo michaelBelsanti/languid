@@ -40,7 +40,7 @@ export const previousSpacesOf = (e: AgentEntry) => [...(e.previousSpace ? [e.pre
 export interface RunnerEntry {
   /** The computer's name: unique per owner. Its key in state.runners is the same, or has a suffix when another owner took the name first. */
   name: string
-  /** sha256 of the runner's token; the token itself stays on the machine. */
+  /** sha256 of the runner's token; the token itself stays on the computer. */
   tokenHash: string
   registeredAt: string
   /** DID of the owner who registered it. Absent on entries from before sign-in: the installation owner. */
@@ -86,7 +86,7 @@ export interface State {
   authorities?: Record<string, Account>
   agents: Record<string, AgentEntry>
   runners: Record<string, RunnerEntry>
-  /** One-time machine invites (`languid machine invite`), by code. Empty agents = all agents. */
+  /** One-time computer invites (`languid computer invite`), by code. Empty agents = all agents. */
   invites?: Record<string, { expiresAt: string; agents: string[]; owner?: string }>
   /** Sessions from `languid login` and web sign-in on this service, by sha256 of the token. */
   sessions?: Record<string, SessionEntry>
@@ -100,10 +100,10 @@ export interface State {
   preferences?: Record<string, { favoriteModels?: string[] }>
   /** On a client that signed in: who it is signed in as. */
   login?: { did: string; handle: string }
-  /** On a machine that joined a service: this machine's runner config (`languid machine join`). */
-  machine?: { name: string; token: string; serviceUrl: string }
+  /** On a computer that joined a service: this computer's runner config (`languid computer join`). */
+  computer?: { name: string; token: string; serviceUrl: string }
   /**
-   * Old always-allow rules, by agent then machine (see approvals.ts). They're
+   * Old always-allow rules, by agent then computer (see approvals.ts). They're
    * ai.languid.computer.permissions records now; pi and the service move any found here into them.
    */
   approvals?: Record<string, Record<string, string[]>>
@@ -117,7 +117,11 @@ const file = () => path.join(home(), 'state.json')
 
 export function loadState(): State {
   try {
-    return JSON.parse(fs.readFileSync(file(), 'utf8'))
+    const state = JSON.parse(fs.readFileSync(file(), 'utf8'))
+    // `machine` is `computer` in state files from before the rename (Nov 15); the next save renames it.
+    if (state.machine && !state.computer) state.computer = state.machine
+    delete state.machine
+    return state
   } catch (e: any) {
     if (e.code !== 'ENOENT') throw e
     return { pds: process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583', agents: {}, runners: {} }

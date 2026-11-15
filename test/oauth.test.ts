@@ -182,7 +182,7 @@ test('sign-in gives a session scoped to its owner', { skip: !up && 'dev PDS not 
   await assert.rejects(bobClient.describe(), /AgentNotFound/)
   await assert.rejects(bobClient.createThread('x'), /AgentNotFound/)
   await assert.rejects(bobClient.listThreads(), /AgentNotFound/)
-  await assert.rejects(bobClient.inviteMachine([entry.name]), /AgentNotFound/)
+  await assert.rejects(bobClient.inviteComputer([entry.name]), /AgentNotFound/)
   const model = await fetch(`${url}/xrpc/ai.languid.model.stream`, {
     method: 'POST',
     headers: { authorization: `Bearer ${bobToken}`, 'content-type': 'application/json' },
@@ -190,25 +190,25 @@ test('sign-in gives a session scoped to its owner', { skip: !up && 'dev PDS not 
   })
   assert.equal(model.status, 404)
 
-  // Machines belong to whoever invited them.
-  const invite = await aliceClient.inviteMachine([entry.name])
+  // Computers belong to whoever invited them.
+  const invite = await aliceClient.inviteComputer([entry.name])
   await register(url, invite.code, 'box')
-  assert.deepEqual((await aliceClient.listMachines()).map((x) => x.name), ['box'])
-  assert.deepEqual(await bobClient.listMachines(), [])
-  assert.deepEqual(await bobClient.removeMachine('box'), { removedFrom: 0, hadRunner: false })
-  assert.ok(loadState().runners.box, "bob can't remove alice's machine")
+  assert.deepEqual((await aliceClient.listComputers()).map((x) => x.name), ['box'])
+  assert.deepEqual(await bobClient.listComputers(), [])
+  assert.deepEqual(await bobClient.removeComputer('box'), { removedFrom: 0, hadRunner: false })
+  assert.ok(loadState().runners.box, "bob can't remove alice's computer")
   // Names are unique per owner: bob can have a "box" too, under another key, and alice's is untouched.
-  const bobInvite = await bobClient.inviteMachine([])
+  const bobInvite = await bobClient.inviteComputer([])
   const bobBox = await register(url, bobInvite.code, 'box')
   assert.equal(bobBox.name, 'box')
-  assert.deepEqual((await bobClient.listMachines()).map((x) => x.name), ['box'])
-  assert.deepEqual((await aliceClient.listMachines()).map((x) => x.name), ['box'])
+  assert.deepEqual((await bobClient.listComputers()).map((x) => x.name), ['box'])
+  assert.deepEqual((await aliceClient.listComputers()).map((x) => x.name), ['box'])
   const boxes = Object.entries(loadState().runners).filter(([, r]) => r.name === 'box')
   assert.equal(boxes.length, 2)
   assert.equal(loadState().runners.box.owner ?? alice.did, alice.did, "alice's box keeps its key")
-  assert.deepEqual((await bobClient.removeMachine('box')).hadRunner, true)
+  assert.deepEqual((await bobClient.removeComputer('box')).hadRunner, true)
   assert.ok(loadState().runners.box, "removing bob's box leaves alice's")
-  assert.deepEqual((await aliceClient.describe()).machines, ['box'])
+  assert.deepEqual((await aliceClient.describe()).computers, ['box'])
 
   // Bob creates an agent. Its space is his: the service makes it as him, through his sign-in.
   lapsed = true

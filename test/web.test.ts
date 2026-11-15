@@ -298,7 +298,7 @@ test('a public service: www goes to the origin, other names link to it', async (
   assert.match(await body(origin), /action="\/oauth\/web\/start"/)
 
   // Invites carry the service's own address, for the join command.
-  const inv = await fetch(`http://127.0.0.1:${port}/xrpc/ai.languid.machine.invite`, {
+  const inv = await fetch(`http://127.0.0.1:${port}/xrpc/ai.languid.computer.invite`, {
     method: 'POST',
     headers: { authorization: 'Bearer install-token', 'content-type': 'application/json' },
     body: '{}',

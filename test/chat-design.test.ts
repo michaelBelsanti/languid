@@ -4,12 +4,12 @@ import { ago, chatPage, type ChatView } from '../src/web.ts'
 
 const view: ChatView = {
   agent: 'scout', handle: 'scout.test', model: 'test/model', models: [],
-  machines: [], threads: [], items: [], hidden: 0,
+  computers: [], threads: [], items: [], hidden: 0,
 }
 
 test('a new thread opens on one greeting that says who the agent is and what it can reach', () => {
   const html = String(chatPage({
-    ...view, machines: [{ name: 'clipper', online: true }, { name: 'attic', online: false }], budget: { budgetUsd: 5, spentUsd: 1.5 },
+    ...view, computers: [{ name: 'clipper', online: true }, { name: 'attic', online: false }], budget: { budgetUsd: 5, spentUsd: 1.5 },
   }).body)
   assert.match(html, /<section class="empty" aria-label="New thread"><h2>scout<\/h2><p class="handle">@scout\.test<\/p>/)
   assert.match(html, /Its memory carries over from the others/)
@@ -33,7 +33,7 @@ test('with no computer there is nothing to allow: no permissions pill, and no me
 })
 
 test('with a computer, the composer has a permissions pill that starts at Ask first', () => {
-  const html = String(chatPage({ ...view, machines: [{ name: 'box', online: true }] }).body)
+  const html = String(chatPage({ ...view, computers: [{ name: 'box', online: true }] }).body)
   assert.match(html, /<button type="button" class="pill" id="approval" [^>]*data-value="ask"[^>]*>.*?<span>Ask first<\/span><\/button>/)
   assert.match(html, /<div class="menu" id="approval-menu" role="listbox" aria-label="Permissions" hidden>/)
   assert.match(html, /data-value="ask" data-label="Ask first" aria-selected="true"/)
@@ -64,7 +64,7 @@ test('existing threads retain transcript, history links, and approval controls',
   assert.doesNotMatch(html, /class="empty"/)
   assert.match(html, /data-approve="yes">Allow/)
   assert.match(html, /data-approve="no">Deny/)
-  // No machine named, so no rule to save: no "Always allow".
+  // No computer named, so no rule to save: no "Always allow".
   assert.doesNotMatch(html, /data-approve="always"/)
   assert.match(html, /id="status" role="status"/)
   // Each thread in the picker has a rename control, which the page's script wires up.
@@ -116,7 +116,7 @@ test('ago reads like a list, not a clock', () => {
 
 test('calls in a row fold into one line showing the latest; text between them breaks the run', () => {
   const call = (id: string, intention: string, output?: string) =>
-    ({ id, tool: 'grep', arguments: JSON.stringify({ pattern: 'x', call_intention: intention }), machine: 'box', output })
+    ({ id, tool: 'grep', arguments: JSON.stringify({ pattern: 'x', call_intention: intention }), computer: 'box', output })
   const at = '2026-11-14T00:00:00Z'
   const html = String(chatPage({
     ...view, thread: 't',
@@ -137,12 +137,12 @@ test('calls in a row fold into one line showing the latest; text between them br
   assert.equal(html.match(/<details class="calls/g)?.length, 1)
 })
 
-test('a question about a call on a machine offers Always allow, and saved rules are listed under Permissions', () => {
+test('a question about a call on a computer offers Always allow, and saved rules are listed under Permissions', () => {
   const html = String(chatPage({
-    ...view, machines: [{ name: 'box', online: true }], thread: 'thread-1',
+    ...view, computers: [{ name: 'box', online: true }], thread: 'thread-1',
     threads: [{ rkey: 'thread-1', title: 'Hi', name: 'Hi', preview: 'Hi', updatedAt: '2026-11-14T00:00:00Z' }],
     items: [{ role: 'user', text: 'hi', at: '2026-11-14T00:00:00Z' }],
-    run: { id: 'run-1', since: 0, approvals: [{ id: 'call-1', tool: 'bash', arguments: '{"command":"pwd"}', machine: 'box' }] },
+    run: { id: 'run-1', since: 0, approvals: [{ id: 'call-1', tool: 'bash', arguments: '{"command":"pwd"}', computer: 'box' }] },
     alwaysAllowed: [{ computer: 'b<x', tool: 'edit' }],
   }).body)
   assert.match(html, /data-approve="yes">Allow<\/button><button type="button" data-approve="always" title="Allow, and from now on let scout run bash on box without asking">Always allow<\/button><button type="button" data-approve="no">Deny/)

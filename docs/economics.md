@@ -51,7 +51,7 @@ Each primitive is a lexicon plus a default worker. An owner can replace any one 
 | Records | Stores state and pending work | A PDS account and `name.languid.ai` handle | Any PDS with Spaces | Free |
 | Dispatcher | Arbitrates claims, orders work per thread, expires leases | The languid service | Self-hosted service | Flat, small |
 | Inference | Completes model turns | Managed keys, by latency class | Own key, a collective | Tokens plus markup, cheaper in slow classes |
-| Tool execution | Completes tool calls | Hosted runner in a sandbox | Own machine, Modal, Fly | Compute-seconds plus markup |
+| Tool execution | Completes tool calls | Hosted runner in a sandbox | Own computer, Modal, Fly | Compute-seconds plus markup |
 | Clock and triggers | Creates work: cron, webhooks, Bluesky mentions, email per agent | Hosted scheduler and inboxes | Own cron | Bundled, capped by items created |
 | Index | Search over messages and passages | Hosted embeddings and index | Rebuild from records | Bundled, or per GB |
 | Connectors | Tool calls against Google, Slack, GitHub | Languid's verified OAuth apps | Register your own apps | Bundled in the paid tier |
@@ -75,7 +75,7 @@ Where the code differs from the above today:
 
 - **Only the service can see what is pending.** A tool call with no result is pending, and that is in the records, but the job queue and in-flight set are in-memory maps in `src/hub.ts`, lost on restart.
 - **A model turn is not a work item.** Turns run inside the service or the client. Nothing can claim one.
-- **Outside workers have no entry point.** The service is the only reader and writer of agent records, and locking belongs in its XRPC methods (docs/decisions.md, 2026-11-12). A third-party worker therefore needs claim and complete methods on the service. `ai.languid.runner.poll` and `.result` are that for tool calls on registered machines only.
+- **Outside workers have no entry point.** The service is the only reader and writer of agent records, and locking belongs in its XRPC methods (docs/decisions.md, 2026-11-12). A third-party worker therefore needs claim and complete methods on the service. `ai.languid.runner.poll` and `.result` are that for tool calls on registered computers only.
 - **Metering covers model spend only.** Owners can have a budget in US dollars, checked on every model call (README, "Budgets"), but nothing counts work items or runner-seconds.
 - **No per-owner model keys.** Model calls use the service's own credentials for every owner, within their budgets.
 
@@ -83,7 +83,7 @@ The first step is one change: claim and complete methods that generalize runner 
 
 ## A plausible shape
 
-- **Free:** a PDS account, the dispatcher, your own key, your own machines. Any latency class, since you supply the compute.
+- **Free:** a PDS account, the dispatcher, your own key, your own computers. Any latency class, since you supply the compute.
 - **Paid, flat monthly:** triggers, search, connectors and a quota of work items.
 - **Metered on top:** managed inference by latency class, and sandbox time.
 - **Later:** per-seat team plans.

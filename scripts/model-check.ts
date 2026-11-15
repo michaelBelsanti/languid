@@ -62,9 +62,9 @@ async function check(spec: string) {
   state.server = { url: `http://127.0.0.1:${((await svc.listen()).address() as any).port}`, token: svcToken }
   saveState(state)
   const session = await agentSession(state, entry)
-  // A machine "box" (this one) joined to the service, its runner polling in this process.
+  // A computer "box" (this one) joined to the service, its runner polling in this process.
   const stopRunner = new AbortController()
-  const { code } = await LanguidClient.fromState(state, name).inviteMachine([name], 5)
+  const { code } = await LanguidClient.fromState(state, name).inviteComputer([name], 5)
   const joined = await register(state.server.url, code, 'box')
   void connect({ serviceUrl: state.server.url, token: joined.token, signal: stopRunner.signal, log: () => {} })
   const dir = path.join(tmp, 'listme')
@@ -137,7 +137,7 @@ async function check(spec: string) {
     const answeredBy = [...new Set(s.messages.filter((m) => m.value.role === 'assistant').map((m) => `${m.value.provider}/${m.value.model}`))]
     const ok =
       (!local || (answeredBy.length === 1 && answeredBy[0] === spec)) &&
-      s.calls.some((c) => c.value.tool === 'ls' && c.value.assignedMachine === 'box') &&
+      s.calls.some((c) => c.value.tool === 'ls' && c.value.assignedComputer === 'box') &&
       /alpha/.test(notes) && /beta/.test(notes) && /alpha/.test(second) && /beta/.test(second)
     return { model: spec, mode, ok, secs: Math.round((Date.now() - t0) / 1000), answeredBy, tools: s.calls.map((c) => c.value.tool), tokens, first, second }
   } catch (e: any) {

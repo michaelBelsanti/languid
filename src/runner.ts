@@ -1,5 +1,5 @@
-// Runner: a small daemon on one of the owner's machines that executes the
-// machine tool calls the service assigns to it.
+// Runner: a small daemon on one of the owner's computers that executes the
+// computer tool calls the service assigns to it.
 //
 // Outbound only: the runner long-polls the service over HTTPS for jobs
 // (ai.languid.runner.poll) and posts each result back (ai.languid.runner.result),
@@ -29,7 +29,7 @@ export interface RunResponse {
   details?: unknown
 }
 
-/** A machine tool's output: text for records, plus pi's content and details for pi's renderers. */
+/** A computer tool's output: text for records, plus pi's content and details for pi's renderers. */
 export interface ToolContent {
   type: 'text' | 'image'
   text?: string
@@ -47,7 +47,7 @@ let defaultJobs: JobManager | undefined
 const jobManager = () => (defaultJobs ??= new JobManager())
 
 /**
- * Run one of pi's built-in tools on this machine, with pi's own implementation. bash runs its
+ * Run one of pi's built-in tools on this computer, with pi's own implementation. bash runs its
  * command as a job (see jobs.ts): a command still running after a few seconds keeps running in
  * the background, and the call returns its job id.
  */
@@ -60,7 +60,7 @@ export async function execute(
   const t = PI_TOOLS[tool as PiToolName]
   if (!t) return { output: `runner does not implement tool "${tool}"`, isError: true }
   try {
-    const { machine: _m, ...params } = args ?? {}
+    const { computer: _c, machine: _m, ...params } = args ?? {}
     const dir = await workingDir(cwd)
     const def =
       tool === 'bash'
@@ -135,9 +135,9 @@ export interface ConnectOptions {
   jobCheckMs?: number
 }
 
-/** Join a service with a one-time invite code (`languid machine invite`). Returns this machine's runner token. */
+/** Join a service with a one-time invite code (`languid computer invite`). Returns this computer's runner token. */
 export function register(serviceUrl: string, code: string, name?: string) {
-  return xrpc<{ name: string; token: string; agents: string[] }>(serviceUrl, 'ai.languid.machine.register', {
+  return xrpc<{ name: string; token: string; agents: string[] }>(serviceUrl, 'ai.languid.computer.register', {
     body: {
       code,
       name,
@@ -150,7 +150,7 @@ export function register(serviceUrl: string, code: string, name?: string) {
 
 /**
  * Serve jobs from the service until stopped. Network failures are retried with backoff; a rejected
- * token (the machine was removed) ends the loop with RunnerRevoked.
+ * token (the computer was removed) ends the loop with RunnerRevoked.
  */
 export async function connect(opts: ConnectOptions): Promise<void> {
   const log = opts.log ?? console.log

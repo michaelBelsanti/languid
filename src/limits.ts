@@ -20,7 +20,7 @@ export const DEFAULT_LIMITS = {
   signIn: { burst: 10, perMinute: 2 },
   /** Per client address: the other sign-in steps (the CLI's poll, the browser's redirects and approval). */
   oauth: { burst: 60, perMinute: 60 },
-  /** Per client address: machine registration with an invite code. */
+  /** Per client address: computer registration with an invite code. */
   register: { burst: 10, perMinute: 2 },
   /** Per client address: the landing page. */
   pages: { burst: 60, perMinute: 120 },

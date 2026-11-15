@@ -90,7 +90,7 @@ test('wakeup XRPC scoping, bounded execution, job opt-in and restart recovery', 
   assert.equal((await repo.list<any>(NSID.message)).filter((m) => m.value.wakeup).length, 2)
 
   // Background job reports become events only after explicit opt-in.
-  await repo.create(NSID.toolJob, { thread: interactive, call: 'call', callId: 'tc', machine: 'clipper', command: 'echo ok', logPath: '/tmp/log', status: 'exited', exitCode: 0, startedAt: '2026-01-03T09:00:00Z', finishedAt: '2026-01-03T09:01:00Z', tail: 'ok' }, 'job_aabb')
+  await repo.create(NSID.toolJob, { thread: interactive, call: 'call', callId: 'tc', computer: 'clipper', command: 'echo ok', logPath: '/tmp/log', status: 'exited', exitCode: 0, startedAt: '2026-01-03T09:00:00Z', finishedAt: '2026-01-03T09:01:00Z', tail: 'ok' }, 'job_aabb')
   await svc.tickWakeups()
   assert.equal((await client.listWakeups()).wakeups.length, 2)
   await client.setJobWakeups(true)

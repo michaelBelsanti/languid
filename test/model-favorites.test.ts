@@ -14,7 +14,7 @@ import { loadState, saveState, type State } from '../src/state.ts'
 const view: ChatView = {
   agent: 'test', handle: 'test.example', model: 'faux/one',
   models: [{ provider: 'faux', id: 'one', name: 'One' }, { provider: 'faux', id: 'two', name: '<Two>' }],
-  favoriteModels: ['faux/two'], machines: [], threads: [], items: [], hidden: 0,
+  favoriteModels: ['faux/two'], computers: [], threads: [], items: [], hidden: 0,
 }
 
 test('favorite models render first, once, and retain the current model selection', () => {

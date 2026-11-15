@@ -246,11 +246,11 @@ async function chatCommand(args: string[]) {
     current.defaultAgent = agent
     saveState(current)
   }
-  // Work on this machine unless told otherwise.
+  // Work on this computer unless told otherwise.
   const piArgs = [...rest]
   if (!rest.some((a) => a === '--computer' || a.startsWith('--computer='))) {
-    const here = state.machine?.name
-    if (here && (info.machines.includes(here) || (await offerAttach(state, agent, here)))) piArgs.unshift('--computer', here)
+    const here = state.computer?.name
+    if (here && (info.computers.includes(here) || (await offerAttach(state, agent, here)))) piArgs.unshift('--computer', here)
     else if (!here) console.error(c.yellow(`this computer does not run tools for ${agent} yet; set it up with: languid computer setup`))
   }
   const pkg = path.join(ROOT, 'packages/pi-languid')
@@ -356,10 +356,10 @@ async function loginCommand(state: ReturnType<typeof loadState>, handleArg: stri
 async function offerComputerSetup() {
   const state = loadState()
   const client = LanguidClient.fromState(state, '')
-  const here = state.machine?.serviceUrl === client.url ? state.machine.name : undefined
+  const here = state.computer?.serviceUrl === client.url ? state.computer.name : undefined
   if (here) {
     // Set up for this service, but maybe by another account: the service lists only the signed-in owner's computers.
-    const mine = await client.listMachines().then((ms) => ms.some((m) => m.name === here && !m.legacy), () => true)
+    const mine = await client.listComputers().then((ms) => ms.some((m) => m.name === here && !m.legacy), () => true)
     if (mine) return
     // This home's runner is the other account's; setting it up here would take it over. Another home gets its own.
     console.log(c.dim(`this computer already runs tools for another account on ${client.url} (as "${here}") from ${home()}.`))
@@ -375,7 +375,7 @@ async function offerComputerSetup() {
   rl.close()
   if (ans && ans !== 'y' && ans !== 'yes') return console.log(c.dim(`skipped; ${hint}`))
   try {
-    await setupMachine(state, {})
+    await setupComputer(state, {})
   } catch (e: any) {
     console.error(c.yellow(`could not set up this computer: ${e.message}`))
     console.error(c.dim('try again with: languid computer setup'))
@@ -531,7 +531,7 @@ async function main() {
         return
       }
       if (rest[0] === 'list') {
-        // A signed-in machine keeps no agents of its own: ask the service for the owner's.
+        // A signed-in computer keeps no agents of its own: ask the service for the owner's.
         if (!state.owner && (await serviceUp(state))) {
           const names = await ownerAgents(state)
           if (!names.length) return console.log(c.dim('no agents yet; create one with: languid agent create <name>'))
@@ -562,8 +562,8 @@ async function main() {
       }
       if (!prompt) throw new UsageError('missing <prompt> (pass it as arguments or on stdin)', 'run')
       if (values.continue && values.thread) throw new UsageError('use --continue or --thread, not both', 'run')
-      // Relative paths resolve in this directory when the run's computer is this machine.
-      const cwd = values.computer && values.computer === state.machine?.name ? process.cwd() : undefined
+      // Relative paths resolve in this directory when the run's computer is the one this CLI runs on.
+      const cwd = values.computer && values.computer === state.computer?.name ? process.cwd() : undefined
       // A running service owns the agent's records: run there (ai.languid.agent.run) instead of here.
       if (remote) {
         const client = LanguidClient.fromState(state, name)
@@ -579,7 +579,7 @@ async function main() {
             else if (e.type === 'tool_call') {
               const label = callIntention(e.arguments)
               const what = label ? `${label} (${e.tool})` : `${e.tool} ${callSummary(e.tool, e.arguments)}`
-              console.error(c.dim(`  ⚙ ${what}${e.machine ? ` @${e.machine}` : ''}`))
+              console.error(c.dim(`  ⚙ ${what}${e.computer ? ` @${e.computer}` : ''}`))
             }
             else if (e.type === 'tool_result') console.error(e.isError ? c.red(`    ✗ ${oneLine(e.output, 120)}`) : c.dim(`    ✓ ${oneLine(e.output, 120)}`))
           },
@@ -599,9 +599,9 @@ async function main() {
           if (inText) process.stdout.write('\n')
           inText = false
         },
-        onToolCall: (call) => console.error(c.dim(`  ⚙ ${call.tool} ${oneLine(call.argumentsJson, 120)}${call.assignedMachine ? ` @${call.assignedMachine}` : ''}`)),
+        onToolCall: (call) => console.error(c.dim(`  ⚙ ${call.tool} ${oneLine(call.argumentsJson, 120)}${call.assignedComputer ? ` @${call.assignedComputer}` : ''}`)),
         onToolResult: (r) => console.error(r.isError ? c.red(`    ✗ ${oneLine(r.output, 120)}`) : c.dim(`    ✓ ${oneLine(r.output, 120)}`)),
-        // Nobody is there to ask: without --yes, machine tools that change things are denied.
+        // Nobody is there to ask: without --yes, computer tools that change things are denied.
         approve: values.yes ? undefined : async () => false,
       })
       await harness.load()
@@ -618,18 +618,18 @@ async function main() {
 
     case 'serve': {
       const port = Number(values.port ?? 2590)
-      // --tailnet: listen on this node's tailnet address, so runners on other machines can register.
+      // --tailnet: listen on this node's tailnet address, so runners on other computers can register.
       const ts = values.tailnet ? await tailnetSelf() : undefined
       // --host overrides the address to listen on (--tailnet --host 0.0.0.0: everywhere, with the tailnet name).
       const host = values.host ?? (ts ? ts.ipv4 : '127.0.0.1')
       const url = values.url ?? process.env.LANGUID_URL ?? (ts ? `http://${ts.dnsName}:${port}` : `http://${host}:${port}`)
-      // What clients on this machine use: not a public URL, whose proxy refuses the installation token.
+      // What clients on this computer use: not a public URL, whose proxy refuses the installation token.
       const clientUrl = localClientUrl(url, host, port, ts?.dnsName)
       // The installation's own token. A login session's token (lgs_…) in state.server is a client's, not this.
       const prior = state.server?.token.startsWith('lgs_') ? undefined : state.server?.token
       const token = process.env.LANGUID_SERVER_TOKEN || state.serviceToken || prior || crypto.randomBytes(32).toString('base64url')
       state.serviceToken = token
-      // Clients on this machine use the installation token unless they signed in to this same service.
+      // Clients on this computer use the installation token unless they signed in to this same service.
       if (!(state.login && state.server?.url === clientUrl)) {
         state.server = { url: clientUrl, token }
         delete state.login
@@ -672,7 +672,7 @@ async function main() {
     }
 
     case 'computer':
-      return machineCommand(state, rest, values)
+      return computerCommand(state, rest, values)
 
     case 'wakeups': {
       const [action, name, ...args] = rest
@@ -821,7 +821,7 @@ async function main() {
   }
 }
 
-async function machineCommand(state: ReturnType<typeof loadState>, rest: string[], values: any) {
+async function computerCommand(state: ReturnType<typeof loadState>, rest: string[], values: any) {
   const sub = rest[0]
   if (sub === 'join') {
     const [serviceUrl, code] = rest.slice(1)
@@ -830,13 +830,13 @@ async function machineCommand(state: ReturnType<typeof loadState>, rest: string[
     // Re-read: register just wrote the runner token to this same file. Saving the
     // copy loaded at startup would put the invite back and delete that token.
     const current = loadState()
-    current.machine = { name: res.name, token: res.token, serviceUrl }
+    current.computer = { name: res.name, token: res.token, serviceUrl }
     saveState(current)
     console.log(`registered "${res.name}" for ${res.agents.join(', ') || 'no agents'}`)
-    return runMachine(current)
+    return runComputer(current)
   }
-  if (sub === 'run') return runMachine(state)
-  if (sub === 'setup') return setupMachine(state, values)
+  if (sub === 'run') return runComputer(state)
+  if (sub === 'setup') return setupComputer(state, values)
 
   if (sub === 'attach' && (!rest[1] || !values.agent || !String(values.agent).split(',').some((a) => a.trim()))) {
     throw new UsageError('usage: computer attach <name> --agent <agent[,agent…]>', 'computer')
@@ -849,7 +849,7 @@ async function machineCommand(state: ReturnType<typeof loadState>, rest: string[
     const agents = values.agent ? String(values.agent).split(',').map((a: string) => a.trim()).filter(Boolean) : undefined
     const minutes = Number(values.ttl)
     if (!(minutes > 0 && minutes <= 24 * 60)) throw new UsageError('--ttl is minutes, 1-1440', 'computer')
-    const inv = await client.inviteMachine(agents, minutes)
+    const inv = await client.inviteComputer(agents, minutes)
     const joinUrl = inv.url ?? client.url
     const host = new URL(joinUrl).hostname
     console.log(`On the new computer (with languid checked out), run within ${minutes} minutes:\n`)
@@ -859,9 +859,9 @@ async function machineCommand(state: ReturnType<typeof loadState>, rest: string[
     return
   }
   if (sub === 'list') {
-    const machines = await client.listMachines()
-    if (!machines.length) return console.log(c.dim('no computers; add one with: languid computer invite'))
-    for (const m of machines) {
+    const computers = await client.listComputers()
+    if (!computers.length) return console.log(c.dim('no computers; add one with: languid computer invite'))
+    for (const m of computers) {
       const status = m.legacy ? c.red('old ') : m.online ? c.cyan('up  ') : c.red('down')
       const note = m.legacy ? 'registered over the tailnet; remove it and join again' : m.lastSeenAt ? `last seen ${m.lastSeenAt}` : 'not connected since the service started'
       console.log(`${m.name.padEnd(16)} ${status} ${c.dim(note)}`)
@@ -877,7 +877,7 @@ async function machineCommand(state: ReturnType<typeof loadState>, rest: string[
   if (sub === 'remove') {
     const name = rest[1]
     if (!name) throw new UsageError('missing <name>', 'computer')
-    const r = await client.removeMachine(name)
+    const r = await client.removeComputer(name)
     if (!r.removedFrom && !r.hadRunner) return console.log(c.dim(`no computer named "${name}"`))
     console.log(`removed "${name}" from ${r.removedFrom} agent(s)${r.hadRunner ? ' and revoked its runner token' : ''}`)
     return
@@ -886,23 +886,23 @@ async function machineCommand(state: ReturnType<typeof loadState>, rest: string[
 }
 
 /**
- * Make this machine run tools for the owner's agents, in one step: register it with the service
+ * Make this computer run tools for the owner's agents, in one step: register it with the service
  * (the owner token mints the invite) and start its runner now and at every login.
  */
-async function setupMachine(state: ReturnType<typeof loadState>, values: any) {
+async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
   if (!(await serviceUp(state))) throw new Error('no languid service answering; this computer needs the service URL and owner token in its state.json first')
   const client = LanguidClient.fromState(state, '')
-  let machine = state.machine
-  const registered = machine && machine.serviceUrl === client.url && (await client.listMachines()).some((m) => m.name === machine!.name && !m.legacy)
+  let computer = state.computer
+  const registered = computer && computer.serviceUrl === client.url && (await client.listComputers()).some((m) => m.name === computer!.name && !m.legacy)
   if (registered && !values.name && !values.agent) {
-    console.log(`"${machine!.name}" is already registered with ${client.url}`)
+    console.log(`"${computer!.name}" is already registered with ${client.url}`)
   } else {
     const agents = values.agent ? String(values.agent).split(',').map((a: string) => a.trim()).filter(Boolean) : undefined
-    const inv = await client.inviteMachine(agents, 5)
-    const res = await register(client.url, inv.code, values.name ?? machine?.name)
-    // Re-read: when the service runs on this machine, registering just changed this same file.
+    const inv = await client.inviteComputer(agents, 5)
+    const res = await register(client.url, inv.code, values.name ?? computer?.name)
+    // Re-read: when the service runs on this computer, registering just changed this same file.
     const current = loadState()
-    machine = current.machine = { name: res.name, token: res.token, serviceUrl: client.url }
+    computer = current.computer = { name: res.name, token: res.token, serviceUrl: client.url }
     saveState(current)
     console.log(`registered "${res.name}" for ${res.agents.join(', ') || 'no agents'}`)
   }
@@ -931,8 +931,8 @@ async function setupMachine(state: ReturnType<typeof loadState>, values: any) {
     if (spawnSync('launchctl', ['print', service], { stdio: 'ignore' }).status === 0) launchctl('bootout', service)
     launchctl('enable', service)
     launchctl('bootstrap', domain, plist)
-    const online = await waitForRunner(client, machine!.name)
-    console.log(online ? `runner "${machine!.name}" is connected; it starts at login (${names.label})` : c.yellow(`runner started but not connected yet; check: ${log}`))
+    const online = await waitForRunner(client, computer!.name)
+    console.log(online ? `runner "${computer!.name}" is connected; it starts at login (${names.label})` : c.yellow(`runner started but not connected yet; check: ${log}`))
     console.log(c.dim(`logs: tail -f ${JSON.stringify(log)}    stop: launchctl bootout ${service}`))
     return
   }
@@ -942,7 +942,7 @@ async function setupMachine(state: ReturnType<typeof loadState>, values: any) {
   }
   const dir = path.join(os.homedir(), '.config/systemd/user')
   const unit = `[Unit]
-Description=languid runner "${machine!.name}" (runs agent tools for ${client.url}, from ${home()})
+Description=languid runner "${computer!.name}" (runs agent tools for ${client.url}, from ${home()})
 
 [Service]
 ExecStart=${process.execPath} ${path.join(ROOT, 'src/cli.ts')} computer run
@@ -965,21 +965,21 @@ WantedBy=default.target
   systemctl('enable', RUNNER_UNIT)
   systemctl('restart', RUNNER_UNIT)
   // The unit is up once the service sees the runner's first poll.
-  const online = await waitForRunner(client, machine!.name)
-  console.log(online ? `runner "${machine!.name}" is connected; it starts at login (${RUNNER_UNIT})` : c.yellow(`runner started but not connected yet; check: journalctl --user -u ${RUNNER_UNIT}`))
+  const online = await waitForRunner(client, computer!.name)
+  console.log(online ? `runner "${computer!.name}" is connected; it starts at login (${RUNNER_UNIT})` : c.yellow(`runner started but not connected yet; check: journalctl --user -u ${RUNNER_UNIT}`))
   console.log(c.dim(`logs: journalctl --user -u ${RUNNER_UNIT} -f    stop: systemctl --user disable --now ${RUNNER_UNIT}`))
 }
 
 async function waitForRunner(client: LanguidClient, name: string) {
   for (let i = 0; i < 20; i++) {
     await new Promise((r) => setTimeout(r, 500))
-    if ((await client.listMachines()).some((m) => m.name === name && m.online)) return true
+    if ((await client.listComputers()).some((m) => m.name === name && m.online)) return true
   }
   return false
 }
 
-async function runMachine(state: ReturnType<typeof loadState>) {
-  const m = state.machine
+async function runComputer(state: ReturnType<typeof loadState>) {
+  const m = state.computer
   if (!m) throw new Error('this computer has not joined a service; run: languid computer join <service-url> <code>')
   const log = (s: string) => console.log(c.dim(new Date().toISOString().slice(11, 19)), s)
   log(`runner "${m.name}" polling ${m.serviceUrl} for tool calls`)
@@ -1006,14 +1006,15 @@ function summarize(collection: string, v: any): string {
       return `${c.yellow(v.role)} ${oneLine(text) || c.dim('(no text)')}${v.stopReason ? c.dim(` [${v.stopReason}]`) : ''}`
     }
     case NSID.toolCall:
-      return `${c.yellow(v.tool)} ${oneLine(v.argumentsJson, 80)}${v.assignedMachine ? c.dim(` @${v.assignedMachine}`) : ''}`
+      return `${c.yellow(v.tool)} ${oneLine(v.argumentsJson, 80)}${(v.assignedComputer ?? v.assignedMachine) ? c.dim(` @${v.assignedComputer ?? v.assignedMachine}`) : ''}`
     case NSID.toolResult:
       return `${v.isError ? c.red('error') : 'ok'} ${c.dim(v.tool)} ${oneLine(v.output, 80)}`
     case NSID.block:
       return `${c.dim(v.pinned ? '[pin]' : '[   ]')} ${oneLine(v.value, 80) || c.dim('(empty)')}`
     case NSID.thread:
       return v.title
-    case NSID.machine:
+    case NSID.computer:
+    case NSID.legacyMachine:
       return `${v.hostname} ${c.dim(v.os)}`
     case NSID.agentConfig:
       return `${v.provider}/${v.model}`

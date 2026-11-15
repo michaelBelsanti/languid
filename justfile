@@ -19,7 +19,7 @@ check:
 dev-up:
     ./dev/stack up
 
-# Ship languid code everywhere: check, then the service, the Fly runner and this machine's runner
+# Ship languid code everywhere: check, then the service, the Fly runner and this computer's runner
 deploy: _clean check deploy-host deploy-runner restart-local-runner
     @echo "deployed $(git rev-parse --short HEAD)"
 
@@ -27,7 +27,7 @@ deploy: _clean check deploy-host deploy-runner restart-local-runner
 deploy-host: _clean
     fly deploy . -a {{host_app}} --config deploy/fly/host.toml --image-label {{label}}
 
-# Deploy a Fly runner (default: the "fly" machine)
+# Deploy a Fly runner (default: the "fly" computer)
 deploy-runner app=runner_app: _clean
     fly deploy . -a {{app}} --config deploy/fly/runner.toml --image-label {{label}}
 
@@ -35,17 +35,17 @@ deploy-runner app=runner_app: _clean
 deploy-pds: _clean
     fly deploy . -a {{pds_app}} --config deploy/fly/pds.toml --image-label {{label}} --ha=false
 
-# Restart this machine's runner (systemd user unit) so it runs the checked-out code
+# Restart this computer's runner (systemd user unit) so it runs the checked-out code
 restart-local-runner:
     systemctl --user restart languid-runner
     @sleep 2 && systemctl --user is-active languid-runner
 
-# The service, runners and machines at a glance
+# The service, runners and computers at a glance
 status:
     fly status -a {{host_app}}
     fly status -a {{runner_app}}
     systemctl --user is-active languid-runner
-    node src/cli.ts machine list
+    node src/cli.ts computer list
 
 # Follow logs: host, runner, pds or local
 logs which="host":

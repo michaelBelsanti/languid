@@ -61,7 +61,7 @@ test('languid chat without an agent lists yours or says how to make one', { skip
   const two = await run(clientHome, ['chat'])
   assert.notEqual(two.code, 0)
   assert.match(two.out, new RegExp(`which agent\\? yours: pka${sfx}, pkb${sfx}; open one with: languid chat <agent>`))
-  // agent list on the signed-in machine shows the owner's agents from the service, with handle and model.
+  // agent list on the signed-in computer shows the owner's agents from the service, with handle and model.
   const list = await run(clientHome, ['agent', 'list'])
   assert.equal(list.code, 0, list.out)
   for (const n of ['a', 'b']) assert.match(list.out, new RegExp(`^pk${n}${sfx}\\tpk${n}${sfx}\\.\\S+\\t\\S+/\\S+\\tdid:plc:`, 'm'))
@@ -72,7 +72,7 @@ test('languid chat without an agent lists yours or says how to make one', { skip
   withBox.runners = { ...withBox.runners, box: { name: 'box', owner: withBox.owner!.did, tokenHash: hashToken('box-token'), registeredAt: new Date().toISOString() } }
   saveState(withBox)
   const client = JSON.parse(fs.readFileSync(path.join(clientHome, 'state.json'), 'utf8'))
-  fs.writeFileSync(path.join(clientHome, 'state.json'), JSON.stringify({ ...client, machine: { name: 'box', token: 'box-token', serviceUrl: url } }))
+  fs.writeFileSync(path.join(clientHome, 'state.json'), JSON.stringify({ ...client, computer: { name: 'box', token: 'box-token', serviceUrl: url } }))
   // Without a terminal it says how, then goes on to pi, which isn't needed here.
   const child = spawn(process.execPath, [path.join(root, 'src/cli.ts'), 'chat', `pka${sfx}`], { env: { ...process.env, LANGUID_HOME: clientHome }, stdio: ['ignore', 'pipe', 'pipe'] })
   let out = ''

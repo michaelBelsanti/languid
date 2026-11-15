@@ -19,7 +19,7 @@ import { home } from './state.ts'
 
 /** How long a bash call waits before leaving its command running as a background job. */
 export const YIELD_MS = 10_000
-/** Most jobs that may run at once on one machine. */
+/** Most jobs that may run at once on one computer. */
 export const MAX_RUNNING = 32
 /** How long a finished job's directory (and log) is kept. */
 export const KEEP_MS = 7 * 86_400_000
@@ -142,7 +142,7 @@ export class JobManager {
   start(command: string, cwd: string, opts: { env?: NodeJS.ProcessEnv; timeoutS?: number; origin?: Record<string, string> } = {}): JobMeta {
     this.refresh()
     if (this.running().length >= MAX_RUNNING) {
-      throw new Error(`too many jobs running on this machine (${MAX_RUNNING}); wait for some to finish or stop them with job_stop`)
+      throw new Error(`too many jobs running on this computer (${MAX_RUNNING}); wait for some to finish or stop them with job_stop`)
     }
     const id = `job_${crypto.randomBytes(5).toString('hex')}`
     fs.mkdirSync(path.join(this.dir, id), { mode: 0o700 })

@@ -106,7 +106,7 @@ const STYLE = [
   '.center{text-align:center}',
   'footer{margin-top:3rem;font-size:.85rem;color:var(--muted);text-align:center}',
   // Chat is correspondence, not a dashboard: quiet surfaces, generous rhythm, and green
-  // reserved for actions and actual activity. Machine and model details stay close to the composer.
+  // reserved for actions and actual activity. Computer and model details stay close to the composer.
   // The chat fills the window and ends at the composer: the log takes the spare height, so the composer
   // sits at the bottom whether the thread is short or long, and nothing follows it.
   'body.wide{max-width:46rem;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding:1.75rem 1.5rem 0}',
@@ -165,7 +165,7 @@ const STYLE = [
     '.thread-panel .agent-card{display:flex;flex-direction:column;padding:0 .65rem;margin:0 0 1.5rem}' +
     '.thread-panel .agent-card b{font-size:.95rem;font-weight:550;color:var(--fg);letter-spacing:-.01em}' +
     '.thread-panel .agent-card .handle{font-size:.76rem;color:var(--faint)}' +
-    '.thread-panel .agent-card .machines{display:flex;flex-wrap:wrap;gap:.2rem .9rem;margin-top:.5rem;font-size:.76rem;color:var(--muted)}' +
+    '.thread-panel .agent-card .computers{display:flex;flex-wrap:wrap;gap:.2rem .9rem;margin-top:.5rem;font-size:.76rem;color:var(--muted)}' +
     '.thread-panel .agent-card .dot{display:inline-block;width:6px;height:6px;margin-right:.4rem;border-radius:50%;vertical-align:.1em;background:var(--faint)}' +
     '.thread-panel .agent-card .on .dot{background:var(--green)}' +
     '.thread-panel .threads li.group{padding:1rem .65rem .3rem;font-size:.72rem;font-weight:500;color:var(--faint)}' +
@@ -310,7 +310,7 @@ const STYLE = [
   'form.composer .pill{display:inline-flex;align-items:center;gap:.45rem;height:2rem;flex:0 1 auto;min-width:0;margin:0;padding:0 .8rem;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font:inherit;font-size:.78rem;cursor:pointer;transition:background .2s ease,opacity .2s ease}',
   'form.composer .pill:hover,form.composer .pill[aria-expanded=true]{background:var(--hair);color:var(--fg);border-color:var(--hair)}',
   'form.composer .pill:disabled{opacity:.5;cursor:default}',
-  // Machine names are short; when space runs out, the model's name gives way first.
+  // Computer names are short; when space runs out, the model's name gives way first.
   'form.composer #model{min-width:6.5rem}form.composer #computer{flex-shrink:1;max-width:45%}',
   '@media(max-width:540px){form.composer .pill{padding:0 .55rem;gap:.35rem}form.composer #model{flex:1 1 auto}form.composer #computer{min-width:5.5rem}form.composer #approval span{display:none}}',
   // Allow all stays in sight: the pill and its icon turn amber, like a run waiting on you.
@@ -619,14 +619,14 @@ export function docsPage(origin: string): Page {
       `<h2>2. Sign in</h2>` +
       pre(loginCommand(origin)) +
       `<p class="muted">Opens your browser, where you sign in (or already are). Approve only if the code there matches the one in your terminal. ` +
-      `Then it asks whether your agents can use this computer (<a href="#machines">below</a>).</p>` +
+      `Then it asks whether your agents can use this computer (<a href="#computers">below</a>).</p>` +
       `<h2>3. Make an agent</h2>` +
       pre('languid agent create scout') +
       `<p class="muted">Any name. It gets its own account (scout.languid.ai), and its memory lives in a space on yours.</p>` +
       `<h2>4. Talk to it</h2>` +
       pre('languid chat scout') +
       `<p class="muted">Works in the directory you run it from. After the first time, plain <code>languid</code> opens the last agent.</p>` +
-      `<h2 id="machines">Let it use this computer</h2>` +
+      `<h2 id="computers">Let it use this computer</h2>` +
       pre('languid computer setup') +
       `<p>Lets your agents read files and run commands here. It asks before every <code>bash</code>, <code>edit</code> and <code>write</code>. ` +
       `On macOS (LaunchAgent) and Linux (systemd) it keeps running in the background and starts at login; elsewhere, leave <code>languid computer run</code> going.</p>` +
@@ -672,7 +672,7 @@ export interface ChatCall {
   id: string
   tool: string
   arguments: string
-  machine?: string
+  computer?: string
   output?: string
   isError?: boolean
 }
@@ -692,7 +692,7 @@ export interface ChatView {
   favoriteModels?: string[]
   /** Tools that run on a computer without asking: its ai.languid.computer.permissions records. */
   alwaysAllowed?: { computer: string; tool: string }[]
-  machines: { name: string; online: boolean }[]
+  computers: { name: string; online: boolean }[]
   threads: { rkey: string; title: string; name: string; preview: string; updatedAt: string }[]
   /** The thread shown, or undefined for a new one. */
   thread?: string
@@ -700,7 +700,7 @@ export interface ChatView {
   /** Items left out from the start of a long thread. */
   hidden: number
   /** A run on this thread that is still going: the page picks it up from event `since`. */
-  run?: { id: string; since: number; approvals: { id: string; tool: string; arguments: string; machine?: string }[] }
+  run?: { id: string; since: number; approvals: { id: string; tool: string; arguments: string; computer?: string }[] }
   /** Another run of this agent's, on another thread. */
   budget?: { budgetUsd: number; spentUsd: number }
 }
@@ -902,19 +902,19 @@ export function changeHtml(c: FileChange): string {
 }
 
 /**
- * A call's one-line label: its intention, then the tool and machine; a call without an intention
+ * A call's one-line label: its intention, then the tool and computer; a call without an intention
  * shows the tool and its arguments instead. chat.js builds the same markup.
  */
 /** "List the files" as it reads after "scout would like to": a leading capital lowered, unless it starts an acronym. */
 export const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s)
 
 /**
- * A call's one-line label: its intention, then the tool and machine; a call without an intention
+ * A call's one-line label: its intention, then the tool and computer; a call without an intention
  * shows its arguments instead. A dot before it shows its state. chat.js builds the same markup.
  */
-function callLabel(tool: string, args: string, machine?: string, state = 'running'): string {
+function callLabel(tool: string, args: string, computer?: string, state = 'running'): string {
   const intention = callIntention(args)
-  const where = machine ? ` · ${esc(machine)}` : ''
+  const where = computer ? ` · ${esc(computer)}` : ''
   return (
     `<span class="dot" role="img" aria-label="${state}"></span>` +
     (intention ? `<span class="what">${esc(intention)}</span>` : `<span class="what"><code>${esc(callSummary(tool, args))}</code></span>`) +
@@ -933,7 +933,7 @@ const callStateLabel = (c: ChatCall) => (c.output === undefined ? 'no result' : 
 
 function callHtml(c: ChatCall): string {
   return (
-    `<details class="tool${callState(c)}" data-id="${esc(c.id)}"><summary>${callLabel(c.tool, c.arguments, c.machine, callStateLabel(c))}</summary>` +
+    `<details class="tool${callState(c)}" data-id="${esc(c.id)}"><summary>${callLabel(c.tool, c.arguments, c.computer, callStateLabel(c))}</summary>` +
     `<div class="io">${argsHtml(c.tool, c.arguments, 'args')}<pre class="out">${c.output === undefined ? '' : esc(clip(c.output))}</pre></div></details>`
   )
 }
@@ -951,25 +951,25 @@ function callsHtml(calls: ChatCall[]): string {
   if (calls.length === 1) return callHtml(calls[0])
   const last = calls[calls.length - 1]
   return (
-    `<details class="calls${callState(last)}"><summary><span class="latest">${callLabel(last.tool, last.arguments, last.machine, callStateLabel(last))}</span>` +
+    `<details class="calls${callState(last)}"><summary><span class="latest">${callLabel(last.tool, last.arguments, last.computer, callStateLabel(last))}</span>` +
     `<span class="count">${calls.length} calls${failed(calls)}</span></summary><div class="list">${calls.map(callHtml).join('')}</div></details>`
   )
 }
 
 /** The question about one call: the agent's intention in its own words, where it runs, and the exact command. chat.js renders the same markup. */
-/** "Always allow": this call, and from now on the tool on that machine. Needs a machine to name. */
-const alwaysButton = (agent: string, tool: string, machine: string) =>
-  `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} run ${tool} on ${machine} without asking`)}">Always allow</button>`
+/** "Always allow": this call, and from now on the tool on that computer. Needs a computer to name. */
+const alwaysButton = (agent: string, tool: string, computer: string) =>
+  `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} run ${tool} on ${computer} without asking`)}">Always allow</button>`
 
-function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; machine?: string }): string {
+function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; computer?: string }): string {
   const intention = callIntention(a.arguments)
   return (
     `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}">` +
     `<p class="q">${esc(agent)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +
-    `<p class="sub">${esc(a.tool)}${a.machine ? ` on ${esc(a.machine)}` : ''}</p>` +
+    `<p class="sub">${esc(a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}</p>` +
     argsHtml(a.tool, a.arguments) +
     `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button>` +
-    (a.machine ? alwaysButton(agent, a.tool, a.machine) : '') +
+    (a.computer ? alwaysButton(agent, a.tool, a.computer) : '') +
     `<button type="button" data-approve="no">Deny</button></div></div>`
   )
 }
@@ -1004,7 +1004,7 @@ const ICON_SEND = icon('<path d="M12 19V5M5 12l7-7 7 7"/>')
 const ICON_STOP = icon('<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>')
 const ICON_MODEL = icon('<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>')
 const ICON_SHIELD = icon('<path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z"/>')
-const ICON_MACHINE = icon('<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>')
+const ICON_COMPUTER = icon('<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>')
 const ICON_CHECK = icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>')
 const ICON_RENAME = icon('<path d="M4 20h4l10-10a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>')
 const ICON_PLUS = icon('<path d="M12 5v14M5 12h14"/>')
@@ -1029,9 +1029,9 @@ export function ago(iso: string, now = Date.now()): string {
 /** The chat page: an agent's threads, the one being shown, and a box to talk in. */
 export function chatPage(v: ChatView): Page {
   const base = `/agents/${encodeURIComponent(v.agent)}`
-  const machines = v.machines.length
-    ? v.machines.map((m) => `${esc(m.name)}${m.online ? '' : ' (offline)'}`).join(', ')
-    : 'None yet: <a href="/docs#machines">languid computer setup</a> lets it use a computer'
+  const computers = v.computers.length
+    ? v.computers.map((m) => `${esc(m.name)}${m.online ? '' : ' (offline)'}`).join(', ')
+    : 'None yet: <a href="/docs#computers">languid computer setup</a> lets it use a computer'
   const threadHref = (rkey: string) => `${base}?thread=${encodeURIComponent(rkey)}`
   const on = (rkey: string) => (rkey === v.thread ? ' class="on"' : '')
   const renameButton = (t: { rkey: string; name: string }) =>
@@ -1059,8 +1059,8 @@ export function chatPage(v: ChatView): Page {
   }
   const agentCard =
     `<div class="agent-card"><b>${esc(v.agent)}</b><span class="handle">@${esc(v.handle)}</span>` +
-    (v.machines.length
-      ? `<span class="machines">${v.machines.map((m) => `<span class="m${m.online ? ' on' : ''}" title="${esc(m.name)}${m.online ? ' is online' : ' is offline'}"><span class="dot" aria-hidden="true"></span>${esc(m.name)}</span>`).join('')}</span>`
+    (v.computers.length
+      ? `<span class="computers">${v.computers.map((m) => `<span class="m${m.online ? ' on' : ''}" title="${esc(m.name)}${m.online ? ' is online' : ' is offline'}"><span class="dot" aria-hidden="true"></span>${esc(m.name)}</span>`).join('')}</span>`
       : '') +
     `</div>`
   const panel =
@@ -1087,9 +1087,9 @@ export function chatPage(v: ChatView): Page {
   // in place of the agent heading, so the name and the memory line aren't said twice.
   const fresh = !v.items.length && !v.hidden && !v.run
   const facts = [
-    ...v.machines.map((m) => `<li${m.online ? ' class="on"' : ''}><span class="dot" aria-hidden="true"></span>${esc(m.name)}${m.online ? '' : ' (offline)'}</li>`),
-    v.machines.length ? '' : `<li><a href="/docs#machines">languid computer setup</a> gives it a computer</li>`,
-    `<li>Asks before <code>bash</code>, <code>edit</code> or <code>write</code>${v.machines.length ? ', unless set to <b>Allow all</b>' : ''}</li>`,
+    ...v.computers.map((m) => `<li${m.online ? ' class="on"' : ''}><span class="dot" aria-hidden="true"></span>${esc(m.name)}${m.online ? '' : ' (offline)'}</li>`),
+    v.computers.length ? '' : `<li><a href="/docs#computers">languid computer setup</a> gives it a computer</li>`,
+    `<li>Asks before <code>bash</code>, <code>edit</code> or <code>write</code>${v.computers.length ? ', unless set to <b>Allow all</b>' : ''}</li>`,
     v.budget ? `<li>$${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent</li>` : '',
   ].join('')
   const welcome =
@@ -1140,21 +1140,21 @@ export function chatPage(v: ChatView): Page {
       )
       .join('') +
     `</div>`
-  // Where machine tools run: "any" lets the service place each call; chat.js remembers the choice per agent.
-  const machinePill = v.machines.length
+  // Where computer tools run: "any" lets the service place each call; chat.js remembers the choice per agent.
+  const computerPill = v.computers.length
     ? `<button type="button" class="pill" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value="" ` +
-      `title="Where its tools run">${ICON_MACHINE}<span>Any computer</span></button>`
+      `title="Where its tools run">${ICON_COMPUTER}<span>Any computer</span></button>`
     : ''
-  const machineMenu = v.machines.length
+  const computerMenu = v.computers.length
     ? `<div class="menu" id="computer-menu" role="listbox" aria-label="Works on" hidden>` +
       `<div class="menu-head"><b>Works on</b><span>where its tools run</span></div>` +
       option('', 'Any computer', true, '<span class="mdot on"></span>', 'the service picks') +
-      v.machines.map((m) => option(m.name, m.name, false, `<span class="mdot${m.online ? ' on' : ''}"></span>`, m.online ? '' : 'offline')).join('') +
+      v.computers.map((m) => option(m.name, m.name, false, `<span class="mdot${m.online ? ' on' : ''}"></span>`, m.online ? '' : 'offline')).join('') +
       `</div>`
     : ''
-  // Whether machine tools that change things ask first or just run. Sent with each message, so it
-  // applies to the next run; chat.js remembers it per agent in this browser. Only machines run them.
-  const approvalPill = v.machines.length
+  // Whether computer tools that change things ask first or just run. Sent with each message, so it
+  // applies to the next run; chat.js remembers it per agent in this browser. Only computers run them.
+  const approvalPill = v.computers.length
     ? `<button type="button" class="pill" id="approval" aria-haspopup="listbox" aria-expanded="false" aria-controls="approval-menu" data-value="ask" ` +
       `title="Whether it asks before bash, edit and write">${ICON_SHIELD}<span>Ask first</span></button>`
     : ''
@@ -1163,7 +1163,7 @@ export function chatPage(v: ChatView): Page {
   const ruleRow = (r: { computer: string; tool: string }) =>
     `<div class="rule" data-computer="${esc(r.computer)}" data-tool="${esc(r.tool)}"><span><code>${esc(r.tool)}</code> on ${esc(r.computer)}</span>` +
     `<button type="button" class="rule-remove" aria-label="${esc(`Ask before ${r.tool} on ${r.computer} again`)}">Ask again</button></div>`
-  const approvalMenu = v.machines.length
+  const approvalMenu = v.computers.length
     ? `<div class="menu" id="approval-menu" role="listbox" aria-label="Permissions" hidden>` +
       `<div class="menu-head"><b>Permissions</b><span>for bash, edit and write</span></div>` +
       option('ask', 'Ask first', true, '', 'you allow each one') +
@@ -1180,7 +1180,7 @@ export function chatPage(v: ChatView): Page {
       `<header class="thread-bar"${fresh ? ' hidden' : ''}><div class="tb-main">` +
       `<h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
       `<span class="tb-sub">${esc(v.agent)} · @${esc(v.handle)}</span></div>` +
-      `<details class="chat-meta"><summary>About</summary><p>Memory carries across threads.${budget}<br>Computers: ${machines}</p></details>` +
+      `<details class="chat-meta"><summary>About</summary><p>Memory carries across threads.${budget}<br>Computers: ${computers}</p></details>` +
       `<nav class="tb-nav"><a href="/docs">Docs</a></nav></header>` +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
       `<div id="chat" data-agent="${esc(v.agent)}" data-thread="${esc(v.thread ?? '')}"` +
@@ -1189,10 +1189,10 @@ export function chatPage(v: ChatView): Page {
       `<form class="composer" id="composer"><div class="activity"><span class="pip" aria-hidden="true"></span><span id="status" role="status"></span></div>` +
       `<div class="wrap">` +
       `<div class="card" id="card"><textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(v.agent)}…" required></textarea>` +
-      `<div class="bar">${modelPill}${machinePill}${approvalPill}` +
+      `<div class="bar">${modelPill}${computerPill}${approvalPill}` +
       `<button type="submit" class="send" aria-label="Send" title="Send (Enter). Shift+Enter starts a new line.">${ICON_SEND}</button>` +
       `<button type="button" id="stop" class="send stop" aria-label="Stop" title="Stop the run" hidden>${ICON_STOP}</button></div></div>` +
-      `${modelMenu}${machineMenu}${approvalMenu}</div></form></div>` +
+      `${modelMenu}${computerMenu}${approvalMenu}</div></form></div>` +
       `<noscript><p class="error">The chat needs JavaScript. <code>languid chat ${esc(v.agent)}</code> works from a terminal.</p></noscript>` +
       `<script src="${CHAT_JS_HREF}" defer></script>`,
     { path: base, script: true, wide: true, footer: false },
@@ -1531,7 +1531,7 @@ export const CHAT_JS = String.raw`(() => {
     return true
   }
 
-  // The machine: sent with each message. Remembered per agent in this browser only.
+  // The computer: sent with each message. Remembered per agent in this browser only.
   const picker = document.getElementById('computer')
   const pickerMenu = document.getElementById('computer-menu')
   const pickKey = 'languid.computer.' + root.dataset.agent
@@ -1745,7 +1745,7 @@ export const CHAT_JS = String.raw`(() => {
   const agentName = root.dataset.agent
   const lowerFirst = (t) => (/^[A-Z][a-z]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t)
 
-  // A call's line, as callHtml in web.ts draws it: a dot for its state, its intention, the tool and machine.
+  // A call's line, as callHtml in web.ts draws it: a dot for its state, its intention, the tool and computer.
   function callNode(e) {
     const d = el('details', 'tool live')
     d.dataset.id = e.id
@@ -1760,7 +1760,7 @@ export const CHAT_JS = String.raw`(() => {
     s.appendChild(document.createTextNode(' '))
     const name = s.appendChild(el('span', 'tool-name'))
     name.appendChild(el('code', null, e.tool))
-    if (e.machine) name.appendChild(document.createTextNode(' · ' + e.machine))
+    if (e.computer) name.appendChild(document.createTextNode(' · ' + e.computer))
     const io = el('div', 'io')
     io.append(argsNode(e, 'args'), el('pre', 'out'))
     d.append(s, io)
@@ -1812,7 +1812,7 @@ export const CHAT_JS = String.raw`(() => {
     box.dataset.run = run
     const said = intention(e.arguments)
     box.appendChild(el('p', 'q', agentName + ' would like to ' + (said ? lowerFirst(said) : 'run ' + e.tool)))
-    box.appendChild(el('p', 'sub', e.tool + (e.machine ? ' on ' + e.machine : '')))
+    box.appendChild(el('p', 'sub', e.tool + (e.computer ? ' on ' + e.computer : '')))
     box.appendChild(argsNode(e))
     const buttons = el('div', 'buttons')
     const yes = el('button', 'yes', 'Allow')
@@ -1823,11 +1823,11 @@ export const CHAT_JS = String.raw`(() => {
     no.dataset.approve = 'no'
     buttons.append(yes)
     // As alwaysButton in web.ts.
-    if (e.machine) {
+    if (e.computer) {
       const always = el('button', null, 'Always allow')
       always.type = 'button'
       always.dataset.approve = 'always'
-      always.title = 'Allow, and from now on let ' + agentName + ' run ' + e.tool + ' on ' + e.machine + ' without asking'
+      always.title = 'Allow, and from now on let ' + agentName + ' run ' + e.tool + ' on ' + e.computer + ' without asking'
       buttons.append(always)
     }
     buttons.append(no)
