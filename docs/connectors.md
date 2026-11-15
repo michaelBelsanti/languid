@@ -2,6 +2,8 @@
 
 How languid should connect to services outside itself, starting with a Discord bot, and what has to change in the service first. Proposed 2026-11-14. Only the first small piece is built: `via` is an open label ([decisions.md](decisions.md)). The rest is design, not code.
 
+**Shortcut built 2026-11-15: Discord bots inside the service** (`src/discord/`). Rather than wait for the SDK, app passwords and vouched senders, the service itself connects to Discord. The owner makes a Discord application per agent, pastes its bot token on `/discord` and picks the agent; the token is kept in the service's `state.json`. The bot answers only the Discord account that owns its application, so every turn is truthfully the owner's (`via: "discord"`). Each DM, channel or Discord thread maps to its own languid thread (`routes`, in state for now); in a server it answers when mentioned, and follows a Discord thread once it's talking there. A message is a run like a web chat message (approval `ask`), its text is posted back, and calls that need approval get Allow / Deny buttons only the owner can press. Not yet: Discord tools for the agent (proactive posting), other people talking to it, and moving the bot out of the service onto the SDK described below.
+
 ## The goal
 
 Cameron wants to reach his languid agents on Discord, and to manage work there across threads, with one thread coordinating others. The Discord bot is the first app to connect languid to an outside service, so it should be built on something SDK-shaped that the next app can reuse, as the Letta Discord bot example was rebuilt on the Letta Agent SDK.

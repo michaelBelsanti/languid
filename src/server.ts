@@ -30,6 +30,8 @@ import { moveRules } from './approvals.ts'
 import { hashToken, RunnerHub } from './hub.ts'
 import { atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
 import { computersPage, type ComputerRow } from './computers.ts'
+import { DiscordBots, UserError } from './discord/bots.ts'
+import { discordPage } from './discord/page.ts'
 import { accountPage, callChange, CHAT_JS, chatPage, docsPage, esc, FAVICON, INTER, installScript, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, findOwnerInvite, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
@@ -130,6 +132,8 @@ export interface ServeOptions {
   limits?: LimitOptions | false
   /** Wakeup polling interval; false disables the automatic worker (manual tick still works). */
   wakeups?: { intervalMs?: number } | false
+  /** Connect the Discord bots owners added on /discord (on by default; tests turn it off). */
+  discord?: boolean
 }
 
 export type RunEvent =
@@ -1539,6 +1543,93 @@ export function createService(opts: ServeOptions) {
     return writePage(req, res, p)
   }
 
+  /**
+   * Discord bots (see discord/bots.ts). A message from Discord is a run, as a web chat message is,
+   * sent as the owner (the bot answers only them) with via "discord", in the channel's own thread.
+   */
+  const discord = new DiscordBots({
+    load: readState,
+    update: (change) => {
+      const s = readState()
+      change(s)
+      saveState(s)
+    },
+    send: async (bot, input) => {
+      const caller: Caller = { did: bot.owner, via: 'session' }
+      const retry = limit('model', bot.owner)
+      if (retry) throw new Error(`Too many messages; try again in ${retry}s.`)
+      const h = await store(bot.agent, bot.owner)
+      let thread = input.thread && h.threads.some((t) => t.rkey === input.thread) ? input.thread : undefined
+      thread ??= await withLock(bot.agent, async () => (await h.newThread(input.title)).rkey)
+      const started = await startRun(caller, { agent: bot.agent, prompt: input.text, thread, via: 'discord', clientMessageId: input.clientMessageId }, 'ask')
+      log(`discord: ${bot.name} -> ${bot.agent} (run ${started.run || 'none'}, ${started.accepted})`)
+      return started
+    },
+    run: (id) => runs.get(id),
+    answer: (run, callId, approved) => {
+      const answer = runControls.get(run)?.approvals.get(callId)
+      if (!answer) return false
+      answer(approved)
+      return true
+    },
+    log,
+  })
+
+  async function discordRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins ? webSession(req.headers.cookie) : undefined
+    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    if (retry) return tooMany(res, retry)
+    if (!who) {
+      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+      return res.end()
+    }
+    const back = (notice: { text: string; error?: boolean }) => {
+      res.writeHead(303, { location: `/discord?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}`, 'cache-control': 'no-store' })
+      res.end()
+    }
+    if (req.method === 'POST') {
+      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
+      const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+      const action = form.get('action')
+      const agent = form.get('agent') ?? ''
+      const app = form.get('app') ?? ''
+      const mine = agentsOf(readState(), who.did)
+      try {
+        if ((action === 'add' || action === 'agent') && !mine.includes(agent)) return back({ text: `You have no agent named ${agent}.`, error: true })
+        if (action === 'add') {
+          const bot = await discord.add(who.did, form.get('token') ?? '', agent)
+          log(`${who.handle} added Discord bot ${bot.name} for ${agent}`)
+          return back({ text: `Added ${bot.name}. It speaks for ${agent}. Invite it to a server with Add to a server.` })
+        }
+        if (action === 'agent') {
+          const changed = discord.setAgent(who.did, app, agent)
+          return back({ text: changed ? `Saved: it speaks for ${agent} now, in new threads.` : 'No change.' })
+        }
+        if (action === 'remove') {
+          const gone = discord.remove(who.did, app)
+          if (gone) log(`${who.handle} removed Discord bot ${gone.name}`)
+          return back({ text: gone ? `Removed ${gone.name}.` : 'There was no such bot.' })
+        }
+        return back({ text: 'Unknown action.', error: true })
+      } catch (e: any) {
+        if (!(e instanceof UserError)) log(`/discord ${action} failed: ${e?.stack ?? e}`)
+        return back({ text: e instanceof UserError ? e.message : 'That failed. Try again.', error: true })
+      }
+    } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
+    const done = url.searchParams.get('done')
+    const error = url.searchParams.get('error')
+    return writePage(
+      req,
+      res,
+      discordPage({
+        bots: discord.list(who.did),
+        agents: agentsOf(readState(), who.did),
+        ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
+      }),
+    )
+  }
+
   /** Website-only subscription management: a web session and same-origin forms. */
   async function chatgptRequest(req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
@@ -1876,6 +1967,7 @@ export function createService(opts: ServeOptions) {
     }
     if (url.pathname === '/settings/chatgpt') return chatgptRequest(req, res, ip)
     if (url.pathname === '/computers') return computersRequest(url, req, res, ip)
+    if (url.pathname === '/discord') return discordRequest(url, req, res, ip)
     if (url.pathname.startsWith('/agents/')) return chatRequest(url, req, res, send, ip)
     // A browser asking for a page that doesn't exist gets the 404 page; API clients keep JSON errors.
     if ((req.method === 'GET' || req.method === 'HEAD') && !url.pathname.startsWith('/xrpc/') && (req.headers.accept ?? '').includes('text/html')) {
@@ -1936,11 +2028,13 @@ export function createService(opts: ServeOptions) {
         wakeupTimer.unref()
         void tickWakeups()
       }
+      if (opts.discord !== false) discord.startAll()
       resolve(server)
     })),
     close: async () => {
       if (wakeupTimer) clearInterval(wakeupTimer)
       wakeupAbort.abort()
+      discord.stopAll()
       await ticking
       await chatgpt.close()
       hub.close()

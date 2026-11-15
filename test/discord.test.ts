@@ -1,0 +1,76 @@
+// Discord bots: splitting long replies, and a bot turning its owner's message into a run whose text
+// it posts back, ignoring everyone else. Discord's REST API is a fake fetch; no gateway, no dev stack.
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { splitMessage } from '../src/discord/gateway.ts'
+import { DiscordBots, type DiscordBotEntry } from '../src/discord/bots.ts'
+import type { State } from '../src/state.ts'
+
+test('splitMessage keeps messages short and code fences balanced', () => {
+  assert.deepEqual(splitMessage('hello'), ['hello'])
+  const long = Array.from({ length: 50 }, (_, i) => `line ${i} ${'x'.repeat(60)}`).join('\n')
+  const parts = splitMessage(long, 500)
+  assert.ok(parts.length > 1)
+  for (const p of parts) assert.ok(p.length <= 500, `${p.length}`)
+  assert.equal(parts.join('\n'), long)
+  const code = '```ts\n' + Array.from({ length: 40 }, (_, i) => `const a${i} = ${i} // ${'y'.repeat(30)}`).join('\n') + '\n```\nafter'
+  const cparts = splitMessage(code, 400)
+  for (const p of cparts) {
+    assert.ok(p.length <= 400)
+    assert.equal((p.match(/```/g) ?? []).length % 2, 0, p)
+  }
+  assert.ok(cparts.at(-1)!.endsWith('after'))
+  const one = splitMessage('z'.repeat(1200), 500)
+  assert.deepEqual(one.map((p) => p.length), [500, 500, 200])
+})
+
+test('a bot answers its owner in a thread of the agent and ignores others', async (t) => {
+  const posted: { path: string; body: any }[] = []
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (url: string, init: any) => {
+    const path = String(url).replace('https://discord.com/api/v10', '')
+    const body = init?.body ? JSON.parse(init.body) : undefined
+    posted.push({ path, body })
+    if (path.startsWith('/channels/') && path.endsWith('/messages')) return new Response(JSON.stringify({ id: `m${posted.length}` }), { status: 200 })
+    return new Response(null, { status: 204 })
+  }) as any
+  t.after(() => {
+    globalThis.fetch = realFetch
+  })
+
+  const bot: DiscordBotEntry = { appId: 'app1', token: 't'.repeat(60), owner: 'did:plc:owner', agent: 'scout', name: 'scout', botUserId: 'bot1', discordOwner: 'u1', addedAt: new Date().toISOString() }
+  let state: State = { pds: '', agents: {}, runners: {}, discordBots: { app1: bot } }
+  const sends: any[] = []
+  const run = { status: 'running' as 'running' | 'done', events: [] as any[] }
+  const bots = new DiscordBots({
+    load: () => structuredClone(state),
+    update: (change) => change(state),
+    send: async (_b, input) => {
+      sends.push(input)
+      return { run: 'r1', thread: input.thread ?? 'th1', accepted: 'started', since: 0 }
+    },
+    run: () => run,
+    answer: () => false,
+    log: () => {},
+  })
+  const onMessage = (m: any) => (bots as any).onMessage('app1', m)
+
+  await onMessage({ id: '10', type: 0, channel_id: 'dm1', author: { id: 'stranger' }, content: 'hi' })
+  assert.equal(sends.length, 0, 'someone other than the owner is ignored')
+
+  await onMessage({ id: '11', type: 0, channel_id: 'dm1', author: { id: 'u1' }, content: 'hello scout' })
+  assert.deepEqual(sends[0], { thread: undefined, title: 'Discord DM', text: 'hello scout', clientMessageId: 'discord:11' })
+  assert.equal(state.discordBots!.app1.routes!.dm1, 'th1', 'the DM is routed to its thread')
+
+  run.events.push({ seq: 0, type: 'text', text: 'hi Cameron' })
+  run.status = 'done'
+  for (let i = 0; i < 40 && !posted.some((p) => p.body?.content === 'hi Cameron'); i++) await new Promise((r) => setTimeout(r, 50))
+  const reply = posted.find((p) => p.body?.content === 'hi Cameron')
+  assert.ok(reply, 'the run text is posted')
+  assert.equal(reply!.path, '/channels/dm1/messages')
+  assert.equal(reply!.body.message_reference.message_id, '11')
+
+  await onMessage({ id: '12', type: 0, channel_id: 'dm1', author: { id: 'u1' }, content: 'again' })
+  assert.equal(sends[1].thread, 'th1', 'the next message goes to the same thread')
+})

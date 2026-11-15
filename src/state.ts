@@ -4,6 +4,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import type { DiscordBotEntry } from './discord/bots.ts'
 
 export interface Account {
   handle: string
@@ -107,6 +108,8 @@ export interface State {
    * ai.languid.computer.permissions records now; pi and the service move any found here into them.
    */
   approvals?: Record<string, Record<string, string[]>>
+  /** On the service host: Discord bots owners added on /discord, by application id. Their tokens are secrets. */
+  discordBots?: Record<string, DiscordBotEntry>
 }
 
 /** The hosted service: `languid login` signs in here unless told another (`--url`, `LANGUID_SERVER`). */

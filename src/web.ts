@@ -462,6 +462,7 @@ export function accountPage(who: { handle: string; did: string; agents: string[]
       `<p>You're signed in as <b>${esc(who.handle)}</b>.<br><span class="did">${esc(who.did)}</span></p>` +
       `<h2>Your agents</h2>${agents}` +
       `<h2>Computers</h2><p><a href="/computers">See and assign your computers</a>: where your agents read files and run commands.</p>` +
+      `<h2>Discord</h2><p><a href="/discord">Add a Discord bot</a> to talk to an agent from Discord.</p>` +
       `<h2>Model connections</h2><p><a href="/settings/chatgpt">Connect or manage ChatGPT</a> to use your own ChatGPT/Codex plan.</p>` +
       (who.budget
         ? `<h2>Model budget</h2><p>$${who.budget.spentUsd.toFixed(2)} of $${who.budget.budgetUsd.toFixed(2)} spent.</p>`
