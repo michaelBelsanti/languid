@@ -250,8 +250,8 @@ async function chatCommand(args: string[]) {
   const piArgs = [...rest]
   if (!rest.some((a) => a === '--computer' || a.startsWith('--computer='))) {
     const here = state.machine?.name
-    if (here && info.machines.includes(here)) piArgs.unshift('--computer', here)
-    else console.error(c.yellow(`this computer does not run tools for ${agent} yet; set it up with: languid computer setup`))
+    if (here && (info.machines.includes(here) || (await offerAttach(state, agent, here)))) piArgs.unshift('--computer', here)
+    else if (!here) console.error(c.yellow(`this computer does not run tools for ${agent} yet; set it up with: languid computer setup`))
   }
   const pkg = path.join(ROOT, 'packages/pi-languid')
   const pi = path.join(pkg, 'node_modules/.bin/pi')
@@ -263,6 +263,52 @@ async function chatCommand(args: string[]) {
     child.on('exit', (status, signal) => resolve(status ?? (signal ? 1 : 0)))
   })
   process.exit(code)
+}
+
+/**
+ * This computer is set up, but `agent` can't use it yet (an agent made after the setup, say). Giving
+ * an agent a computer is the owner's call, so ask; without a terminal to ask in, say how.
+ */
+async function offerAttach(state: ReturnType<typeof loadState>, agent: string, here: string): Promise<boolean> {
+  const how = `languid computer attach ${here} --agent ${agent}`
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    console.error(c.yellow(`${agent} can't use this computer ("${here}") yet; let it with: ${how}`))
+    return false
+  }
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+  console.log(`${agent} can't work on this computer ("${here}") yet.`)
+  console.log(c.dim('It would read files and run commands here, asking you before every bash, edit and write.'))
+  const ans = (await rl.question(`Let ${agent} use this computer? [Y/n] `)).trim().toLowerCase()
+  rl.close()
+  if (ans && ans !== 'y' && ans !== 'yes') {
+    console.log(c.dim(`skipped; later: ${how}`))
+    return false
+  }
+  try {
+    await LanguidClient.fromState(state, '').attachComputer(here, [agent])
+    return true
+  } catch (e: any) {
+    console.error(c.yellow(`could not let ${agent} use this computer: ${String(e.message).replace(/^[\w.]+: \d+ \w+ /, '')}`))
+    return false
+  }
+}
+
+/**
+ * Bare `languid` in a terminal: whatever the first time still needs, then the chat. Not signed in, or
+ * the sign-in lapsed: sign in, which offers to set up this computer. Then chat as usual, which offers
+ * to make an agent when there's none, and to let the agent use this computer when it can't yet.
+ */
+async function firstRun() {
+  const state = loadState()
+  const url = process.env.LANGUID_SERVER ?? state.server?.url
+  const token = process.env.LANGUID_SERVER_TOKEN ?? state.server?.token
+  const lapsed = url && token ? await fetch(new URL('/xrpc/ai.languid.session.get', url), { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) }).then((r) => r.status === 401, () => false) : false
+  if (!url || !token || lapsed) {
+    console.log(lapsed ? 'Your sign-in has expired; sign in again.\n' : `Welcome to Languid. First, sign in${url ? '' : ' to languid.ai'}.\n`)
+    await loginCommand(state, undefined, undefined)
+    console.log()
+  }
+  return chatCommand([])
 }
 
 /** Sign in to a service with an atproto account: the browser does the sign-in, this terminal gets the session. */
@@ -382,7 +428,8 @@ async function main() {
   const argv = process.argv.slice(2)
   // chat passes its options through to pi, so it is handled before languid's own option parsing.
   if (argv[0] === 'chat' && !['-h', '--help'].includes(argv[1])) return chatCommand(argv.slice(1))
-  if (!argv.length && process.stdin.isTTY && process.stdout.isTTY && (process.env.LANGUID_SERVER ?? loadState().server?.url)) return chatCommand([])
+  // Bare `languid` in a terminal: sign in, set up and make an agent as needed, then chat.
+  if (!argv.length && process.stdin.isTTY && process.stdout.isTTY) return firstRun()
   let parsed
   try {
     parsed = parseArgs({

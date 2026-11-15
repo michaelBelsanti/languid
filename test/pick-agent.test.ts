@@ -1,6 +1,7 @@
 // From a signed-in client's home: `languid chat` with no agent named or remembered lists the owner's
 // agents or says how to make one (at a terminal it asks instead; that isn't covered here), and
-// `languid agent list` shows the owner's agents from the service.
+// `languid agent list` shows the owner's agents from the service. An agent that can't use the computer
+// `chat` runs on says how to let it.
 
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -64,4 +65,21 @@ test('languid chat without an agent lists yours or says how to make one', { skip
   const list = await run(clientHome, ['agent', 'list'])
   assert.equal(list.code, 0, list.out)
   for (const n of ['a', 'b']) assert.match(list.out, new RegExp(`^pk${n}${sfx}\\tpk${n}${sfx}\\.\\S+\\t\\S+/\\S+\\tdid:plc:`, 'm'))
+
+  // This computer is set up ("box"), but the agent was made after, so it can't use it yet.
+  const { hashToken } = await import('../src/hub.ts')
+  const withBox = loadState()
+  withBox.runners = { ...withBox.runners, box: { name: 'box', owner: withBox.owner!.did, tokenHash: hashToken('box-token'), registeredAt: new Date().toISOString() } }
+  saveState(withBox)
+  const client = JSON.parse(fs.readFileSync(path.join(clientHome, 'state.json'), 'utf8'))
+  fs.writeFileSync(path.join(clientHome, 'state.json'), JSON.stringify({ ...client, machine: { name: 'box', token: 'box-token', serviceUrl: url } }))
+  // Without a terminal it says how, then goes on to pi, which isn't needed here.
+  const child = spawn(process.execPath, [path.join(root, 'src/cli.ts'), 'chat', `pka${sfx}`], { env: { ...process.env, LANGUID_HOME: clientHome }, stdio: ['ignore', 'pipe', 'pipe'] })
+  let out = ''
+  child.stdout.on('data', (d) => (out += d))
+  child.stderr.on('data', (d) => (out += d))
+  const hint = `pka${sfx} can't use this computer ("box") yet; let it with: languid computer attach box --agent pka${sfx}`
+  for (let i = 0; i < 200 && !out.includes(hint) && child.exitCode === null; i++) await new Promise((r) => setTimeout(r, 50))
+  child.kill()
+  assert.ok(out.includes(hint), out)
 })

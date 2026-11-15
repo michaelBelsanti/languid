@@ -578,6 +578,7 @@ export function docsPage(origin: string): Page {
     200,
     'Languid docs',
     `<h1>Four commands, and you're talking to an agent.</h1>` +
+      `<p>Short version: install, then run <code>languid</code>. It signs you in, offers to set up this computer, makes your first agent and opens it. The steps below are what it does.</p>` +
       `<p>You need an account: an invite link gets you one (<b>you.languid.ai</b>). You also need Node 22.18 or newer.</p>` +
       `<h2>1. Install</h2>` +
       (install
