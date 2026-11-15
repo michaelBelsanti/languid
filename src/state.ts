@@ -100,8 +100,10 @@ export interface State {
   ownerInvites?: Record<string, { expiresAt: string; budgetUsd?: number; model?: { provider: string; model: string } }>
   /** Account-scoped UI preferences on this service, keyed by owner DID (including external owners). */
   preferences?: Record<string, { favoriteModels?: string[] }>
-  /** On a client that signed in: who it is signed in as. */
+  /** On a client that signed in: who it is signed in as (the current account; `server` holds its session). */
   login?: { did: string; handle: string }
+  /** On a client: every account signed in here, the current one included (`languid account`). */
+  accounts?: SavedLogin[]
   /** On a computer that joined a service: this computer's runner config (`languid computer join`). */
   computer?: { name: string; token: string; serviceUrl: string }
   /**
@@ -111,6 +113,17 @@ export interface State {
   approvals?: Record<string, Record<string, string[]>>
   /** On the service host: Discord bots owners added on /discord, by application id. Their tokens are secrets. */
   discordBots?: Record<string, DiscordBotEntry>
+}
+
+/** A sign-in kept on a client, so `languid account use` can switch back to it without a browser. */
+export interface SavedLogin {
+  url: string
+  token: string
+  did: string
+  handle: string
+  /** The agent `languid chat` opens for this account when none is named. */
+  defaultAgent?: string
+  expiresAt?: string
 }
 
 /** The hosted service: `languid login` signs in here unless told another (`--url`, `LANGUID_SERVER`). */
@@ -138,6 +151,7 @@ function mapSecrets(state: State, f: (v: string) => string): State {
   if (s.serviceToken) s.serviceToken = f(s.serviceToken)
   if (s.server?.token) s.server.token = f(s.server.token)
   if (s.computer?.token) s.computer.token = f(s.computer.token)
+  for (const a of s.accounts ?? []) a.token = f(a.token)
   return s
 }
 
@@ -170,6 +184,59 @@ export function updateState(state: State, change: (s: State) => void) {
   change(fresh)
   saveState(fresh)
   change(state)
+}
+
+const sameLogin = (a: { did: string; url: string }, b: { did: string; url: string }) => a.did === b.did && a.url === b.url
+
+/** The current sign-in, as a saved account, if this client is signed in. */
+export function currentLogin(state: State): SavedLogin | undefined {
+  if (!state.login || !state.server) return undefined
+  const saved = state.accounts?.find((a) => sameLogin(a, { did: state.login!.did, url: state.server!.url }))
+  return { ...saved, url: state.server.url, token: state.server.token, ...state.login, defaultAgent: state.defaultAgent }
+}
+
+/** Every account signed in on this client, the current one included (state files from before accounts have only that). */
+export function savedLogins(state: State): SavedLogin[] {
+  const all = [...(state.accounts ?? [])]
+  const cur = currentLogin(state)
+  if (cur) {
+    const i = all.findIndex((a) => sameLogin(a, cur))
+    if (i >= 0) all[i] = cur
+    else all.push(cur)
+  }
+  return all
+}
+
+/** Make `login` the current account, keeping the one it replaces (and its remembered agent) to switch back to. */
+export function useLogin(state: State, login: SavedLogin) {
+  const all = savedLogins(state).filter((a) => !sameLogin(a, login))
+  state.accounts = [...all, login]
+  state.server = { url: login.url, token: login.token }
+  state.login = { did: login.did, handle: login.handle }
+  if (login.defaultAgent) state.defaultAgent = login.defaultAgent
+  else delete state.defaultAgent
+}
+
+/** Forget a saved account; if it's the current one, this client is signed out. */
+export function forgetLogin(state: State, login: SavedLogin) {
+  const cur = currentLogin(state)
+  state.accounts = savedLogins(state).filter((a) => !sameLogin(a, login))
+  if (cur && sameLogin(cur, login)) {
+    delete state.login
+    delete state.server
+    delete state.defaultAgent
+  }
+}
+
+/** The saved account a name means: its handle, its DID, or the handle's first label ("alice" for alice.bsky.social). */
+export function findLogin(state: State, name: string): SavedLogin {
+  const all = savedLogins(state)
+  const exact = all.filter((a) => a.handle === name || a.did === name)
+  const hits = exact.length ? exact : all.filter((a) => a.handle.split('.')[0] === name)
+  if (hits.length === 1) return hits[0]
+  const list = all.map((a) => a.handle).join(', ')
+  if (!hits.length) throw new Error(all.length ? `no account "${name}" signed in here; yours: ${list}` : `no accounts signed in here; sign in with: languid login`)
+  throw new Error(`"${name}" could be ${hits.map((a) => `${a.handle} (${a.url})`).join(' or ')}; use the full handle`)
 }
 
 export function getAgent(state: State, name: string): AgentEntry {

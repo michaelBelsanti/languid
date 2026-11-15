@@ -61,6 +61,17 @@ test('languid chat without an agent lists yours or says how to make one', { skip
   const two = await run(clientHome, ['chat'])
   assert.notEqual(two.code, 0)
   assert.match(two.out, new RegExp(`which agent\\? yours: pka${sfx}, pkb${sfx}; open one with: languid chat <agent>`))
+  // A wrong name lists yours; a remembered agent that's gone (made under another sign-in) is forgotten.
+  const wrong = await run(clientHome, ['chat', 'nope'])
+  assert.notEqual(wrong.code, 0)
+  assert.match(wrong.out, new RegExp(`no agent named "nope"; yours: pka${sfx}, pkb${sfx}`))
+  const c0 = JSON.parse(fs.readFileSync(path.join(clientHome, 'state.json'), 'utf8'))
+  fs.writeFileSync(path.join(clientHome, 'state.json'), JSON.stringify({ ...c0, defaultAgent: 'larry-guy' }))
+  const stale = await run(clientHome, ['chat'])
+  assert.notEqual(stale.code, 0)
+  assert.match(stale.out, /larry-guy is gone/)
+  assert.match(stale.out, new RegExp(`which agent\\? yours: pka${sfx}, pkb${sfx}`))
+  assert.equal(JSON.parse(fs.readFileSync(path.join(clientHome, 'state.json'), 'utf8')).defaultAgent, undefined)
   // agent list on the signed-in computer shows the owner's agents from the service, with handle and model.
   const list = await run(clientHome, ['agent', 'list'])
   assert.equal(list.code, 0, list.out)

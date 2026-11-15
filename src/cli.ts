@@ -20,7 +20,7 @@ import { connect, register, RunnerRevoked } from './runner.ts'
 import { createService, localClientUrl } from './server.ts'
 import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient } from './client.ts'
-import { DEFAULT_SERVICE, getAgent, home, loadState, saveState } from './state.ts'
+import { currentLogin, DEFAULT_SERVICE, findLogin, forgetLogin, getAgent, home, loadState, savedLogins, saveState, useLogin, type SavedLogin } from './state.ts'
 import { callIntention, callSummary } from './web.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
@@ -42,8 +42,13 @@ const COMMANDS: Record<string, string[]> = {
   ],
   login: [
     'languid login [handle] [--url service-url]    sign in with your atproto account (opens a browser; languid.ai unless --url)',
-    'languid logout                                end this sign-in',
+    'languid logout [handle]                       end a sign-in (default: the current account)',
     'languid whoami                                who this computer is signed in as, and their agents',
+  ],
+  account: [
+    'languid account list                          the accounts signed in here; * marks the current one',
+    'languid account use [handle]                  switch to another signed-in account (asks which without a handle)',
+    '    any command: --as <handle> runs as another signed-in account, without switching',
   ],
   init: ['languid init [owner-handle]             create the owner account (default: $USER.<PDS handle domain>)'],
   agent: [
@@ -221,6 +226,120 @@ async function pickAgent(state: ReturnType<typeof loadState>): Promise<string> {
   }
 }
 
+/** `--as <handle>`: the signed-in account this one command runs as, without switching to it. */
+let asLogin: SavedLogin | undefined
+
+const sameLogin = (a?: { did: string; url: string }, b?: { did: string; url: string }) => !!a && !!b && a.did === b.did && a.url === b.url
+
+/** The agent `languid chat` opens when none is named: the last one this account used. */
+function rememberedAgent(state: ReturnType<typeof loadState>) {
+  return asLogin ? asLogin.defaultAgent : state.defaultAgent
+}
+
+/** Remember (or, with undefined, forget) the agent this account opens by default. */
+function rememberAgent(agent: string | undefined) {
+  const current = loadState()
+  const target = asLogin && !sameLogin(asLogin, currentLogin(current)) ? current.accounts?.find((a) => sameLogin(a, asLogin)) : current
+  if (!target) return
+  if (agent) target.defaultAgent = agent
+  else delete target.defaultAgent
+  if (asLogin) asLogin.defaultAgent = agent
+  saveState(current)
+}
+
+/** Take `--as <handle>` out of the arguments and run this command with that account's session. */
+function takeAs(argv: string[]): string[] {
+  const out: string[] = []
+  let name: string | undefined
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
+    if (a === '--') {
+      out.push(...argv.slice(i))
+      break
+    }
+    if (a === '--as') name = argv[++i] ?? ''
+    else if (a.startsWith('--as=')) name = a.slice(5)
+    else out.push(a)
+  }
+  if (name === undefined) return out
+  if (!name) throw new UsageError('--as needs a handle', 'account')
+  asLogin = findLogin(loadState(), name)
+  // The environment reaches everything that talks to the service, pi (a child process) included.
+  process.env.LANGUID_SERVER = asLogin.url
+  process.env.LANGUID_SERVER_TOKEN = asLogin.token
+  return out
+}
+
+/** Whether a saved sign-in still works: the service answers 401 once it has lapsed. */
+async function loginStatus(a: SavedLogin): Promise<'ok' | 'expired' | 'unreachable'> {
+  return fetch(new URL('/xrpc/ai.languid.session.get', a.url), { headers: { authorization: `Bearer ${a.token}` }, signal: AbortSignal.timeout(5000) }).then(
+    (r) => (r.status === 401 ? 'expired' : r.ok ? 'ok' : 'unreachable'),
+    () => 'unreachable' as const,
+  )
+}
+
+/** `languid account list|use`: the accounts signed in on this computer, and switching between them. */
+async function accountCommand(state: ReturnType<typeof loadState>, rest: string[]) {
+  const all = savedLogins(state)
+  const cur = currentLogin(state)
+  if (!rest[0] || rest[0] === 'list') {
+    if (!all.length) return console.log(c.dim('no accounts signed in here; sign in with: languid login'))
+    const status = await Promise.all(all.map(loginStatus))
+    all.forEach((a, i) => {
+      const mark = sameLogin(a, cur) ? '*' : ' '
+      const note = status[i] === 'expired' ? c.yellow(' (sign-in expired)') : status[i] === 'unreachable' ? c.yellow(' (service not answering)') : ''
+      console.log(`${mark} ${a.handle}${note}  ${c.dim(`${a.url}${a.defaultAgent ? ` · ${a.defaultAgent}` : ''}`)}`)
+    })
+    return
+  }
+  if (rest[0] !== 'use') throw new UsageError(`unknown subcommand "account ${rest[0]}"`, 'account')
+  let target: SavedLogin
+  if (rest[1]) target = findLogin(state, rest[1])
+  else {
+    const others = all.filter((a) => !sameLogin(a, cur))
+    if (!others.length) return console.log(all.length ? `${cur?.handle} is the only account signed in here; add another with: languid login` : 'no accounts signed in here; sign in with: languid login')
+    // Two accounts: switch to the other one. More: ask which.
+    if (others.length === 1) target = others[0]
+    else if (!process.stdin.isTTY || !process.stdout.isTTY) throw new UsageError(`which account? ${all.map((a) => a.handle).join(', ')}`, 'account')
+    else {
+      const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+      try {
+        console.log('Which account?')
+        all.forEach((a, i) => console.log(`  ${i + 1}. ${a.handle}${sameLogin(a, cur) ? c.dim(' (current)') : ''} ${c.dim(a.url)}`))
+        for (;;) {
+          const ans = (await rl.question(`[1-${all.length}] `)).trim()
+          const n = Number(ans)
+          if (Number.isInteger(n) && n >= 1 && n <= all.length) {
+            target = all[n - 1]
+            break
+          }
+          const hit = all.find((a) => a.handle === ans || a.handle.split('.')[0] === ans)
+          if (hit) {
+            target = hit
+            break
+          }
+        }
+      } finally {
+        rl.close()
+      }
+    }
+  }
+  const status = await loginStatus(target)
+  if (status === 'expired') {
+    const how = `languid login ${target.handle} --url ${target.url}`
+    if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error(`the sign-in for ${target.handle} has expired; sign in again with: ${how}`)
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+    const ans = (await rl.question(`The sign-in for ${target.handle} has expired. Sign in again? [Y/n] `)).trim().toLowerCase()
+    rl.close()
+    if (ans && ans !== 'y' && ans !== 'yes') return console.log(c.dim(`nothing changed; later: ${how}`))
+    return loginCommand(state, target.handle, target.url)
+  }
+  useLogin(state, target)
+  saveState(state)
+  console.log(`now ${target.handle} ${c.dim(`${target.url}${target.defaultAgent ? ` · opens ${target.defaultAgent}` : ''}`)}`)
+  if (status === 'unreachable') console.error(c.yellow(`${target.url} is not answering right now`))
+}
+
 /**
  * `languid chat [agent] [pi options…]`: open pi attached to an agent, in the current directory.
  * Uses the pi pinned in this checkout, so the extension and pi always match.
@@ -235,7 +354,7 @@ async function chatCommand(args: string[]) {
   const rest = named ? args.slice(1) : args
   const local = Object.keys(state.agents)
   // Nothing named or remembered: open the owner's only agent, or ask (and offer to make one).
-  let agent = named ?? state.defaultAgent ?? (local.length === 1 ? local[0] : undefined) ?? (await pickAgent(state))
+  let agent = named ?? rememberedAgent(state) ?? (local.length === 1 ? local[0] : undefined) ?? (await pickAgent(state))
   let info
   try {
     info = await LanguidClient.fromState(state, agent).describe()
@@ -250,18 +369,11 @@ async function chatCommand(args: string[]) {
     }
     // The remembered agent is gone (deleted, or made under another sign-in): forget it and ask again.
     console.error(c.yellow(`${agent} is gone; pick another`))
-    const current = loadState()
-    delete current.defaultAgent
-    saveState(current)
-    delete state.defaultAgent
+    rememberAgent(undefined)
     agent = await pickAgent(state)
     info = await LanguidClient.fromState(state, agent).describe()
   }
-  if (state.defaultAgent !== agent) {
-    const current = loadState()
-    current.defaultAgent = agent
-    saveState(current)
-  }
+  if (rememberedAgent(state) !== agent) rememberAgent(agent)
   // Work on this computer unless told otherwise.
   const piArgs = [...rest]
   if (!rest.some((a) => a === '--computer' || a.startsWith('--computer='))) {
@@ -321,7 +433,7 @@ async function firstRun() {
   const lapsed = url && token ? await fetch(new URL('/xrpc/ai.languid.session.get', url), { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) }).then((r) => r.status === 401, () => false) : false
   if (!url || !token || lapsed) {
     console.log(lapsed ? 'Your sign-in has expired; sign in again.\n' : `Welcome to Languid. First, sign in${url ? '' : ' to languid.ai'}.\n`)
-    await loginCommand(state, undefined, undefined)
+    await loginCommand(state, lapsed ? state.login?.handle : undefined, undefined)
     console.log()
   }
   return chatCommand([])
@@ -347,7 +459,8 @@ async function publishLexicon(state: ReturnType<typeof loadState>, force: boolea
 async function loginCommand(state: ReturnType<typeof loadState>, handleArg: string | undefined, urlArg: string | undefined) {
   const url = urlArg ?? process.env.LANGUID_SERVER ?? state.server?.url ?? DEFAULT_SERVICE
   // No handle needed: the browser says who, from its own sign-in or by asking.
-  const handle = handleArg ?? state.login?.handle ?? state.owner?.handle
+  // Without a handle, the browser asks, so `languid login` can add another account as easily as renew this one.
+  const handle = handleArg ?? state.owner?.handle
   const post = async (p: string, body: unknown) => {
     const res = await fetch(new URL(p, url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
     const data: any = await res.json().catch(() => ({}))
@@ -372,10 +485,9 @@ async function loginCommand(state: ReturnType<typeof loadState>, handleArg: stri
     if (r.status === 'pending') continue
     if (r.status === 'denied') throw new Error(r.message)
     const fresh = loadState() // `languid serve` may have written state meanwhile
-    // Another account, or another service: the remembered agent was the old one's.
-    if (fresh.login?.did !== r.did || fresh.server?.url !== url) delete fresh.defaultAgent
-    fresh.server = { url, token: r.token }
-    fresh.login = { did: r.did, handle: r.handle }
+    // Keep the account this replaces, to switch back to; a renewed account keeps the agent it opens.
+    const before = savedLogins(fresh).find((a) => sameLogin(a, { did: r.did, url }))
+    useLogin(fresh, { url, token: r.token, did: r.did, handle: r.handle, expiresAt: r.expiresAt, defaultAgent: before?.defaultAgent })
     saveState(fresh)
     console.log(`signed in as ${r.handle} ${c.dim(r.did)} until ${r.expiresAt.slice(0, 10)}`)
     return offerComputerSetup()
@@ -459,7 +571,7 @@ async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], v
 }
 
 async function main() {
-  const argv = process.argv.slice(2)
+  const argv = takeAs(process.argv.slice(2))
   // chat passes its options through to pi, so it is handled before languid's own option parsing.
   if (argv[0] === 'chat' && !['-h', '--help'].includes(argv[1])) return chatCommand(argv.slice(1))
   // Bare `languid` in a terminal: sign in, set up and make an agent as needed, then chat.
@@ -467,6 +579,7 @@ async function main() {
   let parsed
   try {
     parsed = parseArgs({
+    args: argv,
     allowPositionals: true,
     options: {
       model: { type: 'string' },
@@ -694,14 +807,20 @@ async function main() {
       return loginCommand(state, rest[0], values.url)
 
     case 'logout': {
-      if (!state.login || !state.server) return console.log('not signed in')
-      await xrpc(state.server.url, 'ai.languid.session.delete', { body: {}, headers: { authorization: `Bearer ${state.server.token}` } }).catch(() => {})
-      console.log(`signed out ${state.login.handle} from ${state.server.url}`)
-      delete state.login
-      delete state.server
+      const target = rest[0] ? findLogin(state, rest[0]) : currentLogin(state)
+      if (!target) return console.log('not signed in')
+      await xrpc(target.url, 'ai.languid.session.delete', { body: {}, headers: { authorization: `Bearer ${target.token}` } }).catch(() => {})
+      const wasCurrent = sameLogin(target, currentLogin(state))
+      forgetLogin(state, target)
       saveState(state)
+      console.log(`signed out ${target.handle} from ${target.url}`)
+      const left = savedLogins(state)
+      if (wasCurrent && left.length) console.log(c.dim(`still signed in here: ${left.map((a) => a.handle).join(', ')}; switch with: languid account use <handle>`))
       return
     }
+
+    case 'account':
+      return accountCommand(state, rest)
 
     case 'whoami': {
       const url = process.env.LANGUID_SERVER ?? state.server?.url
@@ -710,6 +829,8 @@ async function main() {
       const me = await xrpc<{ did: string; handle?: string; via: string; agents: string[] }>(url, 'ai.languid.session.get', { headers: { authorization: `Bearer ${token}` } })
       console.log(`${me.handle ?? state.owner?.handle ?? '(installation owner)'} ${c.dim(me.did)}`)
       console.log(c.dim(`${url} · ${me.via === 'session' ? 'signed in' : 'installation token'} · agents: ${me.agents.join(', ') || 'none'}`))
+      const others = savedLogins(state).filter((a) => !(a.did === me.did && a.url === url))
+      if (others.length) console.log(c.dim(`also signed in here: ${others.map((a) => a.handle).join(', ')} (languid account use <handle>)`))
       return
     }
 

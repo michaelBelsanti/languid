@@ -86,10 +86,15 @@ A service that others can reach identifies its owners by their atproto account:
 languid login                                  # languid.ai; prints a link and a code, and opens the link
 languid login you.example.com --url https://<service>   # another service, or a named account
 languid whoami
-languid logout
+languid account list                           # every account signed in here; * marks the current one
+languid account use bob.example.com            # switch (alone: the other one, or asks which)
+languid --as bob.example.com chat              # one command as another account, without switching
+languid logout [handle]
 ```
 
 `login` signs in to languid.ai unless `--url` (or `LANGUID_SERVER`, or the service already in `state.json`) names another. It needs no handle: the browser says who. A browser already signed in to the service confirms the code as that account, with no trip to your PDS (it also offers another account); otherwise the page asks for your handle. Naming a handle (`languid login you.example.com`) skips the question, and a browser signed in as someone else goes to your PDS. Otherwise `login` opens the service's sign-in page, which sends you to your PDS (OAuth). The grant proves who you are and lets the service create and manage your agent spaces, which belong to your own account; it gives no access to your public repo or to any other space. Back on the service, a page shows a code; approve only if your terminal shows the same one. That step is what stops a sign-in link someone sends you from signing *their* terminal in as you. The terminal then gets a session token (30 days), kept in `state.json`; the service keeps only its hash. Unless this computer already runs tools for that service, `login` then asks whether to set it up for your agents, and on yes does what `languid computer setup` does (see [Computers](#computers)); without a terminal to ask in, it prints that command instead.
+
+Signing in to another account keeps the one before, so `languid account use` switches back without a browser. Each account remembers the agent it opens. A lapsed account is marked in `account list`, and `account use` offers to sign in to it again. `logout` alone ends the current account's sign-in; `logout <handle>` ends another's. An account can be named by its full handle, its DID, or the handle's first label (`bob` for `bob.example.com`). The computer's runner still belongs to the account that set it up (one runner per languid home; see [Computers](#computers)), so an agent of another account runs tools here only from a home of its own.
 
 - Every call is scoped to the signed-in owner: agents, threads, runs and computers of other owners are reported as not found.
 - Sign-in is invite-only: the installation owner, owners who signed up with an invite (see [Inviting owners](#inviting-owners)), owners of existing agents, and DIDs in `allowedDids` in the service's `state.json`.
