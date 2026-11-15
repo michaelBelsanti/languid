@@ -29,6 +29,7 @@ import { DEFAULT_SERVICE, getAgent, home, loadState, saveState, type State } fro
 import { moveRules } from './approvals.ts'
 import { hashToken, RunnerHub } from './hub.ts'
 import { atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
+import { computersPage, type ComputerRow } from './computers.ts'
 import { accountPage, callChange, CHAT_JS, chatPage, docsPage, esc, FAVICON, INTER, installScript, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, findOwnerInvite, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
@@ -856,19 +857,10 @@ export function createService(opts: ServeOptions) {
       startRun(caller, { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId }, approveWrites === true ? 'allow' : 'deny'),
     // A one-time code a new computer passes to ai.languid.computer.register (`languid computer join`).
     'ai.languid.computer.invite': async ({ agents, ttlMinutes }, caller) => {
-      const state = readState()
       const names: string[] = Array.isArray(agents) ? agents.map(String) : []
-      const mine = agentsOf(state, caller.did)
-      for (const a of names) if (!mine.includes(a)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${a}"`)
-      const minutes = ttlMinutes === undefined ? 15 : Number(ttlMinutes)
-      if (!(minutes > 0 && minutes <= 24 * 60)) throw invalid('ttlMinutes is 1-1440')
-      const code = crypto.randomBytes(12).toString('base64url')
-      const expiresAt = new Date(Date.now() + minutes * 60_000).toISOString()
-      const fresh = Object.fromEntries(Object.entries(state.invites ?? {}).filter(([, v]) => Date.parse(v.expiresAt) > Date.now()))
-      state.invites = { ...fresh, [code]: { expiresAt, agents: names, owner: caller.did } }
-      saveState(state)
+      const inv = inviteComputer(caller.did, names, ttlMinutes === undefined ? 15 : Number(ttlMinutes))
       // The service's own address, for the join command: the caller may reach it under a local one.
-      return { code, expiresAt, agents: names.length ? names : mine, ...(opts.url ? { url: opts.url } : {}) }
+      return { ...inv, ...(opts.url ? { url: opts.url } : {}) }
     },
     // Grant existing agents access without re-registering the runner or rotating its token.
     'ai.languid.computer.attach': async ({ name, agents }, caller) => {
@@ -876,63 +868,20 @@ export function createService(opts: ServeOptions) {
       if (!Array.isArray(agents) || !agents.length || agents.some((a) => typeof a !== 'string' || !a.trim())) {
         throw invalid('agents must be a non-empty array of agent names')
       }
-      const state = readState()
-      const key = runnerKey(state, caller.did, name)
-      const runner = key ? state.runners[key] : undefined
-      if (!runner) throw new XrpcHttpError(404, 'ComputerNotFound', `no computer named "${name}"`)
-      const mine = agentsOf(state, caller.did)
-      const names = [...new Set<string>(agents)]
-      // Validate the whole request before granting any access. Don't reveal other owners' agents.
-      for (const agent of names) if (!mine.includes(agent)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
-      let node: ComputerNode | undefined
-      for (const agent of mine) {
-        const s = await store(agent, caller.did)
-        // The store's copy covers an old machine.node record it couldn't move yet.
-        node = (await s.repo.get<ComputerNode>(NSID.computer, name))?.value ?? s.computers.get(name)?.value
-        if (node) break
+      return attachComputer(caller.did, name, agents)
+    },
+    // Take a computer away from some agents: its record and always-allow rules there. The runner stays.
+    'ai.languid.computer.detach': async ({ name, agents }, caller) => {
+      if (typeof name !== 'string' || !name) throw invalid('name is required')
+      if (!Array.isArray(agents) || !agents.length || agents.some((a) => typeof a !== 'string' || !a.trim())) {
+        throw invalid('agents must be a non-empty array of agent names')
       }
-      if (node) {
-        const { $type: _t, ...value } = node as ComputerNode & { $type?: string }
-        node = value
-      }
-      // A runner can have been registered before any agents existed.
-      node ??= { name, hostname: name, os: 'unknown', capabilities: ['posix-shell'], createdAt: runner.registeredAt, lastSeenAt: runner.registeredAt }
-      let attachedTo = 0
-      for (const agent of names) {
-        const s = await store(agent, caller.did)
-        await withLock(s.entry.name, async () => {
-          if (!(await s.repo.get(NSID.computer, name))) {
-            await s.repo.put(NSID.computer, name, { ...node! })
-            attachedTo++
-          }
-          await s.refreshComputers()
-        })
-      }
-      return { name, agents: names, attachedTo }
+      return detachComputer(caller.did, name, agents)
     },
     // Forget a computer: its record in every agent, its runner token, and its queued calls.
     'ai.languid.computer.remove': async ({ name }, caller) => {
       if (typeof name !== 'string' || !name) throw invalid('name is required')
-      const state = readState()
-      // Only the caller's own computer by that name: another owner's is left alone.
-      const key = runnerKey(state, caller.did, name)
-      let removed = 0
-      for (const agent of agentsOf(state, caller.did)) {
-        const s = await store(agent, caller.did)
-        await withLock(s.entry.name, async () => {
-          if (await s.removeComputer(name)) removed++
-          // Its permissions go with it, so another computer given this name later starts asking.
-          await s.askAgain(name)
-          await s.refreshComputers()
-        })
-      }
-      if (key) {
-        delete state.runners[key]
-        saveState(state)
-        hub.forget(key)
-      }
-      const hadRunner = !!key
-      return { removedFrom: removed, hadRunner }
+      return removeComputer(caller.did, name)
     },
     // Summarize a thread's older messages now (pi's /compact). Without force, only if over the threshold.
     'ai.languid.thread.compact': async ({ agent, thread, instructions, force, trigger, contextWindow }, caller) => {
@@ -976,6 +925,91 @@ export function createService(opts: ServeOptions) {
   for (const [now, old] of Object.entries(LEGACY_METHODS)) {
     if (queries[`ai.languid.computer.${now}`]) queries[old] = queries[`ai.languid.computer.${now}`]
     if (procedures[`ai.languid.computer.${now}`]) procedures[old] = procedures[`ai.languid.computer.${now}`]
+  }
+
+
+  /** Give one of the owner's computers to some of their agents, without re-registering its runner. */
+  async function attachComputer(owner: string, name: string, agents: string[]) {
+    const state = readState()
+    const key = runnerKey(state, owner, name)
+    const runner = key ? state.runners[key] : undefined
+    if (!runner) throw new XrpcHttpError(404, 'ComputerNotFound', `no computer named "${name}"`)
+    const mine = agentsOf(state, owner)
+    const names = [...new Set<string>(agents)]
+    // Validate the whole request before granting any access. Don't reveal other owners' agents.
+    for (const agent of names) if (!mine.includes(agent)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
+    let node: ComputerNode | undefined
+    for (const agent of mine) {
+      const s = await store(agent, owner)
+      // The store's copy covers an old machine.node record it couldn't move yet.
+      node = (await s.repo.get<ComputerNode>(NSID.computer, name))?.value ?? s.computers.get(name)?.value
+      if (node) break
+    }
+    if (node) {
+      const { $type: _t, ...value } = node as ComputerNode & { $type?: string }
+      node = value
+    }
+    // A runner can have been registered before any agents existed.
+    node ??= { name, hostname: name, os: 'unknown', capabilities: ['posix-shell'], createdAt: runner.registeredAt, lastSeenAt: runner.registeredAt }
+    let attachedTo = 0
+    for (const agent of names) {
+      const s = await store(agent, owner)
+      await withLock(s.entry.name, async () => {
+        if (!(await s.repo.get(NSID.computer, name))) {
+          await s.repo.put(NSID.computer, name, { ...node! })
+          attachedTo++
+        }
+        await s.refreshComputers()
+      })
+    }
+    return { name, agents: names, attachedTo }
+  }
+
+  /** Take a computer away from some of the owner's agents. Its permissions there go with it. */
+  async function detachComputer(owner: string, name: string, agents: string[]) {
+    const mine = agentsOf(readState(), owner)
+    const names = [...new Set<string>(agents)]
+    for (const agent of names) if (!mine.includes(agent)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
+    let detachedFrom = 0
+    for (const agent of names) {
+      const s = await store(agent, owner)
+      await withLock(s.entry.name, async () => {
+        if (await s.removeComputer(name)) detachedFrom++
+        // So another computer given this name later starts asking.
+        await s.askAgain(name)
+        await s.refreshComputers()
+      })
+    }
+    return { name, agents: names, detachedFrom }
+  }
+
+  /** Forget one of the owner's computers: its record in every agent, its runner token, and its queued calls. */
+  async function removeComputer(owner: string, name: string) {
+    const state = readState()
+    // Only the owner's own computer by that name: another owner's is left alone.
+    const key = runnerKey(state, owner, name)
+    const { detachedFrom: removedFrom } = await detachComputer(owner, name, agentsOf(state, owner))
+    if (key) {
+      const fresh = readState()
+      delete fresh.runners[key]
+      saveState(fresh)
+      hub.forget(key)
+    }
+    return { removedFrom, hadRunner: !!key }
+  }
+
+  /** A one-time code a new computer passes to ai.languid.computer.register. No agents: all of the owner's. */
+  function inviteComputer(owner: string, agents: string[], minutes: number) {
+    const state = readState()
+    const mine = agentsOf(state, owner)
+    for (const a of agents) if (!mine.includes(a)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${a}"`)
+    if (!(minutes > 0 && minutes <= 24 * 60)) throw invalid('ttlMinutes is 1-1440')
+    const code = crypto.randomBytes(12).toString('base64url')
+    const expiresAt = new Date(Date.now() + minutes * 60_000).toISOString()
+    const fresh = Object.fromEntries(Object.entries(state.invites ?? {}).filter(([, v]) => Date.parse(v.expiresAt) > Date.now()))
+    state.invites = { ...fresh, [code]: { expiresAt, agents, owner } }
+    saveState(state)
+    return { code, expiresAt, agents: agents.length ? agents : mine }
   }
 
   /**
@@ -1419,6 +1453,92 @@ export function createService(opts: ServeOptions) {
     }
   }
 
+  /**
+   * `/computers`: the owner's computers, which agents each works for, and adding or removing one.
+   * Plain forms from this service's own page (the Origin header), each answered with a redirect
+   * back, except a new join code, which is shown once on the page the POST returns.
+   */
+  async function computersRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins ? webSession(req.headers.cookie) : undefined
+    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    if (retry) return tooMany(res, retry)
+    if (!who) {
+      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+      return res.end()
+    }
+    const back = (notice?: { text: string; error?: boolean }) => {
+      const q = notice ? `?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}` : ''
+      res.writeHead(303, { location: `/computers${q}`, 'cache-control': 'no-store' })
+      res.end()
+    }
+    let invite: { code: string; expiresAt: string; url: string; agents: string[] } | undefined
+    if (req.method === 'POST') {
+      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
+      const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+      const action = form.get('action')
+      const name = form.get('name') ?? ''
+      try {
+        if (action === 'assign') {
+          const wanted = new Set(form.getAll('agent'))
+          const mine = agentsOf(readState(), who.did)
+          const add = mine.filter((a) => wanted.has(a))
+          const drop = mine.filter((a) => !wanted.has(a))
+          const added = add.length ? (await attachComputer(who.did, name, add)).attachedTo : 0
+          const dropped = drop.length ? (await detachComputer(who.did, name, drop)).detachedFrom : 0
+          log(`${who.handle} assigned ${name} to ${add.join(', ') || 'no agents'}`)
+          return back({ text: added || dropped ? `Saved: ${name} works for ${add.join(', ') || 'no agents'}.` : `No change to ${name}.` })
+        }
+        if (action === 'remove') {
+          const r = await removeComputer(who.did, name)
+          log(`${who.handle} removed computer ${name}`)
+          return back({ text: r.hadRunner || r.removedFrom ? `Removed ${name}.` : `There was no computer named ${name}.` })
+        }
+        if (action === 'invite') {
+          invite = { ...inviteComputer(who.did, [], 15), url: opts.url ?? (signIn as { origin: string }).origin }
+          log(`${who.handle} made a computer join code from the web`)
+        } else return back({ text: 'Unknown action.', error: true })
+      } catch (e: any) {
+        if (!(e instanceof XrpcHttpError)) log(`/computers ${action} failed: ${e?.stack ?? e}`)
+        return back({ text: e instanceof XrpcHttpError ? sentence(e.message) : 'That failed. Try again.', error: true })
+      }
+    } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
+
+    const state = readState()
+    const agents = agentsOf(state, who.did)
+    const rows = new Map<string, ComputerRow>()
+    for (const [key, r] of Object.entries(state.runners)) {
+      if (runnerOwner(state, key) !== who.did) continue
+      rows.set(r.name, {
+        name: r.name,
+        online: hub.online(key),
+        lastSeenAt: hub.lastSeen(key),
+        registeredAt: r.registeredAt,
+        registered: true,
+        ...(r.tokenHash ? {} : { legacy: true }),
+        agents: [],
+      })
+    }
+    for (const agent of agents) {
+      const s = await store(agent, who.did)
+      await s.refreshComputers()
+      for (const m of s.computers.keys()) {
+        const row = rows.get(m) ?? { name: m, online: false, registered: false, agents: [] }
+        row.agents.push(agent)
+        rows.set(m, row)
+      }
+    }
+    const done = url.searchParams.get('done')
+    const error = url.searchParams.get('error')
+    const p = computersPage({
+      computers: [...rows.values()].sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name)),
+      agents,
+      ...(invite ? { invite } : {}),
+      ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
+    })
+    return writePage(req, res, p)
+  }
+
   /** Website-only subscription management: a web session and same-origin forms. */
   async function chatgptRequest(req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
@@ -1755,6 +1875,7 @@ export function createService(opts: ServeOptions) {
       return res.end(req.method === 'HEAD' ? undefined : CHAT_JS)
     }
     if (url.pathname === '/settings/chatgpt') return chatgptRequest(req, res, ip)
+    if (url.pathname === '/computers') return computersRequest(url, req, res, ip)
     if (url.pathname.startsWith('/agents/')) return chatRequest(url, req, res, send, ip)
     // A browser asking for a page that doesn't exist gets the 404 page; API clients keep JSON errors.
     if ((req.method === 'GET' || req.method === 'HEAD') && !url.pathname.startsWith('/xrpc/') && (req.headers.accept ?? '').includes('text/html')) {
