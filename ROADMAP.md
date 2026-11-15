@@ -1,6 +1,6 @@
 # languid roadmap
 
-What's left to build, measured against the [design](docs/design.md). Last updated 2026-11-13.
+What's left to build, measured against the [design](docs/design.md). Last updated 2026-11-14.
 
 ## Where things stand
 
@@ -17,10 +17,11 @@ Working today, on a local dev stack and on the hosted service at [languid.ai](ht
 
 ## Suggested order
 
-1. Work items (section 4): pending model turns and tool calls, derived from records, that any worker can claim.
-2. Schedules, as a source of work items.
-3. Easy self-hosting: one image, one command.
-4. Installing the CLI without a checkout.
+1. Move the hosted service to the Spaces beta, after Dec 1 (section 1, Hosted service). Time-bound: the alpha PDS has no supported future.
+2. Work items (section 4): pending model turns and tool calls, derived from records, that any worker can claim.
+3. Schedules, as a source of work items.
+4. Easy self-hosting: one image, one command.
+5. Installing the CLI without a checkout.
 
 ## 1. Using it
 
@@ -44,9 +45,10 @@ Working today, on a local dev stack and on the hosted service at [languid.ai](ht
   - [x] Invite-only sign-up and per-owner model budgets (Nov 13): `languid admin invite-owner` makes a one-time link; the invitee picks a handle and gets an account on the service's PDS.
   - [ ] Per-owner model keys: model calls use the service's credentials for everyone, within budgets.
   - [ ] Agent and computer names are unique per service, not per owner.
-  - [ ] An owner on another Spaces PDS: should work (the space lives on the owner's PDS, the agent's records on the service's), not tried.
+  - [ ] An owner on another Spaces PDS: should work (the space lives on the owner's PDS, the agent's records on the service's), not tried. From Dec 1, Bluesky's own PDSes run Spaces, so most Bluesky users could sign in once the scope and lexicon resolution are checked against the beta.
 - [x] **Hosted service** (Nov 10–13). PDS at `pds.languid.ai` on the real PLC, `name.languid.ai` handles, invite-only with crawlers off; the service public at https://languid.ai. See [docs/hosting.md](docs/hosting.md).
   - [ ] The hosted PDS is the Spaces alpha; volume snapshots are its only backup.
+  - [ ] **Move to the Spaces beta** (from Dec 1). Bluesky says the alpha's migration to beta won't be smooth. Proposed in [decisions](docs/decisions.md) (2026-11-14): ask Bluesky for a supported path first; otherwise a new beta PDS beside the alpha one, agents and the installation owner moved by account migration, spaces made again and their records copied one at a time (generalizing `src/migrate.ts`), and invited owners moved on their next sign-in.
 - [ ] **Easy self-hosting.** Self-hosting today needs two apps, wildcard DNS with an ACME challenge, and hand-made secrets. Simplify toward:
   - one image with the PDS and the service on one volume and one domain, started with `docker compose up` on any VPS, or one Fly app;
   - Caddy with on-demand TLS (as Bluesky's PDS installer does), so handles need only a wildcard A record;
