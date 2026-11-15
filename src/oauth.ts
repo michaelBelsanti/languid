@@ -131,6 +131,8 @@ function fileStore<T>(file: string, ttlMs?: number) {
     fs.writeFileSync(file + '.tmp', seal(JSON.stringify(cache)), { mode: 0o600 })
     fs.renameSync(file + '.tmp', file)
   }
+  // Read it now, so a store written before there was a key is sealed when the service starts.
+  load()
   return {
     async set(key: string, value: T) {
       const all = load()
