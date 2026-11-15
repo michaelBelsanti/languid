@@ -234,12 +234,15 @@ const STYLE = [
   ':is(details.tool,details.calls).live>summary .dot{animation:breathe 2.8s ease-in-out infinite}',
   ':is(details.tool,details.calls).ok>summary .dot{background:var(--muted);box-shadow:none;animation:none}',
   ':is(details.tool,details.calls).err>summary .dot{background:var(--red);box-shadow:none;animation:none}',
-  'details.tool .what,details.calls .what{color:var(--fg)}',
-  'details.tool .tool-name,details.calls .tool-name{font-size:.8rem;color:var(--faint);white-space:nowrap}',
-  ':is(details.tool,details.calls) :is(.tool-name,.what) code{font-size:.92em}',
+  // Two lines: what the call is for, then the tool and where it ran, quieter and all in one face.
+  'details.tool .what,details.calls .what{display:block;color:var(--fg)}',
+  'details.tool .tool-name,details.calls .tool-name{font-size:.76rem;line-height:1.35;color:var(--faint);white-space:nowrap}',
+  ':is(details.tool,details.calls) .tool-name code{font-family:inherit;font-size:inherit}',
+  ':is(details.tool,details.calls) .what code{font-size:.92em}',
   // A run of calls in a row folds into one line: the latest call, and how many there were. Open, the
   // line gives way to the count, and every call is listed under it, each still opening on its own.
-  'details.calls>summary .count{font-size:.8rem;color:var(--faint);white-space:nowrap;margin-left:.5rem}',
+  'details.calls>summary .count{font-size:.76rem;color:var(--faint);white-space:nowrap;margin-left:.15rem}',
+  'details.calls>summary .count::before{content:"· "}details.calls[open]>summary .count::before{content:none}',
   'details.calls>summary .fails{color:var(--red)}',
   'details.calls>summary .count::after{content:"";display:inline-block;width:.38em;height:.38em;margin-left:.45em;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-.2em) rotate(45deg);transition:transform .2s ease}',
   'details.calls[open]>summary .latest{display:none}',
