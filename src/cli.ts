@@ -311,6 +311,22 @@ async function firstRun() {
   return chatCommand([])
 }
 
+/** Publish the agent space type from the installation owner's repo. Unless `force`, only when it differs from what's there. */
+async function publishLexicon(state: ReturnType<typeof loadState>, force: boolean) {
+  const owner = state.owner!
+  const session = await Session.login(state.pds, owner.did, owner.password)
+  const record = spaceAgentLexicon()
+  const where = { repo: owner.did, collection: 'com.atproto.lexicon.schema', rkey: NSID.spaceAgent }
+  const uri = `at://${owner.did}/${where.collection}/${where.rkey}`
+  const current = await session.call('com.atproto.repo.getRecord', { params: where }).catch(() => undefined)
+  // The PDS hands records back with their keys reordered (DAG-CBOR), so compare with keys sorted.
+  const canon = (v: unknown): string => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x))
+  const same = !!current && canon(current.value?.defs) === canon(record.defs)
+  if (same && !force) return { uri, record, changed: false }
+  const out = await session.call('com.atproto.repo.putRecord', { body: { ...where, record } })
+  return { uri: out.uri as string, record, changed: !same }
+}
+
 /** Sign in to a service with an atproto account: the browser does the sign-in, this terminal gets the session. */
 async function loginCommand(state: ReturnType<typeof loadState>, handleArg: string | undefined, urlArg: string | undefined) {
   const url = urlArg ?? process.env.LANGUID_SERVER ?? state.server?.url ?? DEFAULT_SERVICE
@@ -644,6 +660,14 @@ async function main() {
       })
       await svc.listen()
       console.log(`languid service listening on ${url}`)
+      // Keep the published space type in step with the code, so a renamed or new collection is covered
+      // by sign-in grants without anyone remembering to run publish-lexicon after a deploy.
+      if (state.owner) {
+        publishLexicon(state, false).then(
+          (r) => r.changed && console.log(`published the space type: ${r.record.defs.main.collections.length} collections`),
+          (err) => console.log(c.yellow(`could not publish the space type: ${err instanceof Error ? err.message : err}`)),
+        )
+      }
       console.log(c.dim(`clients on this computer find it via ${home()}/state.json`))
       return // server keeps the process alive
     }
@@ -722,13 +746,16 @@ async function main() {
         return
       }
       if (rest[0] === 'publish-lexicon') {
+        if (!state.owner) {
+          // The space type is published from the installation owner's repo, with the password only the
+          // service's host holds. A client that signed in with `languid login` has an OAuth session, not that.
+          const where = state.login ? `you're signed in as ${state.login.handle}, but ` : ''
+          throw new Error(`${where}publish-lexicon runs where the installation owner is, on the service's host (e.g. fly ssh console -a <service-app> -C "languid admin publish-lexicon"); the service also publishes it itself when it starts`)
+        }
+        const { uri, record, changed } = await publishLexicon(state, true)
         const owner = state.owner
-        if (!owner) throw new Error('no owner account yet; create one first with: languid init')
-        const session = await Session.login(state.pds, owner.did, owner.password)
-        const record = spaceAgentLexicon()
-        const out = await session.call('com.atproto.repo.putRecord', { body: { repo: owner.did, collection: 'com.atproto.lexicon.schema', rkey: NSID.spaceAgent, record } })
         const authority = NSID.spaceAgent.split('.').slice(0, -1).reverse().join('.')
-        console.log(`published ${out.uri}`)
+        console.log(`${changed ? 'published' : 'already current:'} ${uri}`)
         console.log(`  ${record.defs.main.collections.length} collections: ${record.defs.main.collections.join(', ')}`)
         console.log('for authorization servers to find it, one of:')
         console.log(`  DNS      TXT _lexicon.${authority}  "did=${owner.did}"`)

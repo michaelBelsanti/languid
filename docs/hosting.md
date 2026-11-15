@@ -80,7 +80,7 @@ fly ssh console -a <service-app> -C "languid admin publish-lexicon"
 fly ssh console -a <service-app> -C "languid agent create scout --model openrouter/deepseek/deepseek-v4-flash"
 ```
 
-`publish-lexicon` publishes the agent space type from the owner's repo and prints the TXT record to add (`_lexicon.space.languid.ai` for languid's NSIDs). Without it, every OAuth sign-in is refused.
+`publish-lexicon` publishes the agent space type from the owner's repo and prints the TXT record to add (`_lexicon.space.languid.ai` for languid's NSIDs). Without it, every OAuth sign-in is refused. After that, the service republishes it itself whenever it starts with a changed collection list, so a deploy that adds or renames a collection needs no step of its own. `publish-lexicon` needs the owner's password, so it runs on the service's host, not from a client signed in with `languid login`.
 
 **Models.** The service calls models with its own keys: any provider pi-ai supports, from the `*_API_KEY` secrets. `languid models` lists what's available. Subscription logins work only where pi's `auth.json` is, so not on the host.
 
