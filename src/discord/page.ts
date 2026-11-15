@@ -1,79 +1,108 @@
-// The Discord page (`/discord`): the owner's bots, which agent each speaks for, and adding one by
-// pasting its token. Plain forms, no script, like the computers page.
+// The Discord pages. `/discord` lists the owner's bots, one row each, with a form to add one;
+// `/discord/<application id>` is one bot's settings: its agent, how it answers, where it talks,
+// whether it's healthy, and what it did lately. Plain forms, no script, like the computers page.
 
 import { ago, esc, page, type Page } from '../web.ts'
-import type { BotRow } from './bots.ts'
+import type { Activity, BotRow, RouteRow } from './bots.ts'
+
+export interface Agent {
+  name: string
+  handle: string
+}
+
+type Notice = { text: string; error?: boolean }
 
 export interface DiscordView {
   bots: BotRow[]
-  /** The owner's agents: name (the form value) and full handle (what's shown). */
-  agents: { name: string; handle: string }[]
-  notice?: { text: string; error?: boolean }
+  agents: Agent[]
+  notice?: Notice
+}
+
+export interface BotView {
+  bot: BotRow
+  agents: Agent[]
+  servers: { id: string; name: string }[]
+  routes: RouteRow[]
+  activity: Activity[]
+  notice?: Notice
 }
 
 const CSS =
   '<style>' +
-  '.bot{border:2px solid var(--line);border-radius:12px;padding:.9rem 1rem;margin:1rem 0}' +
-  '.bot h3{display:flex;align-items:baseline;gap:.6rem;margin:0;font-size:1rem}' +
-  '.bot h3 .status{font-size:.8rem;font-weight:400;color:var(--muted)}' +
-  '.bot h3 .status.up{color:var(--green)}' +
-  '.bot h3 .status.bad{color:#dc2626}' +
+  '.bots{width:100%;border-collapse:collapse;margin:1rem 0;font-size:.92rem}' +
+  '.bots th{text-align:left;font-weight:500;font-size:.8rem;color:var(--muted);padding:.4rem .5rem;border-bottom:2px solid var(--line)}' +
+  '.bots td{padding:.6rem .5rem;border-bottom:1px solid var(--line);vertical-align:middle}.bots td.nw{white-space:nowrap}' +
+  '.bots tr:hover td{background:color-mix(in srgb,var(--green) 6%,transparent)}' +
+  '.bots a.name{font-weight:600;text-decoration:none}' +
+  '.status{font-size:.85rem;color:var(--muted);white-space:nowrap}' +
+  '.status.up{color:var(--green)}.status.bad{color:#dc2626}' +
   '.dot{display:inline-block;width:.5rem;height:.5rem;border-radius:50%;background:var(--muted);margin-right:.35rem;vertical-align:.05rem}' +
   '.up .dot{background:var(--green)}.bad .dot{background:#dc2626}' +
-  '.bot .meta{font-size:.82rem;color:var(--muted);margin:.2rem 0 .7rem}' +
-  '.row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}' +
-  '.row form{margin:0;display:flex;gap:.5rem;align-items:center}' +
+  '.muted{color:var(--muted)}' +
+  '.card{border:2px solid var(--line);border-radius:12px;padding:.9rem 1rem;margin:1rem 0}' +
+  '.card h2{margin:0 0 .6rem;font-size:1rem}' +
+  '.field{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.4rem 0}' +
+  '.choice{display:flex;gap:.6rem;align-items:flex-start;margin:.5rem 0;cursor:pointer}' +
+  '.choice input{flex:none;width:auto;margin:.3rem 0 0;accent-color:var(--green)}' +
+  '.choice small{display:block;color:var(--muted)}' +
   'select{font:inherit;padding:.25rem .5rem;border:2px solid var(--line);border-radius:8px;background:transparent;color:inherit}' +
   'button.small{padding:.25rem .75rem;font-size:.88rem}' +
   'button.danger:hover{background:#dc2626;color:#fff}' +
   '.notice{border-left:3px solid var(--green);padding:.25rem .75rem;margin:1rem 0}' +
   '.notice.error{border-color:#dc2626}' +
-  'ol.steps li{margin:.35rem 0}' +
+  '.checks li,.places li,.log li{padding-left:0;text-indent:0;margin:.35rem 0}' +
+  '.checks li::before,.places li::before,.log li::before{content:none}' +
+  '.ok{color:var(--green)}.no{color:#dc2626}.maybe{color:var(--muted)}' +
+  '.log li{font-size:.88rem}.log time{color:var(--muted);margin-right:.5rem;font-variant-numeric:tabular-nums}.log .err{color:#dc2626}' +
+  'ol.steps{padding-left:1.25rem}ol.steps li{margin:.35rem 0;padding-left:0;text-indent:0}ol.steps li::before{content:none}' +
   '.add label{display:block;margin:.6rem 0 .25rem;font-size:.9rem}' +
+  '.crumbs{font-size:.88rem;margin:1rem 0 0}' +
   '</style>'
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
 
-const agentSelect = (agents: DiscordView['agents'], chosen?: string) =>
-  `<select name="agent" required>${agents.map((a) => `<option value="${esc(a.name)}"${a.name === chosen ? ' selected' : ''}>@${esc(a.handle)}</option>`).join('')}</select>`
+const agentSelect = (agents: Agent[], chosen?: string, id = 'agent') =>
+  `<select name="agent" id="${esc(id)}" required>${agents.map((a) => `<option value="${esc(a.name)}"${a.name === chosen ? ' selected' : ''}>@${esc(a.handle)}</option>`).join('')}</select>`
+
+const handleOf = (agents: Agent[], name: string) => agents.find((a) => a.name === name)?.handle ?? name
 
 const since = (iso: string) => {
   const a = ago(iso)
   return a === 'now' ? 'just now' : /\d$/.test(a) ? `on ${a}` : `${a} ago`
 }
 
-function botHtml(b: BotRow, agents: DiscordView['agents']): string {
-  const status = b.error
+const noticeHtml = (n?: Notice) => (n ? `<p class="notice${n.error ? ' error' : ''}" role="${n.error ? 'alert' : 'status'}">${esc(n.text)}</p>` : '')
+
+function statusHtml(b: BotRow): string {
+  return b.error
     ? `<span class="status bad"><span class="dot"></span>${esc(b.error)}</span>`
     : b.online
       ? `<span class="status up"><span class="dot"></span>online</span>`
       : `<span class="status"><span class="dot"></span>connecting</span>`
-  const meta = [
-    `added ${since(b.addedAt)}`,
-    b.routes ? `talking in ${b.routes} ${b.routes === 1 ? 'place' : 'places'}` : 'not talking anywhere yet',
-    b.noContent ? 'hears only DMs and mentions (turn on Message Content Intent to follow threads)' : undefined,
-  ].filter(Boolean)
-  return (
-    `<section class="bot"><h3>${esc(b.name)} ${status}</h3>` +
-    `<p class="meta">${esc(meta.join(' · '))}</p>` +
-    `<div class="row">` +
-    `<form method="post" action="/discord">${hidden('action', 'agent')}${hidden('app', b.appId)}<label class="muted" for="agent-${esc(b.appId)}">Agent</label>${agentSelect(agents, b.agent).replace('<select', `<select id="agent-${esc(b.appId)}"`)}<button class="small">Save</button></form>` +
-    `<form method="post" action="/discord">${hidden('action', 'listen')}${hidden('app', b.appId)}${hidden('listen', b.listen ? '' : 'on')}` +
-    `<button class="small" title="${b.listen ? 'Answer only when mentioned' : 'Let the agent read your messages in its channels and decide whether to answer'}">${b.listen ? 'Answering without a mention: on' : 'Answer without a mention: off'}</button></form>` +
-    `<a href="${esc(b.invite)}" target="_blank" rel="noopener">Add to a server</a>` +
-    `<form method="post" action="/discord" style="margin-left:auto">${hidden('action', 'remove')}${hidden('app', b.appId)}` +
-    `<button class="small danger" title="Disconnect this bot. The agent keeps its threads.">Remove</button></form>` +
-    `</div></section>`
-  )
 }
 
+const answers = (b: BotRow) => (b.listen ? 'decides for itself' : b.threads ? 'when mentioned, in a thread' : 'when mentioned')
+
+// ---- the list ----------------------------------------------------------
+
 export function discordPage(v: DiscordView): Page {
-  const notice = v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : ''
-  const list = v.bots.length ? v.bots.map((b) => botHtml(b, v.agents)).join('') : `<p class="muted">No bots yet. Add one below and talk to your agent from Discord.</p>`
+  const list = v.bots.length
+    ? `<table class="bots"><thead><tr><th>Bot</th><th>Agent</th><th>Status</th><th>Answers</th><th>Last active</th></tr></thead><tbody>` +
+      v.bots
+        .map(
+          (b) =>
+            `<tr><td><a class="name" href="/discord/${esc(b.appId)}">${esc(b.name)}</a></td>` +
+            `<td>@${esc(handleOf(v.agents, b.agent))}</td><td>${statusHtml(b)}</td>` +
+            `<td class="muted">${esc(answers(b))}</td>` +
+            `<td class="muted nw">${b.lastActivityAt ? esc(since(b.lastActivityAt)) : '—'}</td></tr>`,
+        )
+        .join('') +
+      `</tbody></table>`
+    : `<p class="muted">No bots yet. Add one below and talk to your agent from Discord.</p>`
   const add = v.agents.length
     ? `<form method="post" action="/discord" class="add">${hidden('action', 'add')}` +
       `<label for="token">Bot token</label><input id="token" name="token" type="password" autocomplete="off" required>` +
-      `<label for="agent">Agent</label>${agentSelect(v.agents).replace('<select', '<select id="agent"')}` +
+      `<label for="agent">Agent</label>${agentSelect(v.agents)}` +
       `<p><button>Add bot</button></p></form>`
     : `<p class="muted">You need an agent first.</p>`
   return page(
@@ -81,18 +110,84 @@ export function discordPage(v: DiscordView): Page {
     'Discord · Languid',
     CSS +
       `<h1>Discord</h1>` +
-      `<p class="muted">Talk to your agents from Discord. Each bot is one of your agents on Discord, and answers only you. Every DM, channel or Discord thread it talks in is a thread of that agent, with the same memory. Changes it wants to make on your computers come with Allow and Deny buttons.</p>` +
-      notice +
+      `<p class="muted">Talk to your agents from Discord. Each bot is one of your agents there, and answers only you. Open one to change how it answers and see where it talks.</p>` +
+      noticeHtml(v.notice) +
       list +
       `<h2>Add a bot</h2>` +
       `<ol class="steps">` +
       `<li>Open the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord developer portal</a> and make a New Application. Give it your agent's name and picture: that's how it shows up on Discord.</li>` +
-      `<li>On its <b>Bot</b> tab, press <b>Reset Token</b> and copy the token. Turn on <b>Message Content Intent</b> there too, so it can follow a thread without being mentioned every time.</li>` +
-      `<li>Paste the token here and pick the agent.</li>` +
-      `<li>Use <b>Add to a server</b> to invite it. Mention it in a channel, or DM it once you share a server.</li>` +
+      `<li>On its <b>Bot</b> tab, press <b>Reset Token</b> and copy the token. Turn on <b>Message Content Intent</b> there too.</li>` +
+      `<li>Paste the token here and pick the agent. Then invite it to a server from its page.</li>` +
       `</ol>` +
       add +
       `<p><a href="/">Back to your account</a></p>`,
     { path: '/discord' },
+  )
+}
+
+// ---- one bot -------------------------------------------------------------
+
+export function discordBotPage(v: BotView): Page {
+  const b = v.bot
+  const action = `/discord/${esc(b.appId)}`
+  const agentForm =
+    `<section class="card"><h2>Agent</h2>` +
+    `<form method="post" action="${action}" class="field">${hidden('action', 'agent')}${agentSelect(v.agents, b.agent)}<button class="small">Save</button></form>` +
+    `<p class="muted">Changing it starts new threads everywhere: the old ones belong to the old agent.</p></section>`
+
+  const choice = (name: string, value: string, checked: boolean, label: string, help: string) =>
+    `<label class="choice"><input type="radio" name="${name}" value="${value}"${checked ? ' checked' : ''}><span>${label}<small>${help}</small></span></label>`
+  const answering =
+    `<section class="card"><h2>When it answers</h2><form method="post" action="${action}">${hidden('action', 'options')}` +
+    choice('listen', 'off', !b.listen, 'Only when you mention it', 'In a server channel it answers @mentions. DMs and its threads always get an answer.') +
+    choice('listen', 'on', b.listen, 'When it decides to', 'It reads all your messages in its channels and answers only when it has something to add. Needs Message Content Intent.') +
+    `<h2 style="margin-top:1rem">Where it answers a mention</h2>` +
+    choice('threads', 'on', b.threads, 'In a new thread', 'Each request gets its own Discord thread and Languid thread, with a one-line result back in the channel, like a project.') +
+    choice('threads', 'off', !b.threads, 'In the channel', 'It replies to your message, and the channel is one long thread.') +
+    `<p><button class="small">Save</button></p></form></section>`
+
+  const check = (state: 'ok' | 'no' | 'maybe', text: string) => `<li><span class="${state}">${state === 'ok' ? '✓' : state === 'no' ? '✗' : '?'}</span> ${text}</li>`
+  const health =
+    `<section class="card"><h2>Health</h2><ul class="checks">` +
+    (b.error ? check('no', `Disconnected: ${esc(b.error)}. Paste a new token below if it was reset.`) : b.online ? check('ok', 'Connected to Discord') : check('maybe', 'Connecting to Discord')) +
+    (b.online ? (b.noContent ? check('no', 'Message Content Intent is off, so it hears only DMs and mentions. Turn it on in the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">developer portal</a> (Bot tab), then save its token again below.') : check('ok', 'Reads message text (Message Content Intent)')) : '') +
+    (b.online ? (v.servers.length ? check('ok', `In ${v.servers.map((s) => esc(s.name)).join(', ')}`) : check('no', `Not in any server yet: <a href="${esc(b.invite)}" target="_blank" rel="noopener">invite it</a>`)) : '') +
+    check('maybe', `Private channels need it added to the channel (channel settings, Permissions, add ${esc(b.name)}). To open threads it needs Create Public Threads: <a href="${esc(b.invite)}" target="_blank" rel="noopener">invite it again</a> to grant it.`) +
+    `</ul></section>`
+
+  const routes = v.routes.length
+    ? `<ul class="places">${v.routes
+        .map(
+          (r) =>
+            `<li><b>${esc(r.name)}</b>${r.guild ? ` <span class="muted">in ${esc(r.guild)}</span>` : ''} · ` +
+            `<a href="/agents/${encodeURIComponent(b.agent)}?thread=${encodeURIComponent(r.thread)}">open the thread</a></li>`,
+        )
+        .join('')}</ul>`
+    : `<p class="muted">Nowhere yet. Mention it in a channel or DM it.</p>`
+
+  const log = v.activity.length
+    ? `<ul class="log">${v.activity
+        .map((a) => `<li><time datetime="${esc(a.at)}">${esc(new Date(a.at).toISOString().slice(11, 16))}</time><span${a.error ? ' class="err"' : ''}>${esc(a.text)}</span></li>`)
+        .join('')}</ul>`
+    : `<p class="muted">Nothing since the service started.</p>`
+
+  return page(
+    200,
+    `${b.name} · Discord · Languid`,
+    CSS +
+      `<p class="crumbs"><a href="/discord">Discord</a> /</p>` +
+      `<h1>${esc(b.name)} ${statusHtml(b)}</h1>` +
+      `<p class="muted">@${esc(handleOf(v.agents, b.agent))} on Discord, added ${esc(since(b.addedAt))}. <a href="${esc(b.invite)}" target="_blank" rel="noopener">Add to a server</a></p>` +
+      noticeHtml(v.notice) +
+      health +
+      agentForm +
+      answering +
+      `<section class="card"><h2>Where it talks</h2>${routes}</section>` +
+      `<section class="card"><h2>Recent activity <span class="muted" style="font-weight:400;font-size:.8rem">(UTC)</span></h2>${log}</section>` +
+      `<section class="card"><h2>Token</h2><form method="post" action="${action}" class="field">${hidden('action', 'token')}` +
+      `<input name="token" type="password" autocomplete="off" placeholder="Paste a new token" aria-label="New bot token" required><button class="small">Save</button></form>` +
+      `<p class="muted">After resetting it in the developer portal, or turning on an intent. It's kept encrypted.</p></section>` +
+      `<form method="post" action="${action}">${hidden('action', 'remove')}<button class="small danger" title="Disconnect this bot. The agent keeps its threads.">Remove ${esc(b.name)}</button></form>`,
+    { path: `/discord/${b.name}` },
   )
 }

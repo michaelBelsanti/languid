@@ -31,7 +31,7 @@ import { hashToken, RunnerHub } from './hub.ts'
 import { atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
 import { computersPage, type ComputerRow } from './computers.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
-import { discordPage } from './discord/page.ts'
+import { discordBotPage, discordPage } from './discord/page.ts'
 import { accountPage, callChange, CHAT_JS, chatPage, docsPage, esc, FAVICON, INTER, installScript, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, findOwnerInvite, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
@@ -1586,38 +1586,50 @@ export function createService(opts: ServeOptions) {
       res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
       return res.end()
     }
-    const back = (notice: { text: string; error?: boolean }) => {
-      res.writeHead(303, { location: `/discord?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}`, 'cache-control': 'no-store' })
+    // /discord lists the bots; /discord/<application id> is one bot's page.
+    const app = /^\/discord\/(\d{5,25})$/.exec(url.pathname)?.[1]
+    if (url.pathname !== '/discord' && !app) return writePage(req, res, notFoundPage(url.pathname))
+    // After an action, back to the page it came from, saying what happened.
+    const back = (notice: { text: string; error?: boolean }, to = app ? `/discord/${app}` : '/discord') => {
+      res.writeHead(303, { location: `${to}?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}`, 'cache-control': 'no-store' })
       res.end()
     }
+    const agents = () => agentsOf(readState(), who.did).map((name) => ({ name, handle: handleOf(name) }))
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
       const form = new URLSearchParams(await readText(req, MAX_BODY.register))
       const action = form.get('action')
       const agent = form.get('agent') ?? ''
-      const app = form.get('app') ?? ''
       const mine = agentsOf(readState(), who.did)
       try {
-        if ((action === 'add' || action === 'agent') && !mine.includes(agent)) return back({ text: `You have no agent named ${agent}.`, error: true })
-        if (action === 'add') {
+        if (!app) {
+          if (action !== 'add') return back({ text: 'Unknown action.', error: true })
+          if (!mine.includes(agent)) return back({ text: `You have no agent named ${agent}.`, error: true })
           const bot = await discord.add(who.did, form.get('token') ?? '', agent)
           log(`${who.handle} added Discord bot ${bot.name} for ${agent}`)
-          return back({ text: `Added ${bot.name} as @${handleOf(agent)}. Invite it to a server with Add to a server.` })
+          return back({ text: `Added ${bot.name} as @${handleOf(agent)}. Invite it to a server with Add to a server.` }, `/discord/${bot.appId}`)
         }
+        const current = discord.list(who.did).find((b) => b.appId === app)
+        if (!current) return back({ text: 'There is no such bot.', error: true }, '/discord')
         if (action === 'agent') {
+          if (!mine.includes(agent)) return back({ text: `You have no agent named ${agent}.`, error: true })
           const changed = discord.setAgent(who.did, app, agent)
           return back({ text: changed ? `Saved: it's @${handleOf(agent)} now, in new threads.` : 'No change.' })
         }
-        if (action === 'listen') {
-          const on = form.get('listen') === 'on'
-          discord.setListen(who.did, app, on)
-          return back({ text: on ? 'It now reads your messages in its channels and decides whether to answer.' : 'It answers only when mentioned now.' })
+        if (action === 'options') {
+          discord.setOptions(who.did, app, { listen: form.get('listen') === 'on', threads: form.get('threads') !== 'off' })
+          return back({ text: 'Saved.' })
+        }
+        if (action === 'token') {
+          const bot = await discord.add(who.did, form.get('token') ?? '', current.agent)
+          if (bot.appId !== app) return back({ text: `That token is for ${bot.name}, another bot; it's added as its own.`, error: true }, `/discord/${bot.appId}`)
+          return back({ text: 'Saved the new token and reconnected.' })
         }
         if (action === 'remove') {
           const gone = discord.remove(who.did, app)
           if (gone) log(`${who.handle} removed Discord bot ${gone.name}`)
-          return back({ text: gone ? `Removed ${gone.name}.` : 'There was no such bot.' })
+          return back({ text: gone ? `Removed ${gone.name}.` : 'There was no such bot.' }, '/discord')
         }
         return back({ text: 'Unknown action.', error: true })
       } catch (e: any) {
@@ -1627,15 +1639,11 @@ export function createService(opts: ServeOptions) {
     } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
     const done = url.searchParams.get('done')
     const error = url.searchParams.get('error')
-    return writePage(
-      req,
-      res,
-      discordPage({
-        bots: discord.list(who.did),
-        agents: agentsOf(readState(), who.did).map((name) => ({ name, handle: readState().agents[name]?.agent.handle ?? name })),
-        ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
-      }),
-    )
+    const notice = error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}
+    if (!app) return writePage(req, res, discordPage({ bots: discord.list(who.did), agents: agents(), ...notice }))
+    const d = await discord.detail(who.did, app)
+    if (!d) return writePage(req, res, notFoundPage(url.pathname))
+    return writePage(req, res, discordBotPage({ ...d, agents: agents(), ...notice }))
   }
 
   /** Website-only subscription management: a web session and same-origin forms. */
@@ -1975,7 +1983,7 @@ export function createService(opts: ServeOptions) {
     }
     if (url.pathname === '/settings/chatgpt') return chatgptRequest(req, res, ip)
     if (url.pathname === '/computers') return computersRequest(url, req, res, ip)
-    if (url.pathname === '/discord') return discordRequest(url, req, res, ip)
+    if (url.pathname === '/discord' || url.pathname.startsWith('/discord/')) return discordRequest(url, req, res, ip)
     if (url.pathname.startsWith('/agents/')) return chatRequest(url, req, res, send, ip)
     // A browser asking for a page that doesn't exist gets the 404 page; API clients keep JSON errors.
     if ((req.method === 'GET' || req.method === 'HEAD') && !url.pathname.startsWith('/xrpc/') && (req.headers.accept ?? '').includes('text/html')) {
