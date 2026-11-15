@@ -121,9 +121,22 @@ const STYLE = [
   '@media (prefers-color-scheme:dark){body.wide{--bg:#242424;--fg:#f2f2f2;--muted:#aaa8a1;--faint:#929089;--hair:rgb(255 255 255/.10);' +
     '--hi:rgb(255 255 255/.03);--glass:#2a2a29;--tint:rgb(255 255 255/.045);--code:rgb(0 0 0/.18);' +
     '--green:#4ade80;--green-rgb:74 222 128;--amber:#f2b552;--amber-rgb:242 181 82;--red:#f87171;--red-rgb:248 113 113;--on-green:#052e16;--shadow:0 8px 28px rgb(0 0 0/.08)}}',
-  '.agent-heading{margin:2.75rem 0 1.75rem}.agent-heading h1{font-size:2rem;font-weight:500;letter-spacing:-.045em;margin:0 0 .25rem}',
-  '.agent-heading .handle{font-size:.82rem;color:var(--muted);text-decoration:none}',
-  '.chat-meta{color:var(--muted);font-size:.78rem;margin:.6rem 0 0}.chat-meta summary{cursor:pointer;width:fit-content}.chat-meta p{margin:.5rem 0}',
+  // The open thread's name and who it's with, in a slim bar that stays at the top while the chat scrolls.
+  'body.wide{--bar-h:3.5rem}',
+  'body.wide:has(.thread-bar:not([hidden]))>hr{display:none}',
+  '.thread-bar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:1rem;min-height:var(--bar-h);margin:0 -1.5rem;padding:.5rem 1.5rem;background:var(--bg);border-bottom:1px solid var(--hair)}',
+  '.tb-main{flex:1;min-width:0;display:flex;align-items:baseline;gap:.75rem}',
+  '.thread-bar h1{margin:0 0 0 -.4rem;min-width:0;font-size:.95rem;font-weight:550;line-height:1.4;letter-spacing:-.01em}',
+  '.thread-bar .title-edit{all:unset;box-sizing:border-box;display:block;max-width:100%;padding:.15rem .4rem;border-radius:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:text}',
+  '.thread-bar .title-edit:hover{background:var(--tint)}.thread-bar .title-edit:focus-visible{outline:2px solid var(--green);outline-offset:2px}',
+  '.thread-bar .title-input{width:100%;padding:.15rem .4rem;font:inherit;border:1px solid var(--green);border-radius:6px;background:var(--bg);color:var(--fg);outline:none}',
+  '.tb-sub{flex:none;font-size:.78rem;color:var(--muted);white-space:nowrap}',
+  '.chat-meta{position:relative;flex:none;color:var(--muted);font-size:.78rem}.chat-meta summary{cursor:pointer;list-style:none}.chat-meta summary::-webkit-details-marker{display:none}.chat-meta summary:hover{color:var(--fg)}',
+  '.chat-meta p{position:absolute;right:0;top:calc(100% + .6rem);width:18rem;margin:0;padding:.75rem .9rem;background:var(--glass);border:1px solid var(--hair);border-radius:12px;box-shadow:var(--shadow);line-height:1.55}',
+  '.tb-nav a{font-size:.78rem;color:var(--muted);text-decoration:none}.tb-nav a:hover{color:var(--fg)}',
+  // Narrow, the page's own header keeps the mark and Docs, and the bar sits under it.
+  '@media(max-width:63.99rem){.tb-nav{display:none}}',
+  '@media(max-width:540px){.thread-bar{margin:0 -1rem;padding:.5rem 1rem}.tb-main{flex-direction:column;align-items:flex-start;gap:0}.thread-bar~.thread-nav{padding-top:.75rem}.tb-sub{font-size:.74rem}}',
   '.thread-nav{border-bottom:1px solid var(--hair);padding-bottom:1rem;margin-bottom:.5rem;font-size:.82rem;color:var(--muted)}',
   '.thread-nav>summary{cursor:pointer;width:fit-content}.threads{margin:.75rem 0 0;display:grid;gap:.25rem}',
   '.threads li{padding:0;text-indent:0;position:relative}.threads li::before{content:none}.threads a{display:block;padding:.4rem 2.1rem .4rem .65rem;border-radius:6px;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
@@ -136,15 +149,27 @@ const STYLE = [
   // Narrower, they fold back into the list above the chat.
   '.thread-panel{display:none}',
   '@media(min-width:64rem){' +
-    'body.wide{margin-left:calc(16rem + max(0rem,(100% - 16rem - 46rem)/2))}' +
+    'body.wide{margin-left:calc(16rem + max(0rem,(100% - 16rem - 46rem)/2));padding-top:0}' +
+    'body.wide>header{height:var(--bar-h)}body.wide>hr{margin:0}' +
+    'body.wide:has(.thread-bar:not([hidden]))>header{display:none}' +
+    '.thread-bar{min-height:calc(var(--bar-h) + 1px)}' +
     'body.wide .thread-nav{display:none}' +
-    '.thread-panel{display:flex;flex-direction:column;position:fixed;top:0;left:0;bottom:0;width:16rem;z-index:4;padding:1.75rem .75rem 1rem;' +
+    '.thread-panel{display:flex;flex-direction:column;position:fixed;top:0;left:0;bottom:0;width:16rem;z-index:4;padding:0 .75rem 1rem;' +
     'border-right:1px solid var(--hair);background:var(--bg);font-size:.85rem;color:var(--muted)}' +
     // The mark moves up into the panel, which stays put while the chat scrolls. The page's header
     // keeps its place (and Docs) with the mark hidden, so the rules under each line up.
     'body.wide>header .mark{visibility:hidden}' +
-    '.thread-panel>.mark{font-size:.82rem;padding:0 .65rem;align-self:flex-start}' +
-    '.thread-panel>hr{border:0;border-top:1px solid var(--hair);margin:1.25rem -.75rem 1rem}' +
+    '.thread-panel>.mark{font-size:.82rem;padding:0 .65rem;height:var(--bar-h);align-self:flex-start}' +
+    '.thread-panel>hr{border:0;border-top:1px solid var(--hair);margin:0 -.75rem 1.25rem}' +
+    // Whose threads these are, and which of its computers are up.
+    '.thread-panel .agent-card{display:flex;flex-direction:column;padding:0 .65rem;margin:0 0 1.5rem}' +
+    '.thread-panel .agent-card b{font-size:.95rem;font-weight:550;color:var(--fg);letter-spacing:-.01em}' +
+    '.thread-panel .agent-card .handle{font-size:.76rem;color:var(--faint)}' +
+    '.thread-panel .agent-card .machines{display:flex;flex-wrap:wrap;gap:.2rem .9rem;margin-top:.5rem;font-size:.76rem;color:var(--muted)}' +
+    '.thread-panel .agent-card .dot{display:inline-block;width:6px;height:6px;margin-right:.4rem;border-radius:50%;vertical-align:.1em;background:var(--faint)}' +
+    '.thread-panel .agent-card .on .dot{background:var(--green)}' +
+    '.thread-panel .threads li.group{padding:1rem .65rem .3rem;font-size:.72rem;font-weight:500;color:var(--faint)}' +
+    '.thread-panel .threads li.group:first-child{padding-top:.2rem}' +
     '.thread-panel .panel-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:0 .4rem 0 .65rem;min-height:1.85rem}' +
     '.thread-panel .panel-head h2{margin:0;font-size:.82rem;font-weight:500;color:var(--muted)}' +
     '.thread-panel .new{display:inline-flex;align-items:center;gap:.35rem;padding:.3rem .6rem;border-radius:6px;border:1px solid var(--hair);text-decoration:none;color:var(--fg);font-size:.8rem}' +
@@ -152,6 +177,7 @@ const STYLE = [
     '.thread-panel .new svg{width:13px;height:13px}' +
     '.thread-panel .threads{flex:1;overflow-y:auto;margin:.75rem -.25rem 0;padding:0 .25rem;align-content:start;grid-template-columns:minmax(0,1fr);gap:.1rem}' +
     '.thread-panel .threads a{display:flex;align-items:baseline;gap:.5rem;padding-right:.65rem;color:var(--fg)}' +
+    '.thread-panel .threads li.on a{background:var(--hair);font-weight:500}' +
     '.thread-panel .threads .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}' +
     '.thread-panel .threads time{flex:none;font-size:.74rem;color:var(--faint);font-variant-numeric:tabular-nums}' +
     // The pencil takes the time's place while the pointer is over a thread; on touch it keeps its own room.
@@ -159,7 +185,7 @@ const STYLE = [
     '@media(hover:none){.thread-panel .threads a{padding-right:2.1rem}}' +
     '.thread-panel .more{margin:.5rem .65rem 0;font-size:.76rem;color:var(--faint)}' +
     '}',
-  '#log{margin:2rem 0 1.5rem;display:flex;flex-direction:column;gap:1.6rem}',
+  '#log{margin:2rem 0 1.5rem;display:flex;flex-direction:column;gap:1rem}',
   // A new thread is a greeting with the box right under it, together a little above the middle of the page.
   // The first message removes the greeting, and the box settles at the bottom like any conversation.
   '#chat:has(>#log>.empty:only-child){justify-content:center;padding-bottom:10vh}',
@@ -172,8 +198,10 @@ const STYLE = [
   '.empty .facts li{padding:0;text-indent:0}.empty .facts li::before{content:none}',
   '.empty .facts a{color:inherit}.empty .facts code{padding:0;background:none;font-size:.95em;color:var(--muted)}',
   '.empty .facts .dot{display:inline-block;width:6px;height:6px;margin:0 .45rem .1em 0;border-radius:50%;vertical-align:middle;background:var(--faint)}.empty .facts .on .dot{background:var(--green)}',
-  '@media(max-width:540px){body.wide{padding:1rem 1rem 0}.agent-heading{margin:1.75rem 0 1.25rem}.agent-heading h1{font-size:1.75rem}#log{gap:1.25rem}.empty h2{font-size:2.1rem}}',
+  '@media(max-width:540px){body.wide{padding:1rem 1rem 0}#log{gap:.85rem}.empty h2{font-size:2.1rem}}',
   '#log>*{margin:0}',
+  // An agent's words and its calls read as one turn; the gap opens where the speaker changes.
+  '#log>.msg.user,#log>.msg.user+*{margin-top:.75rem}',
   '@keyframes settle{from{opacity:0;transform:translateY(6px)}}',
   '.msg{white-space:pre-wrap;overflow-wrap:anywhere}',
   '.msg.user{align-self:flex-end;max-width:85%;padding:.75rem 1rem;border-radius:14px 14px 4px 14px;background:var(--tint)}',
@@ -212,6 +240,7 @@ const STYLE = [
   // A run of calls in a row folds into one line: the latest call, and how many there were. Open, the
   // line gives way to the count, and every call is listed under it, each still opening on its own.
   'details.calls>summary .count{font-size:.8rem;color:var(--faint);white-space:nowrap;margin-left:.5rem}',
+  'details.calls>summary .fails{color:var(--red)}',
   'details.calls>summary .count::after{content:"";display:inline-block;width:.38em;height:.38em;margin-left:.45em;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-.2em) rotate(45deg);transition:transform .2s ease}',
   'details.calls[open]>summary .latest{display:none}',
   'details.calls[open]>summary{padding-left:0}',
@@ -282,7 +311,8 @@ const STYLE = [
   'form.composer .pill:hover,form.composer .pill[aria-expanded=true]{background:var(--hair);color:var(--fg);border-color:var(--hair)}',
   'form.composer .pill:disabled{opacity:.5;cursor:default}',
   // Machine names are short; when space runs out, the model's name gives way first.
-  'form.composer #computer{flex-shrink:0;max-width:45%}',
+  'form.composer #model{min-width:6.5rem}form.composer #computer{flex-shrink:1;max-width:45%}',
+  '@media(max-width:540px){form.composer .pill{padding:0 .55rem;gap:.35rem}form.composer #model{flex:1 1 auto}form.composer #computer{min-width:5.5rem}form.composer #approval span{display:none}}',
   // Allow all stays in sight: the pill and its icon turn amber, like a run waiting on you.
   'form.composer #approval{flex-shrink:0}',
   'form.composer #approval[data-value=allow],form.composer #approval[data-value=allow] svg{color:var(--amber)}',
@@ -912,12 +942,17 @@ function callHtml(c: ChatCall): string {
  * Calls made one after another, with nothing said between them: one call stands alone; more fold
  * into one line showing the latest, which opens to list them all. chat.js groups the same way.
  */
+const failed = (calls: ChatCall[]) => {
+  const n = calls.filter((c) => c.isError).length
+  return n ? ` · <span class="fails">${n} failed</span>` : ''
+}
+
 function callsHtml(calls: ChatCall[]): string {
   if (calls.length === 1) return callHtml(calls[0])
   const last = calls[calls.length - 1]
   return (
     `<details class="calls${callState(last)}"><summary><span class="latest">${callLabel(last.tool, last.arguments, last.machine, callStateLabel(last))}</span>` +
-    `<span class="count">${calls.length} calls</span></summary><div class="list">${calls.map(callHtml).join('')}</div></details>`
+    `<span class="count">${calls.length} calls${failed(calls)}</span></summary><div class="list">${calls.map(callHtml).join('')}</div></details>`
   )
 }
 
@@ -1009,8 +1044,28 @@ export function chatPage(v: ChatView): Page {
       .join('') +
     `</ul>`
   const now = Date.now()
+  // Threads under how long ago they last moved. Rolling windows: the server doesn't know the reader's day.
+  const groupOf = (iso: string) => {
+    const age = now - Date.parse(iso)
+    return age < 86400_000 ? 'day' : age < 7 * 86400_000 ? 'week' : 'older'
+  }
+  const GROUP_LABEL: Record<string, string> = { day: 'Past day', week: 'Past week', older: 'Older' }
+  let lastGroup = ''
+  const groupHead = (iso: string) => {
+    const g = groupOf(iso)
+    if (g === lastGroup) return ''
+    lastGroup = g
+    return `<li class="group" data-group="${g}" aria-hidden="true">${GROUP_LABEL[g]}</li>`
+  }
+  const agentCard =
+    `<div class="agent-card"><b>${esc(v.agent)}</b><span class="handle">@${esc(v.handle)}</span>` +
+    (v.machines.length
+      ? `<span class="machines">${v.machines.map((m) => `<span class="m${m.online ? ' on' : ''}" title="${esc(m.name)}${m.online ? ' is online' : ' is offline'}"><span class="dot" aria-hidden="true"></span>${esc(m.name)}</span>`).join('')}</span>`
+      : '') +
+    `</div>`
   const panel =
     `<aside class="thread-panel" aria-label="Threads"><a class="mark" href="/">${LOGO}<b>languid.ai</b></a><hr>` +
+    agentCard +
     `<div class="panel-head"><h2>Threads</h2>` +
     `<a class="new${v.thread ? '' : ' on'}" href="${base}?new"${v.thread ? '' : ' aria-current="page"'}>${ICON_PLUS}New</a></div>` +
     `<ul class="threads">` +
@@ -1018,6 +1073,7 @@ export function chatPage(v: ChatView): Page {
       .slice(0, PANEL_THREADS)
       .map(
         (t) =>
+          groupHead(t.updatedAt) +
           `<li${on(t.rkey)}><a href="${threadHref(t.rkey)}"${t.rkey === v.thread ? ' aria-current="page"' : ''} title="${esc(t.name)}">` +
           `<span class="t">${esc(t.name)}</span><time datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time></a>${renameButton(t)}</li>`,
       )
@@ -1025,6 +1081,7 @@ export function chatPage(v: ChatView): Page {
     `</ul>` +
     (v.threads.length > PANEL_THREADS ? `<p class="more">${v.threads.length - PANEL_THREADS} older threads aren't listed.</p>` : '') +
     `</aside>`
+  const threadName = v.threads.find((t) => t.rkey === v.thread)?.name ?? (v.thread ? 'Thread' : 'New thread')
   const budget = v.budget ? ` · $${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent` : ''
   // A thread with nothing in it yet opens on a greeting that says who it is and what it can reach,
   // in place of the agent heading, so the name and the memory line aren't said twice.
@@ -1118,11 +1175,13 @@ export function chatPage(v: ChatView): Page {
     200,
     `${v.agent} · Languid`,
     panel +
-      (fresh
-        ? ''
-        : `<section class="agent-heading" aria-label="Agent"><h1>${esc(v.agent)}</h1>` +
-          `<span class="handle">@${esc(v.handle)}</span>` +
-          `<details class="chat-meta"><summary>About this space</summary><p>Memory carries across threads.${budget}<br>Computers: ${machines}</p></details></section>`) +
+      // The thread's name, which opens to rename it, and who it's with. A fresh thread gets it, filled in,
+      // when its first message starts it.
+      `<header class="thread-bar"${fresh ? ' hidden' : ''}><div class="tb-main">` +
+      `<h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
+      `<span class="tb-sub">${esc(v.agent)} · @${esc(v.handle)}</span></div>` +
+      `<details class="chat-meta"><summary>About</summary><p>Memory carries across threads.${budget}<br>Computers: ${machines}</p></details>` +
+      `<nav class="tb-nav"><a href="/docs">Docs</a></nav></header>` +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
       `<div id="chat" data-agent="${esc(v.agent)}" data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
@@ -1722,7 +1781,10 @@ export const CHAT_JS = String.raw`(() => {
     const last = calls[calls.length - 1]
     if (!last) return
     g.querySelector(':scope>summary>.latest').replaceChildren(...[...last.querySelector(':scope>summary').childNodes].map((n) => n.cloneNode(true)))
-    g.querySelector(':scope>summary>.count').textContent = calls.length + ' calls'
+    const count = g.querySelector(':scope>summary>.count')
+    count.textContent = calls.length + ' calls'
+    const fails = [...calls].filter((c) => c.classList.contains('err')).length
+    if (fails) count.append(' · ', el('span', 'fails', fails + ' failed'))
     for (const c of ['live', 'ok', 'err']) g.classList.toggle(c, last.classList.contains(c))
   }
   function addCall(d) {
@@ -1914,6 +1976,7 @@ export const CHAT_JS = String.raw`(() => {
           b.dataset.name = saved.title
           b.setAttribute('aria-label', 'Rename thread: ' + saved.title)
         }
+        nameBar(rkey, saved.title)
       } catch (err) {
         status.textContent = upper(err.message)
       } finally {
@@ -1999,6 +2062,57 @@ export const CHAT_JS = String.raw`(() => {
     return b
   }
 
+  // The bar over the chat names the open thread; its name opens to a text field, as in the lists.
+  const bar = document.querySelector('.thread-bar')
+  const titleButton = bar && bar.querySelector('.title-edit')
+  function nameBar(rkey, name) {
+    if (!titleButton || titleButton.dataset.thread !== rkey) return
+    titleButton.textContent = name
+    titleButton.dataset.name = name
+  }
+  if (titleButton) titleButton.addEventListener('click', () => {
+    const rkey = titleButton.dataset.thread
+    if (!rkey) return
+    const before = titleButton.dataset.name || titleButton.textContent || ''
+    const field = el('input', 'title-input')
+    field.type = 'text'
+    field.value = before
+    field.maxLength = 200
+    field.setAttribute('aria-label', 'Thread name')
+    let done = false
+    const finish = async (save) => {
+      if (done) return
+      done = true
+      const title = field.value.replace(/\s+/g, ' ').trim()
+      field.replaceWith(titleButton)
+      if (!save || !title || title === before) return titleButton.focus()
+      try {
+        const saved = await api('/threads/rename', { thread: rkey, title })
+        nameBar(rkey, saved.title)
+        for (const b of document.querySelectorAll('.threads .rename')) {
+          if (b.dataset.thread !== rkey) continue
+          const a = b.parentElement.querySelector('a')
+          if (a) {
+            ;(a.querySelector('.t') || a).textContent = saved.title
+            if (a.title) a.title = saved.title
+          }
+          b.dataset.name = saved.title
+          b.setAttribute('aria-label', 'Rename thread: ' + saved.title)
+        }
+      } catch (err) {
+        status.textContent = upper(err.message)
+      }
+    }
+    titleButton.replaceWith(field)
+    field.focus()
+    field.select()
+    field.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); void finish(true) }
+      if (e.key === 'Escape') { e.preventDefault(); void finish(false) }
+    })
+    field.addEventListener('blur', () => void finish(true))
+  })
+
   // A thread the first message just started: listed at the top of the thread lists, and marked as the one open.
   function listThread(rkey, text) {
     const href = base + '?thread=' + encodeURIComponent(rkey)
@@ -2024,7 +2138,22 @@ export const CHAT_JS = String.raw`(() => {
       li.appendChild(a)
       li.appendChild(renameButton(rkey, preview))
       const first = list.querySelector('li.new')
-      list.insertBefore(li, first ? first.nextSibling : list.firstChild)
+      let after = first
+      if (list.closest('.thread-panel')) {
+        after = list.querySelector('li.group[data-group=day]')
+        if (!after) {
+          after = el('li', 'group', 'Past day')
+          after.dataset.group = 'day'
+          after.setAttribute('aria-hidden', 'true')
+          list.insertBefore(after, list.firstChild)
+        }
+      }
+      list.insertBefore(li, after ? after.nextSibling : list.firstChild)
+    }
+    if (bar && titleButton) {
+      titleButton.dataset.thread = rkey
+      nameBar(rkey, preview)
+      bar.hidden = false
     }
   }
 

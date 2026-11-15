@@ -41,10 +41,11 @@ test('with a computer, the composer has a permissions pill that starts at Ask fi
   assert.match(html, /Asks before <code>bash<\/code>, <code>edit<\/code> or <code>write<\/code>, unless set to <b>Allow all<\/b><\/li>/)
 })
 
-test('a thread with messages keeps the agent heading and its details', () => {
+test('a thread with messages is named in the bar over the chat, with the agent and its details', () => {
   const html = String(chatPage({ ...view, thread: 't', items: [{ role: 'user', text: 'hi', at: '2026-11-14T00:00:00Z' }] }).body)
-  assert.match(html, /<h1>scout<\/h1>/)
-  assert.match(html, /<details class="chat-meta"><summary>About this space<\/summary>/)
+  assert.match(html, /<header class="thread-bar"><div class="tb-main"><h1><button type="button" class="title-edit" data-thread="t"/)
+  assert.match(html, /<span class="tb-sub">scout · @scout\.test<\/span>/)
+  assert.match(html, /<details class="chat-meta"><summary>About<\/summary>/)
   assert.match(html, /Computers: None yet:/)
   assert.doesNotMatch(html, /class="empty"/)
 })
