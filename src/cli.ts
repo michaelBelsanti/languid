@@ -372,6 +372,8 @@ async function loginCommand(state: ReturnType<typeof loadState>, handleArg: stri
     if (r.status === 'pending') continue
     if (r.status === 'denied') throw new Error(r.message)
     const fresh = loadState() // `languid serve` may have written state meanwhile
+    // Another account, or another service: the remembered agent was the old one's.
+    if (fresh.login?.did !== r.did || fresh.server?.url !== url) delete fresh.defaultAgent
     fresh.server = { url, token: r.token }
     fresh.login = { did: r.did, handle: r.handle }
     saveState(fresh)
