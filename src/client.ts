@@ -38,6 +38,18 @@ export type RunEvent =
   | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; machine?: string }
   | { seq: number; type: 'decision'; id: string; approved: boolean; reason?: string }
 
+/** How the service took a message (ai.languid.agent.run). */
+export interface RunStarted {
+  /** The run answering it: a new one, or the thread's running one. Empty for a duplicate with no run going. */
+  run: string
+  thread: string
+  accepted: 'started' | 'queued' | 'duplicate'
+  /** Where this message's events start in the run's events. */
+  since: number
+  /** The message record's AT URI. */
+  message: string
+}
+
 export interface RunStatus {
   run: string
   agent: string
@@ -272,9 +284,13 @@ export class LanguidClient {
     })
   }
 
-  /** Start a service-side run. Poll getRun for progress. */
-  run(prompt: string, opts: Session & { thread?: string; continue?: boolean; approveWrites?: boolean } = {}) {
-    return this.post<{ run: string; thread: string }>('ai.languid.agent.run', { prompt, via: this.via, ...opts })
+  /**
+   * Send a message and have the service answer it: a new run, or the thread's running run when it
+   * has one (accepted: "queued"; follow that run's events from `since`). With a clientMessageId,
+   * sending the same message again returns the first one (accepted: "duplicate"). Poll getRun.
+   */
+  run(prompt: string, opts: Session & { thread?: string; continue?: boolean; approveWrites?: boolean; clientMessageId?: string } = {}) {
+    return this.post<RunStarted>('ai.languid.agent.run', { prompt, via: this.via, ...opts })
   }
 
   /** The agent's always-allow rules: which tools run on which of its computers without asking. */
@@ -299,8 +315,9 @@ export class LanguidClient {
   /** Start a run and wait for it, calling onEvent for each event as it arrives. */
   async runToCompletion(prompt: string, opts: Parameters<LanguidClient['run']>[1] & { onEvent?: (e: RunEvent) => void; pollMs?: number } = {}) {
     const { onEvent, pollMs = 500, ...runOpts } = opts
-    const { run, thread } = await this.run(prompt, runOpts)
-    let since = 0
+    const { run, thread, since: from } = await this.run(prompt, runOpts)
+    let since = from ?? 0
+    if (!run) throw new Error('that message was already sent (same clientMessageId), and no run is going on its thread')
     for (;;) {
       const st = await this.getRun(run, since)
       for (const e of st.events) onEvent?.(e)

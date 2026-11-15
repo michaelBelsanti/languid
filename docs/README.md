@@ -5,6 +5,7 @@
 | [../README.md](../README.md) | what languid is, local quick start, signing in, machines (runners), how it works, records |
 | [design.md](design.md) | the design: principles, accounts and spaces, records, the service, context, tools, inference, work items |
 | [hosting.md](hosting.md) | self-hosting on Fly.io: the PDS, the service, runners, DNS, secrets, upgrades |
+| [connectors.md](connectors.md) | proposal: a work queue per thread, tool results as approvals, computers that declare their tools, app passwords, an SDK, and a Discord bot on it |
 | [decisions.md](decisions.md) | why things are the way they are, dated |
 | [economics.md](economics.md) | what a hosted languid can charge for without making self-hosting worse |
 | [../ROADMAP.md](../ROADMAP.md) | what's left to build |

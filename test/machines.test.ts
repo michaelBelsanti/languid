@@ -119,7 +119,15 @@ test('a machine joins with an invite and runs tools for the service', { skip: !u
   await client.recordMessage(thread, { role: 'user', content: 'ls', timestamp: Date.now() })
   // The service records the caller as the sender; the model sees it in the envelope.
   const ctx = await client.getContext(thread)
-  assert.match(String(ctx[1].content), new RegExp(`^<message from="[^"]+" did="${entry.owner}" relation="owner" via="pi" at="[^"]+">\\nls\\n</message>$`))
+  assert.match(String(ctx[1].content), new RegExp(`^<message from="[^"]+" did="${entry.owner}" relation="owner" via="pi" at="[^"]+" uri="at://[^"]+" cid="[^"]+">\\nls\\n</message>$`))
+  // via is an open label: a client can name itself, but only with a short lowercase token.
+  const elsewhere = await client.createThread('via')
+  client.via = 'discord'
+  await client.recordMessage(elsewhere, { role: 'user', content: 'hi', timestamp: Date.now() })
+  assert.match(String((await client.getContext(elsewhere))[1].content), / via="discord" /)
+  client.via = 'Not A Label'
+  await assert.rejects(client.recordMessage(elsewhere, { role: 'user', content: 'hi', timestamp: Date.now() }), /via must be/)
+  client.via = 'pi'
   const msg: AssistantMessage = {
     role: 'assistant',
     content: [

@@ -443,8 +443,7 @@ export function accountPage(who: { handle: string; did: string; agents: string[]
       `<h2>Your agents</h2>${agents}` +
       `<h2>Model connections</h2><p><a href="/settings/chatgpt">Connect or manage ChatGPT</a> to use your own ChatGPT/Codex plan.</p>` +
       (who.budget
-        ? `<h2>Model budget</h2><p>$${who.budget.spentUsd.toFixed(2)} of $${who.budget.budgetUsd.toFixed(2)} spent. ` +
-          `When it's gone, your agents stop until whoever runs Languid adds more.</p>`
+        ? `<h2>Model budget</h2><p>$${who.budget.spentUsd.toFixed(2)} of $${who.budget.budgetUsd.toFixed(2)} spent.</p>`
         : '') +
       `<h2>From a terminal</h2>` +
       `<pre><code>languid login ${esc(who.handle)} --url ${esc(who.origin)}\nlanguid computer setup\nlanguid chat ${esc(who.agents[0] ?? '<agent>')}</code></pre>` +
@@ -617,7 +616,6 @@ export interface ChatView {
   /** A run on this thread that is still going: the page picks it up from event `since`. */
   run?: { id: string; since: number; approvals: { id: string; tool: string; arguments: string; machine?: string }[] }
   /** Another run of this agent's, on another thread. */
-  busyElsewhere?: string
   budget?: { budgetUsd: number; spentUsd: number }
 }
 
@@ -1070,7 +1068,6 @@ export function chatPage(v: ChatView): Page {
           `<span class="handle">@${esc(v.handle)}</span>` +
           `<details class="chat-meta"><summary>About this space</summary><p>Memory carries across threads.${budget}<br>Computers: ${machines}</p></details></section>`) +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
-      (v.busyElsewhere ? `<p class="error">${esc(v.agent)} is busy on <a href="${base}?thread=${encodeURIComponent(v.busyElsewhere)}">another thread</a>. You can send once it's done.</p>` : '') +
       `<div id="chat" data-agent="${esc(v.agent)}" data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
       `><div id="log">${log}</div>` +
@@ -1911,7 +1908,7 @@ export const CHAT_JS = String.raw`(() => {
       add(msg)
       window.scrollTo(0, document.body.scrollHeight)
       run = r.run
-      since = 0
+      since = r.since || 0
       if (r.thread !== thread) {
         thread = r.thread
         root.dataset.thread = thread

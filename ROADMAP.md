@@ -89,7 +89,7 @@ Working today, on a local dev stack and on the hosted service at [languid.ai](ht
 - [ ] **Runs survive a service restart.** Run status and event logs are in memory; the records survive, the bookkeeping doesn't.
 - [ ] **Crash recovery for tool calls.** A runner that dies mid-call leaves a call with no result. Context compilation marks it "interrupted", but nothing retries it. Tools declared replay-safe could rerun; others return an interrupted error.
 - [ ] **Placement.** `preferred` mode and capability matching aren't enforced. A call pinned to an offline machine fails.
-- [ ] **Custom tools.** Tools are hard-coded in `src/tools.ts`; `ai.languid.tool.definition` records are written but never read. Needed: tools defined by records, and MCP servers configured per runner.
+- [ ] **Custom tools.** Tools are hard-coded in `src/tools.ts`; `ai.languid.tool.definition` records are written but never read. Needed: tools defined by records, and MCP servers configured per runner. Proposed: computers declare their tools when they connect ([connectors](docs/connectors.md#3-computers-bring-their-own-tools)).
 - [ ] **More script methods.** Next: AppView queries (`app.bsky.*`) and backlinks, writes to the agent's public repo behind owner approval, machine tools inside scripts, methods generated from lexicons resolved over the network, a CLI to edit an agent's policy. Pin DNS answers for network reads, so rebinding can't reach a private address.
 - [ ] **Images and attachments.** User images are recorded as `[image]`. Store them as blobs and replay them into context.
 
@@ -100,7 +100,24 @@ Working today, on a local dev stack and on the hosted service at [languid.ai](ht
 - [ ] AGENTS.md files and pi skills don't reach the model, because languid replaces the system prompt. Decide whether any should be passed through.
 - [ ] Publish as an installable pi package instead of `pi -e ./packages/pi-languid`.
 
-## 6. Housekeeping
+## 6. Connectors
+
+Proposed in [docs/connectors.md](docs/connectors.md): a Discord bot, built on an SDK that the next connector can reuse.
+
+- [x] `via` is an open label, so a connector can name itself (Nov 14).
+- [x] One run per thread, threads at the same time, with steering; `AgentBusy` is gone. A client key on each message (`clientMessageId`) so a resend never starts a second turn (Nov 14).
+  - [ ] Rebuild each thread's queue from records after a restart.
+  - [ ] Park a thread waiting on an approval.
+  - [ ] Let the web chat send into a thread while its run goes.
+  - [ ] pi's place: the worker for its thread, or a client that sends through the queue.
+- [ ] Returning a result is the approval; an `ai.languid.tool.approval` record carries the owner's yes when it's given somewhere other than where the call runs. A thread waiting on one parks; the agent's other threads carry on.
+- [ ] Computers declare their own tools (see Custom tools above).
+- [ ] App passwords for one agent and a fixed list of methods.
+- [ ] Senders on other platforms, vouched for by a connector; the owner links their own accounts.
+- [ ] `packages/languid-sdk`, with no pi dependency.
+- [ ] The Discord bot, ported from the Letta example, then threads that coordinate others.
+
+## 7. Housekeeping
 
 - [ ] CI.
 - [ ] Unit tests below the end-to-end tests (`test/e2e.test.ts`, `test/server.test.ts`).

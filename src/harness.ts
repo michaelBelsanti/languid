@@ -1,13 +1,16 @@
 // Harness: runs an agent headlessly on pi-agent-core, over an AgentStore.
 //
-// pi-agent-core owns the loop (one model call per turn, tool execution,
-// steering, abort). The store owns the state:
-//   - prepareRequest rebuilds the whole transcript from records before every
-//     model call, compacting the thread first when it nears the model's
-//     context window (see src/compaction.ts).
-//   - message_end listeners persist each user turn, assistant turn (plus one
-//     tool.call record per call) and tool result. Agent listeners are awaited,
-//     so a call's record exists before the call runs.
+// Threads are the unit of concurrency: each thread's turn (ThreadTurn) has its own pi-agent-core
+// Agent, and an agent's threads run at the same time over one shared store. pi-agent-core owns
+// each loop (model calls, tool execution, abort). The store owns the state:
+//   - user messages are records before a turn sees them. A turn runs while its thread is pending
+//     (its transcript ends in a user message), so a message sent into a running thread is answered
+//     by that turn: it's in the context of the next model request (steering), or, if it arrived
+//     during the last one, the turn goes round again.
+//   - prepareRequest rebuilds the whole transcript from records before every model call,
+//     compacting the thread first when it nears the model's context window (see src/compaction.ts).
+//   - message_end listeners persist each assistant turn (plus one tool.call record per call) and
+//     tool result. Agent listeners are awaited, so a call's record exists before the call runs.
 // pi-agent-core's in-memory transcript is only scratch.
 
 import { Agent, type AgentEvent, type AgentTool } from '@earendil-works/pi-agent-core'
@@ -60,13 +63,8 @@ export interface CompactResult {
 export class Harness extends AgentStore {
   models: Models
   declare hooks: HarnessHooks
-  private _agent?: Agent
-  /** Thread the agent is currently running in. */
-  thread?: string
-  private lastAssistant?: AssistantMessage
-  /** Session options for the current run (e.g. the computer it works on). */
-  runOptions: SessionOptions = {}
-  private turns = 0
+  /** Each thread's turn loop, made on first use. */
+  private turns = new Map<string, ThreadTurn>()
   /** In-flight compaction per thread, so concurrent requests don't summarize twice. */
   private compacting = new Map<string, Promise<CompactResult>>()
 
@@ -77,13 +75,15 @@ export class Harness extends AgentStore {
 
   override async load() {
     await super.load()
-    this._agent = undefined
+    // Idle turns are rebuilt on next use; a running one keeps going.
+    for (const [thread, t] of this.turns) if (!t.running) this.turns.delete(thread)
   }
 
-  /** The pi-agent-core Agent, built on first use (so loading works even if the model isn't available). */
-  get agent(): Agent {
-    this._agent ??= this.buildAgent()
-    return this._agent
+  /** The thread's turn loop. */
+  turn(thread: string): ThreadTurn {
+    let t = this.turns.get(thread)
+    if (!t) this.turns.set(thread, (t = new ThreadTurn(this, thread)))
+    return t
   }
 
   model(): Model<any> {
@@ -95,33 +95,10 @@ export class Harness extends AgentStore {
   override async setModel(provider: string, model: string) {
     if (!this.models.getModel(provider as any, model)) throw new Error(`Unknown model ${provider}/${model}`)
     await super.setModel(provider, model)
-    if (this._agent) this._agent.state.model = this.model()
+    // Running turns pick the new model up at their next step.
   }
 
-  private buildAgent(): Agent {
-    const agent = new Agent({
-      initialState: { model: this.model(), tools: this.agentTools(), messages: [] },
-      streamFn: this.models.streamSimple.bind(this.models),
-      toolExecution: 'parallel',
-      prepareRequest: async ({ context }, signal) => {
-        if (!this.thread) throw new Error('no thread selected')
-        await this.compactIfNeeded(this.thread, signal)
-        return { context: { ...context, messages: this.compileTranscript(this.thread, undefined, this.runOptions) } }
-      },
-      beforeToolCall: async ({ toolCall }) => {
-        const reason = await this.checkToolCall(toolCall.id, toolCall.name)
-        return reason ? { block: true, reason } : undefined
-      },
-      finishTurn: async ({ message }) => {
-        if (message.stopReason === 'error' || message.stopReason === 'aborted') return
-        if (++this.turns >= MAX_TURNS_PER_RUN) return { action: 'end' as const }
-      },
-    })
-    agent.subscribe((event) => this.onEvent(event))
-    return agent
-  }
-
-  private agentTools(): AgentTool<any>[] {
+  agentTools(): AgentTool<any>[] {
     return TOOL_SPECS.map((spec) => ({
       name: spec.name,
       label: spec.name,
@@ -241,47 +218,160 @@ export class Harness extends AgentStore {
     return { compacted: true, summary: summary!, tokensBefore, tokensAfter: estimateContext(this.compileTranscript(thread)) }
   }
 
-  /** Send a user message and run until the agent stops. Throws if the model call fails. */
+  /** Record a user message and run the thread until it's answered. Throws if the model call fails. */
   async prompt(thread: string, text: string, session: SessionOptions = {}) {
     this.requireComputer(session.computer)
-    this.runOptions = session
-    this.thread = thread
-    this.turns = 0
-    this.lastAssistant = undefined
-    this.agent.state.model = this.model()
-    await this.agent.prompt({ role: 'user', content: text, timestamp: Date.now() })
-    const last = this.lastAssistant as AssistantMessage | undefined
-    if (last && (last.stopReason === 'error' || last.stopReason === 'aborted')) {
-      throw new Error(`model ${last.stopReason}: ${last.errorMessage ?? 'unknown error'}`)
-    }
+    await this.persistUser(thread, { role: 'user', content: text, timestamp: Date.now() }, session.from)
+    await this.turn(thread).run(session)
   }
 
-  /** Inject a user message into the running agent after its current tool round. */
-  steer(text: string) {
-    this.agent.steer({ role: 'user', content: text, timestamp: Date.now() })
+  /**
+   * Send a message into a thread, running or not. A running turn answers it: its next model request
+   * sees it (it waits for this write first), or it goes round again if the message came too late.
+   */
+  steer(thread: string, text: string, from?: SessionOptions['from']) {
+    const write = this.persistUser(thread, { role: 'user', content: text, timestamp: Date.now() }, from)
+    this.turn(thread).track(write)
+    return write
   }
 
-  abort() {
-    this.agent.abort()
+  /** Stop one thread's turn, or every running turn. */
+  abort(thread?: string) {
+    if (thread) this.turns.get(thread)?.abort()
+    else for (const t of this.turns.values()) t.abort()
   }
 
   get running() {
-    return !!this._agent?.state.isStreaming
+    return [...this.turns.values()].some((t) => t.running)
+  }
+}
+
+/**
+ * One thread's turn loop: a pi-agent-core Agent of its own over the agent's shared store, so an
+ * agent's threads run at the same time. A thread runs one turn at a time.
+ */
+export class ThreadTurn {
+  readonly thread: string
+  private h: Harness
+  private _agent?: Agent
+  /** Hooks for this thread's events, over the agent-wide ones; the service's runs set them. */
+  hooks: HarnessHooks = {}
+  /** Session options for the current run (e.g. the computer it works on, who sent it). */
+  options: SessionOptions = {}
+  private steps = 0
+  private lastAssistant?: AssistantMessage
+  /** The rkey of the newest message record in the latest request's context. */
+  private contextEnd?: string
+  /** Writes into this thread that the next model request must see. */
+  private writes = new Set<Promise<unknown>>()
+  private active = false
+
+  constructor(h: Harness, thread: string) {
+    this.h = h
+    this.thread = thread
+  }
+
+  /** The pi-agent-core Agent, built on first use (so loading works even if the model isn't available). */
+  get agent(): Agent {
+    this._agent ??= this.buildAgent()
+    return this._agent
+  }
+
+  get running() {
+    return this.active
+  }
+
+  /** Hold the next model request until this write lands (see Harness.steer). */
+  track(write: Promise<unknown>) {
+    const p = write.catch(() => {})
+    this.writes.add(p)
+    void p.finally(() => this.writes.delete(p))
+  }
+
+  abort() {
+    this._agent?.abort()
+  }
+
+  /**
+   * Run while the thread is pending: answer its latest user message, and any that arrive meanwhile.
+   * Returns whether it stopped because the thread was answered (false: it hit its step limit).
+   * Throws if a model call fails or is aborted; a message it hadn't answered stays pending.
+   */
+  async run(options: SessionOptions = {}): Promise<boolean> {
+    if (this.active) throw new Error(`thread ${this.thread} already has a turn running`)
+    this.h.requireComputer(options.computer)
+    this.active = true
+    this.options = options
+    this.steps = 0
+    this.h.threadHooks.set(this.thread, this.hooks)
+    try {
+      await this.settle()
+      while (this.h.pending(this.thread)) {
+        if (this.steps >= MAX_TURNS_PER_RUN) return false
+        this.lastAssistant = undefined
+        this.agent.state.model = this.h.model()
+        this.agent.state.messages = this.h.compileMessages(this.thread)
+        await this.agent.continue()
+        const last = this.lastAssistant as AssistantMessage | undefined
+        if (last && (last.stopReason === 'error' || last.stopReason === 'aborted')) {
+          throw new Error(`model ${last.stopReason}: ${last.errorMessage ?? 'unknown error'}`)
+        }
+        if (!last) return false
+        await this.settle()
+      }
+      return true
+    } finally {
+      this.h.threadHooks.delete(this.thread)
+      this.active = false
+      // The transcript is rebuilt from records each time; don't hold an idle thread's copy.
+      if (this._agent) this._agent.state.messages = []
+    }
+  }
+
+  private async settle() {
+    while (this.writes.size) await Promise.all([...this.writes])
+  }
+
+  private buildAgent(): Agent {
+    const h = this.h
+    const agent = new Agent({
+      initialState: { model: h.model(), tools: h.agentTools(), messages: [] },
+      streamFn: h.models.streamSimple.bind(h.models),
+      toolExecution: 'parallel',
+      prepareRequest: async ({ context }, signal) => {
+        await this.settle()
+        await h.compactIfNeeded(this.thread, signal, this.options.contextWindow)
+        const live = h.liveMessages(this.thread)
+        this.contextEnd = live.reduce<string | undefined>((max, m) => (max === undefined || m.rkey > max ? m.rkey : max), undefined)
+        return { context: { ...context, messages: h.compileTranscript(this.thread, undefined, this.options) } }
+      },
+      beforeToolCall: async ({ toolCall }) => {
+        const reason = await h.checkToolCall(toolCall.id, toolCall.name)
+        return reason ? { block: true, reason } : undefined
+      },
+      finishTurn: async ({ message }) => {
+        if (message.stopReason === 'error' || message.stopReason === 'aborted') return
+        if (++this.steps >= MAX_TURNS_PER_RUN) return { action: 'end' as const }
+      },
+    })
+    agent.subscribe((event) => this.onEvent(event))
+    return agent
   }
 
   private async onEvent(event: AgentEvent) {
+    const hooks = this.h.hooksFor(this.thread) as HarnessHooks
     if (event.type === 'message_update') {
       const e = event.assistantMessageEvent
-      if (e.type === 'text_delta') this.hooks.onTextDelta?.(e.delta)
-      else if (e.type === 'thinking_delta') this.hooks.onThinkingDelta?.(e.delta)
+      if (e.type === 'text_delta') hooks.onTextDelta?.(e.delta)
+      else if (e.type === 'thinking_delta') hooks.onThinkingDelta?.(e.delta)
       return
     }
-    if (event.type !== 'message_end' || !this.thread) return
+    if (event.type !== 'message_end') return
+    // User messages are records before a turn sees them; only the agent's own output is written here.
     const msg = event.message
-    if (msg.role === 'user') await this.persistUser(this.thread, msg, this.runOptions.from)
-    else if (msg.role === 'assistant') {
+    if (msg.role === 'assistant') {
       this.lastAssistant = msg
-      await this.persistAssistant(this.thread, msg, this.runOptions)
-    } else if (msg.role === 'toolResult') await this.persistToolResult(this.thread, msg)
+      await this.h.persistAssistant(this.thread, msg, this.options, { contextEnd: this.contextEnd })
+    } else if (msg.role === 'toolResult') await this.h.persistToolResult(this.thread, msg)
   }
 }

@@ -64,7 +64,9 @@ Model JSON (tool arguments, schemas) is stored as a JSON string, because the atp
 
 The languid service (`languid serve`) is the only reader and writer of agent records. Clients (pi, the CLI) call it over XRPC with a session token, and the web chat calls it with the browser's session cookie; none of them holds an agent's credentials. Every call is scoped to the caller's own agents.
 
-One writer is a deliberate choice. The Spaces alpha has no compare-and-swap on writes, so two writers editing one block would silently overwrite each other. The service serializes writes per agent, and conflict handling lives in its methods rather than in the storage layer.
+One writer is a deliberate choice. The Spaces alpha has no compare-and-swap on writes, so two writers editing one block would silently overwrite each other. The service serializes edits to records an agent's threads share (blocks, config, permissions), never holding a lock for a whole turn, and conflict handling lives in its methods rather than in the storage layer.
+
+Threads are the unit of concurrency. Each thread has one turn at a time, and an agent's threads run at the same time, over one shared store. A message sent into a busy thread joins the turn already going (see [connectors.md](connectors.md#1-one-queue-per-thread)).
 
 The locks are in-process, which is right for one service instance. Running several needs a shared lock.
 
@@ -84,7 +86,7 @@ Clients never assemble context themselves. pi fetches it from the service before
 
 **Blocks** are the agent's editable memory: a persona, notes about its owner, a scratchpad. The agent edits them with tools (create, append, replace, rewrite), and each edit is a record update. Pinning (`block_pin`) is its own operation: it decides whether a block is shown every turn, the fixed part of the context (core memory, in Letta's terms), and changes nothing else. Reading a block is not pinning it. A block can name the account it's about (`subject`); the harness renders that account's current handle, so a block never holds a stale copy of one.
 
-**Messages** are one record per turn. A thread groups them, so one agent can hold many conversations over the same blocks. Each user turn reaches the model in an envelope naming its sender, its relation to the agent and the client it came through.
+**Messages** are one record per turn. A thread groups them, so one agent can hold many conversations over the same blocks. Each user turn reaches the model in an envelope naming its sender, its relation to the agent and the client it came through. Messages go in rkey order, except that an assistant message goes right after the newest message its context had (`contextEnd`): a user message that arrived while it was being written comes after it, and the thread still owes it an answer.
 
 **Compaction** never deletes messages. Near the context window, the service writes a summary record covering the older messages, and the compiled thread becomes that summary plus what follows. The full history stays in the space.
 
@@ -103,7 +105,7 @@ Tool calls run at most once: a call whose runner restarts mid-call fails rather 
 Planned:
 
 - **Placement** with preferences. A call's record already carries a mode (`pinned`, `preferred` or `any`) and machines; only pinning is enforced, and capability matching isn't done.
-- **Tools defined by records**, and MCP servers configured per runner.
+- **Tools defined by records**, and MCP servers configured per runner: each computer declares its tools when it connects ([connectors.md](connectors.md#3-computers-bring-their-own-tools)).
 
 ## Inference
 
@@ -119,7 +121,7 @@ The broader design remains planned, and is the direction the runtime is heading.
 
 Any worker that can read pending items and write results can move an agent forward: the service, the owner's own machine waking once a day, a provider's batch API, a pool of spare compute. The service arbitrates claims, so it remains the only writer. Each item can carry a latency class, which lets an owner trade speed for cost per item. Interactive chat is the same records, claimed immediately.
 
-Today only tool calls can be pending, and the queue is held in the service's memory. The [roadmap](../ROADMAP.md) has the steps.
+Today only tool calls can be pending, and the queue is held in the service's memory. The [roadmap](../ROADMAP.md) has the steps. [connectors.md](connectors.md) proposes the first of them: one queue per thread derived from records, with the result of a tool call as its approval.
 
 ## Moving an agent
 

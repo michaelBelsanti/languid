@@ -80,7 +80,7 @@ test('agent turn loop writes its trajectory as space records', { skip: !up && 'd
   const owner = state.owner!
   assert.equal(
     ctx[0].content,
-    `<message from="${owner.handle}" did="${owner.did}" relation="owner" via="cli" at="${msgs[0].value.createdAt}">\nwhat is in the dir?\n</message>`,
+    `<message from="${owner.handle}" did="${owner.did}" relation="owner" via="cli" at="${msgs[0].value.createdAt}" uri="${msgs[0].uri}" cid="${msgs[0].cid}">\nwhat is in the dir?\n</message>`,
   )
   const system = fresh.renderSystemPrompt()
   assert.ok(system.includes(`you: ${entry.name} (${entry.agent.handle}, ${entry.agent.did})`))
@@ -123,7 +123,7 @@ test('agent turn loop writes its trajectory as space records', { skip: !up && 'd
   const h2: InstanceType<typeof Harness> = new Harness(state, entry, session, models, {
     approve: async () => false,
     onToolCall: (call) => {
-      if (call.index === 0) h2.steer('never mind, stop')
+      if (call.index === 0) void h2.steer(call.thread, 'never mind, stop')
     },
   })
   h2.runners = inProcessRunner('testbox')

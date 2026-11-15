@@ -221,8 +221,7 @@ test('service records turns, compiles context, and runs tools', { skip: !up && '
   ])
   const started = await client.run('what is in the dir?', { continue: true })
   assert.equal(started.thread, thread, 'continue picks the latest thread')
-  // While it runs: one run per agent, and nobody else writes to its thread.
-  await assert.rejects(client.run('again'), /AgentBusy/)
+  // While it runs, pi can't write into its thread (the run is its one writer).
   await assert.rejects(client.recordMessage(thread, { role: 'user', content: 'hi', timestamp: Date.now() }), /ThreadBusy/)
   let st = await client.getRun(started.run)
   while (st.status === 'running') {
@@ -244,6 +243,61 @@ test('service records turns, compiles context, and runs tools', { skip: !up && '
   const done = await client.runToCompletion('ping', { pollMs: 50 })
   assert.equal(done.status, 'done')
   assert.notEqual(done.thread, thread, 'a run without thread/continue gets a new thread')
+
+  // ---- threads run at the same time; a running thread answers messages sent into it ----
+  let requested!: () => void
+  const slowAsked = new Promise<void>((r) => (requested = r))
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  let followUp = ''
+  faux.setResponses([
+    async () => {
+      requested()
+      await gate
+      return fauxAssistantMessage([fauxText('slow answer')])
+    },
+    fauxAssistantMessage([fauxText('fast answer')]),
+    (context) => {
+      followUp = JSON.stringify(context.messages)
+      return fauxAssistantMessage([fauxText('both answered')])
+    },
+  ])
+  const slow = await client.run('take your time')
+  assert.equal(slow.accepted, 'started')
+  await slowAsked
+  // Another thread of the same agent runs to the end while the first is still waiting on its model.
+  const fast = await client.runToCompletion('be quick', { pollMs: 50 })
+  assert.equal(fast.status, 'done', fast.error ?? '')
+  assert.deepEqual((await client.getRun(fast.run)).events.map((e) => (e as any).text), ['fast answer'])
+  assert.equal((await client.getRun(slow.run)).status, 'running')
+  // A message into the busy thread joins its run instead of being refused.
+  const late = await client.run('and one more thing', { thread: slow.thread })
+  assert.equal(late.accepted, 'queued')
+  assert.equal(late.run, slow.run)
+  release()
+  let slowDone = await client.getRun(slow.run)
+  while (slowDone.status === 'running') {
+    await new Promise((r) => setTimeout(r, 50))
+    slowDone = await client.getRun(slow.run)
+  }
+  assert.equal(slowDone.status, 'done', slowDone.error ?? '')
+  // The first answer was written without the late message, so the run went round again for it.
+  assert.deepEqual(slowDone.events.map((e) => (e as any).text), ['slow answer', 'both answered'])
+  assert.match(followUp, /and one more thing/)
+  // In the transcript, the late message comes after the answer that never saw it.
+  const slowThread = (await client.getContext(slow.thread)).slice(1)
+  assert.deepEqual(slowThread.map((m) => m.role), ['user', 'assistant', 'user', 'assistant'])
+  assert.match(String((slowThread[2] as any).content), /and one more thing/)
+
+  // ---- a client's key for a message: sending it again doesn't start another turn ----
+  faux.setResponses([fauxAssistantMessage([fauxText('once')])])
+  const keyed = await client.runToCompletion('just once', { thread: done.thread, clientMessageId: 'msg-1', pollMs: 50 })
+  assert.equal(keyed.status, 'done', keyed.error ?? '')
+  const again = await client.run('just once', { thread: done.thread, clientMessageId: 'msg-1' })
+  assert.equal(again.accepted, 'duplicate')
+  assert.equal(again.run, '', 'no run: it was already answered')
+  await assert.rejects(client.run('something else', { thread: done.thread, clientMessageId: 'msg-1' }), /ClientMessageConflict/)
+  assert.equal((await client.getContext(done.thread)).filter((m) => m.role === 'user' && String(m.content).includes('just once')).length, 1)
 
   // ---- model calls through the service (ai.languid.model.stream), as pi makes them ----
   const offered = await client.listModels()

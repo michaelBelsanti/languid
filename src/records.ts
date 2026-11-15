@@ -89,8 +89,13 @@ export type MessagePart =
  * `author`, which the service takes from the caller's session.
  */
 export const VIA = ['cli', 'pi', 'web', 'api'] as const
-export type Via = (typeof VIA)[number]
-export const isVia = (v: unknown): v is Via => typeof v === 'string' && (VIA as readonly string[]).includes(v)
+/**
+ * An open label: VIA lists the recommended values (a lexicon's knownValues), and any client may send
+ * its own, such as "discord". It's a short lowercase token, since it's shown to the model as-is.
+ */
+export type Via = (typeof VIA)[number] | (string & {})
+const VIA_TOKEN = /^[a-z0-9][a-z0-9._-]{0,63}$/
+export const isVia = (v: unknown): v is Via => typeof v === 'string' && VIA_TOKEN.test(v)
 
 export interface StrongRef { uri: string; cid: string }
 
@@ -123,7 +128,18 @@ export interface Message {
   author: string // DID of the account that authored the turn
   /** User turns: the client the turn came through (see VIA). Absent on turns recorded before it was tracked. */
   via?: Via
+  /**
+   * User turns: the client's own key for this message, so sending it again (a retry, a redelivered
+   * event) returns this record instead of starting another turn. Unique per author within an agent.
+   */
+  clientMessageId?: string
   parts: MessagePart[]
+  /**
+   * Assistant only: the rkey of the newest message record in the context it answered. A user message
+   * newer than that arrived while it was being written, so it goes after this message in the
+   * transcript and still needs an answer. Absent on messages recorded before it was tracked.
+   */
+  contextEnd?: string
   /** Assistant only: which model produced it. */
   api?: string
   provider?: string

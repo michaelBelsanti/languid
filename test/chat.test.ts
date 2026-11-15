@@ -198,8 +198,12 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.equal(sent.status, 200)
   const { run, thread } = (await sent.json()) as any
   assert.ok(run && thread)
-  // One run per agent: a second message waits.
-  assert.equal((await post('/send', { text: 'again' })).status, 409)
+  // A second message into the thread joins its run, which answers both.
+  const joinRes = await post('/send', { text: 'and say done', thread })
+  assert.equal(joinRes.status, 200)
+  const queued = (await joinRes.json()) as any
+  assert.equal(queued.accepted, 'queued')
+  assert.equal(queued.run, run)
   const waiting = await until(run, (st) => st.events.some((e: any) => e.type === 'approval'))
   const ask = waiting.events.find((e: any) => e.type === 'approval')
   assert.equal(ask.tool, 'bash')

@@ -83,5 +83,5 @@ export async function performWakeup(h: Harness, wakeup: SpaceRecord<Wakeup>, sig
   abort.throwIfAborted()
   if (response.stopReason === 'error' || response.stopReason === 'aborted') throw new Error(response.errorMessage ?? response.stopReason)
   if (response.content.some((p) => p.type === 'toolCall')) throw new Error('wakeup worker does not execute tools')
-  await h.persistAssistant(wakeup.value.thread, response, {}, ref(wakeup))
+  await h.persistAssistant(wakeup.value.thread, response, {}, { wakeup: ref(wakeup) })
 }

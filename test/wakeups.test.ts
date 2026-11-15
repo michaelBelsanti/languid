@@ -45,8 +45,8 @@ function fixture() {
     repo, config: { wakeOnJobEnd: false }, remember() {},
     model: () => ({}), compileTranscript(_thread: string, tools: any[]) { assert.deepEqual(tools, []); return ['compiled'] },
     models: { streamSimple(_model: any, context: any, opts: any) { input = context; options = opts; return { result: async () => response } } },
-    async persistAssistant(thread: string, msg: any, _session: any, wakeup: any) {
-      const r = wrap(NSID.message, 'response', { thread, role: 'assistant', wakeup, stopReason: msg.stopReason })
+    async persistAssistant(thread: string, msg: any, _session: any, extra: any) {
+      const r = wrap(NSID.message, 'response', { thread, role: 'assistant', wakeup: extra?.wakeup, stopReason: msg.stopReason })
       records.set(`${NSID.message}/response`, r)
     },
   }) as any

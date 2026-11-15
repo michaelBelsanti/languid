@@ -197,8 +197,11 @@ export function createService(opts: ServeOptions) {
   const storeSpaces = new Map<string, string>()
   const locks = new Map<string, Promise<unknown>>()
   const runs = new Map<string, Run>()
-  /** agent name -> id of its active run. One run per agent at a time. */
+  /** runKey(agent, thread) -> id of the thread's active run. One run per thread; an agent's threads run at the same time. */
   const activeRuns = new Map<string, string>()
+  const runKey = (agent: string, thread: string) => `${agent}/${thread}`
+  /** Client message keys being written right now, so two sends of one key can't both start turns. */
+  const sending = new Set<string>()
   /** Live controls of active runs: their open approvals, and stopping them. Not part of what getRun returns. */
   const runControls = new Map<string, { approvals: Map<string, (approved: boolean, reason?: string) => void>; stop: () => void }>()
   const hub = new RunnerHub(() => readState().runners)
@@ -206,40 +209,43 @@ export function createService(opts: ServeOptions) {
   let wakeupTimer: ReturnType<typeof setInterval> | undefined
   let ticking: Promise<void> | undefined
   const wakeupRetry = new Map<string, { after: number; failures: number }>()
-  // One bounded item per agent per sweep. Agent lock is the claim: no second local worker can
-  // execute the same item. A crash loses that claim; only tool-free inference can be retried.
+  // One bounded item per agent per sweep. The wakeup's thread is the claim: it can't have another
+  // run while this one goes, and the agent's other threads carry on. The agent lock covers only the
+  // scan (it writes wakeup records), not the model call. A crash loses the claim; only tool-free
+  // inference can be retried.
   async function tickWakeups() {
     if (ticking) return ticking
     ticking = (async () => {
       for (const name of Object.keys(readState().agents)) {
         if (wakeupAbort.signal.aborted) return
-        if (activeRuns.has(name) || (wakeupRetry.get(name)?.after ?? 0) > Date.now()) continue
+        if ((wakeupRetry.get(name)?.after ?? 0) > Date.now()) continue
         try {
-          await withLock(name, async () => {
-            if (activeRuns.has(name)) return
+          const claimed = await withLock(name, async () => {
             const h = await store(name, null)
             const pending = await reconcileWakeups(h)
             const w = pending[0]
-            // An interactive run may have reserved the agent while we scanned. Idle scans must
-            // not themselves make an agent busy. Reserve only a real step, without an intervening await.
-            if (!w || activeRuns.has(name)) return
+            // Reserve only a real step, with no await between the check and the reservation.
+            if (!w || activeRuns.has(runKey(name, w.value.thread))) return undefined
             const id = `wakeup:${crypto.randomUUID()}`
-            activeRuns.set(name, id)
+            activeRuns.set(runKey(name, w.value.thread), id)
             runs.set(id, { id, agent: name, owner: h.entry.owner, thread: w.value.thread, status: 'running', events: [], startedAt: new Date().toISOString() })
-            try {
-              if (limit('model', h.entry.owner)) throw new Error('owner model rate limit reached')
-              const end = limiter ? limiter.startStream(h.entry.owner) : () => {}
-              if (!end) throw new Error('owner model concurrency limit reached')
-              try {
-                await performWakeup(h, w, wakeupAbort.signal)
-              } finally { end() }
-              wakeupRetry.delete(name)
-              log(`wakeup ${w.rkey} completed for ${name}`)
-            } finally {
-              runs.delete(id)
-              activeRuns.delete(name)
-            }
+            return { h, w, id }
           })
+          if (!claimed) continue
+          const { h, w, id } = claimed
+          try {
+            if (limit('model', h.entry.owner)) throw new Error('owner model rate limit reached')
+            const end = limiter ? limiter.startStream(h.entry.owner) : () => {}
+            if (!end) throw new Error('owner model concurrency limit reached')
+            try {
+              await performWakeup(h, w, wakeupAbort.signal)
+            } finally { end() }
+            wakeupRetry.delete(name)
+            log(`wakeup ${w.rkey} completed for ${name}`)
+          } finally {
+            runs.delete(id)
+            activeRuns.delete(runKey(name, w.value.thread))
+          }
         } catch (e: any) {
           const failures = (wakeupRetry.get(name)?.failures ?? 0) + 1
           wakeupRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
@@ -354,10 +360,14 @@ export function createService(opts: ServeOptions) {
     return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : undefined
   }
   /** Who sent a user turn: always the authenticated caller. `via` is the client's own label. */
-  const senderOf = (caller: { did: string }, via: unknown): Sender => ({ did: caller.did, via: isVia(via) ? via : 'api' })
+  const senderOf = (caller: { did: string }, via: unknown): Sender => {
+    if (via === undefined || via === null || via === '') return { did: caller.did, via: 'api' }
+    if (!isVia(via)) throw invalid('via must be a short lowercase label (letters, digits, ".", "_" or "-"), such as "discord"')
+    return { did: caller.did, via }
+  }
   const busyThread = (s: Harness, thread: string) => {
-    const id = activeRuns.get(s.entry.name)
-    if (id && runs.get(id)?.thread === thread) {
+    const id = activeRuns.get(runKey(s.entry.name, thread))
+    if (id) {
       throw new XrpcHttpError(409, 'ThreadBusy', `a service-side run (${id}) is active on thread ${thread}`)
     }
   }
@@ -366,23 +376,45 @@ export function createService(opts: ServeOptions) {
   let protocol: OAuthProtocol | undefined
 
   /**
-   * Start a run inside the service: the agent works through `prompt` on its own (model calls, tools,
-   * records) while the caller polls getRun. `approval` says what happens to machine tool calls that
-   * change things; see ApprovalMode.
+   * Send a message into a thread and see it answered inside the service: the agent works on its own
+   * (model calls, tools, records) while the caller polls getRun. The message is a record before this
+   * returns. Each thread has one run at a time, and an agent's threads run at the same time: if the
+   * thread already has a run, that run answers the message too, and the caller follows it from
+   * `since` (accepted: "queued"). A message sent again with the same clientMessageId isn't recorded
+   * twice (accepted: "duplicate"). `approval` says what happens to machine tool calls that change
+   * things in a new run; a queued message goes by the run it joins. See ApprovalMode.
    */
   async function startRun(
     caller: Caller,
-    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown },
+    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; clientMessageId?: unknown },
     approval: ApprovalMode,
-  ) {
-    const { agent, prompt, thread, continue: latest, computer, cwd, via } = input
+  ): Promise<{ run: string; thread: string; accepted: 'started' | 'queued' | 'duplicate'; since: number; message: string }> {
+    const { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId } = input
     const h = await store(agent, caller.did)
     const name = h.entry.name
     if (typeof prompt !== 'string' || !prompt.trim()) throw invalid('prompt is required')
     if (thread !== undefined && latest) throw invalid('pass thread or continue, not both')
+    if (clientMessageId !== undefined && (typeof clientMessageId !== 'string' || !clientMessageId || clientMessageId.length > 128)) {
+      throw invalid('clientMessageId must be a string of 1 to 128 characters')
+    }
+    const text = prompt.trim()
     await refreshRunners(h)
     const runSession = { ...sessionOf(h, { computer, cwd }), from: senderOf(caller, via) }
-    if (activeRuns.has(name)) throw new XrpcHttpError(409, 'AgentBusy', `${name} already has an active run (${activeRuns.get(name)})`)
+    let th: string | undefined = latest ? h.latestThread()?.rkey : thread === undefined ? undefined : requireThread(h, thread)
+
+    // The same message again (a retry, a redelivered event): point at it rather than record it twice.
+    const keyed = clientMessageId ? `${name}\u0000${caller.did}\u0000${clientMessageId}` : undefined
+    if (keyed) {
+      const seen = h.findClientMessage(caller.did, clientMessageId as string)
+      if (seen) {
+        const same = seen.value.parts.map((p) => (p.type === 'text' ? p.text : '')).join('\n') === text && (th === undefined || seen.value.thread === th)
+        if (!same) throw new XrpcHttpError(409, 'ClientMessageConflict', `clientMessageId ${clientMessageId} was already used for a different message`)
+        const active = runs.get(activeRuns.get(runKey(name, seen.value.thread)) ?? '')
+        return { run: active?.id ?? '', thread: seen.value.thread, accepted: 'duplicate', since: active?.events.length ?? 0, message: seen.uri }
+      }
+      if (sending.has(keyed)) throw new XrpcHttpError(409, 'ClientMessageConflict', `a message with clientMessageId ${clientMessageId} is being sent`)
+    }
+
     let model
     try {
       model = h.model()
@@ -393,22 +425,51 @@ export function createService(opts: ServeOptions) {
     if (!auth) throw new XrpcHttpError(400, 'NoCredentials', `no credentials for ${model.provider} on the service host`)
     const refusal = budgetRefusal(readState(), caller.did, model, model.provider === CODEX)
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
-    let th: string | undefined = latest ? h.latestThread()?.rkey : thread === undefined ? undefined : requireThread(h, thread)
-    // Checked again: another request may have started a run while this one awaited.
-    if (activeRuns.has(name)) throw new XrpcHttpError(409, 'AgentBusy', `${name} already has an active run (${activeRuns.get(name)})`)
-    const run: Run = { id: crypto.randomUUID(), agent: name, owner: caller.did, thread: th ?? '', status: 'running', events: [], startedAt: new Date().toISOString() }
-    activeRuns.set(name, run.id)
+
+    // A new run holds one of the owner's model streams for as long as it goes. Reserved before the
+    // message is written, so a refusal leaves nothing behind.
+    let end: (() => void) | false | undefined
+    if (!th || !activeRuns.has(runKey(name, th))) {
+      end = limiter ? limiter.startStream(caller.did) : () => {}
+      if (!end) throw new XrpcHttpError(429, 'TooManyRuns', 'too many runs going at once for this owner; wait for one to finish')
+    }
+    let sent
+    if (keyed) sending.add(keyed)
     try {
       th ??= await withLock(name, async () => (await h.newThread(`${via === 'web' ? 'chat' : 'run'} ${new Date().toISOString().slice(0, 16)}`)).rkey)
+      sent = await h.persistUser(th, { role: 'user', content: text, timestamp: Date.now() }, runSession.from, clientMessageId as string | undefined)
     } catch (e) {
-      activeRuns.delete(name)
+      if (end) end()
       throw e
+    } finally {
+      if (keyed) sending.delete(keyed)
     }
-    run.thread = th
+
+    // From here to activeRuns.set there's no await, so a run that's finishing either sees this
+    // message (it checks for one, then gives up the thread, in the same step) or has already gone.
+    const key = runKey(name, th)
+    const joined = runs.get(activeRuns.get(key) ?? '')
+    if (joined) {
+      if (end) end()
+      log(`run ${joined.id} on ${name}/${th} takes a queued message`)
+      return { run: joined.id, thread: th, accepted: 'queued', since: joined.events.length, message: sent.uri }
+    }
+    if (!end) {
+      // The run we saw ended while the message was written: start one after all.
+      end = limiter ? limiter.startStream(caller.did) : () => {}
+      if (!end) {
+        log(`message ${sent.uri} waits: owner at the concurrent run limit`)
+        throw new XrpcHttpError(429, 'TooManyRuns', 'too many runs going at once for this owner; the message is saved and will be answered by the next run on its thread')
+      }
+    }
+    const release = end
+    const run: Run = { id: crypto.randomUUID(), agent: name, owner: caller.did, thread: th, status: 'running', events: [], startedAt: new Date().toISOString() }
+    activeRuns.set(key, run.id)
     runs.set(run.id, run)
     for (const old of [...runs.keys()].slice(0, Math.max(0, runs.size - MAX_RUNS_KEPT))) runs.delete(old)
     const push = (e: NewRunEvent) => run.events.push({ seq: run.events.length, ...e } as RunEvent)
 
+    const turn = h.turn(th)
     const approvals = new Map<string, (approved: boolean, reason?: string) => void>()
     let stopped = false
     runControls.set(run.id, {
@@ -417,7 +478,7 @@ export function createService(opts: ServeOptions) {
         stopped = true
         run.stopped = true
         for (const answer of [...approvals.values()]) answer(false, 'the run was stopped')
-        h.abort()
+        turn.abort()
       },
     })
     /** Ask the owner about one call, and wait for their answer (or the timeout). */
@@ -435,7 +496,7 @@ export function createService(opts: ServeOptions) {
         push({ type: 'approval', id: call.callId, tool: call.tool, arguments: call.argumentsJson, machine: call.assignedMachine })
       })
 
-    Object.assign(h.hooks, {
+    turn.hooks = {
       onTextDelta: (d: string) => (run.partial = (run.partial ?? '') + d),
       onAssistantDone: () => {
         const text = (run.partial ?? '').trim()
@@ -452,26 +513,31 @@ export function createService(opts: ServeOptions) {
           : async (call: { callId: string; tool: string; argumentsJson: string; assignedMachine?: string }) =>
               (!!call.assignedMachine && h.isAlwaysAllowed(call.assignedMachine, call.tool)) ||
               (approval === 'ask' ? ask(call) : false),
-    })
+    }
     log(`run ${run.id} started for ${name} on thread ${th} (${model.provider}/${model.id}, ${auth.source}, writes: ${approval})`)
-    void h
-      .prompt(th, prompt.trim(), runSession)
-      .then(
-        () => (run.status = 'done'),
-        (e: any) => {
-          run.status = stopped ? 'done' : 'error'
-          if (!stopped) run.error = e?.message ?? String(e)
-        },
-      )
-      .finally(() => {
+    void (async () => {
+      try {
+        // turn.run answers the thread until it's no longer pending. A message can still land as it
+        // returns, so check once more; the check and giving up the thread happen in one step.
+        for (;;) {
+          const answered = await turn.run(runSession)
+          if (stopped || !answered || !h.pending(th)) break
+        }
+        run.status = 'done'
+      } catch (e: any) {
+        run.status = stopped ? 'done' : 'error'
+        if (!stopped) run.error = e?.message ?? String(e)
+      } finally {
+        activeRuns.delete(key)
+        release()
         run.finishedAt = new Date().toISOString()
         run.partial = undefined
-        activeRuns.delete(name)
         runControls.delete(run.id)
-        for (const k of ['onTextDelta', 'onAssistantDone', 'onToolCall', 'onToolResult', 'approve'] as const) delete h.hooks[k]
+        turn.hooks = {}
         log(`run ${run.id} ${stopped ? 'stopped' : run.status}${run.error ? `: ${run.error}` : ''}`)
-      })
-    return { run: run.id, thread: th }
+      }
+    })()
+    return { run: run.id, thread: th, accepted: 'started', since: 0, message: sent.uri }
   }
 
   /** A run of the caller's, by id; someone else's is not found. */
@@ -727,8 +793,9 @@ export function createService(opts: ServeOptions) {
       const th = requireThread(s, thread)
       busyThread(s, th)
       if (!message || typeof message !== 'object') throw invalid('message is required')
+      const sender = senderOf(caller, via)
       return withLock(s.entry.name, async () => {
-        if (message.role === 'user') await s.persistUser(th, message as UserMessage, senderOf(caller, via))
+        if (message.role === 'user') await s.persistUser(th, message as UserMessage, sender)
         else if (message.role === 'toolResult') await s.persistToolResult(th, message as ToolResultMessage)
         else if (message.role === 'assistant') {
           await refreshRunners(s)
@@ -774,8 +841,8 @@ export function createService(opts: ServeOptions) {
     // Start a run inside the service: the agent works through `prompt` on its own (model calls,
     // tools, records) while the caller polls agent.getRun. Machine tools that change things are
     // denied unless approveWrites is true, since there's no one to ask.
-    'ai.languid.agent.run': async ({ agent, prompt, thread, continue: latest, approveWrites, computer, cwd, via }, caller) =>
-      startRun(caller, { agent, prompt, thread, continue: latest, computer, cwd, via }, approveWrites === true ? 'allow' : 'deny'),
+    'ai.languid.agent.run': async ({ agent, prompt, thread, continue: latest, approveWrites, computer, cwd, via, clientMessageId }, caller) =>
+      startRun(caller, { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId }, approveWrites === true ? 'allow' : 'deny'),
     // A one-time code a new machine passes to ai.languid.machine.register (`languid machine join`).
     'ai.languid.machine.invite': async ({ agents, ttlMinutes }, caller) => {
       const state = readState()
@@ -1219,12 +1286,12 @@ export function createService(opts: ServeOptions) {
         own()
         const modelRetry = limit('model', caller.did)
         if (modelRetry) return tooMany(res, modelRetry)
-        const { text, thread, computer, approval = 'ask' } = await readJson(req, MAX_BODY.register * 4)
+        const { text, thread, computer, approval = 'ask', clientMessageId } = await readJson(req, MAX_BODY.register * 4)
         // The page's permissions pill: ask before each change (the default), or allow them all, as
         // `languid run --yes` does.
         if (approval !== 'ask' && approval !== 'allow') throw invalid('approval must be "ask" or "allow"')
         // The machine picked in the page: machine tools run there unless the agent names another.
-        const started = await startRun(caller, { agent: name, prompt: text, thread: thread || undefined, computer: computer || undefined, via: 'web' }, approval)
+        const started = await startRun(caller, { agent: name, prompt: text, thread: thread || undefined, computer: computer || undefined, via: 'web', clientMessageId }, approval)
         log(`chat: ${who.handle} -> ${name} (run ${started.run})`)
         return send(200, started)
       }
@@ -1379,9 +1446,8 @@ export function createService(opts: ServeOptions) {
     const threads = h.threadList()
     const wanted = url.searchParams.get('thread')
     const thread = url.searchParams.has('new') ? undefined : wanted ? requireThread(h, wanted) : threads[0]?.rkey
-    const active = activeRuns.get(name)
-    const r = active ? runs.get(active) : undefined
-    const live = r && r.status === 'running' && r.thread === thread ? r : undefined
+    const r = thread ? runs.get(activeRuns.get(runKey(name, thread)) ?? '') : undefined
+    const live = r && r.status === 'running' ? r : undefined
     const decided = new Set(live?.events.flatMap((e) => (e.type === 'decision' ? [e.id] : [])))
     const state = readState()
     const o = state.owners?.[caller.did]
@@ -1405,7 +1471,6 @@ export function createService(opts: ServeOptions) {
             },
           }
         : {}),
-      ...(r && r.status === 'running' && r.thread !== thread ? { busyElsewhere: r.thread } : {}),
       ...(o?.budgetUsd !== undefined ? { budget: { budgetUsd: o.budgetUsd, spentUsd: o.spentUsd ?? 0 } } : {}),
     })
   }
