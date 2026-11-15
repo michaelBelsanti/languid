@@ -1,8 +1,10 @@
 # Evals
 
-Draft. The lexicons are in `lexicons/ai.languid.eval.*` and the first cases in `evals/cases/`. The runner doesn't exist yet. `languid admin publish-lexicon eval` publishes the lexicons from the owner's account (resolved through `_lexicon.eval.languid.ai`); that has to happen before any case goes in a public repo.
+Draft. The lexicons are in `lexicons/ai.languid.eval.*`, the first cases in `evals/cases/`, and the runner in `src/evals.ts` (`languid eval`, and `just eval <provider/model>` on the dev stack). `languid admin publish-lexicon eval` publishes the lexicons from the owner's account (resolved through `_lexicon.eval.languid.ai`); that has to happen before any case goes in a public repo.
 
 An eval checks what an agent does, not how the code behaves: given these records and these messages, does the agent end up where it should? Everything an agent does is already a record (messages, tool calls, script calls, blocks), so the run is its own evidence, and cases and results are records too.
+
+Evals are part of the agent, as a machine's rubric, cases and runs are part of the machine. An agent's cases, runs and results are collections in its own space, and a trial tests the agent as it is: its system prompt, policy, model and blocks, not a generic new agent.
 
 ## Records
 
@@ -14,7 +16,7 @@ An eval checks what an agent does, not how the code behaves: given these records
 
 References to public records use `com.atproto.repo.strongRef`. Private ones use `defs#spaceRef`, which has the same shape: a space record's URI (`at://<authority>/space/<type>/<key>/…`) isn't a valid `at-uri`, so a strong ref can't hold it. A suite's cases are a union of the two.
 
-General cases go in a public repo, so anyone can run them against their own agent. Cases built from a real conversation stay in a private space: the runner must refuse to publish a case whose seed came from one. Results go to the runner's own space; publishing one is a separate step.
+General cases can also go in a public repo, for anyone to add to their own agents. Cases built from a real conversation stay private: the runner must refuse to publish a case whose seed came from one. Publishing a result is a separate step.
 
 ## Checks
 
@@ -39,7 +41,26 @@ Rules:
 
 ## Runs
 
-Planned shape: `languid eval <case or suite URI, or file…> --model <provider/model> --trials <n>`. It writes a run record, then for each trial creates a throwaway agent, as `scripts/model-check.ts` does, writes the seed records, runs each step through the service, runs the checks, writes a result record, and deletes the agent. Last it writes the run's summary. The raw run records live only in the throwaway space; the result keeps excerpts as evidence. A run can also export the trajectory as ATIF, so tools that read Harbor trajectories can read it.
+```sh
+languid eval add <agent> <case.json | dir>…     # cases into the agent's space, keyed by file name
+languid eval run <agent> [case…] [--trials 3] [--model provider/id] [--judge provider/id]
+languid eval list <agent>                        # its cases and recent runs
+```
+
+`eval run` writes a run record (`running`) in the agent's space, then for each trial of each case:
+
+1. **Forks the agent** into a scratch space under the same owner, `<agent>.eval.<run>-<case>-<trial>`, with the same members, copying its config, blocks and tool definitions. No account or DID is made. Conversations, results and computers are not copied, so a trial starts with no history and can't reach a real computer.
+2. **Seeds** the case's records over the fork, and with `--model` switches the fork's model (the agent's own is untouched).
+3. **Runs each step's turns** through the harness, and grades the step's checks (above). Tools that need approval are denied, since there's no one to ask. A step past `limits.seconds` or `limits.toolCalls` is stopped and the trial ends as `timeout`.
+4. **Writes a result record** in the agent's space, pointing at the case by space ref (URI and CID), and **deletes the scratch space** (the agent's records in it, then the space).
+
+Last it updates the run with its summary. The command prints a line per trial and pass^k, pass@k and the mean, and exits 1 unless every trial passed. Checks with scores (scripts, judges) pass at 0.5 or more. Evals run as the installation owner, the authority of the agent's space, so for now only for the installation owner's agents.
+
+On the dev stack, `just eval <provider/model> [--trials n] [case.json | dir…]` (`scripts/eval.ts`) does the same within one standing agent, `evals`, made on first use with its state in `.dev/evals`, so repeated runs make no new accounts. See its runs with `LANGUID_HOME=.dev/evals node src/cli.ts eval list evals`.
+
+The agent can read its own cases and results with getRecord, as it can any record in its space. A trial runs in a fork without them, so it can't read the case it's being tested on.
+
+Next: grading an agent's real exchanges with the same checks, as machine's `/score` does; suites with held-out cases; `model-check` as a case (it needs a computer in the fork); ATIF export of the trajectory.
 
 ## Borrowed
 

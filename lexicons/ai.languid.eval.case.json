@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "any",
-      "description": "One eval case: records to seed a throwaway agent with, then steps of user turns and checks. Rkey is a short slug (`pin-block`). General cases live in a public repo so anyone can run them against their own agent; cases built from real conversations live in a private space and must never be copied to a public repo.",
+      "description": "One eval case: records to seed a throwaway agent with, then steps of user turns and checks. Rkey is a short slug (`pin-block`). An agent's cases live in its own space, as a machine's cases belong to the machine. General cases can also be published in a public repo for anyone to add to their agents; cases built from real conversations stay private and must never be copied to a public repo.",
       "record": {
         "type": "object",
         "required": ["name", "steps", "createdAt"],

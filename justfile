@@ -15,6 +15,10 @@ check:
     npx tsc -p .
     LANGUID_REQUIRE_STACK=1 npm test
 
+# Run eval cases on a model, within the dev stack's eval agent: just eval xai/grok-4.7 [--trials 5] [evals/cases/pin-block.json]
+eval model *args:
+    node scripts/eval.ts --model {{model}} {{args}}
+
 # Start the local dev stack (PDS on :2583, PLC on :2582)
 dev-up:
     ./dev/stack up

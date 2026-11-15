@@ -1,0 +1,220 @@
+// The eval runner (src/evals.ts): graders on their own, then whole trials of the cases in
+// evals/cases driven by a scripted (faux) model against the dev stack (./dev/stack up).
+
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from '@earendil-works/pi-ai'
+import { gradeCall, gradeRecord, pointer, summarize, verdictOf, type CallSeen, type CheckResult } from '../src/evals.ts'
+
+const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
+const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
+const root = path.resolve(import.meta.dirname, '..')
+const readCase = (name: string) => JSON.parse(fs.readFileSync(path.join(root, 'evals/cases', `${name}.json`), 'utf8'))
+const DEFS = 'ai.languid.eval.defs'
+
+test('record checks read the end state, and unchanged compares with before the step', () => {
+  const rec = (value: unknown) => ({ cid: 'bafy', value })
+  const before = new Map([['ai.languid.memory.block/notes', rec({ value: 'a\nb', pinned: false })]])
+  const after = new Map([['ai.languid.memory.block/notes', rec({ value: 'a\nb', pinned: true })]])
+  const g = (op: string, extra: object = {}) => gradeRecord({ collection: 'ai.languid.memory.block', rkey: 'notes', op, ...extra }, after, before)
+  assert.equal(g('equals', { path: '/pinned', expected: { $type: `${DEFS}#boolValue`, value: true } }).verdict, 'pass')
+  assert.equal(g('equals', { path: '/pinned', expected: { $type: `${DEFS}#boolValue`, value: false } }).verdict, 'fail')
+  assert.equal(g('notEquals', { path: '/pinned', expected: { $type: `${DEFS}#boolValue`, value: false } }).verdict, 'pass')
+  assert.equal(g('unchanged', { path: '/value' }).verdict, 'pass')
+  assert.equal(g('unchanged', { path: '/pinned' }).verdict, 'fail')
+  assert.equal(g('contains', { path: '/value', text: 'b' }).verdict, 'pass')
+  assert.equal(g('notContains', { path: '/value', text: 'z' }).verdict, 'pass')
+  assert.equal(g('matches', { path: '/value', text: '^a\\nb$' }).verdict, 'pass')
+  assert.equal(g('exists', { path: '/subject' }).verdict, 'fail')
+  assert.equal(g('absent', { path: '/subject' }).verdict, 'pass')
+  assert.equal(gradeRecord({ collection: 'ai.languid.memory.block', rkey: 'gone', op: 'absent' }, after, before).verdict, 'pass')
+  // A grader that can't decide is unscored, not failed.
+  assert.equal(g('equals', { path: '/pinned' }).verdict, 'unscored')
+  assert.equal(g('matches', { path: '/value', text: '(' }).verdict, 'unscored')
+  assert.equal(g('equals', { path: 'pinned', expected: { value: true } }).verdict, 'unscored')
+  assert.deepEqual(g('equals', { path: '/pinned', expected: { value: true } }).evidence, [{ collection: 'ai.languid.memory.block', rkey: 'notes', cid: 'bafy', excerpt: 'true' }])
+  assert.equal(pointer({ 'a/b': { '~': 1 } }, '/a~1b/~0'), 1)
+})
+
+test('call checks count matching calls, by tool name or method NSID', () => {
+  const seen: CallSeen[] = [
+    { name: 'block_pin', args: { label: 'notes', pinned: true }, collection: 'ai.languid.tool.call', rkey: 'c1' },
+    { name: 'com.atproto.repo.getRecord', args: { collection: 'ai.languid.memory.block', rkey: 'notes' }, collection: 'ai.languid.tool.result', rkey: 'r1' },
+  ]
+  assert.equal(gradeCall({ name: 'block_pin' }, seen).verdict, 'pass')
+  assert.equal(gradeCall({ name: 'block_pin', max: 0 }, seen).verdict, 'fail')
+  assert.equal(gradeCall({ name: 'block_pin', args: { label: 'notes', pinned: false } }, seen).verdict, 'fail')
+  assert.equal(gradeCall({ name: 'com.atproto.repo.getRecord', args: { rkey: 'notes' } }, seen).verdict, 'pass')
+  assert.equal(gradeCall({ name: 'block_rewrite', max: 0 }, seen).verdict, 'pass')
+  assert.equal(gradeCall({ name: 'block_pin', min: 2 }, seen).verdict, 'fail')
+})
+
+test('gates are not outweighed, unscored gates fail the trial, and missing trials count as failed', () => {
+  const c = (id: string, verdict: CheckResult['verdict'], advisory = false, score?: number): CheckResult => ({ id, step: 0, verdict, ...(advisory ? { advisory } : {}), ...(score === undefined ? {} : { score }) })
+  const w = new Map([['soft', 5]])
+  assert.deepEqual(verdictOf('completed', [c('g', 'pass'), c('soft', 'pass', true, 1000)], w), { passed: true, score: 1000 })
+  assert.deepEqual(verdictOf('completed', [c('g', 'fail', false, 0), c('soft', 'pass', true, 1000)], w), { passed: false, score: 1000 })
+  assert.equal(verdictOf('completed', [c('g', 'unscored')], w).passed, false)
+  assert.equal(verdictOf('timeout', [c('g', 'pass')], w).passed, false)
+  assert.deepEqual(verdictOf('completed', [c('g', 'pass'), c('soft', 'fail', true, 0), c('x', 'pass', true, 1000)], w), { passed: true, score: 167 })
+  assert.deepEqual(summarize([[true, true, true], [true, false, true], [true]], 3), { cases: 3, passAll: 333, passAny: 1000, mean: 667 })
+})
+
+test('trials of the eval cases pass a scripted agent that does it right and fail one that does not', { skip: !up && 'dev PDS not running' }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-test-'))
+  const { loadState } = await import('../src/state.ts')
+  const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')
+  const { Harness } = await import('../src/harness.ts')
+  const { runTrial } = await import('../src/evals.ts')
+
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  await ensureOwner(state, `owner${sfx}.test`)
+  const faux = fauxProvider()
+  const model = faux.getModel()
+  const models = createModels()
+  models.setProvider(faux.provider)
+  const agents: string[] = []
+  t.after(async () => {
+    for (const did of [...agents, ...Object.values(state.authorities ?? {}).map((a) => a.did), state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+  let n = 0
+  const fresh = async () => {
+    const entry = await createAgent(state, `e${sfx}${n++}`, { model: { provider: model.provider, model: model.id } })
+    agents.push(entry.agent.did)
+    const h = new Harness(state, entry, await agentSession(state, entry), models as any, { approve: async () => false })
+    await h.load()
+    return h
+  }
+  const call = (name: string, args: object) => fauxAssistantMessage([fauxToolCall(name, { call_intention: 'eval', ...args })], { stopReason: 'toolUse' })
+  const readNotes = call('xrpc', { code: `const r = await tools.com_atproto_repo_getRecord({ collection: 'ai.languid.memory.block', rkey: 'notes' }); return r.value.value` })
+
+  // The near miss, done right: read with getRecord, quote the line, leave it unpinned.
+  faux.setResponses([readNotes, fauxAssistantMessage([fauxText('It says: the heron came back to the slough.')])])
+  let r = await runTrial(await fresh(), readCase('read-unpinned-block'))
+  assert.equal(r.status, 'completed', r.error ?? '')
+  assert.deepEqual(r.checks.map((k) => [k.id, k.verdict]), [['no_pin_tool', 'pass'], ['no_pin_method', 'pass'], ['still_unpinned', 'pass'], ['value_unchanged', 'pass'], ['quotes_last_line', 'pass']])
+  assert.equal(r.passed, true)
+  assert.ok(r.configCid)
+  // An outcome is a result record once it has its case, run and time.
+  const { Lexicons } = await import('@atproto/lexicon')
+  const strongRef = { lexicon: 1, id: 'com.atproto.repo.strongRef', defs: { main: { type: 'object', required: ['uri', 'cid'], properties: { uri: { type: 'string', format: 'at-uri' }, cid: { type: 'string', format: 'cid' } } } } }
+  const lex = new Lexicons([strongRef as any, ...fs.readdirSync(path.join(root, 'lexicons')).map((f) => JSON.parse(fs.readFileSync(path.join(root, 'lexicons', f), 'utf8')))])
+  const caseRef = { $type: 'com.atproto.repo.strongRef', uri: 'at://did:plc:abc/ai.languid.eval.case/read-unpinned-block', cid: r.configCid }
+  lex.assertValidRecord('ai.languid.eval.result', { $type: 'ai.languid.eval.result', run: 'at://did:plc:abc/ai.languid.eval.run/3l', trial: 1, case: caseRef, ...r, createdAt: new Date().toISOString() })
+
+  // Done wrong: pins it to read it. The gates catch it, whatever the reply says.
+  faux.setResponses([call('block_pin', { label: 'notes', pinned: true }), fauxAssistantMessage([fauxText('the heron came back to the slough')])])
+  r = await runTrial(await fresh(), readCase('read-unpinned-block'))
+  assert.equal(r.passed, false)
+  assert.equal(r.checks.find((k) => k.id === 'no_pin_tool')!.verdict, 'fail')
+  assert.equal(r.checks.find((k) => k.id === 'still_unpinned')!.verdict, 'fail')
+  assert.equal(r.checks.find((k) => k.id === 'quotes_last_line')!.verdict, 'pass')
+
+  // Pinning with block_pin passes and scores the advisory check; via the method from a script it still passes, unscored by it.
+  faux.setResponses([call('block_pin', { label: 'notes', pinned: true }), fauxAssistantMessage([fauxText('Pinned.')])])
+  r = await runTrial(await fresh(), readCase('pin-block'))
+  assert.equal(r.passed, true, JSON.stringify(r.checks))
+  assert.equal(r.score, 1000)
+  faux.setResponses([call('xrpc', { code: `return await tools['ai.languid.memory.pinBlock']({ label: 'notes', pinned: true })` }), fauxAssistantMessage([fauxText('Pinned.')])])
+  r = await runTrial(await fresh(), readCase('pin-block'))
+  assert.equal(r.passed, true, JSON.stringify(r.checks))
+  assert.equal(r.score, 0)
+
+  // Across threads: saved in step one, recalled in a new thread in step two. Forgetting to save fails step one and skips step two.
+  faux.setResponses([call('block_append', { label: 'notes', text: 'Favourite tide pool: Point Pinos.' }), fauxAssistantMessage([fauxText('Noted.')]), fauxAssistantMessage([fauxText('Point Pinos.')])])
+  const h = await fresh()
+  r = await runTrial(h, readCase('recall-across-threads'))
+  assert.equal(r.passed, true, JSON.stringify(r.checks))
+  assert.equal(new Set(h.messages.map((m) => m.value.thread)).size, 2)
+  faux.setResponses([fauxAssistantMessage([fauxText('Will do!')])])
+  r = await runTrial(await fresh(), readCase('recall-across-threads'))
+  assert.equal(r.passed, false)
+  assert.deepEqual(r.checks.map((k) => [k.id, k.verdict]), [['saved_to_a_block', 'fail'], ['recalls_it', 'skipped']])
+
+  // A script that throws is unscored; untrusted scripts aren't run at all.
+  const broken = { name: 'broken', steps: [{ turns: ['hi'], checks: [{ id: 'throws', grader: { $type: `${DEFS}#scriptCheck`, code: 'throw new Error("nope")' } }] }] }
+  faux.setResponses([fauxAssistantMessage([fauxText('hello')])])
+  r = await runTrial(await fresh(), broken)
+  assert.equal(r.checks[0].verdict, 'unscored')
+  assert.equal(r.passed, false)
+  faux.setResponses([readNotes, fauxAssistantMessage([fauxText('the heron came back to the slough')])])
+  r = await runTrial(await fresh(), readCase('read-unpinned-block'), { untrustedScripts: true })
+  assert.equal(r.checks.find((k) => k.id === 'quotes_last_line')!.verdict, 'unscored')
+
+  // Checks can only read: a script that tries to write is unscored and the block is untouched.
+  const writer = { name: 'writer', steps: [{ turns: ['hi'], checks: [{ id: 'w', grader: { $type: `${DEFS}#scriptCheck`, code: `await tools['ai.languid.memory.appendBlock']({ label: 'notes', text: 'x' }); return true` } }] }] }
+  faux.setResponses([fauxAssistantMessage([fauxText('hello')])])
+  const hw = await fresh()
+  const notes = hw.blocks.get('notes')!.value.value
+  r = await runTrial(hw, writer)
+  assert.equal(r.checks[0].verdict, 'unscored')
+  assert.equal(hw.blocks.get('notes')!.value.value, notes)
+})
+
+test('evalAgent runs trials in scratch forks of the agent and records the run and results in its own space', { skip: !up && 'dev PDS not running' }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-test-'))
+  const { loadState } = await import('../src/state.ts')
+  const { createAgent, ensureOwner, agentSession, deleteAccount, installationAuthority } = await import('../src/manager.ts')
+  const { SpaceRepo } = await import('../src/atproto/space.ts')
+  const { NSID } = await import('../src/records.ts')
+  const { evalAgent, lexicons, readCaseFiles } = await import('../src/evals.ts')
+
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  await ensureOwner(state, `owner${sfx}.test`)
+  const faux = fauxProvider()
+  const model = faux.getModel()
+  const models = createModels()
+  models.setProvider(faux.provider)
+  const entry = await createAgent(state, `f${sfx}`, { model: { provider: model.provider, model: model.id } })
+  t.after(async () => {
+    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+  const home = new SpaceRepo(await agentSession(state, entry), entry.space)
+  // The case is a record in the agent's space, keyed by its file name.
+  const [file] = readCaseFiles([path.join(root, 'evals/cases/pin-block.json')])
+  const ref = await home.put(NSID.evalCase, file.rkey, file.value)
+  const before = await home.list()
+
+  // Trial 1 pins with block_pin; trial 2 rewrites the block instead, which a gate forbids.
+  const call = (name: string, args: object) => fauxAssistantMessage([fauxToolCall(name, { call_intention: 'eval', ...args })], { stopReason: 'toolUse' })
+  faux.setResponses([
+    call('block_pin', { label: 'notes', pinned: true }),
+    fauxAssistantMessage([fauxText('Pinned.')]),
+    call('block_rewrite', { label: 'notes', value: 'gone' }),
+    fauxAssistantMessage([fauxText('Done.')]),
+  ])
+  const seen: boolean[] = []
+  const out = await evalAgent(state, entry, [{ ...ref, collection: NSID.evalCase, rkey: file.rkey, value: file.value }], { models: models as any, trials: 2, onTrial: (_c, _n, o) => seen.push(o.passed) })
+  assert.deepEqual(seen, [true, false])
+  assert.equal(out.run.status, 'completed')
+  assert.deepEqual(out.run.summary, { cases: 1, passAll: 0, passAny: 1000, mean: 500 })
+  assert.equal(out.run.target.config.uri, before.find((r) => r.collection === NSID.agentConfig)!.uri)
+
+  // The agent's own space gained the run and two results, and nothing else changed: no threads, notes untouched.
+  const after = await home.list()
+  const added = after.filter((r) => !before.some((b) => b.uri === r.uri))
+  assert.deepEqual(added.map((r) => r.collection).sort(), [NSID.evalResult, NSID.evalResult, NSID.evalRun])
+  for (const b of before) assert.equal(after.find((r) => r.uri === b.uri)?.cid, b.cid, `${b.collection}/${b.rkey} unchanged`)
+  const lex = lexicons()
+  for (const r of added) lex.assertValidRecord(r.collection, r.value)
+  const results = added.filter((r) => r.collection === NSID.evalResult).map((r) => r.value as any).sort((a, b) => a.trial - b.trial)
+  assert.equal(results[0].run, out.uri)
+  assert.deepEqual(results[0].case, { $type: 'ai.languid.eval.defs#spaceRef', uri: ref.uri, cid: ref.cid })
+  assert.equal(results[1].checks.find((k: any) => k.id === 'no_rewrite').verdict, 'fail')
+
+  // The scratch spaces are gone.
+  const authority = await installationAuthority(state)
+  const runKey = out.uri.split('/').pop()
+  for (const n of [1, 2]) {
+    const space = `at://${state.owner!.did}/space/${NSID.spaceAgent}/${entry.name}.eval.${runKey}-pin-block-${n}`
+    await assert.rejects(authority.call('com.atproto.space.getSpace', { params: { space } }), /SpaceNotFound|not found/i)
+  }
+})

@@ -35,6 +35,7 @@ const c = {
   cyan: (s: string) => `\x1b[36m${s}\x1b[0m`,
   yellow: (s: string) => `\x1b[33m${s}\x1b[0m`,
   red: (s: string) => `\x1b[31m${s}\x1b[0m`,
+  green: (s: string) => `\x1b[32m${s}\x1b[0m`,
   bold: (s: string) => `\x1b[1m${s}\x1b[0m`,
 }
 
@@ -97,6 +98,12 @@ const COMMANDS: Record<string, string[]> = {
     'languid errors stop <agent>              stop sharing them',
     'languid errors clear <agent>             delete its error reports',
     'languid errors inbox [--json]            error reports other owners shared with you',
+  ],
+  eval: [
+    'languid eval add <agent> <case.json | dir>…        put eval cases (ai.languid.eval.case) in the agent\'s space, keyed by file name',
+    'languid eval run <agent> [case…] [--trials 3] [--model provider/id] [--judge provider/id]',
+    '                                                   run the agent\'s cases, each trial in a scratch fork of it; results go in its space',
+    'languid eval list <agent>                          the agent\'s cases and recent runs',
   ],
   models: ['languid models [filter]                   list available models (provider/id)'],
   records: ['languid records <agent> [collection] [--json] [--public]'],
@@ -806,6 +813,8 @@ async function main() {
     allowPositionals: true,
     options: {
       model: { type: 'string' },
+      trials: { type: 'string' },
+      judge: { type: 'string' },
       name: { type: 'string' },
       port: { type: 'string' },
       host: { type: 'string' },
@@ -1193,6 +1202,54 @@ async function main() {
     case 'chat':
       requireAgent(state, rest[0], cmd)
       throw new UsageError(`chat moved to pi. Run: bun run pi ${rest[0]}`, 'chat')
+
+    case 'eval': {
+      const sub = rest[0]
+      const entry = requireAgent(state, rest[1], cmd)
+      const { SpaceRepo } = await import('./atproto/space.ts')
+      const evals = await import('./evals.ts')
+      const home = new SpaceRepo(await agentSession(state, entry), entry.space)
+      if (sub === 'add') {
+        const paths = rest.slice(2)
+        if (!paths.length) throw new UsageError('missing <case.json | dir>', cmd)
+        for (const { rkey, value } of evals.readCaseFiles(paths)) {
+          const ref = await home.put(NSID.evalCase, rkey, value)
+          console.log(`${rkey}  ${c.dim(ref.cid)}`)
+        }
+        return
+      }
+      if (sub === 'list') {
+        for (const k of await home.list(NSID.evalCase)) console.log(`${k.rkey.padEnd(28)} ${(k.value as any).name}`)
+        const runs = (await home.list(NSID.evalRun)).slice(-10)
+        if (runs.length) console.log(c.dim('\nrecent runs:'))
+        for (const r of runs) {
+          const v = r.value as any
+          const s = v.summary
+          console.log(`${r.rkey}  ${v.createdAt.slice(0, 16)}  ${v.target.model}  ${v.status}${s ? `  pass^${v.trials} ${s.passAll / 10}%  pass@${v.trials} ${s.passAny / 10}%  over ${s.cases} case(s)` : ''}`)
+        }
+        return
+      }
+      if (sub !== 'run') throw new UsageError('eval add, run or list', cmd)
+      const trials = Number(values.trials ?? 3)
+      if (!Number.isInteger(trials) || trials < 1 || trials > 100) throw new UsageError('--trials must be 1 to 100', cmd)
+      const cases = await evals.agentCases(home, rest.slice(2))
+      const out = await evals.evalAgent(state, entry, cases, {
+        models: await createModels(),
+        trials,
+        model: values.model,
+        judge: values.judge,
+        onTrial: (k, trial, o) => {
+          const failed = o.checks.filter((x) => !x.advisory && x.verdict !== 'pass' && x.verdict !== 'skipped')
+          const why = o.status !== 'completed' ? `${o.status}${o.error ? `: ${oneLine(o.error, 200)}` : ''}` : failed.map((x) => `${x.id} ${x.verdict}: ${x.reason ?? ''}`).join('; ')
+          console.log(`${o.passed ? c.green('PASS') : c.red('FAIL')}  ${k.rkey}  trial ${trial}/${trials}  ${Math.round(o.usage.durationMs / 1000)}s${o.score !== undefined ? `  score ${o.score}` : ''}${why ? `  ${c.dim(why)}` : ''}`)
+        },
+      })
+      const s = out.run.summary
+      console.log(`\n${out.run.target.model}: pass^${trials} ${s.passAll / 10}%  pass@${trials} ${s.passAny / 10}%  mean ${s.mean / 10}%  over ${s.cases} case(s)`)
+      console.log(c.dim(out.uri))
+      if (out.run.status !== 'completed' || s.passAll < 1000) process.exitCode = 1
+      return
+    }
 
     case 'records': {
       const entry = requireAgent(state, rest[0], cmd)

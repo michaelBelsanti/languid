@@ -22,6 +22,11 @@ export const NSID = {
   legacyMachine: 'ai.languid.machine.node',
   schedule: 'ai.languid.run.schedule',
   wakeup: 'ai.languid.run.wakeup',
+  /** Evals (docs/evals.md): the agent's cases and suites, and its runs and their results. */
+  evalCase: 'ai.languid.eval.case',
+  evalSuite: 'ai.languid.eval.suite',
+  evalRun: 'ai.languid.eval.run',
+  evalResult: 'ai.languid.eval.result',
   spaceAgent: 'ai.languid.space.agent',
   /** An agent's error reports, in a space of its own (src/telemetry.ts). */
   spaceTelemetry: 'ai.languid.space.telemetry',

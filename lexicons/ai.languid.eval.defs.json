@@ -77,7 +77,7 @@
     "objectValue": { "type": "object", "required": ["value"], "properties": { "value": { "type": "unknown", "description": "Compared as data: same keys, same values." } } },
     "callCheck": {
       "type": "object",
-      "description": "Trajectory: how often the agent called a tool, or an XRPC method from a script, during the step, counting only calls whose arguments include every field of `args`. `max: 0` means it must not call it at all.",
+      "description": "Trajectory: how often the agent called a tool, or an XRPC method from a script, during the step, counting only calls whose arguments include every field of `args`. `max: 0` means it must not call it at all (and `min` is then 0 unless given).",
       "required": ["name"],
       "properties": {
         "name": { "type": "string", "maxLength": 256, "description": "Tool name (`block_pin`) or method NSID (`ai.languid.memory.pinBlock`). Both forms of the same operation can be listed as separate checks." },
@@ -117,6 +117,7 @@
         "harness": { "type": "string", "maxLength": 64, "description": "`languid`, or another harness that runs these cases." },
         "version": { "type": "string", "maxLength": 128, "description": "The harness build, for languid the git commit." },
         "model": { "type": "string", "maxLength": 256, "description": "provider/model." },
+        "config": { "type": "ref", "ref": "#spaceRef", "description": "The agent's config record the trials were forked from (with its blocks and tool definitions)." },
         "toolsSha256": { "type": "string", "maxLength": 64, "description": "SHA-256 (hex) of the JSON of the tool definitions the agent was given, sorted by name." },
         "judge": { "type": "string", "maxLength": 256, "description": "provider/model of the judge, if any check used one." }
       }

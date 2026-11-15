@@ -104,6 +104,8 @@ export interface ScriptOutcome {
   text: string
   isError: boolean
   calls: NestedCall[]
+  /** What the script returned, if it finished. */
+  value?: unknown
 }
 
 /**
@@ -111,9 +113,8 @@ export interface ScriptOutcome {
  * ("collection/rkey"), which search leaves out. `callId` is the xrpc call's, for asking the owner
  * about method calls the policy says to approve.
  */
-export async function runScript(store: AgentStore, code: unknown, signal?: AbortSignal, turn?: Set<string>, callId?: string): Promise<ScriptOutcome> {
+export async function runScript(store: AgentStore, code: unknown, signal?: AbortSignal, turn?: Set<string>, callId?: string, policy: Policy = store.policy()): Promise<ScriptOutcome> {
   if (typeof code !== 'string' || !code.trim()) return { text: 'code is required: the body of an async JavaScript function', isError: true, calls: [] }
-  const policy = store.policy()
   const calls: NestedCall[] = []
   const asked = { n: 0 }
   const tools = visibleMethods(policy).map((m) => sandboxTool(m, store, policy, calls, turn, signal, callId, asked))
@@ -152,7 +153,7 @@ export async function runScript(store: AgentStore, code: unknown, signal?: Abort
     if (text.length > MAX_SCRIPT_OUTPUT) {
       text = `${text.slice(0, MAX_SCRIPT_OUTPUT)}\n… [${text.length - MAX_SCRIPT_OUTPUT} more chars cut; return less, or page with limit and cursor]`
     }
-    return { text, isError: !r.ok, calls }
+    return { text, isError: !r.ok, calls, value: r.ok ? r.value : undefined }
   } finally {
     await sandbox.close()
   }

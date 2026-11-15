@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "tid",
-      "description": "One invocation of the runner: what was tested, against which suite or cases, how many trials each. Written when the run starts (status `running`) and updated with the summary when it ends. Each trial is an ai.languid.eval.result pointing back here by URI, the way replies point at their root. Lives in the space of the account that ran it; publishing is a separate, explicit step.",
+      "description": "One invocation of the runner: what was tested, against which suite or cases, how many trials each. Written when the run starts (status `running`) and updated with the summary when it ends. Each trial is an ai.languid.eval.result pointing back here by URI, the way replies point at their root. Lives in the agent's own space, next to its cases; each trial ran in a scratch fork of the agent that is deleted afterwards. Publishing is a separate, explicit step.",
       "record": {
         "type": "object",
         "required": ["target", "trials", "status", "createdAt"],
