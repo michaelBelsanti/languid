@@ -192,7 +192,7 @@ test('landing page and web sign-in', async (t) => {
   assert.match(mineHtml, /signed in as <b>alice\.test<\/b>/)
   assert.ok(mineHtml.includes(alice.did))
   assert.match(mineHtml, /<li><a href="\/agents\/scout">scout<\/a><\/li>/)
-  assert.ok(mineHtml.includes(`languid login alice.test --url ${url}`))
+  assert.ok(mineHtml.includes(`languid login --url ${url}\n`))
   assert.match(mineHtml, /action="\/oauth\/web\/logout"/)
   // A browser session is never an XRPC bearer token.
   assert.equal((await fetch(`${url}/xrpc/ai.languid.session.get`, { headers: { authorization: `Bearer ${token}` } })).status, 401)

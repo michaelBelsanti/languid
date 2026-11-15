@@ -150,7 +150,8 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const docs = await fetch(`${url}/docs`)
   assert.equal(docs.status, 200)
   const docsHtml = await docs.text()
-  assert.match(docsHtml, new RegExp(`languid login you\\.languid\\.ai --url ${url.replace(/[.]/g, '\\.')}`))
+  // Another service than languid.ai: its URL, and no handle (the browser asks).
+  assert.ok(docsHtml.includes(`languid login --url ${url}<`))
   assert.match(docsHtml, /git clone https:\/\/tangled\.org\/cameron\.stream\/languid languid/)
   assert.match(docsHtml, /languid agent create scout[\s\S]*languid chat scout[\s\S]*languid computer setup/)
   assert.match(formHtml, /<nav><a href="\/docs">Docs<\/a><\/nav>/)

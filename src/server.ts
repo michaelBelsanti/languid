@@ -1553,10 +1553,10 @@ export function createService(opts: ServeOptions) {
   async function oauthRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void, ip: string) {
     if (!logins) return send(404, { error: 'SignInUnavailable', message: `this service doesn't offer sign-in: ${'reason' in where ? where.reason : ''}` })
     const page = (p: Page) => writePage(req, res, p)
-    const browser = url.pathname === '/oauth/login' || url.pathname === '/oauth/callback' || url.pathname === '/oauth/login/decide' || url.pathname.startsWith('/oauth/web/')
+    const browser = url.pathname === '/oauth/login' || url.pathname === '/oauth/callback' || url.pathname === '/oauth/login/decide' || url.pathname === '/oauth/login/handle' || url.pathname.startsWith('/oauth/web/')
     // Client metadata is fetched by authorization servers, often, for every sign-in: not limited.
     if (!(req.method === 'GET' && url.pathname === '/oauth/client-metadata.json')) {
-      const starting = req.method === 'POST' && (url.pathname === '/oauth/login/start' || url.pathname === '/oauth/web/start')
+      const starting = req.method === 'POST' && (url.pathname === '/oauth/login/start' || url.pathname === '/oauth/web/start' || url.pathname === '/oauth/login/handle')
       const retry = limit(starting ? 'signIn' : 'oauth', ip)
       if (retry) {
         const message = `too many sign-in attempts from this address; try again in ${retry}s`
@@ -1594,7 +1594,14 @@ export function createService(opts: ServeOptions) {
         const { login, secret } = await readJson(req, MAX_BODY.register)
         return send(200, logins.poll(login, secret))
       }
-      if (req.method === 'GET' && url.pathname === '/oauth/login') return page(await logins.browse(url.searchParams.get('flow')))
+      if (req.method === 'GET' && url.pathname === '/oauth/login') {
+        // A browser already signed in here can approve a terminal as itself, without going to its PDS again.
+        const session = webSession(req.headers.cookie)
+        return page(await logins.browse(url.searchParams.get('flow'), session && { did: session.did, handle: session.handle }))
+      }
+      if (req.method === 'POST' && url.pathname === '/oauth/login/handle') {
+        return page(await logins.chooseHandle(new URLSearchParams(await readText(req, MAX_BODY.register)), req.headers.cookie, req.headers.origin))
+      }
       if (req.method === 'GET' && url.pathname === '/oauth/callback') return page(await logins.callback(url.searchParams, req.headers.cookie))
       if (req.method === 'POST' && url.pathname === '/oauth/login/decide') {
         const form = new URLSearchParams(await readText(req, MAX_BODY.register))

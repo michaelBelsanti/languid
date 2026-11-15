@@ -75,12 +75,13 @@ Local credentials (account passwords, runner tokens) are kept in `~/.languid/sta
 A service that others can reach identifies its owners by their atproto account:
 
 ```sh
-languid login you.languid.ai --url https://<service>   # prints a link and a code, and opens the link
+languid login                                  # languid.ai; prints a link and a code, and opens the link
+languid login you.example.com --url https://<service>   # another service, or a named account
 languid whoami
 languid logout
 ```
 
-`login` opens the service's sign-in page, which sends you to your PDS (OAuth). The grant proves who you are and lets the service create and manage your agent spaces, which belong to your own account; it gives no access to your public repo or to any other space. Back on the service, a page shows a code; approve only if your terminal shows the same one. That step is what stops a sign-in link someone sends you from signing *their* terminal in as you. The terminal then gets a session token (30 days), kept in `state.json`; the service keeps only its hash. Unless this computer already runs tools for that service, `login` then asks whether to set it up for your agents, and on yes does what `languid computer setup` does (see [Computers](#computers)); without a terminal to ask in, it prints that command instead.
+`login` signs in to languid.ai unless `--url` (or `LANGUID_SERVER`, or the service already in `state.json`) names another. It needs no handle: the browser says who. A browser already signed in to the service confirms the code as that account, with no trip to your PDS (it also offers another account); otherwise the page asks for your handle. Naming a handle (`languid login you.example.com`) skips the question, and a browser signed in as someone else goes to your PDS. Otherwise `login` opens the service's sign-in page, which sends you to your PDS (OAuth). The grant proves who you are and lets the service create and manage your agent spaces, which belong to your own account; it gives no access to your public repo or to any other space. Back on the service, a page shows a code; approve only if your terminal shows the same one. That step is what stops a sign-in link someone sends you from signing *their* terminal in as you. The terminal then gets a session token (30 days), kept in `state.json`; the service keeps only its hash. Unless this computer already runs tools for that service, `login` then asks whether to set it up for your agents, and on yes does what `languid computer setup` does (see [Computers](#computers)); without a terminal to ask in, it prints that command instead.
 
 - Every call is scoped to the signed-in owner: agents, threads, runs and machines of other owners are reported as not found.
 - Sign-in is invite-only: the installation owner, owners who signed up with an invite (see [Inviting owners](#inviting-owners)), owners of existing agents, and DIDs in `allowedDids` in the service's `state.json`.

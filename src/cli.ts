@@ -20,7 +20,7 @@ import { connect, register, RunnerRevoked } from './runner.ts'
 import { createService, localClientUrl } from './server.ts'
 import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient } from './client.ts'
-import { getAgent, home, loadState, saveState } from './state.ts'
+import { DEFAULT_SERVICE, getAgent, home, loadState, saveState } from './state.ts'
 import { callIntention, callSummary } from './web.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
@@ -41,7 +41,7 @@ const COMMANDS: Record<string, string[]> = {
     '    tools run on this computer when it is set up (languid computer setup); --computer <name> picks another',
   ],
   login: [
-    'languid login [handle] [--url service-url]    sign in to a languid service with your atproto account (opens a browser)',
+    'languid login [handle] [--url service-url]    sign in with your atproto account (opens a browser; languid.ai unless --url)',
     'languid logout                                end this sign-in',
     'languid whoami                                who this computer is signed in as, and their agents',
   ],
@@ -267,18 +267,17 @@ async function chatCommand(args: string[]) {
 
 /** Sign in to a service with an atproto account: the browser does the sign-in, this terminal gets the session. */
 async function loginCommand(state: ReturnType<typeof loadState>, handleArg: string | undefined, urlArg: string | undefined) {
-  const url = urlArg ?? process.env.LANGUID_SERVER ?? state.server?.url
-  if (!url) throw new UsageError('which service? pass --url https://…', 'login')
+  const url = urlArg ?? process.env.LANGUID_SERVER ?? state.server?.url ?? DEFAULT_SERVICE
+  // No handle needed: the browser says who, from its own sign-in or by asking.
   const handle = handleArg ?? state.login?.handle ?? state.owner?.handle
-  if (!handle) throw new UsageError('which account? pass your handle, e.g. languid login you.languid.ai', 'login')
   const post = async (p: string, body: unknown) => {
     const res = await fetch(new URL(p, url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
     const data: any = await res.json().catch(() => ({}))
     if (!res.ok) throw new Error(data.message ?? `${p}: HTTP ${res.status}`)
     return data
   }
-  const started = await post('/oauth/login/start', { handle })
-  console.log(`Open this to sign in as ${c.bold(handle)}:\n\n  ${c.cyan(started.url)}\n`)
+  const started = await post('/oauth/login/start', handle ? { handle } : {})
+  console.log(`Open this to sign in${handle ? ` as ${c.bold(handle)}` : ''}:\n\n  ${c.cyan(started.url)}\n`)
   console.log(`Then approve only if the page shows this code: ${c.bold(started.code)}\n`)
   const opener = process.platform === 'darwin' ? ['open'] : process.platform === 'win32' ? ['cmd', '/c', 'start', ''] : ['xdg-open']
   if (process.stdout.isTTY && !process.env.LANGUID_NO_BROWSER) {
@@ -618,7 +617,7 @@ async function main() {
     case 'whoami': {
       const url = process.env.LANGUID_SERVER ?? state.server?.url
       const token = process.env.LANGUID_SERVER_TOKEN ?? state.server?.token
-      if (!url || !token) throw new Error('not signed in; run: languid login <handle> --url <service-url>')
+      if (!url || !token) throw new Error('not signed in; run: languid login')
       const me = await xrpc<{ did: string; handle?: string; via: string; agents: string[] }>(url, 'ai.languid.session.get', { headers: { authorization: `Bearer ${token}` } })
       console.log(`${me.handle ?? state.owner?.handle ?? '(installation owner)'} ${c.dim(me.did)}`)
       console.log(c.dim(`${url} · ${me.via === 'session' ? 'signed in' : 'installation token'} · agents: ${me.agents.join(', ') || 'none'}`))

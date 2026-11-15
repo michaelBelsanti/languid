@@ -98,7 +98,7 @@ The installation token then works only from the service's host and the tailnet, 
 ### 5. Clients
 
 ```sh
-languid login you.<domain> --url https://<host>   # with a public address
+languid login --url https://<host>   # with a public address; the browser asks which account
 languid chat scout
 languid computer setup                             # let agents run tools on this computer
 ```

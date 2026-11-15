@@ -109,6 +109,9 @@ export interface State {
   approvals?: Record<string, Record<string, string[]>>
 }
 
+/** The hosted service: `languid login` signs in here unless told another (`--url`, `LANGUID_SERVER`). */
+export const DEFAULT_SERVICE = 'https://languid.ai'
+
 export const home = () => process.env.LANGUID_HOME ?? path.join(os.homedir(), '.languid')
 const file = () => path.join(home(), 'state.json')
 

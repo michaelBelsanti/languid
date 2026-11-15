@@ -21,7 +21,7 @@ import path from 'node:path'
 import { NodeOAuthClient, type NodeSavedSession, type NodeSavedState } from '@atproto/oauth-client-node'
 import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
 import { NSID } from './records.ts'
-import { esc, notInvitedPage, sentence, simplePage, type Page } from './web.ts'
+import { esc, notInvitedPage, sentence, simplePage, terminalConfirmPage, terminalHandlePage, type Page } from './web.ts'
 
 export type { Page }
 
@@ -208,6 +208,7 @@ interface Login {
   kind: 'cli' | 'web'
   secretHash: string
   code: string
+  /** Who's signing in. Empty for a CLI login started without one, until the browser says. */
   handle: string
   createdAt: number
   /** Set when the browser opens the login URL; the callback and approval must carry it as a cookie. */
@@ -309,9 +310,12 @@ export class Logins {
     if (this.pending.size >= MAX_PENDING) throw new LoginError(429, 'too many sign-ins in progress; try again in a few minutes')
   }
 
-  /** The CLI starts a login. `secret` is the CLI's alone; `url` and `code` are for the owner. */
-  start(handle: unknown) {
-    const h = parseHandle(handle)
+  /**
+   * The CLI starts a login. `secret` is the CLI's alone; `url` and `code` are for the owner. Without
+   * a handle, the browser that opens `url` says who: its own session, or the account typed there.
+   */
+  start(handle?: unknown) {
+    const h = handle === undefined || handle === null || handle === '' ? '' : parseHandle(handle)
     this.reserve()
     const secret = rand()
     const l: Login = { id: rand(16), kind: 'cli', secretHash: sha(secret), code: userCode(), handle: h, createdAt: Date.now(), status: 'pending' }
@@ -344,21 +348,72 @@ export class Logins {
     return { status: 303, headers: { location: to.toString(), 'set-cookie': this.setCookie(l.browser!, LOGIN_TTL_MS / 1000), 'cache-control': 'no-store' }, body: '' }
   }
 
-  /** The owner's browser opens the login URL: bind this browser to the login and send it to the PDS. */
-  async browse(id: unknown): Promise<Page> {
-    const l = this.get(id)
-    if (l.kind !== 'cli' || l.status !== 'pending' || l.browser) throw new LoginError(409, 'this sign-in link was already opened; start again with: languid login')
-    l.browser = rand()
+  /** Where to send this login's browser to sign in at its PDS. */
+  private async toPds(l: Login, status: number, headers: Record<string, string> = {}): Promise<Page> {
     l.state = rand()
     let to: URL
     try {
       to = await this.protocol.authorize(l.handle, l.state)
     } catch (e: any) {
-      l.status = 'denied'
-      l.reason = `could not start sign-in for ${l.handle}: ${e?.message ?? e}`
-      throw new LoginError(400, l.reason)
+      throw new LoginError(400, `could not start sign-in for ${l.handle}: ${e?.message ?? e}`)
     }
-    return { status: 302, headers: { location: to.toString(), 'set-cookie': this.setCookie(l.browser, LOGIN_TTL_MS / 1000), 'cache-control': 'no-store' }, body: '' }
+    return { status, headers: { location: to.toString(), ...headers, 'cache-control': 'no-store' }, body: '' }
+  }
+
+  /** The page where the owner checks a terminal's code and approves it. */
+  private confirm(l: Login, viaSession: boolean, headers: Record<string, string> = {}): Page {
+    return terminalConfirmPage({ flow: l.id, handle: l.handle, did: l.did!, code: l.code, origin: this.origin, otherAccount: viaSession }, headers)
+  }
+
+  /**
+   * The owner's browser opens the login URL, and is bound to the login by a cookie. A browser already
+   * signed in here (as the account named, or with none named) goes straight to confirming the code,
+   * with no trip to the PDS: its session already says who it is. With no account named and no
+   * session, the page asks which account. Otherwise it goes to the PDS.
+   */
+  async browse(id: unknown, session?: { did: string; handle: string }): Promise<Page> {
+    const l = this.get(id)
+    if (l.kind !== 'cli' || l.status !== 'pending' || l.browser) throw new LoginError(409, 'this sign-in link was already opened; start again with: languid login')
+    l.browser = rand()
+    const bind = { 'set-cookie': this.setCookie(l.browser, LOGIN_TTL_MS / 1000), 'cache-control': 'no-store' }
+    if (session && this.allowed(session.did) && (!l.handle || l.handle === session.handle || l.handle === session.did)) {
+      l.did = session.did
+      l.handle = session.handle
+      l.status = 'signed-in'
+      return this.confirm(l, true, bind)
+    }
+    if (!l.handle) return terminalHandlePage({ flow: l.id, origin: this.origin }, bind)
+    try {
+      return await this.toPds(l, 302, { 'set-cookie': bind['set-cookie'] })
+    } catch (e: any) {
+      l.status = 'denied'
+      l.reason = e.message
+      throw e
+    }
+  }
+
+  /**
+   * The browser says which account a terminal signs in as (`/oauth/login/handle`): no account was
+   * named, or the owner chose another than the browser's own. Then on to that account's PDS.
+   */
+  async chooseHandle(form: URLSearchParams, cookieHeader: string | undefined, originHeader: string | undefined): Promise<Page> {
+    const l = this.get(form.get('flow'))
+    const browser = cookie(cookieHeader, FLOW_COOKIE)
+    if (l.kind !== 'cli' || !this.sameOrigin(originHeader) || !browser || !l.browser || !same(browser, l.browser) || (l.status !== 'pending' && l.status !== 'signed-in')) {
+      throw new LoginError(403, 'this sign-in did not come from the browser that opened it')
+    }
+    const typed = form.get('handle') ?? ''
+    try {
+      const h = parseHandle(typed)
+      l.handle = h
+      l.did = undefined
+      l.status = 'pending'
+      return await this.toPds(l, 303)
+    } catch (e: any) {
+      if (!(e instanceof LoginError)) throw e
+      // Back to the form, with the reason and what was typed.
+      return terminalHandlePage({ flow: l.id, origin: this.origin, error: e.message, handle: typed, status: e.status })
+    }
   }
 
   /**
@@ -399,15 +454,7 @@ export class Logins {
       return { status: 303, headers: { location: `${this.origin}/`, 'set-cookie': [clearFlow, this.sessionCookie(token, maxAge)], 'cache-control': 'no-store' }, body: '' }
     }
     l.status = 'signed-in'
-    return simplePage(
-      200,
-      'Sign in to Languid',
-      `<p>Signed in as <b>${esc(l.handle)}</b> (${esc(l.did)}).</p>` +
-        `<p>A terminal is asking to use Languid as you. It should be showing this code:</p><p><code class="big">${esc(l.code)}</code></p>` +
-        `<p>Approve only if you started this from your own terminal and the code matches.</p>` +
-        `<form method="post" action="/oauth/login/decide"><input type="hidden" name="flow" value="${esc(l.id)}">` +
-        `<button name="decision" value="approve">Approve</button><button name="decision" value="deny">Deny</button></form>`,
-    )
+    return this.confirm(l, false)
   }
 
   /** The owner's decision, from the form on the confirmation page (same browser, by cookie). */

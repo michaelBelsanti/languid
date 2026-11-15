@@ -8,6 +8,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { diffLines, diffWordsWithSpace } from 'diff'
+import { DEFAULT_SERVICE } from './state.ts'
 
 export interface Page {
   status: number
@@ -416,6 +417,9 @@ export function landingPage(
   )
 }
 
+/** How a terminal signs in to this service: plain `languid login` for the hosted one. */
+const loginCommand = (origin: string) => (origin === DEFAULT_SERVICE ? 'languid login' : `languid login --url ${origin}`)
+
 /** The page a signed-in owner sees at `/`. */
 export function accountPage(who: { handle: string; did: string; agents: string[]; origin: string; budget?: { budgetUsd: number; spentUsd: number } }): Page {
   const agents = who.agents.length
@@ -432,10 +436,63 @@ export function accountPage(who: { handle: string; did: string; agents: string[]
         ? `<h2>Model budget</h2><p>$${who.budget.spentUsd.toFixed(2)} of $${who.budget.budgetUsd.toFixed(2)} spent.</p>`
         : '') +
       `<h2>From a terminal</h2>` +
-      `<pre><code>languid login ${esc(who.handle)} --url ${esc(who.origin)}\nlanguid computer setup\nlanguid chat ${esc(who.agents[0] ?? '<agent>')}</code></pre>` +
+      `<pre><code>${esc(loginCommand(who.origin))}\nlanguid computer setup\nlanguid chat ${esc(who.agents[0] ?? '<agent>')}</code></pre>` +
       `<p class="muted"><code>computer setup</code> lets your agents read files and run commands on that computer, asking you before every change. ` +
       `<code>login</code> offers it too. New here? <a href="/docs">The four commands</a>.</p>` +
       `<form method="post" action="/oauth/web/logout"><button>Sign out</button></form>`,
+  )
+}
+
+/** Forms that go on to the owner's PDS, which can be any HTTPS origin (or http on a loopback dev stack). */
+const toPds = (origin: string) => (origin.startsWith('http:') ? "'self' https: http:" : "'self' https:")
+
+/** The handle form for a terminal's sign-in, posting to `/oauth/login/handle`. */
+function terminalHandleForm(flow: string, handle = '', label = 'Continue') {
+  return (
+    `<form class="signin" method="post" action="/oauth/login/handle"><input type="hidden" name="flow" value="${esc(flow)}">` +
+    `<input name="handle" aria-label="Your atproto handle" placeholder="you.languid.ai" value="${esc(handle)}" ` +
+    `autocomplete="username" autocapitalize="none" spellcheck="false" required>` +
+    `<button>${esc(label)}</button></form>`
+  )
+}
+
+/** `languid login` without a handle, opened in a browser that isn't signed in here: which account? */
+export function terminalHandlePage(
+  v: { flow: string; origin: string; error?: string; handle?: string; status?: number },
+  headers: Record<string, string> = {},
+): Page {
+  return page(
+    v.status ?? 200,
+    'Languid',
+    `<h2>Sign in your terminal</h2>` +
+      (v.error ? `<p class="error" role="alert">${esc(sentence(v.error))}</p>` : '') +
+      `<p>Which account? You sign in at your own PDS, then confirm the code your terminal shows.</p>` +
+      terminalHandleForm(v.flow, v.handle),
+    { headers, formAction: toPds(v.origin) },
+  )
+}
+
+/**
+ * Approve a terminal's sign-in: who it signs in as and the code it should be showing. Reached from a
+ * browser already signed in here, it also offers another account.
+ */
+export function terminalConfirmPage(
+  v: { flow: string; handle: string; did: string; code: string; origin: string; otherAccount: boolean },
+  headers: Record<string, string> = {},
+): Page {
+  return page(
+    200,
+    'Languid',
+    `<h2>Sign in your terminal</h2>` +
+      `<p>A terminal is asking to use Languid as <b>${esc(v.handle)}</b>.<br><span class="did">${esc(v.did)}</span></p>` +
+      `<p>It should be showing this code:</p><p><code class="big">${esc(v.code)}</code></p>` +
+      `<p>Approve only if you started this from your own terminal and the code matches.</p>` +
+      `<form method="post" action="/oauth/login/decide"><input type="hidden" name="flow" value="${esc(v.flow)}">` +
+      `<button name="decision" value="approve">Approve</button><button name="decision" value="deny">Deny</button></form>` +
+      (v.otherAccount
+        ? `<details><summary>Use another account</summary>${terminalHandleForm(v.flow, '', 'Sign in')}</details>`
+        : ''),
+    { headers, formAction: v.otherAccount ? toPds(v.origin) : undefined },
   )
 }
 
@@ -517,8 +574,8 @@ export function docsPage(origin: string): Page {
       `<h2>1. Install</h2>` +
       (INSTALL_COMMAND ? pre(INSTALL_COMMAND) + `<p class="muted">Needs git, Node 22.18+ and pnpm. A one-line install is coming.</p>` : `<p>The code is going up shortly; until then, ask whoever invited you for a copy.</p>`) +
       `<h2>2. Sign in</h2>` +
-      pre(`languid login you.languid.ai --url ${origin}`) +
-      `<p class="muted">Opens your browser. Approve only if the code there matches the one in your terminal. ` +
+      pre(loginCommand(origin)) +
+      `<p class="muted">Opens your browser, where you sign in (or already are). Approve only if the code there matches the one in your terminal. ` +
       `Then it asks whether your agents can use this computer (<a href="#machines">below</a>).</p>` +
       `<h2>3. Make an agent</h2>` +
       pre('languid agent create scout') +
