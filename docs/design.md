@@ -43,7 +43,7 @@ All under `ai.languid.*`. Shapes are TypeScript in `src/records.ts` for now; pub
 | `ai.languid.agent.owner` | `self` | agent's public repo | owner DID, space |
 | `ai.languid.agent.link` | agent DID | owner's public repo | the agent, confirming the owner side |
 | `ai.languid.agent.config` | `self` | space | model, system prompt, compaction settings, script policy |
-| `ai.languid.memory.block` | label | space | label, description, value, limit, read-only, in-context, subject |
+| `ai.languid.memory.block` | label | space | label, description, value, limit, read-only, pinned, subject |
 | `ai.languid.conversation.thread` | tid | space | title |
 | `ai.languid.conversation.message` | tid | space | thread, role, author DID, client, content |
 | `ai.languid.conversation.summary` | tid | space | thread, first message kept, summary |
@@ -75,14 +75,14 @@ The web model picker supports search and starred favorites. Favorites are UI pre
 Every model call's context is compiled from records, in a fixed order:
 
 1. the system prompt, from the config record;
-2. blocks marked in-context, in full;
-3. the other blocks, by label and description only, so the agent knows they exist and can look them up (`getRecord`) or load them (`putRecord` with `inContext: true`);
+2. pinned blocks, in full;
+3. unpinned blocks, by label and description only, so the agent knows they exist and can read them (`getRecord`) when it needs one;
 4. the machines the agent can use, and which one it's on;
 5. the thread: its latest summary, if any, then every message after it.
 
 Clients never assemble context themselves. pi fetches it from the service before every request, so pi's own session file is just a cache.
 
-**Blocks** are the agent's editable memory: a persona, notes about its owner, a scratchpad. The agent edits them with tools (create, append, replace, rewrite), and each edit is a record update. A block can name the account it's about (`subject`); the harness renders that account's current handle, so a block never holds a stale copy of one.
+**Blocks** are the agent's editable memory: a persona, notes about its owner, a scratchpad. The agent edits them with tools (create, append, replace, rewrite), and each edit is a record update. Pinning (`block_pin`) is its own operation: it decides whether a block is shown every turn, the fixed part of the context (core memory, in Letta's terms), and changes nothing else. Reading a block is not pinning it. A block can name the account it's about (`subject`); the harness renders that account's current handle, so a block never holds a stale copy of one.
 
 **Messages** are one record per turn. A thread groups them, so one agent can hold many conversations over the same blocks. Each user turn reaches the model in an envelope naming its sender, its relation to the agent and the client it came through.
 

@@ -276,12 +276,12 @@ const blockMethods: Method[] = [
         label: str('Short label: letters, digits, dashes, underscores'),
         description: str('What belongs in this block'),
         value: str('Initial value'),
-        inContext: { type: 'boolean', description: 'Render in every turn (true) or list by label only (false)' },
+        pinned: { type: 'boolean', description: 'Pin it, so it is shown in full every turn (true), or list it by label only (false)' },
         subject: str('Optional: the account this block is about: "self", "owner", a handle or a DID. It is stored as the DID, and the current handle is shown with the block.'),
       },
-      ['label', 'description', 'value', 'inContext'],
+      ['label', 'description', 'value', 'pinned'],
     ),
-    async (s, a) => (await s.createBlock(need(a, 'label'), need(a, 'description'), typeof a.value === 'string' ? a.value : '', a.inContext === true, typeof a.subject === 'string' && a.subject ? a.subject : undefined), a.label),
+    async (s, a) => (await s.createBlock(need(a, 'label'), need(a, 'description'), typeof a.value === 'string' ? a.value : '', a.pinned === true, typeof a.subject === 'string' && a.subject ? a.subject : undefined), a.label),
   ),
   blockMethod('appendBlock', 'Append text to the end of a block (a newline is inserted).', obj({ label, text: str('Text to append') }, ['label', 'text']), async (s, a) => {
     await s.appendBlock(need(a, 'label'), need(a, 'text'))
@@ -294,6 +294,15 @@ const blockMethods: Method[] = [
     async (s, a) => {
       if (typeof a.newText !== 'string') throw new Error('newText is required (a string)')
       await s.replaceBlock(need(a, 'label'), need(a, 'oldText'), a.newText)
+      return a.label
+    },
+  ),
+  blockMethod(
+    'pinBlock',
+    'Pin a block, so it is shown in full every turn (pinned: true), or unpin it, so it is listed by label only (pinned: false). Changes nothing else in the block. To look at an unpinned block once, use getRecord instead.',
+    obj({ label, pinned: { type: 'boolean', description: 'true to pin, false to unpin' } }, ['label', 'pinned']),
+    async (s, a) => {
+      await s.pinBlock(need(a, 'label'), a.pinned)
       return a.label
     },
   ),
@@ -320,42 +329,5 @@ const renameThread: Method = {
   },
 }
 
-/** How each collection in AGENT_WRITABLE (src/policy.ts) is written: a store method that checks the record. */
-const WRITERS: Record<string, (s: AgentStore, rkey: string, record: any, swap?: string) => Promise<SpaceRecord>> = {
-  [NSID.block]: (s, rkey, record, swap) => s.putBlock(rkey, record, swap),
-}
-
-const putRecord: Method = {
-  nsid: 'com.atproto.repo.putRecord',
-  kind: 'procedure',
-  description:
-    'Write a whole record in your own space, creating it or replacing it. Writable: ai.languid.memory.block (rkey is the label). ' +
-    'Read the record first and write it back changed, e.g. `{ ...value, inContext: true }` to load a block into every turn, or false to list it by label only. ' +
-    'Pass swapRecord (the cid getRecord returned) so a newer version is never overwritten.',
-  input: obj(
-    {
-      repo: str('Omit, or "self": only your own space is writable'),
-      collection: str('Collection NSID'),
-      rkey: str('Record key'),
-      record: { type: 'object', description: 'The whole record' },
-      swapRecord: str('CID the record must still have; the write fails if it changed'),
-    },
-    ['collection', 'rkey', 'record'],
-  ),
-  output: obj({ uri: str('Record URI'), cid: str('Record CID') }, ['uri', 'cid']),
-  target: (args) => ({ repo: selfOrNetwork(args?.repo), collection: args?.collection, write: true }),
-  shape: { collection: true, repos: ['self'] },
-  async run(args, ctx) {
-    if (!isSelf(args?.repo)) throw new Error('putRecord writes only to your own space; omit repo')
-    const collection = need(args, 'collection')
-    const write = WRITERS[collection]
-    if (!write) throw new Error(`${collection} is not writable with putRecord; writable: ${Object.keys(WRITERS).join(', ')}`)
-    const rkey = need(args, 'rkey')
-    const swap = typeof args?.swapRecord === 'string' && args.swapRecord ? args.swapRecord : undefined
-    const r = await ctx.store.exclusive(() => write(ctx.store, rkey, args?.record, swap))
-    return { uri: r.uri, cid: r.cid }
-  },
-}
-
-export const METHODS: Method[] = [describeRepo, listRecords, getRecord, putRecord, searchRecords, ...blockMethods, renameThread]
+export const METHODS: Method[] = [describeRepo, listRecords, getRecord, searchRecords, ...blockMethods, renameThread]
 export const methodByNsid = new Map(METHODS.map((m) => [m.nsid, m]))

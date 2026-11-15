@@ -18,7 +18,7 @@ import { Session, XrpcError, xrpc, type PdsCall } from './atproto/xrpc.ts'
 import { SpaceRepo } from './atproto/space.ts'
 import { NSID, now, type AgentConfig, type Block } from './records.ts'
 import { type Account, type AgentEntry, type State, saveState, updateState } from './state.ts'
-import { BLOCK_READ_HINT, toolDefinitionRecords } from './tools.ts'
+import { BLOCK_READ_HINT, BLOCKS_INTRO, toolDefinitionRecords } from './tools.ts'
 
 export const DEFAULT_MODEL = { provider: 'anthropic', model: 'claude-haiku-5-5' }
 
@@ -151,7 +151,7 @@ export async function ensureOwner(state: State, handle: string): Promise<Account
 
 const DEFAULT_SYSTEM_PROMPT = `You are an agent with your own atproto identity. Your state (blocks, messages, tool calls and results) is stored as records in your private space, so it persists across sessions and hosts.
 
-Your blocks appear below in <blocks>. They are recompiled every turn, so they always show the current value, including edits you made earlier in this conversation. Keep them current: record what you learn about your owner, yourself, and ongoing work using the block tools. ${BLOCK_READ_HINT}
+${BLOCKS_INTRO} ${BLOCK_READ_HINT}
 
 You can act on your owner's machines (listed in <machines>) with the machine tools. Prefer reading and listing before changing anything, keep shell commands non-interactive, and say what you are about to do before doing anything destructive.`
 
@@ -164,7 +164,7 @@ function initialBlocks(name: string, agentDid: string, ownerDid: string): Block[
       value: `I am ${name}, an agent hosted by languid. I am curious, direct, and careful with my owner's machines.`,
       limit: 5000,
       readOnly: false,
-      inContext: true,
+      pinned: true,
       subject: agentDid,
       updatedAt: t,
     },
@@ -174,7 +174,7 @@ function initialBlocks(name: string, agentDid: string, ownerDid: string): Block[
       value: '',
       limit: 5000,
       readOnly: false,
-      inContext: true,
+      pinned: true,
       subject: ownerDid,
       updatedAt: t,
     },
@@ -184,7 +184,7 @@ function initialBlocks(name: string, agentDid: string, ownerDid: string): Block[
       value: '',
       limit: 20000,
       readOnly: false,
-      inContext: false,
+      pinned: false,
       updatedAt: t,
     },
   ]

@@ -51,7 +51,7 @@ import type { AgentEntry, State } from './state.ts'
 import { renderXrpcContext, runScript } from './codemode.ts'
 import { SPACE_COLLECTIONS } from './methods.ts'
 import { DEFAULT_POLICY, parsePolicy, type Policy } from './policy.ts'
-import { BLOCK_READ_HINT, intentionProblem, LEGACY_BLOCK_READ_HINT, piTools, specByName, takesLock, withoutIntention } from './tools.ts'
+import { intentionProblem, piTools, PROMPT_MIGRATIONS, specByName, takesLock, withoutIntention } from './tools.ts'
 
 export interface StoreHooks {
   onTextDelta?: (delta: string) => void
@@ -213,6 +213,12 @@ export class AgentStore {
    * moved. Tie the block to the owner's DID instead (the handle is rendered from it) and drop the copy.
    */
   private async migrateBlocks() {
+    // `inContext` was renamed `pinned`: "in context" read as reading a block, not pinning it.
+    for (const old of [...this.blocks.values()]) {
+      const { inContext, ...rest } = old.value as Block & { inContext?: boolean }
+      if (inContext === undefined && typeof rest.pinned === 'boolean') continue
+      await this.exclusive(() => this.writeBlock({ ...rest, pinned: rest.pinned ?? inContext === true }))
+    }
     const rec = this.blocks.get('owner')
     if (!rec || rec.value.subject) return
     const value = rec.value.value.replace(/^My owner's handle is \S+?\.(?:\s+|$)/, '')
@@ -246,12 +252,12 @@ export class AgentStore {
     if (handle) this.handles.set(did, handle)
   }
 
-  /** Bring an older config record up to date: the system prompt's hint for reading blocks predates the xrpc tool. */
+  /** Bring an older config record's system prompt up to date: its sentences about blocks predate the xrpc tool and pinning. */
   private async migrateConfig() {
-    if (!this.config.systemPrompt.includes(LEGACY_BLOCK_READ_HINT)) return
-    await this.exclusive(() =>
-      this.putConfig({ ...this.config, systemPrompt: this.config.systemPrompt.replace(LEGACY_BLOCK_READ_HINT, () => BLOCK_READ_HINT), updatedAt: now() }),
-    )
+    let prompt = this.config.systemPrompt
+    for (const [from, to] of PROMPT_MIGRATIONS) prompt = prompt.replace(from, () => to)
+    if (prompt === this.config.systemPrompt) return
+    await this.exclusive(() => this.putConfig({ ...this.config, systemPrompt: prompt, updatedAt: now() }))
   }
 
   private async putConfig(config: AgentConfig) {
@@ -717,23 +723,23 @@ export class AgentStore {
 
   renderSystemPrompt(session: SessionOptions = {}): string {
     const blocks = [...this.blocks.values()].map((r) => r.value)
-    const loaded = blocks.filter((b) => b.inContext)
-    const available = blocks.filter((b) => !b.inContext)
+    const pinned = blocks.filter((b) => b.pinned)
+    const unpinned = blocks.filter((b) => !b.pinned)
     const esc = (s: string) => s.replace(/"/g, '&quot;')
-    const parts = [this.config.systemPrompt, '<blocks>']
-    for (const b of loaded) {
+    const parts = [this.config.systemPrompt, '<pinned_blocks>']
+    for (const b of pinned) {
       parts.push(
         `<block label="${esc(b.label)}" description="${esc(b.description)}"${this.subjectAttrs(b)} chars="${b.value.length}/${b.limit}"${b.readOnly ? ' read_only="true"' : ''}>\n${b.value}\n</block>`,
       )
     }
-    parts.push('</blocks>')
-    if (available.length) {
-      parts.push('<available_blocks>')
-      for (const b of available) {
+    parts.push('</pinned_blocks>')
+    if (unpinned.length) {
+      parts.push('<unpinned_blocks>')
+      for (const b of unpinned) {
         const about = b.subject ? `, about ${this.handles.get(b.subject) ?? b.subject} (${this.relationOf(b.subject)})` : ''
         parts.push(`- ${b.label} (${b.value.length} chars${about}): ${b.description}`)
       }
-      parts.push('</available_blocks>')
+      parts.push('</unpinned_blocks>')
     }
     parts.push(renderXrpcContext(this.policy(), SPACE_COLLECTIONS))
     parts.push('<machines>')
@@ -876,7 +882,7 @@ export class AgentStore {
   private async writeBlock(b: Block) {
     if (b.value.length > b.limit) throw new Error(`block ${b.label} would be ${b.value.length} chars; limit is ${b.limit}`)
     b.updatedAt = now()
-    // Cache what the space stores ($type included), so a read-modify-write from a script round-trips it.
+    // Cache what the space stores ($type included), so a script's getRecord sees the stored record.
     const value = { $type: NSID.block, ...b } as Block
     const { uri, cid } = await this.repo.put(NSID.block, b.label, { ...value })
     this.blocks.set(b.label, { uri, cid, collection: NSID.block, rkey: b.label, value })
@@ -912,60 +918,27 @@ export class AgentStore {
     return b
   }
 
-  async createBlock(label: string, description: string, value: string, inContext: boolean, subject?: string): Promise<Block> {
+  async createBlock(label: string, description: string, value: string, pinned: boolean, subject?: string): Promise<Block> {
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(label)) throw new Error('label: 1-64 letters, digits, dashes, underscores')
     if (this.blocks.has(label)) throw new Error(`block "${label}" already exists`)
     const did = subject ? await this.resolveSubject(subject) : undefined
-    const b: Block = { label, description, value, limit: 5000, readOnly: false, inContext, ...(did ? { subject: did } : {}), updatedAt: now() }
+    const b: Block = { label, description, value, limit: 5000, readOnly: false, pinned, ...(did ? { subject: did } : {}), updatedAt: now() }
     await this.writeBlock(b)
     return b
   }
 
   /**
-   * Write a whole block record, as putRecord from a script does: create the block or replace it.
-   * `swap` is the CID the caller read; the write fails if the block has changed since. The owner
-   * sets `limit` and `readOnly`, so a write must leave them as they are (new blocks get the
-   * defaults), and a read-only block can only be loaded or unloaded.
+   * Pin a block (shown in full every turn) or unpin it (listed by label). Only the flag changes, so it
+   * works on read-only blocks too; pinning is about what the agent sees, not what the block says.
+   * Returns whether anything changed.
    */
-  async putBlock(label: string, record: Record<string, unknown>, swap?: string): Promise<Rec<Block>> {
+  async pinBlock(label: string, pinned: boolean): Promise<boolean> {
+    if (typeof pinned !== 'boolean') throw new Error('pinned is required (true or false)')
     const rec = this.blocks.get(label)
-    if (swap !== undefined && rec?.cid !== swap) {
-      throw new Error(`InvalidSwap: block "${label}" ${rec ? `is now at ${rec.cid}` : 'does not exist'}, not ${swap}; read it again`)
-    }
-    if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('record must be an object')
-    const { $type, ...r } = record
-    if ($type !== undefined && $type !== NSID.block) throw new Error(`record $type must be ${NSID.block}`)
-    const fields = ['label', 'description', 'value', 'limit', 'readOnly', 'inContext', 'subject', 'updatedAt']
-    const unknown = Object.keys(r).filter((k) => !fields.includes(k))
-    if (unknown.length) throw new Error(`unknown block fields: ${unknown.join(', ')}; a block has ${fields.join(', ')}`)
-    if (r.label !== undefined && r.label !== label) throw new Error(`record label "${r.label}" must match the rkey "${label}"`)
-    if (!rec && !/^[A-Za-z0-9_-]{1,64}$/.test(label)) throw new Error('rkey (the label): 1-64 letters, digits, dashes, underscores')
-    if (typeof r.description !== 'string') throw new Error('record.description is required (a string)')
-    if (typeof r.value !== 'string') throw new Error('record.value is required (a string)')
-    if (typeof r.inContext !== 'boolean') throw new Error('record.inContext is required (true or false)')
-    if (r.subject !== undefined && (typeof r.subject !== 'string' || !r.subject)) throw new Error('record.subject must be a non-empty string, or left out')
-    const base = rec?.value ?? { limit: 5000, readOnly: false }
-    for (const k of ['limit', 'readOnly'] as const) {
-      if (r[k] !== undefined && r[k] !== base[k]) throw new Error(`${k} is set by the owner; leave it ${JSON.stringify(base[k])}`)
-    }
-    const subject = typeof r.subject === 'string' ? (r.subject.startsWith('did:') ? r.subject : await this.resolveSubject(r.subject)) : undefined
-    if (rec?.value.readOnly) {
-      const changed: string[] = (['description', 'value'] as const).filter((k) => r[k] !== rec.value[k])
-      if (subject !== rec.value.subject) changed.push('subject')
-      if (changed.length) throw new Error(`block "${label}" is read-only: only inContext can change, not ${changed.join(', ')}`)
-    }
-    const b: Block = {
-      label,
-      description: r.description,
-      value: r.value,
-      limit: base.limit,
-      readOnly: base.readOnly,
-      inContext: r.inContext,
-      ...(subject ? { subject } : {}),
-      updatedAt: now(),
-    }
-    await this.writeBlock(b)
-    return this.blocks.get(label)!
+    if (!rec) throw new Error(`no block "${label}"; existing: ${[...this.blocks.keys()].join(', ')}`)
+    if (rec.value.pinned === pinned) return false
+    await this.writeBlock({ ...rec.value, pinned })
+    return true
   }
 
   protected async runHarnessTool(tool: string, args: any): Promise<string> {
@@ -984,8 +957,14 @@ export class AgentStore {
         return `rewrote ${b.label} (${size(b)})`
       }
       case 'block_create': {
-        const b = await this.createBlock(args.label, args.description, args.value, !!args.in_context, args.subject || undefined)
+        const b = await this.createBlock(args.label, args.description, args.value, args.pinned === true, args.subject || undefined)
         return `created block ${b.label}${b.subject ? ` about ${this.handles.get(b.subject) ?? b.subject}` : ''}`
+      }
+      case 'block_pin': {
+        const changed = await this.pinBlock(args.label, args.pinned)
+        const b = this.blocks.get(args.label)!.value
+        const what = b.pinned ? `pinned ${b.label}: shown in full every turn from your next turn (${size(b)})` : `unpinned ${b.label}: listed by label only; read it with getRecord`
+        return changed ? what : `${b.label} was already ${b.pinned ? 'pinned' : 'unpinned'}; nothing changed`
       }
     }
     throw new Error(`unknown harness tool ${tool}`)

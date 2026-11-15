@@ -27,11 +27,6 @@ test('default policy: read repos, edit own blocks and rename own threads', () =>
   assert.equal(decide(DEFAULT_POLICY, rename).effect, 'allow')
   assert.equal(decide(DEFAULT_POLICY, { ...rename, repo: 'network' }).effect, 'deny')
   assert.equal(decide(DEFAULT_POLICY, { ...rename, collection: 'ai.languid.agent.config' }).effect, 'deny')
-  const put = { method: 'com.atproto.repo.putRecord', repo: 'self' as const, collection: 'ai.languid.memory.block', write: true }
-  assert.equal(decide(DEFAULT_POLICY, put).effect, 'allow')
-  assert.equal(decide(DEFAULT_POLICY, { ...put, repo: 'network' }).effect, 'deny')
-  assert.equal(decide(DEFAULT_POLICY, { ...put, collection: 'app.bsky.feed.post' }).effect, 'deny')
-  assert.ok(visible(DEFAULT_POLICY, 'com.atproto.repo.putRecord', { collection: true, repos: ['self'] }))
 })
 
 test('the hard floor holds against a policy that allows everything', () => {
@@ -40,15 +35,10 @@ test('the hard floor holds against a policy that allows everything', () => {
     assert.equal(decide(all, read(m)).effect, 'deny', m)
     assert.ok(!visible(all, m), m)
   }
-  for (const collection of ['ai.languid.agent.config', 'ai.languid.computer.permissions', 'ai.languid.conversation.message', undefined]) {
+  for (const collection of ['ai.languid.memory.block', 'ai.languid.agent.config', 'ai.languid.conversation.message', undefined]) {
     const d = decide(all, { method: 'com.atproto.repo.putRecord', repo: 'self', collection, write: true })
     assert.equal(d.effect, 'deny', String(collection))
     assert.match(d.reason, /never allowed/)
-  }
-  // Blocks are the one service collection open to putRecord, and only to putRecord.
-  assert.equal(decide(all, { method: 'com.atproto.repo.putRecord', repo: 'self', collection: 'ai.languid.memory.block', write: true }).effect, 'allow')
-  for (const m of ['com.atproto.repo.createRecord', 'com.atproto.repo.deleteRecord', 'com.atproto.repo.applyWrites']) {
-    assert.equal(decide(all, { method: m, repo: 'self', collection: 'ai.languid.memory.block', write: true }).effect, 'deny', m)
   }
   // Writes outside the service's collections are up to the policy.
   assert.equal(decide(all, { method: 'com.atproto.repo.createRecord', repo: 'self', collection: 'app.bsky.feed.post', write: true }).effect, 'allow')

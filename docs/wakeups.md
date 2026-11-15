@@ -12,7 +12,7 @@ its cost. It does **not** grant machine access or tool approval.
 
 ```sh
 # One review at this instant (replace the timestamp with your intended time):
-languid wakeups add blip --at 2026-11-15T09:00:00Z 'Review your in-context memory.'
+languid wakeups add blip --at 2026-11-15T09:00:00Z 'Review your pinned memory.'
 
 # Repeat every 24 hours, anchored to that UTC instant:
 languid wakeups add blip --at 2026-11-15T09:00:00Z --every 86400 'What needs attention?'
@@ -32,8 +32,8 @@ budget, rate and concurrent-stream limits. Each item allows one model response,
 1024 maximum output tokens, no tools, and a 60-second inference deadline. Failures
 remain pending with in-memory exponential retry backoff, capped at an hour.
 
-This worker can review in-context blocks and the event payload. It cannot fetch
-out-of-context notes, update blocks, run a command, or launch a tool loop. Those are
+This worker can review pinned blocks and the event payload. It cannot read
+unpinned blocks, update blocks, run a command, or launch a tool loop. Those are
 future workers, not silently granted capabilities of a schedule.
 
 ## Records and work identity

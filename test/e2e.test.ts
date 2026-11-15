@@ -73,7 +73,7 @@ test('agent turn loop writes its trajectory as space records', { skip: !up && 'd
   // Compiled context round-trips: assistant tool calls are followed by their results.
   const ctx = fresh.compileMessages(thread.rkey)
   assert.deepEqual(ctx.map((m) => m.role), ['user', 'assistant', 'toolResult', 'assistant', 'toolResult', 'assistant'])
-  assert.match(fresh.renderSystemPrompt(), /<available_blocks>[\s\S]*notes/)
+  assert.match(fresh.renderSystemPrompt(), /<unpinned_blocks>[\s\S]*notes/)
   assert.equal(msgs[0].value.author, state.owner!.did)
   assert.equal(msgs[0].value.via, 'cli')
   // The model sees who sent each user turn, with the owner's verified handle.
@@ -101,6 +101,14 @@ test('agent turn loop writes its trajectory as space records', { skip: !up && 'd
   await migrated.load()
   assert.equal(migrated.blocks.get('owner')!.value.value, 'Likes tea.')
   assert.equal(migrated.blocks.get('owner')!.value.subject, owner.did)
+  // Blocks from before the rename carry inContext; loading turns it into pinned and drops it.
+  await repo.put(NSID.block, 'notes', (({ pinned, ...b }) => ({ ...b, inContext: true }))(migrated.blocks.get('notes')!.value as any))
+  const renamed = new Harness(state, entry, session, models)
+  await renamed.load()
+  const stored = (await repo.get(NSID.block, 'notes'))!.value as any
+  assert.equal(stored.pinned, true)
+  assert.equal('inContext' in stored, false)
+  assert.equal(renamed.blocks.get('notes')!.value.pinned, true)
   assert.equal(fresh.compileTranscript(thread.rkey)[0].role, 'system')
 
   // Steering, a denied shell call, and a call pinned to a machine that doesn't exist.

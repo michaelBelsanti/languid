@@ -731,7 +731,7 @@ async function main() {
       const session = await agentSession(state, entry)
       for (const r of await new SpaceRepo(session, entry.space).list(NSID.block)) {
         const b = r.value
-        console.log(`${c.bold(b.label)} ${c.dim(`${b.inContext ? 'in context' : 'not loaded'} · ${b.value.length}/${b.limit} · ${b.description}`)}`)
+        console.log(`${c.bold(b.label)} ${c.dim(`${b.pinned ? 'pinned' : 'unpinned'} · ${b.value.length}/${b.limit} · ${b.description}`)}`)
         console.log(b.value || c.dim('(empty)'))
         console.log()
       }
@@ -929,7 +929,7 @@ function summarize(collection: string, v: any): string {
     case NSID.toolResult:
       return `${v.isError ? c.red('error') : 'ok'} ${c.dim(v.tool)} ${oneLine(v.output, 80)}`
     case NSID.block:
-      return `${c.dim(v.inContext ? '[ctx]' : '[   ]')} ${oneLine(v.value, 80) || c.dim('(empty)')}`
+      return `${c.dim(v.pinned ? '[pin]' : '[   ]')} ${oneLine(v.value, 80) || c.dim('(empty)')}`
     case NSID.thread:
       return v.title
     case NSID.machine:

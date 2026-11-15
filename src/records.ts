@@ -66,8 +66,8 @@ export interface Block {
   /** Max characters in value. */
   limit: number
   readOnly: boolean
-  /** Rendered in full in every compiled context when true. */
-  inContext: boolean
+  /** Pinned: shown in full every turn. Unpinned blocks are listed by label, and read on demand. */
+  pinned: boolean
   /** DID of the account the block is about, if the agent tied it to one. The harness renders its current handle. */
   subject?: string
   updatedAt: string

@@ -610,7 +610,7 @@ export default function languid(pi: ExtensionAPI) {
       const info = await client.describe()
       if (args.trim() === 'blocks') {
         const text = info.blocks
-          .map((b) => `## ${b.label}${b.inContext ? '' : ' (not loaded)'}\n${b.value || '(empty)'}`)
+          .map((b) => `## ${b.label}${b.pinned ? '' : ' (unpinned)'}\n${b.value || '(empty)'}`)
           .join('\n\n')
         return ctx.ui.notify(text, 'info')
       }
