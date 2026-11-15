@@ -24,6 +24,8 @@ export interface BotView {
   servers: { id: string; name: string }[]
   routes: RouteRow[]
   activity: Activity[]
+  /** The owner's computers, and whether this bot's agent may use each. */
+  computers: { name: string; online: boolean; allowed: boolean }[]
   notice?: Notice
 }
 
@@ -135,6 +137,22 @@ export function discordBotPage(v: BotView): Page {
     `<form method="post" action="${action}" class="field">${hidden('action', 'agent')}${agentSelect(v.agents, b.agent)}<button class="small">Save</button></form>` +
     `<p class="muted">Changing it starts new threads everywhere: the old ones belong to the old agent.</p></section>`
 
+  const computersCard =
+    `<section class="card"><h2>Computers</h2>` +
+    (v.computers.length
+      ? `<form method="post" action="${action}">${hidden('action', 'computers')}` +
+        v.computers
+          .map(
+            (c) =>
+              `<label class="choice"><input type="checkbox" name="computer" value="${esc(c.name)}"${c.allowed ? ' checked' : ''}>` +
+              `<span>${esc(c.name)} <span class="status${c.online ? ' up' : ''}"><span class="dot"></span>${c.online ? 'online' : 'offline'}</span></span></label>`,
+          )
+          .join('') +
+        `<p><button class="small">Save</button></p></form>` +
+        `<p class="muted">Where @${esc(handleOf(v.agents, b.agent))} may read files and run commands, from Discord and everywhere else. The same as on <a href="/computers">Computers</a>.</p>`
+      : `<p class="muted">You have no computers yet. <a href="/computers">Add one</a>.</p>`) +
+    `</section>`
+
   const choice = (name: string, value: string, checked: boolean, label: string, help: string) =>
     `<label class="choice"><input type="radio" name="${name}" value="${value}"${checked ? ' checked' : ''}><span>${label}<small>${help}</small></span></label>`
   const answering =
@@ -181,6 +199,7 @@ export function discordBotPage(v: BotView): Page {
       noticeHtml(v.notice) +
       health +
       agentForm +
+      computersCard +
       answering +
       `<section class="card"><h2>Where it talks</h2>${routes}</section>` +
       `<section class="card"><h2>Recent activity <span class="muted" style="font-weight:400;font-size:.8rem">(UTC)</span></h2>${log}</section>` +

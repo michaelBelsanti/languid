@@ -1576,6 +1576,19 @@ export function createService(opts: ServeOptions) {
     log,
   })
 
+  /** The owner's computers (joined, or named by one of their agents), and whether `agent` may use each. */
+  async function agentComputers(owner: string, agent: string) {
+    const state = readState()
+    const rows = new Map<string, { name: string; online: boolean; allowed: boolean }>()
+    for (const [key, r] of Object.entries(state.runners)) {
+      if (runnerOwner(state, key) === owner && r.tokenHash) rows.set(r.name, { name: r.name, online: hub.online(key), allowed: false })
+    }
+    const s = await store(agent, owner)
+    await s.refreshComputers()
+    for (const m of s.computers.keys()) rows.set(m, { ...(rows.get(m) ?? { name: m, online: false }), allowed: true })
+    return [...rows.values()].sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name))
+  }
+
   const handleOf = (agent: string) => readState().agents[agent]?.agent.handle ?? agent
 
   async function discordRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
@@ -1617,6 +1630,17 @@ export function createService(opts: ServeOptions) {
           const changed = discord.setAgent(who.did, app, agent)
           return back({ text: changed ? `Saved: it's @${handleOf(agent)} now, in new threads.` : 'No change.' })
         }
+        if (action === 'computers') {
+          const wanted = new Set(form.getAll('computer'))
+          const have = await agentComputers(who.did, current.agent)
+          for (const c of have) {
+            if (wanted.has(c.name) && !c.allowed) await attachComputer(who.did, c.name, [current.agent])
+            if (!wanted.has(c.name) && c.allowed) await detachComputer(who.did, c.name, [current.agent])
+          }
+          const now = (await agentComputers(who.did, current.agent)).filter((c) => c.allowed).map((c) => c.name)
+          log(`${who.handle} set ${current.agent}'s computers to ${now.join(', ') || 'none'} from /discord`)
+          return back({ text: now.length ? `Saved: @${handleOf(current.agent)} may use ${now.join(', ')}.` : `Saved: @${handleOf(current.agent)} may use no computers.` })
+        }
         if (action === 'options') {
           discord.setOptions(who.did, app, { listen: form.get('listen') === 'on', threads: form.get('threads') !== 'off' })
           return back({ text: 'Saved.' })
@@ -1643,7 +1667,7 @@ export function createService(opts: ServeOptions) {
     if (!app) return writePage(req, res, discordPage({ bots: discord.list(who.did), agents: agents(), ...notice }))
     const d = await discord.detail(who.did, app)
     if (!d) return writePage(req, res, notFoundPage(url.pathname))
-    return writePage(req, res, discordBotPage({ ...d, agents: agents(), ...notice }))
+    return writePage(req, res, discordBotPage({ ...d, agents: agents(), computers: await agentComputers(who.did, d.bot.agent), ...notice }))
   }
 
   /** Website-only subscription management: a web session and same-origin forms. */
