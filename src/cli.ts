@@ -234,12 +234,27 @@ async function chatCommand(args: string[]) {
   const rest = named ? args.slice(1) : args
   const local = Object.keys(state.agents)
   // Nothing named or remembered: open the owner's only agent, or ask (and offer to make one).
-  const agent = named ?? state.defaultAgent ?? (local.length === 1 ? local[0] : undefined) ?? (await pickAgent(state))
+  let agent = named ?? state.defaultAgent ?? (local.length === 1 ? local[0] : undefined) ?? (await pickAgent(state))
   let info
   try {
     info = await LanguidClient.fromState(state, agent).describe()
   } catch (e: any) {
-    throw new Error(`cannot open ${agent}: ${e.message}`)
+    if (e?.error !== 'AgentNotFound') throw new Error(`cannot open ${agent}: ${e.message}`)
+    if (named) {
+      const agents = await ownerAgents(state)
+      throw new UsageError(
+        agents.length ? `no agent named "${agent}"; yours: ${agents.join(', ')}` : `no agent named "${agent}", and you have none yet; make one with: languid agent create <name>`,
+        'chat',
+      )
+    }
+    // The remembered agent is gone (deleted, or made under another sign-in): forget it and ask again.
+    console.error(c.yellow(`${agent} is gone; pick another`))
+    const current = loadState()
+    delete current.defaultAgent
+    saveState(current)
+    delete state.defaultAgent
+    agent = await pickAgent(state)
+    info = await LanguidClient.fromState(state, agent).describe()
   }
   if (state.defaultAgent !== agent) {
     const current = loadState()
