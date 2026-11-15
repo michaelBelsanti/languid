@@ -876,8 +876,10 @@ export class AgentStore {
   private async writeBlock(b: Block) {
     if (b.value.length > b.limit) throw new Error(`block ${b.label} would be ${b.value.length} chars; limit is ${b.limit}`)
     b.updatedAt = now()
-    const { uri, cid } = await this.repo.put(NSID.block, b.label, { ...b })
-    this.blocks.set(b.label, { uri, cid, collection: NSID.block, rkey: b.label, value: b })
+    // Cache what the space stores ($type included), so a read-modify-write from a script round-trips it.
+    const value = { $type: NSID.block, ...b } as Block
+    const { uri, cid } = await this.repo.put(NSID.block, b.label, { ...value })
+    this.blocks.set(b.label, { uri, cid, collection: NSID.block, rkey: b.label, value })
   }
 
   private editable(label: string): Block {
