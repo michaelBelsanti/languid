@@ -82,6 +82,7 @@ const STYLE = [
   'li::before{content:"-";display:inline-block;width:1em;text-indent:0;color:var(--muted)}',
   '.muted,.did{color:var(--muted)}',
   `.did{font-family:${MONO};font-size:.85rem;word-break:break-all}`,
+  '.hero{margin:5rem 0 3rem}.hero h1{font-size:2.75rem;font-weight:500;letter-spacing:-.045em;margin:0}',
   '.box{position:relative;border:2px solid var(--line);border-radius:12px;padding:1.4rem 1rem 1rem;margin:2.5rem 0 1.5rem}',
   '.box-title{position:absolute;top:-.85rem;left:.75rem;background:var(--bg);padding:0 .5rem;font-weight:600}',
   'form.signin{display:flex;gap:.5rem;flex-wrap:wrap}',
@@ -343,7 +344,7 @@ function headers(formAction = "'self'", script = false): Record<string, string> 
   }
 }
 
-const DESCRIPTION = 'Agents that carry their own house: each one its own atproto account, with its memory in your space and its tools on your computers.'
+const DESCRIPTION = 'AI made simple.'
 
 const NAV = `<a href="/docs">Docs</a>`
 
@@ -406,27 +407,12 @@ export function landingPage(
   return page(
     attempt.status ?? 200,
     'Languid',
-    // What works today comes first; the slow lane is what's next, and says so.
-    `<h1>Agents that carry their own house.</h1>` +
-      `<p>Every Languid agent is its own atproto account, like scout.languid.ai. Its memory lives in your space, and its tools run on your computers.</p>` +
-      `<pre><code>languid agent create scout\nlanguid chat scout</code></pre>` +
-      `<p class="muted">After a one-time install and sign-in: <a href="/docs">four commands in all</a>.</p>` +
-      `<h2>How it works</h2>` +
-      `<ul><li>Its memory and history are records in a space on your account, not rows in our database. Like the snail, it carries its house.</li>` +
-      `<li>Its tools run on your own computer, and it asks before every bash, edit and write</li>` +
-      `<li>Model calls go through Languid, so you don't need API keys</li>` +
-      `<li>Anything that can read its records can move it forward: our service, your cron job, a friend's GPU</li></ul>` +
-      `<h2>Next: the slow lane</h2>` +
-      `<p>Most of what agents do, nobody is watching: refactors, reviews, overnight research. ` +
-      `None of that shit needs to happen in the next 400 milliseconds. It needs to happen.</p>` +
-      `<p>Today everything runs fast. Next is a slow lane (batch APIs, overnight queues, spare compute) for work nobody is waiting on. ` +
-      `Fast when a human is waiting, slow when nobody is: cheap enough to run a thousand agents instead of one.</p>` +
-      `<h2>Getting in</h2>` +
-      `<ul><li>Invite-only alpha. It's early.</li>` +
-      (INVITES_FROM ? `<li>For an invite, message ${bluesky(INVITES_FROM)} on Bluesky</li>` : '') +
-      `<li>Open source, under the AGPL${SOURCE_URL ? `: <a href="${esc(SOURCE_URL)}">the code</a>` : ''}.</li></ul>` +
-      `<section class="box" id="sign-in"><div class="box-title">Sign in</div>${form}</section>`,
-    { formAction, nav: `${NAV} · <a href="#sign-in">Sign in</a>` },
+    // Deliberately vague for now: a line, and a way in for early access.
+    `<section class="hero"><h1>AI made simple.</h1></section>` +
+      `<section class="box" id="sign-in"><div class="box-title">Early access</div>${form}</section>` +
+      (INVITES_FROM ? `<p class="muted">Not in yet? For an invite, message ${bluesky(INVITES_FROM)} on Bluesky.</p>` : '') +
+      (SOURCE_URL ? `<p class="muted">Open source, under the AGPL: <a href="${esc(SOURCE_URL)}">the code</a>.</p>` : ''),
+    { formAction, nav: `<a href="#sign-in">Sign in</a>` },
   )
 }
 
