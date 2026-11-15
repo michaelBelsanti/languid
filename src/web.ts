@@ -299,7 +299,7 @@ const STYLE = [
     'border:1px solid var(--hair);box-shadow:var(--shadow);transition:border-color .2s ease}',
   'form.composer .card:focus-within{border-color:var(--muted)}',
   // The card is the text box, so typing rings the card, not the textarea inside it.
-  'form.composer .card:has(textarea:focus-visible){outline:2px solid var(--green);outline-offset:4px}',
+  'form.composer .card:has(textarea:focus-visible){outline:2px solid var(--green);outline-offset:-1px}',
   'body.wide form.composer textarea:focus-visible{outline:0}',
   'form.composer.waiting .card{border-color:rgb(var(--amber-rgb)/.3)}',
 
