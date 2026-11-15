@@ -25,11 +25,11 @@ import type { PdsCall } from './atproto/xrpc.ts'
 import { createModels } from './models.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT } from './chatgpt.ts'
 import { isVia, NSID, type MachineNode } from './records.ts'
-import { getAgent, home, loadState, saveState, type State } from './state.ts'
+import { DEFAULT_SERVICE, getAgent, home, loadState, saveState, type State } from './state.ts'
 import { moveRules } from './approvals.ts'
 import { hashToken, RunnerHub } from './hub.ts'
 import { atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
-import { accountPage, callChange, CHAT_JS, chatPage, docsPage, esc, FAVICON, INTER, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
+import { accountPage, callChange, CHAT_JS, chatPage, docsPage, esc, FAVICON, INTER, installScript, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, findOwnerInvite, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { needsApproval, type Sender, type SessionOptions } from './store.ts'
@@ -1715,6 +1715,14 @@ export function createService(opts: ServeOptions) {
         log(`/signup failed: ${e?.stack ?? e}`)
         return writePage(req, res, simplePage(e?.status ?? 500, 'Sign-up failed', `<p>Something broke on the service. Try again shortly.</p>`))
       }
+    }
+    if ((url.pathname === '/install' || url.pathname === '/install.sh') && (req.method === 'GET' || req.method === 'HEAD')) {
+      const retry = limit('pages', ip)
+      if (retry) return tooMany(res, retry)
+      const script = installScript('origin' in signIn ? signIn.origin : opts.url ?? DEFAULT_SERVICE)
+      if (!script) return send(404, { error: 'NotFound', message: 'this service has no install script' })
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' })
+      return res.end(req.method === 'HEAD' ? undefined : script)
     }
     if (url.pathname === '/chat.js' && (req.method === 'GET' || req.method === 'HEAD')) {
       const retry = limit('pages', ip)

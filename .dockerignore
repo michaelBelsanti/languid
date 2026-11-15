@@ -8,3 +8,4 @@
 !src/**
 !packages/pi-languid/package.json
 !deploy/fly/languid.sh
+!scripts/install.sh

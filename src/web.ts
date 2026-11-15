@@ -433,7 +433,7 @@ export function accountPage(who: { handle: string; did: string; agents: string[]
         ? `<h2>Model budget</h2><p>$${who.budget.spentUsd.toFixed(2)} of $${who.budget.budgetUsd.toFixed(2)} spent.</p>`
         : '') +
       `<h2>From a terminal</h2>` +
-      `<pre><code>${esc(loginCommand(who.origin))}\nlanguid computer setup\nlanguid chat ${esc(who.agents[0] ?? '<agent>')}</code></pre>` +
+      `<pre><code>${installCommand(who.origin) ? `${esc(installCommand(who.origin)!)}\n` : ''}${esc(loginCommand(who.origin))}\nlanguid computer setup\nlanguid chat ${esc(who.agents[0] ?? '<agent>')}</code></pre>` +
       `<p class="muted"><code>computer setup</code> lets your agents read files and run commands on that computer, asking you before every change. ` +
       `<code>login</code> offers it too. New here? <a href="/docs">The four commands</a>.</p>` +
       `<form method="post" action="/oauth/web/logout"><button>Sign out</button></form>`,
@@ -552,24 +552,39 @@ export const INVITES_FROM: string | undefined = 'cameron.stream'
 
 const bluesky = (handle: string) => `<a href="https://bsky.app/profile/${esc(handle)}">@${esc(handle)}</a>`
 
+/** The code the install script fetches: a tarball of main, which Tangled serves at /archive/<ref>. */
+const SOURCE_TARBALL: string | undefined = process.env.LANGUID_SOURCE_TARBALL ?? (SOURCE_URL ? `${SOURCE_URL}/archive/main` : undefined)
+
+/** How to install the CLI: this service's own install script, when there's code to fetch. */
+export const installCommand = (origin: string): string | undefined => (SOURCE_TARBALL ? `curl -fsSL ${origin}/install | sh` : undefined)
+
 /**
- * How to install the CLI. From a checkout until there's a published package: Node won't strip
- * TypeScript from files under node_modules, so a package needs a build step first.
+ * The install script (scripts/install.sh), filled in with this service and where the code is.
+ * Undefined when there's no code to point it at, or the values wouldn't be safe in a shell string.
  */
-export const INSTALL_COMMAND: string | undefined = SOURCE_URL
-  ? `git clone ${SOURCE_URL} languid && cd languid && pnpm install\necho "alias languid='node $PWD/src/cli.ts'" >> ~/.zshrc   # or ~/.bashrc`
-  : undefined
+export function installScript(origin: string): string | undefined {
+  const safe = (s: string) => /^https?:\/\/[^\s"'`$\\]+$/.test(s)
+  if (!SOURCE_TARBALL || !safe(SOURCE_TARBALL) || !safe(origin)) return undefined
+  installTemplate ??= fs.readFileSync(new URL('../scripts/install.sh', import.meta.url), 'utf8')
+  return installTemplate.replaceAll('@SERVICE@', origin).replaceAll('@TARBALL@', SOURCE_TARBALL)
+}
+let installTemplate: string | undefined
 
 /** Getting started: the commands, and nothing else. */
 export function docsPage(origin: string): Page {
   const pre = (s: string) => `<pre><code>${esc(s)}</code></pre>`
+  const install = installCommand(origin)
   return page(
     200,
     'Languid docs',
     `<h1>Four commands, and you're talking to an agent.</h1>` +
       `<p>You need an account: an invite link gets you one (<b>you.languid.ai</b>). You also need Node 22.18 or newer.</p>` +
       `<h2>1. Install</h2>` +
-      (INSTALL_COMMAND ? pre(INSTALL_COMMAND) + `<p class="muted">Needs git, Node 22.18+ and pnpm. A one-line install is coming.</p>` : `<p>The code is going up shortly; until then, ask whoever invited you for a copy.</p>`) +
+      (install
+        ? pre(install) +
+          `<p class="muted">Puts a <code>languid</code> command in ~/.local/bin, and the code in ~/.languid/app. ` +
+          `On a first install it signs you in right away (step 2). Run it again to update.</p>`
+        : `<p>The code is going up shortly; until then, ask whoever invited you for a copy.</p>`) +
       `<h2>2. Sign in</h2>` +
       pre(loginCommand(origin)) +
       `<p class="muted">Opens your browser, where you sign in (or already are). Approve only if the code there matches the one in your terminal. ` +

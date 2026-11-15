@@ -70,6 +70,14 @@ Steering, Esc to stop, model selection and the terminal UI are pi's own.
 
 Local credentials (account passwords, runner tokens) are kept in `~/.languid/state.json` (mode 0600; override the location with `LANGUID_HOME`). Secrets never go in records.
 
+## Installing the CLI
+
+```sh
+curl -fsSL https://languid.ai/install | sh
+```
+
+The service serves its own install script at `/install` ([scripts/install.sh](scripts/install.sh), with the service's URL and where the code is filled in). It needs Node 22.18 or newer, `curl` and `tar`, and nothing else: it downloads a tarball of `main` (Tangled serves one at `/archive/main`; another service sets `LANGUID_SOURCE_TARBALL`), unpacks it into `~/.languid/app`, installs its dependencies with the pnpm pinned in `package.json` (through `npx`, so pnpm needn't be installed; Node 25 dropped corepack), and writes a `languid` command into `~/.local/bin`, adding that directory to `PATH` in your shell's rc file if it isn't on it. A failed install leaves the previous one in place. On a first install from a terminal it then runs `languid login` against that service (`LANGUID_NO_LOGIN=1` skips it). Running it again updates the code, and restarts this computer's runner when it runs from that install. `LANGUID_APP_DIR`, `LANGUID_BIN_DIR` and `LANGUID_TARBALL` change where it puts things and what it fetches.
+
 ## Signing in
 
 A service that others can reach identifies its owners by their atproto account:

@@ -15,6 +15,8 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ./
 COPY packages/pi-languid/package.json packages/pi-languid/package.json
 RUN pnpm install --frozen-lockfile --prod
 COPY src ./src
+# Served at /install.
+COPY scripts/install.sh ./scripts/install.sh
 COPY deploy/fly/languid.sh /languid.sh
 # `fly ssh console -C "languid agent create scout"` on the host
 RUN chmod +x /languid.sh && printf '#!/bin/sh\ncd /app && exec node src/cli.ts "$@"\n' > /usr/local/bin/languid && chmod +x /usr/local/bin/languid

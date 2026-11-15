@@ -52,8 +52,8 @@ test('chat uses computer labels, including the empty setup hint', () => {
 test('the account page shows how to set up a computer between signing in and chatting', () => {
   const html = accountPage({ handle: 'larry.languid.ai', did: 'did:plc:larry', agents: ['larry-guy'], origin: 'https://languid.ai' }).body.toString()
   // languid.ai is the default service, so the command needs no URL, and the browser says who.
-  assert.match(html, /<code>languid login\nlanguid computer setup\nlanguid chat larry-guy<\/code>/)
+  assert.match(html, /<code>curl -fsSL https:\/\/languid\.ai\/install \| sh\nlanguid login\nlanguid computer setup\nlanguid chat larry-guy<\/code>/)
   const elsewhere = accountPage({ handle: 'larry.example.com', did: 'did:plc:larry', agents: [], origin: 'https://agents.example.com' }).body.toString()
-  assert.match(elsewhere, /<code>languid login --url https:\/\/agents\.example\.com\n/)
+  assert.match(elsewhere, /<code>curl -fsSL https:\/\/agents\.example\.com\/install \| sh\nlanguid login --url https:\/\/agents\.example\.com\n/)
   assert.match(html, /<code>login<\/code> offers it too/)
 })

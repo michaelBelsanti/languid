@@ -1,6 +1,7 @@
 // Owner invites, sign-up, and model budgets. A fake PDS and a fake OAuth protocol: no dev stack.
 
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import http from 'node:http'
 import net from 'node:net'
@@ -152,7 +153,16 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const docsHtml = await docs.text()
   // Another service than languid.ai: its URL, and no handle (the browser asks).
   assert.ok(docsHtml.includes(`languid login --url ${url}<`))
-  assert.match(docsHtml, /git clone https:\/\/tangled\.org\/cameron\.stream\/languid languid/)
+  assert.ok(docsHtml.includes(`curl -fsSL ${url}/install | sh`))
+  // The install script it names: this service and the code's tarball filled in, and valid sh.
+  const install = await fetch(`${url}/install`)
+  assert.equal(install.status, 200)
+  assert.match(install.headers.get('content-type')!, /^text\/plain/)
+  const script = await install.text()
+  assert.ok(script.includes(`SERVICE="\${LANGUID_SERVER:-${url}}"`))
+  assert.ok(script.includes('TARBALL="${LANGUID_TARBALL:-https://tangled.org/cameron.stream/languid/archive/main}"'))
+  assert.doesNotMatch(script, /@SERVICE@|@TARBALL@/)
+  assert.equal(spawnSync('sh', ['-n'], { input: script }).status, 0)
   assert.match(docsHtml, /languid agent create scout[\s\S]*languid chat scout[\s\S]*languid computer setup/)
   assert.match(formHtml, /<nav><a href="\/docs">Docs<\/a><\/nav>/)
   // One use.
