@@ -43,21 +43,30 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
   })
 
   const bot: DiscordBotEntry = { appId: 'app1', token: 't'.repeat(60), owner: 'did:plc:owner', agent: 'scout', name: 'scout', botUserId: 'bot1', discordOwner: 'u1', addedAt: new Date().toISOString() }
-  let state: State = { pds: '', agents: {}, runners: {}, discordBots: { app1: bot } }
+  const state: State = { pds: '', agents: {}, runners: {}, discordBots: { app1: bot } }
   const sends: any[] = []
-  const run = { status: 'running' as 'running' | 'done', events: [] as any[] }
+  const runs = new Map<string, { status: 'running' | 'done'; events: any[] }>()
   const bots = new DiscordBots({
     load: () => structuredClone(state),
     update: (change) => change(state),
     send: async (_b, input) => {
       sends.push(input)
-      return { run: `r${sends.length}`, thread: input.thread ?? 'th1', accepted: 'started', since: 0 }
+      const id = `r${sends.length}`
+      runs.set(id, { status: 'running', events: [] })
+      return { run: id, thread: input.thread ?? `th${sends.length}`, accepted: 'started', since: 0 }
     },
-    run: () => run,
+    run: (id) => runs.get(id),
     answer: () => false,
     log: () => {},
   })
   const onMessage = (m: any) => (bots as any).onMessage('app1', m)
+  const settle = () => new Promise((r) => setTimeout(r, 900))
+  /** The run a message started answers with send_message, as the harness tool would deliver it. */
+  const answer = async (run: string, thread: string, text: string) => {
+    await bots.deliver('scout', thread, text)
+    runs.get(run)!.events.push({ seq: 0, type: 'tool_call', id: 'c', tool: 'send_message', arguments: JSON.stringify({ text }) })
+    runs.get(run)!.status = 'done'
+  }
 
   await onMessage({ id: '10', type: 0, channel_id: 'dm1', author: { id: 'stranger' }, content: 'hi' })
   assert.equal(sends.length, 0, 'someone other than the owner is ignored')
@@ -65,52 +74,59 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
   await onMessage({ id: '11', type: 0, channel_id: 'dm1', author: { id: 'u1' }, content: 'hello scout' })
   assert.deepEqual(sends[0], { thread: undefined, title: 'Discord DM', text: 'hello scout', clientMessageId: 'discord:11' })
   assert.equal(state.discordBots!.app1.routes!.dm1, 'th1', 'the DM is routed to its thread')
-
-  run.events.push({ seq: 0, type: 'text', text: 'hi Cameron' })
-  run.status = 'done'
-  for (let i = 0; i < 40 && !posted.some((p) => p.body?.content === 'hi Cameron'); i++) await new Promise((r) => setTimeout(r, 50))
-  const reply = posted.find((p) => p.body?.content === 'hi Cameron')
-  assert.ok(reply, 'the run text is posted')
-  assert.equal(reply!.path, '/channels/dm1/messages')
-  assert.equal(reply!.body.message_reference.message_id, '11')
+  await answer('r1', 'th1', 'hi Cameron')
+  await settle()
+  assert.equal(posted.find((p) => p.body?.content === 'hi Cameron')?.path, '/channels/dm1/messages', 'send_message posts in the DM')
+  assert.equal(sends.length, 1, 'an answered message gets no reminder')
 
   await onMessage({ id: '12', type: 0, channel_id: 'dm1', author: { id: 'u1' }, content: 'again' })
   assert.equal(sends[1].thread, 'th1', 'the next message goes to the same thread')
+  runs.get('r2')!.events.push({ seq: 0, type: 'tool_call', id: 'd', tool: 'dismiss', arguments: JSON.stringify({ reason: 'nothing to add' }) })
+  runs.get('r2')!.status = 'done'
+  await settle()
+  assert.equal(sends.length, 2, 'a dismissed message gets no reminder')
 
   // A mention in a server channel opens a Discord thread on the message, with a languid thread of its own.
-  run.events = []
-  run.status = 'running'
-  await new Promise((r) => setTimeout(r, 100))
   await onMessage({ id: '20', type: 0, guild_id: 'g1', channel_id: 'c1', author: { id: 'u1' }, mentions: [{ id: 'bot1' }], content: '<@bot1> fix the login page\nplease' })
-  const opened = posted.find((p) => p.path === '/channels/c1/messages/20/threads')
-  assert.equal(opened?.body.name, 'fix the login page')
+  assert.equal(posted.find((p) => p.path === '/channels/c1/messages/20/threads')?.body.name, 'fix the login page')
   assert.deepEqual(sends[2], { thread: undefined, title: 'fix the login page', text: 'fix the login page\nplease', clientMessageId: 'discord:20' })
-  assert.equal(state.discordBots!.app1.routes!.dthread1, 'th1', 'the Discord thread is routed, not the channel')
-  run.events.push({ seq: 0, type: 'text', text: 'Fixed it. The form now checks the handle.' })
-  run.status = 'done'
-  for (let i = 0; i < 40 && !posted.some((p) => p.path === '/channels/c1/messages'); i++) await new Promise((r) => setTimeout(r, 50))
+  assert.equal(state.discordBots!.app1.routes!.dthread1, 'th3', 'the Discord thread is routed, not the channel')
+  await answer('r3', 'th3', 'Fixed it. The form now checks the handle.')
+  await settle()
   assert.ok(posted.some((p) => p.path === '/channels/dthread1/messages' && p.body.content.startsWith('Fixed it')), 'the answer goes in the thread')
   assert.equal(posted.find((p) => p.path === '/channels/c1/messages')?.body.content, '✅ <#dthread1>: Fixed it. The form now checks the handle.', 'and a line in the channel')
 
   // Further messages in that thread need no mention.
   await onMessage({ id: '21', type: 0, guild_id: 'g1', channel_id: 'dthread1', author: { id: 'u1' }, content: 'thanks' })
-  assert.equal(sends[3].thread, 'th1')
+  assert.equal(sends[3].thread, 'th3')
+  await answer('r4', 'th3', 'anytime')
+  await settle()
 
-  // Unmentioned in a channel: ignored, unless the bot listens; then the agent may stay silent.
-  await onMessage({ id: '30', type: 0, guild_id: 'g1', channel_id: 'c1', author: { id: 'u1' }, content: 'lunch?' })
-  assert.equal(sends.length, 4, 'not mentioned, not listening: ignored')
-  state.discordBots!.app1.listen = true
-  run.events = []
-  run.status = 'running'
-  await new Promise((r) => setTimeout(r, 100))
+  // Spoken to and unanswered: one reminder, then silence. Plain text is never posted.
   const before = posted.length
+  await onMessage({ id: '22', type: 0, channel_id: 'dm1', author: { id: 'u1' }, content: 'are you there?' })
+  runs.get('r5')!.events.push({ seq: 0, type: 'text', text: 'yes I am here' })
+  runs.get('r5')!.status = 'done'
+  await settle()
+  assert.match(sends[5].text, /^\[Discord: you ended your turn without answering this message: "are you there\?"/)
+  assert.equal(sends[5].thread, 'th1')
+  runs.get('r6')!.events.push({ seq: 0, type: 'text', text: 'still just text' })
+  runs.get('r6')!.status = 'done'
+  await settle()
+  assert.equal(sends.length, 6, 'only one reminder')
+  assert.deepEqual(posted.slice(before).filter((p) => p.body?.content), [], 'plain text is never posted')
+
+  // Unmentioned in a channel: ignored, unless the bot listens; then the agent may stay silent, unreminded.
+  await onMessage({ id: '30', type: 0, guild_id: 'g1', channel_id: 'c1', author: { id: 'u1' }, content: 'lunch?' })
+  assert.equal(sends.length, 6, 'not mentioned, not listening: ignored')
+  state.discordBots!.app1.listen = true
   await onMessage({ id: '31', type: 0, guild_id: 'g1', channel_id: 'c1', author: { id: 'u1' }, content: 'lunch?' })
-  assert.match(sends[4].text, /^lunch\?\n\n\[Discord: this message was not addressed to you/)
-  assert.equal(sends[4].title, 'Discord #c1')
-  run.events.push({ seq: 0, type: 'text', text: 'NO_REPLY' })
-  run.status = 'done'
-  await new Promise((r) => setTimeout(r, 900))
-  assert.deepEqual(posted.slice(before).filter((p) => p.body?.content), [], 'NO_REPLY posts nothing, and no thread is opened')
+  assert.match(sends[6].text, /^lunch\?\n\n\[Discord: this message was not addressed to you/)
+  assert.equal(sends[6].title, 'Discord #c1')
+  runs.get('r7')!.status = 'done'
+  await settle()
+  assert.equal(sends.length, 7, 'an overheard message may end in silence, with no reminder or thread')
+  state.discordBots!.app1.listen = false
 
   // An image attachment reaches the model as an image; other files as links.
   await onMessage({
@@ -123,6 +139,8 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
   const withImage = sends.at(-1)
   assert.equal(withImage.text, 'look\n[image: a.png]\n[attachment: notes.pdf https://cdn.discordapp.com/notes.pdf]')
   assert.deepEqual(withImage.images, [{ data: Buffer.from([137, 80, 78, 71]).toString('base64'), mimeType: 'image/png' }])
+  await answer(`r${sends.length}`, 'th1', 'nice')
+  await settle()
 })
 
 test('images are kept by hash, sealed with the key, and read back', async () => {

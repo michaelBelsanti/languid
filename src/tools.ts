@@ -203,8 +203,8 @@ export const TOOL_SPECS: Spec[] = [
     executor: 'harness',
     locks: false,
     description:
-      'Send a message to the person you are talking with, in the conversation their message came from. Each call is posted as it happens, so you can send several, or none. ' +
-      'Messages that came through Discord (via="discord") only ever see what you send with this tool: your plain text there is private notes. ' +
+      'Send a message to the person you are talking with, in the conversation their message came from. Each call is posted as it happens, so you can send several. ' +
+      'Messages that came through Discord (via="discord") only ever see what you send with this tool: your plain text there is private notes. Answer every message addressed to you there with send_message, or call dismiss if no answer is needed. ' +
       'Elsewhere (the web chat, the terminal) your plain text is shown too, so this is optional there.',
     parameters: obj(
       {
@@ -215,6 +215,13 @@ export const TOOL_SPECS: Spec[] = [
       },
       ['text'],
     ),
+  },
+  {
+    name: 'dismiss',
+    executor: 'harness',
+    locks: false,
+    description: 'Say that a message addressed to you needs no answer, so you are not reminded about it. Use it instead of replying when silence is right.',
+    parameters: obj({ reason: str('Why no answer is needed, in a few words') }, ['reason']),
   },
   {
     name: 'discord_channels',

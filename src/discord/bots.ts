@@ -30,8 +30,6 @@ export interface DiscordBotEntry {
   listen?: boolean
   /** A mention in a server channel opens a Discord thread for the work (the default), or is answered in the channel. */
   threads?: boolean
-  /** How the agent's words reach Discord: only what it sends with send_message (the default), or its plain text. */
-  replies?: 'tool' | 'text'
 }
 
 /** What the bots need from the service. */
@@ -58,7 +56,6 @@ export interface BotRow {
   routes: number
   listen: boolean
   threads: boolean
-  replies: 'tool' | 'text'
   servers: number
   /** When it last heard from or posted to Discord, since the service started. */
   lastActivityAt?: string
@@ -201,7 +198,6 @@ export class DiscordBots {
           routes: Object.keys(e.routes ?? {}).length,
           listen: !!e.listen,
           threads: e.threads !== false,
-          replies: e.replies ?? 'tool',
           servers: l?.guilds.size ?? 0,
           ...(this.activity.get(e.appId)?.[0] ? { lastActivityAt: this.activity.get(e.appId)![0].at } : {}),
           addedAt: e.addedAt,
@@ -257,7 +253,7 @@ export class DiscordBots {
   }
 
   /** Change how a bot answers: without a mention (`listen`), and whether a mention opens a thread. */
-  setOptions(owner: string, appId: string, o: { listen?: boolean; threads?: boolean; replies?: 'tool' | 'text' }) {
+  setOptions(owner: string, appId: string, o: { listen?: boolean; threads?: boolean }) {
     const e = this.entry(appId)
     if (!e || e.owner !== owner) throw new UserError('There is no such bot.')
     this.host.update((s) => {
@@ -265,7 +261,6 @@ export class DiscordBots {
       if (!b) return
       if (o.listen !== undefined) b.listen = o.listen
       if (o.threads !== undefined) b.threads = o.threads
-      if (o.replies !== undefined) b.replies = o.replies
     })
   }
 
@@ -473,7 +468,7 @@ export class DiscordBots {
     }
     let sent
     try {
-      const prompt = overheard ? `${text}\n\n${(e.replies ?? 'tool') === 'tool' ? OVERHEARD_NOTE_TOOL : OVERHEARD_NOTE}` : text
+      const prompt = overheard ? `${text}\n\n${OVERHEARD_NOTE}` : text
       sent = await this.host.send(e, { thread: route, title, text: prompt, clientMessageId: `discord:${m.id}`, ...(images.length ? { images } : {}) })
     } catch (err: any) {
       this.note(appId, `couldn't send a message from ${where} to the agent: ${err?.message ?? err}`, true)
@@ -487,7 +482,7 @@ export class DiscordBots {
         if (b) b.routes = { ...(b.routes ?? {}), [channel]: sent.thread }
       })
     }
-    if (sent.run && sent.accepted !== 'duplicate' && !this.following.has(sent.run)) void this.follow(appId, sent.run, channel, sent.since, replyTo, parent, overheard)
+    if (sent.run && sent.accepted !== 'duplicate' && !this.following.has(sent.run)) void this.follow(appId, sent.run, channel, sent.since, { replyTo, parent, quiet: overheard, thread: sent.thread, title, about: text })
   }
 
   private async post(e: DiscordBotEntry, channel: string, text: string, replyTo?: string, components?: unknown[]) {
@@ -503,54 +498,74 @@ export class DiscordBots {
   }
 
   /** Post a run's text and approval questions in the channel as they come, with typing while it works. */
-  private async follow(appId: string, runId: string, channel: string, since: number, replyTo?: string, parent?: { channel: string; thread: string; name: string }, quiet = false) {
+  private async follow(
+    appId: string,
+    runId: string,
+    channel: string,
+    since: number,
+    o: {
+      replyTo?: string
+      parent?: { channel: string; thread: string; name: string }
+      /** Overheard, not addressed: it may end in silence, and shows no typing meanwhile. */
+      quiet?: boolean
+      thread: string
+      title: string
+      /** The message being answered, for the reminder. */
+      about: string
+      /** This run is the reminder. */
+      reminded?: boolean
+    },
+  ) {
+    const { parent } = o
+    let quiet = !!o.quiet
     this.following.add(runId)
     let seen = since
     let lastTyping = 0
     let replied = false
     let lastText = ''
-    /** Plain text the agent wrote in tool mode, kept in case it never calls send_message. */
-    const unsent: string[] = []
     const addressed = !quiet
-    const send = async (e: DiscordBotEntry, text: string) => {
-      quiet = false
-      await this.post(e, channel, text, replied ? undefined : replyTo)
-      replied = true
-      lastText = text
-    }
     try {
       for (;;) {
         const e = this.entry(appId)
         const r = this.host.run(runId)
         if (!e || !r) return
-        const viaTool = (e.replies ?? 'tool') === 'tool'
+        // The agent's plain text is private notes: only send_message reaches Discord, and it posts
+        // as it's called (see deliver). Here a send or a dismiss only counts as an answer.
         for (const ev of r.events.slice(seen)) {
           seen++
-          if (ev.type === 'text') {
-            if (isNoReply(ev.text)) {
-              this.note(appId, 'stayed quiet')
-              continue
-            }
-            if (viaTool) unsent.push(ev.text)
-            else await send(e, ev.text)
-          } else if (ev.type === 'tool_call' && ev.tool === 'send_message') {
-            // The tool posts it (see deliver); here it only counts as an answer.
-            if (parseText(ev.arguments)) {
+          if (ev.type === 'tool_call' && ev.tool === 'send_message') {
+            const text = parseText(ev.arguments)
+            if (text) {
               replied = true
               quiet = false
-              lastText = parseText(ev.arguments)!
+              lastText = text
             }
+          } else if (ev.type === 'tool_call' && ev.tool === 'dismiss') {
+            replied = true
+            let reason = ''
+            try {
+              reason = String(JSON.parse(ev.arguments)?.reason ?? '')
+            } catch {}
+            this.note(appId, `chose not to answer${reason ? `: ${reason}` : ''}`)
           } else if (ev.type === 'approval') await this.ask(e, runId, channel, ev)
           else if (ev.type === 'decision') await this.decided(e, runId, ev.id, ev.approved, ev.reason)
         }
         if (r.status !== 'running') {
-          // Spoken to directly, the agent wrote an answer but never sent it: weaker models forget the
-          // tool. Post the text rather than leave the person with silence, and note it. Overheard
-          // messages may end in silence; that's how the agent passes.
-          if (viaTool && !replied && addressed && unsent.length && r.status === 'done' && !r.stopped) {
-            this.note(appId, "the agent wrote a reply but didn't call send_message; posted its text instead", true)
-            for (const t of unsent) await send(e, t)
-          } else if (viaTool && !replied && !addressed) this.note(appId, 'stayed quiet')
+          // Spoken to, the agent must answer (send_message) or say it won't (dismiss). A turn that
+          // does neither gets one reminder turn, as the unanswered-messages mod does; after that,
+          // silence, noted on the bot's page. Overheard messages may end in silence: that's passing.
+          if (!replied && addressed && r.status === 'done' && !r.stopped) {
+            if (!o.reminded) {
+              const reminder = await this.host
+                .send(e, { thread: o.thread, title: o.title, text: reminderText(o.about), clientMessageId: `discord:remind:${runId}` })
+                .catch((err) => (this.note(appId, `couldn't remind the agent: ${err?.message ?? err}`, true), undefined))
+              if (reminder?.run && !this.following.has(reminder.run)) {
+                this.note(appId, 'the agent ended its turn without answering or dismissing; reminded it once')
+                this.following.delete(runId)
+                return void this.follow(appId, reminder.run, channel, reminder.since, { ...o, reminded: true })
+              }
+            } else this.note(appId, 'the agent neither answered nor dismissed, even after a reminder', true)
+          } else if (!replied && !addressed) this.note(appId, 'stayed quiet')
           if (r.status === 'error' && !r.stopped) await this.post(e, channel, `⚠️ The run failed: ${r.error ?? 'unknown error'}`)
           // The thread's first answer, in a line in the channel it came from.
           if (parent) {
@@ -631,11 +646,13 @@ export class DiscordBots {
 
 /** Added to a message the agent overheard, so it knows it may stay silent. */
 export const OVERHEARD_NOTE =
-  '[Discord: this message was not addressed to you. Answer only if you have something useful to add; otherwise reply with exactly NO_REPLY and nothing else.]'
+  "[Discord: this message was not addressed to you. Call send_message only if you have something useful to add; otherwise don't, and nothing is posted.]"
 
-/** The same, for an agent that speaks with send_message: passing is not calling it. */
-export const OVERHEARD_NOTE_TOOL =
-  '[Discord: this message was not addressed to you. Call send_message only if you have something useful to add; otherwise don\'t, and nothing is posted.]'
+/** The one reminder an agent gets when it ends a turn without answering a message addressed to it. */
+export function reminderText(about: string): string {
+  const first = about.replace(/\s+/g, ' ').trim()
+  return `[Discord: you ended your turn without answering this message: "${first.length > 120 ? `${first.slice(0, 119)}…` : first}". Your plain text isn't shown on Discord. Answer with send_message, or call dismiss if no answer is needed.]`
+}
 
 const parseText = (args: string): string | undefined => {
   try {
@@ -646,7 +663,6 @@ const parseText = (args: string): string | undefined => {
   }
 }
 
-export const isNoReply = (text: string) => /^\W*no_reply\W*$/i.test(text.trim())
 
 /** A Discord thread's name from the message that starts it: its first line, cut to fit. */
 export function threadName(text: string): string {

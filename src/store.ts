@@ -522,6 +522,7 @@ export class AgentStore {
       return { text: r.text, isError: r.isError }
     }
     if (name === 'job_stop') return this.stopJob(String(params?.job ?? ''))
+    if (name === 'dismiss') return { text: 'dismissed: no answer will be sent', isError: false }
     if (name === 'send_message' || name === 'discord_channels') {
       if (name === 'discord_channels') return { text: this.messenger ? await this.messenger.destinations(this.entry.name) : 'You have no Discord bot.', isError: false }
       const text = typeof params?.text === 'string' ? params.text : ''

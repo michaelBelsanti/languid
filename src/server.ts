@@ -1799,7 +1799,7 @@ export function createService(opts: ServeOptions) {
           return back({ text: now.length ? `Saved: @${handleOf(current.agent)} may use ${now.join(', ')}.` : `Saved: @${handleOf(current.agent)} may use no computers.` })
         }
         if (action === 'options') {
-          discord.setOptions(who.did, app, { listen: form.get('listen') === 'on', threads: form.get('threads') !== 'off', replies: form.get('replies') === 'text' ? 'text' : 'tool' })
+          discord.setOptions(who.did, app, { listen: form.get('listen') === 'on', threads: form.get('threads') !== 'off' })
           return back({ text: 'Saved.' })
         }
         if (action === 'token') {

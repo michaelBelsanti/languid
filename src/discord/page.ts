@@ -162,9 +162,6 @@ export function discordBotPage(v: BotView): Page {
     `<h2 style="margin-top:1rem">Where it answers a mention</h2>` +
     choice('threads', 'on', b.threads, 'In a new thread', 'Each request gets its own Discord thread and Languid thread, with a one-line result back in the channel, like a project.') +
     choice('threads', 'off', !b.threads, 'In the channel', 'It replies to your message, and the channel is one long thread.') +
-    `<h2 style="margin-top:1rem">How it replies</h2>` +
-    choice('replies', 'tool', b.replies === 'tool', 'With send_message', "Only what the agent sends with its send_message tool is posted, so it can send several messages or none. If it's spoken to and writes a reply without sending it, the reply is posted anyway and noted below.") +
-    choice('replies', 'text', b.replies === 'text', 'Its plain text', 'Whatever the agent writes is posted. For models that handle the tool badly.') +
     `<p><button class="small">Save</button></p></form></section>`
 
   const check = (state: 'ok' | 'no' | 'maybe', text: string) => `<li><span class="${state}">${state === 'ok' ? '✓' : state === 'no' ? '✗' : '?'}</span> ${text}</li>`
