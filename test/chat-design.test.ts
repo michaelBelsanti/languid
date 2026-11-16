@@ -13,8 +13,9 @@ test('a new thread opens on one greeting that says who the agent is and what it 
   }).body)
   assert.match(html, /<section class="empty" aria-label="New thread"><h2>@scout\.test<\/h2>/)
   assert.match(html, /Its memory carries over from the others/)
-  assert.match(html, /<li class="on"><span class="dot" aria-hidden="true"><\/span>clipper<\/li>/)
-  assert.match(html, /<li><span class="dot" aria-hidden="true"><\/span>attic \(offline\)<\/li>/)
+  // Its computers in one line, not one each: an agent can have many.
+  assert.match(html, /<li class="on"><a class="summary on" href="\/agents\/scout\/settings#computers" title="clipper, attic \(offline\)"><span class="dot" aria-hidden="true"><\/span>1 of 2 computers online<\/a><\/li>/)
+  assert.doesNotMatch(html, /class="m on"/)
   assert.match(html, /Asks before <code>bash<\/code>, <code>edit<\/code> or <code>write<\/code>/)
   assert.match(html, /\$1\.50 of \$5\.00 spent/)
   // The greeting takes the heading's place, so the name and memory line aren't said twice.

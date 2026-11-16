@@ -203,9 +203,9 @@ const STYLE = [
     '.thread-panel .agent-card b{font-size:.95rem;font-weight:550;color:var(--fg);letter-spacing:-.01em}' +
     '.thread-panel .agent-card .handle{font-size:.76rem;color:var(--faint)}' +
     '.thread-panel .agent-card a.settings{font-size:.76rem;color:var(--muted);text-decoration:none;margin-top:.15rem}.thread-panel .agent-card a.settings:hover{color:var(--fg)}' +
-    '.thread-panel .agent-card .computers{display:flex;flex-wrap:wrap;gap:.2rem .9rem;margin-top:.5rem;font-size:.76rem;color:var(--muted)}' +
+    '.thread-panel .agent-card .computers{margin-top:.5rem;font-size:.76rem;color:var(--muted);text-decoration:none;width:fit-content}.thread-panel .agent-card .computers:hover{color:var(--fg)}' +
     '.thread-panel .agent-card .dot{display:inline-block;width:6px;height:6px;margin-right:.4rem;border-radius:50%;vertical-align:.1em;background:var(--faint)}' +
-    '.thread-panel .agent-card .on .dot{background:var(--green)}' +
+    '.thread-panel .agent-card .on .dot{background:var(--green)}.thread-panel .agent-card .on.dot{background:var(--green)}' +
     '.thread-panel .threads li.group{padding:1rem .65rem .3rem;font-size:.72rem;font-weight:500;color:var(--faint)}' +
     '.thread-panel .threads li.group:first-child{padding-top:.2rem}' +
     '.thread-panel .panel-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:0 .4rem 0 .65rem;min-height:1.85rem}' +
@@ -1169,11 +1169,17 @@ export function chatPage(v: ChatView): Page {
     lastGroup = g
     return `<li class="group" data-group="${g}" aria-hidden="true">${GROUP_LABEL[g]}</li>`
   }
+  // How many of its computers are up, in one line: an agent can have many, and they're listed in its settings.
+  const up = v.computers.filter((m) => m.online).length
+  const computerSummary = v.computers.length === 1
+    ? `${esc(v.computers[0].name)} ${up ? 'online' : 'offline'}`
+    : `${up} of ${v.computers.length} computers online`
+  const computerLine = (cls: string) => v.computers.length
+    ? `<a class="${cls}${up ? ' on' : ''}" href="${base}/settings#computers" title="${esc(v.computers.map((m) => `${m.name}${m.online ? '' : ' (offline)'}`).join(', '))}"><span class="dot" aria-hidden="true"></span>${computerSummary}</a>`
+    : ''
   const agentCard =
     `<div class="agent-card"><b>@${esc(v.handle)}</b><a class="settings" href="${base}/settings">Settings</a>` +
-    (v.computers.length
-      ? `<span class="computers">${v.computers.map((m) => `<span class="m${m.online ? ' on' : ''}" title="${esc(m.name)}${m.online ? ' is online' : ' is offline'}"><span class="dot" aria-hidden="true"></span>${esc(m.name)}</span>`).join('')}</span>`
-      : '') +
+    computerLine('computers') +
     `</div>`
   const panel =
     `<aside class="thread-panel" aria-label="Threads"><a class="mark" href="/">${LOGO}<b>languid.ai</b></a><hr>` +
@@ -1199,7 +1205,7 @@ export function chatPage(v: ChatView): Page {
   // in place of the agent heading, so the name and the memory line aren't said twice.
   const fresh = !v.items.length && !v.hidden && !v.run
   const facts = [
-    ...v.computers.map((m) => `<li${m.online ? ' class="on"' : ''}><span class="dot" aria-hidden="true"></span>${esc(m.name)}${m.online ? '' : ' (offline)'}</li>`),
+    v.computers.length ? `<li${up ? ' class="on"' : ''}>${computerLine('summary')}</li>` : '',
     v.computers.length ? '' : `<li><a href="/docs#computers">languid computer setup</a> gives it a computer</li>`,
     `<li>Asks before <code>bash</code>, <code>edit</code> or <code>write</code>${v.computers.length ? ', unless set to <b>Allow all</b>' : ''}</li>`,
     v.budget ? `<li>$${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent</li>` : '',
