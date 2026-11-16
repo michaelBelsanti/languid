@@ -9,6 +9,7 @@ import type { State } from '../state.ts'
 import { callDetail, callIntention } from '../web.ts'
 import { DiscordError, Gateway, INTENTS, rest, splitMessage } from './gateway.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from '../images.ts'
+import { isTransientModelError } from '../harness.ts'
 
 export interface DiscordBotEntry {
   /** The Discord application's id; its key in state.discordBots. */
@@ -566,7 +567,11 @@ export class DiscordBots {
               }
             } else this.note(appId, 'the agent neither answered nor dismissed, even after a reminder', true)
           } else if (!replied && !addressed) this.note(appId, 'stayed quiet')
-          if (r.status === 'error' && !r.stopped) await this.post(e, channel, `⚠️ The run failed: ${r.error ?? 'unknown error'}`)
+          // The full error goes on the bot's page; the channel gets a short line without it.
+          if (r.status === 'error' && !r.stopped) {
+            this.note(appId, `the run failed: ${r.error ?? 'unknown error'}`, true)
+            await this.post(e, channel, isTransientModelError(r.error) ? "⚠️ The model provider is busy right now, even after a few tries. Try again in a few minutes." : '⚠️ Something went wrong answering that. Try again, or see the bot\'s page on Languid.')
+          }
           // The thread's first answer, in a line in the channel it came from.
           if (parent) {
             const line = r.status === 'done' && !r.stopped ? `✅ <#${parent.thread}>: ${summaryLine(lastText) || 'done'}` : `⚠️ <#${parent.thread}> stopped`

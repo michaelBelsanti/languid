@@ -526,6 +526,7 @@ export function createService(opts: ServeOptions) {
       },
       onToolCall: (call: any) => push({ type: 'tool_call', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer }),
       onToolResult: (r: any) => push({ type: 'tool_result', id: r.callId, tool: r.tool, output: r.output, isError: r.isError }),
+      onRetry: (attempt: number, error: string, waitMs: number) => log(`run ${run.id}: model call failed (${error}); try ${attempt + 1} in ${Math.round(waitMs / 1000)}s`),
       // Calls the owner always allowed (from the chat) run without asking, as pi's saved rules do,
       // even in a run with no one to ask; the rest are asked about or denied.
       approve:

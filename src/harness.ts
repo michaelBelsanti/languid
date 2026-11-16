@@ -36,9 +36,19 @@ import { takesLock, TOOL_SPECS } from './tools.ts'
 export type HarnessHooks = StoreHooks & {
   onTextDelta?: (delta: string) => void
   onThinkingDelta?: (delta: string) => void
+  /** A model call failed in a way that usually passes (overloaded, rate limited, 5xx, network); it's tried again after `waitMs`. */
+  onRetry?: (attempt: number, error: string, waitMs: number) => void
 }
 
 const MAX_TURNS_PER_RUN = 40
+
+/** Waits before each retry of a model call that failed in passing: about a minute and a half in all. */
+export const RETRY_WAITS_MS = [2_000, 8_000, 20_000, 60_000]
+
+/** Whether a model error is one that usually passes on its own, so the call is worth trying again. */
+export function isTransientModelError(message: string | undefined): boolean {
+  return /overload|rate.?limit|too many requests|\b429\b|\b5\d\d\b|server error|internal error|bad gateway|service unavailable|temporarily|try again|timed? ?out|ECONNRESET|ETIMEDOUT|ECONNREFUSED|EAI_AGAIN|socket hang up|network|fetch failed/i.test(message ?? '')
+}
 
 export interface CompactOptions {
   /** Compact even below the threshold (manual), keeping only the latest turn. */
@@ -289,8 +299,13 @@ export class ThreadTurn {
   }
 
   abort() {
+    this.aborted = true
     this._agent?.abort()
   }
+
+  private aborted = false
+  /** Test hook: how long to wait before each retry. */
+  retryWaits = RETRY_WAITS_MS
 
   /**
    * Run while the thread is pending: answer its latest user message, and any that arrive meanwhile.
@@ -303,6 +318,8 @@ export class ThreadTurn {
     this.active = true
     this.options = options
     this.steps = 0
+    this.aborted = false
+    let failures = 0
     this.h.threadHooks.set(this.thread, this.hooks)
     try {
       await this.settle()
@@ -313,6 +330,16 @@ export class ThreadTurn {
         this.agent.state.messages = this.h.compileMessages(this.thread)
         await this.agent.continue()
         const last = this.lastAssistant as AssistantMessage | undefined
+        // A failure that usually passes (the provider overloaded, a rate limit, a dropped connection):
+        // wait and ask again. The failed message isn't part of the thread, so it's still pending.
+        if (last?.stopReason === 'error' && !this.aborted && isTransientModelError(last.errorMessage) && failures < this.retryWaits.length) {
+          const wait = this.retryWaits[failures++]
+          ;(this.h.hooksFor(this.thread) as HarnessHooks).onRetry?.(failures, last.errorMessage ?? 'unknown error', wait)
+          for (const until = Date.now() + wait; Date.now() < until && !this.aborted; ) await new Promise((r) => setTimeout(r, Math.min(250, until - Date.now())))
+          if (this.aborted) throw new Error('model aborted: the run was stopped')
+          continue
+        }
+        if (last?.stopReason !== 'error') failures = 0
         if (last && (last.stopReason === 'error' || last.stopReason === 'aborted')) {
           throw new Error(`model ${last.stopReason}: ${last.errorMessage ?? 'unknown error'}`)
         }
