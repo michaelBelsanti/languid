@@ -396,7 +396,7 @@ const STYLE = [
   // Motion is ambient, never needed: with reduced motion the states are the same, just still.
   '@media (prefers-reduced-motion:reduce){#log>*,details[open].tool .io,details[open].calls>.list,form.composer .menu,:is(details.tool,details.calls).live>summary .dot,details.calls>summary .count::after,form.composer.working .pip{animation:none}form.composer *{transition:none}}',
   // The docs: the chat's palette and panel. A fixed panel down the left on a wide window, with the
-  // sections in it; the page itself is a wide column of step cards and commands with copy buttons.
+  // sections in it; the page itself is a wide column of commands with copy buttons.
   'body.docs{max-width:none;padding:0;background:var(--bg)}',
   'body.docs>header{height:var(--bar-h,3.5rem);padding:0 1.5rem;font-size:.82rem}body.docs>header nav a{text-decoration:none;color:var(--muted)}body.docs>header nav a:hover{color:var(--fg)}',
   'body.docs>hr{border:0;border-top:1px solid var(--hair);margin:0}',
@@ -405,13 +405,9 @@ const STYLE = [
   '.docs-panel{display:none}',
   'article.docs{max-width:60rem;margin:0 auto;padding:3rem 1.5rem 1rem}',
   'article.docs a{text-decoration-color:color-mix(in srgb,currentColor 40%,transparent);text-underline-offset:.15em}',
-  'article.docs .eyebrow{margin:0 0 .6rem;font-size:.8rem;font-weight:500;color:var(--green)}',
   'article.docs h1{margin:0;max-width:44rem;font-size:clamp(1.8rem,3.4vw,2.6rem);font-weight:600;line-height:1.15;letter-spacing:-.03em}',
-  'article.docs h1 code{font-size:.85em;letter-spacing:-.02em}',
-  'article.docs .lede{max-width:44rem;margin:1rem 0 0;font-size:1.1rem;line-height:1.6;color:var(--muted)}',
   'article.docs section{padding-top:2.75rem;margin-top:2.75rem;border-top:1px solid var(--hair);scroll-margin-top:1rem}',
   'article.docs h2{margin:0 0 .75rem;font-size:1.3rem;font-weight:600;letter-spacing:-.015em}',
-  'article.docs h3{margin:0;font-size:1rem;font-weight:600}',
   'article.docs p{max-width:44rem}',
   'article.docs :not(pre)>code{padding:.08em .35em;border-radius:5px;background:var(--code);font-size:.88em}',
   '.needs{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:.75rem;margin:2rem 0 0}',
@@ -425,14 +421,6 @@ const STYLE = [
   '.cmd .copy{all:unset;flex:none;margin-right:.45rem;padding:.3rem .6rem;border-radius:7px;font-size:.76rem;color:var(--muted);cursor:pointer}',
   '.cmd .copy:hover{background:var(--hair);color:var(--fg)}.cmd .copy:focus-visible{outline:2px solid var(--green);outline-offset:1px}',
   '.cmd .copy.done{color:var(--green)}',
-  '#start .cmd{max-width:44rem}',
-  // Step cards: two across when there is room, each a number, a title, its command and what it does.
-  'ol.steps{list-style:none;margin:1.25rem 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:.9rem}',
-  'ol.steps>li.step{padding:1.1rem 1.2rem 1rem;text-indent:0;border:1px solid var(--hair);border-radius:16px;background:var(--glass);box-shadow:var(--shadow)}',
-  'ol.steps>li.step::before{content:none}',
-  '.step-head{display:flex;align-items:center;gap:.7rem}',
-  '.step .n{display:grid;place-items:center;flex:none;width:1.65rem;height:1.65rem;border-radius:50%;background:var(--fg);color:var(--bg);font-size:.8rem;font-weight:600;font-variant-numeric:tabular-nums}',
-  '.step p{margin:.6rem 0 0;font-size:.92rem;color:var(--muted)}',
   // The command reference: commands down the left, what they do beside them.
   '.ref{overflow-x:auto;margin:.75rem 0 0;border:1px solid var(--hair);border-radius:14px}',
   '.ref table{width:100%;border-collapse:collapse;font-size:.92rem}',
@@ -771,19 +759,19 @@ let installTemplate: string | undefined
 const command = (s: string) =>
   `<div class="cmd"><pre><code>${esc(s)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>Copy</button></div>`
 
-/** Getting started: what Languid is, the two commands most people need, then each step and the rest. */
+/**
+ * Getting started, for someone with an invite who wants Languid running: what they need, the two
+ * commands, then the rest of setup (computers, models) and the commands they'll use after. Nothing else.
+ */
 export function docsPage(origin: string): Page {
   const install = installCommand(origin)
   const login = loginCommand(origin)
   const sections: [string, string][] = [
     ['start', 'Quick start'],
-    ['steps', 'Step by step'],
     ['computers', 'Computers'],
     ['models', 'Models'],
     ['commands', 'Commands'],
   ]
-  const step = (n: number, title: string, cmd: string | undefined, body: string) =>
-    `<li class="step"><div class="step-head"><span class="n">${n}</span><h3>${title}</h3></div>${cmd ? command(cmd) : ''}<p>${body}</p></li>`
   const row = (cmd: string, what: string) => `<tr><td><code>${esc(cmd)}</code></td><td>${what}</td></tr>`
   return page(
     200,
@@ -792,59 +780,36 @@ export function docsPage(origin: string): Page {
       `<nav class="docs-toc" aria-label="On this page"><p class="toc-head">Getting started</p>` +
       `<ul>${sections.map(([id, t]) => `<li><a href="#${id}">${t}</a></li>`).join('')}</ul></nav></aside>` +
       `<article class="docs">` +
-      `<p class="eyebrow">Getting started</p>` +
-      `<h1>Install it, run <code>languid</code>, and you're talking to an agent.</h1>` +
-      `<p class="lede">Languid runs agents that remember. Their memory lives in records on your atproto account, they can work on any computer you set up, ` +
-      `and you talk to them in <a href="https://pi.dev">pi</a> from any terminal.</p>` +
+      `<h1>Get started</h1>` +
       `<div class="needs">` +
-      `<div class="need"><b>An account</b><span>An invite link makes one, like <code>you.languid.ai</code>. Save the password: there's no email reset yet.</span></div>` +
-      `<div class="need"><b>Node 22.18 or newer</b><span>Check with <code>node -v</code>, or <a href="https://nodejs.org/en/download">download it</a>.</span></div>` +
+      `<div class="need"><b>An account</b><span>From an invite link.</span></div>` +
+      `<div class="need"><b>Node 22.18 or newer</b><span><a href="https://nodejs.org/en/download">Download</a></span></div>` +
       `</div>` +
       `<p class="note">Languid is a preview. Don't trust it with anything important or sensitive yet.</p>` +
       `<section id="start"><h2>Quick start</h2>` +
       (install
-        ? `<p>Two commands. Most people need nothing else on this page.</p>` +
-          command(install) +
-          `<p class="muted">Installs the CLI, signs you in, and asks whether this computer should run commands for your agents.</p>` +
+        ? command(install) +
+          `<p class="muted">Installs the <code>languid</code> command and signs you in. Approve in the browser only if its code matches your terminal's. Run it again to update.</p>` +
           command('languid') +
-          `<p class="muted">Run it in a new terminal. The first time, it makes your first agent and opens it in pi. After that, it opens the last agent you used.</p>`
-        : `<p>The code is going up shortly; until then, ask whoever invited you for a copy. Then run <code>languid</code>.</p>`) +
+          `<p class="muted">In a new terminal. Makes your first agent and opens it in pi; after that, it opens the last agent you used.</p>`
+        : `<p>Ask whoever invited you for a copy of the code, then run <code>languid</code>.</p>`) +
       `</section>` +
-      `<section id="steps"><h2>Step by step</h2>` +
-      `<p class="muted">What the quick start does, one command at a time. Handy for a second agent, or when you'd rather choose each step.</p><ol class="steps">` +
-      step(
-        1,
-        'Install',
-        install,
-        install
-          ? `Puts the <code>languid</code> command in <code>~/.local/bin</code> and the code in <code>~/.languid/app</code>. Run it again to update.`
-          : `Ask whoever invited you for a copy of the code.`,
-      ) +
-      step(2, 'Sign in', login, `Opens your browser. Approve only if the code there matches the one in your terminal.`) +
-      step(3, 'Make an agent', 'languid agent create scout', `Any name. It gets its own account (<code>scout.languid.ai</code>), and its memory lives in a space on yours.`) +
-      step(4, 'Talk to it', 'languid chat scout', `Opens the agent in pi. It works in the directory you run it from.`) +
-      `</ol></section>` +
       `<section id="computers"><h2>Computers</h2>` +
       command('languid computer setup') +
-      `<p>Lets your agents read files and run commands on this computer. They ask you before every <code>bash</code>, <code>edit</code> and <code>write</code>. ` +
-      `On macOS and Linux it keeps running in the background and starts at login; elsewhere, leave <code>languid computer run</code> going.</p>` +
-      `<p>To add another machine, run the install command there and say yes when it asks about the computer. ` +
-      `Agents pick a computer for each command, so one agent can work across all of yours.</p>` +
+      `<p>Lets your agents read files and run commands on this computer. They ask before every <code>bash</code>, <code>edit</code> and <code>write</code>. ` +
+      `The install offers this too. On another machine, run the install there.</p>` +
+      `<p class="muted">On macOS and Linux it runs in the background and starts at login; elsewhere, leave <code>languid computer run</code> going.</p>` +
       `</section>` +
       `<section id="models"><h2>Models</h2>` +
-      `<p>Model calls go through Languid, so you don't need API keys. An invite can come with a budget, and <a href="/">your page</a> shows what's left. ` +
-      `<code>languid models</code> lists what's available, and <code>/model</code> in a chat switches.</p>` +
+      `<p>No API keys needed. <code>languid models</code> lists the models, <code>/model</code> in a chat switches, and <a href="/">your page</a> shows your budget.</p>` +
       `</section>` +
       `<section id="commands"><h2>Commands</h2><div class="ref"><table>` +
-      row('languid', 'Open the last agent you used, or set everything up the first time') +
-      row(login, 'Sign in this terminal') +
-      row('languid whoami', 'Who this computer is signed in as, and their agents') +
+      row('languid', 'Open the last agent you used') +
+      row('languid chat <name>', 'Open an agent') +
       row('languid agent create <name>', 'Make an agent') +
       row('languid agent list', 'List your agents') +
-      row('languid chat <name>', 'Talk to an agent in pi') +
-      row('languid computer setup', 'Let your agents use this computer') +
+      row(login, 'Sign in this terminal') +
       row('languid computer list', 'Your computers, and which are connected') +
-      row('languid models', 'The models you can use') +
       `</table></div><p class="muted"><code>languid --help</code> lists the rest.</p></section>` +
       `</article><script src="${DOCS_JS_HREF}" defer></script>`,
     { path: '/docs', script: true, bodyClass: 'docs' },

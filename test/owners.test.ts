@@ -163,7 +163,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.ok(script.includes('TARBALL="${LANGUID_TARBALL:-https://tangled.org/cameron.stream/languid/archive/main}"'))
   assert.doesNotMatch(script, /@SERVICE@|@TARBALL@/)
   assert.equal(spawnSync('sh', ['-n'], { input: script }).status, 0)
-  assert.match(docsHtml, /languid agent create scout[\s\S]*languid chat scout[\s\S]*languid computer setup/)
+  assert.match(docsHtml, /languid computer setup[\s\S]*languid agent create &#60;name&#62;/)
   assert.match(formHtml, /<nav><a href="\/docs">Docs<\/a><\/nav>/)
   // One use.
   assert.equal((await signup({ ...good, handle: 'robin2' })).status, 410)
