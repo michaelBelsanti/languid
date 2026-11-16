@@ -112,8 +112,7 @@ export function computersPage(v: ComputersView): Page {
       `<p>Or, for one where you'd rather not sign in, a one-time code:</p>` +
       invite +
       `<h2>Cloud sandbox</h2>` +
-      `<p class="soon">Coming soon: start a computer in the cloud from here, for agents that need somewhere to work when your own computers are off.</p>` +
-      `<p><a href="/">Back to your account</a></p>`,
-    { path: '/computers' },
+      `<p class="soon">Coming soon: start a computer in the cloud from here, for agents that need somewhere to work when your own computers are off.</p>`,
+    { path: '/computers', app: true },
   )
 }

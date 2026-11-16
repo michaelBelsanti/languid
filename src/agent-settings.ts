@@ -251,6 +251,6 @@ export function agentSettingsPage(v: SettingsView): Page {
       policyCard +
       about +
       `<p><a href="${base}">Back to the chat</a></p>`,
-    { path: `/agents/@${v.handle}/settings` },
+    { path: `/agents/@${v.handle}/settings`, app: true },
   )
 }

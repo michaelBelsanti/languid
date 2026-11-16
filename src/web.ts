@@ -59,8 +59,8 @@ const SANS = 'Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif'
 const MONO = 'ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace'
 
 const STYLE = [
-  ':root{color-scheme:light dark;--fg:#111;--muted:#6b6b6b;--bg:#fff;--line:#9ca3af;--green:#16a34a;--box:#f4f4f4}',
-  '@media (prefers-color-scheme:dark){:root{--fg:#f2f2f2;--muted:#a3a3a3;--bg:#242424;--line:#6b7280;--green:#4ade80;--box:#2e2e2e}}',
+  ':root{color-scheme:light dark;--fg:#111;--muted:#6b6b6b;--bg:#fff;--line:#9ca3af;--green:#16a34a;--box:#f4f4f4;--hr:rgb(0 0 0/.1);--tint:rgb(0 0 0/.04);--tint2:rgb(0 0 0/.07)}',
+  '@media (prefers-color-scheme:dark){:root{--fg:#f2f2f2;--muted:#a3a3a3;--bg:#242424;--line:#6b7280;--green:#4ade80;--box:#2e2e2e;--hr:rgb(255 255 255/.1);--tint:rgb(255 255 255/.045);--tint2:rgb(255 255 255/.08)}}',
   `@font-face{font-family:Inter;src:url(${INTER_HREF}) format("woff2");font-weight:100 900;font-display:swap}`,
   '*{box-sizing:border-box}',
   `body{font:16px/1.6 ${SANS};color:var(--fg);background:var(--bg);max-width:36rem;margin:0 auto;padding:1.25rem 1rem 3rem}`,
@@ -71,7 +71,7 @@ const STYLE = [
   // sits a little lower, to leave room for descenders. Measured for Inter at 16px.
   '.logo{width:1.81rem;height:1.2rem;flex:none;position:relative;top:-.05rem}',
   '.path{color:var(--muted)}',
-  'hr{border:0;border-top:2px dashed var(--line);margin:.6rem 0 1.5rem}',
+  'hr{border:0;border-top:1px solid var(--hr);margin:.6rem 0 1.5rem}',
   'h1{font-size:1.5rem;line-height:1.3;margin:1.75rem 0 .75rem}',
   'h2{font-size:1.05rem;margin:2.25rem 0 .5rem}',
   'p{margin:.6rem 0}',
@@ -105,6 +105,43 @@ const STYLE = [
   'p code.big{font-size:1.5rem;letter-spacing:.1em}',
   '.center{text-align:center}',
   'footer{margin-top:3rem;font-size:.85rem;color:var(--muted);text-align:center}',
+  // The signed-in pages are an application: a sidebar of the owner's agents and the places to manage
+  // them, fixed down the left, and the page itself in the wide space beside it.
+  'body.app{max-width:none;margin:0;padding:0;display:grid;grid-template-columns:15rem minmax(0,1fr);min-height:100vh;min-height:100dvh}',
+  '.app-nav{position:sticky;top:0;height:100vh;height:100dvh;overflow-y:auto;display:flex;flex-direction:column;padding:0 .75rem 1rem;border-right:1px solid var(--hr);font-size:.88rem}',
+  '.app-nav>.mark{height:3.5rem;flex:none;margin:0 -.75rem .75rem;padding:0 1.35rem;border-bottom:1px solid var(--hr);font-size:.85rem}',
+  '.app-nav h2{margin:1.1rem .6rem .3rem;font-size:.72rem;font-weight:500;color:var(--muted)}',
+  '.app-nav .row{position:relative}',
+  '.app-nav a.item{display:flex;align-items:center;gap:.55rem;padding:.42rem .6rem;border-radius:6px;color:var(--fg);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.app-nav a.item:hover{background:var(--tint);color:var(--fg)}.app-nav a.item[aria-current]{background:var(--tint2);font-weight:500}',
+  '.app-nav a.item svg{width:15px;height:15px;flex:none;color:var(--muted)}',
+  '.app-nav .row a.item{padding-right:2.2rem}',
+  '.app-nav .gear{position:absolute;right:.25rem;top:50%;transform:translateY(-50%);width:1.75rem;height:1.75rem;display:grid;place-items:center;border-radius:6px;color:var(--muted);opacity:0;transition:opacity .12s}',
+  '.app-nav .row:hover .gear,.app-nav .gear:focus-visible,.app-nav .gear[aria-current]{opacity:1}.app-nav .gear:hover{background:var(--tint2);color:var(--fg)}.app-nav .gear svg{width:15px;height:15px}',
+  '@media(hover:none){.app-nav .gear{opacity:.7}}',
+  '.app-nav .empty-note{margin:.2rem .6rem;color:var(--muted);font-size:.82rem}',
+  '.app-nav .who{margin-top:auto;padding:.9rem .6rem 0;border-top:1px solid var(--hr);display:flex;align-items:center;justify-content:space-between;gap:.5rem;font-size:.8rem;color:var(--muted)}',
+  '.app-nav .who span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.app-nav .who form{margin:0}.app-nav .who button{padding:.2rem .6rem;border:1px solid var(--hr);border-radius:6px;font-size:.78rem;color:var(--muted)}',
+  '.app-nav .who button:hover{background:var(--tint2);color:var(--fg);border-color:var(--hr)}',
+  '.app-top{position:sticky;top:0;z-index:2;height:3.5rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:0 2.5rem;border-bottom:1px solid var(--hr);background:var(--bg);font-size:.85rem;color:var(--muted)}',
+  '.app-top b{color:var(--fg);font-weight:550}.app-top nav a{color:var(--muted);text-decoration:none}.app-top nav a:hover{color:var(--fg)}',
+  '.app-body>main{padding:2rem 2.5rem 4rem;max-width:72rem}',
+  '.app-body>main h1{margin-top:.25rem}',
+  // The home page: the agents as tiles, then the rest as cards.
+  '.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:1rem;margin:1rem 0 2rem}',
+  '.tile{display:flex;flex-direction:column;gap:.15rem;padding:1rem 1.1rem;border:1px solid var(--hr);border-radius:12px;text-decoration:none;color:var(--fg);transition:background .15s}',
+  '.tile:hover{background:var(--tint);color:var(--fg)}.tile b{font-weight:550}.tile span{font-size:.85rem;color:var(--muted)}',
+  '.tile .links{margin-top:.6rem;font-size:.85rem}.tile .links a{color:var(--muted)}',
+  '.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(18rem,1fr));gap:1rem;margin:1rem 0 2rem}',
+  '.cards section{padding:1rem 1.1rem;border:1px solid var(--hr);border-radius:12px}.cards h2{margin:0 0 .35rem;font-size:.95rem}.cards p{margin:.3rem 0;font-size:.92rem}',
+  // Narrow, the sidebar folds into a row of links over the page.
+  '@media(max-width:48rem){body.app{display:block}' +
+    '.app-nav{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:.1rem .25rem;padding:.5rem .75rem;border-right:0;border-bottom:1px solid var(--hr)}' +
+    '.app-nav>.mark{height:auto;margin:0 .75rem 0 0;padding:.35rem .25rem;border:0}.app-nav h2,.app-nav .empty-note,.app-nav .gear{display:none}' +
+    '.app-nav a.item{padding:.35rem .55rem}.app-nav .row a.item{padding-right:.55rem}.app-nav a.item svg{display:none}' +
+    '.app-nav .who{margin:0 0 0 auto;padding:0;border:0}.app-nav .who span{display:none}' +
+    '.app-top{display:none}.app-body>main{padding:1.25rem 1rem 3rem}}',
   // Chat is correspondence, not a dashboard: quiet surfaces, generous rhythm, and green
   // reserved for actions and actual activity. Computer and model details stay close to the composer.
   // The chat fills the window and ends at the composer: the log takes the spare height, so the composer
@@ -385,12 +422,71 @@ const NAV = `<a href="/docs">Docs</a>`
 /** The snail as the header draws it, beside "languid.ai"; the chat's thread panel uses it too. */
 const LOGO = `<svg class="logo" ${SNAIL_ATTRS.replace('0 0 64 64', SNAIL_INK_VIEWBOX)} aria-hidden="true">${SNAIL}</svg>`
 
+/** Where the server puts the signed-in owner's sidebar (see appNav) as it sends an app page. */
+export const APP_NAV = '<!--languid:app-nav-->'
+
+const ICON_NAV = (body: string) =>
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
+const NAV_HOME = ICON_NAV('<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>')
+const NAV_CHAT = ICON_NAV('<path d="M5 5h14v10H9l-4 4z"/>')
+const NAV_COMPUTER = ICON_NAV('<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>')
+const NAV_DISCORD = ICON_NAV('<path d="M7 7c3-1.3 7-1.3 10 0l1.5 9c-1.5 1.2-3.2 2-5 2.3l-.8-1.6h-1.4l-.8 1.6c-1.8-.3-3.5-1.1-5-2.3z"/><circle cx="9.5" cy="12.5" r=".6" fill="currentColor"/><circle cx="14.5" cy="12.5" r=".6" fill="currentColor"/>')
+const NAV_KEY = ICON_NAV('<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2"/>')
+const NAV_DOCS = ICON_NAV('<path d="M6 3h9l3 3v15H6z"/><path d="M9 10h6M9 14h6"/>')
+const NAV_GEAR = ICON_NAV('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>')
+
+/** The sidebar of an app page: home, the owner's agents (chat, and settings beside each), the places to manage them, and who's signed in. */
+export function appNav(v: { handle: string; agents: { name: string; handle: string }[]; path: string }): string {
+  const current = (href: string, exact = false) => (exact ? v.path === href : v.path === href || v.path.startsWith(href + '/')) ? ' aria-current="page"' : ''
+  const item = (href: string, icon: string, label: string, exact = false) => `<a class="item" href="${esc(href)}"${current(href, exact)}>${icon}${esc(label)}</a>`
+  const agents = v.agents.length
+    ? v.agents
+        .map((a) => {
+          const base = `/agents/${encodeURIComponent(a.name)}`
+          return (
+            `<div class="row"><a class="item" href="${base}"${v.path === base ? ' aria-current="page"' : ''}>${NAV_CHAT}@${esc(a.handle)}</a>` +
+            `<a class="gear" href="${base}/settings" aria-label="Settings for @${esc(a.handle)}" title="Settings"${current(base + '/settings')}>${NAV_GEAR}</a></div>`
+          )
+        })
+        .join('')
+    : `<p class="empty-note">No agents yet.</p>`
+  return (
+    item('/', NAV_HOME, 'Home', true) +
+    `<h2>Agents</h2>${agents}` +
+    `<h2>Manage</h2>` +
+    item('/computers', NAV_COMPUTER, 'Computers') +
+    item('/discord', NAV_DISCORD, 'Discord') +
+    item('/settings/chatgpt', NAV_KEY, 'Model connections') +
+    item('/docs', NAV_DOCS, 'Docs') +
+    `<div class="who"><span title="${esc(v.handle)}">${esc(v.handle)}</span><form method="post" action="/oauth/web/logout"><button>Sign out</button></form></div>`
+  )
+}
+
 export function page(
   status: number,
   title: string,
   main: string,
-  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean; wide?: boolean; footer?: boolean } = {},
+  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean; wide?: boolean; footer?: boolean; app?: boolean } = {},
 ): Page {
+  const head =
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<title>${esc(title)}</title><meta name="description" content="${esc(DESCRIPTION)}">` +
+    `<meta property="og:title" content="Languid"><meta property="og:description" content="${esc(DESCRIPTION)}">` +
+    `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml">` +
+    `<link rel="preload" href="${INTER_HREF}" as="font" type="font/woff2" crossorigin><style>${STYLE}</style>`
+  if (opts.app) {
+    // The sidebar's agents and account are the signed-in owner's: the server fills APP_NAV in as it sends the page.
+    const crumb = title.replace(/ · Languid$/, '') || 'Home'
+    return {
+      status,
+      headers: { ...headers(opts.formAction, opts.script), ...opts.headers },
+      body:
+        head +
+        `<body class="app"><aside class="app-nav" aria-label="Languid"><a class="mark" href="/">${LOGO}<b>languid.ai</b></a>${APP_NAV}</aside>` +
+        `<div class="app-body"><header class="app-top"><b>${esc(crumb === 'Languid' ? 'Home' : crumb)}</b><nav>${opts.nav ?? NAV}</nav></header>` +
+        `<main>${main}</main></div></html>`,
+    }
+  }
   return {
     status,
     headers: { ...headers(opts.formAction, opts.script), ...opts.headers },
@@ -454,25 +550,33 @@ const loginCommand = (origin: string) => (origin === DEFAULT_SERVICE ? 'languid 
 /** The page a signed-in owner sees at `/`. */
 export function accountPage(who: { handle: string; did: string; agents: string[]; origin: string; budget?: { budgetUsd: number; spentUsd: number }; handles?: Record<string, string> }): Page {
   const agents = who.agents.length
-    ? `<ul>${who.agents.map((a) => `<li><a href="/agents/${encodeURIComponent(a)}">@${esc(who.handles?.[a] ?? a)}</a> · <a class="muted" href="/agents/${encodeURIComponent(a)}/settings">settings</a></li>`).join('')}</ul>`
+    ? `<div class="tiles">${who.agents
+        .map((a) => {
+          const href = `/agents/${encodeURIComponent(a)}`
+          return `<div class="tile"><b><a href="${href}">@${esc(who.handles?.[a] ?? a)}</a></b><span>${esc(a)}</span>` +
+            `<span class="links"><a href="${href}">Chat</a> · <a href="${href}/settings">Settings</a></span></div>`
+        })
+        .join('')}</div>`
     : `<p class="muted">No agents yet.</p>`
   return page(
     200,
-    'Languid',
-    `<h2>Signed in</h2>` +
-      `<p>You're signed in as <b>${esc(who.handle)}</b>.<br><span class="did">${esc(who.did)}</span></p>` +
+    'Home · Languid',
+    `<h1>Home</h1>` +
+      `<p class="muted">You're signed in as <b>${esc(who.handle)}</b> · <span class="did">${esc(who.did)}</span></p>` +
       `<h2>Your agents</h2>${agents}` +
-      `<h2>Computers</h2><p><a href="/computers">See and assign your computers</a>: where your agents read files and run commands.</p>` +
-      `<h2>Discord</h2><p><a href="/discord">Add a Discord bot</a> to talk to an agent from Discord.</p>` +
-      `<h2>Model connections</h2><p><a href="/settings/chatgpt">Connect or manage ChatGPT</a> to use your own ChatGPT/Codex plan.</p>` +
+      `<div class="cards">` +
+      `<section><h2>Computers</h2><p><a href="/computers">See and assign your computers</a>: where your agents read files and run commands.</p></section>` +
+      `<section><h2>Discord</h2><p><a href="/discord">Add a Discord bot</a> to talk to an agent from Discord.</p></section>` +
+      `<section><h2>Model connections</h2><p><a href="/settings/chatgpt">Connect or manage ChatGPT</a> to use your own ChatGPT/Codex plan.</p></section>` +
       (who.budget
-        ? `<h2>Model budget</h2><p>$${who.budget.spentUsd.toFixed(2)} of $${who.budget.budgetUsd.toFixed(2)} spent.</p>`
+        ? `<section><h2>Model budget</h2><p>$${who.budget.spentUsd.toFixed(2)} of $${who.budget.budgetUsd.toFixed(2)} spent.</p></section>`
         : '') +
+      `</div>` +
       `<h2>From a terminal</h2>` +
       `<pre><code>${installCommand(who.origin) ? `${esc(installCommand(who.origin)!)}\n` : ''}${esc(loginCommand(who.origin))}\nlanguid computer setup\nlanguid chat ${esc(who.agents[0] ?? '<agent>')}</code></pre>` +
       `<p class="muted"><code>computer setup</code> lets your agents read files and run commands on that computer, asking you before every change. ` +
-      `<code>login</code> offers it too. New here? <a href="/docs">The four commands</a>.</p>` +
-      `<form method="post" action="/oauth/web/logout"><button>Sign out</button></form>`,
+      `<code>login</code> offers it too. New here? <a href="/docs">The four commands</a>.</p>`,
+    { app: true },
   )
 }
 

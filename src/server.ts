@@ -35,7 +35,7 @@ import { DEFAULT_POLICY, parsePolicy } from './policy.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
 import { MAX_IMAGES } from './images.ts'
-import { accountPage, callChange, CHAT_JS, chatPage, docsPage, esc, FAVICON, INTER, installScript, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
+import { accountPage, APP_NAV, appNav, page, callChange, CHAT_JS, chatPage, docsPage, esc, FAVICON, INTER, installScript, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, findOwnerInvite, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { needsApproval, type Sender, type SessionOptions } from './store.ts'
@@ -1220,8 +1220,20 @@ export function createService(opts: ServeOptions) {
   const signIn: { origin: string } | { reason: string } = logins && 'origin' in where ? { origin: where.origin } : { reason: 'reason' in where ? where.reason : 'it is off' }
 
   function writePage(req: http.IncomingMessage, res: http.ServerResponse, p: Page) {
+    let body = p.body
+    // An app page's sidebar lists the signed-in owner's agents; filled here so each page needn't look them up.
+    if (body.includes(APP_NAV)) {
+      const who = webSession(req.headers.cookie)
+      let nav = ''
+      if (who) {
+        const state = readState()
+        const agents = agentsOf(state, who.did).map((name) => ({ name, handle: state.agents[name].agent.handle }))
+        nav = appNav({ handle: who.handle, agents, path: new URL(req.url ?? '/', 'http://x').pathname })
+      }
+      body = body.replace(APP_NAV, nav)
+    }
     res.writeHead(p.status, p.headers)
-    res.end(req.method === 'HEAD' ? undefined : p.body)
+    res.end(req.method === 'HEAD' ? undefined : body)
   }
 
   /** The browser session a request's cookie stands for (web sign-in only), and its state key. */
@@ -1859,8 +1871,8 @@ export function createService(opts: ServeOptions) {
         ? `<p>Open <a href="${esc(connection.url!)}" target="_blank" rel="noopener noreferrer">OpenAI’s device approval page</a> and enter:</p><pre><code>${esc(connection.code)}</code></pre><p>Approve only the code you requested here. You may need to enable device-code authorization in your ChatGPT security settings.</p>`
         : '<p>Requesting a code from OpenAI…</p>') + '<p>This code expires within 15 minutes. After approval, <a href="/settings/chatgpt">check connection</a>.</p>' + form('disconnect', 'Cancel')
       else body += (connection.status === 'error' ? '<p role="alert">ChatGPT could not be connected. The code may have expired or device-code authorization may be disabled. Try again.</p>' : '') + form('connect', 'Connect ChatGPT')
-      body += '<p>Disconnecting removes the stored credentials from Languid; it does not revoke access at OpenAI or stop a model request already in progress.</p><p><a href="/">Back to your account</a></p>'
-      return writePage(req, res, simplePage(200, 'ChatGPT connection', body, connection.status === 'pending' ? { refresh: '3; url=/settings/chatgpt' } : {}))
+      body += '<p>Disconnecting removes the stored credentials from Languid; it does not revoke access at OpenAI or stop a model request already in progress.</p>'
+      return writePage(req, res, page(200, 'Model connections · Languid', `<h1>ChatGPT connection</h1>${body}`, { app: true, headers: connection.status === 'pending' ? { refresh: '3; url=/settings/chatgpt' } : {} }))
     } catch (e: any) {
       // Deliberately do not expose OAuth provider responses or credentials.
       return writePage(req, res, simplePage(e instanceof XrpcHttpError ? e.status : 500, 'Connection unavailable', '<p>Could not update your ChatGPT connection. Please try again.</p><p><a href="/settings/chatgpt">Back</a></p>'))

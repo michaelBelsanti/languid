@@ -191,7 +191,9 @@ test('landing page and web sign-in', async (t) => {
   const mineHtml = await mine.text()
   assert.match(mineHtml, /signed in as <b>alice\.test<\/b>/)
   assert.ok(mineHtml.includes(alice.did))
-  assert.match(mineHtml, /<li><a href="\/agents\/scout">@[^<]+<\/a> · <a class="muted" href="\/agents\/scout\/settings">settings<\/a><\/li>/)
+  assert.match(mineHtml, /<b><a href="\/agents\/scout">@[^<]+<\/a><\/b>.*?<a href="\/agents\/scout\/settings">Settings<\/a>/)
+  // The sidebar lists her agents and signs her out.
+  assert.match(mineHtml, /<aside class="app-nav"[^>]*>.*?<a class="item" href="\/agents\/scout">/)
   assert.ok(mineHtml.includes(`languid login --url ${url}\n`))
   assert.match(mineHtml, /action="\/oauth\/web\/logout"/)
   // A browser session is never an XRPC bearer token.
@@ -225,7 +227,7 @@ test('landing page and web sign-in', async (t) => {
   const logout = (cookie: string, origin?: string) =>
     fetch(`${url}/oauth/web/logout`, { method: 'POST', redirect: 'manual', headers: { cookie, ...(origin ? { origin } : {}) } })
   assert.equal((await logout(session, 'https://evil.example')).status, 403)
-  assert.match(await (await home(session)).text(), /<h2>Signed in<\/h2>/)
+  assert.match(await (await home(session)).text(), /<h1>Home<\/h1>/)
   const out = await logout(session, url)
   assert.equal(out.status, 303)
   assert.equal(out.headers.get('location'), '/')
@@ -243,7 +245,7 @@ test('landing page and web sign-in', async (t) => {
   assert.match(await (await home(`languid_session=${cliToken}`)).text(), /action="\/oauth\/web\/start"/)
 
   // An expired browser session doesn't open them either.
-  assert.match(await (await home(bobSession)).text(), /<h2>Signed in<\/h2>/)
+  assert.match(await (await home(bobSession)).text(), /<h1>Home<\/h1>/)
   const st3 = loadState()
   for (const s of Object.values(st3.sessions!)) s.expiresAt = new Date(Date.now() - 1000).toISOString()
   saveState(st3)

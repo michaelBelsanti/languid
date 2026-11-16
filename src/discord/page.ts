@@ -121,9 +121,8 @@ export function discordPage(v: DiscordView): Page {
       `<li>On its <b>Bot</b> tab, press <b>Reset Token</b> and copy the token. Turn on <b>Message Content Intent</b> there too.</li>` +
       `<li>Paste the token here and pick the agent. Then invite it to a server from its page.</li>` +
       `</ol>` +
-      add +
-      `<p><a href="/">Back to your account</a></p>`,
-    { path: '/discord' },
+      add,
+    { path: '/discord', app: true },
   )
 }
 
@@ -207,6 +206,6 @@ export function discordBotPage(v: BotView): Page {
       `<input name="token" type="password" autocomplete="off" placeholder="Paste a new token" aria-label="New bot token" required><button class="small">Save</button></form>` +
       `<p class="muted">After resetting it in the developer portal, or turning on an intent. It's kept encrypted.</p></section>` +
       `<form method="post" action="${action}">${hidden('action', 'remove')}<button class="small danger" title="Disconnect this bot. The agent keeps its threads.">Remove ${esc(b.name)}</button></form>`,
-    { path: `/discord/${b.name}` },
+    { path: `/discord/${b.name}`, app: true },
   )
 }
