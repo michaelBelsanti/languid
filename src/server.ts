@@ -30,6 +30,8 @@ import { moveRules } from './approvals.ts'
 import { hashToken, RunnerHub } from './hub.ts'
 import { atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
 import { computersPage, type ComputerRow } from './computers.ts'
+import { agentSettingsPage, SETTINGS_LIMITS } from './agent-settings.ts'
+import { DEFAULT_POLICY, parsePolicy } from './policy.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
 import { MAX_IMAGES } from './images.ts'
@@ -1594,6 +1596,157 @@ export function createService(opts: ServeOptions) {
 
   const handleOf = (agent: string) => readState().agents[agent]?.agent.handle ?? agent
 
+  /**
+   * An agent's settings page: GET shows it, POST saves one section (the form's `action`) and comes
+   * back with what happened. Only the agent's owner gets either; anyone else gets "not found".
+   */
+  async function agentSettingsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
+    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    if (retry) return tooMany(res, retry)
+    if (!who) {
+      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+      return res.end()
+    }
+    const known = readState().agents[name]
+    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
+    const path = `/agents/${encodeURIComponent(name)}/settings`
+    const back = (notice: { text: string; error?: boolean }, section: string) => {
+      const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
+      res.writeHead(303, { location: `${path}?${q}#${section}`, 'cache-control': 'no-store' })
+      res.end()
+    }
+    const h = await store(name, who.did)
+    if (req.method === 'POST') {
+      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
+      // The system prompt can be long: up to 100k characters, which form-encoding can triple.
+      const form = new URLSearchParams(await readText(req, 512 * 1024))
+      const action = form.get('action') ?? ''
+      const L = SETTINGS_LIMITS
+      try {
+        if (action === 'model') {
+          const value = form.get('model') ?? ''
+          const at = value.indexOf('/')
+          const provider = value.slice(0, at)
+          const model = value.slice(at + 1)
+          if (at < 1) return back({ text: 'Pick a model.', error: true }, 'model')
+          if (`${h.config.provider}/${h.config.model}` === value) return back({ text: 'No change to the model.' }, 'model')
+          const available = await (await ownerModels(who.did)).getAvailable()
+          const m = available.find((x) => x.provider === provider && x.id === model)
+          if (!m) return back({ text: `This service can't call ${value}.`, error: true }, 'model')
+          await withLock(h.entry.name, () => h.setModel(provider, model))
+          log(`${who.handle} set ${name}'s model to ${value} from settings`)
+          return back({ text: `Saved: it now uses ${m.name}.` }, 'model')
+        }
+        if (action === 'prompt') {
+          const prompt = (form.get('systemPrompt') ?? '').replace(/\r\n/g, '\n')
+          if (!prompt.trim()) return back({ text: "The instructions can't be empty.", error: true }, 'instructions')
+          if (prompt.length > L.systemPrompt) return back({ text: `The instructions are over ${L.systemPrompt.toLocaleString('en-US')} characters.`, error: true }, 'instructions')
+          if (prompt === h.config.systemPrompt) return back({ text: 'No change to the instructions.' }, 'instructions')
+          await withLock(h.entry.name, () => h.updateConfig({ systemPrompt: prompt }))
+          log(`${who.handle} changed ${name}'s system prompt from settings`)
+          return back({ text: 'Saved the instructions. They apply from its next turn.' }, 'instructions')
+        }
+        if (action === 'compaction') {
+          const read = (field: string, label: string, bounds: { min: number; max: number }) => {
+            const raw = (form.get(field) ?? '').replace(/[,_\s]/g, '')
+            if (!raw) return undefined
+            const v = Number(raw)
+            if (!Number.isInteger(v) || v < bounds.min || v > bounds.max) throw invalid(`${label} must be a whole number from ${bounds.min.toLocaleString('en-US')} to ${bounds.max.toLocaleString('en-US')}`)
+            return v
+          }
+          const reserveTokens = read('reserveTokens', 'Room to leave free', L.reserveTokens)
+          const keepRecentTokens = read('keepRecentTokens', 'Recent history kept', L.keepRecentTokens)
+          const compaction = { ...(reserveTokens ? { reserveTokens } : {}), ...(keepRecentTokens ? { keepRecentTokens } : {}) }
+          await withLock(h.entry.name, () => h.updateConfig({ compaction: Object.keys(compaction).length ? compaction : undefined }))
+          log(`${who.handle} set ${name}'s compaction to ${JSON.stringify(compaction)} from settings`)
+          return back({ text: Object.keys(compaction).length ? 'Saved how it handles long threads.' : 'Saved: long threads use the defaults.' }, 'long-threads')
+        }
+        if (action === 'jobs') {
+          const on = form.get('wakeOnJobEnd') === 'on'
+          await withLock(h.entry.name, () => h.setWakeOnJobEnd(on))
+          return back({ text: on ? 'Saved: it looks over jobs when they finish.' : "Saved: it won't look over finished jobs." }, 'jobs')
+        }
+        if (action === 'computers') {
+          const wanted = new Set(form.getAll('computer'))
+          for (const c of await agentComputers(who.did, name)) {
+            if (wanted.has(c.name) && !c.allowed) await attachComputer(who.did, c.name, [name])
+            if (!wanted.has(c.name) && c.allowed) await detachComputer(who.did, c.name, [name])
+          }
+          const now = (await agentComputers(who.did, name)).filter((c) => c.allowed).map((c) => c.name)
+          log(`${who.handle} set ${name}'s computers to ${now.join(', ') || 'none'} from settings`)
+          return back({ text: now.length ? `Saved: it may use ${now.join(', ')}.` : 'Saved: it may use no computers.' }, 'computers')
+        }
+        if (action === 'revoke') {
+          const computer = form.get('computer') ?? ''
+          const tool = form.get('tool') ?? ''
+          if (!computer || !tool) return back({ text: 'Which rule?', error: true }, 'computers')
+          await h.askAgain(computer, tool)
+          log(`${who.handle} removed always-allow ${tool} on ${computer} for ${name} from settings`)
+          return back({ text: `It will ask before ${tool} on ${computer} again.` }, 'computers')
+        }
+        if (action === 'pin') {
+          const label = form.get('label') ?? ''
+          const pinned = form.get('pinned') === 'on'
+          if (!h.blocks.has(label)) return back({ text: `There's no block named ${label}.`, error: true }, 'memory')
+          await withLock(h.entry.name, () => h.pinBlock(label, pinned))
+          log(`${who.handle} ${pinned ? 'pinned' : 'unpinned'} ${name}'s block ${label} from settings`)
+          return back({ text: pinned ? `Pinned ${label}: it sees it in full every turn.` : `Unpinned ${label}: it reads it when it needs it.` }, 'memory')
+        }
+        if (action === 'policy') {
+          let policy
+          try {
+            policy = parsePolicy(JSON.parse(form.get('policy') ?? ''))
+          } catch (e: any) {
+            return back({ text: `Script permissions not saved: ${e instanceof SyntaxError ? 'that is not valid JSON' : e.message}.`, error: true }, 'permissions')
+          }
+          if (policy.rules.length > L.policyRules) return back({ text: `Script permissions not saved: at most ${L.policyRules} rules.`, error: true }, 'permissions')
+          const same = JSON.stringify(policy) === JSON.stringify(DEFAULT_POLICY)
+          await withLock(h.entry.name, () => h.updateConfig({ policy: same ? undefined : policy }))
+          log(`${who.handle} set ${name}'s script policy (${policy.rules.length} rules) from settings`)
+          return back({ text: same ? 'Script permissions saved: they match the default.' : `Script permissions saved: ${policy.rules.length} rules.` }, 'permissions')
+        }
+        if (action === 'policy-default') {
+          await withLock(h.entry.name, () => h.updateConfig({ policy: undefined }))
+          log(`${who.handle} reset ${name}'s script policy from settings`)
+          return back({ text: 'Script permissions saved: it uses the default rules.' }, 'permissions')
+        }
+        return back({ text: 'Unknown action.', error: true }, 'model')
+      } catch (e: any) {
+        if (!(e instanceof XrpcHttpError)) log(`settings ${action} for ${name} failed: ${e?.stack ?? e}`)
+        return back({ text: e instanceof XrpcHttpError ? sentence(e.message) : 'That failed. Try again.', error: true }, 'model')
+      }
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
+
+    await refreshRunners(h)
+    const models = await (await ownerModels(who.did)).getAvailable()
+    const done = url.searchParams.get('done')
+    const error = url.searchParams.get('error')
+    return writePage(
+      req,
+      res,
+      agentSettingsPage({
+        agent: name,
+        handle: h.entry.agent.handle,
+        did: h.entry.agent.did,
+        model: { provider: h.config.provider, id: h.config.model },
+        models: models.map((m) => ({ provider: m.provider, id: m.id, name: m.name, contextWindow: m.contextWindow })),
+        systemPrompt: h.config.systemPrompt,
+        compaction: h.config.compaction ?? {},
+        limits: h.compactionSettings(),
+        wakeOnJobEnd: h.config.wakeOnJobEnd ?? false,
+        computers: await agentComputers(who.did, name),
+        alwaysAllowed: h.alwaysAllowed(),
+        blocks: [...h.blocks.values()].map((b) => b.value),
+        ...(h.config.policy === undefined ? {} : { policy: JSON.stringify(h.config.policy, null, 2) }),
+        defaultPolicy: JSON.stringify(DEFAULT_POLICY, null, 2),
+        ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
+      }),
+    )
+  }
+
   async function discordRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
     const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
@@ -2011,6 +2164,14 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/settings/chatgpt') return chatgptRequest(req, res, ip)
     if (url.pathname === '/computers') return computersRequest(url, req, res, ip)
     if (url.pathname === '/discord' || url.pathname.startsWith('/discord/')) return discordRequest(url, req, res, ip)
+    const settingsOf = /^\/agents\/([^/]+)\/settings$/.exec(url.pathname)?.[1]
+    if (settingsOf) {
+      let name = ''
+      try {
+        name = decodeURIComponent(settingsOf)
+      } catch {}
+      return agentSettingsRequest(name, url, req, res, ip)
+    }
     if (url.pathname.startsWith('/agents/')) return chatRequest(url, req, res, send, ip)
     // A browser asking for a page that doesn't exist gets the 404 page; API clients keep JSON errors.
     if ((req.method === 'GET' || req.method === 'HEAD') && !url.pathname.startsWith('/xrpc/') && (req.headers.accept ?? '').includes('text/html')) {

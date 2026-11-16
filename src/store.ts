@@ -366,6 +366,18 @@ export class AgentStore {
     })
   }
 
+  /**
+   * Change the owner-set parts of the config record (the settings page). A field given as undefined
+   * is removed, so the default applies again.
+   */
+  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd'>>) {
+    return this.exclusive(async () => {
+      const next: Record<string, unknown> = { ...this.config, ...patch, updatedAt: now() }
+      for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
+      await this.putConfig(next as unknown as AgentConfig)
+    })
+  }
+
   // ---- computer permissions ------------------------------------------------
 
   /** Whether the owner always allows this tool on this computer, so it runs without asking. */

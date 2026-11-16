@@ -1,0 +1,159 @@
+// An agent's settings page: its owner sees and changes every setting at /agents/<name>/settings.
+// A fake OAuth protocol signs the browser in; the agent, its records and a runner are real, on the dev stack.
+
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+
+const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
+const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
+
+const freePort = () =>
+  new Promise<number>((resolve) => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = s.address() as net.AddressInfo
+      s.close(() => resolve(port))
+    })
+  })
+
+test('owners change an agent\'s settings in the browser', { skip: !up && 'dev PDS not running' }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-settings-'))
+  const { loadState } = await import('../src/state.ts')
+  const { createAgent, ensureOwner, deleteAccount } = await import('../src/manager.ts')
+  const { connect, register } = await import('../src/runner.ts')
+  const { createService } = await import('../src/server.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  await ensureOwner(state, `cp${sfx}.test`)
+  const entry = await createAgent(state, `p${sfx}`)
+  const alice = { handle: state.owner!.handle, did: state.owner!.did }
+
+  const handles = new Map<string, string>()
+  const oauth = {
+    metadata: () => ({ client_id: 'fake' }),
+    authorize: async (handle: string, st: string) => {
+      handles.set(st, handle)
+      return new URL(`https://pds.invalid/oauth/authorize?state=${st}`)
+    },
+    callback: async (params: URLSearchParams) => {
+      const st = params.get('state') ?? ''
+      if (handles.get(st) !== alice.handle) throw new Error('unknown state')
+      return { did: alice.did, state: st }
+    },
+    act: async () => {
+      throw new Error('not used')
+    },
+    forget: async () => {},
+  }
+  const port = await freePort()
+  const url = `http://127.0.0.1:${port}`
+  const token = crypto.randomBytes(16).toString('hex')
+  const svc = createService({ host: '127.0.0.1', port, token, url, oauth })
+  await svc.listen()
+  const stopRunner = new AbortController()
+  t.after(async () => {
+    stopRunner.abort()
+    await svc.close()
+    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+
+  const client = new LanguidClient(url, token, entry.name)
+  const invite = await client.inviteComputer([entry.name], 5)
+  const joined = await register(url, invite.code, 'box')
+  void connect({ serviceUrl: url, token: joined.token, signal: stopRunner.signal, log: () => {} })
+  for (let i = 0; i < 50 && !(await client.listComputers()).find((m) => m.name === 'box')?.online; i++) await new Promise((r) => setTimeout(r, 50))
+
+  const started = await fetch(`${url}/oauth/web/start`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url },
+    body: new URLSearchParams({ handle: alice.handle }),
+  })
+  const st = new URL(started.headers.get('location')!).searchParams.get('state')!
+  const flow = started.headers.get('set-cookie')!.split(';')[0]
+  const back = await fetch(`${url}/oauth/callback?state=${st}&code=x`, { redirect: 'manual', headers: { cookie: flow } })
+  const cookie = back.headers.getSetCookie().find((c) => c.startsWith('languid_session='))!.split(';')[0]
+
+  const page = `${url}/agents/${entry.name}/settings`
+  const view = async () => (await fetch(page, { headers: { cookie, accept: 'text/html' } })).text()
+  const post = (body: Record<string, string | string[]>, origin = url) => {
+    const form = new URLSearchParams()
+    for (const [k, v] of Object.entries(body)) for (const x of [v].flat()) form.append(k, x)
+    return fetch(page, { method: 'POST', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: form })
+  }
+  // Read back through the page, which reads the service's own store.
+  const fresh = view
+
+  // Signed out: back to the front page. Someone else's agent, or none: not found.
+  assert.equal((await fetch(page, { redirect: 'manual' })).status, 303)
+  assert.equal((await fetch(`${url}/agents/nobody${sfx}/settings`, { headers: { cookie, accept: 'text/html' } })).status, 404)
+
+  // The page, with the full handle, the computer ticked and the default blocks.
+  let html = await view()
+  assert.match(html, new RegExp(`@${entry.agent.handle.replace(/\./g, '\\.')}`))
+  assert.match(html, /name="computer" value="box" checked/)
+  assert.match(html, /<b>persona<\/b><span class="tag on">pinned<\/span>/)
+  assert.match(html, /It uses the default rules/)
+  // The chat and account pages link here.
+  assert.match(await (await fetch(`${url}/agents/${entry.name}`, { headers: { cookie, accept: 'text/html' } })).text(), new RegExp(`href="/agents/${entry.name}/settings"`))
+  assert.match(await (await fetch(`${url}/`, { headers: { cookie } })).text(), new RegExp(`href="/agents/${entry.name}/settings"`))
+
+  // Only from this service's own page.
+  assert.equal((await post({ action: 'prompt', systemPrompt: 'evil' }, 'https://evil.example')).status, 403)
+
+  // Instructions.
+  let r = await post({ action: 'prompt', systemPrompt: 'You are a test agent.\r\nBe brief.' })
+  assert.equal(r.status, 303)
+  assert.match(r.headers.get('location')!, /done=.*#instructions$/)
+  assert.match(await fresh(), /You are a test agent.\nBe brief.<\/textarea>/)
+  r = await post({ action: 'prompt', systemPrompt: '   ' })
+  assert.match(r.headers.get('location')!, /error=/)
+
+  // Long threads: numbers saved, out-of-range refused, empty boxes back to the defaults.
+  r = await post({ action: 'compaction', reserveTokens: '30,000', keepRecentTokens: '' })
+  assert.match(r.headers.get('location')!, /done=/)
+  assert.match(await fresh(), /name="reserveTokens"[^>]*value="30000"/)
+  r = await post({ action: 'compaction', reserveTokens: '5', keepRecentTokens: '' })
+  assert.match(r.headers.get('location')!, /error=/)
+  r = await post({ action: 'compaction', reserveTokens: '', keepRecentTokens: '' })
+  assert.match(await fresh(), /name="reserveTokens"[^>]*value=""/)
+
+  // Background jobs.
+  await post({ action: 'jobs', wakeOnJobEnd: 'on' })
+  assert.match(await fresh(), /name="wakeOnJobEnd" value="on" checked/)
+  await post({ action: 'jobs' })
+  assert.doesNotMatch(await fresh(), /name="wakeOnJobEnd" value="on" checked/)
+
+  // Memory blocks: pin and unpin, by flag only.
+  r = await post({ action: 'pin', label: 'notes', pinned: 'on' })
+  assert.match(r.headers.get('location')!, /done=/)
+  assert.match(await fresh(), /<b>notes<\/b><span class="tag on">pinned<\/span>/)
+  await post({ action: 'pin', label: 'notes', pinned: 'off' })
+  assert.doesNotMatch(await fresh(), /<b>notes<\/b><span class="tag on">/)
+  r = await post({ action: 'pin', label: 'nope', pinned: 'on' })
+  assert.match(r.headers.get('location')!, /error=/)
+
+  // Computers: untick and tick.
+  await post({ action: 'computers' })
+  assert.deepEqual((await client.describe()).computers, [])
+  await post({ action: 'computers', computer: 'box' })
+  assert.deepEqual((await client.describe()).computers, ['box'])
+
+  // Script permissions: bad JSON and bad rules refused; good rules saved; back to the default.
+  r = await post({ action: 'policy', policy: '{nope' })
+  assert.match(new URL(r.headers.get('location')!, url).searchParams.get('error')!, /not valid JSON/)
+  r = await post({ action: 'policy', policy: JSON.stringify({ rules: [{ method: 'x', effect: 'maybe' }] }) })
+  assert.match(r.headers.get('location')!, /error=/)
+  r = await post({ action: 'policy', policy: JSON.stringify({ rules: [{ method: 'com.atproto.repo.getRecord', effect: 'allow' }] }) })
+  assert.match(r.headers.get('location')!, /done=/)
+  assert.match(await fresh(), /It uses its own rules/)
+  await post({ action: 'policy-default' })
+  assert.match(await fresh(), /It uses the default rules/)
+})

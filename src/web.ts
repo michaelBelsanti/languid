@@ -133,7 +133,7 @@ const STYLE = [
   '.tb-sub{flex:none;font-size:.78rem;color:var(--muted);white-space:nowrap}',
   '.chat-meta{position:relative;flex:none;color:var(--muted);font-size:.78rem}.chat-meta summary{cursor:pointer;list-style:none}.chat-meta summary::-webkit-details-marker{display:none}.chat-meta summary:hover{color:var(--fg)}',
   '.chat-meta p{position:absolute;right:0;top:calc(100% + .6rem);width:18rem;margin:0;padding:.75rem .9rem;background:var(--glass);border:1px solid var(--hair);border-radius:12px;box-shadow:var(--shadow);line-height:1.55}',
-  '.tb-nav a{font-size:.78rem;color:var(--muted);text-decoration:none}.tb-nav a:hover{color:var(--fg)}',
+  '.tb-nav{display:flex;gap:.9rem}.tb-nav a{font-size:.78rem;color:var(--muted);text-decoration:none}.tb-nav a:hover{color:var(--fg)}',
   // Narrow, the page's own header keeps the mark and Docs, and the bar sits under it.
   '@media(max-width:63.99rem){.tb-nav{display:none}}',
   '@media(max-width:540px){.thread-bar{margin:0 -1rem;padding:.5rem 1rem}.tb-main{flex-direction:column;align-items:flex-start;gap:0}.thread-bar~.thread-nav{padding-top:.75rem}.tb-sub{font-size:.74rem}}',
@@ -165,6 +165,7 @@ const STYLE = [
     '.thread-panel .agent-card{display:flex;flex-direction:column;padding:0 .65rem;margin:0 0 1.5rem}' +
     '.thread-panel .agent-card b{font-size:.95rem;font-weight:550;color:var(--fg);letter-spacing:-.01em}' +
     '.thread-panel .agent-card .handle{font-size:.76rem;color:var(--faint)}' +
+    '.thread-panel .agent-card a.settings{font-size:.76rem;color:var(--muted);text-decoration:none;margin-top:.15rem}.thread-panel .agent-card a.settings:hover{color:var(--fg)}' +
     '.thread-panel .agent-card .computers{display:flex;flex-wrap:wrap;gap:.2rem .9rem;margin-top:.5rem;font-size:.76rem;color:var(--muted)}' +
     '.thread-panel .agent-card .dot{display:inline-block;width:6px;height:6px;margin-right:.4rem;border-radius:50%;vertical-align:.1em;background:var(--faint)}' +
     '.thread-panel .agent-card .on .dot{background:var(--green)}' +
@@ -453,7 +454,7 @@ const loginCommand = (origin: string) => (origin === DEFAULT_SERVICE ? 'languid 
 /** The page a signed-in owner sees at `/`. */
 export function accountPage(who: { handle: string; did: string; agents: string[]; origin: string; budget?: { budgetUsd: number; spentUsd: number }; handles?: Record<string, string> }): Page {
   const agents = who.agents.length
-    ? `<ul>${who.agents.map((a) => `<li><a href="/agents/${encodeURIComponent(a)}">@${esc(who.handles?.[a] ?? a)}</a></li>`).join('')}</ul>`
+    ? `<ul>${who.agents.map((a) => `<li><a href="/agents/${encodeURIComponent(a)}">@${esc(who.handles?.[a] ?? a)}</a> · <a class="muted" href="/agents/${encodeURIComponent(a)}/settings">settings</a></li>`).join('')}</ul>`
     : `<p class="muted">No agents yet.</p>`
   return page(
     200,
@@ -1063,7 +1064,7 @@ export function chatPage(v: ChatView): Page {
     return `<li class="group" data-group="${g}" aria-hidden="true">${GROUP_LABEL[g]}</li>`
   }
   const agentCard =
-    `<div class="agent-card"><b>@${esc(v.handle)}</b>` +
+    `<div class="agent-card"><b>@${esc(v.handle)}</b><a class="settings" href="${base}/settings">Settings</a>` +
     (v.computers.length
       ? `<span class="computers">${v.computers.map((m) => `<span class="m${m.online ? ' on' : ''}" title="${esc(m.name)}${m.online ? ' is online' : ' is offline'}"><span class="dot" aria-hidden="true"></span>${esc(m.name)}</span>`).join('')}</span>`
       : '') +
@@ -1185,8 +1186,8 @@ export function chatPage(v: ChatView): Page {
       `<header class="thread-bar"${fresh ? ' hidden' : ''}><div class="tb-main">` +
       `<h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
       `<span class="tb-sub">@${esc(v.handle)}</span></div>` +
-      `<details class="chat-meta"><summary>About</summary><p>Memory carries across threads.${budget}<br>Computers: ${computers}</p></details>` +
-      `<nav class="tb-nav"><a href="/docs">Docs</a></nav></header>` +
+      `<details class="chat-meta"><summary>About</summary><p>Memory carries across threads.${budget}<br>Computers: ${computers}<br><a href="${base}/settings">Settings</a></p></details>` +
+      `<nav class="tb-nav"><a href="${base}/settings">Settings</a><a href="/docs">Docs</a></nav></header>` +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
       `<div id="chat" data-agent="${esc(v.agent)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
