@@ -199,6 +199,31 @@ export const TOOL_SPECS: Spec[] = [
     parameters: obj({ label: str('Block label'), pinned: bool('true to pin, false to unpin') }, ['label', 'pinned']),
   },
   {
+    name: 'send_message',
+    executor: 'harness',
+    locks: false,
+    description:
+      'Send a message to the person you are talking with, in the conversation their message came from. Each call is posted as it happens, so you can send several, or none. ' +
+      'Messages that came through Discord (via="discord") only ever see what you send with this tool: your plain text there is private notes. ' +
+      'Elsewhere (the web chat, the terminal) your plain text is shown too, so this is optional there.',
+    parameters: obj(
+      {
+        text: str('The message, in Markdown'),
+        to: str(
+          'Where to send it. Omit to answer in this conversation. On Discord: a channel or thread you can reach, as #name or its id, or "dm" for a direct message to your owner; discord_channels lists them. Replies there come back to this thread.',
+        ),
+      },
+      ['text'],
+    ),
+  },
+  {
+    name: 'discord_channels',
+    executor: 'harness',
+    locks: false,
+    description: 'List the Discord places you can send to with send_message: the servers your bot is in, their channels and active threads, and your owner\'s DMs.',
+    parameters: obj({}, []),
+  },
+  {
     name: 'xrpc',
     executor: 'harness',
     locks: false,

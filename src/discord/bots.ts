@@ -30,6 +30,8 @@ export interface DiscordBotEntry {
   listen?: boolean
   /** A mention in a server channel opens a Discord thread for the work (the default), or is answered in the channel. */
   threads?: boolean
+  /** How the agent's words reach Discord: only what it sends with send_message (the default), or its plain text. */
+  replies?: 'tool' | 'text'
 }
 
 /** What the bots need from the service. */
@@ -56,6 +58,7 @@ export interface BotRow {
   routes: number
   listen: boolean
   threads: boolean
+  replies: 'tool' | 'text'
   servers: number
   /** When it last heard from or posted to Discord, since the service started. */
   lastActivityAt?: string
@@ -198,6 +201,7 @@ export class DiscordBots {
           routes: Object.keys(e.routes ?? {}).length,
           listen: !!e.listen,
           threads: e.threads !== false,
+          replies: e.replies ?? 'tool',
           servers: l?.guilds.size ?? 0,
           ...(this.activity.get(e.appId)?.[0] ? { lastActivityAt: this.activity.get(e.appId)![0].at } : {}),
           addedAt: e.addedAt,
@@ -253,7 +257,7 @@ export class DiscordBots {
   }
 
   /** Change how a bot answers: without a mention (`listen`), and whether a mention opens a thread. */
-  setOptions(owner: string, appId: string, o: { listen?: boolean; threads?: boolean }) {
+  setOptions(owner: string, appId: string, o: { listen?: boolean; threads?: boolean; replies?: 'tool' | 'text' }) {
     const e = this.entry(appId)
     if (!e || e.owner !== owner) throw new UserError('There is no such bot.')
     this.host.update((s) => {
@@ -261,6 +265,7 @@ export class DiscordBots {
       if (!b) return
       if (o.listen !== undefined) b.listen = o.listen
       if (o.threads !== undefined) b.threads = o.threads
+      if (o.replies !== undefined) b.replies = o.replies
     })
   }
 
@@ -293,6 +298,85 @@ export class DiscordBots {
   /** Drop the bots of an agent that's gone. */
   forgetAgent(agent: string) {
     for (const e of Object.values(this.entries())) if (e.agent === agent) this.remove(e.owner, e.appId)
+  }
+
+  // ---- send_message --------------------------------------------------------
+
+  /** A text channel, announcement channel or active thread in one of the bot's servers, or its owner's DMs, by #name, id or "dm". */
+  private async resolve(e: DiscordBotEntry, to: string): Promise<{ id: string; name: string } | undefined> {
+    if (/^dm$/i.test(to)) {
+      const dm = await rest(e.token, 'POST', '/users/@me/channels', { recipient_id: e.discordOwner })
+      return { id: dm.id, name: 'your DMs' }
+    }
+    const live = this.live.get(e.appId)
+    if (/^\d{5,25}$/.test(to) || /^<#\d+>$/.test(to)) {
+      const id = to.replace(/\D/g, '')
+      const c = await rest(e.token, 'GET', `/channels/${id}`).catch(() => undefined)
+      if (!c?.guild_id || !live?.guilds.has(c.guild_id)) return undefined
+      return { id, name: `#${c.name}` }
+    }
+    const want = to.replace(/^#/, '').toLowerCase()
+    for (const p of await this.places(e)) if (p.name.toLowerCase() === want) return { id: p.id, name: `#${p.name}` }
+    return undefined
+  }
+
+  /** The channels and active threads in the bot's servers. */
+  private async places(e: DiscordBotEntry): Promise<{ id: string; name: string; guild: string; thread: boolean }[]> {
+    const out: { id: string; name: string; guild: string; thread: boolean }[] = []
+    for (const [gid, gname] of this.live.get(e.appId)?.guilds ?? []) {
+      const channels: any[] = (await rest(e.token, 'GET', `/guilds/${gid}/channels`).catch(() => [])) ?? []
+      for (const c of channels) if (c.type === 0 || c.type === 5) out.push({ id: c.id, name: c.name, guild: gname, thread: false })
+      const active: any = await rest(e.token, 'GET', `/guilds/${gid}/threads/active`).catch(() => undefined)
+      for (const t of active?.threads ?? []) out.push({ id: t.id, name: t.name, guild: gname, thread: true })
+    }
+    return out
+  }
+
+  /**
+   * send_message from one of the agent's threads. Without `to`, it goes where that thread talks on
+   * Discord, if anywhere; with `to`, to that place, whose replies then come back to the thread (unless
+   * it already talks to another). Only places the bot is already in, and its owner's DMs.
+   */
+  async deliver(agent: string, thread: string, text: string, to?: string): Promise<string> {
+    const bots = Object.values(this.entries()).filter((b) => b.agent === agent)
+    if (!to) {
+      for (const b of bots) {
+        const channel = Object.entries(b.routes ?? {}).find(([, t]) => t === thread)?.[0]
+        if (!channel) continue
+        await this.post(b, channel, text)
+        this.note(b.appId, 'sent a message')
+        return 'sent'
+      }
+      return 'sent' // not a Discord conversation: the call itself is shown where the thread is open
+    }
+    if (!bots.length) throw new Error('you have no Discord bot to send with')
+    for (const b of bots) {
+      const place = await this.resolve(b, to)
+      if (!place) continue
+      await this.post(b, place.id, text)
+      if (!b.routes?.[place.id]) {
+        this.host.update((s) => {
+          const x = s.discordBots?.[b.appId]
+          if (x) x.routes = { ...(x.routes ?? {}), [place.id]: thread }
+        })
+      }
+      this.note(b.appId, `sent a message to ${place.name}`)
+      return `sent to ${place.name}`
+    }
+    throw new Error(`no Discord channel or thread "${to}" that your bot can reach; see discord_channels`)
+  }
+
+  async destinations(agent: string): Promise<string> {
+    const bots = Object.values(this.entries()).filter((b) => b.agent === agent)
+    if (!bots.length) return 'You have no Discord bot.'
+    const lines: string[] = []
+    for (const b of bots) {
+      lines.push(`Bot ${b.name}:`, '- dm: direct messages with your owner')
+      const places = await this.places(b)
+      if (!places.length) lines.push('- (no servers)')
+      for (const p of places.slice(0, 100)) lines.push(`- ${p.thread ? 'thread' : 'channel'} #${p.name} (${p.id}) in ${p.guild}${b.routes?.[p.id] ? ', has a thread of yours' : ''}`)
+    }
+    return lines.join('\n')
   }
 
   // ---- talking -----------------------------------------------------------
@@ -389,7 +473,7 @@ export class DiscordBots {
     }
     let sent
     try {
-      const prompt = overheard ? `${text}\n\n${OVERHEARD_NOTE}` : text
+      const prompt = overheard ? `${text}\n\n${(e.replies ?? 'tool') === 'tool' ? OVERHEARD_NOTE_TOOL : OVERHEARD_NOTE}` : text
       sent = await this.host.send(e, { thread: route, title, text: prompt, clientMessageId: `discord:${m.id}`, ...(images.length ? { images } : {}) })
     } catch (err: any) {
       this.note(appId, `couldn't send a message from ${where} to the agent: ${err?.message ?? err}`, true)
@@ -425,11 +509,21 @@ export class DiscordBots {
     let lastTyping = 0
     let replied = false
     let lastText = ''
+    /** Plain text the agent wrote in tool mode, kept in case it never calls send_message. */
+    const unsent: string[] = []
+    const addressed = !quiet
+    const send = async (e: DiscordBotEntry, text: string) => {
+      quiet = false
+      await this.post(e, channel, text, replied ? undefined : replyTo)
+      replied = true
+      lastText = text
+    }
     try {
       for (;;) {
         const e = this.entry(appId)
         const r = this.host.run(runId)
         if (!e || !r) return
+        const viaTool = (e.replies ?? 'tool') === 'tool'
         for (const ev of r.events.slice(seen)) {
           seen++
           if (ev.type === 'text') {
@@ -437,14 +531,26 @@ export class DiscordBots {
               this.note(appId, 'stayed quiet')
               continue
             }
-            quiet = false
-            await this.post(e, channel, ev.text, replied ? undefined : replyTo)
-            replied = true
-            lastText = ev.text
+            if (viaTool) unsent.push(ev.text)
+            else await send(e, ev.text)
+          } else if (ev.type === 'tool_call' && ev.tool === 'send_message') {
+            // The tool posts it (see deliver); here it only counts as an answer.
+            if (parseText(ev.arguments)) {
+              replied = true
+              quiet = false
+              lastText = parseText(ev.arguments)!
+            }
           } else if (ev.type === 'approval') await this.ask(e, runId, channel, ev)
           else if (ev.type === 'decision') await this.decided(e, runId, ev.id, ev.approved, ev.reason)
         }
         if (r.status !== 'running') {
+          // Spoken to directly, the agent wrote an answer but never sent it: weaker models forget the
+          // tool. Post the text rather than leave the person with silence, and note it. Overheard
+          // messages may end in silence; that's how the agent passes.
+          if (viaTool && !replied && addressed && unsent.length && r.status === 'done' && !r.stopped) {
+            this.note(appId, "the agent wrote a reply but didn't call send_message; posted its text instead", true)
+            for (const t of unsent) await send(e, t)
+          } else if (viaTool && !replied && !addressed) this.note(appId, 'stayed quiet')
           if (r.status === 'error' && !r.stopped) await this.post(e, channel, `⚠️ The run failed: ${r.error ?? 'unknown error'}`)
           // The thread's first answer, in a line in the channel it came from.
           if (parent) {
@@ -526,6 +632,19 @@ export class DiscordBots {
 /** Added to a message the agent overheard, so it knows it may stay silent. */
 export const OVERHEARD_NOTE =
   '[Discord: this message was not addressed to you. Answer only if you have something useful to add; otherwise reply with exactly NO_REPLY and nothing else.]'
+
+/** The same, for an agent that speaks with send_message: passing is not calling it. */
+export const OVERHEARD_NOTE_TOOL =
+  '[Discord: this message was not addressed to you. Call send_message only if you have something useful to add; otherwise don\'t, and nothing is posted.]'
+
+const parseText = (args: string): string | undefined => {
+  try {
+    const t = JSON.parse(args)?.text
+    return typeof t === 'string' && t.trim() ? t : undefined
+  } catch {
+    return undefined
+  }
+}
 
 export const isNoReply = (text: string) => /^\W*no_reply\W*$/i.test(text.trim())
 

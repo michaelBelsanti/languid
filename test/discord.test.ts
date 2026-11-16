@@ -142,3 +142,48 @@ test('images are kept by hash, sealed with the key, and read back', async () => 
   assert.throws(() => saveImage(bytes, 'text/plain'), /PNG, JPEG/)
   delete process.env.LANGUID_SECRET_KEY
 })
+
+test('send_message posts where the thread talks, or to a place the bot can reach; plain text stays private', async (t) => {
+  const posted: { path: string; body: any }[] = []
+  const realFetch = globalThis.fetch
+  globalThis.fetch = (async (url: string, init: any) => {
+    const path = String(url).replace('https://discord.com/api/v10', '')
+    const body = init?.body ? JSON.parse(init.body) : undefined
+    posted.push({ path, body })
+    if (path === '/users/@me/channels') return new Response(JSON.stringify({ id: 'dmchan' }), { status: 200 })
+    if (path.endsWith('/messages')) return new Response(JSON.stringify({ id: `m${posted.length}` }), { status: 200 })
+    return new Response(null, { status: 204 })
+  }) as any
+  t.after(() => {
+    globalThis.fetch = realFetch
+  })
+  const bot: DiscordBotEntry = { appId: 'app1', token: 't'.repeat(60), owner: 'did:plc:owner', agent: 'scout', name: 'scout', botUserId: 'bot1', discordOwner: 'u1', addedAt: '', routes: { dm1: 'th1' } }
+  const state: State = { pds: '', agents: {}, runners: {}, discordBots: { app1: bot } }
+  const run = { status: 'running' as 'running' | 'done', events: [] as any[] }
+  const bots = new DiscordBots({
+    load: () => structuredClone(state),
+    update: (change) => change(state),
+    send: async (_b, input) => ({ run: 'r1', thread: input.thread ?? 'th1', accepted: 'started', since: 0 }),
+    run: () => run,
+    answer: () => false,
+    log: () => {},
+  })
+
+  assert.equal(await bots.deliver('scout', 'th1', 'hello from the tool'), 'sent')
+  assert.deepEqual(posted.pop(), { path: '/channels/dm1/messages', body: { content: 'hello from the tool', allowed_mentions: { parse: [] } } })
+  assert.equal(await bots.deliver('scout', 'web-thread', 'not on discord'), 'sent')
+  assert.equal(posted.length, 0, 'a thread not on Discord posts nothing')
+  assert.equal(await bots.deliver('scout', 'th2', 'ping', 'dm'), 'sent to your DMs')
+  assert.equal(posted.at(-1)!.path, '/channels/dmchan/messages')
+  assert.equal(state.discordBots!.app1.routes!.dmchan, 'th2', 'replies there come back to the sending thread')
+  await assert.rejects(bots.deliver('scout', 'th1', 'x', '#nowhere'), /no Discord channel/)
+
+  // In a run: plain text isn't posted once the agent has called send_message.
+  posted.length = 0
+  await (bots as any).onMessage('app1', { id: '50', type: 0, channel_id: 'dm1', author: { id: 'u1' }, content: 'hi' })
+  run.events.push({ seq: 0, type: 'tool_call', id: 'c1', tool: 'send_message', arguments: JSON.stringify({ text: 'hi back' }) })
+  run.events.push({ seq: 1, type: 'text', text: 'private notes' })
+  run.status = 'done'
+  await new Promise((r) => setTimeout(r, 900))
+  assert.ok(!posted.some((p) => p.body?.content === 'private notes'), 'plain text stays private')
+})

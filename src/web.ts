@@ -745,6 +745,7 @@ export function callSummary(tool: string, args: string): string {
   if (a) {
     const { call_intention: _i, ...rest } = a
     if (tool === 'bash' && typeof a.command === 'string') shown = a.command
+    else if (tool === 'send_message' && typeof a.text === 'string') shown = a.text
     else if (typeof a.path === 'string') shown = a.path
     else if (typeof a.label === 'string') shown = a.label
     else shown = JSON.stringify(rest)
@@ -758,6 +759,7 @@ export function callDetail(tool: string, args: string): string {
   const a = parseArgs(args)
   if (!a) return args
   if (tool === 'bash' && typeof a.command === 'string') return a.command
+  if (tool === 'send_message' && typeof a.text === 'string') return a.text
   const { call_intention: _i, ...rest } = a
   return JSON.stringify(rest, null, 2)
 }
@@ -1711,6 +1713,7 @@ export const CHAT_JS = String.raw`(() => {
     if (a) {
       const { call_intention, ...rest } = a
       if (tool === 'bash' && typeof a.command === 'string') shown = a.command
+      else if (tool === 'send_message' && typeof a.text === 'string') shown = a.text
       else if (typeof a.path === 'string') shown = a.path
       else if (typeof a.label === 'string') shown = a.label
       else shown = JSON.stringify(rest)
@@ -1722,6 +1725,7 @@ export const CHAT_JS = String.raw`(() => {
     const a = parse(args)
     if (!a) return args
     if (tool === 'bash' && typeof a.command === 'string') return a.command
+    if (tool === 'send_message' && typeof a.text === 'string') return a.text
     const { call_intention, ...rest } = a
     return JSON.stringify(rest, null, 2)
   }

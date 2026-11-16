@@ -57,6 +57,14 @@ import { SPACE_COLLECTIONS } from './methods.ts'
 import { DEFAULT_POLICY, parsePolicy, type Policy } from './policy.ts'
 import { intentionProblem, piTools, PROMPT_MIGRATIONS, specByName, takesLock, withoutIntention } from './tools.ts'
 
+/** How send_message reaches people outside the thread's own client (the Discord bots). */
+export interface Messenger {
+  /** Deliver a message from `thread`; `to` names somewhere else to send it. Returns what happened, for the agent. */
+  send(agent: string, thread: string, text: string, to?: string): Promise<string>
+  /** The places the agent can send to, for the agent. */
+  destinations(agent: string): Promise<string>
+}
+
 export interface StoreHooks {
   onTextDelta?: (delta: string) => void
   onThinkingDelta?: (delta: string) => void
@@ -142,6 +150,8 @@ export class AgentStore {
   session: Session
   repo: SpaceRepo
   hooks: StoreHooks
+  /** Where send_message goes beyond the thread's own client. Set by the service. */
+  messenger?: Messenger
   /** Hooks of the turn running in a thread, over the agent-wide ones (threads run at the same time). */
   threadHooks = new Map<string, StoreHooks>()
   /** How computer tool calls reach runners; the service sets its RunnerHub. */
@@ -512,6 +522,21 @@ export class AgentStore {
       return { text: r.text, isError: r.isError }
     }
     if (name === 'job_stop') return this.stopJob(String(params?.job ?? ''))
+    if (name === 'send_message' || name === 'discord_channels') {
+      if (name === 'discord_channels') return { text: this.messenger ? await this.messenger.destinations(this.entry.name) : 'You have no Discord bot.', isError: false }
+      const text = typeof params?.text === 'string' ? params.text : ''
+      if (!text.trim()) return { text: 'text is required. Nothing was sent.', isError: true }
+      const to = typeof params?.to === 'string' && params.to.trim() ? params.to.trim() : undefined
+      const thread = this.callsById.get(toolCallId)?.value.thread ?? ''
+      try {
+        // Without a messenger, or for a conversation that isn't on Discord, the message is the call
+        // itself: the web chat and terminal show it.
+        const done = this.messenger ? await this.messenger.send(this.entry.name, thread, text, to) : to ? 'there is nowhere else to send messages from here' : 'sent'
+        return { text: done, isError: false }
+      } catch (e: any) {
+        return { text: `not sent: ${e?.message ?? e}`, isError: true }
+      }
+    }
     if (spec.executor === 'harness') {
       const run = () => this.runHarnessTool(name, params)
       return { text: await (takesLock(spec) ? this.exclusive(run) : run()), isError: false }

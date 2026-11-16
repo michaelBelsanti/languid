@@ -337,6 +337,7 @@ export function createService(opts: ServeOptions) {
         // Model calls are metered against the agent's owner (their budget, if they have one).
         const models = meteredModels(await ownerModels(entry.owner ?? installOwner(state)), entry.owner ?? installOwner(state), readState, saveState, log, (m) => m.provider === CODEX)
         const st = new Harness(state, entry, await agentSession(state, entry), models)
+        st.messenger = { send: (agent, thread, text, to) => discord.deliver(agent, thread, text, to), destinations: (agent) => discord.destinations(agent) }
         st.runners = hub.forOwner(entry.owner ?? installOwner(state), (r) => r.owner ?? installOwner(readState()))
         await st.load()
         await importSavedRules(st)
@@ -1798,7 +1799,7 @@ export function createService(opts: ServeOptions) {
           return back({ text: now.length ? `Saved: @${handleOf(current.agent)} may use ${now.join(', ')}.` : `Saved: @${handleOf(current.agent)} may use no computers.` })
         }
         if (action === 'options') {
-          discord.setOptions(who.did, app, { listen: form.get('listen') === 'on', threads: form.get('threads') !== 'off' })
+          discord.setOptions(who.did, app, { listen: form.get('listen') === 'on', threads: form.get('threads') !== 'off', replies: form.get('replies') === 'text' ? 'text' : 'tool' })
           return back({ text: 'Saved.' })
         }
         if (action === 'token') {
