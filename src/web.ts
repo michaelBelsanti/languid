@@ -711,7 +711,7 @@ export function signupDonePage(handle: string, origin: string): Page {
       `<form class="signin" method="post" action="/oauth/web/start">` +
       `<input name="handle" aria-label="Your atproto handle" value="${esc(handle)}" autocomplete="username" readonly>` +
       `<button>Sign in</button></form></section>` +
-      `<p>Then set up a terminal: <a href="/docs">the four commands</a>.</p>`,
+      `<p>Then <a href="/docs">set up a terminal</a>.</p>`,
     { formAction: origin.startsWith('http:') ? "'self' https: http:" : "'self' https:", path: '/signup' },
   )
 }
@@ -789,15 +789,15 @@ export function docsPage(origin: string): Page {
       `<section id="start"><h2>Quick start</h2>` +
       (install
         ? command(install) +
-          `<p class="muted">Installs the <code>languid</code> command and signs you in. Approve in the browser only if its code matches your terminal's. Run it again to update.</p>` +
+          `<p class="muted">Installs the <code>languid</code> command and signs you in. Approve in the browser only if its code matches your terminal's.</p>` +
           command('languid') +
-          `<p class="muted">In a new terminal. Makes your first agent and opens it in pi; after that, it opens the last agent you used.</p>`
+          `<p class="muted">In a new terminal. Makes your first agent and opens a chat with it.</p>`
         : `<p>Ask whoever invited you for a copy of the code, then run <code>languid</code>.</p>`) +
       `</section>` +
       `<section id="computers"><h2>Computers</h2>` +
       command('languid computer setup') +
       `<p>Lets your agents read files and run commands on this computer. They ask before every <code>bash</code>, <code>edit</code> and <code>write</code>. ` +
-      `The install offers this too. On another machine, run the install there.</p>` +
+      `Skip it if you said yes during the install. For another computer, run the install there.</p>` +
       `<p class="muted">On macOS and Linux it runs in the background and starts at login; elsewhere, leave <code>languid computer run</code> going.</p>` +
       `</section>` +
       `<section id="models"><h2>Models</h2>` +

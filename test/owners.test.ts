@@ -146,7 +146,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.equal(owner?.handle, 'robin.languid.test')
   assert.equal(owner?.budgetUsd, 10)
   assert.deepEqual(owner?.model, { provider: 'openrouter', model: 'deepseek/deepseek-v4-flash' })
-  assert.match(doneHtml, /<a href="\/docs">the four commands<\/a>/)
+  assert.match(doneHtml, /<a href="\/docs">set up a terminal<\/a>/)
   // The docs: linked from every page's header, with this service's own URL in the commands.
   const docs = await fetch(`${url}/docs`)
   assert.equal(docs.status, 200)
