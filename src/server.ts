@@ -35,7 +35,7 @@ import { DEFAULT_POLICY, parsePolicy } from './policy.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
 import { MAX_IMAGES } from './images.ts'
-import { accountPage, APP_NAV, appNav, page, callChange, CHAT_JS, chatPage, docsPage, esc, FAVICON, INTER, installScript, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
+import { accountPage, APP_NAV, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, docsPage, esc, FAVICON, INTER, installScript, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, findOwnerInvite, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { needsApproval, type Sender, type SessionOptions } from './store.ts'
@@ -2174,6 +2174,16 @@ export function createService(opts: ServeOptions) {
         'x-content-type-options': 'nosniff',
       })
       return res.end(req.method === 'HEAD' ? undefined : CHAT_JS)
+    }
+    if (url.pathname === '/docs.js' && (req.method === 'GET' || req.method === 'HEAD')) {
+      const retry = limit('pages', ip)
+      if (retry) return tooMany(res, retry)
+      res.writeHead(200, {
+        'content-type': 'text/javascript; charset=utf-8',
+        'cache-control': 'public, max-age=86400',
+        'x-content-type-options': 'nosniff',
+      })
+      return res.end(req.method === 'HEAD' ? undefined : DOCS_JS)
     }
     if (url.pathname === '/settings/chatgpt') return chatgptRequest(req, res, ip)
     if (url.pathname === '/computers') return computersRequest(url, req, res, ip)

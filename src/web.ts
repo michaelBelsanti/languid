@@ -1,6 +1,6 @@
 // The service's HTML: the landing page at `/`, the signed-in page, the chat page, the 404, and the
 // shell the sign-in pages in src/oauth.ts share. Server-rendered, no external assets. Only the chat
-// page runs a script, its own (/chat.js), and nothing inline.
+// and docs pages run scripts, their own (/chat.js, /docs.js), and nothing inline.
 //
 // The look follows the first languid.ai (2024): lowercase, `# headings`, dashed rules, green on
 // hover, and the snail. The text is Inter, served from src/fonts; code stays monospace.
@@ -152,10 +152,10 @@ const STYLE = [
   'body.wide :focus-visible{outline:2px solid var(--green);outline-offset:4px}',
   'body.wide>main,#chat{flex:1;display:flex;flex-direction:column}',
   '#chat>#log{flex:1}',
-  'body.wide{--bg:#faf9f6;--fg:#242420;--muted:#706f67;--faint:#85847b;--hair:rgb(0 0 0/.10);--hi:rgb(255 255 255/.7);' +
+  ':is(body.wide,body.docs){--bg:#faf9f6;--fg:#242420;--muted:#706f67;--faint:#85847b;--hair:rgb(0 0 0/.10);--hi:rgb(255 255 255/.7);' +
     '--glass:#fff;--tint:rgb(0 0 0/.035);--code:rgb(0 0 0/.045);--green:#16803c;--green-rgb:22 128 60;' +
     '--amber:#98600b;--amber-rgb:152 96 11;--red:#dc2626;--red-rgb:220 38 38;--on-green:#fff;--shadow:0 8px 28px rgb(40 30 10/.04);background:var(--bg)}',
-  '@media (prefers-color-scheme:dark){body.wide{--bg:#242424;--fg:#f2f2f2;--muted:#aaa8a1;--faint:#929089;--hair:rgb(255 255 255/.10);' +
+  '@media (prefers-color-scheme:dark){:is(body.wide,body.docs){--bg:#242424;--fg:#f2f2f2;--muted:#aaa8a1;--faint:#929089;--hair:rgb(255 255 255/.10);' +
     '--hi:rgb(255 255 255/.03);--glass:#2a2a29;--tint:rgb(255 255 255/.045);--code:rgb(0 0 0/.18);' +
     '--green:#4ade80;--green-rgb:74 222 128;--amber:#f2b552;--amber-rgb:242 181 82;--red:#f87171;--red-rgb:248 113 113;--on-green:#052e16;--shadow:0 8px 28px rgb(0 0 0/.08)}}',
   // The open thread's name and who it's with, in a slim bar that stays at the top while the chat scrolls.
@@ -395,6 +395,63 @@ const STYLE = [
   'form.composer .mdot.on{background:var(--green)}',
   // Motion is ambient, never needed: with reduced motion the states are the same, just still.
   '@media (prefers-reduced-motion:reduce){#log>*,details[open].tool .io,details[open].calls>.list,form.composer .menu,:is(details.tool,details.calls).live>summary .dot,details.calls>summary .count::after,form.composer.working .pip{animation:none}form.composer *{transition:none}}',
+  // The docs: the chat's palette and panel. A fixed panel down the left on a wide window, with the
+  // sections in it; the page itself is a wide column of step cards and commands with copy buttons.
+  'body.docs{max-width:none;padding:0;background:var(--bg)}',
+  'body.docs>header{height:var(--bar-h,3.5rem);padding:0 1.5rem;font-size:.82rem}body.docs>header nav a{text-decoration:none;color:var(--muted)}body.docs>header nav a:hover{color:var(--fg)}',
+  'body.docs>hr{border:0;border-top:1px solid var(--hair);margin:0}',
+  'body.docs :focus-visible{outline:2px solid var(--green);outline-offset:3px}',
+  'body.docs>footer{margin:0;padding:2rem 1.5rem 3rem}',
+  '.docs-panel{display:none}',
+  'article.docs{max-width:60rem;margin:0 auto;padding:3rem 1.5rem 1rem}',
+  'article.docs a{text-decoration-color:color-mix(in srgb,currentColor 40%,transparent);text-underline-offset:.15em}',
+  'article.docs .eyebrow{margin:0 0 .6rem;font-size:.8rem;font-weight:500;color:var(--green)}',
+  'article.docs h1{margin:0;max-width:44rem;font-size:clamp(1.8rem,3.4vw,2.6rem);font-weight:600;line-height:1.15;letter-spacing:-.03em}',
+  'article.docs h1 code{font-size:.85em;letter-spacing:-.02em}',
+  'article.docs .lede{max-width:44rem;margin:1rem 0 0;font-size:1.1rem;line-height:1.6;color:var(--muted)}',
+  'article.docs section{padding-top:2.75rem;margin-top:2.75rem;border-top:1px solid var(--hair);scroll-margin-top:1rem}',
+  'article.docs h2{margin:0 0 .75rem;font-size:1.3rem;font-weight:600;letter-spacing:-.015em}',
+  'article.docs h3{margin:0;font-size:1rem;font-weight:600}',
+  'article.docs p{max-width:44rem}',
+  'article.docs :not(pre)>code{padding:.08em .35em;border-radius:5px;background:var(--code);font-size:.88em}',
+  '.needs{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:.75rem;margin:2rem 0 0}',
+  '.need{display:flex;flex-direction:column;gap:.25rem;padding:.9rem 1.1rem;border:1px solid var(--hair);border-radius:14px;background:var(--glass);font-size:.92rem}',
+  '.need span{color:var(--muted)}',
+  'article.docs .note{display:flex;gap:.6rem;align-items:baseline;max-width:none;margin:.75rem 0 0;padding:.7rem 1.1rem;border:1px solid rgb(var(--amber-rgb)/.35);border-radius:14px;font-size:.88rem;color:var(--muted)}',
+  'article.docs .note::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--amber);transform:translateY(-.05em)}',
+  // A command: one line of mono on a quiet surface, and a copy button docs.js reveals.
+  '.cmd{display:flex;align-items:center;gap:.5rem;margin:.75rem 0;border:1px solid var(--hair);border-radius:12px;background:var(--code)}',
+  '.cmd pre{flex:1;min-width:0;margin:0;padding:.75rem 1rem;background:none;border-radius:0;font-size:.88rem;white-space:pre-wrap;overflow-wrap:anywhere}',
+  '.cmd .copy{all:unset;flex:none;margin-right:.45rem;padding:.3rem .6rem;border-radius:7px;font-size:.76rem;color:var(--muted);cursor:pointer}',
+  '.cmd .copy:hover{background:var(--hair);color:var(--fg)}.cmd .copy:focus-visible{outline:2px solid var(--green);outline-offset:1px}',
+  '.cmd .copy.done{color:var(--green)}',
+  '#start .cmd{max-width:44rem}',
+  // Step cards: two across when there is room, each a number, a title, its command and what it does.
+  'ol.steps{list-style:none;margin:1.25rem 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:.9rem}',
+  'ol.steps>li.step{padding:1.1rem 1.2rem 1rem;text-indent:0;border:1px solid var(--hair);border-radius:16px;background:var(--glass);box-shadow:var(--shadow)}',
+  'ol.steps>li.step::before{content:none}',
+  '.step-head{display:flex;align-items:center;gap:.7rem}',
+  '.step .n{display:grid;place-items:center;flex:none;width:1.65rem;height:1.65rem;border-radius:50%;background:var(--fg);color:var(--bg);font-size:.8rem;font-weight:600;font-variant-numeric:tabular-nums}',
+  '.step p{margin:.6rem 0 0;font-size:.92rem;color:var(--muted)}',
+  // The command reference: commands down the left, what they do beside them.
+  '.ref{overflow-x:auto;margin:.75rem 0 0;border:1px solid var(--hair);border-radius:14px}',
+  '.ref table{width:100%;border-collapse:collapse;font-size:.92rem}',
+  '.ref td{padding:.65rem 1rem;vertical-align:baseline;border-top:1px solid var(--hair)}.ref tr:first-child td{border-top:0}',
+  '.ref td:first-child{width:1%;white-space:nowrap}.ref td:last-child{color:var(--muted)}',
+  'article.docs .ref code{padding:0;background:none}',
+  '@media(min-width:64rem){' +
+    'body.docs{margin-left:16rem}' +
+    'body.docs>header .mark{visibility:hidden}' +
+    '.docs-panel{display:flex;flex-direction:column;position:fixed;top:0;left:0;bottom:0;width:16rem;z-index:4;padding:0 .75rem 1rem;border-right:1px solid var(--hair);background:var(--bg);font-size:.85rem;color:var(--muted)}' +
+    '.docs-panel>.mark{font-size:.82rem;padding:0 .65rem;height:var(--bar-h,3.5rem);align-self:flex-start}' +
+    '.docs-panel>hr{border:0;border-top:1px solid var(--hair);margin:0 -.75rem 1.25rem}' +
+    '.docs-toc .toc-head{margin:0 0 .5rem;padding:0 .65rem;font-size:.72rem;font-weight:500;color:var(--faint)}' +
+    '.docs-toc ul{display:grid;gap:.1rem;margin:0}.docs-toc li{padding:0;text-indent:0}.docs-toc li::before{content:none}' +
+    '.docs-toc a{display:block;padding:.4rem .65rem;border-radius:6px;color:var(--fg);text-decoration:none}' +
+    '.docs-toc a:hover{background:var(--tint);color:var(--fg)}.docs-toc a.on{background:var(--hair);font-weight:500}' +
+    'article.docs{padding:4rem 3rem 1rem}' +
+    '}',
+  '@media(max-width:540px){body.docs>header{padding:0 1rem}article.docs{padding:2rem 1rem 1rem}article.docs section{padding-top:2rem;margin-top:2rem}.ref td{display:block;width:auto}.ref td:first-child{width:auto;padding:.7rem .9rem 0}.ref td:last-child{padding:.15rem .9rem .7rem;border-top:0}}',
   '[hidden]{display:none!important}',
 ].join('')
 
@@ -404,7 +461,7 @@ const STYLE = [
  * than 'self'.
  */
 function headers(formAction = "'self'", script = false): Record<string, string> {
-  // The chat page loads /chat.js and talks to the service with fetch; no other page runs scripts.
+  // The chat page loads /chat.js and talks to the service with fetch; the docs load /docs.js. No other page runs scripts.
   const scripts = script ? "; script-src 'self'; connect-src 'self'" : ''
   return {
     'content-type': 'text/html; charset=utf-8',
@@ -466,7 +523,7 @@ export function page(
   status: number,
   title: string,
   main: string,
-  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean; wide?: boolean; footer?: boolean; app?: boolean } = {},
+  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean } = {},
 ): Page {
   const head =
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
@@ -495,7 +552,7 @@ export function page(
       `<title>${esc(title)}</title><meta name="description" content="${esc(DESCRIPTION)}">` +
       `<meta property="og:title" content="Languid"><meta property="og:description" content="${esc(DESCRIPTION)}">` +
       `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml">` +
-      `<link rel="preload" href="${INTER_HREF}" as="font" type="font/woff2" crossorigin><style>${STYLE}</style>${opts.wide ? '<body class="wide">' : ''}` +
+      `<link rel="preload" href="${INTER_HREF}" as="font" type="font/woff2" crossorigin><style>${STYLE}</style>${opts.wide || opts.bodyClass ? `<body class="${opts.wide ? 'wide' : esc(opts.bodyClass!)}">` : ''}` +
       `<header><a class="mark" href="/">${LOGO}` +
       `<span><b>languid.ai</b><span class="path">${esc(opts.path ?? '/')}</span></span></a><nav>${opts.nav ?? NAV}</nav></header><hr>` +
       `<main>${main}</main>${opts.footer === false ? '' : '<footer>languid.ai · Slow language since 2024</footer>'}</html>`,
@@ -710,42 +767,131 @@ export function installScript(origin: string): string | undefined {
 }
 let installTemplate: string | undefined
 
-/** Getting started: the commands, and nothing else. */
+/** A command on the docs page, with a copy button that /docs.js reveals. */
+const command = (s: string) =>
+  `<div class="cmd"><pre><code>${esc(s)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>Copy</button></div>`
+
+/** Getting started: what Languid is, the two commands most people need, then each step and the rest. */
 export function docsPage(origin: string): Page {
-  const pre = (s: string) => `<pre><code>${esc(s)}</code></pre>`
   const install = installCommand(origin)
+  const login = loginCommand(origin)
+  const sections: [string, string][] = [
+    ['start', 'Quick start'],
+    ['steps', 'Step by step'],
+    ['computers', 'Computers'],
+    ['models', 'Models'],
+    ['commands', 'Commands'],
+  ]
+  const step = (n: number, title: string, cmd: string | undefined, body: string) =>
+    `<li class="step"><div class="step-head"><span class="n">${n}</span><h3>${title}</h3></div>${cmd ? command(cmd) : ''}<p>${body}</p></li>`
+  const row = (cmd: string, what: string) => `<tr><td><code>${esc(cmd)}</code></td><td>${what}</td></tr>`
   return page(
     200,
     'Languid docs',
-    `<h1>Four commands, and you're talking to an agent.</h1>` +
-      `<p>Short version: install, then run <code>languid</code>. It signs you in, offers to set up this computer, makes your first agent and opens it. The steps below are what it does.</p>` +
-      `<p>You need an account: an invite link gets you one (<b>you.languid.ai</b>). You also need Node 22.18 or newer.</p>` +
-      `<h2>1. Install</h2>` +
+    `<aside class="docs-panel"><a class="mark" href="/">${LOGO}<span><b>languid.ai</b><span class="path">/docs</span></span></a><hr>` +
+      `<nav class="docs-toc" aria-label="On this page"><p class="toc-head">Getting started</p>` +
+      `<ul>${sections.map(([id, t]) => `<li><a href="#${id}">${t}</a></li>`).join('')}</ul></nav></aside>` +
+      `<article class="docs">` +
+      `<p class="eyebrow">Getting started</p>` +
+      `<h1>Install it, run <code>languid</code>, and you're talking to an agent.</h1>` +
+      `<p class="lede">Languid runs agents that remember. Their memory lives in records on your atproto account, they can work on any computer you set up, ` +
+      `and you talk to them in <a href="https://pi.dev">pi</a> from any terminal.</p>` +
+      `<div class="needs">` +
+      `<div class="need"><b>An account</b><span>An invite link makes one, like <code>you.languid.ai</code>. Save the password: there's no email reset yet.</span></div>` +
+      `<div class="need"><b>Node 22.18 or newer</b><span>Check with <code>node -v</code>, or <a href="https://nodejs.org/en/download">download it</a>.</span></div>` +
+      `</div>` +
+      `<p class="note">Languid is a preview. Don't trust it with anything important or sensitive yet.</p>` +
+      `<section id="start"><h2>Quick start</h2>` +
       (install
-        ? pre(install) +
-          `<p class="muted">Puts a <code>languid</code> command in ~/.local/bin, and the code in ~/.languid/app. ` +
-          `On a first install it signs you in right away (step 2). Run it again to update.</p>`
-        : `<p>The code is going up shortly; until then, ask whoever invited you for a copy.</p>`) +
-      `<h2>2. Sign in</h2>` +
-      pre(loginCommand(origin)) +
-      `<p class="muted">Opens your browser, where you sign in (or already are). Approve only if the code there matches the one in your terminal. ` +
-      `Then it asks whether your agents can use this computer (<a href="#computers">below</a>).</p>` +
-      `<h2>3. Make an agent</h2>` +
-      pre('languid agent create scout') +
-      `<p class="muted">Any name. It gets its own account (scout.languid.ai), and its memory lives in a space on yours.</p>` +
-      `<h2>4. Talk to it</h2>` +
-      pre('languid chat scout') +
-      `<p class="muted">Works in the directory you run it from. After the first time, plain <code>languid</code> opens the last agent.</p>` +
-      `<h2 id="computers">Let it use this computer</h2>` +
-      pre('languid computer setup') +
-      `<p>Lets your agents read files and run commands here. It asks before every <code>bash</code>, <code>edit</code> and <code>write</code>. ` +
-      `On macOS (LaunchAgent) and Linux (systemd) it keeps running in the background and starts at login; elsewhere, leave <code>languid computer run</code> going.</p>` +
-      `<h2>Models</h2>` +
-      `<p>Model calls go through Languid, so you don't need API keys. An invite can come with a budget; <a href="/">your page</a> shows what's left. ` +
-      `<code>languid models</code> lists what's available, and <code>/model</code> in a chat switches.</p>`,
-    { path: '/docs' },
+        ? `<p>Two commands. Most people need nothing else on this page.</p>` +
+          command(install) +
+          `<p class="muted">Installs the CLI, signs you in, and asks whether this computer should run commands for your agents.</p>` +
+          command('languid') +
+          `<p class="muted">Run it in a new terminal. The first time, it makes your first agent and opens it in pi. After that, it opens the last agent you used.</p>`
+        : `<p>The code is going up shortly; until then, ask whoever invited you for a copy. Then run <code>languid</code>.</p>`) +
+      `</section>` +
+      `<section id="steps"><h2>Step by step</h2>` +
+      `<p class="muted">What the quick start does, one command at a time. Handy for a second agent, or when you'd rather choose each step.</p><ol class="steps">` +
+      step(
+        1,
+        'Install',
+        install,
+        install
+          ? `Puts the <code>languid</code> command in <code>~/.local/bin</code> and the code in <code>~/.languid/app</code>. Run it again to update.`
+          : `Ask whoever invited you for a copy of the code.`,
+      ) +
+      step(2, 'Sign in', login, `Opens your browser. Approve only if the code there matches the one in your terminal.`) +
+      step(3, 'Make an agent', 'languid agent create scout', `Any name. It gets its own account (<code>scout.languid.ai</code>), and its memory lives in a space on yours.`) +
+      step(4, 'Talk to it', 'languid chat scout', `Opens the agent in pi. It works in the directory you run it from.`) +
+      `</ol></section>` +
+      `<section id="computers"><h2>Computers</h2>` +
+      command('languid computer setup') +
+      `<p>Lets your agents read files and run commands on this computer. They ask you before every <code>bash</code>, <code>edit</code> and <code>write</code>. ` +
+      `On macOS and Linux it keeps running in the background and starts at login; elsewhere, leave <code>languid computer run</code> going.</p>` +
+      `<p>To add another machine, run the install command there and say yes when it asks about the computer. ` +
+      `Agents pick a computer for each command, so one agent can work across all of yours.</p>` +
+      `</section>` +
+      `<section id="models"><h2>Models</h2>` +
+      `<p>Model calls go through Languid, so you don't need API keys. An invite can come with a budget, and <a href="/">your page</a> shows what's left. ` +
+      `<code>languid models</code> lists what's available, and <code>/model</code> in a chat switches.</p>` +
+      `</section>` +
+      `<section id="commands"><h2>Commands</h2><div class="ref"><table>` +
+      row('languid', 'Open the last agent you used, or set everything up the first time') +
+      row(login, 'Sign in this terminal') +
+      row('languid whoami', 'Who this computer is signed in as, and their agents') +
+      row('languid agent create <name>', 'Make an agent') +
+      row('languid agent list', 'List your agents') +
+      row('languid chat <name>', 'Talk to an agent in pi') +
+      row('languid computer setup', 'Let your agents use this computer') +
+      row('languid computer list', 'Your computers, and which are connected') +
+      row('languid models', 'The models you can use') +
+      `</table></div><p class="muted"><code>languid --help</code> lists the rest.</p></section>` +
+      `</article><script src="${DOCS_JS_HREF}" defer></script>`,
+    { path: '/docs', script: true, bodyClass: 'docs' },
   )
 }
+
+/** The docs page's script: copy buttons on the commands, and the panel marking the section in view. */
+export const DOCS_JS = String.raw`(() => {
+  'use strict'
+  for (const button of document.querySelectorAll('.cmd .copy')) {
+    button.hidden = false
+    let timer
+    button.addEventListener('click', async () => {
+      const code = button.closest('.cmd').querySelector('code')
+      try {
+        await navigator.clipboard.writeText(code.textContent)
+        button.textContent = 'Copied'
+        button.classList.add('done')
+      } catch {
+        const range = document.createRange()
+        range.selectNodeContents(code)
+        const sel = getSelection()
+        sel.removeAllRanges()
+        sel.addRange(range)
+        button.textContent = 'Selected'
+      }
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        button.textContent = 'Copy'
+        button.classList.remove('done')
+      }, 1600)
+    })
+  }
+  const links = [...document.querySelectorAll('.docs-toc a')]
+  const sections = links.map((a) => document.getElementById(a.hash.slice(1))).filter(Boolean)
+  if (!sections.length) return
+  const mark = () => {
+    let current = sections[0]
+    for (const s of sections) if (s.getBoundingClientRect().top < innerHeight * 0.3) current = s
+    if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2) current = sections[sections.length - 1]
+    for (const a of links) a.classList.toggle('on', a.hash === '#' + current.id)
+  }
+  addEventListener('scroll', mark, { passive: true })
+  mark()
+})()
+`
+export const DOCS_JS_HREF = `/docs.js?v=${crypto.createHash('sha256').update(DOCS_JS).digest('hex').slice(0, 10)}`
 
 /** A web sign-in by someone who isn't on this service's invite list. */
 export function notInvitedPage(who: { handle: string; did: string }, extra: Record<string, string | string[]> = {}): Page {
