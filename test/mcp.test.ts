@@ -179,6 +179,13 @@ test('outside agents talk to an owner’s agents over MCP', { skip: skipWithoutS
   const html = await consent.text()
   assert.ok(html.includes('Allow') && html.includes(alice.handle))
   assert.match(consent.headers.get('content-security-policy') ?? '', /form-action 'self' https:\/\/app\.example/)
+  // Its script shows the press is working while the app's own page loads.
+  const script = html.match(/<script src="(\/mcp\/authorize\.js\?v=[0-9a-f]+)"/)?.[1]
+  assert.ok(script && html.includes('class="mcp-pending"'))
+  const js = await fetch(`${url}${script}`)
+  assert.equal(js.status, 200)
+  assert.match(js.headers.get('content-type') ?? '', /javascript/)
+  assert.match(consent.headers.get('content-security-policy') ?? '', /script-src 'self'/)
   const form = new URLSearchParams(q)
   form.set('decision', 'allow')
   // Not from Languid's own page: refused.

@@ -7,7 +7,7 @@
 // are in server.ts, over the same runs and records as every other client.
 
 import crypto from 'node:crypto'
-import { esc, page } from './web.ts'
+import { esc, page, shellGlyph } from './web.ts'
 import type { Page } from './oauth.ts'
 
 /** Protocol versions this server answers in, newest first. */
@@ -315,11 +315,63 @@ export function mcpConsentPage(client: McpClient, req: AuthRequest, who: { handl
       hidden('response_type', 'code') +
       hidden('scope', req.scope) +
       hidden('resource', req.resource) +
-      `<button name="decision" value="allow">Allow</button><button name="decision" value="deny">Deny</button></form>`,
+      `<div class="mcp-decide"><button name="decision" value="allow">Allow</button><button name="decision" value="deny">Deny</button></div></form>` +
+      // Shown by MCP_JS once a button is pressed. The app's own page can take a while to load (it
+      // finishes signing in first), so this page says what's happening meanwhile.
+      `<p class="mcp-pending" role="status" aria-live="polite" hidden style="align-items:center;gap:.5em">` +
+      `${shellGlyph('running')}<span data-allow="Connecting ${esc(client.name)}…" data-deny="Telling ${esc(client.name)} no…" ` +
+      `data-done="Approved. Go back to ${esc(client.name)}; you can close this tab." data-denied="Denied. You can close this tab."></span></p>` +
+      `<script src="${MCP_JS_HREF}" defer></script>`,
     // The form's answer redirects to the app, which the form-action policy has to allow.
-    { formAction: `'self' ${new URL(req.redirectUri).origin}`, path: '/mcp/authorize' },
+    { formAction: `'self' ${new URL(req.redirectUri).origin}`, path: '/mcp/authorize', script: true },
   )
 }
+
+/**
+ * The approval page's script: pressing Allow or Deny shows at once that it's working, and can't be
+ * pressed twice. If the app's page hasn't replaced this one after a few seconds, it says to go back
+ * to the app. Without it the form still works.
+ */
+export const MCP_JS = String.raw`(() => {
+  'use strict'
+  const form = document.querySelector('form[action="/mcp/authorize"]')
+  const pending = document.querySelector('.mcp-pending')
+  if (!form || !pending) return
+  const say = pending.querySelector('span')
+  const buttons = form.querySelectorAll('button')
+  let sent = false
+  let timer
+  form.addEventListener('submit', (e) => {
+    if (sent) return e.preventDefault()
+    sent = true
+    const allow = !e.submitter || e.submitter.value === 'allow'
+    // Not disabled: a disabled submitter drops its value from the form.
+    for (const b of buttons) b.setAttribute('aria-disabled', 'true'), (b.style.opacity = b === e.submitter ? '1' : '.4'), (b.style.pointerEvents = 'none')
+    say.textContent = allow ? say.dataset.allow : say.dataset.deny
+    pending.hidden = false
+    pending.style.display = 'flex'
+    timer = setTimeout(() => {
+      say.textContent = allow ? say.dataset.done : say.dataset.denied
+      const glyph = pending.querySelector('svg')
+      if (glyph) glyph.style.display = 'none'
+    }, 6000)
+  })
+  // Back to this page from the app (the back/forward cache): ready to answer again.
+  addEventListener('pageshow', (e) => {
+    if (!e.persisted) return
+    sent = false
+    clearTimeout(timer)
+    pending.hidden = true
+    pending.style.display = ''
+    const glyph = pending.querySelector('svg')
+    if (glyph) glyph.style.display = ''
+    for (const b of buttons) b.removeAttribute('aria-disabled'), (b.style.opacity = ''), (b.style.pointerEvents = '')
+  })
+})()
+`
+
+export const MCP_JS_PATH = '/mcp/authorize.js'
+const MCP_JS_HREF = `${MCP_JS_PATH}?v=${crypto.createHash('sha256').update(MCP_JS).digest('hex').slice(0, 10)}`
 
 export function mcpErrorPage(message: string, status = 400): Page {
   return page(status, 'Languid', `<h2>Can't connect this app</h2><p>${esc(message)}</p>`, { path: '/mcp/authorize' })

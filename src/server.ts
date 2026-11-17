@@ -62,6 +62,8 @@ import {
   mcpConsentPage,
   mcpErrorPage,
   mcpSignInPage,
+  MCP_JS,
+  MCP_JS_PATH,
   McpToolError,
   OAuthError,
   parseAuthRequest,
@@ -3323,6 +3325,7 @@ export function createService(opts: ServeOptions) {
   }
   const MCP_PATHS = new Set([
     '/mcp',
+    MCP_JS_PATH,
     '/mcp/register',
     '/mcp/token',
     '/mcp/revoke',
@@ -3363,6 +3366,13 @@ export function createService(opts: ServeOptions) {
       return res.end()
     }
     const oauthError = (e: OAuthError) => json(e.status, { error: e.code, error_description: e.message })
+
+    if (p === MCP_JS_PATH && (req.method === 'GET' || req.method === 'HEAD')) {
+      const retry = limit('pages', ip)
+      if (retry) return tooMany(res, retry)
+      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' })
+      return res.end(req.method === 'HEAD' ? undefined : MCP_JS)
+    }
 
     if (p.startsWith('/.well-known/')) {
       if (req.method !== 'GET') return json(405, { error: 'method_not_allowed' })
