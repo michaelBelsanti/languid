@@ -9,6 +9,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { diffLines, diffWordsWithSpace } from 'diff'
 import { DEFAULT_SERVICE } from './state.ts'
+import { MANAGED_MARKUP } from './owners.ts'
 
 export interface Page {
   status: number
@@ -917,7 +918,7 @@ export function accountPage(who: {
       needs +
       agents +
       `<h2>Places</h2><p class="places"><a href="/computers">Computers</a><a href="/discord">Discord</a><a href="/settings/chatgpt">Model connections</a><a href="/docs">Docs</a></p>` +
-      (who.budget ? `<p class="muted">Model credit: $${who.budget.spentUsd.toFixed(2)} of $${who.budget.budgetUsd.toFixed(2)} spent.</p>` : '') +
+      (who.budget ? `<p class="muted">Model credit: $${who.budget.spentUsd.toFixed(2)} of $${who.budget.budgetUsd.toFixed(2)} spent. Calls on Languid's keys cost the provider's price plus ${Math.round(MANAGED_MARKUP * 100)}%.</p>` : '') +
       `<h2>From a terminal</h2>` +
       `<pre><code>${installCommand(who.origin) ? `${esc(installCommand(who.origin)!)}\n` : ''}${esc(loginCommand(who.origin))}\nlanguid computer setup\nlanguid chat ${esc(who.agents[0] ?? '<agent>')}</code></pre>` +
       `<p class="muted"><code>computer setup</code> lets your agents work on that computer. <a href="/docs">Docs</a></p>`,

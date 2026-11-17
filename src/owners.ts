@@ -6,8 +6,10 @@
 //
 // An invite can carry a budget in US dollars. Every model call an owner's agents make (pi's turns,
 // service-side runs, compaction summaries) goes through `meteredModels`, which refuses calls once
-// the owner has spent their budget and adds each call's cost afterwards. The cost is pi-ai's: the
-// provider's billed cost where it reports one (OpenRouter does), otherwise the catalog price.
+// the owner has spent their budget and adds each call's price afterwards. The price is the call's
+// cost plus MANAGED_MARKUP: the cost is pi-ai's, the provider's billed cost where it reports one
+// (OpenRouter does), otherwise the catalog price. spentUsd is what the owner is charged;
+// providerCostUsd is what the calls cost the service, so the margin can be read off.
 
 import crypto from 'node:crypto'
 import type { Models } from '@earendil-works/pi-ai'
@@ -40,6 +42,12 @@ export function findOwnerInvite(state: State, code: unknown): { key: string; inv
   if (!invite || Date.parse(invite.expiresAt) <= Date.now()) return undefined
   return { key, invite }
 }
+
+/** Languid's fee on calls made on the service's keys: 5% on top of what the provider bills. Calls on an owner's own key pay nothing. */
+export const MANAGED_MARKUP = 0.05
+
+/** What an owner is charged for a call that cost the service `costUsd`. */
+export const managedPrice = (costUsd: number) => costUsd * (1 + MANAGED_MARKUP)
 
 /** What an owner may still spend, in US dollars, or undefined when they have no budget. */
 export function budgetLeft(state: State, did: string): number | undefined {
@@ -109,7 +117,8 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
         const state = readState()
         const o = state.owners?.[did]
         if (!o) return
-        o.spentUsd = (o.spentUsd ?? 0) + cost
+        o.spentUsd = (o.spentUsd ?? 0) + managedPrice(cost)
+        o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
         saveState(state)
       })
       .catch((e) => log(`metering a model call for ${did} failed: ${e?.message ?? e}`))
@@ -140,5 +149,5 @@ export function parseDollars(v: string | null): number | undefined {
 
 /** An owner's record, for `languid admin owners`. */
 export function ownerSummary(did: string, o: OwnerEntry) {
-  return { did, handle: o.handle, createdAt: o.createdAt, budgetUsd: o.budgetUsd, spentUsd: Number((o.spentUsd ?? 0).toFixed(4)), model: o.model }
+  return { did, handle: o.handle, createdAt: o.createdAt, budgetUsd: o.budgetUsd, spentUsd: Number((o.spentUsd ?? 0).toFixed(4)), providerCostUsd: Number((o.providerCostUsd ?? 0).toFixed(4)), model: o.model }
 }

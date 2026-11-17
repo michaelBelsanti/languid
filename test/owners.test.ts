@@ -263,7 +263,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.equal((await fetch(link!)).status, 200)
 })
 
-test('metered models refuse calls past the budget and add up what calls cost', async () => {
+test('metered models refuse calls past the budget and add up what calls cost, plus the markup', async () => {
   const { meteredModels, budgetRefusal, BudgetError } = await import('../src/owners.ts')
   let state: any = { owners: { 'did:x': { handle: 'x', createdAt: '', budgetUsd: 1, spentUsd: 0 } } }
   const read = () => structuredClone(state)
@@ -280,10 +280,13 @@ test('metered models refuse calls past the budget and add up what calls cost', a
   assert.equal(m.getModel('a', 'b'), 'bound', 'other methods still work, on the real runtime')
   await (m.streamSimple(priced as any, {} as any) as any).result()
   await new Promise((r) => setImmediate(r))
-  assert.equal(state.owners['did:x'].spentUsd, 0.6)
+  // Charged the provider's cost plus 5%; the cost itself is kept apart.
+  assert.ok(Math.abs(state.owners['did:x'].spentUsd - 0.63) < 1e-9)
+  assert.ok(Math.abs(state.owners['did:x'].providerCostUsd - 0.6) < 1e-9)
   await (m.streamSimple(priced as any, {} as any) as any).result()
   await new Promise((r) => setImmediate(r))
-  assert.equal(state.owners['did:x'].spentUsd, 1.2)
+  assert.ok(Math.abs(state.owners['did:x'].spentUsd - 1.26) < 1e-9)
+  assert.ok(Math.abs(state.owners['did:x'].providerCostUsd - 1.2) < 1e-9)
   // Over budget: refused before any call.
   assert.throws(() => m.streamSimple(priced as any, {} as any), BudgetError)
   assert.equal(calls, 2)

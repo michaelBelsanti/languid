@@ -61,8 +61,10 @@ export interface OwnerEntry {
   createdAt: string
   /** What their agents' model calls may cost in total, in US dollars. Absent: no limit. */
   budgetUsd?: number
-  /** What their agents' model calls have cost so far, in US dollars. */
+  /** What their agents' model calls have been charged so far, in US dollars: provider cost plus Languid's markup. */
   spentUsd?: number
+  /** What those calls cost the service at the provider, in US dollars. Not tracked before the markup began. */
+  providerCostUsd?: number
   /** The model their new agents get when they don't name one. */
   model?: { provider: string; model: string }
 }

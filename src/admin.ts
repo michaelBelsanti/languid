@@ -12,6 +12,8 @@ export interface AdminOwner {
   createdAt: string
   budgetUsd?: number
   spentUsd: number
+  /** What those calls cost at the provider; spentUsd less this is Languid's margin. */
+  providerCostUsd?: number
   agents: { name: string; handle: string }[]
 }
 
@@ -57,7 +59,7 @@ function row(o: AdminOwner): string {
     (o.budgetUsd === undefined ? '' : form('unlimited', `<button class="small">Make unlimited</button>`))
   return (
     `<tr><td>${esc(o.handle)}<br><span class="muted did">${esc(o.did)}</span></td>` +
-    `<td>${agents}</td><td class="num">${money(o.spentUsd)}</td><td class="num">${budget}</td><td class="change">${forms}</td></tr>`
+    `<td>${agents}</td><td class="num">${money(o.spentUsd)}${o.providerCostUsd ? `<br><span class="muted">${money(o.providerCostUsd)} at cost</span>` : ''}</td><td class="num">${budget}</td><td class="change">${forms}</td></tr>`
   )
 }
 
