@@ -271,6 +271,8 @@ const SYSTEM = [
   '.mark{align-items:baseline;gap:.47rem}.mark b{font-size:var(--d-sm);font-weight:var(--w-regular)}.logo{width:auto;height:.9375rem;top:0}',
   // The lockup sits on its baseline, so in a bar of fixed height it wraps to centre that line.
   ':is(.app-nav,.thread-panel,.docs-panel)>.mark{flex-wrap:wrap;align-content:center}',
+  // A section after the wordmark, like /docs, is part of the lockup: same face and size, quieter.
+  `.mark .path{font-family:${DISPLAY};font-size:var(--d-sm);font-weight:var(--w-regular);color:var(--faint);margin-left:.35rem}`,
   // Notices: one shape.
   '.app-body>main :is(.notice,.error){border-left:var(--stroke) solid var(--fg);padding:var(--s-1) var(--s-3);margin:var(--s-4) 0}.app-body>main .error{border-left-color:var(--red)}',
 ].join('')
