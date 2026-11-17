@@ -296,7 +296,8 @@ test('the agent writes and runs its own cases; the holdout is out of its reach; 
   assert.notEqual(h.blocks.get('notes')!.value.value, 'say hi')
 
   // The gate, started by the agent: the owner's gated case and the held-out one, not the agent's own.
-  faux.setResponses([fauxAssistantMessage([fauxText('hello')]), fauxAssistantMessage([fauxText('nothing to see')])])
+  // The two trials run at once, so both get the same reply: right for the owner's case, wrong for the held-out one.
+  faux.setResponses([fauxAssistantMessage([fauxText('hello')]), fauxAssistantMessage([fauxText('hello')])])
   const gate = await script(`return await tools['ai.languid.eval.startRun']({ gate: true, trials: 1 })`)
   await Promise.all(background.splice(0))
   const g = await script(`return await tools['ai.languid.eval.getRun']({ run: ${JSON.stringify(gate.run)} })`)
