@@ -16,6 +16,8 @@ type Notice = { text: string; error?: boolean }
 
 export interface SettingsView {
   agent: string
+  /** The display name the owner set, if any. */
+  displayName?: string
   handle: string
   did: string
   model: { provider: string; id: string }
@@ -42,6 +44,8 @@ export interface SettingsView {
 
 /** Bounds the save handler enforces; the form says the same. */
 export const SETTINGS_LIMITS = {
+  /** app.bsky.actor.profile's own limit on displayName, in characters (graphemes). */
+  displayName: 64,
   systemPrompt: 100_000,
   reserveTokens: { min: 1_000, max: 200_000 },
   keepRecentTokens: { min: 1_000, max: 500_000 },
@@ -99,6 +103,18 @@ export function agentSettingsPage(v: SettingsView): Page {
   const form = (act: string, body: string, cls = '') => `<form method="post" action="${action}"${cls ? ` class="${cls}"` : ''}>${hidden('action', act)}${body}</form>`
   const current = `${v.model.provider}/${v.model.id}`
   const currentModel = v.models.find((m) => `${m.provider}/${m.id}` === current)
+
+  const shown = v.displayName || v.agent
+
+  // ---- name
+  const nameCard =
+    `<section class="card" id="name"><h2>Name</h2>` +
+    `<p class="muted">What it's called in Languid and on its public profile, shown above its handle, <b>${esc(v.handle)}</b>. Its handle stays as it is. Leave it empty to use <b>${esc(v.agent)}</b>.</p>` +
+    form(
+      'name',
+      `<div class="field"><input name="displayName" value="${esc(v.displayName ?? '')}" placeholder="${esc(v.agent)}" maxlength="${SETTINGS_LIMITS.displayName}" aria-label="Display name" autocomplete="off"><button class="small">Save</button></div>`,
+    ) +
+    `</section>`
 
   // ---- model
   const providers = [...new Set(v.models.map((m) => m.provider))]
@@ -312,6 +328,7 @@ export function agentSettingsPage(v: SettingsView): Page {
 
   const about =
     `<section class="card" id="about"><h2>About</h2><dl class="facts">` +
+    `<dt>Display name</dt><dd>${esc(shown)}</dd>` +
     `<dt>Handle</dt><dd>${esc(v.handle)}</dd>` +
     `<dt>Name</dt><dd>${esc(v.agent)}</dd>` +
     `<dt>DID</dt><dd><code>${esc(v.did)}</code></dd>` +
@@ -319,12 +336,13 @@ export function agentSettingsPage(v: SettingsView): Page {
 
   return page(
     200,
-    `Settings · ${v.handle} · Languid`,
+    `Settings · ${shown} · Languid`,
     CSS +
-      `<p class="crumbs"><a href="${base}">${esc(v.handle)}</a> /</p>` +
+      `<p class="crumbs"><a href="${base}">${esc(shown)}</a> /</p>` +
       `<h1>Settings</h1>` +
-      `<nav class="jump" aria-label="Sections"><a href="#model">Model</a><a href="#instructions">Instructions</a><a href="#long-threads">Long threads</a><a href="#jobs">Jobs</a><a href="#computers">Computers</a><a href="#rules">Without asking</a><a href="${base}/memory">Memory</a><a href="#writes">Record writes</a><a href="#permissions">Permissions</a>${t ? '<a href="#errors">Error reports</a>' : ''}</nav>` +
+      `<nav class="jump" aria-label="Sections"><a href="#name">Name</a><a href="#model">Model</a><a href="#instructions">Instructions</a><a href="#long-threads">Long threads</a><a href="#jobs">Jobs</a><a href="#computers">Computers</a><a href="#rules">Without asking</a><a href="${base}/memory">Memory</a><a href="#writes">Record writes</a><a href="#permissions">Permissions</a>${t ? '<a href="#errors">Error reports</a>' : ''}</nav>` +
       noticeHtml(v.notice) +
+      nameCard +
       modelCard +
       promptCard +
       compactionCard +

@@ -15,6 +15,11 @@ export interface Account {
 
 export interface AgentEntry {
   name: string
+  /**
+   * What the owner calls it in the app, if they set one: a copy of the displayName in its public
+   * app.bsky.actor.profile, kept here so pages needn't fetch it. Unset means its name.
+   */
+  displayName?: string
   agent: Account
   owner: string // owner DID
   /**
@@ -246,3 +251,6 @@ export function getAgent(state: State, name: string): AgentEntry {
   if (!a) throw new Error(`Unknown agent "${name}". Known: ${Object.keys(state.agents).join(', ') || 'none'}`)
   return a
 }
+
+/** What an agent is called in the app: its display name, or else its name. */
+export const displayNameOf = (entry: { name: string; displayName?: string }) => entry.displayName?.trim() || entry.name

@@ -29,7 +29,7 @@ import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT } from './chatgpt.ts'
 import { isVia, NSID, type ComputerNode } from './records.ts'
-import { DEFAULT_SERVICE, getAgent, home, loadState, saveState, type State } from './state.ts'
+import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, saveState, type State } from './state.ts'
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { hashToken, RunnerHub } from './hub.ts'
@@ -1508,7 +1508,7 @@ export function createService(opts: ServeOptions) {
         const state = readState()
         const names = agentsOf(state, who.did)
         const states = agentStates(names)
-        const agents = names.map((name) => ({ name, handle: state.agents[name].agent.handle, state: states[name].state }))
+        const agents = names.map((name) => ({ name, displayName: displayNameOf(state.agents[name]), handle: state.agents[name].agent.handle, state: states[name].state }))
         const admin = !!installOwner(state) && who.did === installOwner(state)
         nav = appNav({ handle: who.handle, agents, path: new URL(req.url ?? '/', 'http://x').pathname, admin })
       }
@@ -1548,7 +1548,7 @@ export function createService(opts: ServeOptions) {
       const state = readState()
       const o = state.owners?.[who.did]
       const budget = o?.budgetUsd !== undefined ? { budgetUsd: o.budgetUsd, spentUsd: o.spentUsd ?? 0 } : undefined
-      return writePage(req, res, accountPage({ handle: who.handle, did: who.did, agents: agentsOf(state, who.did), origin: signIn.origin, budget, handles: Object.fromEntries(agentsOf(state, who.did).map((n) => [n, state.agents[n].agent.handle])), states: agentStates(agentsOf(state, who.did)) }))
+      return writePage(req, res, accountPage({ handle: who.handle, did: who.did, agents: agentsOf(state, who.did), origin: signIn.origin, budget, handles: Object.fromEntries(agentsOf(state, who.did).map((n) => [n, state.agents[n].agent.handle])), displayNames: Object.fromEntries(agentsOf(state, who.did).map((n) => [n, displayNameOf(state.agents[n])])), states: agentStates(agentsOf(state, who.did)) }))
     }
     writePage(req, res, landingPage(signIn))
   }
@@ -1944,6 +1944,31 @@ export function createService(opts: ServeOptions) {
       const action = form.get('action') ?? ''
       const L = SETTINGS_LIMITS
       try {
+        if (action === 'name') {
+          const wanted = (form.get('displayName') ?? '').replace(/\s+/g, ' ').trim()
+          if ([...new Intl.Segmenter().segment(wanted)].length > L.displayName) return back({ text: `A name can be at most ${L.displayName} characters.`, error: true }, 'name')
+          const before = readState().agents[name]?.displayName ?? ''
+          if (wanted === before) return back({ text: 'No change to the name.' }, 'name')
+          // Its public profile keeps whatever else is there (a description, an avatar); only displayName changes.
+          const session = await agentSession(readState(), h.entry)
+          const old = await session
+            .call('com.atproto.repo.getRecord', { params: { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self' } })
+            .then((r: any) => r.value as Record<string, unknown>)
+            .catch(() => ({}) as Record<string, unknown>)
+          const { displayName: _, ...rest } = old
+          const record = { ...rest, $type: 'app.bsky.actor.profile', ...(wanted ? { displayName: wanted } : {}) }
+          await session.call('com.atproto.repo.putRecord', { body: { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self', record } })
+          const s = readState()
+          if (s.agents[name]) {
+            if (wanted) s.agents[name].displayName = wanted
+            else delete s.agents[name].displayName
+            saveState(s)
+          }
+          if (wanted) h.entry.displayName = wanted
+          else delete h.entry.displayName
+          log(`${who.handle} named ${name} "${wanted}" from settings`)
+          return back({ text: wanted ? `Saved: it's called ${wanted} now.` : `Saved: it's called ${name} again.` }, 'name')
+        }
         if (action === 'model') {
           const value = form.get('model') ?? ''
           const at = value.indexOf('/')
@@ -2119,6 +2144,7 @@ export function createService(opts: ServeOptions) {
       res,
       agentSettingsPage({
         agent: name,
+        ...(readState().agents[name]?.displayName ? { displayName: readState().agents[name].displayName } : {}),
         handle: h.entry.agent.handle,
         did: h.entry.agent.did,
         model: { provider: h.config.provider, id: h.config.model },
@@ -2755,6 +2781,7 @@ export function createService(opts: ServeOptions) {
     const o = state.owners?.[caller.did]
     return chatPage({
       agent: name,
+      displayName: displayNameOf(state.agents[name] ?? h.entry),
       handle: h.entry.agent.handle,
       model: `${h.config.provider}/${h.config.model}`,
       models: (await (await ownerModels(caller.did)).getAvailable()).map((m) => ({ provider: m.provider, id: m.id, name: m.name, cost: m.cost })),

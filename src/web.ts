@@ -744,7 +744,7 @@ export function shellGlyph(state: AgentState): string {
 }
 
 /** The sidebar of an app page: home, the owner's agents (chat, and settings beside each), the places to manage them, and who's signed in. */
-export function appNav(v: { handle: string; agents: { name: string; handle: string; state?: AgentState }[]; path: string; admin?: boolean }): string {
+export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; admin?: boolean }): string {
   const current = (href: string, exact = false) => (exact ? v.path === href : v.path === href || v.path.startsWith(href + '/')) ? ' aria-current="page"' : ''
   const waiting = v.agents.filter((a) => a.state === 'waiting').length
   const item = (href: string, icon: string, label: string, exact = false) => `<a class="item" href="${esc(href)}"${current(href, exact)}>${icon}${esc(label)}</a>`
@@ -754,8 +754,8 @@ export function appNav(v: { handle: string; agents: { name: string; handle: stri
           const base = `/agents/${encodeURIComponent(a.name)}`
           return (
             `<div class="row"><a class="item agent ${a.state ?? 'idle'}" href="${base}" title="${esc(a.handle)}"${v.path === base ? ' aria-current="page"' : ''}>${shellGlyph(a.state ?? 'idle')}` +
-            `<span class="name">${esc(a.name)}</span>${a.state === 'waiting' ? '<span class="state">Needs you</span>' : ''}</a>` +
-            `<a class="gear" href="${base}/settings" aria-label="Settings for @${esc(a.handle)}" title="Settings"${current(base + '/settings')}>${NAV_GEAR}</a></div>`
+            `<span class="name">${esc(a.displayName ?? a.name)}</span>${a.state === 'waiting' ? '<span class="state">Needs you</span>' : ''}</a>` +
+            `<a class="gear" href="${base}/settings" aria-label="Settings for ${esc(a.displayName ?? a.name)}" title="Settings"${current(base + '/settings')}>${NAV_GEAR}</a></div>`
           )
         })
         .join('')
@@ -866,13 +866,16 @@ export function accountPage(who: {
   origin: string
   budget?: { budgetUsd: number; spentUsd: number }
   handles?: Record<string, string>
+  /** Display names, where an agent has one. */
+  displayNames?: Record<string, string>
   states?: Record<string, { state: AgentState; thread?: string }>
 }): Page {
+  const nameOf = (a: string) => who.displayNames?.[a] ?? a
   const stateOf = (a: string) => who.states?.[a]?.state ?? 'idle'
   const href = (a: string) => `/agents/${encodeURIComponent(a)}`
   const waiting = who.agents.filter((a) => stateOf(a) === 'waiting')
   const running = who.agents.filter((a) => stateOf(a) === 'running')
-  const list = (names: string[]) => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
+  const list = (agents: string[]) => { const names = agents.map(nameOf); return names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` }
   const lede = !who.agents.length
     ? 'No agents yet. Run <code>languid</code> in a terminal to make your first one.'
     : [
@@ -884,7 +887,7 @@ export function accountPage(who: {
     ? `<h2>Needs you</h2><div class="needs">${waiting
         .map((a) => {
           const thread = who.states?.[a]?.thread
-          return `<a href="${href(a)}${thread ? `?thread=${encodeURIComponent(thread)}` : ''}">${ICON_NEEDS_YOU}<span class="t">${esc(a)} is waiting on you</span></a>`
+          return `<a href="${href(a)}${thread ? `?thread=${encodeURIComponent(thread)}` : ''}">${ICON_NEEDS_YOU}<span class="t">${esc(nameOf(a))} is waiting on you</span></a>`
         })
         .join('')}</div>`
     : ''
@@ -894,7 +897,7 @@ export function accountPage(who: {
           const st = stateOf(a)
           const label = { idle: '', running: 'Running', done: 'Done', waiting: 'Needs you', failed: 'Failed' }[st]
           return (
-            `<div class="a ${st}">${shellGlyph(st)}<a class="nm" href="${href(a)}">${esc(a)}</a><span class="st">${label}</span>` +
+            `<div class="a ${st}">${shellGlyph(st)}<a class="nm" href="${href(a)}">${esc(nameOf(a))}</a><span class="st">${label}</span>` +
             `<span class="sub">${esc(who.handles?.[a] ?? a)} · <a href="${href(a)}/settings">Settings</a></span></div>`
           )
         })
@@ -1136,6 +1139,8 @@ export type ChatItem =
 
 export interface ChatView {
   agent: string
+  /** What it's called: its display name, or (unset) its name. */
+  displayName?: string
   handle: string
   model: string
   /** Models the service can call, for the picker. */
@@ -1495,6 +1500,7 @@ export function ago(iso: string, now = Date.now()): string {
 
 /** The chat page: an agent's threads, the one being shown, and a box to talk in. */
 export function chatPage(v: ChatView): Page {
+  const shown = v.displayName || v.agent
   const base = `/agents/${encodeURIComponent(v.agent)}`
   const computers = v.computers.length
     ? v.computers.map((m) => `${esc(m.name)}${m.online ? '' : ' (offline)'}`).join(', ')
@@ -1533,7 +1539,7 @@ export function chatPage(v: ChatView): Page {
     ? `<a class="${cls}${up ? ' on' : ''}" href="${base}/settings#computers" title="${esc(v.computers.map((m) => `${m.name}${m.online ? '' : ' (offline)'}`).join(', '))}"><span class="dot" aria-hidden="true"></span>${computerSummary}</a>`
     : ''
   const agentCard =
-    `<div class="agent-card"><b>${esc(v.handle)}</b><span class="agent-links"><a class="settings" href="${base}/settings">Settings</a> · <a class="settings" href="${base}/memory">Memory</a> · <a class="settings" href="${base}/records">Records</a> · <a class="settings" href="${base}/evals">Evals</a></span>` +
+    `<div class="agent-card"><b>${esc(shown)}</b><span class="handle">${esc(v.handle)}</span><span class="agent-links"><a class="settings" href="${base}/settings">Settings</a> · <a class="settings" href="${base}/memory">Memory</a> · <a class="settings" href="${base}/records">Records</a> · <a class="settings" href="${base}/evals">Evals</a></span>` +
     computerLine('computers') +
     `</div>`
   const panel =
@@ -1566,13 +1572,13 @@ export function chatPage(v: ChatView): Page {
     v.budget ? `<li>$${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent</li>` : '',
   ].join('')
   const welcome =
-    `<section class="empty" aria-label="New thread"><h2>${esc(v.handle)}</h2>` +
+    `<section class="empty" aria-label="New thread"><h2>${esc(shown)}</h2><p class="handle">${esc(v.handle)}</p>` +
     `<p class="lede">A new thread. Its memory carries over from the others.</p>` +
     `<ul class="facts">${facts}</ul></section>`
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
     (fresh ? welcome : itemsHtml(v.items)) +
-    (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, v.agent, a)).join('') : '')
+    (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, shown, a)).join('') : '')
   // The agent's model, grouped by provider. Choosing one saves the agent's config (chat.js posts it).
   // The current model is listed even if the service can no longer call it, so the pill shows the truth.
   const current = v.model
@@ -1646,22 +1652,22 @@ export function chatPage(v: ChatView): Page {
     : ''
   return page(
     200,
-    `${v.handle} · Languid`,
+    `${shown} · Languid`,
     panel +
       // The thread's name, which opens to rename it, and who it's with. A fresh thread gets it, filled in,
       // when its first message starts it.
       `<header class="thread-bar"${fresh ? ' hidden' : ''}><div class="tb-main">` +
       `<h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
-      `<span class="tb-sub">${esc(v.handle)}</span></div>` +
+      `<span class="tb-sub" title="${esc(v.handle)}">${esc(shown)}</span></div>` +
       `<details class="chat-meta"><summary>About</summary><p>Memory carries across threads.${budget}<br>Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/records">Records</a> · <a href="${base}/evals">Evals</a></p></details>` +
       `<nav class="tb-nav"><a href="${base}/settings">Settings</a><a href="/docs">Docs</a></nav></header>` +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
-      `<div id="chat" data-agent="${esc(v.agent)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +
+      `<div id="chat" data-agent="${esc(v.agent)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
       `><div id="log">${log}</div>` +
       `<form class="composer" id="composer"><div class="activity"><span class="pip" aria-hidden="true"></span><span id="status" role="status"></span></div>` +
       `<div class="wrap">` +
-      `<div class="card" id="card"><textarea name="text" rows="1" aria-label="Message" placeholder="Message @${esc(v.handle)}…" required></textarea>` +
+      `<div class="card" id="card"><textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(shown)}…" required></textarea>` +
       `<div class="bar">${modelPill}${computerPill}${approvalPill}` +
       `<button type="submit" class="send" aria-label="Send" title="Send (Enter). Shift+Enter starts a new line.">${ICON_SEND}</button>` +
       `<button type="button" id="stop" class="send stop" aria-label="Stop" title="Stop the run" hidden>${ICON_STOP}</button></div></div>` +
@@ -2293,7 +2299,7 @@ export const CHAT_JS = String.raw`(() => {
   // What a call does, as argsHtml in web.ts: the diff the service sent with it, else its detail.
   const argsNode = (e, cls) => (e.change ? changeNode(e.change) : el('pre', cls, detail(e.tool, e.arguments)))
 
-  const agentName = root.dataset.agent || root.dataset.handle
+  const agentName = root.dataset.name || root.dataset.agent
   const lowerFirst = (t) => (/^[A-Z][a-z]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t)
 
   // A call's line, as callHtml in web.ts draws it: a dot for its state, its intention, the tool and computer.

@@ -132,6 +132,25 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   await post({ action: 'jobs' })
   assert.doesNotMatch(await fresh(), /name="wakeOnJobEnd" value="on" checked/)
 
+  // A display name: saved to its public profile, shown above its handle in the chat, the sidebar and Home.
+  r = await post({ action: 'name', displayName: '  Scout   the  Second ' })
+  assert.match(r.headers.get('location')!, /done=.*#name$/)
+  assert.match(await fresh(), /name="displayName" value="Scout the Second"/)
+  const profile = await fetch(`${pds}/xrpc/com.atproto.repo.getRecord?repo=${entry.agent.did}&collection=app.bsky.actor.profile&rkey=self`).then((x) => x.json())
+  assert.equal(profile.value.displayName, 'Scout the Second')
+  const chat = await (await fetch(`${url}/agents/${entry.name}`, { headers: { cookie, accept: 'text/html' } })).text()
+  assert.match(chat, new RegExp(`<b>Scout the Second</b><span class="handle">${entry.agent.handle.replace(/\./g, '\\.')}</span>`))
+  const home = await (await fetch(`${url}/`, { headers: { cookie } })).text()
+  assert.match(home, /<a class="nm" href="[^"]+">Scout the Second<\/a>/)
+  assert.match(home, /<span class="name">Scout the Second<\/span>/)
+  r = await post({ action: 'name', displayName: 'x'.repeat(65) })
+  assert.match(r.headers.get('location')!, /error=/)
+  r = await post({ action: 'name', displayName: '' })
+  assert.match(r.headers.get('location')!, /done=/)
+  assert.match(await fresh(), /name="displayName" value=""/)
+  const cleared = await fetch(`${pds}/xrpc/com.atproto.repo.getRecord?repo=${entry.agent.did}&collection=app.bsky.actor.profile&rkey=self`).then((x) => x.json())
+  assert.equal(cleared.value.displayName, undefined)
+
   // Memory blocks, on their own page: pin and unpin, by flag only. Pinned blocks are listed before the rest.
   const memory = `${url}/agents/${entry.name}/memory`
   const memoryView = async () => (await fetch(memory, { headers: { cookie, accept: 'text/html' } })).text()
