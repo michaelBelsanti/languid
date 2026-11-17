@@ -359,6 +359,8 @@ const STYLE = [
   '.app-nav .who{position:relative;margin-top:auto;padding-top:.5rem;font-size:.8rem;color:var(--muted)}',
   '.app-nav .who summary{list-style:none;display:flex;align-items:center;gap:.55rem;padding:.4rem .6rem;border-radius:999px;cursor:pointer;color:var(--fg)}',
   '.app-nav .who summary::-webkit-details-marker{display:none}.app-nav .who summary:hover,.app-nav .who[open] summary{background:var(--tint2)}',
+  // Open, a clear layer over the page closes it on a click anywhere outside: it's part of the summary, so no script.
+  ".app-nav .who[open] summary::before{content:'';position:fixed;inset:0;z-index:4;cursor:default}",
   '.app-nav .who .handle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}',
   '.app-nav .who svg{width:15px;height:15px;flex:none;color:var(--muted)}',
   '.app-nav .who .avatar{flex:none;width:1.4rem;height:1.4rem;display:grid;place-items:center;border:1px solid var(--fg);border-radius:50%;font-size:.68rem;font-weight:500;color:var(--fg)}',
