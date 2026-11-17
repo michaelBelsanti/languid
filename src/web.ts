@@ -66,13 +66,13 @@ function fontHref(route: string, file: string, type: string): string | undefined
     return undefined
   }
 }
-/** Titles and agent names. */
-const BASKERVILLE_HREF = fontHref('/fonts/libre-baskerville.ttf', 'libre-baskerville.ttf', 'font/ttf')
+/** Titles and agent names: Comfortaa, round like the mark. */
+const DISPLAY_HREF = fontHref('/fonts/comfortaa.ttf', 'comfortaa.ttf', 'font/ttf')
 /** Everything else, when the file is there; Inter otherwise. */
 const FRANKLIN_HREF = fontHref('/fonts/libre-franklin.ttf', 'libre-franklin.ttf', 'font/ttf')
 
 const SANS = '"Libre Franklin",Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif'
-const DISPLAY = '"Libre Baskerville",Baskerville,Georgia,serif'
+const DISPLAY = 'Comfortaa,"Libre Franklin",system-ui,sans-serif'
 const MONO = 'ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace'
 
 /**
@@ -98,15 +98,15 @@ const TOKENS_DARK =
   '--green:#d3cec5;--green-rgb:211 206 197;--amber:#d3cec5;--amber-rgb:211 206 197;--red:#d98b7a;--red-rgb:217 139 122;--on-green:#131210'
 
 /**
- * Foot and shell, over the older rules: Baskerville for titles and names, pill controls, no glass,
+ * Foot and shell, over the older rules: Comfortaa for titles and names, pill controls, no glass,
  * no colour for state (the shell glyphs carry it), and every transition fast.
  */
 const FOOT_AND_SHELL = [
   `h1,.empty h2,.thread-bar h1,article.docs h1,article.docs h2,.box-title,.mark b,.app-body>main h2,.thread-panel .agent-card b{font-family:${DISPLAY};font-weight:400}`,
-  'h1{letter-spacing:-.015em}',
+  'h1{letter-spacing:0}',
   '.app-body>main h1{font-size:clamp(2.2rem,4.5vw,3.2rem);line-height:1.05;margin:.75rem 0 .75rem}',
-  '.app-body>main h2{font-size:1.4rem;line-height:1.2;margin:2.75rem 0 .75rem;letter-spacing:-.01em}',
-  '.mark b{font-size:1.15rem;letter-spacing:-.01em}.mark:hover{color:var(--fg)}',
+  '.app-body>main h2{font-size:1.4rem;line-height:1.2;margin:2.75rem 0 .75rem;letter-spacing:0}',
+  '.mark b{font-size:1.15rem;letter-spacing:0}.mark:hover{color:var(--fg)}',
   'a{text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:.2em;text-decoration-thickness:1px}a:hover{color:var(--fg);text-decoration-color:currentColor}',
   // Controls: pills. One filled pill per place for the main action; outlines and text for the rest.
   'button{padding:.42rem 1rem;border:1px solid var(--muted);border-radius:999px;background:transparent;color:var(--fg);font-size:.9rem;line-height:1.3}',
@@ -174,11 +174,11 @@ const FOOT_AND_SHELL = [
   '.agents .a .st{grid-row:span 2;grid-column:3;font-size:.8rem;color:var(--muted)}.agents .a.waiting .st{color:var(--fg);font-weight:500}',
   '.places{display:flex;flex-wrap:wrap;gap:.4rem 1.5rem;margin:.75rem 0 0;font-size:.95rem}',
   // Chat.
-  '.thread-bar h1{font-size:1.15rem;letter-spacing:-.01em}',
-  '.thread-panel .agent-card b{font-size:1.4rem;letter-spacing:-.01em}',
+  '.thread-bar h1{font-size:1.15rem;letter-spacing:0}',
+  '.thread-panel .agent-card b{font-size:1.4rem;letter-spacing:0}',
   '.thread-panel .new{border-radius:999px}.thread-panel .threads a{border-radius:999px}.thread-panel .threads li.on a{background:var(--tint2);font-weight:400}',
   '.threads a{border-radius:999px}',
-  '.empty h2{letter-spacing:-.02em;font-size:2.4rem}',
+  '.empty h2{letter-spacing:0;font-size:2.4rem}',
   '.msg.user{border-radius:18px;background:var(--box)}',
   // A check drawn with borders: the page's CSP allows no data: images, so no masks.
   ':is(details.tool,details.calls).ok>summary .dot{background:none;box-shadow:none;width:12px;height:12px;top:.4em;left:-3px}',
@@ -213,7 +213,7 @@ const FOOT_AND_SHELL = [
   'form.composer .opt svg{color:var(--fg)}form.composer .model-favorite[aria-pressed=true]{color:var(--fg)}',
   'form.composer.waiting .card{border-color:var(--muted)}',
   // Docs.
-  'article.docs h1{letter-spacing:-.02em;font-weight:400}article.docs h2{font-weight:400;border-top:0;letter-spacing:-.01em}',
+  'article.docs h1{letter-spacing:0;font-weight:400}article.docs h2{font-weight:400;border-top:0;letter-spacing:0}',
   'article.docs .note{border-color:var(--hair)}.cmd .copy.done{color:var(--fg)}',
   '.docs-toc a{border-radius:999px}.docs-toc a.on{background:var(--tint2);font-weight:400}',
   // Fast: no settling, fades or slow colour changes, and hovers are instant and never change size.
@@ -276,7 +276,7 @@ const STYLE = [
   `:root,:is(body.wide,body.docs){color-scheme:light dark;${SCALE};${TOKENS_LIGHT}}`,
   `@media (prefers-color-scheme:dark){:root,:is(body.wide,body.docs){${TOKENS_DARK}}}`,
   `@font-face{font-family:Inter;src:url(${INTER_HREF}) format("woff2");font-weight:100 900;font-display:swap}`,
-  BASKERVILLE_HREF ? `@font-face{font-family:"Libre Baskerville";src:url(${BASKERVILLE_HREF}) format("truetype");font-weight:400 700;font-display:swap}` : '',
+  DISPLAY_HREF ? `@font-face{font-family:Comfortaa;src:url(${DISPLAY_HREF}) format("truetype");font-weight:300 700;font-display:swap}` : '',
   FRANKLIN_HREF ? `@font-face{font-family:"Libre Franklin";src:url(${FRANKLIN_HREF}) format("truetype");font-weight:100 900;font-display:swap}` : '',
   '*{box-sizing:border-box}',
   `body{font:16px/1.6 ${SANS};color:var(--fg);background:var(--bg);max-width:36rem;margin:0 auto;padding:1.25rem 1rem 3rem}`,
@@ -374,7 +374,7 @@ const STYLE = [
   'body.wide:has(.thread-bar:not([hidden]))>hr{display:none}',
   '.thread-bar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:1rem;min-height:var(--bar-h);margin:0 -1.5rem;padding:.5rem 1.5rem;background:var(--bg);border-bottom:1px solid var(--hair)}',
   '.tb-main{flex:1;min-width:0;display:flex;align-items:baseline;gap:.75rem}',
-  '.thread-bar h1{margin:0 0 0 -.4rem;min-width:0;font-size:.95rem;font-weight:550;line-height:1.4;letter-spacing:-.01em}',
+  '.thread-bar h1{margin:0 0 0 -.4rem;min-width:0;font-size:.95rem;font-weight:550;line-height:1.4;letter-spacing:0}',
   '.thread-bar .title-edit{all:unset;box-sizing:border-box;display:block;max-width:100%;padding:.15rem .4rem;border-radius:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:text}',
   '.thread-bar .title-edit:hover{background:var(--tint)}.thread-bar .title-edit:focus-visible{outline:2px solid var(--green);outline-offset:2px}',
   '.thread-bar .title-input{width:100%;padding:.15rem .4rem;font:inherit;border:1px solid var(--green);border-radius:6px;background:var(--bg);color:var(--fg);outline:none}',
@@ -411,7 +411,7 @@ const STYLE = [
     '.thread-panel>hr{border:0;border-top:1px solid var(--hair);margin:0 -.75rem 1.25rem}' +
     // Whose threads these are, and which of its computers are up.
     '.thread-panel .agent-card{display:flex;flex-direction:column;padding:0 .65rem;margin:0 0 1.5rem}' +
-    '.thread-panel .agent-card b{font-size:.95rem;font-weight:550;color:var(--fg);letter-spacing:-.01em}' +
+    '.thread-panel .agent-card b{font-size:.95rem;font-weight:550;color:var(--fg);letter-spacing:0}' +
     '.thread-panel .agent-card .handle{font-size:.76rem;color:var(--faint)}' +
     '.thread-panel .agent-card a.settings{font-size:.76rem;color:var(--muted);text-decoration:none;margin-top:.15rem}.thread-panel .agent-card a.settings:hover{color:var(--fg)}' +
     '.thread-panel .agent-card .agent-links{font-size:.76rem;color:var(--muted)}' +
@@ -701,7 +701,7 @@ const DESCRIPTION = 'AI made simple.'
 
 const PRELOAD =
   (FRANKLIN_HREF ? `<link rel="preload" href="${FRANKLIN_HREF}" as="font" type="font/ttf" crossorigin>` : `<link rel="preload" href="${INTER_HREF}" as="font" type="font/woff2" crossorigin>`) +
-  (BASKERVILLE_HREF ? `<link rel="preload" href="${BASKERVILLE_HREF}" as="font" type="font/ttf" crossorigin>` : '')
+  (DISPLAY_HREF ? `<link rel="preload" href="${DISPLAY_HREF}" as="font" type="font/ttf" crossorigin>` : '')
 
 const NAV = `<a href="/docs">Docs</a>`
 
@@ -1531,7 +1531,7 @@ export function chatPage(v: ChatView): Page {
     ? `<a class="${cls}${up ? ' on' : ''}" href="${base}/settings#computers" title="${esc(v.computers.map((m) => `${m.name}${m.online ? '' : ' (offline)'}`).join(', '))}"><span class="dot" aria-hidden="true"></span>${computerSummary}</a>`
     : ''
   const agentCard =
-    `<div class="agent-card"><b>@${esc(v.handle)}</b><span class="agent-links"><a class="settings" href="${base}/settings">Settings</a> · <a class="settings" href="${base}/memory">Memory</a> · <a class="settings" href="${base}/evals">Evals</a></span>` +
+    `<div class="agent-card"><b>${esc(v.handle)}</b><span class="agent-links"><a class="settings" href="${base}/settings">Settings</a> · <a class="settings" href="${base}/memory">Memory</a> · <a class="settings" href="${base}/evals">Evals</a></span>` +
     computerLine('computers') +
     `</div>`
   const panel =

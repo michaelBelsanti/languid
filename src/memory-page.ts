@@ -27,7 +27,7 @@ const CSS =
   '.blocks>li{padding:1.5rem 0;border-top:1px solid var(--hair);text-indent:0}.blocks>li::before{content:none}' +
   '.blocks>li:target{background:var(--tint);margin:0 -1rem;padding-left:1rem;padding-right:1rem}' +
   '.bh{display:flex;align-items:center;gap:.5rem 1rem;flex-wrap:wrap}' +
-  '.bh h3{font-family:"Libre Baskerville",Baskerville,Georgia,serif;font-weight:400;font-size:1.25rem;line-height:1.2;margin:0;letter-spacing:-.005em;overflow-wrap:anywhere}' +
+  '.bh h3{font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-weight:400;font-size:1.25rem;line-height:1.2;margin:0;letter-spacing:-.005em;overflow-wrap:anywhere}' +
   '.bh .tag{display:inline-block;font-size:.72rem;padding:0 .5rem;border:1px solid var(--line);border-radius:999px;color:var(--muted);white-space:nowrap}' +
   '.bh form{margin:0 0 0 auto}' +
   '.bh button{display:inline-flex;align-items:center;gap:.4rem;padding:.3rem .85rem;font-size:.85rem}' +
