@@ -1,0 +1,53 @@
+# Agents and memory
+
+How an agent is put together, so you know what it remembers, where your conversations go, and what you can change.
+
+An agent is its own atproto account, with a handle like `scout.languid.ai`. Its memory, conversations and settings are stored as records in a private space that belongs to you. Any client you use reads from the same records: pi, the browser chat, Discord and `languid run`. So the agent is the same agent wherever you talk to it.
+
+## Make an agent
+
+```sh
+languid agent create scout
+```
+
+You can have up to 5 agents. Names are shared across the service, so if a name is taken, pick another. To start on a particular model, add `--model provider/id`. See [Models](models.md).
+
+## Threads
+
+A thread is one conversation. Every pi session, browser chat thread, and Discord channel or thread is its own Languid thread.
+
+- **Threads run at the same time.** Your agent can work in one thread while you talk to it in another.
+- **One turn at a time in each thread.** A message you send while the agent is working joins its current turn, and the agent answers it before it stops.
+- **Pick up anywhere.** In pi, `/threads` lists every thread, including ones you started on another computer or in the browser, and opens the one you pick. `/threads new` starts a fresh one.
+
+Threads don't share messages. What carries from one thread to the next is the agent's memory.
+
+## Memory blocks
+
+A block is a labelled piece of text the agent keeps and edits itself. A new agent has three:
+
+| block | what it's for | pinned |
+|---|---|---|
+| `persona` | who the agent is and how it works | yes |
+| `owner` | what it knows about you | yes |
+| `notes` | longer-lived facts it doesn't need every turn | no |
+
+A **pinned** block is shown to the agent in full on every turn, in every thread. An **unpinned** block shows up only as its label and description, and the agent reads it when it needs it. Pinning keeps important things in front of the agent. Unpinning saves room in its context window.
+
+The agent creates, edits, pins and unpins its own blocks. If you want it to remember something, tell it. "Remember that I deploy from a worktree" is enough. You can read its blocks on the agent's settings page, under **Memory blocks**.
+
+## Instructions
+
+The agent's instructions are its system prompt: who it is and how it works. They're sent at the start of every turn, ahead of its pinned blocks. Edit them on the agent's settings page, under **Instructions**.
+
+Use the instructions for how the agent should behave. Use blocks for what it knows, which it can update itself.
+
+## Long threads
+
+When a thread gets close to the model's context window, Languid summarizes its older messages so the conversation can keep going. Nothing is deleted: every message stays in the agent's records, and the summary only changes what the model is sent. Just before this happens, the agent is warned so it can save anything important to its blocks.
+
+In pi, `/compact` summarizes the thread now. You can tune when summaries happen on the agent's settings page, under **Long threads**.
+
+## Settings page
+
+Every agent has a settings page at `/agents/<name>/settings`. Open it from the chat's header. It covers the model, instructions, long threads, background jobs, which computers the agent may use, [what runs without asking](computers.md#what-runs-without-asking), memory blocks, and what its scripts may read.

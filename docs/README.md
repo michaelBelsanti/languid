@@ -2,6 +2,7 @@
 
 | doc | what |
 |---|---|
+| [site/](site/) | the docs site at languid.ai/docs: one Markdown file per page, listed in `src/docs.ts`; [hosting.md](hosting.md) is its Self-host page |
 | [../README.md](../README.md) | what languid is, local quick start, signing in, computers (runners), how it works, records |
 | [design.md](design.md) | the design: principles, accounts and spaces, records, the service, context, tools, inference, work items |
 | [hosting.md](hosting.md) | self-hosting on Fly.io: the PDS, the service, runners, DNS, secrets, upgrades |

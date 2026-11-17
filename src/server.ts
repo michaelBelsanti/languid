@@ -37,7 +37,8 @@ import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
 import { adminPage } from './admin.ts'
 import { MAX_IMAGES } from './images.ts'
-import { accountPage, APP_NAV, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, docsPage, esc, FAVICON, INTER, installScript, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
+import { docAt, docMarkdown, docsPage, llmsTxt } from './docs.ts'
+import { accountPage, APP_NAV, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, INTER, installScript, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { needsApproval, type Sender, type SessionOptions } from './store.ts'
@@ -2274,10 +2275,17 @@ export function createService(opts: ServeOptions) {
       return runnerRequest(url.pathname.slice(6), req, res, send, ip)
     }
     if (url.pathname.startsWith('/oauth/')) return oauthRequest(url, req, res, send, ip)
-    if (url.pathname === '/docs' && (req.method === 'GET' || req.method === 'HEAD')) {
+    if ((url.pathname === '/docs' || url.pathname.startsWith('/docs/') || url.pathname === '/llms.txt') && (req.method === 'GET' || req.method === 'HEAD')) {
       const retry = limit('pages', ip)
       if (retry) return tooMany(res, retry)
-      return writePage(req, res, docsPage('origin' in signIn ? signIn.origin : opts.url ?? 'https://languid.ai'))
+      const origin = 'origin' in signIn ? signIn.origin : opts.url ?? DEFAULT_SERVICE
+      const found = docAt(url.pathname)
+      if (url.pathname === '/llms.txt' || found?.markdown) {
+        res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' })
+        return res.end(req.method === 'HEAD' ? undefined : found ? docMarkdown(found.doc, origin) : llmsTxt(origin))
+      }
+      if (found) return writePage(req, res, docsPage(found.doc, origin))
+      return writePage(req, res, notFoundPage(url.pathname))
     }
     if (url.pathname === '/signup') {
       try {

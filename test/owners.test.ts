@@ -169,7 +169,16 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.ok(script.includes('TARBALL="${LANGUID_TARBALL:-https://tangled.org/cameron.stream/languid/archive/main}"'))
   assert.doesNotMatch(script, /@SERVICE@|@TARBALL@/)
   assert.equal(spawnSync('sh', ['-n'], { input: script }).status, 0)
-  assert.match(docsHtml, /languid computer setup[\s\S]*languid agent create &#60;name&#62;/)
+  // The rest of the docs site: a page per file, each also as Markdown, and llms.txt listing them.
+  const commands = await (await fetch(`${url}/docs/commands`)).text()
+  assert.match(commands, /languid agent create &lt;name&gt;[\s\S]*languid computer setup/)
+  assert.ok(commands.includes('href="/docs/computers"'), 'the panel links every page')
+  const md = await fetch(`${url}/docs/commands.md`)
+  assert.match(md.headers.get('content-type')!, /^text\/markdown/)
+  assert.ok((await md.text()).startsWith('# Commands'))
+  const llms = await (await fetch(`${url}/llms.txt`)).text()
+  assert.ok(llms.includes(`(${url}/docs/self-host.md)`))
+  assert.equal((await fetch(`${url}/docs/nope`)).status, 404)
   assert.match(formHtml, /<nav><a href="\/docs">Docs<\/a><\/nav>/)
   // One use.
   assert.equal((await signup({ ...good, handle: 'robin2' })).status, 410)

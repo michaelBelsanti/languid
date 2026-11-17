@@ -402,44 +402,53 @@ const STYLE = [
   'body.docs>hr{border:0;border-top:1px solid var(--hair);margin:0}',
   'body.docs :focus-visible{outline:2px solid var(--green);outline-offset:3px}',
   'body.docs>footer{margin:0;padding:2rem 1.5rem 3rem}',
-  '.docs-panel{display:none}',
-  'article.docs{max-width:60rem;margin:0 auto;padding:3rem 1.5rem 1rem}',
-  'article.docs a{text-decoration-color:color-mix(in srgb,currentColor 40%,transparent);text-underline-offset:.15em}',
-  'article.docs h1{margin:0;max-width:44rem;font-size:clamp(1.8rem,3.4vw,2.6rem);font-weight:600;line-height:1.15;letter-spacing:-.03em}',
-  'article.docs section{padding-top:2.75rem;margin-top:2.75rem;border-top:1px solid var(--hair);scroll-margin-top:1rem}',
-  'article.docs h2{margin:0 0 .75rem;font-size:1.3rem;font-weight:600;letter-spacing:-.015em}',
-  'article.docs p{max-width:44rem}',
+  'article.docs h2{margin:3rem 0 .75rem;padding-top:2.25rem;border-top:1px solid var(--hair);font-size:1.3rem;font-weight:600;letter-spacing:-.015em;scroll-margin-top:1rem}',
+  'article.docs h3{margin:2rem 0 .5rem;font-size:1.02rem;font-weight:600;scroll-margin-top:1rem}',
+  'article.docs h1+p{margin-top:1rem;font-size:1.08rem;color:var(--muted)}',
+  'article.docs :is(p,ul,ol){max-width:44rem}',
+  'article.docs li{margin:.3rem 0}',
   'article.docs :not(pre)>code{padding:.08em .35em;border-radius:5px;background:var(--code);font-size:.88em}',
-  '.needs{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:.75rem;margin:2rem 0 0}',
-  '.need{display:flex;flex-direction:column;gap:.25rem;padding:.9rem 1.1rem;border:1px solid var(--hair);border-radius:14px;background:var(--glass);font-size:.92rem}',
-  '.need span{color:var(--muted)}',
-  'article.docs .note{display:flex;gap:.6rem;align-items:baseline;max-width:none;margin:.75rem 0 0;padding:.7rem 1.1rem;border:1px solid rgb(var(--amber-rgb)/.35);border-radius:14px;font-size:.88rem;color:var(--muted)}',
-  'article.docs .note::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--amber);transform:translateY(-.05em)}',
+  'article.docs>pre{margin:.75rem 0;padding:.85rem 1rem;border:1px solid var(--hair);border-radius:12px;background:var(--code);font-size:.85rem;overflow-x:auto}',
+  'article.docs .note{max-width:44rem;margin:1rem 0;padding:.7rem 1.1rem;border:1px solid rgb(var(--amber-rgb)/.35);border-radius:14px;font-size:.9rem;color:var(--muted)}',
+  'article.docs .note>:first-child{margin-top:0}article.docs .note>:last-child{margin-bottom:0}',
   // A command: one line of mono on a quiet surface, and a copy button docs.js reveals.
-  '.cmd{display:flex;align-items:center;gap:.5rem;margin:.75rem 0;border:1px solid var(--hair);border-radius:12px;background:var(--code)}',
+  '.cmd{display:flex;align-items:center;gap:.5rem;max-width:44rem;margin:.75rem 0;border:1px solid var(--hair);border-radius:12px;background:var(--code)}',
   '.cmd pre{flex:1;min-width:0;margin:0;padding:.75rem 1rem;background:none;border-radius:0;font-size:.88rem;white-space:pre-wrap;overflow-wrap:anywhere}',
   '.cmd .copy{all:unset;flex:none;margin-right:.45rem;padding:.3rem .6rem;border-radius:7px;font-size:.76rem;color:var(--muted);cursor:pointer}',
   '.cmd .copy:hover{background:var(--hair);color:var(--fg)}.cmd .copy:focus-visible{outline:2px solid var(--green);outline-offset:1px}',
   '.cmd .copy.done{color:var(--green)}',
-  // The command reference: commands down the left, what they do beside them.
-  '.ref{overflow-x:auto;margin:.75rem 0 0;border:1px solid var(--hair);border-radius:14px}',
-  '.ref table{width:100%;border-collapse:collapse;font-size:.92rem}',
-  '.ref td{padding:.65rem 1rem;vertical-align:baseline;border-top:1px solid var(--hair)}.ref tr:first-child td{border-top:0}',
-  '.ref td:first-child{width:1%;white-space:nowrap}.ref td:last-child{color:var(--muted)}',
-  'article.docs .ref code{padding:0;background:none}',
+  // Tables: a quiet frame, scrolling sideways on a narrow screen rather than squeezing.
+  '.tbl{overflow-x:auto;margin:1rem 0;border:1px solid var(--hair);border-radius:14px}',
+  '.tbl table{width:100%;border-collapse:collapse;font-size:.9rem}',
+  '.tbl :is(th,td){padding:.6rem 1rem;text-align:left;vertical-align:baseline;border-top:1px solid var(--hair)}',
+  '.tbl th{border-top:0;font-size:.78rem;font-weight:500;color:var(--faint)}',
+  '.tbl td:first-child{white-space:nowrap}.tbl td+td{color:var(--muted)}',
+  'article.docs .tbl code{padding:0;background:none}',
+  '.docs-foot{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;max-width:none!important;margin:4rem 0 0;padding-top:1.25rem;border-top:1px solid var(--hair);font-size:.9rem}',
+  // The site's pages: a fixed panel on a wide window, a fold at the top of the page on a narrow one.
+  '.docs-toc{font-size:.85rem}',
+  '.docs-toc .toc-head{margin:1.1rem 0 .4rem;padding:0 .65rem;font-size:.72rem;font-weight:500;color:var(--faint)}.docs-toc .toc-head:first-child{margin-top:0}',
+  '.docs-toc ul{display:grid;gap:.1rem;margin:0;padding:0;list-style:none}.docs-toc li{margin:0;padding:0;text-indent:0}.docs-toc li::before{content:none}',
+  '.docs-toc a{display:block;padding:.38rem .65rem;border-radius:6px;color:var(--fg);text-decoration:none}',
+  '.docs-toc a:hover{background:var(--tint);color:var(--fg)}.docs-toc a.on{background:var(--hair);font-weight:500}',
+  '.docs-toc ul.subs{margin:.15rem 0 .35rem .65rem;padding-left:.5rem;border-left:1px solid var(--hair)}',
+  '.docs-toc a.sub{padding:.25rem .6rem;color:var(--muted);font-size:.8rem}.docs-toc a.sub.on{background:none;color:var(--fg);font-weight:500}',
+  '.docs-pages{margin:0;padding:.75rem 1.5rem;border-bottom:1px solid var(--hair);font-size:.9rem}',
+  '.docs-pages>summary{cursor:pointer;color:var(--muted)}.docs-pages[open]>summary{margin-bottom:.75rem}',
+  '.docs-panel{display:none}',
+  'article.docs{max-width:60rem;margin:0 auto;padding:3rem 1.5rem 1rem}',
+  'article.docs a{text-decoration-color:color-mix(in srgb,currentColor 40%,transparent);text-underline-offset:.15em}',
+  'article.docs h1{margin:0;max-width:44rem;font-size:clamp(1.8rem,3.4vw,2.6rem);font-weight:600;line-height:1.15;letter-spacing:-.03em}',
   '@media(min-width:64rem){' +
     'body.docs{margin-left:16rem}' +
     'body.docs>header .mark{visibility:hidden}' +
-    '.docs-panel{display:flex;flex-direction:column;position:fixed;top:0;left:0;bottom:0;width:16rem;z-index:4;padding:0 .75rem 1rem;border-right:1px solid var(--hair);background:var(--bg);font-size:.85rem;color:var(--muted)}' +
-    '.docs-panel>.mark{font-size:.82rem;padding:0 .65rem;height:var(--bar-h,3.5rem);align-self:flex-start}' +
+    '.docs-pages{display:none}' +
+    '.docs-panel{display:flex;flex-direction:column;position:fixed;top:0;left:0;bottom:0;width:16rem;z-index:4;padding:0 .75rem 1rem;overflow-y:auto;border-right:1px solid var(--hair);background:var(--bg);color:var(--muted)}' +
+    '.docs-panel>.mark{font-size:.82rem;padding:0 .65rem;height:var(--bar-h,3.5rem);flex:none;align-self:flex-start}' +
     '.docs-panel>hr{border:0;border-top:1px solid var(--hair);margin:0 -.75rem 1.25rem}' +
-    '.docs-toc .toc-head{margin:0 0 .5rem;padding:0 .65rem;font-size:.72rem;font-weight:500;color:var(--faint)}' +
-    '.docs-toc ul{display:grid;gap:.1rem;margin:0}.docs-toc li{padding:0;text-indent:0}.docs-toc li::before{content:none}' +
-    '.docs-toc a{display:block;padding:.4rem .65rem;border-radius:6px;color:var(--fg);text-decoration:none}' +
-    '.docs-toc a:hover{background:var(--tint);color:var(--fg)}.docs-toc a.on{background:var(--hair);font-weight:500}' +
     'article.docs{padding:4rem 3rem 1rem}' +
     '}',
-  '@media(max-width:540px){body.docs>header{padding:0 1rem}article.docs{padding:2rem 1rem 1rem}article.docs section{padding-top:2rem;margin-top:2rem}.ref td{display:block;width:auto}.ref td:first-child{width:auto;padding:.7rem .9rem 0}.ref td:last-child{padding:.15rem .9rem .7rem;border-top:0}}',
+  '@media(max-width:540px){body.docs>header{padding:0 1rem}.docs-pages{padding:.75rem 1rem}article.docs{padding:2rem 1rem 1rem}article.docs h2{margin-top:2.25rem;padding-top:1.75rem}.tbl thead{display:none}.tbl td{display:block;white-space:normal!important;overflow-wrap:anywhere}.tbl td+td{padding-top:0;border-top:0}}',
   '[hidden]{display:none!important}',
 ].join('')
 
@@ -465,7 +474,7 @@ const DESCRIPTION = 'AI made simple.'
 const NAV = `<a href="/docs">Docs</a>`
 
 /** The snail as the header draws it, beside "languid.ai"; the chat's thread panel uses it too. */
-const LOGO = `<svg class="logo" ${SNAIL_ATTRS.replace('0 0 64 64', SNAIL_INK_VIEWBOX)} aria-hidden="true">${SNAIL}</svg>`
+export const LOGO = `<svg class="logo" ${SNAIL_ATTRS.replace('0 0 64 64', SNAIL_INK_VIEWBOX)} aria-hidden="true">${SNAIL}</svg>`
 
 /** Where the server puts the signed-in owner's sidebar (see appNav) as it sends an app page. */
 export const APP_NAV = '<!--languid:app-nav-->'
@@ -591,7 +600,7 @@ export function landingPage(
 }
 
 /** How a terminal signs in to this service: plain `languid login` for the hosted one. */
-const loginCommand = (origin: string) => (origin === DEFAULT_SERVICE ? 'languid login' : `languid login --url ${origin}`)
+export const loginCommand = (origin: string) => (origin === DEFAULT_SERVICE ? 'languid login' : `languid login --url ${origin}`)
 
 /** The page a signed-in owner sees at `/`. */
 export function accountPage(who: { handle: string; did: string; agents: string[]; origin: string; budget?: { budgetUsd: number; spentUsd: number }; handles?: Record<string, string> }): Page {
@@ -756,68 +765,7 @@ export function installScript(origin: string): string | undefined {
 }
 let installTemplate: string | undefined
 
-/** A command on the docs page, with a copy button that /docs.js reveals. */
-const command = (s: string) =>
-  `<div class="cmd"><pre><code>${esc(s)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>Copy</button></div>`
-
-/**
- * Getting started, for someone with an invite who wants Languid running: what they need, the two
- * commands, then the rest of setup (computers, models) and the commands they'll use after. Nothing else.
- */
-export function docsPage(origin: string): Page {
-  const install = installCommand(origin)
-  const login = loginCommand(origin)
-  const sections: [string, string][] = [
-    ['start', 'Quick start'],
-    ['computers', 'Computers'],
-    ['models', 'Models'],
-    ['commands', 'Commands'],
-  ]
-  const row = (cmd: string, what: string) => `<tr><td><code>${esc(cmd)}</code></td><td>${what}</td></tr>`
-  return page(
-    200,
-    'Languid docs',
-    `<aside class="docs-panel"><a class="mark" href="/">${LOGO}<span><b>languid.ai</b><span class="path">/docs</span></span></a><hr>` +
-      `<nav class="docs-toc" aria-label="On this page"><p class="toc-head">Getting started</p>` +
-      `<ul>${sections.map(([id, t]) => `<li><a href="#${id}">${t}</a></li>`).join('')}</ul></nav></aside>` +
-      `<article class="docs">` +
-      `<h1>Get started</h1>` +
-      `<div class="needs">` +
-      `<div class="need"><b>An account</b><span>From an invite link.</span></div>` +
-      `<div class="need"><b>Node 22.18 or newer</b><span><a href="https://nodejs.org/en/download">Download</a></span></div>` +
-      `</div>` +
-      `<p class="note">Languid is a preview. Don't trust it with anything important or sensitive yet.</p>` +
-      `<section id="start"><h2>Quick start</h2>` +
-      (install
-        ? command(install) +
-          `<p class="muted">Installs the <code>languid</code> command and signs you in. Approve in the browser only if its code matches your terminal's.</p>` +
-          command('languid') +
-          `<p class="muted">In a new terminal. Makes your first agent and opens a chat with it.</p>`
-        : `<p>Ask whoever invited you for a copy of the code, then run <code>languid</code>.</p>`) +
-      `</section>` +
-      `<section id="computers"><h2>Computers</h2>` +
-      command('languid computer setup') +
-      `<p>Lets your agents read files and run commands on this computer. They ask before every <code>bash</code>, <code>edit</code> and <code>write</code>. ` +
-      `Skip it if you said yes during the install. For another computer, run the install there.</p>` +
-      `<p class="muted">On macOS and Linux it runs in the background and starts at login; elsewhere, leave <code>languid computer run</code> going.</p>` +
-      `</section>` +
-      `<section id="models"><h2>Models</h2>` +
-      `<p>No API keys needed. <code>languid models</code> lists the models, <code>/model</code> in a chat switches, and <a href="/">your page</a> shows your budget.</p>` +
-      `</section>` +
-      `<section id="commands"><h2>Commands</h2><div class="ref"><table>` +
-      row('languid', 'Open the last agent you used') +
-      row('languid chat <name>', 'Open an agent') +
-      row('languid agent create <name>', 'Make an agent') +
-      row('languid agent list', 'List your agents') +
-      row(login, 'Sign in this terminal') +
-      row('languid computer list', 'Your computers, and which are connected') +
-      `</table></div><p class="muted"><code>languid --help</code> lists the rest.</p></section>` +
-      `</article><script src="${DOCS_JS_HREF}" defer></script>`,
-    { path: '/docs', script: true, bodyClass: 'docs' },
-  )
-}
-
-/** The docs page's script: copy buttons on the commands, and the panel marking the section in view. */
+/** The docs pages' script: copy buttons on the commands, and the panel marking the section in view. */
 export const DOCS_JS = String.raw`(() => {
   'use strict'
   for (const button of document.querySelectorAll('.cmd .copy')) {
@@ -844,7 +792,7 @@ export const DOCS_JS = String.raw`(() => {
       }, 1600)
     })
   }
-  const links = [...document.querySelectorAll('.docs-toc a')]
+  const links = [...document.querySelectorAll('.docs-panel a.sub')]
   const sections = links.map((a) => document.getElementById(a.hash.slice(1))).filter(Boolean)
   if (!sections.length) return
   const mark = () => {
@@ -1255,7 +1203,7 @@ export function chatPage(v: ChatView): Page {
   const base = `/agents/${encodeURIComponent(v.agent)}`
   const computers = v.computers.length
     ? v.computers.map((m) => `${esc(m.name)}${m.online ? '' : ' (offline)'}`).join(', ')
-    : 'None yet: <a href="/docs#computers">languid computer setup</a> lets it use a computer'
+    : 'None yet: <a href="/docs/computers">languid computer setup</a> lets it use a computer'
   const threadHref = (rkey: string) => `${base}?thread=${encodeURIComponent(rkey)}`
   const on = (rkey: string) => (rkey === v.thread ? ' class="on"' : '')
   const renameButton = (t: { rkey: string; name: string }) =>
@@ -1318,7 +1266,7 @@ export function chatPage(v: ChatView): Page {
   const fresh = !v.items.length && !v.hidden && !v.run
   const facts = [
     v.computers.length ? `<li${up ? ' class="on"' : ''}>${computerLine('summary')}</li>` : '',
-    v.computers.length ? '' : `<li><a href="/docs#computers">languid computer setup</a> gives it a computer</li>`,
+    v.computers.length ? '' : `<li><a href="/docs/computers">languid computer setup</a> gives it a computer</li>`,
     `<li>Asks before <code>bash</code>, <code>edit</code> or <code>write</code>${v.computers.length ? ', unless set to <b>Allow all</b>' : ''}</li>`,
     v.budget ? `<li>$${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent</li>` : '',
   ].join('')
