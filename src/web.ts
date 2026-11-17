@@ -173,7 +173,22 @@ const FOOT_AND_SHELL = [
   `.agents .a .nm{font-family:${DISPLAY};font-size:1.3rem;line-height:1.2;text-decoration:none}`,
   '.agents .a .sub{grid-column:2;font-size:.85rem;color:var(--muted)}.agents .a .sub a{color:inherit}',
   '.agents .a .st{grid-row:span 2;grid-column:3;font-size:.8rem;color:var(--muted)}.agents .a.waiting .st{color:var(--fg);font-weight:500}',
-  '.places{display:flex;flex-wrap:wrap;gap:.4rem 1.5rem;margin:.75rem 0 0;font-size:.95rem}',
+  '.money{margin:var(--s-2) 0 0;font-size:var(--t-sm);color:var(--muted)}.money b{color:var(--fg);font-weight:var(--w-medium);font-variant-numeric:tabular-nums}.money a{color:inherit}',
+  '.cards-ag{display:grid;grid-template-columns:repeat(auto-fill,minmax(17rem,1fr));gap:var(--s-4);margin:var(--s-3) 0 0;max-width:60rem}',
+  '.ag{display:flex;flex-direction:column;gap:var(--s-1);min-width:0;padding:var(--s-4) var(--s-4) var(--s-3);border:1px solid var(--hair);border-radius:var(--r-block)}',
+  '.ag .top{display:flex;align-items:center;gap:var(--s-2);min-width:0}.ag .shell{height:16px;width:auto;max-width:1.6rem}',
+  `.ag .nm{font-family:${DISPLAY};font-size:var(--d-sm);line-height:1.2;text-decoration:none;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`,
+  '.ag .st{margin-left:auto;font-size:var(--t-xs);color:var(--muted)}.ag.waiting .st{color:var(--fg);font-weight:var(--w-medium)}',
+  '.ag p{margin:0}.ag .meta{font-size:var(--t-xs);color:var(--muted)}',
+  '.ag .last{display:flex;flex-direction:column;margin:var(--s-2) 0 0;font-size:var(--t-sm);text-decoration:none;min-width:0}.ag .last.none{color:var(--faint)}',
+  '.ag .last .tn,.ag .last .tp{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ag .last .tp{color:var(--muted);font-size:var(--t-xs)}.ag a.last:hover .tn{text-decoration:underline}',
+  '.ag .acts{display:flex;align-items:center;gap:var(--s-3);margin-top:auto;padding-top:var(--s-3)}',
+  '.ag .btn{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-4);border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font-size:var(--t-sm);text-decoration:none}.ag .btn:hover{color:var(--bg);opacity:.86}',
+  '.ag .set{font-size:var(--t-xs);color:var(--muted);text-decoration:none}.ag .set:hover{color:var(--fg)}',
+  '.ag.new{border-style:dashed;justify-content:center}.ag.new label{font-family:inherit;font-size:var(--t-sm);color:var(--muted);margin:0}',
+  '.ag.new .row{display:flex;gap:var(--s-2);margin-top:var(--s-1)}.ag.new input{flex:1 1 auto;min-width:0;height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}.ag.new button{height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}',
+  '.ag.new .error{margin:var(--s-2) 0 0;font-size:var(--t-xs)}',
+  'details.term{margin:var(--s-6) 0 0}details.term>summary{cursor:pointer;width:fit-content;font-size:var(--t-sm);color:var(--muted)}details.term>summary:hover{color:var(--fg)}',
   // Chat.
   '.thread-bar h1{font-size:1.15rem;letter-spacing:0}',
   '.thread-panel .agent-card b{font-size:1.4rem;letter-spacing:0}',
@@ -944,6 +959,12 @@ export function accountPage(who: {
   states?: Record<string, { state: AgentState; thread?: string }>
   /** One line on what just happened, such as an agent deleted from its settings. */
   notice?: string
+  /** Why the New agent form didn't make one. */
+  error?: string
+  /** Per agent: its model, how many computers it has, and its latest thread. */
+  cards?: Record<string, { model?: string; computers?: number; latest?: { rkey: string; name: string; preview: string; updatedAt: string } }>
+  /** Model calls over the last 7 days: what Languid charged, and how many. */
+  week?: { charged: number; calls: number }
 }): Page {
   const nameOf = (a: string) => who.displayNames?.[a] ?? a
   const stateOf = (a: string) => who.states?.[a]?.state ?? 'idle'
@@ -952,7 +973,7 @@ export function accountPage(who: {
   const running = who.agents.filter((a) => stateOf(a) === 'running')
   const list = (agents: string[]) => { const names = agents.map(nameOf); return names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` }
   const lede = !who.agents.length
-    ? 'No agents yet. Run <code>languid</code> in a terminal to make your first one.'
+    ? 'No agents yet. Name your first one below.'
     : [
         waiting.length ? `${esc(list(waiting))} ${waiting.length === 1 ? 'needs' : 'need'} you.` : '',
         running.length ? `${esc(list(running))} ${running.length === 1 ? 'is' : 'are'} working.` : '',
@@ -966,30 +987,57 @@ export function accountPage(who: {
         })
         .join('')}</div>`
     : ''
-  const agents = who.agents.length
-    ? `<h2>Agents</h2><div class="agents">${who.agents
-        .map((a) => {
-          const st = stateOf(a)
-          const label = { idle: '', running: 'Running', done: 'Done', waiting: 'Needs you', failed: 'Failed' }[st]
-          return (
-            `<div class="a ${st}">${shellGlyph(st)}<a class="nm" href="${href(a)}">${esc(nameOf(a))}</a><span class="st">${label}</span>` +
-            `<span class="sub">${esc(who.handles?.[a] ?? a)} · <a href="${href(a)}/settings">Settings</a></span></div>`
-          )
-        })
-        .join('')}</div>`
-    : ''
+  // The agents are the page: a card each, with what it runs, when it last moved and where it left off.
+  const now = Date.now()
+  const since = (iso: string) => {
+    const a = ago(iso, now)
+    return a === 'now' ? 'active now' : /^\d/.test(a) ? `active ${a} ago` : `active ${a}`
+  }
+  const card = (a: string) => {
+    const st = stateOf(a)
+    const label = { idle: '', running: 'Working', done: 'Done', waiting: 'Needs you', failed: 'Failed' }[st]
+    const c = who.cards?.[a] ?? {}
+    const t = c.latest
+    const meta = [c.model ? esc(c.model) : '', t ? since(t.updatedAt) : 'no threads yet'].filter(Boolean).join(' · ')
+    const thread = t
+      ? `<a class="last" href="${href(a)}?thread=${encodeURIComponent(t.rkey)}"><span class="tn">${esc(t.name)}</span>${t.preview && t.preview !== t.name ? `<span class="tp">${esc(t.preview)}</span>` : ''}</a>`
+      : `<p class="last none">Say hello to start its first thread.</p>`
+    return (
+      `<article class="ag ${st}">` +
+      `<div class="top">${shellGlyph(st)}<a class="nm" href="${href(a)}" title="${esc(who.handles?.[a] ?? a)}">${esc(nameOf(a))}</a>${label ? `<span class="st">${label}</span>` : ''}</div>` +
+      `<p class="meta">${meta}</p>${thread}` +
+      `<div class="acts"><a class="btn" href="${href(a)}?new">Chat</a><a class="set" href="${href(a)}/settings">Settings</a></div>` +
+      `</article>`
+    )
+  }
+  const newAgent =
+    `<form class="ag new" id="new-agent" method="post" action="/agents/new">` +
+    `<label for="new-name">New agent</label>` +
+    `<div class="row"><input id="new-name" name="name" placeholder="name" autocomplete="off" spellcheck="false" required><button>Make</button></div>` +
+    (who.error ? `<p class="error" role="alert">${esc(who.error)}</p>` : '') +
+    `</form>`
+  const agents = `<h2>Agents</h2><div class="cards-ag">${who.agents.map(card).join('')}${newAgent}</div>`
+  // Money in one line: credit left (when there's a budget) and this week's spend, linking to the detail.
+  const money = [
+    who.budget ? `<b>$${Math.max(0, who.budget.budgetUsd - who.budget.spentUsd).toFixed(2)}</b> credit left` : '',
+    who.week ? (who.week.charged > 0 ? `<b>$${who.week.charged.toFixed(2)}</b> spent this week` : `${who.week.calls} model ${who.week.calls === 1 ? 'call' : 'calls'} this week`) : '',
+  ].filter(Boolean)
+  const moneyLine = money.length ? `<p class="money">${money.join(' · ')} · <a href="/usage">Usage</a>${who.budget ? ' · <a href="/settings/credits">Add credit</a>' : ''}</p>` : ''
+  // The terminal commands matter until there's a computer; after that they fold away.
+  const anyComputer = who.agents.some((a) => (who.cards?.[a]?.computers ?? 0) > 0)
+  const terminal =
+    `<pre><code>${installCommand(who.origin) ? `${esc(installCommand(who.origin)!)}\n` : ''}${esc(loginCommand(who.origin))}\nlanguid computer setup\nlanguid chat ${esc(who.agents[0] ?? '<agent>')}</code></pre>` +
+    `<p class="muted"><code>computer setup</code> lets your agents work on that computer. <a href="/docs">Docs</a></p>`
   return page(
     200,
     'Home · Languid',
     `<h1>Home</h1>${who.notice ? `<p class="notice" role="status">${esc(who.notice)}</p>` : ''}<p class="lede">${lede}</p>` +
-      `<p class="muted">You're signed in as <b>${esc(who.handle)}</b> · <span class="did">${esc(who.did)}</span></p>` +
+      moneyLine +
       needs +
       agents +
-      `<h2>Places</h2><p class="places"><a href="/computers">Computers</a><a href="/discord">Discord</a><a href="/settings/models">Model connections</a><a href="/docs">Docs</a></p>` +
-      (who.budget ? `<p class="muted">Model credit: $${who.budget.spentUsd.toFixed(2)} of $${who.budget.budgetUsd.toFixed(2)} spent. Calls on Languid's keys cost the provider's price plus ${Math.round(MANAGED_MARKUP * 100)}%. <a href="/settings/credits">Credit</a></p>` : '') +
-      `<h2>From a terminal</h2>` +
-      `<pre><code>${installCommand(who.origin) ? `${esc(installCommand(who.origin)!)}\n` : ''}${esc(loginCommand(who.origin))}\nlanguid computer setup\nlanguid chat ${esc(who.agents[0] ?? '<agent>')}</code></pre>` +
-      `<p class="muted"><code>computer setup</code> lets your agents work on that computer. <a href="/docs">Docs</a></p>`,
+      (anyComputer
+        ? `<details class="term"><summary>Use from a terminal</summary>${terminal}</details>`
+        : `<h2>From a terminal</h2>${terminal}`),
     { app: true },
   )
 }

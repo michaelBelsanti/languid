@@ -1055,33 +1055,7 @@ export function createService(opts: ServeOptions) {
     'ai.languid.agent.create': async ({ name, model }, caller) => {
       if (typeof name !== 'string' || !name) throw invalid('name is required')
       if (model !== undefined && (typeof model?.provider !== 'string' || typeof model?.model !== 'string')) throw invalid('model must be { provider, model }')
-      return withLock('agent.create', async () => {
-        const state = readState()
-        const own = caller.did === installOwner(state)
-        if (!own && agentsOf(state, caller.did).length >= MAX_AGENTS_PER_OWNER) {
-          throw new XrpcHttpError(403, 'AgentLimit', `you have ${MAX_AGENTS_PER_OWNER} agents, the most this service allows`)
-        }
-        if (state.agents[name] || state.deletedAgents?.[name]) throw new XrpcHttpError(409, 'AgentNameTaken', `the agent name "${name}" is taken on this service`)
-        let owner: { did: string; handle: string; call: PdsCall } | undefined
-        if (!own) {
-          if (!protocol) throw new XrpcHttpError(400, 'SignInOff', 'this service has sign-in off, so it cannot create a space as you')
-          try {
-            owner = { did: caller.did, handle: caller.handle ?? caller.did, call: await protocol.act(caller.did) }
-          } catch (e: any) {
-            if (e instanceof LoginError) throw new XrpcHttpError(401, 'OwnerSignInRequired', e.message)
-            throw e
-          }
-        }
-        let entry
-        try {
-          entry = await createAgent(state, name, { model: model ?? state.owners?.[caller.did]?.model ?? (own ? undefined : guestDefaultModel()), owner })
-        } catch (e: any) {
-          log(`agent.create ${name} for ${caller.did} failed: ${e?.message ?? e}`)
-          throw new XrpcHttpError(400, 'AgentNotCreated', e?.message ?? String(e))
-        }
-        log(`agent ${entry.name} (${entry.agent.did}) created for ${caller.did} in ${entry.space}`)
-        return { name: entry.name, did: entry.agent.did, handle: entry.agent.handle, space: entry.space }
-      })
+      return makeAgent(caller, name, model)
     },
     'ai.languid.run.createSchedule': async ({ agent, ...input }, caller) => {
       const h = await store(agent, caller.did)
@@ -1658,8 +1632,39 @@ export function createService(opts: ServeOptions) {
     return [logins!.sessionCookie(active?.token ?? '', maxAge), logins!.accountsCookie(others.map((s) => s.token), SESSION_TTL_MS / 1000)]
   }
 
+  /** Make an agent for an owner: its account on this PDS, its space under the owner's own DID. The CLI and the Home page both come here. */
+  function makeAgent(caller: { did: string; handle?: string }, name: string, model?: { provider: string; model: string }) {
+    return withLock('agent.create', async () => {
+      const state = readState()
+      const own = caller.did === installOwner(state)
+      if (!own && agentsOf(state, caller.did).length >= MAX_AGENTS_PER_OWNER) {
+        throw new XrpcHttpError(403, 'AgentLimit', `you have ${MAX_AGENTS_PER_OWNER} agents, the most this service allows`)
+      }
+      if (state.agents[name] || state.deletedAgents?.[name]) throw new XrpcHttpError(409, 'AgentNameTaken', `the agent name "${name}" is taken on this service`)
+      let owner: { did: string; handle: string; call: PdsCall } | undefined
+      if (!own) {
+        if (!protocol) throw new XrpcHttpError(400, 'SignInOff', 'this service has sign-in off, so it cannot create a space as you')
+        try {
+          owner = { did: caller.did, handle: caller.handle ?? caller.did, call: await protocol.act(caller.did) }
+        } catch (e: any) {
+          if (e instanceof LoginError) throw new XrpcHttpError(401, 'OwnerSignInRequired', e.message)
+          throw e
+        }
+      }
+      let entry
+      try {
+        entry = await createAgent(state, name, { model: model ?? state.owners?.[caller.did]?.model ?? (own ? undefined : guestDefaultModel()), owner })
+      } catch (e: any) {
+        log(`agent.create ${name} for ${caller.did} failed: ${e?.message ?? e}`)
+        throw new XrpcHttpError(400, 'AgentNotCreated', e?.message ?? String(e))
+      }
+      log(`agent ${entry.name} (${entry.agent.did}) created for ${caller.did} in ${entry.space}`)
+      return { name: entry.name, did: entry.agent.did, handle: entry.agent.handle, space: entry.space }
+    })
+  }
+
   /** `/`: the landing page, or the signed-in page for a browser with a session. */
-  function frontPage(req: http.IncomingMessage, res: http.ServerResponse) {
+  async function frontPage(req: http.IncomingMessage, res: http.ServerResponse) {
     // Sign-in is tied to one origin (the OAuth client and the Origin checks). A browser on another
     // name is sent there when that's safe: on loopback (localhost:<port> to 127.0.0.1), and from
     // www.<origin host>. Anywhere else (a tailnet address, or behind a proxy that rewrites Host, where
@@ -1680,8 +1685,35 @@ export function createService(opts: ServeOptions) {
       const state = readState()
       const o = state.owners?.[who.did]
       const budget = o?.budgetUsd !== undefined ? { budgetUsd: o.budgetUsd, spentUsd: o.spentUsd ?? 0 } : undefined
-      const deleted = new URL(req.url ?? '/', 'http://x').searchParams.get('deleted')?.slice(0, 80)
-      return writePage(req, res, accountPage({ handle: who.handle, did: who.did, agents: agentsOf(state, who.did), origin: signIn.origin, budget, ...(deleted ? { notice: `Deleted ${deleted}. Its account can be restored for ${DELETE_GRACE_DAYS} days; ask the Languid maintainer.` } : {}), handles: Object.fromEntries(agentsOf(state, who.did).map((n) => [n, state.agents[n].agent.handle])), displayNames: Object.fromEntries(agentsOf(state, who.did).map((n) => [n, displayNameOf(state.agents[n])])), states: agentStates(agentsOf(state, who.did)) }))
+      const query = new URL(req.url ?? '/', 'http://x').searchParams
+      const deleted = query.get('deleted')?.slice(0, 80)
+      const failed = query.get('error')?.slice(0, 200)
+      const names = agentsOf(state, who.did)
+      // Each agent's card: its model, its latest thread and when it last moved, and whether it has a computer.
+      const cards = Object.fromEntries(
+        await Promise.all(
+          names.map(async (n) => {
+            try {
+              const h = await store(n, who.did)
+              const t = h.threadList()[0]
+              return [n, { model: h.config.model, computers: h.computers.size, ...(t ? { latest: { rkey: t.rkey, name: t.name, preview: t.preview, updatedAt: t.updatedAt } } : {}) }] as const
+            } catch {
+              return [n, {}] as const
+            }
+          }),
+        ),
+      )
+      const week = summarizeUsage(state, who.did, 7).total
+      return writePage(req, res, accountPage({
+        handle: who.handle, did: who.did, agents: names, origin: signIn.origin, budget,
+        ...(deleted ? { notice: `Deleted ${deleted}. Its account can be restored for ${DELETE_GRACE_DAYS} days; ask the Languid maintainer.` } : {}),
+        ...(failed ? { error: failed } : {}),
+        handles: Object.fromEntries(names.map((n) => [n, state.agents[n].agent.handle])),
+        displayNames: Object.fromEntries(names.map((n) => [n, displayNameOf(state.agents[n])])),
+        states: agentStates(names),
+        cards,
+        week: { charged: week.charged, calls: week.calls },
+      }))
     }
     writePage(req, res, landingPage(signIn))
   }
@@ -3886,6 +3918,28 @@ export function createService(opts: ServeOptions) {
         'x-content-type-options': 'nosniff',
       })
       return res.end(req.method === 'HEAD' ? undefined : font.data)
+    }
+    // Home's New agent form: make one for the signed-in owner, then open its chat.
+    if (url.pathname === '/agents/new' && req.method === 'POST' && logins) {
+      const who = webSession(req.headers.cookie)
+      const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+      if (retry) return tooMany(res, retry)
+      if (!who) {
+        res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+        return res.end()
+      }
+      if (!logins.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+      const name = (form.get('name') ?? '').trim()
+      let location = `/agents/${encodeURIComponent(name)}`
+      try {
+        if (!name) throw new Error('Give it a name.')
+        await makeAgent(who, name)
+      } catch (e: any) {
+        location = `/?error=${encodeURIComponent(String(e?.message ?? e).slice(0, 200))}#new-agent`
+      }
+      res.writeHead(303, { location, 'cache-control': 'no-store' })
+      return res.end()
     }
     if (url.pathname === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
       const retry = limit('pages', ip)

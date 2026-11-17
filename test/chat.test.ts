@@ -123,7 +123,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
 
   // Her page links to the chat.
   const home = await (await fetch(`${url}/`, { headers: { cookie } })).text()
-  assert.ok(home.includes(`<a class="nm" href="/agents/${entry.name}">${entry.name}</a>`))
+  assert.ok(home.includes(`<a class="nm" href="/agents/${entry.name}" title="${entry.agent.handle}">${entry.name}</a>`))
   assert.ok(home.includes(entry.agent.handle))
 
   // Signed out: the page sends you home, and its calls are refused.

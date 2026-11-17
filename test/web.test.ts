@@ -192,9 +192,17 @@ test('landing page and web sign-in', async (t) => {
   const mine = await home(session)
   assert.equal(mine.status, 200)
   const mineHtml = await mine.text()
-  assert.match(mineHtml, /signed in as <b>alice\.test<\/b>/)
-  assert.ok(mineHtml.includes(alice.did))
-  assert.match(mineHtml, /<a class="nm" href="\/agents\/scout">scout<\/a>.*?[^<@]+ · <a href="\/agents\/scout\/settings">Settings<\/a>/)
+  assert.ok(mineHtml.includes('alice.test'), 'the sidebar says who is signed in')
+  // Each agent is a card: its name, then a Chat button and its settings.
+  assert.match(mineHtml, /<a class="nm" href="\/agents\/scout" title="[^"]+">scout<\/a>.*?<a class="btn" href="\/agents\/scout\?new">Chat<\/a><a class="set" href="\/agents\/scout\/settings">Settings<\/a>/)
+  assert.match(mineHtml, /<form class="ag new" id="new-agent" method="post" action="\/agents\/new">/)
+  // New agent: only from this service's own page, and a name that's taken comes back as a line under the form.
+  const make = (name: string, origin?: string) =>
+    fetch(`${url}/agents/new`, { method: 'POST', redirect: 'manual', headers: { cookie: session, ...(origin ? { origin } : {}), 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ name }) })
+  assert.equal((await make('another', 'https://evil.example')).status, 403)
+  const taken = await make('scout', url)
+  assert.equal(taken.status, 303)
+  assert.match(taken.headers.get('location')!, /^\/\?error=.*#new-agent$/)
   // The sidebar lists her agents and signs her out.
   assert.match(mineHtml, /<aside class="app-nav"[^>]*>.*?<a class="item agent [a-z]+" href="\/agents\/scout"/)
   assert.ok(mineHtml.includes(`languid login --url ${url}\n`))
