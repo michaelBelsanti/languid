@@ -199,7 +199,7 @@ test('evalAgent runs trials in scratch forks, writing the run and results as the
     fauxAssistantMessage([fauxText('Done.')]),
   ])
   const seen: boolean[] = []
-  const out = await evalAgent(state, entry, cases, { authority: owner, agent, writer: owner }, { models: models as any, trials: 2, onTrial: (_c, _n, o) => seen.push(o.passed) })
+  const out = await evalAgent(state, entry, cases, { authority: owner, agent, writer: owner }, { models: models as any, trials: 2, concurrency: 1, onTrial: (_c, _n, o) => seen.push(o.passed) }) // one at a time: the scripted replies are in trial order
   assert.deepEqual(seen, [true, false])
   assert.equal(out.run.status, 'completed')
   assert.deepEqual(out.run.summary, { cases: 1, passAll: 0, passAny: 1000, mean: 500 })
