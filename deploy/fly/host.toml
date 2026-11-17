@@ -30,6 +30,13 @@ primary_region = "sjc"
   auto_start_machines = true
   min_machines_running = 1
 
+  # Count requests, not connections, and allow plenty: runner long-polls and chat streams each hold one
+  # open, and Fly's default (25 connections) let a 100-request burst mark the machine unhealthy (Nov 17).
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 500
+    hard_limit = 1000
+
   [[http_service.checks]]
     grace_period = "15s"
     interval = "30s"
@@ -42,5 +49,5 @@ primary_region = "sjc"
   destination = "/data"
 
 [[vm]]
-  size = "shared-cpu-1x"
-  memory = "512mb"
+  size = "performance-1x"
+  memory = "2gb"
