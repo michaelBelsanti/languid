@@ -597,6 +597,8 @@ const STYLE = [
   'form.composer .send:disabled{opacity:1;cursor:default;background:var(--tint);color:var(--faint);box-shadow:none}',
   'form.composer .send.stop,form.composer .send.stop:hover{background:var(--fg);color:var(--bg);box-shadow:none}',
   'form.composer .send svg{width:18px;height:18px}',
+  // While the agent works, Stop shows the shell winding; pointing at it (or focusing it) shows the square it does.
+  'form.composer .send.stop .shell{width:auto;height:17px;color:inherit}form.composer .send.stop>svg:not(.shell),form.composer .send.stop:is(:hover,:focus-visible)>.shell{display:none}form.composer .send.stop:is(:hover,:focus-visible)>svg:not(.shell){display:block}',
   // The menus a pill opens, above the card.
   'form.composer .menu{position:absolute;left:.5rem;bottom:calc(100% + .6rem);z-index:3;width:min(23rem,calc(100% - 1rem));max-height:min(26rem,55vh);overflow-y:auto;padding:.4rem;' +
     'background:var(--glass);backdrop-filter:blur(24px) saturate(150%);-webkit-backdrop-filter:blur(24px) saturate(150%);border:1px solid var(--hair);border-radius:20px;' +
@@ -1748,7 +1750,7 @@ export function chatPage(v: ChatView): Page {
       `<div class="card" id="card"><textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(shown)}…" required></textarea>` +
       `<div class="bar">${modelPill}${computerPill}${approvalPill}` +
       `<button type="submit" class="send" aria-label="Send" title="Send (Enter). Shift+Enter starts a new line.">${ICON_SEND}</button>` +
-      `<button type="button" id="stop" class="send stop" aria-label="Stop" title="Stop the run" hidden>${ICON_STOP}</button></div></div>` +
+      `<button type="button" id="stop" class="send stop" aria-label="Stop" title="Stop the run" hidden>${shellGlyph('running').replace('role="img"', 'aria-hidden="true"')}${ICON_STOP}</button></div></div>` +
       `${modelMenu}${computerMenu}${approvalMenu}</div></form></div>` +
       `<noscript><p class="error">The chat needs JavaScript. <code>languid chat ${esc(v.agent)}</code> works from a terminal.</p></noscript>` +
       `<script src="${CHAT_JS_HREF}" defer></script>`,
