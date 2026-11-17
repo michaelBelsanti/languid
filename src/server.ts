@@ -25,6 +25,7 @@ import { evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { Actor } from './atproto/space.ts'
 import type { PdsCall } from './atproto/xrpc.ts'
 import { createModels } from './models.ts'
+import { ANTHROPIC, ClaudeConnections, ClaudeKeyError } from './anthropic.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT } from './chatgpt.ts'
 import { isVia, NSID, type ComputerNode } from './records.ts'
 import { DEFAULT_SERVICE, getAgent, home, loadState, saveState, type State } from './state.ts'
@@ -134,6 +135,7 @@ export interface ServeOptions {
   models?: () => Promise<Models>
   /** Owner-scoped subscription storage/login; injectable for offline tests. */
   chatgpt?: ChatGPTConnections
+  claude?: ClaudeConnections
   /**
    * Rate limits (src/limits.ts); false turns them off. The client-address header defaults to
    * LANGUID_CLIENT_IP_HEADER, and LANGUID_RATE_LIMITS=off turns them off.
@@ -231,11 +233,15 @@ export function createService(opts: ServeOptions) {
   const log = opts.log ?? (() => {})
   const getModels = opts.models ?? createModels
   const chatgpt = opts.chatgpt ?? new ChatGPTConnections()
+  const claude = opts.claude ?? new ClaudeConnections()
+  /** Calls the owner pays for themselves (their ChatGPT plan, their Anthropic key): no Languid budget. */
+  const ownerFunded = (did: string, model: { provider: string }) => model.provider === CODEX || (model.provider === ANTHROPIC && claude.has(did))
   const ownerModels = async (did: string) => {
     const host = await getModels()
     const owner = await chatgpt.runtime(did)
+    await claude.apply(did, owner)
     // Preserve pi credentials for the installation owner, never for invited owners.
-    return withOwnerChatGPT(host, owner, () => did === readState().owner?.did && !owner.hasConfiguredAuth(CODEX))
+    return withOwnerChatGPT(host, owner, () => did === readState().owner?.did && !owner.hasConfiguredAuth(CODEX), () => claude.has(did))
   }
   const stores = new Map<string, Promise<Harness>>()
   /** Each agent's error reports (src/telemetry.ts), with its own login, apart from its store. */
@@ -393,7 +399,7 @@ export function createService(opts: ServeOptions) {
           throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
         }
         // Model calls are metered against the agent's owner (their budget, if they have one).
-        const models = meteredModels(await ownerModels(entry.owner ?? installOwner(state)), entry.owner ?? installOwner(state), readState, saveState, log, (m) => m.provider === CODEX)
+        const models = meteredModels(await ownerModels(entry.owner ?? installOwner(state)), entry.owner ?? installOwner(state), readState, saveState, log, (m) => ownerFunded(entry.owner ?? installOwner(state), m))
         const st = new Harness(state, entry, await agentSession(state, entry), models)
         st.messenger = { send: (agent, thread, text, to) => discord.deliver(agent, thread, text, to), destinations: (agent) => discord.destinations(agent) }
         st.runners = hub.forOwner(entry.owner ?? installOwner(state), (r) => r.owner ?? installOwner(readState()))
@@ -518,7 +524,7 @@ export function createService(opts: ServeOptions) {
     }
     const auth = await h.models.getAuth(model.provider as any).catch(() => undefined)
     if (!auth) throw new XrpcHttpError(400, 'NoCredentials', `no credentials for ${model.provider} on the service host`)
-    const refusal = budgetRefusal(readState(), caller.did, model, model.provider === CODEX)
+    const refusal = budgetRefusal(readState(), caller.did, model, ownerFunded(caller.did, model))
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
 
     // A new run holds one of the owner's model streams for as long as it goes. Reserved before the
@@ -2482,7 +2488,10 @@ export function createService(opts: ServeOptions) {
     return writePage(req, res, view(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}))
   }
 
-  /** Website-only subscription management: a web session and same-origin forms. */
+  /**
+   * Model connections: the owner's own ChatGPT plan and Claude (Anthropic API) key. Website only: a web
+   * session and same-origin forms. Pages never carry a credential, only a key's last four characters.
+   */
   async function chatgptRequest(req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
     const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
@@ -2491,34 +2500,58 @@ export function createService(opts: ServeOptions) {
       res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
       return res.end()
     }
+    const view = async (status = 200, claudeError?: string) => {
+      const connection = await chatgpt.status(who.did)
+      const form = (action: string, label: string) => `<form method="post" action="/settings/chatgpt"><input type="hidden" name="action" value="${action}"><button>${label}</button></form>`
+      let gpt = '<p>Use your eligible ChatGPT/Codex plan for your agents. Your connection is private to your Languid account. Subscription usage limits still apply; these calls do not spend your Languid model budget.</p>'
+      if (connection.status === 'connected') gpt += '<p>ChatGPT is connected. Choose an <code>openai-codex</code> model in your agent’s model menu.</p>' + form('disconnect', 'Disconnect ChatGPT')
+      else if (connection.status === 'pending') gpt += (connection.code
+        ? `<p>Open <a href="${esc(connection.url!)}" target="_blank" rel="noopener noreferrer">OpenAI’s device approval page</a> and enter:</p><pre><code>${esc(connection.code)}</code></pre><p>Approve only the code you requested here. You may need to enable device-code authorization in your ChatGPT security settings.</p>`
+        : '<p>Requesting a code from OpenAI…</p>') + '<p>This code expires within 15 minutes. After approval, <a href="/settings/chatgpt">check connection</a>.</p>' + form('disconnect', 'Cancel')
+      else gpt += (connection.status === 'error' ? '<p role="alert">ChatGPT could not be connected. The code may have expired or device-code authorization may be disabled. Try again.</p>' : '') + form('connect', 'Connect ChatGPT')
+      gpt += '<p>Disconnecting removes the stored credentials from Languid; it does not revoke access at OpenAI or stop a model request already in progress.</p>'
+
+      const key = claude.status(who.did)
+      let cl = '<p>Use your own Anthropic API key for your agents’ Claude models. Calls are billed to your Anthropic account, not your Languid model budget. Your key is private to your Languid account and kept encrypted.</p>'
+      if (claudeError) cl += `<p role="alert">${esc(claudeError)}</p>`
+      if (key.status === 'connected') cl += `<p>Claude is connected with the key ending in <code>${esc(key.hint)}</code>. Choose an <code>anthropic</code> model in your agent’s model menu.</p>` + form('claude-remove', 'Remove Claude key')
+      else cl += `<p>Create a key in the <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Claude Console</a> and paste it here. Languid checks it with Anthropic before saving it.</p>` +
+        `<form method="post" action="/settings/chatgpt"><input type="hidden" name="action" value="claude-save">` +
+        `<label for="claude-key">Anthropic API key</label><input id="claude-key" type="password" name="key" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" required>` +
+        `<p><button>Connect Claude</button></p></form>`
+      cl += '<p class="muted">Anthropic doesn’t allow other apps to sign in with a Claude Pro or Max plan, so Languid uses an API key instead. Removing it deletes it from Languid; it stays active at Anthropic until you delete it in the Console.</p>'
+      return writePage(req, res, page(status, 'Model connections · Languid', `<h1>Model connections</h1><h2>ChatGPT</h2>${gpt}<h2>Claude</h2>${cl}`, { app: true, headers: connection.status === 'pending' ? { refresh: '3; url=/settings/chatgpt' } : {} }))
+    }
     try {
       if (req.method === 'POST') {
         if (!logins!.sameOrigin(req.headers.origin)) throw new XrpcHttpError(403, 'Forbidden', 'This request must come from Languid.')
         if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) throw invalid('send a form')
-        const action = new URLSearchParams(await readText(req, MAX_BODY.register)).get('action')
+        const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+        const action = form.get('action')
         if (action === 'connect') {
           const retry = limit('signIn', who.did)
           if (retry) return tooMany(res, retry)
           await chatgpt.start(who.did)
         } else if (action === 'disconnect') await chatgpt.disconnect(who.did)
+        else if (action === 'claude-save') {
+          const retry = limit('signIn', who.did)
+          if (retry) return tooMany(res, retry)
+          try {
+            await claude.save(who.did, form.get('key') ?? '', await chatgpt.runtime(who.did))
+          } catch (e) {
+            if (e instanceof ClaudeKeyError) return view(400, e.message)
+            throw e
+          }
+        } else if (action === 'claude-remove') await claude.remove(who.did, await chatgpt.runtime(who.did))
         else throw invalid('unknown action')
         res.writeHead(303, { location: '/settings/chatgpt', 'cache-control': 'no-store' })
         return res.end()
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the connection form.</p>'))
-      const connection = await chatgpt.status(who.did)
-      const form = (action: string, label: string) => `<form method="post" action="/settings/chatgpt"><input type="hidden" name="action" value="${action}"><button>${label}</button></form>`
-      let body = '<p>Use your eligible ChatGPT/Codex plan for your agents. Your connection is private to your Languid account. Subscription usage limits still apply; these calls do not spend your Languid model budget.</p>'
-      if (connection.status === 'connected') body += '<p>ChatGPT is connected. Choose an <code>openai-codex</code> model in your agent’s model menu.</p>' + form('disconnect', 'Disconnect ChatGPT')
-      else if (connection.status === 'pending') body += (connection.code
-        ? `<p>Open <a href="${esc(connection.url!)}" target="_blank" rel="noopener noreferrer">OpenAI’s device approval page</a> and enter:</p><pre><code>${esc(connection.code)}</code></pre><p>Approve only the code you requested here. You may need to enable device-code authorization in your ChatGPT security settings.</p>`
-        : '<p>Requesting a code from OpenAI…</p>') + '<p>This code expires within 15 minutes. After approval, <a href="/settings/chatgpt">check connection</a>.</p>' + form('disconnect', 'Cancel')
-      else body += (connection.status === 'error' ? '<p role="alert">ChatGPT could not be connected. The code may have expired or device-code authorization may be disabled. Try again.</p>' : '') + form('connect', 'Connect ChatGPT')
-      body += '<p>Disconnecting removes the stored credentials from Languid; it does not revoke access at OpenAI or stop a model request already in progress.</p>'
-      return writePage(req, res, page(200, 'Model connections · Languid', `<h1>ChatGPT connection</h1>${body}`, { app: true, headers: connection.status === 'pending' ? { refresh: '3; url=/settings/chatgpt' } : {} }))
+      return await view()
     } catch (e: any) {
       // Deliberately do not expose OAuth provider responses or credentials.
-      return writePage(req, res, simplePage(e instanceof XrpcHttpError ? e.status : 500, 'Connection unavailable', '<p>Could not update your ChatGPT connection. Please try again.</p><p><a href="/settings/chatgpt">Back</a></p>'))
+      return writePage(req, res, simplePage(e instanceof XrpcHttpError ? e.status : 500, 'Connection unavailable', '<p>Could not update your model connection. Please try again.</p><p><a href="/settings/chatgpt">Back</a></p>'))
     }
   }
 

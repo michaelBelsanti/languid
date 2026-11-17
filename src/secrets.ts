@@ -18,6 +18,9 @@ function key(): Buffer | undefined {
 
 export const isSealed = (v: string) => v.startsWith(PREFIX)
 
+/** Whether this process has a key, so secrets it saves are sealed rather than kept in plain text. */
+export const canSeal = () => key() !== undefined
+
 /** Seal a secret, if there's a key; one already sealed stays as it is. */
 export function seal(plain: string): string {
   const k = key()

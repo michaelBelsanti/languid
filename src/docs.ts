@@ -22,7 +22,7 @@ export interface DocPage {
 export const DOC_PAGES: DocPage[] = [
   { slug: '', title: 'Quick start', section: 'Get started', file: 'docs/site/quickstart.md', description: 'Install the CLI, sign in, and talk to your first agent.' },
   { slug: 'computers', title: 'Computers', section: 'Get started', file: 'docs/site/computers.md', description: 'Let your agents read files and run commands on your computers, and choose what they may do without asking.' },
-  { slug: 'models', title: 'Models and budget', section: 'Get started', file: 'docs/site/models.md', description: "Pick an agent's model, see what you've spent, and use your own ChatGPT plan." },
+  { slug: 'models', title: 'Models and budget', section: 'Get started', file: 'docs/site/models.md', description: "Pick an agent's model, see what you've spent, and use your own ChatGPT plan or Anthropic key." },
   { slug: 'agents', title: 'Agents and memory', section: 'Using Languid', file: 'docs/site/agents.md', description: 'What an agent is: threads, memory blocks, pinning, and its instructions.' },
   { slug: 'discord', title: 'Discord', section: 'Using Languid', file: 'docs/site/discord.md', description: 'Give an agent a Discord bot and talk to it there.' },
   { slug: 'evals', title: 'Evals', section: 'Using Languid', file: 'docs/evals.md', description: 'Test an agent before you change it, let it improve itself against cases it can\'t game, and keep every trial as training data.' },

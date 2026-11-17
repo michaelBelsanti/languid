@@ -77,7 +77,7 @@ export function adminPage(v: AdminView): Page {
       `<h1>Admin</h1>` +
       `<p class="muted">The people you invited, and what their agents' model calls may cost on the service's model keys. ` +
       `Add credit raises a budget by that much; an unlimited owner gets a budget of what they've spent plus it. ` +
-      `Calls on their own ChatGPT connection don't count.</p>` +
+      `Calls on their own ChatGPT connection or Anthropic key don't count.</p>` +
       notice +
       invite +
       table +

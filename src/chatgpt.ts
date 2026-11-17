@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import type { Models } from '@earendil-works/pi-ai'
+import { ANTHROPIC } from './anthropic.ts'
 import { home } from './state.ts'
 
 export const CODEX = 'openai-codex'
@@ -97,23 +98,29 @@ export class ChatGPTConnections {
   }
 }
 
-/** Host API keys stay shared; other owners never inherit the host's Codex login. */
-export function withOwnerChatGPT(host: Models, owner: Models, useHostCodex: () => boolean = () => false): Models {
-  const codexModels = () => useHostCodex() ? host : owner
+/**
+ * Host API keys stay shared; other owners never inherit the host's Codex login. With
+ * `ownerClaude` true, the owner's own Anthropic key (anthropic.ts) serves every `anthropic` model.
+ */
+export function withOwnerChatGPT(host: Models, owner: Models, useHostCodex: () => boolean = () => false, ownerClaude: () => boolean = () => false): Models {
+  const ownerProviders = () => [CODEX, ...(ownerClaude() ? [ANTHROPIC] : [])]
+  const sourceFor = (provider: string | undefined) =>
+    provider === CODEX ? (useHostCodex() ? host : owner) : provider === ANTHROPIC && ownerClaude() ? owner : host
   return new Proxy(host, {
     get(target, prop) {
       if (prop === 'getAvailable') return async (provider?: string, options?: any) => {
-        if (provider === CODEX) return codexModels().getAvailable(provider, options)
-        const available = await target.getAvailable(provider, options)
-        if (provider) return available
-        return [...available.filter((m) => m.provider !== CODEX), ...await codexModels().getAvailable(CODEX, options)]
+        if (provider) return sourceFor(provider).getAvailable(provider, options)
+        const mine = ownerProviders()
+        const available = (await target.getAvailable(provider, options)).filter((m) => !mine.includes(m.provider))
+        for (const p of mine) available.push(...await sourceFor(p).getAvailable(p, options))
+        return available
       }
       const value = Reflect.get(target, prop, target)
       if (typeof value !== 'function') return value
       return (...args: any[]) => {
         const first = args[0]
         const provider = typeof first === 'string' ? first : first?.provider
-        const source = provider === CODEX ? codexModels() : target
+        const source = sourceFor(provider)
         return Reflect.get(source, prop, source).apply(source, args)
       }
     },

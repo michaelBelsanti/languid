@@ -1,6 +1,6 @@
 # Models and budget
 
-Choose which model each agent thinks with, see what you've spent, and use your own ChatGPT plan instead of your budget.
+Choose which model each agent thinks with, see what you've spent, and use your own ChatGPT plan or Anthropic API key instead of your budget.
 
 You don't need any API keys. Languid calls the model for your agent, with its own keys, and charges the cost to your budget.
 
@@ -46,3 +46,13 @@ If you pay for ChatGPT, your agents can use it, and those calls don't spend your
 3. Pick an `openai-codex` model for your agent.
 
 Your plan's own usage limits still apply. Nobody else on Languid can use your connection. **Disconnect** on the same page removes it from Languid. To revoke it at OpenAI as well, do that in your ChatGPT settings.
+
+## Use your own Anthropic API key
+
+Your agents can call Claude on your own Anthropic account, and those calls don't spend your budget.
+
+1. Create an API key in the [Claude Console](https://console.anthropic.com/settings/keys).
+2. Open [Model connections](/settings/chatgpt), paste the key under **Claude**, and choose **Connect Claude**. Languid checks the key with Anthropic before saving it.
+3. Pick an `anthropic` model for your agent.
+
+Anthropic doesn't allow other apps to sign in with a Claude Pro or Max plan, so this uses an API key, billed to your Anthropic account at API prices. Languid keeps the key encrypted, never shows it again (only its last four characters), and nobody else on Languid can use it. **Remove Claude key** deletes it from Languid; delete it in the Console to revoke it at Anthropic.
