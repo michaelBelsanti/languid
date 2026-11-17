@@ -74,8 +74,14 @@ export interface SessionEntry {
   handle: string
   createdAt: string
   expiresAt: string
-  /** `web`: a browser's session cookie, good for the service's pages only, never as an XRPC bearer token. Absent: a CLI session. */
-  kind?: 'web'
+  /**
+   * `web`: a browser's session cookie, good for the service's pages only, never as an XRPC bearer token.
+   * `mcp`: an access token an MCP app got through /mcp/authorize, good for /mcp only. `mcp-refresh`:
+   * that app's refresh token, good only at /mcp/token. Absent: a CLI session.
+   */
+  kind?: 'web' | 'mcp' | 'mcp-refresh'
+  /** MCP tokens: the app they were issued to (a key of State.mcpClients). */
+  client?: string
 }
 
 export interface State {
@@ -99,6 +105,8 @@ export interface State {
   invites?: Record<string, { expiresAt: string; agents: string[]; owner?: string }>
   /** Sessions from `languid login` and web sign-in on this service, by sha256 of the token. */
   sessions?: Record<string, SessionEntry>
+  /** MCP apps that registered themselves at /mcp/register (Claude, ChatGPT, …), by client id. */
+  mcpClients?: Record<string, { name: string; redirectUris: string[]; createdAt: string }>
   /** DIDs that may sign in besides the installation owner, invited owners and the owners of existing agents. */
   allowedDids?: string[]
   /** Owners who signed up with an invite (`languid admin invite-owner`), by DID. They may sign in. */

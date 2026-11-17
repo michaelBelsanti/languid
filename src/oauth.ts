@@ -232,6 +232,13 @@ interface Login {
   did?: string
   status: 'pending' | 'signed-in' | 'approved' | 'denied'
   reason?: string
+  /** Web sign-in: the page on this service to land on afterwards, such as an app's approval page. */
+  next?: string
+}
+
+/** A path on this service to return to after a web sign-in; anything else (another host, `//x`) is dropped. */
+export function returnPath(next: unknown): string | undefined {
+  return typeof next === 'string' && next.length <= 4096 && /^\/(?![/\\])/.test(next) ? next : undefined
 }
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
@@ -347,11 +354,11 @@ export class Logins {
    * A browser starts a web login from the sign-in form on `/`: bind this browser to it and send it to
    * the PDS. The form must come from this service's own page.
    */
-  async startWeb(handle: unknown, originHeader: string | undefined): Promise<Page> {
+  async startWeb(handle: unknown, originHeader: string | undefined, next?: unknown): Promise<Page> {
     if (!this.sameOrigin(originHeader)) throw new LoginError(403, "this sign-in didn't come from this service's own page")
     const h = parseHandle(handle)
     this.reserve()
-    const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: h, createdAt: Date.now(), status: 'pending', browser: rand(), state: rand() }
+    const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: h, createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next) }
     let to: URL
     try {
       to = await this.protocol.authorize(h, l.state!)
@@ -465,7 +472,7 @@ export class Logins {
       this.pending.delete(l.id)
       const { token, expiresAt } = this.mint(l.did, l.handle, 'web')
       const maxAge = Math.max(0, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000))
-      return { status: 303, headers: { location: `${this.origin}/`, 'set-cookie': [clearFlow, this.sessionCookie(token, maxAge)], 'cache-control': 'no-store' }, body: '' }
+      return { status: 303, headers: { location: `${this.origin}${l.next ?? '/'}`, 'set-cookie': [clearFlow, this.sessionCookie(token, maxAge)], 'cache-control': 'no-store' }, body: '' }
     }
     l.status = 'signed-in'
     return this.confirm(l, false)

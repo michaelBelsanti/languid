@@ -121,7 +121,7 @@ export interface Sender {
  * assistant message that recorded its context, just after the newest message in that context.
  * TIDs are fixed-length, so "~" (after every TID character) puts it after that message's key.
  */
-function transcriptKey(m: { rkey: string; value: Message }): string {
+export function transcriptKey(m: { rkey: string; value: Message }): string {
   if (m.value.role === 'assistant' && m.value.contextEnd && m.value.contextEnd < m.rkey) return `${m.value.contextEnd}~${m.rkey}`
   return m.rkey
 }

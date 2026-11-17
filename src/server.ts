@@ -48,7 +48,28 @@ import { MAX_IMAGES } from './images.ts'
 import { accountPage, APP_NAV, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, FONT_FILES, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, guestMayUse, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
-import { needsApproval, type Sender, type SessionOptions } from './store.ts'
+import { needsApproval, transcriptKey, type Sender, type SessionOptions } from './store.ts'
+import {
+  ACCESS_TTL_MS,
+  answerRpc,
+  AuthCodes,
+  authorizationServerMetadata,
+  authRedirect,
+  int,
+  MAX_MCP_CLIENTS,
+  MCP_SCOPE,
+  mcpConsentPage,
+  mcpErrorPage,
+  mcpSignInPage,
+  McpToolError,
+  OAuthError,
+  parseAuthRequest,
+  protectedResourceMetadata,
+  REFRESH_TTL_MS,
+  registerClient,
+  str,
+  type McpTool,
+} from './mcp.ts'
 import { specByName, takesLock } from './tools.ts'
 import { pendingWakeups, performWakeup, reconcileWakeups, ref, validateSchedule } from './wakeups.ts'
 import { tid } from './atproto/tid.ts'
@@ -2917,6 +2938,461 @@ export function createService(opts: ServeOptions) {
     })
   }
 
+  // ---- MCP: other agents talk to yours (src/mcp.ts) ---------------------------------------------
+
+  /** Longest a tool call waits for a reply. MCP clients give up on a call after 30 to 60 seconds. */
+  const MCP_MAX_WAIT_MS = 25_000
+  const MCP_MAX_REPLY = 32_000
+  const mcpCodes = new AuthCodes()
+
+  type McpCtx = { caller: Caller; signal: AbortSignal }
+
+  /** An agent the caller may message, by name, handle or DID. Only their own, for now. */
+  function mcpAgent(ref: unknown, caller: Caller) {
+    if (typeof ref !== 'string' || !ref.trim()) throw new McpToolError('agent is required: a name, handle or DID from list_agents')
+    const want = ref.trim().replace(/^@/, '').toLowerCase()
+    const state = readState()
+    const entry = Object.values(state.agents).find((a) => a.name === want || a.agent.did === ref.trim() || a.agent.handle.toLowerCase() === want)
+    if (!entry || entry.owner !== caller.did) throw new McpToolError(`no agent "${ref}" that you can message; list_agents shows yours`)
+    return entry
+  }
+
+  const textOf = (m: { value: { parts: { type: string; text?: string }[] } }) =>
+    m.value.parts.flatMap((p) => (p.type === 'text' && p.text ? [p.text] : [])).join('\n').trim()
+
+  /** A message id as MCP callers see it: `<agent>/<message rkey>`. */
+  const mcpMessageId = (agent: string, rkey: string) => `${agent}/${rkey}`
+
+  /**
+   * The answer to one user message, from the thread's records: the assistant messages after it, up
+   * to the one that ends the turn. A run in memory only says it is still going, and what it has
+   * written so far; a restart loses nothing a caller needs.
+   */
+  function mcpReply(h: Harness, rkey: string) {
+    const name = h.entry.name
+    const sent = h.messages.find((m) => m.rkey === rkey && m.value.role === 'user')
+    if (!sent) throw new McpToolError(`no message ${mcpMessageId(name, rkey)}`)
+    const thread = sent.value.thread
+    const ordered = h.messages
+      .filter((m) => m.value.thread === thread)
+      .map((m) => ({ m, key: transcriptKey(m) }))
+      .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+      .map((x) => x.m)
+    const after = ordered.slice(ordered.findIndex((m) => m.rkey === rkey) + 1)
+    const steps: typeof after = []
+    let end: (typeof after)[number] | undefined
+    for (const m of after) {
+      if (m.value.role === 'user') continue
+      steps.push(m)
+      if (m.value.stopReason !== 'toolUse') {
+        end = m
+        break
+      }
+    }
+    const run = runs.get(activeRuns.get(runKey(name, thread)) ?? '')
+    let reply = steps.map(textOf).filter(Boolean).join('\n\n')
+    let status: 'done' | 'working' | 'waiting' | 'error' | 'stopped' | 'no_reply'
+    let error: string | undefined
+    if (end && end.value.stopReason !== 'error' && end.value.stopReason !== 'aborted') status = 'done'
+    else if (run && run.status === 'running') {
+      status = 'working'
+      if (run.partial?.trim()) reply = [reply, run.partial.trim()].filter(Boolean).join('\n\n')
+    } else if (end?.value.stopReason === 'aborted') status = 'stopped'
+    else if (end?.value.stopReason === 'error') {
+      status = 'error'
+      error = end.value.errorMessage ?? 'the model call failed'
+    } else if (h.pending(thread)) status = 'waiting'
+    else status = 'no_reply'
+    const truncated = reply.length > MCP_MAX_REPLY
+    return {
+      message_id: mcpMessageId(name, rkey),
+      agent: name,
+      thread,
+      status,
+      ...(reply ? { reply: truncated ? reply.slice(0, MCP_MAX_REPLY) : reply } : {}),
+      ...(truncated ? { truncated: true } : {}),
+      ...(error ? { error } : {}),
+      ...(status === 'working' || status === 'waiting' ? { hint: 'not finished: call get_reply with this message_id (never send the message again)' } : {}),
+      ...(status === 'waiting' ? { note: 'saved, and waiting for a run: you have the most runs going at once, so it is answered when one ends' } : {}),
+    }
+  }
+
+  /** mcpReply, waiting up to `waitMs` for it to finish. A wait running out never cancels anything. */
+  async function mcpWaitReply(agent: string, rkey: string, caller: Caller, waitMs: number, signal: AbortSignal) {
+    const deadline = Date.now() + waitMs
+    for (;;) {
+      const r = mcpReply(await store(agent, caller.did), rkey)
+      if ((r.status !== 'working' && r.status !== 'waiting') || Date.now() >= deadline || signal.aborted) return r
+      await new Promise((resolve) => setTimeout(resolve, Math.min(300, Math.max(0, deadline - Date.now()))))
+    }
+  }
+
+  const agentSchema = { type: 'string', description: 'The agent: its name, handle or DID, from list_agents.' }
+  const waitSchema = { type: 'integer', minimum: 0, maximum: MCP_MAX_WAIT_MS, description: `How long to wait for the reply, in milliseconds (default 20000, at most ${MCP_MAX_WAIT_MS}). Running out never cancels the send.` }
+  const pageSchema = {
+    limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Items per page (default 25).' },
+    cursor: { type: 'string', description: 'next_cursor from the previous page; leave out for the first.' },
+  }
+  const readOnly = { readOnlyHint: true, openWorldHint: false }
+
+  const mcpTools: McpTool<McpCtx>[] = [
+    {
+      name: 'whoami',
+      title: 'Who am I',
+      description: 'Your account on Languid: your DID and handle.',
+      inputSchema: { type: 'object', properties: {} },
+      annotations: readOnly,
+      run: async (_args, { caller }) => ({ did: caller.did, handle: caller.handle ?? readState().owners?.[caller.did]?.handle }),
+    },
+    {
+      name: 'list_agents',
+      title: 'List agents',
+      description: 'The Languid agents you can message: your own.',
+      inputSchema: { type: 'object', properties: {} },
+      annotations: readOnly,
+      run: async (_args, { caller }) => {
+        const state = readState()
+        return {
+          agents: agentsOf(state, caller.did).map((n) => {
+            const e = state.agents[n]
+            return { agent: n, name: displayNameOf(e), handle: e.agent.handle, did: e.agent.did }
+          }),
+        }
+      },
+    },
+    {
+      name: 'find_agent',
+      title: 'Find an agent',
+      description: 'Look up a Languid agent by handle or DID, and whether you can message it.',
+      inputSchema: { type: 'object', properties: { agent: { type: 'string', description: 'A handle (scout.languid.ai) or DID.' } }, required: ['agent'] },
+      annotations: readOnly,
+      run: async (args, { caller }) => {
+        const ref = str(args, 'agent', { required: true, max: 300 })!.trim().replace(/^@/, '')
+        const e = Object.values(readState().agents).find((a) => a.agent.did === ref || a.agent.handle.toLowerCase() === ref.toLowerCase() || a.name === ref.toLowerCase())
+        if (!e) return { found: false, reason: `${ref} isn't an agent on this Languid service` }
+        const mine = e.owner === caller.did
+        return {
+          found: true,
+          agent: mine ? e.name : undefined,
+          name: displayNameOf(e),
+          handle: e.agent.handle,
+          did: e.agent.did,
+          can_message: mine,
+          ...(mine ? {} : { reason: "for now you can message only your own agents" }),
+        }
+      },
+    },
+    {
+      name: 'start_thread',
+      title: 'Start a thread',
+      description: 'Start a new thread (conversation) with one of your agents. Each call makes a thread: don\'t retry one whose outcome you don\'t know. send_message can also start one.',
+      inputSchema: { type: 'object', properties: { agent: agentSchema, title: { type: 'string', maxLength: 200, description: 'Optional title.' } }, required: ['agent'] },
+      run: async (args, { caller }) => {
+        const entry = mcpAgent(args.agent, caller)
+        const title = str(args, 'title', { max: 200 })?.replace(/\s+/g, ' ').trim()
+        const h = await store(entry.name, caller.did)
+        const th = await withLock(entry.name, () => h.newThread(title || `mcp ${new Date().toISOString().slice(0, 16)}`))
+        if (title) await withLock(entry.name, () => h.renameThread(th.rkey, title))
+        return { agent: entry.name, thread: th.rkey }
+      },
+    },
+    {
+      name: 'list_threads',
+      title: 'List threads',
+      description: "One agent's threads, most recently active first.",
+      inputSchema: { type: 'object', properties: { agent: agentSchema, ...pageSchema }, required: ['agent'] },
+      annotations: readOnly,
+      run: async (args, { caller }) => {
+        const entry = mcpAgent(args.agent, caller)
+        const limitN = int(args, 'limit', 1, 100, 25)
+        const from = Number(str(args, 'cursor') ?? 0)
+        if (!Number.isInteger(from) || from < 0) throw new McpToolError('cursor is not one this tool gave')
+        const all = (await store(entry.name, caller.did)).threadList()
+        return {
+          threads: all.slice(from, from + limitN).map((t) => ({ thread: t.rkey, title: t.name, messages: t.messages, updated_at: t.updatedAt })),
+          ...(from + limitN < all.length ? { next_cursor: String(from + limitN) } : {}),
+        }
+      },
+    },
+    {
+      name: 'send_message',
+      title: 'Send a message',
+      description:
+        'Send a message to one of your agents and wait up to wait_ms for its reply. Leave out thread to start a new one. ' +
+        'If the reply isn\'t finished (status "working" or "waiting"), call get_reply with the returned message_id; never send the same text again to retry. ' +
+        'Reuse client_message_id only for an identical send. Tool calls that need your approval on a computer are refused.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          agent: agentSchema,
+          text: { type: 'string', minLength: 1, maxLength: 16000, description: 'The message.' },
+          thread: { type: 'string', description: 'The thread, from start_thread, list_threads or an earlier send. Leave out to start a new one.' },
+          client_message_id: { type: 'string', minLength: 1, maxLength: 128, description: 'Your own key for this send: sending again with the same key and text returns the first one instead of a second message.' },
+          wait_ms: waitSchema,
+        },
+        required: ['agent', 'text'],
+      },
+      run: async (args, { caller, signal }) => {
+        const entry = mcpAgent(args.agent, caller)
+        const text = str(args, 'text', { required: true, max: 16000 })!
+        const retry = limit('model', caller.did)
+        if (retry) throw new McpToolError(`too many messages; try again in ${retry}s`)
+        const sent = await startRun(
+          caller,
+          { agent: entry.name, prompt: text, thread: str(args, 'thread', { max: 64 }), via: 'mcp', clientMessageId: str(args, 'client_message_id', { max: 128 }) },
+          'deny',
+        )
+        const rkey = sent.message.split('/').pop()!
+        const reply = await mcpWaitReply(entry.name, rkey, caller, int(args, 'wait_ms', 0, MCP_MAX_WAIT_MS, 20_000), signal)
+        return { ...reply, accepted: sent.accepted }
+      },
+    },
+    {
+      name: 'get_reply',
+      title: 'Get a reply',
+      description: 'The status and reply for a message you sent, waiting up to wait_ms for it to finish. Waiting never sends anything again.',
+      inputSchema: {
+        type: 'object',
+        properties: { message_id: { type: 'string', maxLength: 200, description: 'message_id from send_message or read_thread.' }, wait_ms: waitSchema },
+        required: ['message_id'],
+      },
+      annotations: readOnly,
+      run: async (args, { caller, signal }) => {
+        const id = str(args, 'message_id', { required: true, max: 200 })!
+        const at = id.lastIndexOf('/')
+        if (at <= 0) throw new McpToolError('message_id must be one send_message or read_thread gave, like "scout/3m2abc…"')
+        const entry = mcpAgent(id.slice(0, at), caller)
+        return mcpWaitReply(entry.name, id.slice(at + 1), caller, int(args, 'wait_ms', 0, MCP_MAX_WAIT_MS, 20_000), signal)
+      },
+    },
+    {
+      name: 'read_thread',
+      title: 'Read a thread',
+      description: "A thread's messages, oldest first. The first page is the latest messages; next_cursor goes further back.",
+      inputSchema: { type: 'object', properties: { agent: agentSchema, thread: { type: 'string', description: 'The thread.' }, ...pageSchema }, required: ['agent', 'thread'] },
+      annotations: readOnly,
+      run: async (args, { caller }) => {
+        const entry = mcpAgent(args.agent, caller)
+        const h = await store(entry.name, caller.did)
+        const thread = str(args, 'thread', { required: true, max: 64 })!
+        if (!h.threads.some((t) => t.rkey === thread)) throw new McpToolError(`no thread ${thread}; list_threads shows them`)
+        const limitN = int(args, 'limit', 1, 100, 25)
+        const ordered = h.messages
+          .filter((m) => m.value.thread === thread)
+          .map((m) => ({ m, key: transcriptKey(m) }))
+          .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+          .map((x) => x.m)
+        const end = str(args, 'cursor') === undefined ? ordered.length : Number(str(args, 'cursor'))
+        if (!Number.isInteger(end) || end < 0 || end > ordered.length) throw new McpToolError('cursor is not one this tool gave')
+        const start = Math.max(0, end - limitN)
+        const tools = (rkey: string) => h.calls.filter((c) => c.value.thread === thread && c.value.message === rkey).map((c) => c.value.tool)
+        return {
+          agent: entry.name,
+          thread,
+          messages: ordered.slice(start, end).map((m) => {
+            const used = m.value.role === 'assistant' ? tools(m.rkey) : []
+            return {
+              message_id: mcpMessageId(entry.name, m.rkey),
+              role: m.value.role,
+              ...(m.value.role === 'user' ? { from: m.value.author, via: m.value.via } : {}),
+              text: textOf(m),
+              ...(used.length ? { tool_calls: used } : {}),
+              ...(m.value.stopReason === 'error' || m.value.stopReason === 'aborted' ? { stop_reason: m.value.stopReason } : {}),
+              created_at: m.value.createdAt,
+            }
+          }),
+          ...(start > 0 ? { next_cursor: String(start) } : {}),
+        }
+      },
+    },
+  ]
+
+  /** CORS for the MCP endpoint and the OAuth metadata: tokens are bearer tokens, never cookies, so any origin may call. */
+  const MCP_CORS = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
+    'access-control-allow-headers': 'authorization, content-type, mcp-protocol-version, mcp-session-id, last-event-id',
+    'access-control-expose-headers': 'www-authenticate, mcp-session-id',
+    'access-control-max-age': '86400',
+  }
+  const MCP_PATHS = new Set([
+    '/mcp',
+    '/mcp/register',
+    '/mcp/token',
+    '/mcp/revoke',
+    '/mcp/authorize',
+    '/.well-known/oauth-protected-resource',
+    '/.well-known/oauth-protected-resource/mcp',
+    '/.well-known/oauth-authorization-server',
+  ])
+
+  /** Mint an MCP access token and its refresh token, for one app. */
+  function mintMcpTokens(did: string, handle: string, client: string) {
+    const access = `lgs_${crypto.randomBytes(32).toString('base64url')}`
+    const refresh = `lgs_${crypto.randomBytes(32).toString('base64url')}`
+    const st = readState()
+    const now = Date.now()
+    const live = Object.fromEntries(Object.entries(st.sessions ?? {}).filter(([, v]) => Date.parse(v.expiresAt) > now))
+    const created = new Date(now).toISOString()
+    st.sessions = {
+      ...live,
+      [hashToken(access)]: { did, handle, createdAt: created, expiresAt: new Date(now + ACCESS_TTL_MS).toISOString(), kind: 'mcp', client },
+      [hashToken(refresh)]: { did, handle, createdAt: created, expiresAt: new Date(now + REFRESH_TTL_MS).toISOString(), kind: 'mcp-refresh', client },
+    }
+    saveState(st)
+    return { access_token: access, token_type: 'Bearer', expires_in: Math.floor(ACCESS_TTL_MS / 1000), refresh_token: refresh, scope: MCP_SCOPE }
+  }
+
+  /** `/mcp` and the OAuth pieces MCP apps sign in with. */
+  async function mcpRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const json = (status: number, body: unknown, extra: Record<string, string> = {}) => {
+      if (res.headersSent || res.destroyed) return
+      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...MCP_CORS, ...extra })
+      res.end(JSON.stringify(body))
+    }
+    const origin = 'origin' in signIn ? signIn.origin : undefined
+    const p = url.pathname
+    if (req.method === 'OPTIONS' && p !== '/mcp/authorize') {
+      res.writeHead(204, MCP_CORS)
+      return res.end()
+    }
+    const oauthError = (e: OAuthError) => json(e.status, { error: e.code, error_description: e.message })
+
+    if (p.startsWith('/.well-known/')) {
+      if (req.method !== 'GET') return json(405, { error: 'method_not_allowed' })
+      if (!origin) return json(404, { error: 'not_found', error_description: 'sign-in is off on this service; use a bearer token' })
+      return json(200, p === '/.well-known/oauth-authorization-server' ? authorizationServerMetadata(origin) : protectedResourceMetadata(origin))
+    }
+
+    if (p === '/mcp') {
+      const resourceMetadata = origin ? `${origin}/.well-known/oauth-protected-resource/mcp` : undefined
+      const challenge = { 'www-authenticate': `Bearer${resourceMetadata ? ` resource_metadata="${resourceMetadata}"` : ''}` }
+      if (req.method !== 'POST') {
+        // Stateless: no server-sent stream to open (GET) and no session to end (DELETE).
+        return json(405, { jsonrpc: '2.0', id: null, error: { code: -32000, message: 'this server answers POST only' } }, { allow: 'POST, OPTIONS' })
+      }
+      const caller = authenticate(req.headers.authorization, req, 'mcp')
+      if (!caller || caller === 'token-elsewhere') {
+        if (req.headers.authorization) limit('authFailures', ip)
+        return json(401, { error: 'invalid_token', error_description: caller === 'token-elsewhere' ? 'the installation token works only from the service host' : 'sign in, or send a bearer token from languid login' }, challenge)
+      }
+      const retry = limit('owner', caller.did)
+      if (retry) return tooMany(res, retry)
+      let body
+      try {
+        body = await readJson(req, 1024 * 1024)
+      } catch (e: any) {
+        return json(e?.status ?? 400, { jsonrpc: '2.0', id: null, error: { code: -32700, message: e?.message ?? 'parse error' } })
+      }
+      const abort = new AbortController()
+      res.on('close', () => abort.abort())
+      const answer = await answerRpc(body, mcpTools, { caller, signal: abort.signal }, log)
+      if (answer === undefined) {
+        res.writeHead(202, MCP_CORS)
+        return res.end()
+      }
+      return json(200, answer)
+    }
+
+    // The rest is the authorization server, which needs sign-in.
+    if (!origin) return json(404, { error: 'not_found', error_description: 'sign-in is off on this service; use a bearer token' })
+    const retry = limit(p === '/mcp/register' ? 'register' : 'oauth', ip)
+    if (retry) return tooMany(res, retry)
+    try {
+      if (p === '/mcp/register') {
+        if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' })
+        const { id, client } = registerClient(await readJson(req, MAX_BODY.register))
+        const st = readState()
+        const clients = Object.entries(st.mcpClients ?? {})
+        // Registration is open, so the list is capped: the oldest registrations go first.
+        st.mcpClients = Object.fromEntries([...clients.slice(Math.max(0, clients.length - MAX_MCP_CLIENTS + 1)), [id, client]])
+        saveState(st)
+        log(`mcp client registered: ${client.name} (${id})`)
+        return json(201, {
+          client_id: id,
+          client_id_issued_at: Math.floor(Date.parse(client.createdAt) / 1000),
+          client_name: client.name,
+          redirect_uris: client.redirectUris,
+          grant_types: ['authorization_code', 'refresh_token'],
+          response_types: ['code'],
+          token_endpoint_auth_method: 'none',
+        })
+      }
+      if (p === '/mcp/token') {
+        if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' })
+        const raw = await readText(req, MAX_BODY.register)
+        const form: Record<string, string> = (req.headers['content-type'] ?? '').includes('json') ? JSON.parse(raw || '{}') : Object.fromEntries(new URLSearchParams(raw))
+        if (form.grant_type === 'authorization_code') {
+          const got = mcpCodes.redeem(form.code, form.client_id, form.redirect_uri, form.code_verifier)
+          if (!readState().mcpClients?.[got.clientId]) throw new OAuthError(400, 'invalid_client', 'unknown client')
+          log(`mcp sign-in: ${got.handle} (${got.did}) for ${readState().mcpClients![got.clientId].name}`)
+          return json(200, mintMcpTokens(got.did, got.handle, got.clientId))
+        }
+        if (form.grant_type === 'refresh_token') {
+          const key = typeof form.refresh_token === 'string' ? hashToken(form.refresh_token) : ''
+          const st = readState()
+          const s = st.sessions?.[key]
+          if (!s || s.kind !== 'mcp-refresh' || Date.parse(s.expiresAt) <= Date.now() || (form.client_id && form.client_id !== s.client)) {
+            throw new OAuthError(400, 'invalid_grant', 'the refresh token is unknown, expired or revoked')
+          }
+          // Refresh tokens are used once: each refresh replaces it.
+          delete st.sessions![key]
+          saveState(st)
+          return json(200, mintMcpTokens(s.did, s.handle, s.client!))
+        }
+        throw new OAuthError(400, 'unsupported_grant_type', 'grant_type must be authorization_code or refresh_token')
+      }
+      if (p === '/mcp/revoke') {
+        if (req.method !== 'POST') return json(405, { error: 'method_not_allowed' })
+        const form = Object.fromEntries(new URLSearchParams(await readText(req, MAX_BODY.register)))
+        const key = form.token ? hashToken(form.token) : ''
+        const st = readState()
+        const s = st.sessions?.[key]
+        if (s && (s.kind === 'mcp' || s.kind === 'mcp-refresh')) {
+          // Revoking either token ends the app's sign-in: both go.
+          for (const [k, v] of Object.entries(st.sessions!)) if (v.client === s.client && v.did === s.did && (v.kind === 'mcp' || v.kind === 'mcp-refresh')) delete st.sessions![k]
+          saveState(st)
+        }
+        return json(200, {})
+      }
+      if (p === '/mcp/authorize') {
+        const params = req.method === 'POST' ? new URLSearchParams(await readText(req, MAX_BODY.register)) : url.searchParams
+        if (req.method !== 'GET' && req.method !== 'POST') return json(405, { error: 'method_not_allowed' })
+        const clients = readState().mcpClients
+        const parsed = parseAuthRequest(params, clients)
+        if ('page' in parsed) return writePage(req, res, mcpErrorPage(parsed.page))
+        if ('redirect' in parsed) {
+          res.writeHead(303, { location: parsed.redirect, 'cache-control': 'no-store' })
+          return res.end()
+        }
+        const ar = parsed.ok
+        const client = clients![ar.clientId]
+        const who = webSession(req.headers.cookie)
+        if (req.method === 'GET') {
+          if (!who) return writePage(req, res, mcpSignInPage(client, `${p}${url.search}`, origin))
+          return writePage(req, res, mcpConsentPage(client, ar, who))
+        }
+        // The decision: from this service's own page, by a signed-in browser.
+        if (!logins?.sameOrigin(req.headers.origin)) return writePage(req, res, mcpErrorPage("This approval didn't come from Languid's own page.", 403))
+        if (!who) return writePage(req, res, mcpSignInPage(client, `${p}?${params}`, origin))
+        const to =
+          params.get('decision') === 'allow'
+            ? authRedirect(ar, origin, { code: mcpCodes.issue(ar, { did: who.did, handle: who.handle }) })
+            : authRedirect(ar, origin, { error: 'access_denied', description: 'the owner said no' })
+        if (params.get('decision') === 'allow') log(`mcp app approved: ${client.name} (${ar.clientId}) by ${who.handle}`)
+        res.writeHead(303, { location: to, 'cache-control': 'no-store' })
+        return res.end()
+      }
+      return json(404, { error: 'not_found' })
+    } catch (e: any) {
+      if (e instanceof OAuthError) return oauthError(e)
+      if (e instanceof XrpcHttpError) return json(e.status, { error: 'invalid_request', error_description: e.message })
+      if (e instanceof SyntaxError) return json(400, { error: 'invalid_request', error_description: 'the body is not valid JSON' })
+      log(`${p} failed: ${e?.stack ?? e}`)
+      return json(500, { error: 'server_error', error_description: 'the request failed on the service; see its log' })
+    }
+  }
+
   /** The sign-in pages and the CLI's side of a login. None of it needs a token. */
   async function oauthRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void, ip: string) {
     if (!logins) return send(404, { error: 'SignInUnavailable', message: `this service doesn't offer sign-in: ${'reason' in where ? where.reason : ''}` })
@@ -2935,9 +3411,10 @@ export function createService(opts: ServeOptions) {
     }
     try {
       if (req.method === 'POST' && url.pathname === '/oauth/web/start') {
-        const handle = new URLSearchParams(await readText(req, MAX_BODY.register)).get('handle') ?? ''
+        const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+        const handle = form.get('handle') ?? ''
         try {
-          return page(await logins.startWeb(handle, req.headers.origin))
+          return page(await logins.startWeb(handle, req.headers.origin, form.get('next') ?? undefined))
         } catch (e) {
           // Back to the form, with the reason and what was typed.
           if (e instanceof LoginError) return page(landingPage(signIn, { error: e.message, handle, status: e.status }))
@@ -2996,7 +3473,7 @@ export function createService(opts: ServeOptions) {
   const tokenAllowed = (req: http.IncomingMessage) =>
     !publicUrl || (hostOrTailnet(req.socket.remoteAddress) && !(clientIpHeader && req.headers[clientIpHeader] !== undefined))
   /** The owner a bearer token stands for: a login session, or the installation's token. */
-  function authenticate(header: string | undefined, req: http.IncomingMessage): Caller | 'token-elsewhere' | undefined {
+  function authenticate(header: string | undefined, req: http.IncomingMessage, route: 'xrpc' | 'mcp' = 'xrpc'): Caller | 'token-elsewhere' | undefined {
     const auth = Buffer.from(header ?? '')
     if (auth.length === expected.length && crypto.timingSafeEqual(auth, expected)) {
       return tokenAllowed(req) ? { did: installOwner(readState()), via: 'token' } : 'token-elsewhere'
@@ -3005,8 +3482,10 @@ export function createService(opts: ServeOptions) {
     if (!token) return undefined
     const key = hashToken(token)
     const session = readState().sessions?.[key]
-    // A browser's session cookie opens pages only; it is never an XRPC bearer token.
-    if (!session || session.kind === 'web' || Date.parse(session.expiresAt) <= Date.now()) return undefined
+    // A browser's session cookie opens pages only; it is never an XRPC bearer token. An MCP app's
+    // access token works at /mcp only, and its refresh token only at /mcp/token.
+    const usable = session && (session.kind === undefined || (route === 'mcp' && session.kind === 'mcp'))
+    if (!session || !usable || Date.parse(session.expiresAt) <= Date.now()) return undefined
     return { did: session.did, handle: session.handle, via: 'session', session: key }
   }
 
@@ -3072,6 +3551,7 @@ export function createService(opts: ServeOptions) {
       return runnerRequest(url.pathname.slice(6), req, res, send, ip)
     }
     if (url.pathname.startsWith('/oauth/')) return oauthRequest(url, req, res, send, ip)
+    if (MCP_PATHS.has(url.pathname)) return mcpRequest(url, req, res, ip)
     if ((url.pathname === '/docs' || url.pathname.startsWith('/docs/') || url.pathname === '/llms.txt') && (req.method === 'GET' || req.method === 'HEAD')) {
       const retry = limit('pages', ip)
       if (retry) return tooMany(res, retry)
