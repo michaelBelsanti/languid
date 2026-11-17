@@ -139,7 +139,8 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   const profile = await fetch(`${pds}/xrpc/com.atproto.repo.getRecord?repo=${entry.agent.did}&collection=app.bsky.actor.profile&rkey=self`).then((x) => x.json())
   assert.equal(profile.value.displayName, 'Scout the Second')
   const chat = await (await fetch(`${url}/agents/${entry.name}`, { headers: { cookie, accept: 'text/html' } })).text()
-  assert.match(chat, new RegExp(`<b>Scout the Second</b><span class="handle">${entry.agent.handle.replace(/\./g, '\\.')}</span>`))
+  // The sidebar's row for it carries the name, with the handle as its title.
+  assert.match(chat, new RegExp(`title="${entry.agent.handle.replace(/\./g, '\\.')}"[^>]*>(?:(?!</a>).)*<span class="name">Scout the Second</span>`))
   const home = await (await fetch(`${url}/`, { headers: { cookie } })).text()
   assert.match(home, /<a class="nm" href="[^"]+">Scout the Second<\/a>/)
   assert.match(home, /<span class="name">Scout the Second<\/span>/)
