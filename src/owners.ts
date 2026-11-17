@@ -95,6 +95,20 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
   })
 }
 
+/** The DID of an invited owner, named by DID or handle. */
+export function findOwnerDid(state: State, who: unknown): string | undefined {
+  if (typeof who !== 'string' || !who) return undefined
+  return Object.entries(state.owners ?? {}).find(([d, o]) => d === who || o.handle === who)?.[0]
+}
+
+/** A dollar amount typed into a form: digits with up to two decimals, at most $100,000. */
+export function parseDollars(v: string | null): number | undefined {
+  const t = (v ?? '').trim().replace(/^\$/, '')
+  if (!/^\d{1,6}(\.\d{1,2})?$/.test(t)) return undefined
+  const n = Number(t)
+  return n <= 100_000 ? n : undefined
+}
+
 /** An owner's record, for `languid admin owners`. */
 export function ownerSummary(did: string, o: OwnerEntry) {
   return { did, handle: o.handle, createdAt: o.createdAt, budgetUsd: o.budgetUsd, spentUsd: Number((o.spentUsd ?? 0).toFixed(4)), model: o.model }

@@ -481,7 +481,7 @@ const NAV_DOCS = ICON_NAV('<path d="M6 3h9l3 3v15H6z"/><path d="M9 10h6M9 14h6"/
 const NAV_GEAR = ICON_NAV('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>')
 
 /** The sidebar of an app page: home, the owner's agents (chat, and settings beside each), the places to manage them, and who's signed in. */
-export function appNav(v: { handle: string; agents: { name: string; handle: string }[]; path: string }): string {
+export function appNav(v: { handle: string; agents: { name: string; handle: string }[]; path: string; admin?: boolean }): string {
   const current = (href: string, exact = false) => (exact ? v.path === href : v.path === href || v.path.startsWith(href + '/')) ? ' aria-current="page"' : ''
   const item = (href: string, icon: string, label: string, exact = false) => `<a class="item" href="${esc(href)}"${current(href, exact)}>${icon}${esc(label)}</a>`
   const agents = v.agents.length
@@ -503,6 +503,7 @@ export function appNav(v: { handle: string; agents: { name: string; handle: stri
     item('/discord', NAV_DISCORD, 'Discord') +
     item('/settings/chatgpt', NAV_KEY, 'Model connections') +
     item('/docs', NAV_DOCS, 'Docs') +
+    (v.admin ? item('/admin', NAV_KEY, 'Admin') : '') +
     `<div class="who"><span title="${esc(v.handle)}">${esc(v.handle)}</span><form method="post" action="/oauth/web/logout"><button>Sign out</button></form></div>`
   )
 }

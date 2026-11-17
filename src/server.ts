@@ -34,9 +34,10 @@ import { agentSettingsPage, SETTINGS_LIMITS } from './agent-settings.ts'
 import { DEFAULT_POLICY, parsePolicy } from './policy.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
+import { adminPage } from './admin.ts'
 import { MAX_IMAGES } from './images.ts'
 import { accountPage, APP_NAV, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, docsPage, esc, FAVICON, INTER, installScript, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
-import { budgetRefusal, BudgetError, findOwnerInvite, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
+import { budgetRefusal, BudgetError, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { needsApproval, type Sender, type SessionOptions } from './store.ts'
 import { specByName, takesLock } from './tools.ts'
@@ -709,7 +710,7 @@ export function createService(opts: ServeOptions) {
     'ai.languid.admin.setBudget': async ({ owner, budgetUsd }, caller) => {
       requireInstallOwner(caller)
       const state = readState()
-      const did = Object.entries(state.owners ?? {}).find(([d, o]) => d === owner || o.handle === owner)?.[0]
+      const did = findOwnerDid(state, owner)
       if (!did) throw new XrpcHttpError(404, 'OwnerNotFound', `no invited owner ${owner}`)
       const entry = state.owners![did]
       const amount = usd(budgetUsd, 'budgetUsd')
@@ -1229,7 +1230,8 @@ export function createService(opts: ServeOptions) {
       if (who) {
         const state = readState()
         const agents = agentsOf(state, who.did).map((name) => ({ name, handle: state.agents[name].agent.handle }))
-        nav = appNav({ handle: who.handle, agents, path: new URL(req.url ?? '/', 'http://x').pathname })
+        const admin = !!installOwner(state) && who.did === installOwner(state)
+        nav = appNav({ handle: who.handle, agents, path: new URL(req.url ?? '/', 'http://x').pathname, admin })
       }
       body = body.replace(APP_NAV, nav)
     }
@@ -1840,6 +1842,70 @@ export function createService(opts: ServeOptions) {
     return writePage(req, res, discordBotPage({ ...d, agents: agents(), computers: await agentComputers(who.did, d.bot.agent), ...notice }))
   }
 
+
+  /**
+   * `/admin`: owners' model budgets and new invites, for the installation owner only. Anyone else,
+   * signed in or not, gets the not-found page, so the page doesn't say it exists. Changes are
+   * same-origin form posts, like the other pages.
+   */
+  async function adminRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins ? webSession(req.headers.cookie) : undefined
+    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    if (retry) return tooMany(res, retry)
+    const install = installOwner(readState())
+    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
+    const view = (extra: { notice?: { text: string; error?: boolean }; invite?: { url: string; expiresAt: string; budgetUsd?: number } } = {}) => {
+      const state = readState()
+      const owners = Object.entries(state.owners ?? {})
+        .map(([did, o]) => ({ ...ownerSummary(did, o), agents: agentsOf(state, did).map((name) => ({ name, handle: state.agents[name].agent.handle })) }))
+        .sort((a, b) => a.handle.localeCompare(b.handle))
+      const openInvites = Object.values(state.ownerInvites ?? {}).filter((v) => Date.parse(v.expiresAt) > Date.now()).length
+      return adminPage({ owners, openInvites, ...extra })
+    }
+    const back = (text: string, error = false) => {
+      res.writeHead(303, { location: `/admin?${new URLSearchParams(error ? { error: text } : { done: text })}`, 'cache-control': 'no-store' })
+      res.end()
+    }
+    if (req.method === 'POST') {
+      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
+      const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+      const action = form.get('action')
+      if (action === 'invite') {
+        const typed = (form.get('usd') ?? '').trim()
+        const budgetUsd = typed ? parseDollars(typed) : undefined
+        if (typed && budgetUsd === undefined) return back('The budget must be a dollar amount, like 10 or 7.50.', true)
+        const days = Number((form.get('days') ?? '').trim() || '7')
+        if (!Number.isInteger(days) || days < 1 || days > 90) return back('The link can last 1 to 90 days.', true)
+        const state = readState()
+        const { code, invite } = newOwnerInvite(state, { ttlDays: days, budgetUsd })
+        saveState(state)
+        log(`owner invite made from /admin (expires ${invite.expiresAt}${budgetUsd !== undefined ? `, budget $${budgetUsd}` : ''})`)
+        // Shown in this response, never put in a redirect's URL: the code is the invite.
+        const base = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
+        const p = view({ invite: { url: `${base}/signup?code=${code}`, expiresAt: invite.expiresAt, budgetUsd } })
+        return writePage(req, res, { ...p, headers: { ...p.headers, 'cache-control': 'no-store' } })
+      }
+      if (action !== 'add' && action !== 'set' && action !== 'unlimited') return back('Unknown action.', true)
+      const amount = action === 'unlimited' ? undefined : parseDollars(form.get('usd'))
+      if (action !== 'unlimited' && amount === undefined) return back('Type a dollar amount, like 5 or 2.50.', true)
+      const state = readState()
+      const did = findOwnerDid(state, form.get('owner'))
+      if (!did) return back('There is no such owner.', true)
+      const o = state.owners![did]
+      const spent = o.spentUsd ?? 0
+      if (action === 'add') o.budgetUsd = Math.min(100_000, Math.round(((o.budgetUsd ?? spent) + amount!) * 100) / 100)
+      else if (action === 'set') o.budgetUsd = amount
+      else o.budgetUsd = undefined
+      saveState(state)
+      log(`${who.handle} set ${o.handle}'s budget to ${o.budgetUsd === undefined ? 'none' : `$${o.budgetUsd}`} from /admin`)
+      return back(o.budgetUsd === undefined ? `${o.handle} is unlimited now.` : `${o.handle}'s budget is $${o.budgetUsd.toFixed(2)} now, with $${Math.max(0, o.budgetUsd - spent).toFixed(2)} left.`)
+    } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
+    const done = url.searchParams.get('done')
+    const error = url.searchParams.get('error')
+    return writePage(req, res, view(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}))
+  }
+
   /** Website-only subscription management: a web session and same-origin forms. */
   async function chatgptRequest(req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
@@ -2188,6 +2254,7 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/settings/chatgpt') return chatgptRequest(req, res, ip)
     if (url.pathname === '/computers') return computersRequest(url, req, res, ip)
     if (url.pathname === '/discord' || url.pathname.startsWith('/discord/')) return discordRequest(url, req, res, ip)
+    if (url.pathname === '/admin') return adminRequest(url, req, res, ip)
     const settingsOf = /^\/agents\/([^/]+)\/settings$/.exec(url.pathname)?.[1]
     if (settingsOf) {
       let name = ''

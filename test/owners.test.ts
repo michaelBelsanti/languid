@@ -60,13 +60,19 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const alice = { handle: 'alice.languid.test', did: 'did:plc:alicealicealicealiceali' }
   const bob = { handle: 'bob.languid.test', did: 'did:plc:bobbobbobbobbobbobbobbob' }
   const bobToken = `lgs_${'b'.repeat(43)}`
+  const aliceWeb = `lgs_${'w'.repeat(43)}`
+  const bobWeb = `lgs_${'v'.repeat(43)}`
   saveState({
     pds: `http://127.0.0.1:${pdsPort}`,
     owner: { ...alice, password: 'unused' },
     agents: { scout: { name: 'scout', agent: { handle: 'scout.languid.test', did: 'did:plc:scoutscoutscoutscoutsco', password: 'unused' }, owner: alice.did, space: 'at://x/space/y/scout' } },
     runners: {},
     allowedDids: [bob.did],
-    sessions: { [hashToken(bobToken)]: { ...bob, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString() } },
+    sessions: {
+      [hashToken(bobToken)]: { ...bob, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString() },
+      [hashToken(aliceWeb)]: { ...alice, kind: 'web', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString() },
+      [hashToken(bobWeb)]: { ...bob, kind: 'web', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString() },
+    },
   } as any)
 
   // A fake OAuth protocol: signs in whichever account on the fake PDS the handle names.
@@ -204,6 +210,48 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.equal((await admin.setBudget('robin.languid.test', 5)).budgetUsd, 5)
   assert.equal((await admin.setBudget(made.did, undefined)).budgetUsd, undefined)
   await assert.rejects(admin.setBudget('nobody.languid.test', 1), /no invited owner/)
+
+  // /admin: the installation owner's page. Everyone else gets not-found, and can't post to it.
+  const adminPost = (cookie: string, body: Record<string, string>, origin = url) =>
+    fetch(`${url}/admin`, { method: 'POST', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) })
+  const aliceCookie = `languid_session=${aliceWeb}`
+  const bobCookie = `languid_session=${bobWeb}`
+  assert.equal((await fetch(`${url}/admin`)).status, 404)
+  assert.equal((await fetch(`${url}/admin`, { headers: { cookie: bobCookie } })).status, 404)
+  assert.equal((await adminPost(bobCookie, { action: 'set', owner: made.did, usd: '999' })).status, 404)
+  assert.doesNotMatch(await (await fetch(`${url}/`, { headers: { cookie: bobCookie } })).text(), /href="\/admin"/)
+  assert.match(await (await fetch(`${url}/`, { headers: { cookie: aliceCookie } })).text(), /href="\/admin"/)
+  let adminHtml = await (await fetch(`${url}/admin`, { headers: { cookie: aliceCookie } })).text()
+  assert.match(adminHtml, /robin\.languid\.test/)
+  assert.match(adminHtml, /unlimited/)
+  // Cross-site and non-form posts are refused.
+  assert.equal((await adminPost(aliceCookie, { action: 'set', owner: made.did, usd: '1' }, 'https://evil.example')).status, 403)
+  // Add credit to an unlimited owner: a budget of what they've spent plus it.
+  const before = loadState()
+  before.owners![made.did].spentUsd = 1.5
+  saveState(before)
+  let r = await adminPost(aliceCookie, { action: 'add', owner: made.did, usd: '5' })
+  assert.equal(r.status, 303)
+  assert.equal(loadState().owners![made.did].budgetUsd, 6.5)
+  r = await adminPost(aliceCookie, { action: 'add', owner: 'robin.languid.test', usd: '$2.25' })
+  assert.equal(loadState().owners![made.did].budgetUsd, 8.75)
+  assert.match(new URL(r.headers.get('location')!, url).searchParams.get('done')!, /\$8\.75 now, with \$7\.25 left/)
+  await adminPost(aliceCookie, { action: 'set', owner: made.did, usd: '3' })
+  assert.equal(loadState().owners![made.did].budgetUsd, 3)
+  r = await adminPost(aliceCookie, { action: 'set', owner: made.did, usd: '-1' })
+  assert.match(r.headers.get('location')!, /error=/)
+  assert.equal(loadState().owners![made.did].budgetUsd, 3)
+  assert.match((await adminPost(aliceCookie, { action: 'add', owner: 'nobody', usd: '1' })).headers.get('location')!, /error=/)
+  adminHtml = await (await fetch(`${url}/admin`, { headers: { cookie: aliceCookie } })).text()
+  assert.match(adminHtml, /\$1\.50 left/)
+  await adminPost(aliceCookie, { action: 'unlimited', owner: made.did })
+  assert.equal(loadState().owners![made.did].budgetUsd, undefined)
+  // A new invite, shown once in the response.
+  r = await adminPost(aliceCookie, { action: 'invite', usd: '10', days: '3' })
+  assert.equal(r.status, 200)
+  const link = /<code>([^<]*\/signup\?code=[A-Za-z0-9_-]{24})<\/code>/.exec(await r.text())?.[1]
+  assert.ok(link, 'the invite link is on the page')
+  assert.equal((await fetch(link!)).status, 200)
 })
 
 test('metered models refuse calls past the budget and add up what calls cost', async () => {
