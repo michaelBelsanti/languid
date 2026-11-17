@@ -1,0 +1,12 @@
+{
+  "name": "Token bucket rate limiter",
+  "brief": "Build an ES module, `bucket.mjs`, exporting a class `TokenBucket`. `new TokenBucket({ capacity, refillPerSecond, now })` starts full. `now` is optional and returns the current time in milliseconds (default `Date.now`), so tests can control the clock. Tokens refill continuously at `refillPerSecond`, never above `capacity`. `tryTake(n = 1)` takes n tokens and returns true if there are enough, otherwise takes nothing and returns false. `available()` returns how many tokens there are now, as a number that may be fractional. `waitTime(n = 1)` returns the milliseconds until n tokens will be available (0 if they already are). The constructor throws a RangeError if capacity or refillPerSecond isn't a positive finite number, and tryTake and waitTime throw a RangeError if n is more than capacity or not positive. Use only Node's standard library, and include tests runnable with `node --test`.",
+  "limits": { "seconds": 600, "toolCalls": 60 },
+  "checks": [
+    { "id": "entry", "kind": "files", "require": ["bucket.mjs"] },
+    { "id": "own_tests", "kind": "command", "run": "test -n \"$(find . -name '*.test.*' -not -path './.tmp/*')\" && node --test" },
+    { "id": "acceptance", "kind": "command", "overlay": "accept", "run": "node --test accept/" },
+    { "id": "small", "kind": "files", "maxFiles": 12, "maxBytes": 60000 },
+    { "id": "fit", "kind": "judge", "advisory": true, "rubric": "1.0: exactly the brief, refill computed from elapsed time rather than timers, tests drive a fake clock and cover the cap, refusal, waitTime and the RangeErrors. 0.5: works with gaps. 0: misses the brief." }
+  ]
+}

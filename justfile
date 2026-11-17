@@ -19,6 +19,10 @@ check:
 eval model *args:
     node scripts/eval.ts --model {{model}} {{args}}
 
+# Have the dev stack's factory agent build every spec in evals/factory: just factory anthropic/claude-sonnet-5-5 [--judge provider/model] [--trials 3]
+factory model *args:
+    node scripts/factory.ts --model {{model}} {{args}}
+
 # Start the local dev stack (PDS on :2583, PLC on :2582)
 dev-up:
     ./dev/stack up

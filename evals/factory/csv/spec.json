@@ -1,0 +1,12 @@
+{
+  "name": "CSV parser",
+  "brief": "Build an ES module, `csv.mjs`, exporting `parse(text)`, which parses CSV as RFC 4180 describes and returns an array of objects keyed by the header row. Fields may be quoted with double quotes; inside quotes, commas and line breaks are part of the field and `\"\"` is a literal quote. Rows end with LF or CRLF, and a trailing line break doesn't make an empty row. All values are strings. A row with fewer fields than the header gets empty strings for the rest; a row with more throws an Error that names the row's line number (1 is the header). Text that's empty gives `[]`. An unterminated quote throws an Error. Use only Node's standard library, and include tests runnable with `node --test`.",
+  "limits": { "seconds": 600, "toolCalls": 60 },
+  "checks": [
+    { "id": "entry", "kind": "files", "require": ["csv.mjs"] },
+    { "id": "own_tests", "kind": "command", "run": "test -n \"$(find . -name '*.test.*' -not -path './.tmp/*')\" && node --test" },
+    { "id": "acceptance", "kind": "command", "overlay": "accept", "run": "node --test accept/" },
+    { "id": "small", "kind": "files", "maxFiles": 12, "maxBytes": 60000 },
+    { "id": "fit", "kind": "judge", "advisory": true, "rubric": "1.0: a real character-level parser (not split on commas), exactly the brief's edge cases, tests cover quotes, escaped quotes, line breaks in fields, CRLF, short and long rows. 0.5: works with gaps. 0: misses the brief." }
+  ]
+}

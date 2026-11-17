@@ -1,0 +1,12 @@
+{
+  "name": "Todo CLI",
+  "brief": "Build a command-line todo list, `todo.mjs`, that keeps its items in `todos.json` in the current directory (or in the file named by the `TODO_FILE` environment variable, when it's set). Commands: `node todo.mjs add <text…>` adds an item (all remaining arguments joined by spaces) and prints `added N`, where N is its number; numbers start at 1 and are never reused, even after removal. `node todo.mjs list` prints one line per item, `[ ] N text` or `[x] N text` when done, oldest first, and prints nothing for an empty list. `node todo.mjs done N` marks item N done. `node todo.mjs rm N` removes it. An unknown command, a missing argument, or a number that isn't an item prints an error to stderr and exits with status 1, leaving the file unchanged. Use only Node's standard library, and include tests runnable with `node --test`.",
+  "limits": { "seconds": 600, "toolCalls": 60 },
+  "checks": [
+    { "id": "entry", "kind": "files", "require": ["todo.mjs"] },
+    { "id": "own_tests", "kind": "command", "run": "test -n \"$(find . -name '*.test.*' -not -path './.tmp/*')\" && node --test" },
+    { "id": "acceptance", "kind": "command", "overlay": "accept", "run": "node --test accept/" },
+    { "id": "small", "kind": "files", "maxFiles": 12, "maxBytes": 60000 },
+    { "id": "fit", "kind": "judge", "advisory": true, "rubric": "1.0: exactly the brief, including numbers never reused and errors leaving the file unchanged; tests use a temporary TODO_FILE rather than the real one. 0.5: works with gaps. 0: misses the brief." }
+  ]
+}

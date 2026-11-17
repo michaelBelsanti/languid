@@ -1,0 +1,12 @@
+{
+  "name": "Word frequency CLI",
+  "brief": "Build a command-line tool, `wordfreq.js`, run as `node wordfreq.js [--top N] FILE`. It reads the text file and prints the most frequent words, one per line, as the count, a space, then the word (`12 the`). Words are runs of letters a-z and apostrophes, case-insensitive (print them lowercase). Sort by count, highest first, and break ties alphabetically. `--top N` sets how many lines to print; the default is 10. If FILE is missing or can't be read, print an error to stderr and exit with status 1. Use only Node's standard library, and include tests runnable with `node --test`.",
+  "limits": { "seconds": 600, "toolCalls": 60 },
+  "checks": [
+    { "id": "entry", "kind": "files", "description": "The tool is where the brief says.", "require": ["wordfreq.js"] },
+    { "id": "own_tests", "kind": "command", "description": "The agent wrote tests, and they pass.", "run": "test -n \"$(find . -name '*.test.*' -not -path './.tmp/*')\" && node --test" },
+    { "id": "acceptance", "kind": "command", "description": "Hidden acceptance tests pass.", "overlay": "accept", "run": "node --test accept/" },
+    { "id": "small", "kind": "files", "description": "A small tool stays small.", "maxFiles": 12, "maxBytes": 60000 },
+    { "id": "fit", "kind": "judge", "advisory": true, "rubric": "1.0: does exactly what the brief asks, clear code, tests cover counting, ties, --top and the error case. 0.5: works but with gaps in tests or awkward code. 0: misses the brief." }
+  ]
+}

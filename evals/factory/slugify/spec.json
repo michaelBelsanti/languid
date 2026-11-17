@@ -1,0 +1,12 @@
+{
+  "name": "Slugify library",
+  "brief": "Build an ES module, `slugify.mjs`, whose default export is `slugify(text, options)`, which turns text into a URL slug. Rules: decompose accented letters and drop the accents (`Crème Brûlée` gives `creme-brulee`); lowercase; every run of characters other than a-z and 0-9 becomes a single hyphen; no hyphen at the start or end. `options.maxLength` (optional) caps the length: cut at the last hyphen that fits so no word is split, and if even the first word doesn't fit, cut that word at maxLength. Text with nothing usable gives an empty string. Use only Node's standard library, and include tests runnable with `node --test`.",
+  "limits": { "seconds": 600, "toolCalls": 60 },
+  "checks": [
+    { "id": "entry", "kind": "files", "require": ["slugify.mjs"] },
+    { "id": "own_tests", "kind": "command", "run": "test -n \"$(find . -name '*.test.*' -not -path './.tmp/*')\" && node --test" },
+    { "id": "acceptance", "kind": "command", "overlay": "accept", "run": "node --test accept/" },
+    { "id": "small", "kind": "files", "maxFiles": 12, "maxBytes": 60000 },
+    { "id": "fit", "kind": "judge", "advisory": true, "rubric": "1.0: exactly the brief's rules, small and readable, tests cover accents, separators, trimming, maxLength at a hyphen and inside a long first word, and empty input. 0.5: works with gaps. 0: misses the brief." }
+  ]
+}
