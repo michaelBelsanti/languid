@@ -105,14 +105,14 @@ The rules:
 
 ```sh
 languid eval add <agent> <case.json | dir>…
-languid eval run <agent> [case…] [--suite <uri> [--trust]] [--trials 3] [--model provider/id] [--judge provider/id]
+languid eval run <agent> [case…] [--suite <uri> [--trust]] [--trials 3] [--concurrency auto|n] [--model provider/id] [--judge provider/id]
 languid eval list <agent>
 languid eval show <agent> <run>
 ```
 
 These act as the installation owner, so on a hosted service they run there (`just remote eval …`) for the installation owner's agents. Every owner can do the same from the agent's **Evals** page: run one case or all of them, run the gate, see each run trial by trial, and set the judge and the agent's daily budget.
 
-`eval run` writes a run record, then for each trial of each case:
+`eval run` writes a run record, then runs every trial of every case, many at once. A trial mostly waits on its model, so `--concurrency auto` (the default) starts at 4 trials and adds one each time a trial finishes cleanly, up to what the machine can take (half its memory at 256 MB a trial, four per core, at most 64). A model call that's rate-limited halves it. `--concurrency n` fixes the number. Each trial:
 
 1. **Copies the agent** into a scratch space, `<agent>.eval.<run>-<trial>-<case hash>`, with its config, blocks and tool definitions. No account or DID is made. Conversations, eval records and computers aren't copied, so the trial starts with no history, can't read the case it's tested on, and can't reach a real computer.
 2. **Seeds** the case's starting records. `--model` switches the copy's model and leaves the agent's own alone.

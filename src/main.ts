@@ -101,7 +101,7 @@ const COMMANDS: Record<string, string[]> = {
   eval: [
     'languid eval add <agent> <case.json | dir>…        add cases to the agent, keyed by file name',
     'languid eval save <agent> <thread> [--at <message>] --note "…" [--bad] [--holdout]   save a moment in a conversation as a case',
-    'languid eval run <agent> [case…] [--suite <uri> [--trust]] [--trials 3] [--model provider/id] [--judge provider/id]',
+    'languid eval run <agent> [case…] [--suite <uri> [--trust]] [--trials 3] [--concurrency auto|n] [--model provider/id] [--judge provider/id]',
     '                                                   run cases, each trial in a scratch copy of the agent',
     'languid eval gate <agent> [--trials 3]             your gated cases and the holdout; fails unless all pass',
     'languid eval list <agent>                          its cases and recent runs',
@@ -834,6 +834,7 @@ async function main() {
     options: {
       model: { type: 'string' },
       trials: { type: 'string' },
+      concurrency: { type: 'string' },
       judge: { type: 'string' },
       note: { type: 'string' },
       bad: { type: 'boolean', default: false },
@@ -1258,6 +1259,9 @@ async function main() {
       const readers = { owner, agent }
       const trials = Number(values.trials ?? 3)
       if (!Number.isInteger(trials) || trials < 1 || trials > 100) throw new UsageError('--trials must be 1 to 100', cmd)
+      const concurrency = values.concurrency === undefined || values.concurrency === 'auto' ? 'auto' : Number(values.concurrency)
+      if (concurrency !== 'auto' && (!Number.isInteger(concurrency) || concurrency < 1)) throw new UsageError('--concurrency must be a number of trials, or auto', cmd)
+      const onLimit = (n: number, why: string) => console.log(c.dim(`  ${n} trial(s) at once (${oneLine(why, 80)})`))
       const report = (k: { rkey: string; author: string }, trial: number, o: any) => {
         const failed = o.checks.filter((x: any) => !x.advisory && x.verdict !== 'pass' && x.verdict !== 'skipped')
         const why = o.status !== 'completed' ? `${o.status}${o.error ? `: ${oneLine(o.error, 200)}` : ''}` : failed.map((x: any) => `${x.id} ${x.verdict}: ${x.reason ?? ''}`).join('; ')
@@ -1344,7 +1348,7 @@ async function main() {
       const actors = { authority: owner, agent, writer: owner }
       if (sub === 'gate') {
         const cases = await evals.gateCases(readers, entry)
-        const out = await evals.evalAgent(state, entry, cases, actors, { models, trials, model: values.model, judge: values.judge, gate: true, onTrial: report })
+        const out = await evals.evalAgent(state, entry, cases, actors, { models, trials, model: values.model, judge: values.judge, gate: true, onTrial: report, concurrency, onLimit })
         summary(out.run)
         console.log(out.run.summary.passed ? c.green('gate passed') : c.red('gate failed'))
         console.log(c.dim(out.uri))
@@ -1359,7 +1363,7 @@ async function main() {
         cases = args.length ? s.cases.filter((k) => args.includes(k.rkey)) : s.cases
         suite = { uri: s.suite.uri, cid: s.suite.cid }
       } else cases = await evals.agentCases(readers, entry, { only: args })
-      const out = await evals.evalAgent(state, entry, cases, actors, { models, trials, model: values.model, judge: values.judge, trustSuite: values.trust, suite, onTrial: report })
+      const out = await evals.evalAgent(state, entry, cases, actors, { models, trials, model: values.model, judge: values.judge, trustSuite: values.trust, suite, onTrial: report, concurrency, onLimit })
       summary(out.run)
       console.log(c.dim(out.uri))
       if (out.run.status !== 'completed' || out.run.summary.passAll < 1000) process.exitCode = 1

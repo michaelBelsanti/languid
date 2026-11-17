@@ -16,6 +16,7 @@ import { SpaceRepo, type Actor, type SpaceRecord } from './atproto/space.ts'
 import { XrpcError, type Session } from './atproto/xrpc.ts'
 import { runScript } from './codemode.ts'
 import { Harness } from './harness.ts'
+import { isRateLimit, Limiter, runPool } from './pool.ts'
 import { agentSpaceRef, openAgentSpace } from './manager.ts'
 import { METHODS } from './methods.ts'
 import type { Policy } from './policy.ts'
@@ -623,8 +624,12 @@ export interface EvalOptions {
   suite?: { uri: string; cid: string }
   /** Called once the run record is written, with its URI. */
   onStart?: (uri: string) => void
-  /** Called after each trial. */
+  /** Called after each trial. Trials run at once, so they finish in any order. */
   onTrial?: (c: CaseRef, trial: number, outcome: TrialOutcome) => void
+  /** Trials at once: a number, or 'auto' (the default), which adapts to the machine and to rate limits. */
+  concurrency?: number | 'auto'
+  /** Called when 'auto' changes how many trials run at once. */
+  onLimit?: (limit: number, why: string) => void
 }
 
 /**
@@ -696,31 +701,30 @@ export async function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[
   opts.onStart?.(runRef.uri)
   const verdicts = new Map<CaseRef, boolean[]>()
   const results: { uri: string; value: any }[] = []
+  // Every trial of every case, run as many at once as the limiter allows (src/pool.ts).
+  for (const c of cases) verdicts.set(c, [])
+  const jobs = cases.flatMap((c) => Array.from({ length: opts.trials }, (_, i) => ({ c, trial: i + 1 })))
   try {
-    for (const c of cases) {
-      const mine: boolean[] = []
-      verdicts.set(c, mine)
-      for (let trial = 1; trial <= opts.trials; trial++) {
-        let outcome: TrialOutcome
-        let t: Trial | undefined
-        try {
-          t = await openTrial(actors.authority, entry, actors.agent, `${runKey}-${trial}-${crypto.createHash('sha256').update(c.uri).digest('hex').slice(0, 8)}`, opts.changes)
-          const h = new Harness(state, t.entry, actors.agent, opts.models, { approve: async () => false })
-          await h.load()
-          if (model !== ownModel) await h.setModel(provider, id)
-          outcome = await runTrial(h, c.value, { judge, untrustedScripts: opts.untrustedScripts === true || (c.author === 'public' && opts.trustSuite !== true) })
-        } catch (e: any) {
-          outcome = { status: 'error', error: show(e?.message ?? String(e), 4000), passed: false, checks: [], usage: { inputTokens: 0, outputTokens: 0, toolCalls: 0, durationMs: 0 } }
-        } finally {
-          await t?.close().catch((e) => console.error(`couldn't delete the trial space ${t!.entry.space}: ${e?.message ?? e}`))
-        }
-        mine.push(outcome.passed)
-        const value = { run: runRef.uri, trial, case: caseRef(c), ...outcome, createdAt: new Date().toISOString() }
-        const ref = await (c.author === 'holdout' ? holdoutRepo! : home).create(NSID.evalResult, value)
-        results.push({ uri: ref.uri, value })
-        opts.onTrial?.(c, trial, outcome)
+    await runPool(jobs, async ({ c, trial }, slowDown) => {
+      let outcome: TrialOutcome
+      let t: Trial | undefined
+      try {
+        t = await openTrial(actors.authority, entry, actors.agent, `${runKey}-${trial}-${crypto.createHash('sha256').update(c.uri).digest('hex').slice(0, 8)}`, opts.changes)
+        const h = new Harness(state, t.entry, actors.agent, opts.models, { approve: async () => false, onRetry: (_n, error) => isRateLimit(error) && slowDown(error) })
+        await h.load()
+        if (model !== ownModel) await h.setModel(provider, id)
+        outcome = await runTrial(h, c.value, { judge, untrustedScripts: opts.untrustedScripts === true || (c.author === 'public' && opts.trustSuite !== true) })
+      } catch (e: any) {
+        outcome = { status: 'error', error: show(e?.message ?? String(e), 4000), passed: false, checks: [], usage: { inputTokens: 0, outputTokens: 0, toolCalls: 0, durationMs: 0 } }
+      } finally {
+        await t?.close().catch((e) => console.error(`couldn't delete the trial space ${t!.entry.space}: ${e?.message ?? e}`))
       }
-    }
+      verdicts.get(c)![trial - 1] = outcome.passed
+      const value = { run: runRef.uri, trial, case: caseRef(c), ...outcome, createdAt: new Date().toISOString() }
+      const ref = await (c.author === 'holdout' ? holdoutRepo! : home).create(NSID.evalResult, value)
+      results.push({ uri: ref.uri, value })
+      opts.onTrial?.(c, trial, outcome)
+    }, new Limiter({ concurrency: opts.concurrency ?? 'auto', onLimit: opts.onLimit }))
     run.status = 'completed'
   } catch (e: any) {
     run.status = 'error'

@@ -64,9 +64,10 @@ This is a guard against an agent wandering off, not a boundary for hostile code:
 ```sh
 just factory anthropic/claude-sonnet-5-5 --judge openai-codex/gpt-6-luna            # every spec, one trial each
 node scripts/factory.ts --model xai/grok-4.7 --trials 3 evals/factory/csv           # one spec, three trials
+node scripts/factory.ts --model xai/grok-4.7 --trials 5 --concurrency 8             # eight trials at once
 ```
 
-On the dev stack, the first run makes an owner and an agent named `factory`, with their state in `.dev/factory`, and later runs reuse them. `--home <dir> --agent <name>` runs it on another agent of an installation you own. It prints a line per trial, then pass^k, pass@k, the mean, the total cost and the cost per passing product, and exits 1 unless every trial passed.
+Trials run at once, as for evals: `--concurrency auto` (the default) adapts to the machine and to the provider's rate limits. On the dev stack, the first run makes an owner and an agent named `factory`, with their state in `.dev/factory`, and later runs reuse them. `--home <dir> --agent <name>` runs it on another agent of an installation you own. It prints a line per trial, then pass^k, pass@k, the mean, the total cost and the cost per passing product, and exits 1 unless every trial passed.
 
 ## Next
 

@@ -16,6 +16,7 @@ import { type CheckResult, type EvalCase, openTrial, runTrial, type TrialOutcome
 import { Harness } from './harness.ts'
 import type { RunnerPool } from './hub.ts'
 import { JobManager } from './jobs.ts'
+import { isRateLimit } from './pool.ts'
 import type { Authority } from './manager.ts'
 import { NSID } from './records.ts'
 import { execute, type RunRequest, type RunResponse } from './runner.ts'
@@ -324,6 +325,8 @@ export interface FactoryTrialOptions {
   /** Where the trial's files are kept afterwards. */
   artifact: string
   how: Isolation
+  /** Called when a model call is rate-limited, so a pool can run fewer trials at once. */
+  onRateLimit?: (why: string) => void
 }
 
 /**
@@ -340,7 +343,7 @@ export async function runFactoryTrial(state: State, authority: Authority, entry:
   const t = await openTrial(authority, entry, session, key)
   try {
     const now = new Date().toISOString()
-    const h = new Harness(state, t.entry, session, opts.models, { approve: async () => true })
+    const h = new Harness(state, t.entry, session, opts.models, { approve: async () => true, onRetry: (_n, error) => isRateLimit(error) && opts.onRateLimit?.(error) })
     await h.repo.put(NSID.computer, WORKSPACE, { name: WORKSPACE, hostname: `${os.hostname()}-factory`, os: `${process.platform} (confined to one directory, no network)`, capabilities: ['posix-shell'], createdAt: now, lastSeenAt: now })
     h.runners = runner
     await h.load()

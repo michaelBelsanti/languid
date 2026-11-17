@@ -3,6 +3,9 @@
 //   just factory anthropic/claude-sonnet-5-5 --judge openai-codex/gpt-6-luna
 //   node scripts/factory.ts --model anthropic/claude-sonnet-5-5 --trials 3 evals/factory/wordfreq
 //
+// Trials run at once: --concurrency auto (the default) starts at 4 and adapts to the machine and to
+// the provider's rate limits (src/pool.ts); --concurrency n fixes it.
+//
 // The first run makes an owner and an agent named `factory` on the dev PDS and keeps them, with
 // their state in .dev/factory; later runs reuse them. Each trial forks that agent, gives the fork an
 // empty workspace confined to one directory, sends the brief, and grades what it left. The report
@@ -23,6 +26,7 @@ const { values, positionals } = parseArgs({
     judge: { type: 'string' },
     home: { type: 'string' },
     agent: { type: 'string', default: 'factory' },
+    concurrency: { type: 'string', default: 'auto' },
   },
 })
 const root = path.resolve(import.meta.dirname, '..')
@@ -32,6 +36,7 @@ const { createAgent, ensureOwner, agentSession, handleDomain, installationAuthor
 const { createModels } = await import('../src/models.ts')
 const { summarize, splitModel } = await import('../src/evals.ts')
 const { readSpecs, runFactoryTrial, isolation } = await import('../src/factory.ts')
+const { Limiter, runPool } = await import('../src/pool.ts')
 
 const how = isolation()
 if (!how) {
@@ -53,7 +58,7 @@ const authority = await installationAuthority(state)
 const models = await createModels()
 const model = values.model ? splitModel(values.model) : undefined
 if (model && !models.getModel(model.provider as any, model.model)) throw new Error(`unknown model ${values.model}`)
-let judge
+let judge: ReturnType<typeof models.getModel> | undefined
 if (values.judge) {
   if (values.judge === values.model) throw new Error('the judge must not be the model under test')
   const j = splitModel(values.judge)
@@ -64,34 +69,36 @@ if (values.judge) {
 const trials = Number(values.trials)
 const stamp = new Date().toISOString().replace(/[:.]/g, '-')
 const out = path.join(root, '.dev', 'factory', 'runs', stamp)
-const report: any = { model: values.model ?? 'the agent\'s own', judge: values.judge, agent: entry.name, isolation: how, trials, specs: [] as any[] }
-const verdicts: boolean[][] = []
+const report: any = { model: values.model ?? 'the agent\'s own', judge: values.judge, agent: entry.name, isolation: how, trials, startedAt: new Date().toISOString() }
+const concurrency = values.concurrency === 'auto' ? 'auto' : Number(values.concurrency)
+if (concurrency !== 'auto' && !(Number.isInteger(concurrency) && concurrency >= 1)) throw new Error('--concurrency must be a number of trials, or auto')
+const verdicts: boolean[][] = specs.map(() => [])
+const entries = specs.map((s) => ({ slug: s.slug, name: s.spec.name, trials: [] as any[] }))
+report.specs = entries
 let spent = 0
-for (const s of specs) {
-  const mine: boolean[] = []
-  verdicts.push(mine)
-  const entryReport = { slug: s.slug, name: s.spec.name, trials: [] as any[] }
-  report.specs.push(entryReport)
-  for (let trial = 1; trial <= trials; trial++) {
-    const o = await runFactoryTrial(state, authority, entry, session, s, `factory-${stamp.slice(0, 19)}-${s.slug}-${trial}`, {
-      models,
-      model,
-      judge,
-      how,
-      artifact: path.join(out, `${s.slug}-${trial}`),
-    })
-    mine.push(o.passed)
-    spent += o.cost ?? 0
-    entryReport.trials.push(o)
-    const failed = o.checks.filter((x) => !x.advisory && x.verdict !== 'pass')
-    const why = o.status !== 'completed' ? `${o.status}${o.error ? `: ${o.error.slice(0, 200)}` : ''}` : failed.map((x) => `${x.id} ${x.verdict}: ${x.reason ?? ''}`).join('; ')
-    const cost = o.cost !== undefined ? `  $${o.cost.toFixed(3)}` : ''
-    console.log(`${o.passed ? 'PASS' : 'FAIL'}  ${s.slug}  trial ${trial}/${trials}  ${Math.round(o.usage.durationMs / 1000)}s  ${o.usage.toolCalls} calls${cost}${o.score !== undefined ? `  score ${o.score}` : ''}${why ? `  ${why}` : ''}`)
-  }
-}
+const jobs = specs.flatMap((s, i) => Array.from({ length: trials }, (_, k) => ({ s, i, trial: k + 1 })))
+const limiter = new Limiter({ concurrency, onLimit: (n, why) => console.log(`  ${n} trial(s) at once (${why.slice(0, 80)})`) })
+console.log(`${jobs.length} trial(s), ${concurrency === 'auto' ? `starting at ${limiter.limit} at once, up to ${limiter.max}` : `${concurrency} at once`}`)
+await runPool(jobs, async ({ s, i, trial }, slowDown) => {
+  const o = await runFactoryTrial(state, authority, entry, session, s, `factory-${stamp.slice(0, 19)}-${s.slug}-${trial}`, {
+    models,
+    model,
+    judge,
+    how,
+    artifact: path.join(out, `${s.slug}-${trial}`),
+    onRateLimit: slowDown,
+  })
+  verdicts[i][trial - 1] = o.passed
+  spent += o.cost ?? 0
+  entries[i].trials[trial - 1] = o
+  const failed = o.checks.filter((x) => !x.advisory && x.verdict !== 'pass')
+  const why = o.status !== 'completed' ? `${o.status}${o.error ? `: ${o.error.slice(0, 200)}` : ''}` : failed.map((x) => `${x.id} ${x.verdict}: ${x.reason ?? ''}`).join('; ')
+  const cost = o.cost !== undefined ? `  $${o.cost.toFixed(3)}` : ''
+  console.log(`${o.passed ? 'PASS' : 'FAIL'}  ${s.slug}  trial ${trial}/${trials}  ${Math.round(o.usage.durationMs / 1000)}s  ${o.usage.toolCalls} calls${cost}${o.score !== undefined ? `  score ${o.score}` : ''}${why ? `  ${why}` : ''}`)
+}, limiter)
 const sum = summarize(verdicts, trials)
 const passes = verdicts.flat().filter(Boolean).length
-report.summary = { ...sum, cost: spent, costPerPass: passes ? spent / passes : undefined }
+report.summary = { ...sum, cost: spent, costPerPass: passes ? spent / passes : undefined, wallMs: Date.now() - Date.parse(report.startedAt) }
 fs.mkdirSync(out, { recursive: true })
 fs.writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 2))
 console.log(`\n${report.model}: pass^${trials} ${sum.passAll / 10}%  pass@${trials} ${sum.passAny / 10}%  mean ${sum.mean / 10}%  over ${sum.cases} spec(s)  $${spent.toFixed(3)}${passes ? `  ($${(spent / passes).toFixed(3)} per passing product)` : ''}`)
