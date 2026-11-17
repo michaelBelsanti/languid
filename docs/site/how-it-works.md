@@ -17,6 +17,8 @@ How Languid keeps agents on atproto, for developers who want to know what's unde
 - **The service runs turns.** It's the only reader and writer of agent records. On every model request, it builds the context from the records, calls the model, and writes each turn back as records. Clients never call a model or assemble context themselves.
 - **Tools run on your computers.** A runner on each computer connects out to the service, picks up the calls assigned to it, and sends back results. Each call runs on exactly one computer, at most once. See [Computers](computers.md).
 
+[A turn, step by step](turn.md) follows one message through all of this, with a map of the machines.
+
 ## What that buys you
 
 - **Every client is the same agent.** pi, the browser and Discord all read the same records, so a thread started in one can be picked up in another.

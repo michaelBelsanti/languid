@@ -4,6 +4,7 @@
 
 import fs from 'node:fs'
 import { Marked, type Tokens } from 'marked'
+import { TURN_MAP_HTML } from './docs-turn.ts'
 import { DOCS_JS_HREF, esc, installCommand, LOGO, loginCommand, page, type Page } from './web.ts'
 
 const SOURCE = 'https://tangled.org/cameron.stream/languid'
@@ -29,6 +30,7 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'commands', title: 'Commands', section: 'Using Languid', file: 'docs/site/commands.md', description: 'Every languid command an owner uses, and what it does.' },
   { slug: 'self-host', title: 'Self-host', section: 'Self-hosting', file: 'docs/hosting.md', description: 'Run your own Languid on Fly.io: the PDS, the service and runners.' },
   { slug: 'how-it-works', title: 'How it works', section: 'How it works', file: 'docs/site/how-it-works.md', description: 'How Languid keeps agents on atproto: accounts, Spaces, records and the service.' },
+  { slug: 'turn', title: 'A turn, step by step', section: 'How it works', file: 'docs/site/turn.md', description: 'What happens between Send and the answer: which machine does each part, what is written where, and what has to stay running.' },
   { slug: 'records', title: 'Records', section: 'How it works', file: 'docs/site/records.md', description: "The ai.languid.* records that hold an agent's state, and where each one lives." },
 ]
 
@@ -112,7 +114,8 @@ function render(md: string): { html: string; title: string; headings: { id: stri
       },
     },
   })
-  const html = marked.parse(md, { async: false }) as string
+  // Pictures drawn in code, where the Markdown marks them (the Markdown itself keeps only the comment).
+  const html = (marked.parse(md, { async: false }) as string).replace(/<!-- turn-map -->\n?/g, TURN_MAP_HTML)
   return { html, title, headings }
 }
 

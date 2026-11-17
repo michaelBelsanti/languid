@@ -1078,6 +1078,82 @@ export const DOCS_JS = String.raw`(() => {
       }, 1600)
     })
   }
+  // "A turn, step by step": the steps under the map become a stepper, and each lights up its parts of the map.
+  const map = document.querySelector('.turn-map')
+  if (map) {
+    const parts = JSON.parse(map.dataset.steps || '{}')
+    const looping = JSON.parse(map.dataset.loop || '[]')
+    const steps = []
+    let el = map.nextElementSibling
+    while (el && el.tagName !== 'H2' && !el.classList.contains('note')) {
+      const after = el.nextElementSibling
+      if (el.tagName === 'H3') {
+        const step = document.createElement('div')
+        step.className = 'turn-step'
+        step.dataset.id = el.id
+        el.before(step)
+        steps.push(step)
+      }
+      if (steps.length) steps[steps.length - 1].appendChild(el)
+      el = after
+    }
+    if (steps.length) {
+      const box = document.createElement('div')
+      box.className = 'turn-stepper'
+      steps[0].before(box)
+      for (const s of steps) box.appendChild(s)
+      const controls = document.createElement('div')
+      controls.className = 'turn-controls'
+      const count = document.createElement('span')
+      count.className = 'count'
+      const dots = document.createElement('div')
+      dots.className = 'turn-dots'
+      dots.setAttribute('role', 'group')
+      dots.setAttribute('aria-label', 'Steps')
+      const btns = document.createElement('div')
+      btns.className = 'turn-btns'
+      const back = document.createElement('button')
+      back.type = 'button'
+      back.textContent = 'Back'
+      const next = document.createElement('button')
+      next.type = 'button'
+      next.className = 'next'
+      btns.append(back, next)
+      controls.append(count, dots, btns)
+      box.appendChild(controls)
+      let at = 0
+      const show = (n) => {
+        at = Math.max(0, Math.min(steps.length - 1, n))
+        const id = steps[at].dataset.id
+        const p = parts[id] || { nodes: [], edges: [] }
+        steps.forEach((s, k) => (s.hidden = k !== at))
+        map.classList.add('stepping')
+        for (const g of map.querySelectorAll('[data-node]')) g.classList.toggle('on', p.nodes.includes(g.dataset.node))
+        for (const e of map.querySelectorAll('[data-edge]')) e.classList.toggle('on', p.edges.includes(e.dataset.edge))
+        dots.querySelectorAll('button').forEach((d, k) => (k === at ? d.setAttribute('aria-current', 'step') : d.removeAttribute('aria-current')))
+        count.textContent = 'Step ' + (at + 1) + ' of ' + steps.length
+        back.disabled = at === 0
+        next.textContent = at === steps.length - 1 ? 'Start over' : 'Next'
+      }
+      steps.forEach((s, k) => {
+        const d = document.createElement('button')
+        d.type = 'button'
+        d.textContent = String(k + 1)
+        d.className = looping.includes(s.dataset.id) ? 'dot loop' : 'dot'
+        d.setAttribute('aria-label', 'Step ' + (k + 1) + ': ' + s.querySelector('h3').textContent)
+        d.addEventListener('click', () => show(k))
+        dots.appendChild(d)
+      })
+      back.addEventListener('click', () => show(at - 1))
+      next.addEventListener('click', () => show(at === steps.length - 1 ? 0 : at + 1))
+      box.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight') show(at + 1)
+        else if (e.key === 'ArrowLeft') show(at - 1)
+      })
+      const linked = steps.findIndex((s) => '#' + s.dataset.id === location.hash)
+      show(linked < 0 ? 0 : linked)
+    }
+  }
   const links = [...document.querySelectorAll('.docs-panel a.sub')]
   const sections = links.map((a) => document.getElementById(a.hash.slice(1))).filter(Boolean)
   if (!sections.length) return
