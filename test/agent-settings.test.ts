@@ -146,6 +146,26 @@ test('owners change an agent\'s settings in the browser', { skip: !up && 'dev PD
   await post({ action: 'computers', computer: 'box' })
   assert.deepEqual((await client.describe()).computers, ['box'])
 
+  // What runs without asking on box: asks by default; tool modes and command rules saved as a
+  // record pi sees; a rule that isn't one plain command refused; a computer it doesn't have refused.
+  assert.match(await fresh(), /<select name="tool:bash" aria-label="bash on box"><option value="ask" selected>/)
+  r = await post({ action: 'rules', computer: 'box', 'tool:bash': 'ask', 'tool:edit': 'allow', 'tool:write': 'deny', allowCommands: 'git status\r\n  npm   test \n\ngit status', denyCommands: 'rm -rf' })
+  assert.match(r.headers.get('location')!, /done=.*#rules$/)
+  html = await fresh()
+  assert.match(html, /name="tool:edit"[^>]*>(<option[^>]*>[^<]*<\/option>)*<option value="allow" selected>/)
+  assert.match(html, /name="tool:write"[^>]*>(<option[^>]*>[^<]*<\/option>)*<option value="deny" selected>/)
+  assert.match(html, /name="allowCommands"[^>]*>git status\nnpm test<\/textarea>/)
+  assert.match(html, /name="denyCommands"[^>]*>rm -rf<\/textarea>/)
+  assert.deepEqual(await client.listPermissions(), [{ computer: 'box', tool: 'edit' }])
+  r = await post({ action: 'rules', computer: 'box', allowCommands: 'git status; rm -rf /' })
+  assert.match(r.headers.get('location')!, /error=.*#rules$/)
+  assert.match(await fresh(), /name="allowCommands"[^>]*>git status\nnpm test<\/textarea>/, 'unchanged')
+  r = await post({ action: 'rules', computer: 'elsewhere', 'tool:bash': 'allow' })
+  assert.match(r.headers.get('location')!, /error=/)
+  // All back to asking deletes the record.
+  await post({ action: 'rules', computer: 'box', 'tool:bash': 'ask', 'tool:edit': 'ask', 'tool:write': 'ask', allowCommands: '', denyCommands: '' })
+  assert.deepEqual(await client.listPermissions(), [])
+
   // Script permissions: bad JSON and bad rules refused; good rules saved; back to the default.
   r = await post({ action: 'policy', policy: '{nope' })
   assert.match(new URL(r.headers.get('location')!, url).searchParams.get('error')!, /not valid JSON/)

@@ -55,6 +55,7 @@ import type { AgentEntry, State } from './state.ts'
 import { renderXrpcContext, runScript } from './codemode.ts'
 import { SPACE_COLLECTIONS } from './methods.ts'
 import { DEFAULT_POLICY, parsePolicy, type Policy } from './policy.ts'
+import { decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
 import { intentionProblem, piTools, PROMPT_MIGRATIONS, specByName, takesLock, withoutIntention } from './tools.ts'
 
 /** How send_message reaches people outside the thread's own client (the Discord bots). */
@@ -72,7 +73,8 @@ export interface StoreHooks {
   onToolCall?: (call: ToolCall, rkey: string) => void
   onToolResult?: (result: ToolResult) => void
   /** Called before running a non-read-only computer tool. Return false to deny. */
-  approve?: (call: ToolCall) => Promise<boolean>
+  /** Whether a call that changes a computer may run: true, or false or a reason it may not. */
+  approve?: (call: ToolCall) => Promise<boolean | string>
   /** A background job ended (exited, stopped, timed out or lost). */
   onJobEnd?: (job: ToolJob, id: string) => void
 }
@@ -390,44 +392,83 @@ export class AgentStore {
 
   // ---- computer permissions ------------------------------------------------
 
+  /** The owner's rules for this computer (permissions.ts). */
+  rulesFor(computer: string): ComputerRules {
+    const v = this.permissions.get(computer)?.value
+    if (!v) return NO_RULES
+    return { allow: v.alwaysAllow ?? [], deny: v.deny ?? [], allowCommands: v.allowCommands ?? [], denyCommands: v.denyCommands ?? [] }
+  }
+
+  /** What the owner's rules say about a call: allow, deny, or ask. A call with no computer asks. */
+  decideCall(call: { tool: string; argumentsJson: string; assignedComputer?: string }): CallDecision {
+    if (!call.assignedComputer) return { effect: 'ask', reason: `${call.tool} has no computer` }
+    return decideCall(this.rulesFor(call.assignedComputer), call.tool, call.argumentsJson, call.assignedComputer)
+  }
+
   /** Whether the owner always allows this tool on this computer, so it runs without asking. */
   isAlwaysAllowed(computer: string, tool: string): boolean {
-    return !!this.permissions.get(computer)?.value.alwaysAllow.includes(tool)
+    return this.rulesFor(computer).allow.includes(tool)
   }
 
   /** Every always-allow rule, by computer then tool. */
   alwaysAllowed(): { computer: string; tool: string }[] {
-    return [...this.permissions.values()]
-      .sort((a, b) => a.rkey.localeCompare(b.rkey))
-      .flatMap((r) => r.value.alwaysAllow.map((tool) => ({ computer: r.rkey, tool })))
+    return [...this.permissions.keys()].sort().flatMap((computer) => this.rulesFor(computer).allow.map((tool) => ({ computer, tool })))
+  }
+
+  /** Every computer's rules, by computer name. */
+  allRules(): { computer: string; rules: ComputerRules }[] {
+    return [...this.permissions.keys()].sort().map((computer) => ({ computer, rules: this.rulesFor(computer) }))
   }
 
   /** Let a tool run on a computer without asking, from now on. */
   async allowAlways(computer: string, tool: string) {
     return this.exclusive(async () => {
-      const tools = this.permissions.get(computer)?.value.alwaysAllow ?? []
-      if (tools.includes(tool)) return
-      await this.putPermissions(computer, [...tools, tool])
+      const r = this.rulesFor(computer)
+      if (r.allow.includes(tool)) return
+      await this.putPermissions(computer, { ...r, allow: [...r.allow, tool], deny: r.deny.filter((t) => t !== tool) })
     })
   }
 
-  /** Ask before a tool on a computer again; without a tool, before every tool there. */
+  /** Let a bash command (by its leading words) run on a computer without asking, from now on. */
+  async allowCommand(computer: string, command: string) {
+    return this.exclusive(async () => {
+      const r = this.rulesFor(computer)
+      if (r.allowCommands.includes(command)) return
+      await this.putPermissions(computer, { ...r, allowCommands: [...r.allowCommands, command] })
+    })
+  }
+
+  /** Ask before a tool on a computer again; without a tool, before every tool there (deny rules stay). */
   async askAgain(computer: string, tool?: string) {
     return this.exclusive(async () => {
-      const rec = this.permissions.get(computer)
-      if (!rec) return
-      await this.putPermissions(computer, tool ? rec.value.alwaysAllow.filter((t) => t !== tool) : [])
+      if (!this.permissions.has(computer)) return
+      const r = this.rulesFor(computer)
+      await this.putPermissions(computer, tool ? { ...r, allow: r.allow.filter((t) => t !== tool) } : { ...r, allow: [], allowCommands: [] })
     })
+  }
+
+  /** Replace a computer's rules. */
+  async setRules(computer: string, rules: ComputerRules) {
+    return this.exclusive(() => this.putPermissions(computer, rules))
+  }
+
+  /** Forget every rule for a computer (it was taken away from the agent). */
+  async forgetRules(computer: string) {
+    return this.exclusive(() => this.putPermissions(computer, NO_RULES))
   }
 
   /** Write a computer's permissions, or delete the record once nothing is left in it. */
-  private async putPermissions(computer: string, alwaysAllow: string[]) {
-    if (!alwaysAllow.length) {
+  private async putPermissions(computer: string, rules: ComputerRules) {
+    if (emptyRules(rules)) {
+      if (!this.permissions.has(computer)) return
       await this.repo.delete(NSID.computerPermissions, computer)
       this.permissions.delete(computer)
       return
     }
-    const value: ComputerPermissions = { alwaysAllow, updatedAt: now() }
+    const value: ComputerPermissions = { alwaysAllow: rules.allow, updatedAt: now() }
+    if (rules.deny.length) value.deny = rules.deny
+    if (rules.allowCommands.length) value.allowCommands = rules.allowCommands
+    if (rules.denyCommands.length) value.denyCommands = rules.denyCommands
     const { uri, cid } = await this.repo.put(NSID.computerPermissions, computer, { ...value })
     this.permissions.set(computer, { uri, cid, collection: NSID.computerPermissions, rkey: computer, value })
   }
@@ -656,8 +697,9 @@ export class AgentStore {
     if (blocked) return blocked
     const rec = this.callsById.get(toolCallId)
     const approve = rec && this.hooksFor(rec.value.thread).approve
-    if (rec && needsApproval(toolName) && approve && !(await approve(rec.value))) {
-      return 'the owner denied this tool call'
+    if (rec && needsApproval(toolName) && approve) {
+      const ok = await approve(rec.value)
+      if (ok !== true) return typeof ok === 'string' ? ok : 'the owner denied this tool call'
     }
     return undefined
   }

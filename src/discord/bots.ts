@@ -42,7 +42,8 @@ export interface BotHost {
   /** A run's state, by id. */
   run(id: string): { status: 'running' | 'done' | 'error'; error?: string; events: any[]; stopped?: boolean } | undefined
   /** Answer a call waiting in a run; false if it isn't waiting. */
-  answer(run: string, callId: string, approved: boolean): boolean
+  /** Answer a waiting call; `always` also saves the rule its approval offers. False if it isn't waiting. */
+  answer(run: string, callId: string, approved: boolean, always?: boolean): Promise<boolean>
   log(line: string): void
 }
 
@@ -593,7 +594,7 @@ export class DiscordBots {
     }
   }
 
-  private async ask(e: DiscordBotEntry, run: string, channel: string, ev: { id: string; tool: string; arguments: string; machine?: string }) {
+  private async ask(e: DiscordBotEntry, run: string, channel: string, ev: { id: string; tool: string; arguments: string; machine?: string; always?: { command?: string } }) {
     const key = crypto.randomBytes(6).toString('base64url')
     const intention = callIntention(ev.arguments)
     const detail = callDetail(ev.tool, ev.arguments)
@@ -608,6 +609,8 @@ export class DiscordBots {
         type: 1,
         components: [
           { type: 2, style: 3, label: 'Allow', custom_id: `languid:${key}:y` },
+          // Saves a rule (see the agent's settings page), so it says exactly what it will allow.
+          ...(ev.always && ev.machine ? [{ type: 2, style: 2, label: alwaysLabel(ev.tool, ev.machine, ev.always.command), custom_id: `languid:${key}:a` }] : []),
           { type: 2, style: 4, label: 'Deny', custom_id: `languid:${key}:n` },
         ],
       },
@@ -632,21 +635,37 @@ export class DiscordBots {
   private async onInteraction(appId: string, i: any) {
     const e = this.entry(appId)
     if (!e || i.type !== 3) return
-    const m = /^languid:([\w-]+):([yn])$/.exec(i.data?.custom_id ?? '')
+    const m = /^languid:([\w-]+):([yna])$/.exec(i.data?.custom_id ?? '')
     if (!m) return
     const reply = (body: unknown) => rest(e.token, 'POST', `/interactions/${i.id}/${i.token}/callback`, body)
     const who = i.member?.user?.id ?? i.user?.id
     if (who !== e.discordOwner) return reply({ type: 4, data: { content: `Only the bot's owner can answer this.`, flags: 64 } })
     const b = this.buttons.get(m[1])
-    const approved = m[2] === 'y'
-    if (!b || !this.host.answer(b.run, b.callId, approved)) {
+    const approved = m[2] !== 'n'
+    const always = m[2] === 'a'
+    let waiting = false
+    if (b) {
+      try {
+        waiting = await this.host.answer(b.run, b.callId, approved, always)
+      } catch (err: any) {
+        return reply({ type: 4, data: { content: `Couldn't save that rule: ${err?.message ?? err}`, flags: 64 } })
+      }
+    }
+    if (!b || !waiting) {
       if (b) this.buttons.delete(m[1])
       return reply({ type: 7, data: { content: `${i.message?.content ?? ''}\n(no longer waiting)`.slice(0, 2000), components: [] } })
     }
     // The run's decision event takes the buttons away too; doing it here answers the click at once.
     this.buttons.delete(m[1])
-    await reply({ type: 7, data: { content: `${b.text}\n${approved ? '✅ Allowed' : '❌ Denied'}`.slice(0, 2000), components: [] } })
+    const note = always ? `✅ Allowed, and from now on without asking (change it on the agent's settings page)` : approved ? '✅ Allowed' : '❌ Denied'
+    await reply({ type: 7, data: { content: `${b.text}\n${note}`.slice(0, 2000), components: [] } })
   }
+}
+
+/** The "Always allow" button's label: what it will let run without asking. Discord caps labels at 80 characters. */
+export function alwaysLabel(tool: string, computer: string, command?: string): string {
+  const what = command ? (command.length > 40 ? `${command.slice(0, 39)}…` : command) : tool
+  return `Always allow ${what} on ${computer}`.slice(0, 80)
 }
 
 /** Added to a message the agent overheard, so it knows it may stay silent. */

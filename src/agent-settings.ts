@@ -1,11 +1,12 @@
 // An agent's settings page (`/agents/<name>/settings`): everything about the agent its owner can
 // change, in one place. Its model and instructions, how it compacts long threads, whether it wakes
-// for finished jobs, which computers it may use and what runs there without asking, which memory
+// for finished jobs, which computers it may use and what runs there without asking (per tool, and bash commands), which memory
 // blocks are pinned, and (advanced) which methods its scripts may call. Plain forms, no script, like
 // the computers and Discord pages.
 
 import type { CompactionSettings } from './compaction.ts'
 import { DEFAULT_KEEP_RECENT_TOKENS, DEFAULT_RESERVE_TOKENS } from './compaction.ts'
+import { COMMAND_LIMITS, RULE_TOOLS, toolMode, type ComputerRules } from './permissions.ts'
 import type { Block } from './records.ts'
 import { esc, page, type Page } from './web.ts'
 
@@ -24,7 +25,8 @@ export interface SettingsView {
   limits?: CompactionSettings
   wakeOnJobEnd: boolean
   computers: { name: string; online: boolean; allowed: boolean }[]
-  alwaysAllowed: { computer: string; tool: string }[]
+  /** The owner's rules for each computer it may use (none saved means it asks before everything). */
+  rules: { computer: string; rules: ComputerRules }[]
   blocks: Block[]
   /** The agent's own script policy as JSON, or undefined when it uses the default. */
   policy?: string
@@ -75,6 +77,9 @@ const CSS =
   'dl.facts dt{color:var(--muted)}dl.facts dd{margin:0;word-break:break-all}' +
   'details.advanced > summary{cursor:pointer;font-weight:600}' +
   '.crumbs{font-size:.88rem;margin:1rem 0 0}' +
+  '.rules-for{border-top:1px solid var(--line);padding-top:.6rem;margin-top:.8rem}.rules-for h3{margin:0 0 .3rem;font-size:.95rem}' +
+  '.modes{display:grid;gap:.4rem;margin:.4rem 0}' +
+  '.mode{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:space-between}.mode small{color:var(--muted);font-size:.85rem}' +
   'nav.jump{display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.88rem;margin:.5rem 0 0}' +
   '</style>'
 
@@ -171,25 +176,44 @@ export function agentSettingsPage(v: SettingsView): Page {
           .join('') + `<p><button class="small">Save</button></p>`,
       )
     : `<p class="muted">You have no computers yet. <a href="/computers">Add one</a>.</p>`
-  const rules = v.alwaysAllowed.length
-    ? `<h2 style="margin-top:1rem">Runs without asking</h2>` +
-      `<p class="muted">Tools you told it to always allow. Everything else that changes a computer (<code>bash</code>, <code>edit</code>, <code>write</code>) asks you first.</p>` +
-      `<ul class="rows">` +
-      v.alwaysAllowed
-        .map(
-          (a) =>
-            `<li><span class="what"><code>${esc(a.tool)}</code> on ${esc(a.computer)}</span>` +
-            form('revoke', hidden('computer', a.computer) + hidden('tool', a.tool) + `<button class="small" title="Ask before ${esc(a.tool)} on ${esc(a.computer)} again">Ask again</button>`) +
-            `</li>`,
-        )
-        .join('') +
-      `</ul>`
-    : `<p class="muted" style="margin-top:.75rem">Nothing runs without asking: it asks you before each <code>bash</code>, <code>edit</code> or <code>write</code>.</p>`
   const computersCard =
     `<section class="card" id="computers"><h2>Computers</h2>` +
     `<p class="muted">Where it may read files and run commands. The same as on <a href="/computers">Computers</a>.</p>` +
     computerList +
-    rules +
+    `</section>`
+
+  // ---- what runs without asking, per computer
+  const modeLabel = { ask: 'Ask me first', allow: 'Always allow', deny: 'Never allow' } as const
+  const toolHelp: Record<string, string> = { bash: 'run commands', edit: 'edit files', write: 'write files' }
+  const ruleForm = (c: { computer: string; rules: ComputerRules }) =>
+    `<div class="rules-for"><h3>${esc(c.computer)}</h3>` +
+    form(
+      'rules',
+      hidden('computer', c.computer) +
+        `<div class="modes">` +
+        RULE_TOOLS.map((tool) => {
+          const mode = toolMode(c.rules, tool)
+          return (
+            `<label class="mode"><span><code>${tool}</code> <small>${toolHelp[tool]}</small></span>` +
+            `<select name="tool:${tool}" aria-label="${tool} on ${esc(c.computer)}">` +
+            (['ask', 'allow', 'deny'] as const).map((m) => `<option value="${m}"${m === mode ? ' selected' : ''}>${modeLabel[m]}</option>`).join('') +
+            `</select></label>`
+          )
+        }).join('') +
+        `</div>` +
+        `<div class="num"><label for="allow-${esc(c.computer)}">Commands that run without asking</label>` +
+        `<textarea class="code" id="allow-${esc(c.computer)}" name="allowCommands" rows="3" spellcheck="false" placeholder="git status&#10;npm test">${esc(c.rules.allowCommands.join('\n'))}</textarea>` +
+        `<small>One per line, by its first words: <code>git status</code> covers <code>git status -s</code> but not <code>git push</code>. A chain (<code>a &amp;&amp; b</code>) runs only if every part is listed; anything with <code>$( )</code>, backticks or <code>&lt; &gt;</code> always asks. Allowing a program allows all it can do (<code>find</code> can delete).</small></div>` +
+        `<div class="num"><label for="deny-${esc(c.computer)}">Commands it may never run</label>` +
+        `<textarea class="code" id="deny-${esc(c.computer)}" name="denyCommands" rows="3" spellcheck="false" placeholder="rm -rf&#10;git push --force">${esc(c.rules.denyCommands.join('\n'))}</textarea>` +
+        `<small>Refused without asking, even with "Allow all". A guard against slips, not a sandbox: it catches the command as written, not one hidden in a script.</small></div>` +
+        `<p><button class="small">Save rules for ${esc(c.computer)}</button></p>`,
+    ) +
+    `</div>`
+  const rulesCard =
+    `<section class="card" id="rules"><h2>What runs without asking</h2>` +
+    `<p class="muted">Reading files never asks. Changing a computer (<code>bash</code>, <code>edit</code>, <code>write</code>) asks you first, in the chat or on Discord, unless a rule here says otherwise. Never beats always, and anything no rule covers asks. "Always allow" on a question saves a rule here. Up to ${COMMAND_LIMITS.perList} commands a list.</p>` +
+    (v.rules.length ? v.rules.map(ruleForm).join('') : `<p class="muted">It may use no computers yet, so there's nothing to set.</p>`) +
     `</section>`
 
   // ---- memory blocks
@@ -240,13 +264,14 @@ export function agentSettingsPage(v: SettingsView): Page {
     CSS +
       `<p class="crumbs"><a href="${base}">@${esc(v.handle)}</a> /</p>` +
       `<h1>Settings</h1>` +
-      `<nav class="jump" aria-label="Sections"><a href="#model">Model</a><a href="#instructions">Instructions</a><a href="#long-threads">Long threads</a><a href="#jobs">Jobs</a><a href="#computers">Computers</a><a href="#memory">Memory</a><a href="#permissions">Permissions</a></nav>` +
+      `<nav class="jump" aria-label="Sections"><a href="#model">Model</a><a href="#instructions">Instructions</a><a href="#long-threads">Long threads</a><a href="#jobs">Jobs</a><a href="#computers">Computers</a><a href="#rules">Without asking</a><a href="#memory">Memory</a><a href="#permissions">Permissions</a></nav>` +
       noticeHtml(v.notice) +
       modelCard +
       promptCard +
       compactionCard +
       jobsCard +
       computersCard +
+      rulesCard +
       blocksCard +
       policyCard +
       about +

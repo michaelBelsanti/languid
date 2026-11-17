@@ -56,7 +56,7 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
       return { run: id, thread: input.thread ?? `th${sends.length}`, accepted: 'started', since: 0 }
     },
     run: (id) => runs.get(id),
-    answer: () => false,
+    answer: async () => false,
     log: () => {},
   })
   const onMessage = (m: any) => (bots as any).onMessage('app1', m)
@@ -183,7 +183,7 @@ test('send_message posts where the thread talks, or to a place the bot can reach
     update: (change) => change(state),
     send: async (_b, input) => ({ run: 'r1', thread: input.thread ?? 'th1', accepted: 'started', since: 0 }),
     run: () => run,
-    answer: () => false,
+    answer: async () => false,
     log: () => {},
   })
 

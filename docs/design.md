@@ -52,7 +52,7 @@ All under `ai.languid.*`. Shapes are TypeScript in `src/records.ts` for now; pub
 | `ai.languid.tool.result` | tid | space | call, computer, output or error, timing |
 | `ai.languid.tool.job` | tid | space | a background command's end: status, exit code, last output |
 | `ai.languid.computer.node` | computer name | space | a computer that runs the agent's tools: hostname, OS, capabilities (`ai.languid.machine.node` until Nov 15) |
-| `ai.languid.computer.permissions` | computer name | space | tools that run on that computer without asking ("always allow"); written only by the service, deleted with the computer |
+| `ai.languid.computer.permissions` | computer name | space | the owner's rules for that computer: tools always allowed (`alwaysAllow`) or never (`deny`), and bash commands that run without asking (`allowCommands`) or never (`denyCommands`); written only by the service, deleted with the computer |
 | `ai.languid.run.schedule` | tid | space | owner-authorized one-off or UTC fixed-interval review |
 | `ai.languid.run.wakeup` | occurrence hash | space | automated input and source revision; assistant response links back to complete work |
 
@@ -96,7 +96,7 @@ Clients never assemble context themselves. pi fetches it from the service before
 
 A tool call is a record. The service assigns each call to exactly one computer when it records the assistant message: the one the model or session names, otherwise an online computer. Runners never race for calls.
 
-A runner is a small process on a computer the owner controls. It long-polls the service for its computer's calls, runs them with pi's tool implementations (`read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`) and posts results back. It listens on nothing, so a computer needs no open port or public address. The owner approves `bash`, `edit` and `write` from the client; the others run without asking. Tools the owner always allows on a computer are in its `ai.languid.computer.permissions` record, which every client goes by: the service tells pi such a call needs no approval, accepts it without one, and doesn't ask in the web chat.
+A runner is a small process on a computer the owner controls. It long-polls the service for its computer's calls, runs them with pi's tool implementations (`read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`) and posts results back. It listens on nothing, so a computer needs no open port or public address. The owner approves `bash`, `edit` and `write` from the client; the others run without asking. The owner's rules for a computer are in its `ai.languid.computer.permissions` record, set on the agent's settings page or by "Always allow" on a question, and every client goes by them (`src/permissions.ts`): a call they allow needs no approval anywhere, one they deny is refused without asking (even under "Allow all"), and the rest are asked about.
 
 Every tool call states its purpose in a required `call_intention` argument, listed first in each tool's schema, so a client can show what a call is for while it runs. The service checks it before a call is placed, asked about or run, and strips it from the arguments a tool receives. It is the model's own text: clients show it as a label, and approval questions show the command beside it.
 

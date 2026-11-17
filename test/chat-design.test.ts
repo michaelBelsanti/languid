@@ -143,9 +143,11 @@ test('a question about a call on a computer offers Always allow, and saved rules
     ...view, computers: [{ name: 'box', online: true }], thread: 'thread-1',
     threads: [{ rkey: 'thread-1', title: 'Hi', name: 'Hi', preview: 'Hi', updatedAt: '2026-11-14T00:00:00Z' }],
     items: [{ role: 'user', text: 'hi', at: '2026-11-14T00:00:00Z' }],
-    run: { id: 'run-1', since: 0, approvals: [{ id: 'call-1', tool: 'bash', arguments: '{"command":"pwd"}', computer: 'box' }] },
+    run: { id: 'run-1', since: 0, approvals: [{ id: 'call-1', tool: 'bash', arguments: '{"command":"pwd"}', computer: 'box', always: { command: 'pwd' } }, { id: 'call-2', tool: 'bash', arguments: '{"command":"ls $(x)"}', computer: 'box' }] },
     alwaysAllowed: [{ computer: 'b<x', tool: 'edit' }],
   }).body)
-  assert.match(html, /data-approve="yes">Allow<\/button><button type="button" data-approve="always" title="Allow, and from now on let scout run bash on box without asking">Always allow<\/button><button type="button" data-approve="no">Deny/)
+  assert.match(html, /data-approve="yes">Allow<\/button><button type="button" data-approve="always" title="Allow, and from now on let scout run “pwd” on box without asking">Always allow <code>pwd<\/code><\/button><button type="button" data-approve="no">Deny/)
+  // A command no narrow rule fits gets no Always allow.
+  assert.match(html, /data-id="call-2"[^]*?data-approve="yes">Allow<\/button><button type="button" data-approve="no">Deny/)
   assert.match(html, /<div class="rules" data-rules><div class="menu-label">Always allowed<\/div><div class="rule" data-computer="b&#60;x" data-tool="edit"><span><code>edit<\/code> on b&#60;x<\/span>/)
 })

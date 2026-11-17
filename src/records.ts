@@ -251,12 +251,18 @@ export interface ComputerNode {
 /**
  * What the owner lets the agent do on one computer without asking; the rkey is the computer's name,
  * as for its computer.node record. Only the service writes it (from the web chat's or pi's "always
- * allow"), never the agent: scripts can't write ai.languid.* records. Removing the computer
+ * allow" and the agent settings page), never the agent: scripts can't write ai.languid.* records. Removing the computer
  * deletes it, so a name used again later doesn't inherit it.
  */
 export interface ComputerPermissions {
   /** Computer tools that run here without asking the owner (of bash, edit and write). */
   alwaysAllow: string[]
+  /** Computer tools that never run here. */
+  deny?: string[]
+  /** bash commands that run here without asking, by their leading words. See permissions.ts. */
+  allowCommands?: string[]
+  /** bash commands that never run here, by their leading words. */
+  denyCommands?: string[]
   updatedAt: string
 }
 

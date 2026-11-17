@@ -922,7 +922,7 @@ export interface ChatView {
   /** Items left out from the start of a long thread. */
   hidden: number
   /** A run on this thread that is still going: the page picks it up from event `since`. */
-  run?: { id: string; since: number; approvals: { id: string; tool: string; arguments: string; computer?: string }[] }
+  run?: { id: string; since: number; approvals: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string } }[] }
   /** Another run of this agent's, on another thread. */
   budget?: { budgetUsd: number; spentUsd: number }
 }
@@ -1181,11 +1181,11 @@ function callsHtml(calls: ChatCall[]): string {
 }
 
 /** The question about one call: the agent's intention in its own words, where it runs, and the exact command. chat.js renders the same markup. */
-/** "Always allow": this call, and from now on the tool on that computer. Needs a computer to name. */
-const alwaysButton = (agent: string, tool: string, computer: string) =>
-  `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} run ${tool} on ${computer} without asking`)}">Always allow</button>`
+/** "Always allow": this call, and from now on the rule it offers (a bash command by its leading words, or the tool) on that computer. */
+const alwaysButton = (agent: string, tool: string, computer: string, command?: string) =>
+  `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} run ${command ? `“${command}”` : tool} on ${computer} without asking`)}">${command ? `Always allow <code>${esc(command)}</code>` : 'Always allow'}</button>`
 
-function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; computer?: string }): string {
+function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string } }): string {
   const intention = callIntention(a.arguments)
   return (
     `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}">` +
@@ -1193,7 +1193,7 @@ function approvalHtml(run: string, agent: string, a: { id: string; tool: string;
     `<p class="sub">${esc(a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}</p>` +
     argsHtml(a.tool, a.arguments) +
     `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button>` +
-    (a.computer ? alwaysButton(agent, a.tool, a.computer) : '') +
+    (a.computer && a.always ? alwaysButton(agent, a.tool, a.computer, a.always.command) : '') +
     `<button type="button" data-approve="no">Deny</button></div></div>`
   )
 }
@@ -2055,11 +2055,16 @@ export const CHAT_JS = String.raw`(() => {
     no.dataset.approve = 'no'
     buttons.append(yes)
     // As alwaysButton in web.ts.
-    if (e.computer) {
+    if (e.computer && e.always) {
+      const command = e.always.command
       const always = el('button', null, 'Always allow')
+      if (command) {
+        always.textContent = 'Always allow '
+        always.appendChild(el('code', null, command))
+      }
       always.type = 'button'
       always.dataset.approve = 'always'
-      always.title = 'Allow, and from now on let ' + agentName + ' run ' + e.tool + ' on ' + e.computer + ' without asking'
+      always.title = 'Allow, and from now on let ' + agentName + ' run ' + (command ? '“' + command + '”' : e.tool) + ' on ' + e.computer + ' without asking'
       buttons.append(always)
     }
     buttons.append(no)
@@ -2162,7 +2167,7 @@ export const CHAT_JS = String.raw`(() => {
     try {
       const always = b.dataset.approve === 'always'
       const r = await api('/runs/' + encodeURIComponent(box.dataset.run) + '/approve', { id: box.dataset.id, approved: always || b.dataset.approve === 'yes', ...(always ? { always } : {}) })
-      if (r.rule) addRule(r.rule)
+      if (r.rule && !r.rule.command) addRule(r.rule)
     } catch (err) {
       for (const x of box.querySelectorAll('button')) x.disabled = false
       status.textContent = upper(err.message)

@@ -27,6 +27,7 @@ import { ChatGPTConnections, CODEX, withOwnerChatGPT } from './chatgpt.ts'
 import { isVia, NSID, type ComputerNode } from './records.ts'
 import { DEFAULT_SERVICE, getAgent, home, loadState, saveState, type State } from './state.ts'
 import { moveRules } from './approvals.ts'
+import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { hashToken, RunnerHub } from './hub.ts'
 import { atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
 import { computersPage, type ComputerRow } from './computers.ts'
@@ -145,8 +146,12 @@ export type RunEvent =
   // `machine`: the same as `computer`, for clients from before the rename (see LEGACY_METHODS).
   | { seq: number; type: 'tool_call'; id: string; tool: string; arguments: string; computer?: string; machine?: string }
   | { seq: number; type: 'tool_result'; id: string; tool: string; output: string; isError: boolean }
-  /** A run that asks (web chat) is waiting for the owner to approve or deny this call. */
-  | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; computer?: string; machine?: string }
+  /**
+   * A run that asks (web chat, Discord) is waiting for the owner to approve or deny this call.
+   * `always` is the rule an "Always allow" would save, when one fits: a bash command by its leading
+   * words, or (without `command`) the whole tool on that computer.
+   */
+  | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; computer?: string; machine?: string; always?: AlwaysRule }
   | { seq: number; type: 'decision'; id: string; approved: boolean; reason?: string }
 
 interface Run {
@@ -170,6 +175,19 @@ interface Run {
  * them, or ask the owner and wait (the web chat, where someone is watching).
  */
 export type ApprovalMode = 'deny' | 'allow' | 'ask'
+
+/** A rule "Always allow" saves: a bash command by its leading words, or (no command) the tool. */
+export interface AlwaysRule {
+  command?: string
+}
+
+/** The rule an "Always allow" on this call would save, if any: bash gets a narrow command rule or none. */
+export function alwaysRuleFor(tool: string, argumentsJson: string, computer?: string): AlwaysRule | undefined {
+  if (!computer) return undefined
+  if (tool !== 'bash') return {}
+  const command = suggestCommand(bashCommand(argumentsJson) ?? '')
+  return command ? { command } : undefined
+}
 
 /** How long a run waits for the owner to answer an approval before denying the call. */
 const APPROVAL_TIMEOUT_MS = 10 * 60_000
@@ -515,7 +533,8 @@ export function createService(opts: ServeOptions) {
         }
         const timer = setTimeout(() => answer(false, 'no answer in time'), APPROVAL_TIMEOUT_MS)
         approvals.set(call.callId, answer)
-        push({ type: 'approval', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer })
+        const always = alwaysRuleFor(call.tool, call.argumentsJson, call.assignedComputer)
+        push({ type: 'approval', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer, ...(always ? { always } : {}) })
       })
 
     turn.hooks = {
@@ -528,14 +547,15 @@ export function createService(opts: ServeOptions) {
       onToolCall: (call: any) => push({ type: 'tool_call', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer }),
       onToolResult: (r: any) => push({ type: 'tool_result', id: r.callId, tool: r.tool, output: r.output, isError: r.isError }),
       onRetry: (attempt: number, error: string, waitMs: number) => log(`run ${run.id}: model call failed (${error}); try ${attempt + 1} in ${Math.round(waitMs / 1000)}s`),
-      // Calls the owner always allowed (from the chat) run without asking, as pi's saved rules do,
-      // even in a run with no one to ask; the rest are asked about or denied.
-      approve:
-        approval === 'allow'
-          ? undefined
-          : async (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }) =>
-              (!!call.assignedComputer && h.isAlwaysAllowed(call.assignedComputer, call.tool)) ||
-              (approval === 'ask' ? ask(call) : false),
+      // The owner's rules for the computer decide first, even in a run with no one to ask: a deny
+      // rule refuses the call whatever the run's mode, an allow rule runs it. The rest go by the
+      // mode: asked about, all allowed (the chat's "allow all"), or denied.
+      approve: async (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }) => {
+        const rule = h.decideCall(call)
+        if (rule.effect === 'deny') return `not allowed: ${rule.reason} (the owner's rules)`
+        if (rule.effect === 'allow' || approval === 'allow') return true
+        return approval === 'ask' ? ask(call) : false
+      },
     }
     log(`run ${run.id} started for ${name} on thread ${th} (${model.provider}/${model.id}, ${auth.source}, writes: ${approval})`)
     void (async () => {
@@ -577,10 +597,30 @@ export function createService(opts: ServeOptions) {
     return { ...rest, run: r.id, events: events.slice(from), next: events.length }
   }
 
-  /** Whether a recorded call is one the owner always allows on the computer it's assigned to. */
-  function alwaysAllowedCall(s: Harness, callId: string, tool: string) {
-    const computer = s.getCall(callId)?.value.assignedComputer
-    return !!computer && s.isAlwaysAllowed(computer, tool)
+  /**
+   * Save the rule an approval's "Always allow" offers, then allow that call and every other call in
+   * the run waiting on something the rules now allow. Returns the rule saved.
+   */
+  async function saveAlways(h: Harness, r: Run, id: string): Promise<{ computer: string; tool: string; command?: string }> {
+    const asked = r.events.find((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
+    if (!asked?.computer || !asked.always) throw invalid("there's no rule to save for this call")
+    const rule = { computer: asked.computer, tool: asked.tool, ...(asked.always.command ? { command: asked.always.command } : {}) }
+    if (rule.command) await h.allowCommand(rule.computer, rule.command)
+    else await h.allowAlways(rule.computer, rule.tool)
+    const reason = rule.command ? `from now on, \`${rule.command}\` runs on ${rule.computer} without asking` : `from now on, ${rule.tool} runs on ${rule.computer} without asking`
+    const waiting = runControls.get(r.id)?.approvals
+    waiting?.get(id)?.(true, reason)
+    for (const e of [...r.events]) {
+      if (e.type !== 'approval' || !waiting?.has(e.id)) continue
+      if (h.decideCall({ tool: e.tool, argumentsJson: e.arguments, assignedComputer: e.computer }).effect === 'allow') waiting.get(e.id)?.(true, reason)
+    }
+    return rule
+  }
+
+  /** What the owner's rules say about a recorded call: allow, deny or ask. */
+  function ruleForCall(s: Harness, callId: string) {
+    const call = s.getCall(callId)?.value
+    return call ? s.decideCall(call) : { effect: 'ask' as const, reason: 'unknown call' }
   }
 
   const queries: Record<string, Handler> = {
@@ -830,9 +870,9 @@ export function createService(opts: ServeOptions) {
               tool: tc.name,
               computer: s.getCall(tc.id)?.value.assignedComputer,
               machine: s.getCall(tc.id)?.value.assignedComputer, // for clients from before the rename
-              // A call the owner always allows on its computer doesn't need pi to ask.
-              needsApproval: needsApproval(tc.name) && !alwaysAllowedCall(s, tc.id, tc.name),
-              blocked: s.callProblem(tc.id, tc.name),
+              // A call the owner's rules allow doesn't need pi to ask; one they deny is blocked.
+              needsApproval: needsApproval(tc.name) && ruleForCall(s, tc.id).effect === 'ask',
+              blocked: s.callProblem(tc.id, tc.name) ?? (needsApproval(tc.name) && ruleForCall(s, tc.id).effect === 'deny' ? `not allowed: ${ruleForCall(s, tc.id).reason} (the owner's rules)` : undefined),
             })),
           }
         } else throw invalid(`unsupported message role ${message.role}`)
@@ -849,7 +889,11 @@ export function createService(opts: ServeOptions) {
       if (call.value.tool !== tool) throw invalid(`tool call ${callId} is ${call.value.tool}, not ${tool}`)
       const blocked = s.callProblem(callId, tool)
       if (blocked) return { output: blocked, isError: true }
-      if (needsApproval(tool) && approved !== true && !alwaysAllowedCall(s, callId, tool)) return { output: 'the owner did not approve this tool call', isError: true }
+      if (needsApproval(tool)) {
+        const rule = ruleForCall(s, callId)
+        if (rule.effect === 'deny') return { output: `not allowed: ${rule.reason} (the owner's rules)`, isError: true }
+        if (approved !== true && rule.effect !== 'allow') return { output: 'the owner did not approve this tool call', isError: true }
+      }
       const run = async () => {
         try {
           const r = await s.executeTool(tool, callId, args ?? {})
@@ -987,8 +1031,8 @@ export function createService(opts: ServeOptions) {
       const s = await store(agent, owner)
       await withLock(s.entry.name, async () => {
         if (await s.removeComputer(name)) detachedFrom++
-        // So another computer given this name later starts asking.
-        await s.askAgain(name)
+        // So another computer given this name later starts with no rules, asking.
+        await s.forgetRules(name)
         await s.refreshComputers()
       })
     }
@@ -1446,15 +1490,9 @@ export function createService(opts: ServeOptions) {
           if (!answer) throw new XrpcHttpError(409, 'NotWaiting', 'that call is not waiting for an answer (it was answered, timed out, or the run ended)')
           if (always === true) {
             if (approved !== true) throw invalid('always goes with approved: true')
-            const asked = r.events.find((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
-            if (!asked?.computer) throw invalid("this call has no computer, so there's no rule to save")
-            const rule = { computer: asked.computer, tool: asked.tool }
             const h = await store(name, caller.did)
-            await h.allowAlways(rule.computer, rule.tool)
-            // This call, and any other in the run waiting on the same tool and computer, are allowed now.
-            const reason = `from now on, ${rule.tool} runs on ${rule.computer} without asking`
-            for (const e of [...r.events]) if (e.type === 'approval' && e.tool === rule.tool && e.computer === rule.computer) waiting!.get(e.id)?.(true, reason)
-            log(`chat: ${who.handle} always allowed ${rule.tool} on ${rule.computer} for ${name} (run ${r.id})`)
+            const rule = await saveAlways(h, r, id)
+            log(`chat: ${who.handle} always allowed ${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer} for ${name} (run ${r.id})`)
             return send(200, { rule })
           }
           answer(approved === true)
@@ -1588,10 +1626,14 @@ export function createService(opts: ServeOptions) {
       return started
     },
     run: (id) => runs.get(id),
-    answer: (run, callId, approved) => {
+    answer: async (run, callId, approved, always) => {
       const answer = runControls.get(run)?.approvals.get(callId)
       if (!answer) return false
-      answer(approved)
+      const r = runs.get(run)
+      if (always && approved && r) {
+        const rule = await saveAlways(await store(r.agent, r.owner), r, callId)
+        log(`discord: always allowed ${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer} for ${r.agent} (run ${r.id})`)
+      } else answer(approved)
       return true
     },
     log,
@@ -1702,6 +1744,27 @@ export function createService(opts: ServeOptions) {
           log(`${who.handle} removed always-allow ${tool} on ${computer} for ${name} from settings`)
           return back({ text: `It will ask before ${tool} on ${computer} again.` }, 'computers')
         }
+        if (action === 'rules') {
+          const computer = form.get('computer') ?? ''
+          await refreshRunners(h)
+          if (!h.computers.has(computer)) return back({ text: `It may not use a computer named ${computer}.`, error: true }, 'rules')
+          const rules: ComputerRules = { allow: [], deny: [], allowCommands: [], denyCommands: [] }
+          for (const tool of RULE_TOOLS) {
+            const mode = form.get(`tool:${tool}`) ?? 'ask'
+            if (mode === 'allow') rules.allow.push(tool)
+            else if (mode === 'deny') rules.deny.push(tool)
+            else if (mode !== 'ask') return back({ text: `Rules not saved: unknown choice for ${tool}.`, error: true }, 'rules')
+          }
+          try {
+            rules.allowCommands = parseCommands(form.get('allowCommands') ?? '', 'Commands that run without asking')
+            rules.denyCommands = parseCommands(form.get('denyCommands') ?? '', 'Commands it may never run')
+          } catch (e: any) {
+            return back({ text: `Rules not saved. ${e.message}.`, error: true }, 'rules')
+          }
+          await h.setRules(computer, rules)
+          log(`${who.handle} set ${name}'s rules on ${computer} from settings: ${JSON.stringify(rules)}`)
+          return back({ text: `Saved the rules for ${computer}. They apply to the next call.` }, 'rules')
+        }
         if (action === 'pin') {
           const label = form.get('label') ?? ''
           const pinned = form.get('pinned') === 'on'
@@ -1738,6 +1801,7 @@ export function createService(opts: ServeOptions) {
 
     await refreshRunners(h)
     const models = await (await ownerModels(who.did)).getAvailable()
+    const computers = await agentComputers(who.did, name)
     const done = url.searchParams.get('done')
     const error = url.searchParams.get('error')
     return writePage(
@@ -1753,8 +1817,8 @@ export function createService(opts: ServeOptions) {
         compaction: h.config.compaction ?? {},
         limits: h.compactionSettings(),
         wakeOnJobEnd: h.config.wakeOnJobEnd ?? false,
-        computers: await agentComputers(who.did, name),
-        alwaysAllowed: h.alwaysAllowed(),
+        computers,
+        rules: computers.filter((c) => c.allowed).map((c) => ({ computer: c.name, rules: h.rulesFor(c.name) })),
         blocks: [...h.blocks.values()].map((b) => b.value),
         ...(h.config.policy === undefined ? {} : { policy: JSON.stringify(h.config.policy, null, 2) }),
         defaultPolicy: JSON.stringify(DEFAULT_POLICY, null, 2),
@@ -1974,7 +2038,7 @@ export function createService(opts: ServeOptions) {
             run: {
               id: live.id,
               since: live.events.length,
-              approvals: live.events.flatMap((e) => (e.type === 'approval' && !decided.has(e.id) ? [{ id: e.id, tool: e.tool, arguments: e.arguments, computer: e.computer }] : [])),
+              approvals: live.events.flatMap((e) => (e.type === 'approval' && !decided.has(e.id) ? [{ id: e.id, tool: e.tool, arguments: e.arguments, computer: e.computer, ...(e.always ? { always: e.always } : {}) }] : [])),
             },
           }
         : {}),

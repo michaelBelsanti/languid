@@ -1,0 +1,140 @@
+// What an agent may do on one of its computers without asking: the owner's rules, kept in the
+// agent's ai.languid.computer.permissions record for that computer and set on its settings page.
+//
+// Each computer tool that changes things (bash, edit, write) is asked about first, always allowed,
+// or never allowed. bash can also have command rules: commands that run without asking, and
+// commands it may never run, each matched by its leading words. Deny beats allow, and anything no
+// rule covers asks. Command matching is careful about allowing (a command with substitutions or
+// redirections never matches, and every part of a chain must) but it is a guard, not a sandbox:
+// a deny rule only catches the command it names, and allowing `find` allows whatever find can do.
+
+export type ToolMode = 'ask' | 'allow' | 'deny'
+
+/** The tools rules apply to: computer tools that change things. Read-only ones never ask. */
+export const RULE_TOOLS = ['bash', 'edit', 'write'] as const
+
+export interface ComputerRules {
+  /** Tools that run without asking. */
+  allow: string[]
+  /** Tools that never run. */
+  deny: string[]
+  /** bash commands that run without asking, by leading words (`git status`, `npm test`). */
+  allowCommands: string[]
+  /** bash commands that never run, by leading words. */
+  denyCommands: string[]
+}
+
+export const NO_RULES: ComputerRules = { allow: [], deny: [], allowCommands: [], denyCommands: [] }
+
+export const COMMAND_LIMITS = { perList: 50, length: 200 }
+
+export interface CallDecision {
+  effect: ToolMode
+  reason: string
+}
+
+const words = (s: string) => s.trim().split(/\s+/).filter(Boolean)
+const normal = (s: string) => words(s).join(' ')
+
+/** Whether a command part starts with a rule's words, whole words only (`git` matches `git log`, not `gitk`). */
+function starts(part: string, prefix: string): boolean {
+  const p = normal(prefix)
+  return !!p && (part === p || part.startsWith(`${p} `))
+}
+
+/** Anything that runs another command or writes a file, which an allow rule can't see past. */
+const OPAQUE = /`|\$\(|<\(|>\(|[<>(){}\n\r]/
+
+/**
+ * The parts of a command chain (`a && b; c | d`), or undefined when it has substitutions,
+ * redirections, subshells or more than one line, so that no allow rule can match it. A separator
+ * inside quotes splits too, which only ever makes a match less likely.
+ */
+export function commandParts(command: string): string[] | undefined {
+  if (OPAQUE.test(command)) return undefined
+  const parts = command.split(/&&|\|\||[;&|]/).map(normal)
+  return parts.every(Boolean) ? parts : undefined
+}
+
+/** Words that run the command after them, which a deny rule looks past (`sudo rm` is still `rm`). */
+const WRAPPERS = new Set(['sudo', 'env', 'nohup', 'time', 'command', 'exec', 'nice', 'xargs', 'builtin', 'doas'])
+
+/** Every command a deny rule should see in `command`, as well as it can tell: each part of each chain, at any depth, without leading assignments and wrappers. */
+function denyParts(command: string): string[] {
+  return command
+    .split(/&&|\|\||[;&|\n\r`(){}]|\$\(|<\(|>\(/)
+    .map((part) => {
+      const w = words(part)
+      while (w.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w[0]) || WRAPPERS.has(w[0]) || /^-/.test(w[0]))) w.shift()
+      // A path to a program counts as the program: /bin/rm is rm.
+      if (w.length) w[0] = w[0].replace(/^.*\//, '')
+      return w.join(' ')
+    })
+    .filter(Boolean)
+}
+
+/** The command a bash call runs, from its arguments. */
+export function bashCommand(argumentsJson: string): string | undefined {
+  try {
+    const c = JSON.parse(argumentsJson)?.command
+    return typeof c === 'string' ? c : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** What the rules say about one call: allow it, deny it, or ask the owner. */
+export function decideCall(rules: ComputerRules, tool: string, argumentsJson: string, computer = 'this computer'): CallDecision {
+  const command = tool === 'bash' ? bashCommand(argumentsJson) : undefined
+  if (rules.deny.includes(tool)) return { effect: 'deny', reason: `${tool} is never allowed on ${computer}` }
+  if (command !== undefined && rules.denyCommands.length) {
+    for (const part of denyParts(command)) {
+      const hit = rules.denyCommands.find((p) => starts(part, p))
+      if (hit) return { effect: 'deny', reason: `\`${normal(hit)}\` is never allowed on ${computer}` }
+    }
+  }
+  if (rules.allow.includes(tool)) return { effect: 'allow', reason: `${tool} always runs on ${computer}` }
+  if (command !== undefined && rules.allowCommands.length) {
+    const parts = commandParts(command)
+    if (parts && parts.every((part) => rules.allowCommands.some((p) => starts(part, p)))) {
+      return { effect: 'allow', reason: `this command always runs on ${computer}` }
+    }
+  }
+  return { effect: 'ask', reason: `${tool} on ${computer} asks first` }
+}
+
+/**
+ * The command rule an "Always allow" on this bash call would save: its program, and the
+ * subcommand if there is one (`git status -s` gives `git status`, `ls -la` gives `ls`). Only for a
+ * single plain command; a chain or anything opaque gets no suggestion.
+ */
+export function suggestCommand(command: string): string | undefined {
+  const parts = commandParts(command)
+  if (!parts || parts.length !== 1) return undefined
+  const [program, sub] = words(parts[0])
+  if (!program || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return undefined
+  return sub && /^[A-Za-z][\w:-]*$/.test(sub) ? `${program} ${sub}` : program
+}
+
+/** A list of command rules from a form, one per line. Throws, saying which line, on anything that can't be a rule. */
+export function parseCommands(text: string, label: string): string[] {
+  const out: string[] = []
+  for (const line of text.split(/\r?\n/)) {
+    const rule = normal(line)
+    if (!rule || out.includes(rule)) continue
+    if (rule.length > COMMAND_LIMITS.length) throw new Error(`${label}: "${rule.slice(0, 40)}…" is longer than ${COMMAND_LIMITS.length} characters`)
+    if (OPAQUE.test(rule) || /[;&|]/.test(rule)) throw new Error(`${label}: "${rule}" should be the start of one plain command, without ; & | < > ( ) or $( )`)
+    out.push(rule)
+  }
+  if (out.length > COMMAND_LIMITS.perList) throw new Error(`${label}: at most ${COMMAND_LIMITS.perList} commands`)
+  return out
+}
+
+/** The mode a tool is in under these rules. */
+export function toolMode(rules: ComputerRules, tool: string): ToolMode {
+  return rules.deny.includes(tool) ? 'deny' : rules.allow.includes(tool) ? 'allow' : 'ask'
+}
+
+export function emptyRules(r: ComputerRules): boolean {
+  return !r.allow.length && !r.deny.length && !r.allowCommands.length && !r.denyCommands.length
+}

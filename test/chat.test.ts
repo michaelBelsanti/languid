@@ -220,7 +220,7 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
     reloaded,
     new RegExp(
       `<div class="approval" data-id="${ask.id}" data-run="${run}"><p class="q">${entry.name} would like to make &#60;the&#62; file</p><p class="sub">bash on box</p><pre>touch [^<]*approved</pre>` +
-        `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button><button type="button" data-approve="always" title="[^"]+">Always allow</button><button type="button" data-approve="no">Deny</button></div>`,
+        `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button><button type="button" data-approve="always" title="[^"]+">Always allow <code>touch</code></button><button type="button" data-approve="no">Deny</button></div>`,
     ),
   )
   // Someone else's agent and runs don't exist for her browser, and hers don't for theirs.
@@ -336,7 +336,8 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.ok(fs.existsSync(allowed), 'the call ran on the computer')
 
   // ---- always allow ----
-  // One click allows the call, saves the rule, and covers the run's other bash call on box.
+  // One click allows the call, saves a narrow rule (the command's program, here `touch`), and
+  // covers the run's other touch on box.
   const first = path.join(dir, 'always-1')
   const second2 = path.join(dir, 'always-2')
   faux.setResponses([
@@ -348,11 +349,11 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   ])
   const seventh = (await (await post('/send', { text: 'make two', thread: third.thread, computer: 'box' })).json()) as any
   const askAlways = (await until(seventh.run, (st) => st.events.some((e: any) => e.type === 'approval'))).events.find((e: any) => e.type === 'approval')
-  assert.match(await (await page(`?thread=${third.thread}`)).text(), /<button type="button" data-approve="always" title="Allow, and from now on let [^"]+ run bash on box without asking">Always allow<\/button>/)
+  assert.match(await (await page(`?thread=${third.thread}`)).text(), /<button type="button" data-approve="always" title="Allow, and from now on let [^"]+ run “touch” on box without asking">Always allow <code>touch<\/code><\/button>/)
   assert.equal((await post(`/runs/${seventh.run}/approve`, { id: askAlways.id, approved: false, always: true })).status, 400, 'always means allow')
   const saved = await post(`/runs/${seventh.run}/approve`, { id: askAlways.id, approved: true, always: true })
   assert.equal(saved.status, 200)
-  assert.deepEqual(((await saved.json()) as any).rule, { computer: 'box', tool: 'bash' })
+  assert.deepEqual(((await saved.json()) as any).rule, { computer: 'box', tool: 'bash', command: 'touch' })
   const both = await until(seventh.run, (st) => st.status !== 'running')
   assert.equal(both.status, 'done', both.error ?? '')
   // The calls are checked in parallel, so both were asked about; the one click answered both.
@@ -360,19 +361,20 @@ test('owners chat with their agents in the browser', { skip: !up && 'dev PDS not
   assert.equal(decisions.length, both.events.filter((e: any) => e.type === 'approval').length)
   for (const d of decisions) {
     assert.equal(d.approved, true)
-    assert.match(d.reason, /from now on, bash runs on box without asking/)
+    assert.match(d.reason, /from now on, `touch` runs on box without asking/)
   }
   assert.ok(fs.existsSync(first) && fs.existsSync(second2), 'both calls ran')
-  // The rule is a record in the agent's space, keyed by the computer, and pi's /approvals lists it.
-  const stored = await client.listPermissions()
-  assert.deepEqual(stored, [{ computer: 'box', tool: 'bash' }])
-  // A later run doesn't ask, and the rule is listed in the permissions menu, escaped.
+  // A command rule isn't a whole-tool rule, so pi's /approvals (tools only) doesn't list it.
+  assert.deepEqual(await client.listPermissions(), [])
+  // A later run doesn't ask.
   const later = path.join(dir, 'always-3')
   faux.setResponses([fauxAssistantMessage([fauxToolCall('bash', { call_intention: 'Make three', command: `touch ${later}` })], { stopReason: 'toolUse' }), fauxAssistantMessage([fauxText('Made.')])])
   const eighth = (await (await post('/send', { text: 'and another', thread: third.thread, computer: 'box' })).json()) as any
   const quiet = await until(eighth.run, (st) => st.status !== 'running')
   assert.ok(!quiet.events.some((e: any) => e.type === 'approval'), 'not asked')
   assert.ok(fs.existsSync(later))
+  // A whole-tool rule is listed in the permissions menu, escaped.
+  assert.deepEqual(await client.allowTool('box', 'bash'), [{ computer: 'box', tool: 'bash' }])
   assert.match(
     await (await page()).text(),
     /<div class="rules" data-rules><div class="menu-label">Always allowed<\/div><div class="rule" data-computer="box" data-tool="bash"><span><code>bash<\/code> on box<\/span><button type="button" class="rule-remove" aria-label="Ask before bash on box again">Ask again<\/button><\/div><\/div>/,
