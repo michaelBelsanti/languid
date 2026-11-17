@@ -269,6 +269,8 @@ const SYSTEM = [
   '.app-body>main .bh h3{font-size:var(--d-sm)}.app-body>main .blocks summary{font-size:var(--t-sm)}',
   // The lockup, as Foot and shell specifies: Comfortaa at 20px, the snail at three quarters of that on the baseline, half its height apart.
   '.mark{align-items:baseline;gap:.47rem}.mark b{font-size:var(--d-sm);font-weight:var(--w-regular)}.logo{width:auto;height:.9375rem;top:0}',
+  // The lockup sits on its baseline, so in a bar of fixed height it wraps to centre that line.
+  ':is(.app-nav,.thread-panel,.docs-panel)>.mark{flex-wrap:wrap;align-content:center}',
   // Notices: one shape.
   '.app-body>main :is(.notice,.error){border-left:var(--stroke) solid var(--fg);padding:var(--s-1) var(--s-3);margin:var(--s-4) 0}.app-body>main .error{border-left-color:var(--red)}',
 ].join('')
