@@ -273,6 +273,16 @@ const SYSTEM = [
   '.mark{align-items:baseline;gap:.47rem}.mark b{font-size:var(--d-sm);font-weight:var(--w-regular)}.logo{width:auto;height:.9375rem;top:0}',
   // The lockup sits on its baseline, so in a bar of fixed height it wraps to centre that line.
   ':is(.app-nav,.thread-panel,.docs-panel)>.mark{flex-wrap:wrap;align-content:center}',
+  // The open agent's chat: its links, New thread and its threads, tucked under its row in the sidebar.
+  // A long thread list scrolls the whole sidebar; nothing in it squeezes to fit.
+  '.app-nav.thread-panel{overflow-y:auto}.app-nav>*{flex:none}',
+  '.app-nav .row:has(+.nest) a.agent[aria-current]{background:none}',
+  '.app-nav .nest{display:flex;flex-direction:column;margin:0 0 var(--s-3);padding-left:1.6rem}',
+  '.app-nav .nest .agent-card{display:flex;flex-direction:column;gap:.15rem;padding:0 .6rem;margin:0 0 var(--s-2);font-size:var(--t-xs);color:var(--muted)}',
+  '.app-nav .nest .agent-card a{margin:0;font-size:inherit}',
+  '.app-nav .nest a.new{display:flex;align-items:center;gap:.4rem;height:auto;padding:.32rem .6rem;border:0;border-radius:var(--r-pill);color:var(--muted);font-size:var(--t-sm);text-decoration:none}',
+  '.app-nav .nest a.new:hover{background:var(--tint);color:var(--fg)}.app-nav .nest a.new.on{background:var(--tint2);color:var(--fg)}',
+  '.app-nav .nest .threads{flex:none;overflow:visible;margin:0;padding:0}',
   // A section after the wordmark, like /docs, is part of the lockup: same face and size, quieter.
   `.mark .path{font-family:${DISPLAY};font-size:var(--d-sm);font-weight:var(--w-regular);color:var(--faint);margin-left:.35rem}`,
   // Notices: one shape.
@@ -331,7 +341,7 @@ const STYLE = [
   'footer{margin-top:3rem;font-size:.85rem;color:var(--muted);text-align:center}',
   // The signed-in pages are an application: a sidebar of the owner's agents and the places to manage
   // them, fixed down the left, and the page itself in the wide space beside it.
-  'body.app{max-width:none;margin:0;padding:0;display:grid;grid-template-columns:15rem minmax(0,1fr);min-height:100vh;min-height:100dvh}',
+  'body.app{max-width:none;margin:0;padding:0;display:grid;grid-template-columns:16rem minmax(0,1fr);min-height:100vh;min-height:100dvh}',
   '.app-nav{position:sticky;top:0;height:100vh;height:100dvh;overflow-y:auto;display:flex;flex-direction:column;padding:0 .75rem 1rem;border-right:1px solid var(--hr);font-size:.88rem}',
   '.app-nav>.mark{height:3.5rem;flex:none;margin:0 -.75rem .75rem;padding:0 1.35rem;border-bottom:1px solid var(--hr);font-size:.85rem}',
   '.app-nav h2{margin:1.1rem .6rem .3rem;font-size:.72rem;font-weight:500;color:var(--muted)}',
@@ -415,8 +425,6 @@ const STYLE = [
     // The mark moves up into the panel, which stays put while the chat scrolls. The page's header
     // keeps its place (and Docs) with the mark hidden, so the rules under each line up.
     'body.wide>header .mark{visibility:hidden}' +
-    '.thread-panel>.mark{font-size:.82rem;padding:0 .65rem;height:var(--bar-h);align-self:flex-start}' +
-    '.thread-panel>hr{border:0;border-top:1px solid var(--hair);margin:0 -.75rem 1.25rem}' +
     // Whose threads these are, and which of its computers are up.
     '.thread-panel .agent-card{display:flex;flex-direction:column;padding:0 .65rem;margin:0 0 1.5rem}' +
     '.thread-panel .agent-card b{font-size:.95rem;font-weight:550;color:var(--fg);letter-spacing:0}' +
@@ -724,6 +732,8 @@ export const LOGO = `<svg class="logo" ${SNAIL_ATTRS.replace('0 0 64 64', SNAIL_
 
 /** Where the server puts the signed-in owner's sidebar (see appNav) as it sends an app page. */
 export const APP_NAV = '<!--languid:app-nav-->'
+/** Around a page's own part of the sidebar, which the server moves under the open agent's row. */
+export const NAV_NEST = ['<!--languid:nest-->', '<!--/languid:nest-->'] as const
 
 /** Languid's icons: a 24px grid and the mark's round line (see the Foot and shell design). */
 const ICON_NAV = (body: string) =>
@@ -756,7 +766,7 @@ export function shellGlyph(state: AgentState): string {
 }
 
 /** The sidebar of an app page: home, the owner's agents (chat, and settings beside each), the places to manage them, and who's signed in. */
-export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; admin?: boolean }): string {
+export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; admin?: boolean; nest?: string }): string {
   const current = (href: string, exact = false) => (exact ? v.path === href : v.path === href || v.path.startsWith(href + '/')) ? ' aria-current="page"' : ''
   const waiting = v.agents.filter((a) => a.state === 'waiting').length
   const item = (href: string, icon: string, label: string, exact = false) => `<a class="item" href="${esc(href)}"${current(href, exact)}>${icon}${esc(label)}</a>`
@@ -767,7 +777,9 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
           return (
             `<div class="row"><a class="item agent ${a.state ?? 'idle'}" href="${base}" title="${esc(a.handle)}"${v.path === base ? ' aria-current="page"' : ''}>${shellGlyph(a.state ?? 'idle')}` +
             `<span class="name">${esc(a.displayName ?? a.name)}</span>${a.state === 'waiting' ? '<span class="state">Needs you</span>' : ''}</a>` +
-            `<a class="gear" href="${base}/settings" aria-label="Settings for ${esc(a.displayName ?? a.name)}" title="Settings"${current(base + '/settings')}>${NAV_GEAR}</a></div>`
+            `<a class="gear" href="${base}/settings" aria-label="Settings for ${esc(a.displayName ?? a.name)}" title="Settings"${current(base + '/settings')}>${NAV_GEAR}</a></div>` +
+            // The open agent's chat keeps this sidebar and lists its threads here, under the agent.
+            (v.nest && v.path === base ? `<div class="nest">${v.nest}</div>` : '')
           )
         })
         .join('')
@@ -1631,14 +1643,16 @@ export function chatPage(v: ChatView): Page {
     ? `<a class="${cls}${up ? ' on' : ''}" href="${base}/settings#computers" title="${esc(v.computers.map((m) => `${m.name}${m.online ? '' : ' (offline)'}`).join(', '))}"><span class="dot" aria-hidden="true"></span>${computerSummary}</a>`
     : ''
   const agentCard =
-    `<div class="agent-card"><b>${esc(shown)}</b><span class="handle">${esc(v.handle)}</span><span class="agent-links"><a class="settings" href="${base}/settings">Settings</a> · <a class="settings" href="${base}/memory">Memory</a> · <a class="settings" href="${base}/records">Records</a> · <a class="settings" href="${base}/evals">Evals</a></span>` +
+    `<div class="agent-card"><span class="agent-links"><a class="settings" href="${base}/memory">Memory</a> · <a class="settings" href="${base}/records">Records</a> · <a class="settings" href="${base}/evals">Evals</a></span>` +
     computerLine('computers') +
     `</div>`
+  // The sidebar is the one every app page has (the server fills APP_NAV in); this agent's links and
+  // threads ride along in NAV_NEST, and the server tucks them under the agent's row.
   const panel =
-    `<aside class="thread-panel" aria-label="Threads"><a class="mark" href="/">${LOGO}<b>Languid</b></a><hr>` +
+    `<aside class="app-nav thread-panel" aria-label="Languid"><a class="mark" href="/">${LOGO}<b>Languid</b></a>${APP_NAV}</aside>` +
+    NAV_NEST[0] +
     agentCard +
-    `<div class="panel-head"><h2>Threads</h2>` +
-    `<a class="new${v.thread ? '' : ' on'}" href="${base}?new"${v.thread ? '' : ' aria-current="page"'}>${ICON_PLUS}New</a></div>` +
+    `<a class="new${v.thread ? '' : ' on'}" href="${base}?new"${v.thread ? '' : ' aria-current="page"'}>${ICON_PLUS}New thread</a>` +
     `<ul class="threads">` +
     v.threads
       .slice(0, PANEL_THREADS)
@@ -1651,7 +1665,7 @@ export function chatPage(v: ChatView): Page {
       .join('') +
     `</ul>` +
     (v.threads.length > PANEL_THREADS ? `<p class="more">${v.threads.length - PANEL_THREADS} older threads aren't listed.</p>` : '') +
-    `</aside>`
+    NAV_NEST[1]
   const threadName = v.threads.find((t) => t.rkey === v.thread)?.name ?? (v.thread ? 'Thread' : 'New thread')
   const budget = v.budget ? ` · $${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent` : ''
   // A thread with nothing in it yet opens on a greeting that says who it is and what it can reach,

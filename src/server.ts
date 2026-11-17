@@ -47,7 +47,7 @@ import { discordBotPage, discordPage } from './discord/page.ts'
 import { adminPage, inviteQr, type AdminView } from './admin.ts'
 import { applyStripeEvent, CREDIT_PACKS, createCreditCheckout, grantCredit, grantsOf, stripeConfig, verifyStripeSignature } from './billing.ts'
 import { MAX_IMAGES } from './images.ts'
-import { accountPage, APP_NAV, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, FONT_FILES, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
+import { accountPage, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, FONT_FILES, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, guestMayUse, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { needsApproval, transcriptKey, type Sender, type SessionOptions } from './store.ts'
@@ -1564,6 +1564,10 @@ export function createService(opts: ServeOptions) {
     // An app page's sidebar lists the signed-in owner's agents; filled here so each page needn't look them up.
     if (body.includes(APP_NAV)) {
       const who = webSession(req.headers.cookie)
+      // A page's own part of the sidebar (the chat's threads) goes under its agent there.
+      const start = body.indexOf(NAV_NEST[0]), end = body.indexOf(NAV_NEST[1])
+      const nest = start >= 0 && end > start ? body.slice(start + NAV_NEST[0].length, end) : undefined
+      if (nest !== undefined) body = body.slice(0, start) + body.slice(end + NAV_NEST[1].length)
       let nav = ''
       if (who) {
         const state = readState()
@@ -1571,9 +1575,9 @@ export function createService(opts: ServeOptions) {
         const states = agentStates(names)
         const agents = names.map((name) => ({ name, displayName: displayNameOf(state.agents[name]), handle: state.agents[name].agent.handle, state: states[name].state }))
         const admin = !!installOwner(state) && who.did === installOwner(state)
-        nav = appNav({ handle: who.handle, agents, path: new URL(req.url ?? '/', 'http://x').pathname, admin })
+        nav = appNav({ handle: who.handle, agents, path: new URL(req.url ?? '/', 'http://x').pathname, admin, nest })
       }
-      body = body.replace(APP_NAV, nav)
+      body = body.replace(APP_NAV, () => nav)
     }
     res.writeHead(p.status, p.headers)
     res.end(req.method === 'HEAD' ? undefined : body)

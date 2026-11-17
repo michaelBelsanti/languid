@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ago, chatPage, type ChatView } from '../src/web.ts'
+import { ago, APP_NAV, appNav, chatPage, NAV_NEST, type ChatView } from '../src/web.ts'
 
 const view: ChatView = {
   agent: 'scout', handle: 'scout.test', model: 'test/model', models: [],
@@ -30,7 +30,7 @@ test('a new thread opens on one greeting that says who the agent is and what it 
 test('an agent with a display name is called by it, with its handle under it', () => {
   const html = String(chatPage({ ...view, displayName: 'Scout <3' }).body)
   assert.match(html, /<h2>Scout &#60;3<\/h2><p class="handle">scout\.test<\/p>/)
-  assert.match(html, /<div class="agent-card"><b>Scout &#60;3<\/b><span class="handle">scout\.test<\/span>/)
+  assert.match(html, /<span class="tb-sub" title="scout\.test">Scout &#60;3<\/span>/)
   assert.match(html, /placeholder="Message Scout &#60;3…"/)
   assert.match(html, /<title>Scout &#60;3 · Languid<\/title>/)
 })
@@ -100,11 +100,15 @@ test('threads are listed in a panel on the left, newest first, with how long ago
       { rkey: 'a', title: 'A', name: 'Named by hand', preview: 'the first message', updatedAt: iso(3 * 3_600_000) },
     ],
   }).body)
-  const panel = html.match(/<aside class="thread-panel" aria-label="Threads">.*?<\/aside>/)?.[0]
-  assert.ok(panel, 'the page has a thread panel')
-  // The brand sits at the top of the panel, which stays in view while the chat scrolls.
-  assert.match(panel, /^<aside class="thread-panel" aria-label="Threads"><a class="mark" href="\/"><svg class="logo"[^>]*>.*?<\/svg><b>Languid<\/b><\/a><hr>/)
+  // The sidebar is the one every app page has; the server fills it in, and tucks the agent's own
+  // part (between the nest markers) under the agent's row.
+  assert.match(html, new RegExp(`<aside class="app-nav thread-panel" aria-label="Languid"><a class="mark" href="/"><svg class="logo"[^>]*>.*?</svg><b>Languid</b></a>${APP_NAV}</aside>`))
+  const panel = html.slice(html.indexOf(NAV_NEST[0]), html.indexOf(NAV_NEST[1]))
+  assert.ok(panel, 'the page has its part of the sidebar')
   assert.match(panel, /<a class="new" href="\/agents\/scout\?new">/)
+  const nav = appNav({ handle: 'me.test', agents: [{ name: 'scout', handle: 'scout.test' }, { name: 'other', handle: 'other.test' }], path: '/agents/scout', nest: 'NEST' })
+  assert.ok(nav.indexOf('NEST') > nav.indexOf('/agents/scout"') && nav.indexOf('NEST') < nav.indexOf('/agents/other"'), 'the nest sits under its agent')
+  assert.doesNotMatch(appNav({ handle: 'me.test', agents: [{ name: 'scout', handle: 'scout.test' }], path: '/', nest: 'NEST' }), /NEST/)
   assert.match(panel, /<li class="on"><a href="\/agents\/scout\?thread=b" aria-current="page"[^>]*><span class="t">Second &#60;one&#62;<\/span><time[^>]*>5m<\/time>/)
   assert.match(panel, /<li><a href="\/agents\/scout\?thread=a"[^>]*><span class="t">Named by hand<\/span><time[^>]*>3h<\/time><\/a><button type="button" class="rename" data-thread="a"/)
   assert.ok(panel.indexOf('thread=b') < panel.indexOf('thread=a'))
