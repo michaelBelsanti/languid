@@ -32,16 +32,16 @@ deploy: _clean check deploy-host deploy-runner restart-local-runner
     @echo "deployed $(git rev-parse --short HEAD)"
 
 # Deploy the languid service (Fly, tailnet only)
-deploy-host: _clean
-    fly deploy . -a {{host_app}} --config deploy/fly/host.toml --image-label {{label}}
+deploy-host: _clean _preflight
+    deploy/fly/locked.sh fly deploy . -a {{host_app}} --config deploy/fly/host.toml --image-label {{label}}
 
 # Deploy a Fly runner (default: the "fly" computer)
-deploy-runner app=runner_app: _clean
-    fly deploy . -a {{app}} --config deploy/fly/runner.toml --image-label {{label}}
+deploy-runner app=runner_app: _clean _preflight
+    deploy/fly/locked.sh fly deploy . -a {{app}} --config deploy/fly/runner.toml --image-label {{label}}
 
 # Deploy the PDS (rarely needed: it doesn't run languid code)
 deploy-pds: _clean
-    fly deploy . -a {{pds_app}} --config deploy/fly/pds.toml --image-label {{label}} --ha=false
+    deploy/fly/locked.sh fly deploy . -a {{pds_app}} --config deploy/fly/pds.toml --image-label {{label}} --ha=false
 
 # Restart this computer's runner (systemd user unit) so it runs the checked-out code
 restart-local-runner:
@@ -73,6 +73,14 @@ remote +args:
 # Stage an app's secrets from ~/.config/languid/hosted.env (role: pds, host or runner)
 secrets role app:
     deploy/fly/secrets.sh {{role}} {{app}}
+
+# Refuse to deploy code that can't start: typecheck, then load the service's modules the way the image does
+_preflight:
+    #!/usr/bin/env sh
+    set -eu
+    [ -d node_modules ] || pnpm install --frozen-lockfile --prefer-offline --silent
+    npx tsc -p .
+    node -e "import('./src/server.ts').then(() => process.exit(0), (e) => { console.error('deploy refused: the service fails to load: ' + e.message); process.exit(1) })"
 
 # Refuse to deploy anything but what's pushed: a clean checkout whose HEAD is origin/main
 _clean:
