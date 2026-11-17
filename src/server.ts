@@ -1578,7 +1578,9 @@ export function createService(opts: ServeOptions) {
         const states = agentStates(names)
         const agents = names.map((name) => ({ name, displayName: displayNameOf(state.agents[name]), handle: state.agents[name].agent.handle, state: states[name].state }))
         const admin = !!installOwner(state) && who.did === installOwner(state)
-        nav = appNav({ handle: who.handle, agents, path: new URL(req.url ?? '/', 'http://x').pathname, admin, nest })
+        const o = state.owners?.[who.did]
+        const creditUsd = o?.budgetUsd === undefined ? undefined : Math.max(0, o.budgetUsd - (o.spentUsd ?? 0))
+        nav = appNav({ handle: who.handle, agents, path: new URL(req.url ?? '/', 'http://x').pathname, admin, nest, creditUsd })
       }
       body = body.replace(APP_NAV, () => nav)
     }

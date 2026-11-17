@@ -359,6 +359,10 @@ const STYLE = [
   '.app-nav .empty-note{margin:.2rem .6rem;color:var(--muted);font-size:.82rem}',
   '.app-nav .who{margin-top:auto;padding:.9rem .6rem 0;border-top:1px solid var(--hr);display:flex;align-items:center;justify-content:space-between;gap:.5rem;font-size:.8rem;color:var(--muted)}',
   '.app-nav .who span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  '.app-nav .credit{margin-top:auto;display:flex;align-items:baseline;justify-content:space-between;gap:.5rem;padding:.45rem .6rem;border-radius:999px;font-size:.8rem;color:var(--muted);text-decoration:none}',
+  '.app-nav .credit b{font-weight:500;color:var(--fg);font-variant-numeric:tabular-nums}.app-nav .credit:hover{background:var(--tint2);color:var(--fg)}',
+  '.app-nav .credit.out,.app-nav .credit.out b{color:var(--fg);font-weight:600}',
+  '.app-nav .credit+.who{margin-top:0;padding-top:.5rem;border-top:0}',
   '.app-nav .who form{margin:0}.app-nav .who button{padding:.2rem .6rem;border:1px solid var(--hr);border-radius:6px;font-size:.78rem;color:var(--muted)}',
   '.app-nav .who button:hover{background:var(--tint2);color:var(--fg);border-color:var(--hr)}',
   '.app-top{position:sticky;top:0;z-index:2;height:3.5rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:0 2.5rem;border-bottom:1px solid var(--hr);background:var(--bg);font-size:.85rem;color:var(--muted)}',
@@ -378,6 +382,7 @@ const STYLE = [
     '.app-nav>.mark{height:auto;margin:0 .75rem 0 0;padding:.35rem .25rem;border:0}.app-nav h2,.app-nav .empty-note,.app-nav .gear{display:none}' +
     '.app-nav a.item{padding:.35rem .55rem}.app-nav .row a.item{padding-right:.55rem}.app-nav a.item svg{display:none}' +
     '.app-nav .who{margin:0 0 0 auto;padding:0;border:0}.app-nav .who span{display:none}' +
+    '.app-nav .credit{margin:0 0 0 auto;padding:.35rem .55rem;border:0}.app-nav .credit span{display:none}.app-nav .credit+.who{margin-left:.25rem}' +
     '.app-top{display:none}.app-body>main{padding:1.25rem 1rem 3rem}}',
   // Chat is correspondence, not a dashboard: quiet surfaces, generous rhythm, and green
   // reserved for actions and actual activity. Computer and model details stay close to the composer.
@@ -769,7 +774,7 @@ export function shellGlyph(state: AgentState): string {
 }
 
 /** The sidebar of an app page: home, the owner's agents (chat, and settings beside each), the places to manage them, and who's signed in. */
-export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; admin?: boolean; nest?: string }): string {
+export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; admin?: boolean; nest?: string; creditUsd?: number }): string {
   const current = (href: string, exact = false) => (exact ? v.path === href : v.path === href || v.path.startsWith(href + '/')) ? ' aria-current="page"' : ''
   const waiting = v.agents.filter((a) => a.state === 'waiting').length
   const item = (href: string, icon: string, label: string, exact = false) => `<a class="item" href="${esc(href)}"${current(href, exact)}>${icon}${esc(label)}</a>`
@@ -796,6 +801,10 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
     item('/settings/models', NAV_MODEL, 'Model connections') +
     item('/docs', NAV_DOCS, 'Docs') +
     (v.admin ? item('/admin', NAV_KEY, 'Admin') : '') +
+    // What's left of their model credit, for owners with a budget, above who's signed in.
+    (v.creditUsd === undefined
+      ? ''
+      : `<a class="credit${v.creditUsd <= 0 ? ' out' : ''}" href="/settings/credits"${current('/settings/credits')}><span>${v.creditUsd <= 0 ? 'Out of credit' : 'Credit'}</span><b>$${v.creditUsd.toFixed(2)}</b></a>`) +
     `<div class="who"><span title="${esc(v.handle)}">${esc(v.handle)}</span><form method="post" action="/oauth/web/logout"><button>Sign out</button></form></div>`
   )
 }

@@ -209,6 +209,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const account = await (await fetch(`${url}/`, { headers: { cookie: session } })).text()
   assert.match(account, /signed in as <b>robin\.languid\.test<\/b>/)
   assert.match(account, /\$0\.00 of \$10\.00 spent/)
+  assert.match(account, /<a class="credit" href="\/settings\/credits"><span>Credit<\/span><b>\$10\.00<\/b><\/a>/, 'the sidebar shows credit left')
 
   // Budgets: listed, changed, removed.
   const list = await admin.listOwners()
