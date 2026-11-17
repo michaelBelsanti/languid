@@ -37,7 +37,6 @@ import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
 import { adminPage } from './admin.ts'
 import { MAX_IMAGES } from './images.ts'
-import { docAt, docMarkdown, docsPage, llmsTxt } from './docs.ts'
 import { accountPage, APP_NAV, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, INTER, installScript, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
@@ -2380,6 +2379,8 @@ export function createService(opts: ServeOptions) {
       const retry = limit('pages', ip)
       if (retry) return tooMany(res, retry)
       const origin = 'origin' in signIn ? signIn.origin : opts.url ?? DEFAULT_SERVICE
+      // Loaded on the first docs request, so the CLI (which imports this file) never loads marked.
+      const { docAt, docMarkdown, docsPage, llmsTxt } = await import('./docs.ts')
       const found = docAt(url.pathname)
       if (url.pathname === '/llms.txt' || found?.markdown) {
         res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' })
