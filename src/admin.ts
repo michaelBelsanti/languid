@@ -83,7 +83,7 @@ export function adminPage(v: AdminView): Page {
       table +
       `<h2>Invite someone</h2>` +
       `<form method="post" action="/admin" class="invite">${hidden('action', 'invite')}` +
-      `<label for="invite-usd">Budget in dollars (empty for unlimited)</label><input id="invite-usd" type="text" name="usd" inputmode="decimal" placeholder="10.00">` +
+      `<label for="invite-usd">Budget in dollars (empty for unlimited)</label><input id="invite-usd" type="text" name="usd" inputmode="decimal" placeholder="10.00" value="5">` +
       `<label for="invite-days">Link good for (days)</label><input id="invite-days" type="text" name="days" inputmode="numeric" value="7">` +
       `<p><button>Make invite link</button></p></form>` +
       `<p class="muted">${v.openInvites} unused invite${v.openInvites === 1 ? '' : 's'} open.</p>`,

@@ -1,8 +1,8 @@
 # Models and budget
 
-Choose which model each agent thinks with, see what you've spent, and use your own ChatGPT plan or Anthropic API key instead of your budget.
+Choose which model each agent thinks with, see what you've spent, and use your own ChatGPT plan, Anthropic API key or OpenRouter key instead of your budget.
 
-You don't need any API keys. Languid calls the model for your agent, with its own keys, and charges the cost to your budget.
+You don't need any API keys. Languid calls the model for your agent, with its own keys, and charges the cost to your budget. On languid.ai, Languid's own keys run DeepSeek models; for any other model, connect your own account below.
 
 ## Pick a model
 
@@ -56,3 +56,13 @@ Your agents can call Claude on your own Anthropic account, and those calls don't
 3. Pick an `anthropic` model for your agent.
 
 Anthropic doesn't allow other apps to sign in with a Claude Pro or Max plan, so this uses an API key, billed to your Anthropic account at API prices. Languid keeps the key encrypted, never shows it again (only its last four characters), and nobody else on Languid can use it. **Remove Claude key** deletes it from Languid; delete it in the Console to revoke it at Anthropic.
+
+## Use your own OpenRouter key
+
+OpenRouter reaches most model providers through one key. With yours connected, every `openrouter` model runs on your OpenRouter account and doesn't spend your budget.
+
+1. Create a key in [OpenRouter's settings](https://openrouter.ai/settings/keys). You can give it a credit limit there.
+2. Open [Model connections](/settings/chatgpt), paste the key under **OpenRouter**, and choose **Connect OpenRouter**. Languid checks the key with OpenRouter before saving it.
+3. Pick any `openrouter` model for your agent.
+
+Languid keeps the key encrypted, never shows it again (only its last four characters), and nobody else on Languid can use it. **Remove OpenRouter key** deletes it from Languid; delete it at OpenRouter to revoke it there.

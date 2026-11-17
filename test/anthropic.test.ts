@@ -103,7 +103,7 @@ test('with a key, anthropic models run on the owner’s runtime and skip the bud
     streamSimple: () => 'host stream',
   } as any
   let connected = true
-  const models = withOwnerChatGPT(host, owner.runtime, () => false, () => connected)
+  const models = withOwnerChatGPT(host, owner.runtime, () => false, () => (connected ? [ANTHROPIC] : []))
   assert.deepEqual(await models.getAvailable(), [api, claudeModel])
   assert.equal((await models.getAuth(ANTHROPIC))?.auth.apiKey, KEY)
   assert.equal((await models.getAuth('openrouter'))?.auth.apiKey, 'HOST_SECRET')

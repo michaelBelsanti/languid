@@ -50,9 +50,38 @@ export function budgetLeft(state: State, did: string): number | undefined {
 
 export class BudgetError extends Error {}
 
+/**
+ * The models people other than the installation owner may run on the service's own keys:
+ * LANGUID_GUEST_MODELS, comma-separated `provider/model` prefixes (`openrouter/deepseek/` is every
+ * DeepSeek model on OpenRouter). Unset or empty: any model. Their own connections (ChatGPT, API
+ * keys) are never limited by it.
+ */
+export function guestModels(env: NodeJS.ProcessEnv = process.env): string[] | undefined {
+  const list = (env.LANGUID_GUEST_MODELS ?? '').split(',').map((p) => p.trim()).filter(Boolean)
+  return list.length ? list : undefined
+}
+
+/** Whether a guest may run `model` on the service's keys. */
+export function guestMayUse(model: { provider?: string; id?: string }, prefixes = guestModels()): boolean {
+  if (!prefixes) return true
+  const name = `${model.provider}/${model.id}`
+  return prefixes.some((p) => name.startsWith(p))
+}
+
+/** The model new agents of people other than the installation owner get when nothing else names one: LANGUID_GUEST_MODEL, as provider/model. */
+export function guestDefaultModel(env: NodeJS.ProcessEnv = process.env): ModelRef | undefined {
+  const v = env.LANGUID_GUEST_MODEL?.trim()
+  const slash = v?.indexOf('/') ?? -1
+  return v && slash > 0 ? { provider: v.slice(0, slash), model: v.slice(slash + 1) } : undefined
+}
+
 /** Why `did` may not call `model` now, or undefined if they may. */
-export function budgetRefusal(state: State, did: string, model: { cost?: { input: number; output: number } }, ownerFunded = false): string | undefined {
+export function budgetRefusal(state: State, did: string, model: { provider?: string; id?: string; cost?: { input: number; output: number } }, ownerFunded = false): string | undefined {
   if (ownerFunded) return undefined
+  const prefixes = guestModels()
+  if (did !== state.owner?.did && !guestMayUse(model, prefixes)) {
+    return `on this service's keys you can use ${prefixes!.join(', ')} models; for ${model.provider}/${model.id}, connect your own account on Model connections (/settings/chatgpt)`
+  }
   const left = budgetLeft(state, did)
   if (left === undefined) return undefined
   const spent = state.owners![did].spentUsd ?? 0

@@ -25,7 +25,8 @@ import { evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { Actor } from './atproto/space.ts'
 import type { PdsCall } from './atproto/xrpc.ts'
 import { createModels } from './models.ts'
-import { ANTHROPIC, ClaudeConnections, ClaudeKeyError } from './anthropic.ts'
+import { ClaudeConnections } from './anthropic.ts'
+import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT } from './chatgpt.ts'
 import { isVia, NSID, type ComputerNode } from './records.ts'
 import { DEFAULT_SERVICE, getAgent, home, loadState, saveState, type State } from './state.ts'
@@ -45,7 +46,7 @@ import { discordBotPage, discordPage } from './discord/page.ts'
 import { adminPage } from './admin.ts'
 import { MAX_IMAGES } from './images.ts'
 import { accountPage, APP_NAV, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, FONT_FILES, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
-import { budgetRefusal, BudgetError, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
+import { budgetRefusal, BudgetError, guestDefaultModel, guestMayUse, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { needsApproval, type Sender, type SessionOptions } from './store.ts'
 import { specByName, takesLock } from './tools.ts'
@@ -139,6 +140,7 @@ export interface ServeOptions {
   /** Owner-scoped subscription storage/login; injectable for offline tests. */
   chatgpt?: ChatGPTConnections
   claude?: ClaudeConnections
+  openrouter?: OpenRouterConnections
   /**
    * Rate limits (src/limits.ts); false turns them off. The client-address header defaults to
    * LANGUID_CLIENT_IP_HEADER, and LANGUID_RATE_LIMITS=off turns them off.
@@ -237,14 +239,30 @@ export function createService(opts: ServeOptions) {
   const getModels = opts.models ?? createModels
   const chatgpt = opts.chatgpt ?? new ChatGPTConnections()
   const claude = opts.claude ?? new ClaudeConnections()
-  /** Calls the owner pays for themselves (their ChatGPT plan, their Anthropic key): no Languid budget. */
-  const ownerFunded = (did: string, model: { provider: string }) => model.provider === CODEX || (model.provider === ANTHROPIC && claude.has(did))
-  const ownerModels = async (did: string) => {
+  const openrouter = opts.openrouter ?? new OpenRouterConnections()
+  /** Owners' own API keys, by provider (model-keys.ts). */
+  const keyConnections = [claude, openrouter]
+  const ownKeys = (did: string) => keyConnections.filter((k) => k.has(did)).map((k) => k.provider)
+  /** Calls the owner pays for themselves (their ChatGPT plan, their own API keys): no Languid budget. */
+  const ownerFunded = (did: string, model: { provider: string }) => model.provider === CODEX || ownKeys(did).includes(model.provider)
+  const ownerModels = async (did: string): Promise<Models> => {
     const host = await getModels()
     const owner = await chatgpt.runtime(did)
-    await claude.apply(did, owner)
+    for (const k of keyConnections) await k.apply(did, owner)
     // Preserve pi credentials for the installation owner, never for invited owners.
-    return withOwnerChatGPT(host, owner, () => did === readState().owner?.did && !owner.hasConfiguredAuth(CODEX), () => claude.has(did))
+    const install = () => did === readState().owner?.did
+    const models = withOwnerChatGPT(host, owner, () => install() && !owner.hasConfiguredAuth(CODEX), () => ownKeys(did))
+    // Everyone else is offered only the models they may run (LANGUID_GUEST_MODELS, or their own connections).
+    return new Proxy(models, {
+      get(target, prop) {
+        const v = Reflect.get(target, prop, target)
+        if (prop !== 'getAvailable' || typeof v !== 'function') return v
+        return async (...args: any[]) => {
+          const list = await v.apply(target, args)
+          return install() ? list : list.filter((m: any) => ownerFunded(did, m) || guestMayUse(m))
+        }
+      },
+    })
   }
   const stores = new Map<string, Promise<Harness>>()
   /** Each agent's error reports (src/telemetry.ts), with its own login, apart from its store. */
@@ -975,7 +993,7 @@ export function createService(opts: ServeOptions) {
         }
         let entry
         try {
-          entry = await createAgent(state, name, { model: model ?? state.owners?.[caller.did]?.model, owner })
+          entry = await createAgent(state, name, { model: model ?? state.owners?.[caller.did]?.model ?? (own ? undefined : guestDefaultModel()), owner })
         } catch (e: any) {
           log(`agent.create ${name} for ${caller.did} failed: ${e?.message ?? e}`)
           throw new XrpcHttpError(400, 'AgentNotCreated', e?.message ?? String(e))
@@ -2649,7 +2667,7 @@ export function createService(opts: ServeOptions) {
       res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
       return res.end()
     }
-    const view = async (status = 200, claudeError?: string) => {
+    const view = async (status = 200, claudeError?: string, openrouterError?: string) => {
       const connection = await chatgpt.status(who.did)
       const form = (action: string, label: string) => `<form method="post" action="/settings/chatgpt"><input type="hidden" name="action" value="${action}"><button>${label}</button></form>`
       let gpt = '<p>Use your eligible ChatGPT/Codex plan for your agents. Your connection is private to your Languid account. Subscription usage limits still apply; these calls do not spend your Languid model budget.</p>'
@@ -2669,7 +2687,16 @@ export function createService(opts: ServeOptions) {
         `<label for="claude-key">Anthropic API key</label><input id="claude-key" type="password" name="key" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" required>` +
         `<p><button>Connect Claude</button></p></form>`
       cl += '<p class="muted">Anthropic doesn’t allow other apps to sign in with a Claude Pro or Max plan, so Languid uses an API key instead. Removing it deletes it from Languid; it stays active at Anthropic until you delete it in the Console.</p>'
-      return writePage(req, res, page(status, 'Model connections · Languid', `<h1>Model connections</h1><h2>ChatGPT</h2>${gpt}<h2>Claude</h2>${cl}`, { app: true, headers: connection.status === 'pending' ? { refresh: '3; url=/settings/chatgpt' } : {} }))
+      const ork = openrouter.status(who.did)
+      let or = '<p>Use your own OpenRouter API key for your agents’ <code>openrouter</code> models, which cover most providers (DeepSeek, Gemini, Grok, Llama, Qwen and more). Calls are billed to your OpenRouter account, not your Languid model budget. Your key is private to your Languid account and kept encrypted.</p>'
+      if (openrouterError) or += `<p role="alert">${esc(openrouterError)}</p>`
+      if (ork.status === 'connected') or += `<p>OpenRouter is connected with the key ending in <code>${esc(ork.hint)}</code>. Choose an <code>openrouter</code> model in your agent’s model menu.</p>` + form('openrouter-remove', 'Remove OpenRouter key')
+      else or += `<p>Create a key in <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">OpenRouter’s settings</a> and paste it here. Languid checks it with OpenRouter before saving it.</p>` +
+        `<form method="post" action="/settings/chatgpt"><input type="hidden" name="action" value="openrouter-save">` +
+        `<label for="openrouter-key">OpenRouter API key</label><input id="openrouter-key" type="password" name="key" autocomplete="off" spellcheck="false" placeholder="sk-or-…" required>` +
+        `<p><button>Connect OpenRouter</button></p></form>`
+      or += '<p class="muted">Removing it deletes it from Languid; it stays active at OpenRouter until you delete it there. Set a credit limit on the key at OpenRouter to cap what your agents can spend.</p>'
+      return writePage(req, res, page(status, 'Model connections · Languid', `<h1>Model connections</h1><h2>ChatGPT</h2>${gpt}<h2>Claude</h2>${cl}<h2>OpenRouter</h2>${or}`, { app: true, headers: connection.status === 'pending' ? { refresh: '3; url=/settings/chatgpt' } : {} }))
     }
     try {
       if (req.method === 'POST') {
@@ -2688,10 +2715,20 @@ export function createService(opts: ServeOptions) {
           try {
             await claude.save(who.did, form.get('key') ?? '', await chatgpt.runtime(who.did))
           } catch (e) {
-            if (e instanceof ClaudeKeyError) return view(400, e.message)
+            if (e instanceof KeyError) return view(400, e.message)
             throw e
           }
         } else if (action === 'claude-remove') await claude.remove(who.did, await chatgpt.runtime(who.did))
+        else if (action === 'openrouter-save') {
+          const retry = limit('signIn', who.did)
+          if (retry) return tooMany(res, retry)
+          try {
+            await openrouter.save(who.did, form.get('key') ?? '', await chatgpt.runtime(who.did))
+          } catch (e) {
+            if (e instanceof KeyError) return view(400, undefined, e.message)
+            throw e
+          }
+        } else if (action === 'openrouter-remove') await openrouter.remove(who.did, await chatgpt.runtime(who.did))
         else throw invalid('unknown action')
         res.writeHead(303, { location: '/settings/chatgpt', 'cache-control': 'no-store' })
         return res.end()

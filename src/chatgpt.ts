@@ -4,7 +4,6 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import type { Models } from '@earendil-works/pi-ai'
-import { ANTHROPIC } from './anthropic.ts'
 import { home } from './state.ts'
 
 export const CODEX = 'openai-codex'
@@ -99,13 +98,14 @@ export class ChatGPTConnections {
 }
 
 /**
- * Host API keys stay shared; other owners never inherit the host's Codex login. With
- * `ownerClaude` true, the owner's own Anthropic key (anthropic.ts) serves every `anthropic` model.
+ * Host API keys stay shared; other owners never inherit the host's Codex login. `ownerKeys` names
+ * the providers the owner has their own API key for (model-keys.ts): those providers' models all run
+ * on the owner's runtime.
  */
-export function withOwnerChatGPT(host: Models, owner: Models, useHostCodex: () => boolean = () => false, ownerClaude: () => boolean = () => false): Models {
-  const ownerProviders = () => [CODEX, ...(ownerClaude() ? [ANTHROPIC] : [])]
+export function withOwnerChatGPT(host: Models, owner: Models, useHostCodex: () => boolean = () => false, ownerKeys: () => string[] = () => []): Models {
+  const ownerProviders = () => [CODEX, ...ownerKeys()]
   const sourceFor = (provider: string | undefined) =>
-    provider === CODEX ? (useHostCodex() ? host : owner) : provider === ANTHROPIC && ownerClaude() ? owner : host
+    provider === CODEX ? (useHostCodex() ? host : owner) : provider && ownerKeys().includes(provider) ? owner : host
   return new Proxy(host, {
     get(target, prop) {
       if (prop === 'getAvailable') return async (provider?: string, options?: any) => {

@@ -1,0 +1,138 @@
+// Owner-scoped model provider API keys: the key connections on the Model connections page (Claude,
+// OpenRouter). Each owner's key is sealed with LANGUID_SECRET_KEY (secrets.ts) before it touches disk,
+// and Languid refuses to store one at all without that key. Opened, it lives only in memory, as a
+// runtime key on that owner's own model runtime; it is never written into pi's auth.json, never shown
+// back (only its last four characters), and never logged. Calls on an owner's own key don't spend
+// their Languid budget.
+
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
+import { canSeal, isSealed, seal, unseal } from './secrets.ts'
+import { home } from './state.ts'
+
+export type KeyConnection = { status: 'disconnected' } | { status: 'connected'; hint: string; addedAt: string }
+type Stored = { key: string; hint: string; addedAt: string }
+
+/** What a provider said about a key: good, refused, or no answer we can trust. */
+export type KeyCheck = 'ok' | 'invalid' | 'unreachable'
+
+/** Ask a provider whether a key works with one cheap authenticated GET. */
+export async function checkKey(url: string, headers: Record<string, string>, fetcher: typeof fetch = fetch): Promise<KeyCheck> {
+  try {
+    const res = await fetcher(url, { headers, signal: AbortSignal.timeout(10_000) })
+    await res.body?.cancel().catch(() => {})
+    if (res.ok) return 'ok'
+    return res.status === 401 || res.status === 403 ? 'invalid' : 'unreachable'
+  } catch {
+    return 'unreachable'
+  }
+}
+
+/** A user-facing reason a key can't be saved; never contains the key. */
+export class KeyError extends Error {}
+
+export interface KeyProvider {
+  /** pi's provider id, whose models the key serves. */
+  provider: string
+  /** Who issues the keys, for messages: "Anthropic". */
+  vendor: string
+  /** How keys start, for messages: "sk-ant-". */
+  prefix: string
+  pattern: RegExp
+  check: (key: string) => Promise<KeyCheck>
+}
+
+export class KeyConnections {
+  private cache = new Map<string, Stored | undefined>()
+  /** Runtimes that have been given their owner's stored key (or told it's gone) since this process started. */
+  private applied = new WeakSet<object>()
+  private dir: (did: string) => string
+  private check: (key: string) => Promise<KeyCheck>
+  readonly spec: KeyProvider
+  constructor(spec: KeyProvider, opts: { dir?: (did: string) => string; check?: (key: string) => Promise<KeyCheck> } = {}) {
+    this.spec = spec
+    this.dir = opts.dir ?? ((did) => path.join(home(), 'model-auth', crypto.createHash('sha256').update(did).digest('hex')))
+    this.check = opts.check ?? spec.check
+  }
+
+  get provider() {
+    return this.spec.provider
+  }
+
+  private file(did: string) {
+    return path.join(this.dir(did), `${this.spec.provider}.json`)
+  }
+
+  private read(did: string): Stored | undefined {
+    if (this.cache.has(did)) return this.cache.get(did)
+    let stored: Stored | undefined
+    try {
+      stored = JSON.parse(fs.readFileSync(this.file(did), 'utf8'))
+    } catch (e: any) {
+      if (e.code !== 'ENOENT') throw e
+    }
+    this.cache.set(did, stored)
+    return stored
+  }
+
+  /** Whether this owner's calls to the provider go on their own key (and so don't spend their Languid budget). */
+  has(did: string) {
+    return !!this.read(did)
+  }
+
+  status(did: string): KeyConnection {
+    const s = this.read(did)
+    return s ? { status: 'connected', hint: s.hint, addedAt: s.addedAt } : { status: 'disconnected' }
+  }
+
+  /** Give an owner's runtime their key, if they have one. Call before routing their calls to it. */
+  async apply(did: string, runtime: ModelRuntime) {
+    if (this.applied.has(runtime)) return
+    const s = this.read(did)
+    if (s) await runtime.setRuntimeApiKey(this.spec.provider, unseal(s.key))
+    this.applied.add(runtime)
+  }
+
+  /** Check a pasted key with the provider, then store it sealed and hand it to the owner's runtime. */
+  async save(did: string, pasted: string, runtime: ModelRuntime) {
+    const { vendor, prefix } = this.spec
+    const key = pasted.trim()
+    if (!this.spec.pattern.test(key)) throw new KeyError(`That doesn’t look like an ${vendor} API key. Keys start with ${prefix}.`)
+    if (!canSeal()) throw new KeyError('This Languid server has no encryption key set, so it won’t store API keys.')
+    const check = await this.check(key)
+    if (check === 'invalid') throw new KeyError(`${vendor} didn’t accept that key. Check that it is active and try again.`)
+    if (check === 'unreachable') throw new KeyError(`Couldn’t reach ${vendor} to check that key. Try again in a minute.`)
+    const stored: Stored = { key: seal(key), hint: key.slice(-4), addedAt: new Date().toISOString() }
+    if (!isSealed(stored.key)) throw new KeyError('This Languid server has no encryption key set, so it won’t store API keys.')
+    fs.mkdirSync(this.dir(did), { recursive: true, mode: 0o700 })
+    const tmp = this.file(did) + '.tmp'
+    fs.writeFileSync(tmp, JSON.stringify(stored), { mode: 0o600 })
+    fs.renameSync(tmp, this.file(did))
+    this.cache.set(did, stored)
+    await runtime.setRuntimeApiKey(this.spec.provider, key)
+    this.applied.add(runtime)
+  }
+
+  /** Forget an owner's key: off disk, and out of their runtime. */
+  async remove(did: string, runtime: ModelRuntime) {
+    fs.rmSync(this.file(did), { force: true })
+    this.cache.set(did, undefined)
+    await runtime.removeRuntimeApiKey(this.spec.provider)
+    this.applied.add(runtime)
+  }
+}
+
+export const OPENROUTER = 'openrouter'
+
+/** Ask OpenRouter whether a key works: its own key endpoint, which costs nothing. */
+export const checkOpenRouterKey = (key: string, fetcher: typeof fetch = fetch) =>
+  checkKey('https://openrouter.ai/api/v1/key', { authorization: `Bearer ${key}` }, fetcher)
+
+/** OpenRouter keys: an owner's key serves every `openrouter` model for them, billed to their OpenRouter account. */
+export class OpenRouterConnections extends KeyConnections {
+  constructor(opts: { dir?: (did: string) => string; check?: (key: string) => Promise<KeyCheck> } = {}) {
+    super({ provider: OPENROUTER, vendor: 'OpenRouter', prefix: 'sk-or-', pattern: /^sk-or-[A-Za-z0-9_-]{20,250}$/, check: (k) => checkOpenRouterKey(k) }, opts)
+  }
+}
