@@ -388,8 +388,8 @@ export class LanguidClient {
 
   /** A one-time join code for a new computer; no agents means all of them. */
   /** A one-time sign-up link for a new owner (installation owner only). */
-  inviteOwner(opts: { ttlDays?: number; budgetUsd?: number; model?: { provider: string; model: string } }) {
-    return xrpc<{ code: string; url?: string; expiresAt: string; budgetUsd?: number; model?: { provider: string; model: string } }>(
+  inviteOwner(opts: { ttlDays?: number; budgetUsd?: number; model?: { provider: string; model: string }; uses?: number }) {
+    return xrpc<{ code: string; url?: string; expiresAt: string; budgetUsd?: number; model?: { provider: string; model: string }; uses?: number }>(
       this.url,
       'ai.languid.admin.inviteOwner',
       { body: opts, headers: this.headers },

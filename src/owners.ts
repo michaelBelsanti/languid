@@ -17,19 +17,23 @@ import { hashToken } from './hub.ts'
 import type { OwnerEntry, State } from './state.ts'
 
 export type ModelRef = { provider: string; model: string }
-export type OwnerInvite = { expiresAt: string; budgetUsd?: number; model?: ModelRef }
+/** uses: how many more people the link signs up (absent means one). A meetup gets one link for the room. */
+export type OwnerInvite = { expiresAt: string; budgetUsd?: number; model?: ModelRef; uses?: number }
+
+/** The most people one invite link can sign up. */
+export const MAX_INVITE_USES = 200
 
 /** Handle labels people can pick at sign-up: 3 to 20 of a-z, 0-9 and inner hyphens. */
 export const HANDLE_LABEL = /^[a-z0-9](?:[a-z0-9-]{1,18})[a-z0-9]$/
 export const MIN_PASSWORD = 10
 
 /** A new invite. Only its hash is kept, so state.json alone can't be used to sign up. */
-export function newOwnerInvite(state: State, opts: { ttlDays?: number; budgetUsd?: number; model?: ModelRef } = {}) {
+export function newOwnerInvite(state: State, opts: { ttlDays?: number; budgetUsd?: number; model?: ModelRef; uses?: number } = {}) {
   const code = crypto.randomBytes(18).toString('base64url')
   const days = opts.ttlDays ?? 7
   const expiresAt = new Date(Date.now() + days * 86_400_000).toISOString()
   const live = Object.fromEntries(Object.entries(state.ownerInvites ?? {}).filter(([, v]) => Date.parse(v.expiresAt) > Date.now()))
-  const invite: OwnerInvite = { expiresAt, ...(opts.budgetUsd !== undefined ? { budgetUsd: opts.budgetUsd } : {}), ...(opts.model ? { model: opts.model } : {}) }
+  const invite: OwnerInvite = { expiresAt, ...(opts.budgetUsd !== undefined ? { budgetUsd: opts.budgetUsd } : {}), ...(opts.model ? { model: opts.model } : {}), ...(opts.uses && opts.uses > 1 ? { uses: opts.uses } : {}) }
   state.ownerInvites = { ...live, [hashToken(code)]: invite }
   return { code, invite }
 }
@@ -42,6 +46,24 @@ export function findOwnerInvite(state: State, code: unknown): { key: string; inv
   if (!invite || Date.parse(invite.expiresAt) <= Date.now()) return undefined
   return { key, invite }
 }
+
+/** Use up one sign-up from an invite: it's gone once its last use is taken. */
+export function takeOwnerInvite(state: State, key: string) {
+  const invite = state.ownerInvites?.[key]
+  if (!invite) return
+  if ((invite.uses ?? 1) > 1) state.ownerInvites![key] = { ...invite, uses: invite.uses! - 1 }
+  else delete state.ownerInvites![key]
+}
+
+/** Give back a sign-up that failed, to the invite as it is now. */
+export function returnOwnerInvite(state: State, key: string, invite: OwnerInvite) {
+  const now = state.ownerInvites?.[key]
+  state.ownerInvites = { ...state.ownerInvites, [key]: now ? { ...now, uses: (now.uses ?? 1) + 1 } : { ...invite, uses: undefined } }
+}
+
+/** How many more sign-ups the open invites allow. */
+export const openInviteUses = (state: State) =>
+  Object.values(state.ownerInvites ?? {}).filter((v) => Date.parse(v.expiresAt) > Date.now()).reduce((n, v) => n + (v.uses ?? 1), 0)
 
 /** Languid's fee on calls made on the service's keys: 5% on top of what the provider bills. Calls on an owner's own key pay nothing. */
 export const MANAGED_MARKUP = 0.05

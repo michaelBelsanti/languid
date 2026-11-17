@@ -16,12 +16,12 @@ export interface Bucket {
 }
 
 export const DEFAULT_LIMITS = {
-  /** Per client address: starting a sign-in (CLI or browser). */
-  signIn: { burst: 10, perMinute: 2 },
+  /** Per client address: starting a sign-in or a sign-up. Sized for a room on one Wi-Fi address (a meetup of 20 to 40), still far too slow to guess a 10-character password. */
+  signIn: { burst: 40, perMinute: 20 },
   /** Per client address: the other sign-in steps (the CLI's poll, the browser's redirects and approval). */
   oauth: { burst: 60, perMinute: 60 },
-  /** Per client address: computer registration with an invite code. */
-  register: { burst: 10, perMinute: 2 },
+  /** Per client address: computer registration with an invite code. As signIn: a room shares one address. */
+  register: { burst: 40, perMinute: 20 },
   /** Per client address: the landing page. */
   pages: { burst: 60, perMinute: 120 },
   /** Per client address: requests with a missing or wrong token. When it runs out, the address gets 429s until it refills. */

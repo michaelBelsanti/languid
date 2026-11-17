@@ -115,7 +115,7 @@ const COMMANDS: Record<string, string[]> = {
   records: ['languid records <agent> [collection] [--json] [--public]'],
   blocks: ['languid blocks <agent>'],
   admin: [
-    'languid admin invite-owner [--budget usd] [--model provider/id] [--days 7]   one-time sign-up link for a new owner',
+    'languid admin invite-owner [--budget usd] [--uses 1] [--model provider/id] [--days 7]   sign-up link for new owners (--uses: how many)',
     'languid admin owners                     invited owners, their agents, and what their model calls have cost',
     'languid admin budget <handle> <usd|none>  set an invited owner\'s model budget',
     'languid admin prune [--yes]               delete PDS accounts this installation does not know about',
@@ -567,7 +567,7 @@ const dollars = (v: string, flag: string) => {
 }
 
 /** `languid admin invite-owner | owners | budget`: through the service, as the installation owner. */
-async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], values: { budget?: string; model?: string; days?: string }) {
+async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], values: { budget?: string; model?: string; days?: string; uses?: string }) {
   const client = LanguidClient.fromState(state, '')
   if (rest[0] === 'invite-owner') {
     const slash = values.model?.indexOf('/') ?? -1
@@ -576,6 +576,7 @@ async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], v
       ttlDays: values.days ? Number(values.days) : undefined,
       budgetUsd: values.budget ? dollars(values.budget, '--budget') : undefined,
       model: values.model ? { provider: values.model.slice(0, slash), model: values.model.slice(slash + 1) } : undefined,
+      uses: values.uses ? Number(values.uses) : undefined,
     })
     console.log(inv.url ?? `code ${inv.code} (the service has no public URL; the sign-up page is /signup?code=<code>)`)
     const extras = [
@@ -583,7 +584,7 @@ async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], v
       inv.budgetUsd !== undefined ? `budget $${inv.budgetUsd}` : 'no budget',
       inv.model ? `new agents use ${inv.model.provider}/${inv.model.model}` : undefined,
     ].filter(Boolean)
-    console.log(c.dim(`one use; ${extras.join(', ')}`))
+    console.log(c.dim(`${(inv.uses ?? 1) > 1 ? `${inv.uses} uses` : 'one use'}; ${extras.join(', ')}`))
     return
   }
   if (rest[0] === 'owners') {
@@ -860,6 +861,7 @@ async function main() {
       at: { type: 'string' },
       every: { type: 'string' },
       budget: { type: 'string' },
+      uses: { type: 'string' },
       new: { type: 'boolean', default: false },
       thread: { type: 'string' },
       computer: { type: 'string' },

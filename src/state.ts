@@ -104,7 +104,7 @@ export interface State {
   /** Owners who signed up with an invite (`languid admin invite-owner`), by DID. They may sign in. */
   owners?: Record<string, OwnerEntry>
   /** One-time owner invites, by sha256 of the code. */
-  ownerInvites?: Record<string, { expiresAt: string; budgetUsd?: number; model?: { provider: string; model: string } }>
+  ownerInvites?: Record<string, { expiresAt: string; budgetUsd?: number; model?: { provider: string; model: string }; uses?: number }>
   /** Account-scoped UI preferences on this service, keyed by owner DID (including external owners). */
   preferences?: Record<string, { favoriteModels?: string[] }>
   /** On a client that signed in: who it is signed in as (the current account; `server` holds its session). */

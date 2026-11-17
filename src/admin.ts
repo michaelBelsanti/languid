@@ -22,7 +22,7 @@ export interface AdminView {
   openInvites: number
   notice?: { text: string; error?: boolean }
   /** A new invite's sign-up link, shown once, right after it's made. */
-  invite?: { url: string; expiresAt: string; budgetUsd?: number }
+  invite?: { url: string; expiresAt: string; budgetUsd?: number; uses?: number }
 }
 
 const CSS =
@@ -67,7 +67,7 @@ export function adminPage(v: AdminView): Page {
   const notice = v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : ''
   const invite = v.invite
     ? `<section class="notice" role="status"><p><b>New invite</b> (${v.invite.budgetUsd === undefined ? 'unlimited' : `${money(v.invite.budgetUsd)} budget`}, ` +
-      `expires ${esc(v.invite.expiresAt.slice(0, 10))}). Shown once, works once:</p><p class="link"><code>${esc(v.invite.url)}</code></p></section>`
+      `expires ${esc(v.invite.expiresAt.slice(0, 10))}). Shown once, works ${(v.invite.uses ?? 1) > 1 ? `for ${v.invite.uses} people` : 'once'}:</p><p class="link"><code>${esc(v.invite.url)}</code></p></section>`
     : ''
   const table = v.owners.length
     ? `<table class="owners"><thead><tr><th>Owner</th><th>Agents</th><th>Spent</th><th>Budget</th><th>Change</th></tr></thead><tbody>${v.owners.map(row).join('')}</tbody></table>`
@@ -84,9 +84,10 @@ export function adminPage(v: AdminView): Page {
       `<h2>Invite someone</h2>` +
       `<form method="post" action="/admin" class="invite">${hidden('action', 'invite')}` +
       `<label for="invite-usd">Budget in dollars (empty for unlimited)</label><input id="invite-usd" type="text" name="usd" inputmode="decimal" placeholder="10.00" value="5">` +
+      `<label for="invite-uses">People it signs up</label><input id="invite-uses" type="text" name="uses" inputmode="numeric" value="1">` +
       `<label for="invite-days">Link good for (days)</label><input id="invite-days" type="text" name="days" inputmode="numeric" value="7">` +
       `<p><button>Make invite link</button></p></form>` +
-      `<p class="muted">${v.openInvites} unused invite${v.openInvites === 1 ? '' : 's'} open.</p>`,
+      `<p class="muted">${v.openInvites} sign-up${v.openInvites === 1 ? '' : 's'} left on open invites.</p>`,
     { path: '/admin', app: true },
   )
 }

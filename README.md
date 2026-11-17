@@ -127,7 +127,7 @@ Not there yet: per-owner model keys (owners use the service's, within their budg
 The installation owner invites people. Each invite is a one-time link to the service's `/signup` page, where the invitee picks a handle and a password. The service makes them an account on its own PDS (`<handle>.languid.ai` on the hosted one) and adds them to the owners who may sign in. Then they sign in like anyone else.
 
 ```sh
-languid admin invite-owner --budget 10 --model openrouter/deepseek/deepseek-v4-flash   # prints the link; --days 7 by default
+languid admin invite-owner --budget 10 --model openrouter/deepseek/deepseek-v4-flash   # prints the link; --days 7 by default, --uses 20 for a room
 languid admin owners                      # who signed up, their agents, and what their model calls have cost
 languid admin budget alice.languid.ai 20  # change a budget; `none` removes it
 ```

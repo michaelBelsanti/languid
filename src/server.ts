@@ -46,7 +46,7 @@ import { discordBotPage, discordPage } from './discord/page.ts'
 import { adminPage } from './admin.ts'
 import { MAX_IMAGES } from './images.ts'
 import { accountPage, APP_NAV, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, FONT_FILES, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
-import { budgetRefusal, BudgetError, guestDefaultModel, guestMayUse, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
+import { budgetRefusal, BudgetError, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, guestMayUse, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { needsApproval, type Sender, type SessionOptions } from './store.ts'
 import { specByName, takesLock } from './tools.ts'
@@ -958,14 +958,15 @@ export function createService(opts: ServeOptions) {
       log(`${caller.handle ?? caller.did} set ${s.entry.name}'s script policy (${next ? `${next.rules.length} rules` : 'default'})`)
       return { policy: s.policy(), defaultPolicy: next === undefined }
     },
-    'ai.languid.admin.inviteOwner': async ({ ttlDays, budgetUsd, model }, caller) => {
+    'ai.languid.admin.inviteOwner': async ({ ttlDays, budgetUsd, model, uses }, caller) => {
       requireInstallOwner(caller)
+      if (uses !== undefined && (!Number.isInteger(uses) || uses < 1 || uses > MAX_INVITE_USES)) throw invalid(`uses must be a whole number from 1 to ${MAX_INVITE_USES}`)
       const days = ttlDays === undefined ? 7 : Number(ttlDays)
       if (!Number.isFinite(days) || days <= 0 || days > 90) throw invalid('ttlDays must be between 0 and 90')
       if (model !== undefined && (typeof model?.provider !== 'string' || typeof model?.model !== 'string')) throw invalid('model must be { provider, model }')
       if (model && !(await getModels()).getModel(model.provider as any, model.model)) throw invalid(`unknown model ${model.provider}/${model.model}`)
       const state = readState()
-      const { code, invite } = newOwnerInvite(state, { ttlDays: days, budgetUsd: usd(budgetUsd, 'budgetUsd'), model })
+      const { code, invite } = newOwnerInvite(state, { ttlDays: days, budgetUsd: usd(budgetUsd, 'budgetUsd'), model, uses })
       saveState(state)
       log(`owner invite made (expires ${invite.expiresAt}${invite.budgetUsd !== undefined ? `, budget $${invite.budgetUsd}` : ''})`)
       const base = 'origin' in where ? where.origin : opts.url
@@ -2666,12 +2667,12 @@ export function createService(opts: ServeOptions) {
     if (retry) return tooMany(res, retry)
     const install = installOwner(readState())
     if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
-    const view = (extra: { notice?: { text: string; error?: boolean }; invite?: { url: string; expiresAt: string; budgetUsd?: number } } = {}) => {
+    const view = (extra: { notice?: { text: string; error?: boolean }; invite?: { url: string; expiresAt: string; budgetUsd?: number; uses?: number } } = {}) => {
       const state = readState()
       const owners = Object.entries(state.owners ?? {})
         .map(([did, o]) => ({ ...ownerSummary(did, o), agents: agentsOf(state, did).map((name) => ({ name, handle: state.agents[name].agent.handle })) }))
         .sort((a, b) => a.handle.localeCompare(b.handle))
-      const openInvites = Object.values(state.ownerInvites ?? {}).filter((v) => Date.parse(v.expiresAt) > Date.now()).length
+      const openInvites = openInviteUses(state)
       return adminPage({ owners, openInvites, ...extra })
     }
     const back = (text: string, error = false) => {
@@ -2689,13 +2690,15 @@ export function createService(opts: ServeOptions) {
         if (typed && budgetUsd === undefined) return back('The budget must be a dollar amount, like 10 or 7.50.', true)
         const days = Number((form.get('days') ?? '').trim() || '7')
         if (!Number.isInteger(days) || days < 1 || days > 90) return back('The link can last 1 to 90 days.', true)
+        const uses = Number((form.get('uses') ?? '').trim() || '1')
+        if (!Number.isInteger(uses) || uses < 1 || uses > MAX_INVITE_USES) return back(`One link can sign up 1 to ${MAX_INVITE_USES} people.`, true)
         const state = readState()
-        const { code, invite } = newOwnerInvite(state, { ttlDays: days, budgetUsd })
+        const { code, invite } = newOwnerInvite(state, { ttlDays: days, budgetUsd, uses })
         saveState(state)
         log(`owner invite made from /admin (expires ${invite.expiresAt}${budgetUsd !== undefined ? `, budget $${budgetUsd}` : ''})`)
         // Shown in this response, never put in a redirect's URL: the code is the invite.
         const base = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
-        const p = view({ invite: { url: `${base}/signup?code=${code}`, expiresAt: invite.expiresAt, budgetUsd } })
+        const p = view({ invite: { url: `${base}/signup?code=${code}`, expiresAt: invite.expiresAt, budgetUsd, uses } })
         return writePage(req, res, { ...p, headers: { ...p.headers, 'cache-control': 'no-store' } })
       }
       if (action !== 'add' && action !== 'set' && action !== 'unlimited') return back('Unknown action.', true)
@@ -2883,14 +2886,14 @@ export function createService(opts: ServeOptions) {
       const found = findOwnerInvite(state, code)
       if (!found) return page(signupGonePage())
       if (state.agents[label]) return again(`${handle} is taken.`, 409)
-      delete state.ownerInvites![found.key]
+      takeOwnerInvite(state, found.key)
       saveState(state)
       let did: string
       try {
         did = (await createAccount(state.pds, handle, password)).did
       } catch (e: any) {
         const back = readState()
-        back.ownerInvites = { ...back.ownerInvites, [found.key]: found.invite }
+        returnOwnerInvite(back, found.key, found.invite)
         saveState(back)
         const message = String(e?.message ?? e)
         log(`sign-up as ${handle} failed: ${message}`)

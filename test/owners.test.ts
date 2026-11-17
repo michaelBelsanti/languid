@@ -261,6 +261,18 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const link = /<code>([^<]*\/signup\?code=[A-Za-z0-9_-]{24})<\/code>/.exec(await r.text())?.[1]
   assert.ok(link, 'the invite link is on the page')
   assert.equal((await fetch(link!)).status, 200)
+  // One link for a room: it signs up as many people as it says, then it's gone.
+  r = await adminPost(aliceCookie, { action: 'invite', usd: '5', days: '1', uses: '2' })
+  const roomHtml = await r.text()
+  assert.match(roomHtml, /works for 2 people/)
+  const room = new URL(/<code>([^<]*\/signup\?code=[A-Za-z0-9_-]{24})<\/code>/.exec(roomHtml)![1]).searchParams.get('code')!
+  assert.match((await adminPost(aliceCookie, { action: 'invite', uses: '0' })).headers.get('location')!, /error=/)
+  for (const handle of ['room-a', 'room-b']) assert.equal((await signup({ ...good, code: room, handle })).status, 201)
+  assert.equal((await signup({ ...good, code: room, handle: 'room-c' })).status, 410)
+  const roomOwners = Object.values(loadState().owners!).filter((o) => o.handle.startsWith('room-'))
+  assert.deepEqual(roomOwners.map((o) => o.budgetUsd), [5, 5])
+  await assert.rejects(admin.inviteOwner({ uses: 1000 }), /uses must be a whole number/)
+  assert.equal((await admin.inviteOwner({ uses: 3 })).uses, 3)
 })
 
 test('metered models refuse calls past the budget and add up what calls cost, plus the markup', async () => {
