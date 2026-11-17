@@ -5,7 +5,13 @@
 // putRecord, no swapCommit on applyWrites). Callers that need ordering must
 // serialize writes per (space, repo) themselves; see Harness.
 
-import { Session, XrpcError } from './xrpc.ts'
+import { XrpcError, type PdsCall } from './xrpc.ts'
+
+/** Whoever writes: a password session, or an owner's OAuth session, as { did, call }. */
+export interface Actor {
+  did: string
+  call: PdsCall
+}
 
 export interface SpaceRecord<T = any> {
   uri: string
@@ -16,11 +22,11 @@ export interface SpaceRecord<T = any> {
 }
 
 export class SpaceRepo {
-  session: Session
+  session: Actor
   space: string
   repo: string
 
-  constructor(session: Session, space: string, repo?: string) {
+  constructor(session: Actor, space: string, repo?: string) {
     this.session = session
     this.space = space
     this.repo = repo ?? session.did

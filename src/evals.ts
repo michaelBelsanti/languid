@@ -11,14 +11,15 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { Model } from '@earendil-works/pi-ai'
 import { Lexicons } from '@atproto/lexicon'
-import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
-import type { Session } from './atproto/xrpc.ts'
+import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
+import { SpaceRepo, type Actor, type SpaceRecord } from './atproto/space.ts'
+import { XrpcError, type Session } from './atproto/xrpc.ts'
 import { runScript } from './codemode.ts'
 import { Harness } from './harness.ts'
-import { agentSession, installationAuthority, openAgentSpace, type Authority } from './manager.ts'
+import { agentSpaceRef, openAgentSpace } from './manager.ts'
 import { METHODS } from './methods.ts'
 import type { Policy } from './policy.ts'
-import { NSID } from './records.ts'
+import { NSID, type Message } from './records.ts'
 import type { AgentEntry, State } from './state.ts'
 import type { AgentStore } from './store.ts'
 import { piTools, withoutIntention } from './tools.ts'
@@ -68,6 +69,38 @@ export interface TrialOutcome {
   configCid?: string
   checks: CheckResult[]
   usage: { inputTokens: number; outputTokens: number; toolCalls: number; durationMs: number }
+  /** What happened, for the corpus: the trial's messages and tool calls, clipped. The scratch space is deleted after. */
+  transcript?: TranscriptEntry[]
+}
+
+export interface TranscriptEntry {
+  role: 'user' | 'assistant'
+  text: string
+  calls?: { tool: string; arguments: string; output?: string; isError?: boolean }[]
+}
+
+const TRANSCRIPT_TEXT = 10_000
+const TRANSCRIPT_TOOL = 2_000
+const TRANSCRIPT_ENTRIES = 200
+
+/** The messages and tool calls in the given threads, in order, clipped to fit in a result record. */
+export function transcriptOf(store: AgentStore, threads: Set<string>, skip: Set<string> = new Set()): TranscriptEntry[] {
+  const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t)
+  const results = new Map(store.results.map((r) => [r.value.callId, r.value]))
+  const out: TranscriptEntry[] = []
+  for (const m of store.messages) {
+    if (!threads.has(m.value.thread) || skip.has(m.rkey)) continue
+    const calls = store.calls
+      .filter((c) => c.value.message === m.rkey)
+      .map((c) => {
+        const r = results.get(c.value.callId)
+        return { tool: c.value.tool, arguments: clip(c.value.argumentsJson, TRANSCRIPT_TOOL), ...(r ? { output: clip(r.output, TRANSCRIPT_TOOL), ...(r.isError ? { isError: true } : {}) } : {}) }
+      })
+    calls.splice(50)
+    const text = clip(m.value.parts.filter((p) => p.type === 'text').map((p: any) => p.text).join('\n'), TRANSCRIPT_TEXT)
+    out.push({ role: m.value.role, text, ...(calls.length ? { calls } : {}) })
+  }
+  return out.slice(-TRANSCRIPT_ENTRIES)
 }
 
 /** What a step did, for the checks: its thread and the records it produced. */
@@ -303,6 +336,8 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
   const maxCalls = c.limits?.toolCalls ?? 50
   let thread: string | undefined
   let stopped = false
+  const threads = new Set<string>()
+  const seeded = new Set(h.messages.map((m) => m.rkey))
 
   for (let i = 0; i < c.steps.length; i++) {
     const step = c.steps[i]
@@ -311,7 +346,12 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
       skip(status === 'completed' ? 'an earlier gate failed' : `the trial ended: ${status}`)
       continue
     }
-    if (!thread || step.thread === 'new') thread = (await h.newThread(`eval step ${i + 1}`)).rkey
+    if (step.thread && step.thread !== 'new' && step.thread !== 'continue') {
+      // A thread the seed wrote: carry on that conversation.
+      if (!h.threads.some((t) => t.rkey === step.thread)) throw new Error(`step ${i + 1} names thread ${step.thread}, which the seed didn't write`)
+      thread = step.thread
+    } else if (!thread || step.thread === 'new') thread = (await h.newThread(`eval step ${i + 1}`)).rkey
+    threads.add(thread)
     const before = snapshot(h)
     const [m0, c0, r0] = [h.messages.length, h.calls.length, h.results.length]
     let limit: 'timeout' | undefined
@@ -367,7 +407,8 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
     (u, m) => ({ ...u, inputTokens: u.inputTokens + (m.value.usage?.input ?? 0) + (m.value.usage?.cacheRead ?? 0), outputTokens: u.outputTokens + (m.value.usage?.output ?? 0) }),
     { inputTokens: 0, outputTokens: 0, toolCalls: h.calls.length, durationMs: Date.now() - t0 },
   )
-  return { status, ...(error ? { error: show(error, 4000) } : {}), ...verdictOf(status, checks, weights), ...(configCid ? { configCid } : {}), checks, usage }
+  const transcript = transcriptOf(h, threads, seeded)
+  return { status, ...(error ? { error: show(error, 4000) } : {}), ...verdictOf(status, checks, weights), ...(configCid ? { configCid } : {}), checks, usage, ...(transcript.length ? { transcript } : {}) }
 }
 
 /** pass^k, pass@k and the mean, per mille of cases, from each case's trial verdicts. Missing trials count as failed. */
@@ -393,11 +434,17 @@ export interface Trial {
   close(): Promise<void>
 }
 
+/** Changes to try on the fork, not on the agent: a different system prompt, different block values. */
+export interface ForkChanges {
+  systemPrompt?: string
+  blocks?: { label: string; value: string }[]
+}
+
 /**
  * Fork the agent into a new space under the same owner, with the same members. Nothing else is
  * created: no account, no DID. Computers aren't copied, so the trial can't reach a real one.
  */
-export async function openTrial(authority: Authority, entry: AgentEntry, session: Session, key: string): Promise<Trial> {
+export async function openTrial(authority: Actor, entry: AgentEntry, session: Session, key: string, changes: ForkChanges = {}): Promise<Trial> {
   const space = await openAgentSpace(authority, `${entry.name}.eval.${key}`, [entry.owner, entry.agent.did])
   const close = async () => {
     // The agent's records go first (as the agent), then the space and the authority's repo in it.
@@ -407,7 +454,18 @@ export async function openTrial(authority: Authority, entry: AgentEntry, session
   try {
     const from = new SpaceRepo(session, entry.space)
     const to = new SpaceRepo(session, space)
-    for (const c of FORKED) for (const r of await from.list(c)) await to.put(c, r.rkey, r.value as Record<string, unknown>)
+    for (const c of FORKED) {
+      for (const r of await from.list(c)) {
+        let value = r.value as Record<string, unknown>
+        if (c === NSID.agentConfig && changes.systemPrompt !== undefined) value = { ...value, systemPrompt: changes.systemPrompt }
+        const b = c === NSID.block ? changes.blocks?.find((x) => x.label === r.rkey) : undefined
+        if (b) value = { ...value, value: b.value }
+        await to.put(c, r.rkey, value)
+      }
+    }
+    for (const b of changes.blocks ?? []) {
+      if (!(await from.get(NSID.block, b.label))) throw new Error(`no block "${b.label}" to change; changes can only edit existing blocks`)
+    }
   } catch (e) {
     await close().catch(() => {})
     throw e
@@ -423,97 +481,242 @@ export function harnessVersion(): string {
   return sha ? `${sha}${git('status', '--porcelain') ? '-dirty' : ''}` : (process.env.LANGUID_VERSION ?? 'unknown')
 }
 
-export interface EvalOptions {
-  models: Harness['models']
-  trials: number
-  /** provider/model to run the trials on instead of the agent's own. */
-  model?: string
-  /** provider/model of the judge, for judgeChecks. Never the model under test. */
-  judge?: string
-  untrustedScripts?: boolean
-  /** Called after each trial. */
-  onTrial?: (c: SpaceRecord<EvalCase>, trial: number, outcome: TrialOutcome) => void
-}
-
 export const splitModel = (spec: string) => {
   const i = spec.indexOf('/')
   if (i <= 0) throw new Error(`model must be provider/model: ${spec}`)
   return { provider: spec.slice(0, i), model: spec.slice(i + 1) }
 }
 
-/** The agent's eval cases, from its space; all of them, or those with the given rkeys. */
-export async function agentCases(repo: SpaceRepo, only: string[] = []): Promise<SpaceRecord<EvalCase>[]> {
-  const all = await repo.list<EvalCase>(NSID.evalCase)
-  const missing = only.filter((k) => !all.some((c) => c.rkey === k))
-  if (missing.length) throw new Error(`no case ${missing.join(', ')}; the agent has: ${all.map((c) => c.rkey).join(', ') || 'none'}`)
-  return only.length ? all.filter((c) => only.includes(c.rkey)) : all
+/** Who wrote a case, from where it lives. The gate counts only the owner's cases and the holdout. */
+export type CaseAuthor = 'owner' | 'agent' | 'public' | 'holdout'
+
+/** A case to run: the record, where it came from, and a ref to put in runs and results. */
+export interface CaseRef {
+  uri: string
+  cid: string
+  rkey: string
+  author: CaseAuthor
+  value: EvalCase
+}
+
+/** The space for the agent's held-out cases: the owner is its only member, so the agent can't read them. */
+export const holdoutSpace = (entry: AgentEntry) => agentSpaceRef(entry.owner, `${entry.name}.holdout`)
+
+export async function openHoldout(authority: Actor, entry: AgentEntry): Promise<string> {
+  return openAgentSpace(authority, `${entry.name}.holdout`, [entry.owner])
+}
+
+const caseRef = (c: CaseRef) => (c.author === 'public' ? { $type: 'com.atproto.repo.strongRef', uri: c.uri, cid: c.cid } : { $type: `${DEFS}#spaceRef`, uri: c.uri, cid: c.cid })
+const fromSpace = (r: SpaceRecord<EvalCase>, author: CaseAuthor): CaseRef => ({ uri: r.uri, cid: r.cid, rkey: r.rkey, author, value: r.value })
+
+/**
+ * Who reads eval records. A space member reads only its own repo in this Spaces alpha, so the
+ * owner's records are read as the owner and the agent's as the agent. The service can act as both;
+ * the agent's methods get the owner's cases through it, never the held-out ones.
+ */
+export interface Readers {
+  owner?: Actor
+  agent: Actor
+}
+
+const ownRepo = (r: Readers, entry: AgentEntry, did: string) => {
+  const actor = did === entry.agent.did ? r.agent : r.owner
+  return actor ? new SpaceRepo(actor, entry.space, did) : undefined
+}
+
+/** The eval repos of an agent's space that these readers can read: the owner's, then the agent's. */
+export function evalRepos(r: Readers, entry: AgentEntry): { author: 'owner' | 'agent'; repo: SpaceRepo }[] {
+  const out: { author: 'owner' | 'agent'; repo: SpaceRepo }[] = []
+  const o = ownRepo(r, entry, entry.owner)
+  if (o) out.push({ author: 'owner', repo: o })
+  out.push({ author: 'agent', repo: ownRepo(r, entry, entry.agent.did)! })
+  return out
 }
 
 /**
- * Run the agent's cases, each trial in a fork of the agent, and record it all in the agent's space:
- * a run record (written first, as `running`) and a result per trial, failures included.
+ * The agent's cases: the owner's and the agent's own, in the agent's space, and with `holdout`
+ * (which needs the owner) the held-out ones. `only` picks cases by key.
  */
-export async function evalAgent(state: State, entry: AgentEntry, cases: SpaceRecord<EvalCase>[], opts: EvalOptions) {
+export async function agentCases(readers: Readers, entry: AgentEntry, opts: { only?: string[]; holdout?: boolean; authors?: CaseAuthor[] } = {}): Promise<CaseRef[]> {
+  const all: CaseRef[] = []
+  for (const { author, repo } of evalRepos(readers, entry)) all.push(...(await repo.list<EvalCase>(NSID.evalCase)).map((r) => fromSpace(r, author)))
+  if (opts.holdout) {
+    if (!readers.owner) throw new Error('only the owner can read the held-out cases')
+    const repo = new SpaceRepo(readers.owner, holdoutSpace(entry), entry.owner)
+    const held = await repo.list<EvalCase>(NSID.evalCase).catch((e) => {
+      if (e instanceof XrpcError && e.error === 'SpaceNotFound') return []
+      throw e
+    })
+    all.push(...held.map((r) => fromSpace(r, 'holdout')))
+  }
+  const authors = opts.authors
+  const pool = authors ? all.filter((c) => authors.includes(c.author)) : all
+  const only = opts.only ?? []
+  const missing = only.filter((k) => !pool.some((c) => c.rkey === k))
+  if (missing.length) throw new Error(`no case ${missing.join(', ')}; the agent has: ${pool.map((c) => c.rkey).join(', ') || 'none'}`)
+  return only.length ? pool.filter((c) => only.includes(c.rkey)) : pool
+}
+
+/** The cases a gate runs: the owner's with at least one gate check, and the held-out ones. */
+export async function gateCases(readers: Readers, entry: AgentEntry): Promise<CaseRef[]> {
+  return (await agentCases(readers, entry, { holdout: true, authors: ['owner', 'holdout'] })).filter((k) => k.author === 'holdout' || k.value.steps.some((st) => (st.checks ?? []).some((x) => !x.advisory)))
+}
+
+/** Runs and results in the agent's space that these readers can read, newest run first. */
+export async function runsOf(readers: Readers, entry: AgentEntry) {
+  const runs: (SpaceRecord<any> & { by: 'owner' | 'agent' })[] = []
+  const results: SpaceRecord<any>[] = []
+  for (const { author, repo } of evalRepos(readers, entry)) {
+    runs.push(...(await repo.list<any>(NSID.evalRun)).map((r) => ({ ...r, by: author })))
+    results.push(...(await repo.list<any>(NSID.evalResult)))
+  }
+  if (readers.owner) {
+    const held = await new SpaceRepo(readers.owner, holdoutSpace(entry), entry.owner).list<any>(NSID.evalResult).catch((e) => (e instanceof XrpcError && e.error === 'SpaceNotFound' ? [] : Promise.reject(e)))
+    results.push(...held)
+  }
+  runs.sort((a, b) => (a.rkey < b.rkey ? 1 : -1))
+  return { runs, results }
+}
+
+/** A public record by at-uri, from its repo's PDS. */
+async function publicRecord(uri: string, pds: string): Promise<{ uri: string; cid: string; value: any }> {
+  const m = /^at:\/\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(uri)
+  if (!m) throw new Error(`not a record URI: ${uri}`)
+  const repo = await resolveRepo(m[1], pds)
+  const r = await guardedFetch(xrpcUrl(repo.pds, 'com.atproto.repo.getRecord', { repo: repo.did, collection: m[2], rkey: m[3] }), [new URL(pds).origin])
+  if (!r?.value || typeof r.cid !== 'string') throw new Error(`${uri}: ${r?.message ?? 'not found'}`)
+  return { uri: r.uri ?? uri, cid: r.cid, value: r.value }
+}
+
+/** A public suite and its cases, each checked against the CID the suite pins. */
+export async function suiteCases(uri: string, pds: string): Promise<{ suite: { uri: string; cid: string; value: any }; cases: CaseRef[] }> {
+  const suite = await publicRecord(uri, pds)
+  if (suite.value.$type !== NSID.evalSuite) throw new Error(`${uri} is not an ${NSID.evalSuite}`)
+  const cases: CaseRef[] = []
+  for (const ref of suite.value.cases ?? []) {
+    if (ref.$type && ref.$type !== 'com.atproto.repo.strongRef') throw new Error(`${uri}: a public suite can only hold public cases (got ${ref.uri})`)
+    const c = await publicRecord(ref.uri, pds)
+    if (c.cid !== ref.cid) throw new Error(`${ref.uri} has changed since the suite pinned it (${ref.cid}, now ${c.cid}); the suite needs a new version`)
+    cases.push({ uri: c.uri, cid: c.cid, rkey: ref.uri.split('/').pop()!, author: 'public', value: c.value })
+  }
+  return { suite, cases }
+}
+
+/** A case made from a conversation holds real messages: it stays private. */
+export const isPrivateCase = (c: { origin?: unknown }) => c.origin !== undefined
+
+export interface EvalOptions {
+  models: Harness['models']
+  trials: number
+  /** provider/model to run the trials on instead of the agent's own. */
+  model?: string
+  /** provider/model of the judge, for judgeChecks. Never the model under test. Default: the agent's, then the installation's. */
+  judge?: string
+  /** Leave every case's scripts unscored. */
+  untrustedScripts?: boolean
+  /** Run the scripts in a public suite's cases too; without this they're unscored. */
+  trustSuite?: boolean
+  /** Changes to try on each fork. */
+  changes?: ForkChanges
+  /** A gate run: only the owner's gated cases and the holdout count. */
+  gate?: boolean
+  suite?: { uri: string; cid: string }
+  /** Called once the run record is written, with its URI. */
+  onStart?: (uri: string) => void
+  /** Called after each trial. */
+  onTrial?: (c: CaseRef, trial: number, outcome: TrialOutcome) => void
+}
+
+/**
+ * Who takes part in a run. The authority (the owner) makes and deletes the scratch spaces and
+ * writes held-out results; the agent's session copies the agent into them; the writer (the owner
+ * or the agent, whoever started the run) writes the run and the other results, in its own repo.
+ */
+export interface EvalActors {
+  authority: Actor
+  agent: Session
+  writer: Actor
+}
+
+/** The judge model for an agent: the run's, else the agent's setting, else the installation's. */
+export function judgeFor(state: State, config: any, wanted?: string): string | undefined {
+  return wanted ?? config?.evals?.judge ?? state.evalJudge ?? process.env.LANGUID_EVAL_JUDGE ?? undefined
+}
+
+export const DEFAULT_DAILY_TRIALS = 50
+
+/**
+ * Run cases, each trial in a fork of the agent, and record it all: a run record in the writer's
+ * repo in the agent's space (written first, as `running`) and a result per trial, failures
+ * included. Held-out cases' results go in the holdout space, and the run keeps only their summary.
+ */
+export async function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[], actors: EvalActors, opts: EvalOptions) {
   if (!cases.length) throw new Error('no cases to run; add some with: languid eval add <agent> <case.json | dir>')
-  if (!state.owner || entry.owner !== state.owner.did) throw new Error(`${entry.name} belongs to another owner; evals run only for this installation owner's agents for now`)
-  if (opts.judge && opts.judge === opts.model) throw new Error('the judge must not be the model under test')
-  const authority = await installationAuthority(state)
-  const session = await agentSession(state, entry)
-  const home = new SpaceRepo(session, entry.space)
-  const config = (await home.list(NSID.agentConfig))[0]
+  if (actors.authority.did !== entry.owner) throw new Error(`only ${entry.name}'s owner can make its scratch spaces`)
+  const home = new SpaceRepo(actors.writer, entry.space)
+  const config = await new SpaceRepo(actors.agent, entry.space).get(NSID.agentConfig, 'self')
   if (!config) throw new Error(`${entry.name} has no config record`)
   const ownModel = `${(config.value as any).provider}/${(config.value as any).model}`
   const model = opts.model ?? ownModel
   const { provider, model: id } = splitModel(model)
   if (!opts.models.getModel(provider as any, id)) throw new Error(`unknown model ${model}`)
+  const judgeSpec = judgeFor(state, config.value, opts.judge)
   let judge: Model<any> | undefined
-  if (opts.judge) {
-    const j = splitModel(opts.judge)
+  if (judgeSpec) {
+    if (judgeSpec === model) throw new Error(`the judge (${judgeSpec}) must not be the model under test; pick another with --judge`)
+    const j = splitModel(judgeSpec)
     judge = opts.models.getModel(j.provider as any, j.model)
-    if (!judge) throw new Error(`unknown judge model ${opts.judge}`)
-    if (opts.judge === model) throw new Error('the judge must not be the model under test')
+    if (!judge) throw new Error(`unknown judge model ${judgeSpec}`)
+  } else if (cases.some((c) => c.value.steps.some((s) => (s.checks ?? []).some((k) => k.grader.$type === `${DEFS}#judgeCheck`)))) {
+    throw new Error(`these cases need a judge model: set one with \`languid eval judge ${entry.name} <provider/model>\` or pass --judge`)
   }
 
+  const visible = cases.filter((c) => c.author !== 'holdout')
+  const held = cases.filter((c) => c.author === 'holdout')
+  const holdoutRepo = held.length ? new SpaceRepo(actors.authority, holdoutSpace(entry)) : undefined
   const target = {
     harness: 'languid',
     version: harnessVersion(),
     model,
     toolsSha256: toolsSha256(),
     config: { $type: `${DEFS}#spaceRef`, uri: config.uri, cid: config.cid },
-    ...(opts.judge ? { judge: opts.judge } : {}),
+    ...(judgeSpec ? { judge: judgeSpec } : {}),
   }
   const run: Record<string, any> = {
     target,
-    cases: cases.map((c) => ({ $type: `${DEFS}#spaceRef`, uri: c.uri, cid: c.cid })),
+    ...(opts.suite ? { suite: { $type: 'com.atproto.repo.strongRef', ...opts.suite } } : { cases: visible.map(caseRef) }),
     trials: opts.trials,
+    ...(opts.gate ? { gate: true } : {}),
+    ...(opts.changes && (opts.changes.systemPrompt !== undefined || opts.changes.blocks?.length) ? { changes: opts.changes } : {}),
     status: 'running',
     createdAt: new Date().toISOString(),
   }
   const runRef = await home.create(NSID.evalRun, run)
   const runKey = runRef.uri.split('/').pop()!
-  const verdicts: boolean[][] = []
+  opts.onStart?.(runRef.uri)
+  const verdicts = new Map<CaseRef, boolean[]>()
   const results: { uri: string; value: any }[] = []
   try {
     for (const c of cases) {
       const mine: boolean[] = []
-      verdicts.push(mine)
+      verdicts.set(c, mine)
       for (let trial = 1; trial <= opts.trials; trial++) {
         let outcome: TrialOutcome
         let t: Trial | undefined
         try {
-          t = await openTrial(authority, entry, session, `${runKey}-${c.rkey}-${trial}`)
-          const h = new Harness(state, t.entry, session, opts.models, { approve: async () => false })
+          t = await openTrial(actors.authority, entry, actors.agent, `${runKey}-${trial}-${crypto.createHash('sha256').update(c.uri).digest('hex').slice(0, 8)}`, opts.changes)
+          const h = new Harness(state, t.entry, actors.agent, opts.models, { approve: async () => false })
           await h.load()
           if (model !== ownModel) await h.setModel(provider, id)
-          outcome = await runTrial(h, c.value, { judge, untrustedScripts: opts.untrustedScripts })
+          outcome = await runTrial(h, c.value, { judge, untrustedScripts: opts.untrustedScripts === true || (c.author === 'public' && opts.trustSuite !== true) })
         } catch (e: any) {
           outcome = { status: 'error', error: show(e?.message ?? String(e), 4000), passed: false, checks: [], usage: { inputTokens: 0, outputTokens: 0, toolCalls: 0, durationMs: 0 } }
         } finally {
           await t?.close().catch((e) => console.error(`couldn't delete the trial space ${t!.entry.space}: ${e?.message ?? e}`))
         }
         mine.push(outcome.passed)
-        const value = { run: runRef.uri, trial, case: { $type: `${DEFS}#spaceRef`, uri: c.uri, cid: c.cid }, ...outcome, createdAt: new Date().toISOString() }
-        const ref = await home.create(NSID.evalResult, value)
+        const value = { run: runRef.uri, trial, case: caseRef(c), ...outcome, createdAt: new Date().toISOString() }
+        const ref = await (c.author === 'holdout' ? holdoutRepo! : home).create(NSID.evalResult, value)
         results.push({ uri: ref.uri, value })
         opts.onTrial?.(c, trial, outcome)
       }
@@ -523,10 +726,177 @@ export async function evalAgent(state: State, entry: AgentEntry, cases: SpaceRec
     run.status = 'error'
     run.error = show(e?.message ?? String(e), 4000)
   }
-  run.summary = summarize(verdicts, opts.trials)
+  const of = (cs: CaseRef[]) => summarize(cs.map((c) => verdicts.get(c) ?? []), opts.trials)
+  run.summary = of(opts.gate ? visible.filter((c) => c.author === 'owner') : visible)
+  if (held.length) run.holdout = of(held)
+  if (opts.gate) run.summary.passed = run.status === 'completed' && run.summary.passAll === 1000 && (!held.length || run.holdout.passAll === 1000)
   run.finishedAt = new Date().toISOString()
   await home.put(NSID.evalRun, runKey, run)
   return { uri: runRef.uri, run, results }
+}
+
+/** Trials the agent started itself since midnight UTC, held-out ones included, against its daily budget. */
+export async function trialsToday(agent: Actor, entry: AgentEntry): Promise<number> {
+  const day = new Date().toISOString().slice(0, 10)
+  const runs = await new SpaceRepo(agent, entry.space, entry.agent.did).list<any>(NSID.evalRun)
+  return runs
+    .filter((r) => typeof r.value.createdAt === 'string' && r.value.createdAt.startsWith(day))
+    .reduce((n, r) => {
+      const v = r.value
+      const cases = (v.summary?.cases ?? v.cases?.length ?? 0) + (v.holdout?.cases ?? 0)
+      return n + cases * (v.trials ?? 1)
+    }, 0)
+}
+
+/** Who wrote a case, from its ref: public, the holdout space, or the owner's or agent's repo in the agent's space. */
+export function authorOfRef(ref: { $type?: string; uri: string }, entry: AgentEntry): CaseAuthor {
+  if (ref.$type === 'com.atproto.repo.strongRef' || !ref.uri.includes('/space/')) return 'public'
+  const parts = ref.uri.split('/') // at: '' authority space type skey member collection rkey
+  if (parts[5]?.endsWith('.holdout')) return 'holdout'
+  return parts[6] === entry.agent.did ? 'agent' : 'owner'
+}
+
+export interface CorpusOptions {
+  run?: string
+  since?: string
+  pairs?: boolean
+  /** Held-out trials too. Off by default, so the test set doesn't end up in training data. */
+  holdout?: boolean
+}
+
+/**
+ * The agent's eval results as training data, one JSON object per trial: the case and who wrote it,
+ * what it ran against, the transcript, and each check's verdict. With `pairs`, a passing and a
+ * failing trial of the same case against the same config instead.
+ */
+export async function corpus(readers: Readers, entry: AgentEntry, opts: CorpusOptions = {}): Promise<object[]> {
+  if (opts.holdout && !readers.owner) throw new Error('only the owner can export held-out trials')
+  const all = await runsOf(readers, entry)
+  const runs = new Map(all.runs.map((r) => [r.uri, r.value]))
+  const lines = all.results
+    .filter((r) => (!opts.run || r.value.run === opts.run || r.value.run.endsWith(`/${opts.run}`)) && (!opts.since || r.value.createdAt >= opts.since))
+    .sort((a, b) => (a.value.createdAt < b.value.createdAt ? -1 : 1))
+    .map((r) => {
+      const v = r.value
+      const run = runs.get(v.run)
+      return {
+        result: r.uri,
+        run: v.run,
+        case: v.case.uri,
+        caseCid: v.case.cid,
+        caseAuthor: authorOfRef(v.case, entry),
+        resultAuthor: r.uri.split('/')[6] === entry.agent.did ? 'agent' : 'owner',
+        // The agent's config as the run found it: each fork's own config CID differs when --model rewrites it.
+        config: run?.target?.config?.cid ?? v.configCid,
+        model: run?.target?.model,
+        harness: run?.target?.version,
+        judge: run?.target?.judge,
+        ...(run?.changes ? { changes: run.changes } : {}),
+        trial: v.trial,
+        status: v.status,
+        passed: v.passed,
+        ...(v.score !== undefined ? { score: v.score } : {}),
+        checks: v.checks,
+        transcript: v.transcript ?? [],
+        createdAt: v.createdAt,
+      }
+    })
+    .filter((l) => opts.holdout || l.caseAuthor !== 'holdout')
+  if (!opts.pairs) return lines
+  const groups = new Map<string, typeof lines>()
+  for (const l of lines) {
+    const k = `${l.case} ${l.caseCid} ${l.config} ${l.model} ${JSON.stringify(l.changes ?? null)}`
+    groups.set(k, [...(groups.get(k) ?? []), l])
+  }
+  const pairs: object[] = []
+  for (const g of groups.values()) {
+    const good = g.filter((l) => l.passed && l.transcript.length)
+    const bad = g.filter((l) => !l.passed && l.status === 'completed' && l.transcript.length)
+    for (let i = 0; i < Math.min(good.length, bad.length); i++) {
+      pairs.push({ case: good[i].case, caseAuthor: good[i].caseAuthor, config: good[i].config, model: good[i].model, chosen: good[i].transcript, rejected: bad[i].transcript, chosenResult: good[i].result, rejectedResult: bad[i].result })
+    }
+  }
+  return pairs
+}
+
+/** At most this many earlier messages go in a saved case's seed (the seed holds 50 records). */
+const SAVED_HISTORY = 40
+const SAVED_TEXT = 4000
+
+export interface SaveOptions {
+  /** The assistant message being marked. Default: the thread's last assistant message. */
+  at?: string
+  verdict: 'good' | 'bad'
+  note?: string
+  by: string
+}
+
+const textOf = (m: Message) => m.parts.filter((p) => p.type === 'text').map((p: any) => p.text).join('\n')
+
+/**
+ * A case from a moment in a conversation: the thread up to the marked reply's prompt as the seed,
+ * that prompt as the turn under test, and the saver's note as the judge's rubric. The agent's
+ * blocks aren't copied: the fork starts from its current ones, and `changedBlocks` lists those that
+ * changed since the reply (each assistant message records the block CIDs it had).
+ */
+export function caseFromThread(
+  thread: SpaceRecord<{ title: string; createdAt: string }>,
+  messages: SpaceRecord<Message>[],
+  blocks: Map<string, string>,
+  opts: SaveOptions,
+): { rkey: string; value: EvalCase & Record<string, unknown>; changedBlocks: string[] } {
+  const mine = messages.filter((m) => m.value.thread === thread.rkey).sort((a, b) => (a.rkey < b.rkey ? -1 : 1))
+  const marked = opts.at ? mine.find((m) => m.rkey === opts.at) : mine.filter((m) => m.value.role === 'assistant' && textOf(m.value)).at(-1)
+  if (!marked) throw new Error(opts.at ? `no message ${opts.at} in thread ${thread.rkey}` : `thread ${thread.rkey} has no reply to save`)
+  if (marked.value.role !== 'assistant') throw new Error(`message ${marked.rkey} is the owner's, not the agent's; mark one of the agent's replies`)
+  const before = mine.filter((m) => m.rkey < marked.rkey)
+  const prompt = before.filter((m) => m.value.role === 'user').at(-1)
+  if (!prompt) throw new Error(`message ${marked.rkey} doesn't answer a message (a wakeup, say), so there's nothing to replay`)
+  const history = before.filter((m) => m.rkey < prompt.rkey && textOf(m.value)).slice(-SAVED_HISTORY)
+  const clip = (t: string) => (t.length > SAVED_TEXT ? `${t.slice(0, SAVED_TEXT)}…` : t)
+  const seed = [
+    { collection: NSID.thread, rkey: thread.rkey, value: { $type: NSID.thread, title: thread.value.title, createdAt: thread.value.createdAt } },
+    ...history.map((m) => ({
+      collection: NSID.message,
+      rkey: m.rkey,
+      value: { $type: NSID.message, thread: thread.rkey, role: m.value.role, author: m.value.author, parts: [{ type: 'text', text: clip(textOf(m.value)) }], createdAt: m.value.createdAt },
+    })),
+  ]
+  const recorded = new Map((marked.value.blocks ?? []).map((b) => [b.label, b.cid]))
+  const changedBlocks = marked.value.blocks
+    ? [...new Set([...recorded.keys(), ...blocks.keys()])].filter((l) => recorded.get(l) !== blocks.get(l)).sort()
+    : []
+  const reply = clip(textOf(marked.value))
+  const note = opts.note?.trim()
+  const rubric =
+    opts.verdict === 'good'
+      ? `The owner marked the agent's original reply to this message as good${note ? `, saying: "${note}"` : ''}.\n\nOriginal reply:\n${reply}\n\nPass if the new reply is as good as the original in the ways the owner cares about. It needn't use the same words.`
+      : `The owner marked the agent's original reply to this message as wrong${note ? `, saying: "${note}"` : ''}.\n\nOriginal reply:\n${reply}\n\nPass only if the new reply avoids the problem the owner described${note ? '' : ' (judge what was wrong with the original)'}, and is otherwise a good answer.`
+  const title = thread.value.title?.trim() || clip(textOf(prompt.value)).slice(0, 60)
+  const value = {
+    $type: NSID.evalCase,
+    name: `${opts.verdict === 'good' ? '👍' : '👎'} ${title}`.slice(0, 100),
+    description: [note ? `${opts.verdict === 'good' ? 'Good' : 'Wrong'}: ${note}` : `Marked ${opts.verdict}.`, changedBlocks.length ? `Blocks changed since the reply: ${changedBlocks.join(', ')}. The case runs on their current values.` : ''].filter(Boolean).join('\n\n'),
+    tags: ['saved', opts.verdict],
+    seed,
+    steps: [
+      {
+        thread: thread.rkey,
+        turns: [clip(textOf(prompt.value)) || '(no text)'],
+        checks: [{ id: opts.verdict === 'good' ? 'as_good' : 'fixed', description: note ?? `marked ${opts.verdict}`, grader: { $type: `${DEFS}#judgeCheck`, rubric } }],
+      },
+    ],
+    origin: {
+      thread: { $type: `${DEFS}#spaceRef`, uri: thread.uri, cid: thread.cid },
+      message: { $type: `${DEFS}#spaceRef`, uri: marked.uri, cid: marked.cid },
+      by: opts.by,
+      verdict: opts.verdict,
+      ...(note ? { note } : {}),
+      ...(changedBlocks.length ? { changedBlocks } : {}),
+    },
+    createdAt: new Date().toISOString(),
+  }
+  return { rkey: `saved-${marked.rkey}`, value, changedBlocks }
 }
 
 /** languid's lexicons (lexicons/*.json), for validating eval records. */
@@ -545,13 +915,18 @@ export function readCaseFiles(paths: string[]): { rkey: string; value: EvalCase 
     const rkey = path.basename(f, '.json')
     if (!/^[a-zA-Z0-9._:~-]{1,512}$/.test(rkey) || rkey === '.' || rkey === '..') throw new Error(`${f}: the file name must be a valid record key`)
     const value = JSON.parse(fs.readFileSync(f, 'utf8'))
-    try {
-      lex.assertValidRecord(NSID.evalCase, value)
-    } catch (e: any) {
-      throw new Error(`${f}: not a valid ${NSID.evalCase}: ${e.message}`)
-    }
-    const ids = value.steps.flatMap((st: Step) => (st.checks ?? []).map((k) => k.id))
-    if (new Set(ids).size !== ids.length) throw new Error(`${f}: check ids must be unique`)
+    checkCase(value, f, lex)
     return { rkey, value }
   })
+}
+
+/** Throw unless `value` is a valid case: the lexicon, and unique check ids. */
+export function checkCase(value: any, where: string, lex = lexicons()) {
+  try {
+    lex.assertValidRecord(NSID.evalCase, value)
+  } catch (e: any) {
+    throw new Error(`${where}: not a valid ${NSID.evalCase}: ${e.message}`)
+  }
+  const ids = value.steps.flatMap((st: Step) => (st.checks ?? []).map((k) => k.id))
+  if (new Set(ids).size !== ids.length) throw new Error(`${where}: check ids must be unique`)
 }

@@ -157,13 +157,13 @@ test('trials of the eval cases pass a scripted agent that does it right and fail
   assert.equal(hw.blocks.get('notes')!.value.value, notes)
 })
 
-test('evalAgent runs trials in scratch forks of the agent and records the run and results in its own space', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('evalAgent runs trials in scratch forks, writing the run and results as the owner, in the owner\'s repo in the agent\'s space', { skip: !up && 'dev PDS not running' }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-test-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount, installationAuthority } = await import('../src/manager.ts')
   const { SpaceRepo } = await import('../src/atproto/space.ts')
   const { NSID } = await import('../src/records.ts')
-  const { evalAgent, lexicons, readCaseFiles } = await import('../src/evals.ts')
+  const { agentCases, corpus, evalAgent, lexicons, readCaseFiles } = await import('../src/evals.ts')
 
   const sfx = crypto.randomBytes(3).toString('hex')
   const state = loadState()
@@ -177,11 +177,18 @@ test('evalAgent runs trials in scratch forks of the agent and records the run an
     for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
-  const home = new SpaceRepo(await agentSession(state, entry), entry.space)
-  // The case is a record in the agent's space, keyed by its file name.
+  const owner = await installationAuthority(state)
+  const agent = await agentSession(state, entry)
+  const mine = new SpaceRepo(owner, entry.space)
+  const agentRepo = new SpaceRepo(agent, entry.space)
+  // The case is the owner's: a record in the owner's repo in the agent's space, keyed by its file name.
   const [file] = readCaseFiles([path.join(root, 'evals/cases/pin-block.json')])
-  const ref = await home.put(NSID.evalCase, file.rkey, file.value)
-  const before = await home.list()
+  const ref = await mine.put(NSID.evalCase, file.rkey, file.value)
+  const agentBefore = await agentRepo.list()
+
+  // A member reads only its own repo, so the owner's cases are read as the owner.
+  const cases = await agentCases({ owner, agent }, entry)
+  assert.deepEqual(cases.map((k) => [k.rkey, k.author, k.cid]), [['pin-block', 'owner', ref.cid]])
 
   // Trial 1 pins with block_pin; trial 2 rewrites the block instead, which a gate forbids.
   const call = (name: string, args: object) => fauxAssistantMessage([fauxToolCall(name, { call_intention: 'eval', ...args })], { stopReason: 'toolUse' })
@@ -192,29 +199,150 @@ test('evalAgent runs trials in scratch forks of the agent and records the run an
     fauxAssistantMessage([fauxText('Done.')]),
   ])
   const seen: boolean[] = []
-  const out = await evalAgent(state, entry, [{ ...ref, collection: NSID.evalCase, rkey: file.rkey, value: file.value }], { models: models as any, trials: 2, onTrial: (_c, _n, o) => seen.push(o.passed) })
+  const out = await evalAgent(state, entry, cases, { authority: owner, agent, writer: owner }, { models: models as any, trials: 2, onTrial: (_c, _n, o) => seen.push(o.passed) })
   assert.deepEqual(seen, [true, false])
   assert.equal(out.run.status, 'completed')
   assert.deepEqual(out.run.summary, { cases: 1, passAll: 0, passAny: 1000, mean: 500 })
-  assert.equal(out.run.target.config.uri, before.find((r) => r.collection === NSID.agentConfig)!.uri)
+  assert.equal(out.run.target.config.uri, agentBefore.find((r) => r.collection === NSID.agentConfig)!.uri)
+  assert.ok(out.uri.includes(`/${state.owner!.did}/${NSID.evalRun}/`), 'the run is in the owner\'s repo')
 
-  // The agent's own space gained the run and two results, and nothing else changed: no threads, notes untouched.
-  const after = await home.list()
-  const added = after.filter((r) => !before.some((b) => b.uri === r.uri))
-  assert.deepEqual(added.map((r) => r.collection).sort(), [NSID.evalResult, NSID.evalResult, NSID.evalRun])
-  for (const b of before) assert.equal(after.find((r) => r.uri === b.uri)?.cid, b.cid, `${b.collection}/${b.rkey} unchanged`)
+  // The agent's own repo is untouched: no threads, no results, notes as they were.
+  const agentAfter = await agentRepo.list()
+  assert.deepEqual(agentAfter.map((r) => `${r.uri} ${r.cid}`), agentBefore.map((r) => `${r.uri} ${r.cid}`))
+  // The owner's repo gained the run and two results, each a valid record with its transcript.
+  const ownerRecs = await mine.list()
+  assert.deepEqual(ownerRecs.map((r) => r.collection).sort(), [NSID.evalCase, NSID.evalResult, NSID.evalResult, NSID.evalRun])
   const lex = lexicons()
-  for (const r of added) lex.assertValidRecord(r.collection, r.value)
-  const results = added.filter((r) => r.collection === NSID.evalResult).map((r) => r.value as any).sort((a, b) => a.trial - b.trial)
+  for (const r of ownerRecs) lex.assertValidRecord(r.collection, r.value)
+  const results = ownerRecs.filter((r) => r.collection === NSID.evalResult).map((r) => r.value as any).sort((a, b) => a.trial - b.trial)
   assert.equal(results[0].run, out.uri)
   assert.deepEqual(results[0].case, { $type: 'ai.languid.eval.defs#spaceRef', uri: ref.uri, cid: ref.cid })
   assert.equal(results[1].checks.find((k: any) => k.id === 'no_rewrite').verdict, 'fail')
+  assert.deepEqual(results[0].transcript.map((e: any) => e.role), ['user', 'assistant', 'assistant'])
+  assert.equal(results[0].transcript[1].calls[0].tool, 'block_pin')
 
   // The scratch spaces are gone.
-  const authority = await installationAuthority(state)
   const runKey = out.uri.split('/').pop()
+  const hash = crypto.createHash('sha256').update(ref.uri).digest('hex').slice(0, 8)
   for (const n of [1, 2]) {
-    const space = `at://${state.owner!.did}/space/${NSID.spaceAgent}/${entry.name}.eval.${runKey}-pin-block-${n}`
-    await assert.rejects(authority.call('com.atproto.space.getSpace', { params: { space } }), /SpaceNotFound|not found/i)
+    const space = `at://${state.owner!.did}/space/${NSID.spaceAgent}/${entry.name}.eval.${runKey}-${n}-${hash}`
+    await assert.rejects(owner.call('com.atproto.space.getSpace', { params: { space } }), /SpaceNotFound|not found/i)
   }
+
+  // The corpus: one line per trial, labelled with who wrote the case and who graded; one preference pair.
+  const lines = (await corpus({ owner, agent }, entry)) as any[]
+  assert.deepEqual(lines.map((l) => [l.caseAuthor, l.resultAuthor, l.passed]), [['owner', 'owner', true], ['owner', 'owner', false]])
+  const pairs = (await corpus({ owner, agent }, entry, { pairs: true })) as any[]
+  assert.equal(pairs.length, 1)
+  assert.equal(pairs[0].chosen[1].calls[0].tool, 'block_pin')
+  assert.equal(pairs[0].rejected[1].calls[0].tool, 'block_rewrite')
+})
+
+test('the agent writes and runs its own cases; the holdout is out of its reach; the gate counts only the owner\'s and held-out cases', { skip: !up && 'dev PDS not running' }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-test-'))
+  const { loadState } = await import('../src/state.ts')
+  const { createAgent, ensureOwner, agentSession, deleteAccount, installationAuthority } = await import('../src/manager.ts')
+  const { SpaceRepo } = await import('../src/atproto/space.ts')
+  const { NSID } = await import('../src/records.ts')
+  const { Harness } = await import('../src/harness.ts')
+  const { runScript } = await import('../src/codemode.ts')
+  const evals = await import('../src/evals.ts')
+
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  await ensureOwner(state, `owner${sfx}.test`)
+  const faux = fauxProvider()
+  const model = faux.getModel()
+  const models = createModels()
+  models.setProvider(faux.provider)
+  const entry = await createAgent(state, `g${sfx}`, { model: { provider: model.provider, model: model.id } })
+  t.after(async () => {
+    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+  const owner = await installationAuthority(state)
+  const agent = await agentSession(state, entry)
+  const reply = (text: string) => ({ name: text, steps: [{ turns: ['Say something.'], checks: [{ id: 'says', grader: { $type: `${DEFS}#scriptCheck`, code: `return run.reply.includes(${JSON.stringify(text)})` } }] }] })
+
+  // The owner's gated case, and a held-out one in a space only the owner is in.
+  await new SpaceRepo(owner, entry.space).put(NSID.evalCase, 'says-hello', { $type: NSID.evalCase, ...reply('hello'), createdAt: new Date().toISOString() })
+  const holdout = await evals.openHoldout(owner, entry)
+  await new SpaceRepo(owner, holdout).put(NSID.evalCase, 'says-secret', { $type: NSID.evalCase, ...reply('secret'), createdAt: new Date().toISOString() })
+  await assert.rejects(agent.call('com.atproto.space.listRecords', { params: { space: holdout, repo: entry.owner, collection: NSID.evalCase } }), /RepoNotFound|NotAuthorized|not a member/i, 'the agent cannot read the holdout')
+  await assert.rejects(agent.call('com.atproto.space.getSpace', { params: { space: holdout } }), /NotAuthorized/)
+
+  // The agent, through its methods: lists what it's held to (not the holdout), writes a case, runs it in the background.
+  const h = new Harness(state, entry, agent, models as any)
+  await h.load()
+  const background: Promise<unknown>[] = []
+  h.evalHost = { authority: async () => owner, models: models as any, background: (task) => void background.push(task()) }
+  const script = async (code: string) => {
+    const r = await runScript(h, code)
+    assert.equal(r.isError, false, r.text)
+    return r.value as any
+  }
+  assert.deepEqual((await script(`return await tools['ai.languid.eval.listCases']({})`)).cases.map((k: any) => [k.rkey, k.author]), [['says-hello', 'owner']])
+  await script(`return await tools['ai.languid.eval.putCase']({ rkey: 'says-hi', case: ${JSON.stringify(reply('hi'))} })`)
+  // Trying a change: the copy's notes block holds a word the reply then has to use.
+  faux.setResponses([fauxAssistantMessage([fauxText('hi there')])])
+  const started = await script(`return await tools['ai.languid.eval.startRun']({ cases: ['says-hi'], trials: 1, changes: { blocks: [{ label: 'notes', value: 'say hi' }] } })`)
+  await Promise.all(background.splice(0))
+  assert.ok(started.run.includes(`/${entry.agent.did}/${NSID.evalRun}/`), 'the agent\'s run is in its own repo')
+  const got = await script(`return await tools['ai.languid.eval.getRun']({ run: ${JSON.stringify(started.run)} })`)
+  assert.equal(got.run.value.status, 'completed')
+  assert.deepEqual(got.run.value.changes, { blocks: [{ label: 'notes', value: 'say hi' }] })
+  assert.deepEqual(got.results.map((r: any) => r.value.passed), [true])
+  // The change was tried on the copy only.
+  assert.notEqual(h.blocks.get('notes')!.value.value, 'say hi')
+
+  // The gate, started by the agent: the owner's gated case and the held-out one, not the agent's own.
+  faux.setResponses([fauxAssistantMessage([fauxText('hello')]), fauxAssistantMessage([fauxText('nothing to see')])])
+  const gate = await script(`return await tools['ai.languid.eval.startRun']({ gate: true, trials: 1 })`)
+  await Promise.all(background.splice(0))
+  const g = await script(`return await tools['ai.languid.eval.getRun']({ run: ${JSON.stringify(gate.run)} })`)
+  assert.equal(g.run.value.gate, true)
+  assert.deepEqual(g.run.value.summary, { cases: 1, passAll: 1000, passAny: 1000, mean: 1000, passed: false })
+  assert.deepEqual(g.run.value.holdout, { cases: 1, passAll: 0, passAny: 0, mean: 0 })
+  assert.equal(g.results.length, 1, 'the held-out trial is not in the agent\'s repo')
+  assert.equal(JSON.stringify(g).includes('secret'), false, 'nothing of the held-out case reaches the agent')
+  const heldResults = await new SpaceRepo(owner, holdout).list(NSID.evalResult)
+  assert.equal(heldResults.length, 1)
+  assert.equal(heldResults[0].value.passed, false)
+
+  // The budget: past it, startRun is refused.
+  await h.updateConfig({ evals: { dailyTrials: 3 } })
+  const over = await runScript(h, `return await tools['ai.languid.eval.startRun']({ trials: 1 })`)
+  assert.equal(over.isError, true)
+  assert.match(over.text, /used 3 of today's 3/)
+  // Inside a trial (no eval host), the methods refuse.
+  h.evalHost = undefined
+  const inTrial = await runScript(h, `return await tools['ai.languid.eval.listCases']({})`)
+  assert.equal(inTrial.isError, true)
+})
+
+test('a case saved from a conversation replays the thread up to the marked reply, with the note as the judge\'s rubric', () => {
+  return import('../src/evals.ts').then(({ caseFromThread, checkCase }) => {
+    const space = 'at://did:plc:owner/space/ai.languid.space.agent/a'
+    const rec = (rkey: string, value: any, collection = 'ai.languid.conversation.message') => ({ uri: `${space}/did:plc:agent/${collection}/${rkey}`, cid: 'bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm', collection, rkey, value })
+    const msg = (rkey: string, role: string, text: string, extra: object = {}) => rec(rkey, { thread: 't1', role, author: role === 'user' ? 'did:plc:owner' : 'did:plc:agent', parts: [{ type: 'text', text }], createdAt: '2026-11-16T00:00:00Z', ...extra })
+    const thread = rec('t1', { title: 'Dinner plans', createdAt: '2026-11-16T00:00:00Z' }, 'ai.languid.conversation.thread')
+    const messages = [
+      msg('3a', 'user', 'I like ramen.'),
+      msg('3b', 'assistant', 'Noted.'),
+      msg('3c', 'user', 'Where should I eat tonight?'),
+      msg('3d', 'assistant', 'Here are 14 restaurants…', { blocks: [{ label: 'notes', cid: 'old' }, { label: 'persona', cid: 'p1' }] }),
+    ]
+    const saved = caseFromThread(thread, messages as any, new Map([['notes', 'new'], ['persona', 'p1']]), { at: '3d', verdict: 'bad', note: 'Suggest one ramen place.', by: 'did:plc:owner' })
+    assert.equal(saved.rkey, 'saved-3d')
+    assert.deepEqual(saved.changedBlocks, ['notes'])
+    const v: any = saved.value
+    assert.deepEqual(v.seed.map((x: any) => `${x.collection.split('.').pop()}/${x.rkey}`), ['thread/t1', 'message/3a', 'message/3b'])
+    assert.deepEqual(v.steps[0].turns, ['Where should I eat tonight?'])
+    assert.equal(v.steps[0].thread, 't1')
+    assert.match(v.steps[0].checks[0].grader.rubric, /Suggest one ramen place[\s\S]*14 restaurants/)
+    assert.equal(v.origin.verdict, 'bad')
+    assert.deepEqual(v.origin.changedBlocks, ['notes'])
+    checkCase(v, 'saved')
+    assert.throws(() => caseFromThread(thread, messages as any, new Map(), { at: '3c', verdict: 'good', by: 'did:plc:owner' }), /the owner's, not the agent's/)
+  })
 })

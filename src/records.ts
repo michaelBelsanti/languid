@@ -66,6 +66,8 @@ export interface AgentConfig {
   policy?: { rules: { method: string; collection?: string; rkey?: string; repo?: 'self' | 'network'; effect: 'allow' | 'approve' | 'deny' }[] }
   /** Opt-in: bounded, tool-free reviews when background jobs finish. */
   wakeOnJobEnd?: boolean
+  /** Evals (docs/evals.md): the judge model for judgeChecks, as provider/model, and how many trials a day the agent may start itself (default 50). */
+  evals?: { judge?: string; dailyTrials?: number }
   createdAt: string
   updatedAt: string
 }
@@ -153,6 +155,8 @@ export interface Message {
    * transcript and still needs an answer. Absent on messages recorded before it was tracked.
    */
   contextEnd?: string
+  /** Assistant only: the CID of each block the agent had when it replied, so a case saved from this reply can tell which blocks changed since. */
+  blocks?: { label: string; cid: string }[]
   /** Assistant only: which model produced it. */
   api?: string
   provider?: string

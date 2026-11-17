@@ -241,10 +241,11 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   assert.equal((await post(`/runs/${run}/approve`, { id: ask.id, approved: true })).status, 409, 'an answer counts once')
   const done = await until(run, (st) => st.status !== 'running')
   assert.equal(done.status, 'done', done.error ?? '')
-  assert.deepEqual(done.events.map((e: any) => e.type), ['text', 'tool_call', 'approval', 'decision', 'tool_result', 'text'])
-  assert.equal(done.events[3].approved, true)
-  assert.equal(done.events[4].id, ask.id, 'results name their call')
-  assert.equal(done.events[4].isError, false, done.events[4].output)
+  // `saved`: the reply is a record now, so the page can offer 👍/👎 on it.
+  assert.deepEqual(done.events.map((e: any) => e.type), ['text', 'saved', 'tool_call', 'approval', 'decision', 'tool_result', 'text', 'saved'])
+  assert.equal(done.events[4].approved, true)
+  assert.equal(done.events[5].id, ask.id, 'results name their call')
+  assert.equal(done.events[5].isError, false, done.events[5].output)
   assert.ok(fs.existsSync(marker), 'the approved call ran on the computer')
 
   // The thread, rendered from its records, escaped.
@@ -259,6 +260,18 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   )
   assert.match(transcript, /<div class="msg assistant">Done\.<\/div>/)
   assert.doesNotMatch(transcript, /data-run=/, 'no run to pick up once it ended')
+
+  // 👍/👎 under each reply. Saving the last one makes a case in the agent's space, written by her.
+  const lastReply = done.events.filter((e: any) => e.type === 'saved').at(-1).message
+  assert.match(transcript, new RegExp(`<div class="feedback" data-message="${lastReply}">`))
+  assert.equal((await post('/evals/save', { thread, message: lastReply, verdict: 'meh' })).status, 400)
+  const savedCase = await post('/evals/save', { thread, message: lastReply, verdict: 'bad', note: 'Say which file you made.' })
+  assert.equal(savedCase.status, 200, await savedCase.clone().text())
+  assert.deepEqual(await savedCase.json(), { case: `saved-${lastReply}`, holdout: false, changedBlocks: [] })
+  const evalsPage = await (await page('/evals')).text()
+  assert.match(evalsPage, /<h1>Evals<\/h1>/)
+  assert.match(evalsPage, new RegExp(`<code>saved-${lastReply}</code> · Wrong: Say which file you made\\.`))
+  assert.match(evalsPage, /No held-out cases/)
   // And it's the default thread now, listed by its first message.
   assert.match(await (await page()).text(), new RegExp(`data-thread="${thread}"`))
   // The turn came through the web, from her.
@@ -332,7 +345,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   const sixth = (await (await post('/send', { text: 'go ahead', thread: third.thread, computer: 'box', approval: 'allow' })).json()) as any
   const ran = await until(sixth.run, (st) => st.status !== 'running')
   assert.equal(ran.status, 'done', ran.error ?? '')
-  assert.deepEqual(ran.events.map((e: any) => e.type), ['tool_call', 'tool_result', 'text'], 'not asked')
+  assert.deepEqual(ran.events.map((e: any) => e.type), ['tool_call', 'tool_result', 'text', 'saved'], 'not asked')
   assert.equal(ran.events[1].isError, false, ran.events[1].output)
   assert.ok(fs.existsSync(allowed), 'the call ran on the computer')
 

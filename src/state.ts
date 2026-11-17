@@ -111,6 +111,8 @@ export interface State {
    * ai.languid.computer.permissions records now; pi and the service move any found here into them.
    */
   approvals?: Record<string, Record<string, string[]>>
+  /** The judge model for eval judgeChecks when an agent has none of its own (`languid eval judge --default`), as provider/model. */
+  evalJudge?: string
   /** On the service host: Discord bots owners added on /discord, by application id. Their tokens are secrets. */
   discordBots?: Record<string, DiscordBotEntry>
 }

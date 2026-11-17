@@ -203,6 +203,7 @@ const STYLE = [
     '.thread-panel .agent-card b{font-size:.95rem;font-weight:550;color:var(--fg);letter-spacing:-.01em}' +
     '.thread-panel .agent-card .handle{font-size:.76rem;color:var(--faint)}' +
     '.thread-panel .agent-card a.settings{font-size:.76rem;color:var(--muted);text-decoration:none;margin-top:.15rem}.thread-panel .agent-card a.settings:hover{color:var(--fg)}' +
+    '.thread-panel .agent-card .agent-links{font-size:.76rem;color:var(--muted)}' +
     '.thread-panel .agent-card .computers{margin-top:.5rem;font-size:.76rem;color:var(--muted);text-decoration:none;width:fit-content}.thread-panel .agent-card .computers:hover{color:var(--fg)}' +
     '.thread-panel .agent-card .dot{display:inline-block;width:6px;height:6px;margin-right:.4rem;border-radius:50%;vertical-align:.1em;background:var(--faint)}' +
     '.thread-panel .agent-card .on .dot{background:var(--green)}.thread-panel .agent-card .on.dot{background:var(--green)}' +
@@ -245,6 +246,20 @@ const STYLE = [
   '.msg.user{align-self:flex-end;max-width:85%;padding:.75rem 1rem;border-radius:14px 14px 4px 14px;background:var(--tint)}',
   '.msg.user .who{display:none}',
   '.msg.assistant{font-size:1.03rem;line-height:1.65}',
+  '#log>.feedback{margin-top:-.15rem;display:flex;flex-wrap:wrap;gap:.25rem;align-items:center;opacity:.55;transition:opacity .15s}',
+  '#log>.feedback:hover,#log>.feedback:focus-within,#log>.feedback.open{opacity:1}',
+  '.feedback>button{width:1.9rem;height:1.9rem;display:inline-grid;place-items:center;border:0;border-radius:6px;background:none;color:var(--muted);cursor:pointer;padding:0}',
+  '.feedback>button:hover,.feedback>button:focus-visible{background:var(--tint);color:var(--fg)}',
+  '.feedback>button[aria-pressed=true]{color:var(--fg);background:var(--tint)}',
+  '.feedback svg{width:1rem;height:1rem}',
+  '.feedback form{flex-basis:100%;display:flex;flex-direction:column;gap:.5rem;margin-top:.35rem;padding:.75rem;border:1px solid var(--hair);border-radius:10px}',
+  '.feedback textarea{font:inherit;font-size:.92rem;min-height:4.5rem;resize:vertical;padding:.5rem .6rem;border:1px solid var(--hair);border-radius:8px;background:var(--bg);color:var(--fg)}',
+  '.feedback .row{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center;font-size:.85rem;color:var(--muted)}',
+  '.feedback>button+button{margin-left:0}',
+  '.feedback .row button{padding:.3rem .85rem;font-size:.85rem}',
+  '.feedback .row button:first-of-type{margin-left:auto}',
+  '.feedback form .error{margin:0;font-size:.85rem}',
+  '.feedback .said{font-size:.85rem;color:var(--muted)}',
   // Assistant text after chat.js renders its markdown.
   '.msg.md{white-space:normal}',
   '.md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}',
@@ -850,7 +865,7 @@ export interface ChatCall {
 /** A thread as the chat page shows it: user turns, and assistant turns with their tool calls. */
 export type ChatItem =
   | { role: 'user'; text: string; at: string; from?: string }
-  | { role: 'assistant'; text: string; at: string; error?: string; calls: ChatCall[] }
+  | { role: 'assistant'; text: string; at: string; error?: string; calls: ChatCall[]; rkey?: string }
 
 export interface ChatView {
   agent: string
@@ -1146,6 +1161,18 @@ function approvalHtml(run: string, agent: string, a: { id: string; tool: string;
   )
 }
 
+const THUMB_UP = 'M7 11v9H4v-9zM7 11l4-8a2 2 0 0 1 3 2l-1 5h6a2 2 0 0 1 2 2.3l-1.3 6A2 2 0 0 1 17.7 20H7'
+const THUMB_DOWN = 'M7 13V4H4v9zM7 13l4 8a2 2 0 0 0 3-2l-1-5h6a2 2 0 0 0 2-2.3l-1.3-6A2 2 0 0 0 17.7 4H7'
+
+/** 👍/👎 under a reply: either one saves this moment as an eval case (docs/evals.md). chat.js makes the same for live replies. */
+export function feedbackHtml(rkey: string): string {
+  return (
+    `<div class="feedback" data-message="${esc(rkey)}">` +
+    `<button type="button" data-verdict="good" aria-label="Good reply: save as an eval case" title="Good: save as an eval case">${ICON_UP}</button>` +
+    `<button type="button" data-verdict="bad" aria-label="Wrong reply: save as an eval case" title="Wrong: save as an eval case">${ICON_DOWN}</button></div>`
+  )
+}
+
 /** A transcript: its turns in order, with each run of calls in a row, across turns, folded together. */
 function itemsHtml(items: ChatItem[]): string {
   let html = ''
@@ -1161,7 +1188,7 @@ function itemsHtml(items: ChatItem[]): string {
       continue
     }
     if (item.text || item.error) flush()
-    if (item.text) html += `<div class="msg assistant">${esc(item.text)}</div>`
+    if (item.text) html += `<div class="msg assistant">${esc(item.text)}</div>` + (item.rkey ? feedbackHtml(item.rkey) : '')
     if (item.error) html += `<p class="error">${esc(item.error)}</p>`
     run.push(...item.calls)
   }
@@ -1180,6 +1207,8 @@ const ICON_COMPUTER = icon('<rect x="4" y="5" width="16" height="11" rx="1.5"/><
 const ICON_CHECK = icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>')
 const ICON_RENAME = icon('<path d="M4 20h4l10-10a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>')
 const ICON_PLUS = icon('<path d="M12 5v14M5 12h14"/>')
+const ICON_UP = icon(`<path d="${THUMB_UP}"/>`)
+const ICON_DOWN = icon(`<path d="${THUMB_DOWN}"/>`)
 
 /** Threads the left panel lists; older ones are counted, not shown. */
 const PANEL_THREADS = 100
@@ -1238,7 +1267,7 @@ export function chatPage(v: ChatView): Page {
     ? `<a class="${cls}${up ? ' on' : ''}" href="${base}/settings#computers" title="${esc(v.computers.map((m) => `${m.name}${m.online ? '' : ' (offline)'}`).join(', '))}"><span class="dot" aria-hidden="true"></span>${computerSummary}</a>`
     : ''
   const agentCard =
-    `<div class="agent-card"><b>@${esc(v.handle)}</b><a class="settings" href="${base}/settings">Settings</a>` +
+    `<div class="agent-card"><b>@${esc(v.handle)}</b><span class="agent-links"><a class="settings" href="${base}/settings">Settings</a> · <a class="settings" href="${base}/evals">Evals</a></span>` +
     computerLine('computers') +
     `</div>`
   const panel =
@@ -1358,7 +1387,7 @@ export function chatPage(v: ChatView): Page {
       `<header class="thread-bar"${fresh ? ' hidden' : ''}><div class="tb-main">` +
       `<h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
       `<span class="tb-sub">@${esc(v.handle)}</span></div>` +
-      `<details class="chat-meta"><summary>About</summary><p>Memory carries across threads.${budget}<br>Computers: ${computers}<br><a href="${base}/settings">Settings</a></p></details>` +
+      `<details class="chat-meta"><summary>About</summary><p>Memory carries across threads.${budget}<br>Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/evals">Evals</a></p></details>` +
       `<nav class="tb-nav"><a href="${base}/settings">Settings</a><a href="/docs">Docs</a></nav></header>` +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
       `<div id="chat" data-agent="${esc(v.agent)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +
@@ -1863,6 +1892,82 @@ export const CHAT_JS = String.raw`(() => {
     return j
   }
 
+  // 👍/👎 under a reply: say what good looks like, and the moment is saved as an eval case.
+  const UP = ${JSON.stringify(THUMB_UP)}
+  const DOWN = ${JSON.stringify(THUMB_DOWN)}
+  const thumb = (d) => {
+    const NS = 'http://www.w3.org/2000/svg'
+    const svg = document.createElementNS(NS, 'svg')
+    for (const [k, v] of [['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '2'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']]) svg.setAttribute(k, v)
+    const path = svg.appendChild(document.createElementNS(NS, 'path'))
+    path.setAttribute('d', d)
+    return svg
+  }
+  function feedbackNode(rkey) {
+    const d = el('div', 'feedback')
+    d.dataset.message = rkey
+    for (const [verdict, shape, label] of [['good', UP, 'Good reply: save as an eval case'], ['bad', DOWN, 'Wrong reply: save as an eval case']]) {
+      const b = d.appendChild(el('button'))
+      b.type = 'button'
+      b.dataset.verdict = verdict
+      b.appendChild(thumb(shape))
+      b.setAttribute('aria-label', label)
+      b.title = verdict === 'good' ? 'Good: save as an eval case' : 'Wrong: save as an eval case'
+    }
+    return d
+  }
+  log.addEventListener('click', (ev) => {
+    const b = ev.target.closest('.feedback > button[data-verdict]')
+    if (!b) return
+    const box = b.parentElement
+    const verdict = b.dataset.verdict
+    for (const x of box.querySelectorAll(':scope > button')) x.setAttribute('aria-pressed', String(x === b))
+    box.querySelector('form')?.remove()
+    box.querySelector('.said')?.remove()
+    box.classList.add('open')
+    const f = box.appendChild(el('form'))
+    const note = f.appendChild(el('textarea'))
+    note.name = 'note'
+    note.placeholder = verdict === 'good' ? 'What was good about it? (optional)' : 'What should it have done?'
+    note.setAttribute('aria-label', note.placeholder)
+    note.maxLength = 2000
+    const row = f.appendChild(el('div', 'row'))
+    const hold = row.appendChild(el('label'))
+    const check = hold.appendChild(el('input'))
+    check.type = 'checkbox'
+    check.name = 'holdout'
+    hold.append(' Hold out (the agent can\'t see it)')
+    const cancel = row.appendChild(el('button', 'quiet', 'Cancel'))
+    cancel.type = 'button'
+    cancel.addEventListener('click', () => {
+      f.remove()
+      box.classList.remove('open')
+      for (const x of box.querySelectorAll(':scope > button')) x.setAttribute('aria-pressed', 'false')
+    })
+    const save = row.appendChild(el('button', 'primary', 'Save as a case'))
+    save.type = 'submit'
+    save.style.marginLeft = '0'
+    f.addEventListener('submit', async (sub) => {
+      sub.preventDefault()
+      save.disabled = true
+      try {
+        const r = await api('/evals/save', { thread, message: box.dataset.message, verdict, note: note.value, holdout: check.checked })
+        f.remove()
+        box.classList.remove('open')
+        const said = box.appendChild(el('span', 'said'))
+        said.append('Saved as ' + (r.holdout ? 'a held-out case. ' : 'a case. '))
+        const a = said.appendChild(el('a', '', 'See evals'))
+        a.href = base + '/evals'
+        if (r.changedBlocks && r.changedBlocks.length) said.append(' Blocks changed since this reply: ' + r.changedBlocks.join(', ') + '.')
+      } catch (err) {
+        save.disabled = false
+        let p = f.querySelector('.error') || f.appendChild(el('p', 'error'))
+        p.textContent = err.message
+      }
+    })
+    note.focus()
+  })
+
   // The same labels as callIntention, callSummary and callDetail in web.ts.
   const parse = (args) => {
     try {
@@ -2038,6 +2143,10 @@ export const CHAT_JS = String.raw`(() => {
   function handle(e) {
     if (e.type === 'text') {
       add(render(el('div', 'msg assistant'), e.text))
+    } else if (e.type === 'saved') {
+      const replies = log.querySelectorAll('.msg.assistant:not(.live)')
+      const last = replies[replies.length - 1]
+      if (last && !(last.nextElementSibling && last.nextElementSibling.classList.contains('feedback'))) last.after(feedbackNode(e.message))
     } else if (e.type === 'tool_call') {
       if (!byId('details.tool', e.id)) addCall(callNode(e))
       const said = intention(e.arguments)

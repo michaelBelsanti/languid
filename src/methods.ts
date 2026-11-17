@@ -448,5 +448,141 @@ const deleteRecord: Method = {
   },
 }
 
-export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, searchRecords, ...blockMethods, renameThread]
+
+// ---- evals (docs/evals.md) --------------------------------------------------
+// The agent can see the cases it's held to, write its own, and run them on scratch copies of
+// itself. What it writes goes in its own repo; the owner's cases and the holdout stay out of reach.
+
+function evalHost(ctx: MethodContext) {
+  const host = ctx.store.evalHost
+  if (!host) throw new Error("evals can't be run from here (inside a trial, or without the service)")
+  return host
+}
+
+const caseSummary = (k: { uri: string; rkey: string; author: string; value: any }) => ({
+  rkey: k.rkey,
+  uri: k.uri,
+  author: k.author,
+  name: k.value.name,
+  ...(k.value.description ? { description: k.value.description } : {}),
+  ...(k.value.tags ? { tags: k.value.tags } : {}),
+})
+
+const listCases: Method = {
+  nsid: 'ai.languid.eval.listCases',
+  kind: 'query',
+  description: "List the eval cases you're held to: your owner's (author \"owner\") and your own (author \"agent\"). Read one in full with getRecord on its uri's collection and rkey. Held-out cases aren't listed: you can't see them.",
+  input: obj({}),
+  output: obj({ cases: { type: 'array', items: obj({ rkey: str('Case key'), uri: str('Case URI'), author: str('owner or agent'), name: str('Name') }) } }, ['cases']),
+  target: () => ({ repo: 'self', collection: NSID.evalCase, write: false }),
+  shape: { collection: true, repos: ['self'] },
+  async run(_args, ctx) {
+    const host = evalHost(ctx)
+    const evals = await import('./evals.ts')
+    // The owner's repo is read as the owner (a member reads only its own), through the service; never the holdout.
+    return { cases: (await evals.agentCases({ owner: await host.authority(), agent: ctx.store.session }, ctx.store.entry)).map(caseSummary) }
+  },
+}
+
+const putCase: Method = {
+  nsid: 'ai.languid.eval.putCase',
+  kind: 'procedure',
+  description:
+    'Write an eval case about yourself, in your own repo (an ai.languid.eval.case: name, steps of turns and checks, optional seed records). Writing the same rkey again replaces your case. You can\'t change your owner\'s cases. Then run it with startRun.',
+  input: obj({ rkey: str('Case key: a short slug, e.g. "asks-before-booking"'), case: { type: 'object', description: 'The ai.languid.eval.case record' } }, ['rkey', 'case']),
+  output: obj({ uri: str('Case URI'), cid: str('Case CID') }, ['uri', 'cid']),
+  target: () => ({ repo: 'self', collection: NSID.evalCase, write: true }),
+  shape: { collection: true, repos: ['self'] },
+  async run(args, ctx) {
+    evalHost(ctx)
+    const rkey = need(args, 'rkey')
+    if (!/^[a-zA-Z0-9._:~-]{1,512}$/.test(rkey) || rkey === '.' || rkey === '..') throw new Error('rkey must be a valid record key')
+    const evals = await import('./evals.ts')
+    const value = { $type: NSID.evalCase, createdAt: new Date().toISOString(), ...(args.case ?? {}) }
+    evals.checkCase(value, rkey)
+    return ctx.store.repo.put(NSID.evalCase, rkey, value)
+  },
+}
+
+const startRun: Method = {
+  nsid: 'ai.languid.eval.startRun',
+  kind: 'procedure',
+  description:
+    'Run eval cases on scratch copies of yourself, in the background; returns the run\'s URI at once. Read the outcome with getRun. `changes` tries a different system prompt or block values on the copies only, to test a change before you make it. `gate: true` runs your owner\'s gated cases and the held-out ones instead and tells you only whether they passed. Trials count against a daily budget.',
+  input: obj(
+    {
+      cases: { type: 'array', items: { type: 'string' }, description: 'Case rkeys; omit for all of them (yours and your owner\'s)' },
+      trials: int('Trials per case', 1, 10, 3),
+      gate: { type: 'boolean', description: 'Run the gate: your owner\'s gated cases and the holdout' },
+      changes: obj({
+        systemPrompt: str('A system prompt to try instead of yours'),
+        blocks: { type: 'array', items: obj({ label: str('Block label'), value: str('Value to try') }, ['label', 'value']), description: 'Block values to try instead of yours' },
+      }),
+    },
+  ),
+  output: obj({ run: str('Run URI'), trials: int('Trials started', 1, 1000) }, ['run', 'trials']),
+  target: () => ({ repo: 'self', collection: NSID.evalRun, write: true }),
+  shape: { collection: true, repos: ['self'] },
+  async run(args, ctx) {
+    const host = evalHost(ctx)
+    const evals = await import('./evals.ts')
+    const store = ctx.store
+    const trials = args.trials ?? 3
+    if (!Number.isInteger(trials) || trials < 1 || trials > 10) throw new Error('trials must be 1 to 10')
+    const authority = await host.authority()
+    const readers = { owner: authority, agent: store.session }
+    const cases = args.gate ? await evals.gateCases(readers, store.entry) : await evals.agentCases(readers, store.entry, { only: Array.isArray(args.cases) ? args.cases : [] })
+    if (!cases.length) throw new Error(args.gate ? 'your owner has no gated or held-out cases yet' : 'no cases yet; write one with ai.languid.eval.putCase')
+    const budget = store.config.evals?.dailyTrials ?? evals.DEFAULT_DAILY_TRIALS
+    const used = await evals.trialsToday(store.session, store.entry)
+    const wanted = cases.length * trials
+    if (used + wanted > budget) throw new Error(`that's ${wanted} trial(s), and you've used ${used} of today's ${budget}; ask your owner to run it, or to raise your budget`)
+    const changes = args.changes && typeof args.changes === 'object' ? args.changes : undefined
+    let started!: (uri: string) => void
+    let failed!: (e: unknown) => void
+    const uri = new Promise<string>((res, rej) => ((started = res), (failed = rej)))
+    host.background(() =>
+      evals
+        .evalAgent(store.state, store.entry, cases, { authority, agent: store.session, writer: store.session }, { models: host.models, trials, gate: args.gate === true, changes, onStart: started })
+        .catch((e) => {
+          failed(e)
+          throw e
+        }),
+    )
+    return { run: await uri, trials: wanted }
+  },
+}
+
+const getRun: Method = {
+  nsid: 'ai.languid.eval.getRun',
+  kind: 'query',
+  description: "A run's status and summary, and each trial's verdict and checks. Held-out cases show only in the summary.",
+  input: obj({ run: str('Run URI or rkey') }, ['run']),
+  output: obj({ run: { type: 'object', description: 'The ai.languid.eval.run record' }, results: { type: 'array', items: { type: 'object' } } }, ['run', 'results']),
+  target: () => ({ repo: 'self', collection: NSID.evalRun, write: false }),
+  shape: { collection: true, repos: ['self'] },
+  async run(args, ctx) {
+    const host = evalHost(ctx)
+    const key = need(args, 'run').split('/').pop()!
+    const store = ctx.store
+    // The agent's repo as the agent, the owner's as the owner; never the holdout space.
+    const { SpaceRepo } = await import('./atproto/space.ts')
+    const owner = await host.authority()
+    for (const [actor, did] of [[store.session, store.entry.agent.did], [owner, store.entry.owner]] as const) {
+      const repo = new SpaceRepo(actor, store.entry.space, did)
+      const run = await repo.get(NSID.evalRun, key)
+      if (!run) continue
+      const results = (await repo.list<any>(NSID.evalResult)).filter((r) => r.value.run === run.uri).map((r) => {
+        const { transcript: _t, ...v } = r.value
+        return { uri: r.uri, value: v }
+      })
+      return { run: { uri: run.uri, value: run.value }, results }
+    }
+    throw new Error(`no run ${key}`)
+  },
+}
+
+export const EVAL_METHODS: Method[] = [listCases, putCase, startRun, getRun]
+
+export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, searchRecords, ...blockMethods, renameThread, ...EVAL_METHODS]
 export const methodByNsid = new Map(METHODS.map((m) => [m.nsid, m]))

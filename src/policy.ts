@@ -39,7 +39,7 @@ export interface Decision {
   reason: string
 }
 
-/** Default policy: read repos, edit own blocks, and rename own conversation threads. */
+/** Default policy: read repos, edit own blocks, rename own conversation threads, and run evals on itself. */
 export const DEFAULT_POLICY: Policy = {
   rules: [
     { method: 'com.atproto.repo.describeRepo', effect: 'allow' },
@@ -47,6 +47,7 @@ export const DEFAULT_POLICY: Policy = {
     { method: 'com.atproto.repo.listRecords', effect: 'allow' },
     { method: 'ai.languid.memory.*', effect: 'allow' },
     { method: 'ai.languid.thread.rename', repo: 'self', collection: 'ai.languid.conversation.thread', effect: 'allow' },
+    { method: 'ai.languid.eval.*', repo: 'self', effect: 'allow' },
   ],
 }
 

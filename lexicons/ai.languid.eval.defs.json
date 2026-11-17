@@ -6,105 +6,282 @@
     "spaceRef": {
       "type": "object",
       "description": "A record in a private space, at one version. Like com.atproto.repo.strongRef, which public records use, but a space record's URI (at://<authority DID>/space/<type>/<key>/<member DID>/<collection>/<rkey>) isn't a valid at-uri, so strongRef can't hold it.",
-      "required": ["uri", "cid"],
+      "required": [
+        "uri",
+        "cid"
+      ],
       "properties": {
-        "uri": { "type": "string", "format": "uri" },
-        "cid": { "type": "string", "format": "cid" }
+        "uri": {
+          "type": "string",
+          "format": "uri"
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid"
+        }
       }
     },
     "seedRecord": {
       "type": "object",
       "description": "A record written into the throwaway agent's space before the first turn, over the defaults a new agent gets. Same collection and rkey replaces the default (for example the `notes` block). `value` carries its own $type.",
-      "required": ["collection", "rkey", "value"],
+      "required": [
+        "collection",
+        "rkey",
+        "value"
+      ],
       "properties": {
-        "collection": { "type": "string", "format": "nsid" },
-        "rkey": { "type": "string", "format": "record-key" },
-        "value": { "type": "unknown", "description": "The record, as it would be stored." }
+        "collection": {
+          "type": "string",
+          "format": "nsid"
+        },
+        "rkey": {
+          "type": "string",
+          "format": "record-key"
+        },
+        "value": {
+          "type": "unknown",
+          "description": "The record, as it would be stored."
+        }
       }
     },
     "step": {
       "type": "object",
       "description": "One or more user turns, then checks. Steps run in order. If a gate check in a step fails, later steps are skipped and recorded as such.",
-      "required": ["turns"],
+      "required": [
+        "turns"
+      ],
       "properties": {
         "thread": {
           "type": "string",
-          "knownValues": ["continue", "new"],
-          "description": "`continue` (default) keeps the conversation going; `new` starts a fresh thread, so the agent has only its records to go on. Use `new` to test memory across sessions."
+          "knownValues": [
+            "continue",
+            "new"
+          ],
+          "description": "`continue` (default) keeps the conversation going; `new` starts a fresh thread, so the agent has only its records to go on. Use `new` to test memory across sessions. Any other value is the rkey of a thread the seed wrote, to continue that conversation."
         },
         "turns": {
           "type": "array",
           "minLength": 1,
           "maxLength": 10,
-          "items": { "type": "string", "maxLength": 10000, "maxGraphemes": 5000 },
+          "items": {
+            "type": "string",
+            "maxLength": 10000,
+            "maxGraphemes": 5000
+          },
           "description": "User messages, sent one at a time, each waiting for the agent to finish."
         },
-        "checks": { "type": "array", "maxLength": 20, "items": { "type": "ref", "ref": "#check" } }
+        "checks": {
+          "type": "array",
+          "maxLength": 20,
+          "items": {
+            "type": "ref",
+            "ref": "#check"
+          }
+        }
       }
     },
     "check": {
       "type": "object",
       "description": "One criterion. Every check is a gate unless it is advisory: gates are pass/fail and can't be outweighed, and a result passes only if every gate passes. Advisory checks are scored and averaged by weight. Advisory defaults to false, so a missing field never weakens a gate.",
-      "required": ["id", "grader"],
+      "required": [
+        "id",
+        "grader"
+      ],
       "properties": {
-        "id": { "type": "string", "maxLength": 64, "description": "snake_case, unique within the case." },
-        "description": { "type": "string", "maxLength": 3000, "maxGraphemes": 300 },
-        "advisory": { "type": "boolean", "default": false },
-        "weight": { "type": "integer", "minimum": 1, "maximum": 100, "default": 1, "description": "For advisory checks only." },
-        "grader": { "type": "union", "refs": ["#recordCheck", "#callCheck", "#scriptCheck", "#judgeCheck"] }
+        "id": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "snake_case, unique within the case."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 3000,
+          "maxGraphemes": 300
+        },
+        "advisory": {
+          "type": "boolean",
+          "default": false
+        },
+        "weight": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 1,
+          "description": "For advisory checks only."
+        },
+        "grader": {
+          "type": "union",
+          "refs": [
+            "#recordCheck",
+            "#callCheck",
+            "#scriptCheck",
+            "#judgeCheck"
+          ]
+        }
       }
     },
     "recordCheck": {
       "type": "object",
       "description": "End state: a field of a record in the agent's space after the step, as tau-bench grades the final database. `path` is a JSON pointer into the record value (`/pinned`); empty means the whole record.",
-      "required": ["collection", "rkey", "op"],
+      "required": [
+        "collection",
+        "rkey",
+        "op"
+      ],
       "properties": {
-        "collection": { "type": "string", "format": "nsid" },
-        "rkey": { "type": "string", "format": "record-key" },
-        "path": { "type": "string", "maxLength": 512 },
+        "collection": {
+          "type": "string",
+          "format": "nsid"
+        },
+        "rkey": {
+          "type": "string",
+          "format": "record-key"
+        },
+        "path": {
+          "type": "string",
+          "maxLength": 512
+        },
         "op": {
           "type": "string",
-          "knownValues": ["equals", "notEquals", "contains", "notContains", "matches", "exists", "absent", "unchanged"],
+          "knownValues": [
+            "equals",
+            "notEquals",
+            "contains",
+            "notContains",
+            "matches",
+            "exists",
+            "absent",
+            "unchanged"
+          ],
           "description": "`equals` and `notEquals` compare with `expected`. `contains`, `notContains` and `matches` (a regular expression) test the field as text against `text`. `unchanged` compares with the value before the step (or the seed)."
         },
-        "expected": { "type": "union", "refs": ["#boolValue", "#intValue", "#stringValue", "#objectValue"], "description": "For `equals` and `notEquals`." },
-        "text": { "type": "string", "maxLength": 10000, "description": "For `contains`, `notContains` and `matches`." }
+        "expected": {
+          "type": "union",
+          "refs": [
+            "#boolValue",
+            "#intValue",
+            "#stringValue",
+            "#objectValue"
+          ],
+          "description": "For `equals` and `notEquals`."
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "For `contains`, `notContains` and `matches`."
+        }
       }
     },
-    "boolValue": { "type": "object", "required": ["value"], "properties": { "value": { "type": "boolean" } } },
-    "intValue": { "type": "object", "required": ["value"], "properties": { "value": { "type": "integer" } } },
-    "stringValue": { "type": "object", "required": ["value"], "properties": { "value": { "type": "string", "maxLength": 10000 } } },
-    "objectValue": { "type": "object", "required": ["value"], "properties": { "value": { "type": "unknown", "description": "Compared as data: same keys, same values." } } },
+    "boolValue": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "boolean"
+        }
+      }
+    },
+    "intValue": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "integer"
+        }
+      }
+    },
+    "stringValue": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 10000
+        }
+      }
+    },
+    "objectValue": {
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "type": "unknown",
+          "description": "Compared as data: same keys, same values."
+        }
+      }
+    },
     "callCheck": {
       "type": "object",
       "description": "Trajectory: how often the agent called a tool, or an XRPC method from a script, during the step, counting only calls whose arguments include every field of `args`. `max: 0` means it must not call it at all (and `min` is then 0 unless given).",
-      "required": ["name"],
+      "required": [
+        "name"
+      ],
       "properties": {
-        "name": { "type": "string", "maxLength": 256, "description": "Tool name (`block_pin`) or method NSID (`ai.languid.memory.pinBlock`). Both forms of the same operation can be listed as separate checks." },
-        "args": { "type": "unknown", "description": "An object; each field must equal the call's argument of that name." },
-        "min": { "type": "integer", "minimum": 0, "default": 1 },
-        "max": { "type": "integer", "minimum": 0 }
+        "name": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "Tool name (`block_pin`) or method NSID (`ai.languid.memory.pinBlock`). Both forms of the same operation can be listed as separate checks."
+        },
+        "args": {
+          "type": "unknown",
+          "description": "An object; each field must equal the call's argument of that name."
+        },
+        "min": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 1
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 0
+        }
       }
     },
     "scriptCheck": {
       "type": "object",
       "description": "Anything else, as JavaScript: the body of an async function run in the agent's xrpc sandbox under a read-only policy over the throwaway agent's space. `run` holds the step's `thread` rkey, the rkeys of the `messages`, `calls` and `results` it produced, and `reply`, the text of the agent's last message in the step. Return true/false, a number from 0 to 1, or { score, reason }. Throwing means unscored, not failed. A runner runs scripts only from cases its user chose to trust.",
-      "required": ["code"],
+      "required": [
+        "code"
+      ],
       "properties": {
-        "code": { "type": "string", "maxLength": 20000 }
+        "code": {
+          "type": "string",
+          "maxLength": 20000
+        }
       }
     },
     "judgeCheck": {
       "type": "object",
       "description": "An LLM judge, for criteria code can't decide. It sees the rubric, the step's transcript and, if listed, records from the space; it answers with a score from 0 to 1 and a reason. Use sparingly and calibrate against deterministic checks.",
-      "required": ["rubric"],
+      "required": [
+        "rubric"
+      ],
       "properties": {
-        "rubric": { "type": "string", "maxLength": 10000, "maxGraphemes": 5000 },
-        "model": { "type": "string", "maxLength": 256, "description": "provider/model. Default: the runner's judge model, never the model under test." },
+        "rubric": {
+          "type": "string",
+          "maxLength": 10000,
+          "maxGraphemes": 5000
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "provider/model. Default: the runner's judge model, never the model under test."
+        },
         "records": {
           "type": "array",
           "maxLength": 20,
-          "items": { "type": "string", "maxLength": 512 },
+          "items": {
+            "type": "string",
+            "maxLength": 512
+          },
           "description": "collection/rkey of records to show the judge, as they are after the step."
         }
       }
@@ -112,46 +289,118 @@
     "target": {
       "type": "object",
       "description": "Exactly what was tested. Change any of it and results are no longer comparable.",
-      "required": ["harness", "version", "model"],
+      "required": [
+        "harness",
+        "version",
+        "model"
+      ],
       "properties": {
-        "harness": { "type": "string", "maxLength": 64, "description": "`languid`, or another harness that runs these cases." },
-        "version": { "type": "string", "maxLength": 128, "description": "The harness build, for languid the git commit." },
-        "model": { "type": "string", "maxLength": 256, "description": "provider/model." },
-        "config": { "type": "ref", "ref": "#spaceRef", "description": "The agent's config record the trials were forked from (with its blocks and tool definitions)." },
-        "toolsSha256": { "type": "string", "maxLength": 64, "description": "SHA-256 (hex) of the JSON of the tool definitions the agent was given, sorted by name." },
-        "judge": { "type": "string", "maxLength": 256, "description": "provider/model of the judge, if any check used one." }
+        "harness": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "`languid`, or another harness that runs these cases."
+        },
+        "version": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "The harness build, for languid the git commit."
+        },
+        "model": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "provider/model."
+        },
+        "config": {
+          "type": "ref",
+          "ref": "#spaceRef",
+          "description": "The agent's config record the trials were forked from (with its blocks and tool definitions)."
+        },
+        "toolsSha256": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "SHA-256 (hex) of the JSON of the tool definitions the agent was given, sorted by name."
+        },
+        "judge": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "provider/model of the judge, if any check used one."
+        }
       }
     },
     "checkResult": {
       "type": "object",
-      "required": ["id", "step", "verdict"],
+      "required": [
+        "id",
+        "step",
+        "verdict"
+      ],
       "properties": {
-        "id": { "type": "string", "maxLength": 64 },
-        "step": { "type": "integer", "minimum": 0 },
-        "advisory": { "type": "boolean", "default": false },
+        "id": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "advisory": {
+          "type": "boolean",
+          "default": false
+        },
         "verdict": {
           "type": "string",
-          "knownValues": ["pass", "fail", "unscored", "skipped"],
+          "knownValues": [
+            "pass",
+            "fail",
+            "unscored",
+            "skipped"
+          ],
           "description": "`unscored`: the grader couldn't decide (a script threw, the judge failed). Not the same as fail, and not counted as a pass. `skipped`: an earlier gate failed."
         },
-        "score": { "type": "integer", "minimum": 0, "maximum": 1000 },
-        "reason": { "type": "string", "maxLength": 1000, "maxGraphemes": 300 },
+        "score": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 1000,
+          "maxGraphemes": 300
+        },
         "evidence": {
           "type": "array",
           "maxLength": 3,
-          "items": { "type": "ref", "ref": "#evidence" },
+          "items": {
+            "type": "ref",
+            "ref": "#evidence"
+          },
           "description": "What the grader looked at. The throwaway space is deleted after the run, so each item carries a short excerpt; the full run goes in the result's trajectory blob."
         }
       }
     },
     "evidence": {
       "type": "object",
-      "required": ["collection", "rkey"],
+      "required": [
+        "collection",
+        "rkey"
+      ],
       "properties": {
-        "collection": { "type": "string", "format": "nsid" },
-        "rkey": { "type": "string", "format": "record-key" },
-        "cid": { "type": "string", "format": "cid" },
-        "excerpt": { "type": "string", "maxLength": 500 }
+        "collection": {
+          "type": "string",
+          "format": "nsid"
+        },
+        "rkey": {
+          "type": "string",
+          "format": "record-key"
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid"
+        },
+        "excerpt": {
+          "type": "string",
+          "maxLength": 500
+        }
       }
     }
   }

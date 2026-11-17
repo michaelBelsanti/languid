@@ -8,37 +8,163 @@
       "description": "One trial of one case, and how each check went. What was tested is on the run record it points to. Failed, timed-out and errored trials are written too, so attempt counts are complete. Size: at most 200 checks with 3 short excerpts each, well under the record size limit; the full run goes in the trajectory blob.",
       "record": {
         "type": "object",
-        "required": ["run", "trial", "case", "status", "passed", "checks", "createdAt"],
+        "required": [
+          "run",
+          "trial",
+          "case",
+          "status",
+          "passed",
+          "checks",
+          "createdAt"
+        ],
         "properties": {
-          "run": { "type": "string", "format": "uri", "description": "URI of the ai.languid.eval.run record. By URI, not CID, because the run record is updated with its summary when it ends." },
-          "trial": { "type": "integer", "minimum": 1 },
-          "case": { "type": "union", "refs": ["com.atproto.repo.strongRef", "ai.languid.eval.defs#spaceRef"] },
-          "configCid": { "type": "string", "format": "cid", "description": "CID of the throwaway agent's config record after seeding: system prompt, policy, settings. Seeds can change it, so it is per case." },
+          "run": {
+            "type": "string",
+            "format": "uri",
+            "description": "URI of the ai.languid.eval.run record. By URI, not CID, because the run record is updated with its summary when it ends."
+          },
+          "trial": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "case": {
+            "type": "union",
+            "refs": [
+              "com.atproto.repo.strongRef",
+              "ai.languid.eval.defs#spaceRef"
+            ]
+          },
+          "configCid": {
+            "type": "string",
+            "format": "cid",
+            "description": "CID of the throwaway agent's config record after seeding: system prompt, policy, settings. Seeds can change it, so it is per case."
+          },
           "status": {
             "type": "string",
-            "knownValues": ["completed", "timeout", "error"],
+            "knownValues": [
+              "completed",
+              "timeout",
+              "error"
+            ],
             "description": "`completed`: every step ran or was skipped by a failed gate. `timeout` and `error` count as not passed."
           },
-          "error": { "type": "string", "maxLength": 5000 },
-          "passed": { "type": "boolean", "description": "Completed, and every gate check passed. Unscored gate checks mean not passed." },
-          "score": { "type": "integer", "minimum": 0, "maximum": 1000, "description": "Weighted mean of the advisory checks, if any." },
-          "checks": { "type": "array", "maxLength": 200, "items": { "type": "ref", "ref": "ai.languid.eval.defs#checkResult" } },
+          "error": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "passed": {
+            "type": "boolean",
+            "description": "Completed, and every gate check passed. Unscored gate checks mean not passed."
+          },
+          "score": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000,
+            "description": "Weighted mean of the advisory checks, if any."
+          },
+          "checks": {
+            "type": "array",
+            "maxLength": 200,
+            "items": {
+              "type": "ref",
+              "ref": "ai.languid.eval.defs#checkResult"
+            }
+          },
           "usage": {
             "type": "object",
             "properties": {
-              "inputTokens": { "type": "integer", "minimum": 0 },
-              "outputTokens": { "type": "integer", "minimum": 0 },
-              "toolCalls": { "type": "integer", "minimum": 0 },
-              "durationMs": { "type": "integer", "minimum": 0 }
+              "inputTokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "outputTokens": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "toolCalls": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "durationMs": {
+                "type": "integer",
+                "minimum": 0
+              }
             }
           },
           "trajectory": {
             "type": "blob",
-            "accept": ["application/json"],
+            "accept": [
+              "application/json"
+            ],
             "maxSize": 10000000,
             "description": "Optional ATIF export of the run, for tools that read Harbor trajectories."
           },
-          "createdAt": { "type": "string", "format": "datetime" }
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "transcript": {
+            "type": "array",
+            "maxLength": 200,
+            "items": {
+              "type": "ref",
+              "ref": "#entry"
+            },
+            "description": "The trial's messages and tool calls, clipped, for the corpus: the scratch space it ran in is deleted afterwards."
+          }
+        }
+      }
+    },
+    "entry": {
+      "type": "object",
+      "required": [
+        "role",
+        "text"
+      ],
+      "properties": {
+        "role": {
+          "type": "string",
+          "knownValues": [
+            "user",
+            "assistant"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 40000
+        },
+        "calls": {
+          "type": "array",
+          "maxLength": 50,
+          "items": {
+            "type": "ref",
+            "ref": "#call"
+          }
+        }
+      }
+    },
+    "call": {
+      "type": "object",
+      "required": [
+        "tool",
+        "arguments"
+      ],
+      "properties": {
+        "tool": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "arguments": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "output": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "isError": {
+          "type": "boolean",
+          "default": false
         }
       }
     }

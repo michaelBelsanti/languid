@@ -15,7 +15,7 @@ import { Session, XrpcError, xrpc } from './atproto/xrpc.ts'
 import { Harness } from './harness.ts'
 import { createModels } from './models.ts'
 import { runnerPlist, runnerService } from './launch-agent.ts'
-import { agentSession, checkAgentName, createAgent, deleteAccount, ensureOwner, findOrphans, handleDomain, rehandle } from './manager.ts'
+import { agentSession, checkAgentName, createAgent, deleteAccount, ensureOwner, findOrphans, handleDomain, installationAuthority, rehandle } from './manager.ts'
 import { migrateAuthority } from './migrate.ts'
 import { NSID, spaceAgentLexicon } from './records.ts'
 import { connect, register, RunnerRevoked } from './runner.ts'
@@ -23,7 +23,7 @@ import { createService, localClientUrl } from './server.ts'
 import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient } from './client.ts'
 import { languidVersion } from './telemetry.ts'
-import { currentLogin, DEFAULT_SERVICE, findLogin, forgetLogin, getAgent, home, loadState, savedLogins, saveState, useLogin, type SavedLogin } from './state.ts'
+import { currentLogin, DEFAULT_SERVICE, findLogin, forgetLogin, getAgent, home, loadState, savedLogins, saveState, updateState, useLogin, type SavedLogin } from './state.ts'
 import { callIntention, callSummary } from './web.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
@@ -100,10 +100,16 @@ const COMMANDS: Record<string, string[]> = {
     'languid errors inbox [--json]            error reports other owners shared with you',
   ],
   eval: [
-    'languid eval add <agent> <case.json | dir>…        put eval cases (ai.languid.eval.case) in the agent\'s space, keyed by file name',
-    'languid eval run <agent> [case…] [--trials 3] [--model provider/id] [--judge provider/id]',
-    '                                                   run the agent\'s cases, each trial in a scratch fork of it; results go in its space',
-    'languid eval list <agent>                          the agent\'s cases and recent runs',
+    'languid eval add <agent> <case.json | dir>…        add cases to the agent, keyed by file name',
+    'languid eval save <agent> <thread> [--at <message>] --note "…" [--bad] [--holdout]   save a moment in a conversation as a case',
+    'languid eval run <agent> [case…] [--suite <uri> [--trust]] [--trials 3] [--model provider/id] [--judge provider/id]',
+    '                                                   run cases, each trial in a scratch copy of the agent',
+    'languid eval gate <agent> [--trials 3]             your gated cases and the holdout; fails unless all pass',
+    'languid eval list <agent>                          its cases and recent runs',
+    'languid eval show <agent> <run>                    one run, trial by trial',
+    'languid eval judge <agent> [provider/model]        show or set its judge model (--default: for every agent)',
+    'languid eval export <agent> [--run <key>] [--since date] [--pairs] [--holdout]   trials as JSONL, for training',
+    'languid eval holdout add <agent> <case.json | dir>…   held-out cases the agent can\'t read',
   ],
   models: ['languid models [filter]                   list available models (provider/id)'],
   records: ['languid records <agent> [collection] [--json] [--public]'],
@@ -815,6 +821,14 @@ async function main() {
       model: { type: 'string' },
       trials: { type: 'string' },
       judge: { type: 'string' },
+      note: { type: 'string' },
+      bad: { type: 'boolean', default: false },
+      holdout: { type: 'boolean', default: false },
+      suite: { type: 'string' },
+      since: { type: 'string' },
+      run: { type: 'string' },
+      pairs: { type: 'boolean', default: false },
+      trust: { type: 'boolean', default: false },
       name: { type: 'string' },
       port: { type: 'string' },
       host: { type: 'string' },
@@ -1205,49 +1219,136 @@ async function main() {
 
     case 'eval': {
       const sub = rest[0]
-      const entry = requireAgent(state, rest[1], cmd)
+      if (sub === 'judge' && values.default) {
+        // The installation's judge, for agents without their own.
+        const spec = rest[1]
+        if (spec && !spec.includes('/')) throw new UsageError('the judge is provider/model', cmd)
+        updateState(state, (s) => {
+          if (spec) s.evalJudge = spec
+          else delete s.evalJudge
+        })
+        return console.log(spec ? `judge for agents without their own: ${spec}` : 'no installation judge')
+      }
+      const holdoutAdd = sub === 'holdout'
+      if (holdoutAdd && rest[1] !== 'add') throw new UsageError('eval holdout add <agent> <case.json | dir>…', cmd)
+      const entry = requireAgent(state, holdoutAdd ? rest[2] : rest[1], cmd)
+      const args = rest.slice(holdoutAdd ? 3 : 2)
       const { SpaceRepo } = await import('./atproto/space.ts')
       const evals = await import('./evals.ts')
-      const home = new SpaceRepo(await agentSession(state, entry), entry.space)
-      if (sub === 'add') {
-        const paths = rest.slice(2)
-        if (!paths.length) throw new UsageError('missing <case.json | dir>', cmd)
-        for (const { rkey, value } of evals.readCaseFiles(paths)) {
-          const ref = await home.put(NSID.evalCase, rkey, value)
-          console.log(`${rkey}  ${c.dim(ref.cid)}`)
+      // Evals are written as the owner (the authority of the agent's space, and a member of it); the
+      // agent's session copies the agent into each trial's scratch space.
+      const owner = await installationAuthority(state)
+      if (owner.did !== entry.owner) throw new UsageError(`${entry.name} belongs to another owner; run its evals from its page on the service`, cmd)
+      const agent = await agentSession(state, entry)
+      const mine = new SpaceRepo(owner, entry.space)
+      const readers = { owner, agent }
+      const trials = Number(values.trials ?? 3)
+      if (!Number.isInteger(trials) || trials < 1 || trials > 100) throw new UsageError('--trials must be 1 to 100', cmd)
+      const report = (k: { rkey: string; author: string }, trial: number, o: any) => {
+        const failed = o.checks.filter((x: any) => !x.advisory && x.verdict !== 'pass' && x.verdict !== 'skipped')
+        const why = o.status !== 'completed' ? `${o.status}${o.error ? `: ${oneLine(o.error, 200)}` : ''}` : failed.map((x: any) => `${x.id} ${x.verdict}: ${x.reason ?? ''}`).join('; ')
+        const who = k.author === 'owner' ? '' : c.dim(` (${k.author})`)
+        console.log(`${o.passed ? c.green('PASS') : c.red('FAIL')}  ${k.author === 'holdout' ? c.dim('held-out case') : k.rkey}${who}  trial ${trial}/${trials}  ${Math.round(o.usage.durationMs / 1000)}s${o.score !== undefined ? `  score ${o.score}` : ''}${why && k.author !== 'holdout' ? `  ${c.dim(why)}` : ''}`)
+      }
+      const summary = (run: any) => {
+        const s = run.summary
+        const line = (label: string, x: any) => `${label}pass^${trials} ${x.passAll / 10}%  pass@${trials} ${x.passAny / 10}%  mean ${x.mean / 10}%  over ${x.cases} case(s)`
+        console.log(`\n${line(`${run.target.model}: `, s)}`)
+        if (run.holdout) console.log(line('held out: ', run.holdout))
+      }
+
+      if (sub === 'add' || holdoutAdd) {
+        if (!args.length) throw new UsageError('missing <case.json | dir>', cmd)
+        const repo = holdoutAdd ? new SpaceRepo(owner, await evals.openHoldout(owner, entry)) : mine
+        for (const { rkey, value } of evals.readCaseFiles(args)) {
+          const ref = await repo.put(NSID.evalCase, rkey, value)
+          console.log(`${rkey}  ${c.dim(ref.cid)}${holdoutAdd ? c.dim('  (held out)') : ''}`)
         }
         return
       }
+      if (sub === 'save') {
+        const threadKey = args[0] ?? values.thread
+        if (!threadKey) throw new UsageError('eval save <agent> <thread> [--at <message>] --note "…" [--bad] [--holdout]', cmd)
+        const all = await new SpaceRepo(agent, entry.space).list()
+        const thread = all.find((r) => r.collection === NSID.thread && r.rkey === threadKey)
+        if (!thread) throw new UsageError(`${entry.name} has no thread ${threadKey}`, cmd)
+        const blocks = new Map(all.filter((r) => r.collection === NSID.block).map((r) => [r.rkey, r.cid]))
+        const saved = evals.caseFromThread(thread as any, all.filter((r) => r.collection === NSID.message) as any, blocks, { at: values.at, verdict: values.bad ? 'bad' : 'good', note: values.note, by: owner.did })
+        const repo = values.holdout ? new SpaceRepo(owner, await evals.openHoldout(owner, entry)) : mine
+        const ref = await repo.put(NSID.evalCase, saved.rkey, saved.value)
+        console.log(`${saved.rkey}  ${saved.value.name}  ${c.dim(ref.cid)}${values.holdout ? c.dim('  (held out)') : ''}`)
+        if (saved.changedBlocks.length) console.log(c.dim(`blocks changed since that reply, so it runs on their current values: ${saved.changedBlocks.join(', ')}`))
+        return
+      }
       if (sub === 'list') {
-        for (const k of await home.list(NSID.evalCase)) console.log(`${k.rkey.padEnd(28)} ${(k.value as any).name}`)
-        const runs = (await home.list(NSID.evalRun)).slice(-10)
+        const cases = await evals.agentCases(readers, entry, { holdout: true })
+        for (const k of cases) console.log(`${k.rkey.padEnd(28)} ${k.value.name}${k.author === 'owner' ? '' : c.dim(`  (${k.author === 'agent' ? 'written by the agent' : 'held out'})`)}`)
+        const runs = (await evals.runsOf(readers, entry)).runs.slice(0, 10).reverse()
         if (runs.length) console.log(c.dim('\nrecent runs:'))
         for (const r of runs) {
           const v = r.value as any
           const s = v.summary
-          console.log(`${r.rkey}  ${v.createdAt.slice(0, 16)}  ${v.target.model}  ${v.status}${s ? `  pass^${v.trials} ${s.passAll / 10}%  pass@${v.trials} ${s.passAny / 10}%  over ${s.cases} case(s)` : ''}`)
+          const by = r.by === 'agent' ? c.dim(' (by the agent)') : ''
+          console.log(`${r.rkey}  ${v.createdAt.slice(0, 16)}  ${v.target.model}  ${v.gate ? 'gate ' : ''}${v.status}${s ? `  pass^${v.trials} ${s.passAll / 10}%  over ${s.cases} case(s)` : ''}${v.holdout ? `  held out ${v.holdout.passAll / 10}%` : ''}${v.gate && s ? (s.passed ? c.green('  passed') : c.red('  failed')) : ''}${by}`)
         }
         return
       }
-      if (sub !== 'run') throw new UsageError('eval add, run or list', cmd)
-      const trials = Number(values.trials ?? 3)
-      if (!Number.isInteger(trials) || trials < 1 || trials > 100) throw new UsageError('--trials must be 1 to 100', cmd)
-      const cases = await evals.agentCases(home, rest.slice(2))
-      const out = await evals.evalAgent(state, entry, cases, {
-        models: await createModels(),
-        trials,
-        model: values.model,
-        judge: values.judge,
-        onTrial: (k, trial, o) => {
-          const failed = o.checks.filter((x) => !x.advisory && x.verdict !== 'pass' && x.verdict !== 'skipped')
-          const why = o.status !== 'completed' ? `${o.status}${o.error ? `: ${oneLine(o.error, 200)}` : ''}` : failed.map((x) => `${x.id} ${x.verdict}: ${x.reason ?? ''}`).join('; ')
-          console.log(`${o.passed ? c.green('PASS') : c.red('FAIL')}  ${k.rkey}  trial ${trial}/${trials}  ${Math.round(o.usage.durationMs / 1000)}s${o.score !== undefined ? `  score ${o.score}` : ''}${why ? `  ${c.dim(why)}` : ''}`)
-        },
-      })
-      const s = out.run.summary
-      console.log(`\n${out.run.target.model}: pass^${trials} ${s.passAll / 10}%  pass@${trials} ${s.passAny / 10}%  mean ${s.mean / 10}%  over ${s.cases} case(s)`)
+      if (sub === 'show') {
+        const key = args[0]
+        if (!key) throw new UsageError('eval show <agent> <run>', cmd)
+        const all = await evals.runsOf(readers, entry)
+        const run = all.runs.find((r) => r.rkey === key)
+        if (!run) throw new UsageError(`no run ${key}`, cmd)
+        const v = run.value
+        console.log(`${v.target.model}  ${v.status}  ${v.trials} trial(s) per case  ${c.dim(v.target.version)}`)
+        if (v.changes) console.log(c.dim(`with changes: ${[v.changes.systemPrompt !== undefined ? 'system prompt' : '', ...(v.changes.blocks ?? []).map((b: any) => `block ${b.label}`)].filter(Boolean).join(', ')}`))
+        const results = all.results.filter((r) => r.value.run === run.uri).sort((a, b) => (a.rkey < b.rkey ? -1 : 1))
+        for (const r of results) {
+          const o = r.value
+          report({ rkey: o.case.uri.split('/').pop(), author: evals.authorOfRef(o.case, entry) }, o.trial, o)
+        }
+        if (v.summary) summary(v)
+        return
+      }
+      if (sub === 'judge') {
+        const spec = args[0]
+        const config = await new SpaceRepo(agent, entry.space).get(NSID.agentConfig, 'self')
+        if (!config) throw new Error(`${entry.name} has no config`)
+        if (!spec) return console.log(evals.judgeFor(state, config.value) ?? 'none: set one with languid eval judge <agent> <provider/model>, or for every agent with --default')
+        if (!spec.includes('/')) throw new UsageError('the judge is provider/model', cmd)
+        const value = { ...(config.value as any), evals: { ...(config.value as any).evals, judge: spec }, updatedAt: new Date().toISOString() }
+        await new SpaceRepo(agent, entry.space).put(NSID.agentConfig, 'self', value)
+        return console.log(`${entry.name}'s judge: ${spec}`)
+      }
+      if (sub === 'export') {
+        const lines = await evals.corpus(readers, entry, { run: values.run, since: values.since, pairs: values.pairs, holdout: values.holdout })
+        for (const l of lines) process.stdout.write(JSON.stringify(l) + '\n')
+        if (!lines.length) console.error(c.dim('no trials to export'))
+        return
+      }
+      const models = await createModels()
+      const actors = { authority: owner, agent, writer: owner }
+      if (sub === 'gate') {
+        const cases = await evals.gateCases(readers, entry)
+        const out = await evals.evalAgent(state, entry, cases, actors, { models, trials, model: values.model, judge: values.judge, gate: true, onTrial: report })
+        summary(out.run)
+        console.log(out.run.summary.passed ? c.green('gate passed') : c.red('gate failed'))
+        console.log(c.dim(out.uri))
+        if (!out.run.summary.passed) process.exitCode = 1
+        return
+      }
+      if (sub !== 'run') throw new UsageError('eval add, save, run, gate, list, show, judge, export or holdout add', cmd)
+      let cases
+      let suite
+      if (values.suite) {
+        const s = await evals.suiteCases(values.suite, state.pds)
+        cases = args.length ? s.cases.filter((k) => args.includes(k.rkey)) : s.cases
+        suite = { uri: s.suite.uri, cid: s.suite.cid }
+      } else cases = await evals.agentCases(readers, entry, { only: args })
+      const out = await evals.evalAgent(state, entry, cases, actors, { models, trials, model: values.model, judge: values.judge, trustSuite: values.trust, suite, onTrial: report })
+      summary(out.run)
       console.log(c.dim(out.uri))
-      if (out.run.status !== 'completed' || s.passAll < 1000) process.exitCode = 1
+      if (out.run.status !== 'completed' || out.run.summary.passAll < 1000) process.exitCode = 1
       return
     }
 

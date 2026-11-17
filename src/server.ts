@@ -20,7 +20,9 @@ import crypto from 'node:crypto'
 import http from 'node:http'
 import type { AssistantMessage, Models, ToolResultMessage, UserMessage } from '@earendil-works/pi-ai'
 import { Harness } from './harness.ts'
-import { agentSession, checkHandle, createAccount, createAgent, handleDomain } from './manager.ts'
+import { agentSession, checkHandle, createAccount, createAgent, handleDomain, installationAuthority } from './manager.ts'
+import { evalsPage, type EvalRunRow } from './eval-page.ts'
+import type { Actor } from './atproto/space.ts'
 import type { PdsCall } from './atproto/xrpc.ts'
 import { createModels } from './models.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT } from './chatgpt.ts'
@@ -146,6 +148,8 @@ export interface ServeOptions {
 
 export type RunEvent =
   | { seq: number; type: 'text'; text: string }
+  /** The reply just shown is a record now, so the page can offer 👍/👎 on it. */
+  | { seq: number; type: 'saved'; message: string }
   // `machine`: the same as `computer`, for clients from before the rename (see LEGACY_METHODS).
   | { seq: number; type: 'tool_call'; id: string; tool: string; arguments: string; computer?: string; machine?: string }
   | { seq: number; type: 'tool_result'; id: string; tool: string; output: string; isError: boolean }
@@ -392,6 +396,12 @@ export function createService(opts: ServeOptions) {
         const st = new Harness(state, entry, await agentSession(state, entry), models)
         st.messenger = { send: (agent, thread, text, to) => discord.deliver(agent, thread, text, to), destinations: (agent) => discord.destinations(agent) }
         st.runners = hub.forOwner(entry.owner ?? installOwner(state), (r) => r.owner ?? installOwner(readState()))
+        // The agent's own evals: trials run on scratch copies the owner makes, in the background.
+        st.evalHost = {
+          authority: () => ownerActor(entry.owner ?? installOwner(state)),
+          models,
+          background: (task) => void task().catch((e) => log(`eval run for ${agent} failed: ${e?.message ?? e}`)),
+        }
         await st.load()
         await importSavedRules(st)
         return st
@@ -446,6 +456,17 @@ export function createService(opts: ServeOptions) {
 
   /** The OAuth client, when sign-in is on. Also how the service acts as a signed-in owner (creating their agents' spaces). */
   let protocol: OAuthProtocol | undefined
+
+  /**
+   * An owner, to write as: the installation owner with the password this installation holds, anyone
+   * else through their OAuth session. Evals are written this way, as is the authority over scratch spaces.
+   */
+  async function ownerActor(did: string): Promise<Actor> {
+    const state = readState()
+    if (state.owner && did === state.owner.did) return installationAuthority(state)
+    if (!protocol) throw new XrpcHttpError(403, 'OwnerUnavailable', "this service can't act for that owner without sign-in")
+    return { did, call: await protocol.act(did) }
+  }
 
   /**
    * Send a message into a thread and see it answered inside the service: the agent works on its own
@@ -578,6 +599,8 @@ export function createService(opts: ServeOptions) {
         if (text) push({ type: 'text', text })
         run.partial = undefined
       },
+      // Only the web chat offers 👍/👎; other clients see the events they always have.
+      onAssistantSaved: (rkey: string, hasText: boolean) => via === 'web' && hasText && push({ type: 'saved', message: rkey }),
       onToolCall: (call: any) => push({ type: 'tool_call', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer }),
       onToolResult: (r: any) => push({ type: 'tool_result', id: r.callId, tool: r.tool, output: r.output, isError: r.isError }),
       onRetry: (attempt: number, error: string, waitMs: number) => log(`run ${run.id}: model call failed (${error}); try ${attempt + 1} in ${Math.round(waitMs / 1000)}s`),
@@ -1500,7 +1523,7 @@ export function createService(opts: ServeOptions) {
           }
         })
       const error = m.value.stopReason === 'aborted' ? 'stopped' : m.value.stopReason === 'error' ? (m.value.errorMessage ?? 'the model call failed') : undefined
-      all.push({ role: 'assistant', text, at: m.value.createdAt, calls, ...(error ? { error } : {}) })
+      all.push({ role: 'assistant', text, at: m.value.createdAt, calls, ...(text ? { rkey: m.rkey } : {}), ...(error ? { error } : {}) })
     }
     const hidden = Math.max(0, all.length - CHAT_ITEMS_SHOWN)
     return { items: all.slice(hidden), hidden }
@@ -1614,6 +1637,32 @@ export function createService(opts: ServeOptions) {
         const rec = await withLock(h.entry.name, () => h.renameThread(th, clean))
         log(`chat: ${who.handle} named ${name}'s thread ${th} "${rec.value.title}"`)
         return send(200, { thread: th, title: rec.value.title })
+      }
+      if (req.method === 'POST' && rest.length === 2 && rest[0] === 'evals' && rest[1] === 'save') {
+        // 👍/👎 under a reply: that moment, saved as a case in the owner's repo in the agent's space
+        // (or the holdout space, which the agent can't read).
+        own()
+        const { thread, message, verdict, note, holdout } = await readJson(req, MAX_BODY.register * 4)
+        if (verdict !== 'good' && verdict !== 'bad') throw invalid('verdict must be "good" or "bad"')
+        if (note !== undefined && (typeof note !== 'string' || note.length > 2000)) throw invalid('the note is at most 2,000 characters')
+        if (typeof message !== 'string') throw invalid('a message is required')
+        const h = await store(name, caller.did)
+        const th = requireThread(h, thread)
+        const evals = await import('./evals.ts')
+        const { SpaceRepo } = await import('./atproto/space.ts')
+        const threadRec = h.threads.find((t) => t.rkey === th)!
+        const blocks = new Map([...h.blocks.values()].map((b) => [b.rkey, b.cid]))
+        let saved
+        try {
+          saved = evals.caseFromThread(threadRec, h.messages, blocks, { at: message, verdict, note: note || undefined, by: caller.did })
+        } catch (e: any) {
+          throw invalid(e.message)
+        }
+        const owner = await ownerActor(caller.did)
+        const space = holdout === true ? await evals.openHoldout(owner, h.entry) : h.entry.space
+        await new SpaceRepo(owner, space).put(NSID.evalCase, saved.rkey, saved.value)
+        log(`chat: ${who.handle} saved ${name}'s message ${message} as ${holdout === true ? 'a held-out ' : 'a '}case (${verdict})`)
+        return send(200, { case: saved.rkey, holdout: holdout === true, changedBlocks: saved.changedBlocks })
       }
       if (req.method === 'POST' && rest.length === 2 && rest[0] === 'approvals' && rest[1] === 'revoke') {
         own()
@@ -2035,6 +2084,147 @@ export function createService(opts: ServeOptions) {
         defaultPolicy: JSON.stringify(DEFAULT_POLICY, null, 2),
         writeRules: h.policy().rules.filter(isWriteRule),
         ...(telemetry ? { telemetry } : {}),
+        ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
+      }),
+    )
+  }
+
+  /**
+   * `/agents/<name>/evals`: the agent's cases and runs, one run trial by trial, its eval settings,
+   * and starting a run or the gate. Runs go in the background, written as the owner.
+   */
+  async function evalsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
+    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    if (retry) return tooMany(res, retry)
+    if (!who) {
+      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+      return res.end()
+    }
+    const known = readState().agents[name]
+    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
+    const path = `/agents/${encodeURIComponent(name)}/evals`
+    const back = (notice: { text: string; error?: boolean }, extra: Record<string, string> = {}) => {
+      const q = new URLSearchParams({ ...extra, ...(notice.error ? { error: notice.text } : { done: notice.text }) })
+      res.writeHead(303, { location: `${path}?${q}`, 'cache-control': 'no-store' })
+      res.end()
+    }
+    const evals = await import('./evals.ts')
+    const h = await store(name, who.did)
+    const owner = await ownerActor(who.did)
+    const readers = { owner, agent: h.session }
+    if (req.method === 'POST') {
+      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
+      const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+      const action = form.get('action') ?? ''
+      try {
+        if (action === 'settings') {
+          const judge = form.get('judge') ?? ''
+          const daily = Number(form.get('dailyTrials') ?? evals.DEFAULT_DAILY_TRIALS)
+          if (!Number.isInteger(daily) || daily < 0 || daily > 1000) return back({ text: 'Trials a day must be a whole number from 0 to 1,000.', error: true })
+          if (judge) {
+            const available = await (await ownerModels(who.did)).getAvailable()
+            if (!available.some((m) => `${m.provider}/${m.id}` === judge)) return back({ text: `This service can't call ${judge}.`, error: true })
+          }
+          const next = { ...(judge ? { judge } : {}), ...(daily !== evals.DEFAULT_DAILY_TRIALS ? { dailyTrials: daily } : {}) }
+          await withLock(h.entry.name, () => h.updateConfig({ evals: Object.keys(next).length ? next : undefined }))
+          log(`${who.handle} set ${name}'s eval settings to ${JSON.stringify(next)}`)
+          return back({ text: 'Saved the eval settings.' })
+        }
+        if (action === 'run' || action === 'gate') {
+          const trials = Number(form.get('trials') ?? 3)
+          if (!Number.isInteger(trials) || trials < 1 || trials > 10) return back({ text: 'Trials per case must be 1 to 10.', error: true })
+          const only = form.get('case')
+          const gate = action === 'gate'
+          const cases = gate ? await evals.gateCases(readers, h.entry) : await evals.agentCases(readers, h.entry, { only: only ? [only] : [] })
+          if (!cases.length) return back({ text: gate ? 'There are no gated or held-out cases to run.' : 'There are no cases to run.', error: true })
+          let started!: (uri: string) => void
+          let failed!: (e: unknown) => void
+          const uri = new Promise<string>((ok, no) => ((started = ok), (failed = no)))
+          void evals
+            .evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials, gate, onStart: started })
+            .catch((e) => {
+              failed(e)
+              log(`eval run for ${name} failed: ${e?.message ?? e}`)
+            })
+          const run = (await uri).split('/').pop()!
+          log(`${who.handle} started ${gate ? 'the gate' : `a run of ${cases.length} case(s)`} for ${name} (${run})`)
+          return back({ text: `Started: ${cases.length} case${cases.length === 1 ? '' : 's'}, ${trials} trial${trials === 1 ? '' : 's'} each. Reload to see trials as they finish.` }, { run })
+        }
+        return back({ text: 'Unknown action.', error: true })
+      } catch (e: any) {
+        if (!(e instanceof XrpcHttpError)) log(`evals ${action} for ${name} failed: ${e?.stack ?? e}`)
+        return back({ text: sentence(e?.message ?? 'That failed. Try again.'), error: true })
+      }
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
+
+    const cases = await evals.agentCases(readers, h.entry, { holdout: true })
+    const { runs: runRecs, results: allResults } = await evals.runsOf(readers, h.entry)
+    const row = (r: { uri: string; rkey: string; value: any; by: 'owner' | 'agent' }): EvalRunRow => {
+      const v = r.value
+      const changes = v.changes ? [...(v.changes.systemPrompt !== undefined ? ['the system prompt'] : []), ...(v.changes.blocks ?? []).map((b: any) => `block ${b.label}`)] : undefined
+      return {
+        rkey: r.rkey,
+        by: r.by,
+        createdAt: v.createdAt,
+        model: v.target?.model ?? '',
+        trials: v.trials,
+        status: v.status,
+        ...(v.gate ? { gate: true } : {}),
+        ...(changes?.length ? { changes } : {}),
+        ...(v.summary ? { summary: v.summary } : {}),
+        ...(v.holdout ? { holdout: v.holdout } : {}),
+        ...(v.error ? { error: v.error } : {}),
+      }
+    }
+    const picked = url.searchParams.get('run')
+    let run
+    const pickedRec = picked ? runRecs.find((r) => r.rkey === picked) : undefined
+    if (pickedRec) {
+      const results = allResults.filter((x) => x.value.run === pickedRec.uri)
+      run = {
+        ...row(pickedRec),
+        results: results
+          .sort((a, b) => (a.rkey < b.rkey ? -1 : 1))
+          .map((x) => ({
+            case: x.value.case.uri.split('/').pop(),
+            heldOut: evals.authorOfRef(x.value.case, h.entry) === 'holdout',
+            trial: x.value.trial,
+            status: x.value.status,
+            passed: x.value.passed,
+            ...(x.value.score !== undefined ? { score: x.value.score } : {}),
+            durationMs: x.value.usage?.durationMs ?? 0,
+            checks: x.value.checks ?? [],
+            ...(x.value.error ? { error: x.value.error } : {}),
+          })),
+      }
+    }
+    const models = await (await ownerModels(who.did)).getAvailable()
+    const state = readState()
+    const done = url.searchParams.get('done')
+    const error = url.searchParams.get('error')
+    return writePage(
+      req,
+      res,
+      evalsPage({
+        agent: name,
+        handle: h.entry.agent.handle,
+        cases: cases.map((k) => ({
+          rkey: k.rkey,
+          name: k.value.name,
+          author: k.author as 'owner' | 'agent' | 'holdout',
+          ...(k.value.description ? { description: k.value.description } : {}),
+          gated: k.value.steps.some((st) => (st.checks ?? []).some((x) => !x.advisory)),
+        })),
+        runs: runRecs.slice(0, 20).map(row),
+        ...(run ? { run } : {}),
+        ...(h.config.evals?.judge ? { judge: h.config.evals.judge } : {}),
+        ...(evals.judgeFor(state, {}) ? { judgeDefault: evals.judgeFor(state, {}) } : {}),
+        dailyTrials: h.config.evals?.dailyTrials ?? evals.DEFAULT_DAILY_TRIALS,
+        usedToday: await evals.trialsToday(h.session, h.entry),
+        models: models.map((m) => ({ value: `${m.provider}/${m.id}`, name: `${m.name} (${m.provider})` })),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
     )
@@ -2582,6 +2772,14 @@ export function createService(opts: ServeOptions) {
         name = decodeURIComponent(settingsOf)
       } catch {}
       return agentSettingsRequest(name, url, req, res, ip)
+    }
+    const evalsOf = /^\/agents\/([^/]+)\/evals$/.exec(url.pathname)?.[1]
+    if (evalsOf) {
+      let name = ''
+      try {
+        name = decodeURIComponent(evalsOf)
+      } catch {}
+      return evalsRequest(name, url, req, res, ip)
     }
     if (url.pathname.startsWith('/agents/')) return chatRequest(url, req, res, send, ip)
     // A browser asking for a page that doesn't exist gets the 404 page; API clients keep JSON errors.

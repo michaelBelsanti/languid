@@ -19,7 +19,8 @@ import {
   type ToolResultMessage,
   type UserMessage,
 } from '@earendil-works/pi-ai'
-import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
+import { SpaceRepo, type Actor, type SpaceRecord } from './atproto/space.ts'
+import type { Models } from '@earendil-works/pi-ai'
 import type { Session } from './atproto/xrpc.ts'
 import { tid } from './atproto/tid.ts'
 import {
@@ -70,6 +71,8 @@ export interface StoreHooks {
   onTextDelta?: (delta: string) => void
   onThinkingDelta?: (delta: string) => void
   onAssistantDone?: (msg: AssistantMessage) => void
+  /** The assistant message is a record now: its rkey, and whether it says anything (for 👍/👎 in the web chat). */
+  onAssistantSaved?: (rkey: string, hasText: boolean) => void
   onToolCall?: (call: ToolCall, rkey: string) => void
   onToolResult?: (result: ToolResult) => void
   /** Called before running a non-read-only computer tool. Return false to deny. */
@@ -146,6 +149,13 @@ A block with a subject is about that account: its tag carries the subject's DID,
 Your owner can read everything in your space, including this prompt, your blocks and your tool definitions. Show them any of it when they ask.
 </messages>`
 
+export interface EvalHost {
+  authority(): Promise<Actor>
+  models: Models
+  /** Run a task after the call returns; errors are the host's to log. */
+  background(task: () => Promise<unknown>): void
+}
+
 export class AgentStore {
   state: State
   entry: AgentEntry
@@ -158,6 +168,12 @@ export class AgentStore {
   threadHooks = new Map<string, StoreHooks>()
   /** How computer tool calls reach runners; the service sets its RunnerHub. */
   runners: RunnerPool = noRunners
+  /**
+   * What the agent's own eval methods need (src/methods.ts): the owner as authority of its space,
+   * to make scratch copies, models, and somewhere to run a run in the background. Set by the service
+   * and `languid run`; absent in a trial, so a trial can't start evals of its own.
+   */
+  evalHost?: EvalHost
 
   config!: AgentConfig
   blocks = new Map<string, Rec<Block>>()
@@ -413,7 +429,7 @@ export class AgentStore {
    * Change the owner-set parts of the config record (the settings page). A field given as undefined
    * is removed, so the default applies again.
    */
-  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd'>>) {
+  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals'>>) {
     return this.exclusive(async () => {
       const next: Record<string, unknown> = { ...this.config, ...patch, updatedAt: now() }
       for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
@@ -850,9 +866,11 @@ export class AgentStore {
     }
     if (extra.wakeup) message.wakeup = extra.wakeup
     if (extra.contextEnd) message.contextEnd = extra.contextEnd
+    if (this.blocks.size) message.blocks = [...this.blocks.values()].map((b) => ({ label: b.rkey, cid: b.cid })).sort((a, b) => (a.label < b.label ? -1 : 1))
     if (msg.errorMessage) message.errorMessage = msg.errorMessage
     const msgRec = await this.create<Message>(NSID.message, message)
     this.messages.push(msgRec)
+    hooks.onAssistantSaved?.(msgRec.rkey, parts.some((p) => p.type === 'text'))
 
     // An errored or aborted turn's tool calls never run; don't record them.
     if (msg.stopReason === 'error' || msg.stopReason === 'aborted') return

@@ -5,8 +5,8 @@
 //
 // The first run makes an owner and an agent named `evals` on the dev PDS and keeps them, with
 // their state in .dev/evals; later runs reuse them, so no accounts or DIDs are made per run. The
-// case files are put in the agent's space (keyed by file name) and run there, each trial in a
-// scratch fork of the agent; the run and its results stay in the agent's space
+// case files are put in the agent's space as the owner's (keyed by file name) and run there, each
+// trial in a scratch copy of the agent; the run and its results are the owner's too
 // (`LANGUID_HOME=.dev/evals node src/cli.ts eval list evals`). Exits 1 unless every trial passed.
 //
 // Hosted agents run the same thing with `languid eval run <agent>`.
@@ -31,11 +31,11 @@ if (!values.model) {
 const root = path.resolve(import.meta.dirname, '..')
 process.env.LANGUID_HOME ??= path.join(root, '.dev', 'evals')
 const { loadState } = await import('../src/state.ts')
-const { createAgent, ensureOwner, agentSession, handleDomain } = await import('../src/manager.ts')
+const { createAgent, ensureOwner, agentSession, handleDomain, installationAuthority } = await import('../src/manager.ts')
 const { SpaceRepo } = await import('../src/atproto/space.ts')
 const { createModels } = await import('../src/models.ts')
 const { NSID } = await import('../src/records.ts')
-const { evalAgent, readCaseFiles } = await import('../src/evals.ts')
+const { agentCases, evalAgent, readCaseFiles } = await import('../src/evals.ts')
 
 const files = readCaseFiles(positionals.length ? positionals : [path.join(root, 'evals/cases')])
 const state = loadState()
@@ -48,15 +48,13 @@ try {
   console.error(`can't sign in as the dev eval agent (${e.message}); if the dev PDS was reset, remove ${process.env.LANGUID_HOME} and run again`)
   process.exit(2)
 }
-const home = new SpaceRepo(session, entry.space)
-const cases = []
-for (const f of files) {
-  const ref = await home.put(NSID.evalCase, f.rkey, f.value)
-  cases.push({ ...ref, collection: NSID.evalCase, rkey: f.rkey, value: f.value })
-}
+const owner = await installationAuthority(state)
+const home = new SpaceRepo(owner, entry.space)
+for (const f of files) await home.put(NSID.evalCase, f.rkey, f.value)
+const cases = await agentCases({ owner, agent: session }, entry, { only: files.map((f) => f.rkey), authors: ['owner'] })
 
 const trials = Number(values.trials)
-const out = await evalAgent(state, entry, cases, {
+const out = await evalAgent(state, entry, cases, { authority: owner, agent: session, writer: owner }, {
   models: await createModels(),
   trials,
   model: values.model,
