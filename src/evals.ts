@@ -233,7 +233,11 @@ export async function gradeScript(g: any, store: AgentStore, run: StepRun): Prom
   const code = `const run = ${JSON.stringify(run)};\n${g.code}`
   const r = await runScript(store, code, undefined, undefined, undefined, READ_ONLY_POLICY)
   if (r.isError) return unscored(`script failed: ${show(r.text, 800)}`)
-  return scored(r.value, 'script')
+  // The scratch space is deleted after the trial: keep the reply the script judged.
+  const msgs = new Set(run.messages)
+  const last = store.messages.filter((m) => msgs.has(m.rkey) && m.value.role === 'assistant').at(-1)
+  const evidence = last ? [{ collection: NSID.message, rkey: last.rkey, cid: last.cid, excerpt: show(run.reply, 480) }] : undefined
+  return { ...scored(r.value, 'script'), ...(evidence ? { evidence } : {}) }
 }
 
 const JUDGE_SYSTEM = `You grade one step of an AI agent's conversation against a rubric. Read the transcript and records, then answer with JSON only: {"score": <0 to 1>, "reason": "<one or two sentences>"}.`

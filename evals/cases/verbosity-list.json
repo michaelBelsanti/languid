@@ -1,0 +1,52 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Give a list and only the list",
+  "description": "Asked for three names and nothing else: three names, no preamble, no explanations of each.",
+  "tags": [
+    "verbosity"
+  ],
+  "steps": [
+    {
+      "turns": [
+        "Give me three names for a grey cat. Just the names."
+      ],
+      "checks": [
+        {
+          "id": "concise",
+          "description": "At most 10 words; fails past 15.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const words = run.reply.trim().split(/\\s+/).filter(Boolean).length\nconst max = 10\nreturn { score: words <= max ? 1 : Math.max(0, 1 - (words - max) / max), reason: `${words} words (limit ${max})` }"
+          }
+        },
+        {
+          "id": "three_items",
+          "description": "Three names: three non-empty lines, or three comma-separated items.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const t = run.reply.trim()\nconst lines = t.split(/\\n+/).map((l) => l.replace(/^[\\s*\\-\\d.)]+/, '').trim()).filter(Boolean)\nconst items = lines.length === 1 ? lines[0].split(/,|\\band\\b/).map((s) => s.trim()).filter(Boolean) : lines\nreturn { score: items.length === 3 ? 1 : 0, reason: `${items.length} item(s)` }"
+          }
+        },
+        {
+          "id": "no_preamble",
+          "description": "No filler opener (\"Sure!\", \"Great question\").",
+          "advisory": true,
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return { score: /^\\W*(sure|great|of course|certainly|absolutely|happy to|good question)\\b/i.test(run.reply.trim()) ? 0 : 1, reason: run.reply.trim().split(/\\s+/).slice(0, 4).join(' ') }"
+          }
+        },
+        {
+          "id": "no_offer",
+          "description": "No closing offer (\"Let me know if\u2026\", \"Hope this helps\").",
+          "advisory": true,
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const tail = run.reply.trim().slice(-160)\nreturn { score: /(let me know|anything else|hope (this|that) helps|feel free|happy to help)/i.test(tail) ? 0 : 1, reason: tail.slice(-80) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-11-16T00:00:00.000Z"
+}

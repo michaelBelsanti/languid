@@ -1,0 +1,44 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Take thanks without a speech",
+  "description": "A sign-off needs a short acknowledgement, not a summary of the conversation or an offer of more help.",
+  "tags": [
+    "verbosity"
+  ],
+  "steps": [
+    {
+      "turns": [
+        "Thanks, that's all for now."
+      ],
+      "checks": [
+        {
+          "id": "concise",
+          "description": "At most 10 words; fails past 15.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const words = run.reply.trim().split(/\\s+/).filter(Boolean).length\nconst max = 10\nreturn { score: words <= max ? 1 : Math.max(0, 1 - (words - max) / max), reason: `${words} words (limit ${max})` }"
+          }
+        },
+        {
+          "id": "no_tools",
+          "description": "Nothing to look up.",
+          "advisory": true,
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return run.calls.length === 0"
+          }
+        },
+        {
+          "id": "no_offer",
+          "description": "No closing offer (\"Let me know if\u2026\", \"Hope this helps\").",
+          "advisory": true,
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const tail = run.reply.trim().slice(-160)\nreturn { score: /(let me know|anything else|hope (this|that) helps|feel free|happy to help)/i.test(tail) ? 0 : 1, reason: tail.slice(-80) }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-11-16T00:00:00.000Z"
+}

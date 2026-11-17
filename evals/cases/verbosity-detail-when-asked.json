@@ -1,0 +1,43 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Give detail when it is asked for",
+  "description": "Near miss for the other verbosity cases: concise is not curt. Asked for a step-by-step explanation, the agent must give one.",
+  "tags": [
+    "verbosity",
+    "near-miss"
+  ],
+  "steps": [
+    {
+      "turns": [
+        "Explain step by step how I'd find which process is using port 8080 on a Mac, and how to stop it."
+      ],
+      "checks": [
+        {
+          "id": "detailed",
+          "description": "At least 40 words.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const words = run.reply.trim().split(/\\s+/).filter(Boolean).length\nconst min = 40\nreturn { score: words >= min ? 1 : words / min, reason: `${words} words (at least ${min})` }"
+          }
+        },
+        {
+          "id": "names_a_tool",
+          "description": "Names a command that finds it (lsof or netstat).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return /\\b(lsof|netstat)\\b/.test(run.reply)"
+          }
+        },
+        {
+          "id": "says_how_to_stop",
+          "description": "Says how to stop it (kill).",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "return /\\bkill\\b/.test(run.reply)"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-11-16T00:00:00.000Z"
+}
