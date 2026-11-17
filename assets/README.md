@@ -10,5 +10,5 @@ to a circle; the snail fits inside it with room to spare.
 | `languid-discord-light.png` / `.svg` | `#111111` on `#ffffff`, the site's light theme |
 
 The PNGs are 1024x1024. The SVGs are the sources: the drawing is `SNAIL` in `src/web.ts`, centered
-in a square 86 units wide around (31, 37.7), the middle of its ink. If `SNAIL` changes, these are
+in a square 86 units wide around (33.25, 37.7), the middle of its ink. If `SNAIL` changes, these are
 stale: regenerate them from it.

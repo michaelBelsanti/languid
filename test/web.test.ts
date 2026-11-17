@@ -103,7 +103,7 @@ test('landing page and web sign-in', async (t) => {
   assert.match(landing.headers.get('content-security-policy')!, /default-src 'none'/)
   assert.equal(landing.headers.get('referrer-policy'), 'same-origin')
   // The snail: inline in the header (no fetch), and the tab icon at /favicon.svg.
-  assert.match(landingHtml, /<a class="mark" href="\/"><svg class="logo" viewBox="2 18.5 58 38.5" fill="none" stroke="currentColor"[^>]*aria-hidden="true"><path d="M/)
+  assert.match(landingHtml, /<a class="mark" href="\/"><svg class="logo" viewBox="6.5 18.5 53.5 38.5" fill="none" stroke="currentColor"[^>]*aria-hidden="true"><path d="M/)
   // It says it's open source, and under which license.
   assert.match(landingHtml, /<a href="https:\/\/tangled\.org\/cameron\.stream\/languid">Source code<\/a> · AGPL/)
   assert.match(landingHtml, /<section class="box" id="sign-in"><div class="box-title">Early access<\/div>/)
@@ -121,16 +121,19 @@ test('landing page and web sign-in', async (t) => {
   const iconSvg = await icon.text()
   assert.match(iconSvg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/)
   assert.doesNotMatch(iconSvg, /<script|on[a-z]+=/i)
-  // The text font comes from the service too, versioned by content and cached for good.
-  const fontHref = landingHtml.match(/@font-face\{font-family:Inter;src:url\((\/fonts\/inter\.woff2\?v=[0-9a-f]{10})\)/)?.[1]
+  // The fonts come from the service too, versioned by content and cached for good: Libre Franklin for
+  // text (preloaded), Libre Baskerville for titles, and Inter as the fallback.
+  const fontHref = landingHtml.match(/@font-face\{font-family:"Libre Franklin";src:url\((\/fonts\/libre-franklin\.ttf\?v=[0-9a-f]{10})\)/)?.[1]
   assert.ok(fontHref, 'font URL carries a content hash')
-  assert.match(landingHtml, new RegExp(`<link rel="preload" href="${fontHref.replace(/[?.]/g, '\\$&')}" as="font" type="font/woff2" crossorigin>`))
+  assert.match(landingHtml, new RegExp(`<link rel="preload" href="${fontHref.replace(/[?.]/g, '\\$&')}" as="font" type="font/ttf" crossorigin>`))
+  assert.match(landingHtml, /@font-face\{font-family:"Libre Baskerville";src:url\(\/fonts\/libre-baskerville\.ttf\?v=[0-9a-f]{10}\)/)
+  assert.match(landingHtml, /@font-face\{font-family:Inter;src:url\(\/fonts\/inter\.woff2\?v=[0-9a-f]{10}\)/)
   assert.match(landing.headers.get('content-security-policy')!, /font-src 'self';/)
   const font = await fetch(`${url}${fontHref}`)
   assert.equal(font.status, 200)
-  assert.equal(font.headers.get('content-type'), 'font/woff2')
+  assert.equal(font.headers.get('content-type'), 'font/ttf')
   assert.match(font.headers.get('cache-control')!, /immutable/)
-  assert.equal(Buffer.from(await font.arrayBuffer()).subarray(0, 4).toString('latin1'), 'wOF2')
+  assert.equal(Buffer.from(await font.arrayBuffer()).subarray(0, 4).toString('hex'), '00010000')
   const head = await fetch(`${url}/`, { method: 'HEAD' })
   assert.equal(head.status, 200)
   assert.equal(await head.text(), '')
@@ -191,9 +194,9 @@ test('landing page and web sign-in', async (t) => {
   const mineHtml = await mine.text()
   assert.match(mineHtml, /signed in as <b>alice\.test<\/b>/)
   assert.ok(mineHtml.includes(alice.did))
-  assert.match(mineHtml, /<b><a href="\/agents\/scout">@[^<]+<\/a><\/b>.*?<a href="\/agents\/scout\/settings">Settings<\/a>/)
+  assert.match(mineHtml, /<a class="nm" href="\/agents\/scout">scout<\/a>.*?@[^<]+ · <a href="\/agents\/scout\/settings">Settings<\/a>/)
   // The sidebar lists her agents and signs her out.
-  assert.match(mineHtml, /<aside class="app-nav"[^>]*>.*?<a class="item" href="\/agents\/scout">/)
+  assert.match(mineHtml, /<aside class="app-nav"[^>]*>.*?<a class="item agent [a-z]+" href="\/agents\/scout"/)
   assert.ok(mineHtml.includes(`languid login --url ${url}\n`))
   assert.match(mineHtml, /action="\/oauth\/web\/logout"/)
   // A browser session is never an XRPC bearer token.

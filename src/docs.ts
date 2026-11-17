@@ -149,7 +149,7 @@ export function docsPage(doc: DocPage, origin: string): Page {
   return page(
     200,
     doc.slug ? `${doc.title} · Languid docs` : 'Languid docs',
-    `<aside class="docs-panel"><a class="mark" href="/">${LOGO}<span><b>languid.ai</b><span class="path">/docs</span></span></a><hr>` +
+    `<aside class="docs-panel"><a class="mark" href="/">${LOGO}<span><b>Languid</b><span class="path">/docs</span></span></a><hr>` +
       `<nav class="docs-toc" aria-label="Docs">${list(true)}</nav></aside>` +
       `<details class="docs-pages"><summary>${esc(doc.section)} · ${esc(doc.title)}</summary><nav class="docs-toc" aria-label="Docs pages">${list(false)}</nav></details>` +
       `<article class="docs">${r.html}` +

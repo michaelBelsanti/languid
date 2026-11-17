@@ -26,13 +26,13 @@ export interface AdminView {
 const CSS =
   '<style>' +
   '.owners{width:100%;border-collapse:collapse;margin:1rem 0;font-size:.92rem}' +
-  '.owners th{text-align:left;font-weight:500;font-size:.8rem;color:var(--muted);padding:.4rem .5rem;border-bottom:2px solid var(--line)}' +
+  '.owners th{text-align:left;font-weight:500;font-size:.8rem;color:var(--muted);padding:.4rem .5rem;border-bottom:1px solid var(--line)}' +
   '.owners td{padding:.6rem .5rem;border-bottom:1px solid var(--line);vertical-align:top}' +
   '.owners .num{font-variant-numeric:tabular-nums;white-space:nowrap}' +
-  '.owners .out{color:#dc2626;font-weight:600}' +
-  '.owners form{display:flex;gap:.35rem;align-items:center;margin:0 0 .35rem}' +
-  '.owners input[type=text]{width:6rem;padding:.25rem .5rem}' +
-  'button.small{padding:.25rem .75rem;font-size:.88rem}' +
+  '.owners .out{color:var(--fg);font-weight:500}' +
+  '.owners form{display:flex;gap:.4rem;align-items:center;margin:0 0 .4rem}.owners td.change{min-width:15.5rem}' +
+  '.owners input[type=text]{flex:none;width:5rem;padding:.25rem .65rem}' +
+  'button.small{padding:.25rem .8rem;font-size:.85rem;white-space:nowrap}' +
   '.muted{color:var(--muted)}.did{font-size:.75rem;word-break:break-all}' +
   '.notice{border-left:3px solid var(--green);padding:.25rem .75rem;margin:1rem 0}.notice.error{border-color:#dc2626}' +
   '.invite label{display:block;margin:.6rem 0 .25rem;font-size:.9rem}.invite input{max-width:12rem}' +
@@ -56,8 +56,8 @@ function row(o: AdminOwner): string {
     form('set', `<input type="text" name="usd" inputmode="decimal" placeholder="${o.budgetUsd ?? '20'}" aria-label="New budget for ${esc(o.handle)}" required><button class="small">Set budget</button>`) +
     (o.budgetUsd === undefined ? '' : form('unlimited', `<button class="small">Make unlimited</button>`))
   return (
-    `<tr><td><b>${esc(o.handle)}</b><br><span class="muted did">${esc(o.did)}</span></td>` +
-    `<td>${agents}</td><td class="num">${money(o.spentUsd)}</td><td class="num">${budget}</td><td>${forms}</td></tr>`
+    `<tr><td>${esc(o.handle)}<br><span class="muted did">${esc(o.did)}</span></td>` +
+    `<td>${agents}</td><td class="num">${money(o.spentUsd)}</td><td class="num">${budget}</td><td class="change">${forms}</td></tr>`
   )
 }
 
