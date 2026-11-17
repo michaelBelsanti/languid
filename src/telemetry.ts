@@ -165,7 +165,7 @@ export class AgentTelemetry {
   ownerDid: string
   space: string
   repo: SpaceRepo
-  opened = false
+  private opening?: Promise<void>
   /** Recent writes, for the rate limit: at most MAX_PER_HOUR an hour, and no repeats within a minute. */
   recentWrites: { at: number; key: string }[] = []
   static MAX_PER_HOUR = 60
@@ -177,28 +177,43 @@ export class AgentTelemetry {
     this.repo = new SpaceRepo(session, this.space)
   }
 
-  /** Create the space if it isn't there yet; the agent writes, the owner reads. */
-  async open() {
-    if (this.opened) return
+  /**
+   * Create the space if it isn't there yet, and make sure the agent writes and the owner reads. Once
+   * per process: callers that arrive together share one attempt, and a failed one is tried again.
+   */
+  open(): Promise<void> {
+    this.opening ??= this.ensure().catch((e) => {
+      this.opening = undefined
+      throw e
+    })
+    return this.opening
+  }
+
+  private async ensure() {
     try {
       await this.session.call('com.atproto.space.getSpace', { params: { space: this.space } })
     } catch (e) {
       if (!(e instanceof XrpcError && e.error === 'SpaceNotFound')) throw e
-      const created = await this.session.call('com.atproto.space.createSpace', {
-        body: { spaceType: NSID.spaceTelemetry, skey: 'self', policy: { $type: 'com.atproto.memberspace.policy' } },
-      })
-      if (created.space !== this.space) throw new Error(`createSpace returned ${created.space}, expected ${this.space}`)
-      await this.session.call('com.atproto.memberspace.putMembers', {
-        body: {
-          space: this.space,
-          members: [
-            { did: this.session.did, read: true, write: true },
-            { did: this.ownerDid, read: true, write: false },
-          ],
-        },
-      })
+      try {
+        const created = await this.session.call('com.atproto.space.createSpace', {
+          body: { spaceType: NSID.spaceTelemetry, skey: 'self', policy: { $type: 'com.atproto.memberspace.policy' } },
+        })
+        if (created.space !== this.space) throw new Error(`createSpace returned ${created.space}, expected ${this.space}`)
+      } catch (e) {
+        // Another process made it first.
+        if (!(e instanceof XrpcError && e.error === 'SpaceAlreadyExists')) throw e
+      }
     }
-    this.opened = true
+    // Adds, never removes, so it's safe every time; it also mends a space whose first open stopped halfway.
+    await this.session.call('com.atproto.memberspace.putMembers', {
+      body: {
+        space: this.space,
+        members: [
+          { did: this.session.did, read: true, write: true },
+          { did: this.ownerDid, read: true, write: false },
+        ],
+      },
+    })
   }
 
   /** Write a report. Returns its rkey, or undefined if the rate limit dropped it. */
