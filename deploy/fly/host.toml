@@ -22,8 +22,8 @@ primary_region = "sjc"
   # Fly's proxy puts the client's address here; rate limits key on it, and it marks requests as public.
   LANGUID_CLIENT_IP_HEADER = "fly-client-ip"
   # Everyone but the installation owner runs only DeepSeek on the service's keys; their own connections are unlimited.
-  LANGUID_GUEST_MODELS = "openrouter/deepseek/"
-  LANGUID_GUEST_MODEL = "openrouter/deepseek/deepseek-v4-flash"
+  LANGUID_GUEST_MODELS = "together/deepseek-ai/,openrouter/deepseek/"
+  LANGUID_GUEST_MODEL = "together/deepseek-ai/DeepSeek-V4.1-Flash"
 
 [http_service]
   internal_port = 2590
