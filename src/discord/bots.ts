@@ -329,6 +329,12 @@ export class DiscordBots {
     return out
   }
 
+  /** Whether `agent` has a bot, and whether `thread` is where one of its Discord channels talks. */
+  reach(agent: string, thread: string): { bot: boolean; discordThread: boolean } {
+    const bots = Object.values(this.entries()).filter((b) => b.agent === agent)
+    return { bot: bots.length > 0, discordThread: bots.some((b) => Object.values(b.routes ?? {}).includes(thread)) }
+  }
+
   /**
    * send_message from one of the agent's threads. Without `to`, it goes where that thread talks on
    * Discord, if anywhere; with `to`, to that place, whose replies then come back to the thread (unless

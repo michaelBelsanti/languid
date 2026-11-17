@@ -474,7 +474,11 @@ export function createService(opts: ServeOptions) {
         // Model calls are metered against the agent's owner (their budget, if they have one).
         const models = meteredModels(await ownerModels(entry.owner ?? installOwner(state)), entry.owner ?? installOwner(state), readState, saveState, log, (m) => ownerFunded(entry.owner ?? installOwner(state), m), entry.name)
         const st = new Harness(state, entry, await agentSession(state, entry), models)
-        st.messenger = { send: (agent, thread, text, to) => discord.deliver(agent, thread, text, to), destinations: (agent) => discord.destinations(agent) }
+        st.messenger = {
+          send: (agent, thread, text, to) => discord.deliver(agent, thread, text, to),
+          destinations: (agent) => discord.destinations(agent),
+          reach: (agent, thread) => discord.reach(agent, thread),
+        }
         if (opts.telemetry !== false) {
           st.feedback = {
             submit: async (agent, kind, text, model) => {

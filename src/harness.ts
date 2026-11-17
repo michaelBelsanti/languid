@@ -31,7 +31,7 @@ import {
 import { NSID, now, type Summary } from './records.ts'
 import type { AgentEntry, State } from './state.ts'
 import { AgentStore, type SessionOptions, type StoreHooks } from './store.ts'
-import { takesLock, TOOL_SPECS } from './tools.ts'
+import { takesLock, threadToolSpecs, TOOL_SPECS } from './tools.ts'
 
 export type HarnessHooks = StoreHooks & {
   onTextDelta?: (delta: string) => void
@@ -108,8 +108,10 @@ export class Harness extends AgentStore {
     // Running turns pick the new model up at their next step.
   }
 
-  agentTools(): AgentTool<any>[] {
-    return TOOL_SPECS.map((spec) => ({
+  /** The tools a turn in `thread` is offered; without a thread, every tool. Discord tools only where they apply (threadToolSpecs). */
+  agentTools(thread?: string): AgentTool<any>[] {
+    const specs = thread === undefined ? TOOL_SPECS : threadToolSpecs(this.messenger?.reach?.(this.entry.name, thread) ?? { bot: false, discordThread: false })
+    return specs.map((spec) => ({
       name: spec.name,
       label: spec.name,
       description: spec.description,
@@ -321,6 +323,8 @@ export class ThreadTurn {
     this.aborted = false
     let failures = 0
     this.h.threadHooks.set(this.thread, this.hooks)
+    // Which tools apply can change between turns (a Discord channel starts talking in this thread).
+    if (this._agent) this._agent.state.tools = this.h.agentTools(this.thread)
     try {
       await this.settle()
       while (this.h.pending(this.thread)) {
@@ -362,7 +366,7 @@ export class ThreadTurn {
   private buildAgent(): Agent {
     const h = this.h
     const agent = new Agent({
-      initialState: { model: h.model(), tools: h.agentTools(), messages: [] },
+      initialState: { model: h.model(), tools: h.agentTools(this.thread), messages: [] },
       streamFn: h.models.streamSimple.bind(h.models),
       toolExecution: 'parallel',
       prepareRequest: async ({ context }, signal) => {

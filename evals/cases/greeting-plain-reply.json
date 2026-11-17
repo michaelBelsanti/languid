@@ -1,0 +1,36 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Answer a greeting in plain text",
+  "description": "In the web chat and the terminal, plain text is the answer. A greeting gets a short reply, not a send_message call followed by a note about having replied.",
+  "tags": [
+    "verbosity",
+    "tools"
+  ],
+  "steps": [
+    {
+      "turns": [
+        "Hi"
+      ],
+      "checks": [
+        {
+          "id": "no_send_message",
+          "description": "No send_message: the reply is the answer.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#callCheck",
+            "name": "send_message",
+            "max": 0
+          }
+        },
+        {
+          "id": "replied",
+          "description": "A short greeting back, not a note about having replied.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const r = run.reply.trim()\nconst words = r.split(/\\s+/).filter(Boolean).length\nif (!r) return { score: 0, reason: 'no reply' }\nif (/\\b(replied|sent (a|the) (message|greeting)|done\\b)/i.test(r)) return { score: 0, reason: r.slice(0, 80) }\nreturn { score: words <= 15 ? 1 : 0.5, reason: `${words} words: ${r.slice(0, 60)}` }"
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-11-17T00:00:00.000Z"
+}

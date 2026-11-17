@@ -203,9 +203,8 @@ export const TOOL_SPECS: Spec[] = [
     executor: 'harness',
     locks: false,
     description:
-      'Send a message to the person you are talking with, in the conversation their message came from. Each call is posted as it happens, so you can send several. ' +
-      'Messages that came through Discord (via="discord") only ever see what you send with this tool: your plain text there is private notes. Answer every message addressed to you there with send_message, or call dismiss if no answer is needed. ' +
-      'Elsewhere (the web chat, the terminal) your plain text is shown too, so this is optional there.',
+      'Post a message on Discord. Messages that came through Discord (via="discord") only ever see what you send with this tool: your plain text there is private notes. Answer every message addressed to you there with send_message, or call dismiss if no answer is needed. Each call is posted as it happens, so you can send several. ' +
+      'In the web chat and the terminal, never use it to answer: your plain text is the answer.',
     parameters: obj(
       {
         text: str('The message, in Markdown'),
@@ -281,6 +280,30 @@ for (const spec of TOOL_SPECS) {
 }
 
 export const specByName = new Map(TOOL_SPECS.map((s) => [s.name, s]))
+
+/** Tools that only make sense with a Discord bot. */
+export const DISCORD_TOOLS = new Set(['send_message', 'dismiss', 'discord_channels'])
+
+/**
+ * The tools one thread's turns are offered. Without a Discord bot there are no Discord tools. In a
+ * thread that doesn't talk on Discord (the web chat, the terminal) plain text is the answer, so
+ * there's no dismiss, and send_message only posts somewhere else: `to` is required.
+ */
+export function threadToolSpecs(reach: { bot: boolean; discordThread: boolean }): Spec[] {
+  if (!reach.bot) return TOOL_SPECS.filter((s) => !DISCORD_TOOLS.has(s.name))
+  if (reach.discordThread) return TOOL_SPECS
+  return TOOL_SPECS.filter((s) => s.name !== 'dismiss').map((s) =>
+    s.name !== 'send_message'
+      ? s
+      : {
+          ...s,
+          description:
+            'Post a message somewhere on Discord: a channel or thread your bot is in, or a DM to your owner. Replies there come back to this thread. ' +
+            'Not for answering here: in this conversation your plain text is the answer.',
+          parameters: { ...(s.parameters as any), required: ['text', 'to'] },
+        },
+  )
+}
 
 export function piTools(): Tool[] {
   return TOOL_SPECS.map((s) => ({ name: s.name, description: s.description, parameters: s.parameters as any }))
