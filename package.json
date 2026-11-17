@@ -31,10 +31,12 @@
     "@earendil-works/pi-coding-agent": "1.5.2",
     "@earendil-works/pi-schema": "1.5.2",
     "diff": "^8.0.4",
-    "marked": "18.0.11"
+    "marked": "18.0.11",
+    "qrcode": "1.5.4"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "@types/qrcode": "1.5.5",
     "typescript": "^7.0.2"
   },
   "type": "module",

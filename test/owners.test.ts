@@ -265,6 +265,10 @@ test('owner invites, sign-up, and budgets', async (t) => {
   r = await adminPost(aliceCookie, { action: 'invite', usd: '5', days: '1', uses: '2' })
   const roomHtml = await r.text()
   assert.match(roomHtml, /works for 2 people/)
+  // With a QR code of the link to project, and both files to download.
+  assert.match(roomHtml, /<figure class="qr">[\s\S]*<svg [^>]*viewBox/)
+  assert.match(roomHtml, /href="data:image\/png;base64,[^"]+" download="languid-invite\.png"/)
+  assert.match(roomHtml, /href="data:image\/svg\+xml;base64,[^"]+" download="languid-invite\.svg"/)
   const room = new URL(/<code>([^<]*\/signup\?code=[A-Za-z0-9_-]{24})<\/code>/.exec(roomHtml)![1]).searchParams.get('code')!
   assert.match((await adminPost(aliceCookie, { action: 'invite', uses: '0' })).headers.get('location')!, /error=/)
   for (const handle of ['room-a', 'room-b']) assert.equal((await signup({ ...good, code: room, handle })).status, 201)

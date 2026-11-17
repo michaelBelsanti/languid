@@ -44,7 +44,7 @@ import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { DEFAULT_POLICY, isWriteRule, parsePolicy, writeRule } from './policy.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
-import { adminPage } from './admin.ts'
+import { adminPage, inviteQr, type AdminView } from './admin.ts'
 import { MAX_IMAGES } from './images.ts'
 import { accountPage, APP_NAV, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, FONT_FILES, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, guestMayUse, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
@@ -2702,7 +2702,7 @@ export function createService(opts: ServeOptions) {
     if (retry) return tooMany(res, retry)
     const install = installOwner(readState())
     if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
-    const view = (extra: { notice?: { text: string; error?: boolean }; invite?: { url: string; expiresAt: string; budgetUsd?: number; uses?: number } } = {}) => {
+    const view = (extra: { notice?: { text: string; error?: boolean }; invite?: AdminView["invite"] } = {}) => {
       const state = readState()
       const owners = Object.entries(state.owners ?? {})
         .map(([did, o]) => ({ ...ownerSummary(did, o), agents: agentsOf(state, did).map((name) => ({ name, handle: state.agents[name].agent.handle })) }))
@@ -2733,7 +2733,8 @@ export function createService(opts: ServeOptions) {
         log(`owner invite made from /admin (expires ${invite.expiresAt}${budgetUsd !== undefined ? `, budget $${budgetUsd}` : ''})`)
         // Shown in this response, never put in a redirect's URL: the code is the invite.
         const base = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
-        const p = view({ invite: { url: `${base}/signup?code=${code}`, expiresAt: invite.expiresAt, budgetUsd, uses } })
+        const link = `${base}/signup?code=${code}`
+        const p = view({ invite: { url: link, expiresAt: invite.expiresAt, budgetUsd, uses, qr: await inviteQr(link) } })
         return writePage(req, res, { ...p, headers: { ...p.headers, 'cache-control': 'no-store' } })
       }
       if (action !== 'add' && action !== 'set' && action !== 'unlimited') return back('Unknown action.', true)

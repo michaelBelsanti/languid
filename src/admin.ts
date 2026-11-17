@@ -4,7 +4,15 @@
 //
 // Only the installation owner ever sees it: the server answers everyone else with the not-found page.
 
+import QRCode from 'qrcode'
 import { esc, page, type Page } from './web.ts'
+
+/** A QR code of `url`: SVG markup to show on the page, and a 1024px PNG as a data URL to download. */
+export async function inviteQr(url: string) {
+  const svg = await QRCode.toString(url, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' })
+  const png = await QRCode.toDataURL(url, { width: 1024, margin: 2, errorCorrectionLevel: 'M' })
+  return { svg, png }
+}
 
 export interface AdminOwner {
   did: string
@@ -22,7 +30,7 @@ export interface AdminView {
   openInvites: number
   notice?: { text: string; error?: boolean }
   /** A new invite's sign-up link, shown once, right after it's made. */
-  invite?: { url: string; expiresAt: string; budgetUsd?: number; uses?: number }
+  invite?: { url: string; expiresAt: string; budgetUsd?: number; uses?: number; qr?: { svg: string; png: string } }
 }
 
 const CSS =
@@ -39,10 +47,17 @@ const CSS =
   '.notice{border-left:3px solid var(--green);padding:.25rem .75rem;margin:1rem 0}.notice.error{border-color:#dc2626}' +
   '.invite label{display:block;margin:.6rem 0 .25rem;font-size:.9rem}.invite input{max-width:12rem}' +
   '.link{word-break:break-all;user-select:all}' +
+  '.qr{margin:1rem 0}.qr .code{display:block;width:min(100%,70vh);background:#fff;border:1px solid var(--line)}.qr .code svg{display:block;width:100%;height:auto}' +
+  '.qr p{margin:.5rem 0 0;display:flex;gap:1rem}' +
   '@media (max-width:700px){.owners thead{display:none}.owners tr,.owners td{display:block}.owners td{border:0;padding:.25rem 0}.owners tr{border-bottom:1px solid var(--line);padding:.5rem 0}}' +
   '</style>'
 
 const money = (n: number) => `$${n.toFixed(2)}`
+
+/** The invite's QR code, big enough to project, with both files to download. Nothing is saved: the link is the invite. */
+const qrFigure = (qr: { svg: string; png: string }) =>
+  `<figure class="qr"><span class="code" role="img" aria-label="QR code of the invite link">${qr.svg}</span>` +
+  `<p><a href="${qr.png}" download="languid-invite.png">Download PNG</a><a href="data:image/svg+xml;base64,${Buffer.from(qr.svg).toString('base64')}" download="languid-invite.svg">Download SVG</a></p></figure>`
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
 
 function row(o: AdminOwner): string {
@@ -67,7 +82,7 @@ export function adminPage(v: AdminView): Page {
   const notice = v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : ''
   const invite = v.invite
     ? `<section class="notice" role="status"><p><b>New invite</b> (${v.invite.budgetUsd === undefined ? 'unlimited' : `${money(v.invite.budgetUsd)} budget`}, ` +
-      `expires ${esc(v.invite.expiresAt.slice(0, 10))}). Shown once, works ${(v.invite.uses ?? 1) > 1 ? `for ${v.invite.uses} people` : 'once'}:</p><p class="link"><code>${esc(v.invite.url)}</code></p></section>`
+      `expires ${esc(v.invite.expiresAt.slice(0, 10))}). Shown once, works ${(v.invite.uses ?? 1) > 1 ? `for ${v.invite.uses} people` : 'once'}:</p><p class="link"><code>${esc(v.invite.url)}</code></p>${v.invite.qr ? qrFigure(v.invite.qr) : ''}</section>`
     : ''
   const table = v.owners.length
     ? `<table class="owners"><thead><tr><th>Owner</th><th>Agents</th><th>Spent</th><th>Budget</th><th>Change</th></tr></thead><tbody>${v.owners.map(row).join('')}</tbody></table>`
