@@ -228,6 +228,10 @@ const FOOT_AND_SHELL = [
   'form.composer #approval[data-value=allow],form.composer #approval[data-value=allow] svg{color:var(--fg)}',
   'form.composer .send:hover{background:var(--fg);color:var(--bg);opacity:.86}',
   'form.composer .menu{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--bg);box-shadow:none;animation:none}',
+  // It opens out of its pill: from the pill's corner, quickly.
+  'form.composer .menu[data-side=above]{transform-origin:bottom left;animation:grow .12s ease-out}form.composer .menu[data-side=below]{transform-origin:top left;animation:grow .12s ease-out}',
+  '@keyframes grow{from{opacity:0;transform:scale(.94)}}',
+  '@media(prefers-reduced-motion:reduce){form.composer .menu[data-side]{animation:none}}',
   'form.composer .opt svg{color:var(--fg)}form.composer .model-favorite[aria-pressed=true]{color:var(--fg)}',
   'form.composer.waiting .card{border-color:var(--muted)}',
   // Docs.
@@ -2164,9 +2168,34 @@ export const CHAT_JS = String.raw`(() => {
       pill.setAttribute('aria-expanded', 'false')
       if (refocus) pill.focus()
     }
+    // A menu grows out of its pill: the same left edge, just below the pill when there's room,
+    // otherwise just above it (over the text box, never over the pills), as if the pill opened up.
+    const place = () => {
+      const box = list.offsetParent?.getBoundingClientRect()
+      if (!box) return
+      const p = pill.getBoundingClientRect()
+      const left = Math.max(8, Math.min(p.left - box.left, box.width - list.offsetWidth - 8))
+      const below = window.innerHeight - p.bottom - 16
+      const above = p.top - 16
+      const tallest = Math.min(416, window.innerHeight * 0.6)
+      list.style.left = left + 'px'
+      if (below >= Math.min(tallest, 300) || below > above) {
+        list.style.top = (p.bottom - box.top + 6) + 'px'
+        list.style.bottom = 'auto'
+        list.style.maxHeight = Math.min(tallest, below) + 'px'
+        list.dataset.side = 'below'
+      } else {
+        list.style.top = 'auto'
+        list.style.bottom = (box.bottom - p.top + 6) + 'px'
+        list.style.maxHeight = Math.min(tallest, above) + 'px'
+        list.dataset.side = 'above'
+      }
+    }
+    globalThis.addEventListener?.('resize', () => { if (!list.hidden) place() })
     const open = () => {
       for (const m of menus) m.close(false)
       list.hidden = false
+      place()
       pill.setAttribute('aria-expanded', 'true')
       if (search) {
         search.value = ''

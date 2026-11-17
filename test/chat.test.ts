@@ -81,6 +81,16 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
     fs.rmSync(dir, { recursive: true, force: true })
   })
 
+  // A new agent with no model asked for gets the first of Languid's picks it can run: never one
+  // this service can't call (an anthropic model with no Anthropic key, here).
+  const houseBefore = process.env.LANGUID_HOUSE_MODELS
+  process.env.LANGUID_HOUSE_MODELS = 'anthropic/claude-haiku-5-5,faux/faux-2'
+  const picked = await new LanguidClient(url, token, entry.name).createAgent(`d${sfx}`)
+  if (houseBefore === undefined) delete process.env.LANGUID_HOUSE_MODELS
+  else process.env.LANGUID_HOUSE_MODELS = houseBefore
+  t.after(() => deleteAccount(pds, picked.did).catch(() => {}))
+  assert.equal((await new LanguidClient(url, token, picked.name).describe()).model.id, 'faux-2')
+
   // The agent runs the scripted model, and has a computer.
   const client = new LanguidClient(url, token, entry.name)
   await client.setModel(faux.provider.id, faux.getModel().id)

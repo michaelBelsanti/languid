@@ -1632,6 +1632,20 @@ export function createService(opts: ServeOptions) {
     return [logins!.sessionCookie(active?.token ?? '', maxAge), logins!.accountsCookie(others.map((s) => s.token), SESSION_TTL_MS / 1000)]
   }
 
+  /**
+   * A new agent's model when none was asked for: the owner's own default, else the first of Languid's
+   * picks, else the guest default, else anything this owner can run; never one they can't.
+   */
+  async function defaultModelFor(did: string, state: State): Promise<{ provider: string; model: string } | undefined> {
+    const available = await (await ownerModels(did)).getAvailable()
+    const callable = (m?: { provider: string; model: string }) => (m && available.some((a) => a.provider === m.provider && a.id === m.model) ? m : undefined)
+    const ref = (v: string) => (v.indexOf('/') > 0 ? { provider: v.slice(0, v.indexOf('/')), model: v.slice(v.indexOf('/') + 1) } : undefined)
+    return callable(state.owners?.[did]?.model) ??
+      houseModels().map((v) => callable(ref(v))).find(Boolean) ??
+      callable(guestDefaultModel()) ??
+      (available[0] ? { provider: available[0].provider, model: available[0].id } : undefined)
+  }
+
   /** Make an agent for an owner: its account on this PDS, its space under the owner's own DID. The CLI and the Home page both come here. */
   function makeAgent(caller: { did: string; handle?: string }, name: string, model?: { provider: string; model: string }) {
     return withLock('agent.create', async () => {
@@ -1653,7 +1667,7 @@ export function createService(opts: ServeOptions) {
       }
       let entry
       try {
-        entry = await createAgent(state, name, { model: model ?? state.owners?.[caller.did]?.model ?? (own ? undefined : guestDefaultModel()), owner })
+        entry = await createAgent(state, name, { model: model ?? (await defaultModelFor(caller.did, state)), owner })
       } catch (e: any) {
         log(`agent.create ${name} for ${caller.did} failed: ${e?.message ?? e}`)
         throw new XrpcHttpError(400, 'AgentNotCreated', e?.message ?? String(e))
