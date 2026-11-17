@@ -20,6 +20,7 @@ COPY scripts/install.sh ./scripts/install.sh
 COPY lexicons ./lexicons
 COPY docs/site ./docs/site
 COPY docs/hosting.md ./docs/hosting.md
+COPY docs/evals.md ./docs/evals.md
 COPY deploy/fly/languid.sh /languid.sh
 # `fly ssh console -C "languid agent create scout"` on the host
 RUN chmod +x /languid.sh && printf '#!/bin/sh\ncd /app && exec node src/cli.ts "$@"\n' > /usr/local/bin/languid && chmod +x /usr/local/bin/languid
