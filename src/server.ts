@@ -34,6 +34,7 @@ import { hashToken, RunnerHub } from './hub.ts'
 import { atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
 import { computersPage, type ComputerRow } from './computers.ts'
 import { agentSettingsPage, SETTINGS_LIMITS } from './agent-settings.ts'
+import { memoryPage } from './memory-page.ts'
 import { DEFAULT_POLICY, isWriteRule, parsePolicy, writeRule } from './policy.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
@@ -1998,14 +1999,6 @@ export function createService(opts: ServeOptions) {
           log(`${who.handle} set ${name}'s rules on ${computer} from settings: ${JSON.stringify(rules)}`)
           return back({ text: `Saved the rules for ${computer}. They apply to the next call.` }, 'rules')
         }
-        if (action === 'pin') {
-          const label = form.get('label') ?? ''
-          const pinned = form.get('pinned') === 'on'
-          if (!h.blocks.has(label)) return back({ text: `There's no block named ${label}.`, error: true }, 'memory')
-          await withLock(h.entry.name, () => h.pinBlock(label, pinned))
-          log(`${who.handle} ${pinned ? 'pinned' : 'unpinned'} ${name}'s block ${label} from settings`)
-          return back({ text: pinned ? `Pinned ${label}: it sees it in full every turn.` : `Unpinned ${label}: it reads it when it needs it.` }, 'memory')
-        }
         if (action === 'policy') {
           let policy
           try {
@@ -2114,6 +2107,59 @@ export function createService(opts: ServeOptions) {
         defaultPolicy: JSON.stringify(DEFAULT_POLICY, null, 2),
         writeRules: h.policy().rules.filter(isWriteRule),
         ...(telemetry ? { telemetry } : {}),
+        ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
+      }),
+    )
+  }
+
+  /** `/agents/<name>/memory`: the agent's blocks, to read and to pin or unpin. */
+  async function memoryRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
+    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    if (retry) return tooMany(res, retry)
+    if (!who) {
+      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+      return res.end()
+    }
+    const known = readState().agents[name]
+    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
+    const path = `/agents/${encodeURIComponent(name)}/memory`
+    const back = (notice: { text: string; error?: boolean }, label?: string) => {
+      const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
+      res.writeHead(303, { location: `${path}?${q}${label ? `#block-${encodeURIComponent(label)}` : ''}`, 'cache-control': 'no-store' })
+      res.end()
+    }
+    const h = await store(name, who.did)
+    if (req.method === 'POST') {
+      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
+      const form = new URLSearchParams(await readText(req, 16 * 1024))
+      const action = form.get('action') ?? ''
+      try {
+        if (action === 'pin') {
+          const label = form.get('label') ?? ''
+          const pinned = form.get('pinned') === 'on'
+          if (!h.blocks.has(label)) return back({ text: `There's no block named ${label}.`, error: true })
+          await withLock(h.entry.name, () => h.pinBlock(label, pinned))
+          log(`${who.handle} ${pinned ? 'pinned' : 'unpinned'} ${name}'s block ${label}`)
+          return back({ text: pinned ? `Pinned ${label}: it sees it in full every turn.` : `Unpinned ${label}: it reads it when it needs it.` }, label)
+        }
+        return back({ text: 'Unknown action.', error: true })
+      } catch (e: any) {
+        if (!(e instanceof XrpcHttpError)) log(`memory ${action} for ${name} failed: ${e?.stack ?? e}`)
+        return back({ text: sentence(e?.message ?? 'That failed. Try again.'), error: true })
+      }
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
+    const done = url.searchParams.get('done')
+    const error = url.searchParams.get('error')
+    return writePage(
+      req,
+      res,
+      memoryPage({
+        agent: name,
+        handle: h.entry.agent.handle,
+        blocks: [...h.blocks.values()].map((b) => b.value),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
     )
@@ -2803,6 +2849,14 @@ export function createService(opts: ServeOptions) {
         name = decodeURIComponent(settingsOf)
       } catch {}
       return agentSettingsRequest(name, url, req, res, ip)
+    }
+    const memoryOf = /^\/agents\/([^/]+)\/memory$/.exec(url.pathname)?.[1]
+    if (memoryOf) {
+      let name = ''
+      try {
+        name = decodeURIComponent(memoryOf)
+      } catch {}
+      return memoryRequest(name, url, req, res, ip)
     }
     const evalsOf = /^\/agents\/([^/]+)\/evals$/.exec(url.pathname)?.[1]
     if (evalsOf) {

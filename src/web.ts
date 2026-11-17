@@ -1470,7 +1470,7 @@ export function chatPage(v: ChatView): Page {
     ? `<a class="${cls}${up ? ' on' : ''}" href="${base}/settings#computers" title="${esc(v.computers.map((m) => `${m.name}${m.online ? '' : ' (offline)'}`).join(', '))}"><span class="dot" aria-hidden="true"></span>${computerSummary}</a>`
     : ''
   const agentCard =
-    `<div class="agent-card"><b>@${esc(v.handle)}</b><span class="agent-links"><a class="settings" href="${base}/settings">Settings</a> · <a class="settings" href="${base}/evals">Evals</a></span>` +
+    `<div class="agent-card"><b>@${esc(v.handle)}</b><span class="agent-links"><a class="settings" href="${base}/settings">Settings</a> · <a class="settings" href="${base}/memory">Memory</a> · <a class="settings" href="${base}/evals">Evals</a></span>` +
     computerLine('computers') +
     `</div>`
   const panel =
@@ -1590,7 +1590,7 @@ export function chatPage(v: ChatView): Page {
       `<header class="thread-bar"${fresh ? ' hidden' : ''}><div class="tb-main">` +
       `<h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
       `<span class="tb-sub">@${esc(v.handle)}</span></div>` +
-      `<details class="chat-meta"><summary>About</summary><p>Memory carries across threads.${budget}<br>Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/evals">Evals</a></p></details>` +
+      `<details class="chat-meta"><summary>About</summary><p>Memory carries across threads.${budget}<br>Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/evals">Evals</a></p></details>` +
       `<nav class="tb-nav"><a href="${base}/settings">Settings</a><a href="/docs">Docs</a></nav></header>` +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
       `<div id="chat" data-agent="${esc(v.agent)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +

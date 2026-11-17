@@ -1,7 +1,7 @@
 // An agent's settings page (`/agents/<name>/settings`): everything about the agent its owner can
 // change, in one place. Its model and instructions, how it compacts long threads, whether it wakes
 // for finished jobs, which computers it may use and what runs there without asking (per tool, and bash commands), which memory
-// blocks are pinned, which records its scripts may write, and (advanced) which methods they may call. Plain forms, no script, like
+// blocks it has (read and pinned on the memory page), which records its scripts may write, and (advanced) which methods they may call. Plain forms, no script, like
 // the computers and Discord pages.
 
 import type { CompactionSettings } from './compaction.ts'
@@ -222,25 +222,11 @@ export function agentSettingsPage(v: SettingsView): Page {
     (v.rules.length ? v.rules.map(ruleForm).join('') : `<p class="muted">It may use no computers yet, so there's nothing to set.</p>`) +
     `</section>`
 
-  // ---- memory blocks
-  const blocks = [...v.blocks].sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.label.localeCompare(b.label))
-  const blockList = blocks.length
-    ? `<ul class="rows">` +
-      blocks
-        .map(
-          (b) =>
-            `<li><span class="what"><b>${esc(b.label)}</b>${b.pinned ? '<span class="tag on">pinned</span>' : ''}${b.readOnly ? '<span class="tag">read-only</span>' : ''}` +
-            `<small>${esc(b.description || 'No description.')} · ${n(b.value.length)} of ${n(b.limit)} characters</small></span>` +
-            form('pin', hidden('label', b.label) + hidden('pinned', b.pinned ? 'off' : 'on') + `<button class="small">${b.pinned ? 'Unpin' : 'Pin'}</button>`) +
-            `<details><summary>Show what it says</summary><pre>${esc(b.value) || '<span class="muted">(empty)</span>'}</pre></details></li>`,
-        )
-        .join('') +
-      `</ul>`
-    : `<p class="muted">No blocks yet. It makes them as it learns things worth keeping.</p>`
+  // ---- memory blocks: their own page
+  const pinnedCount = v.blocks.filter((b) => b.pinned).length
   const blocksCard =
-    `<section class="card" id="memory"><h2>Memory blocks</h2>` +
-    `<p class="muted">What it remembers across threads. Pinned blocks are shown to it in full every turn; the rest are listed by name, and it reads one when it needs it. The agent writes its blocks itself.</p>` +
-    blockList +
+    `<section class="card" id="memory"><h2>Memory</h2>` +
+    `<p>${v.blocks.length ? `${n(v.blocks.length)} block${v.blocks.length === 1 ? '' : 's'}, ${n(pinnedCount)} pinned.` : 'No blocks yet.'} <a href="${base}/memory">Read them and choose what's pinned</a> on its Memory page.</p>` +
     `</section>`
 
   // ---- record writes
@@ -337,7 +323,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     CSS +
       `<p class="crumbs"><a href="${base}">@${esc(v.handle)}</a> /</p>` +
       `<h1>Settings</h1>` +
-      `<nav class="jump" aria-label="Sections"><a href="#model">Model</a><a href="#instructions">Instructions</a><a href="#long-threads">Long threads</a><a href="#jobs">Jobs</a><a href="#computers">Computers</a><a href="#rules">Without asking</a><a href="#memory">Memory</a><a href="#writes">Record writes</a><a href="#permissions">Permissions</a>${t ? '<a href="#errors">Error reports</a>' : ''}</nav>` +
+      `<nav class="jump" aria-label="Sections"><a href="#model">Model</a><a href="#instructions">Instructions</a><a href="#long-threads">Long threads</a><a href="#jobs">Jobs</a><a href="#computers">Computers</a><a href="#rules">Without asking</a><a href="${base}/memory">Memory</a><a href="#writes">Record writes</a><a href="#permissions">Permissions</a>${t ? '<a href="#errors">Error reports</a>' : ''}</nav>` +
       noticeHtml(v.notice) +
       modelCard +
       promptCard +

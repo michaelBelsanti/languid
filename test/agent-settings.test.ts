@@ -100,7 +100,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   let html = await view()
   assert.match(html, new RegExp(`@${entry.agent.handle.replace(/\./g, '\\.')}`))
   assert.match(html, /name="computer" value="box" checked/)
-  assert.match(html, /<b>persona<\/b><span class="tag on">pinned<\/span>/)
+  assert.match(html, new RegExp(`\\d+ blocks, \\d+ pinned\\. <a href="/agents/${entry.name}/memory">`))
   assert.match(html, /It uses the default rules/)
   // The chat and account pages link here.
   assert.match(await (await fetch(`${url}/agents/${entry.name}`, { headers: { cookie, accept: 'text/html' } })).text(), new RegExp(`href="/agents/${entry.name}/settings"`))
@@ -132,14 +132,24 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   await post({ action: 'jobs' })
   assert.doesNotMatch(await fresh(), /name="wakeOnJobEnd" value="on" checked/)
 
-  // Memory blocks: pin and unpin, by flag only.
-  r = await post({ action: 'pin', label: 'notes', pinned: 'on' })
-  assert.match(r.headers.get('location')!, /done=/)
-  assert.match(await fresh(), /<b>notes<\/b><span class="tag on">pinned<\/span>/)
-  await post({ action: 'pin', label: 'notes', pinned: 'off' })
-  assert.doesNotMatch(await fresh(), /<b>notes<\/b><span class="tag on">/)
-  r = await post({ action: 'pin', label: 'nope', pinned: 'on' })
+  // Memory blocks, on their own page: pin and unpin, by flag only. Pinned blocks are listed before the rest.
+  const memory = `${url}/agents/${entry.name}/memory`
+  const memoryView = async () => (await fetch(memory, { headers: { cookie, accept: 'text/html' } })).text()
+  const pin = (body: Record<string, string>) =>
+    fetch(memory, { method: 'POST', redirect: 'manual', headers: { cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) })
+  const pinnedPart = (html: string) => html.slice(html.indexOf('id="pinned"'), html.indexOf('id="unpinned"'))
+  assert.equal((await fetch(memory, { redirect: 'manual' })).status, 303)
+  assert.match(pinnedPart(await memoryView()), /id="block-persona"/)
+  assert.doesNotMatch(pinnedPart(await memoryView()), /id="block-notes"/)
+  r = await pin({ action: 'pin', label: 'notes', pinned: 'on' })
+  assert.match(r.headers.get('location')!, /done=.*#block-notes$/)
+  assert.match(pinnedPart(await memoryView()), /id="block-notes"/)
+  await pin({ action: 'pin', label: 'notes', pinned: 'off' })
+  assert.doesNotMatch(pinnedPart(await memoryView()), /id="block-notes"/)
+  r = await pin({ action: 'pin', label: 'nope', pinned: 'on' })
   assert.match(r.headers.get('location')!, /error=/)
+  const elsewhere = await fetch(memory, { method: 'POST', redirect: 'manual', headers: { cookie, origin: 'https://evil.invalid', 'content-type': 'application/x-www-form-urlencoded' }, body: 'action=pin&label=notes&pinned=on' })
+  assert.equal(elsewhere.status, 403)
 
   // Computers: untick and tick.
   await post({ action: 'computers' })

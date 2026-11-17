@@ -34,7 +34,7 @@ A block is a labelled piece of text the agent keeps and edits itself. A new agen
 
 A **pinned** block is shown to the agent in full on every turn, in every thread. An **unpinned** block shows up only as its label and description, and the agent reads it when it needs it. Pinning keeps important things in front of the agent. Unpinning saves room in its context window.
 
-The agent creates, edits, pins and unpins its own blocks. If you want it to remember something, tell it. "Remember that I deploy from a worktree" is enough. You can read its blocks on the agent's settings page, under **Memory blocks**.
+The agent creates, edits, pins and unpins its own blocks. If you want it to remember something, tell it. "Remember that I deploy from a worktree" is enough. You can read its blocks, and pin or unpin them, on the agent's **Memory** page at `/agents/<name>/memory`, linked from the chat beside Settings and Evals.
 
 ## Instructions
 
@@ -50,4 +50,4 @@ In pi, `/compact` summarizes the thread now. You can tune when summaries happen 
 
 ## Settings page
 
-Every agent has a settings page at `/agents/<name>/settings`. Open it from the chat's header. It covers the model, instructions, long threads, background jobs, which computers the agent may use, [what runs without asking](computers.md#what-runs-without-asking), memory blocks, and what its scripts may read.
+Every agent has a settings page at `/agents/<name>/settings`. Open it from the chat's header. It covers the model, instructions, long threads, background jobs, which computers the agent may use, [what runs without asking](computers.md#what-runs-without-asking), and what its scripts may read.
