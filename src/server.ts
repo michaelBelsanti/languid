@@ -36,6 +36,9 @@ import { atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKI
 import { computersPage, type ComputerRow } from './computers.ts'
 import { agentSettingsPage, SETTINGS_LIMITS } from './agent-settings.ts'
 import { memoryPage } from './memory-page.ts'
+import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, refTarget, repoOf, repoPage, uriHref, type Listing, type Members, type RecordRow, type RepoRef, type Where } from './records-page.ts'
+import { SpaceRepo } from './atproto/space.ts'
+import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { DEFAULT_POLICY, isWriteRule, parsePolicy, writeRule } from './policy.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
@@ -2171,6 +2174,152 @@ export function createService(opts: ServeOptions) {
     )
   }
 
+  /** Each member's records in an agent's space, listed whole and kept briefly: the navigator reads them a lot. */
+  const spaceListings = new Map<string, { at: number; rows: Promise<RecordRow[]> }>()
+  function spaceRows(name: string, actor: () => Promise<Actor>, space: string, repo: string): Promise<RecordRow[]> {
+    const key = `${name}\n${repo}`
+    const hit = spaceListings.get(key)
+    if (hit && Date.now() - hit.at < 20_000) return hit.rows
+    const rows = actor().then((a) => new SpaceRepo(a, space, repo).list()).then((rs) => rs.map((r) => ({ collection: r.collection, rkey: r.rkey, cid: r.cid, value: r.value })))
+    rows.catch(() => spaceListings.delete(key))
+    spaceListings.set(key, { at: Date.now(), rows })
+    if (spaceListings.size > 200) spaceListings.delete(spaceListings.keys().next().value!)
+    return rows
+  }
+
+  /**
+   * `/agents/<name>/records[/<space|repo>/<did>[/<collection>[/<rkey>]]]`: a navigator over the
+   * agent's records, in its space (each member's repo, read as that member) and in both public repos.
+   */
+  async function recordsRequest(name: string, rest: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
+    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    if (retry) return tooMany(res, retry)
+    if (!who) {
+      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+      return res.end()
+    }
+    const known = readState().agents[name]
+    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only reads.</p>'))
+    const h = await store(name, who.did)
+    let owner: Promise<Actor> | undefined
+    const pds = readState().pds
+    const m: Members = {
+      agent: name,
+      space: h.entry.space,
+      agentRepo: { did: h.session.did, handle: h.entry.agent.handle },
+      ownerRepo: { did: who.did, handle: who.handle },
+    }
+    const b = { agent: name, handle: h.entry.agent.handle }
+    const actorOf = async (r: RepoRef): Promise<Actor> => (r.role === 'agent' ? h.session : await (owner ??= ownerActor(who.did)))
+    const rowsOf = (r: RepoRef) => spaceRows(name, () => actorOf(r), m.space, r.did)
+    const members = (where: Where) => [repoOf(m, where, m.agentRepo.did)!, repoOf(m, where, m.ownerRepo.did)!]
+    const listing = async (): Promise<Listing> => Promise.all(members('space').map(async (repo) => ({ repo, rows: await rowsOf(repo).catch(() => []) })))
+    const publicCall = async (nsid: string, params: Record<string, unknown>) => {
+      const at = await resolveRepo(String(params.repo), pds)
+      return guardedFetch(xrpcUrl(at.pds, nsid, { ...params, repo: at.did }), [new URL(pds).origin])
+    }
+    const counts = (rows: RecordRow[]) => {
+      const c = new Map<string, number>()
+      for (const r of rows) c.set(r.collection, (c.get(r.collection) ?? 0) + 1)
+      return [...c].sort(([a], [z]) => a.localeCompare(z)).map(([nsid, count]) => ({ nsid, count }))
+    }
+    const collectionsOf = async (r: RepoRef): Promise<{ nsid: string; count?: number }[]> =>
+      r.where === 'space' ? counts(await rowsOf(r)) : ((await publicCall('com.atproto.repo.describeRepo', { repo: r.did })).collections ?? []).map((nsid: string) => ({ nsid }))
+    const failed = (e: any) => sentence(e?.message ?? 'That failed.')
+
+    try {
+      if (!rest) {
+        const jump = url.searchParams.get('uri')
+        if (jump !== null) {
+          const href = uriHref(m, jump)
+          if (href) {
+            res.writeHead(303, { location: href, 'cache-control': 'no-store' })
+            return res.end()
+          }
+        }
+        const repos = await Promise.all(
+          [...members('space'), ...members('repo')].map(async (repo) => {
+            try {
+              return { repo, collections: await collectionsOf(repo) }
+            } catch (e: any) {
+              return { repo, collections: [], error: failed(e) }
+            }
+          }),
+        )
+        return writePage(req, res, recordsIndexPage({ ...b, repos, ...(jump !== null ? { notice: { text: `${jump.trim() || 'That'} isn't one of ${name}'s records.`, error: true } } : {}) }))
+      }
+      const parts = rest.split('/').map((p) => decodeURIComponent(p))
+      const [where, did, collection, rkey] = parts
+      const repo = (where === 'space' || where === 'repo') && parts.length <= 4 ? repoOf(m, where, did) : undefined
+      if (!repo) return writePage(req, res, notFoundPage(url.pathname))
+      if (!collection) return writePage(req, res, repoPage({ ...b, repo, collections: await collectionsOf(repo) }))
+      const PAGE = 100
+      if (!rkey) {
+        if (repo.where === 'space') {
+          const all = (await rowsOf(repo)).filter((r) => r.collection === collection).reverse()
+          const offset = Math.max(0, Math.floor(Number(url.searchParams.get('offset')) || 0))
+          const q = (o: number) => (o > 0 ? `?offset=${o}` : '')
+          return writePage(
+            req,
+            res,
+            collectionPage({
+              ...b,
+              repo,
+              collection,
+              records: all.slice(offset, offset + PAGE),
+              total: all.length,
+              ...(offset + PAGE < all.length ? { next: q(offset + PAGE) } : {}),
+              ...(offset > 0 ? { prev: q(Math.max(0, offset - PAGE)) } : {}),
+            }),
+          )
+        }
+        const cursor = url.searchParams.get('cursor') ?? undefined
+        const page = await publicCall('com.atproto.repo.listRecords', { repo: repo.did, collection, limit: PAGE, cursor })
+        const records: RecordRow[] = (page.records ?? []).map((r: any) => ({ collection, rkey: String(r.uri).split('/').pop()!, cid: r.cid, value: r.value }))
+        return writePage(
+          req,
+          res,
+          collectionPage({ ...b, repo, collection, records, ...(page.cursor && records.length === PAGE ? { next: `?cursor=${encodeURIComponent(page.cursor)}` } : {}), ...(cursor ? { prev: '' } : {}) }),
+        )
+      }
+      let record: (RecordRow & { uri: string }) | undefined
+      let all: Listing | undefined
+      if (repo.where === 'space') {
+        all = await listing()
+        const row = all.find((l) => l.repo.did === repo.did)?.rows.find((r) => r.collection === collection && r.rkey === rkey)
+        if (row) record = { ...row, uri: `${m.space}/${repo.did}/${collection}/${rkey}` }
+      } else {
+        try {
+          const r = await publicCall('com.atproto.repo.getRecord', { repo: repo.did, collection, rkey })
+          record = { collection, rkey, cid: r.cid, value: r.value, uri: r.uri ?? `at://${repo.did}/${collection}/${rkey}` }
+        } catch (e: any) {
+          if (e?.error !== 'RecordNotFound') throw e
+        }
+      }
+      if (!record) return writePage(req, res, notFoundPage(url.pathname))
+      if (url.searchParams.get('format') === 'json') {
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+        return res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ uri: record.uri, cid: record.cid, value: record.value }, null, 2))
+      }
+      const resolve = (s: string, key?: string): string | undefined => {
+        if (s.startsWith('at://')) return uriHref(m, s)
+        const member = repoOf(m, repo.where, s)
+        if (member) return navHref(name, member)
+        if (all && key) {
+          const t = refTarget(all, repo, key, s)
+          if (t) return navHref(name, t.repo, t.row.collection, t.row.rkey)
+        }
+        return undefined
+      }
+      return writePage(req, res, recordPage({ ...b, repo, record, resolve, ...(all ? { backlinks: backlinksOf(all, record) } : {}) }))
+    } catch (e: any) {
+      if (!(e instanceof XrpcHttpError)) log(`records ${rest} for ${name} failed: ${e?.stack ?? e}`)
+      return writePage(req, res, simplePage(502, "Couldn't read that", `<p>${esc(failed(e))}</p><p><a href="/agents/${encodeURIComponent(name)}/records">Back to the records</a></p>`))
+    }
+  }
+
   /**
    * `/agents/<name>/evals`: the agent's cases and runs, one run trial by trial, its eval settings,
    * and starting a run or the gate. Runs go in the background, written as the owner.
@@ -2890,6 +3039,14 @@ export function createService(opts: ServeOptions) {
         name = decodeURIComponent(memoryOf)
       } catch {}
       return memoryRequest(name, url, req, res, ip)
+    }
+    const recordsOf = /^\/agents\/([^/]+)\/records(?:\/(.*))?$/.exec(url.pathname)
+    if (recordsOf) {
+      let name = ''
+      try {
+        name = decodeURIComponent(recordsOf[1])
+      } catch {}
+      return recordsRequest(name, (recordsOf[2] ?? '').replace(/\/+$/, ''), url, req, res, ip)
     }
     const evalsOf = /^\/agents\/([^/]+)\/evals$/.exec(url.pathname)?.[1]
     if (evalsOf) {

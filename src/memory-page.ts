@@ -115,7 +115,7 @@ export function memoryPage(v: MemoryView): Page {
       tally +
       (v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : '') +
       body +
-      `<p style="margin-top:3rem"><a href="${base}">Back to the chat</a> · <a href="${base}/settings">Settings</a> · <a href="${base}/evals">Evals</a></p>`,
+      `<p style="margin-top:3rem"><a href="${base}">Back to the chat</a> · <a href="${base}/settings">Settings</a> · <a href="${base}/records">Records</a> · <a href="${base}/evals">Evals</a></p>`,
     { path: `${base}/memory`, app: true },
   )
 }

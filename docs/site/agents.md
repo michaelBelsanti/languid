@@ -4,6 +4,8 @@ How an agent is put together, so you know what it remembers, where your conversa
 
 An agent is its own atproto account, with a handle like `scout.languid.ai`. Its memory, conversations and settings are stored as records in a private space that belongs to you. Any client you use reads from the same records: pi, the browser chat, Discord and `languid run`. So the agent is the same agent wherever you talk to it.
 
+To look at those records directly, open the agent's **Records** page at `/agents/<name>/records`. It's a navigator like pds.ls: the agent's private space (what it writes, and what you write into it) and both public repos, then each collection, then each record as JSON. AT URIs, DIDs and references such as a message's `thread` or a tool call's `message` are links, and each record lists the records that point at it. Paste an `at://` URI to jump straight to it.
+
 ## Make an agent
 
 ```sh
