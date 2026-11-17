@@ -89,7 +89,7 @@ A computer joins with a one-time code (`languid computer invite`, then `languid 
 
 ## Open items
 
-- **Pricing.** Waiting on Cameron: does the Notion spec allow reselling inference? Proposed: Free; $20/month Pro including $15 of model credit; usage past that metered at list price plus 10%. The framing is in [economics.md](economics.md) (charge only for what's hard to run, never for withheld code). Nothing is built beyond budgets and `/admin` credit.
+- **Pricing.** Managed inference is in at the provider's price plus 5% (decisions.md, Nov 17); budgets are metered and shown with it. Not built: collecting payment. That needs a Stripe account (Cameron's), Checkout for buying credit or a Pro plan, and a webhook that raises `budgetUsd` on payment. The proposed tiers (Free; $20/month Pro with $15 of credit) are still undecided. The Notion spec still lists reselling inference as out of scope and says inference is bring-your-own-key; it needs updating.
 - **Cloud sandboxes:** deferred by Cameron (Nov 15). When built, use Fly Machines with the existing runner image; `/computers` shows "Coming soon". Google's Agent Sandbox is noted as an alternative, not chosen.
 - **Spaces beta, Dec 1:** the hosted PDS is the alpha. The proposed plan (decisions.md, Nov 14) is a new beta PDS beside the old one, after asking Bluesky about an alpha-to-beta path. Time-bound: the top of the roadmap.
 - **Other branches with unmerged commits:** `eval-runner` (2 commits, `languid eval` and verbosity cases; 15 behind), `factory/phase0` (CI and test fixes; 66 behind), `blip/wakeups` (1; 66 behind). Every other local branch and worktree is already merged into `main` and can be cleaned up.
