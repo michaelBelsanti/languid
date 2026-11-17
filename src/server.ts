@@ -44,6 +44,7 @@ import { needsApproval, type Sender, type SessionOptions } from './store.ts'
 import { specByName, takesLock } from './tools.ts'
 import { pendingWakeups, performWakeup, reconcileWakeups, ref, validateSchedule } from './wakeups.ts'
 import { tid } from './atproto/tid.ts'
+import { AgentTelemetry, clientReport, errorReport, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type Source } from './telemetry.ts'
 
 export class XrpcHttpError extends Error {
   status: number
@@ -137,6 +138,8 @@ export interface ServeOptions {
   limits?: LimitOptions | false
   /** Wakeup polling interval; false disables the automatic worker (manual tick still works). */
   wakeups?: { intervalMs?: number } | false
+  /** false: record no error reports (src/telemetry.ts). */
+  telemetry?: false
   /** Connect the Discord bots owners added on /discord (on by default; tests turn it off). */
   discord?: boolean
 }
@@ -230,6 +233,36 @@ export function createService(opts: ServeOptions) {
     return withOwnerChatGPT(host, owner, () => did === readState().owner?.did && !owner.hasConfiguredAuth(CODEX))
   }
   const stores = new Map<string, Promise<Harness>>()
+  /** Each agent's error reports (src/telemetry.ts), with its own login, apart from its store. */
+  const telemetries = new Map<string, Promise<AgentTelemetry>>()
+  function telemetryOf(agent: string): Promise<AgentTelemetry> {
+    let t = telemetries.get(agent)
+    if (!t) {
+      t = (async () => {
+        const state = readState()
+        const entry = getAgent(state, agent)
+        return new AgentTelemetry(await agentSession(state, entry), entry.owner ?? installOwner(state))
+      })()
+      telemetries.set(agent, t)
+      t.catch(() => telemetries.delete(agent))
+    }
+    return t
+  }
+  /** Record an error for an agent, in the background. A report that can't be written is only logged. */
+  function reportError(agent: unknown, source: Source, error: unknown, extra: { method?: string; provider?: string; model?: string } = {}) {
+    if (opts.telemetry === false || typeof agent !== 'string' || !readState().agents[agent]) return
+    void writeReport(agent, errorReport(source, error, extra))
+  }
+  async function writeReport(agent: string, report: ErrorReport) {
+    try {
+      const rkey = await (await telemetryOf(agent)).record(report)
+      if (rkey) log(`error report ${rkey} for ${agent} (${report.source})`)
+      return rkey
+    } catch (e: any) {
+      log(`error report for ${agent} not written: ${e?.message ?? e}`)
+      return undefined
+    }
+  }
   /** The space each store was opened on. */
   const storeSpaces = new Map<string, string>()
   const locks = new Map<string, Promise<unknown>>()
@@ -287,6 +320,7 @@ export function createService(opts: ServeOptions) {
           const failures = (wakeupRetry.get(name)?.failures ?? 0) + 1
           wakeupRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
           log(`wakeup for ${name} remains pending: ${e?.message ?? e}`)
+          if (failures === 1) reportError(name, 'wakeup', e)
         }
       }
     })().finally(() => { ticking = undefined })
@@ -569,7 +603,10 @@ export function createService(opts: ServeOptions) {
         run.status = 'done'
       } catch (e: any) {
         run.status = stopped ? 'done' : 'error'
-        if (!stopped) run.error = e?.message ?? String(e)
+        if (!stopped) {
+          run.error = e?.message ?? String(e)
+          reportError(name, 'run', e, { method: 'ai.languid.agent.run', provider: model.provider, model: model.id })
+        }
       } finally {
         activeRuns.delete(key)
         release()
@@ -717,6 +754,33 @@ export function createService(opts: ServeOptions) {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100_000) throw invalid(`${what} must be a number of US dollars`)
     return v
   }
+  // Error reports (src/telemetry.ts). The owner sees and decides about their agents' reports; the
+  // recipient sees the reports owners shared with them, and only those.
+  const ownAgent = (agent: unknown, caller: Caller) => {
+    if (typeof agent !== 'string' || !agent) throw invalid('agent is required')
+    if (readState().agents[agent]?.owner !== caller.did) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
+    return agent
+  }
+  queries['ai.languid.telemetry.getStatus'] = async ({ agent }, caller) => (await telemetryOf(ownAgent(agent, caller))).status()
+  queries['ai.languid.telemetry.listShared'] = async ({ limit }, caller) => ({ agents: await sharedWith(caller.did, Math.min(500, Math.max(1, Number(limit) || 100))) })
+  /** The reports owners have shared with `did`: only agents whose owner said yes and which have `did` as a member. */
+  async function sharedWith(did: string, n: number) {
+    const state = readState()
+    const agents: { agent: string; handle: string; reports: (ErrorReport & { rkey: string })[] }[] = []
+    for (const [name, entry] of Object.entries(state.agents)) {
+      try {
+        const t = await telemetryOf(name)
+        const sharing = await t.existingSharing()
+        if (!sharing?.share || sharing.recipient !== did) continue
+        if (!(await t.members()).some((m) => m.did === did)) continue
+        agents.push({ agent: name, handle: entry.agent.handle, reports: (await t.list(n)).map((r) => ({ ...r.value, rkey: r.rkey })) })
+      } catch (e: any) {
+        log(`shared reports: ${name}'s unreadable: ${e?.message ?? e}`)
+      }
+    }
+    return agents
+  }
+
   queries['ai.languid.admin.listOwners'] = async (_input, caller) => {
     requireInstallOwner(caller)
     const state = readState()
@@ -726,6 +790,29 @@ export function createService(opts: ServeOptions) {
   }
 
   const procedures: Record<string, Handler> = {
+    // A client's own error (the CLI's crash), recorded for one of the caller's agents.
+    'ai.languid.telemetry.report': async ({ agent, error }, caller) => {
+      const name = ownAgent(agent, caller)
+      if (typeof error !== 'object' || !error) throw invalid('error is required')
+      const t = await telemetryOf(name)
+      const rkey = await writeReport(name, clientReport(error))
+      const sharing = await t.existingSharing()
+      return { ...(rkey ? { rkey } : {}), decided: !!sharing, shared: !!sharing?.share, recipient: TELEMETRY_RECIPIENT() }
+    },
+    'ai.languid.telemetry.setSharing': async ({ agent, share }, caller) => {
+      const name = ownAgent(agent, caller)
+      if (typeof share !== 'boolean') throw invalid('share must be true or false')
+      let sharing
+      try {
+        sharing = await (await telemetryOf(name)).setSharing(share, caller.did, readState().pds)
+      } catch (e: any) {
+        if (e instanceof TelemetryError) throw invalid(e.message)
+        throw e
+      }
+      log(`${caller.handle} ${share ? 'shares' : 'stopped sharing'} ${name}'s error reports${share ? ` with ${sharing.recipientHandle ?? sharing.recipient}` : ''}`)
+      return { sharing }
+    },
+    'ai.languid.telemetry.clear': async ({ agent }, caller) => ({ deleted: await (await telemetryOf(ownAgent(agent, caller))).clear() }),
     // Always allow a tool on one of the agent's computers (pi's "Yes, and always allow"). Only tools
     // that otherwise ask, and only computers the agent has: a rule for a name it doesn't have yet
     // would quietly cover whichever computer later takes that name.
@@ -1270,6 +1357,7 @@ export function createService(opts: ServeOptions) {
       if (e instanceof BudgetError) return send(402, { error: 'BudgetExhausted', message: e.message })
       if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
       log(`ai.languid.model.stream failed: ${e?.stack ?? e}`)
+      reportError(input?.agent, 'service', e, { method: 'ai.languid.model.stream' })
       return send(500, { error: 'InternalServerError', message: e?.message ?? String(e) })
     }
     const started = Date.now()
@@ -1280,6 +1368,10 @@ export function createService(opts: ServeOptions) {
       const out: any = { ...event }
       if (event.type === 'text_delta' || event.type === 'thinking_delta') delete out.partial
       if (event.type === 'done' || event.type === 'error') stop = event.type === 'done' ? event.reason : `${event.reason}: ${event.error.errorMessage ?? ''}`
+      if (event.type === 'error' && event.reason === 'error') {
+        const err = Object.assign(new Error(event.error.errorMessage ?? 'the model call failed'), { name: 'ModelError', stack: undefined })
+        reportError(s.entry.name, 'model', err, { method: 'ai.languid.model.stream', provider: model.provider, model: model.id })
+      }
       res.write(JSON.stringify(out) + '\n')
     }
     res.end()
@@ -1886,6 +1978,21 @@ export function createService(opts: ServeOptions) {
           log(`${who.handle} changed ${name}'s record writes from settings: ${message}`)
           return back({ text: message }, 'writes')
         }
+        if (action === 'telemetry-share' || action === 'telemetry-stop') {
+          const share = action === 'telemetry-share'
+          try {
+            const sharing = await (await telemetryOf(name)).setSharing(share, who.did, readState().pds)
+            log(`${who.handle} ${share ? 'shares' : 'does not share'} ${name}'s error reports from settings`)
+            return back({ text: share ? `Error reports are shared with @${sharing.recipientHandle ?? sharing.recipient}.` : 'Error reports are not shared.' }, 'errors')
+          } catch (e: any) {
+            if (!(e instanceof TelemetryError)) throw e
+            return back({ text: sentence(e.message), error: true }, 'errors')
+          }
+        }
+        if (action === 'telemetry-clear') {
+          const deleted = await (await telemetryOf(name)).clear()
+          return back({ text: `Deleted ${deleted} error report${deleted === 1 ? '' : 's'}.` }, 'errors')
+        }
         if (action === 'policy-default') {
           await withLock(h.entry.name, () => h.updateConfig({ policy: undefined }))
           log(`${who.handle} reset ${name}'s script policy from settings`)
@@ -1902,6 +2009,10 @@ export function createService(opts: ServeOptions) {
     await refreshRunners(h)
     const models = await (await ownerModels(who.did)).getAvailable()
     const computers = await agentComputers(who.did, name)
+    const telemetry = await telemetryOf(name).then((t) => t.status()).catch((e: any) => {
+      log(`${name}'s error reports unreadable: ${e?.message ?? e}`)
+      return undefined
+    })
     const done = url.searchParams.get('done')
     const error = url.searchParams.get('error')
     return writePage(
@@ -1923,6 +2034,7 @@ export function createService(opts: ServeOptions) {
         ...(h.config.policy === undefined ? {} : { policy: JSON.stringify(h.config.policy, null, 2) }),
         defaultPolicy: JSON.stringify(DEFAULT_POLICY, null, 2),
         writeRules: h.policy().rules.filter(isWriteRule),
+        ...(telemetry ? { telemetry } : {}),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
     )
@@ -2013,6 +2125,39 @@ export function createService(opts: ServeOptions) {
    * signed in or not, gets the not-found page, so the page doesn't say it exists. Changes are
    * same-origin form posts, like the other pages.
    */
+  /** /errors: the error reports owners shared with whoever is signed in. */
+  async function sharedErrorsRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins ? webSession(req.headers.cookie) : undefined
+    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    if (retry) return tooMany(res, retry)
+    if (!who) {
+      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+      return res.end()
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows reports.</p>'))
+    const agents = await sharedWith(who.did, 100)
+    const all = agents.flatMap((a) => a.reports.map((r) => ({ ...r, handle: a.handle }))).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+    const rows = all.length
+      ? `<ul class="rows">` +
+        all
+          .map(
+            (r) =>
+              `<li><span class="what"><code>${esc(r.name)}</code> <span class="tag">${esc(r.source)}</span> ${esc(r.message)}` +
+              `<small>@${esc(r.handle)} · ${esc(r.createdAt.replace('T', ' ').slice(0, 16))} UTC${r.method ? ` · ${esc(r.method)}` : ''}${r.provider ? ` · ${esc(r.provider)}/${esc(r.model ?? '')}` : ''}${r.version ? ` · ${esc(r.version)}` : ''}${r.platform ? ` · ${esc(r.platform)}` : ''}</small></span>` +
+              (r.stack ? `<details><summary>Stack</summary><pre>${esc(r.stack)}</pre></details>` : '') +
+              `</li>`,
+          )
+          .join('') +
+        `</ul>`
+      : '<p>No one has shared error reports with you, or there are none yet.</p>'
+    const css =
+      '<style>.rows{list-style:none;padding:0}.rows li{padding:.5rem 0;border-bottom:1px solid var(--line)}.rows li::before{content:none}' +
+      '.rows small{display:block;color:var(--muted);font-size:.85rem}.rows pre{white-space:pre-wrap;word-break:break-word;font-size:.8rem;max-height:20rem;overflow:auto}' +
+      '.tag{font-size:.75rem;padding:0 .4rem;border-radius:6px;border:1px solid var(--line);color:var(--muted)}</style>'
+    const intro = `<p>${all.length} report${all.length === 1 ? '' : 's'} from ${agents.length} agent${agents.length === 1 ? '' : 's'} whose owners chose to share them with you.</p>`
+    return writePage(req, res, page(200, 'Error reports · Languid', `${css}<h1>Error reports</h1>${intro}${rows}`, { app: true, path: '/errors' }))
+  }
+
   async function adminRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
     const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
@@ -2429,6 +2574,7 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/computers') return computersRequest(url, req, res, ip)
     if (url.pathname === '/discord' || url.pathname.startsWith('/discord/')) return discordRequest(url, req, res, ip)
     if (url.pathname === '/admin') return adminRequest(url, req, res, ip)
+    if (url.pathname === '/errors') return sharedErrorsRequest(url, req, res, ip)
     const settingsOf = /^\/agents\/([^/]+)\/settings$/.exec(url.pathname)?.[1]
     if (settingsOf) {
       let name = ''
@@ -2470,12 +2616,13 @@ export function createService(opts: ServeOptions) {
         end()
       }
     }
+    let input: any
     try {
       let result: unknown
       if (req.method === 'GET' && queries[nsid]) {
-        result = await queries[nsid](Object.fromEntries(url.searchParams), caller)
+        result = await queries[nsid]((input = Object.fromEntries(url.searchParams)), caller)
       } else if (req.method === 'POST' && procedures[nsid]) {
-        result = await procedures[nsid](await readJson(req, MAX_BODY.owner), caller)
+        result = await procedures[nsid]((input = await readJson(req, MAX_BODY.owner)), caller)
       } else {
         return send(404, { error: 'MethodNotImplemented', message: `${req.method} ${nsid || url.pathname}` })
       }
@@ -2484,6 +2631,8 @@ export function createService(opts: ServeOptions) {
     } catch (e: any) {
       if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
       log(`${nsid} failed: ${e?.stack ?? e}`)
+      // Only the caller's own agent gets the report.
+      if (typeof input?.agent === 'string' && readState().agents[input.agent]?.owner === caller.did) reportError(input.agent, 'service', e, { method: nsid })
       send(500, { error: 'InternalServerError', message: e?.message ?? String(e) })
     }
   })

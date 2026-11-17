@@ -20,6 +20,7 @@ import type { Block, Via, Schedule, Wakeup, StrongRef } from './records.ts'
 import type { SpaceRecord } from './atproto/space.ts'
 import type { ToolContent } from './runner.ts'
 import type { State } from './state.ts'
+import type { ErrorReport, Sharing, TelemetryStatus } from './telemetry.ts'
 
 export interface AgentInfo {
   name: string
@@ -160,6 +161,29 @@ export class LanguidClient {
 
   listWakeups() {
     return this.get<{ schedules: SpaceRecord<Schedule>[]; wakeups: SpaceRecord<Wakeup>[]; pending: StrongRef[]; wakeOnJobEnd: boolean }>('ai.languid.run.list')
+  }
+
+  /** This agent's error reports, and whether they're shared (src/telemetry.ts). */
+  telemetryStatus() {
+    return this.get<TelemetryStatus>('ai.languid.telemetry.getStatus')
+  }
+
+  /** Record a client-side error (a CLI crash) for this agent. */
+  reportError(error: { name: string; message: string; stack?: string; method?: string; version?: string; platform?: string }) {
+    return this.post<{ rkey?: string; decided: boolean; shared: boolean; recipient: string }>('ai.languid.telemetry.report', { error })
+  }
+
+  setErrorSharing(share: boolean) {
+    return this.post<{ sharing: Sharing }>('ai.languid.telemetry.setSharing', { share })
+  }
+
+  clearErrors() {
+    return this.post<{ deleted: number }>('ai.languid.telemetry.clear')
+  }
+
+  /** Error reports other owners shared with the signed-in account. */
+  listSharedErrors(limit = 100) {
+    return xrpc<{ agents: { agent: string; handle: string; reports: (ErrorReport & { rkey: string })[] }[] }>(this.url, 'ai.languid.telemetry.listShared', { params: { limit }, headers: this.headers })
   }
 
   /** A client for the service configured in local state (`languid serve` writes it). */

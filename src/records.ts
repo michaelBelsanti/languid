@@ -23,6 +23,10 @@ export const NSID = {
   schedule: 'ai.languid.run.schedule',
   wakeup: 'ai.languid.run.wakeup',
   spaceAgent: 'ai.languid.space.agent',
+  /** An agent's error reports, in a space of its own (src/telemetry.ts). */
+  spaceTelemetry: 'ai.languid.space.telemetry',
+  telemetryError: 'ai.languid.telemetry.error',
+  telemetrySharing: 'ai.languid.telemetry.sharing',
 } as const
 
 /** Collections that live in public repos, not in an agent's space. */

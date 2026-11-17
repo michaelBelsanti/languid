@@ -22,6 +22,7 @@ import { connect, register, RunnerRevoked } from './runner.ts'
 import { createService, localClientUrl } from './server.ts'
 import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient } from './client.ts'
+import { languidVersion } from './telemetry.ts'
 import { currentLogin, DEFAULT_SERVICE, findLogin, forgetLogin, getAgent, home, loadState, savedLogins, saveState, useLogin, type SavedLogin } from './state.ts'
 import { callIntention, callSummary } from './web.ts'
 
@@ -88,6 +89,13 @@ const COMMANDS: Record<string, string[]> = {
     'languid permissions reset <agent> <computer>          back to asking before every bash, edit and write there',
     'languid permissions write <agent> <collection> [--rkey k] [--repo self|network] [--ask] [--remove]   let scripts create, put and delete records there',
     'languid permissions policy <agent> [file|-] [--default]   print the script rules as JSON, replace them from a file or stdin, or reset them',
+  ],
+  errors: [
+    'languid errors <agent> [--json]           the agent\'s error reports, and whether they\'re shared with languid\'s maintainer',
+    'languid errors share <agent>             share its error reports (never its messages or memory) so they can be fixed',
+    'languid errors stop <agent>              stop sharing them',
+    'languid errors clear <agent>             delete its error reports',
+    'languid errors inbox [--json]            error reports other owners shared with you',
     '    the same rules as the agent\'s settings page; needs the service',
   ],
   models: ['languid models [filter]                   list available models (provider/id)'],
@@ -582,6 +590,92 @@ async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], v
 }
 
 /** `languid permissions`: the agent settings page's permission rules, from the terminal. */
+async function errorsCommand(state: ReturnType<typeof loadState>, rest: string[], values: Record<string, any>) {
+  const cmd = 'errors'
+  const subs = ['share', 'stop', 'clear', 'inbox', 'status']
+  const sub = subs.includes(rest[0]) ? rest[0] : 'status'
+  const args = subs.includes(rest[0]) ? rest.slice(1) : rest
+  if (!(await serviceUp(state))) throw new UsageError('errors needs a running languid service', cmd)
+  const when = (iso: string) => iso.replace('T', ' ').slice(0, 16) + ' UTC'
+  const line = (r: { name: string; source: string; message: string; createdAt: string; method?: string; provider?: string; model?: string }, who?: string) =>
+    `${c.dim(when(r.createdAt))} ${who ? `${who} ` : ''}${c.red(r.name)} ${c.dim(`[${r.source}${r.method ? ` ${r.method}` : ''}${r.provider ? ` ${r.provider}/${r.model ?? ''}` : ''}]`)} ${r.message.split('\n')[0]}`
+  if (sub === 'inbox') {
+    const { agents } = await LanguidClient.fromState(state, '').listSharedErrors()
+    if (values.json) return console.log(JSON.stringify(agents, null, 2))
+    const all = agents.flatMap((a) => a.reports.map((r) => ({ r, who: `@${a.handle}` }))).sort((a, b) => (a.r.createdAt < b.r.createdAt ? 1 : -1))
+    if (!all.length) return console.log(c.dim('no error reports have been shared with you'))
+    for (const { r, who } of all) console.log(line(r, who))
+    return
+  }
+  const name = agentName(state, args[0] ?? rememberedAgent(state), cmd, true)
+  const client = LanguidClient.fromState(state, name)
+  if (sub === 'share' || sub === 'stop') {
+    const { sharing } = await client.setErrorSharing(sub === 'share')
+    const who = sharing.recipientHandle ? `@${sharing.recipientHandle}` : sharing.recipient
+    return console.log(sub === 'share' ? `${name}'s error reports are shared with ${who}. Stop any time with: languid errors stop ${name}` : `${name}'s error reports are not shared.`)
+  }
+  if (sub === 'clear') {
+    const { deleted } = await client.clearErrors()
+    return console.log(`deleted ${deleted} error report${deleted === 1 ? '' : 's'} for ${name}`)
+  }
+  const st = await client.telemetryStatus()
+  if (values.json) return console.log(JSON.stringify(st, null, 2))
+  const who = `@${st.recipient.handle}`
+  console.log(
+    st.shared
+      ? `${name}: error reports are shared with ${who} ${c.dim(`(stop with: languid errors stop ${name})`)}`
+      : `${name}: error reports are not shared ${c.dim(`(${st.sharing ? 'you said no; ' : ''}share with ${who}: languid errors share ${name})`)}`,
+  )
+  if (!st.recent.length) return console.log(c.dim('no error reports'))
+  for (const r of st.recent) console.log(line(r))
+  if (st.count > st.recent.length) console.log(c.dim(`…the latest ${st.recent.length} of ${st.count}`))
+}
+
+/**
+ * Report a CLI crash (an error that looks like a bug) for the agent the command was about, then, the
+ * first time, ask whether to share error reports. Best effort and quick: it never hides the crash.
+ */
+async function reportCrash(e: any) {
+  const state = loadState()
+  const argv = process.argv.slice(2)
+  const flag = argv.findIndex((a) => a === '--agent' || a.startsWith('--agent='))
+  const named = flag < 0 ? undefined : argv[flag].includes('=') ? argv[flag].split('=')[1] : argv[flag + 1]
+  const agent = (named?.split(',')[0] || rememberedAgent(state)) ?? ''
+  if (!agent || process.env.LANGUID_TELEMETRY === 'off') return
+  const command = argv.find((a) => !a.startsWith('-'))
+  const client = LanguidClient.fromState(state, agent)
+  const within = <T,>(p: Promise<T>) => Promise.race([p, new Promise<undefined>((r) => { (setTimeout(r, 4000) as any).unref?.() })])
+  const r = await within(
+    client.reportError({
+      name: e?.constructor?.name ?? e?.name ?? 'Error',
+      message: String(e?.message ?? e),
+      ...(typeof e?.stack === 'string' ? { stack: e.stack } : {}),
+      ...(command && /^[a-z-]+$/.test(command) ? { method: `cli ${command}` } : {}),
+      ...(languidVersion() ? { version: languidVersion() } : {}),
+      platform: `${process.platform}/${process.arch}`,
+    }),
+  ).catch(() => undefined)
+  if (!r?.rkey) return
+  if (r.decided) return console.error(c.dim(`(a report of this error was saved for ${agent}${r.shared ? ' and shared' : ''})`))
+  if (!process.stdin.isTTY || !process.stderr.isTTY) return console.error(c.dim(`(a report of this error was saved for ${agent}; to share reports so it can be fixed: languid errors share ${agent})`))
+  const rl = readline.createInterface({ input: process.stdin, output: process.stderr })
+  try {
+    console.error(
+      `\nlanguid saved a short report of this error for ${agent}: what failed and where, with anything that looks like a secret removed.\n` +
+        `Share ${agent}'s error reports with @${r.recipient}, who maintains languid, so bugs like this get fixed?\n` +
+        c.dim(`They'd see error reports only, never messages or memory. Change your mind any time: languid errors share|stop ${agent}`),
+    )
+    const answer = (await rl.question('Share error reports? [y/N] ')).trim().toLowerCase()
+    const share = answer === 'y' || answer === 'yes'
+    await within(client.setErrorSharing(share))
+    console.error(share ? 'Thanks: shared.' : 'Not shared.')
+  } catch {
+    // A closed terminal or an unreachable service: ask again next time.
+  } finally {
+    rl.close()
+  }
+}
+
 async function permissionsCommand(state: ReturnType<typeof loadState>, rest: string[], values: Record<string, any>) {
   const cmd = 'permissions'
   const subs = ['tool', 'command', 'reset', 'write', 'policy']
@@ -995,6 +1089,10 @@ async function main() {
     case 'permissions':
       return permissionsCommand(state, rest, values)
 
+    case 'errors':
+    case 'telemetry':
+      return errorsCommand(state, rest, values)
+
     case 'models': {
       const filter = (rest[0] ?? '').toLowerCase()
       const all = (await createModels()).getModels().map((m) => `${m.provider}/${m.id}`)
@@ -1363,7 +1461,7 @@ function describeError(e: any): string {
   return e?.message ?? String(e)
 }
 
-main().catch((e) => {
+main().catch(async (e) => {
   if (e instanceof UsageError) {
     console.error(`${c.red('error:')} ${e.message}\n`)
     const lines = e.cmd ? COMMANDS[e.cmd] : Object.values(COMMANDS).flat()
@@ -1371,10 +1469,10 @@ main().catch((e) => {
     process.exit(2)
   }
   console.error(`${c.red('error:')} ${describeError(e)}`)
-  if (process.env.LANGUID_DEBUG) console.error(e)
   // Plain Errors are our own messages; anything else (TypeError, …) is likely a bug.
-  else if (e?.constructor !== Error && !(e instanceof XrpcError) && !(e instanceof TypeError && e.message === 'fetch failed')) {
-    console.error(c.dim('(set LANGUID_DEBUG=1 for a stack trace)'))
-  }
+  const bug = e?.constructor !== Error && !(e instanceof XrpcError) && !(e instanceof TypeError && e.message === 'fetch failed')
+  if (process.env.LANGUID_DEBUG) console.error(e)
+  else if (bug) console.error(c.dim('(set LANGUID_DEBUG=1 for a stack trace)'))
+  if (bug) await reportCrash(e).catch(() => {})
   process.exit(1)
 })

@@ -9,6 +9,7 @@ import { DEFAULT_KEEP_RECENT_TOKENS, DEFAULT_RESERVE_TOKENS } from './compaction
 import { COMMAND_LIMITS, RULE_TOOLS, toolMode, type ComputerRules } from './permissions.ts'
 import type { PolicyRule } from './policy.ts'
 import type { Block } from './records.ts'
+import type { TelemetryStatus } from './telemetry.ts'
 import { esc, page, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
@@ -34,6 +35,8 @@ export interface SettingsView {
   defaultPolicy: string
   /** The record-write rules in its policy (see isWriteRule), in order. */
   writeRules: PolicyRule[]
+  /** Its error reports and whether they're shared; undefined if they couldn't be read. */
+  telemetry?: TelemetryStatus
   notice?: Notice
 }
 
@@ -285,6 +288,42 @@ export function agentSettingsPage(v: SettingsView): Page {
     (v.policy === undefined ? '' : form('policy-default', `<button class="small" title="Forget its own rules and use the default">Use the default rules</button>`)) +
     `</details></section>`
 
+  // ---- error reports
+  const t = v.telemetry
+  let reportsCard = ''
+  if (t) {
+    const who = `<b>@${esc(t.recipient.handle)}</b>`
+    const state = t.shared
+      ? `<p>Shared with ${who}, who maintains languid. They can read these reports, and nothing else of ${esc(v.agent)}'s.</p>` +
+        form('telemetry-stop', `<button class="small">Stop sharing</button>`)
+      : (t.sharing ? `<p>Not shared. You said no${t.sharing.decidedAt ? ` on ${esc(t.sharing.decidedAt.slice(0, 10))}` : ''}.</p>` : `<p><b>Share these with ${who}?</b> They maintain languid, and use reports like these to find and fix bugs.</p>`) +
+        `<div class="field">` +
+        form('telemetry-share', `<button class="small">Share error reports</button>`) +
+        (t.sharing ? '' : form('telemetry-stop', `<button class="small">No thanks</button>`)) +
+        `</div>`
+    const list = t.recent.length
+      ? `<ul class="rows">` +
+        t.recent
+          .map(
+            (r) =>
+              `<li><span class="what"><code>${esc(r.name)}</code><span class="tag">${esc(r.source)}</span> ${esc(r.message.length > 200 ? r.message.slice(0, 199) + '…' : r.message)}` +
+              `<small>${esc(r.createdAt.replace('T', ' ').slice(0, 16))} UTC${r.method ? ` · ${esc(r.method)}` : ''}${r.provider ? ` · ${esc(r.provider)}/${esc(r.model ?? '')}` : ''}${r.version ? ` · ${esc(r.version)}` : ''}</small></span>` +
+              (r.stack ? `<details><summary>Stack</summary><pre>${esc(r.stack)}</pre></details>` : '') +
+              `</li>`,
+          )
+          .join('') +
+        `</ul>` +
+        (t.count > t.recent.length ? `<p class="muted">The latest ${t.recent.length} of ${n(t.count)}.</p>` : '') +
+        form('telemetry-clear', `<button class="small">Delete all reports</button>`)
+      : `<p class="muted">None so far.</p>`
+    reportsCard =
+      `<section class="card" id="errors"><h2>Error reports</h2>` +
+      `<p class="muted">When something fails for ${esc(v.agent)} (a crash in the CLI, a failed run, an error from its model provider), languid keeps a short report in a space of its own, separate from its memory and messages. A report says what failed and where, with anything that looks like a key, token or password removed. It never holds your messages, prompts or tool output.</p>` +
+      state +
+      list +
+      `</section>`
+  }
+
   const about =
     `<section class="card" id="about"><h2>About</h2><dl class="facts">` +
     `<dt>Handle</dt><dd>@${esc(v.handle)}</dd>` +
@@ -298,7 +337,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     CSS +
       `<p class="crumbs"><a href="${base}">@${esc(v.handle)}</a> /</p>` +
       `<h1>Settings</h1>` +
-      `<nav class="jump" aria-label="Sections"><a href="#model">Model</a><a href="#instructions">Instructions</a><a href="#long-threads">Long threads</a><a href="#jobs">Jobs</a><a href="#computers">Computers</a><a href="#rules">Without asking</a><a href="#memory">Memory</a><a href="#writes">Record writes</a><a href="#permissions">Permissions</a></nav>` +
+      `<nav class="jump" aria-label="Sections"><a href="#model">Model</a><a href="#instructions">Instructions</a><a href="#long-threads">Long threads</a><a href="#jobs">Jobs</a><a href="#computers">Computers</a><a href="#rules">Without asking</a><a href="#memory">Memory</a><a href="#writes">Record writes</a><a href="#permissions">Permissions</a>${t ? '<a href="#errors">Error reports</a>' : ''}</nav>` +
       noticeHtml(v.notice) +
       modelCard +
       promptCard +
@@ -309,6 +348,7 @@ export function agentSettingsPage(v: SettingsView): Page {
       blocksCard +
       writesCard +
       policyCard +
+      reportsCard +
       about +
       `<p><a href="${base}">Back to the chat</a></p>`,
     { path: `/agents/@${v.handle}/settings`, app: true },
