@@ -12,6 +12,7 @@ import type { Block } from './records.ts'
 import type { TelemetryStatus } from './telemetry.ts'
 import { CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { esc, page, type Page } from './web.ts'
+import { DELETE_GRACE_DAYS } from './manager.ts'
 
 type Notice = { text: string; error?: boolean }
 
@@ -76,6 +77,8 @@ const CSS =
   'button.link{background:none;border:none;padding:0;color:var(--green);font:inherit;font-size:.85rem;cursor:pointer;text-decoration:underline}' +
   '.notice{border-left:3px solid var(--green);padding:.25rem .75rem;margin:1rem 0}' +
   '.notice.error{border-color:#dc2626}' +
+  '.app-body>main .card.danger{border-top:var(--hairline) solid var(--hair);padding-top:var(--s-5)}' +
+  '.danger button{color:var(--red);border-color:var(--red)}.danger button:hover{background:rgb(var(--red-rgb)/.08);color:var(--red);border-color:var(--red)}' +
   '.status{font-size:.85rem;color:var(--muted);white-space:nowrap}.status.up{color:var(--green)}' +
   '.dot{display:inline-block;width:.5rem;height:.5rem;border-radius:50%;background:var(--muted);margin-right:.35rem;vertical-align:.05rem}' +
   '.up .dot{background:var(--green)}' +
@@ -356,6 +359,17 @@ export function agentSettingsPage(v: SettingsView): Page {
     `<dt>DID</dt><dd><code>${esc(v.did)}</code></dd>` +
     `</dl></section>`
 
+  // ---- delete: last, apart from the rest, and only with the handle typed out.
+  const deleteCard =
+    `<section class="card danger" id="delete"><h2>Delete agent</h2>` +
+    `<p class="muted">Stops its runs, removes it from Languid and deactivates its account. Its handle stays taken, and after ${DELETE_GRACE_DAYS} days the account and its records are deleted for good.</p>` +
+    form(
+      'delete',
+      `<div class="field"><input name="confirm" placeholder="${esc(v.handle)}" aria-label="Type ${esc(v.handle)} to confirm" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="small">Delete ${esc(shown)}</button></div>` +
+        `<p class="muted">Type <b>${esc(v.handle)}</b> to confirm.</p>`,
+    ) +
+    `</section>`
+
   return page(
     200,
     `Settings · ${shown} · Languid`,
@@ -376,6 +390,7 @@ export function agentSettingsPage(v: SettingsView): Page {
       policyCard +
       reportsCard +
       about +
+      deleteCard +
       `<p><a href="${base}">Back to the chat</a></p>`,
     { path: `/agents/@${v.handle}/settings`, app: true },
   )

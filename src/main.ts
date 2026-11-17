@@ -15,7 +15,7 @@ import { Harness } from './harness.ts'
 import { createModels } from './models.ts'
 import { runnerPlist, runnerService } from './launch-agent.ts'
 import { ensureMacApp } from './mac-app.ts'
-import { agentSession, checkAgentName, createAgent, deleteAccount, ensureOwner, findOrphans, handleDomain, installationAuthority, rehandle } from './manager.ts'
+import { agentSession, checkAgentName, createAgent, deleteAccount, restoreAgent, ensureOwner, findOrphans, handleDomain, installationAuthority, rehandle } from './manager.ts'
 import { migrateAuthority } from './migrate.ts'
 import { NSID, spaceAgentLexicon } from './records.ts'
 import { connect, register, RunnerRevoked } from './runner.ts'
@@ -119,6 +119,7 @@ const COMMANDS: Record<string, string[]> = {
     'languid admin owners                     invited owners, their agents, and what their model calls have cost',
     'languid admin budget <handle> <usd|none>  set an invited owner\'s model budget',
     'languid admin prune [--yes]               delete PDS accounts this installation does not know about',
+    'languid admin restore-agent [<name>]      list deleted agents, or restore one within its grace period',
     'languid admin rehandle [--yes]            move this installation\'s accounts to the PDS\'s first handle domain (DIDs stay)',
     'languid admin migrate-authority <agent> [--apply]   move an agent\'s space under its owner\'s own DID (dry run without --apply)',
     'languid admin publish-lexicon            publish the agent space type from the owner\'s account (sign-in needs it resolvable)',
@@ -1158,6 +1159,18 @@ async function main() {
 
     case 'admin': {
       if (rest[0] === 'invite-owner' || rest[0] === 'owners' || rest[0] === 'budget') return ownerAdmin(state, rest, values)
+      if (rest[0] === 'restore-agent') {
+        const name = rest[1]
+        if (!name) {
+          const gone = Object.values(state.deletedAgents ?? {})
+          if (!gone.length) return console.log(c.dim('no deleted agents'))
+          for (const d of gone) console.log(`${d.name}\t${d.agent.handle}\tdeleted ${d.deletedAt.slice(0, 10)}, gone for good after ${d.purgeAfter.slice(0, 10)}`)
+          return
+        }
+        await restoreAgent(state, name)
+        console.log(`restored ${name}; it's listed for its owner again`)
+        return
+      }
       if (rest[0] === 'rehandle') {
         const domain = await handleDomain(state.pds)
         const plan = await rehandle(state, domain, false)

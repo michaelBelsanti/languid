@@ -81,7 +81,7 @@ export class Session {
     })
   }
 
-  async call<T = any>(nsid: string, opts: { params?: Record<string, unknown>; body?: unknown } = {}): Promise<T> {
+  async call<T = any>(nsid: string, opts: { params?: Record<string, unknown>; body?: unknown; method?: 'GET' | 'POST' } = {}): Promise<T> {
     const run = () =>
       xrpc<T>(this.service, nsid, { ...opts, headers: { authorization: `Bearer ${this.data.accessJwt}` } })
     try {

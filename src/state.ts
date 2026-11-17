@@ -41,6 +41,13 @@ export interface AgentEntry {
   previousSpace?: string
 }
 
+/** An agent its owner deleted, kept (credentials and all) until its grace period ends. */
+export interface DeletedAgent extends AgentEntry {
+  deletedAt: string
+  /** When the service deletes its PDS account for good. */
+  purgeAfter: string
+}
+
 /** Every space an agent has been moved out of. */
 export const previousSpacesOf = (e: AgentEntry) => [...(e.previousSpace ? [e.previousSpace] : []), ...(e.previousSpaces ?? [])]
 
@@ -102,6 +109,12 @@ export interface State {
    */
   authorities?: Record<string, Account>
   agents: Record<string, AgentEntry>
+  /**
+   * Agents their owners deleted from settings, by name: out of `agents`, so nothing runs or lists
+   * them, with their PDS accounts deactivated (the handle stays taken). The service deletes each
+   * account for good once `purgeAfter` passes; until then `languid admin restore-agent` brings it back.
+   */
+  deletedAgents?: Record<string, DeletedAgent>
   runners: Record<string, RunnerEntry>
   /** One-time computer invites (`languid computer invite`), by code. Empty agents = all agents. */
   invites?: Record<string, { expiresAt: string; agents: string[]; owner?: string }>

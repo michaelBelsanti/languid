@@ -129,7 +129,6 @@ const FOOT_AND_SHELL = [
   `.app-nav a.agent .name{font-family:${DISPLAY};font-size:1rem;overflow:hidden;text-overflow:ellipsis}`,
   '.app-nav a.agent .state{margin-left:auto;font-size:.72rem;color:var(--muted)}.app-nav a.agent.waiting .state{color:var(--fg)}',
   '.app-nav .row a.item.agent{padding-right:2.2rem}.app-nav .row:hover a.agent .state{visibility:hidden}',
-  '.app-nav .who{border-top:0}.app-nav .who button{border-radius:999px;border-color:var(--hair)}',
   '.app-top{border-bottom:0;background:var(--bg)}',
   // The shell: idle, running, done, needs you, failed.
   '.shell{height:15px;width:auto;flex:none;overflow:visible;color:var(--fg)}.shell path{vector-effect:non-scaling-stroke;stroke-width:1.5px}',
@@ -249,7 +248,6 @@ const SYSTEM = [
   'body textarea{border-radius:var(--r-block);font-size:var(--t-sm)}',
   'form.composer .pill{height:var(--control-sm);font-size:var(--t-xs);border-radius:var(--r-pill)}',
   '.thread-panel .new{height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}',
-  '.app-nav .who button{height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-xs);white-space:nowrap}',
   // Badges.
   '.app-body>main :is(.tag,.badge,.status-tag),.tag,.badge,.status-tag{display:inline-flex;align-items:center;height:1.375rem;padding:0 var(--s-2);font-size:var(--t-xs);font-weight:var(--w-regular);line-height:1;border:var(--hairline) solid var(--line);border-radius:var(--r-pill);color:var(--muted);white-space:nowrap}',
   // Rows: lists and tables share padding, a hairline and text sizes.
@@ -357,14 +355,22 @@ const STYLE = [
   '.app-nav .row:hover .gear,.app-nav .gear:focus-visible,.app-nav .gear[aria-current]{opacity:1}.app-nav .gear:hover{background:var(--tint2);color:var(--fg)}.app-nav .gear svg{width:15px;height:15px}',
   '@media(hover:none){.app-nav .gear{opacity:.7}}',
   '.app-nav .empty-note{margin:.2rem .6rem;color:var(--muted);font-size:.82rem}',
-  '.app-nav .who{margin-top:auto;padding:.9rem .6rem 0;border-top:1px solid var(--hr);display:flex;align-items:center;justify-content:space-between;gap:.5rem;font-size:.8rem;color:var(--muted)}',
-  '.app-nav .who span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+  // The account menu: who's signed in, opening upward over the sidebar.
+  '.app-nav .who{position:relative;margin-top:auto;padding-top:.5rem;font-size:.8rem;color:var(--muted)}',
+  '.app-nav .who summary{list-style:none;display:flex;align-items:center;gap:.55rem;padding:.4rem .6rem;border-radius:999px;cursor:pointer;color:var(--fg)}',
+  '.app-nav .who summary::-webkit-details-marker{display:none}.app-nav .who summary:hover,.app-nav .who[open] summary{background:var(--tint2)}',
+  '.app-nav .who .handle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}',
+  '.app-nav .who svg{width:15px;height:15px;flex:none;color:var(--muted)}',
+  '.app-nav .who .avatar{flex:none;width:1.4rem;height:1.4rem;display:grid;place-items:center;border:1px solid var(--fg);border-radius:50%;font-size:.68rem;font-weight:500;color:var(--fg)}',
+  '.app-nav .who .menu{position:absolute;left:0;right:0;bottom:calc(100% + .25rem);z-index:5;padding:.3rem;border:1px solid var(--fg);border-radius:14px;background:var(--bg)}',
+  '.app-nav .who .menu form{margin:0}.app-nav .who .menu hr{margin:.3rem .4rem;border:0;border-top:1px solid var(--hair)}',
+  '.app-nav .who :is(.acct,.act){all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:.55rem;padding:.42rem .55rem;border-radius:10px;font-size:.84rem;color:var(--fg);cursor:pointer;text-decoration:none}',
+  '.app-nav .who :is(button.acct,.act):hover{background:var(--tint2)}.app-nav .who :is(button.acct,.act):focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
+  '.app-nav .who .acct.current{cursor:default;font-weight:500}.app-nav .who .acct.current svg{color:var(--fg)}',
   '.app-nav .credit{margin-top:auto;display:flex;align-items:baseline;justify-content:space-between;gap:.5rem;padding:.45rem .6rem;border-radius:999px;font-size:.8rem;color:var(--muted);text-decoration:none}',
   '.app-nav .credit b{font-weight:500;color:var(--fg);font-variant-numeric:tabular-nums}.app-nav .credit:hover{background:var(--tint2);color:var(--fg)}',
   '.app-nav .credit.out,.app-nav .credit.out b{color:var(--fg);font-weight:600}',
-  '.app-nav .credit+.who{margin-top:0;padding-top:.5rem;border-top:0}',
-  '.app-nav .who form{margin:0}.app-nav .who button{padding:.2rem .6rem;border:1px solid var(--hr);border-radius:6px;font-size:.78rem;color:var(--muted)}',
-  '.app-nav .who button:hover{background:var(--tint2);color:var(--fg);border-color:var(--hr)}',
+  '.app-nav .credit+.who{margin-top:0;padding-top:0}',
   '.app-top{position:sticky;top:0;z-index:2;height:3.5rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:0 2.5rem;border-bottom:1px solid var(--hr);background:var(--bg);font-size:.85rem;color:var(--muted)}',
   '.app-top b{color:var(--fg);font-weight:550}.app-top nav a{color:var(--muted);text-decoration:none}.app-top nav a:hover{color:var(--fg)}',
   '.app-body>main{padding:2rem 2.5rem 4rem;max-width:72rem}',
@@ -381,7 +387,8 @@ const STYLE = [
     '.app-nav{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:.1rem .25rem;padding:.5rem .75rem;border-right:0;border-bottom:1px solid var(--hr)}' +
     '.app-nav>.mark{height:auto;margin:0 .75rem 0 0;padding:.35rem .25rem;border:0}.app-nav h2,.app-nav .empty-note,.app-nav .gear{display:none}' +
     '.app-nav a.item{padding:.35rem .55rem}.app-nav .row a.item{padding-right:.55rem}.app-nav a.item svg{display:none}' +
-    '.app-nav .who{margin:0 0 0 auto;padding:0;border:0}.app-nav .who span{display:none}' +
+    '.app-nav .who{margin:0 0 0 auto;padding:0}.app-nav .who summary{padding:.3rem .45rem}.app-nav .who summary .handle,.app-nav .who summary svg{display:none}' +
+    '.app-nav{overflow:visible}.app-nav .who .menu{left:auto;right:0;bottom:auto;top:calc(100% + .25rem);width:min(16rem,calc(100vw - 1.5rem))}' +
     '.app-nav .credit{margin:0 0 0 auto;padding:.35rem .55rem;border:0}.app-nav .credit span{display:none}.app-nav .credit+.who{margin-left:.25rem}' +
     '.app-top{display:none}.app-body>main{padding:1.25rem 1rem 3rem}}',
   // Chat is correspondence, not a dashboard: quiet surfaces, generous rhythm, and green
@@ -775,7 +782,7 @@ export function shellGlyph(state: AgentState): string {
 }
 
 /** The sidebar of an app page: home, the owner's agents (chat, and settings beside each), the places to manage them, and who's signed in. */
-export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; admin?: boolean; nest?: string; creditUsd?: number }): string {
+export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; admin?: boolean; nest?: string; creditUsd?: number; accounts?: { did: string; handle: string }[] }): string {
   const current = (href: string, exact = false) => (exact ? v.path === href : v.path === href || v.path.startsWith(href + '/')) ? ' aria-current="page"' : ''
   const waiting = v.agents.filter((a) => a.state === 'waiting').length
   const item = (href: string, icon: string, label: string, exact = false) => `<a class="item" href="${esc(href)}"${current(href, exact)}>${icon}${esc(label)}</a>`
@@ -806,7 +813,31 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
     (v.creditUsd === undefined
       ? ''
       : `<a class="credit${v.creditUsd <= 0 ? ' out' : ''}" href="/settings/credits"${current('/settings/credits')}><span>${v.creditUsd <= 0 ? 'Out of credit' : 'Credit'}</span><b>$${v.creditUsd.toFixed(2)}</b></a>`) +
-    `<div class="who"><span title="${esc(v.handle)}">${esc(v.handle)}</span><form method="post" action="/oauth/web/logout"><button>Sign out</button></form></div>`
+    accountMenu(v.handle, v.accounts ?? [])
+  )
+}
+
+const NAV_CHEVRON = ICON_NAV('<path d="m8 10 4-4 4 4M8 14l4 4 4-4"/>')
+const NAV_CHECK = ICON_NAV('<path d="m5.5 12.5 4 4 9-9"/>')
+const NAV_PLUS = ICON_NAV('<path d="M12 5.5v13M5.5 12h13"/>')
+const NAV_OUT = ICON_NAV('<path d="M14 4.5H6a.5.5 0 0 0-.5.5v14a.5.5 0 0 0 .5.5h8M10.5 12h9M16.5 8.5 20 12l-3.5 3.5"/>')
+
+/**
+ * Who's signed in, at the foot of the sidebar: a menu of the browser's signed-in accounts (one click
+ * switches), adding another, and signing out of the one in use. No script: a details element.
+ */
+function accountMenu(handle: string, others: { did: string; handle: string }[]): string {
+  const initial = (h: string) => `<span class="avatar" aria-hidden="true">${esc((h.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase())}</span>`
+  return (
+    `<details class="who"><summary title="${esc(handle)}">${initial(handle)}<span class="handle">${esc(handle)}</span>${NAV_CHEVRON}</summary>` +
+    `<div class="menu">` +
+    `<div class="acct current" aria-current="true">${initial(handle)}<span class="handle">${esc(handle)}</span>${NAV_CHECK}</div>` +
+    others
+      .map((o) => `<form method="post" action="/oauth/web/switch"><input type="hidden" name="did" value="${esc(o.did)}"><button class="acct" title="Switch to ${esc(o.handle)}">${initial(o.handle)}<span class="handle">${esc(o.handle)}</span></button></form>`)
+      .join('') +
+    `<hr><a class="act" href="/?add">${NAV_PLUS}Add another account</a>` +
+    `<form method="post" action="/oauth/web/logout"><button class="act">${NAV_OUT}Sign out</button></form>` +
+    `</div></details>`
   )
 }
 
@@ -861,7 +892,7 @@ export function simplePage(status: number, title: string, body: string, extra: R
  */
 export function landingPage(
   signIn: { origin: string } | { reason: string } | { elsewhere: string },
-  attempt: { error?: string; handle?: string; status?: number } = {},
+  attempt: { error?: string; handle?: string; status?: number; add?: boolean } = {},
 ): Page {
   let form: string
   let formAction: string | undefined
@@ -885,7 +916,9 @@ export function landingPage(
     attempt.status ?? 200,
     'Languid',
     // Deliberately bare for now: a way in for early access, and nothing else.
-    `<section class="box" id="sign-in"><div class="box-title">Early access</div>${form}</section>` +
+    attempt.add
+      ? `<section class="box" id="sign-in"><div class="box-title">Add another account</div>${form}</section><p class="muted"><a href="/">Back</a></p>`
+      : `<section class="box" id="sign-in"><div class="box-title">Early access</div>${form}</section>` +
       (INVITES_FROM ? `<p class="muted">No invite? Ask ${bluesky(INVITES_FROM)} on Bluesky.</p>` : '') +
       (SOURCE_URL ? `<p class="muted"><a href="${esc(SOURCE_URL)}">Source code</a> · AGPL</p>` : ''),
     { formAction, nav: '', path: '', footer: false },
@@ -906,6 +939,8 @@ export function accountPage(who: {
   /** Display names, where an agent has one. */
   displayNames?: Record<string, string>
   states?: Record<string, { state: AgentState; thread?: string }>
+  /** One line on what just happened, such as an agent deleted from its settings. */
+  notice?: string
 }): Page {
   const nameOf = (a: string) => who.displayNames?.[a] ?? a
   const stateOf = (a: string) => who.states?.[a]?.state ?? 'idle'
@@ -943,7 +978,7 @@ export function accountPage(who: {
   return page(
     200,
     'Home · Languid',
-    `<h1>Home</h1><p class="lede">${lede}</p>` +
+    `<h1>Home</h1>${who.notice ? `<p class="notice" role="status">${esc(who.notice)}</p>` : ''}<p class="lede">${lede}</p>` +
       `<p class="muted">You're signed in as <b>${esc(who.handle)}</b> · <span class="did">${esc(who.did)}</span></p>` +
       needs +
       agents +

@@ -80,6 +80,69 @@ export async function deleteAccount(pds: string, did: string) {
   await xrpc(pds, 'com.atproto.admin.deleteAccount', { body: { did }, headers: adminAuth() })
 }
 
+/** How long a deleted agent can be restored before its account is deleted for good. */
+export const DELETE_GRACE_DAYS = 30
+
+/**
+ * Delete an agent the reversible way: deactivate its PDS account (its repo stops being served, its
+ * handle stays taken) and move it from `agents` to `deletedAgents`, out of everything that lists or
+ * runs agents. The account itself is deleted once the grace period ends (purgeDeletedAgents), and
+ * until then restoreAgent undoes this. Deactivation comes first: if the PDS refuses, nothing changes.
+ */
+export async function deactivateAgent(state: State, name: string, at = new Date()) {
+  const entry = state.agents[name]
+  if (!entry) throw new Error(`no agent named "${name}"`)
+  const purgeAfter = new Date(at.getTime() + DELETE_GRACE_DAYS * 86400000)
+  const session = await Session.login(state.pds, entry.agent.did, entry.agent.password)
+  await session.call('com.atproto.server.deactivateAccount', { body: { deleteAfter: purgeAfter.toISOString() } })
+  updateState(state, (s) => {
+    const e = s.agents[name]
+    if (!e) return
+    delete s.agents[name]
+    if (s.defaultAgent === name) delete s.defaultAgent
+    s.deletedAgents = { ...s.deletedAgents, [name]: { ...e, deletedAt: at.toISOString(), purgeAfter: purgeAfter.toISOString() } }
+  })
+  return { purgeAfter }
+}
+
+/** Bring back an agent deleted within its grace period: reactivate its account and list it again. */
+export async function restoreAgent(state: State, name: string) {
+  const gone = state.deletedAgents?.[name]
+  if (!gone) throw new Error(`no deleted agent named "${name}"`)
+  if (state.agents[name]) throw new Error(`an agent named "${name}" exists`)
+  const session = await Session.login(state.pds, gone.agent.did, gone.agent.password)
+  await session.call('com.atproto.server.activateAccount', { method: 'POST' })
+  updateState(state, (s) => {
+    const d = s.deletedAgents?.[name]
+    if (!d) return
+    const { deletedAt: _, purgeAfter: __, ...entry } = d
+    s.agents[name] = entry
+    delete s.deletedAgents![name]
+  })
+}
+
+/** Delete, for good, the accounts of deleted agents whose grace period is over. Returns their names. */
+export async function purgeDeletedAgents(state: State, now = new Date()) {
+  const purged: string[] = []
+  for (const [name, d] of Object.entries(state.deletedAgents ?? {})) {
+    if (Date.parse(d.purgeAfter) > now.getTime()) continue
+    for (const a of [d.agent, d.authority]) {
+      if (!a) continue
+      try {
+        await deleteAccount(state.pds, a.did)
+      } catch (e) {
+        // Already gone is done; anything else waits for the next sweep.
+        if (!(e instanceof XrpcError && e.status === 400)) throw e
+      }
+    }
+    updateState(state, (s) => {
+      if (s.deletedAgents) delete s.deletedAgents[name]
+    })
+    purged.push(name)
+  }
+  return purged
+}
+
 /**
  * Names that can't be handles. With a handle domain like ".languid.ai", a handle is also a hostname
  * beside the PDS and the site, so an account must not be able to take one of theirs.
@@ -108,6 +171,8 @@ export function knownAccounts(state: State): Account[] {
     state.owner,
     ...Object.values(state.authorities ?? {}),
     ...Object.values(state.agents).flatMap((a) => [a.agent, a.authority]),
+    // Deleted agents' accounts are deactivated, not gone, until their grace period ends.
+    ...Object.values(state.deletedAgents ?? {}).flatMap((a) => [a.agent, a.authority]),
   ].filter((a): a is Account => !!a)
 }
 
@@ -246,6 +311,7 @@ export async function createAgent(
   opts: { model?: { provider: string; model: string }; owner?: { did: string; handle: string; call: PdsCall } } = {},
 ): Promise<AgentEntry> {
   if (state.agents[name]) throw new Error(`Agent "${name}" already exists`)
+  if (state.deletedAgents?.[name]) throw new Error(`Agent "${name}" was deleted and can be restored until ${state.deletedAgents[name].purgeAfter.slice(0, 10)}; choose another name`)
   checkAgentName(name)
   const local = !opts.owner || opts.owner.did === state.owner?.did
   const authority: Authority = local ? await installationAuthority(state) : { did: opts.owner!.did, call: opts.owner!.call }

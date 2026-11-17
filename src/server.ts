@@ -20,7 +20,7 @@ import crypto from 'node:crypto'
 import http from 'node:http'
 import type { AssistantMessage, Models, ToolResultMessage, UserMessage } from '@earendil-works/pi-ai'
 import { Harness } from './harness.ts'
-import { agentSession, checkHandle, createAccount, createAgent, handleDomain, installationAuthority } from './manager.ts'
+import { agentSession, checkHandle, createAccount, createAgent, DELETE_GRACE_DAYS, deactivateAgent, handleDomain, installationAuthority, purgeDeletedAgents } from './manager.ts'
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { Actor } from './atproto/space.ts'
 import type { PdsCall } from './atproto/xrpc.ts'
@@ -34,7 +34,7 @@ import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, saveState, t
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { hashToken, RunnerHub } from './hub.ts'
-import { atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
+import { ACCOUNTS_COOKIE, atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
 import { computersPage, type ComputerRow } from './computers.ts'
 import { agentSettingsPage, SETTINGS_LIMITS } from './agent-settings.ts'
 import { memoryPage } from './memory-page.ts'
@@ -148,6 +148,8 @@ interface Caller {
 type Handler = (input: any, caller: Caller) => Promise<unknown>
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60_000
+/** How many other accounts a browser keeps signed in beside the one in use. */
+const MAX_OTHER_ACCOUNTS = 5
 /** Agents a signed-in owner may have. Each one is an account on the PDS and a DID on the PLC directory, which is permanent. */
 const MAX_AGENTS_PER_OWNER = Number(process.env.LANGUID_MAX_AGENTS_PER_OWNER ?? 5)
 
@@ -353,9 +355,19 @@ export function createService(opts: ServeOptions) {
   // run while this one goes, and the agent's other threads carry on. The agent lock covers only the
   // scan (it writes wakeup records), not the model call. A crash loses the claim; only tool-free
   // inference can be retried.
+  /** When the last sweep for deleted agents past their grace period ran. */
+  let lastPurge = 0
   async function tickWakeups() {
     if (ticking) return ticking
     ticking = (async () => {
+      if (Date.now() - lastPurge > 3600000) {
+        lastPurge = Date.now()
+        try {
+          for (const name of await purgeDeletedAgents(readState())) log(`deleted agent ${name}'s account for good: its grace period is over`)
+        } catch (e: any) {
+          log(`purging deleted agents failed: ${e?.message ?? e}`)
+        }
+      }
       for (const name of Object.keys(readState().agents)) {
         if (wakeupAbort.signal.aborted) return
         if ((wakeupRetry.get(name)?.after ?? 0) > Date.now()) continue
@@ -1043,7 +1055,7 @@ export function createService(opts: ServeOptions) {
         if (!own && agentsOf(state, caller.did).length >= MAX_AGENTS_PER_OWNER) {
           throw new XrpcHttpError(403, 'AgentLimit', `you have ${MAX_AGENTS_PER_OWNER} agents, the most this service allows`)
         }
-        if (state.agents[name]) throw new XrpcHttpError(409, 'AgentNameTaken', `the agent name "${name}" is taken on this service`)
+        if (state.agents[name] || state.deletedAgents?.[name]) throw new XrpcHttpError(409, 'AgentNameTaken', `the agent name "${name}" is taken on this service`)
         let owner: { did: string; handle: string; call: PdsCall } | undefined
         if (!own) {
           if (!protocol) throw new XrpcHttpError(400, 'SignInOff', 'this service has sign-in off, so it cannot create a space as you')
@@ -1527,6 +1539,19 @@ export function createService(opts: ServeOptions) {
         log(`sign-in${kind === 'web' ? ' (web)' : ''}: ${handle} (${did})`)
         return { token, expiresAt }
       },
+      // Adding an account: the one signed in stays, behind it. A second sign-in as the same account replaces it.
+      keep: (cookieHeader, did) => {
+        const was = [webSession(cookieHeader), ...otherAccounts(cookieHeader)].filter((s) => !!s)
+        const stale = was.filter((s) => s.did === did)
+        if (stale.length) {
+          const st = readState()
+          for (const s of stale) delete st.sessions?.[s.key]
+          saveState(st)
+        }
+        const kept = was.filter((s) => s.did !== did).slice(0, MAX_OTHER_ACCOUNTS)
+        if (!kept.length && cookie(cookieHeader, ACCOUNTS_COOKIE) === undefined) return []
+        return [logins!.accountsCookie(kept.map((s) => s.token), SESSION_TTL_MS / 1000)]
+      },
     })
   } else {
     log(`sign-in with an atproto account is off: ${where.reason}`)
@@ -1580,7 +1605,8 @@ export function createService(opts: ServeOptions) {
         const admin = !!installOwner(state) && who.did === installOwner(state)
         const o = state.owners?.[who.did]
         const creditUsd = o?.budgetUsd === undefined ? undefined : Math.max(0, o.budgetUsd - (o.spentUsd ?? 0))
-        nav = appNav({ handle: who.handle, agents, path: new URL(req.url ?? '/', 'http://x').pathname, admin, nest, creditUsd })
+        const accounts = otherAccounts(req.headers.cookie).map((s) => ({ did: s.did, handle: s.handle }))
+        nav = appNav({ handle: who.handle, agents, path: new URL(req.url ?? '/', 'http://x').pathname, admin, nest, creditUsd, accounts })
       }
       body = body.replace(APP_NAV, () => nav)
     }
@@ -1590,12 +1616,40 @@ export function createService(opts: ServeOptions) {
 
   /** The browser session a request's cookie stands for (web sign-in only), and its state key. */
   function webSession(cookieHeader: string | undefined) {
-    const token = cookie(cookieHeader, SESSION_COOKIE)
+    return browserSession(cookie(cookieHeader, SESSION_COOKIE))
+  }
+
+  /** A live browser session for a token (web sign-in only), with its state key. */
+  function browserSession(token: string | undefined) {
     if (!token || !/^lgs_[A-Za-z0-9_-]{43}$/.test(token)) return undefined
     const key = hashToken(token)
     const session = readState().sessions?.[key]
     if (!session || session.kind !== 'web' || Date.parse(session.expiresAt) <= Date.now()) return undefined
-    return { key, ...session }
+    return { key, token, ...session }
+  }
+
+  /**
+   * The browser's other signed-in accounts, besides the one its session cookie names: live ones only,
+   * one per account. The cookie holds only session tokens, which are random and kept here as hashes, so
+   * it says nothing to anyone who reads it but this service.
+   */
+  function otherAccounts(cookieHeader: string | undefined) {
+    const active = webSession(cookieHeader)
+    const seen = new Set(active ? [active.did] : [])
+    const out: NonNullable<ReturnType<typeof browserSession>>[] = []
+    for (const token of (cookie(cookieHeader, ACCOUNTS_COOKIE) ?? '').split('.').slice(0, MAX_OTHER_ACCOUNTS * 2)) {
+      const s = browserSession(token)
+      if (!s || seen.has(s.did)) continue
+      seen.add(s.did)
+      out.push(s)
+    }
+    return out.slice(0, MAX_OTHER_ACCOUNTS)
+  }
+
+  /** The cookies that make `active` the browser's account, with `others` signed in behind it. */
+  function accountCookies(active: NonNullable<ReturnType<typeof browserSession>> | undefined, others: { token: string }[]) {
+    const maxAge = active ? Math.max(0, Math.floor((Date.parse(active.expiresAt) - Date.now()) / 1000)) : 0
+    return [logins!.sessionCookie(active?.token ?? '', maxAge), logins!.accountsCookie(others.map((s) => s.token), SESSION_TTL_MS / 1000)]
   }
 
   /** `/`: the landing page, or the signed-in page for a browser with a session. */
@@ -1614,11 +1668,14 @@ export function createService(opts: ServeOptions) {
       return writePage(req, res, landingPage({ elsewhere: signIn.origin }))
     }
     const who = webSession(req.headers.cookie)
+    // "Add another account" from the account menu: the sign-in form, while this one stays signed in.
+    if (who && 'origin' in signIn && new URL(req.url ?? '/', 'http://x').searchParams.has('add')) return writePage(req, res, landingPage(signIn, { add: true }))
     if (who && 'origin' in signIn) {
       const state = readState()
       const o = state.owners?.[who.did]
       const budget = o?.budgetUsd !== undefined ? { budgetUsd: o.budgetUsd, spentUsd: o.spentUsd ?? 0 } : undefined
-      return writePage(req, res, accountPage({ handle: who.handle, did: who.did, agents: agentsOf(state, who.did), origin: signIn.origin, budget, handles: Object.fromEntries(agentsOf(state, who.did).map((n) => [n, state.agents[n].agent.handle])), displayNames: Object.fromEntries(agentsOf(state, who.did).map((n) => [n, displayNameOf(state.agents[n])])), states: agentStates(agentsOf(state, who.did)) }))
+      const deleted = new URL(req.url ?? '/', 'http://x').searchParams.get('deleted')?.slice(0, 80)
+      return writePage(req, res, accountPage({ handle: who.handle, did: who.did, agents: agentsOf(state, who.did), origin: signIn.origin, budget, ...(deleted ? { notice: `Deleted ${deleted}. Its account can be restored for ${DELETE_GRACE_DAYS} days; ask the Languid maintainer.` } : {}), handles: Object.fromEntries(agentsOf(state, who.did).map((n) => [n, state.agents[n].agent.handle])), displayNames: Object.fromEntries(agentsOf(state, who.did).map((n) => [n, displayNameOf(state.agents[n])])), states: agentStates(agentsOf(state, who.did)) }))
     }
     writePage(req, res, landingPage(signIn))
   }
@@ -2188,6 +2245,26 @@ export function createService(opts: ServeOptions) {
         if (action === 'telemetry-clear') {
           const deleted = await (await telemetryOf(name)).clear()
           return back({ text: `Deleted ${deleted} error report${deleted === 1 ? '' : 's'}.` }, 'errors')
+        }
+        if (action === 'delete') {
+          const handle = h.entry.agent.handle
+          const typed = (form.get('confirm') ?? '').trim().replace(/^@/, '').toLowerCase()
+          if (typed !== handle.toLowerCase()) return back({ text: `Not deleted: type ${handle} to confirm.`, error: true }, 'delete')
+          const purgeAfter = await withLock(name, async () => {
+            // Stop its runs first, so nothing writes while its account goes.
+            for (const r of runs.values()) if (r.agent === name && r.status === 'running') runControls.get(r.id)?.stop()
+            const { purgeAfter } = await deactivateAgent(readState(), name)
+            discord.forgetAgent(name)
+            stores.delete(name)
+            storeSpaces.delete(name)
+            telemetries.delete(name)
+            wakeupRetry.delete(name)
+            return purgeAfter
+          })
+          log(`${who.handle} deleted ${name} (${h.entry.agent.did}) from settings; its account is deactivated until ${purgeAfter.toISOString()}`)
+          const q = new URLSearchParams({ deleted: displayNameOf(h.entry) })
+          res.writeHead(303, { location: `/?${q}`, 'cache-control': 'no-store' })
+          return res.end()
         }
         if (action === 'policy-default') {
           await withLock(h.entry.name, () => h.updateConfig({ policy: undefined }))
@@ -3134,7 +3211,7 @@ export function createService(opts: ServeOptions) {
       const state = readState()
       const found = findOwnerInvite(state, code)
       if (!found) return page(signupGonePage())
-      if (state.agents[label]) return again(`${handle} is taken.`, 409)
+      if (state.agents[label] || state.deletedAgents?.[label]) return again(`${handle} is taken.`, 409)
       takeOwnerInvite(state, found.key)
       saveState(state)
       let did: string
@@ -3661,13 +3738,32 @@ export function createService(opts: ServeOptions) {
       if (req.method === 'POST' && url.pathname === '/oauth/web/logout') {
         if (!logins.sameOrigin(req.headers.origin)) throw new LoginError(403, "this sign-out didn't come from this service's own page")
         const who = webSession(req.headers.cookie)
+        const others = otherAccounts(req.headers.cookie)
         if (who) {
           const state = readState()
           delete state.sessions?.[who.key]
           saveState(state)
           log(`sign-out (web): ${who.handle} (${who.did})`)
         }
-        res.writeHead(303, { location: '/', 'set-cookie': logins.sessionCookie('', 0), 'cache-control': 'no-store' })
+        // Signs out the account in use; the browser's next signed-in account (if any) takes its place.
+        const [next, ...rest] = others
+        const setCookie = next || cookie(req.headers.cookie, ACCOUNTS_COOKIE) !== undefined ? accountCookies(next, rest) : logins.sessionCookie('', 0)
+        res.writeHead(303, { location: '/', 'set-cookie': setCookie, 'cache-control': 'no-store' })
+        return res.end()
+      }
+      if (req.method === 'POST' && url.pathname === '/oauth/web/switch') {
+        // To another account this browser is signed in as, from the account menu.
+        if (!logins.sameOrigin(req.headers.origin)) throw new LoginError(403, "this switch didn't come from this service's own page")
+        const did = new URLSearchParams(await readText(req, MAX_BODY.register)).get('did')
+        const who = webSession(req.headers.cookie)
+        const others = otherAccounts(req.headers.cookie)
+        const to = others.find((s) => s.did === did)
+        if (!to) {
+          res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+          return res.end()
+        }
+        log(`switch account (web): ${who?.handle ?? 'none'} to ${to.handle} (${to.did})`)
+        res.writeHead(303, { location: '/', 'set-cookie': accountCookies(to, [...(who ? [who] : []), ...others.filter((s) => s !== to)]), 'cache-control': 'no-store' })
         return res.end()
       }
       if (req.method === 'GET' && url.pathname === '/oauth/client-metadata.json') return send(200, logins.metadata())
