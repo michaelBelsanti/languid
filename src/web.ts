@@ -267,6 +267,8 @@ const SYSTEM = [
   // The Memory page on the same scale.
   '.app-body>main :is(.mem .why,.desc,.none,.tally){font-size:var(--t-sm)}.app-body>main .meta{font-size:var(--t-xs)}.app-body>main .blocks .text{font-size:var(--t-md)}',
   '.app-body>main .bh h3{font-size:var(--d-sm)}.app-body>main .blocks summary{font-size:var(--t-sm)}',
+  // The lockup, as Foot and shell specifies: Comfortaa at 20px, the snail at three quarters of that on the baseline, half its height apart.
+  '.mark{align-items:baseline;gap:.47rem}.mark b{font-size:var(--d-sm);font-weight:var(--w-regular)}.logo{width:auto;height:.9375rem;top:0}',
   // Notices: one shape.
   '.app-body>main :is(.notice,.error){border-left:var(--stroke) solid var(--fg);padding:var(--s-1) var(--s-3);margin:var(--s-4) 0}.app-body>main .error{border-left-color:var(--red)}',
 ].join('')
