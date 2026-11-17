@@ -67,6 +67,8 @@ export interface OwnerEntry {
   providerCostUsd?: number
   /** The model their new agents get when they don't name one. */
   model?: { provider: string; model: string }
+  /** Their Stripe Customer id, from their first credit purchase. */
+  stripeCustomer?: string
 }
 
 export interface SessionEntry {

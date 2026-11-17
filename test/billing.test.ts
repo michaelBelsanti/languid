@@ -82,3 +82,33 @@ test('a checkout session is one pack, paid in dollars, for the owner', async () 
   const failing = (async () => new Response(JSON.stringify({ error: { message: 'Invalid API Key' } }), { status: 401 })) as unknown as typeof fetch
   await assert.rejects(createCreditCheckout({ secretKey: 'bad', webhookSecret: 'w' }, { did: 'd', handle: 'h', usd: 10, origin: 'o' }, failing), /Invalid API Key/)
 })
+
+test('a checkout reuses the owner\'s Customer, always makes an invoice, and adds tax only when Tax is on', async () => {
+  const bodies: URLSearchParams[] = []
+  const fake = (async (_url: string, init: any) => (bodies.push(init.body), new Response(JSON.stringify({ id: 'cs', url: 'https://checkout.stripe.com/x' })))) as typeof fetch
+  const base = { did: 'did:x', handle: 'x', usd: 10, origin: 'https://languid.ai' }
+  await createCreditCheckout({ secretKey: 'k', webhookSecret: 'w' }, base, fake)
+  await createCreditCheckout({ secretKey: 'k', webhookSecret: 'w', tax: true }, { ...base, customer: 'cus_1' }, fake)
+  const [first, taxed] = bodies
+  assert.equal(first.get('customer_creation'), 'always')
+  assert.equal(first.get('invoice_creation[enabled]'), 'true')
+  assert.equal(first.get('automatic_tax[enabled]'), null)
+  assert.equal(taxed.get('customer'), 'cus_1')
+  assert.equal(taxed.get('customer_creation'), null)
+  assert.equal(taxed.get('customer_update[address]'), 'auto')
+  assert.equal(taxed.get('automatic_tax[enabled]'), 'true')
+  assert.equal(taxed.get('line_items[0][price_data][tax_behavior]'), 'exclusive')
+  assert.equal(taxed.get('line_items[0][price_data][product_data][tax_code]'), 'txcd_10000000')
+})
+
+test('the webhook keeps the Customer, credits the pre-tax amount, and takes back disputed credit', () => {
+  const state = owner()
+  const e = paid('cs_t', 1080)
+  Object.assign(e.data.object, { amount_subtotal: 1000, customer: 'cus_9' })
+  assert.match(applyStripeEvent(state, e), /granted \$10\.00/)
+  assert.equal(state.owners['did:x'].stripeCustomer, 'cus_9')
+  const dispute = { type: 'charge.dispute.created', data: { object: { id: 'dp_1', payment_intent: 'pi_cs_t', amount: 1080 } } }
+  assert.match(applyStripeEvent(state, dispute), /took back \$10\.00 .*dispute/)
+  assert.equal(state.owners['did:x'].budgetUsd, 5)
+  assert.match(applyStripeEvent(state, dispute), /nothing to take back/)
+})

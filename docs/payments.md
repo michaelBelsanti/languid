@@ -45,17 +45,30 @@ Read 2026-11-17 from its docs; treat as a snapshot.
 - **Credit packs:** `mode=payment` Checkout Sessions for fixed packs ($10, $25, $50), `client_reference_id` = the owner's DID, `metadata.kind = credits`.
 - **Sandboxes:** `mode=subscription` on one monthly price. `invoice.paid` extends an entitlement to the end of the period; `customer.subscription.deleted` ends it.
 - **Webhook:** `/stripe/webhook`, signature checked with the raw body, idempotent on the event's object id. Fulfill only from the webhook, never from the browser's return.
-- **Refunds and disputes:** `charge.refunded` and `charge.dispute.created` write a negative grant.
-- **Built (2026-11-17):** credit packs, the webhook (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded`), and /settings/credits with history (`src/billing.ts`). Grants are in `state.creditGrants` for now. Disputes and sandbox subscriptions are not built.
+- **Refunds and disputes:** `charge.refunded` and `charge.dispute.created` write a negative grant for what's newly refunded or disputed.
+- **Built (2026-11-17):** credit packs, the webhook (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded`, `charge.dispute.created`), and /settings/credits with history (`src/billing.ts`). Each owner is one Stripe Customer (`stripeCustomer` on their owner entry, kept from their first checkout). Every purchase gets a paid invoice, which Stripe emails as the receipt. Stripe Tax is behind `STRIPE_TAX=on`; credit is the pre-tax amount. Grants are in `state.creditGrants` for now. Sandbox subscriptions are not built.
+
+### Usage-based billing, Tax and Invoicing
+
+- **Usage stays prepaid and metered here**, not with Stripe Billing meters. Meters bill in arrears, so a stranger could run up a bill and never pay it, and they can't stop a call when the money runs out. The service already meters every call against the owner's credit in real time. Stripe meters (`billing/meter_events`, one event per owner per hour) are worth adding only for a postpaid plan for people Cameron trusts, or for sandbox compute on a subscription.
+- **Tax:** set up Stripe Tax in the dashboard first (origin address, registrations), then add `STRIPE_TAX=on` to the host's env. Prices are tax-exclusive, the tax code is `txcd_10000000` (electronically supplied services), and Checkout collects a billing address.
+- **Invoicing:** `invoice_creation` on each Checkout Session. Stripe charges for invoices on one-off payments (Invoicing pricing); turn it off in `createCreditCheckout` if the receipt email is enough.
 
 ### Turning it on
 
-Both secrets must be set, or the credit page says buying isn't open and the webhook answers 404.
+Both secrets must be set, or the credit page says buying isn't open and the webhook answers 404. Like every Fly secret, they live in `~/.config/languid/hosted.env`.
 
-1. In the Stripe dashboard, Developers → API keys: make a **restricted key** with Checkout Sessions: Write (nothing else is called). Use a test-mode key first.
-2. Developers → Webhooks → Add endpoint: `https://languid.ai/stripe/webhook`, events `checkout.session.completed`, `checkout.session.async_payment_succeeded` and `charge.refunded`. Copy its signing secret (`whsec_…`).
-3. On the host: `fly secrets set -a languid-nimbus STRIPE_SECRET_KEY=rk_… STRIPE_WEBHOOK_SECRET=whsec_…`. Setting secrets restarts the app; no deploy needed.
-4. Buy a $10 pack on /settings/credits with card `4242 4242 4242 4242`, and check the grant appears. Then repeat steps 1 to 3 with live-mode values.
+1. In the Stripe dashboard, Developers → API keys: make a **restricted key** with Checkout Sessions: Write and Webhook Endpoints: Write. Test mode first. Add it yourself: `echo 'STRIPE_SECRET_KEY=rk_test_…' >> ~/.config/languid/hosted.env`.
+2. Make the webhook endpoint with that key, writing its secret straight into the file, never to the screen:
+   ```sh
+   set -a; . ~/.config/languid/hosted.env; set +a
+   stripe webhook_endpoints create --api-key "$STRIPE_SECRET_KEY" --url https://languid.ai/stripe/webhook \
+     -d 'enabled_events[]=checkout.session.completed' -d 'enabled_events[]=checkout.session.async_payment_succeeded' \
+     -d 'enabled_events[]=charge.refunded' -d 'enabled_events[]=charge.dispute.created' \
+     | jq -r '"STRIPE_WEBHOOK_SECRET=" + .secret' >> ~/.config/languid/hosted.env
+   ```
+3. Push only the Stripe keys to the host: `grep -E '^STRIPE_' ~/.config/languid/hosted.env | fly secrets import -a languid-nimbus`. This restarts the app. (`just secrets host` would also push everything else in the file.)
+4. Buy a $10 pack on /settings/credits with card `4242 4242 4242 4242`, and check the grant appears. Then repeat with live-mode values.
 
 ## The credit system
 

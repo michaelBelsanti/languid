@@ -2875,7 +2875,7 @@ export function createService(opts: ServeOptions) {
       const usd = Number(form.get('usd'))
       if (!stripe || !o || !(CREDIT_PACKS as readonly number[]).includes(usd)) return writePage(req, res, simplePage(400, "Can't buy that", '<p><a href="/settings/credits">Back to credit</a></p>'))
       try {
-        const session = await createCreditCheckout(stripe, { did: who.did, handle: who.handle, usd, origin })
+        const session = await createCreditCheckout(stripe, { did: who.did, handle: who.handle, usd, origin, customer: o.stripeCustomer })
         log(`${who.handle} started a $${usd} credit checkout (${session.id})`)
         res.writeHead(303, { location: session.url, 'cache-control': 'no-store' })
         return res.end()
@@ -2893,12 +2893,12 @@ export function createService(opts: ServeOptions) {
       body += left === undefined ? `<p>No limit on your model calls.</p>` : `<p><b>${money(left)}</b> left of ${money(o.budgetUsd!)}. ${money(o.spentUsd ?? 0)} spent.</p>`
       body += `<p class="muted">Calls on Languid's keys cost the provider's price plus ${Math.round(MANAGED_MARKUP * 100)}%. Your own keys cost nothing here.</p>`
       if (stripe) {
-        body += '<h2>Add credit</h2><div class="packs">' + CREDIT_PACKS.map((usd) => `<form method="post" action="/settings/credits"><input type="hidden" name="usd" value="${usd}"><button>${money(usd)}</button></form>`).join('') + '</div><p class="muted">Paid by card through Stripe.</p>'
+        body += '<h2>Add credit</h2><div class="packs">' + CREDIT_PACKS.map((usd) => `<form method="post" action="/settings/credits"><input type="hidden" name="usd" value="${usd}"><button>${money(usd)}</button></form>`).join('') + `</div><p class="muted">Paid by card through Stripe${stripe.tax ? ', plus any sales tax' : ''}. Stripe emails a receipt.</p>`
       } else body += `<p class="muted">Buying credit isn't open yet.</p>`
       const grants = grantsOf(state, who.did)
       if (grants.length) {
         const label = { stripe: 'Payment', admin: 'Added by Languid', invite: 'Invite' } as const
-        body += '<h2>History</h2><table class="grants">' + grants.map((g) => `<tr><td>${esc(g.at.slice(0, 10))}</td><td>${g.usd < 0 ? 'Refund' : label[g.source]}</td><td class="num">${g.usd < 0 ? '−' : ''}${money(Math.abs(g.usd))}</td></tr>`).join('') + '</table>'
+        body += '<h2>History</h2><table class="grants">' + grants.map((g) => `<tr><td>${esc(g.at.slice(0, 10))}</td><td>${g.usd < 0 ? (g.id.startsWith('stripe-dispute:') ? 'Dispute' : 'Refund') : label[g.source]}</td><td class="num">${g.usd < 0 ? '−' : ''}${money(Math.abs(g.usd))}</td></tr>`).join('') + '</table>'
       }
     }
     const css = '<style>.packs{display:flex;gap:.75rem;flex-wrap:wrap}.packs form{margin:0}.notice{border-left:3px solid var(--green);padding:.25rem .75rem}.muted{color:var(--muted)}.grants{border-collapse:collapse;width:100%;max-width:28rem}.grants td{padding:.35rem .5rem;border-bottom:1px solid var(--line)}.grants .num{text-align:right;font-variant-numeric:tabular-nums}</style>'
