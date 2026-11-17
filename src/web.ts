@@ -124,6 +124,11 @@ const FOOT_AND_SHELL = [
   // The settings, computers, Discord and admin pages: sections on space, not in frames.
   '.app-body>main .card{border:0;border-radius:0;padding:0;margin:2.75rem 0}.app-body>main .computer{border:0;border-radius:0;padding:0;margin:2.25rem 0}',
   '.app-nav .row:has(.gear[aria-current]) .state{visibility:hidden}',
+  // List rows on every page: no hanging dash indent (it leaks into inline badges), and controls centred on the row.
+  '.app-body>main :is(.rows,.checks) li{text-indent:0;padding-left:0}.app-body>main .rows li{align-items:center}.app-body>main .tag{text-indent:0;margin-left:.5rem;border-radius:999px;border-color:var(--line)}',
+  '.app-body>main .fail{color:var(--red)}',
+  // A dashed list's hanging indent belongs to its own text only, never to badges, buttons or blocks inside it.
+  'li *{text-indent:0}',
   '.app-body>main .card h2{margin:0 0 .4rem;font-size:1.35rem}',
   'body select{border:1px solid var(--muted);border-radius:999px;padding:.35rem .8rem}body textarea{border:1px solid var(--muted);border-radius:14px}',
   'body .notice{border-left:2px solid var(--fg)}',
