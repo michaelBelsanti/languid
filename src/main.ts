@@ -14,6 +14,7 @@ import { Session, XrpcError, xrpc } from './atproto/xrpc.ts'
 import { Harness } from './harness.ts'
 import { createModels } from './models.ts'
 import { runnerPlist, runnerService } from './launch-agent.ts'
+import { ensureMacApp } from './mac-app.ts'
 import { agentSession, checkAgentName, createAgent, deleteAccount, ensureOwner, findOrphans, handleDomain, installationAuthority, rehandle } from './manager.ts'
 import { migrateAuthority } from './migrate.ts'
 import { NSID, spaceAgentLexicon } from './records.ts'
@@ -1515,9 +1516,14 @@ async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
     }
     fs.mkdirSync(path.dirname(plist), { recursive: true })
     fs.mkdirSync(path.dirname(log), { recursive: true })
+    // Languid.app runs the runner, so macOS asks for permissions as "Languid", not "node".
+    const app = ensureMacApp(ROOT)
+    if ('error' in app) console.log(c.yellow(`running the runner as node, without the menu-bar app: ${app.error}`))
+    else if (app.built) console.log(c.dim(`built ${path.dirname(path.dirname(path.dirname(app.executable)))}`))
     fs.writeFileSync(plist, runnerPlist({
       label: names.label, execPath: process.execPath, cli: path.join(ROOT, 'src/cli.ts'), home: home(),
       cwd: os.homedir(), path: process.env.PATH ?? '/usr/bin:/bin:/usr/sbin:/sbin', log, revoked: EXIT_REVOKED,
+      app: 'error' in app ? undefined : app.executable,
     }), { mode: 0o600 })
     // bootout waits for the old runner to stop before replacing it on repeat setup.
     if (spawnSync('launchctl', ['print', service], { stdio: 'ignore' }).status === 0) launchctl('bootout', service)
@@ -1575,6 +1581,8 @@ async function runComputer(state: ReturnType<typeof loadState>) {
   if (!m) throw new Error('this computer has not joined a service; run: languid computer join <service-url> <code>')
   const log = (s: string) => console.log(c.dim(new Date().toISOString().slice(11, 19)), s)
   log(`runner "${m.name}" polling ${m.serviceUrl} for tool calls`)
+  // Under Languid.app, stdin is a pipe from the app: when the app goes, so does the runner.
+  if (process.env.LANGUID_APP) process.stdin.on('end', () => process.exit(0)).resume()
   try {
     await connect({ serviceUrl: m.serviceUrl, token: m.token, log })
   } catch (e) {
