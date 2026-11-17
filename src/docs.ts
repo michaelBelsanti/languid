@@ -26,7 +26,7 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'models', title: 'Models and budget', section: 'Get started', file: 'docs/site/models.md', description: "Pick an agent's model, see what you've spent, and use your own ChatGPT plan or Anthropic key." },
   { slug: 'agents', title: 'Agents and memory', section: 'Using Languid', file: 'docs/site/agents.md', description: 'What an agent is: threads, memory blocks, pinning, and its instructions.' },
   { slug: 'discord', title: 'Discord', section: 'Using Languid', file: 'docs/site/discord.md', description: 'Give an agent a Discord bot and talk to it there.' },
-  { slug: 'mcp', title: 'Claude, ChatGPT and other apps', section: 'Using Languid', file: 'docs/site/mcp.md', description: 'Talk to your agents from Claude, ChatGPT or any app that speaks MCP.' },
+  { slug: 'mcp', title: 'Claude and ChatGPT', section: 'Using Languid', file: 'docs/site/mcp.md', description: 'Talk to your agents from Claude, ChatGPT or any app that speaks MCP.' },
   { slug: 'evals', title: 'Evals', section: 'Using Languid', file: 'docs/evals.md', description: 'Test an agent before you change it, let it improve itself against cases it can\'t game, and keep every trial as training data.' },
   { slug: 'commands', title: 'Commands', section: 'Using Languid', file: 'docs/site/commands.md', description: 'Every languid command an owner uses, and what it does.' },
   { slug: 'self-host', title: 'Self-host', section: 'Self-hosting', file: 'docs/hosting.md', description: 'Run your own Languid on Fly.io: the PDS, the service and runners.' },
