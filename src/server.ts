@@ -39,7 +39,7 @@ import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
 import { adminPage } from './admin.ts'
 import { MAX_IMAGES } from './images.ts'
-import { accountPage, APP_NAV, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, INTER, installScript, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
+import { accountPage, APP_NAV, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, FONT_FILES, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { needsApproval, type Sender, type SessionOptions } from './store.ts'
@@ -1442,6 +1442,34 @@ export function createService(opts: ServeOptions) {
 
   const signIn: { origin: string } | { reason: string } = logins && 'origin' in where ? { origin: where.origin } : { reason: 'reason' in where ? where.reason : 'it is off' }
 
+  /** What each agent is doing, for the shell beside it: waiting on its owner, running, or how its last run ended in the past hour. */
+  function agentStates(names: string[]): Record<string, { state: AgentState; thread?: string }> {
+    const out: Record<string, { state: AgentState; thread?: string }> = {}
+    const hourAgo = Date.now() - 3600_000
+    for (const name of names) {
+      let state: AgentState = 'idle'
+      let thread: string | undefined
+      for (const [key, id] of activeRuns) {
+        if (!key.startsWith(name + '/')) continue
+        if ((runControls.get(id)?.approvals.size ?? 0) > 0) {
+          state = 'waiting'
+          thread = key.slice(name.length + 1)
+          break
+        }
+        state = 'running'
+        thread ??= key.slice(name.length + 1)
+      }
+      if (state === 'idle') {
+        let last: Run | undefined
+        for (const r of runs.values()) if (r.agent === name && (!last || r.startedAt > last.startedAt)) last = r
+        const ended = last?.finishedAt ? Date.parse(last.finishedAt) : NaN
+        if (last && ended > hourAgo) state = last.status === 'error' && !last.stopped ? 'failed' : last.status === 'done' ? 'done' : 'idle'
+      }
+      out[name] = { state, ...(thread ? { thread } : {}) }
+    }
+    return out
+  }
+
   function writePage(req: http.IncomingMessage, res: http.ServerResponse, p: Page) {
     let body = p.body
     // An app page's sidebar lists the signed-in owner's agents; filled here so each page needn't look them up.
@@ -1450,7 +1478,9 @@ export function createService(opts: ServeOptions) {
       let nav = ''
       if (who) {
         const state = readState()
-        const agents = agentsOf(state, who.did).map((name) => ({ name, handle: state.agents[name].agent.handle }))
+        const names = agentsOf(state, who.did)
+        const states = agentStates(names)
+        const agents = names.map((name) => ({ name, handle: state.agents[name].agent.handle, state: states[name].state }))
         const admin = !!installOwner(state) && who.did === installOwner(state)
         nav = appNav({ handle: who.handle, agents, path: new URL(req.url ?? '/', 'http://x').pathname, admin })
       }
@@ -1490,7 +1520,7 @@ export function createService(opts: ServeOptions) {
       const state = readState()
       const o = state.owners?.[who.did]
       const budget = o?.budgetUsd !== undefined ? { budgetUsd: o.budgetUsd, spentUsd: o.spentUsd ?? 0 } : undefined
-      return writePage(req, res, accountPage({ handle: who.handle, did: who.did, agents: agentsOf(state, who.did), origin: signIn.origin, budget, handles: Object.fromEntries(agentsOf(state, who.did).map((n) => [n, state.agents[n].agent.handle])) }))
+      return writePage(req, res, accountPage({ handle: who.handle, did: who.did, agents: agentsOf(state, who.did), origin: signIn.origin, budget, handles: Object.fromEntries(agentsOf(state, who.did).map((n) => [n, state.agents[n].agent.handle])), states: agentStates(agentsOf(state, who.did)) }))
     }
     writePage(req, res, landingPage(signIn))
   }
@@ -2677,15 +2707,16 @@ export function createService(opts: ServeOptions) {
       return res.end(req.method === 'HEAD' ? undefined : FAVICON)
     }
     // The page font. Its URL carries a hash of the file, so it can be cached for good.
-    if (url.pathname === '/fonts/inter.woff2' && (req.method === 'GET' || req.method === 'HEAD')) {
+    const font = FONT_FILES[url.pathname]
+    if (font && (req.method === 'GET' || req.method === 'HEAD')) {
       const retry = limit('pages', ip)
       if (retry) return tooMany(res, retry)
       res.writeHead(200, {
-        'content-type': 'font/woff2',
+        'content-type': font.type,
         'cache-control': 'public, max-age=31536000, immutable',
         'x-content-type-options': 'nosniff',
       })
-      return res.end(req.method === 'HEAD' ? undefined : INTER)
+      return res.end(req.method === 'HEAD' ? undefined : font.data)
     }
     if (url.pathname === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
       const retry = limit('pages', ip)

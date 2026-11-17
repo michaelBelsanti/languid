@@ -55,13 +55,146 @@ export const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCode
 export const INTER = fs.readFileSync(new URL('./fonts/inter-latin-wght-normal.woff2', import.meta.url))
 export const INTER_HREF = `/fonts/inter.woff2?v=${crypto.createHash('sha256').update(INTER).digest('hex').slice(0, 10)}`
 
-const SANS = 'Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif'
+/** Fonts the service serves from /fonts, by path, with their content types. A missing file is left out. */
+export const FONT_FILES: Record<string, { data: Buffer; type: string }> = { '/fonts/inter.woff2': { data: INTER, type: 'font/woff2' } }
+function fontHref(route: string, file: string, type: string): string | undefined {
+  try {
+    const data = fs.readFileSync(new URL(`./fonts/${file}`, import.meta.url))
+    FONT_FILES[route] = { data, type }
+    return `${route}?v=${crypto.createHash('sha256').update(data).digest('hex').slice(0, 10)}`
+  } catch {
+    return undefined
+  }
+}
+/** Titles and agent names. */
+const BASKERVILLE_HREF = fontHref('/fonts/libre-baskerville.ttf', 'libre-baskerville.ttf', 'font/ttf')
+/** Everything else, when the file is there; Inter otherwise. */
+const FRANKLIN_HREF = fontHref('/fonts/libre-franklin.ttf', 'libre-franklin.ttf', 'font/ttf')
+
+const SANS = '"Libre Franklin",Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif'
+const DISPLAY = '"Libre Baskerville",Baskerville,Georgia,serif'
 const MONO = 'ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace'
 
+const TOKENS_LIGHT =
+  '--bg:#faf9f6;--fg:#1c1a17;--ink2:#2f2c28;--muted:#59544d;--faint:#7a746b;--line:#d6d0c5;--hr:#e9e5de;--hair:#e9e5de;--box:#f1eee8;--code:#f1eee8;' +
+  '--tint:rgb(28 26 23/.04);--tint2:rgb(28 26 23/.07);--glass:#faf9f6;--hi:transparent;--shadow:none;' +
+  '--green:#1c1a17;--green-rgb:28 26 23;--amber:#1c1a17;--amber-rgb:28 26 23;--red:#8f2d1f;--red-rgb:143 45 31;--on-green:#faf9f6'
+const TOKENS_DARK =
+  '--bg:#0d0c0a;--fg:#e8e4dd;--ink2:#c9c4bb;--muted:#8f8a82;--faint:#77726b;--line:#3a3631;--hr:#2c2925;--hair:#2c2925;--box:#1c1a17;--code:#1c1a17;' +
+  '--tint:rgb(232 228 221/.05);--tint2:rgb(232 228 221/.09);--glass:#0d0c0a;--hi:transparent;--shadow:none;' +
+  '--green:#e8e4dd;--green-rgb:232 228 221;--amber:#e8e4dd;--amber-rgb:232 228 221;--red:#e3917f;--red-rgb:227 145 127;--on-green:#0d0c0a'
+
+/**
+ * Foot and shell, over the older rules: Baskerville for titles and names, pill controls, no glass,
+ * no colour for state (the shell glyphs carry it), and every transition fast.
+ */
+const FOOT_AND_SHELL = [
+  `h1,.empty h2,.thread-bar h1,article.docs h1,article.docs h2,.box-title,.mark b,.app-body>main h2,.thread-panel .agent-card b{font-family:${DISPLAY};font-weight:400}`,
+  'h1{letter-spacing:-.015em}',
+  '.app-body>main h1{font-size:clamp(2.2rem,4.5vw,3.2rem);line-height:1.05;margin:.75rem 0 .75rem}',
+  '.app-body>main h2{font-size:1.4rem;line-height:1.2;margin:2.75rem 0 .75rem;letter-spacing:-.01em}',
+  '.mark b{font-size:1.15rem;letter-spacing:-.01em}.mark:hover{color:var(--fg)}',
+  'a{text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:.2em;text-decoration-thickness:1px}a:hover{color:var(--fg);text-decoration-color:currentColor}',
+  // Controls: pills. One filled pill per place for the main action; outlines and text for the rest.
+  'button{padding:.42rem 1rem;border:1px solid var(--muted);border-radius:999px;background:transparent;color:var(--fg);font-size:.9rem;line-height:1.3}',
+  'button:hover{background:var(--tint2);color:var(--fg);border-color:var(--fg)}',
+  'button:disabled{background:transparent;color:var(--fg)}',
+  ':is(form.signin,form.signup)>button,form.signup button,.approval .buttons .yes{background:var(--fg);color:var(--bg);border-color:var(--fg)}',
+  ':is(form.signin,form.signup)>button:hover,form.signup button:hover,.approval .buttons .yes:hover{background:var(--fg);color:var(--bg);opacity:.86}',
+  'input{border:1px solid var(--muted);border-radius:999px;padding:.5rem 1rem;background:transparent}input:focus{outline:none;border-color:var(--fg)}',
+  ':focus-visible{outline:1.5px solid var(--fg);outline-offset:3px}body.wide :focus-visible,body.docs :focus-visible{outline:1.5px solid var(--fg)}',
+  '.error{border-left:2px solid var(--red)}',
+  'pre{border-radius:12px}',
+  // The landing and sign-in boxes: a title over the form, no frame.
+  '.box{border:0;padding:0;margin:2.5rem 0 1.5rem}.box-title{position:static;background:none;padding:0;margin:0 0 1rem;font-size:2.4rem;line-height:1.1}',
+  // The sidebar.
+  '.app-nav{border-right:1px solid var(--hair)}.app-nav>.mark{border-bottom:0}',
+  '.app-nav h2{font-weight:500;letter-spacing:.08em;text-transform:uppercase;font-size:.66rem;color:var(--muted)}',
+  '.app-nav a.item{border-radius:999px}.app-nav a.item:hover{background:var(--tint)}.app-nav a.item[aria-current]{background:var(--tint2);font-weight:400}',
+  `.app-nav a.agent .name{font-family:${DISPLAY};font-size:1rem;overflow:hidden;text-overflow:ellipsis}`,
+  '.app-nav a.agent .state{margin-left:auto;font-size:.72rem;color:var(--muted)}.app-nav a.agent.waiting .state{color:var(--fg)}',
+  '.app-nav .row a.item.agent{padding-right:2.2rem}.app-nav .row:hover a.agent .state{visibility:hidden}',
+  '.app-nav .who{border-top:0}.app-nav .who button{border-radius:999px;border-color:var(--hair)}',
+  '.app-top{border-bottom:0;background:var(--bg)}',
+  // The shell: idle, running, done, needs you, failed.
+  '.shell{height:15px;width:auto;flex:none;overflow:visible;color:var(--fg)}.shell path{vector-effect:non-scaling-stroke;stroke-width:1.5px}',
+  '.shell.running path{stroke-dasharray:100;animation:wind 1.6s ease-in-out infinite alternate}@keyframes wind{from{stroke-dashoffset:64}to{stroke-dashoffset:0}}',
+
+  '.app-nav .shell{width:15px}.app-nav .shell.waiting{width:auto}',
+  // The settings, computers, Discord and admin pages: sections on space, not in frames.
+  '.app-body>main .card{border:0;border-radius:0;padding:0;margin:2.75rem 0}.app-body>main .computer{border:0;border-radius:0;padding:0;margin:2.25rem 0}',
+  '.app-nav .row:has(.gear[aria-current]) .state{visibility:hidden}',
+  '.app-body>main .card h2{margin:0 0 .4rem;font-size:1.35rem}',
+  'body select{border:1px solid var(--muted);border-radius:999px;padding:.35rem .8rem}body textarea{border:1px solid var(--muted);border-radius:14px}',
+  'body .notice{border-left:2px solid var(--fg)}',
+  '.app-body>main .rows li{border-bottom-color:var(--hair)}',
+  // Home.
+  '.lede{font-size:1.1rem;color:var(--ink2);max-width:40rem}',
+  '.needs{display:grid;gap:.6rem;margin:1rem 0 0}.needs a{display:flex;align-items:center;gap:.7rem;width:fit-content;text-decoration:none}.needs a:hover .t{text-decoration:underline}',
+  '.needs .shell{height:17px}',
+  '.agents{display:grid;margin:.5rem 0 0;max-width:46rem}',
+  '.agents .a{display:grid;grid-template-columns:1.6rem minmax(0,1fr) auto;align-items:center;gap:.1rem .9rem;padding:.7rem 0}',
+  '.agents .a .shell{grid-row:span 2;height:18px;width:auto;max-width:1.6rem}',
+  `.agents .a .nm{font-family:${DISPLAY};font-size:1.3rem;line-height:1.2;text-decoration:none}`,
+  '.agents .a .sub{grid-column:2;font-size:.85rem;color:var(--muted)}.agents .a .sub a{color:inherit}',
+  '.agents .a .st{grid-row:span 2;grid-column:3;font-size:.8rem;color:var(--muted)}.agents .a.waiting .st{color:var(--fg);font-weight:500}',
+  '.places{display:flex;flex-wrap:wrap;gap:.4rem 1.5rem;margin:.75rem 0 0;font-size:.95rem}',
+  // Chat.
+  '.thread-bar h1{font-size:1.15rem;letter-spacing:-.01em}',
+  '.thread-panel .agent-card b{font-size:1.4rem;letter-spacing:-.01em}',
+  '.thread-panel .new{border-radius:999px}.thread-panel .threads a{border-radius:999px}.thread-panel .threads li.on a{background:var(--tint2);font-weight:400}',
+  '.threads a{border-radius:999px}',
+  '.empty h2{letter-spacing:-.02em;font-size:2.4rem}',
+  '.msg.user{border-radius:18px;background:var(--box)}',
+  ':is(details.tool,details.calls).ok>summary .dot{background:var(--fg);box-shadow:none;width:13px;height:13px;top:.4em;left:-3px;-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5.5%2012.5l4.5%204.5%208.5-9.5%22/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M5.5%2012.5l4.5%204.5%208.5-9.5%22/%3E%3C/svg%3E") center/contain no-repeat}',
+  ':is(details.tool,details.calls).err>summary .dot{background:none;box-shadow:none;width:11px;height:11px;top:.45em;left:-2px}',
+  ':is(details.tool,details.calls).err>summary .dot::before,:is(details.tool,details.calls).err>summary .dot::after{content:"";position:absolute;left:-1px;right:-1px;top:50%;height:1.5px;margin-top:-.75px;border-radius:1px;background:var(--fg);transform:rotate(45deg)}',
+  ':is(details.tool,details.calls).err>summary .dot::after{transform:rotate(-45deg)}',
+  'details.calls>summary .fails{color:var(--fg)}',
+  '.md code,.md pre,.md .code-block{background:var(--code)}',
+  // A diff without colour: removed lines fade and strike, added lines keep the ink.
+  '.dl.add,.dl.del{background:none}.dl.add .dg{color:var(--fg)}.dl.del .dg{color:var(--muted)}.dl.del .dt{color:var(--muted)}',
+  '.dl.add mark{background:var(--tint2)}.dl.del mark{background:none;text-decoration:line-through}.diff-n .a,.diff-n .r{color:inherit}',
+  // The question before a call: no card, the shell with its head up, small pill buttons, ⌘↵ and esc.
+  '.approval{border:0;border-radius:0;padding:0;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}',
+  '.approval .need{display:flex;align-items:center;gap:.45rem;margin:0 0 .45rem;font-size:.85rem}.approval .need svg{width:22px;height:22px;flex:none;margin:-2px -2px -2px -4px}',
+  '.app-nav .state.count{margin-left:auto;display:inline-flex;align-items:center;gap:.2rem;font-size:.72rem}.app-nav .state.count svg{width:17px;height:17px;color:var(--fg)}',
+  '.needs svg{width:24px;height:24px;flex:none;margin-left:-4px}',
+  '.app-nav a.item svg:not(.shell){width:17px;height:17px;color:var(--ink2)}',
+  '.approval:has(.answer) .need{display:none}',
+  '.approval .q{font-weight:400;color:var(--ink2)}',
+  '.approval pre,.approval .diff{border-radius:10px}',
+  '.approval .buttons{flex-wrap:wrap}.approval .buttons button{height:1.9rem;padding:0 .85rem;border-radius:999px;border:1px solid var(--muted);background:transparent;font-size:.82rem}',
+  '.approval .buttons button:hover{border-color:var(--fg);background:transparent}',
+  '.approval .buttons .yes::after{content:"⌘↵";margin-left:.45rem;font-size:.72em;opacity:.6}',
+  '.approval .buttons [data-approve=no]{border-color:transparent;color:var(--muted)}.approval .buttons [data-approve=no]::after{content:"esc";margin-left:.4rem;font-size:.72em;opacity:.6}',
+  // The composer.
+  'form.composer .card{border-radius:18px;box-shadow:none}form.composer .card:has(textarea:focus-visible){outline:0;border-color:var(--muted)}form.composer textarea{caret-color:var(--fg)}',
+  'form.composer .pill{border-radius:999px}form.composer .pill:hover,form.composer .pill[aria-expanded=true]{background:var(--tint2);border-color:transparent}',
+  'form.composer #approval[data-value=allow],form.composer #approval[data-value=allow] svg{color:var(--fg)}',
+  'form.composer .send:hover{background:var(--fg);color:var(--bg);opacity:.86}',
+  'form.composer .menu{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--bg);box-shadow:none;animation:none}',
+  'form.composer .opt svg{color:var(--fg)}form.composer .model-favorite[aria-pressed=true]{color:var(--fg)}',
+  'form.composer.waiting .card{border-color:var(--muted)}',
+  // Docs.
+  'article.docs h1{letter-spacing:-.02em;font-weight:400}article.docs h2{font-weight:400;border-top:0;letter-spacing:-.01em}',
+  'article.docs .note{border-color:var(--hair)}.cmd .copy.done{color:var(--fg)}',
+  '.docs-toc a{border-radius:999px}.docs-toc a.on{background:var(--tint2);font-weight:400}',
+  // Fast: no settling, fades or slow colour changes, and hovers are instant and never change size.
+  'a,button,.app-nav a.item,.app-nav .gear,form.composer .pill,form.composer .send,form.composer .opt,.feedback,.feedback>button,.threads .rename,.tile{transition:none!important}',
+  'button:hover,button:active{border-width:1px}',
+  '#log>*,details[open].tool .io,details[open].calls>.list{animation:none}',
+  ':is(details.tool,details.calls)>summary .dot,form.composer .activity,form.composer .pip,.approval{transition-duration:.12s}',
+  '@media (prefers-reduced-motion:reduce){.shell.running path{animation:none;stroke-dashoffset:0}}',
+].join('')
+
 const STYLE = [
-  ':root{color-scheme:light dark;--fg:#111;--muted:#6b6b6b;--bg:#fff;--line:#9ca3af;--green:#16a34a;--box:#f4f4f4;--hr:rgb(0 0 0/.1);--tint:rgb(0 0 0/.04);--tint2:rgb(0 0 0/.07)}',
-  '@media (prefers-color-scheme:dark){:root{--fg:#f2f2f2;--muted:#a3a3a3;--bg:#242424;--line:#6b7280;--green:#4ade80;--box:#2e2e2e;--hr:rgb(255 255 255/.1);--tint:rgb(255 255 255/.045);--tint2:rgb(255 255 255/.08)}}',
+  // Ink and paper (the Foot and shell design): the same tokens on every page, the chat's included.
+  `:root,:is(body.wide,body.docs){color-scheme:light dark;${TOKENS_LIGHT}}`,
+  `@media (prefers-color-scheme:dark){:root,:is(body.wide,body.docs){${TOKENS_DARK}}}`,
   `@font-face{font-family:Inter;src:url(${INTER_HREF}) format("woff2");font-weight:100 900;font-display:swap}`,
+  BASKERVILLE_HREF ? `@font-face{font-family:"Libre Baskerville";src:url(${BASKERVILLE_HREF}) format("truetype");font-weight:400 700;font-display:swap}` : '',
+  FRANKLIN_HREF ? `@font-face{font-family:"Libre Franklin";src:url(${FRANKLIN_HREF}) format("truetype");font-weight:100 900;font-display:swap}` : '',
   '*{box-sizing:border-box}',
   `body{font:16px/1.6 ${SANS};color:var(--fg);background:var(--bg);max-width:36rem;margin:0 auto;padding:1.25rem 1rem 3rem}`,
   'header{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.25rem 1rem}',
@@ -152,12 +285,7 @@ const STYLE = [
   'body.wide :focus-visible{outline:2px solid var(--green);outline-offset:4px}',
   'body.wide>main,#chat{flex:1;display:flex;flex-direction:column}',
   '#chat>#log{flex:1}',
-  ':is(body.wide,body.docs){--bg:#faf9f6;--fg:#242420;--muted:#706f67;--faint:#85847b;--hair:rgb(0 0 0/.10);--hi:rgb(255 255 255/.7);' +
-    '--glass:#fff;--tint:rgb(0 0 0/.035);--code:rgb(0 0 0/.045);--green:#16803c;--green-rgb:22 128 60;' +
-    '--amber:#98600b;--amber-rgb:152 96 11;--red:#dc2626;--red-rgb:220 38 38;--on-green:#fff;--shadow:0 8px 28px rgb(40 30 10/.04);background:var(--bg)}',
-  '@media (prefers-color-scheme:dark){:is(body.wide,body.docs){--bg:#242424;--fg:#f2f2f2;--muted:#aaa8a1;--faint:#929089;--hair:rgb(255 255 255/.10);' +
-    '--hi:rgb(255 255 255/.03);--glass:#2a2a29;--tint:rgb(255 255 255/.045);--code:rgb(0 0 0/.18);' +
-    '--green:#4ade80;--green-rgb:74 222 128;--amber:#f2b552;--amber-rgb:242 181 82;--red:#f87171;--red-rgb:248 113 113;--on-green:#052e16;--shadow:0 8px 28px rgb(0 0 0/.08)}}',
+  ':is(body.wide,body.docs){background:var(--bg)}',
   // The open thread's name and who it's with, in a slim bar that stays at the top while the chat scrolls.
   'body.wide{--bar-h:3.5rem}',
   'body.wide:has(.thread-bar:not([hidden]))>hr{display:none}',
@@ -464,6 +592,7 @@ const STYLE = [
     'article.docs{padding:4rem 3rem 1rem}' +
     '}',
   '@media(max-width:540px){body.docs>header{padding:0 1rem}.docs-pages{padding:.75rem 1rem}article.docs{padding:2rem 1rem 1rem}article.docs h2{margin-top:2.25rem;padding-top:1.75rem}.tbl thead{display:none}.tbl td{display:block;white-space:normal!important;overflow-wrap:anywhere}.tbl td+td{padding-top:0;border-top:0}}',
+  FOOT_AND_SHELL,
   '[hidden]{display:none!important}',
 ].join('')
 
@@ -486,6 +615,10 @@ function headers(formAction = "'self'", script = false): Record<string, string> 
 
 const DESCRIPTION = 'AI made simple.'
 
+const PRELOAD =
+  (FRANKLIN_HREF ? `<link rel="preload" href="${FRANKLIN_HREF}" as="font" type="font/ttf" crossorigin>` : `<link rel="preload" href="${INTER_HREF}" as="font" type="font/woff2" crossorigin>`) +
+  (BASKERVILLE_HREF ? `<link rel="preload" href="${BASKERVILLE_HREF}" as="font" type="font/ttf" crossorigin>` : '')
+
 const NAV = `<a href="/docs">Docs</a>`
 
 /** The snail as the header draws it, beside "languid.ai"; the chat's thread panel uses it too. */
@@ -494,38 +627,60 @@ export const LOGO = `<svg class="logo" ${SNAIL_ATTRS.replace('0 0 64 64', SNAIL_
 /** Where the server puts the signed-in owner's sidebar (see appNav) as it sends an app page. */
 export const APP_NAV = '<!--languid:app-nav-->'
 
+/** Languid's icons: a 24px grid and the mark's round line (see the Foot and shell design). */
 const ICON_NAV = (body: string) =>
-  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
-const NAV_HOME = ICON_NAV('<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>')
-const NAV_CHAT = ICON_NAV('<path d="M5 5h14v10H9l-4 4z"/>')
-const NAV_COMPUTER = ICON_NAV('<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>')
-const NAV_DISCORD = ICON_NAV('<path d="M7 7c3-1.3 7-1.3 10 0l1.5 9c-1.5 1.2-3.2 2-5 2.3l-.8-1.6h-1.4l-.8 1.6c-1.8-.3-3.5-1.1-5-2.3z"/><circle cx="9.5" cy="12.5" r=".6" fill="currentColor"/><circle cx="14.5" cy="12.5" r=".6" fill="currentColor"/>')
-const NAV_KEY = ICON_NAV('<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2 2"/>')
-const NAV_DOCS = ICON_NAV('<path d="M6 3h9l3 3v15H6z"/><path d="M9 10h6M9 14h6"/>')
-const NAV_GEAR = ICON_NAV('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>')
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
+/** The asking icon: a question mark that starts as a curl of shell. The alert for anything waiting on its owner. */
+export const ICON_NEEDS_YOU = ICON_NAV('<path d="M12.2 9.3c-.7 0-1-.9-.4-1.3.9-.6 2.3-.1 2.4 1.1.1 1.6-1.6 2-3.1 1.6C9.4 10.2 8.6 8.3 9.4 6.6 10.3 4.9 12.5 4.3 14.4 5 16.6 5.8 17.4 8.4 16.3 10.4c-.8 1.4-2.3 1.9-3.4 2.7-.6.5-.8 1.1-.8 1.9"/><circle cx="12.1" cy="18.6" r=".9" fill="currentColor" stroke="none"/>')
+const NAV_HOME = ICON_NAV('<path d="M4.5 10.5 12 4.5l7.5 6V19a.5.5 0 0 1-.5.5h-4.5v-5h-5v5H5a.5.5 0 0 1-.5-.5z"/>')
+const NAV_CHAT = ICON_NAV('<path d="M5 6.5c0-1.1.9-2 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10l-4 3.5v-3.5H7a2 2 0 0 1-2-2z"/>')
+const NAV_COMPUTER = ICON_NAV('<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>')
+const NAV_DISCORD = ICON_NAV('<path d="M6 8.5c3.8-2 8.2-2 12 0l1.2 8c-1.6 1.2-3.3 1.9-5.1 2.2l-.8-1.6c-.8.1-1.8.1-2.6 0l-.8 1.6c-1.8-.3-3.5-1-5.1-2.2z"/><circle cx="9.6" cy="13" r=".9" fill="currentColor" stroke="none"/><circle cx="14.4" cy="13" r=".9" fill="currentColor" stroke="none"/>')
+const NAV_KEY = ICON_NAV('<circle cx="8.5" cy="15.5" r="3.5"/><path d="M11 13l7.5-7.5M15.5 8.5 17.5 10.5"/>')
+const NAV_MODEL = ICON_NAV('<path d="M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6z"/><path d="M18 16.5c.2 1.1.8 1.7 1.9 1.9-1.1.2-1.7.8-1.9 1.9-.2-1.1-.8-1.7-1.9-1.9 1.1-.2 1.7-.8 1.9-1.9z"/>')
+const NAV_DOCS = ICON_NAV('<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z"/><path d="M14 3.5v4h4M9.5 12h6M9.5 15.5h4"/>')
+const NAV_GEAR = ICON_NAV('<path d="M4.5 8h9M17.5 8h2M4.5 16h2M10.5 16h9"/><circle cx="15.5" cy="8" r="2"/><circle cx="8.5" cy="16" r="2"/>')
+
+/** What an agent is doing, as the sidebar and Home show it with the shell. */
+export type AgentState = 'idle' | 'running' | 'done' | 'waiting' | 'failed'
+const STATE_LABEL: Record<AgentState, string> = { idle: 'Idle', running: 'Running', done: 'Done', waiting: 'Needs you', failed: 'Failed' }
+const SPIRAL_D = SNAIL.match(/d="([^"]+)"/)![1]
+
+/** The glyph for a state: the shell's centre dot when idle, the spiral (drawing itself while running), the shell with its head up when it needs you, and an X when it failed. */
+export function shellGlyph(state: AgentState): string {
+  const svg = (box: string, inner: string) =>
+    `<svg class="shell ${state}" viewBox="${box}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${STATE_LABEL[state]}">${inner}</svg>`
+  const spiral = `<path pathLength="100" d="${SPIRAL_D}"/>`
+  if (state === 'idle') return svg('8 19 31 37', '<circle cx="24.1" cy="36.9" r="4" fill="currentColor" stroke="none"/>')
+  if (state === 'failed') return svg('8 19 31 37', '<path d="M13 27 L34 48 M34 27 L13 48"/>')
+  if (state === 'waiting') return svg('8 19 50 37', `${spiral}<path d="M26 54 H44 Q53 54 53 45 C53 39 50 35 49 30"/><path d="M53 45 C53 39 56 35 57 31"/>`)
+  return svg('8 19 31 37', spiral)
+}
 
 /** The sidebar of an app page: home, the owner's agents (chat, and settings beside each), the places to manage them, and who's signed in. */
-export function appNav(v: { handle: string; agents: { name: string; handle: string }[]; path: string; admin?: boolean }): string {
+export function appNav(v: { handle: string; agents: { name: string; handle: string; state?: AgentState }[]; path: string; admin?: boolean }): string {
   const current = (href: string, exact = false) => (exact ? v.path === href : v.path === href || v.path.startsWith(href + '/')) ? ' aria-current="page"' : ''
+  const waiting = v.agents.filter((a) => a.state === 'waiting').length
   const item = (href: string, icon: string, label: string, exact = false) => `<a class="item" href="${esc(href)}"${current(href, exact)}>${icon}${esc(label)}</a>`
   const agents = v.agents.length
     ? v.agents
         .map((a) => {
           const base = `/agents/${encodeURIComponent(a.name)}`
           return (
-            `<div class="row"><a class="item" href="${base}"${v.path === base ? ' aria-current="page"' : ''}>${NAV_CHAT}@${esc(a.handle)}</a>` +
+            `<div class="row"><a class="item agent ${a.state ?? 'idle'}" href="${base}" title="@${esc(a.handle)}"${v.path === base ? ' aria-current="page"' : ''}>${shellGlyph(a.state ?? 'idle')}` +
+            `<span class="name">${esc(a.name)}</span>${a.state === 'waiting' ? '<span class="state">Needs you</span>' : ''}</a>` +
             `<a class="gear" href="${base}/settings" aria-label="Settings for @${esc(a.handle)}" title="Settings"${current(base + '/settings')}>${NAV_GEAR}</a></div>`
           )
         })
         .join('')
     : `<p class="empty-note">No agents yet.</p>`
   return (
-    item('/', NAV_HOME, 'Home', true) +
+    item('/', NAV_HOME, 'Home', true).replace('</a>', waiting ? `<span class="state count" title="${waiting} waiting on you">${ICON_NEEDS_YOU}${waiting}</span></a>` : '</a>') +
     `<h2>Agents</h2>${agents}` +
     `<h2>Manage</h2>` +
     item('/computers', NAV_COMPUTER, 'Computers') +
     item('/discord', NAV_DISCORD, 'Discord') +
-    item('/settings/chatgpt', NAV_KEY, 'Model connections') +
+    item('/settings/chatgpt', NAV_MODEL, 'Model connections') +
     item('/docs', NAV_DOCS, 'Docs') +
     (v.admin ? item('/admin', NAV_KEY, 'Admin') : '') +
     `<div class="who"><span title="${esc(v.handle)}">${esc(v.handle)}</span><form method="post" action="/oauth/web/logout"><button>Sign out</button></form></div>`
@@ -543,7 +698,7 @@ export function page(
     `<title>${esc(title)}</title><meta name="description" content="${esc(DESCRIPTION)}">` +
     `<meta property="og:title" content="Languid"><meta property="og:description" content="${esc(DESCRIPTION)}">` +
     `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml">` +
-    `<link rel="preload" href="${INTER_HREF}" as="font" type="font/woff2" crossorigin><style>${STYLE}</style>`
+    `${PRELOAD}<style>${STYLE}</style>`
   if (opts.app) {
     // The sidebar's agents and account are the signed-in owner's: the server fills APP_NAV in as it sends the page.
     const crumb = title.replace(/ · Languid$/, '') || 'Home'
@@ -565,7 +720,7 @@ export function page(
       `<title>${esc(title)}</title><meta name="description" content="${esc(DESCRIPTION)}">` +
       `<meta property="og:title" content="Languid"><meta property="og:description" content="${esc(DESCRIPTION)}">` +
       `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml">` +
-      `<link rel="preload" href="${INTER_HREF}" as="font" type="font/woff2" crossorigin><style>${STYLE}</style>${opts.wide || opts.bodyClass ? `<body class="${opts.wide ? 'wide' : esc(opts.bodyClass!)}">` : ''}` +
+      `${PRELOAD}<style>${STYLE}</style>${opts.wide || opts.bodyClass ? `<body class="${opts.wide ? 'wide' : esc(opts.bodyClass!)}">` : ''}` +
       `<header><a class="mark" href="/">${LOGO}` +
       `<span><b>languid.ai</b><span class="path">${esc(opts.path ?? '/')}</span></span></a><nav>${opts.nav ?? NAV}</nav></header><hr>` +
       `<main>${main}</main>${opts.footer === false ? '' : '<footer>languid.ai · Slow language since 2024</footer>'}</html>`,
@@ -617,35 +772,61 @@ export function landingPage(
 /** How a terminal signs in to this service: plain `languid login` for the hosted one. */
 export const loginCommand = (origin: string) => (origin === DEFAULT_SERVICE ? 'languid login' : `languid login --url ${origin}`)
 
-/** The page a signed-in owner sees at `/`. */
-export function accountPage(who: { handle: string; did: string; agents: string[]; origin: string; budget?: { budgetUsd: number; spentUsd: number }; handles?: Record<string, string> }): Page {
-  const agents = who.agents.length
-    ? `<div class="tiles">${who.agents
+/** The page a signed-in owner sees at `/`: what needs them, then each agent with its shell. */
+export function accountPage(who: {
+  handle: string
+  did: string
+  agents: string[]
+  origin: string
+  budget?: { budgetUsd: number; spentUsd: number }
+  handles?: Record<string, string>
+  states?: Record<string, { state: AgentState; thread?: string }>
+}): Page {
+  const stateOf = (a: string) => who.states?.[a]?.state ?? 'idle'
+  const href = (a: string) => `/agents/${encodeURIComponent(a)}`
+  const waiting = who.agents.filter((a) => stateOf(a) === 'waiting')
+  const running = who.agents.filter((a) => stateOf(a) === 'running')
+  const list = (names: string[]) => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
+  const lede = !who.agents.length
+    ? 'No agents yet. Run <code>languid</code> in a terminal to make your first one.'
+    : [
+        waiting.length ? `${esc(list(waiting))} ${waiting.length === 1 ? 'needs' : 'need'} you.` : '',
+        running.length ? `${esc(list(running))} ${running.length === 1 ? 'is' : 'are'} working.` : '',
+        !waiting.length && !running.length ? 'Nothing needs you right now.' : '',
+      ].filter(Boolean).join(' ')
+  const needs = waiting.length
+    ? `<h2>Needs you</h2><div class="needs">${waiting
         .map((a) => {
-          const href = `/agents/${encodeURIComponent(a)}`
-          return `<div class="tile"><b><a href="${href}">@${esc(who.handles?.[a] ?? a)}</a></b><span>${esc(a)}</span>` +
-            `<span class="links"><a href="${href}">Chat</a> · <a href="${href}/settings">Settings</a></span></div>`
+          const thread = who.states?.[a]?.thread
+          return `<a href="${href(a)}${thread ? `?thread=${encodeURIComponent(thread)}` : ''}">${ICON_NEEDS_YOU}<span class="t">${esc(a)} is waiting on you</span></a>`
         })
         .join('')}</div>`
-    : `<p class="muted">No agents yet.</p>`
+    : ''
+  const agents = who.agents.length
+    ? `<h2>Agents</h2><div class="agents">${who.agents
+        .map((a) => {
+          const st = stateOf(a)
+          const label = { idle: '', running: 'Running', done: 'Done', waiting: 'Needs you', failed: 'Failed' }[st]
+          return (
+            `<div class="a ${st}">${shellGlyph(st)}<a class="nm" href="${href(a)}">${esc(a)}</a><span class="st">${label}</span>` +
+            `<span class="sub">@${esc(who.handles?.[a] ?? a)} · <a href="${href(a)}/settings">Settings</a></span></div>`
+          )
+        })
+        .join('')}</div>`
+    : ''
   return page(
     200,
     'Home · Languid',
-    `<h1>Home</h1>` +
-      `<p class="muted">You're signed in as <b>${esc(who.handle)}</b> · <span class="did">${esc(who.did)}</span></p>` +
-      `<h2>Your agents</h2>${agents}` +
-      `<div class="cards">` +
-      `<section><h2>Computers</h2><p><a href="/computers">See and assign your computers</a>: where your agents read files and run commands.</p></section>` +
-      `<section><h2>Discord</h2><p><a href="/discord">Add a Discord bot</a> to talk to an agent from Discord.</p></section>` +
-      `<section><h2>Model connections</h2><p><a href="/settings/chatgpt">Connect or manage ChatGPT</a> to use your own ChatGPT/Codex plan.</p></section>` +
-      (who.budget
-        ? `<section><h2>Model budget</h2><p>$${who.budget.spentUsd.toFixed(2)} of $${who.budget.budgetUsd.toFixed(2)} spent.</p></section>`
-        : '') +
-      `</div>` +
+    `<h1>Home</h1><p class="lede">${lede}</p>` +
+      `<p class="muted">You're signed in as <b>${esc(who.handle)}</b>.</p>` +
+      needs +
+      agents +
+      `<h2>Places</h2><p class="places"><a href="/computers">Computers</a><a href="/discord">Discord</a><a href="/settings/chatgpt">Model connections</a><a href="/docs">Docs</a></p>` +
+      (who.budget ? `<p class="muted">Model credit: $${who.budget.spentUsd.toFixed(2)} of $${who.budget.budgetUsd.toFixed(2)} spent.</p>` : '') +
       `<h2>From a terminal</h2>` +
       `<pre><code>${installCommand(who.origin) ? `${esc(installCommand(who.origin)!)}\n` : ''}${esc(loginCommand(who.origin))}\nlanguid computer setup\nlanguid chat ${esc(who.agents[0] ?? '<agent>')}</code></pre>` +
       `<p class="muted"><code>computer setup</code> lets your agents read files and run commands on that computer, asking you before every change. ` +
-      `<code>login</code> offers it too. New here? <a href="/docs">The four commands</a>.</p>`,
+      `<code>login</code> offers it too. New here? <a href="/docs">Start with the docs</a>.</p>`,
     { app: true },
   )
 }
@@ -1151,7 +1332,7 @@ const alwaysButton = (agent: string, tool: string, computer: string, command?: s
 function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string } }): string {
   const intention = callIntention(a.arguments)
   return (
-    `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}">` +
+    `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
     `<p class="q">${esc(agent)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +
     `<p class="sub">${esc(a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}</p>` +
     argsHtml(a.tool, a.arguments) +
@@ -1197,16 +1378,15 @@ function itemsHtml(items: ChatItem[]): string {
 }
 
 /** Small stroked icons for the composer, drawn in the text color. */
-const icon = (body: string) =>
-  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
-const ICON_SEND = icon('<path d="M12 19V5M5 12l7-7 7 7"/>')
+const icon = ICON_NAV
+const ICON_SEND = icon('<path d="M12 19V5.5M6.5 11 12 5.5l5.5 5.5"/>')
 const ICON_STOP = icon('<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>')
-const ICON_MODEL = icon('<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/>')
-const ICON_SHIELD = icon('<path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6z"/>')
-const ICON_COMPUTER = icon('<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>')
+const ICON_MODEL = icon('<path d="M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6z"/><path d="M18 16.5c.2 1.1.8 1.7 1.9 1.9-1.1.2-1.7.8-1.9 1.9-.2-1.1-.8-1.7-1.9-1.9 1.1-.2 1.7-.8 1.9-1.9z"/>')
+const ICON_SHIELD = icon('<path d="M12 3.8l6.5 2.6v5.1c0 4-2.8 7-6.5 8.7-3.7-1.7-6.5-4.7-6.5-8.7V6.4z"/><path d="M12 9v3.5"/><circle cx="12" cy="15.4" r=".8" fill="currentColor" stroke="none"/>')
+const ICON_COMPUTER = icon('<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>')
 const ICON_CHECK = icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>')
-const ICON_RENAME = icon('<path d="M4 20h4l10-10a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>')
-const ICON_PLUS = icon('<path d="M12 5v14M5 12h14"/>')
+const ICON_RENAME = icon('<path d="M5 19h3.5L18 9.5a2.1 2.1 0 0 0-3-3L5.5 16z"/><path d="M13.5 8l2.5 2.5"/>')
+const ICON_PLUS = icon('<path d="M12 5.5v13M5.5 12h13"/>')
 const ICON_UP = icon(`<path d="${THUMB_UP}"/>`)
 const ICON_DOWN = icon(`<path d="${THUMB_DOWN}"/>`)
 
@@ -2095,6 +2275,9 @@ export const CHAT_JS = String.raw`(() => {
     const box = el('div', 'approval')
     box.dataset.id = e.id
     box.dataset.run = run
+    const need = el('p', 'need', 'Needs you')
+    need.insertAdjacentHTML('afterbegin', ${JSON.stringify(ICON_NEEDS_YOU)})
+    box.appendChild(need)
     const said = intention(e.arguments)
     box.appendChild(el('p', 'q', agentName + ' would like to ' + (said ? lowerFirst(said) : 'run ' + e.tool)))
     box.appendChild(el('p', 'sub', e.tool + (e.computer ? ' on ' + e.computer : '')))
@@ -2455,7 +2638,24 @@ export const CHAT_JS = String.raw`(() => {
   const openThread = document.querySelector('.thread-panel li.on')
   if (openThread) openThread.scrollIntoView({ block: 'nearest' })
 
+  // The open question: ⌘↵ (Ctrl+Enter) allows it, Esc denies it. Plain Enter only ever sends.
+  const openQuestion = () => [...log.querySelectorAll('.approval')].find((b) => b.querySelector('.buttons button:not(:disabled)'))
+  document.addEventListener('keydown', (ev) => {
+    if (ev.isComposing) return
+    const box = openQuestion()
+    if (!box) return
+    if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) {
+      ev.preventDefault()
+      ev.stopImmediatePropagation()
+      box.querySelector('button[data-approve=yes]')?.click()
+    } else if (ev.key === 'Escape' && !document.querySelector('form.composer .menu:not([hidden])') && !(document.activeElement === input && input.value)) {
+      ev.preventDefault()
+      box.querySelector('button[data-approve=no]')?.click()
+    }
+  }, true)
+
   input.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) return
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) {
       ev.preventDefault()
       form.requestSubmit()
