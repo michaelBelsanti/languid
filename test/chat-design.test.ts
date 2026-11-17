@@ -95,7 +95,7 @@ test('threads are listed in a panel on the left, newest first, with how long ago
   const panel = html.match(/<aside class="thread-panel" aria-label="Threads">.*?<\/aside>/)?.[0]
   assert.ok(panel, 'the page has a thread panel')
   // The brand sits at the top of the panel, which stays in view while the chat scrolls.
-  assert.match(panel, /^<aside class="thread-panel" aria-label="Threads"><a class="mark" href="\/"><svg class="logo"[^>]*>.*?<\/svg><b>languid\.ai<\/b><\/a><hr>/)
+  assert.match(panel, /^<aside class="thread-panel" aria-label="Threads"><a class="mark" href="\/"><svg class="logo"[^>]*>.*?<\/svg><b>Languid<\/b><\/a><hr>/)
   assert.match(panel, /<a class="new" href="\/agents\/scout\?new">/)
   assert.match(panel, /<li class="on"><a href="\/agents\/scout\?thread=b" aria-current="page"[^>]*><span class="t">Second &#60;one&#62;<\/span><time[^>]*>5m<\/time>/)
   assert.match(panel, /<li><a href="\/agents\/scout\?thread=a"[^>]*><span class="t">Named by hand<\/span><time[^>]*>3h<\/time><\/a><button type="button" class="rename" data-thread="a"/)

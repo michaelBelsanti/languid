@@ -75,6 +75,19 @@ const SANS = '"Libre Franklin",Inter,system-ui,-apple-system,"Segoe UI",Roboto,s
 const DISPLAY = '"Libre Baskerville",Baskerville,Georgia,serif'
 const MONO = 'ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace'
 
+/**
+ * The Foot and shell scale. Every size on every page comes from these: four text sizes and three
+ * display sizes, three weights, a 4px spacing step, three radii, two control heights, and two line
+ * weights (hairlines for dividers, the mark's 1.5px for icons). Documented on the Foot and shell page.
+ */
+const SCALE =
+  '--t-xs:.75rem;--t-sm:.875rem;--t-md:1rem;--t-lg:1.125rem;' +
+  '--d-sm:1.25rem;--d-md:1.5rem;--d-lg:2.5rem;--d-xl:clamp(2.25rem,4.5vw,3.25rem);' +
+  '--w-regular:400;--w-medium:500;--w-strong:600;' +
+  '--s-1:.25rem;--s-2:.5rem;--s-3:.75rem;--s-4:1rem;--s-5:1.5rem;--s-6:2rem;--s-7:3rem;' +
+  '--r-pill:999px;--r-block:12px;--r-panel:18px;' +
+  '--control:2rem;--control-sm:1.75rem;--hairline:1px;--stroke:1.5px;--fast:120ms'
+
 const TOKENS_LIGHT =
   '--bg:#faf9f6;--fg:#1c1a17;--ink2:#2f2c28;--muted:#59544d;--faint:#7a746b;--line:#d6d0c5;--hr:#e9e5de;--hair:#e9e5de;--box:#f1eee8;--code:#f1eee8;' +
   '--tint:rgb(28 26 23/.04);--tint2:rgb(28 26 23/.07);--glass:#faf9f6;--hi:transparent;--shadow:none;' +
@@ -133,7 +146,7 @@ const FOOT_AND_SHELL = [
   'body input:is([type=text],[type=number],[type=url],[type=password],[type=search],:not([type])):hover{border-color:var(--fg)}',
   'body input:is([type=checkbox],[type=radio]){accent-color:var(--fg);width:1rem;height:1rem}',
   'body textarea{font:inherit;font-size:.9rem;line-height:1.5;color:var(--fg);padding:.7rem .95rem}',
-  '.app-body>main label+:is(input,select){margin-left:.6rem}.app-body>main .field label+:is(input,select){margin-left:0}',
+  '.app-body>main label{margin-right:var(--s-2)}',
   '.app-body>main .field{gap:.6rem 1rem}.app-body>main .field label{min-width:9rem;font-size:.92rem;color:var(--ink2)}',
   '.app-body>main :is(p,small,label,li,td){overflow-wrap:anywhere}.app-body>main p{max-width:46rem}',
   '.app-body>main .field+p.muted,.app-body>main .field+.muted{margin:.1rem 0 1.4rem;font-size:.88rem;max-width:40rem}',
@@ -211,9 +224,56 @@ const FOOT_AND_SHELL = [
   '@media (prefers-reduced-motion:reduce){.shell.running path{animation:none;stroke-dashoffset:0}}',
 ].join('')
 
+/**
+ * The components, on the scale above, over whatever each page's older rules said. One control
+ * height and text size for buttons, inputs and selects; one badge; one list row; one table; one
+ * label style; three radii. Pages keep their own layout; their controls and rows look the same.
+ */
+const SYSTEM = [
+  // Type: display sizes for headings and names, four text sizes for the rest, no 550s.
+  `.app-body>main h1{font-size:var(--d-xl);line-height:1.05;margin:var(--s-3) 0 var(--s-3)}`,
+  `.app-body>main h2,.app-body>main .card h2{font-family:${DISPLAY};font-weight:var(--w-regular);font-size:var(--d-md);line-height:1.2;margin:var(--s-7) 0 var(--s-3)}`,
+  `.app-body>main .card h2{margin-top:0}`,
+  `.app-body>main h3{font-size:var(--t-md);font-weight:var(--w-strong);margin:var(--s-5) 0 var(--s-2)}`,
+  '.app-top b,.tile b,.thread-bar h1,.thread-panel .agent-card b{font-weight:var(--w-regular)}.app-top b{font-weight:var(--w-medium);font-size:var(--t-sm)}',
+  '.lede{font-size:var(--t-lg)}',
+  '.app-body>main :is(small,.muted small,.hint,.help){font-size:var(--t-sm)}',
+  // Labels: one style for section labels, table heads and eyebrows.
+  '.app-nav h2,.owners th,.tbl th,table.sum th,.label,.eyebrow{font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}',
+  // Controls: one height, one text size, pills.
+  'body :is(button:not([class]),button.small,button.yes,button[data-approve],form.signin>button,form.signup button,.feedback .row button){display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);font-size:var(--t-sm);line-height:1;border-radius:var(--r-pill)}',
+  'body :is(button.small,.approval .buttons button,.feedback .row button){height:var(--control-sm);padding:0 var(--s-3)}',
+  'body :is(select,input:is([type=text],[type=number],[type=url],[type=password],[type=search],:not([type]))){height:var(--control);padding-top:0;padding-bottom:0;font-size:var(--t-sm)}',
+  'body textarea{border-radius:var(--r-block);font-size:var(--t-sm)}',
+  'form.composer .pill{height:var(--control-sm);font-size:var(--t-xs);border-radius:var(--r-pill)}',
+  '.thread-panel .new{height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}',
+  '.app-nav .who button{height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-xs);white-space:nowrap}',
+  // Badges.
+  '.app-body>main :is(.tag,.badge,.status-tag),.tag,.badge,.status-tag{display:inline-flex;align-items:center;height:1.375rem;padding:0 var(--s-2);font-size:var(--t-xs);font-weight:var(--w-regular);line-height:1;border:var(--hairline) solid var(--line);border-radius:var(--r-pill);color:var(--muted);white-space:nowrap}',
+  // Rows: lists and tables share padding, a hairline and text sizes.
+  '.app-body>main .rows li{padding:var(--s-3) 0;border-bottom:var(--hairline) solid var(--hair);font-size:var(--t-md)}.app-body>main .rows li:last-child{border-bottom:0}',
+  '.app-body>main :is(.owners,.tbl table,table.sum){font-size:var(--t-sm);border-collapse:collapse}',
+  '.app-body>main :is(.owners,.tbl,table.sum) :is(th,td){padding:var(--s-3) var(--s-3) var(--s-3) 0;border-top:0;border-bottom:var(--hairline) solid var(--hair);vertical-align:top}',
+  '.app-body>main .owners th{border-bottom-color:var(--line)}',
+  '.tbl{border:var(--hairline) solid var(--hair);border-radius:var(--r-block)}.tbl :is(th,td){padding-left:var(--s-4)!important}',
+  // Radii: pills for controls and nav, blocks for code, panels for floating and typed-into surfaces.
+  ':is(pre,.md pre,.md .code-block,.cmd,details.tool .io,.approval pre,.approval .diff,article.docs>pre){border-radius:var(--r-block)}',
+  ':is(.msg.user,form.composer .card,form.composer .menu){border-radius:var(--r-panel)}',
+  ':is(.app-nav a.item,.threads a,.thread-panel .threads a,.docs-toc a,form.composer .opt,.md .code-copy,.cmd .copy){border-radius:var(--r-pill)}',
+  ':not(pre)>code,.md code,article.docs :not(pre)>code{border-radius:6px}',
+  // Nav and meta text.
+  '.app-nav,.thread-panel,.docs-toc{font-size:var(--t-sm)}',
+  ':is(.thread-panel .threads time,.tb-sub,.chat-meta,details.tool .tool-name,details.calls>summary .count,.thread-panel .more,.empty .facts){font-size:var(--t-xs)}',
+  // The Memory page on the same scale.
+  '.app-body>main :is(.mem .why,.desc,.none,.tally){font-size:var(--t-sm)}.app-body>main .meta{font-size:var(--t-xs)}.app-body>main .blocks .text{font-size:var(--t-md)}',
+  '.app-body>main .bh h3{font-size:var(--d-sm)}.app-body>main .blocks summary{font-size:var(--t-sm)}',
+  // Notices: one shape.
+  '.app-body>main :is(.notice,.error){border-left:var(--stroke) solid var(--fg);padding:var(--s-1) var(--s-3);margin:var(--s-4) 0}.app-body>main .error{border-left-color:var(--red)}',
+].join('')
+
 const STYLE = [
   // Ink and paper (the Foot and shell design): the same tokens on every page, the chat's included.
-  `:root,:is(body.wide,body.docs){color-scheme:light dark;${TOKENS_LIGHT}}`,
+  `:root,:is(body.wide,body.docs){color-scheme:light dark;${SCALE};${TOKENS_LIGHT}}`,
   `@media (prefers-color-scheme:dark){:root,:is(body.wide,body.docs){${TOKENS_DARK}}}`,
   `@font-face{font-family:Inter;src:url(${INTER_HREF}) format("woff2");font-weight:100 900;font-display:swap}`,
   BASKERVILLE_HREF ? `@font-face{font-family:"Libre Baskerville";src:url(${BASKERVILLE_HREF}) format("truetype");font-weight:400 700;font-display:swap}` : '',
@@ -616,6 +676,7 @@ const STYLE = [
     '}',
   '@media(max-width:540px){body.docs>header{padding:0 1rem}.docs-pages{padding:.75rem 1rem}article.docs{padding:2rem 1rem 1rem}article.docs h2{margin-top:2.25rem;padding-top:1.75rem}.tbl thead{display:none}.tbl td{display:block;white-space:normal!important;overflow-wrap:anywhere}.tbl td+td{padding-top:0;border-top:0}}',
   FOOT_AND_SHELL,
+  SYSTEM,
   '[hidden]{display:none!important}',
 ].join('')
 
