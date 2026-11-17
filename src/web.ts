@@ -621,7 +621,8 @@ const STYLE = [
   'form.composer.waiting .card{border-color:rgb(var(--amber-rgb)/.3)}',
 
   'form.composer textarea{display:block;width:100%;font:inherit;font-size:1.03rem;line-height:1.5;height:1.5em;max-height:14rem;overflow-y:hidden;resize:none;padding:0 .4rem 0 0;border:0;outline:0;background:transparent;color:var(--fg);caret-color:var(--green)}',
-  'form.composer textarea::placeholder{color:var(--faint)}',
+  // The caret sits at the start of the line; the placeholder starts a hair after it, so the two never overlap.
+  'form.composer textarea{padding-left:2px}form.composer textarea::placeholder{color:var(--faint);text-indent:3px}',
   'form.composer .bar{display:flex;align-items:center;gap:.4rem;margin-top:.75rem;min-width:0}',
   // Pills open menus; the global bevelled-button look doesn't apply here.
   'form.composer .pill{display:inline-flex;align-items:center;gap:.45rem;height:2rem;flex:0 1 auto;min-width:0;margin:0;padding:0 .8rem;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font:inherit;font-size:.78rem;cursor:pointer;transition:background .2s ease,opacity .2s ease}',
@@ -1761,16 +1762,8 @@ export function chatPage(v: ChatView): Page {
   // A thread with nothing in it yet opens on a greeting that says who it is and what it can reach,
   // in place of the agent heading, so the name and the memory line aren't said twice.
   const fresh = !v.items.length && !v.hidden && !v.run
-  const facts = [
-    v.computers.length ? `<li${up ? ' class="on"' : ''}>${computerLine('summary')}</li>` : '',
-    v.computers.length ? '' : `<li><a href="/docs/computers">languid computer setup</a> gives it a computer</li>`,
-    `<li>Asks before <code>bash</code>, <code>edit</code> or <code>write</code>${v.computers.length ? ', unless set to <b>Allow all</b>' : ''}</li>`,
-    v.budget ? `<li>$${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent</li>` : '',
-  ].join('')
-  const welcome =
-    `<section class="empty" aria-label="New thread"><h2>${esc(shown)}</h2><p class="handle">${esc(v.handle)}</p>` +
-    `<p class="lede">New thread. Memory carries over.</p>` +
-    `<ul class="facts">${facts}</ul></section>`
+  // A new thread is just who you're talking to: the box and its pills say the rest.
+  const welcome = `<section class="empty" aria-label="New thread"><h2>${esc(shown)}</h2><p class="handle">${esc(v.handle)}</p></section>`
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
     (fresh ? welcome : itemsHtml(v.items)) +

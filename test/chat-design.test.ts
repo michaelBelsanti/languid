@@ -7,16 +7,15 @@ const view: ChatView = {
   computers: [], threads: [], items: [], hidden: 0,
 }
 
-test('a new thread opens on one greeting that says who the agent is and what it can reach', () => {
+test('a new thread opens on one greeting: who the agent is, and nothing else', () => {
   const html = String(chatPage({
     ...view, computers: [{ name: 'clipper', online: true }, { name: 'attic', online: false }], budget: { budgetUsd: 5, spentUsd: 1.5 },
   }).body)
-  assert.match(html, /<section class="empty" aria-label="New thread"><h2>scout<\/h2><p class="handle">scout\.test<\/p>/)
-  assert.match(html, /Memory carries over/)
-  // Its computers in one line, not one each: an agent can have many.
-  assert.match(html, /<li class="on"><a class="summary on" href="\/agents\/scout\/settings#computers" title="clipper, attic \(offline\)"><span class="dot" aria-hidden="true"><\/span>1 of 2 computers online<\/a><\/li>/)
+  assert.match(html, /<section class="empty" aria-label="New thread"><h2>scout<\/h2><p class="handle">scout\.test<\/p><\/section>/)
+  assert.doesNotMatch(html, /Memory carries over|Asks before|class="facts"/)
+  // Its computers in one line in the sidebar, not one each: an agent can have many.
+  assert.match(html, /<a class="computers on" href="\/agents\/scout\/settings#computers" title="clipper, attic \(offline\)"><span class="dot" aria-hidden="true"><\/span>1 of 2 computers online<\/a>/)
   assert.doesNotMatch(html, /class="m on"/)
-  assert.match(html, /Asks before <code>bash<\/code>, <code>edit<\/code> or <code>write<\/code>/)
   assert.match(html, /\$1\.50 of \$5\.00 spent/)
   // The greeting takes the heading's place, so the name and memory line aren't said twice.
   assert.doesNotMatch(html, /class="agent-heading"/)
@@ -47,7 +46,6 @@ test('with a computer, the composer has a permissions pill that starts at Ask fi
   assert.match(html, /<div class="menu" id="approval-menu" role="listbox" aria-label="Permissions" hidden>/)
   assert.match(html, /data-value="ask" data-label="Ask first" aria-selected="true"/)
   assert.match(html, /data-value="allow" data-label="Allow all" aria-selected="false"/)
-  assert.match(html, /Asks before <code>bash<\/code>, <code>edit<\/code> or <code>write<\/code>, unless set to <b>Allow all<\/b><\/li>/)
 })
 
 test('a thread with messages is named in the bar over the chat, with the agent and its details', () => {

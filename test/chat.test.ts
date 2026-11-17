@@ -143,7 +143,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   const emptyHtml = await empty.text()
   assert.match(emptyHtml, new RegExp(`<div id="chat" data-agent="${entry.name}" data-name="${entry.name}" data-handle="[^"]+" data-thread="">`))
   assert.match(emptyHtml, /<section class="empty" aria-label="New thread"><h2>/)
-  assert.match(emptyHtml, /<li class="on"><a class="summary on" href="[^"]+\/settings#computers" title="box"><span class="dot" aria-hidden="true"><\/span>box online<\/a><\/li>/)
+  assert.match(emptyHtml, /<a class="computers on" href="[^"]+\/settings#computers" title="box"><span class="dot" aria-hidden="true"><\/span>box online<\/a>/)
   assert.doesNotMatch(emptyHtml, /<footer>/, 'nothing below the composer')
   // A picker for the computer the agent works on: any (the service places each call), or one of its computers.
   assert.match(emptyHtml, /<button type="button" class="pill" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value=""[^>]*>.*?<span>Any computer<\/span><\/button>/)
