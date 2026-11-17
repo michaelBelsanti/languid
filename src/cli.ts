@@ -89,6 +89,7 @@ const COMMANDS: Record<string, string[]> = {
     'languid permissions reset <agent> <computer>          back to asking before every bash, edit and write there',
     'languid permissions write <agent> <collection> [--rkey k] [--repo self|network] [--ask] [--remove]   let scripts create, put and delete records there',
     'languid permissions policy <agent> [file|-] [--default]   print the script rules as JSON, replace them from a file or stdin, or reset them',
+    '    the same rules as the agent\'s settings page; needs the service',
   ],
   errors: [
     'languid errors <agent> [--json]           the agent\'s error reports, and whether they\'re shared with languid\'s maintainer',
@@ -96,7 +97,6 @@ const COMMANDS: Record<string, string[]> = {
     'languid errors stop <agent>              stop sharing them',
     'languid errors clear <agent>             delete its error reports',
     'languid errors inbox [--json]            error reports other owners shared with you',
-    '    the same rules as the agent\'s settings page; needs the service',
   ],
   models: ['languid models [filter]                   list available models (provider/id)'],
   records: ['languid records <agent> [collection] [--json] [--public]'],
