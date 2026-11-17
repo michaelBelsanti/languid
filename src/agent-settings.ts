@@ -10,6 +10,7 @@ import { COMMAND_LIMITS, RULE_TOOLS, toolMode, type ComputerRules } from './perm
 import type { PolicyRule } from './policy.ts'
 import type { Block } from './records.ts'
 import type { TelemetryStatus } from './telemetry.ts'
+import { CONNECTIONS, type Connection, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { esc, page, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
@@ -22,7 +23,9 @@ export interface SettingsView {
   did: string
   model: { provider: string; id: string }
   /** Models the service can call for this owner. */
-  models: { provider: string; id: string; name: string; contextWindow?: number }[]
+  models: { provider: string; id: string; name: string; contextWindow?: number; connection?: Connection }[]
+  /** Models this owner picked lately, newest first, as provider/id. */
+  recentModels?: string[]
   systemPrompt: string
   compaction: { reserveTokens?: number; keepRecentTokens?: number }
   /** What compaction works out to with the current model, if it is known. */
@@ -117,23 +120,20 @@ export function agentSettingsPage(v: SettingsView): Page {
     `</section>`
 
   // ---- model
-  const providers = [...new Set(v.models.map((m) => m.provider))]
+  // Recent choices first, then every model under the connection that pays for it. Saving picks one value,
+  // so a model listed twice is selected once: in Recent when it's there.
+  const modelOption = (m: SettingsView['models'][number], selected: boolean) => {
+    const value = `${m.provider}/${m.id}`
+    return `<option value="${esc(value)}"${selected ? ' selected' : ''}>${esc(m.name)} · ${esc(makerOf(m))}${m.contextWindow ? ` · ${n(Math.round(m.contextWindow / 1000))}k` : ''}</option>`
+  }
+  const recent = (v.recentModels ?? []).flatMap((x) => v.models.filter((m) => `${m.provider}/${m.id}` === x)).slice(0, RECENT_SHOWN)
+  const inRecent = recent.some((m) => `${m.provider}/${m.id}` === current)
+  const optgroup = (label: string, models: SettingsView['models'], top: boolean) =>
+    models.length ? `<optgroup label="${esc(label)}">${models.map((m) => modelOption(m, `${m.provider}/${m.id}` === current && (top || !inRecent))).join('')}</optgroup>` : ''
   const modelOptions =
     (currentModel ? '' : `<option value="${esc(current)}" selected>${esc(current)} (unavailable)</option>`) +
-    providers
-      .map(
-        (p) =>
-          `<optgroup label="${esc(p)}">` +
-          v.models
-            .filter((m) => m.provider === p)
-            .map((m) => {
-              const value = `${m.provider}/${m.id}`
-              return `<option value="${esc(value)}"${value === current ? ' selected' : ''}>${esc(m.name)}${m.contextWindow ? ` · ${n(Math.round(m.contextWindow / 1000))}k` : ''}</option>`
-            })
-            .join('') +
-          `</optgroup>`,
-      )
-      .join('')
+    optgroup('Recent', recent, true) +
+    CONNECTIONS.map((c) => optgroup(c.label, v.models.filter((m) => (m.connection ?? 'languid') === c.id), false)).join('')
   const modelCard =
     `<section class="card" id="model"><h2>Model</h2>` +
     `<p class="muted">Used everywhere it runs. The number is the context window.</p>` +

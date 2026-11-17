@@ -164,12 +164,12 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   const form = await fetch(`${base}/send`, { method: 'POST', headers: { cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: 'text=hi' })
   assert.equal(form.status, 400)
   assert.equal((await post('/send', { text: '  ' })).status, 400)
-  // The model picker: a pill naming the agent's model, and a menu of the service's models by provider,
-  // with prices; names escaped.
+  // The model picker: a pill naming the agent's model, and a menu of the service's models,
+  // with prices, under the connection that pays (here, Languid); names escaped.
   assert.match(emptyHtml, /<button type="button" class="pill" id="model" [^>]*data-value="faux\/faux-1"[^>]*>.*?<span>faux-1<\/span><\/button>/)
   assert.match(
     emptyHtml,
-    /<div role="group" aria-label="faux" data-provider="faux"><div class="menu-label">faux<\/div><div class="model-row" data-provider="faux"><button type="button" role="option" class="opt" data-value="faux\/faux-1" data-label="faux-1" aria-selected="true">.*?<button type="button" role="option" class="opt" data-value="faux\/faux-2" data-label="Faux &#60;Two&#62;" aria-selected="false"><span class="opt-name">Faux &#60;Two&#62;<\/span><span class="opt-note">\$1 \/ \$5<\/span>/,
+    /<div role="group" aria-label="Languid" data-connection="languid"><div class="menu-label">Languid<\/div><div class="model-row" data-maker="Faux"><button type="button" role="option" class="opt" data-value="faux\/faux-1" data-label="faux-1" aria-selected="true">.*?<button type="button" role="option" class="opt" data-value="faux\/faux-2" data-label="Faux &#60;Two&#62;" aria-selected="false"><span class="opt-name">Faux &#60;Two&#62;<\/span><span class="opt-note">\$1 \/ \$5<\/span>/,
   )
   // Picking one saves it to the agent's config, for every client; only models the service can call.
   const unknownModel = await post('/model', { provider: 'faux', model: 'faux-9' })
@@ -181,6 +181,8 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   assert.match(await (await page()).text(), /data-value="faux\/faux-2" data-label="Faux &#60;Two&#62;" aria-selected="true"/)
   assert.equal((await post('/model', { provider: 'faux', model: 'faux-1' })).status, 200)
   assert.equal((await client.describe()).model.id, 'faux-1')
+  // Picks are remembered for the Recent list, newest first.
+  assert.match(await (await page()).text(), /aria-label="Recent" data-top data-recent><div class="menu-label">Recent<\/div><div class="model-row" data-maker="Faux"><button type="button" role="option" class="opt" data-value="faux\/faux-1".*?data-value="faux\/faux-2"/)
 
   const nowhere = await post('/send', { text: 'hi', computer: 'nowhere' })
   assert.equal(nowhere.status, 400)

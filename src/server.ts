@@ -28,6 +28,7 @@ import { createModels } from './models.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT } from './chatgpt.ts'
+import { type Connection, pushRecent } from './model-groups.ts'
 import { isVia, NSID, type ComputerNode } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, saveState, type State } from './state.ts'
 import { moveRules } from './approvals.ts'
@@ -266,6 +267,16 @@ export function createService(opts: ServeOptions) {
   const ownKeys = (did: string) => keyConnections.filter((k) => k.has(did)).map((k) => k.provider)
   /** Calls the owner pays for themselves (their ChatGPT plan, their own API keys): no Languid budget. */
   const ownerFunded = (did: string, model: { provider: string }) => model.provider === CODEX || ownKeys(did).includes(model.provider)
+  /** Which of the owner's connections pays for a call to this model, for the pickers. */
+  const connectionOf = (did: string, model: { provider: string }): Connection =>
+    model.provider === CODEX ? 'chatgpt' : ownKeys(did).includes(model.provider) ? (`${model.provider}-key` as Connection) : 'languid'
+  /** Remembers a model the owner picked, newest first, for the pickers' Recent list. */
+  const noteRecentModel = (did: string, value: string) => {
+    const state = readState()
+    const prefs = ((state.preferences ??= {})[did] ??= {})
+    prefs.recentModels = pushRecent(prefs.recentModels, value)
+    saveState(state)
+  }
   const ownerModels = async (did: string): Promise<Models> => {
     const host = await getModels()
     const owner = await chatgpt.runtime(did)
@@ -1730,6 +1741,7 @@ export function createService(opts: ServeOptions) {
         const h = await store(name, caller.did)
         await withLock(h.entry.name, () => h.setModel(provider, model))
         log(`chat: ${who.handle} set ${name}'s model to ${provider}/${model}`)
+        noteRecentModel(caller.did, `${provider}/${model}`)
         return send(200, { model: { provider, id: model } })
       }
       if (req.method === 'POST' && rest.length === 2 && rest[0] === 'threads' && rest[1] === 'rename') {
@@ -2028,6 +2040,7 @@ export function createService(opts: ServeOptions) {
           if (!m) return back({ text: `This service can't call ${value}.`, error: true }, 'model')
           await withLock(h.entry.name, () => h.setModel(provider, model))
           log(`${who.handle} set ${name}'s model to ${value} from settings`)
+          noteRecentModel(who.did, value)
           return back({ text: `Saved: it now uses ${m.name}.` }, 'model')
         }
         if (action === 'prompt') {
@@ -2195,7 +2208,8 @@ export function createService(opts: ServeOptions) {
         handle: h.entry.agent.handle,
         did: h.entry.agent.did,
         model: { provider: h.config.provider, id: h.config.model },
-        models: models.map((m) => ({ provider: m.provider, id: m.id, name: m.name, contextWindow: m.contextWindow })),
+        models: models.map((m) => ({ provider: m.provider, id: m.id, name: m.name, contextWindow: m.contextWindow, connection: connectionOf(who.did, m) })),
+        recentModels: readState().preferences?.[who.did]?.recentModels ?? [],
         systemPrompt: h.config.systemPrompt,
         compaction: h.config.compaction ?? {},
         limits: h.compactionSettings(),
@@ -2844,8 +2858,9 @@ export function createService(opts: ServeOptions) {
       displayName: displayNameOf(state.agents[name] ?? h.entry),
       handle: h.entry.agent.handle,
       model: `${h.config.provider}/${h.config.model}`,
-      models: (await (await ownerModels(caller.did)).getAvailable()).map((m) => ({ provider: m.provider, id: m.id, name: m.name, cost: m.cost })),
+      models: (await (await ownerModels(caller.did)).getAvailable()).map((m) => ({ provider: m.provider, id: m.id, name: m.name, cost: m.cost, connection: connectionOf(caller.did, m) })),
       favoriteModels: state.preferences?.[caller.did]?.favoriteModels ?? [],
+      recentModels: state.preferences?.[caller.did]?.recentModels ?? [],
       alwaysAllowed: h.alwaysAllowed(),
       computers: [...h.computers.keys()].map((m) => ({ name: m, online: h.runners.online(m) })),
       threads,

@@ -17,37 +17,80 @@ const view: ChatView = {
   favoriteModels: ['faux/two'], computers: [], threads: [], items: [], hidden: 0,
 }
 
-test('favorite models render first, once, and retain the current model selection', () => {
+const groupOf = (html: string, label: string) => {
+  const start = html.indexOf(`aria-label="${label}"`)
+  return start < 0 ? '' : html.slice(start, html.indexOf('role="group"', start + 1) < 0 ? undefined : html.indexOf('role="group"', start + 1))
+}
+
+test('Recent and Favorites lead; every model sits under the connection that pays for it', () => {
   const html = String(chatPage(view).body)
-  const favorites = html.slice(html.indexOf('aria-label="Favorites"'), html.indexOf('aria-label="faux"'))
+  const favorites = groupOf(html, 'Favorites')
   assert.match(favorites, /data-value="faux\/two"/)
   assert.match(favorites, /aria-pressed="true" aria-label="Remove &#60;Two&#62; from favorites"/)
-  assert.equal((html.match(/role="option" class="opt" data-value="faux\/two"/g) ?? []).length, 1)
-  assert.match(html, /data-value="faux\/one" data-label="One" aria-selected="true"/)
+  // The current model counts as recent even before anything was picked here.
+  assert.match(groupOf(html, 'Recent'), /data-value="faux\/one"/)
+  const languid = groupOf(html, 'Languid')
+  assert.match(languid, /data-value="faux\/one"/)
+  assert.match(languid, /data-value="faux\/two"/)
+  assert.ok(html.indexOf('aria-label="Recent"') < html.indexOf('aria-label="Favorites"'))
+  assert.ok(html.indexOf('aria-label="Favorites"') < html.indexOf('aria-label="Languid"'))
+  // Listed twice, selected wherever it's listed.
+  assert.equal((html.match(/data-value="faux\/one" data-label="One" aria-selected="true"/g) ?? []).length, 2)
   assert.match(html, /aria-pressed="false" aria-label="Add One to favorites"/)
-  assert.match(String(chatPage({ ...view, favoriteModels: [] }).body), /aria-label="Favorites" data-favorites hidden/)
+  assert.match(String(chatPage({ ...view, favoriteModels: [] }).body), /aria-label="Favorites" data-top data-favorites hidden/)
+  // Connections nobody has are left out; one maker needs no chips.
+  assert.match(html, /aria-label="ChatGPT plan" data-connection="chatgpt" hidden/)
+  assert.doesNotMatch(html, /class="menu-chips"/)
 })
 
-test('starring moves a model without choosing it, and failed saves leave it unchanged', async () => {
+test('models group by connection, filter by maker, and show recent picks newest first', () => {
+  const html = String(chatPage({
+    ...view, model: 'openrouter/deepseek/deepseek-v4-flash', favoriteModels: [],
+    recentModels: ['openai-codex/gpt-5.5', 'openrouter/deepseek/deepseek-v4-flash', 'gone/model'],
+    models: [
+      { provider: 'openai-codex', id: 'gpt-5.5', name: 'GPT-5.5', connection: 'chatgpt' },
+      { provider: 'anthropic', id: 'claude-opus-5-5', name: 'Claude Opus 5.5', connection: 'anthropic-key' },
+      { provider: 'openrouter', id: 'deepseek/deepseek-v4-flash', name: 'DeepSeek V4 Flash', connection: 'languid' },
+    ],
+  }).body)
+  const recent = groupOf(html, 'Recent')
+  assert.ok(recent.indexOf('gpt-5.5') < recent.indexOf('deepseek-v4-flash'))
+  assert.doesNotMatch(recent, /gone\/model/)
+  assert.match(groupOf(html, 'ChatGPT plan'), /data-value="openai-codex\/gpt-5.5"/)
+  assert.match(groupOf(html, 'Your Claude key'), /data-value="anthropic\/claude-opus-5-5"/)
+  assert.match(groupOf(html, 'Languid'), /data-maker="DeepSeek"><button type="button" role="option" class="opt" data-value="openrouter\/deepseek\/deepseek-v4-flash"/)
+  assert.match(html, /aria-label="Your OpenRouter key" data-connection="openrouter-key" hidden/)
+  const chips = html.slice(html.indexOf('class="menu-chips"'), html.indexOf('class="menu-empty"'))
+  assert.deepEqual([...chips.matchAll(/data-maker="([^"]*)"/g)].map((m) => m[1]), ['', 'Anthropic', 'DeepSeek', 'OpenAI'])
+})
+
+test('starring a model adds it to Favorites without choosing it, and failed saves leave it unchanged', async () => {
   const attributes = new Map([['aria-pressed', 'false']])
-  const row = { dataset: { provider: 'faux' } }
-  const moves: string[] = []
+  const favoritesGroup: { rows: unknown[] } = { rows: [] }
   let refiltered = 0
   let focused = 0
-  const star = {
-    dataset: { value: 'faux/two' }, parentElement: row,
+  const star: any = {
+    dataset: { value: 'faux/two' },
     previousElementSibling: { dataset: { label: '<Two>' } },
     getAttribute: (name: string) => attributes.get(name),
     setAttribute: (name: string, value: string) => attributes.set(name, value),
     removeAttribute: (name: string) => attributes.delete(name),
     focus: () => focused++, title: '', textContent: '☆',
   }
+  // The copy that lands in Favorites: its own star, which follows the original.
+  const copyAttrs = new Map<string, string>()
+  const copyStar: any = { dataset: { value: 'faux/two' }, setAttribute: (n: string, v: string) => copyAttrs.set(n, v), title: '', textContent: '' }
+  const copyRow = { remove: () => { favoritesGroup.rows = [] } }
+  copyStar.parentElement = copyRow
+  star.parentElement = { cloneNode: () => copyRow }
   let handler: (event: unknown) => Promise<void>
   const modelMenu = {
     hidden: false,
     addEventListener: (_: string, fn: typeof handler) => { handler = fn },
-    querySelector: (s: string) => s === '[data-favorites]' ? { appendChild: () => moves.push('favorites') } : { dispatchEvent: () => refiltered++ },
-    querySelectorAll: () => [{ dataset: { provider: 'faux' }, appendChild: () => moves.push('faux') }],
+    querySelector: (s: string) => s === '[data-favorites]'
+      ? { appendChild: (r: unknown) => favoritesGroup.rows.push(r), contains: (x: unknown) => x === copyStar && favoritesGroup.rows.length > 0 }
+      : { dispatchEvent: () => refiltered++ },
+    querySelectorAll: () => (favoritesGroup.rows.length ? [star, copyStar] : [star]),
   }
   const status = { textContent: '' }
   let fail = false
@@ -63,19 +106,20 @@ test('starring moves a model without choosing it, and failed saves leave it unch
   assert.deepEqual(calls.map((c) => JSON.parse(JSON.stringify(c))), [['/model-favorite', { value: 'faux/two', favorite: true }]])
   assert.equal(attributes.get('aria-pressed'), 'true')
   assert.equal(star.textContent, '★')
-  assert.deepEqual(moves, ['favorites'])
+  assert.deepEqual(favoritesGroup.rows, [copyRow])
   assert.equal(refiltered, 1)
   fail = true
   await handler!(event)
   assert.equal(attributes.get('aria-pressed'), 'true')
-  assert.deepEqual(moves, ['favorites'])
+  assert.deepEqual(favoritesGroup.rows, [copyRow])
   assert.equal(status.textContent, 'Could not save')
   assert.equal(attributes.has('aria-disabled'), false)
   fail = false
   await handler!(event)
   assert.equal(attributes.get('aria-pressed'), 'false')
+  assert.equal(copyAttrs.get('aria-pressed'), 'false')
   assert.equal(star.textContent, '☆')
-  assert.deepEqual(moves, ['favorites', 'faux'])
+  assert.deepEqual(favoritesGroup.rows, [])
   assert.equal(focused, 3)
 })
 

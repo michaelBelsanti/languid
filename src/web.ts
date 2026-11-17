@@ -9,6 +9,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { diffLines, diffWordsWithSpace } from 'diff'
 import { DEFAULT_SERVICE } from './state.ts'
+import { CONNECTIONS, type Connection, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { MANAGED_MARKUP } from './owners.ts'
 
 export interface Page {
@@ -608,6 +609,10 @@ const STYLE = [
   'form.composer .menu-head b{font-weight:600;color:var(--fg)}',
   'form.composer .menu-label{padding:.55rem .65rem .2rem;font-size:.74rem;color:var(--muted)}',
   'form.composer .menu-search{display:block;box-sizing:border-box;width:calc(100% - 1.3rem);margin:.4rem .65rem;padding:.55rem .65rem;font:inherit}',
+  'form.composer .menu-chips{display:flex;flex-wrap:wrap;gap:.35rem;padding:0 .65rem .35rem}',
+  'form.composer .chip{flex:none;margin:0;padding:.25rem .65rem;border:1px solid var(--hair);border-radius:999px;background:transparent;color:var(--muted);font:inherit;font-size:.78rem;cursor:pointer;white-space:nowrap}',
+  'form.composer .chip:hover,form.composer .chip:focus-visible{color:var(--fg);border-color:var(--fg)}',
+  'form.composer .chip[aria-pressed=true]{background:var(--fg);border-color:var(--fg);color:var(--bg)}',
   'form.composer .menu-empty{padding:.6rem .65rem;color:var(--muted);font-size:.9rem}',
   'form.composer .menu [hidden]{display:none}',
   'form.composer .model-row{display:flex;align-items:center}',
@@ -1225,9 +1230,11 @@ export interface ChatView {
   handle: string
   model: string
   /** Models the service can call, for the picker. */
-  models: { provider: string; id: string; name: string; cost?: { input: number; output: number } }[]
+  models: { provider: string; id: string; name: string; cost?: { input: number; output: number }; connection?: Connection }[]
   /** This owner's favorites, shared across agents and browsers. Values are provider/model IDs. */
   favoriteModels?: string[]
+  /** Models this owner picked lately, newest first. Values are provider/model IDs. */
+  recentModels?: string[]
   /** Tools that run on a computer without asking: its ai.languid.computer.permissions records. */
   alwaysAllowed?: { computer: string; tool: string }[]
   computers: { name: string; online: boolean }[]
@@ -1664,15 +1671,18 @@ export function chatPage(v: ChatView): Page {
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
     (fresh ? welcome : itemsHtml(v.items)) +
     (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, shown, a)).join('') : '')
-  // The agent's model, grouped by provider. Choosing one saves the agent's config (chat.js posts it).
+  // The agent's model. Recent choices and favorites first; then every model, grouped by the connection
+  // that pays for it, with chips to narrow by maker. Choosing one saves the agent's config (chat.js posts it).
   // The current model is listed even if the service can no longer call it, so the pill shows the truth.
   const current = v.model
-  const options = v.models.some((m) => `${m.provider}/${m.id}` === current)
+  type Listed = ChatView['models'][number]
+  const options: Listed[] = v.models.some((m) => `${m.provider}/${m.id}` === current)
     ? v.models
     : [{ provider: current.split('/')[0], id: current.slice(current.indexOf('/') + 1), name: `${current} (unavailable)` }, ...v.models]
   const usd = (n: number) => `$${Number(n.toFixed(2))}`
-  const providers = [...new Set(options.map((m) => m.provider))]
-  const currentName = options.find((m) => `${m.provider}/${m.id}` === current)?.name ?? current
+  const valueOf = (m: Listed) => `${m.provider}/${m.id}`
+  const byValue = new Map(options.map((m) => [valueOf(m), m]))
+  const currentName = byValue.get(current)?.name ?? current
   const option = (value: string, label: string, selected: boolean, lead: string, note: string) =>
     `<button type="button" role="option" class="opt" data-value="${esc(value)}" data-label="${esc(label)}" aria-selected="${selected}">` +
     `${lead}<span class="opt-name">${esc(label)}</span>${note ? `<span class="opt-note">${esc(note)}</span>` : ''}${ICON_CHECK}</button>`
@@ -1680,29 +1690,37 @@ export function chatPage(v: ChatView): Page {
     `<button type="button" class="pill" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" data-value="${esc(current)}" ` +
     `title="Model">${ICON_MODEL}<span>${esc(currentName)}</span></button>`
   const favorites = new Set(v.favoriteModels ?? [])
-  const modelRows = (models: typeof options) => models.map((m) => {
-    const value = `${m.provider}/${m.id}`
+  const modelRow = (m: Listed) => {
+    const value = valueOf(m)
     const favorite = favorites.has(value)
-    const cost = 'cost' in m && m.cost && (m.cost.input || m.cost.output) ? `${usd(m.cost.input)} / ${usd(m.cost.output)}` : ''
-    return `<div class="model-row" data-provider="${esc(m.provider)}">` +
+    const cost = m.cost && (m.cost.input || m.cost.output) ? `${usd(m.cost.input)} / ${usd(m.cost.output)}` : ''
+    return `<div class="model-row" data-maker="${esc(makerOf(m))}">` +
       option(value, m.name, value === current, '', cost) +
       `<button type="button" class="model-favorite" data-value="${esc(value)}" aria-pressed="${favorite}" aria-label="${favorite ? 'Remove' : 'Add'} ${esc(m.name)} ${favorite ? 'from' : 'to'} favorites" title="${favorite ? 'Remove from' : 'Add to'} favorites">${favorite ? '★' : '☆'}</button></div>`
-  }).join('')
-  const favoriteRows = modelRows(options.filter((m) => favorites.has(`${m.provider}/${m.id}`)))
+  }
+  const group = (label: string, rows: string, attrs: string) =>
+    `<div role="group" aria-label="${esc(label)}" ${attrs}${rows ? '' : ' hidden'}><div class="menu-label">${esc(label)}</div>${rows}</div>`
+  const recent = (v.recentModels ?? []).filter((x) => byValue.has(x))
+  if (!recent.includes(current) && byValue.has(current)) recent.unshift(current)
+  const recentRows = recent.slice(0, RECENT_SHOWN).map((x) => modelRow(byValue.get(x)!)).join('')
+  const favoriteRows = options.filter((m) => favorites.has(valueOf(m))).map(modelRow).join('')
+  const makers = [...new Set(options.map(makerOf))].sort((a, b) => a.localeCompare(b))
+  const chips = makers.length > 1
+    ? `<div class="menu-chips" role="toolbar" aria-label="Filter by maker"><button type="button" class="chip" data-maker="" aria-pressed="true">All</button>` +
+      makers.map((k) => `<button type="button" class="chip" data-maker="${esc(k)}" aria-pressed="false">${esc(k)}</button>`).join('') + `</div>`
+    : ''
+  const connectionGroups = CONNECTIONS.map((c) =>
+    group(c.label, options.filter((m) => (m.connection ?? 'languid') === c.id).map(modelRow).join(''), `data-connection="${c.id}"`),
+  ).join('')
   const modelMenu =
     `<div class="menu" id="model-menu" role="listbox" aria-label="Model" hidden>` +
     `<div class="menu-head"><b>Model</b><span>$ per million tokens, in / out</span></div>` +
     `<input type="search" class="menu-search" aria-label="Search models" placeholder="Search models…" autocomplete="off">` +
+    chips +
     `<div class="menu-empty" role="status" hidden>No models found.</div>` +
-    `<div role="group" aria-label="Favorites" data-favorites${favoriteRows ? '' : ' hidden'}><div class="menu-label">Favorites</div>${favoriteRows}</div>` +
-    providers
-      .map(
-        (p) =>
-          `<div role="group" aria-label="${esc(p)}" data-provider="${esc(p)}"${options.some((m) => m.provider === p && !favorites.has(`${m.provider}/${m.id}`)) ? '' : ' hidden'}><div class="menu-label">${esc(p)}</div>` +
-          modelRows(options.filter((m) => m.provider === p && !favorites.has(`${m.provider}/${m.id}`))) +
-          `</div>`,
-      )
-      .join('') +
+    group('Recent', recentRows, 'data-top data-recent') +
+    group('Favorites', favoriteRows, 'data-top data-favorites') +
+    connectionGroups +
     `</div>`
   // Where computer tools run: "any" lets the service place each call; chat.js remembers the choice per agent.
   const computerPill = v.computers.length
@@ -2018,10 +2036,14 @@ export const CHAT_JS = String.raw`(() => {
     const options = () => [...list.querySelectorAll('[role=option]')].filter((o) => !o.hidden)
     const filter = () => {
       const terms = search.value.toLowerCase().trim().split(/\s+/)
+      const maker = list.querySelector('.chip[aria-pressed=true]')?.dataset.maker || ''
+      const narrowed = maker !== '' || search.value.trim() !== ''
       for (const o of list.querySelectorAll('[role=option]')) {
-        const text = (o.dataset.label + ' ' + o.dataset.value).toLowerCase()
-        o.hidden = !terms.every((term) => text.includes(term))
-        if (o.parentElement?.classList.contains('model-row')) o.parentElement.hidden = o.hidden
+        const row = o.parentElement?.classList.contains('model-row') ? o.parentElement : null
+        const text = (o.dataset.label + ' ' + o.dataset.value + ' ' + (row?.dataset.maker ?? '')).toLowerCase()
+        o.hidden = !terms.every((term) => text.includes(term)) || (row !== null && maker !== '' && row.dataset.maker !== maker) ||
+          (narrowed && !!o.closest('[data-top]'))
+        if (row) row.hidden = o.hidden
       }
       for (const group of list.querySelectorAll('[role=group]')) {
         group.hidden = ![...group.querySelectorAll('[role=option]')].some((o) => !o.hidden)
@@ -2029,6 +2051,12 @@ export const CHAT_JS = String.raw`(() => {
       list.querySelector('.menu-empty').hidden = options().length > 0
     }
     search?.addEventListener('input', filter)
+    list.querySelector('.menu-chips')?.addEventListener('click', (ev) => {
+      const chip = ev.target.closest('.chip')
+      if (!chip) return
+      for (const c of list.querySelectorAll('.chip')) c.setAttribute('aria-pressed', String(c === chip))
+      filter()
+    })
     const close = (refocus) => {
       if (list.hidden) return
       list.hidden = true
@@ -2041,6 +2069,7 @@ export const CHAT_JS = String.raw`(() => {
       pill.setAttribute('aria-expanded', 'true')
       if (search) {
         search.value = ''
+        for (const c of list.querySelectorAll('.chip')) c.setAttribute('aria-pressed', String(c.dataset.maker === ''))
         filter()
         search.focus()
       } else (options().find((o) => o.getAttribute('aria-selected') === 'true') || options()[0])?.focus()
@@ -2091,7 +2120,7 @@ export const CHAT_JS = String.raw`(() => {
     if (!o) return false
     pill.dataset.value = value
     pill.querySelector('span').textContent = o.dataset.label
-    for (const x of list.querySelectorAll('[role=option]')) x.setAttribute('aria-selected', String(x === o))
+    for (const x of list.querySelectorAll('[role=option]')) x.setAttribute('aria-selected', String(x.dataset.value === value))
     return true
   }
 
@@ -2178,16 +2207,18 @@ export const CHAT_JS = String.raw`(() => {
     star.setAttribute('aria-disabled', 'true')
     try {
       await api('/model-favorite', { value: star.dataset.value, favorite })
-      star.setAttribute('aria-pressed', String(favorite))
       const label = star.previousElementSibling.dataset.label
-      star.setAttribute('aria-label', (favorite ? 'Remove ' : 'Add ') + label + (favorite ? ' from' : ' to') + ' favorites')
-      star.title = (favorite ? 'Remove from' : 'Add to') + ' favorites'
-      star.textContent = favorite ? '★' : '☆'
-      const row = star.parentElement
-      const group = favorite
-        ? modelMenu.querySelector('[data-favorites]')
-        : [...modelMenu.querySelectorAll('[role=group][data-provider]')].find((g) => g.dataset.provider === row.dataset.provider)
-      group.appendChild(row)
+      const stars = [...modelMenu.querySelectorAll('.model-favorite')].filter((x) => x.dataset.value === star.dataset.value)
+      for (const x of stars) {
+        x.setAttribute('aria-pressed', String(favorite))
+        x.setAttribute('aria-label', (favorite ? 'Remove ' : 'Add ') + label + (favorite ? ' from' : ' to') + ' favorites')
+        x.title = (favorite ? 'Remove from' : 'Add to') + ' favorites'
+        x.textContent = favorite ? '★' : '☆'
+      }
+      const group = modelMenu.querySelector('[data-favorites]')
+      const kept = stars.find((x) => group.contains(x))
+      if (favorite && !kept) group.appendChild(star.parentElement.cloneNode(true))
+      else if (!favorite && kept) kept.parentElement.remove()
       modelMenu.querySelector('input[type=search]').dispatchEvent(new Event('input'))
       status.textContent = favorite ? 'Model added to favorites' : 'Model removed from favorites'
     } catch (err) {
