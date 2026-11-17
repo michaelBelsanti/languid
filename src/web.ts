@@ -753,7 +753,7 @@ export function appNav(v: { handle: string; agents: { name: string; handle: stri
         .map((a) => {
           const base = `/agents/${encodeURIComponent(a.name)}`
           return (
-            `<div class="row"><a class="item agent ${a.state ?? 'idle'}" href="${base}" title="@${esc(a.handle)}"${v.path === base ? ' aria-current="page"' : ''}>${shellGlyph(a.state ?? 'idle')}` +
+            `<div class="row"><a class="item agent ${a.state ?? 'idle'}" href="${base}" title="${esc(a.handle)}"${v.path === base ? ' aria-current="page"' : ''}>${shellGlyph(a.state ?? 'idle')}` +
             `<span class="name">${esc(a.name)}</span>${a.state === 'waiting' ? '<span class="state">Needs you</span>' : ''}</a>` +
             `<a class="gear" href="${base}/settings" aria-label="Settings for @${esc(a.handle)}" title="Settings"${current(base + '/settings')}>${NAV_GEAR}</a></div>`
           )
@@ -895,7 +895,7 @@ export function accountPage(who: {
           const label = { idle: '', running: 'Running', done: 'Done', waiting: 'Needs you', failed: 'Failed' }[st]
           return (
             `<div class="a ${st}">${shellGlyph(st)}<a class="nm" href="${href(a)}">${esc(a)}</a><span class="st">${label}</span>` +
-            `<span class="sub">@${esc(who.handles?.[a] ?? a)} · <a href="${href(a)}/settings">Settings</a></span></div>`
+            `<span class="sub">${esc(who.handles?.[a] ?? a)} · <a href="${href(a)}/settings">Settings</a></span></div>`
           )
         })
         .join('')}</div>`
@@ -1566,7 +1566,7 @@ export function chatPage(v: ChatView): Page {
     v.budget ? `<li>$${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent</li>` : '',
   ].join('')
   const welcome =
-    `<section class="empty" aria-label="New thread"><h2>@${esc(v.handle)}</h2>` +
+    `<section class="empty" aria-label="New thread"><h2>${esc(v.handle)}</h2>` +
     `<p class="lede">A new thread. Its memory carries over from the others.</p>` +
     `<ul class="facts">${facts}</ul></section>`
   const log =
@@ -1646,13 +1646,13 @@ export function chatPage(v: ChatView): Page {
     : ''
   return page(
     200,
-    `@${v.handle} · Languid`,
+    `${v.handle} · Languid`,
     panel +
       // The thread's name, which opens to rename it, and who it's with. A fresh thread gets it, filled in,
       // when its first message starts it.
       `<header class="thread-bar"${fresh ? ' hidden' : ''}><div class="tb-main">` +
       `<h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
-      `<span class="tb-sub">@${esc(v.handle)}</span></div>` +
+      `<span class="tb-sub">${esc(v.handle)}</span></div>` +
       `<details class="chat-meta"><summary>About</summary><p>Memory carries across threads.${budget}<br>Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/evals">Evals</a></p></details>` +
       `<nav class="tb-nav"><a href="${base}/settings">Settings</a><a href="/docs">Docs</a></nav></header>` +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
@@ -2293,7 +2293,7 @@ export const CHAT_JS = String.raw`(() => {
   // What a call does, as argsHtml in web.ts: the diff the service sent with it, else its detail.
   const argsNode = (e, cls) => (e.change ? changeNode(e.change) : el('pre', cls, detail(e.tool, e.arguments)))
 
-  const agentName = '@' + (root.dataset.handle || root.dataset.agent)
+  const agentName = root.dataset.agent || root.dataset.handle
   const lowerFirst = (t) => (/^[A-Z][a-z]/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t)
 
   // A call's line, as callHtml in web.ts draws it: a dot for its state, its intention, the tool and computer.

@@ -194,7 +194,7 @@ test('landing page and web sign-in', async (t) => {
   const mineHtml = await mine.text()
   assert.match(mineHtml, /signed in as <b>alice\.test<\/b>/)
   assert.ok(mineHtml.includes(alice.did))
-  assert.match(mineHtml, /<a class="nm" href="\/agents\/scout">scout<\/a>.*?@[^<]+ · <a href="\/agents\/scout\/settings">Settings<\/a>/)
+  assert.match(mineHtml, /<a class="nm" href="\/agents\/scout">scout<\/a>.*?[^<@]+ · <a href="\/agents\/scout\/settings">Settings<\/a>/)
   // The sidebar lists her agents and signs her out.
   assert.match(mineHtml, /<aside class="app-nav"[^>]*>.*?<a class="item agent [a-z]+" href="\/agents\/scout"/)
   assert.ok(mineHtml.includes(`languid login --url ${url}\n`))

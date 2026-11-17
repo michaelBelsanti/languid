@@ -312,16 +312,16 @@ export function agentSettingsPage(v: SettingsView): Page {
 
   const about =
     `<section class="card" id="about"><h2>About</h2><dl class="facts">` +
-    `<dt>Handle</dt><dd>@${esc(v.handle)}</dd>` +
+    `<dt>Handle</dt><dd>${esc(v.handle)}</dd>` +
     `<dt>Name</dt><dd>${esc(v.agent)}</dd>` +
     `<dt>DID</dt><dd><code>${esc(v.did)}</code></dd>` +
     `</dl></section>`
 
   return page(
     200,
-    `Settings · @${v.handle} · Languid`,
+    `Settings · ${v.handle} · Languid`,
     CSS +
-      `<p class="crumbs"><a href="${base}">@${esc(v.handle)}</a> /</p>` +
+      `<p class="crumbs"><a href="${base}">${esc(v.handle)}</a> /</p>` +
       `<h1>Settings</h1>` +
       `<nav class="jump" aria-label="Sections"><a href="#model">Model</a><a href="#instructions">Instructions</a><a href="#long-threads">Long threads</a><a href="#jobs">Jobs</a><a href="#computers">Computers</a><a href="#rules">Without asking</a><a href="${base}/memory">Memory</a><a href="#writes">Record writes</a><a href="#permissions">Permissions</a>${t ? '<a href="#errors">Error reports</a>' : ''}</nav>` +
       noticeHtml(v.notice) +

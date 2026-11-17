@@ -186,9 +186,9 @@ export function evalsPage(v: EvalsView): Page {
 
   return page(
     200,
-    `Evals · @${v.handle} · Languid`,
+    `Evals · ${v.handle} · Languid`,
     CSS +
-      `<p class="crumbs"><a href="${base}">@${esc(v.handle)}</a> /</p>` +
+      `<p class="crumbs"><a href="${base}">${esc(v.handle)}</a> /</p>` +
       `<h1>Evals</h1>` +
       noticeHtml(v.notice) +
       runCard +

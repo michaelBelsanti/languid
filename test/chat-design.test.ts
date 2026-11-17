@@ -11,7 +11,7 @@ test('a new thread opens on one greeting that says who the agent is and what it 
   const html = String(chatPage({
     ...view, computers: [{ name: 'clipper', online: true }, { name: 'attic', online: false }], budget: { budgetUsd: 5, spentUsd: 1.5 },
   }).body)
-  assert.match(html, /<section class="empty" aria-label="New thread"><h2>@scout\.test<\/h2>/)
+  assert.match(html, /<section class="empty" aria-label="New thread"><h2>scout\.test<\/h2>/)
   assert.match(html, /Its memory carries over from the others/)
   // Its computers in one line, not one each: an agent can have many.
   assert.match(html, /<li class="on"><a class="summary on" href="\/agents\/scout\/settings#computers" title="clipper, attic \(offline\)"><span class="dot" aria-hidden="true"><\/span>1 of 2 computers online<\/a><\/li>/)
@@ -45,7 +45,7 @@ test('with a computer, the composer has a permissions pill that starts at Ask fi
 test('a thread with messages is named in the bar over the chat, with the agent and its details', () => {
   const html = String(chatPage({ ...view, thread: 't', items: [{ role: 'user', text: 'hi', at: '2026-11-14T00:00:00Z' }] }).body)
   assert.match(html, /<header class="thread-bar"><div class="tb-main"><h1><button type="button" class="title-edit" data-thread="t"/)
-  assert.match(html, /<span class="tb-sub">@scout\.test<\/span>/)
+  assert.match(html, /<span class="tb-sub">scout\.test<\/span>/)
   assert.match(html, /<details class="chat-meta"><summary>About<\/summary>/)
   assert.match(html, /Computers: None yet:/)
   assert.doesNotMatch(html, /class="empty"/)

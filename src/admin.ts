@@ -49,7 +49,7 @@ function row(o: AdminOwner): string {
     o.budgetUsd === undefined
       ? `<span class="muted">unlimited</span>`
       : `${money(o.budgetUsd)}<br><span class="${left! <= 0 ? 'out' : 'muted'}">${left! <= 0 ? 'used up' : `${money(left!)} left`}</span>`
-  const agents = o.agents.length ? o.agents.map((a) => `@${esc(a.handle)}`).join('<br>') : '<span class="muted">none</span>'
+  const agents = o.agents.length ? o.agents.map((a) => esc(a.handle)).join('<br>') : '<span class="muted">none</span>'
   const form = (action: string, body: string) => `<form method="post" action="/admin">${hidden('action', action)}${hidden('owner', o.did)}${body}</form>`
   const forms =
     form('add', `<input type="text" name="usd" inputmode="decimal" placeholder="5.00" aria-label="Dollars to add for ${esc(o.handle)}" required><button class="small">Add credit</button>`) +

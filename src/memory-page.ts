@@ -107,9 +107,9 @@ export function memoryPage(v: MemoryView): Page {
 
   return page(
     200,
-    `Memory · @${v.handle} · Languid`,
+    `Memory · ${v.handle} · Languid`,
     CSS +
-      `<p class="crumbs"><a href="${base}">@${esc(v.handle)}</a> /</p>` +
+      `<p class="crumbs"><a href="${base}">${esc(v.handle)}</a> /</p>` +
       `<h1>Memory</h1>` +
       `<p class="lede">What ${esc(v.agent)} remembers across threads. It writes these blocks itself; tell it in the chat what to remember or forget. Here you choose which ones it keeps in front of it.</p>` +
       tally +

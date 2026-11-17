@@ -64,7 +64,7 @@ const CSS =
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
 
 const agentSelect = (agents: Agent[], chosen?: string, id = 'agent') =>
-  `<select name="agent" id="${esc(id)}" required>${agents.map((a) => `<option value="${esc(a.name)}"${a.name === chosen ? ' selected' : ''}>@${esc(a.handle)}</option>`).join('')}</select>`
+  `<select name="agent" id="${esc(id)}" required>${agents.map((a) => `<option value="${esc(a.name)}"${a.name === chosen ? ' selected' : ''}>${esc(a.handle)}</option>`).join('')}</select>`
 
 const handleOf = (agents: Agent[], name: string) => agents.find((a) => a.name === name)?.handle ?? name
 
@@ -94,7 +94,7 @@ export function discordPage(v: DiscordView): Page {
         .map(
           (b) =>
             `<tr><td><a class="name" href="/discord/${esc(b.appId)}">${esc(b.name)}</a></td>` +
-            `<td>@${esc(handleOf(v.agents, b.agent))}</td><td>${statusHtml(b)}</td>` +
+            `<td>${esc(handleOf(v.agents, b.agent))}</td><td>${statusHtml(b)}</td>` +
             `<td class="muted">${esc(answers(b))}</td>` +
             `<td class="muted nw">${b.lastActivityAt ? esc(since(b.lastActivityAt)) : '—'}</td></tr>`,
         )
