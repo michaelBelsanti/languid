@@ -135,6 +135,8 @@ const FOOT_AND_SHELL = [
   '.shell.running path{stroke-dasharray:100;animation:wind 1.6s ease-in-out infinite alternate}@keyframes wind{from{stroke-dashoffset:64}to{stroke-dashoffset:0}}',
 
   '.app-nav .shell{width:15px}.app-nav .shell.waiting{width:auto}',
+  // Idle is the same spiral as the rest, faint and still, so every agent wears one mark.
+  '.shell.idle{color:var(--faint)}',
   // Bold is for a word or two, and in the dark it glares: semibold on paper, medium on ink.
   'b,strong{font-weight:600}@media (prefers-color-scheme:dark){b,strong{font-weight:500;color:var(--fg)}}',
   // Form controls on every page: pills on a 1px line, sized to their content, with a drawn chevron.
@@ -792,7 +794,6 @@ export function shellGlyph(state: AgentState): string {
   const svg = (box: string, inner: string) =>
     `<svg class="shell ${state}" viewBox="${box}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${STATE_LABEL[state]}">${inner}</svg>`
   const spiral = `<path pathLength="100" d="${SPIRAL_D}"/>`
-  if (state === 'idle') return svg('8 19 31 37', '<circle cx="24.1" cy="36.9" r="4" fill="currentColor" stroke="none"/>')
   if (state === 'failed') return svg('8 19 31 37', '<path d="M13 27 L34 48 M34 27 L13 48"/>')
   if (state === 'waiting') return svg('8 19 50 37', `${spiral}<path d="M26 54 H44 Q53 54 53 45 C53 39 50 35 49 30"/><path d="M53 45 C53 39 56 35 57 31"/>`)
   return svg('8 19 31 37', spiral)
