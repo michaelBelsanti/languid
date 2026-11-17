@@ -273,8 +273,19 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   assert.deepEqual(await savedCase.json(), { case: `saved-${lastReply}`, holdout: false, changedBlocks: [] })
   const evalsPage = await (await page('/evals')).text()
   assert.match(evalsPage, /<h1>Evals<\/h1>/)
-  assert.match(evalsPage, new RegExp(`<code>saved-${lastReply}</code> · Wrong: Say which file you made\\.`))
+  // The list is short: each case links to its own page, which has the rest.
+  assert.match(evalsPage, new RegExp(`<a href="/agents/[^"]+/evals/cases/saved-${lastReply}">👎 [^<]+</a>`))
+  assert.match(evalsPage, /not run/)
   assert.match(evalsPage, /No held-out cases/)
+  const casePage = await (await page(`/evals/cases/saved-${lastReply}`)).text()
+  assert.match(casePage, /<h1>👎 [^<]+<\/h1>/)
+  assert.match(casePage, new RegExp(`Saved from <a href="/agents/[^"]+\\?thread=${thread}">a conversation</a>, marked <b>bad</b>`))
+  assert.match(casePage, /Say which file you made\./)
+  assert.match(casePage, /<code>fixed<\/code><\/b> <span class="tag">judge<\/span><span class="tag">gate<\/span>/)
+  assert.match(casePage, /<pre class="code">The owner marked the agent&#39;s original reply|<pre class="code">The owner marked the agent/)
+  assert.match(casePage, /<p>Not run yet\.<\/p>/)
+  assert.match(casePage, /<input type="hidden" name="back" value="case">/)
+  assert.equal((await page('/evals/cases/no-such-case')).status, 404)
   // And it's the default thread now, listed by its first message.
   assert.match(await (await page()).text(), new RegExp(`data-thread="${thread}"`))
   // The turn came through the web, from her.

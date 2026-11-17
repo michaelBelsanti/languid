@@ -21,7 +21,7 @@ import http from 'node:http'
 import type { AssistantMessage, Models, ToolResultMessage, UserMessage } from '@earendil-works/pi-ai'
 import { Harness } from './harness.ts'
 import { agentSession, checkHandle, createAccount, createAgent, handleDomain, installationAuthority } from './manager.ts'
-import { evalsPage, type EvalRunRow } from './eval-page.ts'
+import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { Actor } from './atproto/space.ts'
 import type { PdsCall } from './atproto/xrpc.ts'
 import { createModels } from './models.ts'
@@ -2429,7 +2429,7 @@ export function createService(opts: ServeOptions) {
    * `/agents/<name>/evals`: the agent's cases and runs, one run trial by trial, its eval settings,
    * and starting a run or the gate. Runs go in the background, written as the owner.
    */
-  async function evalsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+  async function evalsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string, caseKey?: string) {
     const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
     const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
     if (retry) return tooMany(res, retry)
@@ -2440,9 +2440,10 @@ export function createService(opts: ServeOptions) {
     const known = readState().agents[name]
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
     const path = `/agents/${encodeURIComponent(name)}/evals`
+    let backTo = path
     const back = (notice: { text: string; error?: boolean }, extra: Record<string, string> = {}) => {
       const q = new URLSearchParams({ ...extra, ...(notice.error ? { error: notice.text } : { done: notice.text }) })
-      res.writeHead(303, { location: `${path}?${q}`, 'cache-control': 'no-store' })
+      res.writeHead(303, { location: `${backTo}?${q}`, 'cache-control': 'no-store' })
       res.end()
     }
     const evals = await import('./evals.ts')
@@ -2454,6 +2455,8 @@ export function createService(opts: ServeOptions) {
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
       const form = new URLSearchParams(await readText(req, MAX_BODY.register))
       const action = form.get('action') ?? ''
+      // A run started from a case's page goes back there, with the run's results on it.
+      if (form.get('back') === 'case' && form.get('case')) backTo = `${path}/cases/${encodeURIComponent(form.get('case')!)}`
       try {
         if (action === 'settings') {
           const judge = form.get('judge') ?? ''
@@ -2515,6 +2518,8 @@ export function createService(opts: ServeOptions) {
         ...(v.error ? { error: v.error } : {}),
       }
     }
+    const caseByUri = new Map(cases.map((k) => [k.uri, k]))
+    const checkDescription = (uri: string, id: string) => caseByUri.get(uri)?.value.steps.flatMap((st) => st.checks ?? []).find((k) => k.id === id)?.description
     const picked = url.searchParams.get('run')
     let run
     const pickedRec = picked ? runRecs.find((r) => r.rkey === picked) : undefined
@@ -2526,21 +2531,105 @@ export function createService(opts: ServeOptions) {
           .sort((a, b) => (a.rkey < b.rkey ? -1 : 1))
           .map((x) => ({
             case: x.value.case.uri.split('/').pop(),
+            ...(caseByUri.get(x.value.case.uri) ? { caseName: caseByUri.get(x.value.case.uri)!.value.name, author: caseByUri.get(x.value.case.uri)!.author as 'owner' | 'agent' | 'holdout' } : {}),
             heldOut: evals.authorOfRef(x.value.case, h.entry) === 'holdout',
             trial: x.value.trial,
             status: x.value.status,
             passed: x.value.passed,
             ...(x.value.score !== undefined ? { score: x.value.score } : {}),
             durationMs: x.value.usage?.durationMs ?? 0,
-            checks: x.value.checks ?? [],
+            checks: (x.value.checks ?? []).map((k: any) => {
+              const description = checkDescription(x.value.case.uri, k.id)
+              return description ? { ...k, description } : k
+            }),
             ...(x.value.error ? { error: x.value.error } : {}),
           })),
       }
     }
-    const models = await (await ownerModels(who.did)).getAvailable()
-    const state = readState()
     const done = url.searchParams.get('done')
     const error = url.searchParams.get('error')
+    const runByUri = new Map(runRecs.map((r) => [r.uri, r]))
+    // A case's trials, newest run first: results point at the case by URI, whatever its version.
+    const trialsOf = (uri: string) =>
+      allResults
+        .filter((x) => x.value.case?.uri === uri && runByUri.has(x.value.run))
+        .map((x) => ({ x, run: runByUri.get(x.value.run)! }))
+        .sort((a, b) => (a.run.rkey === b.run.rkey ? a.x.value.trial - b.x.value.trial : a.run.rkey < b.run.rkey ? 1 : -1))
+
+    if (caseKey !== undefined) {
+      const by = url.searchParams.get('by')
+      const k = cases.find((c) => c.rkey === caseKey && c.author === (by === 'agent' || by === 'holdout' ? by : 'owner'))
+      if (!k) return writePage(req, res, notFoundPage(url.pathname))
+      const c = k.value as any
+      const seed: { collection: string; rkey: string; value: any }[] = c.seed ?? []
+      const counts = new Map<string, number>()
+      for (const r of seed) counts.set(r.collection, (counts.get(r.collection) ?? 0) + 1)
+      const textOf = (m: any) => (m.parts ?? []).filter((p: any) => p.type === 'text').map((p: any) => p.text).join('\n')
+      const long = (name: string, v: string) => ['code', 'rubric'].includes(name) || v.length > 120 || v.includes('\n')
+      const show = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v, null, 2))
+      return writePage(
+        req,
+        res,
+        casePage({
+          agent: name,
+          handle: h.entry.agent.handle,
+          rkey: k.rkey,
+          author: k.author as 'owner' | 'agent' | 'holdout',
+          name: c.name,
+          ...(c.description ? { description: c.description } : {}),
+          tags: c.tags ?? [],
+          gated: c.steps.some((st: any) => (st.checks ?? []).some((x: any) => !x.advisory)),
+          ...(c.limits ? { limits: c.limits } : {}),
+          seed: [...counts].map(([collection, count]) => ({ collection, count })),
+          history: seed.filter((r) => r.collection === NSID.message).map((r) => ({ role: r.value.role, text: textOf(r.value) })),
+          steps: c.steps.map((st: any) => ({
+            ...(st.thread ? { thread: st.thread } : {}),
+            turns: st.turns ?? [],
+            checks: (st.checks ?? []).map((x: any) => {
+              const { $type, ...rest } = x.grader ?? {}
+              return {
+                id: x.id,
+                ...(x.description ? { description: x.description } : {}),
+                ...(x.advisory ? { advisory: true } : {}),
+                ...(x.weight !== undefined ? { weight: x.weight } : {}),
+                kind: String($type ?? '').split('#').pop() || 'check',
+                fields: Object.entries(rest).map(([n, v]) => ({ name: n, value: show(v), long: long(n, show(v)) })),
+              }
+            }),
+          })),
+          ...(c.origin
+            ? { origin: { ...(c.origin.thread?.uri ? { thread: c.origin.thread.uri.split('/').pop() } : {}), verdict: c.origin.verdict, ...(c.origin.note ? { note: c.origin.note } : {}), ...(c.origin.changedBlocks ? { changedBlocks: c.origin.changedBlocks } : {}) } }
+            : {}),
+          trials: trialsOf(k.uri).map(({ x, run }) => ({
+            run: run.rkey,
+            createdAt: run.value.createdAt,
+            model: run.value.target?.model ?? '',
+            ...(run.value.gate ? { gate: true } : {}),
+            trial: x.value.trial,
+            status: x.value.status,
+            passed: x.value.passed,
+            ...(x.value.score !== undefined ? { score: x.value.score } : {}),
+            durationMs: x.value.usage?.durationMs ?? 0,
+            ...(x.value.error ? { error: x.value.error } : {}),
+            checks: (x.value.checks ?? []).map((ck: any) => {
+              const description = checkDescription(k.uri, ck.id)
+              return description ? { ...ck, description } : ck
+            }),
+            transcript: x.value.transcript ?? [],
+          })),
+          ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
+        }),
+      )
+    }
+    const lastOf = (uri: string) => {
+      const all = trialsOf(uri)
+      if (!all.length) return undefined
+      const latest = all.filter((t) => t.run.rkey === all[0].run.rkey)
+      return { passed: latest.filter((t) => t.x.value.passed).length, trials: latest.length, when: all[0].run.value.createdAt as string }
+    }
+
+    const models = await (await ownerModels(who.did)).getAvailable()
+    const state = readState()
     return writePage(
       req,
       res,
@@ -2553,6 +2642,7 @@ export function createService(opts: ServeOptions) {
           author: k.author as 'owner' | 'agent' | 'holdout',
           ...(k.value.description ? { description: k.value.description } : {}),
           gated: k.value.steps.some((st) => (st.checks ?? []).some((x) => !x.advisory)),
+          ...(lastOf(k.uri) ? { last: lastOf(k.uri) } : {}),
         })),
         runs: runRecs.slice(0, 20).map(row),
         ...(run ? { run } : {}),
@@ -3647,13 +3737,15 @@ export function createService(opts: ServeOptions) {
       } catch {}
       return recordsRequest(name, (recordsOf[2] ?? '').replace(/\/+$/, ''), url, req, res, ip)
     }
-    const evalsOf = /^\/agents\/([^/]+)\/evals$/.exec(url.pathname)?.[1]
+    const evalsOf = /^\/agents\/([^/]+)\/evals(?:\/cases\/([^/]+))?$/.exec(url.pathname)
     if (evalsOf) {
       let name = ''
+      let rkey: string | undefined
       try {
-        name = decodeURIComponent(evalsOf)
+        name = decodeURIComponent(evalsOf[1])
+        rkey = evalsOf[2] === undefined ? undefined : decodeURIComponent(evalsOf[2])
       } catch {}
-      return evalsRequest(name, url, req, res, ip)
+      return evalsRequest(name, url, req, res, ip, rkey)
     }
     if (url.pathname.startsWith('/agents/')) return chatRequest(url, req, res, send, ip)
     // A browser asking for a page that doesn't exist gets the 404 page; API clients keep JSON errors.
