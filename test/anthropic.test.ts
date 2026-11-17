@@ -152,7 +152,7 @@ test('the Model connections page saves and removes a Claude key without ever sho
   assert.equal((await post('http://127.0.0.1:2590', { action: 'claude-save', key: KEY })).status, 303)
   const response = await fetch(url, { headers: { cookie } })
   html = await response.text()
-  assert.match(html, /key ending in <code>WXYZ<\/code>/)
+  assert.match(html, /key ending <code>WXYZ<\/code>/)
   assert.doesNotMatch(html, /A1b2A1b2/)
   assert.match(response.headers.get('cache-control')!, /no-store/)
   assert.equal((await post('http://127.0.0.1:2590', { action: 'claude-remove' })).status, 303)

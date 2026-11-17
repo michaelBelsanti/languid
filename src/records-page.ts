@@ -71,11 +71,11 @@ const repoTitle = (r: RepoRef) => (r.where === 'space' ? `${r.role === 'agent' ?
 const repoWhy = (r: RepoRef) =>
   r.where === 'space'
     ? r.role === 'agent'
-      ? 'Private. What the agent writes: its memory, threads, messages, tool calls and results.'
-      : 'Private. What you write into the agent’s space, such as eval cases and runs.'
+      ? 'Private. Its memory, threads and tool calls.'
+      : 'Private. What you write here, like eval cases.'
     : r.role === 'agent'
       ? 'Public. Anyone can read these.'
-      : 'Public. Your own atproto repo, with the link to this agent.'
+      : 'Public. Your repo, with the link to this agent.'
 
 function shell(b: Base, title: string, crumbs: string, main: string): Page {
   const base = `/agents/${encodeURIComponent(b.agent)}`
@@ -122,7 +122,7 @@ export function recordsIndexPage(v: IndexView): Page {
     'Records',
     `<a href="${base}">${esc(v.handle)}</a> /`,
     `<h1>Records</h1>` +
-      `<p class="lede">Everything ${esc(v.agent)} keeps, as atproto records: the private ones in its space and the public ones in each repo. Open a collection to see its records, and a record to follow its links.</p>` +
+      `<p class="lede">Everything ${esc(v.agent)} keeps, as atproto records.</p>` +
       `<form class="find" method="get" action="${base}/records"><input name="uri" placeholder="at://…" aria-label="Go to an AT URI" autocomplete="off" spellcheck="false"><button>Go</button></form>` +
       notice(v.notice) +
       `<div class="repos">${repos}</div>`,

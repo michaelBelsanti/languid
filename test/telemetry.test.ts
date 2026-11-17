@@ -64,7 +64,7 @@ test('the settings page asks once, then offers to stop', () => {
   }
   const status = { space: 'at://x/space/y/self', recipient: { handle: 'cameron.languid.ai' }, shared: false, count: 1, recent: [{ rkey: 'r', source: 'cli' as const, name: 'TypeError', message: '<b>boom</b>', createdAt: '2026-11-17T08:00:00Z' }] }
   const asking = agentSettingsPage({ ...base, telemetry: status }).body
-  assert.match(asking, /Share these with <b>@cameron\.languid\.ai<\/b>\?/)
+  assert.match(asking, /Share these with <b>cameron\.languid\.ai<\/b>\?/)
   assert.match(asking, /No thanks/)
   assert.ok(asking.includes('&#60;b&#62;boom'), 'report text is escaped')
   const sharing = { share: true, recipient: 'did:plc:c', decidedBy: 'did:plc:o', decidedAt: '2026-11-17T08:00:00Z' }

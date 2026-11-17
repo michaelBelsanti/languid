@@ -97,12 +97,12 @@ export function memoryPage(v: MemoryView): Page {
 
   const body =
     `<section class="mem" id="pinned"><h2>Pinned</h2>` +
-    `<p class="why">Shown to it in full at the start of every turn, in every thread.</p>` +
-    (pinned.length ? `<ul class="blocks">${pinned.map(block).join('')}</ul>` : `<p class="none">Nothing pinned. It sees only the names of its blocks until it reads one.</p>`) +
+    `<p class="why">In full, every turn.</p>` +
+    (pinned.length ? `<ul class="blocks">${pinned.map(block).join('')}</ul>` : `<p class="none">Nothing pinned.</p>`) +
     `</section>` +
     `<section class="mem" id="unpinned"><h2>Not pinned</h2>` +
-    `<p class="why">Listed to it by name and description. It reads one when it needs it, which saves room for the conversation.</p>` +
-    (rest.length ? `<ul class="blocks">${rest.map(block).join('')}</ul>` : `<p class="none">${v.blocks.length ? 'Every block is pinned.' : 'No blocks yet. It makes them as it learns things worth keeping.'}</p>`) +
+    `<p class="why">Listed by name and description; it reads one when needed.</p>` +
+    (rest.length ? `<ul class="blocks">${rest.map(block).join('')}</ul>` : `<p class="none">${v.blocks.length ? 'Every block is pinned.' : 'No blocks yet.'}</p>`) +
     `</section>`
 
   return page(
@@ -111,7 +111,7 @@ export function memoryPage(v: MemoryView): Page {
     CSS +
       `<p class="crumbs"><a href="${base}">${esc(v.handle)}</a> /</p>` +
       `<h1>Memory</h1>` +
-      `<p class="lede">What ${esc(v.agent)} remembers across threads. It writes these blocks itself; tell it in the chat what to remember or forget. Here you choose which ones it keeps in front of it.</p>` +
+      `<p class="lede">What ${esc(v.agent)} remembers across threads. It writes these; you choose what's pinned.</p>` +
       tally +
       (v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : '') +
       body +

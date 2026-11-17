@@ -108,7 +108,7 @@ test('landing page and web sign-in', async (t) => {
   assert.match(landingHtml, /<a href="https:\/\/tangled\.org\/cameron\.stream\/languid">Source code<\/a> · AGPL/)
   assert.match(landingHtml, /<section class="box" id="sign-in"><div class="box-title">Early access<\/div>/)
   // Someone without an invite is told where to ask for one.
-  assert.match(landingHtml, /No invite\? Ask <a href="https:\/\/bsky\.app\/profile\/cameron\.stream">@cameron\.stream<\/a> on Bluesky/)
+  assert.match(landingHtml, /No invite\? Ask <a href="https:\/\/bsky\.app\/profile\/cameron\.stream">cameron\.stream<\/a> on Bluesky/)
   // Versioned by content, so a changed icon replaces cached ones.
   const iconHref = landingHtml.match(/<link rel="icon" href="(\/favicon\.svg\?v=[0-9a-f]{10})" type="image\/svg\+xml">/)?.[1]
   assert.ok(iconHref, 'favicon link carries a content hash')
@@ -214,8 +214,8 @@ test('landing page and web sign-in', async (t) => {
   const m = await signIn(mallory)
   assert.equal(m.back.status, 403)
   const mHtml = await m.back.text()
-  assert.match(mHtml, /invite-only/)
-  assert.match(mHtml, /message <a href="https:\/\/bsky\.app\/profile\/cameron\.stream">@cameron\.stream<\/a> on Bluesky with this DID/)
+  assert.match(mHtml, /invite list/)
+  assert.match(mHtml, /Ask <a href="https:\/\/bsky\.app\/profile\/cameron\.stream">cameron\.stream<\/a> on Bluesky, with this DID/)
   assert.ok(mHtml.includes(mallory.did))
   assert.ok(!m.back.headers.getSetCookie().some((c) => c.startsWith('languid_session=')))
   assert.equal(Object.values(loadState().sessions!).filter((s) => s.did === mallory.did).length, 0)

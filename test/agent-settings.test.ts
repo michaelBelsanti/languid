@@ -98,7 +98,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
 
   // The page, with the full handle, the computer ticked and the default blocks.
   let html = await view()
-  assert.match(html, new RegExp(`@${entry.agent.handle.replace(/\./g, '\\.')}`))
+  assert.match(html, new RegExp(`${entry.agent.handle.replace(/\./g, '\\.')}`))
   assert.match(html, /name="computer" value="box" checked/)
   assert.match(html, new RegExp(`\\d+ blocks, \\d+ pinned\\. <a href="/agents/${entry.name}/memory">`))
   assert.match(html, /It uses the default rules/)
@@ -227,7 +227,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   assert.match(await fresh(), /It uses the default rules/)
 
   // Record writes: add a collection (first, so it decides), see it listed, refuse languid's own, remove it.
-  assert.match(await fresh(), /None: its scripts can't write records/)
+  assert.match(await fresh(), /id="writes"[^]*?<p class="muted">None\.<\/p>/)
   r = await post({ action: 'write-add', collection: ' app.bsky.feed.post ', rkey: '', where: 'network', effect: 'approve' })
   assert.match(new URL(r.headers.get('location')!, url).searchParams.get('done')!, /may write app\.bsky\.feed\.post, asking you first/)
   assert.match(r.headers.get('location')!, /#writes$/)

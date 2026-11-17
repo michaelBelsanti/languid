@@ -121,13 +121,13 @@ export function evalsPage(v: EvalsView): Page {
     `</li>`
   const casesCard =
     `<section class="card" id="cases"><h2>Cases</h2>` +
-    `<p class="muted">What it's held to. Add one with 👍 or 👎 under any reply in the chat, or from a terminal with <code>languid eval add ${esc(v.agent)} &lt;case.json&gt;</code>. The agent can write its own; the gate counts only yours and the held-out ones.</p>` +
+    `<p class="muted">Add one with 👍 or 👎 under a reply, or <code>languid eval add ${esc(v.agent)} &lt;case.json&gt;</code>. The gate counts only yours and held-out ones.</p>` +
     (visible.length ? `<ul class="rows">${visible.map(caseRow).join('')}</ul>` : '<p>No cases yet.</p>') +
-    `<p class="muted">${held.length ? `${held.length} held-out case${held.length === 1 ? '' : 's'}: the agent can't read ${held.length === 1 ? 'it' : 'them'}.` : 'No held-out cases. Tick “Hold out” when you save a reply to add one.'}</p>` +
+    `<p class="muted">${held.length ? `${held.length} held-out case${held.length === 1 ? '' : 's'}: the agent can't read ${held.length === 1 ? 'it' : 'them'}.` : 'No held-out cases.'}</p>` +
     `<div class="field">` +
     form('run', `<label for="trials">Trials per case</label><input type="number" id="trials" name="trials" min="1" max="10" value="3"> <button class="small"${visible.length ? '' : ' disabled'}>Run all</button>`) +
     form('gate', `<button class="small"${visible.length || held.length ? '' : ' disabled'}>Run the gate</button>`) +
-    `</div><p class="muted">Runs go in the background and spend your model credit. This page shows them as they finish.</p></section>`
+    `</div><p class="muted">Runs spend model credit.</p></section>`
 
   const runRow = (r: EvalRunRow) =>
     `<li><span class="what"><a href="${action}?run=${encodeURIComponent(r.rkey)}">${esc(when(r.createdAt))}</a>` +
@@ -177,9 +177,9 @@ export function evalsPage(v: EvalsView): Page {
     form(
       'settings',
       `<div class="field"><label for="judge">Judge model</label><select id="judge" name="judge">${judgeOptions}</select></div>` +
-        `<p class="muted">Grades cases saved from conversations, and any other judged checks. It's never the model being tested.</p>` +
+        `<p class="muted">Grades judged checks. Never the model under test.</p>` +
         `<div class="field"><label for="daily">Trials a day</label><input type="number" id="daily" name="dailyTrials" min="0" max="1000" value="${v.dailyTrials}"> <span class="muted">${v.usedToday} used today</span></div>` +
-        `<p class="muted">How many trials the agent may start on itself each day (UTC). Runs you start don't count.</p>` +
+        `<p class="muted">Trials the agent may start itself per UTC day. Yours don't count.</p>` +
         `<p><button class="small">Save</button></p>`,
     ) +
     `</section>`

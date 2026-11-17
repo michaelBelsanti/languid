@@ -73,9 +73,9 @@ function computerHtml(c: ComputerRow, agents: string[], handles: Record<string, 
   ].filter(Boolean)
   const boxes = agents.length
     ? `<div class="assign">${agents
-        .map((a) => `<label><input type="checkbox" name="agent" value="${esc(a)}"${c.agents.includes(a) ? ' checked' : ''}> @${esc(handles[a] ?? a)}</label>`)
+        .map((a) => `<label><input type="checkbox" name="agent" value="${esc(a)}"${c.agents.includes(a) ? ' checked' : ''}> ${esc(handles[a] ?? a)}</label>`)
         .join('')}</div>`
-    : `<p class="muted">You have no agents to give it to yet.</p>`
+    : `<p class="muted">No agents yet.</p>`
   return (
     `<section class="computer" id="computer-${esc(c.name)}"><h3>${esc(c.name)} ${status}</h3>` +
     (meta.length ? `<p class="meta">${esc(sentence(meta.join(' · ')))}</p>` : '<p class="meta"></p>') +
@@ -93,26 +93,26 @@ export function computersPage(v: ComputersView): Page {
   const notice = v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : ''
   const list = v.computers.length
     ? v.computers.map((c) => computerHtml(c, v.agents, v.handles)).join('')
-    : `<p class="muted">No computers yet. Add one below, and your agents can read files and run commands on it, asking you before every change.</p>`
+    : `<p class="muted">No computers yet.</p>`
   const invite = v.invite
-    ? `<p>On the new computer, with languid checked out, run this within ${Math.max(1, Math.round((Date.parse(v.invite.expiresAt) - Date.now()) / 60_000))} minutes:</p>` +
+    ? `<p>On the new computer, in a Languid checkout, run this within ${Math.max(1, Math.round((Date.parse(v.invite.expiresAt) - Date.now()) / 60_000))} minutes:</p>` +
       `<pre><code>bun run languid computer join ${esc(v.invite.url)} ${esc(v.invite.code)}</code></pre>` +
-      `<p class="muted">It joins as the computer's hostname (add <code>--name</code> to pick one), for ${esc(v.invite.agents.map((a) => `@${v.handles?.[a] ?? a}`).join(', ') || 'no agents')}. The code works once.</p>`
+      `<p class="muted">Joins as its hostname (<code>--name</code> to change) for ${esc(v.invite.agents.map((a) => v.handles?.[a] ?? a).join(', ') || 'no agents')}. Works once.</p>`
     : `<form method="post" action="/computers">${hidden('action', 'invite')}<button>Get a join code</button></form>`
   return page(
     200,
     'Computers · Languid',
     CSS +
       `<h1>Computers</h1>` +
-      `<p class="muted">Where your agents' tools run. Each computer works for the agents ticked under it; a call goes to the one the chat picks, or any that's online.</p>` +
+      `<p class="muted">Where your agents read files and run commands. <a href="/docs/computers">Docs</a></p>` +
       notice +
       list +
       `<h2>Add a computer</h2>` +
       `<p>On a computer where you're signed in with <code>languid login</code>:</p><pre><code>languid computer setup</code></pre>` +
-      `<p>Or, for one where you'd rather not sign in, a one-time code:</p>` +
+      `<p>Or join without signing in:</p>` +
       invite +
       `<h2>Cloud sandbox</h2>` +
-      `<p class="soon">Coming soon: start a computer in the cloud from here, for agents that need somewhere to work when your own computers are off.</p>`,
+      `<p class="soon">Coming soon.</p>`,
     { path: '/computers', app: true },
   )
 }

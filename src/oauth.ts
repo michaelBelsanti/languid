@@ -455,7 +455,7 @@ export class Logins {
     const clearFlow = this.setCookie('', 0)
     if (!this.allowed(result.did)) {
       l.status = 'denied'
-      l.reason = `${result.did} is not invited to this languid service`
+      l.reason = `${result.did} is not invited to this Languid service`
       if (l.kind === 'cli') throw new LoginError(403, l.reason)
       this.pending.delete(l.id)
       return notInvitedPage({ handle: l.handle, did: result.did }, { 'set-cookie': clearFlow })

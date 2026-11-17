@@ -100,7 +100,7 @@ export function discordPage(v: DiscordView): Page {
         )
         .join('') +
       `</tbody></table>`
-    : `<p class="muted">No bots yet. Add one below and talk to your agent from Discord.</p>`
+    : `<p class="muted">No bots yet.</p>`
   const add = v.agents.length
     ? `<form method="post" action="/discord" class="add">${hidden('action', 'add')}` +
       `<label for="token">Bot token</label><input id="token" name="token" type="password" autocomplete="off" required>` +
@@ -112,14 +112,14 @@ export function discordPage(v: DiscordView): Page {
     'Discord · Languid',
     CSS +
       `<h1>Discord</h1>` +
-      `<p class="muted">Talk to your agents from Discord. Each bot is one of your agents there, and answers only you. Open one to change how it answers and see where it talks.</p>` +
+      `<p class="muted">Each bot is one of your agents on Discord, and answers only you.</p>` +
       noticeHtml(v.notice) +
       list +
       `<h2>Add a bot</h2>` +
       `<ol class="steps">` +
-      `<li>Open the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord developer portal</a> and make a New Application. Give it your agent's name and picture: that's how it shows up on Discord.</li>` +
+      `<li>Open the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord developer portal</a> and make a New Application with your agent's name and picture.</li>` +
       `<li>On its <b>Bot</b> tab, press <b>Reset Token</b> and copy the token. Turn on <b>Message Content Intent</b> there too.</li>` +
-      `<li>Paste the token here and pick the agent. Then invite it to a server from its page.</li>` +
+      `<li>Paste the token here and pick the agent.</li>` +
       `</ol>` +
       add,
     { path: '/discord', app: true },
@@ -134,7 +134,7 @@ export function discordBotPage(v: BotView): Page {
   const agentForm =
     `<section class="card"><h2>Agent</h2>` +
     `<form method="post" action="${action}" class="field">${hidden('action', 'agent')}${agentSelect(v.agents, b.agent)}<button class="small">Save</button></form>` +
-    `<p class="muted">Changing it starts new threads everywhere: the old ones belong to the old agent.</p></section>`
+    `<p class="muted">Changing it starts new threads.</p></section>`
 
   const computersCard =
     `<section class="card"><h2>Computers</h2>` +
@@ -148,19 +148,19 @@ export function discordBotPage(v: BotView): Page {
           )
           .join('') +
         `<p><button class="small">Save</button></p></form>` +
-        `<p class="muted">Where @${esc(handleOf(v.agents, b.agent))} may read files and run commands, from Discord and everywhere else. The same as on <a href="/computers">Computers</a>.</p>`
-      : `<p class="muted">You have no computers yet. <a href="/computers">Add one</a>.</p>`) +
+        `<p class="muted">Where ${esc(handleOf(v.agents, b.agent))} may read files and run commands, here and everywhere.</p>`
+      : `<p class="muted">No computers yet. <a href="/computers">Add one</a>.</p>`) +
     `</section>`
 
   const choice = (name: string, value: string, checked: boolean, label: string, help: string) =>
     `<label class="choice"><input type="radio" name="${name}" value="${value}"${checked ? ' checked' : ''}><span>${label}<small>${help}</small></span></label>`
   const answering =
     `<section class="card"><h2>When it answers</h2><form method="post" action="${action}">${hidden('action', 'options')}` +
-    choice('listen', 'off', !b.listen, 'Only when you mention it', 'In a server channel it answers @mentions. DMs and its threads always get an answer.') +
-    choice('listen', 'on', b.listen, 'When it decides to', 'It reads all your messages in its channels and answers only when it has something to add. Needs Message Content Intent.') +
+    choice('listen', 'off', !b.listen, 'Only when you mention it', 'DMs and its threads always get an answer.') +
+    choice('listen', 'on', b.listen, 'When it decides to', 'Reads your messages in its channels and answers when it has something to add. Needs Message Content Intent.') +
     `<h2 style="margin-top:1rem">Where it answers a mention</h2>` +
-    choice('threads', 'on', b.threads, 'In a new thread', 'Each request gets its own Discord thread and Languid thread, with a one-line result back in the channel, like a project.') +
-    choice('threads', 'off', !b.threads, 'In the channel', 'It replies to your message, and the channel is one long thread.') +
+    choice('threads', 'on', b.threads, 'In a new thread', 'Each request gets its own thread, with a one-line result in the channel.') +
+    choice('threads', 'off', !b.threads, 'In the channel', 'The channel is one long thread.') +
     `<p><button class="small">Save</button></p></form></section>`
 
   const check = (state: 'ok' | 'no' | 'maybe', text: string) => `<li><span class="${state}">${state === 'ok' ? '✓' : state === 'no' ? '✗' : '?'}</span> ${text}</li>`
@@ -194,7 +194,7 @@ export function discordBotPage(v: BotView): Page {
     CSS +
       `<p class="crumbs"><a href="/discord">Discord</a> /</p>` +
       `<h1>${esc(b.name)} ${statusHtml(b)}</h1>` +
-      `<p class="muted">@${esc(handleOf(v.agents, b.agent))} on Discord, added ${esc(since(b.addedAt))}. <a href="${esc(b.invite)}" target="_blank" rel="noopener">Add to a server</a></p>` +
+      `<p class="muted">${esc(handleOf(v.agents, b.agent))} on Discord, added ${esc(since(b.addedAt))}. <a href="${esc(b.invite)}" target="_blank" rel="noopener">Add to a server</a></p>` +
       noticeHtml(v.notice) +
       health +
       agentForm +
@@ -204,7 +204,7 @@ export function discordBotPage(v: BotView): Page {
       `<section class="card"><h2>Recent activity <span class="muted" style="font-weight:400;font-size:.8rem">(UTC)</span></h2>${log}</section>` +
       `<section class="card"><h2>Token</h2><form method="post" action="${action}" class="field">${hidden('action', 'token')}` +
       `<input name="token" type="password" autocomplete="off" placeholder="Paste a new token" aria-label="New bot token" required><button class="small">Save</button></form>` +
-      `<p class="muted">After resetting it in the developer portal, or turning on an intent. It's kept encrypted.</p></section>` +
+      `<p class="muted">After resetting it or turning on an intent.</p></section>` +
       `<form method="post" action="${action}">${hidden('action', 'remove')}<button class="small danger" title="Disconnect this bot. The agent keeps its threads.">Remove ${esc(b.name)}</button></form>`,
     { path: `/discord/${b.name}`, app: true },
   )

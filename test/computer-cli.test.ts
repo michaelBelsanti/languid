@@ -55,5 +55,5 @@ test('the account page shows how to set up a computer between signing in and cha
   assert.match(html, /<code>curl -fsSL https:\/\/languid\.ai\/install \| sh\nlanguid login\nlanguid computer setup\nlanguid chat larry-guy<\/code>/)
   const elsewhere = accountPage({ handle: 'larry.example.com', did: 'did:plc:larry', agents: [], origin: 'https://agents.example.com' }).body.toString()
   assert.match(elsewhere, /<code>curl -fsSL https:\/\/agents\.example\.com\/install \| sh\nlanguid login --url https:\/\/agents\.example\.com\n/)
-  assert.match(html, /<code>login<\/code> offers it too/)
+  assert.match(html, /<code>computer setup<\/code> lets your agents work on that computer/)
 })

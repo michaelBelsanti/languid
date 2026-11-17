@@ -65,19 +65,17 @@ export function adminPage(v: AdminView): Page {
   const notice = v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : ''
   const invite = v.invite
     ? `<section class="notice" role="status"><p><b>New invite</b> (${v.invite.budgetUsd === undefined ? 'unlimited' : `${money(v.invite.budgetUsd)} budget`}, ` +
-      `expires ${esc(v.invite.expiresAt.slice(0, 10))}). It's shown only now, and works once:</p><p class="link"><code>${esc(v.invite.url)}</code></p></section>`
+      `expires ${esc(v.invite.expiresAt.slice(0, 10))}). Shown once, works once:</p><p class="link"><code>${esc(v.invite.url)}</code></p></section>`
     : ''
   const table = v.owners.length
     ? `<table class="owners"><thead><tr><th>Owner</th><th>Agents</th><th>Spent</th><th>Budget</th><th>Change</th></tr></thead><tbody>${v.owners.map(row).join('')}</tbody></table>`
-    : `<p class="muted">Nobody has signed up with an invite yet.</p>`
+    : `<p class="muted">No one has signed up yet.</p>`
   return page(
     200,
     'Admin · Languid',
     CSS +
       `<h1>Admin</h1>` +
-      `<p class="muted">The people you invited, and what their agents' model calls may cost on the service's model keys. ` +
-      `Add credit raises a budget by that much; an unlimited owner gets a budget of what they've spent plus it. ` +
-      `Calls on their own ChatGPT connection or Anthropic key don't count.</p>` +
+      `<p class="muted">Invited owners and their spend on the service's model keys. Their own ChatGPT or Anthropic keys don't count.</p>` +
       notice +
       invite +
       table +

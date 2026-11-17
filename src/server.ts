@@ -2107,7 +2107,7 @@ export function createService(opts: ServeOptions) {
           try {
             const sharing = await (await telemetryOf(name)).setSharing(share, who.did, readState().pds)
             log(`${who.handle} ${share ? 'shares' : 'does not share'} ${name}'s error reports from settings`)
-            return back({ text: share ? `Error reports are shared with @${sharing.recipientHandle ?? sharing.recipient}.` : 'Error reports are not shared.' }, 'errors')
+            return back({ text: share ? `Error reports are shared with ${sharing.recipientHandle ?? sharing.recipient}.` : 'Error reports are not shared.' }, 'errors')
           } catch (e: any) {
             if (!(e instanceof TelemetryError)) throw e
             return back({ text: sentence(e.message), error: true }, 'errors')
@@ -2425,7 +2425,7 @@ export function createService(opts: ServeOptions) {
             })
           const run = (await uri).split('/').pop()!
           log(`${who.handle} started ${gate ? 'the gate' : `a run of ${cases.length} case(s)`} for ${name} (${run})`)
-          return back({ text: `Started: ${cases.length} case${cases.length === 1 ? '' : 's'}, ${trials} trial${trials === 1 ? '' : 's'} each. Reload to see trials as they finish.` }, { run })
+          return back({ text: `Started: ${cases.length} case${cases.length === 1 ? '' : 's'}, ${trials} trial${trials === 1 ? '' : 's'} each. Reload to see results.` }, { run })
         }
         return back({ text: 'Unknown action.', error: true })
       } catch (e: any) {
@@ -2535,14 +2535,14 @@ export function createService(opts: ServeOptions) {
           if (!mine.includes(agent)) return back({ text: `You have no agent named ${agent}.`, error: true })
           const bot = await discord.add(who.did, form.get('token') ?? '', agent)
           log(`${who.handle} added Discord bot ${bot.name} for ${agent}`)
-          return back({ text: `Added ${bot.name} as @${handleOf(agent)}. Invite it to a server with Add to a server.` }, `/discord/${bot.appId}`)
+          return back({ text: `Added ${bot.name} as ${handleOf(agent)}. Next: Add to a server.` }, `/discord/${bot.appId}`)
         }
         const current = discord.list(who.did).find((b) => b.appId === app)
         if (!current) return back({ text: 'There is no such bot.', error: true }, '/discord')
         if (action === 'agent') {
           if (!mine.includes(agent)) return back({ text: `You have no agent named ${agent}.`, error: true })
           const changed = discord.setAgent(who.did, app, agent)
-          return back({ text: changed ? `Saved: it's @${handleOf(agent)} now, in new threads.` : 'No change.' })
+          return back({ text: changed ? `Saved: it's ${handleOf(agent)} in new threads.` : 'No change.' })
         }
         if (action === 'computers') {
           const wanted = new Set(form.getAll('computer'))
@@ -2553,7 +2553,7 @@ export function createService(opts: ServeOptions) {
           }
           const now = (await agentComputers(who.did, current.agent)).filter((c) => c.allowed).map((c) => c.name)
           log(`${who.handle} set ${current.agent}'s computers to ${now.join(', ') || 'none'} from /discord`)
-          return back({ text: now.length ? `Saved: @${handleOf(current.agent)} may use ${now.join(', ')}.` : `Saved: @${handleOf(current.agent)} may use no computers.` })
+          return back({ text: now.length ? `Saved: ${handleOf(current.agent)} may use ${now.join(', ')}.` : `Saved: ${handleOf(current.agent)} may use no computers.` })
         }
         if (action === 'options') {
           discord.setOptions(who.did, app, { listen: form.get('listen') === 'on', threads: form.get('threads') !== 'off' })
@@ -2614,12 +2614,12 @@ export function createService(opts: ServeOptions) {
           )
           .join('') +
         `</ul>`
-      : '<p>No one has shared error reports with you, or there are none yet.</p>'
+      : '<p>None yet.</p>'
     const css =
       '<style>.rows{list-style:none;padding:0}.rows li{padding:.5rem 0;border-bottom:1px solid var(--line)}.rows li::before{content:none}' +
       '.rows small{display:block;color:var(--muted);font-size:.85rem}.rows pre{white-space:pre-wrap;word-break:break-word;font-size:.8rem;max-height:20rem;overflow:auto}' +
       '.tag{font-size:.75rem;padding:0 .4rem;border-radius:6px;border:1px solid var(--line);color:var(--muted)}</style>'
-    const intro = `<p>${all.length} report${all.length === 1 ? '' : 's'} from ${agents.length} agent${agents.length === 1 ? '' : 's'} whose owners chose to share them with you.</p>`
+    const intro = `<p>${all.length} report${all.length === 1 ? '' : 's'} from ${agents.length} agent${agents.length === 1 ? '' : 's'}, shared with you.</p>`
     return writePage(req, res, page(200, 'Error reports · Languid', `${css}<h1>Error reports</h1>${intro}${rows}`, { app: true, path: '/errors' }))
   }
 
@@ -2696,32 +2696,31 @@ export function createService(opts: ServeOptions) {
     const view = async (status = 200, claudeError?: string, openrouterError?: string) => {
       const connection = await chatgpt.status(who.did)
       const form = (action: string, label: string) => `<form method="post" action="/settings/chatgpt"><input type="hidden" name="action" value="${action}"><button>${label}</button></form>`
-      let gpt = '<p>Use your eligible ChatGPT/Codex plan for your agents. Your connection is private to your Languid account. Subscription usage limits still apply; these calls do not spend your Languid model budget.</p>'
-      if (connection.status === 'connected') gpt += '<p>ChatGPT is connected. Choose an <code>openai-codex</code> model in your agent’s model menu.</p>' + form('disconnect', 'Disconnect ChatGPT')
+      let gpt = '<p>Use your ChatGPT plan. Calls don’t spend your Languid budget.</p>'
+      if (connection.status === 'connected') gpt += '<p>Connected. Pick an <code>openai-codex</code> model.</p>' + form('disconnect', 'Disconnect ChatGPT')
       else if (connection.status === 'pending') gpt += (connection.code
-        ? `<p>Open <a href="${esc(connection.url!)}" target="_blank" rel="noopener noreferrer">OpenAI’s device approval page</a> and enter:</p><pre><code>${esc(connection.code)}</code></pre><p>Approve only the code you requested here. You may need to enable device-code authorization in your ChatGPT security settings.</p>`
-        : '<p>Requesting a code from OpenAI…</p>') + '<p>This code expires within 15 minutes. After approval, <a href="/settings/chatgpt">check connection</a>.</p>' + form('disconnect', 'Cancel')
-      else gpt += (connection.status === 'error' ? '<p role="alert">ChatGPT could not be connected. The code may have expired or device-code authorization may be disabled. Try again.</p>' : '') + form('connect', 'Connect ChatGPT')
-      gpt += '<p>Disconnecting removes the stored credentials from Languid; it does not revoke access at OpenAI or stop a model request already in progress.</p>'
+        ? `<p>Enter this on <a href="${esc(connection.url!)}" target="_blank" rel="noopener noreferrer">OpenAI’s device page</a>:</p><pre><code>${esc(connection.code)}</code></pre>`
+        : '<p>Requesting a code from OpenAI…</p>') + '<p>Expires in 15 minutes. <a href="/settings/chatgpt">Check connection</a></p>' + form('disconnect', 'Cancel')
+      else gpt += (connection.status === 'error' ? '<p role="alert">Couldn’t connect. The code may have expired, or device-code sign-in is off in ChatGPT’s security settings.</p>' : '') + form('connect', 'Connect ChatGPT')
 
       const key = claude.status(who.did)
-      let cl = '<p>Use your own Anthropic API key for your agents’ Claude models. Calls are billed to your Anthropic account, not your Languid model budget. Your key is private to your Languid account and kept encrypted.</p>'
+      let cl = '<p>Your own Anthropic API key, billed to Anthropic instead of your Languid budget. Stored encrypted.</p>'
       if (claudeError) cl += `<p role="alert">${esc(claudeError)}</p>`
-      if (key.status === 'connected') cl += `<p>Claude is connected with the key ending in <code>${esc(key.hint)}</code>. Choose an <code>anthropic</code> model in your agent’s model menu.</p>` + form('claude-remove', 'Remove Claude key')
-      else cl += `<p>Create a key in the <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Claude Console</a> and paste it here. Languid checks it with Anthropic before saving it.</p>` +
+      if (key.status === 'connected') cl += `<p>Connected with the key ending <code>${esc(key.hint)}</code>. Pick an <code>anthropic</code> model.</p>` + form('claude-remove', 'Remove Claude key')
+      else cl += `<p>Create a key in the <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Claude Console</a> and paste it here.</p>` +
         `<form method="post" action="/settings/chatgpt"><input type="hidden" name="action" value="claude-save">` +
         `<label for="claude-key">Anthropic API key</label><input id="claude-key" type="password" name="key" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" required>` +
         `<p><button>Connect Claude</button></p></form>`
-      cl += '<p class="muted">Anthropic doesn’t allow other apps to sign in with a Claude Pro or Max plan, so Languid uses an API key instead. Removing it deletes it from Languid; it stays active at Anthropic until you delete it in the Console.</p>'
+      cl += '<p class="muted">Removing it here doesn’t revoke it at Anthropic.</p>'
       const ork = openrouter.status(who.did)
-      let or = '<p>Use your own OpenRouter API key for your agents’ <code>openrouter</code> models, which cover most providers (DeepSeek, Gemini, Grok, Llama, Qwen and more). Calls are billed to your OpenRouter account, not your Languid model budget. Your key is private to your Languid account and kept encrypted.</p>'
+      let or = '<p>Your own OpenRouter API key, for <code>openrouter</code> models, billed to OpenRouter instead of your Languid budget. Stored encrypted.</p>'
       if (openrouterError) or += `<p role="alert">${esc(openrouterError)}</p>`
-      if (ork.status === 'connected') or += `<p>OpenRouter is connected with the key ending in <code>${esc(ork.hint)}</code>. Choose an <code>openrouter</code> model in your agent’s model menu.</p>` + form('openrouter-remove', 'Remove OpenRouter key')
-      else or += `<p>Create a key in <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">OpenRouter’s settings</a> and paste it here. Languid checks it with OpenRouter before saving it.</p>` +
+      if (ork.status === 'connected') or += `<p>Connected with the key ending <code>${esc(ork.hint)}</code>. Pick an <code>openrouter</code> model.</p>` + form('openrouter-remove', 'Remove OpenRouter key')
+      else or += `<p>Create a key in <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">OpenRouter’s settings</a> and paste it here.</p>` +
         `<form method="post" action="/settings/chatgpt"><input type="hidden" name="action" value="openrouter-save">` +
         `<label for="openrouter-key">OpenRouter API key</label><input id="openrouter-key" type="password" name="key" autocomplete="off" spellcheck="false" placeholder="sk-or-…" required>` +
         `<p><button>Connect OpenRouter</button></p></form>`
-      or += '<p class="muted">Removing it deletes it from Languid; it stays active at OpenRouter until you delete it there. Set a credit limit on the key at OpenRouter to cap what your agents can spend.</p>'
+      or += '<p class="muted">Removing it here doesn’t revoke it at OpenRouter. Set a credit limit there to cap spend.</p>'
       return writePage(req, res, page(status, 'Model connections · Languid', `<h1>Model connections</h1><h2>ChatGPT</h2>${gpt}<h2>Claude</h2>${cl}<h2>OpenRouter</h2>${or}`, { app: true, headers: connection.status === 'pending' ? { refresh: '3; url=/settings/chatgpt' } : {} }))
     }
     try {

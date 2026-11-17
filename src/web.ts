@@ -916,8 +916,7 @@ export function accountPage(who: {
       (who.budget ? `<p class="muted">Model credit: $${who.budget.spentUsd.toFixed(2)} of $${who.budget.budgetUsd.toFixed(2)} spent.</p>` : '') +
       `<h2>From a terminal</h2>` +
       `<pre><code>${installCommand(who.origin) ? `${esc(installCommand(who.origin)!)}\n` : ''}${esc(loginCommand(who.origin))}\nlanguid computer setup\nlanguid chat ${esc(who.agents[0] ?? '<agent>')}</code></pre>` +
-      `<p class="muted"><code>computer setup</code> lets your agents read files and run commands on that computer, asking you before every change. ` +
-      `<code>login</code> offers it too. New here? <a href="/docs">Start with the docs</a>.</p>`,
+      `<p class="muted"><code>computer setup</code> lets your agents work on that computer. <a href="/docs">Docs</a></p>`,
     { app: true },
   )
 }
@@ -945,7 +944,7 @@ export function terminalHandlePage(
     'Languid',
     `<h2>Sign in your terminal</h2>` +
       (v.error ? `<p class="error" role="alert">${esc(sentence(v.error))}</p>` : '') +
-      `<p>Which account? You sign in at your own PDS, then confirm the code your terminal shows.</p>` +
+      `<p>Sign in at your PDS, then confirm the code your terminal shows.</p>` +
       terminalHandleForm(v.flow, v.handle),
     { headers, formAction: toPds(v.origin) },
   )
@@ -981,7 +980,7 @@ export function signupPage(code: string, domain: string, attempt: { error?: stri
     attempt.status ?? 200,
     'Languid',
     `<h2>You're invited</h2>` +
-      `<p>Pick a handle and a password. You get an atproto account on Languid's PDS, and you sign in to Languid with it.</p>` +
+      `<p>Pick a handle and a password.</p>` +
       `<section class="box"><div class="box-title">Sign up</div>` +
       (attempt.error ? `<p class="error" role="alert">${esc(attempt.error)}</p>` : '') +
       `<form class="signup" method="post" action="/signup">` +
@@ -991,7 +990,7 @@ export function signupPage(code: string, domain: string, attempt: { error?: stri
       `<span class="muted">${esc(domain)}</span></span></label>` +
       `<label>Password<input type="password" name="password" aria-label="Password" autocomplete="new-password" minlength="10" required></label>` +
       `<button>Make my account</button></form>` +
-      `<p class="muted">3 to 20 characters: a–z, 0–9, and hyphens in the middle. The password is for your PDS, which asks for it when you sign in. There's no email reset yet, so keep it somewhere safe.</p>` +
+      `<p class="muted">3–20 characters: a–z, 0–9 and inner hyphens. There's no email reset yet, so save the password.</p>` +
       `</section>`,
     { path: '/signup' },
   )
@@ -1003,7 +1002,7 @@ export function signupDonePage(handle: string, origin: string): Page {
     201,
     'Languid',
     `<h2>Welcome</h2>` +
-      `<p>Your account is <b>${esc(handle)}</b>. Sign in with it now; your PDS asks for the password you just picked.</p>` +
+      `<p>Your account is <b>${esc(handle)}</b>. Sign in with your new password.</p>` +
       `<section class="box"><div class="box-title">Sign in</div>` +
       `<form class="signin" method="post" action="/oauth/web/start">` +
       `<input name="handle" aria-label="Your atproto handle" value="${esc(handle)}" autocomplete="username" readonly>` +
@@ -1018,7 +1017,7 @@ export function signupGonePage(): Page {
   return page(
     410,
     'Languid',
-    `<h2>Invite used up</h2><p>This invite link has been used, has expired, or was never real. Ask whoever sent it for a new one.</p><p><a href="/">Home</a></p>`,
+    `<h2>Invite used up</h2><p>This link was used, expired or never existed. Ask for a new one.</p><p><a href="/">Home</a></p>`,
     { path: '/signup' },
   )
 }
@@ -1032,7 +1031,7 @@ export const SOURCE_URL: string | undefined = 'https://tangled.org/cameron.strea
  */
 export const INVITES_FROM: string | undefined = 'cameron.stream'
 
-const bluesky = (handle: string) => `<a href="https://bsky.app/profile/${esc(handle)}">@${esc(handle)}</a>`
+const bluesky = (handle: string) => `<a href="https://bsky.app/profile/${esc(handle)}">${esc(handle)}</a>`
 
 /** The code the install script fetches: a tarball of main, which Tangled serves at /archive/<ref>. */
 const SOURCE_TARBALL: string | undefined = process.env.LANGUID_SOURCE_TARBALL ?? (SOURCE_URL ? `${SOURCE_URL}/archive/main` : undefined)
@@ -1100,11 +1099,10 @@ export function notInvitedPage(who: { handle: string; did: string }, extra: Reco
     403,
     'Languid',
     `<h2>Not invited</h2>` +
-      `<p>You signed in as <b>${esc(who.handle)}</b>, but this Languid service is invite-only and that account isn't on its list. ` +
-      `Nothing from this sign-in was kept.</p>` +
+      `<p><b>${esc(who.handle)}</b> isn't on this service's invite list.</p>` +
       (INVITES_FROM
-        ? `<p>To ask for access, message ${bluesky(INVITES_FROM)} on Bluesky with this DID:</p>`
-        : `<p>To ask for access, send this DID to whoever runs the service:</p>`) +
+        ? `<p>Ask ${bluesky(INVITES_FROM)} on Bluesky, with this DID:</p>`
+        : `<p>Send this DID to whoever runs the service:</p>`) +
       `<pre><code>${esc(who.did)}</code></pre>` +
       `<p><a href="/">Back</a></p>`,
     { headers: extra },
@@ -1575,7 +1573,7 @@ export function chatPage(v: ChatView): Page {
   ].join('')
   const welcome =
     `<section class="empty" aria-label="New thread"><h2>${esc(shown)}</h2><p class="handle">${esc(v.handle)}</p>` +
-    `<p class="lede">A new thread. Its memory carries over from the others.</p>` +
+    `<p class="lede">New thread. Memory carries over.</p>` +
     `<ul class="facts">${facts}</ul></section>`
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
@@ -1595,7 +1593,7 @@ export function chatPage(v: ChatView): Page {
     `${lead}<span class="opt-name">${esc(label)}</span>${note ? `<span class="opt-note">${esc(note)}</span>` : ''}${ICON_CHECK}</button>`
   const modelPill =
     `<button type="button" class="pill" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" data-value="${esc(current)}" ` +
-    `title="The agent's model, also used by pi and languid run">${ICON_MODEL}<span>${esc(currentName)}</span></button>`
+    `title="Model">${ICON_MODEL}<span>${esc(currentName)}</span></button>`
   const favorites = new Set(v.favoriteModels ?? [])
   const modelRows = (models: typeof options) => models.map((m) => {
     const value = `${m.provider}/${m.id}`
@@ -1661,7 +1659,7 @@ export function chatPage(v: ChatView): Page {
       `<header class="thread-bar"${fresh ? ' hidden' : ''}><div class="tb-main">` +
       `<h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
       `<span class="tb-sub" title="${esc(v.handle)}">${esc(shown)}</span></div>` +
-      `<details class="chat-meta"><summary>About</summary><p>Memory carries across threads.${budget}<br>Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/records">Records</a> · <a href="${base}/evals">Evals</a></p></details>` +
+      `<details class="chat-meta"><summary>About</summary><p>${budget ? budget.slice(3) + '<br>' : ''}Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/records">Records</a> · <a href="${base}/evals">Evals</a></p></details>` +
       `<nav class="tb-nav"><a href="${base}/settings">Settings</a><a href="/docs">Docs</a></nav></header>` +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
       `<div id="chat" data-agent="${esc(v.agent)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +
@@ -1755,7 +1753,7 @@ export const CHAT_JS = String.raw`(() => {
         feedback.textContent = 'Code copied to clipboard'
       } catch {
         button.textContent = 'Copy failed'
-        feedback.textContent = 'Could not copy. Select the code and copy manually.'
+        feedback.textContent = 'Copy failed. Select it to copy manually.'
       } finally {
         button.disabled = false
         reset = setTimeout(() => { button.textContent = 'Copy'; feedback.textContent = '' }, 2000)
@@ -2471,7 +2469,7 @@ export const CHAT_JS = String.raw`(() => {
       st = await api('/runs/' + encodeURIComponent(run) + '?since=' + since)
       failures = 0
     } catch (err) {
-      if (err.status === 404) return finish({ status: 'error', error: 'The service lost this run (it may have restarted). What was recorded is in the thread.' })
+      if (err.status === 404) return finish({ status: 'error', error: 'Run lost, likely a restart. What was saved is in the thread.' })
       failures++
       status.textContent = 'Reconnecting'
       return setTimeout(poll, Math.min(10000, 1000 * failures))

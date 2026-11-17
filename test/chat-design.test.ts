@@ -12,7 +12,7 @@ test('a new thread opens on one greeting that says who the agent is and what it 
     ...view, computers: [{ name: 'clipper', online: true }, { name: 'attic', online: false }], budget: { budgetUsd: 5, spentUsd: 1.5 },
   }).body)
   assert.match(html, /<section class="empty" aria-label="New thread"><h2>scout<\/h2><p class="handle">scout\.test<\/p>/)
-  assert.match(html, /Its memory carries over from the others/)
+  assert.match(html, /Memory carries over/)
   // Its computers in one line, not one each: an agent can have many.
   assert.match(html, /<li class="on"><a class="summary on" href="\/agents\/scout\/settings#computers" title="clipper, attic \(offline\)"><span class="dot" aria-hidden="true"><\/span>1 of 2 computers online<\/a><\/li>/)
   assert.doesNotMatch(html, /class="m on"/)
