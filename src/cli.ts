@@ -634,14 +634,29 @@ async function errorsCommand(state: ReturnType<typeof loadState>, rest: string[]
   const st = await client.telemetryStatus()
   if (values.json) return console.log(JSON.stringify(st, null, 2))
   const who = `@${st.recipient.handle}`
-  console.log(
-    st.shared
-      ? `${name}: error reports are shared with ${who} ${c.dim(`(stop with: languid errors stop ${name})`)}`
-      : `${name}: error reports are not shared ${c.dim(`(${st.sharing ? 'you said no; ' : ''}share with ${who}: languid errors share ${name})`)}`,
-  )
-  if (!st.recent.length) return console.log(c.dim('no error reports'))
-  for (const r of st.recent) console.log(line(r))
-  if (st.count > st.recent.length) console.log(c.dim(`…the latest ${st.recent.length} of ${st.count}`))
+  if (st.recent.length) {
+    for (const r of st.recent) console.log(line(r))
+    if (st.count > st.recent.length) console.log(c.dim(`…the latest ${st.recent.length} of ${st.count}`))
+  } else console.log(c.dim(`${name} has no error reports`))
+  console.log()
+  if (st.shared) {
+    console.log(`${name}'s error reports are shared with ${who}.`)
+    return console.log(`To stop sharing them, run: ${c.bold(`languid errors stop ${name}`)}`)
+  }
+  console.log(`${name}'s error reports are not shared${st.sharing ? ' (you said no)' : ''}.`)
+  console.log(`To share them with ${who}, who maintains languid, run: ${c.bold(`languid errors share ${name}`)}`)
+  console.log(c.dim("Only error reports are shared, never messages or memory. Stop any time with: languid errors stop " + name))
+  // Not asked yet, and someone's at the terminal: ask now.
+  if (st.sharing || !process.stdin.isTTY || !process.stdout.isTTY) return
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+  try {
+    const answer = (await rl.question(`Share ${name}'s error reports with ${who} now? [y/N] `)).trim().toLowerCase()
+    if (answer !== 'y' && answer !== 'yes') return console.log('Not shared.')
+    await client.setErrorSharing(true)
+    console.log(`Shared with ${who}. Thanks.`)
+  } finally {
+    rl.close()
+  }
 }
 
 /**
