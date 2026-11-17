@@ -7,29 +7,27 @@ test('model search filters names, IDs, makers and providers and navigates visibl
   const element = <T extends object>(extra: T) => ({ hidden: false, ...extra })
   const listeners: Record<string, (ev?: any) => void> = {}
   const search = element({ value: '', addEventListener: (_: string, fn: any) => { listeners.input = fn }, focus: () => { document.activeElement = search } })
-  const option = (label: string, value: string, maker: string) => element({
+  const option = (label: string, value: string, maker: string, extra = false) => element({
     dataset: { label, value },
-    parentElement: element({ dataset: { maker }, classList: { contains: (name: string) => name === 'model-row' } }),
+    parentElement: element({
+      dataset: { maker }, classList: { contains: (name: string) => name === 'model-row' },
+      hasAttribute: (n: string) => n === 'data-extra' && extra, closest: () => null,
+    }),
     closest: () => null,
     focus() { document.activeElement = this },
-    click() { listeners.click({ target: { closest: () => this } }) },
+    click() { listeners.click({ target: { closest: (sel: string) => (sel === '[role=option]' ? this : null) } }) },
   })
   const a = option('Claude Sonnet', 'anthropic/claude-sonnet-4', 'Anthropic')
   const b = option('GPT', 'openai/gpt-5', 'OpenAI')
-  const chip = (maker: string, pressed: boolean) => {
-    const attrs = new Map([['aria-pressed', String(pressed)]])
-    return { dataset: { maker }, closest: () => null as any, setAttribute: (n: string, v: string) => attrs.set(n, v), pressed: () => attrs.get('aria-pressed') === 'true' }
-  }
-  const chips = [chip('', true), chip('OpenAI', false)]
-  for (const c of chips) c.closest = () => c
-  const options = [a, b]
+  // Behind "Show all": hidden in the short list, found by search.
+  const c = option('Kimi', 'openrouter/moonshotai/kimi', 'Moonshot', true)
+  const options = [a, b, c]
   const groups = options.map((o) => element({ querySelectorAll: () => [o] }))
   const empty = element({})
   const list = element({
     hidden: true,
-    querySelector: (s: string) => s === '.menu-empty' ? empty : s === '.menu-chips' ? { addEventListener: (_: string, fn: any) => { listeners.chip = fn } }
-      : s === '.chip[aria-pressed=true]' ? chips.find((c) => c.pressed()) : search,
-    querySelectorAll: (s: string) => s === '[role=group]' ? groups : s === '.chip' ? chips : options,
+    querySelector: (s: string) => s === '.menu-empty' ? empty : search,
+    querySelectorAll: (s: string) => s === '[role=group]' ? groups : s === '.menu-more' || s === '[data-expanded]' ? [] : options,
     addEventListener: (name: string, fn: any) => { listeners[name] = fn },
   })
   const pill = { addEventListener: (_: string, fn: any) => { listeners.open = fn }, setAttribute() {}, focus() { document.activeElement = pill } }
@@ -48,16 +46,12 @@ test('model search filters names, IDs, makers and providers and navigates visibl
     assert.equal(groups[1].hidden, true)
     assert.equal(empty.hidden, true)
   }
-  // A maker chip narrows the list on its own, and the search text matches makers too.
-  search.value = ''
-  listeners.chip({ target: chips[1] })
-  assert.equal(a.hidden, true)
-  assert.equal(b.hidden, false)
-  listeners.chip({ target: chips[0] })
-  search.value = 'openai'
+  // Searching reaches models behind Show all, and matches makers.
+  assert.equal(c.hidden, true)
+  search.value = 'moonshot'
   listeners.input()
+  assert.equal(c.hidden, false)
   assert.equal(a.hidden, true)
-  assert.equal(b.hidden, false)
   search.value = 'missing'
   listeners.input()
   assert.equal(empty.hidden, false)
@@ -75,8 +69,7 @@ test('model search filters names, IDs, makers and providers and navigates visibl
   assert.equal(list.hidden, true)
   listeners.open()
   assert.equal(search.value, '')
-  assert.ok(chips[0].pressed())
-  assert.ok(options.every((o) => !o.hidden))
+  assert.ok(!a.hidden && !b.hidden && c.hidden)
   key('Escape')
   assert.equal(document.activeElement, pill)
 })

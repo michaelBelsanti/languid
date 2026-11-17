@@ -38,36 +38,46 @@ test('Recent and Favorites lead; every model sits under the connection that pays
   assert.equal((html.match(/data-value="faux\/one" data-label="One" aria-selected="true"/g) ?? []).length, 2)
   assert.match(html, /aria-pressed="false" aria-label="Add One to favorites"/)
   assert.match(String(chatPage({ ...view, favoriteModels: [] }).body), /aria-label="Favorites" data-top data-favorites hidden/)
-  // Connections nobody has are left out; one maker needs no chips.
+  // Connections nobody has are left out; there are no maker chips.
   assert.match(html, /aria-label="ChatGPT plan" data-connection="chatgpt" hidden/)
-  assert.doesNotMatch(html, /class="menu-chips"/)
+  assert.doesNotMatch(html, /class="menu-chips"|class="chip"/)
 })
 
-test('models group by connection, filter by maker, and show recent picks newest first', () => {
+test('the menu opens short: Languid\'s picks, recent, a few of each connected account, the rest behind Show all', () => {
+  const claude = Array.from({ length: 7 }, (_, i) => ({ provider: 'anthropic', id: `claude-${i}`, name: `Claude ${i}`, connection: 'anthropic-key' as const }))
+  const catalog = Array.from({ length: 40 }, (_, i) => ({ provider: 'openrouter', id: `${i % 2 ? '~' : ''}anthropic/m-${i}`, name: `M ${i}`, connection: 'languid' as const }))
   const html = String(chatPage({
     ...view, model: 'openrouter/deepseek/deepseek-v4-flash', favoriteModels: [],
+    houseModels: ['openrouter/deepseek/deepseek-v4-flash', 'gone/model'],
     recentModels: ['openai-codex/gpt-5.5', 'openrouter/deepseek/deepseek-v4-flash', 'gone/model'],
     models: [
       { provider: 'openai-codex', id: 'gpt-5.5', name: 'GPT-5.5', connection: 'chatgpt' },
-      { provider: 'anthropic', id: 'claude-opus-5-5', name: 'Claude Opus 5.5', connection: 'anthropic-key' },
+      ...claude,
       { provider: 'openrouter', id: 'deepseek/deepseek-v4-flash', name: 'DeepSeek V4 Flash', connection: 'languid' },
+      ...catalog,
     ],
   }).body)
+  // Picks lead; Recent leaves out what's already listed above it, and anything gone.
+  assert.match(groupOf(html, 'Picked by Languid'), /data-value="openrouter\/deepseek\/deepseek-v4-flash"/)
+  assert.doesNotMatch(groupOf(html, 'Picked by Languid'), /gone\/model/)
+  assert.ok(html.indexOf('data-house') < html.indexOf('role="group" aria-label="Recent"'))
   const recent = groupOf(html, 'Recent')
-  assert.ok(recent.indexOf('gpt-5.5') < recent.indexOf('deepseek-v4-flash'))
-  assert.doesNotMatch(recent, /gone\/model/)
-  assert.match(groupOf(html, 'ChatGPT plan'), /data-value="openai-codex\/gpt-5.5"/)
-  assert.match(groupOf(html, 'Your Claude key'), /data-value="anthropic\/claude-opus-5-5"/)
-  assert.match(groupOf(html, 'Languid'), /data-maker="DeepSeek"><button type="button" role="option" class="opt" data-value="openrouter\/deepseek\/deepseek-v4-flash"/)
+  assert.match(recent, /gpt-5\.5/)
+  assert.doesNotMatch(recent, /deepseek-v4-flash|gone\/model/)
+  // A connected account lists its first five; the rest are marked extra, behind Show all.
+  const key = groupOf(html, 'Your Claude key')
+  assert.equal((key.match(/class="model-row"/g) ?? []).length, 7)
+  assert.equal((key.match(/data-extra/g) ?? []).length, 2)
+  assert.match(key, /<button type="button" class="menu-more" aria-expanded="false">Show all 7<\/button>/)
+  assert.doesNotMatch(groupOf(html, 'ChatGPT plan'), /menu-more/)
+  // With picks above it, Languid's own catalog lists none until asked.
+  const languid = groupOf(html, 'Languid')
+  assert.equal((languid.match(/class="model-row"[^>]*data-extra/g) ?? []).length, 41)
+  assert.match(languid, /Show all 41/)
+  // "~anthropic" is Anthropic, and search counts every model.
+  assert.doesNotMatch(languid, /data-maker="~/)
+  assert.match(html, /placeholder="Search 49 models…"/)
   assert.match(html, /aria-label="Your OpenRouter key" data-connection="openrouter-key" hidden/)
-  const chips = html.slice(html.indexOf('class="menu-chips"'), html.indexOf('class="menu-empty"'))
-  // Models Languid picks lead, above Recent, with a note; none picked, no group.
-  assert.doesNotMatch(html, /data-house/)
-  const picked = String(chatPage({ ...view, houseModels: ['faux/two', 'gone/model'] }).body)
-  assert.match(groupOf(picked, 'Picked by Languid'), /Start with one of these\.[\s\S]*data-value="faux\/two"/)
-  assert.doesNotMatch(groupOf(picked, 'Picked by Languid'), /gone\/model/)
-  assert.ok(picked.indexOf('data-house') < picked.indexOf('aria-label="Recent"'))
-  assert.deepEqual([...chips.matchAll(/data-maker="([^"]*)"/g)].map((m) => m[1]), ['', 'Anthropic', 'DeepSeek', 'OpenAI'])
 })
 
 test('starring a model adds it to Favorites without choosing it, and failed saves leave it unchanged', async () => {
@@ -86,7 +96,8 @@ test('starring a model adds it to Favorites without choosing it, and failed save
   // The copy that lands in Favorites: its own star, which follows the original.
   const copyAttrs = new Map<string, string>()
   const copyStar: any = { dataset: { value: 'faux/two' }, setAttribute: (n: string, v: string) => copyAttrs.set(n, v), title: '', textContent: '' }
-  const copyRow = { remove: () => { favoritesGroup.rows = [] } }
+  const copyRow = { remove: () => { favoritesGroup.rows = [] }, removeAttribute: (n: string) => { copyRemoved.push(n) } }
+  const copyRemoved: string[] = []
   copyStar.parentElement = copyRow
   star.parentElement = { cloneNode: () => copyRow }
   let handler: (event: unknown) => Promise<void>
@@ -113,6 +124,7 @@ test('starring a model adds it to Favorites without choosing it, and failed save
   assert.equal(attributes.get('aria-pressed'), 'true')
   assert.equal(star.textContent, '★')
   assert.deepEqual(favoritesGroup.rows, [copyRow])
+  assert.deepEqual(copyRemoved, ['data-extra'])
   assert.equal(refiltered, 1)
   fail = true
   await handler!(event)

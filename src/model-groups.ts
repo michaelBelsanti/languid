@@ -1,5 +1,5 @@
 // How the model pickers sort models: by the connection that pays for a call (the owner's ChatGPT
-// plan, one of their own API keys, or Languid), with the maker as a filter and recent choices first.
+// plan, one of their own API keys, or Languid), with Languid's picks and recent choices first.
 
 /** Who pays for a call to this model, for this owner. */
 export type Connection = 'chatgpt' | 'anthropic-key' | 'openrouter-key' | 'languid'
@@ -19,6 +19,8 @@ export const HOUSE_NOTE = 'Fast, cheap and tested here. Start with one of these.
 /** How many recent choices the pickers remember, and show. */
 export const RECENT_KEPT = 8
 export const RECENT_SHOWN = 4
+/** How many of a connected account's models the chat picker lists before "Show all". */
+export const CONNECTION_SHOWN = 5
 
 const MAKERS: Record<string, string> = {
   anthropic: 'Anthropic',
@@ -46,7 +48,8 @@ const MAKERS: Record<string, string> = {
 
 /** Who made the model: OpenRouter's ids lead with it (`deepseek/deepseek-v4-flash`), others are the provider. */
 export function makerOf(m: { provider: string; id: string }): string {
-  const key = m.provider === 'openrouter' && m.id.includes('/') ? m.id.slice(0, m.id.indexOf('/')) : m.provider
+  // OpenRouter's "~maker/…" ids are aliases for a maker's latest model: the same maker.
+  const key = (m.provider === 'openrouter' && m.id.includes('/') ? m.id.slice(0, m.id.indexOf('/')) : m.provider).replace(/^~/, '')
   return MAKERS[key] ?? key.charAt(0).toUpperCase() + key.slice(1)
 }
 

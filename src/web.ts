@@ -9,7 +9,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { diffLines, diffWordsWithSpace } from 'diff'
 import { DEFAULT_SERVICE } from './state.ts'
-import { CONNECTIONS, type Connection, HOUSE_LABEL, HOUSE_NOTE, makerOf, RECENT_SHOWN } from './model-groups.ts'
+import { CONNECTION_SHOWN, CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { MANAGED_MARKUP } from './owners.ts'
 
 export interface Page {
@@ -633,10 +633,8 @@ const STYLE = [
   'form.composer .menu-label{padding:.55rem .65rem .2rem;font-size:.74rem;color:var(--muted)}',
   'form.composer .house{border-bottom:1px solid var(--line);margin-bottom:.25rem;padding-bottom:.25rem}form.composer .house .menu-label{color:var(--fg);font-weight:500}form.composer .menu-note{margin:0;padding:0 .65rem .3rem;font-size:.74rem;color:var(--muted)}',
   'form.composer .menu-search{display:block;box-sizing:border-box;width:calc(100% - 1.3rem);margin:.4rem .65rem;padding:.55rem .65rem;font:inherit}',
-  'form.composer .menu-chips{display:flex;flex-wrap:wrap;gap:.35rem;padding:0 .65rem .35rem}',
-  'form.composer .chip{flex:none;margin:0;padding:.25rem .65rem;border:1px solid var(--hair);border-radius:999px;background:transparent;color:var(--muted);font:inherit;font-size:.78rem;cursor:pointer;white-space:nowrap}',
-  'form.composer .chip:hover,form.composer .chip:focus-visible{color:var(--fg);border-color:var(--fg)}',
-  'form.composer .chip[aria-pressed=true]{background:var(--fg);border-color:var(--fg);color:var(--bg)}',
+  'form.composer .menu-more{display:block;width:100%;margin:0;padding:.45rem .65rem;border:0;border-radius:12px;background:transparent;color:var(--muted);font:inherit;font-size:.82rem;text-align:left;cursor:pointer}',
+  'form.composer .menu-more:hover,form.composer .menu-more:focus-visible{background:var(--tint);color:var(--fg);outline:0}',
   'form.composer .menu-empty{padding:.6rem .65rem;color:var(--muted);font-size:.9rem}',
   'form.composer .menu [hidden]{display:none}',
   'form.composer .model-row{display:flex;align-items:center}',
@@ -1723,8 +1721,9 @@ export function chatPage(v: ChatView): Page {
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
     (fresh ? welcome : itemsHtml(v.items)) +
     (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, shown, a)).join('') : '')
-  // The agent's model. Recent choices and favorites first; then every model, grouped by the connection
-  // that pays for it, with chips to narrow by maker. Choosing one saves the agent's config (chat.js posts it).
+  // The agent's model. The menu opens short: Languid's picks, recent choices and favorites, then the
+  // first few models of each account the owner connected. Everything else (all of Languid's catalog)
+  // is a search away, or a "Show all" under its group. Choosing one saves the agent's config (chat.js posts it).
   // The current model is listed even if the service can no longer call it, so the pill shows the truth.
   const current = v.model
   type Listed = ChatView['models'][number]
@@ -1742,39 +1741,42 @@ export function chatPage(v: ChatView): Page {
     `<button type="button" class="pill" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" data-value="${esc(current)}" ` +
     `title="Model">${ICON_MODEL}<span>${esc(currentName)}</span></button>`
   const favorites = new Set(v.favoriteModels ?? [])
-  const modelRow = (m: Listed) => {
+  const modelRow = (m: Listed, extra = false) => {
     const value = valueOf(m)
     const favorite = favorites.has(value)
     const cost = m.cost && (m.cost.input || m.cost.output) ? `${usd(m.cost.input)} / ${usd(m.cost.output)}` : ''
-    return `<div class="model-row" data-maker="${esc(makerOf(m))}">` +
+    return `<div class="model-row" data-maker="${esc(makerOf(m))}"${extra ? ' data-extra' : ''}>` +
       option(value, m.name, value === current, '', cost) +
       `<button type="button" class="model-favorite" data-value="${esc(value)}" aria-pressed="${favorite}" aria-label="${favorite ? 'Remove' : 'Add'} ${esc(m.name)} ${favorite ? 'from' : 'to'} favorites" title="${favorite ? 'Remove from' : 'Add to'} favorites">${favorite ? '★' : '☆'}</button></div>`
   }
-  const group = (label: string, rows: string, attrs: string) =>
-    `<div role="group" aria-label="${esc(label)}" ${attrs}${rows ? '' : ' hidden'}><div class="menu-label">${esc(label)}</div>${rows}</div>`
+  const group = (label: string, rows: string, attrs: string, more = '') =>
+    `<div role="group" aria-label="${esc(label)}" ${attrs}${rows || more ? '' : ' hidden'}><div class="menu-label">${esc(label)}</div>${rows}${more}</div>`
+  // Up top, each model once: Languid's picks, then recent and favorites that aren't among them.
+  const house = (v.houseModels ?? []).filter((x) => byValue.has(x))
+  const upTop = new Set(house)
   const recent = (v.recentModels ?? []).filter((x) => byValue.has(x))
   if (!recent.includes(current) && byValue.has(current)) recent.unshift(current)
-  const recentRows = recent.slice(0, RECENT_SHOWN).map((x) => modelRow(byValue.get(x)!)).join('')
-  const favoriteRows = options.filter((m) => favorites.has(valueOf(m))).map(modelRow).join('')
-  const houseRows = (v.houseModels ?? []).filter((x) => byValue.has(x)).map((x) => modelRow(byValue.get(x)!)).join('')
-  const makers = [...new Set(options.map(makerOf))].sort((a, b) => a.localeCompare(b))
-  const chips = makers.length > 1
-    ? `<div class="menu-chips" role="toolbar" aria-label="Filter by maker"><button type="button" class="chip" data-maker="" aria-pressed="true">All</button>` +
-      makers.map((k) => `<button type="button" class="chip" data-maker="${esc(k)}" aria-pressed="false">${esc(k)}</button>`).join('') + `</div>`
-    : ''
-  const connectionGroups = CONNECTIONS.map((c) =>
-    group(c.label, options.filter((m) => (m.connection ?? 'languid') === c.id).map(modelRow).join(''), `data-connection="${c.id}"`),
-  ).join('')
+  const recentTop = recent.filter((x) => !upTop.has(x)).slice(0, RECENT_SHOWN)
+  for (const x of recentTop) upTop.add(x)
+  const favoriteRows = options.filter((m) => favorites.has(valueOf(m)) && !upTop.has(valueOf(m))).map((m) => modelRow(m)).join('')
+  const houseRows = house.map((x) => modelRow(byValue.get(x)!)).join('')
+  const recentRows = recentTop.map((x) => modelRow(byValue.get(x)!)).join('')
+  // Every model under the account that pays for it. A connected account shows its first few; Languid's
+  // own catalog, which can run to hundreds, shows none until asked when there are picks above it.
+  const connectionGroups = CONNECTIONS.map((c) => {
+    const models = options.filter((m) => (m.connection ?? 'languid') === c.id)
+    const cap = c.id === 'languid' && houseRows ? 0 : CONNECTION_SHOWN
+    const more = models.length > cap
+      ? `<button type="button" class="menu-more" aria-expanded="false">Show all ${models.length}</button>`
+      : ''
+    return group(c.label, models.map((m, i) => modelRow(m, i >= cap)).join(''), `data-connection="${c.id}"`, more)
+  }).join('')
   const modelMenu =
     `<div class="menu" id="model-menu" role="listbox" aria-label="Model" hidden>` +
     `<div class="menu-head"><b>Model</b><span>$ per million tokens, in / out</span></div>` +
-    `<input type="search" class="menu-search" aria-label="Search models" placeholder="Search models…" autocomplete="off">` +
-    chips +
+    `<input type="search" class="menu-search" aria-label="Search models" placeholder="Search ${options.length} models…" autocomplete="off">` +
     `<div class="menu-empty" role="status" hidden>No models found.</div>` +
-    (houseRows
-      ? `<div role="group" aria-label="${esc(HOUSE_LABEL)}" class="house" data-top data-house><div class="menu-label">${esc(HOUSE_LABEL)}</div>` +
-        `<p class="menu-note">${esc(HOUSE_NOTE)}</p>${houseRows}</div>`
-      : '') +
+    (houseRows ? `<div role="group" aria-label="${esc(HOUSE_LABEL)}" class="house" data-top data-house><div class="menu-label">${esc(HOUSE_LABEL)}</div>${houseRows}</div>` : '') +
     group('Recent', recentRows, 'data-top data-recent') +
     group('Favorites', favoriteRows, 'data-top data-favorites') +
     connectionGroups +
@@ -2093,27 +2095,22 @@ export const CHAT_JS = String.raw`(() => {
     const options = () => [...list.querySelectorAll('[role=option]')].filter((o) => !o.hidden)
     const filter = () => {
       const terms = search.value.toLowerCase().trim().split(/\s+/)
-      const maker = list.querySelector('.chip[aria-pressed=true]')?.dataset.maker || ''
-      const narrowed = maker !== '' || search.value.trim() !== ''
+      // Searching looks through every model, each once; otherwise the short list shows, groups as opened.
+      const narrowed = search.value.trim() !== ''
       for (const o of list.querySelectorAll('[role=option]')) {
         const row = o.parentElement?.classList.contains('model-row') ? o.parentElement : null
         const text = (o.dataset.label + ' ' + o.dataset.value + ' ' + (row?.dataset.maker ?? '')).toLowerCase()
-        o.hidden = !terms.every((term) => text.includes(term)) || (row !== null && maker !== '' && row.dataset.maker !== maker) ||
-          (narrowed && !!o.closest('[data-top]'))
+        o.hidden = !terms.every((term) => text.includes(term)) || (narrowed && !!o.closest('[data-top]')) ||
+          (!narrowed && !!row?.hasAttribute('data-extra') && !row.closest('[data-expanded]'))
         if (row) row.hidden = o.hidden
       }
+      for (const more of list.querySelectorAll('.menu-more')) more.hidden = narrowed || more.closest('[role=group]').hasAttribute('data-expanded')
       for (const group of list.querySelectorAll('[role=group]')) {
-        group.hidden = ![...group.querySelectorAll('[role=option]')].some((o) => !o.hidden)
+        group.hidden = ![...group.querySelectorAll('[role=option], .menu-more')].some((o) => !o.hidden)
       }
       list.querySelector('.menu-empty').hidden = options().length > 0
     }
     search?.addEventListener('input', filter)
-    list.querySelector('.menu-chips')?.addEventListener('click', (ev) => {
-      const chip = ev.target.closest('.chip')
-      if (!chip) return
-      for (const c of list.querySelectorAll('.chip')) c.setAttribute('aria-pressed', String(c === chip))
-      filter()
-    })
     const close = (refocus) => {
       if (list.hidden) return
       list.hidden = true
@@ -2126,7 +2123,7 @@ export const CHAT_JS = String.raw`(() => {
       pill.setAttribute('aria-expanded', 'true')
       if (search) {
         search.value = ''
-        for (const c of list.querySelectorAll('.chip')) c.setAttribute('aria-pressed', String(c.dataset.maker === ''))
+        for (const g of list.querySelectorAll('[data-expanded]')) g.removeAttribute('data-expanded')
         filter()
         search.focus()
       } else (options().find((o) => o.getAttribute('aria-selected') === 'true') || options()[0])?.focus()
@@ -2138,6 +2135,15 @@ export const CHAT_JS = String.raw`(() => {
       if (ev.target.closest('button')) ev.preventDefault()
     })
     list.addEventListener('click', (ev) => {
+      // "Show all" under a group lists the rest of it.
+      const more = ev.target.closest('.menu-more')
+      if (more) {
+        const group = more.closest('[role=group]')
+        group.setAttribute('data-expanded', '')
+        filter()
+        group.querySelector('[role=option]:not([hidden])')?.focus()
+        return
+      }
       const o = ev.target.closest('[role=option]')
       if (!o) return
       close(true)
@@ -2274,7 +2280,11 @@ export const CHAT_JS = String.raw`(() => {
       }
       const group = modelMenu.querySelector('[data-favorites]')
       const kept = stars.find((x) => group.contains(x))
-      if (favorite && !kept) group.appendChild(star.parentElement.cloneNode(true))
+      if (favorite && !kept) {
+        const copy = star.parentElement.cloneNode(true)
+        copy.removeAttribute('data-extra')
+        group.appendChild(copy)
+      }
       else if (!favorite && kept) kept.parentElement.remove()
       modelMenu.querySelector('input[type=search]').dispatchEvent(new Event('input'))
       status.textContent = favorite ? 'Model added to favorites' : 'Model removed from favorites'
