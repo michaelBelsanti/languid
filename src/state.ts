@@ -147,6 +147,8 @@ export interface State {
   discordBots?: Record<string, DiscordBotEntry>
   /** On the service host: every grant of model credit (Stripe payments, /admin's Add, invites, refunds), by an id from what paid for it. See billing.ts. */
   creditGrants?: Record<string, import('./billing.ts').CreditGrant>
+  /** On the service host: what each owner's model calls used, by day, agent and model (usage.ts). */
+  usage?: Record<string, import('./usage.ts').OwnerUsage>
 }
 
 /** A sign-in kept on a client, so `languid account use` can switch back to it without a browser. */

@@ -209,7 +209,13 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const account = await (await fetch(`${url}/`, { headers: { cookie: session } })).text()
   assert.match(account, /signed in as <b>robin\.languid\.test<\/b>/)
   assert.match(account, /\$0\.00 of \$10\.00 spent/)
-  assert.match(account, /<a class="credit" href="\/settings\/credits"><span>Credit<\/span><b>\$10\.00<\/b><\/a>/, 'the sidebar shows credit left')
+  assert.match(account, /<a class="credit" href="\/usage" title="Usage and credit"><span>Credit<\/span><b>\$10\.00<\/b><\/a>/, 'the sidebar shows credit left')
+  // Usage: theirs, signed in only.
+  assert.equal((await fetch(`${url}/usage`, { redirect: 'manual' })).status, 303)
+  const usageHtml = await (await fetch(`${url}/usage?days=7`, { headers: { cookie: session } })).text()
+  assert.match(usageHtml, /<h1>Usage<\/h1>/)
+  assert.match(usageHtml, /Credit left<\/span><span class="num">\$10\.00/)
+  assert.match(usageHtml, /No model calls in the last 7 days/)
 
   // Budgets: listed, changed, removed.
   const list = await admin.listOwners()

@@ -45,6 +45,8 @@ import { DEFAULT_POLICY, isWriteRule, parsePolicy, writeRule } from './policy.ts
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
 import { adminPage, inviteQr, type AdminView } from './admin.ts'
+import { usagePage, USAGE_RANGES } from './usage-page.ts'
+import { summarizeUsage } from './usage.ts'
 import { applyStripeEvent, CREDIT_PACKS, createCreditCheckout, grantCredit, grantsOf, stripeConfig, verifyStripeSignature } from './billing.ts'
 import { MAX_IMAGES } from './images.ts'
 import { accountPage, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, FONT_FILES, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
@@ -470,7 +472,7 @@ export function createService(opts: ServeOptions) {
           throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
         }
         // Model calls are metered against the agent's owner (their budget, if they have one).
-        const models = meteredModels(await ownerModels(entry.owner ?? installOwner(state)), entry.owner ?? installOwner(state), readState, saveState, log, (m) => ownerFunded(entry.owner ?? installOwner(state), m))
+        const models = meteredModels(await ownerModels(entry.owner ?? installOwner(state)), entry.owner ?? installOwner(state), readState, saveState, log, (m) => ownerFunded(entry.owner ?? installOwner(state), m), entry.name)
         const st = new Harness(state, entry, await agentSession(state, entry), models)
         st.messenger = { send: (agent, thread, text, to) => discord.deliver(agent, thread, text, to), destinations: (agent) => discord.destinations(agent) }
         if (opts.telemetry !== false) {
@@ -2992,6 +2994,26 @@ export function createService(opts: ServeOptions) {
     return writePage(req, res, page(200, 'Credit · Languid', css + body, { path: '/settings/credits', app: true, formAction: "'self' https://checkout.stripe.com" }))
   }
 
+  /** `/usage`: the signed-in owner's model calls over the last 7, 30 or 90 days. */
+  function usageRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins ? webSession(req.headers.cookie) : undefined
+    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    if (retry) return tooMany(res, retry)
+    if (!who) {
+      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+      return res.end()
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page is only for reading.</p>'))
+    const asked = Number(url.searchParams.get('days'))
+    const range = (USAGE_RANGES as readonly number[]).includes(asked) ? asked : 30
+    const state = readState()
+    const o = state.owners?.[who.did]
+    const summary = summarizeUsage(state, who.did, range)
+    const agentNames = Object.fromEntries([...new Set([...agentsOf(state, who.did), ...summary.byAgent.map((a) => a.name)])].filter((n) => state.agents[n]).map((n) => [n, displayNameOf(state.agents[n])]))
+    const credit = o?.budgetUsd === undefined ? undefined : { left: Math.max(0, o.budgetUsd - (o.spentUsd ?? 0)), budget: o.budgetUsd }
+    return writePage(req, res, usagePage({ range, summary, credit, agentNames, markupPct: Math.round(MANAGED_MARKUP * 100) }))
+  }
+
   /** Stripe's webhook: verified by its signature over the raw body, then applied to the credit ledger. */
   async function stripeWebhook(req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const send = (status: number, body: unknown) => {
@@ -3945,6 +3967,7 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/discord' || url.pathname.startsWith('/discord/')) return discordRequest(url, req, res, ip)
     if (url.pathname === '/admin') return adminRequest(url, req, res, ip)
     if (url.pathname === '/settings/credits') return creditsRequest(url, req, res, ip)
+    if (url.pathname === '/usage') return usageRequest(url, req, res, ip)
     if (url.pathname === '/stripe/webhook') return stripeWebhook(req, res, ip)
     if (url.pathname === '/errors') return sharedErrorsRequest(url, req, res, ip)
     const settingsOf = /^\/agents\/([^/]+)\/settings$/.exec(url.pathname)?.[1]

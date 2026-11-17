@@ -15,6 +15,7 @@ import crypto from 'node:crypto'
 import type { Models } from '@earendil-works/pi-ai'
 import { hashToken } from './hub.ts'
 import type { OwnerEntry, State } from './state.ts'
+import { recordUsage } from './usage.ts'
 
 export type ModelRef = { provider: string; model: string }
 /** uses: how many more people the link signs up (absent means one). A meetup gets one link for the room. */
@@ -136,23 +137,42 @@ export function budgetRefusal(state: State, did: string, model: { provider?: str
 /**
  * The service's models, metered for one owner: calls are refused once their budget is spent, and
  * each call's cost is added to what they've spent when it ends (also when it fails or is stopped).
+ * Every call, on the owner's own key too, is added to their usage (usage.ts) under `agent`.
  */
-export function meteredModels(models: Models, did: string, readState: () => State, saveState: (s: State) => void, log: (msg: string) => void = () => {}, ownerFunded: (model: { provider: string }) => boolean = () => false): Models {
+export function meteredModels(models: Models, did: string, readState: () => State, saveState: (s: State) => void, log: (msg: string) => void = () => {}, ownerFunded: (model: { provider: string }) => boolean = () => false, agent = ''): Models {
   const streamSimple: Models['streamSimple'] = (model, context, options) => {
-    if (ownerFunded(model)) return models.streamSimple(model, context, options)
-    const refusal = budgetRefusal(readState(), did, model as any)
-    if (refusal) throw new BudgetError(refusal)
+    const ownKey = ownerFunded(model)
+    if (!ownKey) {
+      const refusal = budgetRefusal(readState(), did, model as any)
+      if (refusal) throw new BudgetError(refusal)
+    }
     const stream = models.streamSimple(model, context, options)
-    stream
-      .result()
-      .then((message) => {
-        const cost = message?.usage?.cost?.total
-        if (typeof cost !== 'number' || !(cost > 0)) return
+    const done: Promise<any> | undefined = typeof (stream as any)?.result === 'function' ? stream.result() : undefined
+    done
+      ?.then((message) => {
+        const usage = message?.usage
+        if (!usage) return
+        const cost = typeof usage.cost?.total === 'number' && usage.cost.total > 0 ? usage.cost.total : 0
+        const charged = ownKey ? 0 : managedPrice(cost)
+        if (!cost && !usage.input && !usage.output) return
         const state = readState()
         const o = state.owners?.[did]
-        if (!o) return
-        o.spentUsd = (o.spentUsd ?? 0) + managedPrice(cost)
-        o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
+        if (o && charged) {
+          o.spentUsd = (o.spentUsd ?? 0) + charged
+          o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
+        }
+        recordUsage(state, did, {
+          at: new Date().toISOString(),
+          agent,
+          model: `${model.provider}/${model.id}`,
+          input: usage.input ?? 0,
+          output: usage.output ?? 0,
+          cached: usage.cacheRead ?? 0,
+          cost,
+          // An owner without a budget entry (the installation owner) isn't charged.
+          charged: o ? charged : 0,
+          ...(ownKey ? { ownKey: true } : {}),
+        })
         saveState(state)
       })
       .catch((e) => log(`metering a model call for ${did} failed: ${e?.message ?? e}`))
