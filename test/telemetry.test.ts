@@ -113,9 +113,11 @@ test('owners share error reports with the recipient, and stop', { skip: skipWith
   const owner = new LanguidClient(url, token, entry.name)
   const asRecipient = new LanguidClient(url, recipientToken, entry.name)
 
-  // The first look, from two places at once, makes the space once.
+  // Looking doesn't make the space; the first report does.
+  const agentSess = await Session.login(pds, entry.agent.handle, entry.agent.password)
   const [a, b] = await Promise.all([owner.telemetryStatus(), owner.telemetryStatus()])
   assert.equal(a.count + b.count, 0)
+  await assert.rejects(agentSess.call('com.atproto.space.getSpace', { params: { space: a.space } }), /SpaceNotFound|not found/i)
 
   // A CLI crash, with a key in its message.
   const crash = { name: 'TypeError', message: `cannot read 'x' (key sk-ant-${'q'.repeat(30)})`, stack: '    at main (/Users/someone/languid/src/cli.ts:1:1)', method: 'cli chat' }

@@ -292,7 +292,22 @@ export class AgentTelemetry {
     return all.reverse().slice(0, limit)
   }
 
+  /** Whether the space has been made yet, without making it. */
+  async exists(): Promise<boolean> {
+    if (this.opening) return true
+    try {
+      await this.session.call('com.atproto.space.getSpace', { params: { space: this.space } })
+      return true
+    } catch (e) {
+      if (e instanceof XrpcError && e.error === 'SpaceNotFound') return false
+      throw e
+    }
+  }
+
+  /** What the owner sees. Looking never makes the space: an agent with no reports has none. */
   async status(limit = 10): Promise<TelemetryStatus> {
+    if (!(await this.exists())) return { space: this.space, recipient: { handle: TELEMETRY_RECIPIENT() }, shared: false, count: 0, recent: [] }
+    await this.open()
     const [sharing, members, reports] = await Promise.all([this.sharing(), this.members(), this.repo.list<ErrorReport>(NSID.telemetryError)])
     const shared = !!sharing?.share && members.some((m) => m.did === sharing.recipient)
     const handle = TELEMETRY_RECIPIENT()
