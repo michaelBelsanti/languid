@@ -46,7 +46,16 @@ Read 2026-11-17 from its docs; treat as a snapshot.
 - **Sandboxes:** `mode=subscription` on one monthly price. `invoice.paid` extends an entitlement to the end of the period; `customer.subscription.deleted` ends it.
 - **Webhook:** `/stripe/webhook`, signature checked with the raw body, idempotent on the event's object id. Fulfill only from the webhook, never from the browser's return.
 - **Refunds and disputes:** `charge.refunded` and `charge.dispute.created` write a negative grant.
-- **What Cameron provides:** a Stripe account, `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` as Fly secrets on the host, and two products (credits, sandbox).
+- **Built (2026-11-17):** credit packs, the webhook (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded`), and /settings/credits with history (`src/billing.ts`). Grants are in `state.creditGrants` for now. Disputes and sandbox subscriptions are not built.
+
+### Turning it on
+
+Both secrets must be set, or the credit page says buying isn't open and the webhook answers 404.
+
+1. In the Stripe dashboard, Developers → API keys: make a **restricted key** with Checkout Sessions: Write (nothing else is called). Use a test-mode key first.
+2. Developers → Webhooks → Add endpoint: `https://languid.ai/stripe/webhook`, events `checkout.session.completed`, `checkout.session.async_payment_succeeded` and `charge.refunded`. Copy its signing secret (`whsec_…`).
+3. On the host: `fly secrets set -a languid-nimbus STRIPE_SECRET_KEY=rk_… STRIPE_WEBHOOK_SECRET=whsec_…`. Setting secrets restarts the app; no deploy needed.
+4. Buy a $10 pack on /settings/credits with card `4242 4242 4242 4242`, and check the grant appears. Then repeat steps 1 to 3 with live-mode values.
 
 ## The credit system
 
@@ -94,9 +103,9 @@ Target 20 concurrent people tomorrow, designed for 100.
 
 ### After
 
-1. **Ledger** (grants and spend as above), with /admin's Add writing an `admin` grant and invites an `invite` grant. Migrate each owner's current budget to one grant.
+1. **Ledger.** Started: Stripe payments, refunds, /admin's Add and invites are recorded as grants, alongside the budget they add to. Left: make the balance the sum of grants rather than `budgetUsd`, move grants to records in the service's repo, and write daily spend records.
 2. **In-memory balance and reservations**, which removes the disk read from every model call.
-3. **Stripe Checkout for credit packs**: /settings/credits with pack buttons, the webhook, refunds as negative grants. Needs Cameron's Stripe keys.
+3. **Stripe Checkout for credit packs.** Built; on once Cameron sets the two secrets (see Turning it on).
 4. **Sandbox subscriptions** on Stripe, with Modal sandboxes.
 5. **atmosphere.money** as a second rail when it opens up: the same grant, `source: 'atm'`, public records off.
 6. **Turso index** when the scaling plan starts.

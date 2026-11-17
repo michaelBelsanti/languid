@@ -130,6 +130,8 @@ export interface State {
   evalJudge?: string
   /** On the service host: Discord bots owners added on /discord, by application id. Their tokens are secrets. */
   discordBots?: Record<string, DiscordBotEntry>
+  /** On the service host: every grant of model credit (Stripe payments, /admin's Add, invites, refunds), by an id from what paid for it. See billing.ts. */
+  creditGrants?: Record<string, import('./billing.ts').CreditGrant>
 }
 
 /** A sign-in kept on a client, so `languid account use` can switch back to it without a browser. */

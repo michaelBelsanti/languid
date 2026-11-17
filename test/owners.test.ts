@@ -277,6 +277,35 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.deepEqual(roomOwners.map((o) => o.budgetUsd), [5, 5])
   await assert.rejects(admin.inviteOwner({ uses: 1000 }), /uses must be a whole number/)
   assert.equal((await admin.inviteOwner({ uses: 3 })).uses, 3)
+  // Invites and /admin's Add are in the credit ledger.
+  const grants = Object.values(loadState().creditGrants ?? {})
+  assert.ok(grants.some((g) => g.source === 'invite' && g.usd === 5))
+  assert.ok(grants.some((g) => g.source === 'admin' && g.did === made.did && g.usd === 5))
+
+  // Credit: off until Stripe is configured, then packs, and the webhook grants what was paid.
+  assert.match(await (await fetch(`${url}/settings/credits`, { headers: { cookie: session } })).text(), /Buying credit isn't open yet/)
+  assert.equal((await fetch(`${url}/stripe/webhook`, { method: 'POST', body: '{}' })).status, 404)
+  process.env.STRIPE_SECRET_KEY = 'sk_test_x'
+  process.env.STRIPE_WEBHOOK_SECRET = 'whsec_x'
+  try {
+    await adminPost(aliceCookie, { action: 'set', owner: made.did, usd: '3' })
+    const creditHtml = await (await fetch(`${url}/settings/credits`, { headers: { cookie: session } })).text()
+    assert.match(creditHtml, /<button>\$10\.00<\/button>[\s\S]*<button>\$25\.00<\/button>/)
+    assert.equal((await fetch(`${url}/settings/credits`, { redirect: "manual" })).status, 303, 'signed out goes home')
+    const event = JSON.stringify({ id: 'evt_1', type: 'checkout.session.completed', data: { object: { id: 'cs_live', client_reference_id: made.did, amount_total: 1000, payment_status: 'paid', payment_intent: 'pi_1', metadata: { kind: 'credits' } } } })
+    const t = Math.floor(Date.now() / 1000)
+    const sig = (await import('node:crypto')).createHmac('sha256', 'whsec_x').update(`${t}.${event}`).digest('hex')
+    const hook = (signature: string) => fetch(`${url}/stripe/webhook`, { method: 'POST', headers: { 'stripe-signature': signature, 'content-type': 'application/json' }, body: event })
+    assert.equal((await hook(`t=${t},v1=${'0'.repeat(64)}`)).status, 400)
+    assert.equal(loadState().owners![made.did].budgetUsd, 3)
+    assert.equal((await hook(`t=${t},v1=${sig}`)).status, 200)
+    assert.equal((await hook(`t=${t},v1=${sig}`)).status, 200, 'a redelivery is fine')
+    assert.equal(loadState().owners![made.did].budgetUsd, 13)
+    assert.match(await (await fetch(`${url}/settings/credits`, { headers: { cookie: session } })).text(), /Payment<\/td><td class="num">\$10\.00/)
+  } finally {
+    delete process.env.STRIPE_SECRET_KEY
+    delete process.env.STRIPE_WEBHOOK_SECRET
+  }
 })
 
 test('metered models refuse calls past the budget and add up what calls cost, plus the markup', async () => {

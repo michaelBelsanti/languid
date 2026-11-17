@@ -45,9 +45,10 @@ import { DEFAULT_POLICY, isWriteRule, parsePolicy, writeRule } from './policy.ts
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
 import { adminPage, inviteQr, type AdminView } from './admin.ts'
+import { applyStripeEvent, CREDIT_PACKS, createCreditCheckout, grantCredit, grantsOf, stripeConfig, verifyStripeSignature } from './billing.ts'
 import { MAX_IMAGES } from './images.ts'
 import { accountPage, APP_NAV, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, FONT_FILES, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
-import { budgetRefusal, BudgetError, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, guestMayUse, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
+import { budgetRefusal, BudgetError, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, guestMayUse, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { needsApproval, transcriptKey, type Sender, type SessionOptions } from './store.ts'
 import {
@@ -2837,7 +2838,10 @@ export function createService(opts: ServeOptions) {
       if (!did) return back('There is no such owner.', true)
       const o = state.owners![did]
       const spent = o.spentUsd ?? 0
-      if (action === 'add') o.budgetUsd = Math.min(100_000, Math.round(((o.budgetUsd ?? spent) + amount!) * 100) / 100)
+      if (action === 'add') {
+        grantCredit(state, `admin:${crypto.randomUUID()}`, { did, usd: amount!, source: 'admin', at: new Date().toISOString() })
+        o.budgetUsd = Math.min(100_000, o.budgetUsd!)
+      }
       else if (action === 'set') o.budgetUsd = amount
       else o.budgetUsd = undefined
       saveState(state)
@@ -2847,6 +2851,88 @@ export function createService(opts: ServeOptions) {
     const done = url.searchParams.get('done')
     const error = url.searchParams.get('error')
     return writePage(req, res, view(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}))
+  }
+
+  /**
+   * `/settings/credits`: an owner's model credit, and Stripe Checkout for more. Credit is granted only
+   * by the webhook, so coming back from Stripe just says it's on its way.
+   */
+  async function creditsRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins ? webSession(req.headers.cookie) : undefined
+    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    if (retry) return tooMany(res, retry)
+    if (!who) {
+      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+      return res.end()
+    }
+    const stripe = stripeConfig()
+    const origin = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
+    const state = readState()
+    const o = state.owners?.[who.did]
+    if (req.method === 'POST') {
+      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+      const usd = Number(form.get('usd'))
+      if (!stripe || !o || !(CREDIT_PACKS as readonly number[]).includes(usd)) return writePage(req, res, simplePage(400, "Can't buy that", '<p><a href="/settings/credits">Back to credit</a></p>'))
+      try {
+        const session = await createCreditCheckout(stripe, { did: who.did, handle: who.handle, usd, origin })
+        log(`${who.handle} started a $${usd} credit checkout (${session.id})`)
+        res.writeHead(303, { location: session.url, 'cache-control': 'no-store' })
+        return res.end()
+      } catch (e: any) {
+        log(`credit checkout for ${who.handle} failed: ${e?.message ?? e}`)
+        return writePage(req, res, simplePage(502, "Stripe didn't answer", '<p>Try again in a minute. <a href="/settings/credits">Back to credit</a></p>'))
+      }
+    } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
+    const money = (n: number) => `$${n.toFixed(2)}`
+    let body = '<h1>Credit</h1>'
+    if (url.searchParams.get('paid')) body += `<p class="notice" role="status">Paid. Your credit shows here once Stripe confirms it, usually within a few seconds. Reload to see it.</p>`
+    if (!o) body += `<p class="muted">Your calls on this service's keys aren't metered.</p>`
+    else {
+      const left = o.budgetUsd === undefined ? undefined : Math.max(0, o.budgetUsd - (o.spentUsd ?? 0))
+      body += left === undefined ? `<p>No limit on your model calls.</p>` : `<p><b>${money(left)}</b> left of ${money(o.budgetUsd!)}. ${money(o.spentUsd ?? 0)} spent.</p>`
+      body += `<p class="muted">Calls on Languid's keys cost the provider's price plus ${Math.round(MANAGED_MARKUP * 100)}%. Your own keys cost nothing here.</p>`
+      if (stripe) {
+        body += '<h2>Add credit</h2><div class="packs">' + CREDIT_PACKS.map((usd) => `<form method="post" action="/settings/credits"><input type="hidden" name="usd" value="${usd}"><button>${money(usd)}</button></form>`).join('') + '</div><p class="muted">Paid by card through Stripe.</p>'
+      } else body += `<p class="muted">Buying credit isn't open yet.</p>`
+      const grants = grantsOf(state, who.did)
+      if (grants.length) {
+        const label = { stripe: 'Payment', admin: 'Added by Languid', invite: 'Invite' } as const
+        body += '<h2>History</h2><table class="grants">' + grants.map((g) => `<tr><td>${esc(g.at.slice(0, 10))}</td><td>${g.usd < 0 ? 'Refund' : label[g.source]}</td><td class="num">${g.usd < 0 ? '−' : ''}${money(Math.abs(g.usd))}</td></tr>`).join('') + '</table>'
+      }
+    }
+    const css = '<style>.packs{display:flex;gap:.75rem;flex-wrap:wrap}.packs form{margin:0}.notice{border-left:3px solid var(--green);padding:.25rem .75rem}.muted{color:var(--muted)}.grants{border-collapse:collapse;width:100%;max-width:28rem}.grants td{padding:.35rem .5rem;border-bottom:1px solid var(--line)}.grants .num{text-align:right;font-variant-numeric:tabular-nums}</style>'
+    return writePage(req, res, page(200, 'Credit · Languid', css + body, { path: '/settings/credits', app: true, formAction: "'self' https://checkout.stripe.com" }))
+  }
+
+  /** Stripe's webhook: verified by its signature over the raw body, then applied to the credit ledger. */
+  async function stripeWebhook(req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const send = (status: number, body: unknown) => {
+      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+      res.end(JSON.stringify(body))
+    }
+    const retry = limit('oauth', ip)
+    if (retry) return tooMany(res, retry)
+    const stripe = stripeConfig()
+    if (!stripe) return send(404, { error: 'NotFound' })
+    if (req.method !== 'POST') return send(405, { error: 'MethodNotAllowed' })
+    const raw = await readText(req, 512 * 1024)
+    if (!verifyStripeSignature(raw, req.headers['stripe-signature'] as string | undefined, stripe.webhookSecret)) return send(400, { error: 'BadSignature' })
+    let event: any
+    try {
+      event = JSON.parse(raw)
+    } catch {
+      return send(400, { error: 'BadJson' })
+    }
+    // One at a time, so two deliveries of one event can't both grant.
+    const outcome = await withLock('credits', async () => {
+      const state = readState()
+      const what = applyStripeEvent(state, event)
+      if (what.startsWith('granted') || what.startsWith('took back')) saveState(state)
+      return what
+    })
+    log(`stripe ${event?.type} ${event?.id}: ${outcome}`)
+    return send(200, { received: true })
   }
 
   /**
@@ -3040,6 +3126,7 @@ export function createService(opts: ServeOptions) {
           ...(found.invite.model ? { model: found.invite.model } : {}),
         },
       }
+      if (found.invite.budgetUsd !== undefined) after.creditGrants = { ...after.creditGrants, [`invite:${did}`]: { did, usd: found.invite.budgetUsd, source: 'invite', at: new Date().toISOString() } }
       saveState(after)
       log(`sign-up: ${handle} (${did})${found.invite.budgetUsd !== undefined ? `, budget $${found.invite.budgetUsd}` : ''}`)
       return page(signupDonePage(handle, (signIn as { origin: string }).origin))
@@ -3722,6 +3809,8 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/computers') return computersRequest(url, req, res, ip)
     if (url.pathname === '/discord' || url.pathname.startsWith('/discord/')) return discordRequest(url, req, res, ip)
     if (url.pathname === '/admin') return adminRequest(url, req, res, ip)
+    if (url.pathname === '/settings/credits') return creditsRequest(url, req, res, ip)
+    if (url.pathname === '/stripe/webhook') return stripeWebhook(req, res, ip)
     if (url.pathname === '/errors') return sharedErrorsRequest(url, req, res, ip)
     const settingsOf = /^\/agents\/([^/]+)\/settings$/.exec(url.pathname)?.[1]
     if (settingsOf) {
