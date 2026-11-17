@@ -346,3 +346,29 @@ test('metered models refuse calls past the budget and add up what calls cost, pl
   await (free.streamSimple(priced as any, {} as any) as any).result()
   assert.equal(state.owners['did:install'], undefined)
 })
+
+test('house models come first and guests may always run them', async () => {
+  const { houseModels, guestMayUse } = await import('../src/owners.ts')
+  assert.deepEqual(houseModels({ LANGUID_HOUSE_MODELS: 'together/a/B, together/c/D' }), ['together/a/B', 'together/c/D'])
+  assert.deepEqual(houseModels({ LANGUID_GUEST_MODEL: 'together/a/B' }), ['together/a/B'])
+  assert.deepEqual(houseModels({}), [])
+  assert.equal(guestMayUse({ provider: 'together', id: 'c/D' }, ['openrouter/deepseek/'], ['together/c/D']), true)
+  assert.equal(guestMayUse({ provider: 'together', id: 'c/E' }, ['openrouter/deepseek/'], ['together/c/D']), false)
+})
+
+test('extra models are added to pi models.json without overriding the owner own entries', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { mergedModelsPath } = await import('../src/models.ts')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'models-test-'))
+  const src = path.join(dir, 'models.json')
+  fs.writeFileSync(src, JSON.stringify({ providers: { together: { models: [{ id: 'x/Mine', name: 'Mine' }] }, ollama: { baseUrl: 'http://l' } } }))
+  const extra = { together: [{ id: 'x/Mine', name: 'Theirs' }, { id: 'x/New' }] }
+  const out = JSON.parse(fs.readFileSync(mergedModelsPath(extra, src)!, 'utf8'))
+  assert.deepEqual(out.providers.together.models.map((m: any) => m.name ?? m.id), ['Mine', 'x/New'])
+  assert.equal(out.providers.ollama.baseUrl, 'http://l')
+  assert.ok(mergedModelsPath(extra, path.join(dir, 'missing.json')))
+  fs.writeFileSync(src, '{ not json')
+  assert.equal(mergedModelsPath(extra, src), undefined)
+})

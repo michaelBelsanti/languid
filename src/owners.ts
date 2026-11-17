@@ -91,11 +91,23 @@ export function guestModels(env: NodeJS.ProcessEnv = process.env): string[] | un
   return list.length ? list : undefined
 }
 
+/**
+ * The models Languid picks and asks people to use, first in the model pickers: LANGUID_HOUSE_MODELS,
+ * comma-separated `provider/model` values, in order. Unset: the guest default model, if any. Guests
+ * may always run them on the service's keys.
+ */
+export function houseModels(env: NodeJS.ProcessEnv = process.env): string[] {
+  const list = (env.LANGUID_HOUSE_MODELS ?? '').split(',').map((p) => p.trim()).filter(Boolean)
+  if (list.length) return list
+  const d = guestDefaultModel(env)
+  return d ? [`${d.provider}/${d.model}`] : []
+}
+
 /** Whether a guest may run `model` on the service's keys. */
-export function guestMayUse(model: { provider?: string; id?: string }, prefixes = guestModels()): boolean {
+export function guestMayUse(model: { provider?: string; id?: string }, prefixes = guestModels(), house = houseModels()): boolean {
   if (!prefixes) return true
   const name = `${model.provider}/${model.id}`
-  return prefixes.some((p) => name.startsWith(p))
+  return house.includes(name) || prefixes.some((p) => name.startsWith(p))
 }
 
 /** The model new agents of people other than the installation owner get when nothing else names one: LANGUID_GUEST_MODEL, as provider/model. */

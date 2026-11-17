@@ -61,6 +61,12 @@ test('models group by connection, filter by maker, and show recent picks newest 
   assert.match(groupOf(html, 'Languid'), /data-maker="DeepSeek"><button type="button" role="option" class="opt" data-value="openrouter\/deepseek\/deepseek-v4-flash"/)
   assert.match(html, /aria-label="Your OpenRouter key" data-connection="openrouter-key" hidden/)
   const chips = html.slice(html.indexOf('class="menu-chips"'), html.indexOf('class="menu-empty"'))
+  // Models Languid picks lead, above Recent, with a note; none picked, no group.
+  assert.doesNotMatch(html, /data-house/)
+  const picked = String(chatPage({ ...view, houseModels: ['faux/two', 'gone/model'] }).body)
+  assert.match(groupOf(picked, 'Picked by Languid'), /Start with one of these\.[\s\S]*data-value="faux\/two"/)
+  assert.doesNotMatch(groupOf(picked, 'Picked by Languid'), /gone\/model/)
+  assert.ok(picked.indexOf('data-house') < picked.indexOf('aria-label="Recent"'))
   assert.deepEqual([...chips.matchAll(/data-maker="([^"]*)"/g)].map((m) => m[1]), ['', 'Anthropic', 'DeepSeek', 'OpenAI'])
 })
 

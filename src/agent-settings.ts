@@ -10,7 +10,7 @@ import { COMMAND_LIMITS, RULE_TOOLS, toolMode, type ComputerRules } from './perm
 import type { PolicyRule } from './policy.ts'
 import type { Block } from './records.ts'
 import type { TelemetryStatus } from './telemetry.ts'
-import { CONNECTIONS, type Connection, makerOf, RECENT_SHOWN } from './model-groups.ts'
+import { CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { esc, page, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
@@ -26,6 +26,8 @@ export interface SettingsView {
   models: { provider: string; id: string; name: string; contextWindow?: number; connection?: Connection }[]
   /** Models this owner picked lately, newest first, as provider/id. */
   recentModels?: string[]
+  /** The models Languid picks (LANGUID_HOUSE_MODELS), first in the menu. */
+  houseModels?: string[]
   systemPrompt: string
   compaction: { reserveTokens?: number; keepRecentTokens?: number }
   /** What compaction works out to with the current model, if it is known. */
@@ -127,12 +129,15 @@ export function agentSettingsPage(v: SettingsView): Page {
     return `<option value="${esc(value)}"${selected ? ' selected' : ''}>${esc(m.name)} · ${esc(makerOf(m))}${m.contextWindow ? ` · ${n(Math.round(m.contextWindow / 1000))}k` : ''}</option>`
   }
   const recent = (v.recentModels ?? []).flatMap((x) => v.models.filter((m) => `${m.provider}/${m.id}` === x)).slice(0, RECENT_SHOWN)
-  const inRecent = recent.some((m) => `${m.provider}/${m.id}` === current)
+  const house = (v.houseModels ?? []).flatMap((x) => v.models.filter((m) => `${m.provider}/${m.id}` === x))
+  const inHouse = house.some((m) => `${m.provider}/${m.id}` === current)
+  const inRecent = !inHouse && recent.some((m) => `${m.provider}/${m.id}` === current)
   const optgroup = (label: string, models: SettingsView['models'], top: boolean) =>
-    models.length ? `<optgroup label="${esc(label)}">${models.map((m) => modelOption(m, `${m.provider}/${m.id}` === current && (top || !inRecent))).join('')}</optgroup>` : ''
+    models.length ? `<optgroup label="${esc(label)}">${models.map((m) => modelOption(m, `${m.provider}/${m.id}` === current && (top || !(inRecent || inHouse)))).join('')}</optgroup>` : ''
   const modelOptions =
     (currentModel ? '' : `<option value="${esc(current)}" selected>${esc(current)} (unavailable)</option>`) +
-    optgroup('Recent', recent, true) +
+    optgroup(HOUSE_LABEL, house, true) +
+    optgroup('Recent', recent, inRecent) +
     CONNECTIONS.map((c) => optgroup(c.label, v.models.filter((m) => (m.connection ?? 'languid') === c.id), false)).join('')
   const modelCard =
     `<section class="card" id="model"><h2>Model</h2>` +

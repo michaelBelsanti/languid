@@ -9,7 +9,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { diffLines, diffWordsWithSpace } from 'diff'
 import { DEFAULT_SERVICE } from './state.ts'
-import { CONNECTIONS, type Connection, makerOf, RECENT_SHOWN } from './model-groups.ts'
+import { CONNECTIONS, type Connection, HOUSE_LABEL, HOUSE_NOTE, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { MANAGED_MARKUP } from './owners.ts'
 
 export interface Page {
@@ -624,6 +624,7 @@ const STYLE = [
   'form.composer .menu-head{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;padding:.45rem .65rem .25rem;font-size:.78rem;color:var(--muted)}',
   'form.composer .menu-head b{font-weight:600;color:var(--fg)}',
   'form.composer .menu-label{padding:.55rem .65rem .2rem;font-size:.74rem;color:var(--muted)}',
+  'form.composer .house{border-bottom:1px solid var(--line);margin-bottom:.25rem;padding-bottom:.25rem}form.composer .house .menu-label{color:var(--fg);font-weight:500}form.composer .menu-note{margin:0;padding:0 .65rem .3rem;font-size:.74rem;color:var(--muted)}',
   'form.composer .menu-search{display:block;box-sizing:border-box;width:calc(100% - 1.3rem);margin:.4rem .65rem;padding:.55rem .65rem;font:inherit}',
   'form.composer .menu-chips{display:flex;flex-wrap:wrap;gap:.35rem;padding:0 .65rem .35rem}',
   'form.composer .chip{flex:none;margin:0;padding:.25rem .65rem;border:1px solid var(--hair);border-radius:999px;background:transparent;color:var(--muted);font:inherit;font-size:.78rem;cursor:pointer;white-space:nowrap}',
@@ -1257,6 +1258,8 @@ export interface ChatView {
   models: { provider: string; id: string; name: string; cost?: { input: number; output: number }; connection?: Connection }[]
   /** This owner's favorites, shared across agents and browsers. Values are provider/model IDs. */
   favoriteModels?: string[]
+  /** The models Languid picks (LANGUID_HOUSE_MODELS), first in the picker. */
+  houseModels?: string[]
   /** Models this owner picked lately, newest first. Values are provider/model IDs. */
   recentModels?: string[]
   /** Tools that run on a computer without asking: its ai.languid.computer.permissions records. */
@@ -1718,6 +1721,7 @@ export function chatPage(v: ChatView): Page {
   if (!recent.includes(current) && byValue.has(current)) recent.unshift(current)
   const recentRows = recent.slice(0, RECENT_SHOWN).map((x) => modelRow(byValue.get(x)!)).join('')
   const favoriteRows = options.filter((m) => favorites.has(valueOf(m))).map(modelRow).join('')
+  const houseRows = (v.houseModels ?? []).filter((x) => byValue.has(x)).map((x) => modelRow(byValue.get(x)!)).join('')
   const makers = [...new Set(options.map(makerOf))].sort((a, b) => a.localeCompare(b))
   const chips = makers.length > 1
     ? `<div class="menu-chips" role="toolbar" aria-label="Filter by maker"><button type="button" class="chip" data-maker="" aria-pressed="true">All</button>` +
@@ -1732,6 +1736,10 @@ export function chatPage(v: ChatView): Page {
     `<input type="search" class="menu-search" aria-label="Search models" placeholder="Search models…" autocomplete="off">` +
     chips +
     `<div class="menu-empty" role="status" hidden>No models found.</div>` +
+    (houseRows
+      ? `<div role="group" aria-label="${esc(HOUSE_LABEL)}" class="house" data-top data-house><div class="menu-label">${esc(HOUSE_LABEL)}</div>` +
+        `<p class="menu-note">${esc(HOUSE_NOTE)}</p>${houseRows}</div>`
+      : '') +
     group('Recent', recentRows, 'data-top data-recent') +
     group('Favorites', favoriteRows, 'data-top data-favorites') +
     connectionGroups +

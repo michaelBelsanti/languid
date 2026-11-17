@@ -48,7 +48,7 @@ import { adminPage, inviteQr, type AdminView } from './admin.ts'
 import { applyStripeEvent, CREDIT_PACKS, createCreditCheckout, grantCredit, grantsOf, stripeConfig, verifyStripeSignature } from './billing.ts'
 import { MAX_IMAGES } from './images.ts'
 import { accountPage, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, FONT_FILES, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
-import { budgetRefusal, BudgetError, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, guestMayUse, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
+import { budgetRefusal, BudgetError, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, guestMayUse, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { needsApproval, transcriptKey, type Sender, type SessionOptions } from './store.ts'
 import {
@@ -2222,6 +2222,7 @@ export function createService(opts: ServeOptions) {
         model: { provider: h.config.provider, id: h.config.model },
         models: models.map((m) => ({ provider: m.provider, id: m.id, name: m.name, contextWindow: m.contextWindow, connection: connectionOf(who.did, m) })),
         recentModels: readState().preferences?.[who.did]?.recentModels ?? [],
+        houseModels: houseModels(),
         systemPrompt: h.config.systemPrompt,
         compaction: h.config.compaction ?? {},
         limits: h.compactionSettings(),
@@ -3072,6 +3073,7 @@ export function createService(opts: ServeOptions) {
       models: (await (await ownerModels(caller.did)).getAvailable()).map((m) => ({ provider: m.provider, id: m.id, name: m.name, cost: m.cost, connection: connectionOf(caller.did, m) })),
       favoriteModels: state.preferences?.[caller.did]?.favoriteModels ?? [],
       recentModels: state.preferences?.[caller.did]?.recentModels ?? [],
+      houseModels: houseModels(),
       alwaysAllowed: h.alwaysAllowed(),
       computers: [...h.computers.keys()].map((m) => ({ name: m, online: h.runners.online(m) })),
       threads,
