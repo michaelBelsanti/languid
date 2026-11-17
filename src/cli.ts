@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // languid CLI.
 
+import { RULE_TOOLS, toolMode } from './permissions.ts'
+import { isWriteRule, parsePolicy, writeRule } from './policy.ts'
 import { spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -78,6 +80,15 @@ const COMMANDS: Record<string, string[]> = {
     'languid wakeups list <agent>                       schedules and wakeup records as JSON',
     'languid wakeups enable|disable <agent> <schedule-rkey>   enable or disable future occurrences',
     'languid wakeups jobs <agent> on|off                 opt into reviews of completed background jobs',
+  ],
+  permissions: [
+    'languid permissions <agent> [--json]        every rule: what runs without asking on each computer, record writes, script rules',
+    'languid permissions tool <agent> <computer> bash|edit|write ask|allow|deny   ask first (the default), always allow, or never allow',
+    'languid permissions command <agent> <computer> allow|deny|remove <command…>   a bash command, by its first words, that runs without asking or never',
+    'languid permissions reset <agent> <computer>          back to asking before every bash, edit and write there',
+    'languid permissions write <agent> <collection> [--rkey k] [--repo self|network] [--ask] [--remove]   let scripts create, put and delete records there',
+    'languid permissions policy <agent> [file|-] [--default]   print the script rules as JSON, replace them from a file or stdin, or reset them',
+    '    the same rules as the agent\'s settings page; needs the service',
   ],
   models: ['languid models [filter]                   list available models (provider/id)'],
   records: ['languid records <agent> [collection] [--json] [--public]'],
@@ -570,6 +581,124 @@ async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], v
   console.log(`${o.handle}: ${o.budgetUsd !== undefined ? `$${o.spentUsd.toFixed(2)} of $${o.budgetUsd}` : 'no budget'}`)
 }
 
+/** `languid permissions`: the agent settings page's permission rules, from the terminal. */
+async function permissionsCommand(state: ReturnType<typeof loadState>, rest: string[], values: Record<string, any>) {
+  const cmd = 'permissions'
+  const subs = ['tool', 'command', 'reset', 'write', 'policy']
+  const sub = subs.includes(rest[0]) ? rest[0] : undefined
+  const args = sub ? rest.slice(1) : rest
+  if (!args[0]) throw new UsageError('missing <agent> argument', cmd)
+  if (!(await serviceUp(state))) throw new UsageError('permissions needs a running languid service', cmd)
+  const name = agentName(state, args[0], cmd, true)
+  const client = LanguidClient.fromState(state, name)
+  const perms = await client.getPermissions()
+  const rulesOf = (computer: string) => perms.computers.find((c) => c.computer === computer)?.rules ?? { allow: [], deny: [], allowCommands: [], denyCommands: [] }
+
+  if (!sub) {
+    if (args.length > 1) throw new UsageError(`unknown subcommand "permissions ${args[1]}"`, cmd)
+    if (values.json) return console.log(JSON.stringify(perms, null, 2))
+    return printPermissions(name, perms)
+  }
+
+  if (sub === 'tool') {
+    const [, computer, tool, mode] = args
+    if (!computer || !tool || !mode) throw new UsageError('expected <agent> <computer> <tool> ask|allow|deny', cmd)
+    if (!(RULE_TOOLS as readonly string[]).includes(tool)) throw new UsageError(`tool must be ${RULE_TOOLS.join(', ')} (the others never ask)`, cmd)
+    if (!['ask', 'allow', 'deny'].includes(mode)) throw new UsageError('mode must be ask, allow or deny', cmd)
+    const r = rulesOf(computer)
+    const next = { ...r, allow: r.allow.filter((t) => t !== tool), deny: r.deny.filter((t) => t !== tool) }
+    if (mode === 'allow') next.allow.push(tool)
+    if (mode === 'deny') next.deny.push(tool)
+    await client.setComputerRules(computer, next)
+    return console.log(`${name}: ${tool} on ${computer} ${mode === 'ask' ? 'asks you first' : mode === 'allow' ? 'always runs without asking' : 'is never allowed'}`)
+  }
+
+  if (sub === 'command') {
+    const [, computer, action, ...words] = args
+    const command = words.join(' ').replace(/\s+/g, ' ').trim()
+    if (!computer || !['allow', 'deny', 'remove'].includes(action ?? '') || !command) throw new UsageError('expected <agent> <computer> allow|deny|remove <command…>', cmd)
+    const r = rulesOf(computer)
+    const next = { ...r, allowCommands: r.allowCommands.filter((x) => x !== command), denyCommands: r.denyCommands.filter((x) => x !== command) }
+    if (action === 'remove' && next.allowCommands.length === r.allowCommands.length && next.denyCommands.length === r.denyCommands.length) {
+      throw new Error(`there's no rule for "${command}" on ${computer}`)
+    }
+    if (action === 'allow') next.allowCommands.push(command)
+    if (action === 'deny') next.denyCommands.push(command)
+    await client.setComputerRules(computer, next)
+    return console.log(
+      action === 'remove' ? `${name}: "${command}" on ${computer} asks you first again` : `${name}: "${command}" on ${computer} ${action === 'allow' ? 'runs without asking' : 'is never allowed'}`,
+    )
+  }
+
+  if (sub === 'reset') {
+    const computer = args[1]
+    if (!computer) throw new UsageError('expected <agent> <computer>', cmd)
+    await client.setComputerRules(computer, { allow: [], deny: [], allowCommands: [], denyCommands: [] })
+    return console.log(`${name}: asks you before every bash, edit and write on ${computer}`)
+  }
+
+  if (sub === 'write') {
+    const collection = args[1]
+    if (!collection) throw new UsageError('expected <agent> <collection>', cmd)
+    const where = values.repo ?? 'both'
+    let rule
+    try {
+      rule = writeRule(collection, values.rkey ?? '', where, values.ask ? 'approve' : 'allow')
+    } catch (e: any) {
+      throw new UsageError(e.message, cmd)
+    }
+    const rules = [...perms.policy.rules]
+    const same = rules.findIndex((r) => isWriteRule(r) && r.collection === rule.collection && r.rkey === rule.rkey && r.repo === rule.repo)
+    const what = `${rule.collection}${rule.rkey ? `/${rule.rkey}` : ''}${rule.repo ? ` (${rule.repo === 'self' ? 'its space' : 'its public repo'})` : ''}`
+    if (values.remove) {
+      if (same < 0) throw new Error(`there's no record-write rule for ${what}`)
+      rules.splice(same, 1)
+    } else {
+      if (same >= 0) rules.splice(same, 1)
+      // First, so it decides before any rule further down, as the settings page does.
+      rules.unshift(rule)
+    }
+    await client.setPolicy({ rules })
+    return console.log(values.remove ? `${name}: scripts may no longer write ${what}` : `${name}: scripts may write ${what}${values.ask ? ', asking you first' : ''}`)
+  }
+
+  // policy
+  if (values.default) {
+    await client.setPolicy(null)
+    return console.log(`${name}: scripts use the default rules`)
+  }
+  const source = args[1]
+  if (!source) return console.log(JSON.stringify(perms.policy, null, 2))
+  const text = source === '-' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(source, 'utf8')
+  let policy
+  try {
+    policy = parsePolicy(JSON.parse(text))
+  } catch (e: any) {
+    throw new UsageError(e instanceof SyntaxError ? `${source === '-' ? 'stdin' : source} is not valid JSON` : e.message, cmd)
+  }
+  const saved = await client.setPolicy(policy)
+  console.log(saved.defaultPolicy ? `${name}: scripts use the default rules (yours matched them)` : `${name}: saved ${saved.policy.rules.length} script rules`)
+}
+
+function printPermissions(name: string, p: Awaited<ReturnType<LanguidClient['getPermissions']>>) {
+  const mode = { ask: c.dim('ask first'), allow: c.yellow('always allow'), deny: c.red('never') }
+  console.log(c.bold(`${name}: what runs without asking`))
+  if (!p.computers.length) console.log(c.dim('  no computers'))
+  for (const { computer, attached, rules } of p.computers) {
+    console.log(`  ${computer}${attached ? '' : c.dim(' (no longer its computer)')}`)
+    console.log(`    ${RULE_TOOLS.map((t) => `${t} ${mode[toolMode(rules, t)]}`).join('   ')}`)
+    if (rules.allowCommands.length) console.log(`    commands that run without asking: ${rules.allowCommands.join(', ')}`)
+    if (rules.denyCommands.length) console.log(`    commands it may never run: ${rules.denyCommands.join(', ')}`)
+  }
+  const writes = p.policy.rules.filter(isWriteRule)
+  console.log(c.bold('record writes from scripts'))
+  if (!writes.length) console.log(c.dim('  none'))
+  for (const r of writes) console.log(`  ${r.collection}${r.rkey ? `/${r.rkey}` : ''}${r.repo ? ` (${r.repo === 'self' ? 'its space' : 'its public repo'})` : ''}${r.effect === 'approve' ? ', asking first' : ''}`)
+  console.log(c.bold(`script rules${p.defaultPolicy ? ' (the default)' : ''}`))
+  for (const r of p.policy.rules) console.log(`  ${r.effect.padEnd(7)} ${r.method}${r.collection ? ` ${r.collection}` : ''}${r.rkey ? `/${r.rkey}` : ''}${r.repo ? ` (${r.repo})` : ''}`)
+  console.log(c.dim('change them with languid permissions tool|command|write|policy, or on the settings page'))
+}
+
 async function main() {
   const argv = takeAs(process.argv.slice(2))
   // chat passes its options through to pi, so it is handled before languid's own option parsing.
@@ -601,6 +730,11 @@ async function main() {
       yes: { type: 'boolean', default: false },
       apply: { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
+      rkey: { type: 'string' },
+      repo: { type: 'string' },
+      ask: { type: 'boolean', default: false },
+      remove: { type: 'boolean', default: false },
+      default: { type: 'boolean', default: false },
       public: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
@@ -857,6 +991,9 @@ async function main() {
       }
       return
     }
+
+    case 'permissions':
+      return permissionsCommand(state, rest, values)
 
     case 'models': {
       const filter = (rest[0] ?? '').toLowerCase()

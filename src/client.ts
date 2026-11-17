@@ -1,6 +1,8 @@
 // Client for the languid service (src/server.ts). Holds no agent credentials:
 // only the service URL and the owner's bearer token.
 
+import type { ComputerRules } from './permissions.ts'
+import type { Policy } from './policy.ts'
 import {
   createAssistantMessageEventStream,
   type AssistantMessage,
@@ -105,6 +107,14 @@ export interface Session {
   cwd?: string
   /** The window of the model this client runs turns on, when that isn't the agent's (local inference). */
   contextWindow?: number
+}
+
+export interface AgentPermissions {
+  /** Each computer the agent has, and any with rules left for a name it no longer has (attached: false). */
+  computers: { computer: string; attached: boolean; rules: ComputerRules }[]
+  policy: Policy
+  /** The agent uses the default script rules. */
+  defaultPolicy: boolean
 }
 
 /** A tool that runs on a computer without asking (ai.languid.computer.permissions). */
@@ -306,6 +316,21 @@ export class LanguidClient {
   /** Ask before a tool on a computer again; without a tool, before every tool there. */
   async revokeTool(computer: string, tool?: string) {
     return (await this.post<{ rules: PermissionRule[] }>('ai.languid.computer.revokeTool', { computer, tool })).rules
+  }
+
+  /** Every permission the owner set for the agent: each computer's rules, and its script rules. */
+  getPermissions() {
+    return this.get<AgentPermissions>('ai.languid.agent.getPermissions')
+  }
+
+  /** Replace one computer's rules (all lists empty: back to asking before everything). */
+  async setComputerRules(computer: string, rules: ComputerRules) {
+    return (await this.post<{ computer: string; rules: ComputerRules }>('ai.languid.computer.setRules', { computer, rules })).rules
+  }
+
+  /** Replace the agent's script rules; null goes back to the default. */
+  setPolicy(policy: Policy | null) {
+    return this.post<{ policy: Policy; defaultPolicy: boolean }>('ai.languid.agent.setPolicy', { policy })
   }
 
   getRun(run: string, since = 0) {

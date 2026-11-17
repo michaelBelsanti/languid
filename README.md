@@ -201,6 +201,21 @@ How it's secured:
 - **Background jobs.** `bash` runs each command as a job (`src/jobs.ts`). If it finishes within 10s, the call returns its output as usual. Otherwise the call returns the output so far and a job id, and the command keeps running with no time limit (unless the call passed `timeout`). The service records an `ai.languid.tool.job` record, and the agent's context lists recent jobs in `<jobs>`. The job's shell writes its output to `~/.languid/jobs/<id>/output.log` and its exit code to a file. Because the runner doesn't write either one, a job survives the runner restarting. The runner reports each job's end (`ai.languid.runner.jobDone`) once it can reach the service, with the last 50 lines of output. `job_stop` kills a job's whole process group. At most 32 jobs run at once per computer, and finished jobs' logs are deleted after 7 days. By default it sees the result in `<jobs>` on its next turn. `languid wakeups jobs <agent> on` opts into a separate, bounded tool-free review when a recorded job ends; see [wakeups](docs/wakeups.md).
 - **At most once.** A call the runner loses (it restarted, or a poll response never arrived) fails with an error saying so, rather than being sent again, since a shell command may already have run. Calls an online runner doesn't pick up within 30s, or doesn't finish within 660s, fail; the runner is told to kill a call that timed out.
 
+## Permissions
+
+What an agent may do without asking is set on its settings page (`/agents/<name>/settings`) or from the terminal, and both change the same records:
+
+```sh
+languid permissions scout                                 # every rule, per computer, plus record writes and script rules
+languid permissions tool scout laptop edit allow          # bash, edit, write: ask (default), allow or deny
+languid permissions command scout laptop allow git status # a bash command, by its first words, that runs without asking
+languid permissions command scout laptop deny rm -rf      # one it may never run, even under "Allow all"
+languid permissions write scout app.bsky.feed.post --ask  # let scripts write a collection, asking you first
+languid permissions policy scout rules.json               # replace the script rules (print them without a file; --default resets)
+```
+
+Anything no rule covers asks you first, in the web chat or on Discord. See `src/permissions.ts` for how commands are matched.
+
 ## Automated reviews
 
 `languid wakeups add <agent> --at <ISO-time> [--every <seconds>] <prompt…>` creates a record-backed schedule. `languid wakeups jobs <agent> on` opts into reviews of completed background jobs. Each wakeup gets one bounded, tool-free model response in its own thread; pending work is recovered from records after restart. See [wakeups](docs/wakeups.md) for commands, ATProto records, and limits.

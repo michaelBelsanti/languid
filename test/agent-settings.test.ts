@@ -167,6 +167,25 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   await post({ action: 'rules', computer: 'box', 'tool:bash': 'ask', 'tool:edit': 'ask', 'tool:write': 'ask', allowCommands: '', denyCommands: '' })
   assert.deepEqual(await client.listPermissions(), [])
 
+  // The same rules through the service's methods, as `languid permissions` uses them.
+  let perms = await client.getPermissions()
+  assert.deepEqual(perms.computers, [{ computer: 'box', attached: true, rules: { allow: [], deny: [], allowCommands: [], denyCommands: [] } }])
+  assert.equal(perms.defaultPolicy, true)
+  await client.setComputerRules('box', { allow: ['bash'], deny: ['write'], allowCommands: [' git   status '], denyCommands: ['rm -rf'] })
+  perms = await client.getPermissions()
+  assert.deepEqual(perms.computers[0].rules, { allow: ['bash'], deny: ['write'], allowCommands: ['git status'], denyCommands: ['rm -rf'] })
+  assert.match(await fresh(), /name="denyCommands"[^>]*>rm -rf<\/textarea>/, 'the page shows what the CLI set')
+  await assert.rejects(client.setComputerRules('box', { allow: ['read'], deny: [], allowCommands: [], denyCommands: [] }), /only cover/)
+  await assert.rejects(client.setComputerRules('box', { allow: ['bash'], deny: ['bash'], allowCommands: [], denyCommands: [] }), /not both/)
+  await assert.rejects(client.setComputerRules('box', { allow: [], deny: [], allowCommands: ['ls; rm'], denyCommands: [] }), /plain command/)
+  await assert.rejects(client.setComputerRules('elsewhere', { allow: ['bash'], deny: [], allowCommands: [], denyCommands: [] }), /UnknownComputer/)
+  await client.setComputerRules('box', { allow: [], deny: [], allowCommands: [], denyCommands: [] })
+  assert.deepEqual((await client.getPermissions()).computers[0].rules, { allow: [], deny: [], allowCommands: [], denyCommands: [] })
+  const custom = await client.setPolicy({ rules: [{ method: 'com.atproto.repo.*Record', collection: 'app.bsky.feed.post', effect: 'approve' }] })
+  assert.equal(custom.defaultPolicy, false)
+  await assert.rejects(client.setPolicy({ rules: [{ method: '', effect: 'allow' }] } as any), /method/)
+  assert.equal((await client.setPolicy(null)).defaultPolicy, true)
+
   // Script permissions: bad JSON and bad rules refused; good rules saved; back to the default.
   r = await post({ action: 'policy', policy: '{nope' })
   assert.match(new URL(r.headers.get('location')!, url).searchParams.get('error')!, /not valid JSON/)

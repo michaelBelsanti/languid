@@ -627,6 +627,18 @@ export function createService(opts: ServeOptions) {
   const queries: Record<string, Handler> = {
     // The agent's always-allow rules: which tools run on which of its computers without asking (pi's /approvals).
     'ai.languid.computer.listPermissions': async ({ agent }, caller) => ({ rules: (await store(agent, caller.did)).alwaysAllowed() }),
+    // Every permission the owner set for the agent, for the CLI: each computer's rules (its own,
+    // and any left for a name it no longer has), and its script rules.
+    'ai.languid.agent.getPermissions': async ({ agent }, caller) => {
+      const s = await store(agent, caller.did)
+      await refreshRunners(s)
+      const names = [...new Set([...s.computers.keys(), ...s.allRules().map((r) => r.computer)])].sort()
+      return {
+        computers: names.map((computer) => ({ computer, attached: s.computers.has(computer), rules: s.rulesFor(computer) })),
+        policy: s.policy(),
+        defaultPolicy: s.config.policy === undefined,
+      }
+    },
     'ai.languid.run.list': async ({ agent }, caller) => {
       const h = await store(agent, caller.did)
       const [schedules, wakeups, messages] = await Promise.all([h.repo.list(NSID.schedule), h.repo.list(NSID.wakeup), h.repo.list(NSID.message)])
@@ -734,6 +746,56 @@ export function createService(opts: ServeOptions) {
       const s = await store(agent, caller.did)
       await s.askAgain(computer, tool)
       return { rules: s.alwaysAllowed() }
+    },
+    // Replace a computer's rules (as the settings page's form does). Only computers the agent has,
+    // except that a computer's rules can always be cleared.
+    'ai.languid.computer.setRules': async ({ agent, computer, rules }, caller) => {
+      if (typeof computer !== 'string' || !computer) throw invalid('computer is required')
+      if (!rules || typeof rules !== 'object') throw invalid('rules is required')
+      const list = (v: unknown, field: string): string[] => {
+        if (v === undefined) return []
+        if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) throw invalid(`rules.${field} must be a list of strings`)
+        return v
+      }
+      const allow = list(rules.allow, 'allow')
+      const deny = list(rules.deny, 'deny')
+      for (const t of [...allow, ...deny]) if (!(RULE_TOOLS as readonly string[]).includes(t)) throw invalid(`rules only cover ${RULE_TOOLS.join(', ')}, not ${t}`)
+      if (allow.some((t) => deny.includes(t))) throw invalid('a tool can be allowed or denied, not both')
+      let next: ComputerRules
+      try {
+        next = {
+          allow: [...new Set(allow)],
+          deny: [...new Set(deny)],
+          allowCommands: parseCommands(list(rules.allowCommands, 'allowCommands').join('\n'), 'commands that run without asking'),
+          denyCommands: parseCommands(list(rules.denyCommands, 'denyCommands').join('\n'), 'commands it may never run'),
+        }
+      } catch (e: any) {
+        throw invalid(e.message)
+      }
+      const s = await store(agent, caller.did)
+      await refreshRunners(s)
+      const empty = !next.allow.length && !next.deny.length && !next.allowCommands.length && !next.denyCommands.length
+      if (!empty && !s.computers.has(computer)) throw new XrpcHttpError(400, 'UnknownComputer', `${s.entry.name} has no computer named "${computer}"`)
+      await s.setRules(computer, next)
+      log(`${caller.handle ?? caller.did} set ${s.entry.name}'s rules on ${computer}: ${JSON.stringify(next)}`)
+      return { computer, rules: s.rulesFor(computer) }
+    },
+    // Replace the agent's script rules; null (or the default's own rules) goes back to the default.
+    'ai.languid.agent.setPolicy': async ({ agent, policy }, caller) => {
+      let next: ReturnType<typeof parsePolicy> | undefined
+      if (policy !== null) {
+        try {
+          next = parsePolicy(policy)
+        } catch (e: any) {
+          throw invalid(e.message)
+        }
+        if (next.rules.length > SETTINGS_LIMITS.policyRules) throw invalid(`at most ${SETTINGS_LIMITS.policyRules} rules`)
+        if (JSON.stringify(next) === JSON.stringify(parsePolicy(DEFAULT_POLICY))) next = undefined
+      }
+      const s = await store(agent, caller.did)
+      await withLock(s.entry.name, () => s.updateConfig({ policy: next }))
+      log(`${caller.handle ?? caller.did} set ${s.entry.name}'s script policy (${next ? `${next.rules.length} rules` : 'default'})`)
+      return { policy: s.policy(), defaultPolicy: next === undefined }
     },
     'ai.languid.admin.inviteOwner': async ({ ttlDays, budgetUsd, model }, caller) => {
       requireInstallOwner(caller)
