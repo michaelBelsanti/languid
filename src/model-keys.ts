@@ -130,9 +130,64 @@ export const OPENROUTER = 'openrouter'
 export const checkOpenRouterKey = (key: string, fetcher: typeof fetch = fetch) =>
   checkKey('https://openrouter.ai/api/v1/key', { authorization: `Bearer ${key}` }, fetcher)
 
+
+/**
+ * OpenRouter's own sign-in (OAuth with PKCE): the owner approves Languid on openrouter.ai, which sends
+ * them back with a code; the code and our verifier buy a key OpenRouter made for them. The key is then
+ * checked and sealed like a pasted one. Pending sign-ins live in memory only, ten minutes each.
+ */
+export const OPENROUTER_AUTH = 'https://openrouter.ai/auth'
+export const OPENROUTER_KEYS = 'https://openrouter.ai/api/v1/auth/keys'
+const SIGN_IN_TTL_MS = 10 * 60_000
+
+export function pkcePair(): { verifier: string; challenge: string } {
+  const verifier = crypto.randomBytes(32).toString('base64url')
+  return { verifier, challenge: crypto.createHash('sha256').update(verifier).digest('base64url') }
+}
+
+/** Trade a sign-in code for the key OpenRouter made. */
+export async function exchangeOpenRouterCode(code: string, verifier: string, fetcher: typeof fetch = fetch): Promise<string> {
+  let res: Response
+  try {
+    res = await fetcher(OPENROUTER_KEYS, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code, code_verifier: verifier, code_challenge_method: 'S256' }),
+      signal: AbortSignal.timeout(15_000),
+    })
+  } catch {
+    throw new KeyError('Couldn’t reach OpenRouter to finish connecting. Try again in a minute.')
+  }
+  const body = res.ok ? await res.json().catch(() => undefined) : (await res.body?.cancel().catch(() => {}), undefined)
+  if (!body || typeof body.key !== 'string') throw new KeyError('OpenRouter didn’t finish connecting. Try again.')
+  return body.key
+}
+
 /** OpenRouter keys: an owner's key serves every `openrouter` model for them, billed to their OpenRouter account. */
 export class OpenRouterConnections extends KeyConnections {
-  constructor(opts: { dir?: (did: string) => string; check?: (key: string) => Promise<KeyCheck> } = {}) {
-    super({ provider: OPENROUTER, vendor: 'OpenRouter', prefix: 'sk-or-', pattern: /^sk-or-[A-Za-z0-9_-]{20,250}$/, check: (k) => checkOpenRouterKey(k) }, opts)
+  private pending = new Map<string, { verifier: string; expires: number }>()
+  private fetcher: typeof fetch
+  constructor(opts: { dir?: (did: string) => string; check?: (key: string) => Promise<KeyCheck>; fetcher?: typeof fetch } = {}) {
+    super({ provider: OPENROUTER, vendor: 'OpenRouter', prefix: 'sk-or-', pattern: /^sk-or-[A-Za-z0-9_-]{20,250}$/, check: (k) => checkOpenRouterKey(k, opts.fetcher) }, opts)
+    this.fetcher = opts.fetcher ?? fetch
+  }
+
+  /** Where to send the owner to approve Languid; OpenRouter returns them to `callback` with a code. */
+  begin(did: string, callback: string): string {
+    const { verifier, challenge } = pkcePair()
+    this.pending.set(did, { verifier, expires: Date.now() + SIGN_IN_TTL_MS })
+    const url = new URL(OPENROUTER_AUTH)
+    url.searchParams.set('callback_url', callback)
+    url.searchParams.set('code_challenge', challenge)
+    url.searchParams.set('code_challenge_method', 'S256')
+    return url.toString()
+  }
+
+  /** The owner is back with a code: exchange it (only with this owner's own verifier), then store the key. */
+  async finish(did: string, code: string, runtime: ModelRuntime) {
+    const p = this.pending.get(did)
+    this.pending.delete(did)
+    if (!p || p.expires < Date.now()) throw new KeyError('That OpenRouter sign-in expired. Connect again.')
+    await this.save(did, await exchangeOpenRouterCode(code, p.verifier, this.fetcher), runtime)
   }
 }

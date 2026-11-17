@@ -110,7 +110,7 @@ export function budgetRefusal(state: State, did: string, model: { provider?: str
   if (ownerFunded) return undefined
   const prefixes = guestModels()
   if (did !== state.owner?.did && !guestMayUse(model, prefixes)) {
-    return `on this service's keys you can use ${prefixes!.join(', ')} models; for ${model.provider}/${model.id}, connect your own account on Model connections (/settings/chatgpt)`
+    return `on this service's keys you can use ${prefixes!.join(', ')} models; for ${model.provider}/${model.id}, connect your own account on Model connections (/settings/models)`
   }
   const left = budgetLeft(state, did)
   if (left === undefined) return undefined

@@ -793,7 +793,7 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
     `<h2>Manage</h2>` +
     item('/computers', NAV_COMPUTER, 'Computers') +
     item('/discord', NAV_DISCORD, 'Discord') +
-    item('/settings/chatgpt', NAV_MODEL, 'Model connections') +
+    item('/settings/models', NAV_MODEL, 'Model connections') +
     item('/docs', NAV_DOCS, 'Docs') +
     (v.admin ? item('/admin', NAV_KEY, 'Admin') : '') +
     `<div class="who"><span title="${esc(v.handle)}">${esc(v.handle)}</span><form method="post" action="/oauth/web/logout"><button>Sign out</button></form></div>`
@@ -937,7 +937,7 @@ export function accountPage(who: {
       `<p class="muted">You're signed in as <b>${esc(who.handle)}</b> · <span class="did">${esc(who.did)}</span></p>` +
       needs +
       agents +
-      `<h2>Places</h2><p class="places"><a href="/computers">Computers</a><a href="/discord">Discord</a><a href="/settings/chatgpt">Model connections</a><a href="/docs">Docs</a></p>` +
+      `<h2>Places</h2><p class="places"><a href="/computers">Computers</a><a href="/discord">Discord</a><a href="/settings/models">Model connections</a><a href="/docs">Docs</a></p>` +
       (who.budget ? `<p class="muted">Model credit: $${who.budget.spentUsd.toFixed(2)} of $${who.budget.budgetUsd.toFixed(2)} spent. Calls on Languid's keys cost the provider's price plus ${Math.round(MANAGED_MARKUP * 100)}%. <a href="/settings/credits">Credit</a></p>` : '') +
       `<h2>From a terminal</h2>` +
       `<pre><code>${installCommand(who.origin) ? `${esc(installCommand(who.origin)!)}\n` : ''}${esc(loginCommand(who.origin))}\nlanguid computer setup\nlanguid chat ${esc(who.agents[0] ?? '<agent>')}</code></pre>` +

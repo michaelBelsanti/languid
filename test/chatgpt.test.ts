@@ -97,7 +97,7 @@ test('website connection requires a web session and same-origin form; no secrets
   })
   const server = await service.listen()
   t.after(() => service.close())
-  const url = `http://127.0.0.1:${(server.address() as any).port}/settings/chatgpt`
+  const url = `http://127.0.0.1:${(server.address() as any).port}/settings/models`
   const cookie = `languid_session=${token}`
   const post = (origin: string, action: string) => fetch(url, {
     method: 'POST', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' },

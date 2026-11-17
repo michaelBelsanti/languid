@@ -9,6 +9,7 @@ import { CODEX, withOwnerChatGPT } from '../src/chatgpt.ts'
 import { hashToken } from '../src/hub.ts'
 import { meteredModels } from '../src/owners.ts'
 import { createService } from '../src/server.ts'
+import { OPENROUTER, OpenRouterConnections } from '../src/model-keys.ts'
 
 const KEY = 'sk-ant-api03-' + 'A1b2'.repeat(10) + 'WXYZ'
 const claudeModel = { provider: ANTHROPIC, id: 'claude-test', cost: { input: 1, output: 1 } }
@@ -132,7 +133,7 @@ test('the Model connections page saves and removes a Claude key without ever sho
   })
   const server = await service.listen()
   t.after(() => service.close())
-  const url = `http://127.0.0.1:${(server.address() as any).port}/settings/chatgpt`
+  const url = `http://127.0.0.1:${(server.address() as any).port}/settings/models`
   const cookie = `languid_session=${token}`
   const post = (origin: string, body: Record<string, string>) => fetch(url, {
     method: 'POST', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' },
@@ -158,4 +159,74 @@ test('the Model connections page saves and removes a Claude key without ever sho
   assert.equal((await post('http://127.0.0.1:2590', { action: 'claude-remove' })).status, 303)
   assert.equal(claude.has('alice'), false)
   assert.equal(alice.keys.has(ANTHROPIC), false)
+})
+
+test('OpenRouter connects through its own sign-in (PKCE); the old page address redirects', async (t) => {
+  withSecretKey(t)
+  const dir = tmp(t)
+  const alice = fakeRuntime()
+  const OR_KEY = 'sk-or-v1-' + 'cd34'.repeat(16)
+  const exchanges: any[] = []
+  const fetcher = (async (input: string, init: RequestInit) => {
+    assert.equal(input, 'https://openrouter.ai/api/v1/auth/keys')
+    const body = JSON.parse(String(init.body))
+    exchanges.push(body)
+    return body.code === 'good' ? Response.json({ key: OR_KEY }) : new Response('{}', { status: 403 })
+  }) as unknown as typeof fetch
+  const openrouter = new OpenRouterConnections({ dir: (did) => path.join(dir, did), check: async (k) => (k === OR_KEY ? 'ok' : 'invalid'), fetcher })
+  const chatgpt = { runtime: async () => alice.runtime, status: async () => ({ status: 'disconnected' }), close: async () => {} } as any
+  const token = 'lgs_' + 'b'.repeat(43)
+  const sessions = { [hashToken(token)]: { did: 'alice', handle: 'alice.test', kind: 'web', expiresAt: new Date(Date.now() + 60_000).toISOString() } }
+  const service = createService({
+    host: '127.0.0.1', port: 0, token: 'unused', url: 'http://127.0.0.1:2590',
+    state: () => ({ agents: {}, runners: {}, sessions } as any),
+    oauth: { metadata: () => ({}), forget: async () => {} } as any,
+    chatgpt, openrouter, wakeups: false, limits: false,
+  })
+  const server = await service.listen()
+  t.after(() => service.close())
+  const base = `http://127.0.0.1:${(server.address() as any).port}`
+  const cookie = `languid_session=${token}`
+  const get = (p: string) => fetch(base + p, { redirect: 'manual', headers: { cookie } })
+  const connect = () => fetch(base + '/settings/models', {
+    method: 'POST', redirect: 'manual', headers: { cookie, origin: 'http://127.0.0.1:2590', 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ action: 'openrouter-connect' }),
+  })
+
+  const old = await get('/settings/chatgpt')
+  assert.equal(old.status, 301)
+  assert.equal(old.headers.get('location'), '/settings/models')
+  const html = await (await get('/settings/models')).text()
+  assert.match(html, /value="openrouter-connect"><button>Connect OpenRouter<\/button>/)
+  assert.match(html, /<details><summary>Paste a key instead<\/summary>/)
+
+  // A code with no sign-in started here is refused, and nothing is asked of OpenRouter.
+  assert.equal((await get('/settings/models/openrouter?code=good')).status, 400)
+  assert.equal(exchanges.length, 0)
+
+  const started = await connect()
+  assert.equal(started.status, 303)
+  const auth = new URL(started.headers.get('location')!)
+  assert.equal(auth.origin + auth.pathname, 'https://openrouter.ai/auth')
+  assert.equal(auth.searchParams.get('callback_url'), 'http://127.0.0.1:2590/settings/models/openrouter')
+  assert.equal(auth.searchParams.get('code_challenge_method'), 'S256')
+  const challenge = auth.searchParams.get('code_challenge')!
+
+  // A refused code fails the sign-in, which must then be started again.
+  const refused = await get('/settings/models/openrouter?code=bad')
+  assert.equal(refused.status, 400)
+  assert.match(await refused.text(), /didn’t finish connecting/)
+  assert.equal(openrouter.has('alice'), false)
+
+  await connect()
+  const back = await get('/settings/models/openrouter?code=good')
+  assert.equal(back.status, 303)
+  assert.equal(back.headers.get('location'), '/settings/models')
+  const last = exchanges.at(-1)
+  assert.equal(last.code_challenge_method, 'S256')
+  assert.notEqual(last.code_verifier, challenge)
+  assert.equal(alice.keys.get(OPENROUTER), OR_KEY)
+  const after = await (await get('/settings/models')).text()
+  assert.match(after, /key ending <code>cd34<\/code>/)
+  assert.doesNotMatch(after, /cd34cd34/)
 })

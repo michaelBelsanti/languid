@@ -18,7 +18,7 @@ const view: ChatView = {
 }
 
 const groupOf = (html: string, label: string) => {
-  const start = html.indexOf(`aria-label="${label}"`)
+  const start = html.indexOf(`role="group" aria-label="${label}"`)
   return start < 0 ? '' : html.slice(start, html.indexOf('role="group"', start + 1) < 0 ? undefined : html.indexOf('role="group"', start + 1))
 }
 
@@ -32,8 +32,8 @@ test('Recent and Favorites lead; every model sits under the connection that pays
   const languid = groupOf(html, 'Languid')
   assert.match(languid, /data-value="faux\/one"/)
   assert.match(languid, /data-value="faux\/two"/)
-  assert.ok(html.indexOf('aria-label="Recent"') < html.indexOf('aria-label="Favorites"'))
-  assert.ok(html.indexOf('aria-label="Favorites"') < html.indexOf('aria-label="Languid"'))
+  assert.ok(html.indexOf('role="group" aria-label="Recent"') < html.indexOf('role="group" aria-label="Favorites"'))
+  assert.ok(html.indexOf('role="group" aria-label="Favorites"') < html.indexOf('role="group" aria-label="Languid"'))
   // Listed twice, selected wherever it's listed.
   assert.equal((html.match(/data-value="faux\/one" data-label="One" aria-selected="true"/g) ?? []).length, 2)
   assert.match(html, /aria-pressed="false" aria-label="Add One to favorites"/)

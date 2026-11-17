@@ -52,17 +52,19 @@ Your plan's own usage limits still apply. Nobody else on Languid can use your co
 Your agents can call Claude on your own Anthropic account, and those calls don't spend your budget.
 
 1. Create an API key in the [Claude Console](https://console.anthropic.com/settings/keys).
-2. Open [Model connections](/settings/chatgpt), paste the key under **Claude**, and choose **Connect Claude**. Languid checks the key with Anthropic before saving it.
+2. Open [Model connections](/settings/models), paste the key under **Claude**, and choose **Connect Claude**. Languid checks the key with Anthropic before saving it.
 3. Pick an `anthropic` model for your agent.
 
 Anthropic doesn't allow other apps to sign in with a Claude Pro or Max plan, so this uses an API key, billed to your Anthropic account at API prices. Languid keeps the key encrypted, never shows it again (only its last four characters), and nobody else on Languid can use it. **Remove Claude key** deletes it from Languid; delete it in the Console to revoke it at Anthropic.
 
-## Use your own OpenRouter key
+## Use your own OpenRouter account
 
-OpenRouter reaches most model providers through one key. With yours connected, every `openrouter` model runs on your OpenRouter account and doesn't spend your budget.
+OpenRouter reaches most model providers through one account. With yours connected, every `openrouter` model runs on your OpenRouter account and doesn't spend your budget.
 
-1. Create a key in [OpenRouter's settings](https://openrouter.ai/settings/keys). You can give it a credit limit there.
-2. Open [Model connections](/settings/chatgpt), paste the key under **OpenRouter**, and choose **Connect OpenRouter**. Languid checks the key with OpenRouter before saving it.
+1. Open [Model connections](/settings/models) and choose **Connect OpenRouter**.
+2. Sign in on OpenRouter and approve Languid. OpenRouter makes a key for Languid and sends you back.
 3. Pick any `openrouter` model for your agent.
+
+To use a key you already have, choose **Paste a key instead**. Either way, you can give the key a credit limit in [OpenRouter's settings](https://openrouter.ai/settings/keys).
 
 Languid keeps the key encrypted, never shows it again (only its last four characters), and nobody else on Languid can use it. **Remove OpenRouter key** deletes it from Languid; delete it at OpenRouter to revoke it there.
