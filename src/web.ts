@@ -80,9 +80,9 @@ const TOKENS_LIGHT =
   '--tint:rgb(28 26 23/.04);--tint2:rgb(28 26 23/.07);--glass:#faf9f6;--hi:transparent;--shadow:none;' +
   '--green:#1c1a17;--green-rgb:28 26 23;--amber:#1c1a17;--amber-rgb:28 26 23;--red:#8f2d1f;--red-rgb:143 45 31;--on-green:#faf9f6'
 const TOKENS_DARK =
-  '--bg:#0d0c0a;--fg:#e8e4dd;--ink2:#c9c4bb;--muted:#8f8a82;--faint:#77726b;--line:#3a3631;--hr:#2c2925;--hair:#2c2925;--box:#1c1a17;--code:#1c1a17;' +
-  '--tint:rgb(232 228 221/.05);--tint2:rgb(232 228 221/.09);--glass:#0d0c0a;--hi:transparent;--shadow:none;' +
-  '--green:#e8e4dd;--green-rgb:232 228 221;--amber:#e8e4dd;--amber-rgb:232 228 221;--red:#e3917f;--red-rgb:227 145 127;--on-green:#0d0c0a'
+  '--bg:#131210;--fg:#d3cec5;--ink2:#b5afa5;--muted:#8a847b;--faint:#706b64;--line:#3a3631;--hr:#2a2724;--hair:#2a2724;--box:#1d1b18;--code:#1d1b18;' +
+  '--tint:rgb(211 206 197/.05);--tint2:rgb(211 206 197/.09);--glass:#131210;--hi:transparent;--shadow:none;' +
+  '--green:#d3cec5;--green-rgb:211 206 197;--amber:#d3cec5;--amber-rgb:211 206 197;--red:#d98b7a;--red-rgb:217 139 122;--on-green:#131210'
 
 /**
  * Foot and shell, over the older rules: Baskerville for titles and names, pill controls, no glass,
@@ -121,6 +121,22 @@ const FOOT_AND_SHELL = [
   '.shell.running path{stroke-dasharray:100;animation:wind 1.6s ease-in-out infinite alternate}@keyframes wind{from{stroke-dashoffset:64}to{stroke-dashoffset:0}}',
 
   '.app-nav .shell{width:15px}.app-nav .shell.waiting{width:auto}',
+  // Bold is for a word or two, and in the dark it glares: semibold on paper, medium on ink.
+  'b,strong{font-weight:600}@media (prefers-color-scheme:dark){b,strong{font-weight:500;color:var(--fg)}}',
+  // Form controls on every page: pills on a 1px line, sized to their content, with a drawn chevron.
+  'body select{appearance:none;-webkit-appearance:none;font:inherit;font-size:.92rem;line-height:1.3;color:var(--fg);width:auto;max-width:min(100%,22rem);min-width:9rem;text-overflow:ellipsis;' +
+    'padding:.45rem 2.4rem .45rem .95rem;border:1px solid var(--muted);border-radius:999px;cursor:pointer;' +
+    'background:linear-gradient(45deg,transparent calc(50% - .75px),currentColor calc(50% - .75px),currentColor calc(50% + .75px),transparent calc(50% + .75px)),linear-gradient(-45deg,transparent calc(50% - .75px),currentColor calc(50% - .75px),currentColor calc(50% + .75px),transparent calc(50% + .75px));background-size:6px 6px,6px 6px;background-position:calc(100% - 1.3rem) 52%,calc(100% - .95rem) 52%;background-repeat:no-repeat;background-color:transparent}',
+  'body select:hover{border-color:var(--fg)}body select:focus-visible{outline:1.5px solid var(--fg);outline-offset:3px}body select option{background:var(--bg);color:var(--fg)}',
+  'body input:is([type=text],[type=number],[type=url],[type=password],[type=search],:not([type])){font:inherit;font-size:.92rem;line-height:1.3;color:var(--fg);padding:.45rem .95rem;border:1px solid var(--muted);border-radius:999px;background:transparent}',
+  'body input[type=number]{width:6.5rem;flex:none;font-variant-numeric:tabular-nums}',
+  'body input:is([type=text],[type=number],[type=url],[type=password],[type=search],:not([type])):hover{border-color:var(--fg)}',
+  'body input:is([type=checkbox],[type=radio]){accent-color:var(--fg);width:1rem;height:1rem}',
+  'body textarea{font:inherit;font-size:.9rem;line-height:1.5;color:var(--fg);padding:.7rem .95rem}',
+  '.app-body>main label+:is(input,select){margin-left:.6rem}.app-body>main .field label+:is(input,select){margin-left:0}',
+  '.app-body>main .field{gap:.6rem 1rem}.app-body>main .field label{min-width:9rem;font-size:.92rem;color:var(--ink2)}',
+  '.app-body>main :is(p,small,label,li,td){overflow-wrap:anywhere}.app-body>main p{max-width:46rem}',
+  '.app-body>main .field+p.muted,.app-body>main .field+.muted{margin:.1rem 0 1.4rem;font-size:.88rem;max-width:40rem}',
   // The settings, computers, Discord and admin pages: sections on space, not in frames.
   '.app-body>main .card{border:0;border-radius:0;padding:0;margin:2.75rem 0}.app-body>main .computer{border:0;border-radius:0;padding:0;margin:2.25rem 0}',
   '.app-nav .row:has(.gear[aria-current]) .state{visibility:hidden}',
