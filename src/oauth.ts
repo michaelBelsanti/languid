@@ -37,6 +37,8 @@ export const OAUTH_SCOPE = `atproto space:${NSID.spaceAgent}?action=read_self&ma
 const FLOW_COOKIE = 'languid_login'
 /** A browser's signed-in session (web sign-in): a session token, the same kind the CLI gets. */
 export const SESSION_COOKIE = 'languid_session'
+/** The browser's other signed-in accounts: their session tokens, dot-separated (see the account menu). */
+export const ACCOUNTS_COOKIE = 'languid_accounts'
 const LOGIN_TTL_MS = 10 * 60_000
 const MAX_PENDING = 200
 const HANDLE = /^(did:(plc|web):[a-zA-Z0-9._:%-]+|[a-zA-Z0-9][a-zA-Z0-9.-]{1,252})$/
@@ -283,18 +285,22 @@ export class Logins {
   private secure: boolean
   private allowed: (did: string) => boolean
   private mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
+  private keep?: (cookieHeader: string | undefined, did: string) => string[]
 
   constructor(opts: {
     protocol: OAuthProtocol
     origin: string
     allowed: (did: string) => boolean
     mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
+    /** On a web sign-in, the cookies that keep the browser's other accounts signed in beside the new one. */
+    keep?: (cookieHeader: string | undefined, did: string) => string[]
   }) {
     this.protocol = opts.protocol
     this.origin = opts.origin
     this.secure = opts.origin.startsWith('https:')
     this.allowed = opts.allowed
     this.mint = opts.mint
+    this.keep = opts.keep
   }
 
   metadata() {
@@ -319,6 +325,11 @@ export class Logins {
   /** The browser's session cookie; an empty value with maxAge 0 clears it. */
   sessionCookie(value: string, maxAge: number) {
     return `${SESSION_COOKIE}=${value}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${this.secure ? '; Secure' : ''}`
+  }
+
+  /** The browser's other accounts (their session tokens); none clears it. */
+  accountsCookie(tokens: string[], maxAge: number) {
+    return `${ACCOUNTS_COOKIE}=${tokens.join('.')}; Path=/; Max-Age=${tokens.length ? maxAge : 0}; HttpOnly; SameSite=Lax${this.secure ? '; Secure' : ''}`
   }
 
   /** Whether a browser form came from this service's own pages. */
@@ -470,9 +481,11 @@ export class Logins {
     l.did = result.did
     if (l.kind === 'web') {
       this.pending.delete(l.id)
+      // The account signed in before (adding another) stays signed in, behind the new one.
+      const kept = this.keep?.(cookieHeader, l.did) ?? []
       const { token, expiresAt } = this.mint(l.did, l.handle, 'web')
       const maxAge = Math.max(0, Math.floor((Date.parse(expiresAt) - Date.now()) / 1000))
-      return { status: 303, headers: { location: `${this.origin}${l.next ?? '/'}`, 'set-cookie': [clearFlow, this.sessionCookie(token, maxAge)], 'cache-control': 'no-store' }, body: '' }
+      return { status: 303, headers: { location: `${this.origin}${l.next ?? '/'}`, 'set-cookie': [clearFlow, this.sessionCookie(token, maxAge), ...kept], 'cache-control': 'no-store' }, body: '' }
     }
     l.status = 'signed-in'
     return this.confirm(l, false)

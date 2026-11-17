@@ -238,6 +238,44 @@ test('landing page and web sign-in', async (t) => {
   assert.match(await (await home(session)).text(), /action="\/oauth\/web\/start"/)
   assert.deepEqual(Object.values(loadState().sessions!).map((s) => s.did), [bob.did])
 
+  // Another account: Bob is signed in, and adds Alice. Both stay signed in, Alice in use.
+  {
+    const bobToken = bobSession.split('=')[1]
+    const started = await startWeb(alice.handle)
+    const st = new URL(started.headers.get('location')!).searchParams.get('state')!
+    const back = await fetch(`${url}/oauth/callback?state=${st}&code=x`, { redirect: 'manual', headers: { cookie: `${started.headers.get('set-cookie')!.split(';')[0]}; ${bobSession}` } })
+    assert.equal(back.status, 303)
+    const set = back.headers.getSetCookie()
+    assert.equal(set.length, 3)
+    assert.match(set[1], /^languid_session=lgs_/)
+    assert.equal(set[2].split(';')[0], `languid_accounts=${bobToken}`)
+    assert.match(set[2], /; HttpOnly; SameSite=Lax$/)
+    const aliceSession = set[1].split(';')[0]
+    const both = `${aliceSession}; languid_accounts=${bobToken}`
+    // The account menu: Alice in use, Bob a click away, adding another, and signing out.
+    const html = await (await home(both)).text()
+    assert.match(html, /<div class="acct current" aria-current="true">.*?alice\.test/)
+    assert.ok(html.includes(`<form method="post" action="/oauth/web/switch"><input type="hidden" name="did" value="${bob.did}">`))
+    assert.match(html, /href="\/\?add">.*?Add another account/)
+    assert.doesNotMatch(html, /@(alice|bob)\.test/)
+    // Adding another shows the sign-in form, still signed in.
+    assert.match(await (await fetch(`${url}/?add`, { headers: { cookie: both } })).text(), /Add another account.*action="\/oauth\/web\/start"/s)
+    // Switching: only from this service's page, and only to an account this browser holds.
+    const sw = (cookie: string, did: string, origin = url) =>
+      fetch(`${url}/oauth/web/switch`, { method: 'POST', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ did }) })
+    assert.equal((await sw(both, bob.did, 'https://evil.example')).status, 403)
+    assert.equal((await sw(aliceSession, bob.did)).headers.getSetCookie().length, 0)
+    const switched = await sw(both, bob.did)
+    assert.equal(switched.status, 303)
+    const sc = switched.headers.getSetCookie().map((c) => c.split(';')[0])
+    assert.deepEqual(sc, [bobSession, `languid_accounts=${aliceSession.split('=')[1]}`])
+    assert.match(await (await home(sc.join('; '))).text(), /<div class="acct current" aria-current="true">.*?bob\.test/)
+    // Signing out of Alice leaves Bob signed in, in use.
+    const out = await logout(both, url)
+    assert.deepEqual(out.headers.getSetCookie().map((c) => c.split(';')[0]), [bobSession, 'languid_accounts='])
+    assert.deepEqual(Object.values(loadState().sessions!).map((s) => s.did), [bob.did])
+  }
+
   // A CLI session token in the cookie doesn't open the pages (and still works as a bearer token).
   const { hashToken } = await import('../src/hub.ts')
   const cliToken = `lgs_${'a'.repeat(43)}`
