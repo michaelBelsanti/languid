@@ -1277,6 +1277,8 @@ export function callSummary(tool: string, args: string): string {
     const { call_intention: _i, ...rest } = a
     if (tool === 'bash' && typeof a.command === 'string') shown = a.command
     else if (tool === 'send_message' && typeof a.text === 'string') shown = a.text
+    else if (tool === 'feedback' && typeof a.text === 'string') shown = a.text
+    else if (tool === 'feedback_share') shown = 'Share error reports and feedback with the Languid maintainer'
     else if (typeof a.path === 'string') shown = a.path
     else if (typeof a.label === 'string') shown = a.label
     else shown = JSON.stringify(rest)
@@ -1291,6 +1293,8 @@ export function callDetail(tool: string, args: string): string {
   if (!a) return args
   if (tool === 'bash' && typeof a.command === 'string') return a.command
   if (tool === 'send_message' && typeof a.text === 'string') return a.text
+  if (tool === 'feedback' && typeof a.text === 'string') return a.text
+  if (tool === 'feedback_share') return 'Lets the Languid maintainer read this agent\'s error reports and feedback, never its memory or messages. Stop any time in its settings.'
   const { call_intention: _i, ...rest } = a
   return JSON.stringify(rest, null, 2)
 }

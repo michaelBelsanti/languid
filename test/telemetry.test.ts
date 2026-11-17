@@ -8,7 +8,9 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { clientReport, errorReport, scrub } from '../src/telemetry.ts'
+import { AgentTelemetry, clientReport, errorReport, feedbackRecord, scrub } from '../src/telemetry.ts'
+import { needsApproval } from '../src/store.ts'
+import { callSummary } from '../src/web.ts'
 import { agentSettingsPage } from '../src/agent-settings.ts'
 import { skipWithoutStack } from './stack.ts'
 
@@ -70,6 +72,9 @@ test('the settings page asks once, then offers to stop', () => {
   const sharing = { share: true, recipient: 'did:plc:c', decidedBy: 'did:plc:o', decidedAt: '2026-11-17T08:00:00Z' }
   const shared = agentSettingsPage({ ...base, telemetry: { ...status, sharing, shared: true } }).body
   assert.match(shared, /Stop sharing/)
+  const withFeedback = agentSettingsPage({ ...base, telemetry: { ...status, feedback: [{ rkey: 'f', kind: 'idea', text: 'a <search> tool', createdAt: '2026-11-17T08:00:00Z' }], feedbackCount: 1 } }).body
+  assert.match(withFeedback, /Feedback from scout/)
+  assert.ok(withFeedback.includes('a &#60;search&#62; tool'))
   assert.doesNotMatch(shared, /No thanks/)
 })
 
@@ -111,6 +116,7 @@ test('owners share error reports with the recipient, and stop', { skip: skipWith
   })
 
   const owner = new LanguidClient(url, token, entry.name)
+  assert.equal(await svc.interruptRuns('test'), 0, 'no runs going, nothing to report')
   const asRecipient = new LanguidClient(url, recipientToken, entry.name)
 
   // Looking doesn't make the space; the first report does.
@@ -140,6 +146,22 @@ test('owners share error reports with the recipient, and stop', { skip: skipWith
   assert.deepEqual((await asRecipient.listSharedErrors()).agents, [])
 
   // Share: the recipient becomes a read-only member and sees the reports.
+  // The agent's feedback goes in the same space; its tool says it isn't shared yet.
+  const { Harness } = await import('../src/harness.ts')
+  const { createModels } = await import('../src/models.ts')
+  const h = new Harness(loadState(), entry, agentSess, createModels() as any)
+  await h.load()
+  const t2 = new AgentTelemetry(agentSess, state.owner!.did)
+  h.feedback = {
+    submit: async (_a, kind, text, model) => ({ saved: !!(await t2.recordFeedback(feedbackRecord(kind, text, model))), ...(await t2.isShared()) }),
+    share: async () => 'unused',
+  }
+  const said = await h.executeTool('feedback', 'fb1', { call_intention: 'Tell the maintainer', kind: 'bug', text: 'block_replace fails on emoji' })
+  assert.equal(said.isError, false)
+  assert.match(said.text, /not shared yet.*Call feedback_share only if they say yes/s)
+  assert.equal((await h.executeTool('feedback', 'fb2', { call_intention: 'Again', kind: 'bug', text: 'block_replace fails on emoji' })).isError, true, 'the same feedback twice in a minute is dropped')
+  assert.equal((await owner.telemetryStatus()).feedback?.[0].text, 'block_replace fails on emoji')
+
   const { sharing } = await owner.setErrorSharing(true)
   assert.equal(sharing.recipient, recipient.did)
   status = await owner.telemetryStatus()
@@ -152,6 +174,8 @@ test('owners share error reports with the recipient, and stop', { skip: skipWith
   assert.equal(inbox.agents.length, 1)
   assert.equal(inbox.agents[0].handle, entry.agent.handle)
   assert.equal(inbox.agents[0].reports[0].name, 'TypeError')
+  assert.equal(inbox.agents[0].feedback![0].kind, 'bug')
+  assert.match((await h.executeTool('feedback', 'fb3', { call_intention: 'More', kind: 'idea', text: 'a search tool' })).text, /^Sent/)
   assert.equal((await owner.reportError({ ...crash, message: 'another' })).decided, true)
 
   // The owner's own inbox doesn't include it: it's shared with the recipient, not them.
@@ -167,8 +191,19 @@ test('owners share error reports with the recipient, and stop', { skip: skipWith
   assert.deepEqual((await asRecipient.listSharedErrors()).agents, [])
 
   // Clearing deletes the reports; the decision stays.
-  assert.equal((await owner.clearErrors()).deleted, 2)
+  assert.equal((await owner.clearErrors()).deleted, 4, 'two reports and two feedback')
   status = await owner.telemetryStatus()
   assert.equal(status.count, 0)
   assert.equal(status.sharing?.share, false)
+})
+
+test('feedback is checked and scrubbed, and sharing it always asks the owner', () => {
+  const f = feedbackRecord('nonsense', `  my key is sk-ant-${'k'.repeat(30)}  `, { provider: 'anthropic', model: 'm' })
+  assert.equal(f.kind, 'other')
+  assert.ok(!f.text.includes('kkkk'))
+  assert.throws(() => feedbackRecord('bug', '  '), /text is required/)
+  assert.equal(needsApproval('feedback_share'), true)
+  assert.equal(needsApproval('feedback'), false)
+  assert.match(callSummary('feedback_share', '{"call_intention":"x"}'), /Share error reports and feedback/)
+  assert.equal(callSummary('feedback', '{"call_intention":"x","kind":"bug","text":"it broke"}'), 'it broke')
 })

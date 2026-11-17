@@ -32,6 +32,7 @@ export const NSID = {
   spaceTelemetry: 'ai.languid.space.telemetry',
   telemetryError: 'ai.languid.telemetry.error',
   telemetrySharing: 'ai.languid.telemetry.sharing',
+  telemetryFeedback: 'ai.languid.telemetry.feedback',
 } as const
 
 /** Collections that live in public repos, not in an agent's space. */

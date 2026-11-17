@@ -67,6 +67,12 @@ export interface Messenger {
   destinations(agent: string): Promise<string>
 }
 
+/** The agent's feedback, and sharing it once the owner agrees (src/telemetry.ts). */
+export interface FeedbackSink {
+  submit(agent: string, kind: unknown, text: unknown, model: { provider: string; model: string }): Promise<{ saved: boolean; shared: boolean; recipient: string }>
+  share(agent: string): Promise<string>
+}
+
 export interface StoreHooks {
   onTextDelta?: (delta: string) => void
   onThinkingDelta?: (delta: string) => void
@@ -86,6 +92,8 @@ type Rec<T> = SpaceRecord<T>
 
 /** Computer tools that change things need the owner's approval; read-only ones don't. */
 export function needsApproval(toolName: string): boolean {
+  // Sharing error reports and feedback is the owner's choice: always asked, never a standing rule.
+  if (toolName === 'feedback_share') return true
   const spec = specByName.get(toolName)
   return spec?.executor === 'computer' && !spec.readOnly
 }
@@ -164,6 +172,8 @@ export class AgentStore {
   hooks: StoreHooks
   /** Where send_message goes beyond the thread's own client. Set by the service. */
   messenger?: Messenger
+  /** Where feedback goes: the agent's error-reports space (src/telemetry.ts). Set by the service. */
+  feedback?: FeedbackSink
   /** Hooks of the turn running in a thread, over the agent-wide ones (threads run at the same time). */
   threadHooks = new Map<string, StoreHooks>()
   /** How computer tool calls reach runners; the service sets its RunnerHub. */
@@ -611,6 +621,23 @@ export class AgentStore {
     }
     if (name === 'job_stop') return this.stopJob(String(params?.job ?? ''))
     if (name === 'dismiss') return { text: 'dismissed: no answer will be sent', isError: false }
+    if (name === 'feedback' || name === 'feedback_share') {
+      if (!this.feedback) return { text: 'Feedback is off on this service.', isError: true }
+      try {
+        if (name === 'feedback_share') return { text: await this.feedback.share(this.entry.name), isError: false }
+        const r = await this.feedback.submit(this.entry.name, params?.kind, params?.text, { provider: this.config.provider, model: this.config.model })
+        if (!r.saved) return { text: 'Not saved: you sent the same feedback a moment ago, or too much this hour.', isError: true }
+        return {
+          text: r.shared
+            ? `Sent: your error reports are shared with ${r.recipient}, the Languid maintainer.`
+            : `Saved in your error-reports space, but not shared yet: your owner hasn't shared it with ${r.recipient}, the Languid maintainer. ` +
+              'Tell your owner what you sent and ask whether they\'ll share your error reports and feedback (only that space, never your memory or messages). Call feedback_share only if they say yes.',
+          isError: false,
+        }
+      } catch (e: any) {
+        return { text: `not saved: ${e?.message ?? e}`, isError: true }
+      }
+    }
     if (name === 'send_message' || name === 'discord_channels') {
       if (name === 'discord_channels') return { text: this.messenger ? await this.messenger.destinations(this.entry.name) : 'You have no Discord bot.', isError: false }
       const text = typeof params?.text === 'string' ? params.text : ''

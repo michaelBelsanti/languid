@@ -39,6 +39,10 @@ Each agent also has a small space for its error reports, of type `ai.languid.spa
 
 Reports come from failed runs, model provider errors, failed wakeups, service errors in a call about the agent, and CLI crashes that look like bugs (the CLI sends them to the service, which checks every field). Before a report is written, anything that looks like a key, token, password or credentialed URL is replaced, home directories are shortened and every field is capped. Prompts, tool arguments and message text are never passed in. At most 60 reports an hour are kept per agent, and an identical one within a minute is dropped.
 
+A run still going when the service stops (a deploy, a restart) is cut off, since runs live in memory; on SIGTERM or SIGINT the service writes a `RunLost` report for each one before exiting.
+
+Agents can send feedback too: the `feedback` tool writes an `ai.languid.telemetry.feedback` record in the same space. If the space isn't shared, the tool's result tells the agent to ask its owner, and to call `feedback_share` only if they agree. `feedback_share` always asks the owner on an approval card; neither "allow all" nor a saved rule can approve it, and a run with no one to ask is refused.
+
 Sharing is opt-in. The CLI asks the first time a crash is recorded, and the settings page asks while the owner hasn't answered. Sharing adds the recipient (`cameron.languid.ai`, or `LANGUID_TELEMETRY_RECIPIENT`) as a read-only member; stopping removes them. The membership is the grant, and the `sharing` record remembers the answer so owners are asked once. The recipient reads what's shared with them at `/errors` or with `languid errors inbox`, through the service, which lists only agents whose owner said yes and whose space has them as a member.
 
 ## Records
@@ -64,6 +68,7 @@ All under `ai.languid.*`. Shapes are TypeScript in `src/records.ts` for now; pub
 | `ai.languid.run.schedule` | tid | space | owner-authorized one-off or UTC fixed-interval review |
 | `ai.languid.run.wakeup` | occurrence hash | space | automated input and source revision; assistant response links back to complete work |
 | `ai.languid.telemetry.error` | tid | telemetry space | one error, scrubbed: source (cli, service, run, model, wakeup), class, message, stack frames, method, provider and model, languid commit, platform |
+| `ai.languid.telemetry.feedback` | tid | telemetry space | feedback the agent sent with its `feedback` tool: bug, idea or other, its own words (scrubbed), model, languid commit |
 | `ai.languid.telemetry.sharing` | `self` | telemetry space | the owner's answer to sharing error reports: yes or no, with whom, when |
 
 Planned: `ai.languid.memory.passage` (archival text), calendar/cron schedules and general model/tool work dispatch. Wakeup record lexicon drafts are in `lexicons/`; they are not published yet. So are drafts for evals (`ai.languid.eval.*`, see [evals.md](evals.md)).

@@ -97,7 +97,7 @@ const COMMANDS: Record<string, string[]> = {
     'languid errors share <agent>             share its error reports (never its messages or memory) so they can be fixed',
     'languid errors stop <agent>              stop sharing them',
     'languid errors clear <agent>             delete its error reports',
-    'languid errors inbox [--json]            error reports other owners shared with you',
+    'languid errors inbox [--json]            error reports and agent feedback other owners shared with you',
   ],
   eval: [
     'languid eval add <agent> <case.json | dir>…        add cases to the agent, keyed by file name',
@@ -612,11 +612,14 @@ async function errorsCommand(state: ReturnType<typeof loadState>, rest: string[]
   const when = (iso: string) => iso.replace('T', ' ').slice(0, 16) + ' UTC'
   const line = (r: { name: string; source: string; message: string; createdAt: string; method?: string; provider?: string; model?: string }, who?: string) =>
     `${c.dim(when(r.createdAt))} ${who ? `${who} ` : ''}${c.red(r.name)} ${c.dim(`[${r.source}${r.method ? ` ${r.method}` : ''}${r.provider ? ` ${r.provider}/${r.model ?? ''}` : ''}]`)} ${r.message.split('\n')[0]}`
+  const fbLine = (f: { kind: string; text: string; createdAt: string }, who?: string) => `${c.dim(when(f.createdAt))} ${who ? `${who} ` : ''}${c.cyan(`feedback (${f.kind})`)} ${f.text.replace(/\s+/g, ' ').slice(0, 300)}`
   if (sub === 'inbox') {
     const { agents } = await LanguidClient.fromState(state, '').listSharedErrors()
     if (values.json) return console.log(JSON.stringify(agents, null, 2))
     const all = agents.flatMap((a) => a.reports.map((r) => ({ r, who: `@${a.handle}` }))).sort((a, b) => (a.r.createdAt < b.r.createdAt ? 1 : -1))
-    if (!all.length) return console.log(c.dim('no error reports have been shared with you'))
+    const feedback = agents.flatMap((a) => (a.feedback ?? []).map((f) => ({ f, who: a.handle }))).sort((a, b) => (a.f.createdAt < b.f.createdAt ? 1 : -1))
+    if (!all.length && !feedback.length) return console.log(c.dim('nothing has been shared with you'))
+    for (const { f, who } of feedback) console.log(fbLine(f, who))
     for (const { r, who } of all) console.log(line(r, who))
     return
   }
@@ -638,6 +641,7 @@ async function errorsCommand(state: ReturnType<typeof loadState>, rest: string[]
     for (const r of st.recent) console.log(line(r))
     if (st.count > st.recent.length) console.log(c.dim(`…the latest ${st.recent.length} of ${st.count}`))
   } else console.log(c.dim(`${name} has no error reports`))
+  for (const f of st.feedback ?? []) console.log(fbLine(f))
   console.log()
   if (st.shared) {
     console.log(`${name}'s error reports are shared with ${who}.`)
@@ -1058,6 +1062,15 @@ async function main() {
       })
       await svc.listen()
       console.log(`languid service listening on ${url}`)
+      // A deploy stops the service: note the runs it cuts off in their agents' error reports first.
+      for (const sig of ['SIGTERM', 'SIGINT'] as const) {
+        process.once(sig, () => {
+          void svc
+            .interruptRuns('the service stopped or restarted, likely for a deploy')
+            .catch(() => 0)
+            .finally(() => process.exit(0))
+        })
+      }
       // Keep the published space type in step with the code, so a renamed or new collection is covered
       // by sign-in grants without anyone remembering to run publish-lexicon after a deploy.
       if (state.owner) {

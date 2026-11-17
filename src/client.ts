@@ -20,7 +20,7 @@ import type { Block, Via, Schedule, Wakeup, StrongRef } from './records.ts'
 import type { SpaceRecord } from './atproto/space.ts'
 import type { ToolContent } from './runner.ts'
 import type { State } from './state.ts'
-import type { ErrorReport, Sharing, TelemetryStatus } from './telemetry.ts'
+import type { ErrorReport, Feedback, Sharing, TelemetryStatus } from './telemetry.ts'
 
 export interface AgentInfo {
   name: string
@@ -183,7 +183,7 @@ export class LanguidClient {
 
   /** Error reports other owners shared with the signed-in account. */
   listSharedErrors(limit = 100) {
-    return xrpc<{ agents: { agent: string; handle: string; reports: (ErrorReport & { rkey: string })[] }[] }>(this.url, 'ai.languid.telemetry.listShared', { params: { limit }, headers: this.headers })
+    return xrpc<{ agents: { agent: string; handle: string; reports: (ErrorReport & { rkey: string })[]; feedback?: (Feedback & { rkey: string })[] }[] }>(this.url, 'ai.languid.telemetry.listShared', { params: { limit }, headers: this.headers })
   }
 
   /** A client for the service configured in local state (`languid serve` writes it). */

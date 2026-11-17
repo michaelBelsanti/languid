@@ -52,7 +52,7 @@ import { needsApproval, type Sender, type SessionOptions } from './store.ts'
 import { specByName, takesLock } from './tools.ts'
 import { pendingWakeups, performWakeup, reconcileWakeups, ref, validateSchedule } from './wakeups.ts'
 import { tid } from './atproto/tid.ts'
-import { AgentTelemetry, clientReport, errorReport, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type Source } from './telemetry.ts'
+import { AgentTelemetry, clientReport, errorReport, feedbackRecord, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type Feedback, type Source } from './telemetry.ts'
 
 export class XrpcHttpError extends Error {
   status: number
@@ -423,6 +423,23 @@ export function createService(opts: ServeOptions) {
         const models = meteredModels(await ownerModels(entry.owner ?? installOwner(state)), entry.owner ?? installOwner(state), readState, saveState, log, (m) => ownerFunded(entry.owner ?? installOwner(state), m))
         const st = new Harness(state, entry, await agentSession(state, entry), models)
         st.messenger = { send: (agent, thread, text, to) => discord.deliver(agent, thread, text, to), destinations: (agent) => discord.destinations(agent) }
+        if (opts.telemetry !== false) {
+          st.feedback = {
+            submit: async (agent, kind, text, model) => {
+              const t = await telemetryOf(agent)
+              const rkey = await t.recordFeedback(feedbackRecord(kind, text, model))
+              if (rkey) log(`feedback ${rkey} from ${agent}`)
+              return { saved: !!rkey, ...(await t.isShared()) }
+            },
+            // Runs only once the owner approved the call (feedback_share always asks).
+            share: async (agent) => {
+              const owner = readState().agents[agent]?.owner ?? installOwner(readState())
+              const sharing = await (await telemetryOf(agent)).setSharing(true, owner, readState().pds)
+              log(`${agent}'s owner approved sharing its error reports and feedback`)
+              return `Shared: ${sharing.recipientHandle ?? sharing.recipient}, the Languid maintainer, can now read your error reports and feedback. Your owner can stop this on your settings page.`
+            },
+          }
+        }
         st.runners = hub.forOwner(entry.owner ?? installOwner(state), (r) => r.owner ?? installOwner(readState()))
         // The agent's own evals: trials run on scratch copies the owner makes, in the background.
         st.evalHost = {
@@ -636,6 +653,8 @@ export function createService(opts: ServeOptions) {
       // rule refuses the call whatever the run's mode, an allow rule runs it. The rest go by the
       // mode: asked about, all allowed (the chat's "allow all"), or denied.
       approve: async (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }) => {
+        // Sharing is only ever the owner's own yes to this question: never "allow all" or a rule.
+        if (call.tool === 'feedback_share') return approval === 'ask' ? ask(call) : 'only your owner can agree to share, and no one is here to ask; they can share from your settings page'
         const rule = h.decideCall(call)
         if (rule.effect === 'deny') return `not allowed: ${rule.reason} (the owner's rules)`
         if (rule.effect === 'allow' || approval === 'allow') return true
@@ -817,14 +836,19 @@ export function createService(opts: ServeOptions) {
   /** The reports owners have shared with `did`: only agents whose owner said yes and which have `did` as a member. */
   async function sharedWith(did: string, n: number) {
     const state = readState()
-    const agents: { agent: string; handle: string; reports: (ErrorReport & { rkey: string })[] }[] = []
+    const agents: { agent: string; handle: string; reports: (ErrorReport & { rkey: string })[]; feedback: (Feedback & { rkey: string })[] }[] = []
     for (const [name, entry] of Object.entries(state.agents)) {
       try {
         const t = await telemetryOf(name)
         const sharing = await t.existingSharing()
         if (!sharing?.share || sharing.recipient !== did) continue
         if (!(await t.members()).some((m) => m.did === did)) continue
-        agents.push({ agent: name, handle: entry.agent.handle, reports: (await t.list(n)).map((r) => ({ ...r.value, rkey: r.rkey })) })
+        agents.push({
+          agent: name,
+          handle: entry.agent.handle,
+          reports: (await t.list(n)).map((r) => ({ ...r.value, rkey: r.rkey })),
+          feedback: (await t.listFeedback(n)).map((r) => ({ ...r.value, rkey: r.rkey })),
+        })
       } catch (e: any) {
         log(`shared reports: ${name}'s unreadable: ${e?.message ?? e}`)
       }
@@ -1089,6 +1113,7 @@ export function createService(opts: ServeOptions) {
       if (call.value.tool !== tool) throw invalid(`tool call ${callId} is ${call.value.tool}, not ${tool}`)
       const blocked = s.callProblem(callId, tool)
       if (blocked) return { output: blocked, isError: true }
+      if (tool === 'feedback_share' && approved !== true) return { output: 'the owner did not agree to share', isError: true }
       if (needsApproval(tool)) {
         const rule = ruleForCall(s, callId)
         if (rule.effect === 'deny') return { output: `not allowed: ${rule.reason} (the owner's rules)`, isError: true }
@@ -2619,8 +2644,20 @@ export function createService(opts: ServeOptions) {
       '<style>.rows{list-style:none;padding:0}.rows li{padding:.5rem 0;border-bottom:1px solid var(--line)}.rows li::before{content:none}' +
       '.rows small{display:block;color:var(--muted);font-size:.85rem}.rows pre{white-space:pre-wrap;word-break:break-word;font-size:.8rem;max-height:20rem;overflow:auto}' +
       '.tag{font-size:.75rem;padding:0 .4rem;border-radius:6px;border:1px solid var(--line);color:var(--muted)}</style>'
-    const intro = `<p>${all.length} report${all.length === 1 ? '' : 's'} from ${agents.length} agent${agents.length === 1 ? '' : 's'}, shared with you.</p>`
-    return writePage(req, res, page(200, 'Error reports · Languid', `${css}<h1>Error reports</h1>${intro}${rows}`, { app: true, path: '/errors' }))
+    const feedback = agents.flatMap((a) => a.feedback.map((f) => ({ ...f, handle: a.handle }))).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+    const feedbackRows = feedback.length
+      ? `<h2>Feedback</h2><ul class="rows">` +
+        feedback
+          .map(
+            (f) =>
+              `<li><span class="tag">${esc(f.kind)}</span> <span style="white-space:pre-wrap">${esc(f.text)}</span>` +
+              `<small>${esc(f.handle)} · ${esc(f.createdAt.replace('T', ' ').slice(0, 16))} UTC${f.provider ? ` · ${esc(f.provider)}/${esc(f.model ?? '')}` : ''}${f.version ? ` · ${esc(f.version)}` : ''}</small></li>`,
+          )
+          .join('') +
+        `</ul>`
+      : ''
+    const intro = `<p>${all.length} report${all.length === 1 ? '' : 's'} and ${feedback.length} feedback from ${agents.length} agent${agents.length === 1 ? '' : 's'}, shared with you.</p>`
+    return writePage(req, res, page(200, 'Error reports · Languid', `${css}<h1>Error reports</h1>${intro}${feedbackRows}${feedback.length ? '<h2>Errors</h2>' : ''}${rows}`, { app: true, path: '/errors' }))
   }
 
   async function adminRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
@@ -3187,6 +3224,20 @@ export function createService(opts: ServeOptions) {
       if (opts.discord !== false) discord.startAll()
       resolve(server)
     })),
+    /**
+     * The service is stopping (a deploy, a restart): runs live in memory and end with it, so record
+     * an error report for each one still going, saying why. Waits at most `ms` for the writes.
+     */
+    interruptRuns: async (reason: string, ms = 4000) => {
+      const going = [...runs.values()].filter((r) => r.status === 'running')
+      const writes = going.map((r) => {
+        log(`run ${r.id} for ${r.agent} cut off: ${reason}`)
+        const e = Object.assign(new Error(`a run on thread ${r.thread} was cut off: ${reason}`), { name: 'RunLost', stack: undefined })
+        return opts.telemetry === false || !readState().agents[r.agent] ? Promise.resolve(undefined) : writeReport(r.agent, errorReport('run', e, { method: r.id.startsWith('wakeup:') ? 'wakeup' : 'ai.languid.agent.run' }))
+      })
+      await Promise.race([Promise.all(writes), new Promise((r) => setTimeout(r, ms))])
+      return going.length
+    },
     close: async () => {
       if (wakeupTimer) clearInterval(wakeupTimer)
       wakeupAbort.abort()

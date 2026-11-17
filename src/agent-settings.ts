@@ -299,9 +299,24 @@ export function agentSettingsPage(v: SettingsView): Page {
         form('telemetry-stop', `<button class="small">Stop sharing</button>`)
       : (t.sharing ? `<p>Not shared. You said no${t.sharing.decidedAt ? ` on ${esc(t.sharing.decidedAt.slice(0, 10))}` : ''}.</p>` : `<p><b>Share these with ${who}?</b> They maintain Languid.</p>`) +
         `<div class="field">` +
-        form('telemetry-share', `<button class="small">Share error reports</button>`) +
+        form('telemetry-share', `<button class="small">Share</button>`) +
         (t.sharing ? '' : form('telemetry-stop', `<button class="small">No thanks</button>`)) +
         `</div>`
+    const fb = t.feedback ?? []
+    const feedbackList = fb.length
+      ? `<h3>Feedback from ${esc(v.agent)}</h3><ul class="rows">` +
+        fb
+          .map(
+            (f) =>
+              `<li><span class="what"><span class="tag">${esc(f.kind)}</span> ${esc(f.text.length > 300 ? f.text.slice(0, 299) + '…' : f.text)}` +
+              `<small>${esc(f.createdAt.replace('T', ' ').slice(0, 16))} UTC${f.provider ? ` · ${esc(f.provider)}/${esc(f.model ?? '')}` : ''}</small></span>` +
+              (f.text.length > 300 ? `<details><summary>All of it</summary><pre>${esc(f.text)}</pre></details>` : '') +
+              `</li>`,
+          )
+          .join('') +
+        `</ul>` +
+        ((t.feedbackCount ?? 0) > fb.length ? `<p class="muted">The latest ${fb.length} of ${n(t.feedbackCount!)}.</p>` : '')
+      : ''
     const list = t.recent.length
       ? `<ul class="rows">` +
         t.recent
@@ -315,13 +330,16 @@ export function agentSettingsPage(v: SettingsView): Page {
           .join('') +
         `</ul>` +
         (t.count > t.recent.length ? `<p class="muted">The latest ${t.recent.length} of ${n(t.count)}.</p>` : '') +
-        form('telemetry-clear', `<button class="small">Delete all reports</button>`)
-      : `<p class="muted">None so far.</p>`
+        ''
+      : `<p class="muted">No errors so far.</p>`
+    const clear = t.recent.length || fb.length ? form('telemetry-clear', `<button class="small">Delete all reports and feedback</button>`) : ''
     reportsCard =
       `<section class="card" id="errors"><h2>Error reports</h2>` +
-      `<p class="muted">What failed and where, with secrets removed. Never your messages, prompts or tool output.</p>` +
+      `<p class="muted">What failed and where, with secrets removed, and feedback ${esc(v.agent)} sends with its feedback tool. Never your messages, prompts or tool output.</p>` +
       state +
       list +
+      feedbackList +
+      clear +
       `</section>`
   }
 

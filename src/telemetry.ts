@@ -46,6 +46,35 @@ export interface ErrorReport {
   createdAt: string
 }
 
+export const FEEDBACK_KINDS = ['bug', 'idea', 'other'] as const
+export type FeedbackKind = (typeof FEEDBACK_KINDS)[number]
+
+/** ai.languid.telemetry.feedback: something the agent itself wants Languid's maintainer to know. */
+export interface Feedback {
+  kind: FeedbackKind
+  /** The agent's own words, scrubbed like a report. */
+  text: string
+  provider?: string
+  model?: string
+  version?: string
+  createdAt: string
+}
+
+/** Feedback from an agent: checked, scrubbed and capped. */
+export function feedbackRecord(kind: unknown, text: unknown, extra: { provider?: string; model?: string } = {}): Feedback {
+  if (typeof text !== 'string' || !text.trim()) throw new TelemetryError('text is required')
+  const f: Feedback = {
+    kind: FEEDBACK_KINDS.includes(kind as FeedbackKind) ? (kind as FeedbackKind) : 'other',
+    text: scrub(text.trim(), 4000),
+    createdAt: now(),
+  }
+  if (extra.provider) f.provider = scrub(extra.provider, LIMITS.provider)
+  if (extra.model) f.model = scrub(extra.model, LIMITS.model)
+  const v = languidVersion()
+  if (v) f.version = v
+  return f
+}
+
 /** ai.languid.telemetry.sharing/self: the owner's answer. */
 export interface Sharing {
   share: boolean
@@ -153,6 +182,9 @@ export interface TelemetryStatus {
   shared: boolean
   count: number
   recent: (ErrorReport & { rkey: string })[]
+  feedbackCount?: number
+  /** The agent's own feedback, newest first. */
+  feedback?: (Feedback & { rkey: string })[]
 }
 
 /**
@@ -216,18 +248,44 @@ export class AgentTelemetry {
     })
   }
 
-  /** Write a report. Returns its rkey, or undefined if the rate limit dropped it. */
-  async record(report: ErrorReport): Promise<string | undefined> {
+  /** Whether the rate limit lets a write with this key through now (and counts it if so). */
+  private admit(key: string): boolean {
     const t = Date.now()
     this.recentWrites = this.recentWrites.filter((w) => t - w.at < 3600_000)
-    const key = `${report.source}\u0000${report.name}\u0000${report.message}`
-    if (this.recentWrites.length >= AgentTelemetry.MAX_PER_HOUR) return undefined
-    if (this.recentWrites.some((w) => w.key === key && t - w.at < 60_000)) return undefined
+    if (this.recentWrites.length >= AgentTelemetry.MAX_PER_HOUR) return false
+    if (this.recentWrites.some((w) => w.key === key && t - w.at < 60_000)) return false
     this.recentWrites.push({ at: t, key })
+    return true
+  }
+
+  /** Write a report. Returns its rkey, or undefined if the rate limit dropped it. */
+  async record(report: ErrorReport): Promise<string | undefined> {
+    if (!this.admit(`${report.source}\u0000${report.name}\u0000${report.message}`)) return undefined
     await this.open()
     const rkey = tid()
     await this.repo.put(NSID.telemetryError, rkey, { ...report })
     return rkey
+  }
+
+  /** Write the agent's feedback. Returns its rkey, or undefined if the rate limit dropped it. */
+  async recordFeedback(feedback: Feedback): Promise<string | undefined> {
+    if (!this.admit(`feedback\u0000${feedback.text}`)) return undefined
+    await this.open()
+    const rkey = tid()
+    await this.repo.put(NSID.telemetryFeedback, rkey, { ...feedback })
+    return rkey
+  }
+
+  async listFeedback(limit = 50): Promise<SpaceRecord<Feedback>[]> {
+    await this.open()
+    return (await this.repo.list<Feedback>(NSID.telemetryFeedback)).reverse().slice(0, limit)
+  }
+
+  /** Whether it's shared with the recipient right now: the owner said yes and they're a member. */
+  async isShared(): Promise<{ shared: boolean; recipient: string }> {
+    const sharing = await this.existingSharing()
+    const shared = !!sharing?.share && (await this.members()).some((m) => m.did === sharing.recipient)
+    return { shared, recipient: sharing?.recipientHandle ?? TELEMETRY_RECIPIENT() }
   }
 
   async sharing(): Promise<Sharing | undefined> {
@@ -306,9 +364,9 @@ export class AgentTelemetry {
 
   /** What the owner sees. Looking never makes the space: an agent with no reports has none. */
   async status(limit = 10): Promise<TelemetryStatus> {
-    if (!(await this.exists())) return { space: this.space, recipient: { handle: TELEMETRY_RECIPIENT() }, shared: false, count: 0, recent: [] }
+    if (!(await this.exists())) return { space: this.space, recipient: { handle: TELEMETRY_RECIPIENT() }, shared: false, count: 0, recent: [], feedbackCount: 0, feedback: [] }
     await this.open()
-    const [sharing, members, reports] = await Promise.all([this.sharing(), this.members(), this.repo.list<ErrorReport>(NSID.telemetryError)])
+    const [sharing, members, reports, feedback] = await Promise.all([this.sharing(), this.members(), this.repo.list<ErrorReport>(NSID.telemetryError), this.repo.list<Feedback>(NSID.telemetryFeedback)])
     const shared = !!sharing?.share && members.some((m) => m.did === sharing.recipient)
     const handle = TELEMETRY_RECIPIENT()
     return {
@@ -318,13 +376,15 @@ export class AgentTelemetry {
       shared,
       count: reports.length,
       recent: reports.reverse().slice(0, limit).map((r) => ({ ...r.value, rkey: r.rkey })),
+      feedbackCount: feedback.length,
+      feedback: feedback.reverse().slice(0, limit).map((r) => ({ ...r.value, rkey: r.rkey })),
     }
   }
 
-  /** Delete every report (the sharing decision stays). */
+  /** Delete every report and all feedback (the sharing decision stays). */
   async clear(): Promise<number> {
-    const all = await this.list(Number.MAX_SAFE_INTEGER)
-    for (const r of all) await this.repo.delete(NSID.telemetryError, r.rkey)
+    const all = [...(await this.list(Number.MAX_SAFE_INTEGER)), ...(await this.listFeedback(Number.MAX_SAFE_INTEGER))]
+    for (const r of all) await this.repo.delete(r.collection, r.rkey)
     return all.length
   }
 }

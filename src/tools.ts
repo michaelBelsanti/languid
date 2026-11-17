@@ -243,6 +243,30 @@ export const TOOL_SPECS: Spec[] = [
     parameters: obj({ code: str('JavaScript: the body of an async function') }, ['code']),
   },
   {
+    name: 'feedback',
+    executor: 'harness',
+    locks: false,
+    description:
+      "Send feedback to the Languid maintainer: a bug you hit in Languid itself (your tools, memory, the harness), something confusing, or an idea that would help you work. " +
+      "Write it in your own words, specific enough to act on. Leave out your owner's private details, secrets and message contents. " +
+      "It goes in your error-reports space. If your owner hasn't shared that space with the maintainer, the result says so: then tell your owner what you sent and ask whether they'll share it, and call feedback_share only if they say yes.",
+    parameters: obj(
+      {
+        kind: { type: 'string', enum: ['bug', 'idea', 'other'], description: 'bug, idea or other' },
+        text: str('The feedback, in Markdown'),
+      },
+      ['kind', 'text'],
+    ),
+  },
+  {
+    name: 'feedback_share',
+    executor: 'harness',
+    locks: false,
+    description:
+      "Ask your owner to share your error reports and feedback with the Languid maintainer. Your owner is asked to approve it, and nothing is shared unless they do. Call it only after your owner has agreed in conversation. Sharing shows only that space, never your memory or messages.",
+    parameters: obj({}, []),
+  },
+  {
     name: 'job_stop',
     executor: 'harness',
     description: 'Stop a background job (listed in <jobs>): kills its command and everything it started.',
