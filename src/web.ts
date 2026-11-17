@@ -283,6 +283,9 @@ const SYSTEM = [
   '.app-nav .nest a.new{display:flex;align-items:center;gap:.4rem;height:auto;padding:.32rem .6rem;border:0;border-radius:var(--r-pill);color:var(--muted);font-size:var(--t-sm);text-decoration:none}',
   '.app-nav .nest a.new:hover{background:var(--tint);color:var(--fg)}.app-nav .nest a.new.on{background:var(--tint2);color:var(--fg)}',
   '.app-nav .nest .threads{flex:none;overflow:visible;margin:0;padding:0}',
+  '.app-nav .nest li.group{display:none}',
+  '.app-nav .more-threads>summary{list-style:none;cursor:pointer;padding:.32rem .6rem;border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted)}.app-nav .more-threads>summary::-webkit-details-marker{display:none}',
+  '.app-nav .more-threads>summary:hover{background:var(--tint);color:var(--fg)}.app-nav .more-threads[open]>summary{display:none}',
   // A section after the wordmark, like /docs, is part of the lockup: same face and size, quieter.
   `.mark .path{font-family:${DISPLAY};font-size:var(--d-sm);font-weight:var(--w-regular);color:var(--faint);margin-left:.35rem}`,
   // Notices: one shape.
@@ -1587,6 +1590,8 @@ const ICON_DOWN = icon(`<path d="${THUMB_DOWN}"/>`)
 
 /** Threads the left panel lists; older ones are counted, not shown. */
 const PANEL_THREADS = 100
+/** Threads shown under the open agent in the sidebar before the rest fold away. */
+const NEST_THREADS = 5
 
 /** How long ago, as the thread panel shows it: "now", "5m", "3h", "2d", then the date. */
 export function ago(iso: string, now = Date.now()): string {
@@ -1621,19 +1626,6 @@ export function chatPage(v: ChatView): Page {
       .join('') +
     `</ul>`
   const now = Date.now()
-  // Threads under how long ago they last moved. Rolling windows: the server doesn't know the reader's day.
-  const groupOf = (iso: string) => {
-    const age = now - Date.parse(iso)
-    return age < 86400_000 ? 'day' : age < 7 * 86400_000 ? 'week' : 'older'
-  }
-  const GROUP_LABEL: Record<string, string> = { day: 'Past day', week: 'Past week', older: 'Older' }
-  let lastGroup = ''
-  const groupHead = (iso: string) => {
-    const g = groupOf(iso)
-    if (g === lastGroup) return ''
-    lastGroup = g
-    return `<li class="group" data-group="${g}" aria-hidden="true">${GROUP_LABEL[g]}</li>`
-  }
   // How many of its computers are up, in one line: an agent can have many, and they're listed in its settings.
   const up = v.computers.filter((m) => m.online).length
   const computerSummary = v.computers.length === 1
@@ -1648,22 +1640,21 @@ export function chatPage(v: ChatView): Page {
     `</div>`
   // The sidebar is the one every app page has (the server fills APP_NAV in); this agent's links and
   // threads ride along in NAV_NEST, and the server tucks them under the agent's row.
+  const threadItem = (t: ChatView['threads'][number]) =>
+    `<li${on(t.rkey)}><a href="${threadHref(t.rkey)}"${t.rkey === v.thread ? ' aria-current="page"' : ''} title="${esc(t.name)}">` +
+    `<span class="t">${esc(t.name)}</span><time datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time></a>${renameButton(t)}</li>`
   const panel =
     `<aside class="app-nav thread-panel" aria-label="Languid"><a class="mark" href="/">${LOGO}<b>Languid</b></a>${APP_NAV}</aside>` +
     NAV_NEST[0] +
     agentCard +
     `<a class="new${v.thread ? '' : ' on'}" href="${base}?new"${v.thread ? '' : ' aria-current="page"'}>${ICON_PLUS}New thread</a>` +
-    `<ul class="threads">` +
-    v.threads
-      .slice(0, PANEL_THREADS)
-      .map(
-        (t) =>
-          groupHead(t.updatedAt) +
-          `<li${on(t.rkey)}><a href="${threadHref(t.rkey)}"${t.rkey === v.thread ? ' aria-current="page"' : ''} title="${esc(t.name)}">` +
-          `<span class="t">${esc(t.name)}</span><time datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time></a>${renameButton(t)}</li>`,
-      )
-      .join('') +
-    `</ul>` +
+    `<ul class="threads">${v.threads.slice(0, NEST_THREADS).map(threadItem).join('')}</ul>` +
+    // The rest wait behind a toggle, so the sidebar below this agent stays where it was.
+    (v.threads.length > NEST_THREADS
+      ? `<details class="more-threads"${v.threads.slice(NEST_THREADS, PANEL_THREADS).some((t) => t.rkey === v.thread) ? ' open' : ''}>` +
+        `<summary>${Math.min(v.threads.length, PANEL_THREADS) - NEST_THREADS} more</summary>` +
+        `<ul class="threads rest">${v.threads.slice(NEST_THREADS, PANEL_THREADS).map(threadItem).join('')}</ul></details>`
+      : '') +
     (v.threads.length > PANEL_THREADS ? `<p class="more">${v.threads.length - PANEL_THREADS} older threads aren't listed.</p>` : '') +
     NAV_NEST[1]
   const threadName = v.threads.find((t) => t.rkey === v.thread)?.name ?? (v.thread ? 'Thread' : 'New thread')
@@ -2818,7 +2809,7 @@ export const CHAT_JS = String.raw`(() => {
     const preview = text.replace(/\s+/g, ' ').trim().slice(0, 80)
     for (const n of document.querySelectorAll('.thread-panel .new, .threads li.new')) n.classList.remove('on')
     for (const n of document.querySelectorAll('.thread-panel .new[aria-current]')) n.removeAttribute('aria-current')
-    for (const list of document.querySelectorAll('ul.threads')) {
+    for (const list of document.querySelectorAll('ul.threads:not(.rest)')) {
       for (const li of list.querySelectorAll('li.on')) li.classList.remove('on')
       for (const a of list.querySelectorAll('a[aria-current]')) a.removeAttribute('aria-current')
       const li = el('li', 'on')
