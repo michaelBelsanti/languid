@@ -11,6 +11,8 @@ import type { NestedCall } from './records.ts'
 import type { AgentStore } from './store.ts'
 
 const TIMEOUT_MS = 60_000
+/** A policy that can ask the owner gives scripts long enough to wait for an answer (runs wait 10 minutes). */
+const TIMEOUT_ASKING_MS = 11 * 60_000
 const MEMORY_LIMIT = 64 * 1024 * 1024
 /** Script output beyond this is cut off, to keep one call from filling the context. */
 export const MAX_SCRIPT_OUTPUT = 30_000
@@ -39,7 +41,16 @@ export function renderXrpcContext(policy: Policy, collections: Record<string, st
   return lines.join('\n')
 }
 
-function sandboxTool(m: Method, store: AgentStore, policy: Policy, calls: NestedCall[], turn: Set<string> | undefined, signal?: AbortSignal): CodemodeTool {
+/** What a call asking for approval would do, in words for the owner: "create app.bsky.feed.post/3abc in its public repo". */
+export function describeCall(req: PolicyRequest): string {
+  const verbs: Record<string, string> = { 'com.atproto.repo.createRecord': 'create', 'com.atproto.repo.putRecord': 'write', 'com.atproto.repo.deleteRecord': 'delete' }
+  const what = req.collection ? `${req.collection}${req.rkey ? `/${req.rkey}` : ''}` : ''
+  const verb = verbs[req.method]
+  if (!verb) return `call ${req.method}${what ? ` on ${what}` : ''}`
+  return `${verb} a ${what} record in ${req.repo === 'self' ? 'its own space' : 'its public repo'}`
+}
+
+function sandboxTool(m: Method, store: AgentStore, policy: Policy, calls: NestedCall[], turn: Set<string> | undefined, signal: AbortSignal | undefined, callId: string | undefined, asked: { n: number }): CodemodeTool {
   const allowed = (req: PolicyRequest) => decide(policy, req).effect === 'allow'
   return {
     name: m.nsid,
@@ -57,16 +68,23 @@ function sandboxTool(m: Method, store: AgentStore, policy: Policy, calls: Nested
       }
       let req: PolicyRequest
       try {
-        req = { method: m.nsid, ...m.target(args ?? {}) }
+        req = { method: m.nsid, ...m.target(args ?? {}, { did: store.entry.agent.did, handle: store.entry.agent.handle }) }
       } catch (e: any) {
         finish('error', e.message)
         throw e
       }
       const d = m.perCollection && req.collection === undefined ? { effect: 'allow' as const, reason: '' } : decide(policy, req)
-      if (d.effect !== 'allow') {
-        const why = d.effect === 'approve' ? `${d.reason}; scripts can't ask the owner for approval yet` : d.reason
-        finish('denied', why)
-        throw new Error(`denied: ${why}`)
+      if (d.effect === 'deny') {
+        finish('denied', d.reason)
+        throw new Error(`denied: ${d.reason}`)
+      }
+      if (d.effect === 'approve') {
+        const ok = await store.approveScriptCall(callId, ++asked.n, m.nsid, describeCall(req), args)
+        if (ok !== true) {
+          const why = `${d.reason}; not approved: ${ok}`
+          finish('denied', why)
+          throw new Error(`denied: ${why}`)
+        }
       }
       try {
         const value = await m.run(args ?? {}, { store, allowed, turn, signal: signal ? AbortSignal.any([signal, ctx.signal]) : ctx.signal })
@@ -90,13 +108,15 @@ export interface ScriptOutcome {
 
 /**
  * Run one script of the xrpc tool for an agent. `turn` is the records of the turn it runs in
- * ("collection/rkey"), which search leaves out.
+ * ("collection/rkey"), which search leaves out. `callId` is the xrpc call's, for asking the owner
+ * about method calls the policy says to approve.
  */
-export async function runScript(store: AgentStore, code: unknown, signal?: AbortSignal, turn?: Set<string>): Promise<ScriptOutcome> {
+export async function runScript(store: AgentStore, code: unknown, signal?: AbortSignal, turn?: Set<string>, callId?: string): Promise<ScriptOutcome> {
   if (typeof code !== 'string' || !code.trim()) return { text: 'code is required: the body of an async JavaScript function', isError: true, calls: [] }
   const policy = store.policy()
   const calls: NestedCall[] = []
-  const tools = visibleMethods(policy).map((m) => sandboxTool(m, store, policy, calls, turn, signal))
+  const asked = { n: 0 }
+  const tools = visibleMethods(policy).map((m) => sandboxTool(m, store, policy, calls, turn, signal, callId, asked))
   const find = (name: unknown) => tools.find((t) => t.name === name || toCodemodeIdentifier(t.name) === name)
   const globals: CodemodeTool[] = [
     {
@@ -121,7 +141,7 @@ export async function runScript(store: AgentStore, code: unknown, signal?: Abort
     },
   ]
 
-  const sandbox = new CodemodeSandbox({ tools, globals, timeoutMs: TIMEOUT_MS, memoryLimitBytes: MEMORY_LIMIT })
+  const sandbox = new CodemodeSandbox({ tools, globals, timeoutMs: policy.rules.some((r) => r.effect === 'approve') ? TIMEOUT_ASKING_MS : TIMEOUT_MS, memoryLimitBytes: MEMORY_LIMIT })
   try {
     const r = await sandbox.execute(code, { signal })
     const parts = r.output.map((o) => (o.type === 'text' ? o.text : '[image]'))

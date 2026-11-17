@@ -12,6 +12,8 @@ export interface PolicyRule {
   method: string
   /** Collection NSID glob. A rule with one never matches a request that touches no collection. */
   collection?: string
+  /** Record key glob. A rule with one never matches a request that names no record key. */
+  rkey?: string
   /** Omit to match both. */
   repo?: 'self' | 'network'
   effect: Effect
@@ -25,7 +27,11 @@ export interface PolicyRequest {
   method: string
   repo: 'self' | 'network'
   collection?: string
+  /** The record key, when the request names one. */
+  rkey?: string
   write: boolean
+  /** A write aimed at a repo that isn't the agent's own (its space or its public repo). */
+  foreign?: boolean
 }
 
 export interface Decision {
@@ -73,6 +79,7 @@ function floorMethod(method: string) {
 export function floor(req: PolicyRequest): string | undefined {
   const m = floorMethod(req.method)
   if (m) return `${req.method} is never allowed (${m})`
+  if (req.write && req.foreign) return `${req.method}: an agent writes only to its own space and its own public repo`
   if (req.write && req.method.startsWith('com.atproto.repo.') && (req.collection === undefined || glob(SERVICE_COLLECTIONS, req.collection))) {
     return `generic record writes to ${req.collection ?? 'unnamed collections'} are never allowed; use the ai.languid.* methods`
   }
@@ -83,13 +90,14 @@ function matches(rule: PolicyRule, req: PolicyRequest): boolean {
   if (!glob(rule.method, req.method)) return false
   if (rule.repo && rule.repo !== req.repo) return false
   if (rule.collection !== undefined && (req.collection === undefined || !glob(rule.collection, req.collection))) return false
+  if (rule.rkey !== undefined && (req.rkey === undefined || !glob(rule.rkey, req.rkey))) return false
   return true
 }
 
 export function decide(policy: Policy, req: PolicyRequest): Decision {
   const refused = floor(req)
   if (refused) return { effect: 'deny', reason: refused }
-  const where = `${req.repo === 'self' ? 'your space' : 'the network'}${req.collection ? `, ${req.collection}` : ''}`
+  const where = `${req.repo === 'self' ? 'your space' : 'the network'}${req.collection ? `, ${req.collection}` : ''}${req.rkey ? `/${req.rkey}` : ''}`
   for (const rule of policy.rules) {
     if (!matches(rule, req)) continue
     return { effect: rule.effect, reason: `${req.method} on ${where}: ${rule.effect} (rule ${JSON.stringify(rule)})` }
@@ -100,6 +108,8 @@ export function decide(policy: Policy, req: PolicyRequest): Decision {
 /** What a method's requests can carry: whether they name a collection, and which repos they reach. */
 export interface MethodShape {
   collection: boolean
+  /** A generic record write, which the floor refuses on languid's own collections. */
+  write?: boolean
   repos: ('self' | 'network')[]
 }
 
@@ -115,9 +125,11 @@ export function visible(policy: Policy, method: string, shape: MethodShape = ANY
   if (floorMethod(method)) return false
   for (const rule of policy.rules) {
     if (!glob(rule.method, method)) continue
-    if (rule.collection !== undefined && !shape.collection) continue
+    if ((rule.collection !== undefined || rule.rkey !== undefined) && !shape.collection) continue
     if (rule.repo && !shape.repos.includes(rule.repo)) continue
-    const all = rule.collection === undefined && (rule.repo === undefined || shape.repos.every((r) => r === rule.repo))
+    // A rule for languid's own collections can't make a generic write possible: the floor refuses those.
+    if (shape.write && rule.collection?.startsWith('ai.languid.')) continue
+    const all = rule.collection === undefined && rule.rkey === undefined && (rule.repo === undefined || shape.repos.every((r) => r === rule.repo))
     if (all) return rule.effect !== 'deny'
     if (rule.effect !== 'deny') return true
   }
@@ -136,12 +148,40 @@ export function parsePolicy(value: unknown): Policy {
       if (!r || typeof r !== 'object') throw new Error(`${at} must be an object`)
       if (typeof r.method !== 'string' || !r.method) throw new Error(`${at}.method must be a non-empty string`)
       if (r.collection !== undefined && (typeof r.collection !== 'string' || !r.collection)) throw new Error(`${at}.collection must be a non-empty string`)
+      if (r.rkey !== undefined && (typeof r.rkey !== 'string' || !r.rkey)) throw new Error(`${at}.rkey must be a non-empty string`)
       if (r.repo !== undefined && r.repo !== 'self' && r.repo !== 'network') throw new Error(`${at}.repo must be "self" or "network"`)
       if (!EFFECTS.has(r.effect)) throw new Error(`${at}.effect must be allow, approve or deny`)
       const rule: PolicyRule = { method: r.method, effect: r.effect }
       if (r.collection !== undefined) rule.collection = r.collection
+      if (r.rkey !== undefined) rule.rkey = r.rkey
       if (r.repo !== undefined) rule.repo = r.repo
       return rule
     }),
   }
+}
+
+// ---- record writes, as the settings page manages them
+
+/** The method glob of a record-write rule: createRecord, putRecord and deleteRecord (and getRecord). */
+export const WRITE_METHOD = 'com.atproto.repo.*Record'
+
+/** A rule the settings page's "Record writes" card made and lists: a collection, maybe a key and a repo. */
+export function isWriteRule(r: PolicyRule): boolean {
+  return r.method === WRITE_METHOD && r.collection !== undefined && r.effect !== 'deny'
+}
+
+const COLLECTION_GLOB = /^[a-zA-Z*][a-zA-Z0-9*-]*(\.[a-zA-Z0-9*][a-zA-Z0-9*-]*)*$/
+const RKEY_GLOB = /^[A-Za-z0-9._:~*-]{1,512}$/
+
+/** A record-write rule from the card's fields. Throws, with a sentence for the owner, on anything off. */
+export function writeRule(collection: string, rkey: string, where: string, effect: string): PolicyRule {
+  collection = collection.trim()
+  rkey = rkey.trim()
+  if (!collection) throw new Error('Name a collection, like app.bsky.feed.post')
+  if (!COLLECTION_GLOB.test(collection) || !collection.includes('.') && collection !== '*') throw new Error(`${collection} isn't a collection NSID (app.bsky.feed.post, or app.bsky.feed.* for several)`)
+  if (collection.startsWith('ai.languid')) throw new Error("languid's own ai.languid.* records can't be written by scripts")
+  if (rkey && !RKEY_GLOB.test(rkey)) throw new Error(`${rkey} isn't a record key`)
+  if (where !== 'self' && where !== 'network' && where !== 'both') throw new Error('Pick where it may write')
+  if (effect !== 'allow' && effect !== 'approve') throw new Error('Pick whether it asks first')
+  return { method: WRITE_METHOD, collection, ...(rkey ? { rkey } : {}), ...(where === 'both' ? {} : { repo: where }), effect }
 }

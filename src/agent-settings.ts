@@ -1,12 +1,13 @@
 // An agent's settings page (`/agents/<name>/settings`): everything about the agent its owner can
 // change, in one place. Its model and instructions, how it compacts long threads, whether it wakes
 // for finished jobs, which computers it may use and what runs there without asking (per tool, and bash commands), which memory
-// blocks are pinned, and (advanced) which methods its scripts may call. Plain forms, no script, like
+// blocks are pinned, which records its scripts may write, and (advanced) which methods they may call. Plain forms, no script, like
 // the computers and Discord pages.
 
 import type { CompactionSettings } from './compaction.ts'
 import { DEFAULT_KEEP_RECENT_TOKENS, DEFAULT_RESERVE_TOKENS } from './compaction.ts'
 import { COMMAND_LIMITS, RULE_TOOLS, toolMode, type ComputerRules } from './permissions.ts'
+import type { PolicyRule } from './policy.ts'
 import type { Block } from './records.ts'
 import { esc, page, type Page } from './web.ts'
 
@@ -31,6 +32,8 @@ export interface SettingsView {
   /** The agent's own script policy as JSON, or undefined when it uses the default. */
   policy?: string
   defaultPolicy: string
+  /** The record-write rules in its policy (see isWriteRule), in order. */
+  writeRules: PolicyRule[]
   notice?: Notice
 }
 
@@ -237,6 +240,37 @@ export function agentSettingsPage(v: SettingsView): Page {
     blockList +
     `</section>`
 
+  // ---- record writes
+  const whereLabel = (r: PolicyRule) => (r.repo === 'self' ? 'in its own space' : r.repo === 'network' ? 'in its public repo' : 'in its own space and its public repo')
+  const writeList = v.writeRules.length
+    ? `<ul class="rows">` +
+      v.writeRules
+        .map(
+          (r) =>
+            `<li><span class="what"><code>${esc(r.collection!)}${r.rkey ? `/${esc(r.rkey)}` : ''}</code>${r.effect === 'approve' ? '<span class="tag">asks first</span>' : '<span class="tag on">allowed</span>'}` +
+            `<small>Create, replace and delete ${r.rkey ? 'that record' : 'these records'} ${whereLabel(r)}</small></span>` +
+            form('write-remove', hidden('rule', JSON.stringify(r)) + `<button class="small">Remove</button>`) +
+            `</li>`,
+        )
+        .join('') +
+      `</ul>`
+    : `<p class="muted">None: its scripts can't write records.</p>`
+  const writesCard =
+    `<section class="card" id="writes"><h2>Record writes</h2>` +
+    `<p class="muted">Collections its scripts may write. Its own space is private to you and it; its public repo (@${esc(v.handle)}) is readable by anyone, so a post there is public. It can never write someone else's repo, or languid's own <code>ai.languid.*</code> records. "Ask me first" asks in the chat or on Discord, like a command.</p>` +
+    writeList +
+    form(
+      'write-add',
+      `<div class="num"><label for="write-collection">Collection</label><input id="write-collection" name="collection" placeholder="app.bsky.feed.post" spellcheck="false" autocapitalize="off" required>` +
+        `<small>An NSID. <code>*</code> matches anything: <code>app.bsky.feed.*</code>.</small></div>` +
+        `<div class="num"><label for="write-rkey">Record key (optional)</label><input id="write-rkey" name="rkey" placeholder="self" spellcheck="false" autocapitalize="off">` +
+        `<small>Only this record, like <code>self</code> for a profile. Leave empty for any.</small></div>` +
+        `<div class="field"><select name="where" aria-label="Where"><option value="network">In its public repo</option><option value="self">In its own space</option><option value="both">In both</option></select>` +
+        `<select name="effect" aria-label="Ask first"><option value="approve">Ask me first</option><option value="allow">Without asking</option></select>` +
+        `<button class="small">Allow writes</button></div>`,
+    ) +
+    `</section>`
+
   // ---- script permissions (advanced)
   const policyCard =
     `<section class="card" id="permissions"><details class="advanced"${v.notice?.text.startsWith('Script permissions') ? ' open' : ''}><summary>Script permissions (advanced)</summary>` +
@@ -245,7 +279,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     form(
       'policy',
       `<textarea class="code" name="policy" rows="12" spellcheck="false" aria-label="Script permission rules, as JSON">${esc(v.policy ?? v.defaultPolicy)}</textarea>` +
-        `<p class="muted" style="font-size:.85rem">Each rule: <code>{"method": "...", "effect": "allow"}</code>, with optional <code>"collection"</code> and <code>"repo": "self"</code> or <code>"network"</code>. At most ${SETTINGS_LIMITS.policyRules} rules.</p>` +
+        `<p class="muted" style="font-size:.85rem">Each rule: <code>{"method": "...", "effect": "allow"}</code>, with optional <code>"collection"</code>, <code>"rkey"</code> and <code>"repo": "self"</code> or <code>"network"</code>. Writes go to its own space (<code>self</code>) or its public repo (<code>network</code>), never anyone else's. At most ${SETTINGS_LIMITS.policyRules} rules.</p>` +
         `<p><button class="small">Save rules</button></p>`,
     ) +
     (v.policy === undefined ? '' : form('policy-default', `<button class="small" title="Forget its own rules and use the default">Use the default rules</button>`)) +
@@ -264,7 +298,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     CSS +
       `<p class="crumbs"><a href="${base}">@${esc(v.handle)}</a> /</p>` +
       `<h1>Settings</h1>` +
-      `<nav class="jump" aria-label="Sections"><a href="#model">Model</a><a href="#instructions">Instructions</a><a href="#long-threads">Long threads</a><a href="#jobs">Jobs</a><a href="#computers">Computers</a><a href="#rules">Without asking</a><a href="#memory">Memory</a><a href="#permissions">Permissions</a></nav>` +
+      `<nav class="jump" aria-label="Sections"><a href="#model">Model</a><a href="#instructions">Instructions</a><a href="#long-threads">Long threads</a><a href="#jobs">Jobs</a><a href="#computers">Computers</a><a href="#rules">Without asking</a><a href="#memory">Memory</a><a href="#writes">Record writes</a><a href="#permissions">Permissions</a></nav>` +
       noticeHtml(v.notice) +
       modelCard +
       promptCard +
@@ -273,6 +307,7 @@ export function agentSettingsPage(v: SettingsView): Page {
       computersCard +
       rulesCard +
       blocksCard +
+      writesCard +
       policyCard +
       about +
       `<p><a href="${base}">Back to the chat</a></p>`,

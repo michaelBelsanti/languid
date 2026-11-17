@@ -95,3 +95,18 @@ test('private, loopback, link-local and tailnet addresses are refused', async ()
   await assert.rejects(guardedFetch('https://127.0.0.1/x', []), /private address/)
   await assert.rejects(guardedFetch('https://[::1]/x', []), /private address/)
 })
+
+test('record keys and foreign repos', () => {
+  const p: Policy = { rules: [{ method: 'com.atproto.repo.putRecord', collection: 'app.bsky.actor.profile', rkey: 'self', effect: 'allow' }, { method: '*', effect: 'allow' }] }
+  const put = { method: 'com.atproto.repo.putRecord', repo: 'network' as const, collection: 'app.bsky.actor.profile', rkey: 'self', write: true }
+  assert.equal(decide(p, put).effect, 'allow')
+  assert.match(decide(p, put).reason, /app\.bsky\.actor\.profile\/self/)
+  assert.equal(decide({ rules: [p.rules[0]] }, { ...put, rkey: 'other' }).effect, 'deny')
+  assert.equal(decide({ rules: [p.rules[0]] }, { ...put, rkey: undefined }).effect, 'deny', 'a key rule never matches a request without a key')
+  const foreign = decide(p, { ...put, foreign: true })
+  assert.equal(foreign.effect, 'deny')
+  assert.match(foreign.reason, /own space and its own public repo/)
+  assert.ok(visible({ rules: [p.rules[0]] }, 'com.atproto.repo.putRecord', { collection: true, repos: ['self', 'network'] }))
+  assert.deepEqual(parsePolicy({ rules: [p.rules[0]] }), { rules: [p.rules[0]] })
+  assert.throws(() => parsePolicy({ rules: [{ method: 'x', rkey: '', effect: 'allow' }] }), /rkey must be a non-empty string/)
+})

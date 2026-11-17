@@ -90,7 +90,7 @@ Clients never assemble context themselves. pi fetches it from the service before
 
 **Compaction** never deletes messages. Near the context window, the service writes a summary record covering the older messages, and the compiled thread becomes that summary plus what follows. The full history stays in the space.
 
-**Lookups** go through scripts. Rather than one tool per query, the agent writes a short JavaScript program against XRPC methods (`com.atproto.repo.*` and `ai.languid.memory.*`), run in a sandbox whose only capability is those calls, under a policy that decides by method, collection and repo.
+**Lookups** go through scripts. Rather than one tool per query, the agent writes a short JavaScript program against XRPC methods (`com.atproto.repo.*` and `ai.languid.memory.*`), run in a sandbox whose only capability is those calls, under a policy that decides by method, collection and repo. Scripts can also write records (`createRecord`, `putRecord`, `deleteRecord`), but only in the agent's own space or its own public repo, never in `ai.languid.*` collections, and only for collections the owner allows on the settings page ("Record writes"), with or without asking first. The policy lives in the agent's config record, which scripts can't write.
 
 ## Tool calls and computers
 

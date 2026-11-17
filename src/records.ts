@@ -54,7 +54,7 @@ export interface AgentConfig {
   /** Context compaction tuning; defaults in src/compaction.ts. */
   compaction?: { reserveTokens?: number; keepRecentTokens?: number }
   /** Which XRPC methods the agent's scripts may call (src/policy.ts). Absent: DEFAULT_POLICY. */
-  policy?: { rules: { method: string; collection?: string; repo?: 'self' | 'network'; effect: 'allow' | 'approve' | 'deny' }[] }
+  policy?: { rules: { method: string; collection?: string; rkey?: string; repo?: 'self' | 'network'; effect: 'allow' | 'approve' | 'deny' }[] }
   /** Opt-in: bounded, tool-free reviews when background jobs finish. */
   wakeOnJobEnd?: boolean
   createdAt: string

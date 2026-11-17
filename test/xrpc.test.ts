@@ -155,7 +155,7 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   assert.match(await harnessTool('block_pin', { label: 'persona', pinned: false }), /unpinned persona/)
   assert.equal(fresh.blocks.get('persona')!.value.readOnly, true)
   assert.match(await harnessTool('block_pin', { label: 'persona', pinned: true }), /pinned persona/)
-  // Generic writes to blocks stay refused: putRecord isn't a method, and the floor would deny it.
+  // Generic writes are hidden by the default policy (and the floor denies them on blocks, below).
   assert.equal((await run(`return ALL_TOOLS.some((t) => t.name === 'com_atproto_repo_putRecord')`)).value, false)
 
   // Discovery from inside a script.
@@ -194,6 +194,72 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   fresh.config = { ...fresh.config, policy: { rules: [{ method: '*', effect: 'yes' }] } as any }
   assert.deepEqual((await run(`return ALL_TOOLS`)).value, [], 'a malformed policy allows nothing')
   assert.match(fresh.renderSystemPrompt(), /Your policy allows no XRPC methods/)
+
+  // Record writes: the agent's own space and its own public repo, under rules naming collections and keys.
+  fresh.config = {
+    ...fresh.config,
+    policy: {
+      rules: [
+        { method: 'com.atproto.repo.*Record', collection: 'com.example.note', effect: 'allow' },
+        { method: 'com.atproto.repo.putRecord', collection: 'com.example.pinned', rkey: 'only', effect: 'allow' },
+        { method: 'com.atproto.repo.createRecord', collection: 'com.example.ask', effect: 'approve' },
+        { method: '*', collection: 'ai.languid.*', effect: 'allow' },
+        { method: 'com.atproto.repo.listRecords', effect: 'allow' },
+      ],
+    },
+  }
+  const made = await run(`
+    const a = await tools.com_atproto_repo_createRecord({ collection: 'com.example.note', record: { text: 'one', $type: 'wrong' } })
+    await tools.com_atproto_repo_putRecord({ collection: 'com.example.note', rkey: 'fixed', record: { text: 'two' } })
+    await tools.com_atproto_repo_putRecord({ collection: 'com.example.note', rkey: 'fixed', record: { text: 'three' } })
+    const got = await tools.com_atproto_repo_getRecord({ collection: 'com.example.note', rkey: 'fixed' })
+    const listed = await tools.com_atproto_repo_listRecords({ collection: 'com.example.note' })
+    return { a, got: got.value, n: listed.records.length }`)
+  assert.equal(made.isError, false, made.text)
+  assert.deepEqual(made.value.got, { text: 'three', $type: 'com.example.note' })
+  assert.equal(made.value.n, 2)
+  assert.match(made.value.a.uri, /com\.example\.note/)
+  const reloaded = new Harness(state, entry, session, models)
+  await reloaded.load()
+  assert.equal((reloaded.spaceRecords().get('com.example.note') ?? []).length, 2, 'the writes are in the space')
+  assert.equal((await run(`return await tools.com_atproto_repo_deleteRecord({ collection: 'com.example.note', rkey: 'fixed' })`)).value.deleted, true)
+  assert.equal((await run(`return await tools.com_atproto_repo_deleteRecord({ collection: 'com.example.note', rkey: 'fixed' })`)).value.deleted, false)
+  const dup = await run(`return await tools.com_atproto_repo_createRecord({ collection: 'com.example.note', rkey: '${made.value.a.uri.split('/').pop()}', record: {} })`)
+  assert.match(dup.text, /RecordAlreadyExists/)
+  // Its own public repo, by handle or DID.
+  const pubWrite = await run(`
+    await tools.com_atproto_repo_putRecord({ repo: '${entry.agent.handle}', collection: 'com.example.note', rkey: 'pub', record: { text: 'hello' } })
+    const back = await tools.com_atproto_repo_getRecord({ repo: '${entry.agent.did}', collection: 'com.example.note', rkey: 'pub' })
+    await tools.com_atproto_repo_deleteRecord({ repo: '${entry.agent.did}', collection: 'com.example.note', rkey: 'pub' })
+    return back.value`)
+  assert.equal(pubWrite.isError, false, pubWrite.text)
+  assert.equal(pubWrite.value.text, 'hello')
+  // Never someone else's repo, and never languid's own records, whatever the rules say.
+  const foreign = await run(`return await tools.com_atproto_repo_createRecord({ repo: '${state.owner!.did}', collection: 'com.example.note', record: {} })`)
+  assert.match(foreign.text, /denied: .*only to its own space and its own public repo/)
+  const own = await run(`return await tools.com_atproto_repo_putRecord({ collection: '${NSID.agentConfig}', rkey: 'self', record: {} })`)
+  assert.match(own.text, /denied: .*never allowed/)
+  const ownPublic = await run(`return await tools.com_atproto_repo_deleteRecord({ repo: '${entry.agent.did}', collection: '${NSID.agentProfile}', rkey: 'self' })`)
+  assert.match(ownPublic.text, /denied: .*never allowed/)
+  // A rule naming a record key allows that key only.
+  assert.equal((await run(`return await tools.com_atproto_repo_putRecord({ collection: 'com.example.pinned', rkey: 'only', record: {} })`)).isError, false)
+  assert.match((await run(`return await tools.com_atproto_repo_putRecord({ collection: 'com.example.pinned', rkey: 'other', record: {} })`)).text, /no policy rule allows it/)
+  // "approve" asks the owner through the run's approval hook, one question per write.
+  const ask = (code: string) => runScript(fresh, code, undefined, undefined, xrpcCall.value.callId)
+  const xrpcCall = fresh.calls.find((c) => c.value.tool === 'xrpc')!
+  assert.match((await runScript(fresh, `return await tools.com_atproto_repo_createRecord({ collection: 'com.example.ask', record: {} })`)).text, /no one is here to ask/)
+  const asked: any[] = []
+  fresh.hooks.approve = async (call) => (asked.push(call), asked.length === 1 ? true : 'not this one')
+  const approved = await ask(`
+    await tools.com_atproto_repo_createRecord({ collection: 'com.example.ask', record: { n: 1 } })
+    return await tools.com_atproto_repo_createRecord({ collection: 'com.example.ask', record: { n: 2 } })`)
+  assert.equal(approved.isError, true)
+  assert.match(approved.text, /not approved: not this one/)
+  assert.deepEqual(approved.calls.map((c) => c.status), ['ok', 'denied'])
+  assert.deepEqual(asked.map((c) => c.callId), [`${xrpcCall.value.callId}.1`, `${xrpcCall.value.callId}.2`])
+  assert.equal(asked[0].tool, 'com.atproto.repo.createRecord')
+  assert.equal(JSON.parse(asked[0].argumentsJson).call_intention, 'create a com.example.ask record in its own space')
+  delete fresh.hooks.approve
 
   // Agents created before the xrpc tool have the block_load hint in their prompt; loading updates it.
   const repo = new SpaceRepo(session, entry.space)

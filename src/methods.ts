@@ -5,9 +5,12 @@
 // on. The com.atproto.repo reads serve the agent's own space from the store's copy when `repo` is
 // omitted or "self", and query other accounts' public repos otherwise. The ai.languid.memory methods
 // are languid's own: block edits with the same checks as the block tools, and record search.
+// The com.atproto.repo writes reach two repos only: the agent's own space ("self") and its own
+// public repo (its DID or handle). The policy floor refuses any other repo, and ai.languid.*.
 
 import { guardedFetch, PLC_URL, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import type { SpaceRecord } from './atproto/space.ts'
+import { tid } from './atproto/tid.ts'
 import { NSID } from './records.ts'
 import type { MethodShape, PolicyRequest } from './policy.ts'
 import type { AgentStore } from './store.ts'
@@ -23,14 +26,20 @@ export interface MethodContext {
   signal?: AbortSignal
 }
 
+/** The agent's own account, for telling its public repo from other people's. */
+export interface Self {
+  did: string
+  handle: string
+}
+
 export interface Method {
   nsid: string
   kind: 'query' | 'procedure'
   description: string
   input: Schema
   output?: Schema
-  /** What a call touches, for the policy. */
-  target(args: any): Omit<PolicyRequest, 'method'>
+  /** What a call touches, for the policy. `self` is the agent's own account. */
+  target(args: any, self: Self): Omit<PolicyRequest, 'method'>
   /** What any call can touch, for deciding whether the agent sees the method at all. */
   shape: MethodShape
   /**
@@ -184,7 +193,7 @@ const getRecord: Method = {
   description: 'Get one record, in full. A block is collection ai.languid.memory.block with its label as rkey.',
   input: obj({ repo: repoParam, collection: str('Collection NSID'), rkey: str('Record key') }, ['collection', 'rkey']),
   output: recordOut,
-  target: (args) => ({ repo: selfOrNetwork(args?.repo), collection: args?.collection, write: false }),
+  target: (args) => ({ repo: selfOrNetwork(args?.repo), collection: args?.collection, rkey: typeof args?.rkey === 'string' ? args.rkey : undefined, write: false }),
   shape: { collection: true, repos: ['self', 'network'] },
   async run(args, ctx) {
     const collection = need(args, 'collection')
@@ -329,5 +338,115 @@ const renameThread: Method = {
   },
 }
 
-export const METHODS: Method[] = [describeRepo, listRecords, getRecord, searchRecords, ...blockMethods, renameThread]
+// ---- record writes ---------------------------------------------------------
+
+/** Largest record a script may write, as JSON. */
+export const MAX_RECORD_BYTES = 64 * 1024
+const NSID_RE = /^[a-zA-Z][a-zA-Z0-9-]*(\.[a-zA-Z0-9][a-zA-Z0-9-]*)+\.[a-zA-Z][a-zA-Z0-9]*$/
+const RKEY_RE = /^[A-Za-z0-9._:~-]{1,512}$/
+
+const writeRepoParam = str('Omit, or "self", to write in your own private space. Your own DID or handle writes to your public repo, which anyone can read. No other repo can be written.')
+
+/** Whether `repo` names the agent's own public repo. */
+const isOwn = (repo: unknown, self: Self) => typeof repo === 'string' && (repo === self.did || repo.replace(/^@/, '').toLowerCase() === self.handle.toLowerCase())
+
+function writeTarget(args: any, self: Self): Omit<PolicyRequest, 'method'> {
+  const collection = typeof args?.collection === 'string' ? args.collection : undefined
+  const rkey = typeof args?.rkey === 'string' && args.rkey ? args.rkey : undefined
+  if (isSelf(args?.repo)) return { repo: 'self', collection, rkey, write: true }
+  return { repo: 'network', collection, rkey, write: true, ...(isOwn(args?.repo, self) ? {} : { foreign: true }) }
+}
+
+function collectionOf(args: any): string {
+  const c = need(args, 'collection')
+  if (!NSID_RE.test(c)) throw new Error(`collection must be an NSID, like app.bsky.feed.post (got ${JSON.stringify(c)})`)
+  return c
+}
+
+function rkeyOf(args: any, required: boolean): string | undefined {
+  const k = args?.rkey
+  if (k === undefined || k === null || k === '') {
+    if (required) throw new Error('rkey is required (a string)')
+    return undefined
+  }
+  if (typeof k !== 'string' || !RKEY_RE.test(k) || k === '.' || k === '..') throw new Error('rkey must be 1-512 of A-Z a-z 0-9 . _ : ~ -')
+  return k
+}
+
+/** The record to write, with its $type set to the collection. */
+function recordOf(args: any, collection: string): Record<string, unknown> {
+  const r = args?.record
+  if (!r || typeof r !== 'object' || Array.isArray(r)) throw new Error('record is required (an object)')
+  const value = { ...r, $type: collection }
+  const bytes = Buffer.byteLength(JSON.stringify(value))
+  if (bytes > MAX_RECORD_BYTES) throw new Error(`record is ${bytes} bytes as JSON; at most ${MAX_RECORD_BYTES}`)
+  return value
+}
+
+const writeOut: Schema = obj({ uri: str('Record URI'), cid: str('Record CID') }, ['uri'])
+const writeShape: MethodShape = { collection: true, repos: ['self', 'network'], write: true }
+
+/** A write to the agent's own public repo, through its PDS session. */
+async function publicWrite(ctx: MethodContext, nsid: string, body: Record<string, unknown>) {
+  return ctx.store.session.call<{ uri: string; cid: string }>(nsid, { body: { repo: ctx.store.entry.agent.did, ...body } })
+}
+
+const createRecord: Method = {
+  nsid: 'com.atproto.repo.createRecord',
+  kind: 'procedure',
+  description: 'Create a record in your own space, or in your own public repo. Omit rkey for a new TID.',
+  input: obj({ repo: writeRepoParam, collection: str('Collection NSID'), rkey: str('Record key; omit for a new TID'), record: { type: 'object', description: 'The record; $type is set to the collection' } }, ['collection', 'record']),
+  output: writeOut,
+  target: writeTarget,
+  shape: writeShape,
+  async run(args, ctx) {
+    const collection = collectionOf(args)
+    const rkey = rkeyOf(args, false)
+    const record = recordOf(args, collection)
+    if (isSelf(args?.repo)) {
+      const r = await ctx.store.putOtherRecord(collection, rkey ?? tid(), record, true)
+      return { uri: r.uri, cid: r.cid }
+    }
+    return publicWrite(ctx, createRecord.nsid, { collection, ...(rkey ? { rkey } : {}), record })
+  },
+}
+
+const putRecord: Method = {
+  nsid: 'com.atproto.repo.putRecord',
+  kind: 'procedure',
+  description: 'Create or replace the record at a key, in your own space or your own public repo.',
+  input: obj({ repo: writeRepoParam, collection: str('Collection NSID'), rkey: str('Record key'), record: { type: 'object', description: 'The record; $type is set to the collection' } }, ['collection', 'rkey', 'record']),
+  output: writeOut,
+  target: writeTarget,
+  shape: writeShape,
+  async run(args, ctx) {
+    const collection = collectionOf(args)
+    const rkey = rkeyOf(args, true)!
+    const record = recordOf(args, collection)
+    if (isSelf(args?.repo)) {
+      const r = await ctx.store.putOtherRecord(collection, rkey, record, false)
+      return { uri: r.uri, cid: r.cid }
+    }
+    return publicWrite(ctx, putRecord.nsid, { collection, rkey, record })
+  },
+}
+
+const deleteRecord: Method = {
+  nsid: 'com.atproto.repo.deleteRecord',
+  kind: 'procedure',
+  description: 'Delete a record from your own space, or from your own public repo.',
+  input: obj({ repo: writeRepoParam, collection: str('Collection NSID'), rkey: str('Record key') }, ['collection', 'rkey']),
+  output: obj({ deleted: { type: 'boolean', description: 'False if there was no such record' } }, ['deleted']),
+  target: writeTarget,
+  shape: writeShape,
+  async run(args, ctx) {
+    const collection = collectionOf(args)
+    const rkey = rkeyOf(args, true)!
+    if (isSelf(args?.repo)) return { deleted: await ctx.store.deleteOtherRecord(collection, rkey) }
+    await publicWrite(ctx, deleteRecord.nsid, { collection, rkey })
+    return { deleted: true }
+  },
+}
+
+export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, searchRecords, ...blockMethods, renameThread]
 export const methodByNsid = new Map(METHODS.map((m) => [m.nsid, m]))

@@ -366,6 +366,37 @@ export class AgentStore {
     }
   }
 
+  /**
+   * Create or replace a record in a collection of the agent's space that languid doesn't use (a
+   * script's generic write). languid's own ai.languid.* records are never written this way.
+   */
+  async putOtherRecord(collection: string, rkey: string, value: Record<string, unknown>, create: boolean): Promise<Rec<unknown>> {
+    if (collection.startsWith('ai.languid.')) throw new Error(`${collection} records are written only by languid`)
+    return this.exclusive(async () => {
+      const list = this.otherRecords.get(collection) ?? []
+      if (create && list.some((r) => r.rkey === rkey)) throw new Error(`RecordAlreadyExists: ${collection}/${rkey} is already in your space; use putRecord to replace it`)
+      const record = { ...value, $type: collection }
+      const { uri, cid } = create ? await this.repo.create(collection, record, rkey) : await this.repo.put(collection, rkey, record)
+      const rec: Rec<unknown> = { uri, cid, collection, rkey, value: record }
+      this.remember([rec])
+      return rec
+    })
+  }
+
+  /** Delete such a record. False if there was none. */
+  async deleteOtherRecord(collection: string, rkey: string): Promise<boolean> {
+    if (collection.startsWith('ai.languid.')) throw new Error(`${collection} records are written only by languid`)
+    return this.exclusive(async () => {
+      const list = this.otherRecords.get(collection) ?? []
+      const i = list.findIndex((r) => r.rkey === rkey)
+      if (i < 0) return false
+      await this.repo.delete(collection, rkey)
+      list.splice(i, 1)
+      if (!list.length) this.otherRecords.delete(collection)
+      return true
+    })
+  }
+
   async setWakeOnJobEnd(enabled: boolean) {
     return this.exclusive(() => this.putConfig({ ...this.config, wakeOnJobEnd: enabled, updatedAt: now() }))
   }
@@ -558,7 +589,7 @@ export class AgentStore {
     if (missing) return { text: missing, isError: true }
     params = withoutIntention(params)
     if (name === 'xrpc') {
-      const r = await runScript(this, params?.code, signal, this.turnRecords(toolCallId))
+      const r = await runScript(this, params?.code, signal, this.turnRecords(toolCallId), toolCallId)
       if (r.calls.length) this.nestedCalls.set(toolCallId, r.calls)
       return { text: r.text, isError: r.isError }
     }
@@ -702,6 +733,20 @@ export class AgentStore {
       if (ok !== true) return typeof ok === 'string' ? ok : 'the owner denied this tool call'
     }
     return undefined
+  }
+
+  /**
+   * Ask the owner about one method call of an xrpc script whose policy says "approve", the way
+   * computer tools are asked about. `n` tells a script's calls apart. True if allowed, else why not.
+   */
+  async approveScriptCall(toolCallId: string | undefined, n: number, method: string, intention: string, args: unknown): Promise<true | string> {
+    const rec = toolCallId ? this.callsById.get(toolCallId) : undefined
+    const approve = rec && this.hooksFor(rec.value.thread).approve
+    if (!rec || !approve) return 'it needs the owner\'s approval, and no one is here to ask'
+    const { placement: _p, assignedComputer: _c, cwd: _w, ...call } = rec.value
+    const argumentsJson = JSON.stringify({ call_intention: intention, ...(args && typeof args === 'object' ? args : {}) })
+    const ok = await approve({ ...call, callId: `${rec.value.callId}.${n}`, tool: method, argumentsJson })
+    return ok === true ? true : typeof ok === 'string' ? ok : 'the owner denied it'
   }
 
   /** Why a recorded call can't run, if it can't: it states no intention, or (computer tools) can't be placed. */

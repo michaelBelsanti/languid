@@ -32,7 +32,7 @@ import { hashToken, RunnerHub } from './hub.ts'
 import { atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
 import { computersPage, type ComputerRow } from './computers.ts'
 import { agentSettingsPage, SETTINGS_LIMITS } from './agent-settings.ts'
-import { DEFAULT_POLICY, parsePolicy } from './policy.ts'
+import { DEFAULT_POLICY, isWriteRule, parsePolicy, writeRule } from './policy.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
 import { adminPage } from './admin.ts'
@@ -1782,10 +1782,48 @@ export function createService(opts: ServeOptions) {
             return back({ text: `Script permissions not saved: ${e instanceof SyntaxError ? 'that is not valid JSON' : e.message}.`, error: true }, 'permissions')
           }
           if (policy.rules.length > L.policyRules) return back({ text: `Script permissions not saved: at most ${L.policyRules} rules.`, error: true }, 'permissions')
-          const same = JSON.stringify(policy) === JSON.stringify(DEFAULT_POLICY)
+          const same = JSON.stringify(policy) === JSON.stringify(parsePolicy(DEFAULT_POLICY))
           await withLock(h.entry.name, () => h.updateConfig({ policy: same ? undefined : policy }))
           log(`${who.handle} set ${name}'s script policy (${policy.rules.length} rules) from settings`)
           return back({ text: same ? 'Script permissions saved: they match the default.' : `Script permissions saved: ${policy.rules.length} rules.` }, 'permissions')
+        }
+        if (action === 'write-add' || action === 'write-remove') {
+          /** Whether a rule is the one a Remove button names, as JSON, whatever its key order. */
+          const sameRule = (r: object, json: string | null) => {
+            try {
+              const o = JSON.parse(json ?? '')
+              const keys = (x: any) => Object.keys(x).sort()
+              return JSON.stringify(keys(r)) === JSON.stringify(keys(o)) && keys(r).every((k) => (r as any)[k] === o[k])
+            } catch {
+              return false
+            }
+          }
+          let message = ''
+          try {
+            await withLock(h.entry.name, async () => {
+              const rules = [...h.policy().rules]
+              if (action === 'write-add') {
+                const rule = writeRule(form.get('collection') ?? '', form.get('rkey') ?? '', form.get('where') ?? '', form.get('effect') ?? '')
+                const same = rules.findIndex((r) => isWriteRule(r) && r.collection === rule.collection && r.rkey === rule.rkey && r.repo === rule.repo)
+                if (same >= 0) rules.splice(same, 1)
+                // First, so it decides before any rule further down.
+                rules.unshift(rule)
+                if (rules.length > L.policyRules) throw new Error(`at most ${L.policyRules} rules`)
+                message = `Saved: its scripts may write ${rule.collection}${rule.rkey ? `/${rule.rkey}` : ''}${rule.effect === 'approve' ? ', asking you first' : ''}.`
+              } else {
+                const i = rules.findIndex((r) => isWriteRule(r) && sameRule(r, form.get('rule')))
+                if (i < 0) throw new Error('that rule is already gone')
+                const [gone] = rules.splice(i, 1)
+                message = `Removed: its scripts may no longer write ${gone.collection}${gone.rkey ? `/${gone.rkey}` : ''}.`
+              }
+              const same = JSON.stringify({ rules }) === JSON.stringify(parsePolicy(DEFAULT_POLICY))
+              await h.updateConfig({ policy: same ? undefined : { rules } })
+            })
+          } catch (e: any) {
+            return back({ text: `Not saved: ${e.message.replace(/^./, (c: string) => c.toLowerCase())}.`, error: true }, 'writes')
+          }
+          log(`${who.handle} changed ${name}'s record writes from settings: ${message}`)
+          return back({ text: message }, 'writes')
         }
         if (action === 'policy-default') {
           await withLock(h.entry.name, () => h.updateConfig({ policy: undefined }))
@@ -1823,6 +1861,7 @@ export function createService(opts: ServeOptions) {
         blocks: [...h.blocks.values()].map((b) => b.value),
         ...(h.config.policy === undefined ? {} : { policy: JSON.stringify(h.config.policy, null, 2) }),
         defaultPolicy: JSON.stringify(DEFAULT_POLICY, null, 2),
+        writeRules: h.policy().rules.filter(isWriteRule),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
     )
