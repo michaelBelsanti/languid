@@ -36,6 +36,8 @@ export interface SettingsView {
   /** What compaction works out to with the current model, if it is known. */
   limits?: CompactionSettings
   wakeOnJobEnd: boolean
+  /** The owner's setting (every agent of theirs): new chats get a title from their first message. Absent: on. */
+  autoTitle?: boolean
   computers: { name: string; online: boolean; allowed: boolean }[]
   /** The owner's rules for each computer it may use (none saved means it asks before everything). */
   rules: { computer: string; rules: ComputerRules }[]
@@ -193,6 +195,16 @@ export function agentSettingsPage(v: SettingsView): Page {
       'jobs',
       `<label class="choice"><input type="checkbox" name="wakeOnJobEnd" value="on"${v.wakeOnJobEnd ? ' checked' : ''}>` +
         `<span>Look over finished jobs<small>When a job it started ends, it gets a short turn, without tools, to read the result.</small></span></label>` +
+        `<p><button class="small">Save</button></p>`,
+    ) +
+    `</section>`
+
+  // ---- chats (an owner-wide setting, shown with each agent's)
+  const chatsCard =
+    `<section class="card" id="chats"><h2>Chats</h2>` +
+    form(
+      'auto-title',
+      `<label class="choice"><input type="checkbox" name="autoTitle" value="on"${v.autoTitle !== false ? ' checked' : ''}><span>Auto-title chats</span></label>` +
         `<p><button class="small">Save</button></p>`,
     ) +
     `</section>`
@@ -388,6 +400,7 @@ export function agentSettingsPage(v: SettingsView): Page {
       promptCard +
       compactionCard +
       jobsCard +
+      chatsCard +
       computersCard +
       rulesCard +
       blocksCard +

@@ -588,7 +588,24 @@ export class AgentStore {
     if (title.length > 200) throw new Error('at most 200 characters')
     const thread = this.threads.find((t) => t.rkey === rkey)
     if (!thread) throw new Error(`unknown thread ${rkey}`)
-    const value = { ...thread.value, title, named: true }
+    // A name given by hand replaces an automatic one.
+    const { autoTitled: _auto, ...rest } = thread.value
+    const value = { ...rest, title, named: true }
+    const { uri, cid } = await this.repo.put(NSID.thread, rkey, { ...value })
+    const rec: Rec<Thread> = { ...thread, uri, cid, value }
+    this.remember([rec])
+    return rec
+  }
+
+  /**
+   * Name a thread from its first message (src/auto-title.ts), only if it still has no name: never
+   * over one the owner or the agent gave it. Undefined when it was left alone. Call it under
+   * `exclusive` (and the service's own lock), so the check and the write are one step.
+   */
+  async autoTitleThread(rkey: string, title: string): Promise<Rec<Thread> | undefined> {
+    const thread = this.threads.find((t) => t.rkey === rkey)
+    if (!thread || thread.value.named || thread.value.ephemeral) return undefined
+    const value: Thread = { ...thread.value, title, named: true, autoTitled: true }
     const { uri, cid } = await this.repo.put(NSID.thread, rkey, { ...value })
     const rec: Rec<Thread> = { ...thread, uri, cid, value }
     this.remember([rec])

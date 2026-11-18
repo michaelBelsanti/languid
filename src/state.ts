@@ -129,7 +129,7 @@ export interface State {
   /** One-time owner invites, by sha256 of the code. */
   ownerInvites?: Record<string, { expiresAt: string; budgetUsd?: number; model?: { provider: string; model: string }; uses?: number }>
   /** Account-scoped UI preferences on this service, keyed by owner DID (including external owners). */
-  preferences?: Record<string, { favoriteModels?: string[]; recentModels?: string[] }>
+  preferences?: Record<string, { favoriteModels?: string[]; recentModels?: string[]; /** false: new chats keep their first message as their name. Absent: on. */ autoTitle?: boolean }>
   /** On a client that signed in: who it is signed in as (the current account; `server` holds its session). */
   login?: { did: string; handle: string }
   /** On a client: every account signed in here, the current one included (`languid account`). */

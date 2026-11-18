@@ -156,6 +156,8 @@ export interface Thread {
   createdAt: string
   /** The owner gave it this name (renamed it), so show `title` instead of the first message's preview. */
   named?: boolean
+  /** The name was written by the service from the first message (auto-titling), not by the owner or the agent. */
+  autoTitled?: boolean
   /** This thread's model, picked in the chat, and how hard it reasons; absent, the agent's (its config record). */
   model?: { provider: string; id: string; reasoning?: string }
   /** A one-off thread the service deletes once its run ends (a memory correction). Never listed. */

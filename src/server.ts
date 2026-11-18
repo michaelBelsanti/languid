@@ -25,6 +25,7 @@ import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { Actor } from './atproto/space.ts'
 import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
 import { createModels } from './models.ts'
+import { suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT, XAI } from './chatgpt.ts'
@@ -259,6 +260,8 @@ const NO_ANSWER = 'the owner was asked, and there was no answer in time'
 type NewRunEvent = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, 'seq'> : never) : never
 
 const MAX_RUNS_KEPT = 200
+/** How long a run that ends before its new thread's name is written waits for it (src/auto-title.ts). */
+const TITLE_WAIT_MS = 5_000
 
 /** ai.languid.computer.* methods by their names before "machine" became "computer" (Nov 15). */
 export const LEGACY_METHODS = {
@@ -709,8 +712,30 @@ export function createService(opts: ServeOptions) {
         throw new XrpcHttpError(429, 'TooManyRuns', 'too many runs going at once for this owner; the message is saved and will be answered by the next run on its thread')
       }
     }
-    const run = launchRun(h, caller, th, { model, auth, approval, via, runSession, release: end })
+    const title = autoTitle(h, caller.did, th, text)
+    const run = launchRun(h, caller, th, { model, auth, approval, via, runSession, release: end, ...(title ? { title } : {}) })
     return { run: run.id, thread: th, accepted: 'started', since: 0, message: sent.uri }
+  }
+
+  /**
+   * Name a new thread while its first message is answered (src/auto-title.ts): undefined unless the
+   * thread has no name, this is its first message, and the owner hasn't turned auto-titling off.
+   * The name is written only if the thread still has none by then, so it never replaces one the
+   * owner or the agent gave it. The promise never rejects.
+   */
+  function autoTitle(h: Harness, owner: string, th: string, text: string): Promise<void> | undefined {
+    const thread = h.threads.find((t) => t.rkey === th)
+    if (!thread || thread.value.named || thread.value.ephemeral || !text) return undefined
+    if (readState().preferences?.[owner]?.autoTitle === false) return undefined
+    if (h.messages.filter((m) => m.value.thread === th && m.value.role === 'user').length !== 1) return undefined
+    const name = h.entry.name
+    return suggestTitle(h.models, text)
+      .then(async (title) => {
+        if (!title) return
+        const rec = await withLock(name, () => h.exclusive(() => h.autoTitleThread(th, title)))
+        if (rec) log(`auto-titled ${name}/${th}`)
+      })
+      .catch((e: any) => log(`auto-titling ${name}/${th} failed: ${e?.message ?? e}`))
   }
 
   /**
@@ -723,7 +748,7 @@ export function createService(opts: ServeOptions) {
     h: Harness,
     caller: Caller,
     th: string,
-    o: { model: ReturnType<Harness['model']>; auth: { source?: string }; approval: ApprovalMode; via: unknown; runSession: SessionOptions; release: () => void; resume?: boolean; run?: Run },
+    o: { model: ReturnType<Harness['model']>; auth: { source?: string }; approval: ApprovalMode; via: unknown; runSession: SessionOptions; release: () => void; resume?: boolean; run?: Run; title?: Promise<void> },
   ): Run {
     const { model, auth, approval, via, runSession, release } = o
     const name = h.entry.name
@@ -814,10 +839,18 @@ export function createService(opts: ServeOptions) {
         // turn.run answers the thread until it's no longer pending. A message can still land as it
         // returns, so check once more; the check and giving up the thread happen in one step.
         let resume = !!o.resume
+        let title = o.title
         for (;;) {
           const answered = await turn.run(runSession, { resume })
           resume = false
-          if (stopped || !answered || !h.pending(th)) break
+          if (stopped || !answered) break
+          if (h.pending(th)) continue
+          // A new thread's name, being written alongside: give it up to 5 s, so the run's last
+          // status carries it. Then look for a message once more, as above.
+          if (!title) break
+          await Promise.race([title, new Promise((r) => setTimeout(r, TITLE_WAIT_MS).unref?.())])
+          title = undefined
+          if (!h.pending(th)) break
         }
         run.status = 'done'
       } catch (e: any) {
@@ -2915,6 +2948,15 @@ export function createService(opts: ServeOptions) {
           log(`${who.handle} set ${name}'s compaction to ${JSON.stringify(compaction)} from settings`)
           return back({ text: Object.keys(compaction).length ? 'Saved how it handles long threads.' : 'Saved: long threads use the defaults.' }, 'long-threads')
         }
+        if (action === 'auto-title') {
+          const on = form.get('autoTitle') === 'on'
+          const state = readState()
+          const prefs = ((state.preferences ??= {})[who.did] ??= {})
+          if (on) delete prefs.autoTitle
+          else prefs.autoTitle = false
+          saveState(state)
+          return back({ text: on ? 'Saved: new chats get a title.' : "Saved: new chats aren't titled." }, 'chats')
+        }
         if (action === 'jobs') {
           const on = form.get('wakeOnJobEnd') === 'on'
           await withLock(h.entry.name, () => h.setWakeOnJobEnd(on))
@@ -3084,6 +3126,7 @@ export function createService(opts: ServeOptions) {
         compaction: h.config.compaction ?? {},
         limits: h.compactionSettings(),
         wakeOnJobEnd: h.config.wakeOnJobEnd ?? false,
+        autoTitle: readState().preferences?.[who.did]?.autoTitle !== false,
         computers,
         rules: computers.filter((c) => c.allowed).map((c) => ({ computer: c.name, rules: h.rulesFor(c.name) })),
         blocks: [...h.blocks.values()].map((b) => b.value),
