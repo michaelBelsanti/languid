@@ -153,6 +153,22 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   assert.equal(fs.existsSync(denied), false)
   assert.equal((await fresh()).approvalOf(asked2.request.split('/').pop())!.value.approved, false)
 
+  // ---- a script's record write the policy asks about: "allow" runs it, "deny" says no one was asked ----
+  const script = (rkey: string) =>
+    fauxAssistantMessage([fauxToolCall('xrpc', { call_intention: 'Save a note', code: `return await tools.com_atproto_repo_putRecord({ repo: '${entry.agent.did}', collection: 'com.example.note', rkey: '${rkey}', record: { text: 'hi' } })` })], { stopReason: 'toolUse' })
+  faux.setResponses([script('allowed'), fauxAssistantMessage([fauxText('Saved.')])])
+  const allowed = await client.run('save a note', { approval: 'allow' })
+  const allowedDone = await until(allowed.run, (st) => st.status !== 'running')
+  const allowedResult = allowedDone.events.find((e: any) => e.type === 'tool_result')
+  assert.equal(allowedResult.isError, false, allowedResult.output)
+  assert.ok(!allowedDone.events.some((e: any) => e.type === 'approval'), 'not asked')
+  faux.setResponses([script('denied'), fauxAssistantMessage([fauxText('Not saved.')])])
+  const refused = await client.run('save another', { approveWrites: false })
+  const refusedResult = (await until(refused.run, (st) => st.status !== 'running')).events.find((e: any) => e.type === 'tool_result')
+  assert.equal(refusedResult.isError, true)
+  assert.match(refusedResult.output, /no one was asked: this run was started with changes denied/)
+  assert.doesNotMatch(refusedResult.output, /owner denied/)
+
   // ---- a restart while it waits: the question is picked up, and the answer lets the agent go on ----
   const parked = path.join(dir, 'parked')
   faux.setResponses([touch(parked, 'Make a file across a restart')])

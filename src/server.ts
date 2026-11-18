@@ -255,6 +255,8 @@ export function alwaysRuleFor(tool: string, argumentsJson: string, computer?: st
 
 /** How long a run waits for the owner to answer an approval before denying the call. */
 const APPROVAL_TIMEOUT_MS = 5 * 60_000
+/** Why a run that denies changes refused one: no one was asked. */
+const NO_ONE_ASKED = 'no one was asked: this run was started with changes denied (approval "deny"); start it with approval "ask" or "allow"'
 /** What a call the owner never answered gets as its result. */
 const NO_ANSWER = 'the owner was asked, and there was no answer in time'
 
@@ -831,7 +833,8 @@ export function createService(opts: ServeOptions) {
         const rule = h.decideCall(call)
         if (rule.effect === 'deny') return `not allowed: ${rule.reason} (the owner's rules)`
         if (rule.effect === 'allow' || approval === 'allow') return true
-        return approval === 'ask' ? ask(call) : false
+        // Nobody said no: the client started the run with nobody to ask. Say so, rather than "the owner denied it".
+        return approval === 'ask' ? ask(call) : NO_ONE_ASKED
       },
     }
     log(`run ${run.id} started for ${name} on thread ${th} (${model.provider}/${model.id}, ${auth.source}, writes: ${approval})`)
