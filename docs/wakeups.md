@@ -20,6 +20,7 @@ languid wakeups add blip --at 2026-11-15T09:00:00Z --every 86400 'What needs att
 languid wakeups list blip
 languid wakeups disable blip <schedule-rkey>
 languid wakeups enable blip <schedule-rkey>
+languid wakeups delete blip <schedule-rkey>
 
 # Off by default. Enabling also discovers previously completed recorded jobs:
 languid wakeups jobs blip on
@@ -40,7 +41,7 @@ future workers, not silently granted capabilities of a schedule.
 
 - `ai.languid.run.schedule`: prompt, `startsAt`, optional `intervalSeconds`,
   enabled, authorizedBy (the authenticated owner DID), createdAt. Schedules have
-  TID keys and a maximum of 100 per agent. Prompt limit is 8000 UTF-8 bytes.
+  TID keys and a maximum of 100 enabled per agent; disabled ones don't count. Prompt limit is 8000 UTF-8 bytes.
 - `ai.languid.run.wakeup`: source URI and CID, kind (`schedule` or `job`), intended
   time, a snapshot of the prompt/event, dedicated thread, optional originating
   job thread, createdAt. Events are immutable.
@@ -76,8 +77,9 @@ lost. No queue database or in-memory run status is needed for recovery.
 One-off schedules fire once. Intervals use UTC elapsed seconds, minimum 60 seconds;
 there is no cron parser or daylight-saving-time interpretation. After downtime,
 only the latest due interval is materialized, rather than replaying every missed
-interval. Already materialized occurrences remain work: disabling a schedule stops
-future materialization, not events already written. There is no cancellation API yet.
+interval. Already materialized occurrences remain work: disabling or deleting a schedule
+stops future materialization, not events already written. Deleting removes the schedule
+record from the PDS.
 
 A job review is opt-in through the agent config's `wakeOnJobEnd`. A finished job
 record is the source, including its terminal revision CID. Reconciliation discovers
@@ -94,6 +96,7 @@ The generic agent script tool cannot create schedules or enable job wakeups.
 | --- | --- | --- |
 | `ai.languid.run.createSchedule` | procedure | agent, prompt, startsAt, optional intervalSeconds/enabled; returns schedule record |
 | `ai.languid.run.setScheduleEnabled` | procedure | agent, rkey, enabled |
+| `ai.languid.run.deleteSchedule` | procedure | agent, rkey; deletes the schedule record |
 | `ai.languid.run.setJobWakeups` | procedure | agent, enabled |
 | `ai.languid.run.list` | query | agent; returns schedules, wakeups, pending event references and wakeOnJobEnd |
 

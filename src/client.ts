@@ -155,6 +155,10 @@ export class LanguidClient {
     return this.post('ai.languid.run.setScheduleEnabled', { rkey, enabled })
   }
 
+  deleteSchedule(rkey: string) {
+    return this.post('ai.languid.run.deleteSchedule', { rkey })
+  }
+
   setJobWakeups(enabled: boolean) {
     return this.post('ai.languid.run.setJobWakeups', { enabled })
   }

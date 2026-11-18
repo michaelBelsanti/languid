@@ -47,7 +47,7 @@ test('wakeups fire on time from the CLI, stay silent when disabled, and serve ev
   const logs: string[] = []
   const options = { host: '127.0.0.1', port: 0, token, models: async () => models, wakeups: false as const, log: (s: string) => logs.push(s) }
   let svc = createService(options)
-  const url = `http://127.0.0.1:${((await svc.listen()).address() as any).port}`
+  let url = `http://127.0.0.1:${((await svc.listen()).address() as any).port}`
   let ca = new LanguidClient(url, token, a.name)
   let cb = new LanguidClient(url, token, b.name)
   t.after(async () => {
@@ -131,15 +131,39 @@ test('wakeups fire on time from the CLI, stay silent when disabled, and serve ev
   await languid('wakeups', 'disable', b.name, recurring.rkey)
   assert.equal((await reconcileWakeups(h, start + 40 * 60000)).length, 1, 'disabling stops new intervals but keeps written work')
 
-  // A fresh service rebuilds everything from records: the pending interval runs, the disabled one-off doesn't.
+  // Deleting a schedule removes its record; it never fires, and another agent can't delete it.
+  const doomed = (await ca.createSchedule({ prompt: 'Deleted before running.', startsAt: hourAgo })).schedule
+  await assert.rejects(cb.deleteSchedule(doomed.rkey), /ScheduleNotFound/)
+  await assert.rejects(languid('wakeups', 'delete', b.name, doomed.rkey), /ScheduleNotFound|no such schedule/)
+  await languid('wakeups', 'delete', a.name, doomed.rkey)
+  assert.ok(!(await ca.listWakeups()).schedules.some((s) => s.rkey === doomed.rkey))
+  assert.equal(await new SpaceRepo(await agentSession(state, a), a.space).get(NSID.schedule, doomed.rkey), null, 'gone from the PDS')
+  await assert.rejects(ca.deleteSchedule(doomed.rkey), /ScheduleNotFound/)
+  await svc.tickWakeups()
+  assert.ok(!prompts.some((p) => p.includes('Deleted before running.')))
+
+  // A fresh service rebuilds everything from records: the pending interval runs; disabled and deleted ones don't.
   await svc.close()
   svc = createService(options)
-  const url2 = `http://127.0.0.1:${((await svc.listen()).address() as any).port}`
-  ca = new LanguidClient(url2, token, a.name)
-  cb = new LanguidClient(url2, token, b.name)
+  url = `http://127.0.0.1:${((await svc.listen()).address() as any).port}`
+  ca = new LanguidClient(url, token, a.name)
+  cb = new LanguidClient(url, token, b.name)
   await svc.tickWakeups()
   assert.equal((await cb.listWakeups()).pending.length, 0, logs.join('\n'))
   assert.equal((await responses(b)).length, 3)
   assert.ok(!prompts.some((p) => p.includes('Should never run.')))
+  assert.ok(!prompts.some((p) => p.includes('Deleted before running.')))
   assert.equal((await ca.listWakeups()).wakeups.length, 2)
+
+  // The limit is 100 enabled schedules; disabled ones don't count, and enabling one past the limit is refused.
+  const future = '2030-01-01T00:00:00Z'
+  const enabledNow = (await ca.listWakeups()).schedules.filter((s) => s.value.enabled).length
+  for (let i = enabledNow; i < 100; i++) await ca.createSchedule({ prompt: `Filler ${i}.`, startsAt: future })
+  await assert.rejects(ca.createSchedule({ prompt: 'One too many.', startsAt: future }), /at most 100 enabled/)
+  const spare = (await ca.createSchedule({ prompt: 'Disabled spare.', startsAt: future, enabled: false })).schedule
+  assert.ok((await ca.listWakeups()).schedules.length > 100)
+  await assert.rejects(ca.setScheduleEnabled(spare.rkey, true), /at most 100 enabled/)
+  await ca.setScheduleEnabled(made.schedule.rkey, false)
+  await ca.setScheduleEnabled(spare.rkey, true)
+  await ca.setScheduleEnabled(spare.rkey, true)
 })

@@ -82,6 +82,7 @@ const COMMANDS: Record<string, string[]> = {
     'languid wakeups add <agent> --at ISO-time [--every seconds] <prompt…>   schedule one bounded, tool-free review',
     'languid wakeups list <agent>                       schedules and wakeup records as JSON',
     'languid wakeups enable|disable <agent> <schedule-rkey>   enable or disable future occurrences',
+    'languid wakeups delete <agent> <schedule-rkey>     delete a schedule for good',
     'languid wakeups jobs <agent> on|off                 opt into reviews of completed background jobs',
   ],
   permissions: [
@@ -1117,7 +1118,7 @@ async function main() {
 
     case 'wakeups': {
       const [action, name, ...args] = rest
-      if (!name || !['add', 'list', 'enable', 'disable', 'jobs'].includes(action ?? '')) throw new UsageError('expected a wakeups subcommand and agent', cmd)
+      if (!name || !['add', 'list', 'enable', 'disable', 'delete', 'jobs'].includes(action ?? '')) throw new UsageError('expected a wakeups subcommand and agent', cmd)
       if (!(await serviceUp(state))) throw new UsageError('wakeups requires a running languid service', cmd)
       const client = LanguidClient.fromState(state, name)
       if (action === 'list') return console.log(JSON.stringify(await client.listWakeups(), null, 2))
@@ -1131,7 +1132,8 @@ async function main() {
         await client.setJobWakeups(args[0] === 'on')
       } else {
         if (args.length !== 1) throw new UsageError('expected a schedule rkey', cmd)
-        await client.setScheduleEnabled(args[0], action === 'enable')
+        if (action === 'delete') await client.deleteSchedule(args[0])
+        else await client.setScheduleEnabled(args[0], action === 'enable')
       }
       return
     }

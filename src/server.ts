@@ -29,7 +29,7 @@ import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT, XAI } from './chatgpt.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
-import { isVia, NSID, type ComputerNode, type MessagePart } from './records.ts'
+import { isVia, NSID, type ComputerNode, type MessagePart, type Schedule } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, saveState, type State } from './state.ts'
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
@@ -96,6 +96,9 @@ export class XrpcHttpError extends Error {
   }
 }
 const invalid = (message: string) => new XrpcHttpError(400, 'InvalidRequest', message)
+/** Only enabled schedules count toward an agent's limit; disabled ones cost nothing. */
+const enabledSchedules = async (h: { repo: { list<T>(c: string): Promise<{ value: T }[]> } }) =>
+  (await h.repo.list<Schedule>(NSID.schedule)).filter((s) => s.value.enabled === true).length
 
 /** A thread title as it is stored: one line, trimmed, at most 200 characters. */
 function threadTitle(title: unknown): string {
@@ -1149,7 +1152,7 @@ export function createService(opts: ServeOptions) {
       let value
       try { value = validateSchedule(input, caller.did) } catch (e: any) { throw invalid(e.message) }
       return withLock(h.entry.name, async () => {
-        if ((await h.repo.list(NSID.schedule)).length >= 100) throw invalid('at most 100 schedules per agent')
+        if (value.enabled && (await enabledSchedules(h)) >= 100) throw invalid('at most 100 enabled schedules per agent')
         const key = tid()
         await h.repo.create(NSID.schedule, { ...value }, key)
         const record = await h.repo.get(NSID.schedule, key)
@@ -1163,9 +1166,21 @@ export function createService(opts: ServeOptions) {
       return withLock(h.entry.name, async () => {
         const s = await h.repo.get(NSID.schedule, rkey)
         if (!s) throw new XrpcHttpError(404, 'ScheduleNotFound', 'no such schedule')
+        if (enabled && (s.value as Schedule).enabled !== true && (await enabledSchedules(h)) >= 100) throw invalid('at most 100 enabled schedules per agent')
         const value = { ...s.value, enabled }
         const ref = await h.repo.put(NSID.schedule, rkey, value)
         h.remember([{ ...s, ...ref, value }])
+        return {}
+      })
+    },
+    // Already materialized wakeups stay work; deleting stops only future occurrences.
+    'ai.languid.run.deleteSchedule': async ({ agent, rkey }, caller) => {
+      const h = await store(agent, caller.did)
+      if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
+      return withLock(h.entry.name, async () => {
+        if (!(await h.repo.get(NSID.schedule, rkey))) throw new XrpcHttpError(404, 'ScheduleNotFound', 'no such schedule')
+        await h.repo.delete(NSID.schedule, rkey)
+        h.forget(NSID.schedule, rkey)
         return {}
       })
     },

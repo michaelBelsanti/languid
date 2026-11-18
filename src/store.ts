@@ -401,6 +401,13 @@ export class AgentStore {
     }
   }
 
+  /** Drop a record the service deleted from the PDS. */
+  forget(collection: string, rkey: string) {
+    const list = this.otherRecords.get(collection)
+    const i = list?.findIndex((x) => x.rkey === rkey) ?? -1
+    if (i >= 0) list!.splice(i, 1)
+  }
+
   /**
    * Create or replace a record in a collection of the agent's space that languid doesn't use (a
    * script's generic write). languid's own ai.languid.* records are never written this way.
