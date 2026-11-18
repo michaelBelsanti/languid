@@ -31,6 +31,7 @@ import {
 import { NSID, now, type Summary } from './records.ts'
 import type { AgentEntry, State } from './state.ts'
 import { AgentStore, type SessionOptions, type StoreHooks } from './store.ts'
+import { strictModels } from './strict-tools.ts'
 import { takesLock, threadToolSpecs, TOOL_SPECS } from './tools.ts'
 
 export type HarnessHooks = StoreHooks & {
@@ -80,7 +81,8 @@ export class Harness extends AgentStore {
 
   constructor(state: State, entry: AgentEntry, session: Session, models: Models, hooks: HarnessHooks = {}) {
     super(state, entry, session, hooks)
-    this.models = models
+    // Tools go strict where the provider can take them (strict-tools.ts).
+    this.models = strictModels(models)
   }
 
   override async load() {

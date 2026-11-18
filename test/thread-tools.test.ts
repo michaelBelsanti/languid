@@ -12,6 +12,6 @@ test('Discord tools are offered only where they apply, and never to answer in th
   const web = threadToolSpecs({ bot: true, discordThread: false })
   assert.ok(!web.some((s) => s.name === 'dismiss'))
   const send = web.find((s) => s.name === 'send_message')!
-  assert.deepEqual((send.parameters as any).required, ['text', 'to'])
+  assert.deepEqual((send.parameters as any).required, ['call_intention', 'text', 'to'])
   assert.match(send.description, /plain text is the answer/)
 })

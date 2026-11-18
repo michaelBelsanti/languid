@@ -44,9 +44,11 @@ const CALL_INTENTION_GUIDANCE =
 
 const intentionParam: Schema = {
   type: 'string',
-  minLength: 3,
-  // Some providers' constrained decoding treats a bare \S pattern as one whole character.
-  pattern: '[\\s\\S]*\\S[\\s\\S]*',
+  // At least three characters once trimmed (as intentionProblem checks): a pattern, not minLength,
+  // which OpenAI's strict tool schemas don't take. Some providers' constrained decoding matches a
+  // pattern against the whole string (a bare \S would mean one character), so it reads the same
+  // anchored or not.
+  pattern: '[\\s\\S]*\\S[\\s\\S]+\\S[\\s\\S]*',
   description: "What this call does, for your owner, e.g. 'Check which tests fail'. A few words; write it before the other arguments.",
 }
 
@@ -300,7 +302,7 @@ export function threadToolSpecs(reach: { bot: boolean; discordThread: boolean })
           description:
             'Post a message somewhere on Discord: a channel or thread your bot is in, or a DM to your owner. Replies there come back to this thread. ' +
             'Not for answering here: in this conversation your plain text is the answer.',
-          parameters: { ...(s.parameters as any), required: ['text', 'to'] },
+          parameters: { ...(s.parameters as any), required: [CALL_INTENTION, 'text', 'to'] },
         },
   )
 }

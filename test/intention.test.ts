@@ -12,13 +12,22 @@ test('every tool lists call_intention first and requires it', () => {
     assert.equal(Object.keys(p.properties)[0], CALL_INTENTION, spec.name)
     assert.equal(p.required[0], CALL_INTENTION, spec.name)
     assert.equal(p.required.filter((k) => k === CALL_INTENTION).length, 1, spec.name)
-    assert.equal(p.properties[CALL_INTENTION].minLength, 3, spec.name)
     assert.match(spec.description, /^Always give call_intention first/, spec.name)
   }
   // The tools' own arguments are still there.
   const bash = TOOL_SPECS.find((s) => s.name === 'bash')!.parameters as any
   assert.ok(bash.required.includes('command'))
   assert.ok('computer' in bash.properties)
+})
+
+test('the schema asks for three characters once trimmed, as the check does, with no minLength (strict schemas refuse it)', () => {
+  const p = (TOOL_SPECS[0].parameters as any).properties[CALL_INTENTION]
+  assert.equal(p.minLength, undefined)
+  const re = new RegExp(p.pattern)
+  const anchored = new RegExp(`^(?:${p.pattern})$`)
+  for (const ok of ['List the files', 'a b', 'abc', '  ls -l  ']) assert.ok(re.test(ok) && anchored.test(ok), ok)
+  for (const bad of ['', '   ', 'x', 'ab', '  ab  ', 'a\n']) assert.ok(!re.test(bad) && !anchored.test(bad), JSON.stringify(bad))
+  for (const s of ['abc', 'a b', 'ab', ' x ']) assert.equal(re.test(s), intentionProblem('bash', { call_intention: s }) === undefined, s)
 })
 
 test('a call needs an intention of a few characters', () => {

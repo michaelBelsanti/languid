@@ -1,0 +1,123 @@
+// Tools go to the model strictly where the provider can take them, so a call can't leave out a
+// required argument (call_intention above all): see src/strict-tools.ts.
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createInitialSystemMessage, createModels, type Model } from '@earendil-works/pi-ai'
+import { createModels as runtime } from '../src/models.ts'
+import { CLAUDE_STRICT_LIMITS, dropStrictNulls, markStrict, strictModels, strictUnions } from '../src/strict-tools.ts'
+import { CALL_INTENTION, piTools, threadToolSpecs } from '../src/tools.ts'
+
+const env = { LANGUID_INKLING_BASE_URL: 'http://127.0.0.1:9/v1', LANGUID_INKLING_API_KEY: 'test-key' }
+
+/** The request body a model call would send, caught before it goes anywhere. */
+async function payloadFor(model: Model<any>, e: NodeJS.ProcessEnv = env): Promise<any> {
+  const models = strictModels((await runtime()) as any, e)
+  let body: any
+  const stream = models.streamSimple(
+    model,
+    { messages: [createInitialSystemMessage('You are a test.', piTools())!, { role: 'user', content: 'hi', timestamp: Date.now() }] } as any,
+    {
+      apiKey: 'test-key',
+      onPayload: (p: unknown) => {
+        body = p
+        throw new Error('caught')
+      },
+    } as any,
+  )
+  await stream.result()
+  assert.ok(body, 'no payload')
+  return body
+}
+
+const inkling = (await runtime()).getModel('together' as any, 'thinkingmachines/Inkling-2-Small')!
+
+test('the house Inkling on our own GPUs gets strict tools, call_intention required', async () => {
+  const body = await payloadFor(inkling)
+  const bash = body.tools.find((t: any) => t.function.name === 'bash').function
+  assert.equal(bash.strict, true)
+  assert.equal(bash.parameters.additionalProperties, false)
+  assert.equal(bash.parameters.required[0], CALL_INTENTION)
+  // Strict: every property is required; the optional ones take null.
+  assert.deepEqual([...bash.parameters.required].sort(), Object.keys(bash.parameters.properties).sort())
+  assert.deepEqual(bash.parameters.properties.computer.anyOf[1], { type: 'null' })
+  assert.equal(bash.parameters.properties[CALL_INTENTION].type, 'string')
+  for (const t of body.tools) {
+    assert.equal(t.function.strict, true, t.function.name)
+    assert.ok(t.function.parameters.required.includes(CALL_INTENTION), t.function.name)
+  }
+})
+
+test('Inkling on Together, which takes no strict tools, gets them as before', async () => {
+  const body = await payloadFor(inkling, {})
+  const bash = body.tools.find((t: any) => t.function.name === 'bash').function
+  assert.notEqual(bash.strict, true)
+  assert.equal(bash.parameters.required[0], CALL_INTENTION)
+  assert.equal(bash.parameters.properties.computer.type, 'string')
+})
+
+test('Claude gets strict tools, as many as fit its limits, bash first', async () => {
+  const claude = (await runtime()).getModel('anthropic' as any, 'claude-sonnet-5-5')
+  assert.ok(claude, 'no Claude model in the catalog')
+  assert.equal((claude as any).compat?.supportsStrictTools, true)
+  const body = await payloadFor(claude)
+  const strict = body.tools.filter((t: any) => t.strict === true)
+  assert.ok(strict.length > 0)
+  assert.ok(strict.length <= CLAUDE_STRICT_LIMITS.tools)
+  assert.ok(strict.reduce((n: number, t: any) => n + strictUnions(t.input_schema), 0) <= CLAUDE_STRICT_LIMITS.unions)
+  const bash = body.tools.find((t: any) => t.name === 'bash')
+  assert.equal(bash.strict, true)
+  assert.equal(bash.input_schema.additionalProperties, false)
+  assert.equal(bash.input_schema.required[0], CALL_INTENTION)
+  assert.deepEqual([...bash.input_schema.required].sort(), Object.keys(bash.input_schema.properties).sort())
+  // Every tool, strict or not, requires call_intention.
+  for (const t of body.tools.filter((t: any) => !t.name.startsWith('__pi'))) assert.ok(t.input_schema.required.includes(CALL_INTENTION), t.name)
+})
+
+test('the tools marked strict for Claude stay within its limits', () => {
+  const claude = { api: 'anthropic-messages' } as Model<any>
+  const marked = markStrict(claude, piTools()).filter((t) => t.constrainedSampling)
+  assert.ok(marked.length <= CLAUDE_STRICT_LIMITS.tools)
+  assert.ok(marked.reduce((n, t) => n + strictUnions(t.parameters), 0) <= CLAUDE_STRICT_LIMITS.unions)
+  assert.equal(marked[0]?.name !== undefined, true)
+  assert.ok(marked.some((t) => t.name === 'bash'))
+  // Elsewhere every tool is marked.
+  assert.equal(markStrict({ api: 'openai-responses' } as Model<any>, piTools()).filter((t) => t.constrainedSampling).length, piTools().length)
+})
+
+test('nulls for arguments left out are dropped; real values and nullable ones stay', () => {
+  const schema = {
+    type: 'object',
+    properties: {
+      call_intention: { type: 'string' },
+      command: { type: 'string' },
+      timeout: { type: 'number' },
+      computer: { type: 'string' },
+      note: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+      edits: { type: 'array', items: { type: 'object', properties: { a: { type: 'string' }, b: { type: 'string' } }, required: ['a'] } },
+    },
+    required: ['call_intention', 'command'],
+  }
+  const args = { call_intention: 'Run it', command: null, timeout: null, computer: 'laptop', note: null, edits: [{ a: 'x', b: null }] }
+  assert.deepEqual(dropStrictNulls(schema, args), { call_intention: 'Run it', command: null, computer: 'laptop', note: null, edits: [{ a: 'x' }] })
+})
+
+test('a strict call comes back without the nulls it had to write', async () => {
+  const { fauxProvider, fauxAssistantMessage, fauxToolCall } = await import('@earendil-works/pi-ai')
+  const faux = fauxProvider()
+  const models = createModels()
+  models.setProvider(faux.provider)
+  faux.setResponses([fauxAssistantMessage([fauxToolCall('bash', { call_intention: 'Say hi', command: 'echo hi', timeout: null, computer: null })], { stopReason: 'toolUse' })])
+  const strict = strictModels(models as any, {})
+  const stream = strict.streamSimple(faux.getModel(), { messages: [createInitialSystemMessage('t', piTools())!, { role: 'user', content: 'hi', timestamp: 0 }] } as any)
+  let ended: any
+  for await (const e of stream) if (e.type === 'toolcall_end') ended = e.toolCall.arguments
+  const final = await stream.result()
+  assert.deepEqual(ended, { call_intention: 'Say hi', command: 'echo hi' })
+  assert.deepEqual((final.content.find((c: any) => c.type === 'toolCall') as any).arguments, { call_intention: 'Say hi', command: 'echo hi' })
+})
+
+test('send_message outside Discord still requires call_intention', () => {
+  const send = threadToolSpecs({ bot: true, discordThread: false }).find((s) => s.name === 'send_message')!
+  assert.deepEqual((send.parameters as any).required, [CALL_INTENTION, 'text', 'to'])
+})
