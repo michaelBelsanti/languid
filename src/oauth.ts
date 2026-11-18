@@ -5,7 +5,8 @@
 // against their terminal and approves; the CLI's poll then returns a session
 // token for that DID. The scope proves who the owner is (`atproto`) and lets the
 // service create and manage that owner's agent spaces, under the owner's own
-// DID. It grants nothing on their public repo and no access to other spaces.
+// DID. On their public repo it grants one collection, ai.languid.owner.profile
+// (what they said they use Languid for), and no access to other spaces.
 // The service keeps the owner's OAuth session for that: `act(did)` makes calls
 // with it, when an agent is created.
 //
@@ -33,7 +34,7 @@ export type { Page }
  * The authorization server must be able to resolve the space type's lexicon (records.ts) or it
  * refuses the request.
  */
-export const OAUTH_SCOPE = `atproto space:${NSID.spaceAgent}?action=read_self&manage=create&manage=update`
+export const OAUTH_SCOPE = `atproto space:${NSID.spaceAgent}?action=read_self&manage=create&manage=update repo:${NSID.ownerProfile}`
 const FLOW_COOKIE = 'languid_login'
 /** A browser's signed-in session (web sign-in): a session token, the same kind the CLI gets. */
 export const SESSION_COOKIE = 'languid_session'

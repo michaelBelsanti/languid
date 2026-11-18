@@ -7,6 +7,8 @@ export const NSID = {
   agentProfile: 'ai.languid.agent.profile',
   agentOwner: 'ai.languid.agent.owner',
   agentLink: 'ai.languid.agent.link',
+  /** What the owner said they use Languid for, in their own public repo. Owner-written; agents can't write it (src/policy.ts). */
+  ownerProfile: 'ai.languid.owner.profile',
   agentConfig: 'ai.languid.agent.config',
   block: 'ai.languid.memory.block',
   thread: 'ai.languid.conversation.thread',
@@ -39,7 +41,64 @@ export const NSID = {
 } as const
 
 /** Collections that live in public repos, not in an agent's space. */
-const PUBLIC_COLLECTIONS: string[] = [NSID.agentProfile, NSID.agentOwner, NSID.agentLink]
+const PUBLIC_COLLECTIONS: string[] = [NSID.agentProfile, NSID.agentOwner, NSID.agentLink, NSID.ownerProfile]
+
+/** The kinds of work the onboarding step offers, by the value stored in ai.languid.owner.profile's `work`. */
+export const OWNER_WORK = {
+  product: 'Product management',
+  design: 'Design',
+  engineering: 'Software engineering',
+  research: 'Research',
+  writing: 'Writing',
+  other: 'Something else',
+} as const
+export type OwnerWork = keyof typeof OWNER_WORK
+
+/** ai.languid.owner.profile, rkey `self`: what the owner said they use Languid for, so new agents can pitch their language. */
+export interface OwnerProfile {
+  use: 'personal' | 'work'
+  /** With `use: work`: what kind of work. */
+  work?: OwnerWork
+  /** With `work: other`: their own words for it. */
+  workOther?: string
+  createdAt: string
+  updatedAt: string
+}
+
+/** The profile as the owner would say it, for the settings page: "Work: Product management". */
+export function ownerProfileSummary(p: OwnerProfile): string {
+  if (p.use === 'personal') return 'Personal use'
+  const kind = p.work === 'other' ? p.workOther?.trim() || undefined : p.work ? OWNER_WORK[p.work] : undefined
+  return kind ? `Work: ${kind}` : 'Work'
+}
+
+/** What a new agent's owner block starts with: what the owner chose, and how to talk to them because of it. */
+export function ownerProfileMemory(p: OwnerProfile): string {
+  const said = 'When they signed up, my owner said'
+  if (p.use === 'personal') {
+    return `${said} they use Languid mainly for personal things, not work. I use plain, everyday words and don't assume a technical background; when a technical term is unavoidable, I explain it.`
+  }
+  if (p.work === 'engineering') return `${said} they use Languid mainly for work, as a software engineer. Technical language is fine with them.`
+  const kind = p.work === 'other' ? p.workOther?.trim() : p.work ? OWNER_WORK[p.work].toLowerCase() : undefined
+  return (
+    `${said} they use Languid mainly for work${kind ? `, in ${kind}` : ''}. ` +
+    `I use the language of their work, not software engineering: words like sandbox, repo or deploy get a plain explanation, or a plain word instead, unless they use them first.`
+  )
+}
+
+/** A profile from a stored record, or undefined if it isn't one. */
+export function parseOwnerProfile(v: any): OwnerProfile | undefined {
+  if (!v || (v.use !== 'personal' && v.use !== 'work')) return undefined
+  const work = typeof v.work === 'string' && v.work in OWNER_WORK ? (v.work as OwnerWork) : undefined
+  const workOther = typeof v.workOther === 'string' ? v.workOther.slice(0, 100) : undefined
+  return {
+    use: v.use,
+    ...(v.use === 'work' && work ? { work } : {}),
+    ...(v.use === 'work' && work === 'other' && workOther ? { workOther } : {}),
+    createdAt: typeof v.createdAt === 'string' ? v.createdAt : '',
+    updatedAt: typeof v.updatedAt === 'string' ? v.updatedAt : '',
+  }
+}
 
 export interface AgentProfile {
   name: string

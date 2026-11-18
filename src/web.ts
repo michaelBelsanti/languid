@@ -11,6 +11,7 @@ import { diffLines, diffWordsWithSpace } from 'diff'
 import { DEFAULT_SERVICE } from './state.ts'
 import { CONNECTION_SHOWN, CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { MANAGED_MARKUP } from './owners.ts'
+import { OWNER_WORK, ownerProfileSummary, type OwnerProfile } from './records.ts'
 
 export interface Page {
   status: number
@@ -190,6 +191,16 @@ const FOOT_AND_SHELL = [
   '.ag.new{border-style:dashed;justify-content:center}.ag.new label{font-family:inherit;font-size:var(--t-sm);color:var(--muted);margin:0}',
   '.ag.new .row{display:flex;gap:var(--s-2);margin-top:var(--s-1)}.ag.new input{flex:1 1 auto;min-width:0;height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}.ag.new button{height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}',
   '.ag.new .error{margin:var(--s-2) 0 0;font-size:var(--t-xs)}',
+  // About you: Home's onboarding step, and its page.
+  '.app-body>main .about{margin:var(--s-5) 0 0;padding:var(--s-4);border:1px solid var(--hair);border-radius:var(--r-block);max-width:40rem}',
+  '.app-body>main .about h2{margin:0;padding:0;font-size:var(--d-sm)}.app-body>main .about p{margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--muted)}.app-body>main .about p.error{color:var(--fg)}',
+  '.app-body>main .about .choices{display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-3) 0 0}.app-body>main .about button{margin:0}',
+  '.app-body>main .about .choices button{height:var(--control-sm);padding:0 var(--s-4);font-size:var(--t-sm)}.app-body>main .about .choices button:hover{border-color:var(--fg)}',
+  '.app-body>main .about .choices button.on{background:var(--fg);border-color:var(--fg);color:var(--bg)}',
+  '.app-body>main .about .other{display:flex;gap:var(--s-2);margin:var(--s-2) 0 0;max-width:24rem}',
+  '.app-body>main .about .other input{flex:1 1 auto;min-width:0;height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}.app-body>main .about .other button{height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}',
+  '.app-body>main .about .foot{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-3);margin:var(--s-3) 0 0}',
+  '.app-body>main .about .foot :is(a,button){height:auto;padding:0;border:0;background:none;color:var(--muted);font-size:var(--t-xs);text-decoration:none}.app-body>main .about .foot :is(a,button):hover{color:var(--fg)}',
   'details.term{margin:var(--s-6) 0 0}details.term>summary{cursor:pointer;width:fit-content;font-size:var(--t-sm);color:var(--muted)}details.term>summary:hover{color:var(--fg)}',
   // Chat.
   '.thread-bar h1{font-size:1.15rem;letter-spacing:0}',
@@ -882,6 +893,7 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
 const NAV_CHEVRON = ICON_NAV('<path d="m8 10 4-4 4 4M8 14l4 4 4-4"/>')
 const NAV_CHECK = ICON_NAV('<path d="m5.5 12.5 4 4 9-9"/>')
 const NAV_PLUS = ICON_NAV('<path d="M12 5.5v13M5.5 12h13"/>')
+const NAV_PERSON = ICON_NAV('<circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c.8-3.4 3.6-5.5 7-5.5s6.2 2.1 7 5.5"/>')
 const NAV_OUT = ICON_NAV('<path d="M14 4.5H6a.5.5 0 0 0-.5.5v14a.5.5 0 0 0 .5.5h8M10.5 12h9M16.5 8.5 20 12l-3.5 3.5"/>')
 
 /**
@@ -897,7 +909,8 @@ function accountMenu(handle: string, others: { did: string; handle: string }[]):
     others
       .map((o) => `<form method="post" action="/oauth/web/switch"><input type="hidden" name="did" value="${esc(o.did)}"><button class="acct" title="Switch to ${esc(o.handle)}">${initial(o.handle)}<span class="handle">${esc(o.handle)}</span></button></form>`)
       .join('') +
-    `<hr><a class="act" href="/?add">${NAV_PLUS}Add another account</a>` +
+    `<hr><a class="act" href="/profile">${NAV_PERSON}About you</a>` +
+    `<a class="act" href="/?add">${NAV_PLUS}Add another account</a>` +
     `<form method="post" action="/oauth/web/logout"><button class="act">${NAV_OUT}Sign out</button></form>` +
     `</div></details>`
   )
@@ -1009,6 +1022,8 @@ export function accountPage(who: {
   cards?: Record<string, { model?: string; computers?: number; latest?: { rkey: string; name: string; preview: string; updatedAt: string } }>
   /** Model calls over the last 7 days: what Languid charged, and how many. */
   week?: { charged: number; calls: number }
+  /** The onboarding step asking what they use Languid for (aboutYouCard), until they answer or skip it. */
+  about?: string
 }): Page {
   const nameOf = (a: string) => who.displayNames?.[a] ?? a
   const stateOf = (a: string) => who.states?.[a]?.state ?? 'idle'
@@ -1077,6 +1092,7 @@ export function accountPage(who: {
     'Home · Languid',
     `<h1>Home</h1>${who.notice ? `<p class="notice" role="status">${esc(who.notice)}</p>` : ''}<p class="lede">${lede}</p>` +
       moneyLine +
+      (who.about ?? '') +
       needs +
       agents +
       (anyComputer
@@ -1084,6 +1100,61 @@ export function accountPage(who: {
         : `<h2>From a terminal</h2>${terminal}`),
     { app: true },
   )
+}
+
+/**
+ * What they use Languid for, in a couple of taps: personal or work, then (for work) what kind. Home
+ * shows it until they answer or skip; the About you page shows it with their answer picked.
+ */
+export function aboutYouCard(v: {
+  step: 'use' | 'work'
+  /** Where the form returns to: `/` or `/profile`. */
+  next: '/' | '/profile'
+  current?: OwnerProfile
+  error?: string
+  /** Their sign-in predates the permission to save this: offer to sign in again, as `handle`. */
+  signInAgain?: string
+}): string {
+  const on = (yes: boolean) => (yes ? ' class="on" aria-pressed="true"' : '')
+  const c = v.current
+  const hidden = `<input type="hidden" name="next" value="${v.next}">`
+  const again = v.signInAgain
+    ? `<form method="post" action="/oauth/web/start"><input type="hidden" name="handle" value="${esc(v.signInAgain)}"><p class="error" role="alert">Sign in again to save this; Languid needs one more permission from your account. <button>Sign in again</button></p></form>`
+    : v.error
+      ? `<p class="error" role="alert">${esc(v.error)}</p>`
+      : ''
+  const skip = v.next === '/' ? `<button name="use" value="skip">Skip</button>` : ''
+  if (v.step === 'use') {
+    return (
+      `<section class="about" id="about" aria-label="About you"><h2>What will you use Languid for?</h2>` +
+      `<p>Your new agents start out knowing this, so they talk in your terms.</p>${again}` +
+      `<form method="post" action="/profile">${hidden}<div class="choices">` +
+      `<button name="use" value="personal"${on(c?.use === 'personal')}>Personal things</button>` +
+      `<button name="use" value="work"${on(c?.use === 'work')}>Work</button></div>` +
+      (skip ? `<div class="foot">${skip}</div>` : '') +
+      `</form></section>`
+    )
+  }
+  const kinds = (Object.keys(OWNER_WORK) as (keyof typeof OWNER_WORK)[]).filter((k) => k !== 'other')
+  return (
+    `<section class="about" id="about" aria-label="About you"><h2>What kind of work?</h2>` +
+    `<p>Pick the closest.</p>${again}` +
+    `<form method="post" action="/profile">${hidden}<input type="hidden" name="use" value="work"><div class="choices">` +
+    kinds.map((k) => `<button name="work" value="${k}"${on(c?.work === k)}>${esc(OWNER_WORK[k])}</button>`).join('') +
+    `</div></form>` +
+    `<form method="post" action="/profile" class="other">${hidden}<input type="hidden" name="use" value="work"><input type="hidden" name="work" value="other">` +
+    `<input name="workOther" aria-label="Something else" placeholder="Something else" maxlength="100" value="${esc(c?.work === 'other' ? (c.workOther ?? '') : '')}" required><button>Save</button></form>` +
+    `<form method="post" action="/profile" class="foot">${hidden}<a href="${v.next === '/' ? '/?about=use#about' : '/profile'}">Back</a>${skip}</form>` +
+    `</section>`
+  )
+}
+
+/** About you: what they told Languid they use it for, and a way to change it. */
+export function aboutYouPage(v: { card: string; current?: OwnerProfile; notice?: string }): Page {
+  const saved = v.current
+    ? `<p class="lede">You said: <b>${esc(ownerProfileSummary(v.current))}</b>. Agents you make from now on start out knowing this; agents you already have don't.</p>`
+    : `<p class="lede">You haven't said yet.</p>`
+  return page(200, 'About you · Languid', `<h1>About you</h1>${v.notice ? `<p class="notice" role="status">${esc(v.notice)}</p>` : ''}${saved}${v.card}`, { app: true })
 }
 
 /** Forms that go on to the owner's PDS, which can be any HTTPS origin (or http on a loopback dev stack). */

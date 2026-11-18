@@ -23,13 +23,13 @@ import { DEFAULT_REASONING, Harness } from './harness.ts'
 import { agentSession, checkHandle, createAccount, createAgent, DELETE_GRACE_DAYS, deactivateAgent, handleDomain, installationAuthority, purgeDeletedAgents } from './manager.ts'
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { Actor } from './atproto/space.ts'
-import type { PdsCall } from './atproto/xrpc.ts'
+import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
 import { createModels } from './models.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT, XAI } from './chatgpt.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
-import { isVia, now, NSID, type ApprovalRequest, type ComputerNode, type MessagePart, type Schedule } from './records.ts'
+import { isVia, now, NSID, ownerProfileMemory, parseOwnerProfile, OWNER_WORK, type OwnerProfile, type OwnerWork, type ApprovalRequest, type ComputerNode, type MessagePart, type Schedule } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, saveState, type State } from './state.ts'
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
@@ -52,7 +52,7 @@ import { billingPage } from './billing-page.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
-import { accountPage, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, FONT_FILES, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
+import { aboutYouCard, aboutYouPage, accountPage, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, FONT_FILES, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { AgentStore, needsApproval, transcriptKey, type Sender, type SessionOptions } from './store.ts'
@@ -461,6 +461,8 @@ export function createService(opts: ServeOptions) {
 
   /** The owner of things recorded before sign-in existed. */
   const installOwner = (state: State) => state.owner?.did ?? ''
+  /** Set when an owner skips Home's What will you use Languid for? step. */
+  const ABOUT_SKIP_COOKIE = 'languid_about_skip'
   const agentsOf = (state: State, did: string) => Object.values(state.agents).filter((a) => a.owner === did).map((a) => a.name)
   /** Whose a runner is, by its key in state.runners. */
   const runnerOwner = (state: State, key: string) => state.runners[key]?.owner ?? installOwner(state)
@@ -2163,6 +2165,109 @@ export function createService(opts: ServeOptions) {
     return available
   }
 
+  /**
+   * Each owner's ai.languid.owner.profile as last read from or written to their repo: null when they
+   * have none. Derived from the repo, which is the source of truth; a restart reads it again.
+   */
+  const ownerProfiles = new Map<string, OwnerProfile | null>()
+  /** Owners whose profile couldn't be read just now, and when to try again. */
+  const ownerProfileRetry = new Map<string, number>()
+
+  /** What the owner said they use Languid for: the profile, null when they haven't said, undefined when it can't be read now. */
+  async function ownerProfileOf(did: string): Promise<OwnerProfile | null | undefined> {
+    if (ownerProfiles.has(did)) return ownerProfiles.get(did)
+    if ((ownerProfileRetry.get(did) ?? 0) > Date.now()) return undefined
+    try {
+      const { call } = await ownerActor(did)
+      const r = await call('com.atproto.repo.getRecord', { params: { repo: did, collection: NSID.ownerProfile, rkey: 'self' } })
+      const p = parseOwnerProfile(r?.value) ?? null
+      ownerProfiles.set(did, p)
+      return p
+    } catch (e: any) {
+      if (e instanceof XrpcError && (e.error === 'RecordNotFound' || (e.status === 400 && /not found/i.test(e.message)))) {
+        ownerProfiles.set(did, null)
+        return null
+      }
+      log(`owner profile of ${did} unreadable: ${e?.message ?? e}`)
+      ownerProfileRetry.set(did, Date.now() + 5 * 60_000)
+      return undefined
+    }
+  }
+
+  /** Save what the owner chose to ai.languid.owner.profile in their repo. Throws LoginError 403 when their sign-in lacks the permission. */
+  async function saveOwnerProfile(did: string, choice: { use: 'personal' | 'work'; work?: OwnerWork; workOther?: string }): Promise<OwnerProfile> {
+    const prev = await ownerProfileOf(did)
+    const t = now()
+    // Choosing Work again keeps the kind of work they already gave.
+    const work = choice.use === 'work' ? (choice.work ?? (prev?.use === 'work' ? prev.work : undefined)) : undefined
+    const workOther = work === 'other' ? (choice.work === 'other' ? choice.workOther : prev?.workOther) : undefined
+    const record = {
+      $type: NSID.ownerProfile,
+      use: choice.use,
+      ...(work ? { work } : {}),
+      ...(workOther ? { workOther: workOther.trim().slice(0, 100) } : {}),
+      createdAt: prev?.createdAt || t,
+      updatedAt: t,
+    }
+    const { call } = await ownerActor(did)
+    try {
+      await call('com.atproto.repo.putRecord', { body: { repo: did, collection: NSID.ownerProfile, rkey: 'self', record } })
+    } catch (e: any) {
+      if (e instanceof XrpcError && (e.status === 401 || e.status === 403)) throw new LoginError(403, e.message)
+      throw e
+    }
+    const saved = parseOwnerProfile(record)!
+    ownerProfiles.set(did, saved)
+    ownerProfileRetry.delete(did)
+    log(`owner profile of ${did}: ${saved.use}${saved.work ? ` (${saved.work})` : ''}`)
+    return saved
+  }
+
+  /** Home's and About you's form: save the choice, or (Home only) skip it, then go back. */
+  async function profileRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins ? webSession(req.headers.cookie) : undefined
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    if (!who || !logins) {
+      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+      return res.end()
+    }
+    const step = url.searchParams.get('about') === 'work' ? 'work' : 'use'
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const current = (await ownerProfileOf(who.did)) ?? undefined
+      const saved = url.searchParams.has('saved')
+      return writePage(req, res, aboutYouPage({ card: aboutYouCard({ step, next: '/profile', current }), current, ...(saved ? { notice: 'Saved.' } : {}) }))
+    }
+    if (req.method !== 'POST') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the form on this page.</p>'))
+    if (!logins.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+    const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+    const next = form.get('next') === '/profile' ? '/profile' : '/'
+    const use = form.get('use')
+    if (use === 'skip') {
+      const secure = 'origin' in signIn && signIn.origin.startsWith('https:')
+      res.writeHead(303, { location: '/', 'set-cookie': `${ABOUT_SKIP_COOKIE}=1; Path=/; Max-Age=${365 * 86400}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`, 'cache-control': 'no-store' })
+      return res.end()
+    }
+    if (use !== 'personal' && use !== 'work') return writePage(req, res, simplePage(400, 'Pick one', '<p>Pick personal or work. <a href="/profile">Back</a></p>'))
+    const workRaw = form.get('work') ?? undefined
+    const work = workRaw && workRaw in OWNER_WORK ? (workRaw as OwnerWork) : undefined
+    const workOther = work === 'other' ? (form.get('workOther') ?? '').trim().slice(0, 100) : undefined
+    const back = (card: string) => (next === '/profile' ? writePage(req, res, aboutYouPage({ card, current: ownerProfiles.get(who.did) ?? undefined })) : writePage(req, res, simplePage(400, 'About you', card)))
+    if (work === 'other' && !workOther) return back(aboutYouCard({ step: 'work', next, current: ownerProfiles.get(who.did) ?? undefined, error: 'Say what kind of work, or pick one of the others.' }))
+    try {
+      const saved = await saveOwnerProfile(who.did, { use, ...(work ? { work } : {}), ...(workOther ? { workOther } : {}) })
+      // Work without a kind yet: on to the second tap.
+      const location = saved.use === 'work' && !work ? `${next}?about=work#about` : next === '/profile' ? '/profile?saved' : '/'
+      res.writeHead(303, { location, 'cache-control': 'no-store' })
+      return res.end()
+    } catch (e: any) {
+      const current = ownerProfiles.get(who.did) ?? undefined
+      if (e instanceof LoginError) return back(aboutYouCard({ step: use === 'work' && work ? 'work' : 'use', next, current, signInAgain: who.handle }))
+      log(`owner profile save for ${who.did} failed: ${e?.message ?? e}`)
+      return back(aboutYouCard({ step: 'use', next, current, error: "Your PDS didn't save that. Try again in a minute." }))
+    }
+  }
+
   /** Make an agent for an owner: its account on this PDS, its space under the owner's own DID. The CLI and the Home page both come here. */
   function makeAgent(caller: { did: string; handle?: string }, name: string, model?: { provider: string; model: string }) {
     // One at a time per owner (their agent count) and per name; different owners' run side by side.
@@ -2186,7 +2291,8 @@ export function createService(opts: ServeOptions) {
       }
       let entry
       try {
-        entry = await createAgent(state, name, { model: model ?? (await defaultModelFor(caller.did, state)), owner })
+        const profile = await ownerProfileOf(caller.did)
+        entry = await createAgent(state, name, { model: model ?? (await defaultModelFor(caller.did, state)), owner, ...(profile ? { ownerAbout: ownerProfileMemory(profile) } : {}) })
       } catch (e: any) {
         log(`agent.create ${name} for ${caller.did} failed: ${e?.message ?? e}`)
         throw new XrpcHttpError(400, 'AgentNotCreated', e?.message ?? String(e))
@@ -2237,7 +2343,18 @@ export function createService(opts: ServeOptions) {
         ),
       )
       const week = summarizeUsage(state, who.did, 7).total
+      // The onboarding step: until they say what they use Languid for (or skip it), and whenever they come back to it.
+      const asked = query.get('about')
+      const profile = await ownerProfileOf(who.did)
+      const skipped = cookie(req.headers.cookie, ABOUT_SKIP_COOKIE) !== undefined
+      const step: 'use' | 'work' | undefined =
+        asked === 'work' || asked === 'use' ? asked
+        : skipped ? undefined
+        : profile === null ? 'use'
+        : profile?.use === 'work' && !profile.work ? 'work'
+        : undefined
       return writePage(req, res, accountPage({
+        ...(step ? { about: aboutYouCard({ step, next: '/', current: profile ?? undefined }) } : {}),
         handle: who.handle, did: who.did, agents: names, origin: signIn.origin, budget,
         ...(deleted ? { notice: `Deleted ${deleted}. Its account can be restored for ${DELETE_GRACE_DAYS} days; ask the Languid maintainer.` } : {}),
         ...(failed ? { error: failed } : {}),
@@ -4719,6 +4836,7 @@ export function createService(opts: ServeOptions) {
       return res.end(req.method === 'HEAD' ? undefined : font.data)
     }
     // Home's New agent form: make one for the signed-in owner, then open its chat.
+    if (url.pathname === '/profile') return profileRequest(url, req, res, ip)
     if (url.pathname === '/agents/new' && req.method === 'POST' && logins) {
       const who = webSession(req.headers.cookie)
       const retry = pageLimit(ip, who)

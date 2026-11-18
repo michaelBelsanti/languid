@@ -220,7 +220,7 @@ ${BLOCKS_INTRO} ${BLOCK_READ_HINT}
 
 ${COMPUTERS_INTRO} Prefer reading and listing before changing anything, keep shell commands non-interactive, and say what you are about to do before doing anything destructive.`
 
-function initialBlocks(name: string, agentDid: string, ownerDid: string): Block[] {
+function initialBlocks(name: string, agentDid: string, ownerDid: string, ownerAbout = ''): Block[] {
   const t = now()
   return [
     {
@@ -236,7 +236,7 @@ function initialBlocks(name: string, agentDid: string, ownerDid: string): Block[
     {
       label: 'owner',
       description: 'What you know about your owner: preferences, projects, context.',
-      value: '',
+      value: ownerAbout,
       limit: 5000,
       readOnly: false,
       pinned: true,
@@ -308,7 +308,12 @@ export async function openAgentSpace(authority: Authority, name: string, members
 export async function createAgent(
   state: State,
   name: string,
-  opts: { model?: { provider: string; model: string }; owner?: { did: string; handle: string; call: PdsCall } } = {},
+  opts: {
+    model?: { provider: string; model: string }
+    owner?: { did: string; handle: string; call: PdsCall }
+    /** What the owner block starts with: what the owner said they use Languid for (ownerProfileMemory). */
+    ownerAbout?: string
+  } = {},
 ): Promise<AgentEntry> {
   if (state.agents[name]) throw new Error(`Agent "${name}" already exists`)
   if (state.deletedAgents?.[name]) throw new Error(`Agent "${name}" was deleted and can be restored until ${state.deletedAgents[name].purgeAfter.slice(0, 10)}; choose another name`)
@@ -371,7 +376,7 @@ export async function createAgent(
   const create = (collection: string, rkey: string, value: object) => ({ op: 'create' as const, collection, rkey, value: { $type: collection, ...value } })
   const writes = [
     create(NSID.agentConfig, 'self', config),
-    ...initialBlocks(name, agent.did, owner.did).map((b) => create(NSID.block, b.label, b)),
+    ...initialBlocks(name, agent.did, owner.did, opts.ownerAbout).map((b) => create(NSID.block, b.label, b)),
     ...toolDefinitionRecords().map((d) => create(NSID.toolDefinition, d.name, d)),
   ]
   for (let i = 0; i < writes.length; i += 100) await repo.applyWrites(writes.slice(i, i + 100))

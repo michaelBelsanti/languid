@@ -1,0 +1,22 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.owner.profile",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "description": "What an owner said they use Languid for, from the onboarding step or Settings. New agents start their owner memory block from it. Written only by the owner; agents can't write it.",
+      "record": {
+        "type": "object",
+        "required": ["use", "createdAt", "updatedAt"],
+        "properties": {
+          "use": { "type": "string", "knownValues": ["personal", "work"] },
+          "work": { "type": "string", "knownValues": ["product", "design", "engineering", "research", "writing", "other"], "description": "With use=work: what kind of work." },
+          "workOther": { "type": "string", "maxLength": 100, "description": "With work=other: the owner's own words." },
+          "createdAt": { "type": "string", "format": "datetime" },
+          "updatedAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}
