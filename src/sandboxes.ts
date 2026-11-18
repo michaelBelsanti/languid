@@ -21,7 +21,7 @@ export const SANDBOX_COMPUTER = 'languid-cloud'
 export const MODAL_APP = 'languid-sandboxes'
 export const WORKSPACE = '/workspace'
 /** Minutes with no tool calls before a sandbox stops. */
-export const IDLE_EXIT_S = 15 * 60
+export const IDLE_EXIT_S = 5 * 60
 /** The longest one run may last. */
 export const RUN_LIMIT_MS = 6 * 3600_000
 /** Hours of running time a sandbox subscription includes each month. */

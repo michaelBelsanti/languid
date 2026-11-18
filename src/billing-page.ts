@@ -87,7 +87,7 @@ export function billingPage(v: BillingView): Page {
     const s = v.sandbox
     const used = s && isActive(s)
       ? `<p>Computer <b>languid-cloud</b> · ${s.state === 'running' ? 'Running' : s.state === 'starting' ? 'Starting' : 'Asleep'} · ${s.hoursUsed.toFixed(1)} of ${s.hoursIncluded} hours this month</p><div class="meter"><i style="width:${Math.min(100, (s.hoursUsed / s.hoursIncluded) * 100).toFixed(1)}%"></i></div>`
-      : `<p>${100} hours a month. Sleeps after 15 idle minutes.</p>`
+      : `<p>${100} hours a month. Sleeps after 5 idle minutes.</p>`
     plans += plan(v, 'sandbox', used, s)
     const vol = v.volume && isActive(v.volume) ? '<p>Mounted at <code>/workspace</code> on languid-cloud.</p>' : '<p>Without one, files go when the sandbox sleeps.</p>'
     plans += plan(v, 'volume', vol, v.volume, s && isActive(s) ? undefined : 'Needs a cloud sandbox.')
