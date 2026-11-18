@@ -127,6 +127,9 @@ export class ModalSandboxes implements SandboxProvider {
       workdir: WORKSPACE,
       command: command(opts.volume),
       env: {
+        // The agent's tools start in its home: make that the workspace, which a volume keeps.
+        HOME: WORKSPACE,
+        LANGUID_HOME: `${WORKSPACE}/.languid`,
         LANGUID_SERVICE_URL: opts.serviceUrl,
         LANGUID_RUNNER_TOKEN: opts.token,
         LANGUID_RUNNER_NAME: SANDBOX_COMPUTER,
