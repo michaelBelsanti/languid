@@ -4,14 +4,15 @@
 // pi-ai does the provider work. A tool marked `constrainedSampling: { type: 'json_schema', strict:
 // 'prefer' }` is sent with `strict: true` and a strict copy of its schema (every property
 // required, the optional ones as `anyOf [..., null]`, no additional properties) when the model's
-// compat says strict tools work (OpenAI's Responses API; Claude; our own vLLM Inkling, below), and
-// as before otherwise: Together's models, OpenRouter, and anything whose schema the provider can't
-// take strictly. If Claude rejects a request's strict tools for its limits, pi-ai sends them again
+// compat says strict tools work (OpenAI's Responses API; Claude; the Languid models below), and
+// as before otherwise: Together's other models, OpenRouter, and anything whose schema the provider
+// can't take strictly. If Claude rejects a request's strict tools for its limits, pi-ai sends them again
 // without strict.
 //
 // Here, around every model call (strictModels):
 //   - the tools are marked; for Claude, only as many as fit its strict limits, most used first,
-//   - the house Inkling on our own GPUs (vLLM) is told it takes strict tools,
+//   - Languid's own models are told they take strict tools (STRICT_MODELS, and the house Inkling
+//     on our own GPUs); if the provider refuses a strict request, it's sent again as before,
 //   - the nulls a strict schema makes the model write for arguments it leaves out are dropped
 //     from its tool calls, so tools, validation and records see the arguments as they always have.
 // The check that a call states its intention (tools.ts intentionProblem) stays as the backstop.
@@ -98,10 +99,23 @@ export function markStrict(model: Model<Api>, tools: Tool[]): Tool[] {
   return tools.map((t) => (chosen.has(t) ? { ...t, constrainedSampling: STRICT } : t))
 }
 
-/** The model as called: the house Inkling on our own GPUs (vLLM) takes strict tools. */
+/**
+ * Models that take strict tools though pi-ai's catalog says their provider doesn't. Each was tried
+ * with the strict bash schema and answered with call_intention (Together, Nov 18 2026).
+ */
+export const STRICT_MODELS = new Set([INKLING, 'together/deepseek-ai/DeepSeek-V4.1-Flash'])
+
+/** The model as called: Languid's models (STRICT_MODELS, and the house Inkling on our own GPUs) take strict tools. */
 export function strictModel<M extends Model<Api>>(model: M, env: NodeJS.ProcessEnv = process.env): M {
-  if (`${model.provider}/${model.id}` !== INKLING || !selfHostedInkling(env)) return model
+  const key = `${model.provider}/${model.id}`
+  if (!STRICT_MODELS.has(key) && !(key === INKLING && selfHostedInkling(env))) return model
+  if ((model as any).compat?.supportsStrictMode === true) return model
   return { ...model, compat: { ...(model as any).compat, supportsStrictMode: true } }
+}
+
+/** Whether a failed request reads as the provider refusing its strict tools, not a failure in passing. */
+export function refusedStrict(message: string | undefined): boolean {
+  return /strict|schema|\b400\b|invalid.*(tool|function|param)/i.test(message ?? '')
 }
 
 /** The context with its tools (Context.tools, or a system message's toolsAdded) marked for strict sampling. */
@@ -157,16 +171,38 @@ function cleanEvent(tools: Map<string, Tool>, e: AssistantMessageEvent) {
 export function strictModels<T extends Models>(models: T, env: NodeJS.ProcessEnv = process.env): T {
   const streamSimple: Models['streamSimple'] = (model, context, options) => {
     const strict = strictContext(model, context)
-    const inner = models.streamSimple(strictModel(model, env), strict, options)
+    const called = strictModel(model, env)
+    const inner = models.streamSimple(called, strict, options)
     const tools = toolsOf(strict)
     if (!tools.size) return inner
+    // Strict only by our say-so: if the provider refuses it before answering, ask again as before.
+    const mayRefuse = called !== model
     const out = createAssistantMessageEventStream()
     ;(async () => {
       try {
-        for await (const e of inner) {
+        let stream = inner
+        let held: AssistantMessageEvent[] | undefined = mayRefuse ? [] : undefined
+        for await (const e of stream) {
+          if (held && e.type === 'start') {
+            held.push(e)
+            continue
+          }
+          if (held && e.type === 'error' && e.reason === 'error' && refusedStrict(e.error.errorMessage)) {
+            held = undefined
+            stream = models.streamSimple(model, strict, options)
+            break
+          }
+          if (held) for (const h of held.splice(0)) out.push(h)
+          held = undefined
           cleanEvent(tools, e)
           out.push(e)
         }
+        if (stream !== inner) {
+          for await (const e of stream) {
+            cleanEvent(tools, e)
+            out.push(e)
+          }
+        } else if (held) for (const h of held) out.push(h)
       } finally {
         out.end()
       }

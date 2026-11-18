@@ -48,12 +48,47 @@ test('the house Inkling on our own GPUs gets strict tools, call_intention requir
   }
 })
 
-test('Inkling on Together, which takes no strict tools, gets them as before', async () => {
-  const body = await payloadFor(inkling, {})
-  const bash = body.tools.find((t: any) => t.function.name === 'bash').function
+test('Inkling and DeepSeek V4.1 Flash on Together get strict tools too; other Together models as before', async () => {
+  for (const id of ['thinkingmachines/Inkling-2-Small', 'deepseek-ai/DeepSeek-V4.1-Flash']) {
+    const m = (await runtime()).getModel('together' as any, id)!
+    assert.ok(m, id)
+    const bash = (await payloadFor(m, {})).tools.find((t: any) => t.function.name === 'bash').function
+    assert.equal(bash.strict, true, id)
+    assert.equal(bash.parameters.required[0], CALL_INTENTION, id)
+    assert.deepEqual(bash.parameters.properties.computer.anyOf[1], { type: 'null' }, id)
+  }
+  const other = (await runtime()).getModel('together' as any, 'deepseek-ai/DeepSeek-V4-Pro-0813')!
+  const bash = (await payloadFor(other, {})).tools.find((t: any) => t.function.name === 'bash').function
   assert.notEqual(bash.strict, true)
   assert.equal(bash.parameters.required[0], CALL_INTENTION)
   assert.equal(bash.parameters.properties.computer.type, 'string')
+})
+
+test('a provider that refuses strict tools is asked again without them', async () => {
+  const { createAssistantMessageEventStream } = await import('@earendil-works/pi-ai')
+  const inkling = (await runtime()).getModel('together' as any, 'thinkingmachines/Inkling-2-Small')!
+  const calls: boolean[] = []
+  const base = { role: 'assistant', content: [], api: inkling.api, provider: inkling.provider, model: inkling.id, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, timestamp: 0 }
+  const fake = {
+    streamSimple: (m: any) => {
+      const strict = m.compat?.supportsStrictMode === true
+      calls.push(strict)
+      const s = createAssistantMessageEventStream()
+      setTimeout(() => {
+        s.push({ type: 'start', partial: base } as any)
+        if (strict) s.push({ type: 'error', reason: 'error', error: { ...base, stopReason: 'error', errorMessage: '400 strict mode is not supported for this model' } } as any)
+        else s.push({ type: 'done', reason: 'stop', message: { ...base, content: [{ type: 'text', text: 'ok' }], stopReason: 'stop' } } as any)
+        s.end()
+      })
+      return s
+    },
+  }
+  const stream = strictModels(fake as any, {}).streamSimple(inkling, { messages: [createInitialSystemMessage('t', piTools())!] } as any)
+  const types: string[] = []
+  for await (const e of stream) types.push(e.type)
+  assert.deepEqual(calls, [true, false])
+  assert.deepEqual(types, ['start', 'done'])
+  assert.equal(((await stream.result()).content[0] as any).text, 'ok')
 })
 
 test('Claude gets strict tools, as many as fit its limits, bash first', async () => {
