@@ -39,7 +39,14 @@ export interface Decision {
   reason: string
 }
 
-/** Default policy: read repos, edit own blocks, rename own conversation threads, and run evals on itself. */
+/** The method glob of a record-write rule: createRecord, putRecord and deleteRecord (and getRecord). */
+export const WRITE_METHOD = 'com.atproto.repo.*Record'
+
+/**
+ * Default policy: read repos, edit own blocks, rename own conversation threads, run evals on itself,
+ * and write records for other atproto apps (actor.rpg, app.bsky.*, ...) to its own space or public
+ * repo, asking the owner before each write. The floor still refuses ai.languid.* and foreign repos.
+ */
 export const DEFAULT_POLICY: Policy = {
   rules: [
     { method: 'com.atproto.repo.describeRepo', effect: 'allow' },
@@ -48,6 +55,7 @@ export const DEFAULT_POLICY: Policy = {
     { method: 'ai.languid.memory.*', effect: 'allow' },
     { method: 'ai.languid.thread.rename', repo: 'self', collection: 'ai.languid.conversation.thread', effect: 'allow' },
     { method: 'ai.languid.eval.*', repo: 'self', effect: 'allow' },
+    { method: WRITE_METHOD, collection: '*', effect: 'approve' },
   ],
 }
 
@@ -162,9 +170,6 @@ export function parsePolicy(value: unknown): Policy {
 }
 
 // ---- record writes, as the settings page manages them
-
-/** The method glob of a record-write rule: createRecord, putRecord and deleteRecord (and getRecord). */
-export const WRITE_METHOD = 'com.atproto.repo.*Record'
 
 /** A rule the settings page's "Record writes" card made and lists: a collection, maybe a key and a repo. */
 export function isWriteRule(r: PolicyRule): boolean {

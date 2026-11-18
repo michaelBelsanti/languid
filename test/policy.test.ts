@@ -15,14 +15,18 @@ test('glob matches whole NSIDs, * spanning dots', () => {
   assert.ok(!glob('a.b', 'aXb'), 'dots are literal')
 })
 
-test('default policy: read repos, edit own blocks and rename own threads', () => {
+test('default policy: read repos, edit own blocks, rename own threads, write other apps\' records after asking', () => {
   assert.equal(decide(DEFAULT_POLICY, read('com.atproto.repo.getRecord', 'ai.languid.memory.block')).effect, 'allow')
   assert.equal(decide(DEFAULT_POLICY, read('com.atproto.repo.listRecords', 'app.bsky.feed.post', 'network')).effect, 'allow')
   assert.equal(decide(DEFAULT_POLICY, { method: 'ai.languid.memory.appendBlock', repo: 'self', collection: 'ai.languid.memory.block', write: true }).effect, 'allow')
   const post = { method: 'com.atproto.repo.createRecord', repo: 'self' as const, collection: 'app.bsky.feed.post', write: true }
-  assert.equal(decide(DEFAULT_POLICY, post).effect, 'deny')
+  assert.equal(decide(DEFAULT_POLICY, post).effect, 'approve')
+  assert.equal(decide(DEFAULT_POLICY, { ...post, repo: 'network' }).effect, 'approve', 'its own public repo')
+  assert.equal(decide(DEFAULT_POLICY, { ...post, collection: 'ai.languid.memory.block' }).effect, 'deny')
+  assert.equal(decide(DEFAULT_POLICY, { ...post, repo: 'network', foreign: true }).effect, 'deny')
+  assert.equal(decide(DEFAULT_POLICY, read('com.atproto.repo.getRecord', 'app.bsky.feed.post', 'network')).effect, 'allow', 'reads still need no asking')
   assert.ok(visible(DEFAULT_POLICY, 'com.atproto.repo.getRecord'))
-  assert.ok(!visible(DEFAULT_POLICY, 'com.atproto.repo.createRecord'))
+  assert.ok(visible(DEFAULT_POLICY, 'com.atproto.repo.createRecord', { collection: true, write: true, repos: ['self', 'network'] }))
   const rename = { method: 'ai.languid.thread.rename', repo: 'self' as const, collection: 'ai.languid.conversation.thread', write: true }
   assert.equal(decide(DEFAULT_POLICY, rename).effect, 'allow')
   assert.equal(decide(DEFAULT_POLICY, { ...rename, repo: 'network' }).effect, 'deny')

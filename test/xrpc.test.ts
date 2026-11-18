@@ -155,8 +155,8 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   assert.match(await harnessTool('block_pin', { label: 'persona', pinned: false }), /unpinned persona/)
   assert.equal(fresh.blocks.get('persona')!.value.readOnly, true)
   assert.match(await harnessTool('block_pin', { label: 'persona', pinned: true }), /pinned persona/)
-  // Generic writes are hidden by the default policy (and the floor denies them on blocks, below).
-  assert.equal((await run(`return ALL_TOOLS.some((t) => t.name === 'com_atproto_repo_putRecord')`)).value, false)
+  // Generic writes are shown by the default policy, which asks first (and the floor denies them on blocks, below).
+  assert.equal((await run(`return ALL_TOOLS.some((t) => t.name === 'com_atproto_repo_putRecord')`)).value, true)
 
   // Discovery from inside a script.
   const found = await run(`return { all: ALL_TOOLS.map((t) => t.name), search: await searchTools('block append'), decl: await describeTool('com.atproto.repo.getRecord') }`)

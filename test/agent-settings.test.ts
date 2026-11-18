@@ -227,8 +227,8 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   await post({ action: 'policy-default' })
   assert.match(await fresh(), /It uses the default rules/)
 
-  // Record writes: add a collection (first, so it decides), see it listed, refuse languid's own, remove it.
-  assert.match(await fresh(), /id="writes"[^]*?<p class="muted">None\.<\/p>/)
+  // Record writes: the default asks before any collection; add one (first, so it decides), see it listed, refuse languid's own, remove it.
+  assert.match(await fresh(), /id="writes"[^]*?<code>\*<\/code><span class="tag">asks first<\/span>/)
   r = await post({ action: 'write-add', collection: ' app.bsky.feed.post ', rkey: '', where: 'network', effect: 'approve' })
   assert.match(new URL(r.headers.get('location')!, url).searchParams.get('done')!, /may write app\.bsky\.feed\.post, asking you first/)
   assert.match(r.headers.get('location')!, /#writes$/)

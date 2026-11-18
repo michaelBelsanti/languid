@@ -394,7 +394,7 @@ async function publicWrite(ctx: MethodContext, nsid: string, body: Record<string
 const createRecord: Method = {
   nsid: 'com.atproto.repo.createRecord',
   kind: 'procedure',
-  description: 'Create a record in your own space, or in your own public repo. Omit rkey for a new TID.',
+  description: 'Create a record in your own space, or in your own public repo (where other atproto apps, like Bluesky or atstore, read it). Omit rkey for a new TID.',
   input: obj({ repo: writeRepoParam, collection: str('Collection NSID'), rkey: str('Record key; omit for a new TID'), record: { type: 'object', description: 'The record; $type is set to the collection' } }, ['collection', 'record']),
   output: writeOut,
   target: writeTarget,
@@ -414,7 +414,7 @@ const createRecord: Method = {
 const putRecord: Method = {
   nsid: 'com.atproto.repo.putRecord',
   kind: 'procedure',
-  description: 'Create or replace the record at a key, in your own space or your own public repo.',
+  description: 'Create or replace the record at a key, in your own space or your own public repo (where other atproto apps, like Bluesky or atstore, read it).',
   input: obj({ repo: writeRepoParam, collection: str('Collection NSID'), rkey: str('Record key'), record: { type: 'object', description: 'The record; $type is set to the collection' } }, ['collection', 'rkey', 'record']),
   output: writeOut,
   target: writeTarget,
