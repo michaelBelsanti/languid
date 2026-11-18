@@ -1862,7 +1862,7 @@ export function chatPage(v: ChatView): Page {
     ? `<a class="${cls}${up ? ' on' : ''}" href="${base}/settings#computers" title="${esc(v.computers.map((m) => `${m.name}${m.online ? '' : ' (offline)'}`).join(', '))}"><span class="dot" aria-hidden="true"></span>${computerSummary}</a>`
     : ''
   const agentCard =
-    `<div class="agent-card"><span class="agent-links"><a class="settings" href="${base}/memory">Memory</a> · <a class="settings" href="${base}/records">Records</a> · <a class="settings" href="${base}/evals">Evals</a></span>` +
+    `<div class="agent-card"><span class="agent-links"><a class="settings" href="${base}/memory">Memory</a> · <a class="settings" href="${base}/records">Records</a> · <a class="settings" href="${base}/evals">Evals</a> · <a class="settings" href="${base}/schedules">Schedules</a></span>` +
     computerLine('computers') +
     `</div>`
   // The sidebar is the one every app page has (the server fills APP_NAV in); this agent's links and
@@ -2003,7 +2003,7 @@ export function chatPage(v: ChatView): Page {
       `<header class="thread-bar"${fresh ? ' hidden' : ''}><div class="tb-main">` +
       `<h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
       `<span class="tb-sub" title="${esc(v.handle)}">${esc(shown)}</span></div>` +
-      `<details class="chat-meta"><summary>About</summary><p>${budget ? budget.slice(3) + '<br>' : ''}Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/records">Records</a> · <a href="${base}/evals">Evals</a></p></details>` +
+      `<details class="chat-meta"><summary>About</summary><p>${budget ? budget.slice(3) + '<br>' : ''}Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/records">Records</a> · <a href="${base}/evals">Evals</a> · <a href="${base}/schedules">Schedules</a></p></details>` +
       `<nav class="tb-nav"><a href="${base}/settings">Settings</a><a href="/docs"${NEW_TAB}>Docs${ICON_EXTERNAL}</a></nav></header>` +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
       `<div id="chat" data-agent="${esc(v.agent)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +

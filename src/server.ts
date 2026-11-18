@@ -30,7 +30,7 @@ import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT, XAI } from './chatgpt.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
-import { isVia, now, NSID, ownerProfileMemory, parseOwnerProfile, OWNER_WORK, type OwnerProfile, type OwnerWork, type ApprovalRequest, type ComputerNode, type MessagePart, type Schedule } from './records.ts'
+import { isVia, now, NSID, ownerProfileMemory, parseOwnerProfile, OWNER_WORK, type OwnerProfile, type OwnerWork, type ApprovalRequest, type ComputerNode, type Message, type MessagePart, type Schedule, type Wakeup } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, saveState, type State } from './state.ts'
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
@@ -39,6 +39,7 @@ import { ACCOUNTS_COOKIE, atprotoProtocol, cookie, LoginError, Logins, oauthOrig
 import { computersPage, type ComputerRow } from './computers.ts'
 import { agentSettingsPage, SETTINGS_LIMITS } from './agent-settings.ts'
 import { correctionPrompt, MEMORY_JS, memoryPage } from './memory-page.ts'
+import { schedulesPage, UNITS, validZone, zonedToIso } from './schedules-page.ts'
 import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, refTarget, repoOf, repoPage, uriHref, type Listing, type Members, type RecordRow, type RepoRef, type Where } from './records-page.ts'
 import { SpaceRepo } from './atproto/space.ts'
 import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
@@ -1465,43 +1466,9 @@ export function createService(opts: ServeOptions) {
       if (model !== undefined && (typeof model?.provider !== 'string' || typeof model?.model !== 'string')) throw invalid('model must be { provider, model }')
       return makeAgent(caller, name, model)
     },
-    'ai.languid.run.createSchedule': async ({ agent, ...input }, caller) => {
-      const h = await store(agent, caller.did)
-      let value
-      try { value = validateSchedule(input, caller.did) } catch (e: any) { throw invalid(e.message) }
-      return withLock(h.entry.name, async () => {
-        if (value.enabled && (await enabledSchedules(h)) >= 100) throw invalid('at most 100 enabled schedules per agent')
-        const key = tid()
-        await h.repo.create(NSID.schedule, { ...value }, key)
-        const record = await h.repo.get(NSID.schedule, key)
-        if (record) h.remember([record])
-        return { schedule: record }
-      })
-    },
-    'ai.languid.run.setScheduleEnabled': async ({ agent, rkey, enabled }, caller) => {
-      const h = await store(agent, caller.did)
-      if (typeof rkey !== 'string' || typeof enabled !== 'boolean') throw invalid('rkey and enabled are required')
-      return withLock(h.entry.name, async () => {
-        const s = await h.repo.get(NSID.schedule, rkey)
-        if (!s) throw new XrpcHttpError(404, 'ScheduleNotFound', 'no such schedule')
-        if (enabled && (s.value as Schedule).enabled !== true && (await enabledSchedules(h)) >= 100) throw invalid('at most 100 enabled schedules per agent')
-        const value = { ...s.value, enabled }
-        const ref = await h.repo.put(NSID.schedule, rkey, value)
-        h.remember([{ ...s, ...ref, value }])
-        return {}
-      })
-    },
-    // Already materialized wakeups stay work; deleting stops only future occurrences.
-    'ai.languid.run.deleteSchedule': async ({ agent, rkey }, caller) => {
-      const h = await store(agent, caller.did)
-      if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
-      return withLock(h.entry.name, async () => {
-        if (!(await h.repo.get(NSID.schedule, rkey))) throw new XrpcHttpError(404, 'ScheduleNotFound', 'no such schedule')
-        await h.repo.delete(NSID.schedule, rkey)
-        h.forget(NSID.schedule, rkey)
-        return {}
-      })
-    },
+    'ai.languid.run.createSchedule': async ({ agent, ...input }, caller) => createSchedule(await store(agent, caller.did), input, caller.did),
+    'ai.languid.run.setScheduleEnabled': async ({ agent, rkey, enabled }, caller) => setScheduleEnabled(await store(agent, caller.did), rkey, enabled),
+    'ai.languid.run.deleteSchedule': async ({ agent, rkey }, caller) => deleteSchedule(await store(agent, caller.did), rkey),
     'ai.languid.run.setJobWakeups': async ({ agent, enabled }, caller) => {
       const h = await store(agent, caller.did)
       if (typeof enabled !== 'boolean') throw invalid('enabled must be boolean')
@@ -3134,6 +3101,126 @@ export function createService(opts: ServeOptions) {
         defaultPolicy: JSON.stringify(DEFAULT_POLICY, null, 2),
         writeRules: h.policy().rules.filter(isWriteRule),
         ...(telemetry ? { telemetry } : {}),
+        ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
+      }),
+    )
+  }
+
+  // Schedules, for XRPC and the schedules page alike. Only enabled schedules count toward the 100.
+  type Store = Awaited<ReturnType<typeof store>>
+  async function createSchedule(h: Store, input: unknown, owner: string) {
+    let value: Schedule
+    try { value = validateSchedule(input, owner) } catch (e: any) { throw invalid(e.message) }
+    return withLock(h.entry.name, async () => {
+      if (value.enabled && (await enabledSchedules(h)) >= 100) throw invalid('at most 100 enabled schedules per agent')
+      const key = tid()
+      await h.repo.create(NSID.schedule, { ...value }, key)
+      const record = await h.repo.get(NSID.schedule, key)
+      if (record) h.remember([record])
+      return { schedule: record }
+    })
+  }
+  async function setScheduleEnabled(h: Store, rkey: unknown, enabled: unknown) {
+    if (typeof rkey !== 'string' || typeof enabled !== 'boolean') throw invalid('rkey and enabled are required')
+    return withLock(h.entry.name, async () => {
+      const s = await h.repo.get(NSID.schedule, rkey)
+      if (!s) throw new XrpcHttpError(404, 'ScheduleNotFound', 'no such schedule')
+      if (enabled && (s.value as Schedule).enabled !== true && (await enabledSchedules(h)) >= 100) throw invalid('at most 100 enabled schedules per agent')
+      const value = { ...s.value, enabled }
+      const ref = await h.repo.put(NSID.schedule, rkey, value)
+      h.remember([{ ...s, ...ref, value }])
+      return {}
+    })
+  }
+  // Already materialized wakeups stay work; deleting stops only future occurrences.
+  async function deleteSchedule(h: Store, rkey: unknown) {
+    if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
+    return withLock(h.entry.name, async () => {
+      if (!(await h.repo.get(NSID.schedule, rkey))) throw new XrpcHttpError(404, 'ScheduleNotFound', 'no such schedule')
+      await h.repo.delete(NSID.schedule, rkey)
+      h.forget(NSID.schedule, rkey)
+      return {}
+    })
+  }
+
+  /** `/agents/<name>/schedules`: the agent's wakeup schedules, to add, pause, resume and delete, and recent wakeups. */
+  async function schedulesRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    if (!who) {
+      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+      return res.end()
+    }
+    const known = readState().agents[name]
+    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
+    const path = `/agents/${encodeURIComponent(name)}/schedules`
+    const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
+    let zone = 'UTC'
+    try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) zone = decodeURIComponent(cookieZone) } catch {}
+    const back = (notice: { text: string; error?: boolean }, anchor?: string, headers: Record<string, string> = {}) => {
+      const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
+      res.writeHead(303, { location: `${path}?${q}${anchor ? `#${anchor}` : ''}`, 'cache-control': 'no-store', ...headers })
+      res.end()
+    }
+    const h = await store(name, who.did)
+    if (req.method === 'POST') {
+      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
+      const form = new URLSearchParams(await readText(req, 64 * 1024))
+      const action = form.get('action') ?? ''
+      const rkey = form.get('rkey') ?? ''
+      try {
+        if (action === 'add') {
+          const picked = form.get('zone') ?? ''
+          if (!validZone(picked)) return back({ text: 'Pick a time zone.', error: true }, 'add')
+          const startsAt = zonedToIso(form.get('at') ?? '', picked)
+          if (!startsAt) return back({ text: 'Pick a start date and time.', error: true }, 'add')
+          const repeat = form.get('repeat') === 'every'
+          const unit = form.get('unit') ?? ''
+          const k = Number(form.get('every'))
+          if (repeat && (!(unit in UNITS) || !Number.isSafeInteger(k) || k < 1)) return back({ text: 'Repeat every whole number of minutes, hours, days or weeks.', error: true }, 'add')
+          const made = await createSchedule(h, { prompt: form.get('prompt') ?? '', startsAt, ...(repeat ? { intervalSeconds: k * UNITS[unit as keyof typeof UNITS] } : {}) }, who.did)
+          log(`${who.handle} added a schedule for ${name}`)
+          const tz = { 'set-cookie': `languid_tz=${encodeURIComponent(picked)}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly` }
+          return back({ text: 'Added.' }, made.schedule ? `s-${made.schedule.rkey}` : 'list', tz)
+        }
+        if (action === 'pause' || action === 'resume') {
+          await setScheduleEnabled(h, rkey, action === 'resume')
+          log(`${who.handle} ${action}d ${name}'s schedule ${rkey}`)
+          return back({ text: action === 'pause' ? 'Paused.' : 'Resumed.' }, `s-${rkey}`)
+        }
+        if (action === 'delete') {
+          await deleteSchedule(h, rkey)
+          log(`${who.handle} deleted ${name}'s schedule ${rkey}`)
+          return back({ text: 'Deleted.' }, 'list')
+        }
+        return back({ text: 'Unknown action.', error: true })
+      } catch (e: any) {
+        if (!(e instanceof XrpcHttpError)) log(`schedules ${action} for ${name} failed: ${e?.stack ?? e}`)
+        const msg = /at most 100 enabled/.test(e?.message ?? '') ? 'This agent already has 100 active schedules. Pause or delete one first.' : sentence(e?.message ?? 'That failed. Try again.')
+        return back({ text: msg, error: true }, action === 'add' ? 'add' : rkey ? `s-${rkey}` : undefined)
+      }
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
+    const [schedules, wakeups, messages] = await Promise.all([h.repo.list<Schedule>(NSID.schedule), h.repo.list<Wakeup>(NSID.wakeup), h.repo.list<Message>(NSID.message)])
+    const pending = new Set(pendingWakeups(wakeups, messages).map((w) => w.uri))
+    const recent = [...wakeups].sort((a, b) => b.value.createdAt.localeCompare(a.value.createdAt) || b.rkey.localeCompare(a.rkey)).slice(0, 10)
+    const done = url.searchParams.get('done')
+    const error = url.searchParams.get('error')
+    const confirm = url.searchParams.get('delete') ?? undefined
+    return writePage(
+      req,
+      res,
+      schedulesPage({
+        agent: name,
+        handle: h.entry.agent.handle,
+        schedules,
+        wakeups: recent.map((w) => ({ ...w, done: !pending.has(w.uri) })),
+        ran: new Set(wakeups.map((w) => w.value.source.uri)),
+        zone,
+        now: Date.now(),
+        ...(confirm ? { confirm } : {}),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
     )
@@ -5011,6 +5098,14 @@ export function createService(opts: ServeOptions) {
         name = decodeURIComponent(memoryOf)
       } catch {}
       return memoryRequest(name, url, req, res, ip)
+    }
+    const schedulesOf = /^\/agents\/([^/]+)\/schedules$/.exec(url.pathname)?.[1]
+    if (schedulesOf) {
+      let name = ''
+      try {
+        name = decodeURIComponent(schedulesOf)
+      } catch {}
+      return schedulesRequest(name, url, req, res, ip)
     }
     const recordsOf = /^\/agents\/([^/]+)\/records(?:\/(.*))?$/.exec(url.pathname)
     if (recordsOf) {
