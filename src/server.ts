@@ -37,7 +37,7 @@ import { hashToken, RunnerHub } from './hub.ts'
 import { ACCOUNTS_COOKIE, atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
 import { computersPage, type ComputerRow } from './computers.ts'
 import { agentSettingsPage, SETTINGS_LIMITS } from './agent-settings.ts'
-import { memoryPage } from './memory-page.ts'
+import { correctionPrompt, MEMORY_JS, memoryPage } from './memory-page.ts'
 import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, refTarget, repoOf, repoPage, uriHref, type Listing, type Members, type RecordRow, type RepoRef, type Where } from './records-page.ts'
 import { SpaceRepo } from './atproto/space.ts'
 import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
@@ -2977,7 +2977,23 @@ export function createService(opts: ServeOptions) {
     )
   }
 
-  /** `/agents/<name>/memory`: the agent's blocks, to read and to pin or unpin. */
+  /** Resolves with the run once it has ended (or is gone), checking once a second. */
+  const runEnded = (id: string) =>
+    new Promise<Run | undefined>((resolve) => {
+      const check = () => {
+        const r = runs.get(id)
+        if (!r || r.status !== 'running') return resolve(r)
+        setTimeout(check, 1000)
+      }
+      check()
+    })
+  const runReply = (r: Run | undefined) =>
+    (r?.events ?? [])
+      .flatMap((e) => (e.type === 'text' ? [e.text] : []))
+      .join('\n\n')
+      .trim()
+
+  /** `/agents/<name>/memory`: the agent's blocks, to read, to pin or unpin, and to correct. */
   async function memoryRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
     const retry = pageLimit(ip, who)
@@ -3008,6 +3024,54 @@ export function createService(opts: ServeOptions) {
           await withLock(h.entry.name, () => h.pinBlock(label, pinned))
           log(`${who.handle} ${pinned ? 'pinned' : 'unpinned'} ${name}'s block ${label}`)
           return back({ text: pinned ? `Pinned ${label}: it sees it in full every turn.` : `Unpinned ${label}: it reads it when it needs it.` }, label)
+        }
+        if (action === 'correct') {
+          // The owner's correction goes to the agent in a thread of its own that is never listed and
+          // is deleted once the run ends. The page (memory.js) follows the run; without scripts, this
+          // waits for it a while and then shows the block.
+          const json = /application\/json/.test(req.headers.accept ?? '')
+          const label = form.get('label') ?? ''
+          const correction = (form.get('correction') ?? '').trim()
+          const selection = (form.get('selection') ?? '').trim()
+          const block = h.blocks.get(label)?.value
+          const refuse = (text: string) => {
+            if (!json) return back({ text, error: true }, label)
+            res.writeHead(400, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+            res.end(JSON.stringify({ error: 'InvalidRequest', message: text }))
+          }
+          if (!block) return refuse(`There's no block named ${label}.`)
+          if (block.readOnly) return refuse(`${name} can't change ${label}: it's read-only.`)
+          if (!correction) return refuse('Say what should change.')
+          if (correction.length > 4000 || selection.length > 8000) return refuse('That correction is too long.')
+          const retry = limit('model', who.did)
+          if (retry) return tooMany(res, retry)
+          const th = await withLock(h.entry.name, () => h.newThread(`Memory correction: ${label}`, { ephemeral: true }))
+          const drop = () =>
+            withLock(h.entry.name, () => h.deleteThread(th.rkey)).catch((e: any) => log(`deleting ${name}'s correction thread ${th.rkey} failed: ${e?.message ?? e}`))
+          let started
+          try {
+            started = await startRun(
+              { did: who.did, handle: who.handle, via: 'session' },
+              { agent: name, prompt: correctionPrompt(label, selection, correction), thread: th.rkey, via: 'memory' },
+              'deny',
+            )
+          } catch (e) {
+            await drop()
+            throw e
+          }
+          log(`${who.handle} sent ${name} a correction to ${label} (run ${started.run})`)
+          const ended = runEnded(started.run).then(async (r) => {
+            await drop()
+            return r
+          })
+          if (json) {
+            res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+            return res.end(JSON.stringify({ run: started.run, label }))
+          }
+          const r = await Promise.race([ended, new Promise<'waiting'>((ok) => setTimeout(() => ok('waiting'), 45_000))])
+          if (r === 'waiting') return back({ text: `${name} is still working on it. Reload in a minute to see ${label}.` }, label)
+          if (r?.status === 'error') return back({ text: sentence(r.error ?? 'The correction failed.'), error: true }, label)
+          return back({ text: runReply(r).slice(0, 600) || `${name} updated ${label}.` }, label)
         }
         return back({ text: 'Unknown action.', error: true })
       } catch (e: any) {
@@ -4735,6 +4799,14 @@ export function createService(opts: ServeOptions) {
         'x-content-type-options': 'nosniff',
       })
       return res.end(req.method === 'HEAD' ? undefined : CHAT_JS)
+    }
+    if (url.pathname === '/memory.js' && (req.method === 'GET' || req.method === 'HEAD')) {
+      res.writeHead(200, {
+        'content-type': 'text/javascript; charset=utf-8',
+        'cache-control': 'public, max-age=86400',
+        'x-content-type-options': 'nosniff',
+      })
+      return res.end(req.method === 'HEAD' ? undefined : MEMORY_JS)
     }
     if (url.pathname === '/docs.js' && (req.method === 'GET' || req.method === 'HEAD')) {
       res.writeHead(200, {

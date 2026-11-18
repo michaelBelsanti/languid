@@ -557,10 +557,28 @@ export class AgentStore {
     this.permissions.set(computer, { uri, cid, collection: NSID.computerPermissions, rkey: computer, value })
   }
 
-  async newThread(title: string) {
-    const rec = await this.create<Thread>(NSID.thread, { title, createdAt: now() })
+  async newThread(title: string, opts: { ephemeral?: boolean } = {}) {
+    const rec = await this.create<Thread>(NSID.thread, { title, createdAt: now(), ...(opts.ephemeral ? { ephemeral: true } : {}) })
     this.threads.push(rec)
     return rec
+  }
+
+  /** Delete a thread and every record in it: messages, tool calls and results, summaries, jobs. */
+  async deleteThread(rkey: string) {
+    const inThread = <T extends { thread: string }>(xs: Rec<T>[]) => xs.filter((r) => r.value.thread === rkey)
+    const doomed: Rec<any>[] = [...inThread(this.messages), ...inThread(this.calls), ...inThread(this.results), ...inThread(this.summaries), ...inThread([...this.jobs.values()])]
+    for (const r of doomed) await this.repo.delete(r.collection, r.rkey)
+    const thread = this.threads.find((t) => t.rkey === rkey)
+    if (thread) await this.repo.delete(thread.collection, rkey)
+    const gone = new Set(doomed.map((r) => r.uri))
+    const keep = <T>(xs: Rec<T>[]) => xs.filter((r) => !gone.has(r.uri))
+    this.messages = keep(this.messages)
+    this.calls = keep(this.calls)
+    this.results = keep(this.results)
+    this.summaries = keep(this.summaries)
+    for (const [id, j] of this.jobs) if (gone.has(j.uri)) this.jobs.delete(id)
+    for (const [id, c] of this.callsById) if (gone.has(c.uri)) this.callsById.delete(id)
+    this.threads = this.threads.filter((t) => t.rkey !== rkey)
   }
 
   /** Retitle a thread, keeping its rkey, createdAt and every message in it. */
@@ -591,7 +609,7 @@ export class AgentStore {
 
   latestThread(): Rec<Thread> | undefined {
     const automated = new Set((this.otherRecords.get(NSID.wakeup) ?? []).map((r) => (r.value as Wakeup).thread))
-    return this.threads.findLast((t) => !automated.has(t.rkey))
+    return this.threads.findLast((t) => !automated.has(t.rkey) && !t.value.ephemeral)
   }
 
   /** Every thread, most recently active first, with enough to tell them apart in a picker. */
@@ -605,6 +623,7 @@ export class AgentStore {
         .trim()
         .slice(0, 80)
     return this.threads
+      .filter((t) => !t.value.ephemeral)
       .map((t) => {
         const msgs = this.messages.filter((m) => m.value.thread === t.rkey)
         const first = msgs.find((m) => m.value.role === 'user')

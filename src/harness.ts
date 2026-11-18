@@ -94,6 +94,11 @@ export class Harness extends AgentStore {
     for (const [thread, t] of this.turns) if (!t.running) this.turns.delete(thread)
   }
 
+  override async deleteThread(rkey: string) {
+    await super.deleteThread(rkey)
+    this.turns.delete(rkey)
+  }
+
   /** The thread's turn loop. */
   turn(thread: string): ThreadTurn {
     let t = this.turns.get(thread)

@@ -99,6 +99,8 @@ export interface Thread {
   named?: boolean
   /** This thread's model, picked in the chat, and how hard it reasons; absent, the agent's (its config record). */
   model?: { provider: string; id: string; reasoning?: string }
+  /** A one-off thread the service deletes once its run ends (a memory correction). Never listed. */
+  ephemeral?: boolean
 }
 
 export type MessagePart =
