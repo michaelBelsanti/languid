@@ -274,6 +274,39 @@ const FOOT_AND_SHELL = [
 ].join('')
 
 /**
+ * The chat's three kinds of thing, each with its own look: the agent's words are bare prose; its
+ * calls are quiet tinted rows; a question for you is an outlined card that stands out. Streamed
+ * words fade in. And the composer is one compact row: text, then its controls and Send.
+ */
+const CHAT = [
+  // Words: streamed text fades in as it arrives (chat.js wraps the new part in .fresh).
+  '.msg .fresh{animation:fresh .6s ease-out both}@keyframes fresh{from{opacity:0}}',
+  // Calls: a tinted row, smaller and quieter than the words around it.
+  '#log>:is(details.tool,details.calls){padding:.55rem .85rem;border-radius:var(--r-block);background:var(--box);font-size:var(--t-sm)}',
+  '#log>:is(details.tool,details.calls)>summary .dot{left:0}',
+  '#log>details.tool .io{margin-left:17px}',
+  // Questions: an outlined card in full ink, with its label up top.
+  '.approval{padding:var(--s-4) var(--s-4) var(--s-3);border:1px solid var(--fg);border-radius:var(--r-panel);background:var(--bg)}',
+  '.approval .need{font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase}',
+  '.approval .q{color:var(--fg)}',
+  '.approval:has(.answer){border-color:var(--line);box-shadow:none}.approval:has(.answer) .q{color:var(--ink2)}',
+  '.approval .buttons [data-approve=all]{border-color:var(--muted)}',
+  // The composer: one row, rounded like the pills in it. Text grows upward; the controls stay at the bottom right.
+  'form.composer .wrap{max-width:48rem;margin:0 auto}',
+  'form.composer .card{display:flex;flex-wrap:wrap;align-items:flex-end;gap:0 .35rem;padding:.35rem .35rem .35rem 1rem;border-radius:1.5rem}',
+  'form.composer .tray{flex-basis:100%;margin:.5rem 0 .5rem}',
+  'form.composer textarea{flex:1 1 14rem;width:auto;min-width:0;margin:0;padding-top:.45rem;padding-bottom:.45rem;height:2.4rem;font-size:1rem;box-sizing:border-box}',
+  'form.composer .bar{flex:none;margin:0;gap:.15rem}',
+  'form.composer .pill{padding:0 .6rem;gap:.35rem}',
+  // Where it runs and Ask first are icons (named on hover); Allow all keeps its words, so it stays in sight.
+  'form.composer :is(#computer,#approval:not([data-value=allow])) span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}',
+  'form.composer #computer{max-width:none}',
+  'form.composer :is(.send,.mic){width:2.25rem;height:2.25rem}form.composer .send{margin-left:.15rem}',
+  '@media(max-width:540px){form.composer .card{border-radius:var(--r-panel)}form.composer textarea{flex-basis:100%}form.composer .bar{flex:1 1 auto}}',
+  '@media (prefers-reduced-motion:reduce){.msg .fresh{animation:none}}',
+].join('')
+
+/**
  * The components, on the scale above, over whatever each page's older rules said. One control
  * height and text size for buttons, inputs and selects; one badge; one list row; one table; one
  * label style; three radii. Pages keep their own layout; their controls and rows look the same.
@@ -778,6 +811,7 @@ const STYLE = [
   '@media(max-width:540px){body.docs>header{padding:0 1rem}.docs-pages{padding:.75rem 1rem}article.docs{padding:1.5rem 1rem 1rem}article.docs h2{margin-top:1.75rem}.tbl thead{display:none}.tbl td{display:block;white-space:normal!important;overflow-wrap:anywhere}.tbl td+td{padding-top:0;border-top:0}}',
   FOOT_AND_SHELL,
   SYSTEM,
+  CHAT,
   '[hidden]{display:none!important}',
 ].join('')
 
@@ -1749,6 +1783,10 @@ function callsHtml(calls: ChatCall[]): string {
 const alwaysButton = (agent: string, tool: string, computer: string, command?: string) =>
   `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} run ${command ? `“${command}”` : tool} on ${computer} without asking`)}">${command ? `Always allow <code>${esc(command)}</code>` : 'Always allow'}</button>`
 
+/** "Allow all": this call, every other waiting, and the rest of the run without asking; the composer's Permissions turns to Allow all. Never for sharing. */
+const allowAllButton = (tool: string) =>
+  tool === 'feedback_share' ? '' : `<button type="button" data-approve="all" title="Allow this and every other call for the rest of this run, and set Permissions to Allow all">Allow all</button>`
+
 function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string } }): string {
   const intention = callIntention(a.arguments)
   return (
@@ -1758,6 +1796,7 @@ function approvalHtml(run: string, agent: string, a: { id: string; tool: string;
     argsHtml(a.tool, a.arguments) +
     `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button>` +
     (a.computer && a.always ? alwaysButton(agent, a.tool, a.computer, a.always.command) : '') +
+    allowAllButton(a.tool) +
     `<button type="button" data-approve="no">Deny</button></div></div>`
   )
 }
@@ -2412,22 +2451,29 @@ export const CHAT_JS = String.raw`(() => {
     })
   }
 
-  // Permissions: ask before each change, or allow them all. Sent with each message, so it applies
-  // to the next run, never one already going. Remembered per agent in this browser only.
+  // Permissions: ask before each change, or allow them all. Sent with each message, and changing it
+  // while a run goes applies to that run's calls still to come; Allow all also says yes to any
+  // waiting now. Remembered per agent in this browser only.
   const approvalPicker = document.getElementById('approval')
   const approvalMenu = document.getElementById('approval-menu')
   const approvalKey = 'languid.approval.' + root.dataset.agent
+  function choosePermission(value, runId) {
+    if (approvalPicker) setChoice(approvalPicker, approvalMenu, value)
+    try {
+      localStorage.setItem(approvalKey, value)
+    } catch {}
+    if (!runId) return Promise.resolve()
+    return api('/runs/' + encodeURIComponent(runId) + '/mode', { approval: value }).catch((err) => {
+      if (err.status === 404) return
+      status.textContent = upper(err.message)
+    })
+  }
   if (approvalPicker) {
     try {
       const saved = localStorage.getItem(approvalKey)
       if (saved !== null) setChoice(approvalPicker, approvalMenu, saved)
     } catch {}
-    menu(approvalPicker, approvalMenu, (o) => {
-      setChoice(approvalPicker, approvalMenu, o.dataset.value)
-      try {
-        localStorage.setItem(approvalKey, o.dataset.value)
-      } catch {}
-    })
+    menu(approvalPicker, approvalMenu, (o) => choosePermission(o.dataset.value, run))
   }
 
   // Saved "always allow" rules, listed in the permissions menu. "Ask again" removes one.
@@ -2813,7 +2859,6 @@ export const CHAT_JS = String.raw`(() => {
     sendButton.hidden = busy
     for (const m of menus) m.close(false)
     if (picker) picker.disabled = busy
-    if (approvalPicker) approvalPicker.disabled = busy
     stopButton.hidden = !busy
     status.textContent = text || ''
   }
@@ -3061,6 +3106,14 @@ export const CHAT_JS = String.raw`(() => {
       always.title = 'Allow, and from now on let ' + agentName + ' run ' + (command ? '“' + command + '”' : e.tool) + ' on ' + e.computer + ' without asking'
       buttons.append(always)
     }
+    // As allowAllButton in web.ts.
+    if (e.tool !== 'feedback_share') {
+      const all = el('button', null, 'Allow all')
+      all.type = 'button'
+      all.dataset.approve = 'all'
+      all.title = 'Allow this and every other call for the rest of this run, and set Permissions to Allow all'
+      buttons.append(all)
+    }
     buttons.append(no)
     box.appendChild(buttons)
     return box
@@ -3083,7 +3136,15 @@ export const CHAT_JS = String.raw`(() => {
 
   function handle(e) {
     if (e.type === 'text') {
-      add(render(el('div', 'msg assistant'), e.text))
+      // The reply streamed so far becomes the reply: the last words fade in where they are.
+      if (live && live.parentNode === log) {
+        const shown = Number(live.dataset.shown || 0)
+        render(live, e.text)
+        fadeIn(live, shown)
+        live.classList.remove('live')
+        delete live.dataset.shown
+        live = null
+      } else fadeIn(add(render(el('div', 'msg assistant'), e.text)), 0)
     } else if (e.type === 'saved') {
       const replies = log.querySelectorAll('.msg.assistant:not(.live)')
       const last = replies[replies.length - 1]
@@ -3125,7 +3186,30 @@ export const CHAT_JS = String.raw`(() => {
       log.appendChild(live)
       if (stick) window.scrollTo(0, document.body.scrollHeight)
     }
+    const shown = Number(live.dataset.shown || 0)
     render(live, text)
+    live.dataset.shown = String(live.textContent.length)
+    fadeIn(live, shown)
+  }
+
+  // Streamed text fades in: after each render, the text past what was already on screen is wrapped
+  // in spans that fade (chat.css .fresh). The next render replaces them with plain text.
+  function fadeIn(node, shown) {
+    const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+    const fresh = []
+    let seen = 0
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+      const n = t.nodeValue.length
+      if (seen + n > shown && t.nodeValue.trim()) fresh.push([t, Math.max(0, shown - seen)])
+      seen += n
+    }
+    for (const [t, at] of fresh) {
+      const tail = at ? t.splitText(at) : t
+      const span = el('span', 'fresh')
+      tail.replaceWith(span)
+      span.appendChild(tail)
+    }
+    return node
   }
 
   async function poll() {
@@ -3200,6 +3284,7 @@ export const CHAT_JS = String.raw`(() => {
     if (!b) return
     const box = b.closest('.approval')
     for (const x of box.querySelectorAll('button')) x.disabled = true
+    if (b.dataset.approve === 'all') return choosePermission('allow', box.dataset.run)
     try {
       const always = b.dataset.approve === 'always'
       const r = await api('/runs/' + encodeURIComponent(box.dataset.run) + '/approve', { id: box.dataset.id, approved: always || b.dataset.approve === 'yes', ...(always ? { always } : {}) })

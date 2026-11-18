@@ -240,7 +240,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
     reloaded,
     new RegExp(
       `<div class="approval" data-id="${ask.id}" data-run="${run}"><p class="need"><svg[^]*?</svg>Needs you</p><p class="q">${entry.name} would like to make &#60;the&#62; file</p><p class="sub">bash on box</p><pre>touch [^<]*approved</pre>` +
-        `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button><button type="button" data-approve="always" title="[^"]+">Always allow <code>touch</code></button><button type="button" data-approve="no">Deny</button></div>`,
+        `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button><button type="button" data-approve="always" title="[^"]+">Always allow <code>touch</code></button><button type="button" data-approve="all" title="[^"]+">Allow all</button><button type="button" data-approve="no">Deny</button></div>`,
     ),
   )
   // Someone else's agent and runs don't exist for her browser, and hers don't for theirs.

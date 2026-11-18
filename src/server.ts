@@ -374,7 +374,7 @@ export function createService(opts: ServeOptions) {
   /** Client message keys being written right now, so two sends of one key can't both start turns. */
   const sending = new Set<string>()
   /** Live controls of active runs: their open approvals, and stopping them. Not part of what getRun returns. */
-  const runControls = new Map<string, { approvals: Map<string, (approved: boolean, reason?: string) => void>; stop: () => void }>()
+  const runControls = new Map<string, { approvals: Map<string, (approved: boolean, reason?: string) => void>; stop: () => void; setMode?: (m: ApprovalMode) => void }>()
   /** Approval request URI -> the run and call waiting on it. The records are the truth; this wakes the waiter. */
   const approvalWaiters = new Map<string, { run: string; callId: string }>()
   /** Requests being answered right now, so two answers can't both be written. */
@@ -753,7 +753,8 @@ export function createService(opts: ServeOptions) {
     th: string,
     o: { model: ReturnType<Harness['model']>; auth: { source?: string }; approval: ApprovalMode; via: unknown; runSession: SessionOptions; release: () => void; resume?: boolean; run?: Run; title?: Promise<void> },
   ): Run {
-    const { model, auth, approval, via, runSession, release } = o
+    const { model, auth, via, runSession, release } = o
+    let approval = o.approval
     const name = h.entry.name
     const key = runKey(name, th)
     // A parked run (adoptParked) goes on as itself, so whoever follows it sees the rest.
@@ -774,6 +775,10 @@ export function createService(opts: ServeOptions) {
         run.stopped = true
         for (const answer of [...approvals.values()]) answer(false, 'the run was stopped')
         turn.abort()
+      },
+      // The chat's permission control, changed while the run goes: the calls still to come follow it.
+      setMode: (m: ApprovalMode) => {
+        approval = m
       },
     })
     /**
@@ -2421,6 +2426,7 @@ export function createService(opts: ServeOptions) {
    *                                         pick up a thread a restart cut off (resumeRun)
    *   POST threads/rename {thread, title}   name a thread
    *   GET  runs/<id>?since=n                its events, as agent.getRun
+   *   POST runs/<id>/mode {approval}       ask or allow for the rest of the run; allow answers yes to what waits
    *   POST runs/<id>/approve {id, approved, always?}
    *                                         answer an approval; always saves "always allow this
    *                                         tool on this computer" for the agent
@@ -2657,6 +2663,30 @@ export function createService(opts: ServeOptions) {
           }
           log(`chat: ${who.handle} ${approved === true ? 'approved' : 'denied'} ${id} in run ${r.id}`)
           return send(200, {})
+        }
+        // "Allow all" from the chat, mid-run: the rest of this run's calls go without asking, and the
+        // ones waiting now are answered yes (sharing excepted: that's only ever its own yes).
+        if (req.method === 'POST' && rest.length === 3 && rest[2] === 'mode') {
+          const { approval } = await readJson(req, MAX_BODY.register)
+          if (approval !== 'ask' && approval !== 'allow') throw invalid('approval is ask or allow')
+          const control = runControls.get(r.id)
+          control?.setMode?.(approval)
+          let allowed = 0
+          if (approval === 'allow' && control) {
+            const h = await store(name, caller.did)
+            for (const id of [...control.approvals.keys()]) {
+              const asked = r.events.findLast((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
+              if (asked?.tool === 'feedback_share') continue
+              try {
+                await answerCall(h, r, id, true, false, { by: caller.did, via: 'web' })
+                allowed++
+              } catch (e: any) {
+                log(`chat: allow all couldn't answer ${id} in run ${r.id}: ${e?.message ?? e}`)
+              }
+            }
+          }
+          log(`chat: ${who.handle} set run ${r.id} to ${approval}${allowed ? ` (allowed ${allowed} waiting)` : ''}`)
+          return send(200, { allowed })
         }
         if (req.method === 'POST' && rest.length === 3 && rest[2] === 'stop') {
           runControls.get(r.id)?.stop()
