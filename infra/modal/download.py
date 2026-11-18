@@ -18,6 +18,13 @@ def download(repo: str = MODEL):
 
     os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
     path = snapshot_download(repo, local_dir=f"{WEIGHTS}/{repo}", max_workers=32)
+    # config.json names the generic modelopt NVFP4 quantization, which vLLM prefers over --quantization
+    # inkling2 and the model then refuses. Without it vLLM reads hf_quant_config.json, the real one.
+    import json
+    cfg = f"{path}/config.json"
+    c = json.load(open(cfg))
+    if c.pop("quantization_config", None):
+        json.dump(c, open(cfg, "w"), indent=2)
     volume.commit()
     print("done:", path)
 
