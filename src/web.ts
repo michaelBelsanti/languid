@@ -2391,25 +2391,34 @@ export const CHAT_JS = String.raw`(() => {
       if (!modelMenu.hidden) star.focus()
     }
   })
+  // The model is this thread's: saved on the thread, or, before a new thread's first message, sent
+  // with it. The agent's own model (its settings) is what threads start with. It can change mid-run:
+  // the run picks it up at its next step.
+  let pickedModel = ''
   menu(modelPicker, modelMenu, async (o) => {
     const before = modelPicker.dataset.value
     const value = o.dataset.value
     if (value === before) return
     setChoice(modelPicker, modelMenu, value)
     renderTray()
+    if (!thread) {
+      pickedModel = value
+      status.textContent = 'Model set for this thread'
+      return
+    }
     modelPicker.disabled = true
     const slash = value.indexOf('/')
     try {
-      await api('/model', { provider: value.slice(0, slash), model: value.slice(slash + 1) })
-      status.textContent = 'Model saved'
+      await api('/model', { provider: value.slice(0, slash), model: value.slice(slash + 1), thread })
+      status.textContent = 'Model set for this thread'
     } catch (err) {
       setChoice(modelPicker, modelMenu, before)
       renderTray()
       status.textContent = err.message
     } finally {
-      modelPicker.disabled = !!run
+      modelPicker.disabled = false
       // Disabling it while saving dropped the focus it had; give it back.
-      if (!run && document.activeElement === document.body) modelPicker.focus()
+      if (document.activeElement === document.body) modelPicker.focus()
     }
   })
 
@@ -2569,7 +2578,6 @@ export const CHAT_JS = String.raw`(() => {
     for (const m of menus) m.close(false)
     if (picker) picker.disabled = busy
     if (approvalPicker) approvalPicker.disabled = busy
-    if (modelPicker) modelPicker.disabled = busy
     stopButton.hidden = !busy
     status.textContent = text || ''
   }
@@ -3012,7 +3020,9 @@ export const CHAT_JS = String.raw`(() => {
       if (thread) body.thread = thread
       if (picker && picker.dataset.value) body.computer = picker.dataset.value
       if (approvalPicker) body.approval = approvalPicker.dataset.value
+      if (!thread && pickedModel) body.model = pickedModel
       const r = await api('/send', body)
+      pickedModel = ''
       input.value = ''
       grow()
       canSend()

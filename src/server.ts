@@ -52,7 +52,7 @@ import { billingPage } from './billing-page.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { accountPage, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, FONT_FILES, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
-import { budgetRefusal, BudgetError, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, guestMayUse, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
+import { budgetRefusal, BudgetError, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { AgentStore, needsApproval, transcriptKey, type Sender, type SessionOptions } from './store.ts'
 import {
@@ -305,7 +305,8 @@ export function createService(opts: ServeOptions) {
         if (prop !== 'getAvailable' || typeof v !== 'function') return v
         return async (...args: any[]) => {
           const list = await v.apply(target, args)
-          return install() ? list : list.filter((m: any) => ownerFunded(did, m) || guestMayUse(m))
+          // Languid's keys serve only Languid's picks, for everyone; the rest need the owner's own connection.
+          return list.filter((m: any) => ownerFunded(did, m) || onLanguidKeys(m))
         }
       },
     })
@@ -589,10 +590,10 @@ export function createService(opts: ServeOptions) {
    */
   async function startRun(
     caller: Caller,
-    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; clientMessageId?: unknown; images?: { data: string; mimeType: string }[] },
+    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string } },
     approval: ApprovalMode,
   ): Promise<{ run: string; thread: string; accepted: 'started' | 'queued' | 'duplicate'; since: number; message: string }> {
-    const { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images = [] } = input
+    const { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images = [], model: picked } = input
     if (!Array.isArray(images)) throw invalid('images must be a list')
     if (images.length > MAX_IMAGES) throw invalid(`at most ${MAX_IMAGES} images a message`)
     for (const i of images) {
@@ -627,7 +628,7 @@ export function createService(opts: ServeOptions) {
 
     let model
     try {
-      model = h.model()
+      model = picked ? h.models.getModel(picked.provider as any, picked.id) ?? h.model(th) : h.model(th)
     } catch (e: any) {
       throw new XrpcHttpError(400, 'ModelUnavailable', e.message)
     }
@@ -647,6 +648,10 @@ export function createService(opts: ServeOptions) {
     if (keyed) sending.add(keyed)
     try {
       th ??= await withLock(name, async () => (await h.newThread(`${via === 'web' ? 'chat' : 'run'} ${new Date().toISOString().slice(0, 16)}`)).rkey)
+      // A model picked for this thread in the chat before (or while) sending.
+      if (picked && (h.threads.find((t) => t.rkey === th)?.value.model?.id !== picked.id || h.threads.find((t) => t.rkey === th)?.value.model?.provider !== picked.provider)) {
+        await withLock(name, () => h.setThreadModel(th!, picked))
+      }
       const content = images.length ? [{ type: 'text' as const, text }, ...images.map((i) => ({ type: 'image' as const, data: i.data, mimeType: i.mimeType }))] : text
       sent = await h.persistUser(th, { role: 'user', content, timestamp: Date.now() }, runSession.from, clientMessageId as string | undefined)
     } catch (e) {
@@ -1983,12 +1988,20 @@ export function createService(opts: ServeOptions) {
         own()
         const modelRetry = limit('model', caller.did)
         if (modelRetry) return tooMany(res, modelRetry)
-        const { text, thread, computer, approval = 'ask', clientMessageId, images } = await readJson(req, MAX_BODY.chat)
+        const { text, thread, computer, approval = 'ask', clientMessageId, images, model: pickedModel } = await readJson(req, MAX_BODY.chat)
         // The page's permissions pill: ask before each change (the default), or allow them all, as
         // `languid run --yes` does.
         if (approval !== 'ask' && approval !== 'allow') throw invalid('approval must be "ask" or "allow"')
         // The computer picked in the page: computer tools run there unless the agent names another.
-        const started = await startRun(caller, { agent: name, prompt: text, thread: thread || undefined, computer: computer || undefined, via: 'web', clientMessageId, ...(images === undefined ? {} : { images }) }, approval)
+        let model: { provider: string; id: string } | undefined
+        if (pickedModel !== undefined && pickedModel !== '') {
+          if (typeof pickedModel !== 'string' || pickedModel.indexOf('/') < 1) throw invalid('model is provider/id')
+          const at = pickedModel.indexOf('/')
+          model = { provider: pickedModel.slice(0, at), id: pickedModel.slice(at + 1) }
+          const available = await (await ownerModels(caller.did)).getAvailable()
+          if (!available.some((m) => m.provider === model!.provider && m.id === model!.id)) throw invalid(`this service can't call ${pickedModel}`)
+        }
+        const started = await startRun(caller, { agent: name, prompt: text, thread: thread || undefined, computer: computer || undefined, via: 'web', clientMessageId, model, ...(images === undefined ? {} : { images }) }, approval)
         log(`chat: ${who.handle} -> ${name} (run ${started.run})`)
         return send(200, started)
       }
@@ -2013,15 +2026,22 @@ export function createService(opts: ServeOptions) {
         return send(200, { favoriteModels: prefs.favoriteModels })
       }
       if (req.method === 'POST' && rest.length === 1 && rest[0] === 'model') {
-        // The agent's model, saved to its config record: pi and languid run use it too.
+        // With a thread: that thread's model, saved on its thread record. Without: the agent's model,
+        // saved to its config record (the default for threads that pick none; pi and languid run use it too).
         own()
-        const { provider, model } = await readJson(req, MAX_BODY.register)
+        const { provider, model, thread } = await readJson(req, MAX_BODY.register)
         if (typeof provider !== 'string' || typeof model !== 'string') throw invalid('provider and model are required')
         const available = await (await ownerModels(caller.did)).getAvailable()
         if (!available.some((m) => m.provider === provider && m.id === model)) throw invalid(`this service can't call ${provider}/${model}`)
         const h = await store(name, caller.did)
-        await withLock(h.entry.name, () => h.setModel(provider, model))
-        log(`chat: ${who.handle} set ${name}'s model to ${provider}/${model}`)
+        if (thread !== undefined && thread !== '') {
+          const th = requireThread(h, thread)
+          await withLock(h.entry.name, () => h.setThreadModel(th, { provider, id: model }))
+          log(`chat: ${who.handle} set ${name}/${th}'s model to ${provider}/${model}`)
+        } else {
+          await withLock(h.entry.name, () => h.setModel(provider, model))
+          log(`chat: ${who.handle} set ${name}'s model to ${provider}/${model}`)
+        }
         noteRecentModel(caller.did, `${provider}/${model}`)
         return send(200, { model: { provider, id: model } })
       }
@@ -3444,7 +3464,10 @@ export function createService(opts: ServeOptions) {
       agent: name,
       displayName: displayNameOf(state.agents[name] ?? h.entry),
       handle: h.entry.agent.handle,
-      model: `${h.config.provider}/${h.config.model}`,
+      model: (() => {
+        const own = thread ? h.threads.find((t) => t.rkey === thread)?.value.model : undefined
+        return own && available.some((m) => m.provider === own.provider && m.id === own.id) ? `${own.provider}/${own.id}` : `${h.config.provider}/${h.config.model}`
+      })(),
       models: available.map((m) => ({ provider: m.provider, id: m.id, name: m.name, cost: m.cost, connection: connectionOf(caller.did, m), ...(m.input?.includes('image') ? { image: true } : {}) })),
       favoriteModels: state.preferences?.[caller.did]?.favoriteModels ?? [],
       recentModels: state.preferences?.[caller.did]?.recentModels ?? [],

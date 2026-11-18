@@ -144,7 +144,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     CONNECTIONS.map((c) => optgroup(c.label, v.models.filter((m) => (m.connection ?? 'languid') === c.id), false)).join('')
   const modelCard =
     `<section class="card" id="model"><h2>Model</h2>` +
-    `<p class="muted">Used everywhere it runs. The number is the context window.</p>` +
+    `<p class="muted">New threads start on this; a thread can pick another in the chat. The number is the context window.</p>` +
     form('model', `<div class="field"><select name="model" aria-label="Model">${modelOptions}</select><button class="small">Save</button></div>`) +
     `</section>`
 

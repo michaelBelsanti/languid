@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { withOwnerChatGPT } from '../src/chatgpt.ts'
 import { checkOpenRouterKey, OPENROUTER, OpenRouterConnections } from '../src/model-keys.ts'
-import { budgetRefusal, guestDefaultModel, guestMayUse, guestModels } from '../src/owners.ts'
+import { budgetRefusal, guestDefaultModel, onLanguidKeys } from '../src/owners.ts'
 
 const KEY = 'sk-or-v1-' + 'ab12'.repeat(16)
 
@@ -51,24 +51,27 @@ test('checkOpenRouterKey reads OpenRouter’s answer', async () => {
   assert.equal(await checkOpenRouterKey(KEY, answer(502)), 'unreachable')
 })
 
-test('guests run only LANGUID_GUEST_MODELS on the service’s keys; the installation owner and own keys are not limited', (t) => {
-  const before = process.env.LANGUID_GUEST_MODELS
-  t.after(() => { if (before === undefined) delete process.env.LANGUID_GUEST_MODELS; else process.env.LANGUID_GUEST_MODELS = before })
-  const deepseek = { provider: 'openrouter', id: 'deepseek/deepseek-v4-flash', cost: { input: 1, output: 1 } }
+test('Languid’s keys run only Languid’s picks, for everyone; own keys are not limited', (t) => {
+  const before = process.env.LANGUID_HOUSE_MODELS
+  t.after(() => { if (before === undefined) delete process.env.LANGUID_HOUSE_MODELS; else process.env.LANGUID_HOUSE_MODELS = before })
+  const inkling = { provider: 'together', id: 'thinkingmachines/Inkling-2-Small', cost: { input: 1, output: 1 } }
   const opus = { provider: 'openrouter', id: 'anthropic/claude-opus-5', cost: { input: 1, output: 1 } }
   const state = { owner: { did: 'did:install' }, owners: { 'did:guest': { budgetUsd: 5, spentUsd: 0 } } } as any
-  delete process.env.LANGUID_GUEST_MODELS
-  assert.equal(guestModels(), undefined)
+  // A service that names no picks doesn't limit its keys.
+  delete process.env.LANGUID_HOUSE_MODELS
+  const guestBefore = process.env.LANGUID_GUEST_MODEL
+  delete process.env.LANGUID_GUEST_MODEL
+  t.after(() => { if (guestBefore !== undefined) process.env.LANGUID_GUEST_MODEL = guestBefore })
+  assert.equal(onLanguidKeys(opus), true)
   assert.equal(budgetRefusal(state, 'did:guest', opus), undefined)
-  process.env.LANGUID_GUEST_MODELS = 'openrouter/deepseek/, xai/'
-  assert.deepEqual(guestModels(), ['openrouter/deepseek/', 'xai/'])
-  assert.equal(guestMayUse(deepseek), true)
-  assert.equal(guestMayUse(opus), false)
-  assert.equal(budgetRefusal(state, 'did:guest', deepseek), undefined)
+  process.env.LANGUID_HOUSE_MODELS = 'together/thinkingmachines/Inkling-2-Small,together/deepseek-ai/DeepSeek-V4.1-Flash'
+  assert.equal(onLanguidKeys(inkling), true)
+  assert.equal(onLanguidKeys(opus), false)
+  assert.equal(budgetRefusal(state, 'did:guest', inkling), undefined)
   assert.match(budgetRefusal(state, 'did:guest', opus)!, /Model connections/)
-  assert.match(budgetRefusal(state, 'did:outsider', opus)!, /Model connections/)
-  assert.equal(budgetRefusal(state, 'did:guest', opus, true), undefined)
-  assert.equal(budgetRefusal(state, 'did:install', opus), undefined)
+  // The installation owner too: only their own keys run anything else.
+  assert.match(budgetRefusal(state, 'did:install', opus)!, /Model connections/)
+  assert.equal(budgetRefusal(state, 'did:install', opus, true), undefined)
 })
 
 test('LANGUID_GUEST_MODEL names new guests’ default model', () => {

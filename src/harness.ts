@@ -96,7 +96,11 @@ export class Harness extends AgentStore {
     return t
   }
 
-  model(): Model<any> {
+  /** The model a turn uses: the thread's own, if it has one the catalog knows, else the agent's. */
+  model(thread?: string): Model<any> {
+    const own = thread === undefined ? undefined : this.threads.find((t) => t.rkey === thread)?.value.model
+    const picked = own && this.models.getModel(own.provider as any, own.id)
+    if (picked) return picked
     const m = this.models.getModel(this.config.provider as any, this.config.model)
     if (!m) throw new Error(`Unknown model ${this.config.provider}/${this.config.model}`)
     return m
@@ -173,7 +177,7 @@ export class Harness extends AgentStore {
   }
 
   private async doCompact(thread: string, opts: CompactOptions): Promise<CompactResult> {
-    const model = this.model()
+    const model = this.model(thread)
     const limits = compactionSettings(this.config, model, opts.contextWindow)
     const tokensBefore = this.contextTokens(thread)
     const live = this.liveMessages(thread)
@@ -330,7 +334,7 @@ export class ThreadTurn {
       while (this.h.pending(this.thread)) {
         if (this.steps >= MAX_TURNS_PER_RUN) return false
         this.lastAssistant = undefined
-        this.agent.state.model = this.h.model()
+        this.agent.state.model = this.h.model(this.thread)
         await this.h.loadImages(this.thread)
         this.agent.state.messages = this.h.compileMessages(this.thread)
         await this.agent.continue()
@@ -367,7 +371,7 @@ export class ThreadTurn {
   private buildAgent(): Agent {
     const h = this.h
     const agent = new Agent({
-      initialState: { model: h.model(), tools: h.agentTools(this.thread), messages: [] },
+      initialState: { model: h.model(this.thread), tools: h.agentTools(this.thread), messages: [] },
       streamFn: h.models.streamSimple.bind(h.models),
       toolExecution: 'parallel',
       prepareRequest: async ({ context }, signal) => {

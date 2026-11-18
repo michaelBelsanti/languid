@@ -338,6 +338,12 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   const stoppedPage = await (await page(`?thread=${third.thread}`)).text()
   assert.match(stoppedPage, /<details class="tool err" data-id="[^"]+"><summary><span class="dot" role="img" aria-label="failed"><\/span>/)
   assert.doesNotMatch(stoppedPage, /class="approval"/)
+  // A thread can have its own model; the agent's stays the default for other threads.
+  assert.equal((await post('/model', { provider: 'faux', model: 'faux-2', thread: third.thread })).status, 200)
+  assert.equal((await client.describe()).model.id, 'faux-1')
+  assert.match(await (await page(`?thread=${third.thread}`)).text(), /id="model" [^>]*data-value="faux\/faux-2"/)
+  assert.match(await (await page('?new')).text(), /id="model" [^>]*data-value="faux\/faux-1"/)
+  assert.equal((await post('/model', { provider: 'faux', model: 'faux-1', thread: third.thread })).status, 200)
   // The agent is free again.
   faux.setResponses([fauxAssistantMessage([fauxText('hi')])])
   const fourth = (await (await post('/send', { text: 'hello', thread: third.thread })).json()) as any

@@ -92,6 +92,8 @@ export interface Thread {
   createdAt: string
   /** The owner gave it this name (renamed it), so show `title` instead of the first message's preview. */
   named?: boolean
+  /** This thread's model, picked in the chat; absent, the agent's (its config record). */
+  model?: { provider: string; id: string }
 }
 
 export type MessagePart =

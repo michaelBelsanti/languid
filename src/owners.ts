@@ -105,6 +105,15 @@ export function houseModels(env: NodeJS.ProcessEnv = process.env): string[] {
   return d ? [`${d.provider}/${d.model}`] : []
 }
 
+/**
+ * Whether a call to `model` may go on Languid's own keys (and credit): only Languid's picks
+ * (LANGUID_HOUSE_MODELS, or the guest default), for everyone. Every other model runs on the owner's own connection (ChatGPT, Claude or OpenRouter key).
+ */
+export function onLanguidKeys(model: { provider?: string; id?: string }, house = houseModels()): boolean {
+  // A service that names no picks (a self-hosted install, a dev stack) doesn't limit its own keys.
+  return !house.length || house.includes(`${model.provider}/${model.id}`)
+}
+
 /** Whether a guest may run `model` on the service's keys. */
 export function guestMayUse(model: { provider?: string; id?: string }, prefixes = guestModels(), house = houseModels()): boolean {
   if (!prefixes) return true
@@ -122,9 +131,10 @@ export function guestDefaultModel(env: NodeJS.ProcessEnv = process.env): ModelRe
 /** Why `did` may not call `model` now, or undefined if they may. */
 export function budgetRefusal(state: State, did: string, model: { provider?: string; id?: string; cost?: { input: number; output: number } }, ownerFunded = false): string | undefined {
   if (ownerFunded) return undefined
-  const prefixes = guestModels()
-  if (did !== state.owner?.did && !guestMayUse(model, prefixes)) {
-    return `on this service's keys you can use ${prefixes!.join(', ')} models; for ${model.provider}/${model.id}, connect your own account on Model connections (/settings/models)`
+  // Languid's credit pays only for Languid's picks, for everyone (the installation owner too).
+  const house = houseModels()
+  if (!onLanguidKeys(model, house)) {
+    return `Languid's credit covers ${house.join(' and ') || 'no models'}; for ${model.provider}/${model.id}, connect your own key on Model connections (/settings/models)`
   }
   const left = budgetLeft(state, did)
   if (left === undefined) return undefined
