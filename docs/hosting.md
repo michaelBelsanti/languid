@@ -91,7 +91,7 @@ Optional: without it, the service is reachable only over the tailnet with the in
 1. In `host.toml`, set `LANGUID_URL=https://<host>` and keep the `[http_service]` section. atproto authorization servers fetch `https://<host>/oauth/client-metadata.json`, so it must be HTTPS on port 443. With an `https://` URL, `languid.sh` starts the service on every interface (tailnet included) so Fly's proxy can reach it.
 2. Set `LANGUID_CLIENT_IP_HEADER=fly-client-ip`, so rate limits see each client's address rather than the proxy's, and requests through the proxy are never taken as local.
 
-To keep everyone but yourself to cheap models on your keys, set `LANGUID_GUEST_MODELS` to comma-separated `provider/model` prefixes (`openrouter/deepseek/` is every DeepSeek model on OpenRouter), and `LANGUID_GUEST_MODEL` to the model their new agents get (`openrouter/deepseek/deepseek-v4-flash`). Their own connections (ChatGPT, Anthropic or OpenRouter keys) aren't limited.
+To keep everyone but yourself to cheap models on your keys, set `LANGUID_GUEST_MODELS` to comma-separated `provider/model` prefixes (`openrouter/deepseek/` is every DeepSeek model on OpenRouter), and `LANGUID_GUEST_MODEL` to the model their new agents get (`openrouter/deepseek/deepseek-v4-flash`). Their own connections (ChatGPT, Anthropic or OpenRouter keys) aren't limited. `LANGUID_HOUSE_MODELS` lists the models shown first in the pickers under **Picked by Languid**, in order; anyone may run them on your keys, and the first one a person can run is their new agents' default.
 3. `fly certs add <host> -a <service-app>` and point DNS at the service's addresses (`fly ips list`).
 4. Invite owners: `languid admin invite-owner` prints a one-time sign-up link (README, "Inviting owners").
 

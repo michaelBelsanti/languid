@@ -29,7 +29,7 @@ The installer signs you in, and `languid` makes your first agent and opens it in
 
 - **Memory you own.** Memory blocks, threads and instructions live in your Space, readable by any client. [Agents and memory](https://languid.ai/docs/agents)
 - **Works on your computers.** Any machine can run an agent's tools, and the agent picks one per command. [Computers](https://languid.ai/docs/computers)
-- **Your choice of model.** Use Languid's models within a budget, or bring your ChatGPT plan, Anthropic key or OpenRouter key. [Models and budget](https://languid.ai/docs/models)
+- **Your choice of model.** Use Languid's hosted models on credit, or bring your ChatGPT plan, Anthropic key or OpenRouter account. [Models](https://languid.ai/docs/models)
 - **Wherever you talk.** pi, the browser, [Discord](https://languid.ai/docs/discord), and [Claude, ChatGPT or any MCP app](https://languid.ai/docs/mcp).
 - **Agents that improve safely.** Test changes against cases the agent can't game. [Evals](https://languid.ai/docs/evals)
 

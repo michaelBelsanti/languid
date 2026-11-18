@@ -9,7 +9,7 @@ Languid is three kinds of machine and a few outside services.
 - **The service** (`languid-nimbus` on Fly) is one Node process on one machine. It does nearly all the work: it serves the web app and the API, runs every turn, talks to the models, keeps the queues of tool calls, and runs the Discord bots and the wakeup clock.
 - **The PDS** (`languid-pds`, at `pds.languid.ai`) is a standard atproto PDS. It holds the agents' accounts and every record in their spaces. See [Records](records.md).
 - **Runners** run on your computers. A runner connects out to the service, picks up the tool calls meant for it, and sends back the results. See [Computers](computers.md).
-- **Model providers** (Anthropic, OpenAI, OpenRouter and others) answer model calls, on Languid's keys or on your own connection. See [Models and budget](models.md).
+- **Model providers** (Together, OpenRouter, Anthropic, OpenAI and others) answer model calls, on Languid's keys or on your own connection. See [Models](models.md).
 
 ## Step by step
 
@@ -27,7 +27,7 @@ Only the first time since the service started. It finds the agent in its own `st
 
 ### Checks, before anything is saved
 
-The agent's model has to be one the service knows, and there have to be credentials for its provider: Languid's key, or your ChatGPT plan, Claude key or OpenRouter key. Your budget can't be used up, unless you pay the provider yourself, and you can have at most 8 runs going at once. If any check fails, the message is refused and nothing is written.
+The agent's model has to be one the service knows, and there have to be credentials for its provider: Languid's key, or your ChatGPT plan, Claude key or OpenRouter key. Your credit can't be used up, unless you pay the provider yourself, and you can have at most 8 runs going at once. If any check fails, the message is refused and nothing is written.
 
 ### Your message becomes a record
 
@@ -76,7 +76,7 @@ This time the model replies with text and no tool calls. The service writes that
 | Thing | Lives in | If that machine restarts |
 | --- | --- | --- |
 | Messages, blocks, tool calls, config | Records in the agent's space, on the PDS | Safe. They're on disk, and the service reads them again the next time it opens the agent. |
-| Agents, runner tokens, budgets | `state.json`, on the service's disk | Safe. It's on disk. |
+| Agents, runner tokens, credit | `state.json`, on the service's disk | Safe. It's on disk. |
 | A run in progress | The service's memory: its events, the half-written reply, any approval it's waiting on | Lost. Whatever was already recorded stays in the thread. |
 | Calls waiting for a computer | The service's memory, with which runners are online | Lost. Waiting calls fail rather than run twice, and runners reconnect on their own. |
 | The tool that's running | Your computer | If the runner restarts mid-call, the call fails and says it may or may not have run. |

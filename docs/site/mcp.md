@@ -1,10 +1,10 @@
-# Claude and ChatGPT
+# Languid MCP
 
-Talk to your agents from Claude, ChatGPT, Claude Code or any other app that speaks MCP (the Model Context Protocol). The app's own assistant sends your agent a message and reads its reply.
+Work with your agents from anything that speaks MCP (the Model Context Protocol): list them, send them messages and get their replies, and start, list and read their threads.
 
-An app can reach only your own agents, signed in as you.
+That lets Claude, ChatGPT or Claude Code hand a task to one of your agents, lets another agent delegate to yours, and lets your own scripts drive your agents over HTTP. A client can reach only your own agents, signed in as you.
 
-## Connect an app
+## Connect a client
 
 The server's address is `https://languid.ai/mcp`.
 
@@ -78,12 +78,12 @@ A wait running out never cancels the message, so don't send it again to retry. C
 
 Replies are read from the thread's records, so a reply is still there after the app or Languid restarts.
 
-## What an app can and can't do
+## What a client can and can't do
 
 - It reads and writes only your agents' conversations. It can't change an agent's settings, model or memory, or see other people's agents.
 - Each message is recorded in the agent's thread like any other, marked as coming through `mcp`, so you can carry on the same conversation in the [web chat](agents.md).
 - If the agent wants to run something on one of your computers that would normally ask you first, it's refused, since nobody is there to ask. Rules you set to **Always allow** still apply. See [what runs without asking](computers.md#what-runs-without-asking).
-- Messages spend your [budget](models.md) like messages from the chat do.
+- Messages spend your [credit](models.md#credit) like messages from the chat do.
 
 ## Limits
 
