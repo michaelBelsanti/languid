@@ -27,6 +27,11 @@ test('default policy: read repos, edit own blocks, rename own threads, write oth
   assert.equal(decide(DEFAULT_POLICY, read('com.atproto.repo.getRecord', 'app.bsky.feed.post', 'network')).effect, 'allow', 'reads still need no asking')
   assert.ok(visible(DEFAULT_POLICY, 'com.atproto.repo.getRecord'))
   assert.ok(visible(DEFAULT_POLICY, 'com.atproto.repo.createRecord', { collection: true, write: true, repos: ['self', 'network'] }))
+  // Blob uploads name no collection; the floor lets them through, and the default allows them.
+  const blob = { method: 'com.atproto.repo.uploadBlob', repo: 'network' as const, write: true }
+  assert.equal(decide(DEFAULT_POLICY, blob).effect, 'allow')
+  assert.ok(visible(DEFAULT_POLICY, 'com.atproto.repo.uploadBlob', { collection: false, write: true, repos: ['network'] }))
+  assert.equal(decide({ rules: [{ method: '*', effect: 'allow' }] }, { ...post, collection: undefined }).effect, 'deny', 'a record write with no collection is still refused')
   const rename = { method: 'ai.languid.thread.rename', repo: 'self' as const, collection: 'ai.languid.conversation.thread', write: true }
   assert.equal(decide(DEFAULT_POLICY, rename).effect, 'allow')
   assert.equal(decide(DEFAULT_POLICY, { ...rename, repo: 'network' }).effect, 'deny')
@@ -113,4 +118,17 @@ test('record keys and foreign repos', () => {
   assert.ok(visible({ rules: [p.rules[0]] }, 'com.atproto.repo.putRecord', { collection: true, repos: ['self', 'network'] }))
   assert.deepEqual(parsePolicy({ rules: [p.rules[0]] }), { rules: [p.rules[0]] })
   assert.throws(() => parsePolicy({ rules: [{ method: 'x', rkey: '', effect: 'allow' }] }), /rkey must be a non-empty string/)
+})
+
+test('uploadBlob takes base64 or a data: URL, one mime type, at most 1 MB', async () => {
+  const { blobOf, MAX_BLOB_BYTES } = await import('../src/methods.ts')
+  assert.deepEqual(blobOf({ data: 'aGk=', mimeType: 'text/plain' }), { bytes: Buffer.from('hi'), mimeType: 'text/plain' })
+  assert.deepEqual(blobOf({ data: 'data:image/png;base64,aGk=' }), { bytes: Buffer.from('hi'), mimeType: 'image/png' })
+  assert.throws(() => blobOf({ data: 'aGk=' }), /mimeType is required/)
+  assert.throws(() => blobOf({ data: 'aGk=', mimeType: '*/*' }), /one type/)
+  assert.throws(() => blobOf({ data: 'aGk=', mimeType: 'image/*' }), /one type/)
+  assert.throws(() => blobOf({ data: 'not base64!', mimeType: 'image/png' }), /must be base64/)
+  assert.throws(() => blobOf({ data: '', mimeType: 'image/png' }), /data is required/)
+  assert.equal(blobOf({ data: Buffer.alloc(MAX_BLOB_BYTES).toString('base64'), mimeType: 'image/png' }).bytes.length, MAX_BLOB_BYTES)
+  assert.throws(() => blobOf({ data: Buffer.alloc(MAX_BLOB_BYTES + 1).toString('base64'), mimeType: 'image/png' }), /at most 1048576/)
 })

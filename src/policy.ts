@@ -44,8 +44,8 @@ export const WRITE_METHOD = 'com.atproto.repo.*Record'
 
 /**
  * Default policy: read repos, edit own blocks, rename own conversation threads, run evals on itself,
- * and write records for other atproto apps (actor.rpg, app.bsky.*, ...) to its own space or public
- * repo, asking the owner before each write. The floor still refuses ai.languid.* and foreign repos.
+ * write records for other atproto apps (actor.rpg, app.bsky.*, ...) to its own space or public
+ * repo, asking the owner before each write, and upload the blobs those records reference. The floor still refuses ai.languid.* and foreign repos.
  */
 export const DEFAULT_POLICY: Policy = {
   rules: [
@@ -56,6 +56,8 @@ export const DEFAULT_POLICY: Policy = {
     { method: 'ai.languid.thread.rename', repo: 'self', collection: 'ai.languid.conversation.thread', effect: 'allow' },
     { method: 'ai.languid.eval.*', repo: 'self', effect: 'allow' },
     { method: WRITE_METHOD, collection: '*', effect: 'approve' },
+    // The record that references a blob asks first; a blob nothing references is discarded by the PDS.
+    { method: 'com.atproto.repo.uploadBlob', effect: 'allow' },
   ],
 }
 
@@ -89,7 +91,9 @@ export function floor(req: PolicyRequest): string | undefined {
   const m = floorMethod(req.method)
   if (m) return `${req.method} is never allowed (${m})`
   if (req.write && req.foreign) return `${req.method}: an agent writes only to its own space and its own public repo`
-  if (req.write && req.method.startsWith('com.atproto.repo.') && (req.collection === undefined || glob(SERVICE_COLLECTIONS, req.collection))) {
+  // uploadBlob names no collection: its bytes only last if a record (checked here) references them.
+  const unnamedOk = req.method === 'com.atproto.repo.uploadBlob' && req.collection === undefined
+  if (req.write && req.method.startsWith('com.atproto.repo.') && !unnamedOk && (req.collection === undefined || glob(SERVICE_COLLECTIONS, req.collection))) {
     return `generic record writes to ${req.collection ?? 'unnamed collections'} are never allowed; use the ai.languid.* methods`
   }
   return undefined

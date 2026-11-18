@@ -11,8 +11,8 @@ import type { NestedCall } from './records.ts'
 import type { AgentStore } from './store.ts'
 
 const TIMEOUT_MS = 60_000
-/** A policy that can ask the owner gives scripts long enough to wait for an answer (runs wait 10 minutes). */
-const TIMEOUT_ASKING_MS = 11 * 60_000
+/** A policy that can ask the owner gives scripts five minutes, long enough to wait for an answer. */
+const TIMEOUT_ASKING_MS = 5 * 60_000
 const MEMORY_LIMIT = 64 * 1024 * 1024
 /** Script output beyond this is cut off, to keep one call from filling the context. */
 export const MAX_SCRIPT_OUTPUT = 30_000

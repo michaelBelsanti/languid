@@ -448,6 +448,49 @@ const deleteRecord: Method = {
   },
 }
 
+// ---- blobs -----------------------------------------------------------------
+
+/** Largest blob a script may upload, decoded. */
+export const MAX_BLOB_BYTES = 1024 * 1024
+const MIME_RE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/i
+const BASE64_RE = /^[A-Za-z0-9+/_-]*={0,2}$/
+
+/** The bytes and type of an upload: base64 (or a base64 data: URL), at most MAX_BLOB_BYTES. */
+export function blobOf(args: any): { bytes: Buffer; mimeType: string } {
+  let data = need(args, 'data')
+  let mimeType = typeof args?.mimeType === 'string' ? args.mimeType.trim() : ''
+  const url = /^data:([^;,]*)(?:;[^,]*)?;base64,/i.exec(data)
+  if (url) {
+    data = data.slice(url[0].length)
+    mimeType ||= url[1]
+  }
+  if (!mimeType) throw new Error('mimeType is required, like image/png')
+  if (!MIME_RE.test(mimeType)) throw new Error(`mimeType must be one type, like image/png (got ${JSON.stringify(mimeType)})`)
+  data = data.replace(/\s+/g, '')
+  if (!BASE64_RE.test(data)) throw new Error('data must be base64')
+  if (Math.floor((data.length * 3) / 4) > MAX_BLOB_BYTES + 2) throw new Error(`data is over ${MAX_BLOB_BYTES} bytes decoded; at most ${MAX_BLOB_BYTES}`)
+  const bytes = Buffer.from(data, data.includes('-') || data.includes('_') ? 'base64url' : 'base64')
+  if (!bytes.length) throw new Error('data is empty')
+  if (bytes.length > MAX_BLOB_BYTES) throw new Error(`data is ${bytes.length} bytes decoded; at most ${MAX_BLOB_BYTES}`)
+  return { bytes, mimeType: mimeType.toLowerCase() }
+}
+
+const uploadBlob: Method = {
+  nsid: 'com.atproto.repo.uploadBlob',
+  kind: 'procedure',
+  description:
+    'Upload an image or file to your public repo, then reference the returned blob in a record (e.g. the sprite of an actor.rpg.sprite record). ' +
+    `A blob no record references is discarded by the PDS. At most ${MAX_BLOB_BYTES / 1024} KB.`,
+  input: obj({ data: str('The bytes, base64 (a base64 data: URL works too)'), mimeType: str('One content type, like image/png') }, ['data', 'mimeType']),
+  output: obj({ blob: { type: 'object', description: 'The blob ref, { $type: "blob", ref: { $link }, mimeType, size }; put it in a record as is' } }, ['blob']),
+  target: () => ({ repo: 'network', write: true }),
+  shape: { collection: false, repos: ['network'], write: true },
+  async run(args, ctx) {
+    const { bytes, mimeType } = blobOf(args)
+    return ctx.store.session.upload<{ blob: unknown }>(uploadBlob.nsid, bytes, mimeType)
+  },
+}
+
 
 // ---- evals (docs/evals.md) --------------------------------------------------
 // The agent can see the cases it's held to, write its own, and run them on scratch copies of
@@ -584,5 +627,5 @@ const getRun: Method = {
 
 export const EVAL_METHODS: Method[] = [listCases, putCase, startRun, getRun]
 
-export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, searchRecords, ...blockMethods, renameThread, ...EVAL_METHODS]
+export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, uploadBlob, searchRecords, ...blockMethods, renameThread, ...EVAL_METHODS]
 export const methodByNsid = new Map(METHODS.map((m) => [m.nsid, m]))

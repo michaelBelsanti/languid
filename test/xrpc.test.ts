@@ -234,6 +234,23 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
     return back.value`)
   assert.equal(pubWrite.isError, false, pubWrite.text)
   assert.equal(pubWrite.value.text, 'hello')
+  // Blobs go to its public repo, and the ref drops straight into a record.
+  fresh.config = { ...fresh.config, policy: { rules: [...fresh.config.policy!.rules, { method: 'com.atproto.repo.uploadBlob', effect: 'allow' }] } }
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201a5d6c1a50000000049454e44ae426082', 'hex')
+  const up = await run(`
+    const { blob } = await tools.com_atproto_repo_uploadBlob({ data: '${png.toString('base64')}', mimeType: 'image/png' })
+    await tools.com_atproto_repo_putRecord({ repo: '${entry.agent.did}', collection: 'com.example.note', rkey: 'pic', record: { image: blob } })
+    const back = await tools.com_atproto_repo_getRecord({ repo: '${entry.agent.did}', collection: 'com.example.note', rkey: 'pic' })
+    await tools.com_atproto_repo_deleteRecord({ repo: '${entry.agent.did}', collection: 'com.example.note', rkey: 'pic' })
+    return { blob, back: back.value.image }`)
+  assert.equal(up.isError, false, up.text)
+  assert.equal(up.value.blob.$type, 'blob')
+  assert.equal(up.value.blob.mimeType, 'image/png')
+  assert.equal(up.value.blob.size, png.length)
+  assert.equal(up.value.back.ref.$link, up.value.blob.ref.$link)
+  assert.match((await run(`return await tools.com_atproto_repo_uploadBlob({ data: 'aGk=', mimeType: 'image/*' })`)).text, /mimeType must be one type/)
+  assert.match((await run(`return await tools.com_atproto_repo_uploadBlob({ data: '${'A'.repeat(1_500_000)}', mimeType: 'image/png' })`)).text, /at most 1048576/)
+
   // Never someone else's repo, and never languid's own records, whatever the rules say.
   const foreign = await run(`return await tools.com_atproto_repo_createRecord({ repo: '${state.owner!.did}', collection: 'com.example.note', record: {} })`)
   assert.match(foreign.text, /denied: .*only to its own space and its own public repo/)
