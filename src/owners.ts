@@ -14,6 +14,7 @@
 import crypto from 'node:crypto'
 import type { Models } from '@earendil-works/pi-ai'
 import { hashToken } from './hub.ts'
+import { flatRate } from './models.ts'
 import type { OwnerEntry, State } from './state.ts'
 import { recordUsage } from './usage.ts'
 
@@ -142,7 +143,9 @@ export function budgetRefusal(state: State, did: string, model: { provider?: str
 export function meteredModels(models: Models, did: string, readState: () => State, saveState: (s: State) => void, log: (msg: string) => void = () => {}, ownerFunded: (model: { provider: string }) => boolean = () => false, agent = ''): Models {
   const streamSimple: Models['streamSimple'] = (model, context, options) => {
     const ownKey = ownerFunded(model)
-    if (!ownKey) {
+    // Our own GPUs (models.ts selfHostedInkling): already paid for, so free and never refused for budget.
+    const flat = !ownKey && flatRate(model)
+    if (!ownKey && !flat) {
       const refusal = budgetRefusal(readState(), did, model as any)
       if (refusal) throw new BudgetError(refusal)
     }
@@ -152,7 +155,7 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
       ?.then((message) => {
         const usage = message?.usage
         if (!usage) return
-        const cost = typeof usage.cost?.total === 'number' && usage.cost.total > 0 ? usage.cost.total : 0
+        const cost = !flat && typeof usage.cost?.total === 'number' && usage.cost.total > 0 ? usage.cost.total : 0
         const charged = ownKey ? 0 : managedPrice(cost)
         if (!cost && !usage.input && !usage.output) return
         const state = readState()

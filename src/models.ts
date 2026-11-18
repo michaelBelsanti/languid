@@ -31,8 +31,30 @@ export const EXTRA_MODELS: Record<string, Record<string, unknown>[]> = {
       contextWindow: 1_048_576,
       maxTokens: 65_536,
       cost: { input: 0.3, output: 1, cacheRead: 0.03, cacheWrite: 0 },
+      ...selfHostedInkling(),
     },
   ],
+}
+
+/** The house Inkling 2 Small, as `provider/model`. */
+export const INKLING = 'together/thinkingmachines/Inkling-2-Small'
+
+/**
+ * Inkling 2 Small on our own GPUs (infra/modal): when LANGUID_INKLING_BASE_URL and
+ * LANGUID_INKLING_API_KEY are set, the house Inkling keeps its provider and id but is served from
+ * that OpenAI-compatible URL instead of Together's, and calls to it cost nobody anything (flatRate).
+ */
+export function selfHostedInkling(env: NodeJS.ProcessEnv = process.env): { baseUrl: string; headers: Record<string, string>; contextWindow: number } | undefined {
+  const baseUrl = env.LANGUID_INKLING_BASE_URL?.trim()
+  const key = env.LANGUID_INKLING_API_KEY?.trim()
+  if (!baseUrl || !key) return undefined
+  // The server's --max-model-len (infra/modal/inkling.py), not the model's 1M.
+  return { baseUrl, headers: { Authorization: `Bearer ${key}` }, contextWindow: 131_072 }
+}
+
+/** Whether calls to `model` are paid for at a flat rate (our own GPUs), so are free to whoever makes them. */
+export function flatRate(model: { provider?: string; id?: string }, env: NodeJS.ProcessEnv = process.env): boolean {
+  return `${model.provider}/${model.id}` === INKLING && !!selfHostedInkling(env)
 }
 
 /**

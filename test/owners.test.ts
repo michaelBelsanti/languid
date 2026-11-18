@@ -378,3 +378,30 @@ test('extra models are added to pi models.json without overriding the owner own 
   fs.writeFileSync(src, '{ not json')
   assert.equal(mergedModelsPath(extra, src), undefined)
 })
+
+test('Inkling on our own GPUs is served from that URL and costs nobody anything', async () => {
+  const { meteredModels } = await import('../src/owners.ts')
+  const { selfHostedInkling, flatRate } = await import('../src/models.ts')
+  const on = { LANGUID_INKLING_BASE_URL: 'https://inkling.example/v1', LANGUID_INKLING_API_KEY: 'k' }
+  assert.equal(selfHostedInkling({}), undefined)
+  assert.deepEqual(selfHostedInkling(on), { baseUrl: 'https://inkling.example/v1', headers: { Authorization: 'Bearer k' }, contextWindow: 131_072 })
+  const inkling = { provider: 'together', id: 'thinkingmachines/Inkling-2-Small', cost: { input: 0.3, output: 1 } }
+  assert.equal(flatRate(inkling, on), true)
+  assert.equal(flatRate(inkling, {}), false)
+  assert.equal(flatRate({ provider: 'together', id: 'other' }, on), false)
+
+  let state: any = { owners: { 'did:x': { handle: 'x', createdAt: '', budgetUsd: 1, spentUsd: 1 } } }
+  const read = () => structuredClone(state)
+  const save = (s: any) => (state = structuredClone(s))
+  const models: any = { streamSimple: () => ({ result: async () => ({ usage: { input: 10, output: 5, cost: { total: 0.6 } } }) }) }
+  Object.assign(process.env, on)
+  try {
+    // Budget spent, and still answered: nothing charged, the tokens still counted.
+    await (meteredModels(models, 'did:x', read, save).streamSimple(inkling as any, {} as any) as any).result()
+    await new Promise((r) => setImmediate(r))
+    assert.equal(state.owners['did:x'].spentUsd, 1)
+  } finally {
+    delete process.env.LANGUID_INKLING_BASE_URL
+    delete process.env.LANGUID_INKLING_API_KEY
+  }
+})
