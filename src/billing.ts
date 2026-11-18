@@ -197,12 +197,41 @@ export async function setCancelAtPeriodEnd(cfg: StripeConfig, subscription: stri
   return json
 }
 
+/**
+ * The Customer Portal's configuration: the account's default, or the first active one, or a new one
+ * (card updates, invoices, and cancelling at the end of the month). A new account has none until one is
+ * saved in the dashboard or made here.
+ */
+async function portalConfiguration(cfg: StripeConfig, fetchImpl: typeof fetch): Promise<string> {
+  const auth = { authorization: `Bearer ${cfg.secretKey}` }
+  const list: any = await (await fetchImpl('https://api.stripe.com/v1/billing_portal/configurations?active=true&limit=10', { headers: auth })).json().catch(() => ({}))
+  const found = (list?.data ?? []).find((c: any) => c.is_default) ?? list?.data?.[0]
+  if (found?.id) return found.id
+  const r = await fetchImpl('https://api.stripe.com/v1/billing_portal/configurations', {
+    method: 'POST',
+    headers: { ...auth, 'content-type': 'application/x-www-form-urlencoded' },
+    body: stripeForm({
+      business_profile: { headline: 'Languid billing' },
+      features: {
+        payment_method_update: { enabled: true },
+        invoice_history: { enabled: true },
+        customer_update: { enabled: true, allowed_updates: { 0: 'email', 1: 'address', 2: 'name' } },
+        subscription_cancel: { enabled: true, mode: 'at_period_end' },
+      },
+    }),
+  })
+  const made: any = await r.json().catch(() => ({}))
+  if (!r.ok || typeof made?.id !== 'string') throw new Error(made?.error?.message ?? `HTTP ${r.status}`)
+  return made.id
+}
+
 /** A Stripe Customer Portal session, where an owner changes their card and sees invoices. */
 export async function createPortalSession(cfg: StripeConfig, customer: string, returnUrl: string, fetchImpl: typeof fetch = fetch): Promise<string> {
+  const configuration = await portalConfiguration(cfg, fetchImpl)
   const r = await fetchImpl('https://api.stripe.com/v1/billing_portal/sessions', {
     method: 'POST',
     headers: { authorization: `Bearer ${cfg.secretKey}`, 'content-type': 'application/x-www-form-urlencoded' },
-    body: stripeForm({ customer, return_url: returnUrl }),
+    body: stripeForm({ customer, return_url: returnUrl, configuration }),
   })
   const json: any = await r.json().catch(() => ({}))
   if (!r.ok || typeof json?.url !== 'string') throw new Error(json?.error?.message ?? `HTTP ${r.status}`)
