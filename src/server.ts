@@ -2524,7 +2524,9 @@ export function createService(opts: ServeOptions) {
             const change = e.type === 'tool_call' || e.type === 'approval' ? callChange(e.tool, e.arguments) : undefined
             return change ? { ...e, change } : e
           })
-          return send(200, { ...st, events })
+          // The thread's name, once it has one, so a rename during the run (the agent's) shows at once.
+          const thread = (await store(name, caller.did)).threads.find((t) => t.rkey === r.thread)
+          return send(200, { ...st, events, ...(thread?.value.named ? { title: thread.value.title } : {}) })
         }
         if (req.method === 'POST' && rest.length === 3 && rest[2] === 'approve') {
           const { id, approved, always } = await readJson(req, MAX_BODY.register)

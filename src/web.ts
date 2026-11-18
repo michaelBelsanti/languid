@@ -3070,6 +3070,7 @@ export const CHAT_JS = String.raw`(() => {
       return setTimeout(poll, Math.min(10000, 1000 * failures))
     }
     for (const e of st.events) handle(e)
+    if (st.title && st.thread) renamed(st.thread, st.title)
     since = st.next
     if (st.status === 'running') {
       showPartial(st.partial)
@@ -3167,18 +3168,10 @@ export const CHAT_JS = String.raw`(() => {
       }
       try {
         const saved = await api('/threads/rename', { thread: rkey, title })
-        // The thread may be in both lists, the panel and the one above the chat: rename it in each.
-        for (const b of document.querySelectorAll('.threads .rename')) {
-          if (b.dataset.thread !== rkey) continue
-          const a = b === button ? link : b.parentElement.querySelector('a')
-          if (a) {
-            ;(a.querySelector('.t') || a).textContent = saved.title
-            if (a.title) a.title = saved.title
-          }
-          b.dataset.name = saved.title
-          b.setAttribute('aria-label', 'Rename thread: ' + saved.title)
-        }
-        nameBar(rkey, saved.title)
+        // The edited link is out of the page until finally puts it back, so name it here too.
+        ;(link.querySelector('.t') || link).textContent = saved.title
+        if (link.title) link.title = saved.title
+        renamed(rkey, saved.title)
       } catch (err) {
         status.textContent = upper(err.message)
       } finally {
@@ -3294,6 +3287,20 @@ export const CHAT_JS = String.raw`(() => {
     titleButton.textContent = name
     titleButton.dataset.name = name
   }
+  /** A thread got a new name (here, or the agent's rename seen in a run): show it in the bar and in every list. */
+  function renamed(rkey, name) {
+    nameBar(rkey, name)
+    for (const b of document.querySelectorAll('.threads .rename')) {
+      if (b.dataset.thread !== rkey || b.dataset.name === name) continue
+      const a = b.parentElement.querySelector('a')
+      if (a) {
+        ;(a.querySelector('.t') || a).textContent = name
+        if (a.title) a.title = name
+      }
+      b.dataset.name = name
+      b.setAttribute('aria-label', 'Rename thread: ' + name)
+    }
+  }
   if (titleButton) titleButton.addEventListener('click', () => {
     const rkey = titleButton.dataset.thread
     if (!rkey) return
@@ -3312,17 +3319,7 @@ export const CHAT_JS = String.raw`(() => {
       if (!save || !title || title === before) return titleButton.focus()
       try {
         const saved = await api('/threads/rename', { thread: rkey, title })
-        nameBar(rkey, saved.title)
-        for (const b of document.querySelectorAll('.threads .rename')) {
-          if (b.dataset.thread !== rkey) continue
-          const a = b.parentElement.querySelector('a')
-          if (a) {
-            ;(a.querySelector('.t') || a).textContent = saved.title
-            if (a.title) a.title = saved.title
-          }
-          b.dataset.name = saved.title
-          b.setAttribute('aria-label', 'Rename thread: ' + saved.title)
-        }
+        renamed(rkey, saved.title)
       } catch (err) {
         status.textContent = upper(err.message)
       }
