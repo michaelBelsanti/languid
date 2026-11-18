@@ -131,6 +131,7 @@ test('the service applies the limits', async (t) => {
     const slow = await fetch(url)
     assert.equal(slow.status, 429)
     assert.match(await slow.text(), /Too many requests from this address/)
+    for (let i = 0; i < 5; i++) assert.equal((await fetch(`${url}/favicon.svg`)).status, 200, 'files held in memory are never limited')
   }
 
   // Wrong tokens: after the burst, the address gets nothing at all for a while. Missing tokens don't count.

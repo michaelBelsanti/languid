@@ -418,6 +418,11 @@ export function createService(opts: ServeOptions) {
       : new RateLimiter({ ...opts.limits, clientIpHeader })
   /** Seconds until `key` may make a request of this kind, or 0 (and the request is counted). */
   const limit = (name: Parameters<RateLimiter['take']>[0], key: string) => limiter?.take(name, key) ?? 0
+  /**
+   * A page or form from a browser: a signed-in one counts against its owner, anyone else against
+   * their address. A room on one Wi-Fi address shares that address, so its signed-in people mustn't.
+   */
+  const pageLimit = (ip: string, who: { did: string } | undefined) => (who ? limit('owner', who.did) : limit('pages', ip))
 
   /** Run fn with exclusive write access to one agent. */
   function withLock<T>(agent: string, fn: () => Promise<T>): Promise<T> {
@@ -1665,7 +1670,9 @@ export function createService(opts: ServeOptions) {
 
   /** Make an agent for an owner: its account on this PDS, its space under the owner's own DID. The CLI and the Home page both come here. */
   function makeAgent(caller: { did: string; handle?: string }, name: string, model?: { provider: string; model: string }) {
-    return withLock('agent.create', async () => {
+    // One at a time per owner (their agent count) and per name; different owners' run side by side.
+    // createAgent saves the new entry with updateState, so concurrent ones don't overwrite each other.
+    return withLock(`agent.create:${caller.did}`, () => withLock(name, async () => {
       const state = readState()
       const own = caller.did === installOwner(state)
       if (!own && agentsOf(state, caller.did).length >= MAX_AGENTS_PER_OWNER) {
@@ -1691,7 +1698,7 @@ export function createService(opts: ServeOptions) {
       }
       log(`agent ${entry.name} (${entry.agent.did}) created for ${caller.did} in ${entry.space}`)
       return { name: entry.name, did: entry.agent.did, handle: entry.agent.handle, space: entry.space }
-    })
+    }))
   }
 
   /** `/`: the landing page, or the signed-in page for a browser with a session. */
@@ -1810,9 +1817,9 @@ export function createService(opts: ServeOptions) {
     const rest = parts.slice(1)
     const isPage = rest.length === 0 && (req.method === 'GET' || req.method === 'HEAD')
     const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
-    // Pages, and anything without a session, are limited per address; a signed-in browser's calls
-    // (it polls a run twice a second) per owner, like XRPC calls.
-    if (isPage || !who) {
+    // Without a session, limited per address; a signed-in browser's pages and calls (it polls a run
+    // twice a second) per owner, like XRPC calls.
+    if (!who) {
       const retry = limit('pages', ip)
       if (retry) return isPage ? writePage(req, res, withRetry(simplePage(429, 'Slow down', `<p>Too many requests from this address. Try again in ${retry} seconds.</p>`), retry)) : tooMany(res, retry)
     }
@@ -1981,7 +1988,7 @@ export function createService(opts: ServeOptions) {
    */
   async function computersRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
       res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
@@ -2118,7 +2125,7 @@ export function createService(opts: ServeOptions) {
    */
   async function agentSettingsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
-    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
       res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
@@ -2388,7 +2395,7 @@ export function createService(opts: ServeOptions) {
   /** `/agents/<name>/memory`: the agent's blocks, to read and to pin or unpin. */
   async function memoryRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
-    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
       res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
@@ -2457,7 +2464,7 @@ export function createService(opts: ServeOptions) {
    */
   async function recordsRequest(name: string, rest: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
-    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
       res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
@@ -2590,7 +2597,7 @@ export function createService(opts: ServeOptions) {
    */
   async function evalsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string, caseKey?: string) {
     const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
-    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
       res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
@@ -2817,7 +2824,7 @@ export function createService(opts: ServeOptions) {
 
   async function discordRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
       res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
@@ -2903,7 +2910,7 @@ export function createService(opts: ServeOptions) {
   /** /errors: the error reports owners shared with whoever is signed in. */
   async function sharedErrorsRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
       res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
@@ -2947,7 +2954,7 @@ export function createService(opts: ServeOptions) {
 
   async function adminRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     const install = installOwner(readState())
     if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
@@ -3015,7 +3022,7 @@ export function createService(opts: ServeOptions) {
    */
   async function creditsRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
       res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
@@ -3064,7 +3071,7 @@ export function createService(opts: ServeOptions) {
   /** `/usage`: the signed-in owner's model calls over the last 7, 30 or 90 days. */
   function usageRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
       res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
@@ -3118,7 +3125,7 @@ export function createService(opts: ServeOptions) {
    */
   async function modelConnectionsRequest(req: http.IncomingMessage, res: http.ServerResponse, ip: string, url: URL) {
     const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+    const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
       res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
@@ -3296,7 +3303,9 @@ export function createService(opts: ServeOptions) {
     } catch (e: any) {
       return again(sentence(e.message))
     }
-    return withLock('signup', async () => {
+    // Per handle, not global: the invite is taken and put back with no await between reading and saving
+    // the state, so sign-ups on one link can run side by side (a room arrives at once).
+    return withLock(`signup:${handle}`, async () => {
       // Take the invite first, so two submissions of one link can't both make accounts; put it back if this fails.
       const state = readState()
       const found = findOwnerInvite(state, code)
@@ -3656,8 +3665,6 @@ export function createService(opts: ServeOptions) {
     const oauthError = (e: OAuthError) => json(e.status, { error: e.code, error_description: e.message })
 
     if (p === MCP_JS_PATH && (req.method === 'GET' || req.method === 'HEAD')) {
-      const retry = limit('pages', ip)
-      if (retry) return tooMany(res, retry)
       res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' })
       return res.end(req.method === 'HEAD' ? undefined : MCP_JS)
     }
@@ -3928,9 +3935,9 @@ export function createService(opts: ServeOptions) {
     // An address that keeps presenting wrong tokens gets nothing until its bucket refills.
     const cooling = limiter?.wait('authFailures', ip) ?? 0
     if (cooling) return tooMany(res, cooling, `too many requests with a wrong token from this address; try again in ${cooling}s`)
+    // Files held in memory (the icon, the font, the page scripts) cost nothing to send and aren't limited:
+    // every page loads them, and in a room on one address they'd use up its page budget.
     if (url.pathname === '/favicon.svg' && (req.method === 'GET' || req.method === 'HEAD')) {
-      const retry = limit('pages', ip)
-      if (retry) return tooMany(res, retry)
       res.writeHead(200, {
         'content-type': 'image/svg+xml',
         'cache-control': 'public, max-age=86400',
@@ -3942,8 +3949,6 @@ export function createService(opts: ServeOptions) {
     // The page font. Its URL carries a hash of the file, so it can be cached for good.
     const font = FONT_FILES[url.pathname]
     if (font && (req.method === 'GET' || req.method === 'HEAD')) {
-      const retry = limit('pages', ip)
-      if (retry) return tooMany(res, retry)
       res.writeHead(200, {
         'content-type': font.type,
         'cache-control': 'public, max-age=31536000, immutable',
@@ -3954,7 +3959,7 @@ export function createService(opts: ServeOptions) {
     // Home's New agent form: make one for the signed-in owner, then open its chat.
     if (url.pathname === '/agents/new' && req.method === 'POST' && logins) {
       const who = webSession(req.headers.cookie)
-      const retry = limit('pages', ip) || (who ? limit('owner', who.did) : 0)
+      const retry = pageLimit(ip, who)
       if (retry) return tooMany(res, retry)
       if (!who) {
         res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
@@ -3974,7 +3979,7 @@ export function createService(opts: ServeOptions) {
       return res.end()
     }
     if (url.pathname === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
-      const retry = limit('pages', ip)
+      const retry = pageLimit(ip, logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined)
       if (retry) return writePage(req, res, withRetry(simplePage(429, 'Slow down', `<p>Too many requests from this address. Try again in ${retry} seconds.</p>`), retry))
       return frontPage(req, res)
     }
@@ -4028,8 +4033,6 @@ export function createService(opts: ServeOptions) {
       return res.end(req.method === 'HEAD' ? undefined : script)
     }
     if (url.pathname === '/chat.js' && (req.method === 'GET' || req.method === 'HEAD')) {
-      const retry = limit('pages', ip)
-      if (retry) return tooMany(res, retry)
       res.writeHead(200, {
         'content-type': 'text/javascript; charset=utf-8',
         'cache-control': 'public, max-age=86400',
@@ -4038,8 +4041,6 @@ export function createService(opts: ServeOptions) {
       return res.end(req.method === 'HEAD' ? undefined : CHAT_JS)
     }
     if (url.pathname === '/docs.js' && (req.method === 'GET' || req.method === 'HEAD')) {
-      const retry = limit('pages', ip)
-      if (retry) return tooMany(res, retry)
       res.writeHead(200, {
         'content-type': 'text/javascript; charset=utf-8',
         'cache-control': 'public, max-age=86400',

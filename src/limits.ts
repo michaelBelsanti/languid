@@ -16,14 +16,18 @@ export interface Bucket {
 }
 
 export const DEFAULT_LIMITS = {
-  /** Per client address: starting a sign-in or a sign-up. Sized for a room on one Wi-Fi address (a meetup of 20 to 40), still far too slow to guess a 10-character password. */
-  signIn: { burst: 40, perMinute: 20 },
-  /** Per client address: the other sign-in steps (the CLI's poll, the browser's redirects and approval). */
-  oauth: { burst: 60, perMinute: 60 },
+  /**
+   * Per client address: starting a sign-in or a sign-up. Sized for a room on one Wi-Fi address: a
+   * hundred people arriving within a couple of minutes, each taking two (sign-up, then sign-in).
+   * Passwords are checked by the PDS, not here, and a sign-up needs an invite code.
+   */
+  signIn: { burst: 200, perMinute: 60 },
+  /** Per client address: the other sign-in steps (the CLI's poll, the browser's redirects and approval). As signIn: a room shares one address. */
+  oauth: { burst: 200, perMinute: 200 },
   /** Per client address: computer registration with an invite code. As signIn: a room shares one address. */
   register: { burst: 40, perMinute: 20 },
-  /** Per client address: the landing page. */
-  pages: { burst: 60, perMinute: 120 },
+  /** Per client address: pages for browsers that aren't signed in (signed-in ones count against their owner). As signIn: a room shares one address. */
+  pages: { burst: 300, perMinute: 300 },
   /** Per client address: requests with a missing or wrong token. When it runs out, the address gets 429s until it refills. */
   authFailures: { burst: 30, perMinute: 6 },
   /** Per owner DID: every XRPC call. */

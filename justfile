@@ -104,3 +104,7 @@ _clean:
       echo "$(short HEAD) and origin/main ($(short origin/main)) have diverged; rebase onto origin/main and push first" >&2
     fi
     exit 1
+
+# Load test the new-user path from this computer (one address, like a room): just loadtest --code <invite> --users 20 [--spread 60]
+loadtest *args:
+    node scripts/loadtest.ts {{args}}
