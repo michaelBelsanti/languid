@@ -33,7 +33,7 @@ test('computer commands are advertised and machine remains a compatible alias', 
     }
     const result = run(command, 'run')
     assert.equal(result.status, 1)
-    assert.match(result.stderr, /this computer has not joined a service; run: languid computer join/)
+    assert.match(result.stderr, /this computer runs tools for no account yet; run: languid computer setup/)
     const invalid = run(command, '--not-an-option')
     assert.notEqual(invalid.status, 0)
     assert.match(invalid.stderr, /languid computer setup/)
