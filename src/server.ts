@@ -30,7 +30,7 @@ import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT, XAI } from './chatgpt.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
-import { isVia, now, NSID, ownerProfileMemory, parseOwnerProfile, OWNER_WORK, type OwnerProfile, type OwnerWork, type ApprovalRequest, type ComputerNode, type Message, type MessagePart, type Schedule, type Wakeup } from './records.ts'
+import { isVia, now, NSID, onboardingMemory, ownerProfileMemory, parseOwnerProfile, OWNER_WORK, type OwnerProfile, type OwnerWork, type ApprovalRequest, type ComputerNode, type Message, type MessagePart, type Schedule, type Wakeup } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, saveState, type State } from './state.ts'
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
@@ -54,7 +54,7 @@ import { billingPage } from './billing-page.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
-import { aboutYouCard, aboutYouPage, accountPage, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, FONT_FILES, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
+import { aboutYouCard, aboutYouPage, accountPage, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { AgentStore, needsApproval, transcriptKey, type Sender, type SessionOptions } from './store.ts'
@@ -2300,7 +2300,15 @@ export function createService(opts: ServeOptions) {
       let entry
       try {
         const profile = await ownerProfileOf(caller.did)
-        entry = await createAgent(state, name, { model: model ?? (await defaultModelFor(caller.did, state)), owner, ...(profile ? { ownerAbout: ownerProfileMemory(profile) } : {}) })
+        // An owner's first agent walks them through setup (onboardingMemory), then unpins the block.
+        const first = !own && 'origin' in signIn && agentsOf(state, caller.did).length === 0
+        const onboarding = first ? onboardingMemory({ origin: signIn.origin, install: installCommand(signIn.origin), sandboxes: !!sandboxes }) : undefined
+        entry = await createAgent(state, name, {
+          model: model ?? (await defaultModelFor(caller.did, state)),
+          owner,
+          ...(profile ? { ownerAbout: ownerProfileMemory(profile) } : {}),
+          ...(onboarding ? { onboarding } : {}),
+        })
       } catch (e: any) {
         log(`agent.create ${name} for ${caller.did} failed: ${e?.message ?? e}`)
         throw new XrpcHttpError(400, 'AgentNotCreated', e?.message ?? String(e))

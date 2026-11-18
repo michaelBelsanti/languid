@@ -16,7 +16,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { Session, XrpcError, xrpc, type PdsCall } from './atproto/xrpc.ts'
 import { SpaceRepo } from './atproto/space.ts'
-import { NSID, now, type AgentConfig, type Block } from './records.ts'
+import { NSID, now, ONBOARDING_DESCRIPTION, ONBOARDING_LABEL, type AgentConfig, type Block } from './records.ts'
 import { type Account, type AgentEntry, type State, saveState, updateState } from './state.ts'
 import { BLOCK_READ_HINT, BLOCKS_INTRO, COMPUTERS_INTRO, toolDefinitionRecords } from './tools.ts'
 
@@ -220,8 +220,11 @@ ${BLOCKS_INTRO} ${BLOCK_READ_HINT}
 
 ${COMPUTERS_INTRO} Prefer reading and listing before changing anything, keep shell commands non-interactive, and say what you are about to do before doing anything destructive.`
 
-function initialBlocks(name: string, agentDid: string, ownerDid: string, ownerAbout = ''): Block[] {
+function initialBlocks(name: string, agentDid: string, ownerDid: string, ownerAbout = '', onboarding?: string): Block[] {
   const t = now()
+  const setup: Block[] = onboarding
+    ? [{ label: ONBOARDING_LABEL, description: ONBOARDING_DESCRIPTION, value: onboarding, limit: 5000, readOnly: false, pinned: true, subject: ownerDid, updatedAt: t }]
+    : []
   return [
     {
       label: 'persona',
@@ -252,6 +255,7 @@ function initialBlocks(name: string, agentDid: string, ownerDid: string, ownerAb
       pinned: false,
       updatedAt: t,
     },
+    ...setup,
   ]
 }
 
@@ -313,6 +317,8 @@ export async function createAgent(
     owner?: { did: string; handle: string; call: PdsCall }
     /** What the owner block starts with: what the owner said they use Languid for (ownerProfileMemory). */
     ownerAbout?: string
+    /** The onboarding block's value (onboardingMemory), for an owner's first agent only. */
+    onboarding?: string
   } = {},
 ): Promise<AgentEntry> {
   if (state.agents[name]) throw new Error(`Agent "${name}" already exists`)
@@ -376,7 +382,7 @@ export async function createAgent(
   const create = (collection: string, rkey: string, value: object) => ({ op: 'create' as const, collection, rkey, value: { $type: collection, ...value } })
   const writes = [
     create(NSID.agentConfig, 'self', config),
-    ...initialBlocks(name, agent.did, owner.did, opts.ownerAbout).map((b) => create(NSID.block, b.label, b)),
+    ...initialBlocks(name, agent.did, owner.did, opts.ownerAbout, opts.onboarding).map((b) => create(NSID.block, b.label, b)),
     ...toolDefinitionRecords().map((d) => create(NSID.toolDefinition, d.name, d)),
   ]
   for (let i = 0; i < writes.length; i += 100) await repo.applyWrites(writes.slice(i, i + 100))

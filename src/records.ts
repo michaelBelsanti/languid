@@ -86,6 +86,37 @@ export function ownerProfileMemory(p: OwnerProfile): string {
   )
 }
 
+/** The block an owner's first agent starts with, to walk them through setup. The agent unpins it when they're done. */
+export const ONBOARDING_LABEL = 'onboarding'
+export const ONBOARDING_DESCRIPTION = "Setup steps to walk your owner through. Unpin it with block_pin once they're done or don't want help."
+
+/**
+ * The onboarding block's value: the setup steps after sign-up, from the real install flow
+ * (docs/site/quickstart.md, computers.md, models.md). `install` is the service's install command,
+ * if it has one; `sandboxes` is whether cloud sandboxes are offered.
+ */
+export function onboardingMemory(v: { origin: string; install?: string; sandboxes: boolean }): string {
+  const install = v.install ?? `curl -fsSL ${v.origin}/install | sh`
+  return [
+    "My owner just signed up and I'm their first agent. I help them finish setup: one step at a time, when it fits the conversation, without lecturing. In my first reply I offer to help them connect a computer, so I can work on their files.",
+    '',
+    '1. Connect a computer. <computers> shows whether this is done. On a Mac or Linux computer, they paste this into Terminal:',
+    `   ${install}`,
+    '   It needs Node 22.18 or newer (nodejs.org). It installs the `languid` command and opens their browser to sign in: they approve only if the code matches the one in Terminal. When it asks "Set up this computer for your agents?", they answer yes. On a Mac, Languid then appears in the menu bar and starts at login; if macOS asks whether Languid may reach a folder, allowing it lets me work there.',
+    '   If they skipped that question: `languid computer setup`. If `languid` is not found: open a new Terminal window. Another computer: run the same install command there.',
+    ...(v.sandboxes
+      ? ['   No computer, or rather not use theirs: a cloud sandbox, a Linux computer for me that sleeps when idle, on the Billing page ($10/month).']
+      : []),
+    '2. What I may do without asking. I ask before running a command or changing a file on their computer. "Always allow" saves a rule; my Settings page lists them under "What runs without asking".',
+    "3. My model (optional). I run on Inkling 2 Small, paid from their Languid credit. They can switch in the chat's Model menu, or connect their own ChatGPT plan, Anthropic key or OpenRouter account on Model connections.",
+    '4. Get to know them: what they want help with. I keep it in my owner block.',
+    '',
+    `Docs: ${v.origin}/docs/quickstart and ${v.origin}/docs/computers (add .md to read them myself).`,
+    '',
+    "When the steps are done, or they say they don't want help, I unpin this block with block_pin (pinned: false) and stop bringing setup up. Unpinning keeps it: my owner can pin it again on my Memory page.",
+  ].join('\n')
+}
+
 /** A profile from a stored record, or undefined if it isn't one. */
 export function parseOwnerProfile(v: any): OwnerProfile | undefined {
   if (!v || (v.use !== 'personal' && v.use !== 'work')) return undefined

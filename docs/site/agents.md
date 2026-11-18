@@ -36,6 +36,8 @@ A block is a labelled piece of text the agent keeps and edits itself. A new agen
 | `owner` | what it knows about you | yes |
 | `notes` | longer-lived facts it doesn't need every turn | no |
 
+Your first agent also starts with `onboarding`, the setup steps it walks you through, starting with connecting a computer. It unpins that block when you're done or tell it to skip setup; pin it again on its Memory page if you want it back.
+
 A **pinned** block is shown to the agent in full on every turn, in every thread. An **unpinned** block shows up only as its label and description, and the agent reads it when it needs it. Pinning keeps important things in front of the agent. Unpinning saves room in its context window.
 
 The agent creates, edits, pins and unpins its own blocks. If you want it to remember something, tell it. "Remember that I deploy from a worktree" is enough. You can read its blocks, and pin or unpin them, on the agent's **Memory** page at `/agents/<name>/memory`, linked from the chat beside Settings and Evals.
