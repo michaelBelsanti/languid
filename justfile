@@ -70,9 +70,10 @@ logs which="host":
 remote +args:
     fly ssh console -a {{host_app}} -C "languid {{args}}"
 
-# Stage an app's secrets from ~/.config/languid/hosted.env (role: pds, host or runner)
-secrets role app:
-    deploy/fly/secrets.sh {{role}} {{app}}
+# Hosted secrets from Bitwarden (hosted.env as fallback): pds|host|runner <app> [--dry-run], modal, check [app], import, run -- <cmd>, names
+[positional-arguments]
+secrets *args:
+    @deploy/secrets.sh "$@"
 
 # Refuse to deploy code that can't start: typecheck, then load the service's modules the way the image does
 _preflight:

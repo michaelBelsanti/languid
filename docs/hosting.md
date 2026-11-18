@@ -23,7 +23,7 @@ Making this one image and one command is on the [roadmap](../ROADMAP.md).
 
 ## Secrets
 
-Never in the repo, never in records. Keep one file as the source for every app: `~/.config/languid/hosted.env` (mode 0600, `KEY=value` lines). `deploy/fly/secrets.sh <pds|host|runner> <app>` stages the keys each app needs, so every value is entered once. Fly secrets are per-app and can't be read back, so apps can't share them directly.
+Never in the repo, never in records. Keep one source for every app: a Bitwarden Secrets Manager project (below), or the file `~/.config/languid/hosted.env` (mode 0600, `KEY=value` lines). `just secrets <pds|host|runner> <app>` stages the keys each app needs, so every value is entered once. Fly secrets are per-app and can't be read back, so apps can't share them directly.
 
 | secret | app | what |
 |---|---|---|
@@ -34,6 +34,26 @@ Never in the repo, never in records. Keep one file as the source for every app: 
 | `LANGUID_SERVICE_URL`, `LANGUID_JOIN_CODE` | runners | set by hand per runner (see Runners); the code works once |
 
 To add a key without it passing through anyone else: `echo 'OPENROUTER_API_KEY=…' >> ~/.config/languid/hosted.env`.
+
+### Bitwarden
+
+With Bitwarden Secrets Manager set up, the project is the source and `hosted.env` is only the fallback. Install `bws` from Bitwarden's [releases](https://github.com/bitwarden/sdk-sm/releases) (it isn't in Homebrew), make a machine account with access to one project, then:
+
+```sh
+security add-generic-password -U -s languid-bws -a "$USER" -w    # paste the access token at the prompt
+echo 'BWS_PROJECT_ID=<project id>' > ~/.config/languid/bws.env && chmod 600 ~/.config/languid/bws.env
+just secrets import    # hosted.env and inkling-modal.key into the project; rerun any time, it only changes what differs
+just secrets check     # key names in Bitwarden, hosted.env and Fly side by side
+```
+
+| command | does |
+|---|---|
+| `just secrets host languid-nimbus [--dry-run]` | stage the host's keys on Fly (also `pds`, `runner`); they take effect on the next deploy |
+| `just secrets modal [--dry-run]` | set the Modal secret `inkling-api-key` from `INKLING_API_KEY` |
+| `just secrets run -- <cmd>` | run a command with every secret in its environment, instead of pasting `hosted.env` |
+| `just secrets names` | which source is in use, and its key names |
+
+Every command says when it fell back to `hosted.env`. If Bitwarden is configured but unreachable, it stops rather than using a file that may be stale. `LANGUID_SECRETS_SOURCE=hosted.env` forces the file. Fly-only keys set by hand (`NIMBUS_*`, `OPENROUTER_API_KEY`, `RADIUS_API_KEY`, `TS_AUTHKEY`, `LANGUID_SERVER_TOKEN` on `languid-nimbus`) can't be read back from Fly; add them to the project with `bws secret create` to make it complete.
 
 The PLC rotation key can rewrite every account's DID document. Keep a copy somewhere safe, such as a password manager: Fly secrets can't be read back.
 
@@ -56,7 +76,7 @@ The PDS uses the real PLC directory (`plc.directory`), so DIDs are public and pe
 ```sh
 fly apps create <pds-app>
 fly volumes create pds_data -a <pds-app> -r <region> -s 1
-deploy/fly/secrets.sh pds <pds-app>
+deploy/secrets.sh pds <pds-app>
 fly deploy . -a <pds-app> --config deploy/fly/pds.toml --ha=false
 fly certs add pds.<domain> -a <pds-app>
 fly certs add '*.<domain>' -a <pds-app>     # handles
@@ -71,7 +91,7 @@ If a deploy fails with "insufficient resources … existing volume", the volume'
 ```sh
 fly apps create <service-app>
 fly volumes create nimbus_data -a <service-app> -r <region> -s 1
-deploy/fly/secrets.sh host <service-app>
+deploy/secrets.sh host <service-app>
 fly deploy . -a <service-app> --config deploy/fly/host.toml
 
 # the installation owner, and a first agent
@@ -114,7 +134,7 @@ Without a public address, a client on the tailnet uses the installation token in
 languid computer invite --agent scout --ttl 60   # prints a join code
 fly apps create <runner-app>
 fly volumes create runner_data -a <runner-app> -r <region> -s 1
-deploy/fly/secrets.sh runner <runner-app>
+deploy/secrets.sh runner <runner-app>
 fly secrets set -a <runner-app> --stage LANGUID_SERVICE_URL=<service URL> LANGUID_JOIN_CODE=<code>
 fly deploy . -a <runner-app> --config deploy/fly/runner.toml
 ```
