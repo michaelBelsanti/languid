@@ -785,6 +785,8 @@ const NAV_DISCORD = ICON_NAV('<path d="M6 8.5c3.8-2 8.2-2 12 0l1.2 8c-1.6 1.2-3.
 const NAV_KEY = ICON_NAV('<circle cx="8.5" cy="15.5" r="3.5"/><path d="M11 13l7.5-7.5M15.5 8.5 17.5 10.5"/>')
 const NAV_MODEL = ICON_NAV('<path d="M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6z"/><path d="M18 16.5c.2 1.1.8 1.7 1.9 1.9-1.1.2-1.7.8-1.9 1.9-.2-1.1-.8-1.7-1.9-1.9 1.1-.2 1.7-.8 1.9-1.9z"/>')
 const NAV_DOCS = ICON_NAV('<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z"/><path d="M14 3.5v4h4M9.5 12h6M9.5 15.5h4"/>')
+/** Billing: a card with its stripe. */
+const NAV_CARD = ICON_NAV('<rect x="3.5" y="6" width="17" height="12" rx="1.5"/><path d="M3.5 10h17M7 14.5h3"/>')
 /** Usage: three bars on a baseline. */
 const NAV_USAGE = ICON_NAV('<path d="M4.5 19.5h15M7.5 16.5v-4M12 16.5v-9M16.5 16.5v-6"/>')
 const NAV_GEAR = ICON_NAV('<path d="M4.5 8h9M17.5 8h2M4.5 16h2M10.5 16h9"/><circle cx="15.5" cy="8" r="2"/><circle cx="8.5" cy="16" r="2"/>')
@@ -831,6 +833,7 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
     item('/discord', NAV_DISCORD, 'Discord') +
     item('/settings/models', NAV_MODEL, 'Model connections') +
     item('/usage', NAV_USAGE, 'Usage') +
+    item('/billing', NAV_CARD, 'Billing') +
     item('/docs', NAV_DOCS, 'Docs') +
     (v.admin ? item('/admin', NAV_KEY, 'Admin') : '') +
     // What's left of their model credit, for owners with a budget, above who's signed in.
@@ -1028,7 +1031,7 @@ export function accountPage(who: {
     who.budget ? `<b>$${Math.max(0, who.budget.budgetUsd - who.budget.spentUsd).toFixed(2)}</b> credit left` : '',
     who.week ? (who.week.charged > 0 ? `<b>$${who.week.charged.toFixed(2)}</b> spent this week` : `${who.week.calls} model ${who.week.calls === 1 ? 'call' : 'calls'} this week`) : '',
   ].filter(Boolean)
-  const moneyLine = money.length ? `<p class="money">${money.join(' · ')} · <a href="/usage">Usage</a>${who.budget ? ' · <a href="/settings/credits">Add credit</a>' : ''}</p>` : ''
+  const moneyLine = money.length ? `<p class="money">${money.join(' · ')} · <a href="/usage">Usage</a>${who.budget ? ' · <a href="/billing">Add credit</a>' : ''}</p>` : ''
   // The terminal commands matter until there's a computer; after that they fold away.
   const anyComputer = who.agents.some((a) => (who.cards?.[a]?.computers ?? 0) > 0)
   const terminal =

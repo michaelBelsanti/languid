@@ -1,0 +1,156 @@
+// Cloud sandboxes on Modal: a Linux computer for an owner's agents that starts when they use it and
+// stops when it's been idle.
+//
+// The sandbox is an ordinary computer to the rest of languid: a runner registered under
+// SANDBOX_COMPUTER for its owner. It isn't kept running. When a tool call is sent to it while it's
+// offline, the hub asks the service to wake it (hub.ts, Waker); the service gives its runner a fresh
+// token and starts a Modal Sandbox that runs `languid computer run` with that token in its
+// environment. The runner stops itself after IDLE_EXIT_S with nothing to do, and the sandbox ends with
+// it. RUN_LIMIT_MS caps one run.
+//
+// A sandbox's files are gone when it stops, unless its owner has a volume: a Modal Volume (VolumeFS
+// v2) mounted at /workspace, synced every minute and when the runner stops.
+//
+// Needs MODAL_TOKEN_ID and MODAL_TOKEN_SECRET on the host. Without them, sandboxes aren't offered.
+
+import crypto from 'node:crypto'
+import { ModalClient, type App, type Image } from 'modal'
+
+/** The computer's name, the same for every owner. */
+export const SANDBOX_COMPUTER = 'languid-cloud'
+export const MODAL_APP = 'languid-sandboxes'
+export const WORKSPACE = '/workspace'
+/** Minutes with no tool calls before a sandbox stops. */
+export const IDLE_EXIT_S = 15 * 60
+/** The longest one run may last. */
+export const RUN_LIMIT_MS = 6 * 3600_000
+/** Hours of running time a sandbox subscription includes each month. */
+export const INCLUDED_HOURS = 100
+/** Reserved size: a quarter of a physical core and 1 GiB. Sandboxes burst above it. */
+const CPU = 0.25
+const MEMORY_MIB = 1024
+
+export function modalConfigured(env: NodeJS.ProcessEnv = process.env) {
+  return !!(env.MODAL_TOKEN_ID?.trim() && env.MODAL_TOKEN_SECRET?.trim())
+}
+
+/** Modal names for an owner's sandbox and volume: derived from their DID, so nothing about them is in the name. */
+export const sandboxName = (did: string) => `owner-${crypto.createHash('sha256').update(did).digest('hex').slice(0, 20)}`
+export const volumeName = (did: string) => `languid-vol-${crypto.createHash('sha256').update(did).digest('hex').slice(0, 20)}`
+
+export interface StartOptions {
+  did: string
+  serviceUrl: string
+  token: string
+  volume: boolean
+}
+
+/** A sandbox that's running: when it started, and a promise that settles when it stops. */
+export interface Run {
+  startedAt: number
+  done: Promise<void>
+}
+
+/** The parts of Modal the service uses, so tests can stand in for it. */
+export interface SandboxProvider {
+  start(opts: StartOptions): Promise<Run>
+  stop(did: string): Promise<void>
+  deleteVolume(did: string): Promise<void>
+}
+
+/**
+ * The image: Node, the tools agents reach for, and languid installed from this service's own
+ * /install. `rev` changes when the service is redeployed, so the next sandbox gets the new code.
+ */
+function imageCommands(serviceUrl: string, rev: string) {
+  return [
+    'RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git ripgrep fd-find python3 python3-pip build-essential && rm -rf /var/lib/apt/lists/*',
+    `ENV LANGUID_REV=${rev.replace(/[^A-Za-z0-9._:/-]/g, '')}`,
+    `RUN curl -fsSL ${serviceUrl}/install | LANGUID_NO_LOGIN=1 LANGUID_SERVER=${serviceUrl} sh`,
+    'ENV PATH=/root/.local/bin:$PATH',
+  ]
+}
+
+/** The sandbox's main process: the runner, with the volume synced while it runs and when it stops. */
+function command(volume: boolean): string[] {
+  const sync = volume ? `(while sleep 60; do sync ${WORKSPACE}; done) & ` : ''
+  const after = volume ? `; sync ${WORKSPACE}` : ''
+  return ['sh', '-c', `mkdir -p ${WORKSPACE} && cd ${WORKSPACE} && ${sync}languid computer run${after}`]
+}
+
+export class ModalSandboxes implements SandboxProvider {
+  private client = new ModalClient()
+  private app?: Promise<App>
+  private image?: Promise<Image>
+
+  private serviceUrl: string
+  private rev: string
+  private log: (s: string) => void
+
+  constructor(serviceUrl: string, rev: string, log: (s: string) => void = () => {}) {
+    this.serviceUrl = serviceUrl
+    this.rev = rev
+    this.log = log
+  }
+
+  private getApp() {
+    return (this.app ??= this.client.apps.fromName(MODAL_APP, { createIfMissing: true }))
+  }
+
+  /** Build the image ahead of the first sandbox (the first build takes a few minutes). */
+  prewarm() {
+    this.image ??= (async () => {
+      const t = Date.now()
+      const image = await this.client.images.fromRegistry('node:22-slim').dockerfileCommands(imageCommands(this.serviceUrl, this.rev)).build(await this.getApp())
+      this.log(`sandbox image ready in ${Math.round((Date.now() - t) / 1000)}s`)
+      return image
+    })()
+    this.image.catch((e) => {
+      this.log(`sandbox image build failed: ${e?.message ?? e}`)
+      this.image = undefined
+    })
+    return this.image
+  }
+
+  async start(opts: StartOptions): Promise<Run> {
+    const app = await this.getApp()
+    const image = await this.prewarm()
+    const name = sandboxName(opts.did)
+    // One sandbox per owner: a leftover one (from before a service restart) is stopped first.
+    await this.stop(opts.did)
+    const volumes = opts.volume ? { [WORKSPACE]: await this.client.volumes.fromName(volumeName(opts.did), { createIfMissing: true, version: 2 }) } : undefined
+    const sb = await this.client.sandboxes.create(app, image, {
+      name,
+      cpu: CPU,
+      memoryMiB: MEMORY_MIB,
+      timeoutMs: RUN_LIMIT_MS,
+      workdir: WORKSPACE,
+      command: command(opts.volume),
+      env: {
+        LANGUID_SERVICE_URL: opts.serviceUrl,
+        LANGUID_RUNNER_TOKEN: opts.token,
+        LANGUID_RUNNER_NAME: SANDBOX_COMPUTER,
+        LANGUID_RUNNER_IDLE_EXIT: String(IDLE_EXIT_S),
+      },
+      ...(volumes ? { volumes } : {}),
+    })
+    const startedAt = Date.now()
+    const done = sb.wait().then(
+      () => {},
+      () => {},
+    )
+    return { startedAt, done }
+  }
+
+  async stop(did: string) {
+    try {
+      const sb = await this.client.sandboxes.fromName(MODAL_APP, sandboxName(did))
+      await sb.terminate()
+      await sb.wait().catch(() => {})
+    } catch {} // none running
+  }
+
+  async deleteVolume(did: string) {
+    await this.client.volumes.delete(volumeName(did), { allowMissing: true })
+  }
+}

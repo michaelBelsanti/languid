@@ -41,7 +41,7 @@ test('the page: credit, totals, a bar a day, breakdowns and the latest calls', (
   assert.match(html, /<h1>Usage<\/h1>/)
   assert.match(html, /href="\/usage\?days=7" aria-current="page"/)
   assert.match(html, /Credit left<\/span><span class="num">\$4\.50/)
-  assert.match(html, /href="\/settings\/credits">Add credit/)
+  assert.match(html, /href="\/billing">Add credit/)
   assert.equal(html.match(/<span class="d/g)?.length, 7)
   assert.match(html, /Spent per day/)
   assert.match(html, /Scout the First/)

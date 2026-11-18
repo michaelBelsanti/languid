@@ -94,7 +94,9 @@ test('owner invites, sign-up, and budgets', async (t) => {
 
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
-  const svc = createService({ host: '127.0.0.1', port, token: 'install-token', url, oauth, models: async () => ({ getModel: (p: string) => (p === 'openrouter' ? {} : undefined) }) as any })
+  const stops: string[] = []
+  const sandboxes = { start: async () => ({ startedAt: Date.now(), done: new Promise<void>(() => {}) }), stop: async (did: string) => void stops.push(did), deleteVolume: async () => {} }
+  const svc = createService({ host: '127.0.0.1', port, token: 'install-token', url, oauth, sandboxes, models: async () => ({ getModel: (p: string) => (p === 'openrouter' ? {} : undefined) }) as any })
   await svc.listen()
   t.after(async () => {
     await svc.close()
@@ -290,15 +292,15 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.ok(grants.some((g) => g.source === 'admin' && g.did === made.did && g.usd === 5))
 
   // Credit: off until Stripe is configured, then packs, and the webhook grants what was paid.
-  assert.match(await (await fetch(`${url}/settings/credits`, { headers: { cookie: session } })).text(), /Buying credit isn't open yet/)
+  assert.match(await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text(), /<h1>Billing<\/h1>[\s\S]*aren't metered[\s\S]*Not on sale yet/)
   assert.equal((await fetch(`${url}/stripe/webhook`, { method: 'POST', body: '{}' })).status, 404)
   process.env.STRIPE_SECRET_KEY = 'sk_test_x'
   process.env.STRIPE_WEBHOOK_SECRET = 'whsec_x'
   try {
     await adminPost(aliceCookie, { action: 'set', owner: made.did, usd: '3' })
-    const creditHtml = await (await fetch(`${url}/settings/credits`, { headers: { cookie: session } })).text()
-    assert.match(creditHtml, /<button>\$10\.00<\/button>[\s\S]*<button>\$25\.00<\/button>/)
-    assert.equal((await fetch(`${url}/settings/credits`, { redirect: "manual" })).status, 303, 'signed out goes home')
+    const creditHtml = await (await fetch(`${url}/settings/credits`, { headers: { cookie: session } })).text() // the old address goes to /billing
+    assert.match(creditHtml, /<button>Add \$10\.00<\/button>[\s\S]*<button>Add \$25\.00<\/button>/)
+    assert.equal((await fetch(`${url}/billing`, { redirect: "manual" })).status, 303, 'signed out goes home')
     const event = JSON.stringify({ id: 'evt_1', type: 'checkout.session.completed', data: { object: { id: 'cs_live', client_reference_id: made.did, amount_total: 1000, payment_status: 'paid', payment_intent: 'pi_1', metadata: { kind: 'credits' } } } })
     const t = Math.floor(Date.now() / 1000)
     const sig = (await import('node:crypto')).createHmac('sha256', 'whsec_x').update(`${t}.${event}`).digest('hex')
@@ -308,7 +310,24 @@ test('owner invites, sign-up, and budgets', async (t) => {
     assert.equal((await hook(`t=${t},v1=${sig}`)).status, 200)
     assert.equal((await hook(`t=${t},v1=${sig}`)).status, 200, 'a redelivery is fine')
     assert.equal(loadState().owners![made.did].budgetUsd, 13)
-    assert.match(await (await fetch(`${url}/settings/credits`, { headers: { cookie: session } })).text(), /Payment<\/td><td class="num">\$10\.00/)
+    assert.match(await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text(), /Payment<\/td><td class="num">\$10\.00/)
+    // A cloud sandbox: on sale, and a paid subscription registers the computer for its owner.
+    assert.match(await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text(), /Subscribe · \$10\/month[\s\S]*Needs a cloud sandbox/)
+    const signed = async (body: string) => {
+      const ts = Math.floor(Date.now() / 1000)
+      const v1 = (await import('node:crypto')).createHmac('sha256', 'whsec_x').update(`${ts}.${body}`).digest('hex')
+      return fetch(`${url}/stripe/webhook`, { method: 'POST', headers: { 'stripe-signature': `t=${ts},v1=${v1}` }, body })
+    }
+    const sub = (status: string) => JSON.stringify({ id: `evt_${status}`, type: status === 'canceled' ? 'customer.subscription.deleted' : 'customer.subscription.updated', data: { object: { id: 'sub_1', customer: 'cus_1', status, metadata: { kind: 'sandbox', did: made.did } } } })
+    assert.equal((await signed(sub('active'))).status, 200)
+    const cloud = Object.values(loadState().runners).find((r) => r.name === 'languid-cloud')
+    assert.equal(cloud?.owner, made.did, 'the computer is registered for its owner')
+    const billingHtml = await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text()
+    assert.match(billingHtml, /Computer <b>languid-cloud<\/b> · Asleep · 0\.0 of 100 hours/)
+    assert.match(billingHtml, />Cancel<\/button>/)
+    assert.match(billingHtml, /Subscribe · \$3\/month/, 'a volume can be added now')
+    assert.equal((await signed(sub('canceled'))).status, 200)
+    assert.match(await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text(), /Subscribe · \$10\/month/)
   } finally {
     delete process.env.STRIPE_SECRET_KEY
     delete process.env.STRIPE_WEBHOOK_SECRET

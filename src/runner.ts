@@ -133,6 +133,8 @@ export interface ConnectOptions {
   jobs?: JobManager
   /** How often to look for finished background jobs to report. */
   jobCheckMs?: number
+  /** Return after this long with no tool calls and no background jobs running (a cloud sandbox that sleeps when idle). */
+  idleExitMs?: number
 }
 
 /** Join a service with a one-time invite code (`languid computer invite`). Returns this computer's runner token. */
@@ -167,7 +169,11 @@ export async function connect(opts: ConnectOptions): Promise<void> {
       signal: opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
     })
 
+  let lastActive = Date.now()
+  const background = jobs
+  const idle = () => !!opts.idleExitMs && running.size === 0 && background.running().length === 0 && Date.now() - lastActive > opts.idleExitMs
   const run = async (job: Job) => {
+    lastActive = Date.now()
     const ctl = new AbortController()
     running.set(job.id, ctl)
     const summary = job.tool === 'bash' ? job.args.command : (job.args.path ?? job.args.pattern)
@@ -183,6 +189,7 @@ export async function connect(opts: ConnectOptions): Promise<void> {
       await sleep(Math.min(1000 * 2 ** attempt, 30_000), opts.signal)
     }
     running.delete(job.id)
+    lastActive = Date.now()
   }
 
   // Report background jobs as they finish, including ones that finished while the runner was down.
@@ -199,8 +206,9 @@ export async function connect(opts: ConnectOptions): Promise<void> {
       } catch {} // the service is unreachable: try again on the next pass
     }
   }
+  let stopped = false
   void (async () => {
-    while (!opts.signal?.aborted) {
+    while (!opts.signal?.aborted && !stopped) {
       await reportJobs().catch((e) => log(`job reports failed: ${e?.message ?? e}`))
       try {
         jobs.prune()
@@ -212,6 +220,12 @@ export async function connect(opts: ConnectOptions): Promise<void> {
   let backoff = 1000
   let connected = false
   while (!opts.signal?.aborted) {
+    if (background.running().length) lastActive = Date.now()
+    if (idle()) {
+      log(`idle for ${Math.round(opts.idleExitMs! / 60_000)} min; stopping`)
+      stopped = true
+      return
+    }
     let res: Response
     try {
       res = await post('ai.languid.runner.poll', { session, running: [...running.keys()] }, 60_000)

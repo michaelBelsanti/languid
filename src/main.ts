@@ -1622,14 +1622,21 @@ async function waitForRunner(client: LanguidClient, name: string) {
 }
 
 async function runComputer(state: ReturnType<typeof loadState>) {
-  const m = state.computer
+  // A cloud sandbox gets its runner token in the environment instead of joining with an invite.
+  const env = process.env
+  const m =
+    state.computer ??
+    (env.LANGUID_RUNNER_TOKEN && env.LANGUID_SERVICE_URL ? { name: env.LANGUID_RUNNER_NAME ?? 'cloud', token: env.LANGUID_RUNNER_TOKEN, serviceUrl: env.LANGUID_SERVICE_URL } : undefined)
+  const idleS = Number(env.LANGUID_RUNNER_IDLE_EXIT ?? '')
   if (!m) throw new Error('this computer has not joined a service; run: languid computer join <service-url> <code>')
   const log = (s: string) => console.log(c.dim(new Date().toISOString().slice(11, 19)), s)
   log(`runner "${m.name}" polling ${m.serviceUrl} for tool calls`)
   // Under Languid.app, stdin is a pipe from the app: when the app goes, so does the runner.
   if (process.env.LANGUID_APP) process.stdin.on('end', () => process.exit(0)).resume()
   try {
-    await connect({ serviceUrl: m.serviceUrl, token: m.token, log })
+    await connect({ serviceUrl: m.serviceUrl, token: m.token, log, ...(idleS > 0 ? { idleExitMs: idleS * 1000 } : {}) })
+    // Idle: a cloud sandbox ends when its runner does.
+    if (idleS > 0) process.exit(0)
   } catch (e) {
     if (e instanceof RunnerRevoked) {
       console.error(`${c.red('error:')} ${e.message}`)

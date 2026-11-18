@@ -162,7 +162,7 @@ export function usagePage(v: UsageView, now = Date.now()): Page {
   const s = v.summary
   const range = `<nav class="range" aria-label="Period">${USAGE_RANGES.map((d) => `<a href="/usage?days=${d}"${d === v.range ? ' aria-current="page"' : ''}>${d} days</a>`).join('')}</nav>`
   const credit = v.credit
-    ? `<div class="stat"><span class="label">Credit left</span><span class="num">${usd(v.credit.left)}</span><small>of ${usd(v.credit.budget)} · <a href="/settings/credits">Add credit</a></small></div>`
+    ? `<div class="stat"><span class="label">Credit left</span><span class="num">${usd(v.credit.left)}</span><small>of ${usd(v.credit.budget)} · <a href="/billing">Add credit</a></small></div>`
     : `<div class="stat"><span class="label">Credit</span><span class="num">No limit</span><small>&nbsp;</small></div>`
   const stats =
     `<section class="stats" aria-label="Last ${v.range} days">` +

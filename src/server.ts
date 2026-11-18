@@ -47,7 +47,9 @@ import { discordBotPage, discordPage } from './discord/page.ts'
 import { adminPage, inviteQr, type AdminView } from './admin.ts'
 import { usagePage, USAGE_RANGES } from './usage-page.ts'
 import { summarizeUsage } from './usage.ts'
-import { applyStripeEvent, CREDIT_PACKS, createCreditCheckout, grantCredit, grantsOf, stripeConfig, verifyStripeSignature } from './billing.ts'
+import { applyStripeEvent, CREDIT_PACKS, createCreditCheckout, createSubscriptionCheckout, customerOf, grantCredit, grantsOf, isActive, isPlan, PLANS, setCancelAtPeriodEnd, stripeConfig, subscriptionEventOwner, verifyStripeSignature, type BillingEntry } from './billing.ts'
+import { billingPage } from './billing-page.ts'
+import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { MAX_IMAGES } from './images.ts'
 import { accountPage, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, FONT_FILES, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, guestMayUse, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
@@ -184,6 +186,8 @@ export interface ServeOptions {
   telemetry?: false
   /** Connect the Discord bots owners added on /discord (on by default; tests turn it off). */
   discord?: boolean
+  /** Cloud sandboxes (sandboxes.ts). Defaults to Modal when MODAL_TOKEN_ID and MODAL_TOKEN_SECRET are set; tests pass a fake. */
+  sandboxes?: SandboxProvider
 }
 
 export type RunEvent =
@@ -1543,6 +1547,105 @@ export function createService(opts: ServeOptions) {
   }
 
   const signIn: { origin: string } | { reason: string } = logins && 'origin' in where ? { origin: where.origin } : { reason: 'reason' in where ? where.reason : 'it is off' }
+
+  // Cloud sandboxes (sandboxes.ts): offered when Modal is configured and the service has a public URL.
+  // The computer is registered when its owner subscribes, and woken by the hub when a call is sent to it.
+  const sandboxes: SandboxProvider | undefined =
+    opts.sandboxes ?? (modalConfigured() && 'origin' in signIn ? new ModalSandboxes(signIn.origin, process.env.FLY_IMAGE_REF ?? 'dev', log) : undefined)
+  /** Owners whose sandbox is starting right now, so two calls start one sandbox. */
+  const sandboxStarting = new Map<string, Promise<void>>()
+  const sandboxRunning = new Set<string>()
+  const thisMonth = () => new Date().toISOString().slice(0, 7)
+  const sandboxHours = (b?: BillingEntry) => (b?.sandbox?.usedMonth === thisMonth() ? (b.sandbox.usedSeconds ?? 0) / 3600 : 0)
+  const sandboxOwnerOf = (state: State, key: string) => {
+    const r = state.runners[key]
+    return r?.name === SANDBOX_COMPUTER ? (r.owner ?? installOwner(state)) : undefined
+  }
+  const sandboxUsable = (state: State, did: string) => isActive(state.billing?.[did]?.sandbox) && sandboxHours(state.billing?.[did]) < INCLUDED_HOURS
+  if (sandboxes) {
+    if (sandboxes instanceof ModalSandboxes) sandboxes.prewarm().catch(() => {})
+    hub.waker = {
+      can: (key) => {
+        const state = readState()
+        const did = sandboxOwnerOf(state, key)
+        return !!did && sandboxUsable(state, did)
+      },
+      wake: (key) => {
+        const state = readState()
+        const did = sandboxOwnerOf(state, key)
+        if (!did) throw new Error('not a cloud sandbox')
+        const b = state.billing?.[did]
+        if (!isActive(b?.sandbox)) throw new Error('no cloud sandbox subscription; see /billing')
+        if (sandboxHours(b) >= INCLUDED_HOURS) throw new Error(`this month's ${INCLUDED_HOURS} sandbox hours are used up`)
+        const already = sandboxStarting.get(did)
+        if (already) return already
+        const starting = (async () => {
+          // A fresh runner token for each start: the sandbox gets it in its environment, and nothing keeps it.
+          const token = crypto.randomBytes(32).toString('base64url')
+          const fresh = readState()
+          if (!fresh.runners[key]) throw new Error('the computer was removed')
+          fresh.runners[key].tokenHash = hashToken(token)
+          saveState(fresh)
+          hub.forget(key)
+          const run = await sandboxes.start({ did, serviceUrl: (signIn as { origin: string }).origin, token, volume: isActive(fresh.billing?.[did]?.volume) })
+          sandboxRunning.add(did)
+          log(`cloud sandbox for ${did} started`)
+          void run.done.then(() => {
+            sandboxRunning.delete(did)
+            const after = readState()
+            const sb = after.billing?.[did]?.sandbox
+            if (sb) {
+              const month = thisMonth()
+              if (sb.usedMonth !== month) {
+                sb.usedMonth = month
+                sb.usedSeconds = 0
+              }
+              sb.usedSeconds = (sb.usedSeconds ?? 0) + Math.max(0, Math.round((Date.now() - run.startedAt) / 1000))
+              saveState(after)
+            }
+            log(`cloud sandbox for ${did} stopped`)
+          })
+        })().finally(() => sandboxStarting.delete(did))
+        sandboxStarting.set(did, starting)
+        return starting
+      },
+    }
+  }
+  /** Bring an owner's sandbox in line with what they pay for: register its computer, or stop it. */
+  async function afterBilling(did: string) {
+    const state = readState()
+    const b = state.billing?.[did]
+    if (isActive(b?.sandbox)) {
+      if (runnerKey(state, did, SANDBOX_COMPUTER)) return
+      const code = crypto.randomBytes(18).toString('base64url')
+      state.invites = { ...state.invites, [code]: { expiresAt: new Date(Date.now() + 600_000).toISOString(), agents: [], owner: did } }
+      saveState(state)
+      await registerComputer({ code, name: SANDBOX_COMPUTER, hostname: 'Languid cloud', os: 'Linux (cloud sandbox)', capabilities: ['posix-shell', 'os:linux'] })
+      log(`cloud sandbox computer registered for ${did}`)
+    } else if (sandboxes && sandboxRunning.has(did)) {
+      await sandboxes.stop(did)
+    }
+  }
+  /** Volumes whose subscription ended over 14 days ago are deleted. */
+  const VOLUME_KEEP_MS = 14 * 86_400_000
+  const volumeSweep = sandboxes
+    ? setInterval(async () => {
+        const state = readState()
+        for (const [did, b] of Object.entries(state.billing ?? {})) {
+          if (!b.volume?.endedAt || b.volumeDeletedAt || isActive(b.volume) || Date.now() - Date.parse(b.volume.endedAt) < VOLUME_KEEP_MS) continue
+          try {
+            await sandboxes.deleteVolume(did)
+            const after = readState()
+            after.billing![did].volumeDeletedAt = new Date().toISOString()
+            saveState(after)
+            log(`deleted the sandbox volume of ${did}`)
+          } catch (e: any) {
+            log(`deleting the sandbox volume of ${did} failed: ${e?.message ?? e}`)
+          }
+        }
+      }, 3600_000)
+    : undefined
+  volumeSweep?.unref()
 
   /** What each agent is doing, for the shell beside it: waiting on its owner, running, or how its last run ended in the past hour. */
   function agentStates(names: string[]): Record<string, { state: AgentState; thread?: string }> {
@@ -3017,10 +3120,10 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
-   * `/settings/credits`: an owner's model credit, and Stripe Checkout for more. Credit is granted only
-   * by the webhook, so coming back from Stripe just says it's on its way.
+   * `/billing`: model credit and the monthly plans (cloud sandbox, volume). Credit and subscriptions
+   * change only when Stripe's webhook says so, so coming back from Stripe just says it's on its way.
    */
-  async function creditsRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+  async function billingRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
@@ -3030,42 +3133,91 @@ export function createService(opts: ServeOptions) {
     }
     const stripe = stripeConfig()
     const origin = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
-    const state = readState()
-    const o = state.owners?.[who.did]
+    const back = (text: string, error = false) => {
+      res.writeHead(303, { location: `/billing?${new URLSearchParams(error ? { error: text } : { done: text })}`, 'cache-control': 'no-store' })
+      res.end()
+    }
+    const checkout = (url: string) => {
+      res.writeHead(303, { location: url, 'cache-control': 'no-store' })
+      res.end()
+    }
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       const form = new URLSearchParams(await readText(req, MAX_BODY.register))
-      const usd = Number(form.get('usd'))
-      if (!stripe || !o || !(CREDIT_PACKS as readonly number[]).includes(usd)) return writePage(req, res, simplePage(400, "Can't buy that", '<p><a href="/settings/credits">Back to credit</a></p>'))
+      const action = form.get('action')
+      const state = readState()
+      if (!stripe) return back('Buying isn\'t open yet.', true)
       try {
-        const session = await createCreditCheckout(stripe, { did: who.did, handle: who.handle, usd, origin, customer: o.stripeCustomer })
-        log(`${who.handle} started a $${usd} credit checkout (${session.id})`)
-        res.writeHead(303, { location: session.url, 'cache-control': 'no-store' })
-        return res.end()
+        if (action === 'credit') {
+          const usd = Number(form.get('usd'))
+          const o = state.owners?.[who.did]
+          if (!o || !(CREDIT_PACKS as readonly number[]).includes(usd)) return back("Can't buy that.", true)
+          const session = await createCreditCheckout(stripe, { did: who.did, handle: who.handle, usd, origin, customer: customerOf(state, who.did) })
+          log(`${who.handle} started a $${usd} credit checkout (${session.id})`)
+          return checkout(session.url)
+        }
+        const plan = form.get('plan')
+        if (!isPlan(plan)) return back('Unknown plan.', true)
+        const b = state.billing?.[who.did]
+        const live = b?.[plan]
+        if (action === 'subscribe') {
+          if (!sandboxes) return back("Cloud sandboxes aren't offered here.", true)
+          if (isActive(live)) return back(`You already have ${PLANS[plan].name.replace(/^Languid /, 'a ')}.`, true)
+          if (plan === 'volume' && !isActive(b?.sandbox)) return back('A volume needs a cloud sandbox.', true)
+          const session = await createSubscriptionCheckout(stripe, { did: who.did, handle: who.handle, plan, origin, customer: customerOf(state, who.did) })
+          log(`${who.handle} started a ${plan} subscription checkout (${session.id})`)
+          return checkout(session.url)
+        }
+        if (action === 'cancel' || action === 'resume') {
+          if (!live || !isActive(live)) return back('Nothing to change.', true)
+          const cancel = action === 'cancel'
+          await setCancelAtPeriodEnd(stripe, live.id, cancel)
+          const after = readState()
+          const entry = after.billing?.[who.did]?.[plan]
+          if (entry) entry.cancelAtPeriodEnd = cancel
+          saveState(after)
+          log(`${who.handle} ${cancel ? 'cancelled' : 'kept'} their ${plan} subscription`)
+          return back(cancel ? `It stops ${live.periodEnd ? `on ${new Date(live.periodEnd).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })}` : 'at the end of this month'}.` : 'It renews as before.')
+        }
+        return back('Unknown action.', true)
       } catch (e: any) {
-        log(`credit checkout for ${who.handle} failed: ${e?.message ?? e}`)
-        return writePage(req, res, simplePage(502, "Stripe didn't answer", '<p>Try again in a minute. <a href="/settings/credits">Back to credit</a></p>'))
+        log(`billing for ${who.handle} failed: ${e?.message ?? e}`)
+        return back(`Stripe didn't take that: ${e?.message ?? e}`, true)
       }
     } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
-    const money = (n: number) => `$${n.toFixed(2)}`
-    let body = '<h1>Credit</h1>'
-    if (url.searchParams.get('paid')) body += `<p class="notice" role="status">Paid. Your credit shows here once Stripe confirms it, usually within a few seconds. Reload to see it.</p>`
-    if (!o) body += `<p class="muted">Your calls on this service's keys aren't metered.</p>`
-    else {
-      const left = o.budgetUsd === undefined ? undefined : Math.max(0, o.budgetUsd - (o.spentUsd ?? 0))
-      body += left === undefined ? `<p>No limit on your model calls.</p>` : `<p><b>${money(left)}</b> left of ${money(o.budgetUsd!)}. ${money(o.spentUsd ?? 0)} spent.</p>`
-      body += `<p class="muted">Calls on Languid's keys cost the provider's price plus ${Math.round(MANAGED_MARKUP * 100)}%. Your own keys cost nothing here.</p>`
-      if (stripe) {
-        body += '<h2>Add credit</h2><div class="packs">' + CREDIT_PACKS.map((usd) => `<form method="post" action="/settings/credits"><input type="hidden" name="usd" value="${usd}"><button>${money(usd)}</button></form>`).join('') + `</div><p class="muted">Paid by card through Stripe${stripe.tax ? ', plus any sales tax' : ''}. Stripe emails a receipt.</p>`
-      } else body += `<p class="muted">Buying credit isn't open yet.</p>`
-      const grants = grantsOf(state, who.did)
-      if (grants.length) {
-        const label = { stripe: 'Payment', admin: 'Added by Languid', invite: 'Invite' } as const
-        body += '<h2>History</h2><table class="grants">' + grants.map((g) => `<tr><td>${esc(g.at.slice(0, 10))}</td><td>${g.usd < 0 ? (g.id.startsWith('stripe-dispute:') ? 'Dispute' : 'Refund') : label[g.source]}</td><td class="num">${g.usd < 0 ? '−' : ''}${money(Math.abs(g.usd))}</td></tr>`).join('') + '</table>'
-      }
-    }
-    const css = '<style>.packs{display:flex;gap:.75rem;flex-wrap:wrap}.packs form{margin:0}.notice{border-left:3px solid var(--green);padding:.25rem .75rem}.muted{color:var(--muted)}.grants{border-collapse:collapse;width:100%;max-width:28rem}.grants td{padding:.35rem .5rem;border-bottom:1px solid var(--line)}.grants .num{text-align:right;font-variant-numeric:tabular-nums}</style>'
-    return writePage(req, res, page(200, 'Credit · Languid', css + body, { path: '/settings/credits', app: true, formAction: "'self' https://checkout.stripe.com" }))
+    const state = readState()
+    const o = state.owners?.[who.did]
+    const b = state.billing?.[who.did]
+    const key = runnerKey(state, who.did, SANDBOX_COMPUTER)
+    const done = url.searchParams.get('done')
+    const error = url.searchParams.get('error')
+    const subscribed = url.searchParams.get('subscribed')
+    const notice = error
+      ? { text: error, error: true }
+      : done
+        ? { text: done }
+        : url.searchParams.get('paid')
+          ? { text: 'Paid. Your credit shows here once Stripe confirms it, usually within a few seconds.' }
+          : isPlan(subscribed)
+            ? { text: `Subscribed. It shows here once Stripe confirms it, usually within a few seconds.` }
+            : undefined
+    return writePage(
+      req,
+      res,
+      billingPage({
+        notice,
+        stripe: !!stripe,
+        tax: !!stripe?.tax,
+        credit: o?.budgetUsd === undefined ? undefined : { left: Math.max(0, o.budgetUsd - (o.spentUsd ?? 0)), budget: o.budgetUsd, spent: o.spentUsd ?? 0 },
+        markupPct: Math.round(MANAGED_MARKUP * 100),
+        grants: grantsOf(state, who.did),
+        sandboxes: !!sandboxes,
+        sandbox: b?.sandbox
+          ? { ...b.sandbox, hoursUsed: sandboxHours(b), hoursIncluded: INCLUDED_HOURS, state: sandboxStarting.has(who.did) ? 'starting' : key && hub.online(key) ? 'running' : 'asleep' }
+          : undefined,
+        volume: b?.volume,
+      }),
+    )
   }
 
   /** `/usage`: the signed-in owner's model calls over the last 7, 30 or 90 days. */
@@ -3111,10 +3263,12 @@ export function createService(opts: ServeOptions) {
     const outcome = await withLock('credits', async () => {
       const state = readState()
       const what = applyStripeEvent(state, event)
-      if (what.startsWith('granted') || what.startsWith('took back')) saveState(state)
+      if (!what.startsWith('ignored') && !what.startsWith('nothing') && !what.startsWith('waiting')) saveState(state)
       return what
     })
     log(`stripe ${event?.type} ${event?.id}: ${outcome}`)
+    const subscriber = subscriptionEventOwner(event)
+    if (subscriber) await afterBilling(subscriber.did).catch((e) => log(`after billing for ${subscriber.did}: ${e?.message ?? e}`))
     return send(200, { received: true })
   }
 
@@ -4057,7 +4211,11 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/computers') return computersRequest(url, req, res, ip)
     if (url.pathname === '/discord' || url.pathname.startsWith('/discord/')) return discordRequest(url, req, res, ip)
     if (url.pathname === '/admin') return adminRequest(url, req, res, ip)
-    if (url.pathname === '/settings/credits') return creditsRequest(url, req, res, ip)
+    if (url.pathname === '/settings/credits') {
+      res.writeHead(303, { location: `/billing${url.search}`, 'cache-control': 'no-store' })
+      return res.end()
+    }
+    if (url.pathname === '/billing') return billingRequest(url, req, res, ip)
     if (url.pathname === '/usage') return usageRequest(url, req, res, ip)
     if (url.pathname === '/stripe/webhook') return stripeWebhook(req, res, ip)
     if (url.pathname === '/errors') return sharedErrorsRequest(url, req, res, ip)
@@ -4184,6 +4342,7 @@ export function createService(opts: ServeOptions) {
       await ticking
       await chatgpt.close()
       hub.close()
+      if (volumeSweep) clearInterval(volumeSweep)
       limiter?.close()
       server.closeAllConnections()
       return new Promise<void>((resolve) => server.close(() => resolve()))

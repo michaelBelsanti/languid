@@ -1,6 +1,6 @@
 // Buying model credit with Stripe Checkout, and the ledger of credit grants.
 //
-// An owner picks a pack on /settings/credits; the service makes a Checkout Session for it and sends
+// An owner picks a pack on /billing; the service makes a Checkout Session for it and sends
 // them to Stripe. Credit is granted only from Stripe's webhook (`checkout.session.completed` with
 // payment_status "paid", or `checkout.session.async_payment_succeeded`), never from the browser
 // coming back. A grant adds to the owner's budget the way /admin's Add does, and is kept in
@@ -18,6 +18,41 @@
 
 import crypto from 'node:crypto'
 import type { State } from './state.ts'
+
+/** Monthly subscriptions: a cloud sandbox, and a volume that keeps its files. */
+export const PLANS = {
+  sandbox: { usd: 10, name: 'Languid cloud sandbox', description: 'A Linux computer for your agents that starts when they use it' },
+  volume: { usd: 3, name: 'Languid sandbox volume', description: '10 GB that keeps files in /workspace between runs' },
+} as const
+export type Plan = keyof typeof PLANS
+export const isPlan = (v: unknown): v is Plan => v === 'sandbox' || v === 'volume'
+
+/** An owner's subscription to a plan, as Stripe last reported it. */
+export type Subscription = {
+  id: string
+  /** Stripe's status: active, trialing, past_due, unpaid, canceled, incomplete… */
+  status: string
+  /** When the paid period ends (and, if cancelling, when it stops). */
+  periodEnd?: string
+  cancelAtPeriodEnd?: boolean
+  /** When it stopped for good. */
+  endedAt?: string
+}
+
+/** What an owner pays for besides credit, by DID. */
+export type BillingEntry = {
+  stripeCustomer?: string
+  sandbox?: Subscription & { usedSeconds?: number; usedMonth?: string }
+  volume?: Subscription
+  /** When the volume's files were deleted, 14 days after its subscription ended. */
+  volumeDeletedAt?: string
+}
+
+/** A subscription that's paid for, or in Stripe's retries after a failed payment. */
+export const isActive = (s?: Subscription) => !!s && ['active', 'trialing', 'past_due'].includes(s.status)
+
+/** The owner's Stripe Customer, from a credit purchase or a subscription. */
+export const customerOf = (state: State, did: string) => state.billing?.[did]?.stripeCustomer ?? state.owners?.[did]?.stripeCustomer
 
 /** Packs on sale, in US dollars. Stripe's card fee is 2.9% + $0.30, which a $5 pack wouldn't cover. */
 export const CREDIT_PACKS = [10, 25, 50] as const
@@ -93,8 +128,8 @@ export async function createCreditCheckout(
     invoice_creation: { enabled: true, invoice_data: { description: `Languid model credit for ${opts.handle}`, metadata: { did: opts.did } } },
     ...(cfg.tax ? { automatic_tax: { enabled: true }, billing_address_collection: 'required' } : {}),
     payment_intent_data: { metadata: { kind: 'credits', did: opts.did, usd: opts.usd } },
-    success_url: `${opts.origin}/settings/credits?paid=1`,
-    cancel_url: `${opts.origin}/settings/credits`,
+    success_url: `${opts.origin}/billing?paid=1`,
+    cancel_url: `${opts.origin}/billing`,
   })
   const r = await fetchImpl('https://api.stripe.com/v1/checkout/sessions', {
     method: 'POST',
@@ -104,6 +139,90 @@ export async function createCreditCheckout(
   const json: any = await r.json().catch(() => ({}))
   if (!r.ok || typeof json?.url !== 'string') throw new Error(`Stripe didn't start a checkout: ${json?.error?.message ?? r.status}`)
   return { id: json.id, url: json.url }
+}
+
+/** A Checkout Session for a monthly plan. */
+export async function createSubscriptionCheckout(
+  cfg: StripeConfig,
+  opts: { did: string; handle: string; plan: Plan; origin: string; customer?: string },
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ id: string; url: string }> {
+  const plan = PLANS[opts.plan]
+  const meta = { kind: opts.plan, did: opts.did }
+  const body = stripeForm({
+    mode: 'subscription',
+    client_reference_id: opts.did,
+    line_items: {
+      0: {
+        quantity: 1,
+        price_data: {
+          currency: 'usd',
+          unit_amount: plan.usd * 100,
+          recurring: { interval: 'month' },
+          ...(cfg.tax ? { tax_behavior: 'exclusive' } : {}),
+          product_data: { name: plan.name, description: plan.description, tax_code: CREDIT_TAX_CODE },
+        },
+      },
+    },
+    metadata: meta,
+    subscription_data: { metadata: meta, description: `${plan.name} for ${opts.handle}` },
+    ...(opts.customer ? { customer: opts.customer, ...(cfg.tax ? { customer_update: { address: 'auto', name: 'auto' } } : {}) } : {}),
+    ...(cfg.tax ? { automatic_tax: { enabled: true }, billing_address_collection: 'required' } : {}),
+    success_url: `${opts.origin}/billing?subscribed=${opts.plan}`,
+    cancel_url: `${opts.origin}/billing`,
+  })
+  const r = await fetchImpl('https://api.stripe.com/v1/checkout/sessions', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${cfg.secretKey}`, 'content-type': 'application/x-www-form-urlencoded' },
+    body,
+  })
+  const json: any = await r.json().catch(() => ({}))
+  if (!r.ok || typeof json?.url !== 'string') throw new Error(`Stripe didn't start a checkout: ${json?.error?.message ?? r.status}`)
+  return { id: json.id, url: json.url }
+}
+
+/** Cancel a subscription at the end of its paid month, or take that back. Returns Stripe's subscription. */
+export async function setCancelAtPeriodEnd(cfg: StripeConfig, subscription: string, cancel: boolean, fetchImpl: typeof fetch = fetch): Promise<any> {
+  const r = await fetchImpl(`https://api.stripe.com/v1/subscriptions/${encodeURIComponent(subscription)}`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${cfg.secretKey}`, 'content-type': 'application/x-www-form-urlencoded' },
+    body: stripeForm({ cancel_at_period_end: cancel }),
+  })
+  const json: any = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(json?.error?.message ?? `HTTP ${r.status}`)
+  return json
+}
+
+/** Copy a Stripe subscription object's state onto the owner's entry for its plan. Returns the owner and plan, if it's one of ours. */
+export function applySubscription(state: State, obj: any, now = new Date()): { did: string; plan: Plan } | undefined {
+  const plan = obj?.metadata?.kind
+  const did = obj?.metadata?.did
+  if (!isPlan(plan) || typeof did !== 'string' || !did || typeof obj.id !== 'string') return undefined
+  const b = ((state.billing ??= {})[did] ??= {})
+  if (typeof obj.customer === 'string') b.stripeCustomer ??= obj.customer
+  const prior = b[plan]
+  // A different subscription to the same plan replaces an ended one, not a live one.
+  if (prior && prior.id !== obj.id && isActive(prior) && obj.status !== 'active') return { did, plan }
+  const end = obj.current_period_end ?? obj.items?.data?.[0]?.current_period_end
+  const next: Subscription = {
+    ...(prior?.id === obj.id ? prior : {}),
+    id: obj.id,
+    status: String(obj.status ?? 'active'),
+    ...(typeof end === 'number' ? { periodEnd: new Date(end * 1000).toISOString() } : {}),
+    cancelAtPeriodEnd: !!obj.cancel_at_period_end,
+  }
+  if (['canceled', 'unpaid', 'incomplete_expired'].includes(next.status)) next.endedAt ??= now.toISOString()
+  else delete next.endedAt
+  b[plan] = next as any
+  return { did, plan }
+}
+
+/** Whose billing a Stripe event is about, when it's a subscription event. */
+export function subscriptionEventOwner(event: any): { did: string; plan: Plan } | undefined {
+  const obj = event?.data?.object ?? {}
+  const plan = obj.metadata?.kind
+  const did = obj.metadata?.did ?? obj.client_reference_id
+  return isPlan(plan) && typeof did === 'string' ? { did, plan } : undefined
 }
 
 /**
@@ -131,6 +250,20 @@ export function verifyStripeSignature(raw: string, header: string | undefined, s
 export function applyStripeEvent(state: State, event: any, now = new Date()): string {
   const obj = event?.data?.object ?? {}
   const at = now.toISOString()
+  if (event?.type === 'checkout.session.completed' && obj.mode === 'subscription' && isPlan(obj.metadata?.kind)) {
+    const did = String(obj.client_reference_id ?? obj.metadata?.did ?? '')
+    if (!did || typeof obj.subscription !== 'string') return 'ignored: no owner or subscription'
+    const b = ((state.billing ??= {})[did] ??= {})
+    if (typeof obj.customer === 'string') b.stripeCustomer ??= obj.customer
+    const plan: Plan = obj.metadata.kind
+    // The subscription's own events carry its status; until one arrives, a completed checkout is active.
+    if (b[plan]?.id !== obj.subscription) b[plan] = { id: obj.subscription, status: obj.payment_status === 'paid' || obj.payment_status === 'no_payment_required' ? 'active' : 'incomplete' }
+    return `subscribed ${did} to ${plan} (${b[plan]!.status})`
+  }
+  if (event?.type === 'customer.subscription.created' || event?.type === 'customer.subscription.updated' || event?.type === 'customer.subscription.deleted') {
+    const hit = applySubscription(state, obj, now)
+    return hit ? `${hit.plan} for ${hit.did} is ${state.billing![hit.did][hit.plan]!.status}` : 'ignored: not one of our plans'
+  }
   if (event?.type === 'checkout.session.completed' || event?.type === 'checkout.session.async_payment_succeeded') {
     if (obj.metadata?.kind !== 'credits') return 'ignored: not a credit purchase'
     if (obj.payment_status !== 'paid') return `waiting: payment is ${obj.payment_status}`

@@ -149,6 +149,8 @@ export interface State {
   creditGrants?: Record<string, import('./billing.ts').CreditGrant>
   /** On the service host: what each owner's model calls used, by day, agent and model (usage.ts). */
   usage?: Record<string, import('./usage.ts').OwnerUsage>
+  /** On the service host: each owner's subscriptions (cloud sandbox, volume) and Stripe Customer, by DID. See billing.ts. */
+  billing?: Record<string, import('./billing.ts').BillingEntry>
 }
 
 /** A sign-in kept on a client, so `languid account use` can switch back to it without a browser. */

@@ -64,8 +64,21 @@ interface Conn {
   cancel: string[]
 }
 
+/** Computers that sleep when idle and start on demand (cloud sandboxes). */
+export interface Waker {
+  /** The runner can be started now, so it counts as available though it's offline. */
+  can(key: string): boolean
+  /** Start it; resolves once it's started (its runner then connects), or throws why it can't. */
+  wake(key: string): Promise<void>
+}
+
+/** How long a woken computer's runner has to connect. */
+const WAKE_MS = 120_000
+
 export class RunnerHub implements RunnerPool {
   private conns = new Map<string, Conn>()
+  /** Set by the service when it offers cloud sandboxes. */
+  waker?: Waker
   private sweeper: NodeJS.Timeout
   private runners: () => Record<string, RunnerEntry>
 
@@ -116,7 +129,7 @@ export class RunnerHub implements RunnerPool {
       },
       online: (name) => {
         const k = key(name)
-        return !!k && this.online(k)
+        return !!k && (this.online(k) || !!this.waker?.can(k))
       },
       dispatch: (name, req) => {
         const k = key(name)
@@ -139,11 +152,21 @@ export class RunnerHub implements RunnerPool {
     return t ? new Date(t).toISOString() : undefined
   }
 
-  dispatch(name: string, req: RunRequest): Promise<RunResponse> {
-    if (!this.has(name)) return Promise.resolve({ output: `computer ${this.label(name)} has no registered runner`, isError: true })
+  async dispatch(name: string, req: RunRequest): Promise<RunResponse> {
+    if (!this.has(name)) return { output: `computer ${this.label(name)} has no registered runner`, isError: true }
+    if (!this.online(name) && this.waker?.can(name)) {
+      try {
+        await this.waker.wake(name)
+        const until = Date.now() + WAKE_MS
+        while (!this.online(name) && Date.now() < until) await new Promise((r) => setTimeout(r, 300))
+      } catch (e: any) {
+        return { output: `computer ${this.label(name)} couldn't start: ${e?.message ?? e}`, isError: true }
+      }
+      if (!this.online(name)) return { output: `computer ${this.label(name)} didn't start in time; try again`, isError: true }
+    }
     if (!this.online(name)) {
       const seen = this.lastSeen(name)
-      return Promise.resolve({ output: `computer ${this.label(name)} is offline${seen ? ` (last seen ${seen})` : ''}`, isError: true })
+      return { output: `computer ${this.label(name)} is offline${seen ? ` (last seen ${seen})` : ''}`, isError: true }
     }
     const c = this.conn(name)
     return new Promise((resolve) => {

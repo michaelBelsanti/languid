@@ -78,7 +78,7 @@ test('a checkout session is one pack, paid in dollars, for the owner', async () 
   assert.equal(sent!.get('client_reference_id'), 'did:x')
   assert.equal(sent!.get('line_items[0][price_data][unit_amount]'), '2500')
   assert.equal(sent!.get('metadata[kind]'), 'credits')
-  assert.equal(sent!.get('success_url'), 'https://languid.ai/settings/credits?paid=1')
+  assert.equal(sent!.get('success_url'), 'https://languid.ai/billing?paid=1')
   const failing = (async () => new Response(JSON.stringify({ error: { message: 'Invalid API Key' } }), { status: 401 })) as unknown as typeof fetch
   await assert.rejects(createCreditCheckout({ secretKey: 'bad', webhookSecret: 'w' }, { did: 'd', handle: 'h', usd: 10, origin: 'o' }, failing), /Invalid API Key/)
 })
