@@ -13,8 +13,8 @@
 //     tool result. Agent listeners are awaited, so a call's record exists before the call runs.
 // pi-agent-core's in-memory transcript is only scratch.
 
-import { Agent, type AgentEvent, type AgentTool } from '@earendil-works/pi-agent-core'
-import { createInitialSystemMessage, type AssistantMessage, type Model, type Models } from '@earendil-works/pi-ai'
+import { Agent, type AgentEvent, type AgentTool, type ThinkingLevel } from '@earendil-works/pi-agent-core'
+import { clampThinkingLevel, createInitialSystemMessage, type AssistantMessage, type Model, type Models } from '@earendil-works/pi-ai'
 import type { Session } from './atproto/xrpc.ts'
 import {
   chunkBudget,
@@ -94,6 +94,19 @@ export class Harness extends AgentStore {
     let t = this.turns.get(thread)
     if (!t) this.turns.set(thread, (t = new ThreadTurn(this, thread)))
     return t
+  }
+
+  /**
+   * How hard a turn's model reasons: the thread's level if it has its own model, else the agent's,
+   * clamped to what the model supports. Off for models that don't reason, and when nothing is set.
+   */
+  reasoning(thread?: string): ThinkingLevel {
+    const model = this.model(thread)
+    if (!model.reasoning) return 'off'
+    const own = thread === undefined ? undefined : this.threads.find((t) => t.rkey === thread)?.value.model
+    const usesOwn = own && this.models.getModel(own.provider as any, own.id)
+    const level = (usesOwn ? own.reasoning : undefined) ?? this.config.reasoning ?? 'off'
+    return clampThinkingLevel(model, level as any) as ThinkingLevel
   }
 
   /** The model a turn uses: the thread's own, if it has one the catalog knows, else the agent's. */
@@ -338,6 +351,7 @@ export class ThreadTurn {
         if (this.steps >= MAX_TURNS_PER_RUN) return false
         this.lastAssistant = undefined
         this.agent.state.model = this.h.model(this.thread)
+        this.agent.state.thinkingLevel = this.h.reasoning(this.thread)
         await this.h.loadImages(this.thread)
         this.agent.state.messages = this.h.compileMessages(this.thread)
         await this.agent.continue()
@@ -374,7 +388,7 @@ export class ThreadTurn {
   private buildAgent(): Agent {
     const h = this.h
     const agent = new Agent({
-      initialState: { model: h.model(this.thread), tools: h.agentTools(this.thread), messages: [] },
+      initialState: { model: h.model(this.thread), thinkingLevel: h.reasoning(this.thread), tools: h.agentTools(this.thread), messages: [] },
       streamFn: h.models.streamSimple.bind(h.models),
       toolExecution: 'parallel',
       prepareRequest: async ({ context }, signal) => {

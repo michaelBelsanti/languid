@@ -25,6 +25,8 @@ export interface SettingsView {
   model: { provider: string; id: string }
   /** Models the service can call for this owner. */
   models: { provider: string; id: string; name: string; contextWindow?: number; connection?: Connection }[]
+  /** How hard the agent's model reasons, for threads that pick none: pi's thinking level. */
+  reasoning?: string
   /** Models this owner picked lately, newest first, as provider/id. */
   recentModels?: string[]
   /** The models Languid picks (LANGUID_HOUSE_MODELS), first in the menu. */
@@ -145,7 +147,10 @@ export function agentSettingsPage(v: SettingsView): Page {
   const modelCard =
     `<section class="card" id="model"><h2>Model</h2>` +
     `<p class="muted">New threads start on this; a thread can pick another in the chat. The number is the context window.</p>` +
-    form('model', `<div class="field"><select name="model" aria-label="Model">${modelOptions}</select><button class="small">Save</button></div>`) +
+    form('model', `<div class="field"><select name="model" aria-label="Model">${modelOptions}</select>` +
+      `<select name="reasoning" aria-label="Reasoning" title="Reasoning, for models that can">` +
+      ['off', 'low', 'medium', 'high'].map((k) => `<option value="${k}"${k === (v.reasoning ?? 'off') ? ' selected' : ''}>${k === 'off' ? 'No reasoning' : `${k.charAt(0).toUpperCase()}${k.slice(1)} reasoning`}</option>`).join('') +
+      `</select><button class="small">Save</button></div>`) +
     `</section>`
 
   // ---- instructions

@@ -18,7 +18,7 @@
 
 import crypto from 'node:crypto'
 import http from 'node:http'
-import type { AssistantMessage, Models, ToolResultMessage, UserMessage } from '@earendil-works/pi-ai'
+import { getSupportedThinkingLevels, type AssistantMessage, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
 import { Harness } from './harness.ts'
 import { agentSession, checkHandle, createAccount, createAgent, DELETE_GRACE_DAYS, deactivateAgent, handleDomain, installationAuthority, purgeDeletedAgents } from './manager.ts'
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
@@ -82,6 +82,9 @@ import { specByName, takesLock } from './tools.ts'
 import { pendingWakeups, performWakeup, reconcileWakeups, ref, validateSchedule } from './wakeups.ts'
 import { tid } from './atproto/tid.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type Feedback, type Source } from './telemetry.ts'
+
+/** pi's thinking levels, weakest first: what a reasoning level may be. */
+const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
 /** Where OpenRouter's sign-in sends the owner back, with a code. */
 const OPENROUTER_CALLBACK = '/settings/models/openrouter'
@@ -533,6 +536,12 @@ export function createService(opts: ServeOptions) {
     await s.refreshComputers()
   }
 
+  /** A reasoning level from a request: pi's thinking levels; '' or absent is none given. */
+  const reasoningOf = (v: unknown): string | undefined => {
+    if (v === undefined || v === '') return undefined
+    if (typeof v !== 'string' || !REASONING_LEVELS.includes(v)) throw invalid(`reasoning is one of ${REASONING_LEVELS.join(', ')}`)
+    return v
+  }
   const requireThread = (s: Harness, thread: unknown) => {
     if (typeof thread !== 'string' || !s.threads.some((t) => t.rkey === thread)) throw invalid(`unknown thread ${thread}`)
     return thread
@@ -595,7 +604,7 @@ export function createService(opts: ServeOptions) {
    */
   async function startRun(
     caller: Caller,
-    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string } },
+    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string; reasoning?: string } },
     approval: ApprovalMode,
   ): Promise<{ run: string; thread: string; accepted: 'started' | 'queued' | 'duplicate'; since: number; message: string }> {
     const { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images = [], model: picked } = input
@@ -654,7 +663,8 @@ export function createService(opts: ServeOptions) {
     try {
       th ??= await withLock(name, async () => (await h.newThread(`${via === 'web' ? 'chat' : 'run'} ${new Date().toISOString().slice(0, 16)}`)).rkey)
       // A model picked for this thread in the chat before (or while) sending.
-      if (picked && (h.threads.find((t) => t.rkey === th)?.value.model?.id !== picked.id || h.threads.find((t) => t.rkey === th)?.value.model?.provider !== picked.provider)) {
+      const had = h.threads.find((t) => t.rkey === th)?.value.model
+      if (picked && (had?.id !== picked.id || had?.provider !== picked.provider || had?.reasoning !== picked.reasoning)) {
         await withLock(name, () => h.setThreadModel(th!, picked))
       }
       const content = images.length ? [{ type: 'text' as const, text }, ...images.map((i) => ({ type: 'image' as const, data: i.data, mimeType: i.mimeType }))] : text
@@ -2072,16 +2082,17 @@ export function createService(opts: ServeOptions) {
         own()
         const modelRetry = limit('model', caller.did)
         if (modelRetry) return tooMany(res, modelRetry)
-        const { text, thread, computer, approval = 'ask', clientMessageId, images, model: pickedModel } = await readJson(req, MAX_BODY.chat)
+        const { text, thread, computer, approval = 'ask', clientMessageId, images, model: pickedModel, reasoning: pickedReasoning } = await readJson(req, MAX_BODY.chat)
         // The page's permissions pill: ask before each change (the default), or allow them all, as
         // `languid run --yes` does.
         if (approval !== 'ask' && approval !== 'allow') throw invalid('approval must be "ask" or "allow"')
         // The computer picked in the page: computer tools run there unless the agent names another.
-        let model: { provider: string; id: string } | undefined
+        let model: { provider: string; id: string; reasoning?: string } | undefined
         if (pickedModel !== undefined && pickedModel !== '') {
           if (typeof pickedModel !== 'string' || pickedModel.indexOf('/') < 1) throw invalid('model is provider/id')
           const at = pickedModel.indexOf('/')
-          model = { provider: pickedModel.slice(0, at), id: pickedModel.slice(at + 1) }
+          const reasoning = reasoningOf(pickedReasoning)
+          model = { provider: pickedModel.slice(0, at), id: pickedModel.slice(at + 1), ...(reasoning ? { reasoning } : {}) }
           const available = await (await ownerModels(caller.did)).getAvailable()
           if (!available.some((m) => m.provider === model!.provider && m.id === model!.id)) throw invalid(`this service can't call ${pickedModel}`)
         }
@@ -2123,17 +2134,21 @@ export function createService(opts: ServeOptions) {
         // With a thread: that thread's model, saved on its thread record. Without: the agent's model,
         // saved to its config record (the default for threads that pick none; pi and languid run use it too).
         own()
-        const { provider, model, thread } = await readJson(req, MAX_BODY.register)
+        const { provider, model, thread, reasoning: level } = await readJson(req, MAX_BODY.register)
         if (typeof provider !== 'string' || typeof model !== 'string') throw invalid('provider and model are required')
+        const reasoning = reasoningOf(level)
         const available = await (await ownerModels(caller.did)).getAvailable()
         if (!available.some((m) => m.provider === provider && m.id === model)) throw invalid(`this service can't call ${provider}/${model}`)
         const h = await store(name, caller.did)
         if (thread !== undefined && thread !== '') {
           const th = requireThread(h, thread)
-          await withLock(h.entry.name, () => h.setThreadModel(th, { provider, id: model }))
+          // A level not given keeps the thread's (or, picking its first model, the agent's).
+          const keep = h.threads.find((t) => t.rkey === th)?.value.model?.reasoning ?? h.config.reasoning
+          await withLock(h.entry.name, () => h.setThreadModel(th, { provider, id: model, ...((reasoning ?? keep) ? { reasoning: reasoning ?? keep } : {}) }))
           log(`chat: ${who.handle} set ${name}/${th}'s model to ${provider}/${model}`)
         } else {
           await withLock(h.entry.name, () => h.setModel(provider, model))
+          if (reasoning !== undefined) await withLock(h.entry.name, () => h.setReasoning(reasoning === 'off' ? undefined : reasoning))
           log(`chat: ${who.handle} set ${name}'s model to ${provider}/${model}`)
         }
         noteRecentModel(caller.did, `${provider}/${model}`)
@@ -2437,11 +2452,13 @@ export function createService(opts: ServeOptions) {
           const provider = value.slice(0, at)
           const model = value.slice(at + 1)
           if (at < 1) return back({ text: 'Pick a model.', error: true }, 'model')
-          if (`${h.config.provider}/${h.config.model}` === value) return back({ text: 'No change to the model.' }, 'model')
+          const reasoning = reasoningOf(form.get('reasoning') ?? undefined)
+          if (`${h.config.provider}/${h.config.model}` === value && (reasoning === undefined || reasoning === (h.config.reasoning ?? 'off'))) return back({ text: 'No change to the model.' }, 'model')
           const available = await (await ownerModels(who.did)).getAvailable()
           const m = available.find((x) => x.provider === provider && x.id === model)
           if (!m) return back({ text: `This service can't call ${value}.`, error: true }, 'model')
           await withLock(h.entry.name, () => h.setModel(provider, model))
+          if (reasoning !== undefined) await withLock(h.entry.name, () => h.setReasoning(reasoning === 'off' ? undefined : reasoning))
           log(`${who.handle} set ${name}'s model to ${value} from settings`)
           noteRecentModel(who.did, value)
           return back({ text: `Saved: it now uses ${m.name}.` }, 'model')
@@ -2631,6 +2648,7 @@ export function createService(opts: ServeOptions) {
         handle: h.entry.agent.handle,
         did: h.entry.agent.did,
         model: { provider: h.config.provider, id: h.config.model },
+        reasoning: h.config.reasoning ?? 'off',
         models: models.map((m) => ({ provider: m.provider, id: m.id, name: m.name, contextWindow: m.contextWindow, connection: connectionOf(who.did, m) })),
         recentModels: readState().preferences?.[who.did]?.recentModels ?? [],
         houseModels: houseModels(),
@@ -3598,7 +3616,18 @@ export function createService(opts: ServeOptions) {
         const own = thread ? h.threads.find((t) => t.rkey === thread)?.value.model : undefined
         return own && available.some((m) => m.provider === own.provider && m.id === own.id) ? `${own.provider}/${own.id}` : `${h.config.provider}/${h.config.model}`
       })(),
-      models: available.map((m) => ({ provider: m.provider, id: m.id, name: m.name, cost: m.cost, connection: connectionOf(caller.did, m), ...(m.input?.includes('image') ? { image: true } : {}) })),
+      reasoning: (() => {
+        try {
+          return h.reasoning(thread)
+        } catch {
+          return 'off'
+        }
+      })(),
+      models: available.map((m) => ({
+        provider: m.provider, id: m.id, name: m.name, cost: m.cost, connection: connectionOf(caller.did, m),
+        ...(m.input?.includes('image') ? { image: true } : {}),
+        ...(m.reasoning ? { levels: getSupportedThinkingLevels(m) } : {}),
+      })),
       favoriteModels: state.preferences?.[caller.did]?.favoriteModels ?? [],
       recentModels: state.preferences?.[caller.did]?.recentModels ?? [],
       houseModels: houseModels(),

@@ -451,6 +451,15 @@ export class AgentStore {
     })
   }
 
+  /** How hard the agent's model reasons, for threads that pick none of their own. */
+  async setReasoning(reasoning: string | undefined) {
+    return this.exclusive(async () => {
+      if ((this.config.reasoning ?? undefined) === reasoning) return
+      const { reasoning: _old, ...rest } = this.config
+      await this.putConfig({ ...rest, ...(reasoning ? { reasoning } : {}), updatedAt: now() })
+    })
+  }
+
   /**
    * Change the owner-set parts of the config record (the settings page). A field given as undefined
    * is removed, so the default applies again.
@@ -567,11 +576,11 @@ export class AgentStore {
   }
 
   /** Give a thread its own model, or (undefined) let it use the agent's again. */
-  async setThreadModel(rkey: string, model: { provider: string; id: string } | undefined) {
+  async setThreadModel(rkey: string, model: { provider: string; id: string; reasoning?: string } | undefined) {
     const thread = this.threads.find((t) => t.rkey === rkey)
     if (!thread) throw new Error(`unknown thread ${rkey}`)
     const { model: _old, ...rest } = thread.value
-    const value: Thread = model ? { ...rest, model: { provider: model.provider, id: model.id } } : rest
+    const value: Thread = model ? { ...rest, model: { provider: model.provider, id: model.id, ...(model.reasoning ? { reasoning: model.reasoning } : {}) } } : rest
     const { uri, cid } = await this.repo.put(NSID.thread, rkey, { ...value })
     const rec: Rec<Thread> = { ...thread, uri, cid, value }
     this.remember([rec])

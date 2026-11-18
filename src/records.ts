@@ -58,6 +58,8 @@ export interface AgentLink {
 export interface AgentConfig {
   provider: string
   model: string
+  /** How hard the model reasons (pi's thinking level: off, minimal, low, medium, high, xhigh, max), for models that can; absent, off. */
+  reasoning?: string
   systemPrompt: string
   /** Unused since compaction (Nov 11); older config records still carry it. */
   messageWindow?: number
@@ -92,8 +94,8 @@ export interface Thread {
   createdAt: string
   /** The owner gave it this name (renamed it), so show `title` instead of the first message's preview. */
   named?: boolean
-  /** This thread's model, picked in the chat; absent, the agent's (its config record). */
-  model?: { provider: string; id: string }
+  /** This thread's model, picked in the chat, and how hard it reasons; absent, the agent's (its config record). */
+  model?: { provider: string; id: string; reasoning?: string }
 }
 
 export type MessagePart =

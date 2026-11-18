@@ -673,6 +673,12 @@ const STYLE = [
   'form.composer .menu-label{padding:.55rem .65rem .2rem;font-size:.74rem;color:var(--muted)}',
   'form.composer .house{border-bottom:1px solid var(--line);margin-bottom:.25rem;padding-bottom:.25rem}form.composer .house .menu-label{color:var(--fg);font-weight:500}form.composer .menu-note{margin:0;padding:0 .65rem .3rem;font-size:.74rem;color:var(--muted)}',
   'form.composer .menu-search{display:block;box-sizing:border-box;width:calc(100% - 1.3rem);margin:.4rem .65rem;padding:.55rem .65rem;font:inherit}',
+  'form.composer .menu-reasoning{display:flex;align-items:center;gap:.6rem;padding:0 .65rem .45rem;font-size:.78rem;color:var(--muted)}',
+  'form.composer .menu-reasoning .levels{display:flex;flex-wrap:wrap;gap:.25rem;margin-left:auto}',
+  'form.composer .level{margin:0;padding:.2rem .55rem;border:1px solid var(--hair);border-radius:999px;background:transparent;color:var(--muted);font:inherit;font-size:.78rem;cursor:pointer}',
+  'form.composer .level:hover,form.composer .level:focus-visible{color:var(--fg);border-color:var(--fg);outline:0}',
+  'form.composer .level[aria-pressed=true]{background:var(--fg);border-color:var(--fg);color:var(--bg)}',
+  'form.composer .pill .pill-note{color:var(--muted)}',
   'form.composer .menu-more{display:block;width:100%;margin:0;padding:.45rem .65rem;border:0;border-radius:12px;background:transparent;color:var(--muted);font:inherit;font-size:.82rem;text-align:left;cursor:pointer}',
   'form.composer .menu-more:hover,form.composer .menu-more:focus-visible{background:var(--tint);color:var(--fg);outline:0}',
   'form.composer .menu-empty{padding:.6rem .65rem;color:var(--muted);font-size:.9rem}',
@@ -1368,7 +1374,9 @@ export interface ChatView {
   handle: string
   model: string
   /** Models the service can call, for the picker. */
-  models: { provider: string; id: string; name: string; cost?: { input: number; output: number }; connection?: Connection; /** It takes images. */ image?: boolean }[]
+  models: { provider: string; id: string; name: string; cost?: { input: number; output: number }; connection?: Connection; /** It takes images. */ image?: boolean; /** Reasoning levels it supports, for models that reason. */ levels?: string[] }[]
+  /** How hard the shown model reasons in this thread (pi's thinking level). */
+  reasoning?: string
   /** This owner's favorites, shared across agents and browsers. Values are provider/model IDs. */
   favoriteModels?: string[]
   /** The models Languid picks (LANGUID_HOUSE_MODELS), first in the picker. */
@@ -1391,6 +1399,9 @@ export interface ChatView {
   /** Another run of this agent's, on another thread. */
   budget?: { budgetUsd: number; spentUsd: number }
 }
+
+/** pi's thinking levels, as the model picker names them. */
+const REASONING_LABEL: Record<string, string> = { off: 'Off', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'X-high', max: 'Max' }
 
 /** Tool output shown in a transcript is cut to this many characters. */
 const OUTPUT_SHOWN = 4000
@@ -1818,13 +1829,14 @@ export function chatPage(v: ChatView): Page {
     `${lead}<span class="opt-name">${esc(label)}</span>${note ? `<span class="opt-note">${esc(note)}</span>` : ''}${ICON_CHECK}</button>`
   const modelPill =
     `<button type="button" class="pill" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" data-value="${esc(current)}"${byValue.get(current)?.image ? ' data-image' : ''} ` +
-    `title="Model">${ICON_MODEL}<span>${esc(currentName)}</span></button>`
+    `data-reasoning="${esc(v.reasoning ?? 'off')}" title="Model">${ICON_MODEL}<span>${esc(currentName)}</span>` +
+    `<span class="pill-note"${byValue.get(current)?.levels && v.reasoning && v.reasoning !== 'off' ? '' : ' hidden'}>${esc(REASONING_LABEL[v.reasoning ?? 'off'] ?? '')}</span></button>`
   const favorites = new Set(v.favoriteModels ?? [])
   const modelRow = (m: Listed, extra = false) => {
     const value = valueOf(m)
     const favorite = favorites.has(value)
     const cost = m.cost && (m.cost.input || m.cost.output) ? `${usd(m.cost.input)} / ${usd(m.cost.output)}` : ''
-    return `<div class="model-row" data-maker="${esc(makerOf(m))}"${extra ? ' data-extra' : ''}>` +
+    return `<div class="model-row" data-maker="${esc(makerOf(m))}"${m.levels ? ` data-levels="${esc(m.levels.join(' '))}"` : ''}${extra ? ' data-extra' : ''}>` +
       option(value, m.name, value === current, '', cost, !!m.image) +
       `<button type="button" class="model-favorite" data-value="${esc(value)}" aria-pressed="${favorite}" aria-label="${favorite ? 'Remove' : 'Add'} ${esc(m.name)} ${favorite ? 'from' : 'to'} favorites" title="${favorite ? 'Remove from' : 'Add to'} favorites">${favorite ? '★' : '☆'}</button></div>`
   }
@@ -1854,6 +1866,12 @@ export function chatPage(v: ChatView): Page {
     `<div class="menu" id="model-menu" role="listbox" aria-label="Model" hidden>` +
     `<div class="menu-head"><b>Model</b><span>$ per million tokens, in / out</span></div>` +
     `<input type="search" class="menu-search" aria-label="Search models" placeholder="Search ${options.length} models…" autocomplete="off">` +
+    `<div class="menu-reasoning"${byValue.get(current)?.levels ? '' : ' hidden'}><span>Reasoning</span><div class="levels" role="group" aria-label="Reasoning">` +
+    Object.entries(REASONING_LABEL).map(([k, label]) => {
+      const on = (byValue.get(current)?.levels ?? []).includes(k)
+      return `<button type="button" class="level" data-level="${k}" aria-pressed="${k === (v.reasoning ?? 'off')}"${on ? '' : ' hidden'}>${label}</button>`
+    }).join('') +
+    `</div></div>` +
     `<div class="menu-empty" role="status" hidden>No models found.</div>` +
     (houseRows ? `<div role="group" aria-label="${esc(HOUSE_LABEL)}" class="house" data-top data-house><div class="menu-label">${esc(HOUSE_LABEL)}</div>${houseRows}</div>` : '') +
     group('Recent', recentRows, 'data-top data-recent') +
@@ -2403,24 +2421,55 @@ export const CHAT_JS = String.raw`(() => {
   // with it. The agent's own model (its settings) is what threads start with. It can change mid-run:
   // the run picks it up at its next step.
   let pickedModel = ''
-  menu(modelPicker, modelMenu, async (o) => {
-    const before = modelPicker.dataset.value
-    const value = o.dataset.value
-    if (value === before) return
-    setChoice(modelPicker, modelMenu, value)
-    renderTray()
+  // How hard the model reasons, for models that can: saved with the thread's model. A model that
+  // can't do the level asked for gets the nearest it can, as the service does (clampThinkingLevel).
+  const LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+  let reasoning = modelPicker?.dataset.reasoning || 'off'
+  let pickedReasoning = ''
+  const levelsOf = (value) => {
+    const o = modelMenu && [...modelMenu.querySelectorAll('[role=option]')].find((x) => x.dataset.value === value)
+    const levels = o?.parentElement?.dataset.levels
+    return levels ? levels.split(' ') : []
+  }
+  const clampLevel = (levels, level) => {
+    if (!levels.length) return 'off'
+    if (levels.includes(level)) return level
+    const at = LEVELS.indexOf(level)
+    return LEVELS.slice(at).find((l) => levels.includes(l)) || LEVELS.slice(0, at).reverse().find((l) => levels.includes(l)) || 'off'
+  }
+  const showReasoning = () => {
+    if (!modelPicker || !modelMenu) return
+    const levels = levelsOf(modelPicker.dataset.value)
+    const level = clampLevel(levels, reasoning)
+    const box = modelMenu.querySelector('.menu-reasoning')
+    if (box) box.hidden = !levels.length
+    for (const b of modelMenu.querySelectorAll('.level')) {
+      b.hidden = !levels.includes(b.dataset.level)
+      b.setAttribute('aria-pressed', String(b.dataset.level === level))
+    }
+    const note = modelPicker.querySelector('.pill-note')
+    if (note) {
+      note.hidden = !levels.length || level === 'off'
+      note.textContent = modelMenu.querySelector('.level[data-level="' + level + '"]')?.textContent || ''
+    }
+  }
+  // Save this thread's model and level; before a new thread's first message, they go with it.
+  const saveModel = async (value, before, beforeReasoning) => {
     if (!thread) {
       pickedModel = value
-      status.textContent = 'Model set for this thread'
+      pickedReasoning = reasoning
+      status.textContent = 'Set for this thread'
       return
     }
     modelPicker.disabled = true
     const slash = value.indexOf('/')
     try {
-      await api('/model', { provider: value.slice(0, slash), model: value.slice(slash + 1), thread })
-      status.textContent = 'Model set for this thread'
+      await api('/model', { provider: value.slice(0, slash), model: value.slice(slash + 1), thread, reasoning })
+      status.textContent = 'Set for this thread'
     } catch (err) {
       setChoice(modelPicker, modelMenu, before)
+      reasoning = beforeReasoning
+      showReasoning()
       renderTray()
       status.textContent = err.message
     } finally {
@@ -2428,6 +2477,23 @@ export const CHAT_JS = String.raw`(() => {
       // Disabling it while saving dropped the focus it had; give it back.
       if (document.activeElement === document.body) modelPicker.focus()
     }
+  }
+  modelMenu?.querySelector('.levels')?.addEventListener('click', (ev) => {
+    const b = ev.target.closest('.level')
+    if (!b || b.getAttribute('aria-pressed') === 'true') return
+    const before = reasoning
+    reasoning = b.dataset.level
+    showReasoning()
+    saveModel(modelPicker.dataset.value, modelPicker.dataset.value, before)
+  })
+  menu(modelPicker, modelMenu, async (o) => {
+    const before = modelPicker.dataset.value
+    const value = o.dataset.value
+    if (value === before) return
+    setChoice(modelPicker, modelMenu, value)
+    showReasoning()
+    renderTray()
+    await saveModel(value, before, reasoning)
   })
 
   // Images pasted or dropped into the composer wait above the text as thumbnails until they're sent.
@@ -3066,7 +3132,10 @@ export const CHAT_JS = String.raw`(() => {
       if (thread) body.thread = thread
       if (picker && picker.dataset.value) body.computer = picker.dataset.value
       if (approvalPicker) body.approval = approvalPicker.dataset.value
-      if (!thread && pickedModel) body.model = pickedModel
+      if (!thread && pickedModel) {
+        body.model = pickedModel
+        body.reasoning = pickedReasoning
+      }
       const r = await api('/send', body)
       pickedModel = ''
       input.value = ''

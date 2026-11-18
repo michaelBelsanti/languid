@@ -106,7 +106,7 @@ test('starring a model adds it to Favorites without choosing it, and failed save
     addEventListener: (_: string, fn: typeof handler) => { handler = fn },
     querySelector: (s: string) => s === '[data-favorites]'
       ? { appendChild: (r: unknown) => favoritesGroup.rows.push(r), contains: (x: unknown) => x === copyStar && favoritesGroup.rows.length > 0 }
-      : { dispatchEvent: () => refiltered++ },
+      : { dispatchEvent: () => refiltered++, addEventListener: () => {} },
     querySelectorAll: () => (favoritesGroup.rows.length ? [star, copyStar] : [star]),
   }
   const status = { textContent: '' }
@@ -117,7 +117,7 @@ test('starring a model adds it to Favorites without choosing it, and failed save
     if (fail) throw new Error('Could not save')
   }
   const source = CHAT_JS.slice(CHAT_JS.indexOf("  modelMenu?.addEventListener('click'"), CHAT_JS.indexOf('  menu(modelPicker, modelMenu,'))
-  vm.runInNewContext(source, { modelMenu, api, status, Event })
+  vm.runInNewContext(source, { modelMenu, api, status, Event, modelPicker: undefined })
   const event = { target: { closest: () => star } }
   await handler!(event)
   assert.deepEqual(calls.map((c) => JSON.parse(JSON.stringify(c))), [['/model-favorite', { value: 'faux/two', favorite: true }]])
