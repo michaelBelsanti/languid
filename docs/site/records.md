@@ -33,6 +33,8 @@ Tool arguments and other arbitrary JSON from a model are stored as JSON strings,
 | `ai.languid.tool.call` | TID | one call: tool, `argumentsJson`, and the computer it was assigned to |
 | `ai.languid.tool.result` | TID | its output, `isError`, timing, and the methods a script called |
 | `ai.languid.tool.job` | job id | a command left running in the background, with its status and last lines of output |
+| `ai.languid.approval.request` | TID | a call waiting for the owner's yes: the call, its tool and arguments, and when it expires ([Approvals for apps](approvals.md)) |
+| `ai.languid.tool.approval` | the request's | the owner's answer: approved or not, who, and through which app |
 | `ai.languid.computer.node` | computer name | a computer the agent may use |
 | `ai.languid.computer.permissions` | computer name | what runs on that computer without asking |
 | `ai.languid.run.schedule` | TID | a scheduled prompt |
