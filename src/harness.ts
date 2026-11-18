@@ -331,6 +331,7 @@ export class ThreadTurn {
         if (this.steps >= MAX_TURNS_PER_RUN) return false
         this.lastAssistant = undefined
         this.agent.state.model = this.h.model()
+        await this.h.loadImages(this.thread)
         this.agent.state.messages = this.h.compileMessages(this.thread)
         await this.agent.continue()
         const last = this.lastAssistant as AssistantMessage | undefined

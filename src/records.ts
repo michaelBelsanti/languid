@@ -97,8 +97,20 @@ export interface Thread {
 export type MessagePart =
   | { type: 'text'; text: string }
   | { type: 'thinking'; thinking: string; signature?: string; redacted?: boolean }
-  /** User turns: an image sent with the message. The service keeps its bytes by sha256 (see images.ts). */
-  | { type: 'image'; mimeType: string; sha256: string; size: number }
+  /**
+   * User turns: an image sent with the message. `image` is a blob in the agent's repo that only
+   * this space record references, so it's as private as the space (read with com.atproto.space.getBlob).
+   * Older images have `sha256` instead: the service kept their bytes itself (see images.ts).
+   */
+  | { type: 'image'; mimeType: string; size: number; image?: BlobRef; sha256?: string }
+
+/** A blob reference as records carry it in JSON. */
+export interface BlobRef {
+  $type: 'blob'
+  ref: { $link: string }
+  mimeType: string
+  size: number
+}
 
 /**
  * Where a user turn came from. Set by the client, so it is a label, not proof: who sent a turn is

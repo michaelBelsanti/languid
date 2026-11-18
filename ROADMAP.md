@@ -34,7 +34,8 @@ Working today, on a local dev stack and on the hosted service at [languid.ai](ht
   - [x] Pick the computer the agent works on (the session's computer), or any computer. No working directory yet: calls start in the computer's home.
   - [ ] Approvals are one at a time: no "yes for this tool this session" or "always" as pi offers.
   - [x] Markdown in replies (rendered in the page, as DOM nodes only).
-  - [ ] Images and thinking aren't shown.
+  - [x] Images can be pasted or dropped in, and show over the message.
+  - [ ] Thinking isn't shown.
   - [ ] When a turn has a call waiting for approval, the read-only calls in the same turn wait too.
   - [ ] Creating agents and joining computers still need the CLI.
 - [x] **Background jobs** (Nov 12). A `bash` command still running after 10s keeps running as a job: the call returns its id, `<jobs>` lists it, and its end is recorded (`ai.languid.tool.job`), even if it ends while the runner is down. `job_stop` kills one.
@@ -93,7 +94,8 @@ Working today, on a local dev stack and on the hosted service at [languid.ai](ht
 - [ ] **Placement.** `preferred` mode and capability matching aren't enforced. A call pinned to an offline computer fails.
 - [ ] **Custom tools.** Tools are hard-coded in `src/tools.ts`; `ai.languid.tool.definition` records are written but never read. Needed: tools defined by records, and MCP servers configured per runner. Proposed: computers declare their tools when they connect ([connectors](docs/connectors.md#3-computers-bring-their-own-tools)).
 - [ ] **More script methods.** Next: AppView queries (`app.bsky.*`) and backlinks, writes to the agent's public repo behind owner approval, computer tools inside scripts, methods generated from lexicons resolved over the network, a CLI to edit an agent's policy. Pin DNS answers for network reads, so rebinding can't reach a private address.
-- [ ] **Images and attachments.** User images are recorded as `[image]`. Store them as blobs and replay them into context.
+- [x] **Images.** Images pasted or dropped into the web chat, or sent on Discord, are blobs in the agent's space (`com.atproto.space.getBlob` reads them) and replay into context.
+- [ ] **Attachments.** Other files still go as links (Discord) or not at all.
 
 ## 5. pi-languid
 

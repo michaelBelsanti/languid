@@ -29,7 +29,7 @@ import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT, XAI } from './chatgpt.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
-import { isVia, NSID, type ComputerNode } from './records.ts'
+import { isVia, NSID, type ComputerNode, type MessagePart } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, saveState, type State } from './state.ts'
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
@@ -50,11 +50,11 @@ import { summarizeUsage } from './usage.ts'
 import { applyStripeEvent, CREDIT_PACKS, createCreditCheckout, createSubscriptionCheckout, customerOf, grantCredit, grantsOf, isActive, isPlan, PLANS, setCancelAtPeriodEnd, stripeConfig, subscriptionEventOwner, verifyStripeSignature, type BillingEntry } from './billing.ts'
 import { billingPage } from './billing-page.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
-import { MAX_IMAGES } from './images.ts'
+import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { accountPage, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, FONT_FILES, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, guestMayUse, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
-import { needsApproval, transcriptKey, type Sender, type SessionOptions } from './store.ts'
+import { AgentStore, needsApproval, transcriptKey, type Sender, type SessionOptions } from './store.ts'
 import {
   ACCESS_TTL_MS,
   answerRpc,
@@ -106,7 +106,7 @@ function threadTitle(title: unknown): string {
 }
 
 /** Body size limits: unauthenticated registration, runners and owner calls (both may carry images: pi's read attaches them). */
-const MAX_BODY = { register: 16 * 1024, runner: 16 * 1024 * 1024, owner: 16 * 1024 * 1024 }
+const MAX_BODY = { register: 16 * 1024, runner: 16 * 1024 * 1024, owner: 16 * 1024 * 1024, chat: Math.ceil((MAX_IMAGES * MAX_IMAGE_BYTES * 4) / 3) + 64 * 1024 }
 
 /** Read a request body, refusing anything over `max` bytes before buffering it. */
 async function readText(req: http.IncomingMessage, max: number): Promise<string> {
@@ -593,10 +593,16 @@ export function createService(opts: ServeOptions) {
     approval: ApprovalMode,
   ): Promise<{ run: string; thread: string; accepted: 'started' | 'queued' | 'duplicate'; since: number; message: string }> {
     const { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images = [] } = input
+    if (!Array.isArray(images)) throw invalid('images must be a list')
     if (images.length > MAX_IMAGES) throw invalid(`at most ${MAX_IMAGES} images a message`)
+    for (const i of images) {
+      if (!i || typeof i.data !== 'string' || typeof i.mimeType !== 'string') throw invalid('each image is { data, mimeType }')
+      if (!IMAGE_TYPES.has(i.mimeType)) throw invalid(`images must be PNG, JPEG, GIF or WebP, not ${i.mimeType}`)
+      if (Buffer.byteLength(i.data, 'base64') > MAX_IMAGE_BYTES) throw invalid(`an image is at most ${MAX_IMAGE_BYTES / 1024 / 1024} MB`)
+    }
     const h = await store(agent, caller.did)
     const name = h.entry.name
-    if (typeof prompt !== 'string' || !prompt.trim()) throw invalid('prompt is required')
+    if (typeof prompt !== 'string' || (!prompt.trim() && !images.length)) throw invalid('prompt is required')
     if (thread !== undefined && latest) throw invalid('pass thread or continue, not both')
     if (clientMessageId !== undefined && (typeof clientMessageId !== 'string' || !clientMessageId || clientMessageId.length > 128)) {
       throw invalid('clientMessageId must be a string of 1 to 128 characters')
@@ -1870,7 +1876,11 @@ export function createService(opts: ServeOptions) {
       const text = m.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n').trim()
       if (m.value.role === 'user') {
         const from = m.value.author === viewer ? undefined : (h.handles.get(m.value.author) ?? m.value.author)
-        all.push({ role: 'user', text, at: m.value.createdAt, ...(from ? { from } : {}) })
+        const images = m.value.parts.flatMap((p) => {
+          const id = p.type === 'image' ? AgentStore.imageId(p) : undefined
+          return id ? [`/agents/${encodeURIComponent(h.entry.name)}/images/${id}`] : []
+        })
+        all.push({ role: 'user', text, at: m.value.createdAt, ...(from ? { from } : {}), ...(images.length ? { images } : {}) })
         continue
       }
       const calls = h.calls
@@ -1946,16 +1956,39 @@ export function createService(opts: ServeOptions) {
         const known = readState().agents[name]
         if (!known || known.owner !== caller.did) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${name}"`)
       }
+      // An image sent in one of this agent's threads, by its blob CID (or an older image's sha256).
+      if (req.method === 'GET' && rest.length === 2 && rest[0] === 'images') {
+        own()
+        const id = rest[1]
+        const h = await store(name, caller.did)
+        let part: Extract<MessagePart, { type: 'image' }> | undefined
+        for (const m of h.messages) {
+          part = m.value.parts.find((p): p is Extract<MessagePart, { type: 'image' }> => p.type === 'image' && AgentStore.imageId(p) === id)
+          if (part) break
+        }
+        const data = part && (await h.imageData(part))
+        if (!part || !data) throw new XrpcHttpError(404, 'ImageNotFound', 'no such image')
+        const bytes = Buffer.from(data, 'base64')
+        res.writeHead(200, {
+          'content-type': IMAGE_TYPES.has(part.mimeType) ? part.mimeType : 'application/octet-stream',
+          'content-length': bytes.length,
+          // The id is the content's hash, so the bytes never change; only this owner may see them.
+          'cache-control': 'private, max-age=31536000, immutable',
+          'x-content-type-options': 'nosniff',
+          'content-security-policy': "default-src 'none'; sandbox",
+        })
+        return res.end(bytes)
+      }
       if (req.method === 'POST' && rest.length === 1 && rest[0] === 'send') {
         own()
         const modelRetry = limit('model', caller.did)
         if (modelRetry) return tooMany(res, modelRetry)
-        const { text, thread, computer, approval = 'ask', clientMessageId } = await readJson(req, MAX_BODY.register * 4)
+        const { text, thread, computer, approval = 'ask', clientMessageId, images } = await readJson(req, MAX_BODY.chat)
         // The page's permissions pill: ask before each change (the default), or allow them all, as
         // `languid run --yes` does.
         if (approval !== 'ask' && approval !== 'allow') throw invalid('approval must be "ask" or "allow"')
         // The computer picked in the page: computer tools run there unless the agent names another.
-        const started = await startRun(caller, { agent: name, prompt: text, thread: thread || undefined, computer: computer || undefined, via: 'web', clientMessageId }, approval)
+        const started = await startRun(caller, { agent: name, prompt: text, thread: thread || undefined, computer: computer || undefined, via: 'web', clientMessageId, ...(images === undefined ? {} : { images }) }, approval)
         log(`chat: ${who.handle} -> ${name} (run ${started.run})`)
         return send(200, started)
       }
@@ -3412,7 +3445,7 @@ export function createService(opts: ServeOptions) {
       displayName: displayNameOf(state.agents[name] ?? h.entry),
       handle: h.entry.agent.handle,
       model: `${h.config.provider}/${h.config.model}`,
-      models: available.map((m) => ({ provider: m.provider, id: m.id, name: m.name, cost: m.cost, connection: connectionOf(caller.did, m) })),
+      models: available.map((m) => ({ provider: m.provider, id: m.id, name: m.name, cost: m.cost, connection: connectionOf(caller.did, m), ...(m.input?.includes('image') ? { image: true } : {}) })),
       favoriteModels: state.preferences?.[caller.did]?.favoriteModels ?? [],
       recentModels: state.preferences?.[caller.did]?.recentModels ?? [],
       houseModels: houseModels(),

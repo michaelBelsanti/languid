@@ -21,7 +21,7 @@ import {
 } from '@earendil-works/pi-ai'
 import { SpaceRepo, type Actor, type SpaceRecord } from './atproto/space.ts'
 import type { Models } from '@earendil-works/pi-ai'
-import type { Session } from './atproto/xrpc.ts'
+import { XrpcError, type Session } from './atproto/xrpc.ts'
 import { tid } from './atproto/tid.ts'
 import {
   NSID,
@@ -34,6 +34,7 @@ import {
   upgradeToolJob,
   upgradeToolResult,
   type Message,
+  type BlobRef,
   type MessagePart,
   type NestedCall,
   type Placement,
@@ -49,7 +50,7 @@ import {
 import { resolveRepo, verifiedHandle } from './atproto/identity.ts'
 import { estimateContext, PRESSURE_NOTE, summaryMessage, type CompactionSettings } from './compaction.ts'
 import { noRunners, type RunnerPool } from './hub.ts'
-import { loadImage, saveImage } from './images.ts'
+import { loadImage } from './images.ts'
 import type { JobReport } from './jobs.ts'
 import type { ToolContent } from './runner.ts'
 import type { AgentEntry, State } from './state.ts'
@@ -167,11 +168,16 @@ export interface EvalHost {
   background(task: () => Promise<unknown>): void
 }
 
+/** How much image data (base64 characters) an agent keeps in memory. */
+const IMAGE_CACHE_CHARS = 48 * 1024 * 1024
+
 export class AgentStore {
   state: State
   entry: AgentEntry
   session: Session
   repo: SpaceRepo
+  /** Image bytes (base64) by blob CID: the agent's PDS has them, this only saves fetching them for every model call. */
+  private imageCache = new Map<string, string>()
   hooks: StoreHooks
   /** Where send_message goes beyond the thread's own client. Set by the service. */
   messenger?: Messenger
@@ -850,11 +856,15 @@ export class AgentStore {
       typeof msg.content === 'string'
         ? msg.content
         : msg.content.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text).join('\n')
-    // Images are kept by the service and named in the record by their hash.
-    const images: MessagePart[] =
-      typeof msg.content === 'string'
-        ? []
-        : msg.content.flatMap((c) => (c.type === 'image' ? [{ type: 'image' as const, mimeType: c.mimeType, ...saveImage(Buffer.from(c.data, 'base64'), c.mimeType) }] : []))
+    // Images go to the agent's PDS as blobs, referenced only from this space record, so they're as private as the space.
+    const images: MessagePart[] = []
+    for (const c of typeof msg.content === 'string' ? [] : msg.content) {
+      if (c.type !== 'image') continue
+      const bytes = Buffer.from(c.data, 'base64')
+      const { blob } = await this.session.upload<{ blob: BlobRef }>('com.atproto.repo.uploadBlob', bytes, c.mimeType)
+      this.cacheImage(blob.ref.$link, c.data)
+      images.push({ type: 'image', mimeType: blob.mimeType || c.mimeType, size: blob.size ?? bytes.length, image: blob })
+    }
     const rec = await this.create<Message>(NSID.message, {
       thread,
       role: 'user',
@@ -1073,6 +1083,53 @@ export class AgentStore {
     return at >= 0 ? ordered.slice(at) : ordered.filter((m) => m.rkey >= from)
   }
 
+  /** The id an image part is served by: its blob CID, or for an older image, its sha256. */
+  static imageId(p: Extract<MessagePart, { type: 'image' }>): string | undefined {
+    return p.image?.ref?.$link ?? p.sha256
+  }
+
+  private cacheImage(cid: string, base64: string) {
+    this.imageCache.delete(cid)
+    this.imageCache.set(cid, base64)
+    // Keep the newest ones, up to IMAGE_CACHE_CHARS: a thread's images, not every image the agent was ever sent.
+    let total = 0
+    for (const v of this.imageCache.values()) total += v.length
+    for (const [k, v] of this.imageCache) {
+      if (total <= IMAGE_CACHE_CHARS || k === cid) break
+      this.imageCache.delete(k)
+      total -= v.length
+    }
+  }
+
+  /** An image's bytes as base64 if they're at hand (fetched, or kept by the service), else undefined. */
+  cachedImage(p: Extract<MessagePart, { type: 'image' }>): string | undefined {
+    if (p.image) return this.imageCache.get(p.image.ref.$link)
+    return p.sha256 ? loadImage(p.sha256) : undefined
+  }
+
+  /** An image's bytes as base64, fetched from the agent's space if need be; undefined if it's gone. */
+  async imageData(p: Extract<MessagePart, { type: 'image' }>): Promise<string | undefined> {
+    const at = this.cachedImage(p)
+    if (at || !p.image) return at
+    const cid = p.image.ref.$link
+    try {
+      const { data } = await this.session.download('com.atproto.space.getBlob', { space: this.repo.space, repo: this.repo.repo, cid })
+      const b64 = data.toString('base64')
+      this.cacheImage(cid, b64)
+      return b64
+    } catch (e) {
+      if (e instanceof XrpcError && (e.error === 'BlobNotFound' || e.status === 404 || e.status === 400)) return undefined
+      throw e
+    }
+  }
+
+  /** Fetch the images a thread's model context will carry, so compiling it (which can't wait) has them. */
+  async loadImages(thread: string): Promise<void> {
+    for (const m of this.liveMessages(thread)) {
+      for (const p of m.value.parts) if (p.type === 'image') await this.imageData(p).catch(() => undefined)
+    }
+  }
+
   /** The thread as model messages: its latest summary (if any), then the messages after it. */
   compileMessages(thread: string): PiMessage[] {
     const summary = this.latestSummary(thread)
@@ -1111,7 +1168,7 @@ export class AgentStore {
       if (!images.length) return [{ role: 'user', content, timestamp: ts }]
       const blocks: UserMessage['content'] = [{ type: 'text', text: content }]
       for (const i of images) {
-        const data = loadImage(i.sha256)
+        const data = this.cachedImage(i)
         blocks.push(data ? { type: 'image', data, mimeType: i.mimeType } : { type: 'text', text: '[an image sent with this message is no longer available]' })
       }
       return [{ role: 'user', content: blocks, timestamp: ts }]

@@ -234,6 +234,20 @@ const FOOT_AND_SHELL = [
   '@media(prefers-reduced-motion:reduce){form.composer .menu[data-side]{animation:none}}',
   'form.composer .opt svg{color:var(--fg)}form.composer .model-favorite[aria-pressed=true]{color:var(--fg)}',
   'form.composer.waiting .card{border-color:var(--muted)}',
+  // Pasted or dropped images wait above the text as thumbnails; hovering one shows its ×.
+  'form.composer .tray{display:flex;flex-wrap:wrap;gap:.5rem;margin:0 0 .85rem}form.composer .tray[hidden]{display:none}',
+  'form.composer .thumb{position:relative;width:64px;height:64px;flex:none;border:1px solid var(--hair);border-radius:12px;overflow:hidden;background:var(--tint)}',
+  'form.composer .thumb img{display:block;width:100%;height:100%;object-fit:cover}form.composer .thumb.loading img{opacity:.35}',
+  'form.composer .thumb .x{position:absolute;top:4px;right:4px;width:20px;height:20px;padding:0;border:0;border-radius:50%;display:none;align-items:center;justify-content:center;background:var(--fg);color:var(--bg);cursor:pointer}',
+  'form.composer .thumb .x svg{width:11px;height:11px}form.composer .thumb:is(:hover,:focus-within) .x{display:inline-flex}form.composer .thumb .x:hover{background:var(--fg);color:var(--bg)}',
+  '@media (hover:none){form.composer .thumb .x{display:inline-flex}}',
+  'form.composer .tray-note{flex-basis:100%;margin:.15rem 0 0;font-size:.78rem;color:var(--muted)}',
+  'form.composer .tray-note button{padding:0;border:0;border-radius:0;background:none;color:var(--fg);font:inherit;text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent);text-underline-offset:.2em;cursor:pointer}',
+  'form.composer .tray-note button:hover{background:none;text-decoration-color:currentColor}',
+  'form.composer.dropping .card{border-color:var(--fg)}',
+  // Images sent with a message sit over its bubble.
+  '#log>.pics{align-self:flex-end;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.4rem;max-width:85%;margin-top:.75rem}#log>.pics+.msg.user{margin-top:.4rem}',
+  '#log>.pics img{display:block;width:96px;height:96px;object-fit:cover;border:1px solid var(--hair);border-radius:12px;background:var(--tint)}',
   // Docs.
   'article.docs h1{letter-spacing:0;font-weight:400}article.docs h2{font-weight:400;border-top:0;letter-spacing:0}',
   'article.docs .note{border-color:var(--hair)}.cmd .copy.done{color:var(--fg)}',
@@ -748,10 +762,12 @@ const STYLE = [
 function headers(formAction = "'self'", script = false): Record<string, string> {
   // The chat page loads /chat.js and talks to the service with fetch; the docs load /docs.js. No other page runs scripts.
   const scripts = script ? "; script-src 'self'; connect-src 'self'" : ''
+  // The chat composer previews pasted images from blob: URLs before they're sent.
+  const images = script ? "'self' blob:" : "'self'"
   return {
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
-    'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; font-src 'self'; form-action ${formAction}; base-uri 'none'; frame-ancestors 'none'${scripts}`,
+    'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; img-src ${images}; font-src 'self'; form-action ${formAction}; base-uri 'none'; frame-ancestors 'none'${scripts}`,
     // Not no-referrer: that makes browsers send "Origin: null" on forms, and the service checks Origin.
     'referrer-policy': 'same-origin',
   }
@@ -1340,7 +1356,7 @@ export interface ChatCall {
 
 /** A thread as the chat page shows it: user turns, and assistant turns with their tool calls. */
 export type ChatItem =
-  | { role: 'user'; text: string; at: string; from?: string }
+  | { role: 'user'; text: string; at: string; from?: string; /** URLs of the images sent with it. */ images?: string[] }
   | { role: 'assistant'; text: string; at: string; error?: string; calls: ChatCall[]; rkey?: string }
 
 export interface ChatView {
@@ -1350,7 +1366,7 @@ export interface ChatView {
   handle: string
   model: string
   /** Models the service can call, for the picker. */
-  models: { provider: string; id: string; name: string; cost?: { input: number; output: number }; connection?: Connection }[]
+  models: { provider: string; id: string; name: string; cost?: { input: number; output: number }; connection?: Connection; /** It takes images. */ image?: boolean }[]
   /** This owner's favorites, shared across agents and browsers. Values are provider/model IDs. */
   favoriteModels?: string[]
   /** The models Languid picks (LANGUID_HOUSE_MODELS), first in the picker. */
@@ -1670,7 +1686,8 @@ function itemsHtml(items: ChatItem[]): string {
   for (const item of items) {
     if (item.role === 'user') {
       flush()
-      html += `<div class="msg user"><span class="who">${esc(item.from ?? 'You')}</span>${esc(item.text)}</div>`
+      if (item.images?.length) html += `<div class="pics">${item.images.map((src) => `<img src="${esc(src)}" alt="Image sent with the message" loading="lazy">`).join('')}</div>`
+      if (item.text) html += `<div class="msg user"><span class="who">${esc(item.from ?? 'You')}</span>${esc(item.text)}</div>`
       continue
     }
     if (item.text || item.error) flush()
@@ -1788,11 +1805,11 @@ export function chatPage(v: ChatView): Page {
   const valueOf = (m: Listed) => `${m.provider}/${m.id}`
   const byValue = new Map(options.map((m) => [valueOf(m), m]))
   const currentName = byValue.get(current)?.name ?? current
-  const option = (value: string, label: string, selected: boolean, lead: string, note: string) =>
-    `<button type="button" role="option" class="opt" data-value="${esc(value)}" data-label="${esc(label)}" aria-selected="${selected}">` +
+  const option = (value: string, label: string, selected: boolean, lead: string, note: string, image = false) =>
+    `<button type="button" role="option" class="opt" data-value="${esc(value)}" data-label="${esc(label)}"${image ? ' data-image' : ''} aria-selected="${selected}">` +
     `${lead}<span class="opt-name">${esc(label)}</span>${note ? `<span class="opt-note">${esc(note)}</span>` : ''}${ICON_CHECK}</button>`
   const modelPill =
-    `<button type="button" class="pill" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" data-value="${esc(current)}" ` +
+    `<button type="button" class="pill" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" data-value="${esc(current)}"${byValue.get(current)?.image ? ' data-image' : ''} ` +
     `title="Model">${ICON_MODEL}<span>${esc(currentName)}</span></button>`
   const favorites = new Set(v.favoriteModels ?? [])
   const modelRow = (m: Listed, extra = false) => {
@@ -1800,7 +1817,7 @@ export function chatPage(v: ChatView): Page {
     const favorite = favorites.has(value)
     const cost = m.cost && (m.cost.input || m.cost.output) ? `${usd(m.cost.input)} / ${usd(m.cost.output)}` : ''
     return `<div class="model-row" data-maker="${esc(makerOf(m))}"${extra ? ' data-extra' : ''}>` +
-      option(value, m.name, value === current, '', cost) +
+      option(value, m.name, value === current, '', cost, !!m.image) +
       `<button type="button" class="model-favorite" data-value="${esc(value)}" aria-pressed="${favorite}" aria-label="${favorite ? 'Remove' : 'Add'} ${esc(m.name)} ${favorite ? 'from' : 'to'} favorites" title="${favorite ? 'Remove from' : 'Add to'} favorites">${favorite ? '★' : '☆'}</button></div>`
   }
   const group = (label: string, rows: string, attrs: string, more = '') =>
@@ -1883,7 +1900,7 @@ export function chatPage(v: ChatView): Page {
       `><div id="log">${log}</div>` +
       `<form class="composer" id="composer"><div class="activity"><span class="pip" aria-hidden="true"></span><span id="status" role="status"></span></div>` +
       `<div class="wrap">` +
-      `<div class="card" id="card"><textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(shown)}…" required></textarea>` +
+      `<div class="card" id="card"><div class="tray" id="tray" hidden></div><textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(shown)}…" required></textarea>` +
       `<div class="bar">${modelPill}${computerPill}${approvalPill}` +
       `<button type="submit" class="send" aria-label="Send" title="Send (Enter). Shift+Enter starts a new line.">${ICON_SEND}</button>` +
       `<button type="button" id="stop" class="send stop" aria-label="Stop" title="Stop the run" hidden>${shellGlyph('running').replace('role="img"', 'aria-hidden="true"')}${ICON_STOP}</button></div></div>` +
@@ -2379,6 +2396,7 @@ export const CHAT_JS = String.raw`(() => {
     const value = o.dataset.value
     if (value === before) return
     setChoice(modelPicker, modelMenu, value)
+    renderTray()
     modelPicker.disabled = true
     const slash = value.indexOf('/')
     try {
@@ -2386,6 +2404,7 @@ export const CHAT_JS = String.raw`(() => {
       status.textContent = 'Model saved'
     } catch (err) {
       setChoice(modelPicker, modelMenu, before)
+      renderTray()
       status.textContent = err.message
     } finally {
       modelPicker.disabled = !!run
@@ -2394,9 +2413,150 @@ export const CHAT_JS = String.raw`(() => {
     }
   })
 
+  // Images pasted or dropped into the composer wait above the text as thumbnails until they're sent.
+  // Big ones are scaled down here first, so a phone photo or a retina screenshot fits the 5 MB limit.
+  const tray = document.getElementById('tray')
+  const MAX_IMAGES = 4
+  const MAX_IMAGE_BYTES = 5 * 1024 * 1024
+  const MAX_SIDE = 2048
+  const SMALL_ENOUGH = 1.5 * 1024 * 1024
+  let pending = []
+  const readBase64 = (blob) => new Promise((ok, fail) => {
+    const r = new FileReader()
+    r.onload = () => ok(String(r.result).slice(String(r.result).indexOf(',') + 1))
+    r.onerror = () => fail(r.error)
+    r.readAsDataURL(blob)
+  })
+  const encode = (canvas, type, quality) => new Promise((ok) => canvas.toBlob(ok, type, quality))
+  async function shrink(file) {
+    // A GIF may move, so it goes as it is.
+    if (file.type === 'image/gif') return file
+    const bitmap = await createImageBitmap(file).catch(() => null)
+    if (!bitmap) return file
+    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height))
+    if (scale === 1 && file.size <= SMALL_ENOUGH) {
+      bitmap.close()
+      return file
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    bitmap.close()
+    let out = await encode(canvas, file.type === 'image/png' ? 'image/png' : 'image/jpeg', 0.88)
+    if (!out || out.size > SMALL_ENOUGH) {
+      // JPEG has no transparency: paper behind it, not black.
+      ctx.globalCompositeOperation = 'destination-over'
+      ctx.fillStyle = '#fff'
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      out = await encode(canvas, 'image/jpeg', 0.85)
+    }
+    return out && out.size < file.size ? out : file
+  }
+  const removeIcon = () => {
+    const ns = 'http://www.w3.org/2000/svg'
+    const svg = document.createElementNS(ns, 'svg')
+    for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v)
+    const path = document.createElementNS(ns, 'path')
+    path.setAttribute('d', 'M7 7l10 10M17 7 7 17')
+    svg.appendChild(path)
+    return svg
+  }
+  // Whether the agent's model can see images, by the model menu's own option for it.
+  const modelSees = () => {
+    const picker = document.getElementById('model')
+    const list = document.getElementById('model-menu')
+    if (!picker || !list) return true
+    const o = [...list.querySelectorAll('[role=option]')].find((x) => x.dataset.value === picker.dataset.value)
+    return !o || 'image' in o.dataset
+  }
+  function renderTray() {
+    if (!tray) return
+    tray.replaceChildren(...pending.map((p) => p.el))
+    tray.hidden = !pending.length
+    input.required = !pending.length
+    if (pending.length && !modelSees()) {
+      const picker = document.getElementById('model')
+      const note = tray.appendChild(el('p', 'tray-note', picker.querySelector('span').textContent + " can't see images. "))
+      const pick = note.appendChild(el('button', '', 'Use a model that can'))
+      pick.type = 'button'
+      pick.addEventListener('click', () => picker.click())
+    }
+    canSend()
+  }
+  const drop = (p) => {
+    pending = pending.filter((q) => q !== p)
+    URL.revokeObjectURL(p.url)
+    renderTray()
+  }
+  function addImages(files) {
+    if (!tray) return
+    for (const file of files) {
+      if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
+        status.textContent = 'Images must be PNG, JPEG, GIF or WebP'
+        continue
+      }
+      if (pending.length >= MAX_IMAGES) {
+        status.textContent = 'A message takes at most ' + MAX_IMAGES + ' images'
+        break
+      }
+      const p = { url: URL.createObjectURL(file), mimeType: file.type, data: null }
+      p.el = el('div', 'thumb loading')
+      const img = p.el.appendChild(el('img'))
+      img.src = p.url
+      img.alt = 'Pasted image'
+      const x = p.el.appendChild(el('button', 'x'))
+      x.type = 'button'
+      x.title = 'Remove'
+      x.setAttribute('aria-label', 'Remove image')
+      x.appendChild(removeIcon())
+      x.addEventListener('click', () => {
+        drop(p)
+        input.focus()
+      })
+      p.ready = shrink(file)
+        .then(async (blob) => {
+          if (blob.size > MAX_IMAGE_BYTES) throw new Error('That image is over 5 MB')
+          p.mimeType = blob.type || file.type
+          p.data = await readBase64(blob)
+          p.el.classList.remove('loading')
+        })
+        .catch((err) => {
+          drop(p)
+          status.textContent = upper(err.message || 'That image could not be read')
+        })
+      pending.push(p)
+    }
+    renderTray()
+  }
+  input.addEventListener('paste', (ev) => {
+    const files = [...(ev.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'))
+    if (!files.length) return
+    // An image copied with text beside it (from a page, say) pastes both.
+    if (!ev.clipboardData.types.includes('text/plain')) ev.preventDefault()
+    addImages(files)
+  })
+  const carriesFiles = (ev) => [...(ev.dataTransfer?.types || [])].includes('Files')
+  form.addEventListener('dragover', (ev) => {
+    if (!carriesFiles(ev) || !tray) return
+    ev.preventDefault()
+    form.classList.add('dropping')
+  })
+  form.addEventListener('dragleave', (ev) => {
+    if (!form.contains(ev.relatedTarget)) form.classList.remove('dropping')
+  })
+  form.addEventListener('drop', (ev) => {
+    form.classList.remove('dropping')
+    if (!carriesFiles(ev) || !tray) return
+    ev.preventDefault()
+    addImages([...ev.dataTransfer.files])
+    input.focus()
+  })
+
   // Send is dim until there's something to send; during a run, stop takes its place.
   const canSend = () => {
-    sendButton.disabled = !input.value.trim()
+    sendButton.disabled = !input.value.trim() && !pending.length
   }
   // The composer's state: working (the light moves), waiting (on you), or at rest.
   const mood = (m) => {
@@ -2841,10 +3001,14 @@ export const CHAT_JS = String.raw`(() => {
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault()
     const text = input.value.trim()
-    if (!text || run) return
+    if ((!text && !pending.length) || run) return
     setBusy(true, 'Sending')
     try {
+      await Promise.all(pending.map((p) => p.ready))
+      const sent = pending.filter((p) => p.data)
+      if (!text && !sent.length) return setBusy(false, '')
       const body = { text }
+      if (sent.length) body.images = sent.map((p) => ({ data: p.data, mimeType: p.mimeType }))
       if (thread) body.thread = thread
       if (picker && picker.dataset.value) body.computer = picker.dataset.value
       if (approvalPicker) body.approval = approvalPicker.dataset.value
@@ -2852,10 +3016,23 @@ export const CHAT_JS = String.raw`(() => {
       input.value = ''
       grow()
       canSend()
-      const msg = el('div', 'msg user')
-      msg.appendChild(el('span', 'who', 'You'))
-      msg.appendChild(document.createTextNode(text))
-      add(msg)
+      if (sent.length) {
+        const pics = el('div', 'pics')
+        for (const p of sent) {
+          const img = pics.appendChild(el('img'))
+          img.src = p.url
+          img.alt = 'Image sent with the message'
+        }
+        add(pics)
+        pending = pending.filter((p) => !sent.includes(p))
+        renderTray()
+      }
+      if (text) {
+        const msg = el('div', 'msg user')
+        msg.appendChild(el('span', 'who', 'You'))
+        msg.appendChild(document.createTextNode(text))
+        add(msg)
+      }
       window.scrollTo(0, document.body.scrollHeight)
       run = r.run
       since = r.since || 0
@@ -2863,7 +3040,7 @@ export const CHAT_JS = String.raw`(() => {
         thread = r.thread
         root.dataset.thread = thread
         history.replaceState(null, '', base + '?thread=' + encodeURIComponent(thread))
-        listThread(thread, text)
+        listThread(thread, text || 'Image')
       }
       setBusy(true, agentName + ' is working')
       poll()

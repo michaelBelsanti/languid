@@ -81,6 +81,45 @@ export class Session {
     })
   }
 
+  /** A call with an access token, refreshed once if it has expired. */
+  private async authed<T>(run: (token: string) => Promise<T>): Promise<T> {
+    try {
+      return await run(this.data.accessJwt)
+    } catch (e) {
+      if (e instanceof XrpcError && (e.error === 'ExpiredToken' || e.status === 401) && this.data.refreshJwt) {
+        await this.refresh()
+        return run(this.data.accessJwt)
+      }
+      throw e
+    }
+  }
+
+  /** Upload raw bytes (com.atproto.repo.uploadBlob): the body is the bytes, not JSON. */
+  async upload<T = any>(nsid: string, data: Uint8Array, contentType: string): Promise<T> {
+    return this.authed(async (token) => {
+      const res = await fetch(new URL(`/xrpc/${nsid}`, this.service), {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': contentType },
+        body: data as BodyInit,
+      })
+      const out: any = await res.json().catch(() => ({}))
+      if (!res.ok) throw new XrpcError(nsid, res.status, out.error, out.message)
+      return out as T
+    })
+  }
+
+  /** A query that answers with bytes (com.atproto.space.getBlob), and their content type. */
+  async download(nsid: string, params: Record<string, string>): Promise<{ data: Buffer; contentType: string }> {
+    return this.authed(async (token) => {
+      const res = await fetch(`${new URL(`/xrpc/${nsid}`, this.service)}?${new URLSearchParams(params)}`, { headers: { authorization: `Bearer ${token}` } })
+      if (!res.ok) {
+        const err: any = await res.json().catch(() => ({}))
+        throw new XrpcError(nsid, res.status, err.error, err.message)
+      }
+      return { data: Buffer.from(await res.arrayBuffer()), contentType: res.headers.get('content-type') ?? 'application/octet-stream' }
+    })
+  }
+
   async call<T = any>(nsid: string, opts: { params?: Record<string, unknown>; body?: unknown; method?: 'GET' | 'POST' } = {}): Promise<T> {
     const run = () =>
       xrpc<T>(this.service, nsid, { ...opts, headers: { authorization: `Bearer ${this.data.accessJwt}` } })

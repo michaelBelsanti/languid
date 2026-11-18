@@ -1,7 +1,6 @@
-// Images sent with a user turn (a Discord attachment, say). The message record names each image by
-// its sha256; the bytes are kept by the service under its home, sealed like its other secrets when
-// LANGUID_SECRET_KEY is set, since they're private messages. Not in the agent's space yet: blobs
-// in spaces come later, so for now an image doesn't move with the agent.
+// Images sent with a user turn. New ones are blobs in the agent's space (see AgentStore.persistUser);
+// this file sets their limits and reads the older ones, whose records name them by sha256 and whose
+// bytes the service kept under its home, sealed like its other secrets when LANGUID_SECRET_KEY is set.
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'

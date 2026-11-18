@@ -185,7 +185,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   assert.match(emptyHtml, /<button type="button" class="pill" id="model" [^>]*data-value="faux\/faux-1"[^>]*>.*?<span>faux-1<\/span><\/button>/)
   assert.match(
     emptyHtml,
-    /<div role="group" aria-label="Languid" data-connection="languid"><div class="menu-label">Languid<\/div><div class="model-row" data-maker="Faux"><button type="button" role="option" class="opt" data-value="faux\/faux-1" data-label="faux-1" aria-selected="true">.*?<button type="button" role="option" class="opt" data-value="faux\/faux-2" data-label="Faux &#60;Two&#62;" aria-selected="false"><span class="opt-name">Faux &#60;Two&#62;<\/span><span class="opt-note">\$1 \/ \$5<\/span>/,
+    /<div role="group" aria-label="Languid" data-connection="languid"><div class="menu-label">Languid<\/div><div class="model-row" data-maker="Faux"><button type="button" role="option" class="opt" data-value="faux\/faux-1" data-label="faux-1" data-image aria-selected="true">.*?<button type="button" role="option" class="opt" data-value="faux\/faux-2" data-label="Faux &#60;Two&#62;" data-image aria-selected="false"><span class="opt-name">Faux &#60;Two&#62;<\/span><span class="opt-note">\$1 \/ \$5<\/span>/,
   )
   // Picking one saves it to the agent's config, for every client; only models the service can call.
   const unknownModel = await post('/model', { provider: 'faux', model: 'faux-9' })
@@ -194,7 +194,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   assert.equal((await post('/model', { provider: 'faux', model: 'faux-2' }, { origin: 'https://evil.example' })).status, 403)
   assert.equal((await post('/model', { provider: 'faux', model: 'faux-2' })).status, 200)
   assert.equal((await client.describe()).model.id, 'faux-2')
-  assert.match(await (await page()).text(), /data-value="faux\/faux-2" data-label="Faux &#60;Two&#62;" aria-selected="true"/)
+  assert.match(await (await page()).text(), /data-value="faux\/faux-2" data-label="Faux &#60;Two&#62;" data-image aria-selected="true"/)
   assert.equal((await post('/model', { provider: 'faux', model: 'faux-1' })).status, 200)
   assert.equal((await client.describe()).model.id, 'faux-1')
   // Picks are remembered for the Recent list, newest first.
@@ -342,6 +342,28 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   faux.setResponses([fauxAssistantMessage([fauxText('hi')])])
   const fourth = (await (await post('/send', { text: 'hello', thread: third.thread })).json()) as any
   assert.equal((await until(fourth.run, (st) => st.status !== 'running')).status, 'done')
+
+  // ---- a pasted image ----
+  // It goes to the agent's space as a blob, shows over the message, and only its owner can load it.
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+  assert.equal((await post('/send', { text: 'x', images: [{ data: 'aGk=', mimeType: 'text/html' }] })).status, 400, 'only PNG, JPEG, GIF or WebP')
+  assert.equal((await post('/send', { text: 'x', images: Array(5).fill({ data: png.toString('base64'), mimeType: 'image/png' }) })).status, 400, 'four at most')
+  faux.setResponses([fauxAssistantMessage([fauxText('A dot.')])])
+  const pictured = (await (await post('/send', { text: '', thread: third.thread, images: [{ data: png.toString('base64'), mimeType: 'image/png' }] })).json()) as any
+  assert.equal((await until(pictured.run, (st) => st.status !== 'running')).status, 'done')
+  const pictures = await (await page(`?thread=${third.thread}`)).text()
+  const picSrc = pictures.match(/<div class="pics"><img src="([^"]+)"/)?.[1]
+  assert.ok(picSrc && /\/images\/b[a-z2-7]{50,}$/.test(picSrc), 'served by its blob CID')
+  const image = await fetch(url + picSrc, { headers: { cookie } })
+  assert.equal(image.status, 200)
+  assert.equal(image.headers.get('content-type'), 'image/png')
+  assert.deepEqual(Buffer.from(await image.arrayBuffer()), png)
+  assert.equal((await fetch(url + picSrc, { headers: { cookie: bobCookie } })).status, 404, "another owner can't load it")
+  // The PDS keeps it out of public sync: only a space member can read it, with com.atproto.space.getBlob.
+  const picCid = picSrc.split('/').pop()!
+  for (const did of [entry.agent.did, alice.did]) {
+    assert.equal((await fetch(`${pds}/xrpc/com.atproto.sync.getBlob?did=${did}&cid=${picCid}`)).status, 400, 'not public')
+  }
 
   // ---- a call with no intention ----
   // It's refused before the owner is asked, and nothing runs.
