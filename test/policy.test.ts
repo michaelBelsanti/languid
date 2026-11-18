@@ -132,3 +132,17 @@ test('uploadBlob takes base64 or a data: URL, one mime type, at most 1 MB', asyn
   assert.equal(blobOf({ data: Buffer.alloc(MAX_BLOB_BYTES).toString('base64'), mimeType: 'image/png' }).bytes.length, MAX_BLOB_BYTES)
   assert.throws(() => blobOf({ data: Buffer.alloc(MAX_BLOB_BYTES + 1).toString('base64'), mimeType: 'image/png' }), /at most 1048576/)
 })
+
+test("scripts can't write approval requests or answers, whatever the policy says", async () => {
+  const { writeRule } = await import('../src/policy.ts')
+  const { NSID } = await import('../src/records.ts')
+  const everything: Policy = { rules: [{ method: '*', effect: 'allow' }] }
+  for (const collection of [NSID.approvalRequest, NSID.toolApproval]) {
+    for (const method of ['com.atproto.repo.createRecord', 'com.atproto.repo.putRecord', 'com.atproto.repo.deleteRecord', 'com.atproto.repo.applyWrites']) {
+      for (const repo of ['self', 'network'] as const) {
+        assert.equal(decide(everything, { method, repo, collection, write: true }).effect, 'deny', `${method} ${collection} (${repo})`)
+      }
+    }
+    assert.throws(() => writeRule(collection, '', 'self', 'allow'), /can't be written by scripts/)
+  }
+})

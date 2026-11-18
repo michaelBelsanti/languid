@@ -1,0 +1,111 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.approval.list",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Calls of one of the caller's agents waiting for the owner's yes: open requests something still waits on, newest first. Owner only.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "agent"
+        ],
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent's name."
+          },
+          "thread": {
+            "type": "string",
+            "description": "Only this thread's."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "approvals"
+          ],
+          "properties": {
+            "approvals": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#approvalView"
+              }
+            }
+          }
+        }
+      }
+    },
+    "approvalView": {
+      "type": "object",
+      "required": [
+        "uri",
+        "cid",
+        "thread",
+        "call",
+        "tool",
+        "arguments",
+        "expiresAt",
+        "createdAt",
+        "run"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "at-uri"
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid"
+        },
+        "thread": {
+          "type": "string"
+        },
+        "call": {
+          "type": "ref",
+          "ref": "ai.languid.approval.request#strongRef"
+        },
+        "n": {
+          "type": "integer"
+        },
+        "method": {
+          "type": "string",
+          "format": "nsid"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "arguments": {
+          "type": "string",
+          "description": "JSON."
+        },
+        "intention": {
+          "type": "string"
+        },
+        "computer": {
+          "type": "string"
+        },
+        "always": {
+          "type": "ref",
+          "ref": "ai.languid.approval.request#alwaysRule"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "run": {
+          "type": "string",
+          "description": "The run waiting on it (ai.languid.agent.getRun)."
+        }
+      }
+    }
+  }
+}

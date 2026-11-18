@@ -1,0 +1,80 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.approval.answer",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Answer a waiting call: writes the owner's ai.languid.tool.approval and wakes the run. A denial ends the call with an error result. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "request",
+            "approved"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string"
+            },
+            "request": {
+              "type": "string",
+              "format": "at-uri",
+              "description": "The ai.languid.approval.request's URI."
+            },
+            "approved": {
+              "type": "boolean"
+            },
+            "always": {
+              "type": "boolean",
+              "description": "Also save the request's always-allow rule (needs approved: true and a request with one)."
+            },
+            "via": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "The answering client's name, recorded in the approval (default \"xrpc\")."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "properties": {
+            "rule": {
+              "type": "object",
+              "description": "The rule saved, with always.",
+              "required": [
+                "computer",
+                "tool"
+              ],
+              "properties": {
+                "computer": {
+                  "type": "string"
+                },
+                "tool": {
+                  "type": "string"
+                },
+                "command": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "NotWaiting",
+          "description": "409: the request is unknown, already answered, past its expiry, or nothing waits on it any more."
+        },
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        }
+      ]
+    }
+  }
+}

@@ -22,6 +22,24 @@ import type { ToolContent } from './runner.ts'
 import type { State } from './state.ts'
 import type { ErrorReport, Feedback, Sharing, TelemetryStatus } from './telemetry.ts'
 
+/** An open approval request, as ai.languid.approval.list returns it. */
+export interface ApprovalRequestView {
+  uri: string
+  cid: string
+  thread: string
+  call: { uri: string; cid: string }
+  n?: number
+  method?: string
+  tool: string
+  arguments: string
+  intention?: string
+  computer?: string
+  always?: { command?: string }
+  expiresAt: string
+  createdAt: string
+  run: string
+}
+
 export interface AgentInfo {
   name: string
   did: string
@@ -327,8 +345,18 @@ export class LanguidClient {
    * has one (accepted: "queued"; follow that run's events from `since`). With a clientMessageId,
    * sending the same message again returns the first one (accepted: "duplicate"). Poll getRun.
    */
-  run(prompt: string, opts: Session & { thread?: string; continue?: boolean; approveWrites?: boolean; clientMessageId?: string } = {}) {
+  run(prompt: string, opts: Session & { thread?: string; continue?: boolean; approveWrites?: boolean; approval?: 'ask' | 'allow' | 'deny'; clientMessageId?: string } = {}) {
     return this.post<RunStarted>('ai.languid.agent.run', { prompt, via: this.via, ...opts })
+  }
+
+  /** Calls waiting for the owner's yes (runs started with approval: "ask"), optionally in one thread. */
+  async listApprovals(thread?: string) {
+    return (await this.get<{ approvals: ApprovalRequestView[] }>('ai.languid.approval.list', thread ? { thread } : {})).approvals
+  }
+
+  /** Answer one: records the owner's ai.languid.tool.approval and wakes the run. `always` also saves its always-allow rule. */
+  answerApproval(request: string, approved: boolean, opts: { always?: boolean; via?: string } = {}) {
+    return this.post<{ rule?: { computer: string; tool: string; command?: string } }>('ai.languid.approval.answer', { request, approved, ...opts })
   }
 
   /** The agent's always-allow rules: which tools run on which of its computers without asking. */

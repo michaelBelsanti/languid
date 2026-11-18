@@ -64,6 +64,8 @@ export const SPACE_COLLECTIONS: Record<string, string> = {
   [NSID.toolJob]: 'background jobs and their outcomes',
   [NSID.schedule]: 'owner-authorized automated review schedules',
   [NSID.wakeup]: 'automated inputs; assistant messages link back with wakeup URI and CID',
+  [NSID.approvalRequest]: 'calls that asked your owner first; `call` is the tool.call',
+  [NSID.toolApproval]: "your owner's answers to them, under the request's rkey",
 }
 
 const LIST_LIMIT = 20

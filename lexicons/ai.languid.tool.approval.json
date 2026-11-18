@@ -1,0 +1,72 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.tool.approval",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "The owner's answer to an ai.languid.approval.request, under the request's own record key, so a request has at most one. Written by the service on the owner's behalf; agent scripts can't write it. A denial also ends the call with an error result saying the owner denied it.",
+      "record": {
+        "type": "object",
+        "required": [
+          "request",
+          "call",
+          "approved",
+          "by",
+          "via",
+          "createdAt"
+        ],
+        "properties": {
+          "request": {
+            "type": "ref",
+            "ref": "#strongRef"
+          },
+          "call": {
+            "type": "ref",
+            "ref": "#strongRef",
+            "description": "The request's call."
+          },
+          "approved": {
+            "type": "boolean"
+          },
+          "always": {
+            "type": "boolean",
+            "description": "The owner also saved the request's always-allow rule."
+          },
+          "by": {
+            "type": "string",
+            "format": "did",
+            "description": "The owner who answered."
+          },
+          "via": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Where they answered: web, discord, or the XRPC client's name."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    },
+    "strongRef": {
+      "type": "object",
+      "description": "Versioned private-space record reference: the record's AT URI and CID.",
+      "required": [
+        "uri",
+        "cid"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "uri"
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid"
+        }
+      }
+    }
+  }
+}

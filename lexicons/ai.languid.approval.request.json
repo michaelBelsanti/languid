@@ -1,0 +1,103 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.approval.request",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A call waiting for the owner's yes. Written only by the service, when a run asks; agent scripts can't write it. Open until an ai.languid.tool.approval under the same record key answers it, or expiresAt passes (then the call is denied: no answer in time).",
+      "record": {
+        "type": "object",
+        "required": [
+          "thread",
+          "call",
+          "tool",
+          "arguments",
+          "expiresAt",
+          "createdAt"
+        ],
+        "properties": {
+          "thread": {
+            "type": "string",
+            "description": "Conversation thread record key in this same member repo and space."
+          },
+          "call": {
+            "type": "ref",
+            "ref": "#strongRef",
+            "description": "The ai.languid.tool.call that asks; for a script's method call, the script's own tool call."
+          },
+          "n": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "For a script's method call: which of the script's asks this is."
+          },
+          "method": {
+            "type": "string",
+            "format": "nsid",
+            "description": "For a script's method call: the XRPC method it calls."
+          },
+          "tool": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The tool's name, or the XRPC method of a script's call."
+          },
+          "arguments": {
+            "type": "string",
+            "maxLength": 100000,
+            "description": "The call's arguments as JSON."
+          },
+          "intention": {
+            "type": "string",
+            "maxLength": 2000,
+            "description": "The call's call_intention: the model's own words for what it is for."
+          },
+          "computer": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "The computer it runs on, for computer tools."
+          },
+          "always": {
+            "type": "ref",
+            "ref": "#alwaysRule"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    },
+    "alwaysRule": {
+      "type": "object",
+      "description": "The rule \"Always allow\" saves: a bash command by its leading words, or (no command) the whole tool on that computer.",
+      "properties": {
+        "command": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
+    },
+    "strongRef": {
+      "type": "object",
+      "description": "Versioned private-space record reference: the record's AT URI and CID.",
+      "required": [
+        "uri",
+        "cid"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "uri"
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid"
+        }
+      }
+    }
+  }
+}

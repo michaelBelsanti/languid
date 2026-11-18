@@ -29,7 +29,7 @@ import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT, XAI } from './chatgpt.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
-import { isVia, NSID, type ComputerNode, type MessagePart, type Schedule } from './records.ts'
+import { isVia, now, NSID, type ApprovalRequest, type ComputerNode, type MessagePart, type Schedule } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, saveState, type State } from './state.ts'
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
@@ -99,6 +99,7 @@ export class XrpcHttpError extends Error {
   }
 }
 const invalid = (message: string) => new XrpcHttpError(400, 'InvalidRequest', message)
+const notWaiting = (why: string) => new XrpcHttpError(409, 'NotWaiting', `that call is not waiting for an answer: ${why}`)
 /** Only enabled schedules count toward an agent's limit; disabled ones cost nothing. */
 const enabledSchedules = async (h: { repo: { list<T>(c: string): Promise<{ value: T }[]> } }) =>
   (await h.repo.list<Schedule>(NSID.schedule)).filter((s) => s.value.enabled === true).length
@@ -194,6 +195,8 @@ export interface ServeOptions {
   discord?: boolean
   /** Cloud sandboxes (sandboxes.ts). Defaults to Modal when MODAL_TOKEN_ID and MODAL_TOKEN_SECRET are set; tests pass a fake. */
   sandboxes?: SandboxProvider
+  /** How long a run waits for the owner's answer (default APPROVAL_TIMEOUT_MS; tests shorten it). */
+  approvalTimeoutMs?: number
 }
 
 export type RunEvent =
@@ -208,7 +211,8 @@ export type RunEvent =
    * `always` is the rule an "Always allow" would save, when one fits: a bash command by its leading
    * words, or (without `command`) the whole tool on that computer.
    */
-  | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; computer?: string; machine?: string; always?: AlwaysRule }
+  /** `request`: the ai.languid.approval.request record behind it, to answer with ai.languid.approval.answer. */
+  | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; computer?: string; machine?: string; always?: AlwaysRule; request?: string }
   | { seq: number; type: 'decision'; id: string; approved: boolean; reason?: string }
 
 interface Run {
@@ -248,6 +252,8 @@ export function alwaysRuleFor(tool: string, argumentsJson: string, computer?: st
 
 /** How long a run waits for the owner to answer an approval before denying the call. */
 const APPROVAL_TIMEOUT_MS = 5 * 60_000
+/** What a call the owner never answered gets as its result. */
+const NO_ANSWER = 'the owner was asked, and there was no answer in time'
 
 type NewRunEvent = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, 'seq'> : never) : never
 
@@ -278,6 +284,7 @@ export function localClientUrl(url: string, host: string, port: number, tailnetN
 export function createService(opts: ServeOptions) {
   const readState = opts.state ?? loadState
   const log = opts.log ?? (() => {})
+  const approvalTimeout = opts.approvalTimeoutMs ?? APPROVAL_TIMEOUT_MS
   const getModels = opts.models ?? createModels
   const chatgpt = opts.chatgpt ?? new ChatGPTConnections()
   const claude = opts.claude ?? new ClaudeConnections()
@@ -361,6 +368,10 @@ export function createService(opts: ServeOptions) {
   const sending = new Set<string>()
   /** Live controls of active runs: their open approvals, and stopping them. Not part of what getRun returns. */
   const runControls = new Map<string, { approvals: Map<string, (approved: boolean, reason?: string) => void>; stop: () => void }>()
+  /** Approval request URI -> the run and call waiting on it. The records are the truth; this wakes the waiter. */
+  const approvalWaiters = new Map<string, { run: string; callId: string }>()
+  /** Requests being answered right now, so two answers can't both be written. */
+  const answering = new Set<string>()
   const hub = new RunnerHub(() => readState().runners)
   const wakeupAbort = new AbortController()
   let wakeupTimer: ReturnType<typeof setInterval> | undefined
@@ -389,6 +400,8 @@ export function createService(opts: ServeOptions) {
         try {
           const claimed = await withLock(name, async () => {
             const h = await store(name, null)
+            // After a restart, calls still waiting on the owner's answer get a run that waits with them.
+            adoptAllParked(h)
             const pending = await reconcileWakeups(h)
             const w = pending[0]
             // Reserve only a real step, with no await between the check and the reservation.
@@ -707,12 +720,14 @@ export function createService(opts: ServeOptions) {
     h: Harness,
     caller: Caller,
     th: string,
-    o: { model: ReturnType<Harness['model']>; auth: { source?: string }; approval: ApprovalMode; via: unknown; runSession: SessionOptions; release: () => void; resume?: boolean },
+    o: { model: ReturnType<Harness['model']>; auth: { source?: string }; approval: ApprovalMode; via: unknown; runSession: SessionOptions; release: () => void; resume?: boolean; run?: Run },
   ): Run {
     const { model, auth, approval, via, runSession, release } = o
     const name = h.entry.name
     const key = runKey(name, th)
-    const run: Run = { id: crypto.randomUUID(), agent: name, owner: caller.did, thread: th, status: 'running', events: [], startedAt: new Date().toISOString() }
+    // A parked run (adoptParked) goes on as itself, so whoever follows it sees the rest.
+    const run: Run = o.run ?? { id: crypto.randomUUID(), agent: name, owner: caller.did, thread: th, status: 'running', events: [], startedAt: new Date().toISOString() }
+    run.status = 'running'
     activeRuns.set(key, run.id)
     runs.set(run.id, run)
     for (const old of [...runs.keys()].slice(0, Math.max(0, runs.size - MAX_RUNS_KEPT))) runs.delete(old)
@@ -730,20 +745,40 @@ export function createService(opts: ServeOptions) {
         turn.abort()
       },
     })
-    /** Ask the owner about one call, and wait for their answer (or the timeout). */
+    /**
+     * Ask the owner about one call, and wait for their answer (or the timeout). The question is an
+     * ai.languid.approval.request record; the answer comes as an ai.languid.tool.approval
+     * (answerApproval), and this waiter is only how the run hears of it.
+     */
     const ask = (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }) =>
-      new Promise<boolean>((resolve) => {
+      new Promise<boolean | string>((resolve) => {
         if (stopped) return resolve(false)
+        let request: string | undefined
         const answer = (approved: boolean, reason?: string) => {
           if (!approvals.delete(call.callId)) return
           clearTimeout(timer)
+          if (request) approvalWaiters.delete(request)
           push({ type: 'decision', id: call.callId, approved, ...(reason ? { reason } : {}) })
-          resolve(approved)
+          resolve(approved ? true : reason === 'no answer in time' ? NO_ANSWER : false)
         }
-        const timer = setTimeout(() => answer(false, 'no answer in time'), APPROVAL_TIMEOUT_MS)
+        // Unref'd: a process on its way out (a restart) doesn't wait on a question; its record outlives it.
+        const timer = setTimeout(() => answer(false, 'no answer in time'), approvalTimeout)
+        timer.unref?.()
         approvals.set(call.callId, answer)
         const always = alwaysRuleFor(call.tool, call.argumentsJson, call.assignedComputer)
-        push({ type: 'approval', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer, ...(always ? { always } : {}) })
+        void writeRequest(h, th, call, always, Date.now() + approvalTimeout)
+          .catch((e: any) => {
+            log(`run ${run.id}: approval request for ${call.callId} not written: ${e?.message ?? e}`)
+            return undefined
+          })
+          .then((rec) => {
+            if (!approvals.has(call.callId)) return
+            if (rec) {
+              request = rec.uri
+              approvalWaiters.set(rec.uri, { run: run.id, callId: call.callId })
+            }
+            push({ type: 'approval', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer, ...(always ? { always } : {}), ...(request ? { request } : {}) })
+          })
       })
 
     turn.hooks = {
@@ -815,19 +850,7 @@ export function createService(opts: ServeOptions) {
     const active = runs.get(activeRuns.get(key) ?? '')
     if (active) return { run: active.id, thread: th, accepted: 'queued' as const, since: active.events.length }
     if (!h.interruptedCalls(th, bootedAt).length) throw new XrpcHttpError(409, 'NothingToResume', 'this thread has nothing to pick up')
-    await refreshRunners(h)
-    let model
-    try {
-      model = h.model(th)
-    } catch (e: any) {
-      throw new XrpcHttpError(400, 'ModelUnavailable', e.message)
-    }
-    const auth = await h.models.getAuth(model.provider as any).catch(() => undefined)
-    if (!auth) throw new XrpcHttpError(400, 'NoCredentials', `no credentials for ${model.provider} on the service host`)
-    const refusal = budgetRefusal(readState(), caller.did, model, ownerFunded(caller.did, model))
-    if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
-    const end = limiter ? limiter.startStream(caller.did) : () => {}
-    if (!end) throw new XrpcHttpError(429, 'TooManyRuns', 'too many runs going at once for this owner; wait for one to finish')
+    const { model, auth, end } = await reserveModel(caller, h, th)
     try {
       const closed = await withLock(name, () => h.closeInterrupted(th, bootedAt))
       if (closed) log(`${name}/${th}: ${closed} interrupted call(s) closed to pick the thread up`)
@@ -844,6 +867,223 @@ export function createService(opts: ServeOptions) {
     const runSession = { ...sessionOf(h, { computer }), from: senderOf(caller, via) }
     const run = launchRun(h, caller, th, { model, auth, approval, via, runSession, release: end, resume: true })
     return { run: run.id, thread: th, accepted: 'started' as const, since: 0 }
+  }
+
+  /** The thread's model and its credentials, and one of the owner's model streams (`end` gives it back). */
+  async function reserveModel(caller: Caller, h: Harness, th: string) {
+    await refreshRunners(h)
+    let model
+    try {
+      model = h.model(th)
+    } catch (e: any) {
+      throw new XrpcHttpError(400, 'ModelUnavailable', e.message)
+    }
+    const auth = await h.models.getAuth(model.provider as any).catch(() => undefined)
+    if (!auth) throw new XrpcHttpError(400, 'NoCredentials', `no credentials for ${model.provider} on the service host`)
+    const refusal = budgetRefusal(readState(), caller.did, model, ownerFunded(caller.did, model))
+    if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
+    const end = limiter ? limiter.startStream(caller.did) : () => {}
+    if (!end) throw new XrpcHttpError(429, 'TooManyRuns', 'too many runs going at once for this owner; wait for one to finish')
+    return { model, auth, end }
+  }
+
+  /**
+   * Write the ai.languid.approval.request for a call that asks. A script's method call comes as
+   * `<callId>.<n>`: its request points at the script's own tool.call, with `n` and `method`.
+   */
+  async function writeRequest(h: Harness, thread: string, call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }, always: AlwaysRule | undefined, expires: number) {
+    let rec = h.getCall(call.callId)
+    let n: number | undefined
+    const dot = call.callId.lastIndexOf('.')
+    if (!rec && dot > 0) {
+      rec = h.getCall(call.callId.slice(0, dot))
+      n = Number(call.callId.slice(dot + 1))
+    }
+    if (!rec) return undefined
+    let intention: unknown
+    try {
+      intention = JSON.parse(call.argumentsJson)?.call_intention
+    } catch {}
+    const value: ApprovalRequest = {
+      thread,
+      call: { uri: rec.uri, cid: rec.cid },
+      ...(n !== undefined && Number.isInteger(n) ? { n, method: call.tool } : {}),
+      tool: call.tool,
+      arguments: call.argumentsJson,
+      ...(typeof intention === 'string' ? { intention } : {}),
+      ...(call.assignedComputer ? { computer: call.assignedComputer } : {}),
+      ...(always ? { always } : {}),
+      expiresAt: new Date(expires).toISOString(),
+      createdAt: now(),
+    }
+    return h.writeApprovalRequest(value)
+  }
+
+  /**
+   * The owner answers an approval request (the web chat, Discord, ai.languid.approval.answer): write
+   * their ai.languid.tool.approval, then wake the run waiting on it. Refused (409 NotWaiting) when the
+   * request is unknown, already answered, past its expiry, or nothing waits on it any more. `always`
+   * also saves the request's always-allow rule, which can answer the run's other waiting calls too.
+   */
+  async function answerApproval(h: Harness, requestUri: unknown, approved: boolean, o: { always?: boolean; by: string; via: string }) {
+    if (typeof requestUri !== 'string' || !requestUri) throw invalid('request is required')
+    adoptAllParked(h)
+    const rkey = requestUri.slice(requestUri.lastIndexOf('/') + 1)
+    const req = h.approvalRequest(rkey)
+    if (!req || req.uri !== requestUri) throw notWaiting(`no approval request ${requestUri}`)
+    if (h.approvalOf(rkey) || answering.has(requestUri)) throw notWaiting('it was already answered')
+    if (Date.parse(req.value.expiresAt) <= Date.now()) throw notWaiting('it expired with no answer')
+    const waiter = approvalWaiters.get(requestUri)
+    const r = waiter && runs.get(waiter.run)
+    const wake = waiter && runControls.get(waiter.run)?.approvals.get(waiter.callId)
+    if (!waiter || !r || !wake) throw notWaiting('nothing waits on it any more (its run ended, or a restart stopped the script that asked)')
+    if (o.always && !approved) throw invalid('always goes with approved: true')
+    if (o.always && !(req.value.computer && req.value.always)) throw invalid("there's no rule to save for this call")
+    answering.add(requestUri)
+    try {
+      await h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(o.always ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() })
+    } finally {
+      answering.delete(requestUri)
+    }
+    if (o.always) return { rule: await saveAlways(h, r, waiter.callId, o) }
+    wake(approved)
+    return {}
+  }
+
+  /**
+   * Answer a run's waiting call by its call id (the web chat, Discord): through its request record
+   * (answerApproval), or, for an ask whose request couldn't be written, in memory as before.
+   */
+  async function answerCall(h: Harness, r: Run, id: unknown, approved: boolean, always: boolean, by: { by: string; via: string }) {
+    const waiting = runControls.get(r.id)?.approvals
+    const wake = typeof id === 'string' ? waiting?.get(id) : undefined
+    if (!wake) throw new XrpcHttpError(409, 'NotWaiting', 'that call is not waiting for an answer (it was answered, timed out, or the run ended)')
+    const asked = r.events.findLast((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
+    if (asked?.request) return answerApproval(h, asked.request, approved, { always, ...by })
+    if (always) {
+      if (!approved) throw invalid('always goes with approved: true')
+      return { rule: await saveAlways(h, r, id as string, by) }
+    }
+    wake(approved)
+    return {}
+  }
+
+  /** Threads of the agent with calls parked on an open request and no run: give each a parked run. */
+  function adoptAllParked(h: Harness) {
+    const threads = new Set(h.approvalRequests().filter((r) => r.value.n === undefined && h.requestOpen(r)).map((r) => r.value.thread))
+    for (const th of threads) adoptParked(h, th)
+  }
+
+  /**
+   * A thread whose latest reply still waits on the owner's answer to calls that asked before a
+   * restart: give it a run holding those questions, as a live run would, so the chat, Discord and
+   * ai.languid.approval.answer can answer them. Once every one is answered (or expires), the
+   * allowed calls run, the rest get their denial, and the run goes on from there.
+   */
+  function adoptParked(h: Harness, th: string): Run | undefined {
+    const name = h.entry.name
+    const key = runKey(name, th)
+    if (activeRuns.has(key)) return undefined
+    const parked = h.parkedCalls(th)
+    if (!parked.length) return undefined
+    const run: Run = { id: crypto.randomUUID(), agent: name, owner: h.entry.owner, thread: th, status: 'running', events: [], startedAt: new Date().toISOString() }
+    activeRuns.set(key, run.id)
+    runs.set(run.id, run)
+    const push = (e: NewRunEvent) => run.events.push({ seq: run.events.length, ...e } as RunEvent)
+    const approvals = new Map<string, (approved: boolean, reason?: string) => void>()
+    const outcomes = new Map<string, true | string>()
+    const timers: ReturnType<typeof setTimeout>[] = []
+    let stopped = false
+    for (const c of parked) {
+      const req = h.requestFor(c.rkey)!
+      const callId = c.value.callId
+      approvals.set(callId, (approved, reason) => {
+        if (!approvals.delete(callId)) return
+        approvalWaiters.delete(req.uri)
+        push({ type: 'decision', id: callId, approved, ...(reason ? { reason } : {}) })
+        outcomes.set(callId, approved ? true : reason === 'no answer in time' ? NO_ANSWER : reason === 'the run was stopped' ? reason : 'the owner denied this tool call')
+        if (approvals.size) return
+        for (const t of timers) clearTimeout(t)
+        void continueParked(h, run, outcomes, stopped)
+      })
+      approvalWaiters.set(req.uri, { run: run.id, callId })
+      const timer = setTimeout(() => approvals.get(callId)?.(false, 'no answer in time'), Math.max(0, Date.parse(req.value.expiresAt) - Date.now()))
+      timer.unref?.()
+      timers.push(timer)
+      push({ type: 'tool_call', id: callId, tool: c.value.tool, arguments: c.value.argumentsJson, computer: c.value.assignedComputer, machine: c.value.assignedComputer })
+      push({ type: 'approval', id: callId, tool: c.value.tool, arguments: c.value.argumentsJson, computer: c.value.assignedComputer, machine: c.value.assignedComputer, ...(req.value.always ? { always: req.value.always } : {}), request: req.uri })
+    }
+    runControls.set(run.id, {
+      approvals,
+      stop: () => {
+        stopped = true
+        run.stopped = true
+        for (const answer of [...approvals.values()]) answer(false, 'the run was stopped')
+      },
+    })
+    log(`run ${run.id}: ${name}/${th} waits on the owner for ${parked.length} call(s) asked before a restart`)
+    return run
+  }
+
+  /** Settle a parked run's calls by the owner's answers, then go on as the same run (unless stopped). */
+  async function continueParked(h: Harness, run: Run, outcomes: Map<string, true | string>, stopped: boolean) {
+    const name = h.entry.name
+    const th = run.thread
+    const key = runKey(name, th)
+    const push = (e: NewRunEvent) => run.events.push({ seq: run.events.length, ...e } as RunEvent)
+    let launched = false
+    try {
+      for (const [callId, outcome] of outcomes) {
+        const call = h.getCall(callId)
+        if (!call) continue
+        let output: string
+        let isError = true
+        const rule = outcome === true && call.value.tool !== 'feedback_share' ? h.decideCall(call.value) : undefined
+        if (outcome !== true) output = outcome
+        else if (rule?.effect === 'deny') output = `not allowed: ${rule.reason} (the owner's rules)`
+        else {
+          try {
+            let args: unknown = {}
+            try {
+              args = JSON.parse(call.value.argumentsJson)
+            } catch {}
+            const r = await h.executeTool(call.value.tool, callId, args)
+            output = r.text
+            isError = r.isError
+          } catch (e: any) {
+            output = e?.message ?? String(e)
+          }
+        }
+        push({ type: 'tool_result', id: callId, tool: call.value.tool, output, isError })
+        await withLock(name, () => h.persistToolResult(th, { role: 'toolResult', toolCallId: callId, toolName: call.value.tool, content: [{ type: 'text', text: output }], isError, timestamp: Date.now() }))
+      }
+      if (stopped) return
+      const caller: Caller = { did: run.owner, via: 'session' }
+      const { model, auth, end } = await reserveModel(caller, h, th)
+      try {
+        // Its other calls (none, usually: a reply's calls run side by side) were cut off by the restart.
+        await withLock(name, () => h.closeInterrupted(th))
+      } catch (e) {
+        end()
+        throw e
+      }
+      activeRuns.delete(key)
+      runControls.delete(run.id)
+      const runSession = { ...sessionOf(h, {}), from: senderOf(caller, 'web') }
+      launchRun(h, caller, th, { model, auth, approval: 'ask', via: 'web', runSession, release: end, resume: true, run })
+      launched = true
+    } catch (e: any) {
+      run.status = 'error'
+      run.error = e?.message ?? String(e)
+      log(`run ${run.id} (parked) failed: ${run.error}`)
+    } finally {
+      if (!launched) {
+        if (run.status === 'running') run.status = 'done'
+        run.finishedAt = new Date().toISOString()
+        if (activeRuns.get(key) === run.id) activeRuns.delete(key)
+        runControls.delete(run.id)
+      }
+    }
   }
 
   /** A run of the caller's, by id; someone else's is not found. */
@@ -864,7 +1104,7 @@ export function createService(opts: ServeOptions) {
    * Save the rule an approval's "Always allow" offers, then allow that call and every other call in
    * the run waiting on something the rules now allow. Returns the rule saved.
    */
-  async function saveAlways(h: Harness, r: Run, id: string): Promise<{ computer: string; tool: string; command?: string }> {
+  async function saveAlways(h: Harness, r: Run, id: string, by: { by: string; via: string }): Promise<{ computer: string; tool: string; command?: string }> {
     const asked = r.events.find((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
     if (!asked?.computer || !asked.always) throw invalid("there's no rule to save for this call")
     const rule = { computer: asked.computer, tool: asked.tool, ...(asked.always.command ? { command: asked.always.command } : {}) }
@@ -875,7 +1115,13 @@ export function createService(opts: ServeOptions) {
     waiting?.get(id)?.(true, reason)
     for (const e of [...r.events]) {
       if (e.type !== 'approval' || !waiting?.has(e.id)) continue
-      if (h.decideCall({ tool: e.tool, argumentsJson: e.arguments, assignedComputer: e.computer }).effect === 'allow') waiting.get(e.id)?.(true, reason)
+      if (h.decideCall({ tool: e.tool, argumentsJson: e.arguments, assignedComputer: e.computer }).effect !== 'allow') continue
+      // The rule answers this one too: record that, as the owner's yes.
+      const req = e.request ? h.approvalRequest(e.request.slice(e.request.lastIndexOf('/') + 1)) : undefined
+      if (req && h.requestOpen(req) && !answering.has(req.uri)) {
+        await h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: true, by: by.by, via: by.via, createdAt: now() }).catch((err: any) => log(`approval for ${req.uri} not written: ${err?.message ?? err}`))
+      }
+      waiting.get(e.id)?.(true, reason)
     }
     return rule
   }
@@ -954,6 +1200,32 @@ export function createService(opts: ServeOptions) {
     },
     // Status and events of a service-side run, from event `since` on.
     'ai.languid.agent.getRun': async ({ run, since }, caller) => runStatus(ownRun(run, caller), since),
+    // Calls waiting for the owner's yes: open requests something still waits on, newest first.
+    'ai.languid.approval.list': async ({ agent, thread }, caller) => {
+      const h = await store(agent, caller.did)
+      if (thread !== undefined && typeof thread !== 'string') throw invalid('thread must be a thread record key')
+      adoptAllParked(h)
+      const approvals = h
+        .approvalRequests()
+        .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && approvalWaiters.has(r.uri))
+        .reverse()
+        .map((r) => ({
+          uri: r.uri,
+          cid: r.cid,
+          thread: r.value.thread,
+          call: r.value.call,
+          ...(r.value.n !== undefined ? { n: r.value.n, method: r.value.method } : {}),
+          tool: r.value.tool,
+          arguments: r.value.arguments,
+          ...(r.value.intention ? { intention: r.value.intention } : {}),
+          ...(r.value.computer ? { computer: r.value.computer } : {}),
+          ...(r.value.always ? { always: r.value.always } : {}),
+          expiresAt: r.value.expiresAt,
+          createdAt: r.value.createdAt,
+          run: approvalWaiters.get(r.uri)!.run,
+        }))
+      return { approvals }
+    },
     // The full transcript for the next model request: system message (prompt, blocks, tools), then the thread.
     'ai.languid.agent.getContext': async ({ agent, thread, ...session }, caller) => {
       const s = await store(agent, caller.did)
@@ -1277,8 +1549,24 @@ export function createService(opts: ServeOptions) {
     // Start a run inside the service: the agent works through `prompt` on its own (model calls,
     // tools, records) while the caller polls agent.getRun. Computer tools that change things are
     // denied unless approveWrites is true, since there's no one to ask.
-    'ai.languid.agent.run': async ({ agent, prompt, thread, continue: latest, approveWrites, computer, cwd, via, clientMessageId }, caller) =>
-      startRun(caller, { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId }, approveWrites === true ? 'allow' : 'deny'),
+    // tools, records) while the caller polls agent.getRun. `approval` says what computer tool calls that
+    // change things do: "ask" waits for ai.languid.approval.answer, "allow" runs them, "deny" (the
+    // default) refuses them. Older clients pass approveWrites: true for "allow"; `approval` wins.
+    'ai.languid.agent.run': async ({ agent, prompt, thread, continue: latest, approveWrites, approval, computer, cwd, via, clientMessageId }, caller) => {
+      if (approval !== undefined && approval !== 'ask' && approval !== 'allow' && approval !== 'deny') throw invalid('approval must be "ask", "allow" or "deny"')
+      return startRun(caller, { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId }, approval ?? (approveWrites === true ? 'allow' : 'deny'))
+    },
+    // The owner answers a call waiting for their yes: writes their ai.languid.tool.approval and
+    // wakes the run. 409 NotWaiting when it was answered, expired, or nothing waits on it.
+    'ai.languid.approval.answer': async ({ agent, request, approved, always, via }, caller) => {
+      const h = await store(agent, caller.did)
+      if (typeof approved !== 'boolean') throw invalid('approved must be true or false')
+      if (always !== undefined && typeof always !== 'boolean') throw invalid('always must be true or false')
+      if (via !== undefined && (typeof via !== 'string' || !via || via.length > 64)) throw invalid('via must be a string of 1 to 64 characters')
+      const out = await answerApproval(h, request, approved, { always: always === true, by: caller.did, via: (via as string | undefined) ?? 'xrpc' })
+      log(`${h.entry.name}: ${approved ? 'approved' : 'denied'} ${request}${out.rule ? ' (always)' : ''} via ${via ?? 'xrpc'}`)
+      return out.rule ? { rule: out.rule } : {}
+    },
     // A one-time code a new computer passes to ai.languid.computer.register (`languid computer join`).
     'ai.languid.computer.invite': async ({ agents, ttlMinutes }, caller) => {
       const names: string[] = Array.isArray(agents) ? agents.map(String) : []
@@ -2215,17 +2503,11 @@ export function createService(opts: ServeOptions) {
         }
         if (req.method === 'POST' && rest.length === 3 && rest[2] === 'approve') {
           const { id, approved, always } = await readJson(req, MAX_BODY.register)
-          const waiting = runControls.get(r.id)?.approvals
-          const answer = typeof id === 'string' ? waiting?.get(id) : undefined
-          if (!answer) throw new XrpcHttpError(409, 'NotWaiting', 'that call is not waiting for an answer (it was answered, timed out, or the run ended)')
-          if (always === true) {
-            if (approved !== true) throw invalid('always goes with approved: true')
-            const h = await store(name, caller.did)
-            const rule = await saveAlways(h, r, id)
+          const { rule } = await answerCall(await store(name, caller.did), r, id, approved === true, always === true, { by: caller.did, via: 'web' })
+          if (rule) {
             log(`chat: ${who.handle} always allowed ${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer} for ${name} (run ${r.id})`)
             return send(200, { rule })
           }
-          answer(approved === true)
           log(`chat: ${who.handle} ${approved === true ? 'approved' : 'denied'} ${id} in run ${r.id}`)
           return send(200, {})
         }
@@ -2365,14 +2647,16 @@ export function createService(opts: ServeOptions) {
     },
     run: (id) => runs.get(id),
     answer: async (run, callId, approved, always) => {
-      const answer = runControls.get(run)?.approvals.get(callId)
-      if (!answer) return false
       const r = runs.get(run)
-      if (always && approved && r) {
-        const rule = await saveAlways(await store(r.agent, r.owner), r, callId)
-        log(`discord: always allowed ${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer} for ${r.agent} (run ${r.id})`)
-      } else answer(approved)
-      return true
+      if (!r || !runControls.get(run)?.approvals.has(callId)) return false
+      try {
+        const { rule } = await answerCall(await store(r.agent, r.owner), r, callId, approved, !!always && approved, { by: r.owner, via: 'discord' })
+        if (rule) log(`discord: always allowed ${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer} for ${r.agent} (run ${r.id})`)
+        return true
+      } catch (e: any) {
+        if (e instanceof XrpcHttpError && e.status === 409) return false
+        throw e
+      }
     },
     log,
   })
@@ -3599,6 +3883,8 @@ export function createService(opts: ServeOptions) {
   async function chatView(name: string, caller: Caller, url: URL) {
     const h = await store(name, caller.did)
     await refreshRunners(h)
+    // Questions a restart left open get a run again, so the page can show them and take the answer.
+    adoptAllParked(h)
     const available = await keepRunnable(h, caller.did)
     const threads = h.threadList()
     const wanted = url.searchParams.get('thread')

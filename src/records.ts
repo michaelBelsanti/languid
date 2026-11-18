@@ -16,6 +16,9 @@ export const NSID = {
   toolCall: 'ai.languid.tool.call',
   toolResult: 'ai.languid.tool.result',
   toolJob: 'ai.languid.tool.job',
+  /** A call waiting for the owner's yes, and the owner's answer (docs/decisions.md, "Approvals are records"). */
+  approvalRequest: 'ai.languid.approval.request',
+  toolApproval: 'ai.languid.tool.approval',
   computer: 'ai.languid.computer.node',
   computerPermissions: 'ai.languid.computer.permissions',
   /** The computer.node collection's old name. Its records move to `computer` when an agent is opened (src/store.ts). */
@@ -302,6 +305,48 @@ export interface ToolDefinition {
   parametersJson: string
   executor: 'harness' | 'computer'
   capabilities: string[]
+  createdAt: string
+}
+
+/**
+ * A call that asks the owner first, written by the service when it asks (never by the agent: the
+ * policy floor refuses ai.languid.* writes from scripts). For a script's method call, `call` is the
+ * script's tool.call and `n` tells its asks apart. Open until an ai.languid.tool.approval answers it
+ * or `expiresAt` passes.
+ */
+export interface ApprovalRequest {
+  thread: string
+  call: StrongRef
+  /** A script's nth method call that asks; absent for the tool call itself. */
+  n?: number
+  /** The XRPC method a script calls (also in `tool`). */
+  method?: string
+  /** The tool's name, or the XRPC method of a script's call. */
+  tool: string
+  /** The call's arguments, as JSON. */
+  arguments: string
+  intention?: string
+  computer?: string
+  /** The rule "Always allow" would save, when one fits. */
+  always?: { command?: string }
+  expiresAt: string
+  createdAt: string
+}
+
+/**
+ * The owner's answer to an approval request, written by the service on their behalf under the
+ * request's own record key, so a request has at most one answer.
+ */
+export interface ToolApproval {
+  request: StrongRef
+  call: StrongRef
+  approved: boolean
+  /** The owner also saved the request's always-allow rule. */
+  always?: boolean
+  /** DID of the owner who answered. */
+  by: string
+  /** Where they answered: web, discord, or the XRPC client's name. */
+  via: string
   createdAt: string
 }
 

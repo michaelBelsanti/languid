@@ -136,7 +136,7 @@ The broader design remains planned, and is the direction the runtime is heading.
 
 Any worker that can read pending items and write results can move an agent forward: the service, the owner's own computer waking once a day, a provider's batch API, a pool of spare compute. The service arbitrates claims, so it remains the only writer. Each item can carry a latency class, which lets an owner trade speed for cost per item. Interactive chat is the same records, claimed immediately.
 
-Today only tool calls can be pending, and the queue is held in the service's memory. The [roadmap](../ROADMAP.md) has the steps. [connectors.md](connectors.md) proposes the first of them: one queue per thread derived from records, with the result of a tool call as its approval.
+Today only tool calls can be pending. A call waiting for the owner's yes is a record pair, `ai.languid.approval.request` and the owner's `ai.languid.tool.approval` ([connectors.md](connectors.md#2-the-result-is-the-approval)), so it outlives a restart; the rest of the queue is held in the service's memory. The [roadmap](../ROADMAP.md) has the steps. [connectors.md](connectors.md) proposes the first of them: one queue per thread derived from records, with the result of a tool call as its approval.
 
 ## Moving an agent
 

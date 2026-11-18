@@ -42,6 +42,8 @@ import {
   type Thread,
   type ToolCall,
   type ToolJob,
+  type ToolApproval,
+  type ApprovalRequest,
   type ToolResult,
   type Via,
   type Wakeup,
@@ -885,9 +887,67 @@ export class AgentStore {
    * client is running right now (pi records its calls, then runs them) isn't interrupted.
    */
   interruptedCalls(thread: string, before = Infinity): Rec<ToolCall>[] {
+    const parked = new Set(this.parkedCalls(thread).map((c) => c.rkey))
+    return this.unfinishedCalls(thread).filter((c) => Date.parse(c.value.createdAt) < before && !parked.has(c.rkey))
+  }
+
+  /** Calls the thread's latest reply made that have no result yet. */
+  private unfinishedCalls(thread: string): Rec<ToolCall>[] {
     const last = this.liveMessages(thread).at(-1)
     if (!last || last.value.role !== 'assistant') return []
-    return this.calls.filter((c) => c.value.message === last.rkey && Date.parse(c.value.createdAt) < before && !this.results.some((r) => r.value.call === c.rkey))
+    return this.calls.filter((c) => c.value.message === last.rkey && !this.results.some((r) => r.value.call === c.rkey))
+  }
+
+  // ---- approvals (ai.languid.approval.request, ai.languid.tool.approval) ----
+
+  approvalRequests(): Rec<ApprovalRequest>[] {
+    return (this.otherRecords.get(NSID.approvalRequest) ?? []) as Rec<ApprovalRequest>[]
+  }
+
+  approvalRequest(rkey: string): Rec<ApprovalRequest> | undefined {
+    return this.approvalRequests().find((r) => r.rkey === rkey)
+  }
+
+  /** The owner's answer to a request: the tool.approval under the request's record key. */
+  approvalOf(requestRkey: string): Rec<ToolApproval> | undefined {
+    return ((this.otherRecords.get(NSID.toolApproval) ?? []) as Rec<ToolApproval>[]).find((r) => r.rkey === requestRkey)
+  }
+
+  /** Neither answered nor past its expiry. (Whether anything still waits on it is the service's to say.) */
+  requestOpen(r: Rec<ApprovalRequest>, at = Date.now()): boolean {
+    return !this.approvalOf(r.rkey) && Date.parse(r.value.expiresAt) > at
+  }
+
+  /** The request for a call: the tool call itself, or a script's nth ask. */
+  requestFor(callRkey: string, n?: number): Rec<ApprovalRequest> | undefined {
+    return this.approvalRequests().findLast((r) => r.value.call.uri.endsWith(`/${callRkey}`) && r.value.n === n)
+  }
+
+  async writeApprovalRequest(value: ApprovalRequest): Promise<Rec<ApprovalRequest>> {
+    const rec = await this.create<ApprovalRequest>(NSID.approvalRequest, value)
+    this.remember([rec])
+    return rec
+  }
+
+  /** Record the owner's answer under the request's key. Fails if the request already has one. */
+  async writeApproval(request: Rec<ApprovalRequest>, value: ToolApproval): Promise<Rec<ToolApproval>> {
+    if (this.approvalOf(request.rkey)) throw new Error('that request was already answered')
+    const { uri, cid } = await this.repo.create(NSID.toolApproval, { ...value } as Record<string, unknown>, request.rkey)
+    const rec = { uri, cid, collection: NSID.toolApproval, rkey: request.rkey, value }
+    this.remember([rec])
+    return rec
+  }
+
+  /**
+   * Calls of the thread's latest reply that wait for the owner's answer to an open request, with no
+   * result yet: they outlive a restart (a tool call's own ask; a script's asks don't, since the
+   * script itself stopped).
+   */
+  parkedCalls(thread: string, at = Date.now()): Rec<ToolCall>[] {
+    return this.unfinishedCalls(thread).filter((c) => {
+      const r = this.requestFor(c.rkey)
+      return !!r && this.requestOpen(r, at)
+    })
   }
 
   /**
@@ -905,11 +965,14 @@ export class AgentStore {
   async closeInterrupted(thread: string, before = Infinity): Promise<number> {
     const calls = this.interruptedCalls(thread, before)
     for (const c of calls) {
+      // A call that waited for the owner past its expiry never ran: say so, rather than "may not have run".
+      const asked = this.requestFor(c.rkey)
+      const unanswered = asked && !this.approvalOf(asked.rkey)
       await this.persistToolResult(thread, {
         role: 'toolResult',
         toolCallId: c.value.callId,
         toolName: c.value.tool,
-        content: [{ type: 'text', text: 'Interrupted: the service restarted before this call finished, so it may not have run. Call it again if it is still needed.' }],
+        content: [{ type: 'text', text: unanswered ? 'Not run: the owner was asked, and there was no answer in time.' : 'Interrupted: the service restarted before this call finished, so it may not have run. Call it again if it is still needed.' }],
         isError: true,
         timestamp: Date.now(),
       })
