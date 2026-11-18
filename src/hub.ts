@@ -154,7 +154,11 @@ export class RunnerHub implements RunnerPool {
 
   async dispatch(name: string, req: RunRequest): Promise<RunResponse> {
     if (!this.has(name)) return { output: `computer ${this.label(name)} has no registered runner`, isError: true }
-    if (!this.online(name) && this.waker?.can(name)) {
+    // A sleeping computer has no poll waiting: wake it. (online() stays true for a while after a runner
+    // stops, which is right for a laptop that's reconnecting, but a sandbox that stopped won't.)
+    const c0 = this.conns.get(name)
+    const polling = !!c0 && (!!c0.waiter || Date.now() - c0.lastSeen < 3_000)
+    if (!polling && this.waker?.can(name)) {
       try {
         await this.waker.wake(name)
         const until = Date.now() + WAKE_MS
