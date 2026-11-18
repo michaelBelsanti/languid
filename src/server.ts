@@ -19,7 +19,7 @@
 import crypto from 'node:crypto'
 import http from 'node:http'
 import { getSupportedThinkingLevels, type AssistantMessage, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
-import { Harness } from './harness.ts'
+import { DEFAULT_REASONING, Harness } from './harness.ts'
 import { agentSession, checkHandle, createAccount, createAgent, DELETE_GRACE_DAYS, deactivateAgent, handleDomain, installationAuthority, purgeDeletedAgents } from './manager.ts'
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { Actor } from './atproto/space.ts'
@@ -2461,7 +2461,7 @@ export function createService(opts: ServeOptions) {
           log(`chat: ${who.handle} set ${name}/${th}'s model to ${provider}/${model}`)
         } else {
           await withLock(h.entry.name, () => h.setModel(provider, model))
-          if (reasoning !== undefined) await withLock(h.entry.name, () => h.setReasoning(reasoning === 'off' ? undefined : reasoning))
+          if (reasoning !== undefined) await withLock(h.entry.name, () => h.setReasoning(reasoning))
           log(`chat: ${who.handle} set ${name}'s model to ${provider}/${model}`)
         }
         noteRecentModel(caller.did, `${provider}/${model}`)
@@ -2762,12 +2762,12 @@ export function createService(opts: ServeOptions) {
           const model = value.slice(at + 1)
           if (at < 1) return back({ text: 'Pick a model.', error: true }, 'model')
           const reasoning = reasoningOf(form.get('reasoning') ?? undefined)
-          if (`${h.config.provider}/${h.config.model}` === value && (reasoning === undefined || reasoning === (h.config.reasoning ?? 'off'))) return back({ text: 'No change to the model.' }, 'model')
+          if (`${h.config.provider}/${h.config.model}` === value && (reasoning === undefined || reasoning === (h.config.reasoning ?? DEFAULT_REASONING))) return back({ text: 'No change to the model.' }, 'model')
           const available = await (await ownerModels(who.did)).getAvailable()
           const m = available.find((x) => x.provider === provider && x.id === model)
           if (!m) return back({ text: `This service can't call ${value}.`, error: true }, 'model')
           await withLock(h.entry.name, () => h.setModel(provider, model))
-          if (reasoning !== undefined) await withLock(h.entry.name, () => h.setReasoning(reasoning === 'off' ? undefined : reasoning))
+          if (reasoning !== undefined) await withLock(h.entry.name, () => h.setReasoning(reasoning))
           log(`${who.handle} set ${name}'s model to ${value} from settings`)
           noteRecentModel(who.did, value)
           return back({ text: `Saved: it now uses ${m.name}.` }, 'model')
@@ -2957,7 +2957,7 @@ export function createService(opts: ServeOptions) {
         handle: h.entry.agent.handle,
         did: h.entry.agent.did,
         model: { provider: h.config.provider, id: h.config.model },
-        reasoning: h.config.reasoning ?? 'off',
+        reasoning: h.config.reasoning ?? DEFAULT_REASONING,
         models: models.map((m) => ({ provider: m.provider, id: m.id, name: m.name, contextWindow: m.contextWindow, connection: connectionOf(who.did, m) })),
         recentModels: readState().preferences?.[who.did]?.recentModels ?? [],
         houseModels: houseModels(),

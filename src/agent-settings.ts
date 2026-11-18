@@ -149,7 +149,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     `<p class="muted">New threads start on this; a thread can pick another in the chat. The number is the context window.</p>` +
     form('model', `<div class="field"><select name="model" aria-label="Model">${modelOptions}</select>` +
       `<select name="reasoning" aria-label="Reasoning" title="Reasoning, for models that can">` +
-      ['off', 'low', 'medium', 'high'].map((k) => `<option value="${k}"${k === (v.reasoning ?? 'off') ? ' selected' : ''}>${k === 'off' ? 'No reasoning' : `${k.charAt(0).toUpperCase()}${k.slice(1)} reasoning`}</option>`).join('') +
+      ['off', 'low', 'medium', 'high'].map((k) => `<option value="${k}"${k === (v.reasoning ?? 'medium') ? ' selected' : ''}>${k === 'off' ? 'No reasoning' : `${k.charAt(0).toUpperCase()}${k.slice(1)} reasoning`}</option>`).join('') +
       `</select><button class="small">Save</button></div>`) +
     `</section>`
 

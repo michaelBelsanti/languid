@@ -61,7 +61,7 @@ export interface AgentLink {
 export interface AgentConfig {
   provider: string
   model: string
-  /** How hard the model reasons (pi's thinking level: off, minimal, low, medium, high, xhigh, max), for models that can; absent, off. */
+  /** How hard the model reasons (pi's thinking level: off, minimal, low, medium, high, xhigh, max), for models that can; absent, medium. */
   reasoning?: string
   systemPrompt: string
   /** Unused since compaction (Nov 11); older config records still carry it. */

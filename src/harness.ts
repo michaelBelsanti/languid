@@ -71,6 +71,9 @@ export interface CompactResult {
   tokensAfter: number
 }
 
+/** How hard a model that can reason does, when neither the thread nor the agent says. */
+export const DEFAULT_REASONING = 'medium'
+
 export class Harness extends AgentStore {
   models: Models
   declare hooks: HarnessHooks
@@ -100,14 +103,14 @@ export class Harness extends AgentStore {
 
   /**
    * How hard a turn's model reasons: the thread's level if it has its own model, else the agent's,
-   * clamped to what the model supports. Off for models that don't reason, and when nothing is set.
+   * clamped to what the model supports. Off for models that don't reason; Medium when nothing is set.
    */
   reasoning(thread?: string): ThinkingLevel {
     const model = this.model(thread)
     if (!model.reasoning) return 'off'
     const own = thread === undefined ? undefined : this.threads.find((t) => t.rkey === thread)?.value.model
     const usesOwn = own && this.models.getModel(own.provider as any, own.id)
-    const level = (usesOwn ? own.reasoning : undefined) ?? this.config.reasoning ?? 'off'
+    const level = (usesOwn ? own.reasoning : undefined) ?? this.config.reasoning ?? DEFAULT_REASONING
     return clampThinkingLevel(model, level as any) as ThinkingLevel
   }
 
