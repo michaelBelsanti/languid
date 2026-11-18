@@ -346,6 +346,8 @@ export function createService(opts: ServeOptions) {
   const storeSpaces = new Map<string, string>()
   const locks = new Map<string, Promise<unknown>>()
   const runs = new Map<string, Run>()
+  /** When this process started: a call made before then with no result was cut off by the restart. */
+  const bootedAt = Date.now()
   /** runKey(agent, thread) -> id of the thread's active run. One run per thread; an agent's threads run at the same time. */
   const activeRuns = new Map<string, string>()
   const runKey = (agent: string, thread: string) => `${agent}/${thread}`
@@ -678,7 +680,25 @@ export function createService(opts: ServeOptions) {
         throw new XrpcHttpError(429, 'TooManyRuns', 'too many runs going at once for this owner; the message is saved and will be answered by the next run on its thread')
       }
     }
-    const release = end
+    const run = launchRun(h, caller, th, { model, auth, approval, via, runSession, release: end })
+    return { run: run.id, thread: th, accepted: 'started', since: 0, message: sent.uri }
+  }
+
+  /**
+   * Start a run on a thread that has none: the agent answers it on its own while clients poll getRun.
+   * The caller has reserved the owner's model stream (`release` gives it back) and made sure no run
+   * is active on the thread. With `resume`, the run goes on from a reply whose calls all have
+   * results, as after a restart cut the last run off.
+   */
+  function launchRun(
+    h: Harness,
+    caller: Caller,
+    th: string,
+    o: { model: ReturnType<Harness['model']>; auth: { source?: string }; approval: ApprovalMode; via: unknown; runSession: SessionOptions; release: () => void; resume?: boolean },
+  ): Run {
+    const { model, auth, approval, via, runSession, release } = o
+    const name = h.entry.name
+    const key = runKey(name, th)
     const run: Run = { id: crypto.randomUUID(), agent: name, owner: caller.did, thread: th, status: 'running', events: [], startedAt: new Date().toISOString() }
     activeRuns.set(key, run.id)
     runs.set(run.id, run)
@@ -742,8 +762,10 @@ export function createService(opts: ServeOptions) {
       try {
         // turn.run answers the thread until it's no longer pending. A message can still land as it
         // returns, so check once more; the check and giving up the thread happen in one step.
+        let resume = !!o.resume
         for (;;) {
-          const answered = await turn.run(runSession)
+          const answered = await turn.run(runSession, { resume })
+          resume = false
           if (stopped || !answered || !h.pending(th)) break
         }
         run.status = 'done'
@@ -763,7 +785,52 @@ export function createService(opts: ServeOptions) {
         log(`run ${run.id} ${stopped ? 'stopped' : run.status}${run.error ? `: ${run.error}` : ''}`)
       }
     })()
-    return { run: run.id, thread: th, accepted: 'started', since: 0, message: sent.uri }
+    return run
+  }
+
+  /**
+   * Pick a thread up where a restart cut its run off: each call that never got a result gets one
+   * saying it was interrupted, and a new run goes on from there, so the agent tries again (and asks
+   * again, for a call that needs the owner's yes). Refused while the thread has a run, or when it
+   * has nothing to pick up.
+   */
+  async function resumeRun(caller: Caller, agent: unknown, thread: unknown, approval: ApprovalMode, via: string, computer?: unknown) {
+    const h = await store(agent, caller.did)
+    const name = h.entry.name
+    const th = requireThread(h, thread)
+    const key = runKey(name, th)
+    const active = runs.get(activeRuns.get(key) ?? '')
+    if (active) return { run: active.id, thread: th, accepted: 'queued' as const, since: active.events.length }
+    if (!h.interruptedCalls(th, bootedAt).length) throw new XrpcHttpError(409, 'NothingToResume', 'this thread has nothing to pick up')
+    await refreshRunners(h)
+    let model
+    try {
+      model = h.model(th)
+    } catch (e: any) {
+      throw new XrpcHttpError(400, 'ModelUnavailable', e.message)
+    }
+    const auth = await h.models.getAuth(model.provider as any).catch(() => undefined)
+    if (!auth) throw new XrpcHttpError(400, 'NoCredentials', `no credentials for ${model.provider} on the service host`)
+    const refusal = budgetRefusal(readState(), caller.did, model, ownerFunded(caller.did, model))
+    if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
+    const end = limiter ? limiter.startStream(caller.did) : () => {}
+    if (!end) throw new XrpcHttpError(429, 'TooManyRuns', 'too many runs going at once for this owner; wait for one to finish')
+    try {
+      const closed = await withLock(name, () => h.closeInterrupted(th, bootedAt))
+      if (closed) log(`${name}/${th}: ${closed} interrupted call(s) closed to pick the thread up`)
+    } catch (e) {
+      end()
+      throw e
+    }
+    // Another resume (a second tab) may have started while the calls were closed.
+    const raced = runs.get(activeRuns.get(key) ?? '')
+    if (raced) {
+      end()
+      return { run: raced.id, thread: th, accepted: 'queued' as const, since: raced.events.length }
+    }
+    const runSession = { ...sessionOf(h, { computer }), from: senderOf(caller, via) }
+    const run = launchRun(h, caller, th, { model, auth, approval, via, runSession, release: end, resume: true })
+    return { run: run.id, thread: th, accepted: 'started' as const, since: 0 }
   }
 
   /** A run of the caller's, by id; someone else's is not found. */
@@ -1916,6 +1983,8 @@ export function createService(opts: ServeOptions) {
    *   POST send {text, thread?, computer?, approval?}
    *                                         start a run (a new thread without one); approval is
    *                                         "ask" (default) or "allow"
+   *   POST resume {thread, computer?, approval?}
+   *                                         pick up a thread a restart cut off (resumeRun)
    *   POST threads/rename {thread, title}   name a thread
    *   GET  runs/<id>?since=n                its events, as agent.getRun
    *   POST runs/<id>/approve {id, approved, always?}
@@ -2003,6 +2072,16 @@ export function createService(opts: ServeOptions) {
         }
         const started = await startRun(caller, { agent: name, prompt: text, thread: thread || undefined, computer: computer || undefined, via: 'web', clientMessageId, model, ...(images === undefined ? {} : { images }) }, approval)
         log(`chat: ${who.handle} -> ${name} (run ${started.run})`)
+        return send(200, started)
+      }
+      if (req.method === 'POST' && rest.length === 1 && rest[0] === 'resume') {
+        own()
+        const modelRetry = limit('model', caller.did)
+        if (modelRetry) return tooMany(res, modelRetry)
+        const { thread, computer, approval = 'ask' } = await readJson(req, MAX_BODY.chat)
+        if (approval !== 'ask' && approval !== 'allow') throw invalid('approval must be "ask" or "allow"')
+        const started = await resumeRun(caller, name, thread, approval, 'web', computer || undefined)
+        log(`chat: ${who.handle} picks up ${name}/${started.thread} (run ${started.run})`)
         return send(200, started)
       }
       if (req.method === 'POST' && rest.length === 1 && rest[0] === 'model-favorite') {
@@ -3513,6 +3592,7 @@ export function createService(opts: ServeOptions) {
       threads,
       thread,
       ...(thread ? chatItems(h, thread, caller.did) : { items: [], hidden: 0 }),
+      ...(thread && !live && h.interruptedCalls(thread, bootedAt).length ? { interrupted: true } : {}),
       ...(live
         ? {
             run: {

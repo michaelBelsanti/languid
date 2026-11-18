@@ -616,6 +616,8 @@ const STYLE = [
   '.approval .buttons button:hover{background:var(--hair);color:var(--fg);border-color:var(--hair)}',
   '.approval .buttons .yes,.approval .buttons .yes:hover{background:var(--fg);color:var(--bg);border-color:transparent}',
   '.approval .answer{margin-top:.6rem;font-size:.85rem;color:var(--muted)}',
+  '.resume{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .9rem;margin:.75rem 0;font-size:.9rem;color:var(--muted)}.resume p{margin:0}',
+  '.resume button{height:var(--control-sm);padding:0 var(--s-3);border-radius:999px;font-size:.82rem}',
   '.approval:has(.answer){border-color:var(--hair);box-shadow:inset 0 1px 0 var(--hi)}',
   // A paper-like composer. The status dot is the only ambient motion; focus never lights up the page.
   'form.composer{position:sticky;bottom:0;z-index:2;margin:0 -1rem;padding:1rem 1rem 1rem;background:linear-gradient(to bottom,transparent,var(--bg) 1rem)}',
@@ -1383,6 +1385,8 @@ export interface ChatView {
   /** Items left out from the start of a long thread. */
   hidden: number
   /** A run on this thread that is still going: the page picks it up from event `since`. */
+  /** The thread's last run was cut off by a restart, with calls that never finished: chat.js can pick it up. */
+  interrupted?: boolean
   run?: { id: string; since: number; approvals: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string } }[] }
   /** Another run of this agent's, on another thread. */
   budget?: { budgetUsd: number; spentUsd: number }
@@ -1663,6 +1667,9 @@ function approvalHtml(run: string, agent: string, a: { id: string; tool: string;
   )
 }
 
+/** A thread a restart cut off, and the button that picks it up (POST resume). chat.js makes the same. */
+const resumeHtml = (agent: string) => `<div class="resume"><p>${esc(agent)} stopped when Languid restarted.</p><button type="button" data-resume>Pick up where it left off</button></div>`
+
 const THUMB_UP = 'M7 11v9H4v-9zM7 11l4-8a2 2 0 0 1 3 2l-1 5h6a2 2 0 0 1 2 2.3l-1.3 6A2 2 0 0 1 17.7 20H7'
 const THUMB_DOWN = 'M7 13V4H4v9zM7 13l4 8a2 2 0 0 0 3-2l-1-5h6a2 2 0 0 0 2-2.3l-1.3-6A2 2 0 0 0 17.7 4H7'
 
@@ -1791,7 +1798,8 @@ export function chatPage(v: ChatView): Page {
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
     (fresh ? welcome : itemsHtml(v.items)) +
-    (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, shown, a)).join('') : '')
+    (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, shown, a)).join('') : '') +
+    (v.interrupted ? resumeHtml(shown) : '')
   // The agent's model. The menu opens short: Languid's picks, recent choices and favorites, then the
   // first few models of each account the owner connected. Everything else (all of Languid's catalog)
   // is a search away, or a "Show all" under its group. Choosing one saves the agent's config (chat.js posts it).
@@ -2899,7 +2907,7 @@ export const CHAT_JS = String.raw`(() => {
       st = await api('/runs/' + encodeURIComponent(run) + '?since=' + since)
       failures = 0
     } catch (err) {
-      if (err.status === 404) return finish({ status: 'error', error: 'Run lost, likely a restart. What was saved is in the thread.' })
+      if (err.status === 404) return lost()
       failures++
       status.textContent = 'Reconnecting'
       return setTimeout(poll, Math.min(10000, 1000 * failures))
@@ -2921,6 +2929,43 @@ export const CHAT_JS = String.raw`(() => {
     input.focus()
   }
 
+  // The service no longer has the run (it restarted): say so on any open question, and offer to
+  // pick the thread up, which asks again for whatever was waiting.
+  function lost() {
+    for (const box of log.querySelectorAll('.approval .buttons')) box.replaceWith(el('div', 'answer', 'Not answered before the restart'))
+    finish({ status: 'done' })
+    if (!log.querySelector('.resume')) add(resumeNode())
+  }
+  function resumeNode() {
+    const box = el('div', 'resume')
+    box.appendChild(el('p', '', agentName + ' stopped when Languid restarted.'))
+    const b = box.appendChild(el('button', '', 'Pick up where it left off'))
+    b.type = 'button'
+    b.dataset.resume = ''
+    return box
+  }
+  log.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button[data-resume]')
+    if (!b || run) return
+    b.disabled = true
+    try {
+      const body = { thread }
+      if (picker && picker.dataset.value) body.computer = picker.dataset.value
+      if (approvalPicker) body.approval = approvalPicker.dataset.value
+      const r = await api('/resume', body)
+      b.closest('.resume').remove()
+      run = r.run
+      since = r.since || 0
+      setBusy(true, agentName + ' is working')
+      poll()
+    } catch (err) {
+      // Nothing left to pick up (another tab did): show the thread as it is now.
+      if (err.status === 409) return location.reload()
+      b.disabled = false
+      status.textContent = upper(err.message)
+    }
+  })
+
   log.addEventListener('click', async (ev) => {
     const b = ev.target.closest('button[data-approve]')
     if (!b) return
@@ -2931,6 +2976,7 @@ export const CHAT_JS = String.raw`(() => {
       const r = await api('/runs/' + encodeURIComponent(box.dataset.run) + '/approve', { id: box.dataset.id, approved: always || b.dataset.approve === 'yes', ...(always ? { always } : {}) })
       if (r.rule && !r.rule.command) addRule(r.rule)
     } catch (err) {
+      if (err.status === 404) return lost()
       for (const x of box.querySelectorAll('button')) x.disabled = false
       status.textContent = upper(err.message)
     }

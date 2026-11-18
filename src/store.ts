@@ -861,6 +861,46 @@ export class AgentStore {
     return this.liveMessages(thread).at(-1)?.value.role === 'user'
   }
 
+  /**
+   * Calls the thread's latest reply made that never got a result: the service stopped (a restart, a
+   * deploy) while they ran or waited for the owner. Empty when the thread ended cleanly. A thread
+   * whose latest message is the owner's isn't stuck, so it has none: its next run answers it.
+   * `before` (ms) counts only calls made before then, such as when this process started: a call a
+   * client is running right now (pi records its calls, then runs them) isn't interrupted.
+   */
+  interruptedCalls(thread: string, before = Infinity): Rec<ToolCall>[] {
+    const last = this.liveMessages(thread).at(-1)
+    if (!last || last.value.role !== 'assistant') return []
+    return this.calls.filter((c) => c.value.message === last.rkey && Date.parse(c.value.createdAt) < before && !this.results.some((r) => r.value.call === c.rkey))
+  }
+
+  /**
+   * Whether the thread's latest reply asked for tools and every call has its result, so the agent
+   * can go on from there (after closeInterrupted, or a run that hit its step limit).
+   */
+  canContinue(thread: string): boolean {
+    const last = this.liveMessages(thread).at(-1)
+    if (!last || last.value.role !== 'assistant' || last.value.stopReason !== 'toolUse') return false
+    const calls = this.calls.filter((c) => c.value.message === last.rkey)
+    return calls.length > 0 && calls.every((c) => this.results.some((r) => r.value.call === c.rkey))
+  }
+
+  /** Give each interrupted call a result saying it didn't finish, so the agent can pick up from there. Returns how many. */
+  async closeInterrupted(thread: string, before = Infinity): Promise<number> {
+    const calls = this.interruptedCalls(thread, before)
+    for (const c of calls) {
+      await this.persistToolResult(thread, {
+        role: 'toolResult',
+        toolCallId: c.value.callId,
+        toolName: c.value.tool,
+        content: [{ type: 'text', text: 'Interrupted: the service restarted before this call finished, so it may not have run. Call it again if it is still needed.' }],
+        isError: true,
+        timestamp: Date.now(),
+      })
+    }
+    return calls.length
+  }
+
   // ---- persistence ---------------------------------------------------------
 
   async persistUser(thread: string, msg: UserMessage, from: Sender = { did: this.entry.owner, via: 'cli' }, clientMessageId?: string) {

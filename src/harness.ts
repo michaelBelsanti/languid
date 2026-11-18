@@ -317,8 +317,10 @@ export class ThreadTurn {
    * Run while the thread is pending: answer its latest user message, and any that arrive meanwhile.
    * Returns whether it stopped because the thread was answered (false: it hit its step limit).
    * Throws if a model call fails or is aborted; a message it hadn't answered stays pending.
+   * With `resume`, it also goes on from a reply whose calls all have results but that nothing
+   * answered yet (a run cut off by a restart, once its calls are closed).
    */
-  async run(options: SessionOptions = {}): Promise<boolean> {
+  async run(options: SessionOptions = {}, { resume = false }: { resume?: boolean } = {}): Promise<boolean> {
     if (this.active) throw new Error(`thread ${this.thread} already has a turn running`)
     this.h.requireComputer(options.computer)
     this.active = true
@@ -331,7 +333,8 @@ export class ThreadTurn {
     if (this._agent) this._agent.state.tools = this.h.agentTools(this.thread)
     try {
       await this.settle()
-      while (this.h.pending(this.thread)) {
+      while (this.h.pending(this.thread) || (resume && this.h.canContinue(this.thread))) {
+        resume = false
         if (this.steps >= MAX_TURNS_PER_RUN) return false
         this.lastAssistant = undefined
         this.agent.state.model = this.h.model(this.thread)
