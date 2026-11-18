@@ -1625,28 +1625,13 @@ async function waitForRunner(client: LanguidClient, name: string) {
 
 /** Serve every registration on this computer (registrations in state.ts): each account's, in one process. */
 async function runComputer(state: ReturnType<typeof loadState>) {
-<<<<<<< Updated upstream
-  // A cloud sandbox gets its runner token in the environment instead of joining with an invite.
   const env = process.env
-  const m =
-    state.computer ??
-    (env.LANGUID_RUNNER_TOKEN && env.LANGUID_SERVICE_URL ? { name: env.LANGUID_RUNNER_NAME ?? 'cloud', token: env.LANGUID_RUNNER_TOKEN, serviceUrl: env.LANGUID_SERVICE_URL } : undefined)
-  const idleS = Number(env.LANGUID_RUNNER_IDLE_EXIT ?? '')
-  if (!m) throw new Error('this computer has not joined a service; run: languid computer join <service-url> <code>')
-  const log = (s: string) => console.log(c.dim(new Date().toISOString().slice(11, 19)), s)
-  log(`runner "${m.name}" polling ${m.serviceUrl} for tool calls`)
-  // Under Languid.app, stdin is a pipe from the app: when the app goes, so does the runner.
-  if (process.env.LANGUID_APP) process.stdin.on('end', () => process.exit(0)).resume()
-  try {
-    await connect({ serviceUrl: m.serviceUrl, token: m.token, log, ...(idleS > 0 ? { idleExitMs: idleS * 1000 } : {}) })
-    // Idle: a cloud sandbox ends when its runner does.
-    if (idleS > 0) process.exit(0)
-  } catch (e) {
-    if (e instanceof RunnerRevoked) {
-      console.error(`${c.red('error:')} ${e.message}`)
-      process.exit(EXIT_REVOKED)
-=======
   const regs = registrations(state)
+  // A cloud sandbox gets its runner token in the environment instead of joining with an invite.
+  if (!regs.length && env.LANGUID_RUNNER_TOKEN && env.LANGUID_SERVICE_URL) {
+    regs.push({ name: env.LANGUID_RUNNER_NAME ?? 'cloud', token: env.LANGUID_RUNNER_TOKEN, serviceUrl: env.LANGUID_SERVICE_URL })
+  }
+  const idleS = Number(env.LANGUID_RUNNER_IDLE_EXIT ?? '')
   if (!regs.length) throw new Error('this computer runs tools for no account yet; run: languid computer setup')
   const stamp = () => c.dim(new Date().toISOString().slice(11, 19))
   // Under Languid.app, stdin is a pipe from the app: when the app goes, so does the runner.
@@ -1659,15 +1644,16 @@ async function runComputer(state: ReturnType<typeof loadState>) {
     // Each account's background jobs report to its own service.
     const jobs = r.did ? new JobManager(path.join(home(), `jobs-${crypto.createHash('sha256').update(r.did + r.serviceUrl).digest('hex').slice(0, 8)}`)) : undefined
     try {
-      await connect({ serviceUrl: r.serviceUrl, token: r.token, log, jobs })
+      await connect({ serviceUrl: r.serviceUrl, token: r.token, log, jobs, ...(idleS > 0 ? { idleExitMs: idleS * 1000 } : {}) })
     } catch (e) {
       if (!(e instanceof RunnerRevoked)) throw e
       console.error(`${c.red('error:')} ${who}: ${e.message}`)
       // The others keep running; with none left, exit so the service manager doesn't restart it.
       if (++revoked === regs.length) process.exit(EXIT_REVOKED)
->>>>>>> Stashed changes
     }
   }))
+  // Idle: a cloud sandbox ends when its runner does.
+  if (idleS > 0) process.exit(0)
 }
 
 function oneLine(s: string, n = 100) {
