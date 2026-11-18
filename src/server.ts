@@ -2641,7 +2641,7 @@ export function createService(opts: ServeOptions) {
             const cloudKey = runnerKey(state, who.did, SANDBOX_COMPUTER)
             const sbx = state.billing?.[who.did]?.sandbox
             const st = sandboxStarting.has(who.did) ? ('starting' as const) : cloudKey && hub.online(cloudKey) ? ('running' as const) : ('asleep' as const)
-            return { cloud: { active: isActive(sbx), state: st, usd: PLANS.sandbox.usd, hours: INCLUDED_HOURS } }
+            return { cloud: { active: isActive(sbx), state: st, usd: PLANS.sandbox.usd, hours: INCLUDED_HOURS, used: sandboxHours(state.billing?.[who.did]) } }
           })()
         : {}),
     })

@@ -29,7 +29,7 @@ export interface ComputersView {
   /** What the last action did, or why it failed. */
   notice?: { text: string; error?: boolean }
   /** Cloud sandboxes: whether they're offered here, and whether this owner has one. */
-  cloud?: { active: boolean; state: 'running' | 'starting' | 'asleep'; usd: number; hours: number }
+  cloud?: { active: boolean; state: 'running' | 'starting' | 'asleep'; usd: number; hours: number; used?: number }
 }
 
 const CSS_GET = '<style>a.get{display:inline-flex;align-items:center;height:var(--control);padding:0 var(--s-4);border:1px solid var(--fg);border-radius:var(--r-pill);font-size:var(--t-sm);text-decoration:none;color:var(--fg)}a.get:hover{background:var(--fg);color:var(--bg)}</style>'
@@ -119,7 +119,8 @@ export function computersPage(v: ComputersView): Page {
       (!v.cloud
         ? `<p class="soon">Coming soon.</p>`
         : v.cloud.active
-          ? `<p><b>languid-cloud</b> is yours · ${v.cloud.state === 'running' ? 'Running' : v.cloud.state === 'starting' ? 'Starting' : 'Asleep until an agent uses it'}. <a href="/billing">Billing</a></p>`
+          ? `<p><b>languid-cloud</b> · ${v.cloud.state === 'running' ? 'Running' : v.cloud.state === 'starting' ? 'Starting' : 'Asleep'}</p>` +
+            `<p class="muted">$${v.cloud.usd}/month · ${(v.cloud.used ?? 0).toFixed(1)} of ${v.cloud.hours} hours used · <a href="/billing">Billing</a></p>`
           : `<p>A Linux computer that starts when your agents use it and sleeps after 5 idle minutes. $${v.cloud.usd}/month, ${v.cloud.hours} hours included.</p><p><a class="get" href="/billing">Get a cloud sandbox · $${v.cloud.usd}/month</a></p>`),
     { path: '/computers', app: true },
   )
