@@ -181,7 +181,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const llms = await (await fetch(`${url}/llms.txt`)).text()
   assert.ok(llms.includes(`(${url}/docs/self-host.md)`))
   assert.equal((await fetch(`${url}/docs/nope`)).status, 404)
-  assert.match(formHtml, /<nav><a href="\/docs">Docs<\/a><\/nav>/)
+  assert.match(formHtml, /<nav><a href="\/docs" target="_blank" rel="noopener">Docs<svg class="ext" [^>]*>.*?<\/svg><\/a><\/nav>/)
   // One use.
   assert.equal((await signup({ ...good, handle: 'robin2' })).status, 410)
   assert.equal(pds.accounts.has('robin2.languid.test'), false)

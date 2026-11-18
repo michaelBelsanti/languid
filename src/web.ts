@@ -215,6 +215,8 @@ const FOOT_AND_SHELL = [
   '.app-nav .state.count{margin-left:auto;display:inline-flex;align-items:center;gap:.2rem;font-size:.72rem}.app-nav .state.count svg{width:17px;height:17px;color:var(--fg)}',
   '.needs svg{width:24px;height:24px;flex:none;margin-left:-4px}',
   '.app-nav a.item svg:not(.shell){width:17px;height:17px;color:var(--ink2)}',
+  // The external-link glyph after Docs: small and quiet, at the icons' line weight for its size; at the row's end in the sidebar.
+  'svg.ext{width:11px;height:11px;flex:none;margin-left:.3rem;stroke-width:2.3;opacity:.6;vertical-align:-1px}.app-nav a.item>svg.ext:not(.shell){display:block;width:12px;height:12px;margin-left:auto;color:inherit}',
   '.approval:has(.answer) .need{display:none}',
   '.approval .q{font-weight:400;color:var(--ink2)}',
   '.approval pre,.approval .diff{border-radius:10px}',
@@ -787,8 +789,6 @@ const PRELOAD =
   (FRANKLIN_HREF ? `<link rel="preload" href="${FRANKLIN_HREF}" as="font" type="font/ttf" crossorigin>` : `<link rel="preload" href="${INTER_HREF}" as="font" type="font/woff2" crossorigin>`) +
   (DISPLAY_HREF ? `<link rel="preload" href="${DISPLAY_HREF}" as="font" type="font/ttf" crossorigin>` : '')
 
-const NAV = `<a href="/docs">Docs</a>`
-
 /** The snail as the header draws it, beside "Languid"; the chat's thread panel uses it too. */
 export const LOGO = `<svg class="logo" ${SNAIL_ATTRS.replace('0 0 64 64', SNAIL_INK_VIEWBOX)} aria-hidden="true">${SNAIL}</svg>`
 
@@ -814,6 +814,11 @@ const NAV_CARD = ICON_NAV('<rect x="3.5" y="6" width="17" height="12" rx="1.5"/>
 /** Usage: three bars on a baseline. */
 const NAV_USAGE = ICON_NAV('<path d="M4.5 19.5h15M7.5 16.5v-4M12 16.5v-9M16.5 16.5v-6"/>')
 const NAV_GEAR = ICON_NAV('<path d="M4.5 8h9M17.5 8h2M4.5 16h2M10.5 16h9"/><circle cx="15.5" cy="8" r="2"/><circle cx="8.5" cy="16" r="2"/>')
+/** Leaving the app: an arrow out of a box, after a link that opens in a new tab. Drawn heavier since it sits smaller. */
+const ICON_EXTERNAL = ICON_NAV('<path d="M13.5 5.5h5v5M18.5 5.5 11 13"/><path d="M16.5 13.5V18a.5.5 0 0 1-.5.5H6a.5.5 0 0 1-.5-.5V8a.5.5 0 0 1 .5-.5h4.5"/>').replace('<svg ', '<svg class="ext" ')
+/** Docs opens in its own tab, so the app stays where it was. */
+const NEW_TAB = ' target="_blank" rel="noopener"'
+const NAV = `<a href="/docs"${NEW_TAB}>Docs${ICON_EXTERNAL}</a>`
 
 /** What an agent is doing, as the sidebar and Home show it with the shell. */
 export type AgentState = 'idle' | 'running' | 'done' | 'waiting' | 'failed'
@@ -858,7 +863,7 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
     item('/settings/models', NAV_MODEL, 'Model connections') +
     item('/usage', NAV_USAGE, 'Usage') +
     item('/billing', NAV_CARD, 'Billing') +
-    item('/docs', NAV_DOCS, 'Docs') +
+    item('/docs', NAV_DOCS, 'Docs').replace('href="/docs"', 'href="/docs"' + NEW_TAB).replace('</a>', ICON_EXTERNAL + '</a>') +
     (v.admin ? item('/admin', NAV_KEY, 'Admin') : '') +
     // What's left of their model credit, for owners with a budget, above who's signed in.
     (v.creditUsd === undefined
@@ -1919,7 +1924,7 @@ export function chatPage(v: ChatView): Page {
       `<h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
       `<span class="tb-sub" title="${esc(v.handle)}">${esc(shown)}</span></div>` +
       `<details class="chat-meta"><summary>About</summary><p>${budget ? budget.slice(3) + '<br>' : ''}Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/records">Records</a> · <a href="${base}/evals">Evals</a></p></details>` +
-      `<nav class="tb-nav"><a href="${base}/settings">Settings</a><a href="/docs">Docs</a></nav></header>` +
+      `<nav class="tb-nav"><a href="${base}/settings">Settings</a><a href="/docs"${NEW_TAB}>Docs${ICON_EXTERNAL}</a></nav></header>` +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
       `<div id="chat" data-agent="${esc(v.agent)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
