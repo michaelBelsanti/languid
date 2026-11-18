@@ -36,7 +36,8 @@ const CSS =
   // The chart: a bar a day, the tallest day's value marked on a hairline at the top.
   '.usage .chart{position:relative;height:11rem;margin-top:var(--s-5)}' +
   '.usage .chart .max{position:absolute;left:0;right:0;top:0;border-top:var(--hairline) dashed var(--line);font-size:var(--t-xs);color:var(--muted)}' +
-  '.usage .chart .max span{position:absolute;right:0;top:-1.3em;font-variant-numeric:tabular-nums}' +
+  // The value sits at the left, above the line: bars never cross the line, and the range caption is on the right.
+  '.usage .chart .max span{position:absolute;left:0;bottom:var(--s-1);line-height:1;font-variant-numeric:tabular-nums}' +
   '.usage .bars{position:absolute;inset:0;display:flex;align-items:flex-end;gap:2px;border-bottom:var(--hairline) solid var(--fg)}' +
   '.usage .bars .d{flex:1;height:100%;display:flex;align-items:flex-end;min-width:0}' +
   '.usage .bars .d i{display:block;width:100%;background:var(--fg);border-radius:2px 2px 0 0;min-height:0}' +
