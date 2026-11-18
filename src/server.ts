@@ -51,6 +51,7 @@ import { applyStripeEvent, COMP, CREDIT_PACKS, createCreditCheckout, createPorta
 import { billingPage } from './billing-page.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
+import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { accountPage, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, FAVICON, FONT_FILES, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
@@ -2366,6 +2367,30 @@ export function createService(opts: ServeOptions) {
         })
         return res.end(bytes)
       }
+      // The mic: a recording in, its text out, for the owner to edit and send. Billed like a model call.
+      if (req.method === 'POST' && rest.length === 1 && rest[0] === 'transcribe') {
+        own()
+        const modelRetry = limit('model', caller.did)
+        if (modelRetry) return tooMany(res, modelRetry)
+        if (!canTranscribe()) throw new XrpcHttpError(501, 'NotConfigured', 'voice messages are not set up on this service')
+        const { audio, mimeType, seconds: heard } = await readJson(req, MAX_BODY.chat)
+        const type = audioType(mimeType)
+        if (!type) throw invalid('record WebM, Ogg, MP4, MP3 or WAV audio')
+        if (typeof audio !== 'string' || !audio) throw invalid('audio is base64')
+        const bytes = Buffer.from(audio, 'base64')
+        if (bytes.length > MAX_AUDIO_BYTES) throw invalid(`a recording is at most ${MAX_AUDIO_BYTES / 1024 / 1024} MB`)
+        const refusal = transcribeRefusal(readState(), caller.did)
+        if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
+        const { text, seconds } = await transcribe(bytes, type).catch((e) => {
+          log(`transcribe for ${caller.handle} failed: ${e?.message ?? e}`)
+          throw new XrpcHttpError(502, 'TranscriptionFailed', "couldn't turn that recording into text; try again")
+        })
+        const billed = Number.isFinite(seconds) ? seconds : Math.min(MAX_SECONDS, Math.max(1, Number(heard) || 1))
+        const state = readState()
+        chargeTranscription(state, caller.did, name, Math.min(billed, MAX_SECONDS * 2))
+        saveState(state)
+        return send(200, { text })
+      }
       if (req.method === 'POST' && rest.length === 1 && rest[0] === 'send') {
         own()
         const modelRetry = limit('model', caller.did)
@@ -3917,6 +3942,7 @@ export function createService(opts: ServeOptions) {
       favoriteModels: state.preferences?.[caller.did]?.favoriteModels ?? [],
       recentModels: state.preferences?.[caller.did]?.recentModels ?? [],
       houseModels: houseModels(),
+      voice: canTranscribe(),
       alwaysAllowed: h.alwaysAllowed(),
       computers: [...h.computers.keys()].map((m) => ({ name: m, online: h.runners.online(m) })),
       threads,

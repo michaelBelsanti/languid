@@ -664,6 +664,12 @@ const STYLE = [
   'form.composer .send:disabled{opacity:1;cursor:default;background:var(--tint);color:var(--faint);box-shadow:none}',
   'form.composer .send.stop,form.composer .send.stop:hover{background:var(--fg);color:var(--bg);box-shadow:none}',
   'form.composer .send svg{width:18px;height:18px}',
+  // The mic sits beside Send. While it listens it shows the square that stops it.
+  'form.composer .mic{margin:0 0 0 auto;flex:none;width:2.4rem;height:2.4rem;padding:0;border:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;background:transparent;color:var(--muted)}',
+  'form.composer .mic[hidden]{display:none}form.composer .mic:not([hidden])+.send{margin-left:.25rem}',
+  'form.composer .mic:hover{background:var(--tint);color:var(--fg)}form.composer .mic:disabled{cursor:default;color:var(--faint);background:transparent}',
+  'form.composer .mic svg{width:18px;height:18px}form.composer .mic>svg+svg,form.composer .mic[aria-pressed=true]>svg:first-child{display:none}form.composer .mic[aria-pressed=true]>svg+svg{display:block}',
+  'form.composer .mic[aria-pressed=true],form.composer .mic[aria-pressed=true]:hover{background:var(--fg);color:var(--bg)}',
   // While the agent works, Stop shows the shell winding; pointing at it (or focusing it) shows the square it does.
   'form.composer .send.stop .shell{width:auto;height:17px;color:inherit}form.composer .send.stop>svg:not(.shell),form.composer .send.stop:is(:hover,:focus-visible)>.shell{display:none}form.composer .send.stop:is(:hover,:focus-visible)>svg:not(.shell){display:block}',
   // The menus a pill opens, above the card.
@@ -1386,6 +1392,8 @@ export interface ChatView {
   favoriteModels?: string[]
   /** The models Languid picks (LANGUID_HOUSE_MODELS), first in the picker. */
   houseModels?: string[]
+  /** The service can transcribe speech, so the composer shows its mic. */
+  voice?: boolean
   /** Models this owner picked lately, newest first. Values are provider/model IDs. */
   recentModels?: string[]
   /** Tools that run on a computer without asking: its ai.languid.computer.permissions records. */
@@ -1725,6 +1733,7 @@ function itemsHtml(items: ChatItem[]): string {
 /** Small stroked icons for the composer, drawn in the text color. */
 const icon = ICON_NAV
 const ICON_SEND = icon('<path d="M12 19V5.5M6.5 11 12 5.5l5.5 5.5"/>')
+const ICON_MIC = icon('<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3"/>')
 const ICON_STOP = icon('<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>')
 const ICON_MODEL = icon('<path d="M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6z"/><path d="M18 16.5c.2 1.1.8 1.7 1.9 1.9-1.1.2-1.7.8-1.9 1.9-.2-1.1-.8-1.7-1.9-1.9 1.1-.2 1.7-.8 1.9-1.9z"/>')
 const ICON_SHIELD = icon('<path d="M12 3.8l6.5 2.6v5.1c0 4-2.8 7-6.5 8.7-3.7-1.7-6.5-4.7-6.5-8.7V6.4z"/><path d="M12 9v3.5"/><circle cx="12" cy="15.4" r=".8" fill="currentColor" stroke="none"/>')
@@ -1933,6 +1942,7 @@ export function chatPage(v: ChatView): Page {
       `<div class="wrap">` +
       `<div class="card" id="card"><div class="tray" id="tray" hidden></div><textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(shown)}…" required></textarea>` +
       `<div class="bar">${modelPill}${computerPill}${approvalPill}` +
+      (v.voice ? `<button type="button" id="mic" class="mic" aria-label="Speak" aria-pressed="false" title="Speak, then click again to turn it into text" hidden>${ICON_MIC}${ICON_STOP}</button>` : '') +
       `<button type="submit" class="send" aria-label="Send" title="Send (Enter). Shift+Enter starts a new line.">${ICON_SEND}</button>` +
       `<button type="button" id="stop" class="send stop" aria-label="Stop" title="Stop the run" hidden>${shellGlyph('running').replace('role="img"', 'aria-hidden="true"')}${ICON_STOP}</button></div></div>` +
       `${modelMenu}${computerMenu}${approvalMenu}</div></form></div>` +
@@ -2646,6 +2656,82 @@ export const CHAT_JS = String.raw`(() => {
   const canSend = () => {
     sendButton.disabled = !input.value.trim() && !pending.length
   }
+  // The mic: click to speak, click again (or wait out 5 minutes) and the words land in the box to edit.
+  const mic = document.getElementById('mic')
+  if (mic && navigator.mediaDevices?.getUserMedia && window.MediaRecorder) {
+    mic.hidden = false
+    const MAX_MS = 5 * 60 * 1000
+    let rec = null
+    let started = 0
+    let ticker = 0
+    const clock = (ms) => Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0')
+    const idle = () => {
+      mic.setAttribute('aria-pressed', 'false')
+      mic.setAttribute('aria-label', 'Speak')
+      clearInterval(ticker)
+    }
+    const insert = (words) => {
+      const at = input.selectionStart ?? input.value.length
+      const end = input.selectionEnd ?? at
+      const before = input.value.slice(0, at)
+      const after = input.value.slice(end)
+      const pad = before && !/\s$/.test(before) ? ' ' : ''
+      const tail = after && !/^\s/.test(after) ? ' ' : ''
+      input.value = before + pad + words + tail + after
+      const caret = (before + pad + words).length
+      input.focus()
+      input.setSelectionRange(caret, caret)
+      grow()
+      canSend()
+    }
+    mic.addEventListener('click', async () => {
+      if (rec) return rec.stop()
+      let stream
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      } catch {
+        status.textContent = 'Allow the microphone for this site to speak a message'
+        return
+      }
+      const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((t) => MediaRecorder.isTypeSupported?.(t))
+      const r = (rec = type ? new MediaRecorder(stream, { mimeType: type }) : new MediaRecorder(stream))
+      const chunks = []
+      r.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data) }
+      r.onstop = async () => {
+        rec = null
+        stream.getTracks().forEach((t) => t.stop())
+        idle()
+        const seconds = (Date.now() - started) / 1000
+        const blob = new Blob(chunks, { type: (r.mimeType || type || 'audio/webm').split(';')[0] })
+        if (seconds < 0.5 || !blob.size) {
+          status.textContent = ''
+          return
+        }
+        mic.disabled = true
+        status.textContent = 'Turning speech into text'
+        try {
+          const j = await api('/transcribe', { audio: await readBase64(blob), mimeType: blob.type, seconds })
+          if (j.text) insert(j.text)
+          status.textContent = j.text ? '' : "Didn't catch any words"
+        } catch (err) {
+          status.textContent = err.message
+        } finally {
+          mic.disabled = false
+        }
+      }
+      r.start()
+      started = Date.now()
+      mic.setAttribute('aria-pressed', 'true')
+      mic.setAttribute('aria-label', 'Stop and transcribe')
+      status.textContent = 'Listening 0:00'
+      ticker = setInterval(() => {
+        const ms = Date.now() - started
+        if (ms >= MAX_MS && rec) return rec.stop()
+        status.textContent = 'Listening ' + clock(ms)
+      }, 250)
+    })
+  }
+
   // The composer's state: working (the light moves), waiting (on you), or at rest.
   const mood = (m) => {
     form.classList.toggle('working', m === 'working')
