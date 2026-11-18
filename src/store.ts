@@ -997,7 +997,9 @@ export class AgentStore {
     // Otherwise any online computer, preferring the one the harness itself is running on.
     const keys = [...this.computers.keys()].filter(usable)
     const online = keys.filter((k) => this.runners.online(k))
-    const pool = online.length ? online : keys
+    // Computers that are connected come first: a sleeping cloud sandbox costs time and money to start.
+    const awake = online.filter((k) => this.runners.awake?.(k) ?? true)
+    const pool = awake.length ? awake : online.length ? online : keys
     return pool.find((k) => this.computers.get(k)!.value.hostname === os.hostname()) ?? pool[0]
   }
 

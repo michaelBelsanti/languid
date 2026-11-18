@@ -18,6 +18,8 @@ export interface RunnerPool {
   /** The computer has a registered runner. */
   has(name: string): boolean
   online(name: string): boolean
+  /** Connected right now, not just able to start (a sleeping cloud sandbox is online but not awake). */
+  awake?(name: string): boolean
   dispatch(name: string, req: RunRequest): Promise<RunResponse>
 }
 
@@ -130,6 +132,10 @@ export class RunnerHub implements RunnerPool {
       online: (name) => {
         const k = key(name)
         return !!k && (this.online(k) || !!this.waker?.can(k))
+      },
+      awake: (name) => {
+        const k = key(name)
+        return !!k && this.online(k)
       },
       dispatch: (name, req) => {
         const k = key(name)
