@@ -148,7 +148,7 @@ export function discordBotPage(v: BotView): Page {
           )
           .join('') +
         `<p><button class="small">Save</button></p></form>` +
-        `<p class="muted">Where ${esc(handleOf(v.agents, b.agent))} may read files and run commands, here and everywhere.</p>`
+        `<p class="muted">Where ${esc(handleOf(v.agents, b.agent))} may read files and run commands.</p>`
       : `<p class="muted">No computers yet. <a href="/computers">Add one</a>.</p>`) +
     `</section>`
 

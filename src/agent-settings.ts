@@ -6,7 +6,7 @@
 
 import type { CompactionSettings } from './compaction.ts'
 import { DEFAULT_KEEP_RECENT_TOKENS, DEFAULT_RESERVE_TOKENS } from './compaction.ts'
-import { COMMAND_LIMITS, RULE_TOOLS, toolMode, type ComputerRules } from './permissions.ts'
+import { RULE_TOOLS, toolMode, type ComputerRules } from './permissions.ts'
 import type { PolicyRule } from './policy.ts'
 import type { Block } from './records.ts'
 import type { TelemetryStatus } from './telemetry.ts'
@@ -151,7 +151,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   // ---- instructions
   const promptCard =
     `<section class="card" id="instructions"><h2>Instructions</h2>` +
-    `<p class="muted">Its system prompt, sent every turn before its pinned blocks. Up to ${n(SETTINGS_LIMITS.systemPrompt)} characters.</p>` +
+    `<p class="muted">Its system prompt. Up to ${n(SETTINGS_LIMITS.systemPrompt)} characters.</p>` +
     form(
       'prompt',
       `<textarea name="systemPrompt" rows="14" maxlength="${SETTINGS_LIMITS.systemPrompt}" aria-label="System prompt" required>${esc(v.systemPrompt)}</textarea>` +
@@ -241,7 +241,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     `</div>`
   const rulesCard =
     `<section class="card" id="rules"><h2>What runs without asking</h2>` +
-    `<p class="muted">Reading never asks. <code>bash</code>, <code>edit</code> and <code>write</code> ask first unless a rule says otherwise; never beats always. Up to ${COMMAND_LIMITS.perList} commands per list.</p>` +
+    `<p class="muted">Reading never asks. <code>bash</code>, <code>edit</code> and <code>write</code> ask first unless a rule says otherwise; never beats always.</p>` +
     (v.rules.length ? v.rules.map(ruleForm).join('') : `<p class="muted">No computers yet.</p>`) +
     `</section>`
 

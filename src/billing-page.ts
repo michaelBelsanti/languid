@@ -76,7 +76,7 @@ export function billingPage(v: BillingView): Page {
   if (!v.credit) credit += `<p class="muted">Your calls on this service's keys aren't metered.</p>`
   else {
     credit += `<div class="balance"><b>${money(v.credit.left)}</b><span class="muted">left of ${money(v.credit.budget)} · ${money(v.credit.spent)} spent · <a href="/usage">Usage</a></span></div>`
-    if (v.stripe) credit += `<div class="packs">${CREDIT_PACKS.map((usd) => form({ action: 'credit', usd: String(usd) }, `Add ${money(usd)}`)).join('')}</div><p class="hint">Paid once by card${v.tax ? ', plus any sales tax' : ''}. Your own model keys cost nothing here.</p>`
+    if (v.stripe) credit += `<div class="packs">${CREDIT_PACKS.map((usd) => form({ action: 'credit', usd: String(usd) }, `Add ${money(usd)}`)).join('')}</div><p class="hint">Paid once by card${v.tax ? ', plus any sales tax' : ''}.</p>`
     else credit += `<p class="hint">Buying credit isn't open yet.</p>`
   }
 

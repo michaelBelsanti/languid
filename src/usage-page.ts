@@ -184,7 +184,7 @@ export function usagePage(v: UsageView, now = Date.now()): Page {
       `<div class="usage"><div class="head"><h1>Usage</h1>${range}</div>` +
       stats +
       body +
-      `<p class="foot">On Languid's keys, the provider's price plus ${v.markupPct}%. Your own keys cost nothing here.</p></div>`,
+      `<p class="foot">On Languid's keys, the provider's price plus ${v.markupPct}%.</p></div>`,
     { path: '/usage', app: true },
   )
 }

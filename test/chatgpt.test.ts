@@ -119,7 +119,7 @@ test('website connection requires a web session and same-origin form; no secrets
   alice.succeed()
   await tick()
   html = await (await fetch(url, { headers: { cookie } })).text()
-  assert.match(html, /Connected\. Pick an <code>openai-codex<\/code> model/)
+  assert.match(html, /<p>Connected\.<\/p>/)
   assert.doesNotMatch(html, /OWNER_SECRET|REFRESH_SECRET/)
   await post('http://127.0.0.1:2590', 'disconnect')
   assert.equal((await connections.status('alice')).status, 'disconnected')

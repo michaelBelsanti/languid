@@ -3341,42 +3341,39 @@ export function createService(opts: ServeOptions) {
     const view = async (status = 200, claudeError?: string, openrouterError?: string, pasted = false) => {
       const connection = await chatgpt.status(who.did)
       const form = (action: string, label: string) => `<form method="post" action="/settings/models"><input type="hidden" name="action" value="${action}"><button>${label}</button></form>`
-      let gpt = '<p>Use your ChatGPT plan. Calls don’t spend your Languid budget.</p>'
-      if (connection.status === 'connected') gpt += '<p>Connected. Pick an <code>openai-codex</code> model.</p>' + form('disconnect', 'Disconnect ChatGPT')
+      let gpt = '<p>Use your ChatGPT plan.</p>'
+      if (connection.status === 'connected') gpt += '<p>Connected.</p>' + form('disconnect', 'Disconnect ChatGPT')
       else if (connection.status === 'pending') gpt += (connection.code
         ? `<p>Enter this on <a href="${esc(connection.url!)}" target="_blank" rel="noopener noreferrer">OpenAI’s device page</a>:</p><pre><code>${esc(connection.code)}</code></pre>`
         : '<p>Requesting a code from OpenAI…</p>') + '<p>Expires in 15 minutes. <a href="/settings/models">Check connection</a></p>' + form('disconnect', 'Cancel')
       else gpt += (connection.status === 'error' ? '<p role="alert">Couldn’t connect. The code may have expired, or device-code sign-in is off in ChatGPT’s security settings.</p>' : '') + form('connect', 'Connect ChatGPT')
 
       const grokConnection = await chatgpt.status(who.did, XAI)
-      let grok = '<p>Use your SuperGrok or X Premium plan for <code>xai</code> models. Calls don’t spend your Languid budget.</p>'
-      if (grokConnection.status === 'connected') grok += '<p>Connected. Pick an <code>xai</code> model.</p>' + form('grok-disconnect', 'Disconnect Grok')
+      let grok = '<p>Use your SuperGrok or X Premium plan.</p>'
+      if (grokConnection.status === 'connected') grok += '<p>Connected.</p>' + form('grok-disconnect', 'Disconnect Grok')
       else if (grokConnection.status === 'pending') grok += (grokConnection.code
         ? `<p>Approve on <a href="${esc(grokConnection.url!)}" target="_blank" rel="noopener noreferrer">xAI’s sign-in page</a>, and enter this code if it asks:</p><pre><code>${esc(grokConnection.code)}</code></pre>`
         : '<p>Requesting a code from xAI…</p>') + '<p>Expires in 15 minutes. <a href="/settings/models">Check connection</a></p>' + form('grok-disconnect', 'Cancel')
       else grok += (grokConnection.status === 'error' ? '<p role="alert">Couldn’t connect. The code may have expired, or the sign-in was declined.</p>' : '') + form('grok-connect', 'Connect Grok')
-      grok += '<p class="muted">xAI may refuse some plans outside its own apps. If calls fail, disconnect here.</p>'
 
       const key = claude.status(who.did)
-      let cl = '<p>Your own Anthropic API key, billed to Anthropic instead of your Languid budget. Stored encrypted.</p>'
+      let cl = ''
       if (claudeError) cl += `<p role="alert">${esc(claudeError)}</p>`
-      if (key.status === 'connected') cl += `<p>Connected with the key ending <code>${esc(key.hint)}</code>. Pick an <code>anthropic</code> model.</p>` + form('claude-remove', 'Remove Claude key')
+      if (key.status === 'connected') cl += `<p>Connected with the key ending <code>${esc(key.hint)}</code>.</p>` + form('claude-remove', 'Remove Claude key')
       else cl += `<p>Create a key in the <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Claude Console</a> and paste it here.</p>` +
         `<form method="post" action="/settings/models"><input type="hidden" name="action" value="claude-save">` +
         `<label for="claude-key">Anthropic API key</label><input id="claude-key" type="password" name="key" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" required>` +
         `<p><button>Connect Claude</button></p></form>`
-      cl += '<p class="muted">Removing it here doesn’t revoke it at Anthropic.</p>'
       const ork = openrouter.status(who.did)
-      let or = '<p>Your OpenRouter account, for <code>openrouter</code> models, billed to OpenRouter instead of your Languid budget. Its key is stored encrypted.</p>'
+      let or = ''
       if (openrouterError) or += `<p role="alert">${esc(openrouterError)}</p>`
-      if (ork.status === 'connected') or += `<p>Connected with the key ending <code>${esc(ork.hint)}</code>. Pick an <code>openrouter</code> model.</p>` + form('openrouter-remove', 'Remove OpenRouter key')
+      if (ork.status === 'connected') or += `<p>Connected with the key ending <code>${esc(ork.hint)}</code>.</p>` + form('openrouter-remove', 'Remove OpenRouter key')
       else or += form('openrouter-connect', 'Connect OpenRouter') +
         `<details${pasted ? ' open' : ''}><summary>Paste a key instead</summary>` +
         `<p>Create a key in <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">OpenRouter’s settings</a>.</p>` +
         `<form method="post" action="/settings/models"><input type="hidden" name="action" value="openrouter-save">` +
         `<label for="openrouter-key">OpenRouter API key</label><input id="openrouter-key" type="password" name="key" autocomplete="off" spellcheck="false" placeholder="sk-or-…" required>` +
         `<p><button>Save key</button></p></form></details>`
-      or += '<p class="muted">Removing it here doesn’t revoke it at OpenRouter. Set a credit limit there to cap spend.</p>'
       return writePage(req, res, page(status, 'Model connections · Languid', `<h1>Model connections</h1><h2>ChatGPT</h2>${gpt}<h2>Grok</h2>${grok}<h2>Claude</h2>${cl}<h2>OpenRouter</h2>${or}`, { app: true, headers: connection.status === 'pending' || grokConnection.status === 'pending' ? { refresh: '3; url=/settings/models' } : {} }))
     }
     try {
