@@ -42,7 +42,7 @@ test('each languid home gets its own runner service; the default home keeps the 
 
 test('with Languid.app, launchd starts the app, which runs the runner', () => {
   const plist = runnerPlist({ execPath: '/node', cli: '/cli.ts', home: '/h', cwd: '/', path: '/bin', log: '/l.log', revoked: 3, app: '/A/Languid.app/Contents/MacOS/Languid' })
-  assert.match(plist, /<array><string>\/A\/Languid\.app\/Contents\/MacOS\/Languid<\/string><string>--node<\/string><string>\/node<\/string><string>--cli<\/string><string>\/cli\.ts<\/string><string>--log<\/string><string>\/l\.log<\/string><\/array>/)
+  assert.match(plist, /<array><string>\/A\/Languid\.app\/Contents\/MacOS\/Languid<\/string><string>--node<\/string><string>\/node<\/string><string>--cli<\/string><string>\/cli\.ts<\/string><string>--log<\/string><string>\/l\.log<\/string><string>--label<\/string><string>ai\.languid\.runner<\/string><\/array>/)
   assert.match(plist, /<key>AssociatedBundleIdentifiers<\/key><string>ai\.languid\.app<\/string>/)
   assert.doesNotMatch(plist, /\/bin\/sh/)
 })

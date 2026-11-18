@@ -112,6 +112,26 @@ func arg(_ name: String) -> String? {
 }
 
 let env = ProcessInfo.processInfo.environment
+let domain = "gui/\(getuid())"
+
+@discardableResult
+func launchctl(_ args: [String]) -> (status: Int32, output: String) {
+  let p = Process()
+  p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+  p.arguments = args
+  let out = Pipe()
+  p.standardOutput = out
+  p.standardError = out
+  guard (try? p.run()) != nil else { return (-1, "") }
+  let data = out.fileHandleForReading.readDataToEndOfFile()
+  p.waitUntilExit()
+  return (p.terminationStatus, String(decoding: data, as: UTF8.self))
+}
+
+/** Whether launchd starts this runner at login: its LaunchAgent isn't disabled. */
+func startsAtLogin(_ label: String) -> Bool {
+  !launchctl(["print-disabled", domain]).output.contains("\"\(label)\" => disabled")
+}
 let languidHome = env["LANGUID_HOME"] ?? (NSHomeDirectory() + "/.languid")
 
 struct Computer { var name = "This computer"; var serviceUrl: URL? }
@@ -262,6 +282,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     if runner.status != .signedOut {
       menu.addItem(action(runner.paused ? "Resume" : "Pause", #selector(togglePause)))
     }
+    if let label = arg("--label") {
+      let login = action("Start at Login", #selector(toggleLogin))
+      login.state = startsAtLogin(label) ? .on : .off
+      menu.addItem(login)
+    }
     if computer.serviceUrl != nil { menu.addItem(action("Open Languid", #selector(openService))) }
     if arg("--log") != nil { menu.addItem(action("Show Log", #selector(showLog))) }
     menu.addItem(.separator())
@@ -281,15 +306,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   @objc func togglePause() { runner.setPaused(!runner.paused) }
+  @objc func toggleLogin() {
+    guard let label = arg("--label") else { return }
+    launchctl([startsAtLogin(label) ? "disable" : "enable", "\(domain)/\(label)"])
+    refresh()
+  }
   @objc func openService() { if let u = computer.serviceUrl { NSWorkspace.shared.open(u) } }
   @objc func showLog() { if let l = arg("--log") { NSWorkspace.shared.open(URL(fileURLWithPath: l)) } }
   @objc func quit() { NSApp.terminate(nil) }
 }
 
-guard let node = arg("--node"), let cli = arg("--cli") else {
-  FileHandle.standardError.write("usage: Languid --node <node> --cli <languid/src/cli.ts> [--log <file>]\n".data(using: .utf8)!)
-  exit(64)
+/**
+ * Opened from Finder or Spotlight (no arguments): start this Mac's runners through launchd, whose
+ * LaunchAgents run this app with arguments, then get out of the way.
+ */
+func startRunners() -> Never {
+  let dir = NSHomeDirectory() + "/Library/LaunchAgents"
+  let me = Bundle.main.bundlePath
+  var started = 0
+  for file in (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [] where file.hasPrefix("ai.languid.runner") && file.hasSuffix(".plist") {
+    let plist = dir + "/" + file
+    guard let text = try? String(contentsOfFile: plist, encoding: .utf8), text.contains(me) else { continue }
+    let label = String(file.dropLast(".plist".count))
+    if launchctl(["print", "\(domain)/\(label)"]).status != 0 { launchctl(["bootstrap", domain, plist]) }
+    if launchctl(["kickstart", "\(domain)/\(label)"]).status == 0 { started += 1 }
+  }
+  if started == 0 {
+    NSApplication.shared.setActivationPolicy(.accessory)
+    NSApp.activate(ignoringOtherApps: true)
+    let alert = NSAlert()
+    alert.messageText = "This Mac doesn't run tools for Languid yet"
+    alert.informativeText = "Set it up with: languid computer setup"
+    alert.runModal()
+  }
+  exit(0)
 }
+
+guard let node = arg("--node"), let cli = arg("--cli") else { startRunners() }
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)

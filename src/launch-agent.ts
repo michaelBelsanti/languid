@@ -31,7 +31,7 @@ export function runnerCommand(execPath: string, cli: string, revoked: number): s
 export function runnerPlist(options: { label?: string; execPath: string; cli: string; home: string; cwd: string; path: string; log: string; revoked: number; app?: string }): string {
   const { label = RUNNER_LABEL, execPath, cli, home, cwd, path, log, revoked, app } = options
   const program = app
-    ? [app, '--node', execPath, '--cli', cli, '--log', log]
+    ? [app, '--node', execPath, '--cli', cli, '--log', log, '--label', label]
     : ['/bin/sh', '-c', runnerCommand(execPath, cli, revoked)]
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
