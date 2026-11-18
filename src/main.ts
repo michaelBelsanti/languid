@@ -14,7 +14,7 @@ import { Session, XrpcError, xrpc } from './atproto/xrpc.ts'
 import { Harness } from './harness.ts'
 import { createModels } from './models.ts'
 import { runnerPlist, runnerService } from './launch-agent.ts'
-import { ensureMacApp } from './mac-app.ts'
+import { appPath, ensureMacApp, installAppRunner, runnersDir } from './mac-app.ts'
 import { agentSession, checkAgentName, createAgent, deleteAccount, restoreAgent, ensureOwner, findOrphans, handleDomain, installationAuthority, rehandle } from './manager.ts'
 import { migrateAuthority } from './migrate.ts'
 import { NSID, spaceAgentLexicon } from './records.ts'
@@ -1542,16 +1542,27 @@ async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
     if (spawnSync('launchctl', ['print', domain], { stdio: 'ignore' }).status !== 0) {
       throw new Error('no macOS login session; run setup from a logged-in desktop session, or run: languid computer run')
     }
-    fs.mkdirSync(path.dirname(plist), { recursive: true })
     fs.mkdirSync(path.dirname(log), { recursive: true })
+    const runner = {
+      label: names.label, node: process.execPath, cli: path.join(ROOT, 'src/cli.ts'), home: home(), log,
+      path: process.env.PATH ?? '/usr/bin:/bin:/usr/sbin:/sbin',
+    }
     // Languid.app runs the runner, so macOS asks for permissions as "Languid", not "node".
     const app = ensureMacApp(ROOT)
-    if ('error' in app) console.log(c.yellow(`running the runner as node, without the menu-bar app: ${app.error}`))
-    else if (app.built) console.log(c.dim(`built ${path.dirname(path.dirname(path.dirname(app.executable)))}`))
+    if (!('error' in app)) {
+      if (app.built) console.log(c.dim(`built ${appPath()}`))
+      await installAppRunner(app.executable, runner)
+      const online = await waitForRunner(client, computer!.name)
+      console.log(online ? `runner "${computer!.name}" is connected; Languid starts it at login` : c.yellow(`runner started but not connected yet; check: ${log}`))
+      console.log(c.dim(`logs: tail -f ${JSON.stringify(log)}    stop: Quit Languid in the menu bar`))
+      return
+    }
+    console.log(c.yellow(`running the runner as node, without the menu-bar app: ${app.error}`))
+    fs.rmSync(path.join(runnersDir(), `${names.label}.json`), { force: true })
+    fs.mkdirSync(path.dirname(plist), { recursive: true })
     fs.writeFileSync(plist, runnerPlist({
-      label: names.label, execPath: process.execPath, cli: path.join(ROOT, 'src/cli.ts'), home: home(),
-      cwd: os.homedir(), path: process.env.PATH ?? '/usr/bin:/bin:/usr/sbin:/sbin', log, revoked: EXIT_REVOKED,
-      app: 'error' in app ? undefined : app.executable,
+      label: names.label, execPath: process.execPath, cli: runner.cli, home: home(),
+      cwd: os.homedir(), path: runner.path, log, revoked: EXIT_REVOKED,
     }), { mode: 0o600 })
     // bootout waits for the old runner to stop before replacing it on repeat setup.
     if (spawnSync('launchctl', ['print', service], { stdio: 'ignore' }).status === 0) {

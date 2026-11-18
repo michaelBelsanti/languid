@@ -1,7 +1,8 @@
 // Languid.app: the menu-bar face of this computer's runner.
 //
-// launchd starts this app at login (the LaunchAgent `languid computer setup` writes), and the app
-// runs `node src/cli.ts computer run` as its child. macOS credits whatever the runner and its tools
+// launchd starts this app at login (the ai.languid.app LaunchAgent `languid computer setup` writes),
+// and the app runs `node src/cli.ts computer run` as its child, once for each Languid home on this Mac
+// (each is one account's runner, listed in ~/Library/Application Support/Languid/runners). macOS credits whatever the runner and its tools
 // touch to the app that started them, so permission prompts and Login Items say "Languid" rather
 // than "node", and a grant lasts as long as this app's signature does, across languid updates.
 //
@@ -101,18 +102,13 @@ if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--icon" {
   exit(0)
 }
 
-// MARK: The runner
+// MARK: The runners
 
 /** Exit status `languid computer run` uses when the service revoked this computer (EXIT_REVOKED). */
 let exitRevoked: Int32 = 3
-
-func arg(_ name: String) -> String? {
-  guard let i = CommandLine.arguments.firstIndex(of: name), i + 1 < CommandLine.arguments.count else { return nil }
-  return CommandLine.arguments[i + 1]
-}
-
-let env = ProcessInfo.processInfo.environment
+let appLabel = "ai.languid.app"
 let domain = "gui/\(getuid())"
+let support = NSHomeDirectory() + "/Library/Application Support/Languid/runners"
 
 @discardableResult
 func launchctl(_ args: [String]) -> (status: Int32, output: String) {
@@ -128,42 +124,64 @@ func launchctl(_ args: [String]) -> (status: Int32, output: String) {
   return (p.terminationStatus, String(decoding: data, as: UTF8.self))
 }
 
-/** Whether launchd starts this runner at login: its LaunchAgent isn't disabled. */
-func startsAtLogin(_ label: String) -> Bool {
-  !launchctl(["print-disabled", domain]).output.contains("\"\(label)\" => disabled")
+/** Whether launchd starts Languid at login: its LaunchAgent isn't disabled. */
+func startsAtLogin() -> Bool {
+  !launchctl(["print-disabled", domain]).output.contains("\"\(appLabel)\" => disabled")
 }
-let languidHome = env["LANGUID_HOME"] ?? (NSHomeDirectory() + "/.languid")
 
-struct Computer { var name = "This computer"; var serviceUrl: URL? }
+/** One account's runner, as `languid computer setup` wrote it (src/mac-app.ts, RunnerConfig). */
+struct Config: Decodable { let label, node, cli, home, log, path: String }
 
-func readComputer() -> Computer {
-  guard let data = FileManager.default.contents(atPath: languidHome + "/state.json"),
-        let state = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-        let computer = state["computer"] as? [String: Any] else { return Computer() }
-  return Computer(name: computer["name"] as? String ?? "This computer",
-                  serviceUrl: (computer["serviceUrl"] as? String).flatMap(URL.init(string:)))
+func readJSON(_ file: String) -> [String: Any]? {
+  guard let data = FileManager.default.contents(atPath: file) else { return nil }
+  return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+}
+
+func loadConfigs() -> [Config] {
+  let files = ((try? FileManager.default.contentsOfDirectory(atPath: support)) ?? []).filter { $0.hasSuffix(".json") }.sorted()
+  return files.compactMap { f in
+    FileManager.default.contents(atPath: support + "/" + f).flatMap { try? JSONDecoder().decode(Config.self, from: $0) }
+  }
 }
 
 enum Status: Equatable { case starting, connected, reconnecting, paused, signedOut, failed(String) }
 
 final class Runner {
-  let node: String, cli: String
+  let config: Config
   var process: Process?
   var status = Status.starting { didSet { onChange() } }
   var lastCall: (tool: String, at: Date)? { didSet { onChange() } }
   var paused = false
   var onChange: () -> Void = {}
   private var stopping = false
+  private let log: FileHandle?
 
-  init(node: String, cli: String) { self.node = node; self.cli = cli }
+  init(_ config: Config) {
+    self.config = config
+    try? FileManager.default.createDirectory(atPath: (config.log as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+    if !FileManager.default.fileExists(atPath: config.log) { FileManager.default.createFile(atPath: config.log, contents: nil) }
+    log = FileHandle(forWritingAtPath: config.log)
+    log?.seekToEndOfFile()
+  }
+
+  /** The account (handle) and service this home is signed in to, read fresh from its state.json. */
+  var account: (handle: String, service: URL?) {
+    let state = readJSON(config.home + "/state.json") ?? [:]
+    let login = state["login"] as? [String: Any]
+    let computer = (state["computer"] ?? state["machine"]) as? [String: Any]
+    let handle = login?["handle"] as? String ?? (config.home as NSString).lastPathComponent
+    return (handle, (computer?["serviceUrl"] as? String).flatMap(URL.init(string:)))
+  }
 
   func start() {
     guard process == nil, !paused else { return }
     let p = Process()
-    p.executableURL = URL(fileURLWithPath: node)
-    p.arguments = [cli, "computer", "run"]
+    p.executableURL = URL(fileURLWithPath: config.node)
+    p.arguments = [config.cli, "computer", "run"]
     p.currentDirectoryURL = URL(fileURLWithPath: NSHomeDirectory())
-    var e = env
+    var e = ProcessInfo.processInfo.environment
+    e["LANGUID_HOME"] = config.home
+    e["PATH"] = config.path
     e["LANGUID_APP"] = "1" // the runner exits when its stdin closes, so it never outlives this app
     p.environment = e
     let out = Pipe()
@@ -173,7 +191,7 @@ final class Runner {
     out.fileHandleForReading.readabilityHandler = { [weak self] h in
       let data = h.availableData
       guard !data.isEmpty else { return }
-      FileHandle.standardOutput.write(data) // launchd sends it to the runner log
+      self?.log?.write(data)
       let text = String(decoding: data, as: UTF8.self)
       DispatchQueue.main.async { self?.read(text) }
     }
@@ -183,7 +201,7 @@ final class Runner {
       process = p
       status = .starting
     } catch {
-      status = .failed("can't start node at \(node)")
+      status = .failed("can't start node at \(config.node)")
     }
   }
 
@@ -224,13 +242,10 @@ final class Runner {
 // MARK: The menu
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-  let runner: Runner
+  let runners = loadConfigs().map(Runner.init)
   let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
   let menu = NSMenu()
-  var computer = readComputer()
   var signals: [DispatchSourceSignal] = []
-
-  init(runner: Runner) { self.runner = runner }
 
   func applicationDidFinishLaunching(_ note: Notification) {
     item.button?.image = menuBarImage()
@@ -238,7 +253,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     menu.delegate = self
     menu.autoenablesItems = false
     item.menu = menu
-    runner.onChange = { [weak self] in self?.refresh() }
     for sig in [SIGTERM, SIGINT] {
       signal(sig, SIG_IGN)
       let s = DispatchSource.makeSignalSource(signal: sig, queue: .main)
@@ -246,17 +260,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       s.resume()
       signals.append(s)
     }
-    runner.start()
+    for r in runners {
+      r.onChange = { [weak self] in self?.refresh() }
+      r.start()
+    }
     refresh()
   }
 
-  func applicationWillTerminate(_ note: Notification) { runner.stop() }
+  func applicationWillTerminate(_ note: Notification) { runners.forEach { $0.stop() } }
 
-  func menuWillOpen(_ menu: NSMenu) { computer = readComputer(); refresh() }
+  func menuWillOpen(_ menu: NSMenu) { refresh() }
 
-  var statusLine: String {
-    let host = computer.serviceUrl?.host ?? "Languid"
-    switch runner.status {
+  func statusLine(_ r: Runner, host: String) -> String {
+    switch r.status {
     case .starting: return "Starting…"
     case .connected: return "Connected to \(host)"
     case .reconnecting: return "Reconnecting to \(host)…"
@@ -267,71 +283,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   func refresh() {
-    item.button?.appearsDisabled = [.paused, .signedOut].contains(runner.status) || { if case .failed = runner.status { return true }; return false }()
+    item.button?.appearsDisabled = !runners.contains { [.starting, .connected, .reconnecting].contains($0.status) }
     menu.removeAllItems()
-    let title = NSMenuItem(title: computer.name, action: nil, keyEquivalent: "")
-    title.isEnabled = false
-    title.attributedTitle = NSAttributedString(string: computer.name, attributes: [.font: NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)])
-    menu.addItem(title)
-    menu.addItem(disabled(statusLine))
-    if let last = runner.lastCall {
-      let ago = RelativeDateTimeFormatter().localizedString(for: last.at, relativeTo: Date())
-      menu.addItem(disabled("Last tool call: \(last.tool), \(ago)"))
+    if runners.isEmpty { menu.addItem(disabled("No runners. Run: languid computer setup")) }
+    for (i, r) in runners.enumerated() {
+      let account = r.account
+      let header = NSMenuItem(title: account.handle, action: nil, keyEquivalent: "")
+      header.attributedTitle = NSAttributedString(string: account.handle, attributes: [.font: NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)])
+      let sub = NSMenu()
+      sub.autoenablesItems = false
+      if r.status != .signedOut { sub.addItem(action(r.paused ? "Resume" : "Pause", #selector(togglePause), tag: i)) }
+      if account.service != nil { sub.addItem(action("Open Languid", #selector(openService), tag: i)) }
+      sub.addItem(action("Show Log", #selector(showLog), tag: i))
+      header.submenu = sub
+      menu.addItem(header)
+      menu.addItem(disabled(statusLine(r, host: account.service?.host ?? "Languid")))
+      if let last = r.lastCall {
+        let ago = RelativeDateTimeFormatter().localizedString(for: last.at, relativeTo: Date())
+        menu.addItem(disabled("Last tool call: \(last.tool), \(ago)"))
+      }
+      menu.addItem(.separator())
     }
-    menu.addItem(.separator())
-    if runner.status != .signedOut {
-      menu.addItem(action(runner.paused ? "Resume" : "Pause", #selector(togglePause)))
-    }
-    if let label = arg("--label") {
-      let login = action("Start at Login", #selector(toggleLogin))
-      login.state = startsAtLogin(label) ? .on : .off
-      menu.addItem(login)
-    }
-    if computer.serviceUrl != nil { menu.addItem(action("Open Languid", #selector(openService))) }
-    if arg("--log") != nil { menu.addItem(action("Show Log", #selector(showLog))) }
-    menu.addItem(.separator())
+    let login = action("Start at Login", #selector(toggleLogin))
+    login.state = startsAtLogin() ? .on : .off
+    menu.addItem(login)
     menu.addItem(action("Quit Languid", #selector(quit), key: "q"))
   }
 
   func disabled(_ s: String) -> NSMenuItem {
     let m = NSMenuItem(title: s, action: nil, keyEquivalent: "")
     m.isEnabled = false
+    m.indentationLevel = 1
     return m
   }
 
-  func action(_ s: String, _ sel: Selector, key: String = "") -> NSMenuItem {
+  func action(_ s: String, _ sel: Selector, key: String = "", tag: Int = 0) -> NSMenuItem {
     let m = NSMenuItem(title: s, action: sel, keyEquivalent: key)
     m.target = self
+    m.tag = tag
     return m
   }
 
-  @objc func togglePause() { runner.setPaused(!runner.paused) }
+  @objc func togglePause(_ m: NSMenuItem) { let r = runners[m.tag]; r.setPaused(!r.paused) }
+  @objc func openService(_ m: NSMenuItem) { if let u = runners[m.tag].account.service { NSWorkspace.shared.open(u) } }
+  @objc func showLog(_ m: NSMenuItem) { NSWorkspace.shared.open(URL(fileURLWithPath: runners[m.tag].config.log)) }
   @objc func toggleLogin() {
-    guard let label = arg("--label") else { return }
-    launchctl([startsAtLogin(label) ? "disable" : "enable", "\(domain)/\(label)"])
+    launchctl([startsAtLogin() ? "disable" : "enable", "\(domain)/\(appLabel)"])
     refresh()
   }
-  @objc func openService() { if let u = computer.serviceUrl { NSWorkspace.shared.open(u) } }
-  @objc func showLog() { if let l = arg("--log") { NSWorkspace.shared.open(URL(fileURLWithPath: l)) } }
   @objc func quit() { NSApp.terminate(nil) }
 }
 
 /**
- * Opened from Finder or Spotlight (no arguments): start this Mac's runners through launchd, whose
- * LaunchAgents run this app with arguments, then get out of the way.
+ * Opened from Finder or Spotlight (no --run): start Languid through launchd, whose LaunchAgent runs
+ * this app with --run, then get out of the way. One copy runs, however often it's opened.
  */
-func startRunners() -> Never {
-  let dir = NSHomeDirectory() + "/Library/LaunchAgents"
-  let me = Bundle.main.bundlePath
-  var started = 0
-  for file in (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [] where file.hasPrefix("ai.languid.runner") && file.hasSuffix(".plist") {
-    let plist = dir + "/" + file
-    guard let text = try? String(contentsOfFile: plist, encoding: .utf8), text.contains(me) else { continue }
-    let label = String(file.dropLast(".plist".count))
-    if launchctl(["print", "\(domain)/\(label)"]).status != 0 { launchctl(["bootstrap", domain, plist]) }
-    if launchctl(["kickstart", "\(domain)/\(label)"]).status == 0 { started += 1 }
+func startThroughLaunchd() -> Never {
+  let plist = NSHomeDirectory() + "/Library/LaunchAgents/\(appLabel).plist"
+  var ok = false
+  if FileManager.default.fileExists(atPath: plist) {
+    if launchctl(["print", "\(domain)/\(appLabel)"]).status != 0 { launchctl(["bootstrap", domain, plist]) }
+    ok = launchctl(["kickstart", "\(domain)/\(appLabel)"]).status == 0
   }
-  if started == 0 {
+  if !ok {
     NSApplication.shared.setActivationPolicy(.accessory)
     NSApp.activate(ignoringOtherApps: true)
     let alert = NSAlert()
@@ -342,10 +356,10 @@ func startRunners() -> Never {
   exit(0)
 }
 
-guard let node = arg("--node"), let cli = arg("--cli") else { startRunners() }
+if !CommandLine.arguments.contains("--run") { startThroughLaunchd() }
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
-let delegate = AppDelegate(runner: Runner(node: node, cli: cli))
+let delegate = AppDelegate()
 app.delegate = delegate
 app.run()

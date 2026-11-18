@@ -57,6 +57,11 @@ say "installed: $BIN/languid"
 # A computer set up from this install keeps running the old code until its runner restarts.
 if [ -z "$first" ]; then
   if [ "$(uname)" = Darwin ]; then
+    # Languid.app runs the runners set up with it; restarting it restarts them all.
+    if grep -qsF "$APP/src/cli.ts" "$HOME/Library/Application Support/Languid/runners/"*.json &&
+      launchctl kickstart -k "gui/$(id -u)/ai.languid.app" >/dev/null 2>&1; then
+      say "restarted Languid.app's runners"
+    fi
     for label in $(launchctl list 2>/dev/null | awk '$3 ~ /^ai\.languid\.runner/ { print $3 }'); do
       launchctl print "gui/$(id -u)/$label" 2>/dev/null | grep -qF "$APP/src/cli.ts" &&
         launchctl kickstart -k "gui/$(id -u)/$label" >/dev/null 2>&1 && say "restarted this computer's runner ($label)"

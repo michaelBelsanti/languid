@@ -1,7 +1,6 @@
 // launchd restarts failed runners, but a revoked token must stay stopped.
 import crypto from 'node:crypto'
 import path from 'node:path'
-import { BUNDLE_ID } from './mac-app.ts'
 
 export const RUNNER_LABEL = 'ai.languid.runner'
 
@@ -23,24 +22,16 @@ export function runnerCommand(execPath: string, cli: string, revoked: number): s
   return `${[execPath, cli, 'computer', 'run'].map(shell).join(' ')}; status=$?; if [ "$status" -eq ${revoked} ]; then exit 0; fi; exit "$status"`
 }
 
-/**
- * The runner's LaunchAgent. With `app` (Languid.app's executable, see mac-app.ts) launchd starts the
- * menu-bar app, which runs the runner as its child, so macOS names it "Languid"; without, it starts
- * node itself.
- */
-export function runnerPlist(options: { label?: string; execPath: string; cli: string; home: string; cwd: string; path: string; log: string; revoked: number; app?: string }): string {
-  const { label = RUNNER_LABEL, execPath, cli, home, cwd, path, log, revoked, app } = options
-  const program = app
-    ? [app, '--node', execPath, '--cli', cli, '--log', log, '--label', label]
-    : ['/bin/sh', '-c', runnerCommand(execPath, cli, revoked)]
+/** A runner's own LaunchAgent, starting node itself: for a Mac without Languid.app (see mac-app.ts). */
+export function runnerPlist(options: { label?: string; execPath: string; cli: string; home: string; cwd: string; path: string; log: string; revoked: number }): string {
+  const { label = RUNNER_LABEL, execPath, cli, home, cwd, path, log, revoked } = options
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>Label</key><string>${xml(label)}</string>
   <key>ProgramArguments</key>
-  <array>${program.map((a) => `<string>${xml(a)}</string>`).join('')}</array>${app ? `
-  <key>AssociatedBundleIdentifiers</key><string>${BUNDLE_ID}</string>` : ''}
+  <array><string>/bin/sh</string><string>-c</string><string>${xml(runnerCommand(execPath, cli, revoked))}</string></array>
   <key>EnvironmentVariables</key>
   <dict><key>LANGUID_HOME</key><string>${xml(home)}</string><key>PATH</key><string>${xml(path)}</string></dict>
   <key>WorkingDirectory</key><string>${xml(cwd)}</string>
