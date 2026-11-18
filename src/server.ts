@@ -27,7 +27,7 @@ import type { PdsCall } from './atproto/xrpc.ts'
 import { createModels } from './models.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
-import { ChatGPTConnections, CODEX, withOwnerChatGPT } from './chatgpt.ts'
+import { ChatGPTConnections, CODEX, withOwnerChatGPT, XAI } from './chatgpt.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
 import { isVia, NSID, type ComputerNode } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, saveState, type State } from './state.ts'
@@ -276,14 +276,14 @@ export function createService(opts: ServeOptions) {
   const chatgpt = opts.chatgpt ?? new ChatGPTConnections()
   const claude = opts.claude ?? new ClaudeConnections()
   const openrouter = opts.openrouter ?? new OpenRouterConnections()
-  /** Owners' own API keys, by provider (model-keys.ts). */
+  /** Owners' own API keys, by provider (model-keys.ts), and their SuperGrok / X plan once signed in. */
   const keyConnections = [claude, openrouter]
-  const ownKeys = (did: string) => keyConnections.filter((k) => k.has(did)).map((k) => k.provider)
+  const ownKeys = (did: string) => [...keyConnections.filter((k) => k.has(did)).map((k) => k.provider), ...(chatgpt.has(did, XAI) ? [XAI] : [])]
   /** Calls the owner pays for themselves (their ChatGPT plan, their own API keys): no Languid budget. */
   const ownerFunded = (did: string, model: { provider: string }) => model.provider === CODEX || ownKeys(did).includes(model.provider)
   /** Which of the owner's connections pays for a call to this model, for the pickers. */
   const connectionOf = (did: string, model: { provider: string }): Connection =>
-    model.provider === CODEX ? 'chatgpt' : ownKeys(did).includes(model.provider) ? (`${model.provider}-key` as Connection) : 'languid'
+    model.provider === CODEX ? 'chatgpt' : model.provider === XAI && chatgpt.has(did, XAI) ? 'grok' : ownKeys(did).includes(model.provider) ? (`${model.provider}-key` as Connection) : 'languid'
   /** Remembers a model the owner picked, newest first, for the pickers' Recent list. */
   const noteRecentModel = (did: string, value: string) => {
     const state = readState()
@@ -3273,7 +3273,7 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
-   * Model connections: the owner's own ChatGPT plan, Claude (Anthropic API) key and OpenRouter account.
+   * Model connections: the owner's own ChatGPT plan, SuperGrok / X plan, Claude (Anthropic API) key and OpenRouter account.
    * Website only: a web session and same-origin forms, plus OpenRouter's sign-in coming back to
    * OPENROUTER_CALLBACK. Pages never carry a credential, only a key's last four characters.
    */
@@ -3295,6 +3295,15 @@ export function createService(opts: ServeOptions) {
         : '<p>Requesting a code from OpenAI…</p>') + '<p>Expires in 15 minutes. <a href="/settings/models">Check connection</a></p>' + form('disconnect', 'Cancel')
       else gpt += (connection.status === 'error' ? '<p role="alert">Couldn’t connect. The code may have expired, or device-code sign-in is off in ChatGPT’s security settings.</p>' : '') + form('connect', 'Connect ChatGPT')
 
+      const grokConnection = await chatgpt.status(who.did, XAI)
+      let grok = '<p>Use your SuperGrok or X Premium plan for <code>xai</code> models. Calls don’t spend your Languid budget.</p>'
+      if (grokConnection.status === 'connected') grok += '<p>Connected. Pick an <code>xai</code> model.</p>' + form('grok-disconnect', 'Disconnect Grok')
+      else if (grokConnection.status === 'pending') grok += (grokConnection.code
+        ? `<p>Approve on <a href="${esc(grokConnection.url!)}" target="_blank" rel="noopener noreferrer">xAI’s sign-in page</a>, and enter this code if it asks:</p><pre><code>${esc(grokConnection.code)}</code></pre>`
+        : '<p>Requesting a code from xAI…</p>') + '<p>Expires in 15 minutes. <a href="/settings/models">Check connection</a></p>' + form('grok-disconnect', 'Cancel')
+      else grok += (grokConnection.status === 'error' ? '<p role="alert">Couldn’t connect. The code may have expired, or the sign-in was declined.</p>' : '') + form('grok-connect', 'Connect Grok')
+      grok += '<p class="muted">xAI may refuse some plans outside its own apps. If calls fail, disconnect here.</p>'
+
       const key = claude.status(who.did)
       let cl = '<p>Your own Anthropic API key, billed to Anthropic instead of your Languid budget. Stored encrypted.</p>'
       if (claudeError) cl += `<p role="alert">${esc(claudeError)}</p>`
@@ -3315,7 +3324,7 @@ export function createService(opts: ServeOptions) {
         `<label for="openrouter-key">OpenRouter API key</label><input id="openrouter-key" type="password" name="key" autocomplete="off" spellcheck="false" placeholder="sk-or-…" required>` +
         `<p><button>Save key</button></p></form></details>`
       or += '<p class="muted">Removing it here doesn’t revoke it at OpenRouter. Set a credit limit there to cap spend.</p>'
-      return writePage(req, res, page(status, 'Model connections · Languid', `<h1>Model connections</h1><h2>ChatGPT</h2>${gpt}<h2>Claude</h2>${cl}<h2>OpenRouter</h2>${or}`, { app: true, headers: connection.status === 'pending' ? { refresh: '3; url=/settings/models' } : {} }))
+      return writePage(req, res, page(status, 'Model connections · Languid', `<h1>Model connections</h1><h2>ChatGPT</h2>${gpt}<h2>Grok</h2>${grok}<h2>Claude</h2>${cl}<h2>OpenRouter</h2>${or}`, { app: true, headers: connection.status === 'pending' || grokConnection.status === 'pending' ? { refresh: '3; url=/settings/models' } : {} }))
     }
     try {
       if (req.method === 'POST') {
@@ -3328,6 +3337,11 @@ export function createService(opts: ServeOptions) {
           if (retry) return tooMany(res, retry)
           await chatgpt.start(who.did)
         } else if (action === 'disconnect') await chatgpt.disconnect(who.did)
+        else if (action === 'grok-connect') {
+          const retry = limit('signIn', who.did)
+          if (retry) return tooMany(res, retry)
+          await chatgpt.start(who.did, XAI)
+        } else if (action === 'grok-disconnect') await chatgpt.disconnect(who.did, XAI)
         else if (action === 'claude-save') {
           const retry = limit('signIn', who.did)
           if (retry) return tooMany(res, retry)
