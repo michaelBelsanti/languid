@@ -59,7 +59,7 @@ The second is the better end state; the first is less work now. To decide.
 
 ## 2. The result is the approval
 
-**Today.** When a call needs approval, a service-side run waits in memory for an answer from the web page (`runs/<id>/approve`, on the page's cookie routes), denying it after 10 minutes. pi asks in its own UI and then calls `ai.languid.tool.execute` with `approved: true`. The XRPC `agent.run` can only allow or deny every write up front, because there's no XRPC method to answer mid-run. A restart loses every pending question.
+**Today.** When a call needs approval, a service-side run waits in memory for an answer from the web page (`runs/<id>/approve`, on the page's cookie routes), denying it after 5 minutes. pi asks in its own UI and then calls `ai.languid.tool.execute` with `approved: true`. The XRPC `agent.run` can only allow or deny every write up front, because there's no XRPC method to answer mid-run. A restart loses every pending question.
 
 **Proposed** (Cameron: "pending approval just means that there is no client that is willing to execute the work"; "a client choosing to return tool results is the approval"). A tool call is pending while it has no result. Whoever returns the result has approved the call: a computer that runs it and returns its output said yes, and a client that returns an error saying the owner declined said no. One write completes the call, and the thread becomes runnable again. Nothing else is needed when the one who decides is the one who runs:
 

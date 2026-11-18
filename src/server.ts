@@ -241,7 +241,7 @@ export function alwaysRuleFor(tool: string, argumentsJson: string, computer?: st
 }
 
 /** How long a run waits for the owner to answer an approval before denying the call. */
-const APPROVAL_TIMEOUT_MS = 10 * 60_000
+const APPROVAL_TIMEOUT_MS = 5 * 60_000
 
 type NewRunEvent = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, 'seq'> : never) : never
 
