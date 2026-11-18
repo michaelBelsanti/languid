@@ -291,7 +291,7 @@ const CHAT = [
   '.approval .q{color:var(--fg)}',
   '.approval:has(.answer){border-color:var(--line);box-shadow:none}.approval:has(.answer) .q{color:var(--ink2)}',
   '.approval .buttons [data-approve=all]{border-color:var(--muted)}',
-  // The composer: a narrow pill, a round button at each end (Add images, Send) and the text between.
+  // The composer: a narrow pill, a round button at each end (+ and Mic, Send or Stop) and the text between.
   // It stays a pill on one line, and squares up to a panel once it is taller than that (chat.js marks it
   // .tall): text over several lines, images waiting, or the controls wrapped under the text.
   'form.composer .wrap{max-width:44rem;margin:0 auto;container:composer/inline-size}',
@@ -300,20 +300,25 @@ const CHAT = [
   // Text past one line takes the whole width, over the buttons (chat.js marks it .multi).
   'form.composer .card.multi textarea{order:-1;flex-basis:100%;padding-left:.6rem}form.composer .card.multi .tray{order:-2}',
   'form.composer .tray{flex-basis:100%;margin:.4rem .4rem .5rem}',
-  'form.composer .attach{flex:none;width:2.25rem;height:2.25rem;padding:0;margin:0;border:1px solid var(--line);border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:transparent;color:var(--muted);cursor:pointer}',
-  'form.composer .attach:hover{background:var(--tint2);color:var(--fg);border-color:var(--line)}form.composer .attach svg{width:16px;height:16px}',
+  'form.composer .plus{position:relative;flex:none;width:2.25rem;height:2.25rem;padding:0;margin:0;border:1px solid var(--line);border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:transparent;color:var(--muted);cursor:pointer}',
+  'form.composer .plus:hover,form.composer .plus[aria-expanded=true]{background:var(--tint2);color:var(--fg);border-color:var(--line)}form.composer .plus svg{width:16px;height:16px}',
+  // Allow all is out of sight in the + menu, so a dot on + says it is on.
+  'form.composer .plus.allow::after{content:"";position:absolute;top:0;right:0;width:8px;height:8px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 2px var(--bg)}',
+  // The + menu: Add image, then a row each for the model, the computer and permissions, which open their own menus.
+  'form.composer .plus-menu{left:0;width:min(19rem,calc(100% - 1rem))}form.composer .plus-menu hr{margin:.3rem .5rem;border:0;border-top:1px solid var(--hair)}',
+  'form.composer .row{display:flex;align-items:center;gap:.6rem;width:100%;margin:0;padding:.55rem .65rem;border:0;border-radius:12px;background:transparent;color:var(--fg);font:inherit;font-size:.9rem;text-align:left;cursor:pointer}',
+  'form.composer .row:hover,form.composer .row:focus-visible{background:var(--tint);outline:0}form.composer .row:disabled{opacity:.5;cursor:default}',
+  'form.composer .row svg{width:16px;height:16px;flex:none;color:var(--muted)}form.composer .row>svg:last-child:not(:first-child){width:14px;height:14px;margin-left:.1rem}',
+  'form.composer .row b{flex:none;font-weight:400}',
+  'form.composer .row span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:.82rem}form.composer .row span:first-of-type{margin-left:auto}',
+  'form.composer .row .pill-note{flex:none}form.composer .row .pill-note::before{content:"· "}',
+  'form.composer #approval[data-value=allow] span{color:var(--amber)}',
   'form.composer textarea{flex:1 1 8rem;width:auto;min-width:0;margin:0;padding:.4rem .25rem .4rem .35rem;height:2.25rem;font-size:1rem;box-sizing:border-box}',
   'form.composer textarea::placeholder{text-indent:0}',
   'form.composer .bar{flex:none;margin:0 0 0 auto;gap:.15rem}',
-  'form.composer .pill{padding:0 .6rem;gap:.35rem}',
-  // Where it runs and Ask first are icons (named on hover); Allow all keeps its words, so it stays in sight.
-  'form.composer :is(#computer,#approval:not([data-value=allow])) span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}',
-  'form.composer #computer{max-width:none}',
-  'form.composer :is(.send,.mic){width:2.25rem;height:2.25rem}form.composer .send{margin-left:.15rem}',
-  // Where the composer is narrow (a phone, or a small window with the sidebar open) the reasoning level
-  // goes first; narrower still, the text takes the top line and the buttons the line under it.
-  '@container composer (max-width:38rem){form.composer .pill-note{display:none}}',
-  '@container composer (max-width:28rem){form.composer .tray{order:-2}form.composer textarea{order:-1;flex-basis:100%;padding-left:.6rem}form.composer .bar{flex:1 1 auto}form.composer #model{flex:0 1 auto}form.composer #computer{min-width:0}form.composer .send{margin-left:auto}}',
+  // One round button at the end: Mic while there's nothing to send, Send once there is, Stop while a run goes.
+  'form.composer :is(.send,.mic){width:2.25rem;height:2.25rem;margin:0}',
+  'form.composer .mic{border:1px solid var(--line)}form.composer .mic:hover{border-color:var(--line)}',
   '@media (prefers-reduced-motion:reduce){.msg .fresh{animation:none}}',
 ].join('')
 
@@ -705,11 +710,7 @@ const STYLE = [
   'form.composer .pill{display:inline-flex;align-items:center;gap:.45rem;height:2rem;flex:0 1 auto;min-width:0;margin:0;padding:0 .8rem;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font:inherit;font-size:.78rem;cursor:pointer;transition:background .2s ease,opacity .2s ease}',
   'form.composer .pill:hover,form.composer .pill[aria-expanded=true]{background:var(--hair);color:var(--fg);border-color:var(--hair)}',
   'form.composer .pill:disabled{opacity:.5;cursor:default}',
-  // Computer names are short; when space runs out, the model's name gives way first.
-  'form.composer #model{min-width:6.5rem}form.composer #computer{flex-shrink:1;max-width:45%}',
-  '@media(max-width:540px){form.composer .pill{padding:0 .55rem;gap:.35rem}form.composer #model{flex:1 1 auto}form.composer #computer{min-width:5.5rem}form.composer #approval span{display:none}}',
   // Allow all stays in sight: the pill and its icon turn amber, like a run waiting on you.
-  'form.composer #approval{flex-shrink:0}',
   'form.composer #approval[data-value=allow],form.composer #approval[data-value=allow] svg{color:var(--amber)}',
   'form.composer .pill svg{width:13px;height:13px;flex:none;color:var(--muted)}',
   'form.composer .pill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;max-width:14rem}',
@@ -719,9 +720,9 @@ const STYLE = [
   'form.composer .send:disabled{opacity:1;cursor:default;background:var(--tint);color:var(--faint);box-shadow:none}',
   'form.composer .send.stop,form.composer .send.stop:hover{background:var(--fg);color:var(--bg);box-shadow:none}',
   'form.composer .send svg{width:18px;height:18px}',
-  // The mic sits beside Send. While it listens it shows the square that stops it.
+  // The mic takes Send's place while the box is empty. While it listens it shows the square that stops it.
   'form.composer .mic{margin:0 0 0 auto;flex:none;width:2.4rem;height:2.4rem;padding:0;border:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;background:transparent;color:var(--muted)}',
-  'form.composer .mic[hidden]{display:none}form.composer .mic:not([hidden])+.send{margin-left:.25rem}',
+  'form.composer .mic[hidden]{display:none}',
   'form.composer .mic:hover{background:var(--tint);color:var(--fg)}form.composer .mic:disabled{cursor:default;color:var(--faint);background:transparent}',
   'form.composer .mic svg{width:18px;height:18px}form.composer .mic>svg+svg,form.composer .mic[aria-pressed=true]>svg:first-child{display:none}form.composer .mic[aria-pressed=true]>svg+svg{display:block}',
   'form.composer .mic[aria-pressed=true],form.composer .mic[aria-pressed=true]:hover{background:var(--fg);color:var(--bg)}',
@@ -1862,6 +1863,8 @@ const ICON_COMPUTER = icon('<rect x="4.5" y="5.5" width="15" height="10" rx="1.5
 const ICON_CHECK = icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>')
 const ICON_RENAME = icon('<path d="M5 19h3.5L18 9.5a2.1 2.1 0 0 0-3-3L5.5 16z"/><path d="M13.5 8l2.5 2.5"/>')
 const ICON_PLUS = icon('<path d="M12 5.5v13M5.5 12h13"/>')
+const ICON_IMAGE = icon('<rect x="4" y="5" width="16" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M19.5 15.5 15 11l-8 8"/>')
+const ICON_CHEVRON = icon('<path d="M10 7l5 5-5 5"/>')
 const ICON_UP = icon(`<path d="${THUMB_UP}"/>`)
 const ICON_DOWN = icon(`<path d="${THUMB_DOWN}"/>`)
 
@@ -1962,10 +1965,12 @@ export function chatPage(v: ChatView): Page {
   const option = (value: string, label: string, selected: boolean, lead: string, note: string, image = false) =>
     `<button type="button" role="option" class="opt" data-value="${esc(value)}" data-label="${esc(label)}"${image ? ' data-image' : ''} aria-selected="${selected}">` +
     `${lead}<span class="opt-name">${esc(label)}</span>${note ? `<span class="opt-note">${esc(note)}</span>` : ''}${ICON_CHECK}</button>`
+  // The model, computer and permissions are rows in the + menu, each opening its own menu. A row's first
+  // span is its current choice (chat.js's setChoice writes it).
   const modelPill =
-    `<button type="button" class="pill" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" data-value="${esc(current)}"${byValue.get(current)?.image ? ' data-image' : ''} ` +
-    `data-reasoning="${esc(v.reasoning ?? 'off')}" title="Model">${ICON_MODEL}<span>${esc(currentName)}</span>` +
-    `<span class="pill-note"${byValue.get(current)?.levels && v.reasoning && v.reasoning !== 'off' ? '' : ' hidden'}>${esc(REASONING_LABEL[v.reasoning ?? 'off'] ?? '')}</span></button>`
+    `<button type="button" role="menuitem" class="row" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" data-value="${esc(current)}"${byValue.get(current)?.image ? ' data-image' : ''} ` +
+    `data-reasoning="${esc(v.reasoning ?? 'off')}" title="Model">${ICON_MODEL}<b>Model</b><span>${esc(currentName)}</span>` +
+    `<span class="pill-note"${byValue.get(current)?.levels && v.reasoning && v.reasoning !== 'off' ? '' : ' hidden'}>${esc(REASONING_LABEL[v.reasoning ?? 'off'] ?? '')}</span>${ICON_CHEVRON}</button>`
   const favorites = new Set(v.favoriteModels ?? [])
   const modelRow = (m: Listed, extra = false) => {
     const value = valueOf(m)
@@ -2015,8 +2020,8 @@ export function chatPage(v: ChatView): Page {
     `</div>`
   // Where computer tools run: "any" lets the service place each call; chat.js remembers the choice per agent.
   const computerPill = v.computers.length
-    ? `<button type="button" class="pill" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value="" ` +
-      `title="Where its tools run">${ICON_COMPUTER}<span>Any computer</span></button>`
+    ? `<button type="button" role="menuitem" class="row" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value="" ` +
+      `title="Where its tools run">${ICON_COMPUTER}<b>Computer</b><span>Any computer</span>${ICON_CHEVRON}</button>`
     : ''
   const computerMenu = v.computers.length
     ? `<div class="menu" id="computer-menu" role="listbox" aria-label="Works on" hidden>` +
@@ -2028,8 +2033,8 @@ export function chatPage(v: ChatView): Page {
   // Whether computer tools that change things ask first or just run. Sent with each message, so it
   // applies to the next run; chat.js remembers it per agent in this browser. Only computers run them.
   const approvalPill = v.computers.length
-    ? `<button type="button" class="pill" id="approval" aria-haspopup="listbox" aria-expanded="false" aria-controls="approval-menu" data-value="ask" ` +
-      `title="Whether it asks before bash, edit and write">${ICON_SHIELD}<span>Ask first</span></button>`
+    ? `<button type="button" role="menuitem" class="row" id="approval" aria-haspopup="listbox" aria-expanded="false" aria-controls="approval-menu" data-value="ask" ` +
+      `title="Whether it asks before bash, edit and write">${ICON_SHIELD}<b>Permissions</b><span>Ask first</span>${ICON_CHEVRON}</button>`
     : ''
   const rules = v.alwaysAllowed ?? []
   // A saved rule, as chat.js's ruleNode draws one.
@@ -2062,18 +2067,24 @@ export function chatPage(v: ChatView): Page {
       `<form class="composer" id="composer"><div class="activity"><span class="pip" aria-hidden="true"></span><span id="status" role="status"></span></div>` +
       `<div class="wrap">` +
       `<div class="card" id="card"><div class="tray" id="tray" hidden></div>` +
-      `<button type="button" class="attach" id="attach" aria-label="Add images" title="Add images (you can also paste or drop them)">${ICON_PLUS}</button><input type="file" id="attach-file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>` +
+      `<button type="button" class="plus" id="plus" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu" aria-label="Add an image, or choose the model${v.computers.length ? ', computer and permissions' : ''}" title="${PLUS_TITLE}">${ICON_PLUS}</button><input type="file" id="attach-file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>` +
       `<textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(shown)}…" required></textarea>` +
-      `<div class="bar">${modelPill}${computerPill}${approvalPill}` +
+      `<div class="bar">` +
       (v.voice ? `<button type="button" id="mic" class="mic" aria-label="Speak" aria-pressed="false" title="Speak, then click again to turn it into text" hidden>${ICON_MIC}${ICON_STOP}</button>` : '') +
       `<button type="submit" class="send" aria-label="Send" title="Send (Enter). Shift+Enter starts a new line.">${ICON_SEND}</button>` +
       `<button type="button" id="stop" class="send stop" aria-label="Stop" title="Stop the run" hidden>${shellGlyph('running').replace('role="img"', 'aria-hidden="true"')}${ICON_STOP}</button></div></div>` +
+      `<div class="menu plus-menu" id="plus-menu" role="menu" aria-label="Add and choose" hidden>` +
+      `<button type="button" role="menuitem" class="row" id="attach" title="You can also paste or drop images">${ICON_IMAGE}<b>Add image</b></button><hr>` +
+      `${modelPill}${computerPill}${approvalPill}</div>` +
       `${modelMenu}${computerMenu}${approvalMenu}</div></form></div>` +
       `<noscript><p class="error">The chat needs JavaScript. <code>languid chat ${esc(v.agent)}</code> works from a terminal.</p></noscript>` +
       `<script src="${CHAT_JS_HREF}" defer></script>`,
     { path: base, script: true, wide: true, footer: false },
   )
 }
+
+/** What + says on hover, and what chat.js puts back when Allow all is turned off. */
+const PLUS_TITLE = 'Add an image, choose the model and more'
 
 /**
  * The chat page's script: sends messages, polls the run, shows text, tool calls and approvals as they
@@ -2346,18 +2357,20 @@ export const CHAT_JS = String.raw`(() => {
       list.querySelector('.menu-empty').hidden = options().length > 0
     }
     search?.addEventListener('input', filter)
+    // A row of the + menu opens its menu from the + button, which gets the focus back when it closes.
+    const anchor = (pill.closest?.('[role=menu]') && document.getElementById('plus')) || pill
     const close = (refocus) => {
       if (list.hidden) return
       list.hidden = true
       pill.setAttribute('aria-expanded', 'false')
-      if (refocus) pill.focus()
+      if (refocus) anchor.focus()
     }
-    // A menu grows out of its pill: the same left edge, just below the pill when there's room,
-    // otherwise just above it (over the text box, never over the pills), as if the pill opened up.
+    // A menu grows out of its button: the same left edge, just below it when there's room,
+    // otherwise just above it (over the text box), as if the button opened up.
     const place = () => {
       const box = list.offsetParent?.getBoundingClientRect()
       if (!box) return
-      const p = pill.getBoundingClientRect()
+      const p = anchor.getBoundingClientRect()
       const left = Math.max(8, Math.min(p.left - box.left, box.width - list.offsetWidth - 8))
       const below = window.innerHeight - p.bottom - 16
       const above = p.top - 16
@@ -2433,7 +2446,7 @@ export const CHAT_JS = String.raw`(() => {
       })
     })
     document.addEventListener('click', (ev) => {
-      if (!list.contains(ev.target) && !pill.contains(ev.target)) close(false)
+      if (!list.contains(ev.target) && !pill.contains(ev.target) && !anchor.contains(ev.target)) close(false)
     })
     menus.push({ close })
   }
@@ -2444,7 +2457,71 @@ export const CHAT_JS = String.raw`(() => {
     pill.dataset.value = value
     pill.querySelector('span').textContent = o.dataset.label
     for (const x of list.querySelectorAll('[role=option]')) x.setAttribute('aria-selected', String(x.dataset.value === value))
+    if (pill.id === 'approval') flagAllow(value)
     return true
+  }
+
+  // The + button opens one menu: Add image, and rows that open the model, computer and permissions menus.
+  // Arrow keys move through it, Enter picks, Escape or a click elsewhere closes it.
+  const plus = document.getElementById('plus')
+  const plusMenu = document.getElementById('plus-menu')
+  const plusTitle = plus?.title || ''
+  /** Allow all is out of sight in the + menu, so + wears a dot while it is on. */
+  function flagAllow(value) {
+    if (!plus) return
+    plus.classList.toggle('allow', value === 'allow')
+    plus.title = value === 'allow' ? 'Allow all is on' : plusTitle
+  }
+  if (plus && plusMenu) {
+    const items = () => [...plusMenu.querySelectorAll('[role=menuitem]')].filter((b) => !b.hidden && !b.disabled)
+    const closePlus = (refocus) => {
+      if (plusMenu.hidden) return
+      plusMenu.hidden = true
+      plus.setAttribute('aria-expanded', 'false')
+      if (refocus) plus.focus()
+    }
+    const openPlus = () => {
+      for (const m of menus) m.close(false)
+      plusMenu.hidden = false
+      plusMenu.dataset.side = 'above'
+      plus.setAttribute('aria-expanded', 'true')
+      items()[0]?.focus()
+    }
+    plus.addEventListener('click', () => (plusMenu.hidden ? openPlus() : closePlus(true)))
+    plus.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown') return
+      ev.preventDefault()
+      openPlus()
+    })
+    // As in the other menus: keep the focus where it is on a press, so focusout doesn't close it first.
+    plusMenu.addEventListener('mousedown', (ev) => {
+      if (ev.target.closest('button')) ev.preventDefault()
+    })
+    // A row's own handler runs first (Add image opens the file picker, the others their menus); then this closes.
+    plusMenu.addEventListener('click', (ev) => {
+      if (ev.target.closest('[role=menuitem]')) closePlus(false)
+    })
+    plusMenu.addEventListener('keydown', (ev) => {
+      const all = items()
+      const i = all.indexOf(document.activeElement)
+      const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[ev.key]
+      if (to !== undefined) {
+        ev.preventDefault()
+        all[(to + all.length) % all.length]?.focus()
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault()
+        closePlus(true)
+      } else if (ev.key === 'Tab') closePlus(false)
+    })
+    plusMenu.addEventListener('focusout', () => {
+      queueMicrotask(() => {
+        if (!plusMenu.contains(document.activeElement)) closePlus(false)
+      })
+    })
+    document.addEventListener('click', (ev) => {
+      if (!plusMenu.contains(ev.target) && !plus.contains(ev.target)) closePlus(false)
+    })
+    menus.push({ close: closePlus })
   }
 
   // The computer: sent with each message. Remembered per agent in this browser only.
@@ -2792,23 +2869,35 @@ export const CHAT_JS = String.raw`(() => {
     input.focus()
   })
 
-  // Send is dim until there's something to send; during a run, stop takes its place.
+  // One round button ends the composer: the mic while there's nothing to send (and voice works here),
+  // Send once there's text or an image (dim while empty if there's no mic), and Stop while a run goes.
+  const mic = document.getElementById('mic')
+  let busyNow = false
+  let micOn = false
+  let listening = false
   const canSend = () => {
-    sendButton.disabled = !input.value.trim() && !pending.length
+    const empty = !input.value.trim() && !pending.length
+    const showMic = micOn && !busyNow && (empty || listening || mic.disabled)
+    if (mic) mic.hidden = !showMic
+    sendButton.hidden = busyNow || showMic
+    sendButton.disabled = empty
+    stopButton.hidden = !busyNow
   }
   // The mic: click to speak, click again (or wait out 5 minutes) and the words land in the box to edit.
-  const mic = document.getElementById('mic')
   if (mic && navigator.mediaDevices?.getUserMedia && window.MediaRecorder) {
-    mic.hidden = false
+    micOn = true
+    canSend()
     const MAX_MS = 5 * 60 * 1000
     let rec = null
     let started = 0
     let ticker = 0
     const clock = (ms) => Math.floor(ms / 60000) + ':' + String(Math.floor(ms / 1000) % 60).padStart(2, '0')
     const idle = () => {
+      listening = false
       mic.setAttribute('aria-pressed', 'false')
       mic.setAttribute('aria-label', 'Speak')
       clearInterval(ticker)
+      canSend()
     }
     const insert = (words) => {
       const at = input.selectionStart ?? input.value.length
@@ -2857,9 +2946,11 @@ export const CHAT_JS = String.raw`(() => {
           status.textContent = err.message
         } finally {
           mic.disabled = false
+          canSend()
         }
       }
       r.start()
+      listening = true
       started = Date.now()
       mic.setAttribute('aria-pressed', 'true')
       mic.setAttribute('aria-label', 'Stop and transcribe')
@@ -2879,10 +2970,10 @@ export const CHAT_JS = String.raw`(() => {
   }
   const setBusy = (busy, text) => {
     mood(busy ? (pendingApproval() ? 'waiting' : 'working') : '')
-    sendButton.hidden = busy
+    busyNow = busy
+    canSend()
     for (const m of menus) m.close(false)
     if (picker) picker.disabled = busy
-    stopButton.hidden = !busy
     status.textContent = text || ''
   }
 

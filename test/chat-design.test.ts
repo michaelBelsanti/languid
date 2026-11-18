@@ -42,7 +42,7 @@ test('with no computer there is nothing to allow: no permissions pill, and no me
 
 test('with a computer, the composer has a permissions pill that starts at Ask first', () => {
   const html = String(chatPage({ ...view, computers: [{ name: 'box', online: true }] }).body)
-  assert.match(html, /<button type="button" class="pill" id="approval" [^>]*data-value="ask"[^>]*>.*?<span>Ask first<\/span><\/button>/)
+  assert.match(html, /<button type="button" role="menuitem" class="row" id="approval" [^>]*data-value="ask"[^>]*>.*?<b>Permissions<\/b><span>Ask first<\/span>/)
   assert.match(html, /<div class="menu" id="approval-menu" role="listbox" aria-label="Permissions" hidden>/)
   assert.match(html, /data-value="ask" data-label="Ask first" aria-selected="true"/)
   assert.match(html, /data-value="allow" data-label="Allow all" aria-selected="false"/)
@@ -163,9 +163,25 @@ test('a question about a call on a computer offers Always allow, and saved rules
   assert.match(html, /<div class="rules" data-rules><div class="menu-label">Always allowed<\/div><div class="rule" data-computer="b&#60;x" data-tool="edit"><span><code>edit<\/code> on b&#60;x<\/span>/)
 })
 
-test('the composer is a narrow pill: Add images leads it, Send ends it, and it squares up when it grows', () => {
-  const html = String(chatPage(view).body)
-  assert.match(html, /<div class="card" id="card"><div class="tray" id="tray" hidden><\/div><button type="button" class="attach" id="attach" aria-label="Add images"[^>]*>[^]*?<\/button><input type="file" id="attach-file" accept="image\/png,image\/jpeg,image\/gif,image\/webp" multiple hidden><textarea/)
+test('the composer is a narrow pill: + leads it, one round button ends it, and it squares up when it grows', () => {
+  const html = String(chatPage({ ...view, voice: true }).body)
+  assert.match(html, /<div class="card" id="card"><div class="tray" id="tray" hidden><\/div><button type="button" class="plus" id="plus" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu"[^>]*>[^]*?<\/button><input type="file" id="attach-file" accept="image\/png,image\/jpeg,image\/gif,image\/webp" multiple hidden><textarea/)
+  // The bar holds only the mic, Send and Stop; chat.js shows one of them at a time.
+  assert.match(html, /<div class="bar"><button type="button" id="mic" class="mic"[^]*?<button type="submit" class="send"[^]*?<button type="button" id="stop" class="send stop"[^]*?<\/button><\/div><\/div>/)
   assert.match(html, /form\.composer \.card\{[^}]*border-radius:var\(--r-pill\)/)
   assert.match(html, /form\.composer \.card\.tall\{border-radius:var\(--r-panel\)\}/)
+  assert.match(html, /form\.composer \.plus\.allow::after\{/)
+})
+
+test('the + menu holds Add image, then the model, computer and permissions rows that open their menus', () => {
+  const html = String(chatPage({ ...view, computers: [{ name: 'box', online: true }] }).body)
+  const plus = html.match(/<div class="menu plus-menu" id="plus-menu" role="menu"[^>]*hidden>([^]*?)<\/div><div class="menu" id="model-menu"/)
+  assert.ok(plus, 'the + menu sits before the other menus')
+  const rows = [...plus![1].matchAll(/<button type="button" role="menuitem" class="row" id="([a-z]+)"[^>]*>[^]*?<b>([^<]+)<\/b>/g)].map((m) => [m[1], m[2]])
+  assert.deepEqual(rows, [['attach', 'Add image'], ['model', 'Model'], ['computer', 'Computer'], ['approval', 'Permissions']])
+  assert.doesNotMatch(html, /class="pill"/)
+  // Without computers, only Add image and Model.
+  const bare = String(chatPage({ ...view, computers: [] }).body)
+  assert.doesNotMatch(bare, /id="computer"|id="approval"/)
+  assert.match(bare, /role="menuitem" class="row" id="model"/)
 })

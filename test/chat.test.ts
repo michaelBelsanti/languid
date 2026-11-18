@@ -162,7 +162,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   assert.match(emptyHtml, /<a class="computers on" href="[^"]+\/settings#computers" title="box"><span class="dot" aria-hidden="true"><\/span>box online<\/a>/)
   assert.doesNotMatch(emptyHtml, /<footer>/, 'nothing below the composer')
   // A picker for the computer the agent works on: any (the service places each call), or one of its computers.
-  assert.match(emptyHtml, /<button type="button" class="pill" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value=""[^>]*>.*?<span>Any computer<\/span><\/button>/)
+  assert.match(emptyHtml, /<button type="button" role="menuitem" class="row" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value=""[^>]*>.*?<b>Computer<\/b><span>Any computer<\/span>/)
   assert.match(emptyHtml, /<div class="menu" id="computer-menu" role="listbox" aria-label="Works on" hidden>.*?<button type="button" role="option" class="opt" data-value="box" data-label="box" aria-selected="false"><span class="mdot on"><\/span><span class="opt-name">box<\/span>/)
   const src = emptyHtml.match(/<script src="(\/chat\.js\?v=[0-9a-f]{10})" defer><\/script>/)?.[1]
   assert.ok(src, 'the page loads its script by a versioned address')
@@ -182,7 +182,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   assert.equal((await post('/send', { text: '  ' })).status, 400)
   // The model picker: a pill naming the agent's model, and a menu of the service's models,
   // with prices, under the connection that pays (here, Languid); names escaped.
-  assert.match(emptyHtml, /<button type="button" class="pill" id="model" [^>]*data-value="faux\/faux-1"[^>]*>.*?<span>faux-1<\/span><span class="pill-note" hidden>[^<]*<\/span><\/button>/)
+  assert.match(emptyHtml, /<button type="button" role="menuitem" class="row" id="model" [^>]*data-value="faux\/faux-1"[^>]*>.*?<b>Model<\/b><span>faux-1<\/span><span class="pill-note" hidden>[^<]*<\/span>/)
   assert.match(
     emptyHtml,
     /<div role="group" aria-label="Languid" data-connection="languid"><div class="menu-label">Languid<\/div><div class="model-row" data-maker="Faux"><button type="button" role="option" class="opt" data-value="faux\/faux-1" data-label="faux-1" data-image aria-selected="true">.*?<button type="button" role="option" class="opt" data-value="faux\/faux-2" data-label="Faux &#60;Two&#62;" data-image aria-selected="false"><span class="opt-name">Faux &#60;Two&#62;<\/span><span class="opt-note">\$1 \/ \$5<\/span>/,
