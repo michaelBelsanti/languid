@@ -378,10 +378,19 @@ const SYSTEM = [
   '.app-nav.thread-panel{overflow-y:auto}.app-nav>*{flex:none}',
   '.app-nav .row:has(+.nest) a.agent[aria-current]{background:none}',
   '.app-nav .nest{display:flex;flex-direction:column;margin:0 0 var(--s-3);padding-left:1.6rem}',
-  '.app-nav .nest .agent-card{display:flex;flex-direction:column;gap:.15rem;padding:0 .6rem;margin:0 0 var(--s-2);font-size:var(--t-xs);color:var(--muted)}',
-  '.app-nav .nest .agent-card a{margin:0;font-size:inherit}',
-  '.app-nav .nest a.new{display:flex;align-items:center;gap:.4rem;height:auto;padding:.32rem .6rem;border:0;border-radius:var(--r-pill);color:var(--muted);font-size:var(--t-sm);text-decoration:none}',
-  '.app-nav .nest a.new:hover{background:var(--tint);color:var(--fg)}.app-nav .nest a.new.on{background:var(--tint2);color:var(--fg)}',
+  // One menu: every row the same size and shape, an icon column, and the threads' names lined up with the labels.
+  '.app-nav .nest{--icon-col:calc(15px + .55rem)}',
+  '.app-nav .agent-menu{display:flex;flex-direction:column;margin:0 0 var(--s-2)}',
+  '.app-nav .nest :is(a.sub,a.new){display:flex;align-items:center;gap:.55rem;height:auto;padding:.32rem .6rem;border:0;border-radius:var(--r-pill);color:var(--muted);font-size:var(--t-sm);text-decoration:none;white-space:nowrap}',
+  '.app-nav .nest :is(a.sub,a.new) svg{width:15px;height:15px;flex:none}',
+  '.app-nav .nest :is(a.sub,a.new):hover{background:var(--tint);color:var(--fg)}.app-nav .nest a.new.on{background:var(--tint2);color:var(--fg)}',
+  '.app-nav .nest a.sub .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}',
+  '.app-nav .nest a.sub .meta{flex:none;display:inline-flex;align-items:center;gap:.35rem;font-size:var(--t-xs);color:var(--faint);font-variant-numeric:tabular-nums}',
+  '.app-nav .nest a.sub .dot{width:6px;height:6px;border-radius:50%;background:var(--faint)}.app-nav .nest a.sub .meta.on .dot{background:var(--green)}',
+  '.app-nav .nest .threads a{padding-left:calc(.6rem + var(--icon-col))}',
+  '.app-nav .nest .more-threads>summary{padding-left:calc(.6rem + var(--icon-col))}',
+  // The open agent's Settings is a row of its menu, so its row drops the hover gear.
+  '.app-nav .row:has(+.nest) .gear{display:none}',
   '.app-nav .nest .threads{flex:none;overflow:visible;margin:0;padding:0}',
   '.app-nav .nest li.group{display:none}',
   '.app-nav .more-threads>summary{list-style:none;cursor:pointer;padding:.32rem .6rem;border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted)}.app-nav .more-threads>summary::-webkit-details-marker{display:none}',
@@ -518,9 +527,8 @@ const STYLE = [
   '.tb-sub{flex:none;font-size:.78rem;color:var(--muted);white-space:nowrap}',
   '.chat-meta{position:relative;flex:none;color:var(--muted);font-size:.78rem}.chat-meta summary{cursor:pointer;list-style:none}.chat-meta summary::-webkit-details-marker{display:none}.chat-meta summary:hover{color:var(--fg)}',
   '.chat-meta p{position:absolute;right:0;top:calc(100% + .6rem);width:18rem;margin:0;padding:.75rem .9rem;background:var(--glass);border:1px solid var(--hair);border-radius:12px;box-shadow:var(--shadow);line-height:1.55}',
-  '.tb-nav{display:flex;gap:.9rem}.tb-nav a{font-size:.78rem;color:var(--muted);text-decoration:none}.tb-nav a:hover{color:var(--fg)}',
-  // Narrow, the page's own header keeps the mark and Docs, and the bar sits under it.
-  '@media(max-width:63.99rem){.tb-nav{display:none}}',
+  // With the sidebar showing, it has the agent's pages and Docs, so the bar keeps to the thread.
+  '@media(min-width:48rem){.chat-meta{display:none}}',
   '@media(max-width:540px){.thread-bar{margin:0 -1rem;padding:.5rem 1rem}.tb-main{flex-direction:column;align-items:flex-start;gap:0}.thread-bar~.thread-nav{padding-top:.75rem}.tb-sub{font-size:.74rem}}',
   '.thread-nav{border-bottom:1px solid var(--hair);padding-bottom:1rem;margin-bottom:.5rem;font-size:.82rem;color:var(--muted)}',
   '.thread-nav>summary{cursor:pointer;width:fit-content}.threads{margin:.75rem 0 0;display:grid;gap:.25rem}',
@@ -1979,6 +1987,11 @@ const ICON_RENAME = icon('<path d="M5 19h3.5L18 9.5a2.1 2.1 0 0 0-3-3L5.5 16z"/>
 const ICON_PLUS = icon('<path d="M12 5.5v13M5.5 12h13"/>')
 const ICON_IMAGE = icon('<rect x="4" y="5" width="16" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M19.5 15.5 15 11l-8 8"/>')
 const ICON_CHEVRON = icon('<path d="M10 7l5 5-5 5"/>')
+/** Memory: a notebook. Records: a stack of them. Evals: a flask. Schedules: a clock. */
+const ICON_MEMORY = icon('<path d="M6.5 18V6.5a2 2 0 0 1 2-2h9v12h-9a2 2 0 0 0 0 4h9"/>')
+const ICON_RECORDS = icon('<ellipse cx="12" cy="6.5" rx="6.5" ry="2.5"/><path d="M5.5 6.5v11c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5v-11M5.5 12c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5"/>')
+const ICON_EVALS = icon('<path d="M9.5 4.5v5.2L5.2 18a1 1 0 0 0 .9 1.5h11.8a1 1 0 0 0 .9-1.5l-4.3-8.3V4.5M8.5 4.5h7M7.6 14.5h8.8"/>')
+const ICON_SCHEDULES = icon('<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2.5"/>')
 const ICON_UP = icon(`<path d="${THUMB_UP}"/>`)
 const ICON_DOWN = icon(`<path d="${THUMB_DOWN}"/>`)
 
@@ -2020,17 +2033,22 @@ export function chatPage(v: ChatView): Page {
       .join('') +
     `</ul>`
   const now = Date.now()
-  // How many of its computers are up, in one line: an agent can have many, and they're listed in its settings.
   const up = v.computers.filter((m) => m.online).length
-  const computerSummary = v.computers.length === 1
-    ? `${esc(v.computers[0].name)} ${up ? 'online' : 'offline'}`
-    : `${up} of ${v.computers.length} computers online`
-  const computerLine = (cls: string) => v.computers.length
-    ? `<a class="${cls}${up ? ' on' : ''}" href="${base}/settings#computers" title="${esc(v.computers.map((m) => `${m.name}${m.online ? '' : ' (offline)'}`).join(', '))}"><span class="dot" aria-hidden="true"></span>${computerSummary}</a>`
+  // The agent's own pages, as rows of one menu with New thread and its threads. Settings carries how many
+  // of its computers are up, since that's where they're listed.
+  const computerMeta = v.computers.length
+    ? `<span class="meta${up ? ' on' : ''}" title="${esc(v.computers.map((m) => `${m.name}${m.online ? '' : ' (offline)'}`).join(', '))}"><span class="dot" aria-hidden="true"></span>${
+        v.computers.length === 1 ? (up ? 'online' : 'offline') : up === v.computers.length ? `${up} online` : `${up} of ${v.computers.length}`
+      }</span>`
     : ''
-  const agentCard =
-    `<div class="agent-card"><span class="agent-links"><a class="settings" href="${base}/memory">Memory</a> · <a class="settings" href="${base}/records">Records</a> · <a class="settings" href="${base}/evals">Evals</a> · <a class="settings" href="${base}/schedules">Schedules</a></span>` +
-    computerLine('computers') +
+  const sub = (href: string, glyph: string, label: string, meta = '') => `<a class="sub" href="${href}">${glyph}<span class="t">${label}</span>${meta}</a>`
+  const agentMenu =
+    `<div class="agent-menu">` +
+    sub(`${base}/memory`, ICON_MEMORY, 'Memory') +
+    sub(`${base}/records`, ICON_RECORDS, 'Records') +
+    sub(`${base}/evals`, ICON_EVALS, 'Evals') +
+    sub(`${base}/schedules`, ICON_SCHEDULES, 'Schedules') +
+    sub(`${base}/settings`, NAV_GEAR, 'Settings', computerMeta) +
     `</div>`
   // The sidebar is the one every app page has (the server fills APP_NAV in); this agent's links and
   // threads ride along in NAV_NEST, and the server tucks them under the agent's row.
@@ -2040,7 +2058,7 @@ export function chatPage(v: ChatView): Page {
   const panel =
     `<aside class="app-nav thread-panel" aria-label="Languid"><a class="mark" href="/">${LOGO}<b>Languid</b></a>${APP_NAV}</aside>` +
     NAV_NEST[0] +
-    agentCard +
+    agentMenu +
     `<a class="new${v.thread ? '' : ' on'}" href="${base}?new"${v.thread ? '' : ' aria-current="page"'}>${ICON_PLUS}New thread</a>` +
     `<ul class="threads">${v.threads.slice(0, NEST_THREADS).map(threadItem).join('')}</ul>` +
     // The rest wait behind a toggle, so the sidebar below this agent stays where it was.
@@ -2173,7 +2191,7 @@ export function chatPage(v: ChatView): Page {
       `<h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
       `<span class="tb-sub" title="${esc(v.handle)}">${esc(shown)}</span></div>` +
       `<details class="chat-meta"><summary>About</summary><p>${budget ? budget.slice(3) + '<br>' : ''}Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/records">Records</a> · <a href="${base}/evals">Evals</a> · <a href="${base}/schedules">Schedules</a></p></details>` +
-      `<nav class="tb-nav"><a href="${base}/settings">Settings</a><a href="/docs"${NEW_TAB}>Docs${ICON_EXTERNAL}</a></nav></header>` +
+      `</header>` +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
       `<div id="chat" data-agent="${esc(v.agent)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +

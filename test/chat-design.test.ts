@@ -21,8 +21,10 @@ test('a new thread opens on one greeting: who the agent is, and nothing else', (
   }).body)
   assert.match(html, /<section class="empty" aria-label="New thread"><h2>scout<\/h2><p class="handle">scout\.test<\/p><\/section>/)
   assert.doesNotMatch(html, /Memory carries over|Asks before|class="facts"/)
-  // Its computers in one line in the sidebar, not one each: an agent can have many.
-  assert.match(html, /<a class="computers on" href="\/agents\/scout\/settings#computers" title="clipper, attic \(offline\)"><span class="dot" aria-hidden="true"><\/span>1 of 2 computers online<\/a>/)
+  // Its computers in one line in the sidebar, not one each: an agent can have many. It rides on Settings, where they're listed.
+  assert.match(html, /<a class="sub" href="\/agents\/scout\/settings">.*?<span class="t">Settings<\/span><span class="meta on" title="clipper, attic \(offline\)"><span class="dot" aria-hidden="true"><\/span>1 of 2<\/span><\/a>/)
+  // The top bar keeps to the thread: the agent's pages and Docs are in the sidebar.
+  assert.doesNotMatch(html, /class="tb-nav"/)
   assert.doesNotMatch(html, /class="m on"/)
   assert.match(html, /\$1\.50 of \$5\.00 spent/)
   // The greeting takes the heading's place, so the name and memory line aren't said twice.
