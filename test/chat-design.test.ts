@@ -162,3 +162,10 @@ test('a question about a call on a computer offers Always allow, and saved rules
   assert.match(html, /data-id="call-2"[^]*?data-approve="yes">Allow<\/button><button type="button" data-approve="all" title="Allow this and every other call for the rest of this run, and set Permissions to Allow all">Allow all<\/button><button type="button" data-approve="no">Deny/)
   assert.match(html, /<div class="rules" data-rules><div class="menu-label">Always allowed<\/div><div class="rule" data-computer="b&#60;x" data-tool="edit"><span><code>edit<\/code> on b&#60;x<\/span>/)
 })
+
+test('the composer is a narrow pill: Add images leads it, Send ends it, and it squares up when it grows', () => {
+  const html = String(chatPage(view).body)
+  assert.match(html, /<div class="card" id="card"><div class="tray" id="tray" hidden><\/div><button type="button" class="attach" id="attach" aria-label="Add images"[^>]*>[^]*?<\/button><input type="file" id="attach-file" accept="image\/png,image\/jpeg,image\/gif,image\/webp" multiple hidden><textarea/)
+  assert.match(html, /form\.composer \.card\{[^}]*border-radius:var\(--r-pill\)/)
+  assert.match(html, /form\.composer \.card\.tall\{border-radius:var\(--r-panel\)\}/)
+})

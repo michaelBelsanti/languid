@@ -291,18 +291,29 @@ const CHAT = [
   '.approval .q{color:var(--fg)}',
   '.approval:has(.answer){border-color:var(--line);box-shadow:none}.approval:has(.answer) .q{color:var(--ink2)}',
   '.approval .buttons [data-approve=all]{border-color:var(--muted)}',
-  // The composer: one row, rounded like the pills in it. Text grows upward; the controls stay at the bottom right.
-  'form.composer .wrap{max-width:48rem;margin:0 auto}',
-  'form.composer .card{display:flex;flex-wrap:wrap;align-items:flex-end;gap:0 .35rem;padding:.35rem .35rem .35rem 1rem;border-radius:1.5rem}',
-  'form.composer .tray{flex-basis:100%;margin:.5rem 0 .5rem}',
-  'form.composer textarea{flex:1 1 14rem;width:auto;min-width:0;margin:0;padding-top:.45rem;padding-bottom:.45rem;height:2.4rem;font-size:1rem;box-sizing:border-box}',
-  'form.composer .bar{flex:none;margin:0;gap:.15rem}',
+  // The composer: a narrow pill, a round button at each end (Add images, Send) and the text between.
+  // It stays a pill on one line, and squares up to a panel once it is taller than that (chat.js marks it
+  // .tall): text over several lines, images waiting, or the controls wrapped under the text.
+  'form.composer .wrap{max-width:44rem;margin:0 auto;container:composer/inline-size}',
+  'form.composer .card{display:flex;flex-wrap:wrap;align-items:flex-end;gap:0 .3rem;padding:.3rem;border-radius:var(--r-pill)}',
+  'form.composer .card.tall{border-radius:var(--r-panel)}',
+  // Text past one line takes the whole width, over the buttons (chat.js marks it .multi).
+  'form.composer .card.multi textarea{order:-1;flex-basis:100%;padding-left:.6rem}form.composer .card.multi .tray{order:-2}',
+  'form.composer .tray{flex-basis:100%;margin:.4rem .4rem .5rem}',
+  'form.composer .attach{flex:none;width:2.25rem;height:2.25rem;padding:0;margin:0;border:1px solid var(--line);border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:transparent;color:var(--muted);cursor:pointer}',
+  'form.composer .attach:hover{background:var(--tint2);color:var(--fg);border-color:var(--line)}form.composer .attach svg{width:16px;height:16px}',
+  'form.composer textarea{flex:1 1 8rem;width:auto;min-width:0;margin:0;padding:.4rem .25rem .4rem .35rem;height:2.25rem;font-size:1rem;box-sizing:border-box}',
+  'form.composer textarea::placeholder{text-indent:0}',
+  'form.composer .bar{flex:none;margin:0 0 0 auto;gap:.15rem}',
   'form.composer .pill{padding:0 .6rem;gap:.35rem}',
   // Where it runs and Ask first are icons (named on hover); Allow all keeps its words, so it stays in sight.
   'form.composer :is(#computer,#approval:not([data-value=allow])) span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}',
   'form.composer #computer{max-width:none}',
   'form.composer :is(.send,.mic){width:2.25rem;height:2.25rem}form.composer .send{margin-left:.15rem}',
-  '@media(max-width:540px){form.composer .card{border-radius:var(--r-panel)}form.composer textarea{flex-basis:100%}form.composer .bar{flex:1 1 auto}}',
+  // Where the composer is narrow (a phone, or a small window with the sidebar open) the reasoning level
+  // goes first; narrower still, the text takes the top line and the buttons the line under it.
+  '@container composer (max-width:38rem){form.composer .pill-note{display:none}}',
+  '@container composer (max-width:28rem){form.composer .tray{order:-2}form.composer textarea{order:-1;flex-basis:100%;padding-left:.6rem}form.composer .bar{flex:1 1 auto}form.composer #model{flex:0 1 auto}form.composer #computer{min-width:0}form.composer .send{margin-left:auto}}',
   '@media (prefers-reduced-motion:reduce){.msg .fresh{animation:none}}',
 ].join('')
 
@@ -2050,7 +2061,9 @@ export function chatPage(v: ChatView): Page {
       `><div id="log">${log}</div>` +
       `<form class="composer" id="composer"><div class="activity"><span class="pip" aria-hidden="true"></span><span id="status" role="status"></span></div>` +
       `<div class="wrap">` +
-      `<div class="card" id="card"><div class="tray" id="tray" hidden></div><textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(shown)}…" required></textarea>` +
+      `<div class="card" id="card"><div class="tray" id="tray" hidden></div>` +
+      `<button type="button" class="attach" id="attach" aria-label="Add images" title="Add images (you can also paste or drop them)">${ICON_PLUS}</button><input type="file" id="attach-file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>` +
+      `<textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(shown)}…" required></textarea>` +
       `<div class="bar">${modelPill}${computerPill}${approvalPill}` +
       (v.voice ? `<button type="button" id="mic" class="mic" aria-label="Speak" aria-pressed="false" title="Speak, then click again to turn it into text" hidden>${ICON_MIC}${ICON_STOP}</button>` : '') +
       `<button type="submit" class="send" aria-label="Send" title="Send (Enter). Shift+Enter starts a new line.">${ICON_SEND}</button>` +
@@ -2744,6 +2757,16 @@ export const CHAT_JS = String.raw`(() => {
       pending.push(p)
     }
     renderTray()
+  }
+  const attach = document.getElementById('attach')
+  const attachFile = document.getElementById('attach-file')
+  if (attach && attachFile) {
+    attach.addEventListener('click', () => attachFile.click())
+    attachFile.addEventListener('change', () => {
+      addImages([...attachFile.files])
+      attachFile.value = ''
+      input.focus()
+    })
   }
   input.addEventListener('paste', (ev) => {
     const files = [...(ev.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'))
@@ -3563,6 +3586,11 @@ export const CHAT_JS = String.raw`(() => {
   })
 
   const grow = () => {
+    // Measured in the one-row layout: text that won't fit there moves to its own line.
+    const box = document.getElementById('card')
+    box.classList.remove('multi')
+    input.style.height = ''
+    if (input.scrollHeight > 40) box.classList.add('multi')
     input.style.height = ''
     input.style.height = Math.min(input.scrollHeight, 224) + 'px'
     input.style.overflowY = input.scrollHeight > 224 ? 'auto' : 'hidden'
@@ -3572,8 +3600,11 @@ export const CHAT_JS = String.raw`(() => {
     canSend()
   })
   canSend()
+  // The pill squares up once it is taller than one row (2.25rem buttons and .3rem padding, about 43px).
+  const card = document.getElementById('card')
+  if (window.ResizeObserver) new ResizeObserver(() => card.classList.toggle('tall', card.offsetHeight > 52)).observe(card)
   // The whole box is the place to type: a click on its padding focuses the text.
-  document.getElementById('card').addEventListener('click', (ev) => {
+  card.addEventListener('click', (ev) => {
     if (!ev.target.closest('button, .menu')) input.focus()
   })
 
