@@ -115,6 +115,12 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   const cookie = await signIn(alice.handle)
   const base = `${url}/agents/${entry.name}`
   const page = (q = '', c: string | null = cookie) => fetch(`${base}${q}`, { redirect: 'manual', headers: c ? { cookie: c, accept: 'text/html' } : { accept: 'text/html' } })
+  // An agent on a model its owner can't run moves to the default when its chat opens; nothing says "unavailable".
+  const stale = await new LanguidClient(url, token, entry.name).createAgent(`e${sfx}`, { provider: 'anthropic', model: 'claude-haiku-5-5' })
+  t.after(() => deleteAccount(pds, stale.did).catch(() => {}))
+  const staleHtml = await (await fetch(`${url}/agents/${stale.name}`, { headers: { cookie, accept: 'text/html' } })).text()
+  assert.doesNotMatch(staleHtml, /unavailable|claude-haiku-5-5/)
+  assert.notEqual((await new LanguidClient(url, token, stale.name).describe()).model.provider, 'anthropic')
   const post = (p: string, body: unknown, headers: Record<string, string> = {}) =>
     fetch(`${base}${p}`, { method: 'POST', headers: { cookie, origin: url, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
   const getRun = async (run: string, since = 0, c = cookie) => {

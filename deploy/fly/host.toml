@@ -21,11 +21,11 @@ primary_region = "sjc"
   LANGUID_URL = "https://languid.ai"
   # Fly's proxy puts the client's address here; rate limits key on it, and it marks requests as public.
   LANGUID_CLIENT_IP_HEADER = "fly-client-ip"
-  # Everyone but the installation owner runs only DeepSeek on the service's keys; their own connections are unlimited.
+  # Everyone but the installation owner runs only DeepSeek and the picks below on the service's keys; their own connections are unlimited. New agents start on Inkling 2 Small.
   LANGUID_GUEST_MODELS = "together/deepseek-ai/,openrouter/deepseek/"
-  LANGUID_GUEST_MODEL = "together/deepseek-ai/DeepSeek-V4.1-Flash"
+  LANGUID_GUEST_MODEL = "together/thinkingmachines/Inkling-2-Small"
   # Picked by Languid: first in the model pickers, and open to everyone on the service's keys.
-  LANGUID_HOUSE_MODELS = "together/deepseek-ai/DeepSeek-V4.1-Flash,together/thinkingmachines/Inkling-2-Small"
+  LANGUID_HOUSE_MODELS = "together/thinkingmachines/Inkling-2-Small,together/deepseek-ai/DeepSeek-V4.1-Flash"
 
 [http_service]
   internal_port = 2590

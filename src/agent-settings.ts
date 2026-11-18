@@ -138,7 +138,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   const optgroup = (label: string, models: SettingsView['models'], top: boolean) =>
     models.length ? `<optgroup label="${esc(label)}">${models.map((m) => modelOption(m, `${m.provider}/${m.id}` === current && (top || !(inRecent || inHouse)))).join('')}</optgroup>` : ''
   const modelOptions =
-    (currentModel ? '' : `<option value="${esc(current)}" selected>${esc(current)} (unavailable)</option>`) +
+    (currentModel ? '' : `<option value="${esc(current)}" selected>${esc(current)}</option>`) +
     optgroup(HOUSE_LABEL, house, true) +
     optgroup('Recent', recent, inRecent) +
     CONNECTIONS.map((c) => optgroup(c.label, v.models.filter((m) => (m.connection ?? 'languid') === c.id), false)).join('')

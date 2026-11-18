@@ -1780,7 +1780,7 @@ export function chatPage(v: ChatView): Page {
   type Listed = ChatView['models'][number]
   const options: Listed[] = v.models.some((m) => `${m.provider}/${m.id}` === current)
     ? v.models
-    : [{ provider: current.split('/')[0], id: current.slice(current.indexOf('/') + 1), name: `${current} (unavailable)` }, ...v.models]
+    : [{ provider: current.split('/')[0], id: current.slice(current.indexOf('/') + 1), name: current }, ...v.models]
   const usd = (n: number) => `$${Number(n.toFixed(2))}`
   const valueOf = (m: Listed) => `${m.provider}/${m.id}`
   const byValue = new Map(options.map((m) => [valueOf(m), m]))

@@ -1646,6 +1646,23 @@ export function createService(opts: ServeOptions) {
       (available[0] ? { provider: available[0].provider, model: available[0].id } : undefined)
   }
 
+  /**
+   * An agent on a model its owner can't run (a key removed, a model gone from the catalog) moves to
+   * the default a new agent would get, so no page ever offers a dead model. Returns the models it checked.
+   */
+  async function keepRunnable(h: Harness, did: string) {
+    const available = await (await ownerModels(did)).getAvailable()
+    const runs = (provider: string, id: string) => available.some((m) => m.provider === provider && m.id === id)
+    if (!runs(h.config.provider, h.config.model)) {
+      const to = await defaultModelFor(did, readState())
+      if (to && runs(to.provider, to.model)) {
+        log(`${h.entry.name}: ${h.config.provider}/${h.config.model} can't run for its owner; moved to ${to.provider}/${to.model}`)
+        await withLock(h.entry.name, () => h.setModel(to.provider, to.model))
+      }
+    }
+    return available
+  }
+
   /** Make an agent for an owner: its account on this PDS, its space under the owner's own DID. The CLI and the Home page both come here. */
   function makeAgent(caller: { did: string; handle?: string }, name: string, model?: { provider: string; model: string }) {
     return withLock('agent.create', async () => {
@@ -2332,7 +2349,7 @@ export function createService(opts: ServeOptions) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
 
     await refreshRunners(h)
-    const models = await (await ownerModels(who.did)).getAvailable()
+    const models = await keepRunnable(h, who.did)
     const computers = await agentComputers(who.did, name)
     const telemetry = await telemetryOf(name).then((t) => t.status()).catch((e: any) => {
       log(`${name}'s error reports unreadable: ${e?.message ?? e}`)
@@ -3206,6 +3223,7 @@ export function createService(opts: ServeOptions) {
   async function chatView(name: string, caller: Caller, url: URL) {
     const h = await store(name, caller.did)
     await refreshRunners(h)
+    const available = await keepRunnable(h, caller.did)
     const threads = h.threadList()
     const wanted = url.searchParams.get('thread')
     const thread = url.searchParams.has('new') ? undefined : wanted ? requireThread(h, wanted) : threads[0]?.rkey
@@ -3219,7 +3237,7 @@ export function createService(opts: ServeOptions) {
       displayName: displayNameOf(state.agents[name] ?? h.entry),
       handle: h.entry.agent.handle,
       model: `${h.config.provider}/${h.config.model}`,
-      models: (await (await ownerModels(caller.did)).getAvailable()).map((m) => ({ provider: m.provider, id: m.id, name: m.name, cost: m.cost, connection: connectionOf(caller.did, m) })),
+      models: available.map((m) => ({ provider: m.provider, id: m.id, name: m.name, cost: m.cost, connection: connectionOf(caller.did, m) })),
       favoriteModels: state.preferences?.[caller.did]?.favoriteModels ?? [],
       recentModels: state.preferences?.[caller.did]?.recentModels ?? [],
       houseModels: houseModels(),
