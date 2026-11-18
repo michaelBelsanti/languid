@@ -43,7 +43,7 @@ test('computer commands are advertised and machine remains a compatible alias', 
 test('chat uses computer labels, including the empty setup hint', () => {
   const view = { agent: 'scout', handle: 'scout.test', model: 'test', models: [], computers: [], threads: [], items: [], hidden: 0 }
   const empty = chatPage(view).body.toString()
-  assert.match(empty, /languid computer setup<\/a> gives it a computer/)
+  assert.match(empty, /languid computer setup<\/a> lets it use a computer/)
   const connected = chatPage({ ...view, computers: [{ name: 'clipper', online: true }] }).body.toString()
   assert.match(connected, /Any computer/)
   assert.doesNotMatch(connected, /Any machine|Machines:/)
