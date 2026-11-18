@@ -1554,7 +1554,13 @@ async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
       app: 'error' in app ? undefined : app.executable,
     }), { mode: 0o600 })
     // bootout waits for the old runner to stop before replacing it on repeat setup.
-    if (spawnSync('launchctl', ['print', service], { stdio: 'ignore' }).status === 0) launchctl('bootout', service)
+    if (spawnSync('launchctl', ['print', service], { stdio: 'ignore' }).status === 0) {
+      launchctl('bootout', service)
+      // bootout can return before launchd lets go of the label; bootstrap then fails with error 5.
+      for (let i = 0; i < 50 && spawnSync('launchctl', ['print', service], { stdio: 'ignore' }).status === 0; i++) {
+        await new Promise((r) => setTimeout(r, 200))
+      }
+    }
     launchctl('enable', service)
     launchctl('bootstrap', domain, plist)
     const online = await waitForRunner(client, computer!.name)
