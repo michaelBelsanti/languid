@@ -19,11 +19,12 @@ import { agentSession, checkAgentName, createAgent, deleteAccount, restoreAgent,
 import { migrateAuthority } from './migrate.ts'
 import { NSID, spaceAgentLexicon } from './records.ts'
 import { connect, register, RunnerRevoked } from './runner.ts'
+import { JobManager } from './jobs.ts'
 import { createService, localClientUrl } from './server.ts'
 import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient } from './client.ts'
 import { languidVersion } from './telemetry.ts'
-import { currentLogin, DEFAULT_SERVICE, findLogin, forgetLogin, getAgent, home, loadState, savedLogins, saveState, updateState, useLogin, type SavedLogin } from './state.ts'
+import { computerName, currentLogin, DEFAULT_SERVICE, findLogin, forgetLogin, getAgent, home, loadState, registrations, savedLogins, saveState, setRunner, updateState, useLogin, type SavedLogin } from './state.ts'
 import { callIntention, callSummary } from './web.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
@@ -410,7 +411,7 @@ async function chatCommand(args: string[]) {
   // Work on this computer unless told otherwise.
   const piArgs = [...rest]
   if (!rest.some((a) => a === '--computer' || a.startsWith('--computer='))) {
-    const here = state.computer?.name
+    const here = computerName(state)
     if (here && (info.computers.includes(here) || (await offerAttach(state, agent, here)))) piArgs.unshift('--computer', here)
     else if (!here) console.error(c.yellow(`this computer does not run tools for ${agent} yet; set it up with: languid computer setup`))
   }
@@ -535,16 +536,10 @@ async function loginCommand(state: ReturnType<typeof loadState>, handleArg: stri
 async function offerComputerSetup() {
   const state = loadState()
   const client = LanguidClient.fromState(state, '')
-  const here = state.computer?.serviceUrl === client.url ? state.computer.name : undefined
-  if (here) {
-    // Set up for this service, but maybe by another account: the service lists only the signed-in owner's computers.
-    const mine = await client.listComputers().then((ms) => ms.some((m) => m.name === here && !m.legacy), () => true)
-    if (mine) return
-    // This home's runner is the other account's; setting it up here would take it over. Another home gets its own.
-    console.log(c.dim(`this computer already runs tools for another account on ${client.url} (as "${here}") from ${home()}.`))
-    console.log(c.dim(`to run this account's too, sign in from a languid home of its own: LANGUID_HOME=<dir> languid login …`))
-    return
-  }
+  if (currentLogin(state)?.runner) return
+  // Set up before accounts had their own registration: it's this account's if the service lists it.
+  const legacy = state.computer?.serviceUrl === client.url ? state.computer.name : undefined
+  if (legacy && (await client.listComputers().then((ms) => ms.some((m) => m.name === legacy && !m.legacy), () => true))) return
   const hint = 'to let your agents run commands on this computer: languid computer setup'
   if (!process.stdin.isTTY || !process.stdout.isTTY) return console.log(c.dim(hint))
   console.log('\nYour agents can work on this computer: read files and run commands here.')
@@ -984,7 +979,7 @@ async function main() {
       if (!prompt) throw new UsageError('missing <prompt> (pass it as arguments or on stdin)', 'run')
       if (values.continue && values.thread) throw new UsageError('use --continue or --thread, not both', 'run')
       // Relative paths resolve in this directory when the run's computer is the one this CLI runs on.
-      const cwd = values.computer && values.computer === state.computer?.name ? process.cwd() : undefined
+      const cwd = values.computer && values.computer === computerName(state) ? process.cwd() : undefined
       // A running service owns the agent's records: run there (ai.languid.agent.run) instead of here.
       if (remote) {
         const client = LanguidClient.fromState(state, name)
@@ -1513,20 +1508,27 @@ async function computerCommand(state: ReturnType<typeof loadState>, rest: string
 async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
   if (!(await serviceUp(state))) throw new Error('no languid service answering; this computer needs the service URL and owner token in its state.json first')
   const client = LanguidClient.fromState(state, '')
-  let computer = state.computer
-  const registered = computer && computer.serviceUrl === client.url && (await client.listComputers()).some((m) => m.name === computer!.name && !m.legacy)
+  const login = currentLogin(state)
+  if (!login) throw new Error('not signed in; sign in with: languid login')
+  // This account's registration, or one from setup before accounts had their own, if it's this account's.
+  const mine = await client.listComputers()
+  const legacy = state.computer?.serviceUrl === client.url && mine.some((m) => m.name === state.computer!.name && !m.legacy) ? state.computer : undefined
+  let computer = login.runner ?? (legacy ? { name: legacy.name, token: legacy.token } : undefined)
+  const registered = computer && mine.some((m) => m.name === computer!.name && !m.legacy)
   if (registered && !values.name && !values.agent) {
-    console.log(`"${computer!.name}" is already registered with ${client.url}`)
+    console.log(`"${computer!.name}" is already registered with ${client.url} for ${login.handle}`)
   } else {
     const agents = values.agent ? String(values.agent).split(',').map((a: string) => a.trim()).filter(Boolean) : undefined
     const inv = await client.inviteComputer(agents, 5)
     const res = await register(client.url, inv.code, values.name ?? computer?.name)
-    // Re-read: when the service runs on this computer, registering just changed this same file.
-    const current = loadState()
-    computer = current.computer = { name: res.name, token: res.token, serviceUrl: client.url }
-    saveState(current)
+    computer = { name: res.name, token: res.token }
     console.log(`registered "${res.name}" for ${res.agents.join(', ') || 'no agents'}`)
   }
+  // Re-read: when the service runs on this computer, registering just changed this same file.
+  const current = loadState()
+  setRunner(current, login, computer!)
+  if (legacy && current.computer?.token === legacy.token) delete current.computer
+  saveState(current)
   // One runner service per languid home, so another home's runner (another account's) keeps running.
   const names = runnerService(home(), path.join(os.homedir(), '.languid'))
   const RUNNER_UNIT = names.unit
@@ -1621,7 +1623,9 @@ async function waitForRunner(client: LanguidClient, name: string) {
   return false
 }
 
+/** Serve every registration on this computer (registrations in state.ts): each account's, in one process. */
 async function runComputer(state: ReturnType<typeof loadState>) {
+<<<<<<< Updated upstream
   // A cloud sandbox gets its runner token in the environment instead of joining with an invite.
   const env = process.env
   const m =
@@ -1641,9 +1645,29 @@ async function runComputer(state: ReturnType<typeof loadState>) {
     if (e instanceof RunnerRevoked) {
       console.error(`${c.red('error:')} ${e.message}`)
       process.exit(EXIT_REVOKED)
+=======
+  const regs = registrations(state)
+  if (!regs.length) throw new Error('this computer runs tools for no account yet; run: languid computer setup')
+  const stamp = () => c.dim(new Date().toISOString().slice(11, 19))
+  // Under Languid.app, stdin is a pipe from the app: when the app goes, so does the runner.
+  if (process.env.LANGUID_APP) process.stdin.on('end', () => process.exit(0)).resume()
+  let revoked = 0
+  await Promise.all(regs.map(async (r) => {
+    const who = r.handle ?? r.name
+    const log = (s: string) => console.log(stamp(), regs.length > 1 ? `${c.dim(`[${who}]`)} ${s}` : s)
+    log(`runner "${r.name}" polling ${r.serviceUrl} for tool calls${r.handle ? ` for ${r.handle}` : ''}`)
+    // Each account's background jobs report to its own service.
+    const jobs = r.did ? new JobManager(path.join(home(), `jobs-${crypto.createHash('sha256').update(r.did + r.serviceUrl).digest('hex').slice(0, 8)}`)) : undefined
+    try {
+      await connect({ serviceUrl: r.serviceUrl, token: r.token, log, jobs })
+    } catch (e) {
+      if (!(e instanceof RunnerRevoked)) throw e
+      console.error(`${c.red('error:')} ${who}: ${e.message}`)
+      // The others keep running; with none left, exit so the service manager doesn't restart it.
+      if (++revoked === regs.length) process.exit(EXIT_REVOKED)
+>>>>>>> Stashed changes
     }
-    throw e
-  }
+  }))
 }
 
 function oneLine(s: string, n = 100) {

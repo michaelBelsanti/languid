@@ -162,6 +162,8 @@ export interface SavedLogin {
   /** The agent `languid chat` opens for this account when none is named. */
   defaultAgent?: string
   expiresAt?: string
+  /** This computer's registration as the account's runner (`languid computer setup`); its service is `url`. */
+  runner?: { name: string; token: string }
 }
 
 /** The hosted service: `languid login` signs in here unless told another (`--url`, `LANGUID_SERVER`). */
@@ -189,7 +191,10 @@ function mapSecrets(state: State, f: (v: string) => string): State {
   if (s.serviceToken) s.serviceToken = f(s.serviceToken)
   if (s.server?.token) s.server.token = f(s.server.token)
   if (s.computer?.token) s.computer.token = f(s.computer.token)
-  for (const a of s.accounts ?? []) a.token = f(a.token)
+  for (const a of s.accounts ?? []) {
+    a.token = f(a.token)
+    if (a.runner?.token) a.runner.token = f(a.runner.token)
+  }
   return s
 }
 
@@ -247,8 +252,10 @@ export function savedLogins(state: State): SavedLogin[] {
 
 /** Make `login` the current account, keeping the one it replaces (and its remembered agent) to switch back to. */
 export function useLogin(state: State, login: SavedLogin) {
+  const before = savedLogins(state).find((a) => sameLogin(a, login))
   const all = savedLogins(state).filter((a) => !sameLogin(a, login))
-  state.accounts = [...all, login]
+  // A renewed sign-in keeps the account's runner registration.
+  state.accounts = [...all, { ...login, runner: login.runner ?? before?.runner }]
   state.server = { url: login.url, token: login.token }
   state.login = { did: login.did, handle: login.handle }
   if (login.defaultAgent) state.defaultAgent = login.defaultAgent
@@ -267,6 +274,30 @@ export function forgetLogin(state: State, login: SavedLogin) {
 }
 
 /** The saved account a name means: its handle, its DID, or the handle's first label ("alice" for alice.bsky.social). */
+/** Record this computer's runner registration for a signed-in account. */
+export function setRunner(state: State, login: { did: string; url: string }, runner: { name: string; token: string }) {
+  state.accounts = savedLogins(state).map((a) => (sameLogin(a, login) ? { ...a, runner } : a))
+}
+
+/** A runner registration this computer serves: one per account set up here, plus any from `computer join`. */
+export interface Registration { name: string; token: string; serviceUrl: string; handle?: string; did?: string }
+
+/**
+ * Every registration the runner serves, so one runner works for every account signed in here.
+ * `computer` (from `computer join`, or setup before accounts had their own) counts unless an
+ * account holds the same token.
+ */
+export function registrations(state: State): Registration[] {
+  const out: Registration[] = savedLogins(state).flatMap((a) => (a.runner ? [{ ...a.runner, serviceUrl: a.url, handle: a.handle, did: a.did }] : []))
+  if (state.computer && !out.some((r) => r.token === state.computer!.token)) out.push(state.computer)
+  return out
+}
+
+/** This computer's name for the current account's agents. */
+export function computerName(state: State): string | undefined {
+  return currentLogin(state)?.runner?.name ?? state.computer?.name
+}
+
 export function findLogin(state: State, name: string): SavedLogin {
   const all = savedLogins(state)
   const exact = all.filter((a) => a.handle === name || a.did === name)

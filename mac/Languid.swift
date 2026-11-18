@@ -164,13 +164,16 @@ final class Runner {
     log?.seekToEndOfFile()
   }
 
-  /** The account (handle) and service this home is signed in to, read fresh from its state.json. */
+  /** The accounts this runner serves (handles) and the service, read fresh from the home's state.json. */
   var account: (handle: String, service: URL?) {
     let state = readJSON(config.home + "/state.json") ?? [:]
+    let accounts = (state["accounts"] as? [[String: Any]] ?? []).filter { $0["runner"] != nil }
     let login = state["login"] as? [String: Any]
     let computer = (state["computer"] ?? state["machine"]) as? [String: Any]
-    let handle = login?["handle"] as? String ?? (config.home as NSString).lastPathComponent
-    return (handle, (computer?["serviceUrl"] as? String).flatMap(URL.init(string:)))
+    let handles = accounts.compactMap { $0["handle"] as? String }
+    let handle = handles.isEmpty ? (login?["handle"] as? String ?? (config.home as NSString).lastPathComponent) : handles.joined(separator: ", ")
+    let url = (accounts.first?["url"] as? String) ?? (computer?["serviceUrl"] as? String)
+    return (handle, url.flatMap(URL.init(string:)))
   }
 
   func start() {

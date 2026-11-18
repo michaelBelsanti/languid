@@ -2,6 +2,10 @@
 
 Why languid is the way it is, newest first. Add an entry when a choice would otherwise be lost: what was decided, by whom, and why. The design itself is in [design.md](design.md).
 
+## 2026-11-18
+
+- **One runner serves every account signed in on the computer** (Cameron: "the runner should be account agnostic … serve as a runner for all available accounts on one machine"). Each account signed in with `languid login` keeps its own runner registration (`runner` on its saved sign-in), and `languid computer run` polls with every one of them in one process, each with its own background jobs. Setting up for a second account no longer needs a languid home of its own: sign in, run `languid computer setup`, and the same runner (and on a Mac the same Languid.app) picks it up. Tokens stay per account, so the service still sends an account's tool calls only to its own registration; there was never a sandbox between accounts, since both ran as the same user. This replaces the per-home runners of Nov 17 below, though a `computer join` registration still works beside the accounts.
+
 ## 2026-11-17
 
 - **send_message, dismiss and discord_channels are offered only where they apply** (Cameron: Scout on Inkling 2 Small answered "Hi" by calling send_message, then said it had replied). Every agent used to get them in every thread, and send_message was described as optional in the web chat. Now an agent without a Discord bot gets none of them; in a web or terminal thread of an agent with a bot there's no dismiss, and send_message requires `to` and says it isn't for answering. Inkling 2 Small also invents a send_message call when none is offered, so the system prompt's <messages> note now says the reply text is the answer. Eval case: `evals/cases/greeting-plain-reply.json` (Inkling 2 Small and DeepSeek V4.1 Flash both pass 5/5).
