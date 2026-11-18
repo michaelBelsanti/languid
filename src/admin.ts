@@ -23,9 +23,14 @@ export interface AdminOwner {
   /** What those calls cost at the provider; spentUsd less this is Languid's margin. */
   providerCostUsd?: number
   agents: { name: string; handle: string }[]
+  /** Their cloud sandbox and volume: paid (through Stripe), given (by the installation owner), or none. */
+  sandbox?: 'paid' | 'given'
+  volume?: 'paid' | 'given'
 }
 
 export interface AdminView {
+  /** Cloud sandboxes are offered, so they can be given. */
+  sandboxes?: boolean
   owners: AdminOwner[]
   openInvites: number
   notice?: { text: string; error?: boolean }
@@ -60,7 +65,18 @@ const qrFigure = (qr: { svg: string; png: string }) =>
   `<p><a href="${qr.png}" download="languid-invite.png">Download PNG</a><a href="data:image/svg+xml;base64,${Buffer.from(qr.svg).toString('base64')}" download="languid-invite.svg">Download SVG</a></p></figure>`
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
 
-function row(o: AdminOwner): string {
+function plans(o: AdminOwner, form: (action: string, body: string) => string): string {
+  const one = (plan: 'sandbox' | 'volume', label: string) => {
+    const s = o[plan]
+    if (s === 'paid') return `<div>${label}: paid</div>`
+    if (s === 'given') return form('take', `<input type="hidden" name="plan" value="${plan}"><span>${label}: given</span> <button class="small">Take back</button>`)
+    if (plan === 'volume' && !o.sandbox) return ''
+    return form('give', `<input type="hidden" name="plan" value="${plan}"><button class="small">Give ${label.toLowerCase()}</button>`)
+  }
+  return one('sandbox', 'Sandbox') + one('volume', 'Volume')
+}
+
+function row(o: AdminOwner, sandboxes = false): string {
   const left = o.budgetUsd === undefined ? undefined : o.budgetUsd - o.spentUsd
   const budget =
     o.budgetUsd === undefined
@@ -74,7 +90,9 @@ function row(o: AdminOwner): string {
     (o.budgetUsd === undefined ? '' : form('unlimited', `<button class="small">Make unlimited</button>`))
   return (
     `<tr><td>${esc(o.handle)}<br><span class="muted did">${esc(o.did)}</span></td>` +
-    `<td>${agents}</td><td class="num">${money(o.spentUsd)}${o.providerCostUsd ? `<br><span class="muted">${money(o.providerCostUsd)} at cost</span>` : ''}</td><td class="num">${budget}</td><td class="change">${forms}</td></tr>`
+    `<td>${agents}</td><td class="num">${money(o.spentUsd)}${o.providerCostUsd ? `<br><span class="muted">${money(o.providerCostUsd)} at cost</span>` : ''}</td><td class="num">${budget}</td>` +
+    (sandboxes ? `<td class="change">${plans(o, form)}</td>` : '') +
+    `<td class="change">${forms}</td></tr>`
   )
 }
 
@@ -85,7 +103,7 @@ export function adminPage(v: AdminView): Page {
       `expires ${esc(v.invite.expiresAt.slice(0, 10))}). Shown once, works ${(v.invite.uses ?? 1) > 1 ? `for ${v.invite.uses} people` : 'once'}:</p><p class="link"><code>${esc(v.invite.url)}</code></p>${v.invite.qr ? qrFigure(v.invite.qr) : ''}</section>`
     : ''
   const table = v.owners.length
-    ? `<table class="owners"><thead><tr><th>Owner</th><th>Agents</th><th>Spent</th><th>Budget</th><th>Change</th></tr></thead><tbody>${v.owners.map(row).join('')}</tbody></table>`
+    ? `<table class="owners"><thead><tr><th>Owner</th><th>Agents</th><th>Spent</th><th>Budget</th>${v.sandboxes ? '<th>Cloud</th>' : ''}<th>Change</th></tr></thead><tbody>${v.owners.map((o) => row(o, v.sandboxes)).join('')}</tbody></table>`
     : `<p class="muted">No one has signed up yet.</p>`
   return page(
     200,

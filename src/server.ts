@@ -47,7 +47,7 @@ import { discordBotPage, discordPage } from './discord/page.ts'
 import { adminPage, inviteQr, type AdminView } from './admin.ts'
 import { usagePage, USAGE_RANGES } from './usage-page.ts'
 import { summarizeUsage } from './usage.ts'
-import { applyStripeEvent, CREDIT_PACKS, createCreditCheckout, createSubscriptionCheckout, customerOf, grantCredit, grantsOf, isActive, isPlan, PLANS, setCancelAtPeriodEnd, stripeConfig, subscriptionEventOwner, verifyStripeSignature, type BillingEntry } from './billing.ts'
+import { applyStripeEvent, COMP, CREDIT_PACKS, createCreditCheckout, createPortalSession, createSubscriptionCheckout, customerOf, isComp, grantCredit, grantsOf, isActive, isPlan, PLANS, setCancelAtPeriodEnd, stripeConfig, subscriptionEventOwner, verifyStripeSignature, type BillingEntry } from './billing.ts'
 import { billingPage } from './billing-page.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
@@ -2220,6 +2220,14 @@ export function createService(opts: ServeOptions) {
       handles: Object.fromEntries(agents.map((n) => [n, state.agents[n].agent.handle])),
       ...(invite ? { invite } : {}),
       ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
+      ...(sandboxes
+        ? (() => {
+            const cloudKey = runnerKey(state, who.did, SANDBOX_COMPUTER)
+            const sbx = state.billing?.[who.did]?.sandbox
+            const st = sandboxStarting.has(who.did) ? ('starting' as const) : cloudKey && hub.online(cloudKey) ? ('running' as const) : ('asleep' as const)
+            return { cloud: { active: isActive(sbx), state: st, usd: PLANS.sandbox.usd, hours: INCLUDED_HOURS } }
+          })()
+        : {}),
     })
     return writePage(req, res, p)
   }
@@ -3117,10 +3125,14 @@ export function createService(opts: ServeOptions) {
     const view = (extra: { notice?: { text: string; error?: boolean }; invite?: AdminView["invite"] } = {}) => {
       const state = readState()
       const owners = Object.entries(state.owners ?? {})
-        .map(([did, o]) => ({ ...ownerSummary(did, o), agents: agentsOf(state, did).map((name) => ({ name, handle: state.agents[name].agent.handle })) }))
+        .map(([did, o]) => {
+          const b = state.billing?.[did]
+          const kind = (sub?: { id: string; status: string }) => (!sub || !isActive(sub) ? undefined : isComp(sub) ? ('given' as const) : ('paid' as const))
+          return { ...ownerSummary(did, o), agents: agentsOf(state, did).map((name) => ({ name, handle: state.agents[name].agent.handle })), sandbox: kind(b?.sandbox), volume: kind(b?.volume) }
+        })
         .sort((a, b) => a.handle.localeCompare(b.handle))
       const openInvites = openInviteUses(state)
-      return adminPage({ owners, openInvites, ...extra })
+      return adminPage({ owners, openInvites, sandboxes: !!sandboxes, ...extra })
     }
     const back = (text: string, error = false) => {
       res.writeHead(303, { location: `/admin?${new URLSearchParams(error ? { error: text } : { done: text })}`, 'cache-control': 'no-store' })
@@ -3148,6 +3160,26 @@ export function createService(opts: ServeOptions) {
         const link = `${base}/signup?code=${code}`
         const p = view({ invite: { url: link, expiresAt: invite.expiresAt, budgetUsd, uses, qr: await inviteQr(link) } })
         return writePage(req, res, { ...p, headers: { ...p.headers, 'cache-control': 'no-store' } })
+      }
+      if (action === 'give' || action === 'take') {
+        const plan = form.get('plan')
+        const state = readState()
+        const did = findOwnerDid(state, form.get('owner'))
+        if (!did || !isPlan(plan)) return back('There is no such owner or plan.', true)
+        const b = ((state.billing ??= {})[did] ??= {})
+        const live = b[plan]
+        if (action === 'give') {
+          if (isActive(live)) return back(`${state.owners![did].handle} already has one.`, true)
+          if (plan === 'volume' && !isActive(b.sandbox)) return back('Give a sandbox first.', true)
+          b[plan] = { id: COMP, status: 'active' } as any
+        } else {
+          if (!isComp(live)) return back('Only a plan you gave can be taken back here; paid ones are cancelled in Stripe.', true)
+          b[plan] = { ...live!, status: 'canceled', endedAt: new Date().toISOString() } as any
+        }
+        saveState(state)
+        await afterBilling(did)
+        log(`${who.handle} ${action === 'give' ? 'gave' : 'took back'} a ${plan} for ${state.owners![did].handle}`)
+        return back(`${state.owners![did].handle}: ${plan} ${action === 'give' ? 'given' : 'taken back'}.`)
       }
       if (action !== 'add' && action !== 'set' && action !== 'unlimited') return back('Unknown action.', true)
       const amount = action === 'unlimited' ? undefined : parseDollars(form.get('usd'))
@@ -3209,6 +3241,11 @@ export function createService(opts: ServeOptions) {
           log(`${who.handle} started a $${usd} credit checkout (${session.id})`)
           return checkout(session.url)
         }
+        if (action === 'portal') {
+          const customer = customerOf(state, who.did)
+          if (!customer) return back('Nothing to manage yet: you haven\'t paid by card here.', true)
+          return checkout(await createPortalSession(stripe, customer, `${origin}/billing`))
+        }
         const plan = form.get('plan')
         if (!isPlan(plan)) return back('Unknown plan.', true)
         const b = state.billing?.[who.did]
@@ -3223,6 +3260,7 @@ export function createService(opts: ServeOptions) {
         }
         if (action === 'cancel' || action === 'resume') {
           if (!live || !isActive(live)) return back('Nothing to change.', true)
+          if (isComp(live)) return back('Languid gave you this; nothing to cancel.', true)
           const cancel = action === 'cancel'
           await setCancelAtPeriodEnd(stripe, live.id, cancel)
           const after = readState()
@@ -3269,6 +3307,7 @@ export function createService(opts: ServeOptions) {
           ? { ...b.sandbox, hoursUsed: sandboxHours(b), hoursIncluded: INCLUDED_HOURS, state: sandboxStarting.has(who.did) ? 'starting' : key && hub.online(key) ? 'running' : 'asleep' }
           : undefined,
         volume: b?.volume,
+        portal: !!customerOf(state, who.did),
       }),
     )
   }

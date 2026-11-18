@@ -28,8 +28,11 @@ export interface ComputersView {
   invite?: { code: string; expiresAt: string; url: string; agents: string[] }
   /** What the last action did, or why it failed. */
   notice?: { text: string; error?: boolean }
+  /** Cloud sandboxes: whether they're offered here, and whether this owner has one. */
+  cloud?: { active: boolean; state: 'running' | 'starting' | 'asleep'; usd: number; hours: number }
 }
 
+const CSS_GET = '<style>a.get{display:inline-flex;align-items:center;height:var(--control);padding:0 var(--s-4);border:1px solid var(--fg);border-radius:var(--r-pill);font-size:var(--t-sm);text-decoration:none;color:var(--fg)}a.get:hover{background:var(--fg);color:var(--bg)}</style>'
 const CSS =
   '<style>' +
   '.computer{border:2px solid var(--line);border-radius:12px;padding:.9rem 1rem;margin:1rem 0}' +
@@ -103,6 +106,7 @@ export function computersPage(v: ComputersView): Page {
     200,
     'Computers · Languid',
     CSS +
+      CSS_GET +
       `<h1>Computers</h1>` +
       `<p class="muted">Where your agents read files and run commands. <a href="/docs/computers">Docs</a></p>` +
       notice +
@@ -112,7 +116,11 @@ export function computersPage(v: ComputersView): Page {
       `<p>Or join without signing in:</p>` +
       invite +
       `<h2>Cloud sandbox</h2>` +
-      `<p class="soon">Coming soon.</p>`,
+      (!v.cloud
+        ? `<p class="soon">Coming soon.</p>`
+        : v.cloud.active
+          ? `<p><b>languid-cloud</b> is yours · ${v.cloud.state === 'running' ? 'Running' : v.cloud.state === 'starting' ? 'Starting' : 'Asleep until an agent uses it'}. <a href="/billing">Billing</a></p>`
+          : `<p>A Linux computer that starts when your agents use it and sleeps after 5 idle minutes. $${v.cloud.usd}/month, ${v.cloud.hours} hours included.</p><p><a class="get" href="/billing">Get a cloud sandbox · $${v.cloud.usd}/month</a></p>`),
     { path: '/computers', app: true },
   )
 }

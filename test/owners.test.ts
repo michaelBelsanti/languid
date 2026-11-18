@@ -328,6 +328,19 @@ test('owner invites, sign-up, and budgets', async (t) => {
     assert.match(billingHtml, /Subscribe · \$3\/month/, 'a volume can be added now')
     assert.equal((await signed(sub('canceled'))).status, 200)
     assert.match(await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text(), /Subscribe · \$10\/month/)
+    // The installation owner can give a sandbox from /admin, and take it back; Stripe isn't involved.
+    assert.match(await (await fetch(`${url}/admin`, { headers: { cookie: aliceCookie } })).text(), /<th>Cloud<\/th>[\s\S]*Give sandbox/)
+    assert.equal((await adminPost(aliceCookie, { action: 'give', owner: made.did, plan: 'volume' })).headers.get('location')!.includes('error='), true, 'a volume needs a sandbox')
+    assert.equal((await adminPost(aliceCookie, { action: 'give', owner: made.did, plan: 'sandbox' })).status, 303)
+    assert.equal(loadState().billing![made.did].sandbox!.id, 'comp')
+    assert.match(await (await fetch(`${url}/admin`, { headers: { cookie: aliceCookie } })).text(), /Sandbox: given<\/span> <button class="small">Take back/)
+    const given = await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text()
+    assert.match(given, /Given by Languid/)
+    assert.match(given, /Manage payment method/, 'they paid by card, so the portal is offered')
+    assert.equal((await signed(sub('canceled'))).status, 200)
+    assert.equal(loadState().billing![made.did].sandbox!.status, 'active', 'a Stripe event leaves a given plan alone')
+    await adminPost(aliceCookie, { action: 'take', owner: made.did, plan: 'sandbox' })
+    assert.equal(loadState().billing![made.did].sandbox!.status, 'canceled')
   } finally {
     delete process.env.STRIPE_SECRET_KEY
     delete process.env.STRIPE_WEBHOOK_SECRET

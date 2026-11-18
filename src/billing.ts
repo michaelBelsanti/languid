@@ -48,6 +48,10 @@ export type BillingEntry = {
   volumeDeletedAt?: string
 }
 
+/** A plan the installation owner gave someone, with no Stripe subscription behind it. */
+export const COMP = 'comp'
+export const isComp = (s?: Subscription) => s?.id === COMP
+
 /** A subscription that's paid for, or in Stripe's retries after a failed payment. */
 export const isActive = (s?: Subscription) => !!s && ['active', 'trialing', 'past_due'].includes(s.status)
 
@@ -193,6 +197,18 @@ export async function setCancelAtPeriodEnd(cfg: StripeConfig, subscription: stri
   return json
 }
 
+/** A Stripe Customer Portal session, where an owner changes their card and sees invoices. */
+export async function createPortalSession(cfg: StripeConfig, customer: string, returnUrl: string, fetchImpl: typeof fetch = fetch): Promise<string> {
+  const r = await fetchImpl('https://api.stripe.com/v1/billing_portal/sessions', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${cfg.secretKey}`, 'content-type': 'application/x-www-form-urlencoded' },
+    body: stripeForm({ customer, return_url: returnUrl }),
+  })
+  const json: any = await r.json().catch(() => ({}))
+  if (!r.ok || typeof json?.url !== 'string') throw new Error(json?.error?.message ?? `HTTP ${r.status}`)
+  return json.url
+}
+
 /** Copy a Stripe subscription object's state onto the owner's entry for its plan. Returns the owner and plan, if it's one of ours. */
 export function applySubscription(state: State, obj: any, now = new Date()): { did: string; plan: Plan } | undefined {
   const plan = obj?.metadata?.kind
@@ -201,6 +217,7 @@ export function applySubscription(state: State, obj: any, now = new Date()): { d
   const b = ((state.billing ??= {})[did] ??= {})
   if (typeof obj.customer === 'string') b.stripeCustomer ??= obj.customer
   const prior = b[plan]
+  if (isComp(prior) && obj.status !== 'active') return { did, plan }
   // A different subscription to the same plan replaces an ended one, not a live one.
   if (prior && prior.id !== obj.id && isActive(prior) && obj.status !== 'active') return { did, plan }
   const end = obj.current_period_end ?? obj.items?.data?.[0]?.current_period_end

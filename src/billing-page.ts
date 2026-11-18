@@ -1,7 +1,7 @@
 // `/billing`: what an owner pays for. Model credit (packs through Stripe Checkout), and the monthly
 // plans: a cloud sandbox and a volume for it. Plain forms, no script.
 
-import { CREDIT_PACKS, isActive, PLANS, type CreditGrant, type Plan, type Subscription } from './billing.ts'
+import { CREDIT_PACKS, isActive, isComp, PLANS, type CreditGrant, type Plan, type Subscription } from './billing.ts'
 import { esc, page, type Page } from './web.ts'
 
 export interface BillingView {
@@ -17,6 +17,8 @@ export interface BillingView {
   sandboxes: boolean
   sandbox?: Subscription & { hoursUsed: number; hoursIncluded: number; state: 'running' | 'starting' | 'asleep' }
   volume?: Subscription
+  /** They've paid Stripe before, so the portal has a customer to show. */
+  portal: boolean
 }
 
 const CSS =
@@ -61,7 +63,8 @@ function plan(v: BillingView, which: Plan, details: string, live: (Subscription 
   const p = PLANS[which]
   const head = `<div><h3>${esc(p.name.replace(/^Languid /, '').replace(/^./, (c) => c.toUpperCase()))}</h3><p class="muted">${esc(p.description)}.</p>${details}</div><div class="price"><b>$${p.usd}</b> <span class="muted">/ month</span></div>`
   let act: string
-  if (live && isActive(live)) act = status(live) + form({ action: live.cancelAtPeriodEnd ? 'resume' : 'cancel', plan: which }, live.cancelAtPeriodEnd ? 'Keep it' : 'Cancel', 'quiet small')
+  if (live && isComp(live) && isActive(live)) act = '<span class="tag on">Active</span> <span class="muted">Given by Languid</span>'
+  else if (live && isActive(live)) act = status(live) + form({ action: live.cancelAtPeriodEnd ? 'resume' : 'cancel', plan: which }, live.cancelAtPeriodEnd ? 'Keep it' : 'Cancel', 'quiet small')
   else if (blocked) act = `<span class="muted">${esc(blocked)}</span>`
   else if (!v.stripe) act = `<span class="muted">Not on sale yet.</span>`
   else act = form({ action: 'subscribe', plan: which }, `Subscribe · $${p.usd}/month`) + `<span class="muted">Paid monthly by card${v.tax ? ', plus any sales tax' : ''}. Cancel any time.</span>`
@@ -101,9 +104,9 @@ export function billingPage(v: BillingView): Page {
         .join('')}</table>`
     : ''
 
-  return page(200, 'Billing · Languid', CSS + `<div class="billing"><h1>Billing</h1>${notice}${credit}${plans}${history}<p class="hint">Stripe emails a receipt for every payment.</p></div>`, {
+  return page(200, 'Billing · Languid', CSS + `<div class="billing"><h1>Billing</h1>${notice}${credit}${plans}${history}${v.stripe && v.portal ? `<h2>Payment<span>Card and invoices</span></h2>${form({ action: 'portal' }, 'Manage payment method', 'quiet')}<p class="hint">Opens Stripe. Change your card, see invoices, or cancel.</p>` : ''}<p class="hint">Stripe emails a receipt for every payment.</p></div>`, {
     path: '/billing',
     app: true,
-    formAction: "'self' https://checkout.stripe.com",
+    formAction: "'self' https://checkout.stripe.com https://billing.stripe.com",
   })
 }
