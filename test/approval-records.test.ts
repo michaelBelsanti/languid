@@ -44,6 +44,9 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   const bobToken = 'lgs_' + crypto.randomBytes(32).toString('base64url').slice(0, 43)
   const withBob = loadState()
   withBob.sessions = { ...(withBob.sessions ?? {}), [hashToken(bobToken)]: { did: 'did:plc:bobbobbobbobbobbobbobbob', handle: 'bob.test', expiresAt: new Date(Date.now() + 3600_000).toISOString() } as any }
+  // The owner signed in on the web, for the Inbox.
+  const ownerWeb = `lgs_${crypto.randomBytes(32).toString('base64url')}`
+  withBob.sessions[hashToken(ownerWeb)] = { did: state.owner!.did, handle: state.owner!.handle, kind: 'web', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString() } as any
   saveState(withBob)
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-approvals-dir-'))
 
@@ -53,7 +56,8 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
   const token = crypto.randomBytes(16).toString('hex')
-  const serve = (approvalTimeoutMs?: number) => createService({ host: '127.0.0.1', port, token, url, models: async () => models, discord: false, ...(approvalTimeoutMs ? { approvalTimeoutMs } : {}) })
+  const oauth = { metadata: () => ({ client_id: 'fake' }), authorize: async () => new URL('https://pds.invalid/'), callback: async () => { throw new Error('not used') }, act: async () => { throw new Error('not used') }, forget: async () => {} }
+  const serve = (approvalTimeoutMs?: number) => createService({ host: '127.0.0.1', port, token, url, oauth, models: async () => models, discord: false, ...(approvalTimeoutMs ? { approvalTimeoutMs } : {}) } as any)
   let svc = serve()
   await svc.listen()
   const stopRunner = new AbortController()
@@ -147,11 +151,28 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   faux.setResponses([touch(denied), fauxAssistantMessage([fauxText('OK, not then.')])])
   const second = await client.run('make another', { computer: 'box', approval: 'ask' })
   const asked2 = (await until(second.run, (st) => st.events.some((e: any) => e.type === 'approval'))).events.find((e: any) => e.type === 'approval')
-  await client.answerApproval(asked2.request, false)
+  // The Inbox lists it, linked to its thread, and its Deny answers it.
+  const cookie = `languid_session=${ownerWeb}`
+  const inbox = await (await fetch(`${url}/inbox`, { headers: { cookie } })).text()
+  assert.match(inbox, /<h1>Inbox<\/h1>/)
+  assert.ok(inbox.includes(`/agents/${entry.name}?thread=${second.thread}`), 'it links to the thread')
+  assert.ok(inbox.includes(asked2.request), 'it names the request')
+  assert.match(inbox, /href="\/inbox" aria-current="page">[\s\S]*?class="state count"[^>]*>[\s\S]*?1<\/span>/, 'the sidebar counts it')
+  assert.equal((await fetch(`${url}/inbox`, { redirect: 'manual' })).status, 303, 'signed out: to the front page')
+  const form = (body: Record<string, string>, origin = url) =>
+    fetch(`${url}/inbox`, { method: 'POST', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) })
+  assert.equal((await form({ agent: entry.name, request: asked2.request, action: 'deny' }, 'https://elsewhere.invalid')).status, 403)
+  const deny = await form({ agent: entry.name, request: asked2.request, action: 'deny' })
+  assert.equal(deny.status, 303)
+  assert.match(deny.headers.get('location')!, /^\/inbox\?done=Denied/)
+  const twice = await form({ agent: entry.name, request: asked2.request, action: 'deny' })
+  assert.match(twice.headers.get('location')!, /error=/, 'a second answer is refused')
   const done2 = await until(second.run, (st) => st.status !== 'running')
   assert.match(done2.events.find((e: any) => e.type === 'tool_result').output, /denied/)
   assert.equal(fs.existsSync(denied), false)
   assert.equal((await fresh()).approvalOf(asked2.request.split('/').pop())!.value.approved, false)
+  assert.equal((await fresh()).approvalOf(asked2.request.split('/').pop())!.value.via, 'web')
+  assert.match(await (await fetch(`${url}/inbox`, { headers: { cookie } })).text(), /Nothing waits on you\./)
 
   // ---- a script's record write the policy asks about: "allow" runs it, "deny" says no one was asked ----
   const script = (rkey: string) =>

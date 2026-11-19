@@ -880,6 +880,8 @@ export const COPY_INNER =
   `<span class="c-idle">${ICON_NAV('<rect x="8.5" y="8.5" width="10" height="11" rx="1.5"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H7A1.5 1.5 0 0 0 5.5 6v8.5A1.5 1.5 0 0 0 7 16h1.5"/>')}Copy</span>` +
   `<span class="c-done">${ICON_NAV('<path d="M5.5 12.5l4.5 4.5 8.5-9.5"/>')}Copied</span>`
 const NAV_HOME = ICON_NAV('<path d="M4.5 10.5 12 4.5l7.5 6V19a.5.5 0 0 1-.5.5h-4.5v-5h-5v5H5a.5.5 0 0 1-.5-.5z"/>')
+/** Inbox: a tray. */
+const NAV_INBOX = ICON_NAV('<path d="M4.5 13.5 7 5.5h10l2.5 8V18a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5z"/><path d="M4.5 13.5H9l1 2h4l1-2h4.5"/>')
 const NAV_CHAT = ICON_NAV('<path d="M5 6.5c0-1.1.9-2 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10l-4 3.5v-3.5H7a2 2 0 0 1-2-2z"/>')
 const NAV_COMPUTER = ICON_NAV('<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>')
 const NAV_DISCORD = ICON_NAV('<path d="M6 8.5c3.8-2 8.2-2 12 0l1.2 8c-1.6 1.2-3.3 1.9-5.1 2.2l-.8-1.6c-.8.1-1.8.1-2.6 0l-.8 1.6c-1.8-.3-3.5-1-5.1-2.2z"/><circle cx="9.6" cy="13" r=".9" fill="currentColor" stroke="none"/><circle cx="14.4" cy="13" r=".9" fill="currentColor" stroke="none"/>')
@@ -913,9 +915,9 @@ export function shellGlyph(state: AgentState): string {
 }
 
 /** The sidebar of an app page: home, the owner's agents (chat, and settings beside each), the places to manage them, and who's signed in. */
-export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; admin?: boolean; nest?: string; creditUsd?: number; accounts?: { did: string; handle: string }[] }): string {
+export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; admin?: boolean; nest?: string; creditUsd?: number; accounts?: { did: string; handle: string }[]; inbox?: number }): string {
   const current = (href: string, exact = false) => (exact ? v.path === href : v.path === href || v.path.startsWith(href + '/')) ? ' aria-current="page"' : ''
-  const waiting = v.agents.filter((a) => a.state === 'waiting').length
+  const waiting = v.inbox ?? 0
   const item = (href: string, icon: string, label: string, exact = false) => `<a class="item" href="${esc(href)}"${current(href, exact)}>${icon}${esc(label)}</a>`
   const agents = v.agents.length
     ? v.agents
@@ -932,7 +934,8 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
         .join('')
     : `<p class="empty-note">No agents yet.</p>`
   return (
-    item('/', NAV_HOME, 'Home', true).replace('</a>', waiting ? `<span class="state count" title="${waiting} waiting on you">${ICON_NEEDS_YOU}${waiting}</span></a>` : '</a>') +
+    item('/', NAV_HOME, 'Home', true) +
+    item('/inbox', NAV_INBOX, 'Inbox').replace('</a>', waiting ? `<span class="state count" title="${waiting} waiting on you">${ICON_NEEDS_YOU}${waiting}</span></a>` : '</a>') +
     `<h2>Agents</h2>${agents}` +
     `<h2>Manage</h2>` +
     item('/computers', NAV_COMPUTER, 'Computers') +
@@ -1868,7 +1871,7 @@ function callLabel(tool: string, args: string, computer?: string, state = 'runni
 }
 
 /** What a call does: a diff for calls that change a file, else its detail. */
-function argsHtml(tool: string, args: string, cls?: string): string {
+export function argsHtml(tool: string, args: string, cls?: string): string {
   const change = callChange(tool, args)
   return change ? changeHtml(change) : `<pre${cls ? ` class="${cls}"` : ''}>${esc(callDetail(tool, args))}</pre>`
 }

@@ -49,6 +49,7 @@ import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
 import { adminPage, inviteQr, type AdminView } from './admin.ts'
 import { usagePage, USAGE_RANGES } from './usage-page.ts'
+import { inboxPage, type PendingApproval } from './inbox-page.ts'
 import { summarizeUsage } from './usage.ts'
 import { applyStripeEvent, COMP, CREDIT_MAX, CREDIT_MIN, createCreditCheckout, creditAmount, createPortalSession, createSubscriptionCheckout, customerOf, isComp, grantCredit, grantsOf, isActive, isPlan, PLANS, setCancelAtPeriodEnd, stripeConfig, subscriptionEventOwner, verifyStripeSignature, type BillingEntry } from './billing.ts'
 import { billingPage } from './billing-page.ts'
@@ -1152,6 +1153,15 @@ export function createService(opts: ServeOptions) {
     }
   }
 
+  /** The agent's open requests something still waits on (in one thread, if given), newest first. */
+  function pendingRequests(h: Harness, thread?: string) {
+    adoptAllParked(h)
+    return h
+      .approvalRequests()
+      .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && approvalWaiters.has(r.uri))
+      .reverse()
+  }
+
   /** A run of the caller's, by id; someone else's is not found. */
   function ownRun(id: unknown, caller: { did: string }) {
     const r = typeof id === 'string' ? runs.get(id) : undefined
@@ -1270,12 +1280,7 @@ export function createService(opts: ServeOptions) {
     'ai.languid.approval.list': async ({ agent, thread }, caller) => {
       const h = await store(agent, caller.did)
       if (thread !== undefined && typeof thread !== 'string') throw invalid('thread must be a thread record key')
-      adoptAllParked(h)
-      const approvals = h
-        .approvalRequests()
-        .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && approvalWaiters.has(r.uri))
-        .reverse()
-        .map((r) => ({
+      const approvals = pendingRequests(h, thread as string | undefined).map((r) => ({
           uri: r.uri,
           cid: r.cid,
           thread: r.value.thread,
@@ -2127,7 +2132,10 @@ export function createService(opts: ServeOptions) {
         const o = state.owners?.[who.did]
         const creditUsd = o?.budgetUsd === undefined ? undefined : Math.max(0, o.budgetUsd - (o.spentUsd ?? 0))
         const accounts = otherAccounts(req.headers.cookie).map((s) => ({ did: s.did, handle: s.handle }))
-        nav = appNav({ handle: who.handle, agents, path: new URL(req.url ?? '/', 'http://x').pathname, admin, nest, creditUsd, accounts })
+        // The Inbox's count: calls of the owner's agents waiting on their yes right now.
+        let inbox = 0
+        for (const [key, id] of activeRuns) if (names.includes(key.slice(0, key.indexOf('/')))) inbox += runControls.get(id)?.approvals.size ?? 0
+        nav = appNav({ handle: who.handle, agents, path: new URL(req.url ?? '/', 'http://x').pathname, admin, nest, creditUsd, accounts, inbox })
       }
       body = body.replace(APP_NAV, () => nav)
     }
@@ -4207,6 +4215,69 @@ export function createService(opts: ServeOptions) {
     return writePage(req, res, usagePage({ range, summary, credit, agentNames, markupPct: Math.round(MANAGED_MARKUP * 100) }))
   }
 
+  /** `/inbox`: every call the owner's agents wait on their yes for, with Allow and Deny. */
+  async function inboxRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    if (!who) {
+      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+      return res.end()
+    }
+    const back = (notice: { text: string; error?: boolean }, to?: string | null) => {
+      const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
+      const path = to && to.startsWith('/') && !to.startsWith('//') ? to : '/inbox'
+      res.writeHead(303, { location: `${path}${path.includes('?') ? '&' : '?'}${q}`, 'cache-control': 'no-store' })
+      res.end()
+    }
+    if (req.method === 'POST') {
+      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
+      const form = new URLSearchParams(await readText(req, 16 * 1024))
+      const agent = form.get('agent') ?? ''
+      const action = form.get('action')
+      const known = readState().agents[agent]
+      if (!known || known.owner !== who.did) return back({ text: 'No such agent.', error: true })
+      if (action !== 'allow' && action !== 'deny') return back({ text: 'Pick Allow or Deny.', error: true })
+      try {
+        await answerApproval(await store(agent, who.did), form.get('request'), action === 'allow', { by: who.did, via: 'web' })
+        log(`inbox: ${who.handle} ${action === 'allow' ? 'approved' : 'denied'} ${form.get('request')} for ${agent}`)
+        return back({ text: action === 'allow' ? 'Allowed.' : 'Denied.' }, form.get('back'))
+      } catch (e: any) {
+        if (e instanceof XrpcHttpError && e.error === 'NotWaiting') return back({ text: 'That one already has an answer, or its time ran out.', error: true }, form.get('back'))
+        if (!(e instanceof XrpcHttpError)) log(`inbox ${action} for ${agent} failed: ${e?.stack ?? e}`)
+        return back({ text: sentence(e?.message ?? 'That failed. Try again.'), error: true }, form.get('back'))
+      }
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the buttons on the page.</p>'))
+    const state = readState()
+    const items: PendingApproval[] = []
+    for (const name of agentsOf(state, who.did)) {
+      try {
+        const h = await store(name, who.did)
+        for (const r of pendingRequests(h)) {
+          items.push({
+            uri: r.uri,
+            agent: name,
+            agentName: displayNameOf(state.agents[name]),
+            thread: r.value.thread,
+            threadTitle: h.threads.find((t) => t.rkey === r.value.thread)?.value.title,
+            tool: r.value.method ?? r.value.tool,
+            arguments: r.value.arguments,
+            ...(r.value.computer ? { computer: r.value.computer } : {}),
+            createdAt: r.value.createdAt,
+          })
+        }
+      } catch (e: any) {
+        log(`inbox: ${name}'s approvals not read: ${e?.message ?? e}`)
+      }
+    }
+    items.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    const done = url.searchParams.get('done')
+    const error = url.searchParams.get('error')
+    return writePage(req, res, inboxPage({ items, now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined }))
+  }
+
   /** Stripe's webhook: verified by its signature over the raw body, then applied to the credit ledger. */
   async function stripeWebhook(req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const send = (status: number, body: unknown) => {
@@ -5229,6 +5300,7 @@ export function createService(opts: ServeOptions) {
     }
     if (url.pathname === '/billing') return billingRequest(url, req, res, ip)
     if (url.pathname === '/usage') return usageRequest(url, req, res, ip)
+    if (url.pathname === '/inbox') return inboxRequest(url, req, res, ip)
     if (url.pathname === '/stripe/webhook') return stripeWebhook(req, res, ip)
     if (url.pathname === '/errors') return sharedErrorsRequest(url, req, res, ip)
     const settingsOf = /^\/agents\/([^/]+)\/settings$/.exec(url.pathname)?.[1]
