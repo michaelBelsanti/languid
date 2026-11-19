@@ -2,11 +2,11 @@
 
 How an agent is put together, so you know what it remembers, where your conversations go, and what you can change.
 
-An agent is its own atproto account, with a handle like `scout.languid.ai`. Its memory, conversations and settings are stored as records in a private space that belongs to you. Any client you use reads from the same records: pi, the browser chat, Discord and `languid run`. So the agent is the same agent wherever you talk to it.
+An agent is its own atproto account, with a handle like `scout.languid.ai`. Languid keeps its memory, conversations and settings in a private space that belongs to you. pi, the browser chat, Discord and `languid run` all open that same space, so the agent is the same agent wherever you talk to it.
 
-You can also give it a display name, like "Scout", on its settings page under **Name**. Languid shows the display name with the handle under it, and saves it to the agent's public atproto profile (`app.bsky.actor.profile`), so Bluesky shows it too. The handle doesn't change.
+Every agent has a settings page at `/agents/<name>/settings`, linked from the chat's header. It covers the display name, model, instructions, long threads, background jobs, which computers the agent may use, [what runs without asking](computers.md#what-runs-without-asking), and what its scripts may read.
 
-To look at those records directly, open the agent's **Records** page at `/agents/<name>/records`. It's a navigator like pds.ls: the agent's private space (what it writes, and what you write into it) and both public repos, then each collection, then each record as JSON. AT URIs, DIDs and references such as a message's `thread` or a tool call's `message` are links, and each record lists the records that point at it. Paste an `at://` URI to jump straight to it.
+Give it a display name, like "Scout", on its settings page under **Name**. Languid shows the display name with the handle under it, and saves it to the agent's public atproto profile, so Bluesky shows it too. The handle stays the same.
 
 ## Make an agent
 
@@ -24,7 +24,13 @@ A thread is one conversation. Every pi session, browser chat thread, and Discord
 - **One turn at a time in each thread.** A message you send while the agent is working joins its current turn, and the agent answers it before it stops.
 - **Pick up anywhere.** In pi, `/threads` lists every thread, including ones you started on another computer or in the browser, and opens the one you pick. `/threads new` starts a fresh one.
 
-Threads don't share messages. What carries from one thread to the next is the agent's memory.
+Each thread keeps its own messages. The agent's memory carries from one thread to the next.
+
+## Images
+
+In the browser chat, paste or drop an image into the message box, or choose **Add image** from the **+** menu. You can send up to 4 images with a message, and the message can be an image alone. PNG, JPEG, GIF and WebP work, and Languid scales down anything over 5 MB. On Discord, images you post reach the agent too.
+
+The agent sees images only on a model that can read them. Otherwise the chat says the model can't see images, with a link to the model menu.
 
 ## Memory blocks
 
@@ -44,16 +50,12 @@ The agent creates, edits, pins and unpins its own blocks. If you want it to reme
 
 ## Instructions
 
-The agent's instructions are its system prompt: who it is and how it works. They're sent at the start of every turn, ahead of its pinned blocks. Edit them on the agent's settings page, under **Instructions**.
+The agent's instructions are its system prompt: who it is and how it works. Languid sends them at the start of every turn, ahead of its pinned blocks. Edit them on the agent's settings page, under **Instructions**.
 
 Use the instructions for how the agent should behave. Use blocks for what it knows, which it can update itself.
 
 ## Long threads
 
-When a thread gets close to the model's context window, Languid summarizes its older messages so the conversation can keep going. Nothing is deleted: every message stays in the agent's records, and the summary only changes what the model is sent. Just before this happens, the agent is warned so it can save anything important to its blocks.
+When a thread gets close to the model's context window, Languid summarizes its older messages so the conversation can keep going. Every message stays in the thread, and the summary changes only what Languid sends the model. Just before this happens, Languid warns the agent so it can save anything important to its blocks.
 
 In pi, `/compact` summarizes the thread now. You can tune when summaries happen on the agent's settings page, under **Long threads**.
-
-## Settings page
-
-Every agent has a settings page at `/agents/<name>/settings`. Open it from the chat's header. It covers the display name, model, instructions, long threads, background jobs, which computers the agent may use, [what runs without asking](computers.md#what-runs-without-asking), and what its scripts may read.

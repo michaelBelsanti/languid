@@ -64,7 +64,7 @@ const SVG =
   `<defs><marker id="turn-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9" fill="none" stroke="var(--muted)" stroke-width="1.5"/></marker></defs>` +
   `<rect class="region" x="250" y="14" width="400" height="436" rx="18"/>` +
   `<text class="big" x="268" y="42">The Languid service</text>` +
-  `<text class="s" x="268" y="60">languid-nimbus · one Fly machine · never stops</text>` +
+  `<text class="s" x="268" y="60">languid-nimbus · one server · never stops</text>` +
   `<rect class="region" x="250" y="488" width="400" height="92" rx="18"/>` +
   `<text class="region-label" x="268" y="510">Your computers</text>` +
   `<path class="edge" data-edge="browser" d="M190,102 L265,102" marker-start="url(#turn-arr)" marker-end="url(#turn-arr)"/>` +
@@ -101,4 +101,4 @@ const data = (v: unknown) => JSON.stringify(v).replaceAll('&', '&amp;').replaceA
 export const TURN_MAP_HTML =
   `<style>${STYLE}</style>` +
   `<figure class="turn-map" data-steps='${data(STEPS)}' data-loop='${data(LOOP)}'>${SVG}` +
-  `<figcaption>Shaded areas are separate machines. Arrowheads point the way each connection is opened.</figcaption></figure>`
+  `<figcaption>Shaded areas are separate servers and computers. Arrowheads point the way each connection is opened.</figcaption></figure>`

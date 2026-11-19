@@ -24,6 +24,16 @@ Skip this if you connected it when you installed. It shows [what gets saved](#wh
 languid computer run
 ```
 
+## Languid.app on a Mac
+
+On a Mac, `languid computer setup` installs Languid.app in `~/Applications` and runs the runner under it. A snail in the menu bar shows the app is on, and macOS asks for permissions in Languid's name. The menu has:
+
+- an entry for each account signed in on this Mac, with **Pause** or **Resume**, **Open Languid** and **Show Log**
+- **Start at Login**, which starts the app, and with it every runner, when you log in
+- **Quit Languid**, which stops every runner on this Mac
+
+One runner serves every account signed in on the Mac, so a second account needs no second app. Building the app needs Xcode's command line tools (`xcode-select --install`). Without them, setup runs the runner at login without the menu-bar app.
+
 ## Add another computer
 
 Run the install command on that computer and answer y when it asks to connect:
@@ -33,6 +43,14 @@ Run the install command on that computer and answer y when it asks to connect:
 ```
 
 Each computer gets a name, which is its hostname unless you pass `--name`. Names are yours alone, so two people can each have a computer called `laptop`.
+
+## A cloud sandbox
+
+A cloud sandbox is a Linux computer for your agents, run by Languid. It shows up as a computer named `languid-cloud`. It starts when an agent sends it a call, and sleeps after 5 minutes with nothing to do. It has Node, Python, git, ripgrep and the usual build tools.
+
+Subscribe on [Billing](/billing) for $10 a month, which includes 100 hours of running time. Billing shows how many hours you've used this month. Once they're used up, calls to the sandbox fail until the next month.
+
+A sandbox starts empty each time it wakes. To keep files between runs, add a volume for $3 a month: 10 GB at `/workspace`, which is also where the agent starts.
 
 ## Choose where an agent works
 

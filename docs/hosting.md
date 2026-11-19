@@ -31,6 +31,8 @@ Never in the repo, never in records. Keep one source for every app: a Bitwarden 
 | `LANGUID_PDS_ADMIN_PASSWORD` (= `PDS_ADMIN_PASSWORD`), `LANGUID_SERVER_TOKEN` | service | the service creates accounts with the PDS admin password; the server token is the installation's own token (random, 32 bytes or more) |
 | `TS_AUTHKEY` | service, runners | a Tailscale OAuth client secret (below) |
 | `*_API_KEY` (`OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `RADIUS_API_KEY`, …) | service | model provider keys |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | service | optional: selling credit and plans on `/billing` (see [Credit and billing](#credit-and-billing)) |
+| `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | service | optional: cloud sandboxes on Modal |
 | `LANGUID_SERVICE_URL`, `LANGUID_JOIN_CODE` | runners | set by hand per runner (see Runners); the code works once |
 
 To add a key without it passing through anyone else: `echo 'OPENROUTER_API_KEY=…' >> ~/.config/languid/hosted.env`.
@@ -111,9 +113,9 @@ Optional: without it, the service is reachable only over the tailnet with the in
 1. In `host.toml`, set `LANGUID_URL=https://<host>` and keep the `[http_service]` section. atproto authorization servers fetch `https://<host>/oauth/client-metadata.json`, so it must be HTTPS on port 443. With an `https://` URL, `languid.sh` starts the service on every interface (tailnet included) so Fly's proxy can reach it.
 2. Set `LANGUID_CLIENT_IP_HEADER=fly-client-ip`, so rate limits see each client's address rather than the proxy's, and requests through the proxy are never taken as local.
 
-To keep everyone but yourself to cheap models on your keys, set `LANGUID_GUEST_MODELS` to comma-separated `provider/model` prefixes (`openrouter/deepseek/` is every DeepSeek model on OpenRouter), and `LANGUID_GUEST_MODEL` to the model their new agents get (`openrouter/deepseek/deepseek-v4-flash`). Their own connections (ChatGPT, Anthropic or OpenRouter keys) aren't limited. `LANGUID_HOUSE_MODELS` lists the models shown first in the pickers under **Picked by Languid**, in order; anyone may run them on your keys, and the first one a person can run is their new agents' default.
+To choose which models run on your keys, set `LANGUID_HOUSE_MODELS` to comma-separated `provider/model` values, in order. The pickers show them first, under **Picked by Languid**, and they become the only models anyone runs on your keys and credit, you included. Every other model needs the owner's own connection (ChatGPT, Grok, Anthropic or OpenRouter). `LANGUID_GUEST_MODEL` sets the model new agents get (`together/thinkingmachines/Inkling-2-Small` on languid.ai), and stands in for `LANGUID_HOUSE_MODELS` when that's unset. With neither set, your keys run any model.
 3. `fly certs add <host> -a <service-app>` and point DNS at the service's addresses (`fly ips list`).
-4. Invite owners: `languid admin invite-owner` prints a one-time sign-up link (README, "Inviting owners").
+4. Invite owners: see [Owners, invites and credit](#owners-invites-and-credit).
 
 The installation token then works only from the service's host and the tailnet, so `fly ssh console … languid …` and tailnet clients keep working. `https://<host>/` is the landing page, so the host can be the site's own name; reserved names (`www`, `pds`, `api`, …) can't be taken as handles.
 
@@ -140,6 +142,41 @@ fly deploy . -a <runner-app> --config deploy/fly/runner.toml
 ```
 
 The runner joins once: its registration and tailnet node live on its volume, so restarts and redeploys need no new invite. To re-join (after `computer remove`, say), delete `/data/nimbus/state.json` on it and set a new code.
+
+## Owners, invites and credit
+
+Sign-up is by invite. An invite is a link to the service's `/signup` page, where the invitee picks a handle and a password. The service makes their account on its own PDS and lets them sign in.
+
+Make invites on `/admin`, signed in as the installation owner, or from the service's host:
+
+```sh
+languid admin invite-owner --budget 10 --uses 1 --days 7   # prints the link
+languid admin owners                                        # who signed up, their agents, and what they've spent
+languid admin budget alice.<domain> 20                      # set someone's credit; none makes it unlimited
+```
+
+- `--budget` is the credit, in US dollars, that the invite gives each person. Leave it out for unlimited use of your keys.
+- `--uses` is how many people one link signs up. For a room, make one link with `--uses 30`; `/admin` also shows its QR code, sized to project.
+- `--days` is how long the link works, 7 by default. `--model provider/id` picks the model their new agents start on.
+- The service keeps only a hash of each code. If making the account fails (a taken handle, a PDS outage), the link still works.
+- The PDS has no email, so nobody can reset a password by email. `com.atproto.admin.updateAccountPassword` on the PDS is the way back in.
+
+`/admin` lists every owner with what they've spent and their credit, and can add credit, set it, make it unlimited, and give or take back a cloud sandbox and volume. It also shows the sign-up funnel.
+
+### Credit and billing
+
+Each model call on your keys costs the provider's price plus 5%, and the service adds that to the owner's spend when the call ends. An owner whose credit is used up gets `402` on calls to your keys until they have more. Calls on their own connections never count.
+
+To let owners buy credit on `/billing`, set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and point a Stripe webhook at `https://<host>/stripe/webhook` with these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded`, `charge.dispute.created`, and `customer.subscription.created`, `.updated` and `.deleted`. Credit comes in packs of $10, $25 and $50, or any amount from $10 to $500. `STRIPE_TAX=on` adds Stripe Tax, once you've set it up in Stripe. Without the Stripe keys, `/billing` shows credit and says buying isn't open yet. [payments.md](payments.md) has the full setup.
+
+With `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` set too, `/billing` sells a cloud sandbox ($10 a month, 100 hours) and a volume for it ($3 a month, 10 GB).
+
+## What has to stay running
+
+- **The service has to stay on.** Running turns, runner connections, the wakeup clock and the Discord bots all live in its one process. If it stops, runs end, and every computer and bot looks offline. It runs on one machine, because its queues and write locks are in memory and `state.json` is on one disk.
+- **The PDS is on, and could idle.** All of its state is on disk, so stopping it would lose nothing. In practice it would rarely sleep: the service writes to it on every step, and other atproto services look the agents' accounts up through it.
+- **Runners are up to their owners.** A runner works only while it's running. It connects out, so nothing can wake it: a stopped runner shows as offline, and calls for it fail. Cloud sandboxes are the exception: the service starts one on Modal when a call needs it.
+- **Model providers bill per call**, with nothing to keep running.
 
 ## DNS
 
@@ -179,7 +216,7 @@ The `justfile` at the repo root has recipes for languid.ai's apps (`just` lists 
 | logs | `just logs host` (or `runner`, `pds`, `local`) |
 | a languid command on the service host | `just remote agent list` |
 | stage an app's secrets | `just secrets host <service-app>` |
-| invite someone | `languid admin invite-owner --budget 10` |
+| invite someone | `languid admin invite-owner --budget 10`, or `/admin` |
 | tear down a runner | `languid computer remove <name>`, then `fly apps destroy <app>` |
 
 Costs on Fly: a shared-cpu-1x 512 MB machine and a 1 GB volume per app, a few dollars a month each.

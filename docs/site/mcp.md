@@ -16,15 +16,15 @@ The server's address is `https://languid.ai/mcp`.
 claude mcp add --transport http languid https://languid.ai/mcp
 ```
 
-The app opens Languid in your browser:
+The client opens Languid in your browser:
 
 1. Sign in with your handle, if you aren't already.
-2. Check the app's name, and the address it sends you back to.
+2. Check the client's name, and the address it sends you back to.
 3. Choose **Allow**.
 
-The page says **Connecting** while the app finishes signing in, which can take a few seconds. Then go back to the app.
+The page says **Connecting** while the client finishes signing in, which can take a few seconds. Then go back to the client.
 
-### Scripts and other clients
+## Scripts and other clients
 
 Anything that can send a header can skip the browser and use the token from `languid login`:
 
@@ -74,15 +74,15 @@ Leave out `thread` to start a new one. The call waits up to `wait_ms` (20 second
 - **waiting**: the message is saved, but you already have as many runs going as you're allowed. It's answered when one ends.
 - **error** or **stopped**: the turn failed or was stopped, and `error` says why.
 
-A wait running out never cancels the message, so don't send it again to retry. Call `get_reply`, which only waits. To make a retry safe, give each send its own `client_message_id`: sending the same key and text again returns the first message instead of a second one.
+A wait running out never cancels the message, so don't send it again to retry. Call `get_reply`, which only waits. To make a retry safe, give each send its own `client_message_id`: sending the same key and text again returns the first message and sends nothing new.
 
-Replies are read from the thread's records, so a reply is still there after the app or Languid restarts.
+A reply stays in the thread, so `get_reply` still finds it after the client or Languid restarts.
 
 ## What a client can and can't do
 
 - It reads and writes only your agents' conversations. It can't change an agent's settings, model or memory, or see other people's agents.
-- Each message is recorded in the agent's thread like any other, marked as coming through `mcp`, so you can carry on the same conversation in the [web chat](agents.md).
-- If the agent wants to run something on one of your computers that would normally ask you first, it's refused, since nobody is there to ask. Rules you set to **Always allow** still apply. See [what runs without asking](computers.md#what-runs-without-asking).
+- Each message joins the agent's thread like any other, marked as coming through `mcp`, so you can carry on the same conversation in the [web chat](agents.md).
+- When the agent wants to run something on one of your computers that would ask you first, Languid refuses it, since nobody is there to answer. Rules you set to **Always allow** still apply. See [what runs without asking](computers.md#what-runs-without-asking).
 - Messages spend your [credit](models.md#credit) like messages from the chat do.
 
 ## Limits
@@ -95,6 +95,6 @@ Replies are read from the thread's records, so a reply is still there after the 
 | Messages | about 60 a minute, shared with the chat and the CLI |
 | Runs at once | the same limit as everywhere else on your account |
 
-## Signing an app out
+## Signing a client out
 
-An app's sign-in lasts 24 hours and renews itself while the app is in use. One that isn't used for 90 days is signed out. Removing the connector in the app signs it out only if the app tells Languid, and Languid has no page for signing apps out yet.
+A client's sign-in lasts 24 hours and renews itself while the client is in use. Languid signs out a client that goes unused for 90 days. Removing the connector in a client signs it out only if the client tells Languid, and Languid has no page for signing clients out yet.

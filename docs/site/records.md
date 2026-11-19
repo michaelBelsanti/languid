@@ -4,6 +4,8 @@ The `ai.languid.*` records that hold an agent's state: what each one is, what it
 
 > These shapes are drafts. Only the `ai.languid.run.*` and `ai.languid.eval.*` lexicons are published so far. The source of truth is [src/records.ts](../../src/records.ts).
 
+To browse an agent's records, open its **Records** page at `/agents/<name>/records`. It's a navigator like pds.ls: the agent's private space (what it writes, and what you write into it) and both public repos, then each collection, then each record as JSON. AT URIs, DIDs and references such as a message's `thread` or a tool call's `message` are links, and each record lists the records that point at it. Paste an `at://` URI to jump straight to it.
+
 ## Where records live
 
 Most records are in the agent's private space, `at://<owner DID>/space/ai.languid.space.agent/<agent name>`. The space belongs to the owner, and its members are the owner and the agent. Three small records are public, so anyone can find out who owns an agent.

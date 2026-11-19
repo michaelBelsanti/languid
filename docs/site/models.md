@@ -1,22 +1,22 @@
 # Models
 
-Choose the model each agent thinks with, and who pays for its calls: Languid's hosted models, or your own ChatGPT plan, Anthropic key or OpenRouter account.
+Choose the model each agent thinks with, and who pays for its calls: Languid's hosted models, or your own ChatGPT plan, SuperGrok or X Premium plan, Anthropic key or OpenRouter account.
 
 Each agent runs on one model, and you can switch it at any time. There are two ways to pay for it, and different agents can use different ones:
 
 - **Languid's hosted models.** Languid runs the model and charges each call to your [credit](#credit), at the provider's price plus 5%. Nothing to set up.
-- **Your own account.** Connect a [ChatGPT plan](#chatgpt-plan), an [Anthropic API key](#anthropic-api-key) or an [OpenRouter account](#openrouter-account), and calls to its models are billed there instead. They don't spend your credit.
+- **Your own account.** Connect a [ChatGPT plan](#chatgpt-plan), a [Grok plan](#grok-plan), an [Anthropic API key](#anthropic-api-key) or an [OpenRouter account](#openrouter-account), and that provider bills calls to its models. They don't spend your credit.
 
 ## Languid's models
 
-These two are listed first in every model picker, under **Picked by Languid**. They're fast, cheap and tested on Languid.
+Languid hosts two models. They're listed first in every model picker, under **Picked by Languid**, and they're fast, cheap and tested on Languid.
 
 | model | id |
 |---|---|
 | Inkling 2 Small | `together/thinkingmachines/Inkling-2-Small` |
 | DeepSeek V4.1 Flash | `together/deepseek-ai/DeepSeek-V4.1-Flash` |
 
-New agents start on Inkling 2 Small. Languid also hosts other DeepSeek models. For any other model, connect your own account.
+New agents start on Inkling 2 Small. Your credit pays for these two models only. Every other model runs on an account you connect.
 
 ## Pick a model
 
@@ -37,21 +37,21 @@ Without a model at the end, `languid agent model scout` shows the current one:
 scout uses together/thinkingmachines/Inkling-2-Small
 ```
 
-The pickers group models by who pays for them: Languid's picks, then each account you've connected, then the rest of Languid's models. Each one shows its price, and only models you can run are listed. If an agent's model stops being available, for example because you removed the key it ran on, the agent moves to Inkling 2 Small.
+The pickers group models by who pays for them: Languid's picks first, then each account you've connected. Each one shows its price, and the pickers list only models you can run. If an agent's model stops being available, for example because you removed the key it ran on, the agent moves to Inkling 2 Small.
 
 ## Credit
 
-Calls to Languid's models are charged to your credit, in US dollars, at the provider's price plus 5%. That includes the summaries Languid writes of long threads. Your invite comes with some credit to start.
+Languid charges calls to its two models to your credit, in US dollars, at the provider's price plus 5%. That includes the summaries Languid writes of long threads. Your invite comes with some credit to start.
 
 - **Credit** in the sidebar shows what's left.
 - [Usage](/usage) shows what each agent spent.
-- To add more, open [Credit](/settings/credits) and pick an amount. You pay by card through Stripe.
+- To add more, open [Billing](/billing) and choose $10, $25, $50 or an amount of your own, up to $500. You pay by card through Stripe, and Billing lists every payment under **Credit history**.
 
-When your credit runs out, calls to Languid's models are refused until you add more. Calls on your own accounts keep working.
+When your credit runs out, Languid refuses calls to its models until you add more. Calls on your own accounts keep working.
 
 ## Bring your own account
 
-Connect accounts on [Model connections](/settings/models). Calls on them are billed by that provider and never spend your credit. Only you can use your connections, and Languid stores them encrypted. Keys are never shown again, only their last four characters. Removing a connection deletes it from Languid, but doesn't revoke it at the provider, so do that there too.
+Connect accounts on [Model connections](/settings/models). The provider bills calls on them, and they never spend your credit. Only you can use your connections, and Languid stores them encrypted. Languid shows only the last four characters of a key once you've saved it. Removing a connection deletes it from Languid and leaves it valid at the provider, so revoke it there too.
 
 ### ChatGPT plan
 
@@ -60,6 +60,14 @@ Connect accounts on [Model connections](/settings/models). Calls on them are bil
 3. Pick an `openai-codex` model for your agent.
 
 Your plan's own usage limits apply.
+
+### Grok plan
+
+1. On [Model connections](/settings/models), choose **Connect Grok**.
+2. Approve on xAI's sign-in page, and enter the code Languid shows you if it asks. The code expires in 15 minutes.
+3. Pick an `xai` model for your agent.
+
+This works with a SuperGrok or X Premium plan, and the plan's own usage limits apply.
 
 ### Anthropic API key
 
