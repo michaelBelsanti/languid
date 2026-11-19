@@ -118,6 +118,11 @@ test('threads are listed in a panel on the left, newest first, with how long ago
   const nav = appNav({ handle: 'me.test', agents: [{ name: 'scout', handle: 'scout.test' }, { name: 'other', handle: 'other.test' }], path: '/agents/scout', nest: 'NEST' })
   assert.ok(nav.indexOf('NEST') > nav.indexOf('/agents/scout"') && nav.indexOf('NEST') < nav.indexOf('/agents/other"'), 'the nest sits under its agent')
   assert.doesNotMatch(appNav({ handle: 'me.test', agents: [{ name: 'scout', handle: 'scout.test' }], path: '/', nest: 'NEST' }), /NEST/)
+  // The open agent's name folds its menu: it says so, and shows a chevron where the gear was. Other agents are plain links.
+  assert.match(nav, /<a class="item agent idle" href="\/agents\/scout"[^>]* aria-expanded="true" aria-controls="nav-nest">[^]*?<span class="chev"><svg[^]*?<\/span><\/a>/)
+  assert.match(nav, /<div class="nest" id="nav-nest">NEST<\/div><script src="\/nav\.js\?v=[0-9a-f]{10}"><\/script>/)
+  assert.doesNotMatch(nav, /href="\/agents\/other"[^>]*aria-expanded/)
+  assert.equal((nav.match(/class="chev"/g) ?? []).length, 1)
   assert.match(panel, /<li class="on"><a href="\/agents\/scout\?thread=b" aria-current="page"[^>]*><span class="t">Second &#60;one&#62;<\/span><time[^>]*>5m<\/time>/)
   assert.match(panel, /<li><a href="\/agents\/scout\?thread=a"[^>]*><span class="t">Named by hand<\/span><time[^>]*>3h<\/time><\/a><button type="button" class="rename" data-thread="a"/)
   assert.ok(panel.indexOf('thread=b') < panel.indexOf('thread=a'))

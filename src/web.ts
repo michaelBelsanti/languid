@@ -376,7 +376,7 @@ const SYSTEM = [
   // The open agent's chat: its links, New thread and its threads, tucked under its row in the sidebar.
   // A long thread list scrolls the whole sidebar; nothing in it squeezes to fit.
   '.app-nav.thread-panel{overflow-y:auto}.app-nav>*{flex:none}',
-  '.app-nav .row:has(+.nest) a.agent[aria-current]{background:none}',
+  '.app-nav .row:has(+.nest:not([hidden])) a.agent[aria-current]{background:none}',
   '.app-nav .nest{display:flex;flex-direction:column;margin:0 0 var(--s-3);padding-left:1.6rem}',
   // One menu: every row the same size and shape, an icon column, and the threads' names lined up with the labels.
   '.app-nav .nest{--icon-col:calc(15px + .55rem)}',
@@ -391,6 +391,9 @@ const SYSTEM = [
   '.app-nav .nest .more-threads>summary{padding-left:calc(.6rem + var(--icon-col))}',
   // The open agent's Settings is a row of its menu, so its row drops the hover gear.
   '.app-nav .row:has(+.nest) .gear{display:none}',
+  // In the gear's place, a chevron: down while its menu shows, right while it's folded away. It turns at once, like every hover.
+  '.app-nav .chev{position:absolute;right:.25rem;top:50%;transform:translateY(-50%);width:1.75rem;height:1.75rem;display:grid;place-items:center;color:var(--muted)}',
+  '.app-nav a.agent[aria-expanded=false] .chev svg{transform:rotate(-90deg)}.app-nav a.agent:hover .chev{color:var(--fg)}',
   '.app-nav .nest .threads{flex:none;overflow:visible;margin:0;padding:0}',
   '.app-nav .nest li.group{display:none}',
   '.app-nav .more-threads>summary{list-style:none;cursor:pointer;padding:.32rem .6rem;border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted)}.app-nav .more-threads>summary::-webkit-details-marker{display:none}',
@@ -498,7 +501,7 @@ const STYLE = [
   // Narrow, the sidebar folds into a row of links over the page.
   '@media(max-width:48rem){body.app{display:block}' +
     '.app-nav{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:.1rem .25rem;padding:.5rem .75rem;border-right:0;border-bottom:1px solid var(--hr)}' +
-    '.app-nav>.mark{height:auto;margin:0 .75rem 0 0;padding:.35rem .25rem;border:0}.app-nav h2,.app-nav .empty-note,.app-nav .gear{display:none}' +
+    '.app-nav>.mark{height:auto;margin:0 .75rem 0 0;padding:.35rem .25rem;border:0}.app-nav h2,.app-nav .empty-note,.app-nav .gear,.app-nav .chev{display:none}' +
     '.app-nav a.item{padding:.35rem .55rem}.app-nav .row a.item{padding-right:.55rem}.app-nav a.item svg{display:none}' +
     '.app-nav .who{margin:0 0 0 auto;padding:0}.app-nav .who summary{padding:.3rem .45rem}.app-nav .who summary .handle,.app-nav .who summary svg{display:none}' +
     '.app-nav .nav-foot{display:contents}.app-nav{overflow:visible}.app-nav .who .menu{left:auto;right:0;bottom:auto;top:calc(100% + .25rem);width:min(16rem,calc(100vw - 1.5rem))}' +
@@ -875,6 +878,38 @@ export const APP_NAV = '<!--languid:app-nav-->'
 /** Around a page's own part of the sidebar, which the server moves under the open agent's row. */
 export const NAV_NEST = ['<!--languid:nest-->', '<!--/languid:nest-->'] as const
 
+/**
+ * The sidebar's one script, loaded right after the open agent's menu, before anything below it is drawn: clicking that agent's
+ * name folds the menu away and back, and a folded menu stays folded when the page reloads. Arriving from anywhere else opens it.
+ * Narrow, where the sidebar is a row of links and the menu isn't shown, the name stays a link.
+ */
+export const NAV_JS = String.raw`(() => {
+  const nest = document.getElementById('nav-nest')
+  const link = nest && nest.previousElementSibling && nest.previousElementSibling.querySelector('a.agent')
+  if (!link) return
+  const base = link.getAttribute('href')
+  const key = 'languid:nav-folded:' + base
+  const nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0]
+  let from = ''
+  try { from = document.referrer ? new URL(document.referrer).pathname : '' } catch {}
+  // A reload, back or forward, or a step within this agent's own chat keeps it as it was; any other way in opens it.
+  const keep = (nav && (nav.type === 'reload' || nav.type === 'back_forward')) || from === base
+  const store = (folded) => { try { folded ? localStorage.setItem(key, '1') : localStorage.removeItem(key) } catch {} }
+  const show = (folded) => { nest.hidden = folded; link.setAttribute('aria-expanded', String(!folded)) }
+  let folded = false
+  if (keep) { try { folded = localStorage.getItem(key) === '1' } catch {} } else store(false)
+  show(folded)
+  link.addEventListener('click', (e) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    if (matchMedia('(max-width:48rem)').matches) return
+    e.preventDefault()
+    folded = !folded
+    show(folded)
+    store(folded)
+  })
+})()`
+export const NAV_JS_HREF = `/nav.js?v=${crypto.createHash('sha256').update(NAV_JS).digest('hex').slice(0, 10)}`
+
 /** Languid's icons: a 24px grid and the mark's round line (see the Foot and shell design). */
 const ICON_NAV = (body: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
@@ -900,6 +935,7 @@ const NAV_DOCS = ICON_NAV('<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0
 const NAV_CARD = ICON_NAV('<rect x="3.5" y="6" width="17" height="12" rx="1.5"/><path d="M3.5 10h17M7 14.5h3"/>')
 /** Usage: three bars on a baseline. */
 const NAV_USAGE = ICON_NAV('<path d="M4.5 19.5h15M7.5 16.5v-4M12 16.5v-9M16.5 16.5v-6"/>')
+const NAV_FOLD = ICON_NAV('<path d="M7 10l5 5 5-5"/>')
 const NAV_GEAR = ICON_NAV('<path d="M4.5 8h9M17.5 8h2M4.5 16h2M10.5 16h9"/><circle cx="15.5" cy="8" r="2"/><circle cx="8.5" cy="16" r="2"/>')
 /** Leaving the app: an arrow out of a box, after a link that opens in a new tab. Drawn heavier since it sits smaller. */
 const ICON_EXTERNAL = ICON_NAV('<path d="M13.5 5.5h5v5M18.5 5.5 11 13"/><path d="M16.5 13.5V18a.5.5 0 0 1-.5.5H6a.5.5 0 0 1-.5-.5V8a.5.5 0 0 1 .5-.5h4.5"/>').replace('<svg ', '<svg class="ext" ')
@@ -931,12 +967,14 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
     ? v.agents
         .map((a) => {
           const base = `/agents/${encodeURIComponent(a.name)}`
+          // The open agent's name folds its menu away and back (nav.js); without scripts it's a link to its chat, as for any other agent.
+          const open = !!v.nest && v.path === base
           return (
-            `<div class="row"><a class="item agent ${a.state ?? 'idle'}" href="${base}" title="${esc(a.handle)}"${v.path === base ? ' aria-current="page"' : ''}>${shellGlyph(a.state ?? 'idle')}` +
-            `<span class="name">${esc(a.displayName ?? a.name)}</span>${a.state === 'waiting' ? '<span class="state">Needs you</span>' : ''}</a>` +
+            `<div class="row"><a class="item agent ${a.state ?? 'idle'}" href="${base}" title="${esc(a.handle)}"${v.path === base ? ' aria-current="page"' : ''}${open ? ' aria-expanded="true" aria-controls="nav-nest"' : ''}>${shellGlyph(a.state ?? 'idle')}` +
+            `<span class="name">${esc(a.displayName ?? a.name)}</span>${a.state === 'waiting' ? '<span class="state">Needs you</span>' : ''}${open ? `<span class="chev">${NAV_FOLD}</span>` : ''}</a>` +
             `<a class="gear" href="${base}/settings" aria-label="Settings for ${esc(a.displayName ?? a.name)}" title="Settings"${current(base + '/settings')}>${NAV_GEAR}</a></div>` +
             // The open agent's chat keeps this sidebar and lists its threads here, under the agent.
-            (v.nest && v.path === base ? `<div class="nest">${v.nest}</div>` : '')
+            (open ? `<div class="nest" id="nav-nest">${v.nest}</div><script src="${NAV_JS_HREF}"></script>` : '')
           )
         })
         .join('')
