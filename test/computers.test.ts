@@ -78,7 +78,12 @@ test('a computer joins with an invite and runs tools for the service', { skip: s
   const invite = await output(cli(serviceHome, ['computer', 'invite', '--agent', entry.name, '--ttl', '5']))
   assert.equal(invite.code, 0, invite.out)
   const code = invite.out.match(/computer join \S+ (\S+)/)![1]
-  const joiner = cli(computerHome, ['computer', 'join', serviceUrl, code, '--name', 'joined'])
+  // Without --yes and no terminal to ask in, joining refuses and leaves the code unused.
+  const declined = await output(cli(path.join(tmp, 'declined'), ['computer', 'join', serviceUrl, code, '--name', 'declined']))
+  assert.match(declined.out, /What your agents run is saved/)
+  assert.match(declined.out, /not connected: run again with --yes/)
+  assert.ok(!fs.existsSync(path.join(tmp, 'declined', 'state.json')) || !JSON.parse(fs.readFileSync(path.join(tmp, 'declined', 'state.json'), 'utf8')).computer)
+  const joiner = cli(computerHome, ['computer', 'join', serviceUrl, code, '--name', 'joined', '--yes'])
   children.push(joiner)
   const joined = await waitFor(joiner, /connected to/)
   assert.match(joined, new RegExp(`registered "joined" for ${entry.name}`))
@@ -86,7 +91,7 @@ test('a computer joins with an invite and runs tools for the service', { skip: s
   assert.equal(computerState.computer.serviceUrl, serviceUrl)
 
   // The invite works once.
-  const reuse = await output(cli(path.join(tmp, 'third'), ['computer', 'join', serviceUrl, code, '--name', 'again']))
+  const reuse = await output(cli(path.join(tmp, 'third'), ['computer', 'join', serviceUrl, code, '--name', 'again', '--yes']))
   assert.notEqual(reuse.code, 0)
   assert.match(reuse.out, /unknown, used, or expired/)
 
