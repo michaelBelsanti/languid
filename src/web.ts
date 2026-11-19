@@ -1085,7 +1085,7 @@ export function landingPage(
         ? `<section class="start"><h2>Prefer the terminal?</h2><div class="cmd"><pre><code>${esc(install)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>${COPY_INNER}</button></div>` +
           `<p>Install and sign in, then run <code>languid</code> to meet your first agent.</p></section>`
         : '') +
-      `<footer class="foot"><p>Languid is early alpha, and your agents run on a server Cameron operates for now. Keep sensitive data out of it.</p>` +
+      `<footer class="foot"><p>Languid is early alpha, and your agents run on a server Cameron operates for now. Keep sensitive data out.</p>` +
       `<p class="links"><a href="/docs">Docs</a><a href="/llms.txt">llms.txt</a>` +
       (SOURCE_URL ? `<span><a href="${esc(SOURCE_URL)}">Source code</a> · AGPL</span>` : '') +
       `</p></footer><script src="${DOCS_JS_HREF}" defer></script>`,
@@ -1102,18 +1102,18 @@ const LANDING_POINTS: [icon: string, title: string, text: string][] = [
   ],
   [
     '<path d="M5 6.5c0-1.1.9-2 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10l-4 3.5v-3.5H7a2 2 0 0 1-2-2z"/>',
-    'Talk to it anywhere',
+    'Talk to your agent anywhere',
     'Use your terminal, the browser, Discord, Claude or ChatGPT. Each one reaches the same agent, with the same memory.',
   ],
   [
     '<path d="M12.6 12.4c-.5.3-1.2 0-1.2-.7 0-1 1.2-1.6 2.2-1.1 1.4.6 1.5 2.6.4 3.6-1.6 1.4-4.3.8-5.1-1.2-.9-2.4.9-4.9 3.4-5.2 3.2-.4 5.7 2.3 5.4 5.4-.3 3.3-3.4 5.6-6.6 5.2"/>',
-    'See what it remembers',
-    'Read your agent\'s memory in the browser, fix anything it got wrong, and choose what it always keeps in mind.',
+    'See what your agent remembers',
+    'Read your agent\'s memory in the browser, fix mistakes, and choose what stays in mind.',
   ],
   [
     '<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>',
     'Works on your computers',
-    'Connect a computer with one command and your agent can run tasks there. It can also work in a cloud sandbox.',
+    'Connect a computer with one command and your agent can run tasks there. Your agent can also work in a cloud sandbox.',
   ],
   [
     '<path d="M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6z"/><path d="M18 16.5c.2 1.1.8 1.7 1.9 1.9-1.1.2-1.7.8-1.9 1.9-.2-1.1-.8-1.7-1.9-1.9 1.1-.2 1.7-.8 1.9-1.9z"/>',
@@ -1122,8 +1122,8 @@ const LANDING_POINTS: [icon: string, title: string, text: string][] = [
   ],
   [
     '<path d="M9 7 4 12l5 5M15 7l5 5-5 5"/>',
-    'Run it yourself',
-    'Languid is open source. Host any part of it on your own hardware, or all of it.',
+    'Host Languid yourself',
+    'Languid is open source. Host any part on your own hardware, or the whole thing.',
   ],
 ]
 
