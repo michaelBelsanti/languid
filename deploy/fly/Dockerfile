@@ -15,8 +15,8 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ./
 COPY packages/pi-languid/package.json packages/pi-languid/package.json
 RUN pnpm install --frozen-lockfile --prod
 COPY src ./src
-# Served at /install.
-COPY scripts/install.sh ./scripts/install.sh
+# Served at /install and /install.ps1.
+COPY scripts/install.sh scripts/install.ps1 ./scripts/
 COPY lexicons ./lexicons
 COPY docs/site ./docs/site
 COPY docs/hosting.md ./docs/hosting.md
