@@ -968,7 +968,7 @@ export function page(
   status: number,
   title: string,
   main: string,
-  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean } = {},
+  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean; style?: string } = {},
 ): Page {
   const head =
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
@@ -997,7 +997,7 @@ export function page(
       `<title>${esc(title)}</title><meta name="description" content="${esc(DESCRIPTION)}">` +
       `<meta property="og:title" content="Languid"><meta property="og:description" content="${esc(DESCRIPTION)}">` +
       `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml">` +
-      `${PRELOAD}<style>${STYLE}</style>${opts.wide || opts.bodyClass ? `<body class="${opts.wide ? 'wide' : esc(opts.bodyClass!)}">` : ''}` +
+      `${PRELOAD}<style>${STYLE}${opts.style ?? ''}</style>${opts.wide || opts.bodyClass ? `<body class="${opts.wide ? 'wide' : esc(opts.bodyClass!)}">` : ''}` +
       `<header><a class="mark" href="/">${LOGO}` +
       `<span><b>Languid</b><span class="path">${esc(opts.path ?? '/')}</span></span></a><nav>${opts.nav ?? NAV}</nav></header><hr>` +
       `<main>${main}</main>${opts.footer === false ? '' : '<footer>Languid · Slow language since 2024</footer>'}</html>`,
@@ -1035,18 +1035,111 @@ export function landingPage(
   } else {
     form = `<p class="muted">Sign-in isn't available on this service: ${esc(signIn.reason)}.</p>`
   }
+  if (attempt.add)
+    return page(
+      attempt.status ?? 200,
+      'Languid',
+      `<section class="box" id="sign-in"><div class="box-title">Add another account</div>${form}</section><p class="muted"><a href="/">Back</a></p>`,
+      { formAction, nav: '', path: '', footer: false },
+    )
+  const origin = 'origin' in signIn ? signIn.origin : DEFAULT_SERVICE
+  const install = installCommand(origin)
+  const nav = `<a href="/docs">Docs</a>` + (SOURCE_URL ? `<a href="${esc(SOURCE_URL)}">Source</a>` : '')
   return page(
     attempt.status ?? 200,
     'Languid',
-    // Deliberately bare for now: a way in for early access, and nothing else.
-    attempt.add
-      ? `<section class="box" id="sign-in"><div class="box-title">Add another account</div>${form}</section><p class="muted"><a href="/">Back</a></p>`
-      : `<section class="box" id="sign-in"><div class="box-title">Early access</div>${form}</section>` +
-      (INVITES_FROM ? `<p class="muted">No invite? Ask ${bluesky(INVITES_FROM)} on Bluesky.</p>` : '') +
-      (SOURCE_URL ? `<p class="muted"><a href="${esc(SOURCE_URL)}">Source code</a> · AGPL</p>` : ''),
-    { formAction, nav: '', path: '', footer: false },
+    `<section class="hero" id="sign-in"><p class="lede">An open agent platform on atproto.</p>` +
+      `<h1>Agents that take their time and respect yours.</h1>${form}` +
+      (INVITES_FROM ? `<p class="invite">No invite? Ask ${bluesky(INVITES_FROM)} on Bluesky.</p>` : '') +
+      `</section>` +
+      `<figure class="scene" aria-hidden="true">${LANDING_SCENE}</figure>` +
+      `<section class="points" aria-label="What Languid is">${LANDING_POINTS.map(
+        ([icon, title, text]) => `<div class="point">${ICON_NAV(icon)}<h2>${esc(title)}</h2><p>${text}</p></div>`,
+      ).join('')}</section>` +
+      (install
+        ? `<section class="start"><h2>Start in a terminal</h2><pre><code>${esc(install)}</code></pre>` +
+          `<p>It signs you in. Then <code>languid</code> makes your first agent, and the same one waits here in the browser.</p></section>`
+        : '') +
+      `<footer class="foot"><p>Alpha software. Agents live on a PDS Languid runs for now, so be careful what you give them.</p>` +
+      `<p class="links"><a href="/docs">Docs</a><a href="/llms.txt">llms.txt</a>` +
+      (SOURCE_URL ? `<span><a href="${esc(SOURCE_URL)}">Source code</a> · AGPL</span>` : '') +
+      `</p></footer>`,
+    { formAction, nav, path: '', footer: false, bodyClass: 'landing', style: LANDING_STYLE },
   )
 }
+
+/** What Languid is, one line each, from Cameron's intro. Icons on the Foot and shell grid. */
+const LANDING_POINTS: [icon: string, title: string, text: string][] = [
+  [
+    '<circle cx="8.5" cy="15.5" r="3.5"/><path d="M11 13l7.5-7.5M15.5 8.5 17.5 10.5"/>',
+    "Yours, not an app's",
+    'Each agent is its own atproto account. Its memory, threads and settings are records in a space that belongs to you.',
+  ],
+  [
+    '<path d="M5 6.5c0-1.1.9-2 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10l-4 3.5v-3.5H7a2 2 0 0 1-2-2z"/>',
+    'One agent, everywhere',
+    'The terminal, the browser, Discord and any MCP client all talk to the same agent.',
+  ],
+  [
+    '<path d="M12.6 12.4c-.5.3-1.2 0-1.2-.7 0-1 1.2-1.6 2.2-1.1 1.4.6 1.5 2.6.4 3.6-1.6 1.4-4.3.8-5.1-1.2-.9-2.4.9-4.9 3.4-5.2 3.2-.4 5.7 2.3 5.4 5.4-.3 3.3-3.4 5.6-6.6 5.2"/>',
+    'Memory you can read',
+    'Memory blocks are plain records. Read them in the browser, fix what is wrong, and pin what it should always see.',
+  ],
+  [
+    '<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>',
+    'Any computer, or none',
+    'Run <code>languid computer setup</code> and your agents can work on that machine. Or let them use a cloud sandbox.',
+  ],
+  [
+    '<path d="M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6z"/><path d="M18 16.5c.2 1.1.8 1.7 1.9 1.9-1.1.2-1.7.8-1.9 1.9-.2-1.1-.8-1.7-1.9-1.9 1.1-.2 1.7-.8 1.9-1.9z"/>',
+    'Your choice of model',
+    'Start on the credit your invite comes with, or bring a ChatGPT plan, an Anthropic key or an OpenRouter account.',
+  ],
+  [
+    '<path d="M9 7 4 12l5 5M15 7l5 5-5 5"/>',
+    'Open all the way down',
+    'Self-host the inference, the sandboxes, the storage or the whole server. The code is AGPL.',
+  ],
+]
+
+/**
+ * The landing's drawing, in the vaguepost style: the tailless snail on the ground, a butterfly (a nod
+ * to atproto's home, not its logo) away along a dotted trail, and a flower ahead. Pen-weight lines.
+ */
+const LANDING_SCENE =
+  `<svg viewBox="0 0 720 160" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path class="thin" d="M16 152H704M60 152Q57 147 51 144M60 152Q60 146 60 141M60 152Q63 147 69 144M668 152Q665 147 659 144M668 152Q668 146 668 141M668 152Q671 147 677 144"/><g transform="translate(120 65.6) scale(1.6)"><path d="M24.12 32.05 L23.90 32.08 L23.68 32.12 L23.46 32.18 L23.24 32.26 L23.02 32.35 L22.80 32.46 L22.59 32.59 L22.38 32.73 L22.17 32.89 L21.98 33.06 L21.78 33.25 L21.60 33.45 L21.43 33.67 L21.27 33.90 L21.12 34.15 L20.98 34.41 L20.86 34.68 L20.76 34.96 L20.67 35.26 L20.59 35.56 L20.54 35.88 L20.50 36.20 L20.48 36.53 L20.48 36.86 L20.50 37.20 L20.54 37.54 L20.61 37.89 L20.69 38.23 L20.80 38.57 L20.93 38.92 L21.08 39.25 L21.25 39.59 L21.45 39.91 L21.67 40.23 L21.90 40.54 L22.16 40.84 L22.44 41.13 L22.75 41.40 L23.07 41.66 L23.40 41.90 L23.76 42.13 L24.14 42.34 L24.53 42.52 L24.93 42.69 L25.35 42.83 L25.78 42.95 L26.22 43.05 L26.68 43.12 L27.14 43.17 L27.61 43.19 L28.08 43.18 L28.56 43.14 L29.04 43.08 L29.52 42.99 L30.00 42.87 L30.48 42.72 L30.95 42.54 L31.42 42.33 L31.88 42.10 L32.33 41.83 L32.77 41.54 L33.19 41.22 L33.60 40.87 L34.00 40.49 L34.37 40.09 L34.72 39.67 L35.06 39.22 L35.37 38.75 L35.65 38.25 L35.91 37.74 L36.14 37.21 L36.34 36.66 L36.52 36.09 L36.66 35.52 L36.77 34.92 L36.84 34.32 L36.88 33.71 L36.89 33.10 L36.86 32.47 L36.80 31.85 L36.70 31.22 L36.56 30.60 L36.39 29.98 L36.18 29.37 L35.94 28.76 L35.66 28.16 L35.34 27.58 L34.99 27.01 L34.60 26.46 L34.18 25.92 L33.73 25.41 L33.24 24.92 L32.72 24.45 L32.18 24.01 L31.60 23.60 L31.00 23.22 L30.37 22.87 L29.72 22.55 L29.05 22.27 L28.36 22.03 L27.65 21.82 L26.92 21.65 L26.19 21.52 L25.44 21.44 L24.68 21.39 L23.91 21.39 L23.14 21.43 L22.37 21.52 L21.60 21.65 L20.83 21.82 L20.07 22.04 L19.32 22.30 L18.57 22.61 L17.85 22.96 L17.13 23.35 L16.44 23.78 L15.77 24.26 L15.12 24.78 L14.49 25.33 L13.90 25.93 L13.34 26.55 L12.80 27.22 L12.31 27.92 L11.85 28.65 L11.43 29.40 L11.05 30.19 L10.71 31.00 L10.42 31.83 L10.17 32.68 L9.97 33.55 L9.82 34.44 L9.72 35.34 L9.66 36.25 L9.66 37.16 L9.71 38.08 L9.81 39.00 L9.97 39.92 L10.17 40.83 L10.43 41.74 L10.74 42.63 L11.10 43.51 L11.51 44.38 L11.98 45.22 L12.49 46.04 L13.05 46.84 L13.65 47.61 L14.31 48.34 L15.00 49.04 L15.74 49.71 L16.52 50.34 L17.34 50.92 L18.19 51.47 L19.08 51.96 L19.99 52.41 L20.94 52.81 L21.91 53.16 L22.91 53.45 L23.92 53.69 L24.95 53.87 L26.00 54.00"/><path d="M26 54 H44 Q53 54 53 45 C53 39 50 35 49 30"/><path d="M53 45 C53 39 56 35 57 31"/></g><path class="dots" d="M221.2 105.2C250 70 300 118 340 84C372 56 360 34 392 30C412 28 428 38 446 36"/><g transform="rotate(-12 470 34)"><path d="M470 34C466.8 18 454 10 447.6 14.8C442.8 19.6 450.8 30.8 470 34"/><path d="M470 34C454 34 450.8 43.6 455.6 48.4C460.4 53.2 468.4 46.8 470 34"/><path d="M470 34C473.2 18 486 10 492.4 14.8C497.2 19.6 489.2 30.8 470 34"/><path d="M470 34C486 34 489.2 43.6 484.4 48.4C479.6 53.2 471.6 46.8 470 34"/></g><g transform="translate(590 152) scale(1.15) translate(-128 -144)"><path d="M128 144 C128 89 132 34 111 36 C105 37 100 42 97 48"/><path d="M128.5 114 C134 104 144 104 148 108 C142 116 134 116 128.5 114"/><path d="M102.00 55.12 C110.49 49.34 115.35 64.32 105.08 64.63 C113.21 70.91 100.47 80.17 97.00 70.50 C93.53 80.17 80.79 70.91 88.92 64.63 C78.65 64.32 83.51 49.34 92.00 55.12 C89.12 45.26 104.88 45.26 102.00 55.12 Z"/><circle cx="97" cy="62" r="1.8" fill="currentColor" stroke="none"/></g></svg>`
+
+const LANDING_STYLE = [
+  'body.landing{max-width:68rem;padding:1.5rem 1.5rem 2.5rem}',
+  'body.landing>hr{display:none}',
+  'body.landing header nav{display:flex;gap:var(--s-5);font-size:var(--t-sm)}',
+  'body.landing header nav a{color:var(--muted);text-decoration:none}body.landing header nav a:hover{color:var(--fg)}',
+  'body.landing a{transition:none}',
+  '.hero{display:grid;justify-items:start;gap:var(--s-5);margin:clamp(3rem,10vw,7rem) 0 0}',
+  '.hero .lede{margin:0;font-size:var(--t-lg);color:var(--muted)}',
+  `.hero h1{margin:0;font-family:${DISPLAY};font-weight:var(--w-regular);font-size:clamp(2.5rem,7vw,5.25rem);line-height:1.04;letter-spacing:-.01em;max-width:15ch;text-wrap:balance}`,
+  '.hero form.signin{margin-top:var(--s-4);gap:var(--s-2);flex-wrap:nowrap;width:100%;max-width:26rem}',
+  '.hero form.signin input{flex:1;min-width:0;height:var(--control);font-size:var(--t-sm)}',
+  '.hero .error{margin:var(--s-4) 0 0;padding:var(--s-1) var(--s-3);border-left:var(--stroke) solid var(--red)}',
+  '.hero .invite{margin:0;font-size:var(--t-sm);color:var(--muted)}',
+  '.scene{margin:clamp(2rem,6vw,4rem) 0 0;color:var(--fg)}',
+  '.scene svg{display:block;width:100%;height:auto}',
+  '.scene :is(path,circle){stroke-width:1.5px;vector-effect:non-scaling-stroke}',
+  '.scene .thin{stroke-width:1px}.scene .dots{stroke-width:1.75px;stroke-dasharray:0 6}',
+  '.points{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:var(--s-7) var(--s-6);margin:var(--s-7) 0 0;padding-top:var(--s-7);border-top:var(--hairline) solid var(--hair)}',
+  '.point svg{width:28px;height:28px;color:var(--fg)}',
+  `.point h2{margin:var(--s-3) 0 var(--s-2);font-family:${DISPLAY};font-weight:var(--w-regular);font-size:var(--d-sm);line-height:1.2}`,
+  '.point p{margin:0;color:var(--ink2);font-size:var(--t-md);max-width:34ch}',
+  '.landing :not(pre)>code{font-family:' + MONO + ';font-size:.86em;background:var(--code);padding:.1em .4em;border-radius:6px}',
+  '.start{margin:clamp(4rem,10vw,6rem) 0 0;max-width:36rem}',
+  `.start h2{margin:0 0 var(--s-4);font-family:${DISPLAY};font-weight:var(--w-regular);font-size:var(--d-md)}`,
+  '.start pre{margin:0;padding:var(--s-3) var(--s-4);background:var(--code);border-radius:var(--r-block);font-size:var(--t-sm);overflow-x:auto}',
+  '.start p{margin:var(--s-3) 0 0;color:var(--muted);font-size:var(--t-sm)}',
+  '.foot{margin:clamp(4rem,10vw,6rem) 0 0;padding-top:var(--s-5);border-top:var(--hairline) solid var(--hair);display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--s-3) var(--s-6);font-size:var(--t-sm);color:var(--muted);text-align:left}',
+  '.foot p{margin:0}.foot .links{display:flex;flex-wrap:wrap;gap:var(--s-5)}',
+  '.foot a{color:var(--muted)}.foot a:hover{color:var(--fg)}',
+  '@media (max-width:40rem){body.landing{padding:1rem 1rem 2rem}.points{gap:var(--s-6)}}',
+].join('')
 
 /** What connecting a computer exposes, shown before every command or button that connects one. */
 export const riskNotice = () =>
