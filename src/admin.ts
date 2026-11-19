@@ -5,6 +5,7 @@
 // Only the installation owner ever sees it: the server answers everyone else with the not-found page.
 
 import QRCode from 'qrcode'
+import type { FunnelRow } from './funnel.ts'
 import { esc, page, type Page } from './web.ts'
 
 /** A QR code of `url`: SVG markup to show on the page, and a 1024px PNG as a data URL to download. */
@@ -36,6 +37,36 @@ export interface AdminView {
   notice?: { text: string; error?: boolean }
   /** A new invite's sign-up link, shown once, right after it's made. */
   invite?: { url: string; expiresAt: string; budgetUsd?: number; uses?: number; qr?: { svg: string; png: string } }
+  /** How far each owner got, newest sign-up first. Undefined when the funnel couldn't be read. */
+  funnel?: FunnelRow[]
+}
+
+/** When, as a short UTC date and time; `before`: done before the funnel was recorded. */
+const when = (at?: string) => (!at ? '<span class="muted">·</span>' : at === 'before' ? '✓' : `<span class="num">${esc(at.replace('T', ' ').slice(5, 16))}</span>`)
+
+/** The funnel: how many owners reached each step, then one row per owner. */
+function funnelSection(rows: FunnelRow[]): string {
+  const steps: [keyof FunnelRow, string][] = [
+    ['signedUp', 'Signed up'],
+    ['signInStarted', 'Went to sign in'],
+    ['signedIn', 'Signed in'],
+    ['onboarded', 'Onboarded'],
+    ['firstAgent', 'Agent'],
+    ['firstChat', 'Chatted'],
+  ]
+  const counts = steps.map(([k, label]) => `<li><b>${rows.filter((r) => r[k]).length}</b> ${label.toLowerCase()}</li>`).join('')
+  const body = rows
+    .map(
+      (r) =>
+        `<tr><td class="handle">${esc(r.handle)}</td>${steps.map(([k]) => `<td>${when(r[k] as string | undefined)}</td>`).join('')}` +
+        `<td>${r.lastFailure ? `<span class="num">${esc(r.lastFailure.at.replace('T', ' ').slice(5, 16))}</span> <span class="muted">${esc(r.lastFailure.detail ?? '')}</span>` : ''}</td></tr>`,
+    )
+    .join('')
+  return (
+    `<h2>Funnel</h2><p class="muted">How far each owner got (UTC). Steps before Nov 19 weren't recorded, except sign-up and agents.</p>` +
+    `<ul class="counts">${counts}</ul>` +
+    `<div class="owners-wrap"><table class="owners funnel"><thead><tr><th>Owner</th>${steps.map(([, l]) => `<th>${l}</th>`).join('')}<th>Last failed sign-in</th></tr></thead><tbody>${body}</tbody></table></div>`
+  )
 }
 
 const CSS =
@@ -52,6 +83,7 @@ const CSS =
   '.notice{border-left:3px solid var(--green);padding:.25rem .75rem;margin:1rem 0}.notice.error{border-color:#dc2626}' +
   '.invite label{display:block;margin:.6rem 0 .25rem;font-size:.9rem}.invite input{max-width:12rem}' +
   '.link{word-break:break-all;user-select:all}' +
+  '.counts{display:flex;flex-wrap:wrap;gap:.25rem 1.25rem;list-style:none;padding:0;margin:.5rem 0}.counts li::before{content:none}.funnel td{white-space:nowrap}' +
   '.qr{margin:1rem 0}.qr .code{display:block;width:min(100%,70vh);background:#fff;border:1px solid var(--line)}.qr .code svg{display:block;width:100%;height:auto}' +
   '.qr p{margin:.5rem 0 0;display:flex;gap:1rem}' +
   '@media (max-width:700px){.owners thead{display:none}.owners tr,.owners td{display:block}.owners td{border:0;padding:.25rem 0}.owners tr{border-bottom:1px solid var(--line);padding:.5rem 0}}' +
@@ -114,6 +146,7 @@ export function adminPage(v: AdminView): Page {
       notice +
       invite +
       table +
+      (v.funnel ? funnelSection(v.funnel) : `<h2>Funnel</h2><p class="muted">The funnel couldn't be read from the PDS just now.</p>`) +
       `<h2>Invite someone</h2>` +
       `<form method="post" action="/admin" class="invite">${hidden('action', 'invite')}` +
       `<label for="invite-usd">Budget in dollars (empty for unlimited)</label><input id="invite-usd" type="text" name="usd" inputmode="decimal" placeholder="10.00" value="5">` +

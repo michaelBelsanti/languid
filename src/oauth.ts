@@ -117,6 +117,9 @@ export function clientMetadata(origin: string, loopback: boolean) {
 function fileStore<T>(file: string, ttlMs?: number) {
   let cache: Record<string, T> | undefined
   const born = new Map<string, number>()
+  // Entries from before this process started count from when it started, so a restart mid-sign-in
+  // (a deploy) doesn't drop the sign-ins in progress at the next one.
+  const started = Date.now()
   const load = () => {
     if (cache) return cache
     let raw: string
@@ -148,8 +151,7 @@ function fileStore<T>(file: string, ttlMs?: number) {
     async set(key: string, value: T) {
       const all = load()
       if (ttlMs) {
-        // Entries from before this process started have no birth time: treat them as expired.
-        for (const k of Object.keys(all)) if ((born.get(k) ?? 0) + ttlMs < Date.now()) delete all[k]
+        for (const k of Object.keys(all)) if ((born.get(k) ?? started) + ttlMs < Date.now()) delete all[k]
         born.set(key, Date.now())
       }
       all[key] = value
@@ -227,6 +229,16 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
   }
 }
 
+/** A sign-in started (sent to the PDS), failed, or finished (`signed-in`: the PDS said who it is). */
+export interface LoginEvent {
+  type: 'started' | 'failed' | 'signed-in'
+  kind: 'cli' | 'web'
+  /** As typed, or as the session says; empty when the CLI named no one and the browser hasn't yet. */
+  handle: string
+  did?: string
+  reason?: string
+}
+
 interface Login {
   id: string
   /** `cli`: started by `languid login`, approved in the browser, collected by the CLI's poll. `web`: started and finished in one browser. */
@@ -295,6 +307,8 @@ export class Logins {
   private allowed: (did: string) => boolean
   private mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
   private keep?: (cookieHeader: string | undefined, did: string) => string[]
+  private file?: string
+  private onEvent?: (e: LoginEvent) => void
 
   constructor(opts: {
     protocol: OAuthProtocol
@@ -303,6 +317,10 @@ export class Logins {
     mint: (did: string, handle: string, kind: 'cli' | 'web') => { token: string; expiresAt: string }
     /** On a web sign-in, the cookies that keep the browser's other accounts signed in beside the new one. */
     keep?: (cookieHeader: string | undefined, did: string) => string[]
+    /** Where sign-ins in progress are kept (sealed), so a restart while someone is at their PDS doesn't strand them. */
+    file?: string
+    /** Each sign-in started, failed or finished, for the funnel. */
+    onEvent?: (e: LoginEvent) => void
   }) {
     this.protocol = opts.protocol
     this.origin = opts.origin
@@ -310,6 +328,44 @@ export class Logins {
     this.allowed = opts.allowed
     this.mint = opts.mint
     this.keep = opts.keep
+    this.file = opts.file
+    this.onEvent = opts.onEvent
+    this.load()
+  }
+
+  private load() {
+    if (!this.file) return
+    try {
+      const saved = JSON.parse(unseal(fs.readFileSync(this.file, 'utf8').trim())) as Login[]
+      for (const l of saved) if (l && typeof l.id === 'string') this.pending.set(l.id, l)
+    } catch {
+      // None yet, or unreadable: start with none.
+    }
+    this.sweep()
+  }
+
+  /** Keep the sign-ins in progress on disk; best effort, since losing them only means starting again. */
+  private save() {
+    if (!this.file) return
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 })
+      fs.writeFileSync(this.file + '.tmp', seal(JSON.stringify([...this.pending.values()])), { mode: 0o600 })
+      fs.renameSync(this.file + '.tmp', this.file)
+    } catch {}
+  }
+
+  private emit(e: LoginEvent) {
+    try {
+      this.onEvent?.(e)
+    } catch {}
+  }
+
+  /** Fail a sign-in: say so to the funnel, and keep the reason for the CLI's poll. */
+  private fail(l: Login, reason: string) {
+    l.status = 'denied'
+    l.reason = reason
+    this.emit({ type: 'failed', kind: l.kind, handle: l.handle, ...(l.did ? { did: l.did } : {}), reason })
+    this.save()
   }
 
   metadata() {
@@ -317,7 +373,14 @@ export class Logins {
   }
 
   private sweep() {
-    for (const [id, l] of this.pending) if (l.createdAt + LOGIN_TTL_MS < Date.now()) this.pending.delete(id)
+    let dropped = false
+    for (const [id, l] of this.pending) {
+      if (l.createdAt + LOGIN_TTL_MS < Date.now()) {
+        this.pending.delete(id)
+        dropped = true
+      }
+    }
+    if (dropped) this.save()
   }
 
   private get(id: unknown) {
@@ -361,6 +424,7 @@ export class Logins {
     const secret = rand()
     const l: Login = { id: rand(16), kind: 'cli', secretHash: sha(secret), code: userCode(), handle: h, createdAt: Date.now(), status: 'pending' }
     this.pending.set(l.id, l)
+    this.save()
     return {
       login: l.id,
       secret,
@@ -383,9 +447,13 @@ export class Logins {
     try {
       to = await this.protocol.authorize(h, l.state!)
     } catch (e: any) {
-      throw new LoginError(400, `could not start sign-in for ${h}: ${e?.message ?? e}`)
+      const reason = `could not start sign-in for ${h}: ${e?.message ?? e}`
+      this.emit({ type: 'failed', kind: 'web', handle: h, reason })
+      throw new LoginError(400, reason)
     }
     this.pending.set(l.id, l)
+    this.save()
+    this.emit({ type: 'started', kind: 'web', handle: h })
     return { status: 303, headers: { location: to.toString(), 'set-cookie': this.setCookie(l.browser!, LOGIN_TTL_MS / 1000), 'cache-control': 'no-store' }, body: '' }
   }
 
@@ -416,19 +484,23 @@ export class Logins {
     const l = this.get(id)
     if (l.kind !== 'cli' || l.status !== 'pending' || l.browser) throw new LoginError(409, 'this sign-in link was already opened; start again with: languid login')
     l.browser = rand()
+    this.save()
     const bind = { 'set-cookie': this.setCookie(l.browser, LOGIN_TTL_MS / 1000), 'cache-control': 'no-store' }
     if (session && this.allowed(session.did) && (!l.handle || l.handle === session.handle || l.handle === session.did)) {
       l.did = session.did
       l.handle = session.handle
       l.status = 'signed-in'
+      this.save()
       return this.confirm(l, true, bind)
     }
     if (!l.handle) return terminalHandlePage({ flow: l.id, origin: this.origin }, bind)
     try {
-      return await this.toPds(l, 302, { 'set-cookie': bind['set-cookie'] })
+      const page = await this.toPds(l, 302, { 'set-cookie': bind['set-cookie'] })
+      this.save()
+      this.emit({ type: 'started', kind: 'cli', handle: l.handle })
+      return page
     } catch (e: any) {
-      l.status = 'denied'
-      l.reason = e.message
+      this.fail(l, e.message)
       throw e
     }
   }
@@ -449,7 +521,10 @@ export class Logins {
       l.handle = h
       l.did = undefined
       l.status = 'pending'
-      return await this.toPds(l, 303)
+      const page = await this.toPds(l, 303)
+      this.save()
+      this.emit({ type: 'started', kind: 'cli', handle: l.handle })
+      return page
     } catch (e: any) {
       if (!(e instanceof LoginError)) throw e
       // Back to the form, with the reason and what was typed.
@@ -465,31 +540,36 @@ export class Logins {
     this.sweep()
     const browser = cookie(cookieHeader, FLOW_COOKIE)
     const l = browser ? [...this.pending.values()].find((p) => p.browser && same(p.browser, browser)) : undefined
-    if (!l || l.status !== 'pending') throw new LoginError(400, 'this sign-in could not be matched to one started from this browser; start it again')
+    if (!l || l.status !== 'pending') {
+      this.emit({ type: 'failed', kind: l?.kind ?? 'web', handle: l?.handle ?? '', reason: l ? `came back to a sign-in that was ${l.status}` : 'came back to a sign-in this service no longer had' })
+      throw new LoginError(400, 'this sign-in could not be matched to one started from this browser; start it again')
+    }
     let result
     try {
       result = await this.protocol.callback(params)
     } catch (e: any) {
-      l.status = 'denied'
-      l.reason = `sign-in failed: ${e?.message ?? e}`
-      throw new LoginError(400, l.reason)
+      const reason = `sign-in failed: ${e?.message ?? e}`
+      this.fail(l, reason)
+      throw new LoginError(400, reason)
     }
     if (!result.state || !l.state || !same(result.state, l.state)) {
-      l.status = 'denied'
-      l.reason = 'sign-in could not be verified'
-      throw new LoginError(400, l.reason)
+      this.fail(l, 'sign-in could not be verified')
+      throw new LoginError(400, l.reason!)
     }
     const clearFlow = this.setCookie('', 0)
     if (!this.allowed(result.did)) {
-      l.status = 'denied'
-      l.reason = `${result.did} is not invited to this Languid service`
-      if (l.kind === 'cli') throw new LoginError(403, l.reason)
+      l.did = result.did
+      this.fail(l, `${result.did} is not invited to this Languid service`)
+      if (l.kind === 'cli') throw new LoginError(403, l.reason!)
       this.pending.delete(l.id)
+      this.save()
       return notInvitedPage({ handle: l.handle, did: result.did }, { 'set-cookie': clearFlow })
     }
     l.did = result.did
+    this.emit({ type: 'signed-in', kind: l.kind, handle: l.handle, did: l.did })
     if (l.kind === 'web') {
       this.pending.delete(l.id)
+      this.save()
       // The account signed in before (adding another) stays signed in, behind the new one.
       const kept = this.keep?.(cookieHeader, l.did) ?? []
       const { token, expiresAt } = this.mint(l.did, l.handle, 'web')
@@ -497,6 +577,7 @@ export class Logins {
       return { status: 303, headers: { location: `${this.origin}${l.next ?? '/'}`, 'set-cookie': [clearFlow, this.sessionCookie(token, maxAge), ...kept], 'cache-control': 'no-store' }, body: '' }
     }
     l.status = 'signed-in'
+    this.save()
     return this.confirm(l, false)
   }
 
@@ -509,11 +590,11 @@ export class Logins {
     }
     const clear = { 'set-cookie': this.setCookie('', 0) }
     if (form.get('decision') !== 'approve') {
-      l.status = 'denied'
-      l.reason = 'the sign-in was denied in the browser'
+      this.fail(l, 'the sign-in was denied in the browser')
       return simplePage(200, 'Sign-in denied', '<p>Nothing was shared. You can close this tab.</p>', clear)
     }
     l.status = 'approved'
+    this.save()
     return simplePage(200, 'Signed in', '<p>Your terminal is signed in. You can close this tab.</p>', clear)
   }
 
@@ -523,15 +604,17 @@ export class Logins {
     if (l.kind !== 'cli' || typeof secret !== 'string' || !same(sha(secret), l.secretHash)) throw new LoginError(403, 'wrong login secret')
     if (l.status === 'denied') {
       this.pending.delete(l.id)
+      this.save()
       return { status: 'denied' as const, message: l.reason ?? 'denied' }
     }
     if (l.status !== 'approved' || !l.did) return { status: 'pending' as const }
     this.pending.delete(l.id)
+    this.save()
     return { status: 'done' as const, did: l.did, handle: l.handle, ...this.mint(l.did, l.handle, 'cli') }
   }
 
   /** A page for a failed browser step. */
   static errorPage(e: LoginError): Page {
-    return simplePage(e.status, 'Sign-in failed', `<p>${esc(sentence(e.message))}</p>`)
+    return simplePage(e.status, 'Sign-in failed', `<p>${esc(sentence(e.message))}</p><p><a href="/">Sign in again</a></p>`)
   }
 }

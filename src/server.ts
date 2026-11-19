@@ -85,6 +85,7 @@ import {
 import { specByName, takesLock } from './tools.ts'
 import { pendingWakeups, performWakeup, reconcileWakeups, ref, validateSchedule } from './wakeups.ts'
 import { tid } from './atproto/tid.ts'
+import { Funnel, funnelRows, type FunnelStep } from './funnel.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type Feedback, type Source } from './telemetry.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
@@ -605,6 +606,23 @@ export function createService(opts: ServeOptions) {
   /** The OAuth client, when sign-in is on. Also how the service acts as a signed-in owner (creating their agents' spaces). */
   let protocol: OAuthProtocol | undefined
 
+  /** Where new owners stop (src/funnel.ts): kept in the installation owner's private ops space. */
+  const funnel = new Funnel(() => installationAuthority(readState()), log)
+  /** Record that an invited owner reached a step. Only owners who signed up with an invite are counted. */
+  function funnelStep(step: FunnelStep, did: string | undefined, extra: { detail?: string } = {}) {
+    const state = readState()
+    const o = did ? state.owners?.[did] : undefined
+    if (!o || !state.owner) return
+    void funnel.record(step, did!, { handle: o.handle, ...extra })
+  }
+  /** An invited owner by handle (as typed at sign-in) or DID. */
+  const ownerByHandle = (handle: string) => {
+    const h = handle.trim().replace(/^@/, '').toLowerCase()
+    if (!h) return undefined
+    const owners = readState().owners ?? {}
+    return owners[h] ? h : Object.keys(owners).find((did) => owners[did].handle.toLowerCase() === h)
+  }
+
   /**
    * An owner, to write as: the installation owner with the password this installation holds, anyone
    * else through their OAuth session. Evals are written this way, as is the authority over scratch spaces.
@@ -706,6 +724,7 @@ export function createService(opts: ServeOptions) {
     if (joined) {
       if (end) end()
       log(`run ${joined.id} on ${name}/${th} takes a queued message`)
+      funnelStep('first-chat', caller.did, { detail: typeof via === 'string' ? via : 'cli' })
       return { run: joined.id, thread: th, accepted: 'queued', since: joined.events.length, message: sent.uri }
     }
     if (!end) {
@@ -718,6 +737,7 @@ export function createService(opts: ServeOptions) {
     }
     const title = autoTitle(h, caller.did, th, text)
     const run = launchRun(h, caller, th, { model, auth, approval, via, runSession, release: end, ...(title ? { title } : {}) })
+    funnelStep('first-chat', caller.did, { detail: typeof via === 'string' ? via : 'cli' })
     return { run: run.id, thread: th, accepted: 'started', since: 0, message: sent.uri }
   }
 
@@ -1931,6 +1951,16 @@ export function createService(opts: ServeOptions) {
         log(`sign-in${kind === 'web' ? ' (web)' : ''}: ${handle} (${did})`)
         return { token, expiresAt }
       },
+      file: `${home()}/oauth/logins.json`,
+      onEvent: (e) => {
+        const did = e.did ?? ownerByHandle(e.handle)
+        if (e.type === 'started') funnelStep('sign-in-started', did, { detail: e.kind })
+        else if (e.type === 'signed-in') funnelStep('signed-in', did, { detail: e.kind })
+        else {
+          log(`sign-in failed${e.handle ? ` for ${e.handle}` : ''}: ${e.reason}`)
+          funnelStep('sign-in-failed', did, { detail: e.reason })
+        }
+      },
       // Adding an account: the one signed in stays, behind it. A second sign-in as the same account replaces it.
       keep: (cookieHeader, did) => {
         const was = [webSession(cookieHeader), ...otherAccounts(cookieHeader)].filter((s) => !!s)
@@ -2286,7 +2316,8 @@ export function createService(opts: ServeOptions) {
     const use = form.get('use')
     if (use === 'skip') {
       const secure = 'origin' in signIn && signIn.origin.startsWith('https:')
-      res.writeHead(303, { location: '/', 'set-cookie': `${ABOUT_SKIP_COOKIE}=1; Path=/; Max-Age=${365 * 86400}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`, 'cache-control': 'no-store' })
+      funnelStep('onboarded', who.did, { detail: 'skipped' })
+      res.writeHead(303, { location: next === '/' ? await firstChat(who) : '/', 'set-cookie': `${ABOUT_SKIP_COOKIE}=1; Path=/; Max-Age=${365 * 86400}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`, 'cache-control': 'no-store' })
       return res.end()
     }
     if (use !== 'personal' && use !== 'work') return writePage(req, res, simplePage(400, 'Pick one', '<p>Pick personal or work. <a href="/profile">Back</a></p>'))
@@ -2298,7 +2329,9 @@ export function createService(opts: ServeOptions) {
     try {
       const saved = await saveOwnerProfile(who.did, { use, ...(work ? { work } : {}), ...(workOther ? { workOther } : {}) })
       // Work without a kind yet: on to the second tap.
-      const location = saved.use === 'work' && !work ? `${next}?about=work#about` : next === '/profile' ? '/profile?saved' : '/'
+      const more = saved.use === 'work' && !work
+      if (!more) funnelStep('onboarded', who.did, { detail: saved.use === 'work' ? `work: ${saved.work ?? ''}` : saved.use })
+      const location = more ? `${next}?about=work#about` : next === '/profile' ? '/profile?saved' : await firstChat(who)
       res.writeHead(303, { location, 'cache-control': 'no-store' })
       return res.end()
     } catch (e: any) {
@@ -2307,6 +2340,33 @@ export function createService(opts: ServeOptions) {
       log(`owner profile save for ${who.did} failed: ${e?.message ?? e}`)
       return back(aboutYouCard({ step: 'use', next, current, error: "Your PDS didn't save that. Try again in a minute." }))
     }
+  }
+
+  /**
+   * Where onboarding goes next: an owner with no agent yet gets one, named after them, and lands in
+   * its chat, so the first thing they see is their agent rather than an empty Home. Anyone with an
+   * agent, or when making one fails, goes Home (with the reason, by the New agent form).
+   */
+  async function firstChat(who: { did: string; handle: string }): Promise<string> {
+    if (agentsOf(readState(), who.did).length) return '/'
+    const label = who.handle.split('.')[0].toLowerCase().replace(/[^a-z0-9-]/g, '')
+    const base = (/^[a-z]/.test(label) ? label : `a${label}`).slice(0, 24).replace(/-+$/, '')
+    let last: unknown
+    for (const name of [`${base}-agent`, ...[2, 3, 4].map((n) => `${base}-agent-${n}`)]) {
+      const state = readState()
+      if (state.agents[name] || state.deletedAgents?.[name]) continue
+      try {
+        await makeAgent(who, name)
+        return `/agents/${encodeURIComponent(name)}`
+      } catch (e: any) {
+        last = e
+        // A name someone else's account holds: try the next one. Anything else won't be fixed by another name.
+        if (!(e instanceof XrpcHttpError && (e.error === 'AgentNameTaken' || /already registered|already has a space/.test(e.message)))) break
+      }
+    }
+    const message = String((last as any)?.message ?? last ?? 'Make your first agent below.')
+    log(`first agent for ${who.handle} wasn't made: ${message}`)
+    return `/?error=${encodeURIComponent(message.slice(0, 200))}#new-agent`
   }
 
   /** Make an agent for an owner: its account on this PDS, its space under the owner's own DID. The CLI and the Home page both come here. */
@@ -2347,6 +2407,7 @@ export function createService(opts: ServeOptions) {
         throw new XrpcHttpError(400, 'AgentNotCreated', e?.message ?? String(e))
       }
       log(`agent ${entry.name} (${entry.agent.did}) created for ${caller.did} in ${entry.space}`)
+      funnelStep('first-agent', caller.did, { detail: entry.name })
       return { name: entry.name, did: entry.agent.did, handle: entry.agent.handle, space: entry.space }
     }))
   }
@@ -3930,7 +3991,11 @@ export function createService(opts: ServeOptions) {
     if (retry) return tooMany(res, retry)
     const install = installOwner(readState())
     if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
-    const view = (extra: { notice?: { text: string; error?: boolean }; invite?: AdminView["invite"] } = {}) => {
+    const view = async (extra: { notice?: { text: string; error?: boolean }; invite?: AdminView["invite"] } = {}) => {
+      const events = await funnel.list().catch((e: any) => {
+        log(`funnel: couldn't read: ${e?.message ?? e}`)
+        return undefined
+      })
       const state = readState()
       const owners = Object.entries(state.owners ?? {})
         .map(([did, o]) => {
@@ -3940,7 +4005,8 @@ export function createService(opts: ServeOptions) {
         })
         .sort((a, b) => a.handle.localeCompare(b.handle))
       const openInvites = openInviteUses(state)
-      return adminPage({ owners, openInvites, sandboxes: !!sandboxes, ...extra })
+      const funnelOwners = Object.entries(state.owners ?? {}).map(([did, o]) => ({ did, handle: o.handle, createdAt: o.createdAt, agents: agentsOf(state, did).length > 0 }))
+      return adminPage({ owners, openInvites, sandboxes: !!sandboxes, ...(events ? { funnel: funnelRows(funnelOwners, events) } : {}), ...extra })
     }
     const back = (text: string, error = false) => {
       res.writeHead(303, { location: `/admin?${new URLSearchParams(error ? { error: text } : { done: text })}`, 'cache-control': 'no-store' })
@@ -3966,7 +4032,7 @@ export function createService(opts: ServeOptions) {
         // Shown in this response, never put in a redirect's URL: the code is the invite.
         const base = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
         const link = `${base}/signup?code=${code}`
-        const p = view({ invite: { url: link, expiresAt: invite.expiresAt, budgetUsd, uses, qr: await inviteQr(link) } })
+        const p = await view({ invite: { url: link, expiresAt: invite.expiresAt, budgetUsd, uses, qr: await inviteQr(link) } })
         return writePage(req, res, { ...p, headers: { ...p.headers, 'cache-control': 'no-store' } })
       }
       if (action === 'give' || action === 'take') {
@@ -4009,7 +4075,7 @@ export function createService(opts: ServeOptions) {
     } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
     const done = url.searchParams.get('done')
     const error = url.searchParams.get('error')
-    return writePage(req, res, view(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}))
+    return writePage(req, res, await view(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}))
   }
 
   /**
@@ -4422,7 +4488,14 @@ export function createService(opts: ServeOptions) {
       if (found.invite.budgetUsd !== undefined) after.creditGrants = { ...after.creditGrants, [`invite:${did}`]: { did, usd: found.invite.budgetUsd, source: 'invite', at: new Date().toISOString() } }
       saveState(after)
       log(`sign-up: ${handle} (${did})${found.invite.budgetUsd !== undefined ? `, budget $${found.invite.budgetUsd}` : ''}`)
-      return page(signupDonePage(handle, (signIn as { origin: string }).origin))
+      funnelStep('signed-up', did)
+      // Straight on to signing in at the PDS, rather than a page with one more button to press.
+      try {
+        return page(await logins!.startWeb(handle, req.headers.origin))
+      } catch (e: any) {
+        log(`sign-in after sign-up as ${handle} didn't start: ${e?.message ?? e}`)
+        return page(signupDonePage(handle, (signIn as { origin: string }).origin))
+      }
     })
   }
 

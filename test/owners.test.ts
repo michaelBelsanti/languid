@@ -129,6 +129,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', ...(origin ? { origin } : {}) },
       body: new URLSearchParams({ code: inv.code, ...fields }),
+      redirect: 'manual',
     })
   const good = { handle: 'robin', password: 'correct horse battery' }
   assert.equal((await signup(good, null)).status, 403)
@@ -143,18 +144,21 @@ test('owner invites, sign-up, and budgets', async (t) => {
   // The PDS failing leaves the invite usable.
   assert.equal((await signup({ ...good, handle: 'down' })).status, 502)
 
+  // A new account goes straight on to signing in at its PDS, then lands signed in.
   const done = await signup(good)
-  assert.equal(done.status, 201)
-  const doneHtml = await done.text()
-  assert.match(doneHtml, /Your account is <b>robin\.languid\.test<\/b>/)
-  assert.match(done.headers.get('content-security-policy')!, /form-action 'self' https: http:;/)
+  assert.equal(done.status, 303)
+  const toPds = new URL(done.headers.get('location')!)
+  assert.equal(toPds.host, 'pds.invalid')
+  const flow = done.headers.get('set-cookie')!.split(';')[0]
+  const signedIn = await fetch(`${url}/oauth/callback?state=${toPds.searchParams.get('state')}&code=x`, { redirect: 'manual', headers: { cookie: flow } })
+  assert.equal(signedIn.status, 303)
+  assert.match(signedIn.headers.get('set-cookie') ?? '', /languid_session=lgs_/)
   const made = pds.accounts.get('robin.languid.test')!
   assert.equal(made.password, good.password, 'the account has the password they picked')
   const owner = loadState().owners?.[made.did]
   assert.equal(owner?.handle, 'robin.languid.test')
   assert.equal(owner?.budgetUsd, 10)
   assert.deepEqual(owner?.model, { provider: 'openrouter', model: 'deepseek/deepseek-v4-flash' })
-  assert.match(doneHtml, /<a href="\/docs">set up a terminal<\/a>/)
   // The docs: linked from every page's header, with this service's own URL in the commands.
   const docs = await fetch(`${url}/docs`)
   assert.equal(docs.status, 200)
@@ -280,7 +284,8 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.match(roomHtml, /href="data:image\/svg\+xml;base64,[^"]+" download="languid-invite\.svg"/)
   const room = new URL(/<code>([^<]*\/signup\?code=[A-Za-z0-9_-]{24})<\/code>/.exec(roomHtml)![1]).searchParams.get('code')!
   assert.match((await adminPost(aliceCookie, { action: 'invite', uses: '0' })).headers.get('location')!, /error=/)
-  for (const handle of ['room-a', 'room-b']) assert.equal((await signup({ ...good, code: room, handle })).status, 201)
+  for (const handle of ['room-a', 'room-b']) assert.equal((await signup({ ...good, code: room, handle })).status, 303)
+  assert.match(roomHtml, /<h2>Funnel<\/h2>/)
   assert.equal((await signup({ ...good, code: room, handle: 'room-c' })).status, 410)
   const roomOwners = Object.values(loadState().owners!).filter((o) => o.handle.startsWith('room-'))
   assert.deepEqual(roomOwners.map((o) => o.budgetUsd), [5, 5])
