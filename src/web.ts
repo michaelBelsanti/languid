@@ -1059,18 +1059,19 @@ export function landingPage(
     attempt.status ?? 200,
     'Languid',
     `<section class="hero" id="sign-in"><p class="lede">An open agent platform on atproto.</p>` +
-      `<h1>Agents that take their time and respect yours.</h1>${form}` +
-      (INVITES_FROM ? `<p class="invite">No invite? Ask ${bluesky(INVITES_FROM)} on Bluesky.</p>` : '') +
+      `<h1>Agents that take their time and respect yours.</h1>` +
+      `<p class="sub">Give your agent work from wherever you are. It remembers what it learns, works on your computers, and asks you before anything risky.</p>${form}` +
+      (INVITES_FROM ? `<p class="invite">New here? Ask ${bluesky(INVITES_FROM)} on Bluesky for an invite.</p>` : '') +
       `</section>` +
       `<figure class="scene" aria-hidden="true">${LANDING_SCENE}</figure>` +
       `<section class="points" aria-label="What Languid is">${LANDING_POINTS.map(
         ([icon, title, text]) => `<div class="point">${ICON_NAV(icon)}<h2>${esc(title)}</h2><p>${text}</p></div>`,
       ).join('')}</section>` +
       (install
-        ? `<section class="start"><h2>Start in a terminal</h2><div class="cmd"><pre><code>${esc(install)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>${COPY_INNER}</button></div>` +
-          `<p>Install and sign in, then run <code>languid</code> to meet your first agent. You can talk to it here in the browser too.</p></section>`
+        ? `<section class="start"><h2>Prefer the terminal?</h2><div class="cmd"><pre><code>${esc(install)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>${COPY_INNER}</button></div>` +
+          `<p>Install and sign in, then run <code>languid</code> to meet your first agent.</p></section>`
         : '') +
-      `<footer class="foot"><p>Alpha software. Agents live on a PDS Languid runs for now, so be careful what you give them.</p>` +
+      `<footer class="foot"><p>Languid is early alpha, and your agents run on a server Cameron operates for now. Keep sensitive data out of it.</p>` +
       `<p class="links"><a href="/docs">Docs</a><a href="/llms.txt">llms.txt</a>` +
       (SOURCE_URL ? `<span><a href="${esc(SOURCE_URL)}">Source code</a> · AGPL</span>` : '') +
       `</p></footer><script src="${DOCS_JS_HREF}" defer></script>`,
@@ -1082,33 +1083,33 @@ export function landingPage(
 const LANDING_POINTS: [icon: string, title: string, text: string][] = [
   [
     '<circle cx="8.5" cy="15.5" r="3.5"/><path d="M11 13l7.5-7.5M15.5 8.5 17.5 10.5"/>',
-    'Agents you own',
-    'Each agent has its own atproto account. Its memory, threads and settings live in a space that belongs to you.',
+    'Everything it knows is yours',
+    'Your agent keeps its memory, chats and settings in your own account, and you can look at all of it.',
   ],
   [
     '<path d="M5 6.5c0-1.1.9-2 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10l-4 3.5v-3.5H7a2 2 0 0 1-2-2z"/>',
-    'One agent, everywhere',
-    'The terminal, the browser, Discord and any MCP client all talk to the same agent.',
+    'Talk to it anywhere',
+    'Use your terminal, the browser, Discord, Claude or ChatGPT. Each one reaches the same agent, with the same memory.',
   ],
   [
     '<path d="M12.6 12.4c-.5.3-1.2 0-1.2-.7 0-1 1.2-1.6 2.2-1.1 1.4.6 1.5 2.6.4 3.6-1.6 1.4-4.3.8-5.1-1.2-.9-2.4.9-4.9 3.4-5.2 3.2-.4 5.7 2.3 5.4 5.4-.3 3.3-3.4 5.6-6.6 5.2"/>',
-    'Memory you can read',
-    'Read what your agent remembers in the browser, fix what is wrong, and pin what it should always see.',
+    'See what it remembers',
+    'Read your agent\'s memory in the browser, fix anything it got wrong, and choose what it always keeps in mind.',
   ],
   [
     '<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>',
-    'Work on any computer',
-    'Run <code>languid computer setup</code> and your agents can work on that machine. Or let them use a cloud sandbox.',
+    'Works on your computers',
+    'Connect a computer with one command and your agent can run tasks there. It can also work in a cloud sandbox.',
   ],
   [
     '<path d="M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6z"/><path d="M18 16.5c.2 1.1.8 1.7 1.9 1.9-1.1.2-1.7.8-1.9 1.9-.2-1.1-.8-1.7-1.9-1.9 1.1-.2 1.7-.8 1.9-1.9z"/>',
-    'Your choice of model',
-    'Start on the credit your invite comes with, or bring a ChatGPT plan, an Anthropic key or an OpenRouter account.',
+    'Use the model you like',
+    'Start with the credit your invite includes, or connect your ChatGPT plan, an Anthropic key or OpenRouter.',
   ],
   [
     '<path d="M9 7 4 12l5 5M15 7l5 5-5 5"/>',
-    'Open all the way down',
-    'Self-host the inference, the sandboxes, the storage or the whole server. The code is AGPL.',
+    'Run it yourself',
+    'Languid is open source. Host any part of it on your own hardware, or all of it.',
   ],
 ]
 
@@ -1127,6 +1128,7 @@ const LANDING_STYLE = [
   'body.landing a{transition:none}',
   '.hero{display:grid;justify-items:start;gap:var(--s-5);margin:clamp(3rem,10vw,7rem) 0 0}',
   '.hero .lede{margin:0;font-size:var(--t-lg);color:var(--muted)}',
+  '.hero .sub{margin:0;max-width:34rem;font-size:var(--t-lg);line-height:1.5;color:var(--ink2)}',
   `.hero h1{margin:0;font-family:${DISPLAY};font-weight:var(--w-regular);font-size:clamp(2.5rem,7vw,5.25rem);line-height:1.04;letter-spacing:-.01em;max-width:15ch;text-wrap:balance}`,
   '.hero form.signin{margin-top:var(--s-4);gap:var(--s-2);flex-wrap:nowrap;width:100%;max-width:26rem}',
   '.hero form.signin input{flex:1;min-width:0;height:var(--control);font-size:var(--t-sm)}',

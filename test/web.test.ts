@@ -112,7 +112,7 @@ test('landing page and web sign-in', async (t) => {
   assert.doesNotMatch(landingHtml, /<script>/)
   assert.match(landing.headers.get('content-security-policy')!, /script-src 'self'/)
   // Someone without an invite is told where to ask for one.
-  assert.match(landingHtml, /No invite\? Ask <a href="https:\/\/bsky\.app\/profile\/cameron\.stream">cameron\.stream<\/a> on Bluesky/)
+  assert.match(landingHtml, /New here\? Ask <a href="https:\/\/bsky\.app\/profile\/cameron\.stream">cameron\.stream<\/a> on Bluesky for an invite/)
   // Versioned by content, so a changed icon replaces cached ones.
   const iconHref = landingHtml.match(/<link rel="icon" href="(\/favicon\.svg\?v=[0-9a-f]{10})" type="image\/svg\+xml">/)?.[1]
   assert.ok(iconHref, 'favicon link carries a content hash')
