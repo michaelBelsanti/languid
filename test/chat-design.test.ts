@@ -7,6 +7,14 @@ const view: ChatView = {
   computers: [], threads: [], items: [], hidden: 0,
 }
 
+test('feedback icons inherit theme-aware button colors without extra dimming', () => {
+  const html = String(chatPage(view).body)
+  assert.match(html, /\.feedback>button\{[^}]*color:var\(--muted\)/)
+  assert.match(html, /\.feedback svg\{[^}]*color:inherit;fill:none;stroke:currentColor/)
+  assert.doesNotMatch(html, /#log>\.feedback\{[^}]*opacity:/)
+  assert.match(html, /\.feedback>button\[aria-pressed=true\]\{color:var\(--fg\)/)
+})
+
 test('a new thread opens on one greeting: who the agent is, and nothing else', () => {
   const html = String(chatPage({
     ...view, computers: [{ name: 'clipper', online: true }, { name: 'attic', online: false }], budget: { budgetUsd: 5, spentUsd: 1.5 },
