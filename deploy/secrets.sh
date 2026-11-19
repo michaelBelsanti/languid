@@ -43,7 +43,7 @@ file_lines() { [ -r "$file" ] || die "no secrets file at $file"; grep -E '^[[:sp
 load() {
   if bws_access; then
     json=$(bws_list) || die "bws couldn't list project $BWS_PROJECT_ID; not falling back to hosted.env, which may be stale"
-    secrets=$(printf '%s' "$json" | jq -r '.[] | if (.value | test("\n")) then error("\(.key) has a multi-line value; Fly import takes one line per key") else "\(.key)=\(.value)" end') || exit 1
+    secrets=$(printf '%s' "$json" | jq -r '.[] | if ((.key | type) != "string") or (.key | test("\\A[A-Za-z_][A-Za-z0-9_]*\\z") | not) then error("invalid secret key: \(.key)") elif (.value | test("\n")) then error("\(.key) has a multi-line value; Fly import takes one line per key") else "\(.key)=\(.value)" end') || exit 1
     dupes=$(printf '%s\n' "$secrets" | cut -d= -f1 | sort | uniq -d | tr '\n' ' ')
     [ -z "$dupes" ] || die "keys defined twice in Bitwarden: $dupes"
     source="Bitwarden project $BWS_PROJECT_ID"
@@ -87,7 +87,7 @@ modal_push() {
   fi
   modal=$(command -v modal || echo "$HOME/.local/bin/modal")
   # modal wants a regular file, not a pipe: a 0600 file in a private dir, removed on exit
-  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT INT TERM
   (umask 077; printf '%s' "${line#*=}" | jq -R '{INKLING_API_KEY: .}' > "$tmp/modal.json")
   "$modal" secret create inkling-api-key --from-json "$tmp/modal.json" --force >/dev/null
   echo "set Modal secret inkling-api-key from $source: INKLING_API_KEY"
@@ -95,15 +95,15 @@ modal_push() {
 
 check() {
   app="${1:-languid-nimbus}"
-  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT INT TERM
   if bws_access; then bws_list | jq -r '.[].key' | sort -u > "$tmp/bws"; else echo "secrets: no Bitwarden access; its column is empty" >&2; : > "$tmp/bws"; fi
   if [ -r "$file" ]; then names "$(file_lines)" > "$tmp/file"; else : > "$tmp/file"; fi
   fly secrets list -a "$app" --json | jq -r '.[] | (.Name // .name)' | sort -u > "$tmp/fly"
   sort -u "$tmp/bws" "$tmp/file" "$tmp/fly" | while read -r k; do
     b=-; f=-; y=-
-    grep -qx "$k" "$tmp/bws" && b=bws
-    grep -qx "$k" "$tmp/file" && f=file
-    grep -qx "$k" "$tmp/fly" && y=fly
+    grep -qxF -- "$k" "$tmp/bws" && b=bws
+    grep -qxF -- "$k" "$tmp/file" && f=file
+    grep -qxF -- "$k" "$tmp/fly" && y=fly
     printf '%-46s %-4s %-5s %s\n' "$k" "$b" "$f" "$y"
   done | { printf '%-46s %-4s %-5s %s\n' KEY BWS FILE "FLY ($app)"; cat; }
   echo "(the host's LANGUID_PDS_ADMIN_PASSWORD comes from PDS_ADMIN_PASSWORD; NIMBUS_* and other Fly-only keys were set by hand)"
@@ -138,10 +138,27 @@ run() {
   [ $# -gt 0 ] || die "usage: secrets.sh run -- <cmd> ..."
   load
   echo "secrets: from $source" >&2
-  eval "$(printf '%s\n' "$secrets" | grep -v '^$' | while IFS= read -r line; do
-    k=${line%%=*}; v=${line#*=}
-    printf 'export %s=%s\n' "$k" "'$(printf '%s' "$v" | sed "s/'/'\\\\''/g")'"
-  done)"
+  nl='
+'
+  rest="$secrets$nl"
+  while [ -n "$rest" ]; do
+    line=${rest%%"$nl"*}
+    rest=${rest#*"$nl"}
+    [ -n "$line" ] || continue
+    case "$line" in
+      *=*) ;;
+      *) die "invalid secret entry" ;;
+    esac
+    k=${line%%=*}
+    v=${line#*=}
+    case "$k" in
+      ''|[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_]*|*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_]*)
+        die "invalid secret key: $k"
+        ;;
+    esac
+    export "$k=$v"
+  done
+  unset nl rest line k v secrets
   exec "$@"
 }
 

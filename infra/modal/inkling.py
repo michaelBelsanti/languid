@@ -61,11 +61,11 @@ def gpu_count() -> int:
 @modal.concurrent(max_inputs=256)
 @modal.web_server(port=8000, startup_timeout=40 * 60)
 def serve():
+    api_key = os.environ["INKLING_API_KEY"]
     cmd = [
         "vllm", "serve", f"{WEIGHTS}/{MODEL}",
         "--served-model-name", MODEL,
         "--host", "0.0.0.0", "--port", "8000",
-        "--api-key", os.environ["INKLING_API_KEY"],
         "--quantization", "inkling2",  # else vLLM reads the generic modelopt config and the model refuses it
         "--tensor-parallel-size", str(gpu_count()),
         "--max-model-len", str(MAX_LEN),
@@ -74,8 +74,8 @@ def serve():
         "--enable-auto-tool-choice", "--tool-call-parser", "inkling",
         "--speculative-config", '{"method":"dspark","num_speculative_tokens":7,"draft_sample_method":"probabilistic"}',
     ]
-    print(" ".join(c if c != os.environ["INKLING_API_KEY"] else "***" for c in cmd))
-    proc = subprocess.Popen(cmd)
+    print(" ".join(cmd))
+    proc = subprocess.Popen(cmd, env={**os.environ, "VLLM_API_KEY": api_key})
 
     # If vLLM dies, take the container down with it, so Modal starts a fresh one rather than
     # holding the GPUs while it waits for a port that will never open.
