@@ -16,6 +16,8 @@ export interface PendingApproval {
   tool: string
   arguments: string
   computer?: string
+  /** A Machine's ask: the Machine (its record key and name) whose run waits on it, with no time limit. */
+  machine?: { rkey: string; name?: string }
   createdAt: string
 }
 
@@ -50,10 +52,14 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
     `<button${cls ? ` class="${cls}"` : ''}>${inner}</button></form>`
   const row = (a: PendingApproval) => {
     const intention = callIntention(a.arguments)
-    const thread = `/agents/${encodeURIComponent(a.agent)}?thread=${encodeURIComponent(a.thread)}`
+    const base = `/agents/${encodeURIComponent(a.agent)}`
+    const thread = `${base}?thread=${encodeURIComponent(a.thread)}`
+    const where = a.machine
+      ? `${esc(a.agentName)} · <a href="${esc(`${base}/machines/${encodeURIComponent(a.machine.rkey)}`)}">${esc(a.machine.name || 'Machine')}</a> · <a href="${esc(thread)}">Open the run</a>`
+      : `<a href="${esc(thread)}">${esc(a.agentName)} · ${esc(a.threadTitle || 'Untitled thread')}</a>`
     return (
       `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
-      `<p class="where"><a href="${esc(thread)}">${esc(a.agentName)} · ${esc(a.threadTitle || 'Untitled thread')}</a> · <time datetime="${esc(a.createdAt)}">${esc(ago(a.createdAt, o.now))}</time></p>` +
+      `<p class="where">${where} · <time datetime="${esc(a.createdAt)}">${esc(ago(a.createdAt, o.now))}</time></p>` +
       `<p class="q">${esc(a.agentName)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +
       `<p class="sub">${esc(a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}</p>` +
       argsHtml(a.tool, a.arguments) +

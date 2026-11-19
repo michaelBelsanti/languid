@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -187,8 +188,24 @@ test('a Memory keeper reviews a settled conversation, parks on the owner, and go
   models.setProvider(faux.provider)
   const token = crypto.randomBytes(16).toString('hex')
   const logs: string[] = []
-  const svc = createService({ host: '127.0.0.1', port: 0, token, models: async () => models, wakeups: false as const, log: (s: string) => logs.push(s) })
-  const url = `http://127.0.0.1:${((await svc.listen()).address() as any).port}`
+  // The owner signed in on the web, for the Inbox.
+  const { saveState } = await import('../src/state.ts')
+  const { hashToken } = await import('../src/hub.ts')
+  const ownerWeb = `lgs_${crypto.randomBytes(32).toString('base64url')}`
+  const withWeb = loadState()
+  withWeb.sessions = { ...(withWeb.sessions ?? {}), [hashToken(ownerWeb)]: { did: state.owner!.did, handle: state.owner!.handle, kind: 'web', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString() } as any }
+  saveState(withWeb)
+  const oauth = { metadata: () => ({ client_id: 'fake' }), authorize: async () => new URL('https://pds.invalid/'), callback: async () => { throw new Error('not used') }, act: async () => { throw new Error('not used') }, forget: async () => {} }
+  // Web sign-in needs the service's own address up front.
+  const port = await new Promise<number>((resolve) => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const p = (s.address() as net.AddressInfo).port
+      s.close(() => resolve(p))
+    })
+  })
+  const url = `http://127.0.0.1:${port}`
+  const svc = createService({ host: '127.0.0.1', port, url, token, oauth, models: async () => models, wakeups: false as const, log: (s: string) => logs.push(s) } as any)
+  await svc.listen()
   const client = new LanguidClient(url, token, a.name)
   t.after(async () => {
     await svc.close()
@@ -242,6 +259,12 @@ test('a Memory keeper reviews a settled conversation, parks on the owner, and go
   assert.equal(asked.machine?.uri, machine.uri)
   assert.equal(asked.run, undefined)
   assert.equal(asked.expiresAt, '9999-12-31T23:59:59.000Z')
+  // The Inbox lists it under its Machine, linked there and to the run's thread, and the sidebar counts it.
+  const inbox = await (await fetch(`${url}/inbox`, { headers: { cookie: `languid_session=${ownerWeb}` } })).text()
+  assert.ok(inbox.includes(asked.uri), 'the Inbox names the request')
+  assert.ok(inbox.includes(`/agents/${a.name}/machines/${machine.rkey}">Memory keeper</a>`), 'linked to its Machine')
+  assert.ok(inbox.includes(`/agents/${a.name}?thread=${w.value.thread}`), 'and to the run')
+  assert.match(inbox, /href="\/inbox" aria-current="page">[\s\S]*?class="state count"[^>]*>[\s\S]*?1<\/span>/, 'the sidebar counts it')
   assert.equal((await client.listWakeups()).pending.length, 1)
   // Swept again while waiting: nothing new happens.
   await svc.tickWakeups()

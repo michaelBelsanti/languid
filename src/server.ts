@@ -349,6 +349,8 @@ export function createService(opts: ServeOptions) {
     })
   }
   const stores = new Map<string, Promise<Harness>>()
+  /** The stores that have loaded, for what must be read without waiting (the sidebar's Inbox count). */
+  const loadedStores = new Map<string, Harness>()
   /** Each agent's error reports (src/telemetry.ts), with its own login, apart from its store. */
   const telemetries = new Map<string, Promise<AgentTelemetry>>()
   function telemetryOf(agent: string): Promise<AgentTelemetry> {
@@ -554,6 +556,7 @@ export function createService(opts: ServeOptions) {
     // The agent's space can move (admin migrate-authority): drop a store opened on the old one.
     if (s && known && storeSpaces.get(agent) !== known.space) {
       stores.delete(agent)
+      loadedStores.delete(agent)
       s = undefined
     }
     if (!s) {
@@ -603,7 +606,7 @@ export function createService(opts: ServeOptions) {
         return st
       })()
       stores.set(agent, s)
-      s.catch(() => stores.delete(agent))
+      s.then((st) => (stores.get(agent) === s ? loadedStores.set(agent, st) : undefined), () => stores.delete(agent))
     }
     return s
   }
@@ -2226,6 +2229,8 @@ export function createService(opts: ServeOptions) {
         // The Inbox's count: calls of the owner's agents waiting on their yes right now.
         let inbox = 0
         for (const [key, id] of activeRuns) if (names.includes(key.slice(0, key.indexOf('/')))) inbox += runControls.get(id)?.approvals.size ?? 0
+        // And Machine runs parked on a question, which wait in records with no run.
+        for (const name of names) inbox += loadedStores.get(name)?.approvalRequests().filter((r) => r.value.machine && r.value.n === undefined && loadedStores.get(name)!.requestOpen(r)).length ?? 0
         nav = appNav({ handle: who.handle, agents, path: new URL(req.url ?? '/', 'http://x').pathname, admin, nest, creditUsd, accounts, inbox })
       }
       body = body.replace(APP_NAV, () => nav)
@@ -4466,6 +4471,7 @@ export function createService(opts: ServeOptions) {
             agentName: displayNameOf(state.agents[name]),
             thread: r.value.thread,
             threadTitle: h.threads.find((t) => t.rkey === r.value.thread)?.value.title,
+            ...(r.value.machine ? { machine: { rkey: r.value.machine.uri.slice(r.value.machine.uri.lastIndexOf('/') + 1), name: h.recordsOf<Machine>(NSID.machine).find((m) => m.uri === r.value.machine!.uri)?.value.name } } : {}),
             tool: r.value.method ?? r.value.tool,
             arguments: r.value.arguments,
             ...(r.value.computer ? { computer: r.value.computer } : {}),
