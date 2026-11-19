@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { dueAt, occurrenceKey, validateSchedule, reconcileWakeups, performWakeup, pendingWakeups } from '../src/wakeups.ts'
+import { dueAt, occurrenceKey, validateSchedule, reconcileWakeups, pendingWakeups } from '../src/wakeups.ts'
+import { performMachine } from '../src/machines.ts'
 import { NSID, type Schedule } from '../src/records.ts'
 
 const after = Date.parse('2026-11-15T00:00:00Z')
@@ -26,6 +27,8 @@ test('schedule input validates types and normalizes timezones', () => {
   }
 })
 
+const machineOf = (f: any, w: any) => [...f.records.values()].find((r: any) => r.uri === w.value.source.uri)
+
 // A transaction-capable in-memory repo. New harness objects share only records, never queue state.
 function fixture() {
   const records = new Map<string, any>()
@@ -37,12 +40,18 @@ function fixture() {
       for (const w of writes) assert.ok(!records.has(`${w.collection}/${w.rkey}`), 'create cannot overwrite')
       for (const w of writes) records.set(`${w.collection}/${w.rkey}`, wrap(w.collection, w.rkey, w.value))
     },
+    async create(c: string, v: any, k: string) {
+      assert.ok(!records.has(`${c}/${k}`), 'create cannot overwrite')
+      records.set(`${c}/${k}`, wrap(c, k, v))
+      return { uri: `at://private/${c}/${k}`, cid: JSON.stringify(v) }
+    },
+    async delete(c: string, k: string) { records.delete(`${c}/${k}`) },
   }
   let input: any
   let options: any
   let response: any = { stopReason: 'stop', content: [{ type: 'text', text: 'Reviewed.' }] }
   const harness = () => ({
-    repo, config: { wakeOnJobEnd: false }, remember() {},
+    repo, config: { wakeOnJobEnd: false }, entry: { owner: 'did:plc:owner' }, remember() {}, forget() {}, policy: () => ({ rules: [] }),
     model: () => ({}), compileTranscript(_thread: string, tools: any[]) { assert.deepEqual(tools, []); return ['compiled'] },
     models: { streamSimple(_model: any, context: any, opts: any) { input = context; options = opts; return { result: async () => response } } },
     async persistAssistant(thread: string, msg: any, _session: any, extra: any) {
@@ -61,7 +70,7 @@ test('pending work is rebuilt after restart; response is completion; duplicate s
   assert.equal((await reconcileWakeups(f.harness(), time)).length, 1)
   assert.equal([...f.records.values()].filter((r) => r.collection === NSID.wakeup).length, 1)
   assert.equal([...f.records.values()].filter((r) => r.collection === NSID.thread).length, 1)
-  await performWakeup(f.harness(), w)
+  await performMachine(f.harness(), w, machineOf(f, w))
   assert.equal(f.inputs().options.maxTokens, 1024)
   assert.equal((await reconcileWakeups(f.harness(), time)).length, 0)
 })
@@ -84,7 +93,7 @@ test('a committed response with a lost acknowledgement is not retried', async ()
   const [w] = await reconcileWakeups(h, after)
   const persist = h.persistAssistant.bind(h)
   h.persistAssistant = async (...args: any[]) => { await persist(...args); throw new Error('acknowledgement lost') }
-  await assert.rejects(performWakeup(h, w), /acknowledgement lost/)
+  await assert.rejects(performMachine(h, w, machineOf(f, w)), /acknowledgement lost/)
   assert.equal((await reconcileWakeups(f.harness(), after)).length, 0)
 })
 test('completion matches URI and CID regardless of field order, not URI alone', () => {
@@ -99,18 +108,22 @@ test('an aborted step remains pending without invoking inference', async () => {
   f.put(NSID.schedule, 'morning', { ...schedule, intervalSeconds: undefined })
   const h = f.harness()
   const [w] = await reconcileWakeups(h, after)
-  await assert.rejects(performWakeup(h, w, AbortSignal.abort()), /abort/i)
+  await assert.rejects(performMachine(h, w, machineOf(f, w), AbortSignal.abort()), /abort/i)
   assert.equal(f.inputs().input, undefined)
   assert.equal((await reconcileWakeups(f.harness(), after)).length, 1)
 })
 test('job wakeups require opt-in and retain source and thread provenance', async () => {
   const f = fixture()
-  f.put(NSID.toolJob, 'job_123', { thread: 'original', status: 'exited', exitCode: 0, finishedAt: '2026-11-14T09:01:00Z' })
   assert.equal((await reconcileWakeups(f.harness())).length, 0)
   const h = f.harness()
   h.config.wakeOnJobEnd = true
-  const [w] = await reconcileWakeups(h)
-  assert.equal(w.value.kind, 'job')
+  // The flag becomes a job review Machine, which reviews jobs that finish from then on.
+  assert.equal((await reconcileWakeups(h)).length, 0)
+  assert.equal(h.config.wakeOnJobEnd, undefined)
+  f.put(NSID.toolJob, 'job_123', { thread: 'original', status: 'exited', exitCode: 0, finishedAt: new Date(Date.now() + 1000).toISOString() })
+  const [w] = await reconcileWakeups(f.harness(), Date.now() + 2000)
+  assert.equal(w.value.kind, 'machine')
+  assert.equal(w.value.subject?.uri, `at://private/${NSID.toolJob}/job_123`)
   assert.equal(w.value.sourceThread, 'original')
   assert.match(w.value.prompt, /untrusted/)
   assert.notEqual(w.value.thread, 'original')
@@ -121,8 +134,8 @@ test('errors and unsolicited tool calls do not complete work or execute anything
   const h = f.harness()
   const [w] = await reconcileWakeups(h, after)
   f.setResponse({ stopReason: 'error', errorMessage: 'offline', content: [] })
-  await assert.rejects(performWakeup(h, w), /offline/)
+  await assert.rejects(performMachine(h, w, machineOf(f, w)), /offline/)
   f.setResponse({ stopReason: 'toolUse', content: [{ type: 'toolCall', name: 'bash' }] })
-  await assert.rejects(performWakeup(h, w), /does not execute tools/)
+  await assert.rejects(performMachine(h, w, machineOf(f, w)), /does not execute tools/)
   assert.equal((await reconcileWakeups(f.harness(), after)).length, 1)
 })

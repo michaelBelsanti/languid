@@ -30,8 +30,11 @@ export const NSID = {
   computerPermissions: 'ai.languid.computer.permissions',
   /** The computer.node collection's old name. Its records move to `computer` when an agent is opened (src/store.ts). */
   legacyMachine: 'ai.languid.machine.node',
+  /** Old schedules: each becomes a `machine` with a schedule trigger at startup (src/machines.ts), then is deleted. */
   schedule: 'ai.languid.run.schedule',
   wakeup: 'ai.languid.run.wakeup',
+  /** An owner-made background worker on the agent (docs/machines.md). Only the service writes it. */
+  machine: 'ai.languid.machine',
   /** Evals (docs/evals.md): the agent's cases and suites, and its runs and their results. */
   evalCase: 'ai.languid.eval.case',
   evalSuite: 'ai.languid.eval.suite',
@@ -179,7 +182,7 @@ export interface AgentConfig {
   compaction?: { reserveTokens?: number; keepRecentTokens?: number }
   /** Which XRPC methods the agent's scripts may call (src/policy.ts). Absent: DEFAULT_POLICY. */
   policy?: { rules: { method: string; collection?: string; rkey?: string; repo?: 'self' | 'network'; effect: 'allow' | 'approve' | 'deny' }[] }
-  /** Opt-in: bounded, tool-free reviews when background jobs finish. */
+  /** No longer set: a `jobEnd` Machine replaces it (src/machines.ts migrates and clears it). */
   wakeOnJobEnd?: boolean
   /** Evals (docs/evals.md): the judge model for judgeChecks, as provider/model, and how many trials a day the agent may start itself (default 50). */
   evals?: { judge?: string; dailyTrials?: number }
@@ -259,13 +262,48 @@ export interface Schedule {
 
 /** An automated cause, never an owner-authored message. Each has its own thread. */
 export interface Wakeup {
+  /** What made it: a schedule or job (older wakeups), or the Machine. */
   source: StrongRef
-  kind: 'schedule' | 'job'
+  kind: 'schedule' | 'job' | 'machine'
   scheduledFor: string
   prompt: string
   thread: string
   sourceThread?: string
+  /** Machine runs: what it fired on, e.g. the settled conversation's last message, or the finished job. */
+  subject?: StrongRef
   createdAt: string
+}
+
+/** When a Machine fires (docs/machines.md). */
+export type MachineTrigger =
+  /** A conversation whose last message is a finished assistant reply, quiet for `quietMinutes`. */
+  | { $type?: 'ai.languid.machine#threadSettled'; type: 'threadSettled'; quietMinutes: number }
+  /** UTC-anchored, as old schedules: once at startsAt, or every intervalSeconds from it. */
+  | { $type?: 'ai.languid.machine#schedule'; type: 'schedule'; startsAt: string; intervalSeconds?: number }
+  /** A background job ends. */
+  | { $type?: 'ai.languid.machine#jobEnd'; type: 'jobEnd' }
+
+/**
+ * An owner-made background worker on one agent: each firing runs the agent on `goal` in a thread of
+ * its own, with tools its `permissions` leave (they only narrow the agent's policy). Written only by
+ * the service, for the owner.
+ */
+export interface Machine {
+  name: string
+  goal: string
+  trigger: MachineTrigger
+  /** Absent: the agent's model. */
+  model?: { provider: string; id: string }
+  /** Policy rules, as an agent config's, that narrow the agent's policy. Absent: no tools. */
+  permissions?: { rules: { method: string; collection?: string; rkey?: string; repo?: 'self' | 'network'; effect: 'allow' | 'approve' | 'deny' }[] }
+  /** Runs it may start per UTC day. */
+  dailyRuns: number
+  enabled: boolean
+  authorizedBy: string
+  /** What it was made from: an old schedule, or the agent config's wakeOnJobEnd. Keeps their history. */
+  migratedFrom?: StrongRef
+  createdAt: string
+  updatedAt?: string
 }
 
 export interface Message {
@@ -442,6 +480,8 @@ export interface ApprovalRequest {
   computer?: string
   /** The rule "Always allow" would save, when one fits. */
   always?: { command?: string }
+  /** A Machine run's ask: the Machine. Such requests wait until answered (expiresAt is far off). */
+  machine?: StrongRef
   expiresAt: string
   createdAt: string
 }

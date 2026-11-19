@@ -203,12 +203,12 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   const [after] = await client.listApprovals(third.thread)
   assert.equal(after?.uri, asked3.request, 'the question is still open after the restart')
   assert.notEqual(after.run, third.run, 'a new run waits with it')
-  const resumed = (await client.getRun(after.run, 0)) as any
+  const resumed = (await client.getRun(after.run!, 0)) as any
   assert.equal(resumed.status, 'running')
   assert.deepEqual(resumed.events.map((e: any) => e.type), ['tool_call', 'approval'])
   faux.setResponses([fauxAssistantMessage([fauxText('Made it after all.')])])
   await client.answerApproval(after.uri, true, { via: 'test-app' })
-  const done3 = await until(after.run, (st) => st.status !== 'running')
+  const done3 = await until(after.run!, (st) => st.status !== 'running')
   assert.equal(done3.status, 'done', done3.error)
   assert.ok(fs.existsSync(parked), 'the call that waited across the restart ran')
   assert.ok(done3.events.some((e: any) => e.type === 'text' && e.text === 'Made it after all.'), 'and the agent went on')

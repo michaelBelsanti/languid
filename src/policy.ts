@@ -21,7 +21,17 @@ export interface PolicyRule {
 
 export interface Policy {
   rules: PolicyRule[]
+  /**
+   * A policy these rules only narrow (a Machine's permissions within the agent's policy): a request
+   * is allowed only if both allow it, asks if either asks, and is denied if either denies.
+   */
+  within?: Policy
 }
+
+/** `rules` as a narrowing of `outer`: they can take away what `outer` allows, never add to it. */
+export const narrow = (outer: Policy, rules: PolicyRule[]): Policy => ({ rules, within: outer })
+
+const SEVERITY: Record<Effect, number> = { allow: 0, approve: 1, deny: 2 }
 
 export interface PolicyRequest {
   method: string
@@ -108,6 +118,13 @@ function matches(rule: PolicyRule, req: PolicyRequest): boolean {
 }
 
 export function decide(policy: Policy, req: PolicyRequest): Decision {
+  const own = decideRules(policy, req)
+  if (!policy.within) return own
+  const outer = decide(policy.within, req)
+  return SEVERITY[outer.effect] > SEVERITY[own.effect] ? outer : own
+}
+
+function decideRules(policy: Policy, req: PolicyRequest): Decision {
   const refused = floor(req)
   if (refused) return { effect: 'deny', reason: refused }
   const where = `${req.repo === 'self' ? 'your space' : 'the network'}${req.collection ? `, ${req.collection}` : ''}${req.rkey ? `/${req.rkey}` : ''}`
@@ -135,6 +152,7 @@ const ANY_SHAPE: MethodShape = { collection: true, repos: ['self', 'network'] }
  * outright; a narrower one that allows makes the method visible.
  */
 export function visible(policy: Policy, method: string, shape: MethodShape = ANY_SHAPE): boolean {
+  if (policy.within && !visible(policy.within, method, shape)) return false
   if (floorMethod(method)) return false
   for (const rule of policy.rules) {
     if (!glob(rule.method, method)) continue

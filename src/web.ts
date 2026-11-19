@@ -2049,7 +2049,7 @@ export function chatPage(v: ChatView): Page {
     sub(`${base}/memory`, ICON_MEMORY, 'Memory') +
     sub(`${base}/records`, ICON_RECORDS, 'Records') +
     sub(`${base}/evals`, ICON_EVALS, 'Evals') +
-    sub(`${base}/schedules`, ICON_SCHEDULES, 'Schedules') +
+    sub(`${base}/machines`, ICON_SCHEDULES, 'Machines') +
     sub(`${base}/settings`, NAV_GEAR, 'Settings', computerMeta) +
     `</div>`
   // The sidebar is the one every app page has (the server fills APP_NAV in); this agent's links and
@@ -2192,7 +2192,7 @@ export function chatPage(v: ChatView): Page {
       `<header class="thread-bar"${fresh ? ' hidden' : ''}><div class="tb-main">` +
       `<h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
       `<span class="tb-sub" title="${esc(v.handle)}">${esc(shown)}</span></div>` +
-      `<details class="chat-meta"><summary>About</summary><p>${budget ? budget.slice(3) + '<br>' : ''}Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/records">Records</a> · <a href="${base}/evals">Evals</a> · <a href="${base}/schedules">Schedules</a></p></details>` +
+      `<details class="chat-meta"><summary>About</summary><p>${budget ? budget.slice(3) + '<br>' : ''}Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/records">Records</a> · <a href="${base}/evals">Evals</a> · <a href="${base}/machines">Machines</a></p></details>` +
       `</header>` +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
       `<div id="chat" data-agent="${esc(v.agent)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +

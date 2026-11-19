@@ -60,6 +60,11 @@
             "type": "ref",
             "ref": "#alwaysRule"
           },
+          "machine": {
+            "type": "ref",
+            "ref": "#strongRef",
+            "description": "A Machine run's ask: the ai.languid.machine. It waits until answered; expiresAt is far off."
+          },
           "expiresAt": {
             "type": "string",
             "format": "datetime"

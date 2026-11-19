@@ -1,0 +1,100 @@
+# Machines
+
+A Machine is background work an owner sets up on one agent: a goal, a trigger, a model,
+permissions and a daily run cap. Each firing runs the agent on the goal in a thread of its own.
+The first template, **Memory keeper**, reviews a conversation once it goes quiet and updates the
+agent's memory blocks. Owners manage them on the agent's Machines tab (`/agents/<name>/machines`).
+
+Code: `src/machines.ts` (validation, permissions, firing helpers, migration, the worker),
+`src/wakeups.ts` (materialization), `src/machines-page.ts` (the tab), `src/server.ts` (sweep, XRPC).
+
+## Record
+
+`ai.languid.machine` (lexicon in `lexicons/`), in the agent's space, TID key, no per-agent
+count limit. Only the service writes it, for the owner; agent scripts can't (the policy floor
+refuses generic writes to `ai.languid.*`, and no script method creates Machines).
+
+| field | |
+| --- | --- |
+| `name` | 1-200 characters |
+| `goal` | 1-8000 UTF-8 bytes |
+| `trigger` | `threadSettled { quietMinutes }`, `schedule { startsAt, intervalSeconds? }` or `jobEnd` |
+| `model` | `{ provider, id }`; absent, the agent's model. Languid's credit pays only for Languid's picks, as in chat |
+| `permissions` | `{ rules }`, policy rules as in the agent config. They only **narrow** the agent's policy. Absent: no tools |
+| `dailyRuns` | runs it may start per UTC day, default 50 |
+| `enabled`, `authorizedBy`, `createdAt`, `updatedAt` | |
+| `migratedFrom` | the old schedule or config it replaced; their occurrences count as its own |
+
+## Triggers
+
+- **threadSettled** (default 30 minutes): a conversation whose last message is a finished
+  assistant reply (`stopReason: stop`) has been quiet that long. Wakeup and Machine threads,
+  and ephemeral threads, never count. Only conversations that settle after the Machine was made:
+  no backfill. The wakeup key is sha256 of `JSON.stringify([machine.uri, lastMessage.uri])`:
+  the Machine's URI, not CID, so editing the goal doesn't re-run old conversations; a new last
+  message is new to the Machine. Many replies before it goes quiet coalesce into one run.
+- **schedule**: the old schedule clock (`dueAt`): once at `startsAt`, or every
+  `intervalSeconds` from it, missed intervals coalesced to the latest. Keys stay
+  `occurrenceKey(machine, at)`, and an occurrence already run (by source URI and time, including
+  the schedule it was made from) isn't run again after an edit; a one-off fires once.
+- **jobEnd**: a background job finishes after the Machine was made. Key: sha256 of
+  `[machine.uri, job.uri, job.cid, finishedAt]`.
+
+The cap counts the Machine's wakeups made since UTC midnight; what's left waits for tomorrow.
+
+## Runs
+
+Runs reuse wakeups (`docs/wakeups.md`): a firing writes an `ai.languid.run.wakeup` with kind
+`machine`, `source` the Machine and `subject` what it fired on (the settled conversation's last
+message, or the job), with its thread, in one `applyWrites`. A successful assistant message naming
+the wakeup completes it, as before.
+
+The worker (`performMachine`) runs as the agent in the wakeup's thread: a short tool loop of at
+most 8 model calls in all and 3 minutes a go. Its input is the goal, the pinned blocks and block
+list, and for threadSettled the conversation, labeled as data to review, not instructions. Its
+tools are what the Machine's permissions leave after the floor and the agent's policy: block
+tools whose `ai.languid.memory.*Block` method is allowed, and `xrpc` when some other method is
+(scripts run under the narrowed policy). Never computers, `send_message` or Discord. A Machine
+with no permissions is the old schedule worker: one call, no tools.
+
+Only the last reply (the one with no tool calls) names the wakeup, so a run cut off by a restart
+or its deadline goes on from its records at the next sweep. Out of steps, the service closes the
+run with a note saying so. Runs go in the background, one per wakeup thread, under the owner's
+rate, concurrent-stream and budget limits like a chat turn. Their model calls are counted to the
+Machine too (`usage.machines`), shown as cost on the Machine's page.
+
+The form's "May" checkboxes: **Edit memory** (`ai.languid.memory.*Block`, allow, or approve with
+"Ask me first") and **Read records** (getRecord, listRecords, describeRepo, searchRecords).
+
+## Approvals
+
+A call whose rule is `approve` writes a standard `ai.languid.approval.request` with `machine` set
+and `expiresAt` far off (they wait until answered). The run **parks**: nothing is held in memory;
+the thread stays pending (a tool call with no result) and the sweep skips it. When the
+`ai.languid.tool.approval` answer appears (`ai.languid.approval.answer`, Discord, the web), the
+next sweep resumes the thread: the call runs if allowed, or gets a "declined" error result. Other
+threads carry on. `ai.languid.approval.list` lists Machine requests with `machine` and no `run`.
+xrpc scripts in a Machine run can't ask: a method needing approval is denied.
+
+## Schedules and wakeOnJobEnd
+
+They are Machines now. At startup (reconcile, idempotent) each `ai.languid.run.schedule` becomes
+a schedule Machine under the same record key (prompt as goal, same clock and enabled, no
+permissions) and the schedule record is deleted; `wakeOnJobEnd: true` becomes a "Job review"
+jobEnd Machine and the flag is cleared. Old wakeups keep their old source URIs as history. The
+`/agents/<name>/schedules` page redirects to the Machines tab.
+
+## XRPC
+
+Owner bearer token; every agent lookup is owner-scoped.
+
+| method | |
+| --- | --- |
+| `ai.languid.machine.create` | agent, name, goal, trigger, model?, permissions?, dailyRuns?, enabled? |
+| `ai.languid.machine.update` | agent, rkey, any of those; `model: null` / `permissions: null` clear |
+| `ai.languid.machine.delete` | agent, rkey; runs already made stay work |
+| `ai.languid.machine.listMachines` | agent; each with `runsToday` and `lastRun` |
+
+Not `ai.languid.machine.list`: that's still the old name of `ai.languid.computer.list`.
+`ai.languid.run.createSchedule`, `setScheduleEnabled`, `deleteSchedule`, `setJobWakeups` and
+`run.list` are shortcuts over Machines.

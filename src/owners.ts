@@ -16,7 +16,7 @@ import type { Models } from '@earendil-works/pi-ai'
 import { hashToken } from './hub.ts'
 import { flatRate } from './models.ts'
 import type { OwnerEntry, State } from './state.ts'
-import { recordUsage } from './usage.ts'
+import { recordUsage, usageTag } from './usage.ts'
 
 export type ModelRef = { provider: string; model: string }
 /** uses: how many more people the link signs up (absent means one). A meetup gets one link for the room. */
@@ -159,6 +159,7 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
       const refusal = budgetRefusal(readState(), did, model as any)
       if (refusal) throw new BudgetError(refusal)
     }
+    const machine = usageTag.getStore()?.machine
     const stream = models.streamSimple(model, context, options)
     const done: Promise<any> | undefined = typeof (stream as any)?.result === 'function' ? stream.result() : undefined
     done
@@ -185,6 +186,7 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
           // An owner without a budget entry (the installation owner) isn't charged.
           charged: o ? charged : 0,
           ...(ownKey ? { ownKey: true } : {}),
+          ...(machine ? { machine } : {}),
         })
         saveState(state)
       })

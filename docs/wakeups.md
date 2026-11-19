@@ -1,5 +1,9 @@
 # Record-backed wakeups (first slice)
 
+> Schedules and job reviews are now [Machines](machines.md): each old schedule became a schedule
+> Machine, and `wakeOnJobEnd` a jobEnd one. Wakeups are still how every Machine run happens; the
+> commands and methods below work as shortcuts over Machines. What follows is the wakeup layer.
+
 A wakeup is a durable cause for one model step, not a process that must stay alive.
 Schedules, events and responses live in the agent's private Space under its DID.
 A replaceable service observes time and job outcomes; records are the source of truth.
@@ -39,10 +43,10 @@ future workers, not silently granted capabilities of a schedule.
 
 ## Records and work identity
 
-- `ai.languid.run.schedule`: prompt, `startsAt`, optional `intervalSeconds`,
-  enabled, authorizedBy (the authenticated owner DID), createdAt. Schedules have
-  TID keys and a maximum of 100 enabled per agent; disabled ones don't count. Prompt limit is 8000 UTF-8 bytes.
-- `ai.languid.run.wakeup`: source URI and CID, kind (`schedule` or `job`), intended
+- `ai.languid.run.schedule`: no longer written; each one becomes an `ai.languid.machine`
+  at startup and is deleted (docs/machines.md).
+- `ai.languid.run.wakeup`: source URI and CID, kind (`schedule`, `job`, or `machine` with a
+  `subject`), intended
   time, a snapshot of the prompt/event, dedicated thread, optional originating
   job thread, createdAt. Events are immutable.
 - `ai.languid.conversation.message`: a successful assistant response carries a

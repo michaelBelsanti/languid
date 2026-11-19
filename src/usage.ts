@@ -5,17 +5,23 @@
 // are: about a row per agent, model and day. The latest calls are kept as they were, for the Usage
 // page's list. Days older than USAGE_DAYS are dropped.
 
+import { AsyncLocalStorage } from 'node:async_hooks'
 import type { State } from './state.ts'
+
+/** What a model call is for, beyond its agent: set around a Machine run, so its calls are counted to the Machine. */
+export const usageTag = new AsyncLocalStorage<{ machine?: string }>()
 
 export const USAGE_DAYS = 90
 export const RECENT_CALLS = 50
 
 /** Totals for one agent and model on one day. `cost` is what the provider charged; `charged` is what the owner paid Languid (0 on their own key). */
 export type UsageTotals = { calls: number; input: number; output: number; cached: number; cost: number; charged: number }
-export type UsageCall = { at: string; agent: string; model: string; input: number; output: number; cached: number; cost: number; charged: number; ownKey?: boolean }
+export type UsageCall = { at: string; agent: string; model: string; input: number; output: number; cached: number; cost: number; charged: number; ownKey?: boolean; machine?: string }
 export type OwnerUsage = {
   /** Day (UTC, YYYY-MM-DD) → agent → `provider/model` → totals. */
   days: Record<string, Record<string, Record<string, UsageTotals>>>
+  /** Day → agent → Machine record key → totals: the calls Machine runs made (also counted in `days`). */
+  machines?: Record<string, Record<string, Record<string, UsageTotals>>>
   /** The latest calls, newest first. */
   recent: UsageCall[]
 }
@@ -37,9 +43,25 @@ export function recordUsage(state: State, did: string, call: UsageCall) {
   const day = call.at.slice(0, 10)
   const t = (((u.days[day] ??= {})[call.agent] ??= {})[call.model] ??= zero())
   add(t, call)
+  if (call.machine) add((((u.machines ??= {})[day] ??= {})[call.agent] ??= {})[call.machine] ??= zero(), call)
   u.recent = [call, ...u.recent].slice(0, RECENT_CALLS)
   const cutoff = new Date(Date.parse(call.at) - USAGE_DAYS * 86_400_000).toISOString().slice(0, 10)
   for (const d of Object.keys(u.days)) if (d < cutoff) delete u.days[d]
+  for (const d of Object.keys(u.machines ?? {})) if (d < cutoff) delete u.machines![d]
+}
+
+/** What an agent's Machine runs used over the last `days` days, by Machine record key. */
+export function machineUsage(state: State, did: string, agent: string, days: number, now = new Date()): Map<string, UsageTotals> {
+  const out = new Map<string, UsageTotals>()
+  const m = state.usage?.[did]?.machines ?? {}
+  for (const day of lastDays(days, now)) {
+    for (const [rkey, t] of Object.entries(m[day]?.[agent] ?? {})) {
+      const sum = out.get(rkey) ?? zero()
+      add(sum, t, t.calls)
+      out.set(rkey, sum)
+    }
+  }
+  return out
 }
 
 /** The UTC days from `days - 1` days ago to today, oldest first. */

@@ -5,16 +5,17 @@
     "main": {
       "type": "record",
       "key": "any",
-      "description": "An automated cause, not an owner message. Rkey is lowercase hex SHA-256 of UTF-8 JSON.stringify([source.uri, source.cid, scheduledFor]). Pending until a successful assistant message names its URI and CID in wakeup.",
+      "description": "An automated cause, not an owner message. Rkey is lowercase hex SHA-256 of UTF-8 JSON.stringify([source.uri, source.cid, scheduledFor]); for a Machine's threadSettled run, of JSON.stringify([machine.uri, subject.uri]); for its jobEnd run, of JSON.stringify([machine.uri, job.uri, job.cid, scheduledFor]). Pending until a successful assistant message names its URI and CID in wakeup.",
       "record": {
         "type": "object",
         "required": ["source", "kind", "scheduledFor", "prompt", "thread", "createdAt"],
         "properties": {
           "source": { "type": "ref", "ref": "#sourceRef" },
-          "kind": { "type": "string", "enum": ["schedule", "job"] },
+          "kind": { "type": "string", "enum": ["schedule", "job", "machine"] },
           "scheduledFor": { "type": "string", "format": "datetime" },
           "prompt": { "type": "string", "maxLength": 20000 },
           "thread": { "type": "string", "description": "Dedicated conversation thread record key in this same member repo and space." },
+          "subject": { "type": "ref", "ref": "#sourceRef", "description": "Machine runs: what it fired on: a settled conversation's last message, or a finished job." },
           "sourceThread": { "type": "string", "description": "For a job, the thread that started it. Provenance only, not an instruction to merge into that conversation." },
           "createdAt": { "type": "string", "format": "datetime" }
         }

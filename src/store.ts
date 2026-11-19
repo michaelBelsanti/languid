@@ -47,6 +47,7 @@ import {
   type ToolResult,
   type Via,
   type Wakeup,
+  type Machine,
   type StrongRef,
 } from './records.ts'
 import { resolveRepo, verifiedHandle } from './atproto/identity.ts'
@@ -54,6 +55,7 @@ import { estimateContext, PRESSURE_NOTE, summaryMessage, type CompactionSettings
 import { noRunners, type RunnerPool } from './hub.ts'
 import { loadImage } from './images.ts'
 import type { JobReport } from './jobs.ts'
+import { machineInput, machinePolicy, machineToolNames } from './machines.ts'
 import type { ToolContent } from './runner.ts'
 import type { AgentEntry, State } from './state.ts'
 import { renderXrpcContext, runScript } from './codemode.ts'
@@ -113,6 +115,8 @@ export interface SessionOptions {
   from?: Sender
   /** The window of the model the client runs turns on, when that isn't the agent's (local inference). */
   contextWindow?: number
+  /** A Machine run (src/machines.ts): scripts work under its narrowed policy, and there are no computers. */
+  machine?: { policy: Policy }
 }
 
 /** The sender of a user turn: an authenticated DID, and the client it came through. */
@@ -401,6 +405,47 @@ export class AgentStore {
       list.sort((a, b) => a.rkey.localeCompare(b.rkey))
       if (r.collection !== NSID.thread && r.collection !== NSID.message) this.otherRecords.set(r.collection, list)
     }
+  }
+
+  /** The config record's URI and CID, once loaded. */
+  configRecord(): { uri: string; cid: string } | undefined {
+    return this.configRef ? { ...this.configRef } : undefined
+  }
+
+  /** The wakeup a thread was made for, if it's an automated thread. */
+  wakeupOf(thread: string): Rec<Wakeup> | undefined {
+    return ((this.otherRecords.get(NSID.wakeup) ?? []) as Rec<Wakeup>[]).find((w) => w.value.thread === thread)
+  }
+
+  /** Records of a collection the store keeps as is (machines, wakeups, approvals...). */
+  recordsOf<T>(collection: string): Rec<T>[] {
+    return (this.otherRecords.get(collection) ?? []) as Rec<T>[]
+  }
+
+  /** The conversation a Machine reviews: the thread's messages up to `subject`, as text for the model. */
+  conversationText(subject: StrongRef, maxChars = 60_000): { thread: string; title?: string; text: string } | undefined {
+    const rkey = subject.uri.slice(subject.uri.lastIndexOf('/') + 1)
+    const last = this.messages.find((m) => m.rkey === rkey)
+    if (!last) return undefined
+    const thread = last.value.thread
+    const lines: string[] = []
+    // The whole conversation, compacted or not, in transcript order, up to the message it settled on.
+    const ordered = this.messages
+      .filter((m) => m.value.thread === thread && m.value.stopReason !== 'error' && m.value.stopReason !== 'aborted')
+      .sort((a, b) => (transcriptKey(a) < transcriptKey(b) ? -1 : 1))
+    for (const m of ordered.slice(0, ordered.indexOf(last) + 1)) {
+      const body = m.value.parts.filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text').map((p) => p.text).join('\n').trim()
+      const calls = m.value.role === 'assistant' ? this.calls.filter((c) => c.value.message === m.rkey).map((c) => {
+        let why = ''
+        try { why = JSON.parse(c.value.argumentsJson)?.call_intention ?? '' } catch {}
+        return `[called ${c.value.tool}${why ? `: ${why}` : ''}]`
+      }) : []
+      const who = m.value.role === 'user' ? (this.handles.get(m.value.author) ?? m.value.author) : 'you'
+      if (body || calls.length) lines.push(`${who} (${m.value.createdAt}):\n${[body, ...calls].filter(Boolean).join('\n')}`)
+    }
+    let text = lines.join('\n\n')
+    if (text.length > maxChars) text = `[earlier messages cut]\n${text.slice(text.length - maxChars)}`
+    return { thread, title: this.threads.find((t) => t.rkey === thread)?.value.title, text }
   }
 
   /** Drop a record the service deleted from the PDS. */
@@ -1180,7 +1225,11 @@ export class AgentStore {
       }
       parts.push('</unpinned_blocks>')
     }
-    parts.push(renderXrpcContext(this.policy(), SPACE_COLLECTIONS))
+    parts.push(renderXrpcContext(session.machine?.policy ?? this.policy(), SPACE_COLLECTIONS))
+    if (session.machine) {
+      parts.push(`<environment>\nyou: ${this.entry.name} (${this.entry.agent.handle}, ${this.entry.agent.did})\nyour owner: ${this.handles.get(this.entry.owner) ?? this.entry.owner}\ncurrent date: ${new Date().toDateString()}\n</environment>`)
+      return parts.join('\n')
+    }
     parts.push('<computers>')
     if (this.computers.size === 0) parts.push('No computers registered. Computer tools will fail.')
     for (const [key, m] of this.computers) {
@@ -1308,6 +1357,13 @@ export class AgentStore {
         const w = r.value as Wakeup
         if (w.thread !== thread) continue
         // User role is a model API transport detail, not an assertion of owner authorship.
+        if (w.kind === 'machine') {
+          const machine = this.recordsOf<Machine>(NSID.machine).find((m) => m.uri === w.source.uri)
+          const conversation = w.subject?.uri.includes(`/${NSID.message}/`) ? this.conversationText(w.subject) : undefined
+          const tools = !!machine && machineToolNames(machinePolicy(this.policy(), machine.value)).length > 0
+          out.push({ role: 'user', content: machineInput(w, { name: machine?.value.name, tools, ...(conversation ? { conversation } : {}) }), timestamp: Date.parse(w.createdAt) })
+          continue
+        }
         out.push({ role: 'user', content: `Automated wakeup (not an owner message). No tools or new permissions are granted.\n${JSON.stringify({ kind: w.kind, source: w.source, scheduledFor: w.scheduledFor, prompt: w.prompt })}`, timestamp: Date.parse(w.createdAt) })
       }
     }

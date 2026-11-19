@@ -30,7 +30,7 @@ import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT, XAI } from './chatgpt.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
-import { isVia, now, NSID, onboardingMemory, ownerProfileMemory, parseOwnerProfile, OWNER_WORK, type OwnerProfile, type OwnerWork, type ApprovalRequest, type ComputerNode, type Message, type MessagePart, type Schedule, type Wakeup } from './records.ts'
+import { isVia, now, NSID, onboardingMemory, ownerProfileMemory, parseOwnerProfile, OWNER_WORK, type OwnerProfile, type OwnerWork, type ApprovalRequest, type ComputerNode, type Message, type MessagePart, type Schedule, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, saveState, type State } from './state.ts'
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
@@ -39,9 +39,10 @@ import { ACCOUNTS_COOKIE, atprotoProtocol, cookie, LoginError, Logins, oauthOrig
 import { computersPage, type ComputerRow } from './computers.ts'
 import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
 import { correctionPrompt, MEMORY_JS, memoryPage } from './memory-page.ts'
-import { schedulesPage, UNITS, validZone, zonedToIso } from './schedules-page.ts'
+import { UNITS, validZone, zonedToIso } from './schedules-page.ts'
+import { machinePage, machinesPage } from './machines-page.ts'
 import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, refTarget, repoOf, repoPage, uriHref, type Listing, type Members, type RecordRow, type RepoRef, type Where } from './records-page.ts'
-import { SpaceRepo } from './atproto/space.ts'
+import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
 import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwnerProfile, writeOwnerProfile } from './owner-space.ts'
 import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { DEFAULT_POLICY, isWriteRule, parsePolicy, writeRule } from './policy.ts'
@@ -84,7 +85,9 @@ import {
   type McpTool,
 } from './mcp.ts'
 import { specByName, takesLock } from './tools.ts'
-import { pendingWakeups, performWakeup, reconcileWakeups, ref, validateSchedule } from './wakeups.ts'
+import { pendingWakeups, performWakeup, reconcileWakeups, ref } from './wakeups.ts'
+import { DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, migrateLegacy, parked, performMachine, permissionsFrom, runsToday, validateMachine } from './machines.ts'
+import { machineUsage, usageTag } from './usage.ts'
 import { tid } from './atproto/tid.ts'
 import { Funnel, funnelRows, type FunnelStep } from './funnel.ts'
 import { errorEvent, KINDS, LEVELS, OpsLog, OpsSpace } from './ops.ts'
@@ -107,9 +110,6 @@ export class XrpcHttpError extends Error {
 }
 const invalid = (message: string) => new XrpcHttpError(400, 'InvalidRequest', message)
 const notWaiting = (why: string) => new XrpcHttpError(409, 'NotWaiting', `that call is not waiting for an answer: ${why}`)
-/** Only enabled schedules count toward an agent's limit; disabled ones cost nothing. */
-const enabledSchedules = async (h: { repo: { list<T>(c: string): Promise<{ value: T }[]> } }) =>
-  (await h.repo.list<Schedule>(NSID.schedule)).filter((s) => s.value.enabled === true).length
 
 /** A thread title as it is stored: one line, trimmed, at most 200 characters. */
 function threadTitle(title: unknown): string {
@@ -409,6 +409,8 @@ export function createService(opts: ServeOptions) {
   // inference can be retried.
   /** When the last sweep for deleted agents past their grace period ran. */
   let lastPurge = 0
+  /** Machine runs going on in the background (src/machines.ts). */
+  const machineRuns = new Set<Promise<void>>()
   async function tickWakeups() {
     if (ticking) return ticking
     ticking = (async () => {
@@ -433,9 +435,10 @@ export function createService(opts: ServeOptions) {
             // After a restart, calls still waiting on the owner's answer get a run that waits with them.
             adoptAllParked(h)
             const pending = await reconcileWakeups(h)
-            const w = pending[0]
+            // The first one that can go: not running already, and not waiting on the owner's answer.
+            const w = pending.find((p) => !activeRuns.has(runKey(name, p.value.thread)) && !(p.value.kind === 'machine' && parked(h, p.value.thread)))
             // Reserve only a real step, with no await between the check and the reservation.
-            if (!w || activeRuns.has(runKey(name, w.value.thread))) return undefined
+            if (!w) return undefined
             const id = `wakeup:${crypto.randomUUID()}`
             activeRuns.set(runKey(name, w.value.thread), id)
             runs.set(id, { id, agent: name, owner: h.entry.owner, thread: w.value.thread, status: 'running', events: [], startedAt: new Date().toISOString() })
@@ -443,19 +446,46 @@ export function createService(opts: ServeOptions) {
           })
           if (!claimed) continue
           const { h, w, id } = claimed
-          try {
-            if (limit('model', h.entry.owner)) throw new Error('owner model rate limit reached')
-            const end = limiter ? limiter.startStream(h.entry.owner) : () => {}
-            if (!end) throw new Error('owner model concurrency limit reached')
-            try {
-              await performWakeup(h, w, wakeupAbort.signal)
-            } finally { end() }
-            wakeupRetry.delete(name)
-            log(`wakeup ${w.rkey} completed for ${name}`)
-          } finally {
-            runs.delete(id)
-            activeRuns.delete(runKey(name, w.value.thread))
+          const failed = (e: any) => {
+            const failures = (wakeupRetry.get(name)?.failures ?? 0) + 1
+            wakeupRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
+            log(`wakeup for ${name} remains pending: ${e?.message ?? e}`)
+            if (failures === 1) reportError(name, 'wakeup', e)
           }
+          const work = async () => {
+            try {
+              if (limit('model', h.entry.owner)) throw new Error('owner model rate limit reached')
+              const machine = w.value.kind === 'machine' ? h.recordsOf<Machine>(NSID.machine).find((m) => m.uri === w.value.source.uri) : undefined
+              if (w.value.kind === 'machine') {
+                // As a chat turn: the model must have credentials, and Languid's credit pays only for its picks.
+                const model = h.model(w.value.thread)
+                if (!(await h.models.getAuth(model.provider as any).catch(() => undefined))) throw new Error(`no credentials for ${model.provider}`)
+                const refusal = budgetRefusal(readState(), h.entry.owner, model, ownerFunded(h.entry.owner, model))
+                if (refusal) throw new Error(refusal)
+              }
+              const end = limiter ? limiter.startStream(h.entry.owner) : () => {}
+              if (!end) throw new Error('owner model concurrency limit reached')
+              let outcome = 'done'
+              try {
+                if (w.value.kind === 'machine') outcome = await usageTag.run({ machine: w.value.source.uri.slice(w.value.source.uri.lastIndexOf('/') + 1) }, () => performMachine(h, w, machine, wakeupAbort.signal))
+                else await performWakeup(h, w, wakeupAbort.signal)
+              } finally { end() }
+              wakeupRetry.delete(name)
+              log(outcome === 'parked' ? `machine run ${w.rkey} for ${name} waits on the owner` : `wakeup ${w.rkey} completed for ${name}`)
+            } catch (e: any) {
+              failed(e)
+            } finally {
+              runs.delete(id)
+              activeRuns.delete(runKey(name, w.value.thread))
+            }
+          }
+          // A Machine run can take minutes: it goes on in the background, so other agents' wakeups
+          // don't wait for it. Its thread stays claimed (activeRuns) until it ends.
+          if (w.value.kind === 'machine') {
+            const p = work()
+            machineRuns.add(p)
+            void p.finally(() => machineRuns.delete(p))
+          } else await work()
         } catch (e: any) {
           const failures = (wakeupRetry.get(name)?.failures ?? 0) + 1
           wakeupRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
@@ -463,6 +493,8 @@ export function createService(opts: ServeOptions) {
           if (failures === 1) reportError(name, 'wakeup', e)
         }
       }
+      // Ticked by hand (tests): finish this sweep's Machine runs before returning.
+      if (opts.wakeups === false) await Promise.all([...machineRuns])
     })().finally(() => { ticking = undefined })
     return ticking
   }
@@ -1020,6 +1052,19 @@ export function createService(opts: ServeOptions) {
     if (!req || req.uri !== requestUri) throw notWaiting(`no approval request ${requestUri}`)
     if (h.approvalOf(rkey) || answering.has(requestUri)) throw notWaiting('it was already answered')
     if (Date.parse(req.value.expiresAt) <= Date.now()) throw notWaiting('it expired with no answer')
+    if (req.value.machine) {
+      // A Machine run parked on it: the answer is the record, and the next sweep goes on from it.
+      if (o.always) throw invalid("there's no rule to save for this call")
+      answering.add(requestUri)
+      try {
+        await h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, by: o.by, via: o.via, createdAt: now() })
+      } finally {
+        answering.delete(requestUri)
+      }
+      wakeupRetry.delete(h.entry.name)
+      setTimeout(() => void tickWakeups(), 0).unref?.()
+      return {}
+    }
     const waiter = approvalWaiters.get(requestUri)
     const r = waiter && runs.get(waiter.run)
     const wake = waiter && runControls.get(waiter.run)?.approvals.get(waiter.callId)
@@ -1057,7 +1102,8 @@ export function createService(opts: ServeOptions) {
 
   /** Threads of the agent with calls parked on an open request and no run: give each a parked run. */
   function adoptAllParked(h: Harness) {
-    const threads = new Set(h.approvalRequests().filter((r) => r.value.n === undefined && h.requestOpen(r)).map((r) => r.value.thread))
+    // A Machine run's asks aren't a chat run's: its worker picks the thread up once they're answered.
+    const threads = new Set(h.approvalRequests().filter((r) => r.value.n === undefined && !r.value.machine && h.requestOpen(r)).map((r) => r.value.thread))
     for (const th of threads) adoptParked(h, th)
   }
 
@@ -1178,7 +1224,8 @@ export function createService(opts: ServeOptions) {
     adoptAllParked(h)
     return h
       .approvalRequests()
-      .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && approvalWaiters.has(r.uri))
+      // A Machine's asks wait with no run: its thread is the run, parked until they're answered.
+      .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && (approvalWaiters.has(r.uri) || !!r.value.machine))
       .reverse()
   }
 
@@ -1245,8 +1292,22 @@ export function createService(opts: ServeOptions) {
     },
     'ai.languid.run.list': async ({ agent }, caller) => {
       const h = await store(agent, caller.did)
-      const [schedules, wakeups, messages] = await Promise.all([h.repo.list(NSID.schedule), h.repo.list(NSID.wakeup), h.repo.list(NSID.message)])
-      return { schedules, wakeups, pending: pendingWakeups(wakeups, messages).map(ref), wakeOnJobEnd: h.config.wakeOnJobEnd ?? false }
+      const machines = await withLock(h.entry.name, () => migrated(h))
+      const [wakeups, messages] = await Promise.all([h.repo.list(NSID.wakeup), h.repo.list(NSID.message)])
+      return {
+        schedules: machines.filter((m) => m.value.trigger.type === 'schedule').map(asSchedule),
+        machines,
+        wakeups,
+        pending: pendingWakeups(wakeups, messages).map(ref),
+        wakeOnJobEnd: machines.some((m) => m.value.trigger.type === 'jobEnd' && m.value.enabled),
+      }
+    },
+    // Not ai.languid.machine.list: that's the old name of ai.languid.computer.list (LEGACY_METHODS).
+    'ai.languid.machine.listMachines': async ({ agent }, caller) => {
+      const machines = await machinesOf(await store(agent, caller.did))
+      return {
+        machines: machines.map(({ runs, last, ...m }) => ({ ...m, ...(last ? { lastRun: { uri: last.wakeup.uri, thread: last.wakeup.value.thread, createdAt: last.wakeup.value.createdAt, status: last.status } } : {}) })),
+      }
     },
     'ai.languid.agent.describe': async ({ agent }, caller) => {
       const s = await store(agent, caller.did)
@@ -1311,9 +1372,10 @@ export function createService(opts: ServeOptions) {
           ...(r.value.intention ? { intention: r.value.intention } : {}),
           ...(r.value.computer ? { computer: r.value.computer } : {}),
           ...(r.value.always ? { always: r.value.always } : {}),
+          ...(r.value.machine ? { machine: r.value.machine } : {}),
           expiresAt: r.value.expiresAt,
           createdAt: r.value.createdAt,
-          run: approvalWaiters.get(r.uri)!.run,
+          ...(approvalWaiters.has(r.uri) ? { run: approvalWaiters.get(r.uri)!.run } : {}),
         }))
       return { approvals }
     },
@@ -1520,13 +1582,22 @@ export function createService(opts: ServeOptions) {
       if (model !== undefined && (typeof model?.provider !== 'string' || typeof model?.model !== 'string')) throw invalid('model must be { provider, model }')
       return makeAgent(caller, name, model)
     },
+    // Machines (docs/machines.md): owner-only, like ai.languid.run.*. Agent scripts can't reach these.
+    'ai.languid.machine.create': async ({ agent, ...input }, caller) => createMachine(await store(agent, caller.did), input, caller.did),
+    'ai.languid.machine.update': async ({ agent, rkey, ...input }, caller) => updateMachine(await store(agent, caller.did), rkey, input, caller.did),
+    'ai.languid.machine.delete': async ({ agent, rkey }, caller) => deleteMachine(await store(agent, caller.did), rkey),
+    // The old schedule methods, as shortcuts over Machines (a schedule is a schedule Machine with no tools).
     'ai.languid.run.createSchedule': async ({ agent, ...input }, caller) => createSchedule(await store(agent, caller.did), input, caller.did),
-    'ai.languid.run.setScheduleEnabled': async ({ agent, rkey, enabled }, caller) => setScheduleEnabled(await store(agent, caller.did), rkey, enabled),
-    'ai.languid.run.deleteSchedule': async ({ agent, rkey }, caller) => deleteSchedule(await store(agent, caller.did), rkey),
+    'ai.languid.run.setScheduleEnabled': async ({ agent, rkey, enabled }, caller) => {
+      if (typeof rkey !== 'string' || typeof enabled !== 'boolean') throw invalid('rkey and enabled are required')
+      await updateMachine(await store(agent, caller.did), rkey, { enabled }, caller.did, 'ScheduleNotFound')
+      return {}
+    },
+    'ai.languid.run.deleteSchedule': async ({ agent, rkey }, caller) => deleteMachine(await store(agent, caller.did), rkey, 'ScheduleNotFound'),
     'ai.languid.run.setJobWakeups': async ({ agent, enabled }, caller) => {
       const h = await store(agent, caller.did)
       if (typeof enabled !== 'boolean') throw invalid('enabled must be boolean')
-      await withLock(h.entry.name, () => h.setWakeOnJobEnd(enabled))
+      await setJobWakeups(h, enabled, caller.did)
       return {}
     },
     'ai.languid.thread.create': async ({ agent, title }, caller) => {
@@ -3120,7 +3191,7 @@ export function createService(opts: ServeOptions) {
         }
         if (action === 'jobs') {
           const on = form.get('wakeOnJobEnd') === 'on'
-          await withLock(h.entry.name, () => h.setWakeOnJobEnd(on))
+          await setJobWakeups(h, on, who.did)
           return back({ text: on ? 'Saved: it looks over jobs when they finish.' : "Saved: it won't look over finished jobs." }, 'jobs')
         }
         if (action === 'computers') {
@@ -3288,7 +3359,7 @@ export function createService(opts: ServeOptions) {
         systemPrompt: h.config.systemPrompt,
         compaction: h.config.compaction ?? {},
         limits: h.compactionSettings(),
-        wakeOnJobEnd: h.config.wakeOnJobEnd ?? false,
+        wakeOnJobEnd: (await withLock(h.entry.name, () => migrated(h))).some((m) => m.value.trigger.type === 'jobEnd' && m.value.enabled),
         autoTitle: readState().preferences?.[who.did]?.autoTitle !== false,
         computers,
         rules: computers.filter((c) => c.allowed).map((c) => ({ computer: c.name, rules: h.rulesFor(c.name) })),
@@ -3302,45 +3373,96 @@ export function createService(opts: ServeOptions) {
     )
   }
 
-  // Schedules, for XRPC and the schedules page alike. Only enabled schedules count toward the 100.
+  // Machines (src/machines.ts), for XRPC, the old schedule methods and the Machines tab alike.
   type Store = Awaited<ReturnType<typeof store>>
-  async function createSchedule(h: Store, input: unknown, owner: string) {
-    let value: Schedule
-    try { value = validateSchedule(input, owner) } catch (e: any) { throw invalid(e.message) }
+  /** Old schedules and wakeOnJobEnd become Machines before anything reads or changes Machines. Under the agent lock. */
+  async function migrated(h: Store) {
+    const schedules = await h.repo.list<Schedule>(NSID.schedule)
+    if (schedules.length || h.config.wakeOnJobEnd !== undefined) await migrateLegacy(h, schedules)
+    const machines = await h.repo.list<Machine>(NSID.machine)
+    h.remember(machines)
+    return machines
+  }
+  /** A Machine's model must be one its owner can run, as in the chat's model picker. */
+  async function checkMachineModel(owner: string, model: Machine['model']) {
+    if (!model) return
+    const available = await (await ownerModels(owner)).getAvailable()
+    if (!available.some((m) => m.provider === model.provider && m.id === model.id)) throw invalid(`${model.provider}/${model.id} isn't a model you can run here`)
+  }
+  async function createMachine(h: Store, input: any, owner: string) {
+    let value: Machine
+    try { value = validateMachine(input, owner) } catch (e: any) { throw invalid(e.message) }
+    await checkMachineModel(owner, value.model)
     return withLock(h.entry.name, async () => {
-      if (value.enabled && (await enabledSchedules(h)) >= 100) throw invalid('at most 100 enabled schedules per agent')
       const key = tid()
-      await h.repo.create(NSID.schedule, { ...value }, key)
-      const record = await h.repo.get(NSID.schedule, key)
+      await h.repo.create(NSID.machine, { $type: NSID.machine, ...value }, key)
+      const record = await h.repo.get<Machine>(NSID.machine, key)
       if (record) h.remember([record])
-      return { schedule: record }
+      return { machine: record }
     })
   }
-  async function setScheduleEnabled(h: Store, rkey: unknown, enabled: unknown) {
-    if (typeof rkey !== 'string' || typeof enabled !== 'boolean') throw invalid('rkey and enabled are required')
+  async function updateMachine(h: Store, rkey: unknown, input: any, owner: string, notFound = 'MachineNotFound') {
+    if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
+    if (input?.model !== undefined && input.model !== null) await checkMachineModel(owner, input.model)
     return withLock(h.entry.name, async () => {
-      const s = await h.repo.get(NSID.schedule, rkey)
-      if (!s) throw new XrpcHttpError(404, 'ScheduleNotFound', 'no such schedule')
-      if (enabled && (s.value as Schedule).enabled !== true && (await enabledSchedules(h)) >= 100) throw invalid('at most 100 enabled schedules per agent')
-      const value = { ...s.value, enabled }
-      const ref = await h.repo.put(NSID.schedule, rkey, value)
-      h.remember([{ ...s, ...ref, value }])
-      return {}
+      await migrated(h)
+      const m = await h.repo.get<Machine>(NSID.machine, rkey)
+      if (!m) throw new XrpcHttpError(404, notFound, 'no such Machine')
+      let value: Machine
+      try { value = validateMachine(input, owner, m.value) } catch (e: any) { throw invalid(e.message) }
+      const ref = await h.repo.put(NSID.machine, rkey, { $type: NSID.machine, ...value })
+      const record = { ...m, ...ref, value }
+      h.remember([record])
+      return { machine: record }
     })
   }
-  // Already materialized wakeups stay work; deleting stops only future occurrences.
-  async function deleteSchedule(h: Store, rkey: unknown) {
+  // Runs already made stay work: deleting stops only future ones.
+  async function deleteMachine(h: Store, rkey: unknown, notFound = 'MachineNotFound') {
     if (typeof rkey !== 'string' || !rkey) throw invalid('rkey is required')
     return withLock(h.entry.name, async () => {
-      if (!(await h.repo.get(NSID.schedule, rkey))) throw new XrpcHttpError(404, 'ScheduleNotFound', 'no such schedule')
-      await h.repo.delete(NSID.schedule, rkey)
-      h.forget(NSID.schedule, rkey)
+      await migrated(h)
+      if (!(await h.repo.get(NSID.machine, rkey))) throw new XrpcHttpError(404, notFound, 'no such Machine')
+      await h.repo.delete(NSID.machine, rkey)
+      h.forget(NSID.machine, rkey)
       return {}
     })
   }
+  /** Each Machine with its runs today and its latest run; and every Machine's runs, newest first. */
+  async function machinesOf(h: Store) {
+    const machines = await withLock(h.entry.name, () => migrated(h))
+    const [wakeups, messages] = await Promise.all([h.repo.list<Wakeup>(NSID.wakeup), h.repo.list<Message>(NSID.message)])
+    h.remember([...wakeups])
+    const pending = new Set(pendingWakeups(wakeups, messages).map((w) => w.uri))
+    const runOf = (w: SpaceRecord<Wakeup>) => ({ wakeup: w, status: (!pending.has(w.uri) ? 'done' : parked(h, w.value.thread) ? 'waiting' : 'pending') as 'done' | 'waiting' | 'pending' })
+    const time = Date.now()
+    const runs = (m: SpaceRecord<Machine>) =>
+      wakeups.filter((w) => w.value.source.uri === m.uri || (m.value.migratedFrom && w.value.source.uri === m.value.migratedFrom.uri)).sort((a, b) => b.value.createdAt.localeCompare(a.value.createdAt) || b.rkey.localeCompare(a.rkey))
+    return machines.map((m) => {
+      const mine = runs(m)
+      return { ...m, runsToday: runsToday(m, wakeups, time), ...(mine[0] ? { last: runOf(mine[0]) } : {}), runs: mine.slice(0, 20).map(runOf) }
+    })
+  }
+  /** A Machine as an old schedule record, for ai.languid.run.list. */
+  const asSchedule = (m: SpaceRecord<Machine>) => {
+    const t = m.value.trigger as Extract<Machine['trigger'], { type: 'schedule' }>
+    return { ...m, value: { prompt: m.value.goal, startsAt: t.startsAt, ...(t.intervalSeconds === undefined ? {} : { intervalSeconds: t.intervalSeconds }), enabled: m.value.enabled, authorizedBy: m.value.authorizedBy, createdAt: m.value.createdAt } }
+  }
+  /** ai.languid.run.createSchedule: a schedule Machine with no tools, as schedules were. */
+  async function createSchedule(h: Store, input: any, owner: string) {
+    if (typeof input?.prompt !== 'string' || !input.prompt.trim() || Buffer.byteLength(input.prompt, 'utf8') > 8000) throw invalid('prompt must be 1-8000 UTF-8 bytes')
+    const { machine } = await createMachine(h, { name: 'Schedule', goal: input.prompt, trigger: { type: 'schedule', startsAt: input.startsAt, intervalSeconds: input.intervalSeconds }, ...(input.enabled === undefined ? {} : { enabled: input.enabled }) }, owner)
+    return { schedule: machine && asSchedule(machine), machine }
+  }
+  /** ai.languid.run.setJobWakeups: turn job review Machines on (making one if there's none) or off. */
+  async function setJobWakeups(h: Store, enabled: boolean, owner: string) {
+    const jobMachines = (await withLock(h.entry.name, () => migrated(h))).filter((m) => m.value.trigger.type === 'jobEnd')
+    if (enabled && !jobMachines.length) return createMachine(h, { name: 'Job review', goal: JOB_REVIEW_GOAL, trigger: { type: 'jobEnd' } }, owner)
+    for (const m of jobMachines) if (m.value.enabled !== enabled) await updateMachine(h, m.rkey, { enabled }, owner)
+    return {}
+  }
 
-  /** `/agents/<name>/schedules`: the agent's wakeup schedules, to add, pause, resume and delete, and recent wakeups. */
-  async function schedulesRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+  /** `/agents/<name>/machines` and `/agents/<name>/machines/<rkey>`: the Machines tab, and one Machine. */
+  async function machinesRequest(name: string, rkey: string | undefined, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
@@ -3350,13 +3472,14 @@ export function createService(opts: ServeOptions) {
     }
     const known = readState().agents[name]
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    const path = `/agents/${encodeURIComponent(name)}/schedules`
+    const list = `/agents/${encodeURIComponent(name)}/machines`
+    const path = rkey ? `${list}/${encodeURIComponent(rkey)}` : list
     const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
     let zone = 'UTC'
     try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) zone = decodeURIComponent(cookieZone) } catch {}
-    const back = (notice: { text: string; error?: boolean }, anchor?: string, headers: Record<string, string> = {}) => {
+    const back = (notice: { text: string; error?: boolean }, to = path, anchor?: string, headers: Record<string, string> = {}) => {
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
-      res.writeHead(303, { location: `${path}?${q}${anchor ? `#${anchor}` : ''}`, 'cache-control': 'no-store', ...headers })
+      res.writeHead(303, { location: `${to}?${q}${anchor ? `#${anchor}` : ''}`, 'cache-control': 'no-store', ...headers })
       res.end()
     }
     const h = await store(name, who.did)
@@ -3365,61 +3488,75 @@ export function createService(opts: ServeOptions) {
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
       const form = new URLSearchParams(await readText(req, 64 * 1024))
       const action = form.get('action') ?? ''
-      const rkey = form.get('rkey') ?? ''
       try {
-        if (action === 'add') {
-          const picked = form.get('zone') ?? ''
-          if (!validZone(picked)) return back({ text: 'Pick a time zone.', error: true }, 'add')
-          const startsAt = zonedToIso(form.get('at') ?? '', picked)
-          if (!startsAt) return back({ text: 'Pick a start date and time.', error: true }, 'add')
-          const repeat = form.get('repeat') === 'every'
-          const unit = form.get('unit') ?? ''
-          const k = Number(form.get('every'))
-          if (repeat && (!(unit in UNITS) || !Number.isSafeInteger(k) || k < 1)) return back({ text: 'Repeat every whole number of minutes, hours, days or weeks.', error: true }, 'add')
-          const made = await createSchedule(h, { prompt: form.get('prompt') ?? '', startsAt, ...(repeat ? { intervalSeconds: k * UNITS[unit as keyof typeof UNITS] } : {}) }, who.did)
-          log(`${who.handle} added a schedule for ${name}`)
-          const tz = { 'set-cookie': `languid_tz=${encodeURIComponent(picked)}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly` }
-          return back({ text: 'Added.' }, made.schedule ? `s-${made.schedule.rkey}` : 'list', tz)
+        if (action === 'save') {
+          const when = form.get('when')
+          let trigger: any
+          let tz: Record<string, string> = {}
+          if (when === 'quiet') trigger = { type: 'threadSettled', quietMinutes: Number(form.get('quiet')) }
+          else if (when === 'job') trigger = { type: 'jobEnd' }
+          else if (when === 'schedule') {
+            const picked = form.get('zone') ?? ''
+            if (!validZone(picked)) return back({ text: 'Pick a time zone.', error: true }, path, rkey ? 'edit' : 'new')
+            const startsAt = zonedToIso(form.get('at') ?? '', picked)
+            if (!startsAt) return back({ text: 'Pick a start date and time.', error: true }, path, rkey ? 'edit' : 'new')
+            const repeat = form.get('repeat') === 'every'
+            const unit = form.get('unit') ?? ''
+            const k = Number(form.get('every'))
+            if (repeat && (!(unit in UNITS) || !Number.isSafeInteger(k) || k < 1)) return back({ text: 'Repeat every whole number of minutes, hours, days or weeks.', error: true }, path, rkey ? 'edit' : 'new')
+            trigger = { type: 'schedule', startsAt, ...(repeat ? { intervalSeconds: k * UNITS[unit as keyof typeof UNITS] } : {}) }
+            tz = { 'set-cookie': `languid_tz=${encodeURIComponent(picked)}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly` }
+          } else return back({ text: 'Pick when it runs.', error: true }, path, rkey ? 'edit' : 'new')
+          const model = form.get('model') ?? ''
+          const slash = model.indexOf('/')
+          const input = {
+            name: form.get('name') ?? '',
+            goal: form.get('goal') ?? '',
+            trigger,
+            model: model && slash > 0 ? { provider: model.slice(0, slash), id: model.slice(slash + 1) } : null,
+            permissions: permissionsFrom({ editMemory: form.has('editMemory'), askMemory: form.has('askMemory'), readRecords: form.has('readRecords') }) ?? null,
+            dailyRuns: Number(form.get('dailyRuns') || DEFAULT_DAILY_RUNS),
+          }
+          if (rkey) {
+            await updateMachine(h, rkey, input, who.did)
+            log(`${who.handle} changed ${name}'s Machine ${rkey}`)
+            return back({ text: 'Saved.' }, path, undefined, tz)
+          }
+          const made = await createMachine(h, input, who.did)
+          log(`${who.handle} added a Machine for ${name}`)
+          return back({ text: 'Added.' }, list, made.machine ? `m-${made.machine.rkey}` : 'list', tz)
         }
-        if (action === 'pause' || action === 'resume') {
-          await setScheduleEnabled(h, rkey, action === 'resume')
-          log(`${who.handle} ${action}d ${name}'s schedule ${rkey}`)
-          return back({ text: action === 'pause' ? 'Paused.' : 'Resumed.' }, `s-${rkey}`)
+        if ((action === 'on' || action === 'off') && rkey) {
+          await updateMachine(h, rkey, { enabled: action === 'on' }, who.did)
+          log(`${who.handle} turned ${action} ${name}'s Machine ${rkey}`)
+          return back({ text: action === 'on' ? 'On.' : 'Off.' }, form.get('back') === 'machine' ? path : list, form.get('back') === 'machine' ? undefined : `m-${rkey}`)
         }
-        if (action === 'delete') {
-          await deleteSchedule(h, rkey)
-          log(`${who.handle} deleted ${name}'s schedule ${rkey}`)
-          return back({ text: 'Deleted.' }, 'list')
+        if (action === 'delete' && rkey) {
+          await deleteMachine(h, rkey)
+          log(`${who.handle} deleted ${name}'s Machine ${rkey}`)
+          return back({ text: 'Deleted.' }, list, 'list')
         }
         return back({ text: 'Unknown action.', error: true })
       } catch (e: any) {
-        if (!(e instanceof XrpcHttpError)) log(`schedules ${action} for ${name} failed: ${e?.stack ?? e}`)
-        const msg = /at most 100 enabled/.test(e?.message ?? '') ? 'This agent already has 100 active schedules. Pause or delete one first.' : sentence(e?.message ?? 'That failed. Try again.')
-        return back({ text: msg, error: true }, action === 'add' ? 'add' : rkey ? `s-${rkey}` : undefined)
+        if (!(e instanceof XrpcHttpError)) log(`machines ${action} for ${name} failed: ${e?.stack ?? e}`)
+        return back({ text: sentence(e?.message ?? 'That failed. Try again.'), error: true }, path, rkey ? (action === 'save' ? 'edit' : undefined) : 'new')
       }
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
-    const [schedules, wakeups, messages] = await Promise.all([h.repo.list<Schedule>(NSID.schedule), h.repo.list<Wakeup>(NSID.wakeup), h.repo.list<Message>(NSID.message)])
-    const pending = new Set(pendingWakeups(wakeups, messages).map((w) => w.uri))
-    const recent = [...wakeups].sort((a, b) => b.value.createdAt.localeCompare(a.value.createdAt) || b.rkey.localeCompare(a.rkey)).slice(0, 10)
+    const machines = await machinesOf(h)
+    const spent = machineUsage(readState(), who.did, name, 30)
+    const summary = (m: (typeof machines)[number]) => ({ ...m, ...(spent.has(m.rkey) ? { charged: spent.get(m.rkey)!.charged } : {}) })
+    const models = (await keepRunnable(h, who.did)).map((m) => ({ value: `${m.provider}/${m.id}`, label: m.name ?? `${m.provider}/${m.id}` }))
     const done = url.searchParams.get('done')
     const error = url.searchParams.get('error')
-    const confirm = url.searchParams.get('delete') ?? undefined
-    return writePage(
-      req,
-      res,
-      schedulesPage({
-        agent: name,
-        handle: h.entry.agent.handle,
-        schedules,
-        wakeups: recent.map((w) => ({ ...w, done: !pending.has(w.uri) })),
-        ran: new Set(wakeups.map((w) => w.value.source.uri)),
-        zone,
-        now: Date.now(),
-        ...(confirm ? { confirm } : {}),
-        ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
-      }),
-    )
+    const notice = error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}
+    const common = { agent: name, handle: h.entry.agent.handle, agentModel: `${h.config.provider}/${h.config.model}`, models, zone, now: Date.now(), ...notice }
+    if (rkey) {
+      const m = machines.find((x) => x.rkey === rkey)
+      if (!m) return writePage(req, res, notFoundPage(url.pathname))
+      return writePage(req, res, machinePage({ ...common, machine: summary(m), runs: m.runs, ...(url.searchParams.get('delete') ? { confirm: true } : {}) }))
+    }
+    return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), ...(url.searchParams.get('start') === 'blank' ? { blank: true } : {}) }))
   }
 
   /** Resolves with the run once it has ended (or is gone), checking once a second. */
@@ -5387,13 +5524,21 @@ export function createService(opts: ServeOptions) {
       } catch {}
       return memoryRequest(name, url, req, res, ip)
     }
+    // The Schedules page became the Machines tab.
     const schedulesOf = /^\/agents\/([^/]+)\/schedules$/.exec(url.pathname)?.[1]
     if (schedulesOf) {
+      res.writeHead(301, { location: `/agents/${schedulesOf}/machines`, 'cache-control': 'no-store' })
+      return res.end()
+    }
+    const machinesOfPath = /^\/agents\/([^/]+)\/machines(?:\/([^/]+))?$/.exec(url.pathname)
+    if (machinesOfPath) {
       let name = ''
+      let rkey: string | undefined
       try {
-        name = decodeURIComponent(schedulesOf)
+        name = decodeURIComponent(machinesOfPath[1])
+        rkey = machinesOfPath[2] === undefined ? undefined : decodeURIComponent(machinesOfPath[2])
       } catch {}
-      return schedulesRequest(name, url, req, res, ip)
+      return machinesRequest(name, rkey, url, req, res, ip)
     }
     const recordsOf = /^\/agents\/([^/]+)\/records(?:\/(.*))?$/.exec(url.pathname)
     if (recordsOf) {
@@ -5512,6 +5657,8 @@ export function createService(opts: ServeOptions) {
       wakeupAbort.abort()
       discord.stopAll()
       await ticking
+      // Machine runs stop at the abort; their records say where to go on after a restart.
+      await Promise.all([...machineRuns])
       await chatgpt.close()
       hub.close()
       if (volumeSweep) clearInterval(volumeSweep)

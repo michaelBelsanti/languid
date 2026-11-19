@@ -16,7 +16,7 @@ import {
   type UserMessage,
 } from '@earendil-works/pi-ai'
 import { xrpc } from './atproto/xrpc.ts'
-import type { Block, Via, Schedule, Wakeup, StrongRef } from './records.ts'
+import type { Block, Via, Schedule, Wakeup, StrongRef, Machine, MachineTrigger } from './records.ts'
 import type { SpaceRecord } from './atproto/space.ts'
 import type { ToolContent } from './runner.ts'
 import type { State } from './state.ts'
@@ -35,9 +35,12 @@ export interface ApprovalRequestView {
   intention?: string
   computer?: string
   always?: { command?: string }
+  /** A Machine run's ask: the Machine. It waits with no run. */
+  machine?: { uri: string; cid: string }
   expiresAt: string
   createdAt: string
-  run: string
+  /** Absent for a Machine's ask. */
+  run?: string
 }
 
 export interface AgentInfo {
@@ -182,7 +185,25 @@ export class LanguidClient {
   }
 
   listWakeups() {
-    return this.get<{ schedules: SpaceRecord<Schedule>[]; wakeups: SpaceRecord<Wakeup>[]; pending: StrongRef[]; wakeOnJobEnd: boolean }>('ai.languid.run.list')
+    return this.get<{ schedules: SpaceRecord<Schedule>[]; machines: SpaceRecord<Machine>[]; wakeups: SpaceRecord<Wakeup>[]; pending: StrongRef[]; wakeOnJobEnd: boolean }>('ai.languid.run.list')
+  }
+
+  /** The agent's Machines (docs/machines.md), each with its runs today and latest run. */
+  listMachines() {
+    return this.get<{ machines: (SpaceRecord<Machine> & { runsToday: number; lastRun?: { uri: string; thread: string; createdAt: string; status: 'done' | 'waiting' | 'pending' } })[] }>('ai.languid.machine.listMachines')
+  }
+
+  createMachine(input: Partial<Omit<Machine, 'trigger'>> & { trigger: Partial<MachineTrigger> & { type: MachineTrigger['type'] } }) {
+    return this.post<{ machine: SpaceRecord<Machine> }>('ai.languid.machine.create', input)
+  }
+
+  /** Change some of a Machine's fields; `model: null` or `permissions: null` clears them. */
+  updateMachine(rkey: string, input: Record<string, unknown>) {
+    return this.post<{ machine: SpaceRecord<Machine> }>('ai.languid.machine.update', { rkey, ...input })
+  }
+
+  deleteMachine(rkey: string) {
+    return this.post('ai.languid.machine.delete', { rkey })
   }
 
   /** This agent's error reports, and whether they're shared (src/telemetry.ts). */

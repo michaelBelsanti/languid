@@ -1,0 +1,90 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.machine",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "An owner-made background worker on one agent. Each firing materializes an ai.languid.run.wakeup (kind machine) and runs the agent on the goal in that wakeup's thread, with only the tools its permissions leave after the agent's own policy. Written only by the service, for the owner; agent scripts can't write it.",
+      "record": {
+        "type": "object",
+        "required": ["name", "goal", "trigger", "dailyRuns", "enabled", "authorizedBy", "createdAt"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "goal": { "type": "string", "minLength": 1, "maxLength": 8000, "description": "What each run works on, 1-8000 UTF-8 bytes." },
+          "trigger": { "type": "union", "refs": ["#threadSettled", "#schedule", "#jobEnd"], "closed": true },
+          "model": { "type": "ref", "ref": "#modelRef", "description": "Absent: the agent's model. Languid's credit pays only for Languid's picks, as in chat." },
+          "permissions": { "type": "ref", "ref": "#permissions", "description": "Absent: the run has no tools." },
+          "dailyRuns": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 50, "description": "Runs it may start per UTC day." },
+          "enabled": { "type": "boolean" },
+          "authorizedBy": { "type": "string", "format": "did" },
+          "migratedFrom": { "type": "ref", "ref": "#strongRef", "description": "The old ai.languid.run.schedule, or agent config, it replaced; their occurrences count as its own." },
+          "createdAt": { "type": "string", "format": "datetime" },
+          "updatedAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    },
+    "threadSettled": {
+      "type": "object",
+      "description": "A conversation whose last message is a finished assistant reply has been quiet quietMinutes, and changed since the Machine last saw it. Wakeup and Machine threads never count; only conversations that settle after the Machine was created.",
+      "required": ["type", "quietMinutes"],
+      "properties": {
+        "type": { "type": "string", "const": "threadSettled" },
+        "quietMinutes": { "type": "integer", "minimum": 1, "maximum": 10080, "default": 30 }
+      }
+    },
+    "schedule": {
+      "type": "object",
+      "description": "UTC-anchored: once at startsAt, or every intervalSeconds from it. Missed intervals coalesce to the latest due one.",
+      "required": ["type", "startsAt"],
+      "properties": {
+        "type": { "type": "string", "const": "schedule" },
+        "startsAt": { "type": "string", "format": "datetime" },
+        "intervalSeconds": { "type": "integer", "minimum": 60, "maximum": 31622400 }
+      }
+    },
+    "jobEnd": {
+      "type": "object",
+      "description": "A background job finishes (after the Machine was created).",
+      "required": ["type"],
+      "properties": {
+        "type": { "type": "string", "const": "jobEnd" }
+      }
+    },
+    "modelRef": {
+      "type": "object",
+      "required": ["provider", "id"],
+      "properties": {
+        "provider": { "type": "string", "maxLength": 100 },
+        "id": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "description": "Policy rules, as in the agent config's policy. They only narrow it: a call runs only if both allow it, asks if either asks.",
+      "required": ["rules"],
+      "properties": {
+        "rules": { "type": "array", "maxLength": 100, "items": { "type": "ref", "ref": "#rule" } }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "required": ["method", "effect"],
+      "properties": {
+        "method": { "type": "string", "maxLength": 200 },
+        "collection": { "type": "string", "maxLength": 200 },
+        "rkey": { "type": "string", "maxLength": 512 },
+        "repo": { "type": "string", "knownValues": ["self", "network"] },
+        "effect": { "type": "string", "knownValues": ["allow", "approve", "deny"] }
+      }
+    },
+    "strongRef": {
+      "type": "object",
+      "required": ["uri", "cid"],
+      "properties": {
+        "uri": { "type": "string", "format": "uri" },
+        "cid": { "type": "string", "format": "cid" }
+      }
+    }
+  }
+}

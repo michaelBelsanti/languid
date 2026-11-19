@@ -134,7 +134,7 @@ Self-hosters bring their own keys. The hosted service can give an owner a budget
 
 ## Work items
 
-The first slice is implemented for [record-backed wakeups](wakeups.md): one-off/fixed-interval schedules and opt-in background-job reviews produce private event records. An event without a linked successful assistant response is pending work. A single dispatcher executes one bounded, tool-free model step; external claims and durable tool recovery are not implemented yet.
+The first slice is implemented for [record-backed wakeups](wakeups.md): one-off/fixed-interval schedules and opt-in background-job reviews produce private event records. An event without a linked successful assistant response is pending work. A single dispatcher executes them. [Machines](machines.md) build on it: owner-made workers (Memory keeper first) whose runs are wakeups with a short tool loop under narrowed permissions, parking on approvals; external claims are not implemented yet.
 
 The broader design remains planned, and is the direction the runtime is heading. A work item is one piece of pending agent work: a tool call with no result, or a thread whose next step is a model call. Pending is derived from which records exist; nothing records a status, so a result and its "done" mark can never disagree.
 

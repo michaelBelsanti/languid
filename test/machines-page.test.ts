@@ -1,0 +1,182 @@
+// An agent's Machines tab: its owner adds Machines (from Memory keeper or blank), turns them off and
+// on, edits and deletes them at /agents/<name>/machines, and sees each one's runs. The old schedules
+// page sends them here. Real Spaces PDS, faux inference.
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { skipWithoutStack } from './stack.ts'
+import { createModels, fauxProvider, fauxAssistantMessage, fauxText } from '@earendil-works/pi-ai'
+import { cadence, nextRun, zonedToIso } from '../src/schedules-page.ts'
+
+const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
+const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
+
+test('form times read in the picked zone, cadences read plainly, next runs follow the schedule', () => {
+  assert.equal(zonedToIso('2030-01-01T09:00', 'America/Los_Angeles'), '2030-01-01T17:00:00.000Z')
+  assert.equal(zonedToIso('2030-07-01T09:00', 'America/Los_Angeles'), '2030-07-01T16:00:00.000Z')
+  assert.equal(zonedToIso('2030-01-01T09:00', 'UTC'), '2030-01-01T09:00:00.000Z')
+  assert.equal(zonedToIso('tomorrow', 'UTC'), undefined)
+  assert.equal(cadence(undefined), 'Once')
+  assert.equal(cadence(86400), 'Every day')
+  assert.equal(cadence(7200), 'Every 2 hours')
+  assert.equal(cadence(90), 'Every 90 seconds')
+  const s = { prompt: 'x', startsAt: '2030-01-01T00:00:00.000Z', enabled: true, authorizedBy: 'did:plc:o', createdAt: '' }
+  const t = Date.parse('2030-01-01T05:30:00Z')
+  assert.equal(nextRun({ ...s, intervalSeconds: 3600 }, true, t), Date.parse('2030-01-01T06:00:00Z'))
+  assert.equal(nextRun(s, false, t), 'due')
+  assert.equal(nextRun(s, true, t), undefined)
+  assert.equal(nextRun({ ...s, enabled: false }, false, 0), undefined)
+})
+
+test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-machines-page-'))
+  const { loadState, saveState } = await import('../src/state.ts')
+  const { ensureOwner, createAgent, deleteAccount } = await import('../src/manager.ts')
+  const { createService } = await import('../src/server.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+  const { hashToken } = await import('../src/hub.ts')
+  const sfx = crypto.randomBytes(3).toString('hex')
+  let state = loadState()
+  await ensureOwner(state, `sp${sfx}.test`)
+  const entry = await createAgent(state, `s${sfx}`)
+  // Web sessions for the owner and for someone else signed in to the same service.
+  const ownerWeb = `lgs_${crypto.randomBytes(32).toString('base64url')}`
+  const otherWeb = `lgs_${crypto.randomBytes(32).toString('base64url')}`
+  const other = { handle: `other${sfx}.test`, did: `did:plc:other${sfx}` }
+  state = loadState()
+  const expiresAt = new Date(Date.now() + 3600_000).toISOString()
+  saveState({
+    ...state,
+    allowedDids: [...(state.allowedDids ?? []), other.did],
+    sessions: {
+      ...state.sessions,
+      [hashToken(ownerWeb)]: { handle: state.owner!.handle, did: state.owner!.did, kind: 'web', createdAt: new Date().toISOString(), expiresAt },
+      [hashToken(otherWeb)]: { ...other, kind: 'web', createdAt: new Date().toISOString(), expiresAt },
+    },
+  } as any)
+
+  const faux = fauxProvider({ tokensPerSecond: 10000 })
+  const models = createModels()
+  models.setProvider(faux.provider)
+  faux.setResponses(Array.from({ length: 5 }, () => fauxAssistantMessage([fauxText('Reviewed.')])))
+  const oauth = { metadata: () => ({ client_id: 'fake' }), authorize: async () => new URL('https://pds.invalid/'), callback: async () => { throw new Error('not used') }, act: async () => { throw new Error('not used') }, forget: async () => {} }
+  const token = crypto.randomBytes(16).toString('hex')
+  const port = await new Promise<number>((resolve) => {
+    const s = net.createServer().listen(0, '127.0.0.1', () => {
+      const { port } = s.address() as net.AddressInfo
+      s.close(() => resolve(port))
+    })
+  })
+  const url = `http://127.0.0.1:${port}`
+  const svc = createService({ host: '127.0.0.1', port, token, url, oauth, models: async () => models, wakeups: false, log: () => {} } as any)
+  await svc.listen()
+  t.after(async () => {
+    await svc.close()
+    for (const did of [entry.agent.did, ...Object.values(state.authorities ?? {}).map((x) => x.did), state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+  const client = new LanguidClient(url, token, entry.name)
+  await client.setModel(faux.provider.id, faux.getModel().id)
+
+  const list = `${url}/agents/${entry.name}/machines`
+  const owner = `languid_session=${ownerWeb}`
+  let tz = ''
+  const view = async (path = list, cookie = owner) => {
+    const r = await fetch(path, { redirect: 'manual', headers: { cookie: [cookie, tz].filter(Boolean).join('; '), accept: 'text/html' } })
+    return { status: r.status, html: await r.text(), location: r.headers.get('location') }
+  }
+  const post = async (body: Record<string, string>, to = list, cookie = owner, origin = url) => {
+    const r = await fetch(to, { method: 'POST', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) })
+    const set = r.headers.getSetCookie().find((c) => c.startsWith('languid_tz='))
+    if (set) tz = set.split(';')[0]
+    return { status: r.status, location: new URL(r.headers.get('location') ?? '/', url) }
+  }
+  const machines = async () => (await client.listMachines()).machines
+  const keeper = { action: 'save', name: 'Memory keeper', goal: 'Keep memory current.', when: 'quiet', quiet: '30', model: '', editMemory: 'on', readRecords: 'on', dailyRuns: '50' }
+
+  // The old page sends people here. Signed out: to the front page. Someone else: not found, and their forms change nothing.
+  assert.equal((await view(`${url}/agents/${entry.name}/schedules`)).location, `/agents/${entry.name}/machines`)
+  assert.equal((await fetch(list, { redirect: 'manual' })).status, 303)
+  assert.equal((await view(list, `languid_session=${otherWeb}`)).status, 404)
+  assert.equal((await post(keeper, list, `languid_session=${otherWeb}`)).status, 404)
+  assert.equal((await post(keeper, list, owner, 'https://evil.invalid')).status, 403)
+  assert.equal((await machines()).length, 0)
+
+  let { status, html } = await view()
+  assert.equal(status, 200)
+  assert.match(html, /<h1>Machines<\/h1>/)
+  assert.match(html, /None yet\./)
+  // The form starts from Memory keeper; Blank starts empty.
+  assert.match(html, /name="name" required maxlength="200" value="Memory keeper"/)
+  assert.match(html, /name="editMemory" checked/)
+  assert.match((await view(`${list}?start=blank`)).html, /name="name" required maxlength="200" value=""/)
+
+  let r = await post(keeper)
+  assert.equal(r.status, 303)
+  assert.equal(r.location.searchParams.get('done'), 'Added.')
+  const mk = (await machines()).find((m) => m.value.name === 'Memory keeper')!
+  assert.deepEqual(mk.value.trigger, { $type: 'ai.languid.machine#threadSettled', type: 'threadSettled', quietMinutes: 30 })
+  assert.equal(mk.value.model, undefined, "the agent's model")
+  assert.ok(mk.value.permissions!.rules.some((x) => x.method === 'ai.languid.memory.*Block' && x.effect === 'allow'))
+  assert.equal(mk.value.dailyRuns, 50)
+
+  // A schedule one, in the owner's time zone; the zone is remembered.
+  r = await post({ action: 'save', name: 'Morning', goal: 'Look around.', when: 'schedule', at: '2026-01-01T00:00', zone: 'America/Los_Angeles', repeat: 'every', every: '2', unit: 'hours', model: '', dailyRuns: '5' })
+  assert.equal(r.location.searchParams.get('done'), 'Added.')
+  assert.equal(tz, 'languid_tz=America%2FLos_Angeles')
+  const morning = (await machines()).find((m) => m.value.name === 'Morning')!
+  assert.deepEqual(morning.value.trigger, { $type: 'ai.languid.machine#schedule', type: 'schedule', startsAt: '2026-01-01T08:00:00.000Z', intervalSeconds: 7200 })
+  assert.equal(morning.value.permissions, undefined, 'nothing checked: no tools')
+  r = await post({ ...keeper, when: 'schedule', at: 'soon', zone: 'UTC', repeat: 'once' })
+  assert.match(r.location.searchParams.get('error') ?? '', /start date/)
+  r = await post({ ...keeper, goal: '  ' })
+  assert.match(r.location.searchParams.get('error') ?? '', /goal/i)
+  r = await post({ ...keeper, model: 'nobody/nothing' })
+  assert.match(r.location.searchParams.get('error') ?? '', /isn't a model you can run/)
+
+  ;({ html } = await view())
+  assert.match(html, /After a conversation goes quiet for 30 minutes/)
+  assert.match(html, /Every 2 hours from/)
+  assert.match(html, /0 of 50 today/)
+  assert.match(html, /No runs yet/)
+
+  // The schedule one runs on the next sweep; its run links to its thread.
+  await svc.tickWakeups()
+  const run = (await client.listWakeups()).wakeups.find((w) => w.value.source.uri === morning.uri)!
+  assert.equal(run.value.kind, 'machine')
+  const at = `${list}/${morning.rkey}`
+  ;({ html } = await view(at))
+  assert.match(html, /<h1>Morning<\/h1>/)
+  assert.match(html, /1 of 5 today/)
+  assert.ok(html.includes(`href="/agents/${entry.name}?thread=${run.value.thread}">Open</a>`), html)
+
+  // Off and on, from the list.
+  r = await post({ action: 'off', back: 'list' }, at)
+  assert.equal(r.location.searchParams.get('done'), 'Off.')
+  assert.equal((await machines()).find((m) => m.rkey === morning.rkey)!.value.enabled, false)
+  ;({ html } = await view())
+  assert.match(html, /aria-pressed="false"/)
+  await post({ action: 'on', back: 'list' }, at)
+  assert.equal((await machines()).find((m) => m.rkey === morning.rkey)!.value.enabled, true)
+
+  // Edit: one that asks first before editing memory, with its own daily limit.
+  r = await post({ ...keeper, name: 'Keeper', askMemory: 'on', dailyRuns: '3' }, `${list}/${mk.rkey}`)
+  assert.equal(r.location.searchParams.get('done'), 'Saved.')
+  const edited = (await machines()).find((m) => m.rkey === mk.rkey)!
+  assert.equal(edited.value.name, 'Keeper')
+  assert.equal(edited.value.dailyRuns, 3)
+  assert.ok(edited.value.permissions!.rules.some((x) => x.method === 'ai.languid.memory.*Block' && x.effect === 'approve'))
+  assert.match((await view(`${list}/${mk.rkey}`)).html, /name="askMemory" checked/)
+
+  // Delete asks first, without a dialog.
+  ;({ html } = await view(`${at}?delete=1`))
+  assert.match(html, /Delete Morning for good\?/)
+  r = await post({ action: 'delete' }, at)
+  assert.equal(r.location.searchParams.get('done'), 'Deleted.')
+  assert.ok(!(await machines()).some((m) => m.rkey === morning.rkey))
+  assert.equal((await view(at)).status, 404)
+})
