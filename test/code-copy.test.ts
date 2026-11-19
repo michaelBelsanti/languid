@@ -26,6 +26,11 @@ class Element {
   addEventListener(name: string, fn: () => Promise<void>) { this.listeners[name] = fn }
   select() { this.selected = true }
   remove() { this.removed = true }
+  html = ''
+  insertAdjacentHTML(_where: string, html: string) { this.html += html }
+  get firstElementChild() { return this.html ? {} : null }
+  classes = new Set<string>()
+  classList = { add: (c: string) => this.classes.add(c), remove: (c: string) => this.classes.delete(c) }
 }
 
 function harness(options: { clipboard?: { writeText: (text: string) => Promise<void> }; fallback?: boolean } = {}) {
@@ -65,11 +70,12 @@ test('fenced code gets a keyboard-accessible copy button; copies literal code on
   assert.equal(pre.children[0].textContent, text.slice(0, -1))
   await button.listeners.click()
   assert.deepEqual(copied, [text.slice(0, -1)])
-  assert.equal(button.textContent, 'Copied!')
+  assert.ok(button.classes.has('done'))
   assert.equal(button.disabled, false)
   assert.equal(h.fallbackCalls(), 0)
   h.timers[0]()
-  assert.equal(button.textContent, 'Copy')
+  assert.ok(!button.classes.has('done'))
+  assert.match(button.html, /Copy<\/span>/)
   assert.equal(feedback.textContent, '')
 })
 
@@ -91,7 +97,7 @@ test('clipboard fallback copies exact text and restores focus, including permiss
     assert.equal(h.body.children[0].selected, true)
     assert.equal(h.body.children[0].removed, true)
     assert.equal(h.focused(), true)
-    assert.equal(button.textContent, 'Copied!')
+    assert.ok(button.classes.has('done'))
   }
 })
 

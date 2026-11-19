@@ -107,9 +107,10 @@ test('landing page and web sign-in', async (t) => {
   // It says it's open source, and under which license.
   assert.match(landingHtml, /<a href="https:\/\/tangled\.org\/cameron\.stream\/languid">Source code<\/a> · AGPL/)
   assert.match(landingHtml, /<section class="hero" id="sign-in"><p class="lede">An open agent platform on atproto\.<\/p><h1>Agents that take their time and respect yours\.<\/h1>/)
-  // No script on the landing page: the CSP allows none.
-  assert.doesNotMatch(landingHtml, /<script/)
-  assert.doesNotMatch(landing.headers.get('content-security-policy')!, /script-src/)
+  // Its only script is /docs.js, for the copy button: nothing inline.
+  assert.match(landingHtml, /<script src="\/docs\.js\?v=[0-9a-f]{10}" defer><\/script>/)
+  assert.doesNotMatch(landingHtml, /<script>/)
+  assert.match(landing.headers.get('content-security-policy')!, /script-src 'self'/)
   // Someone without an invite is told where to ask for one.
   assert.match(landingHtml, /No invite\? Ask <a href="https:\/\/bsky\.app\/profile\/cameron\.stream">cameron\.stream<\/a> on Bluesky/)
   // Versioned by content, so a changed icon replaces cached ones.

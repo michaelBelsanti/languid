@@ -1,6 +1,6 @@
 // The service's HTML: the landing page at `/`, the signed-in page, the chat page, the 404, and the
 // shell the sign-in pages in src/oauth.ts share. Server-rendered, no external assets. Only the chat
-// and docs pages run scripts, their own (/chat.js, /docs.js), and nothing inline.
+// and docs pages (and the landing, for its copy button) run scripts, their own (/chat.js, /docs.js), and nothing inline.
 //
 // The look follows the first languid.ai (2024): lowercase, `# headings`, dashed rules, green on
 // hover, and the snail. The text is Inter, served from src/fonts; code stays monospace.
@@ -614,8 +614,6 @@ const STYLE = [
   '.md pre{white-space:pre;margin:.75rem 0;background:var(--code);border:1px solid var(--hair);border-radius:14px}',
   '.md .code-block{margin:.75rem 0;border:1px solid var(--hair);border-radius:14px;overflow:hidden;background:var(--code)}',
   '.md .code-block .code-toolbar{display:flex;justify-content:flex-end;padding:.35rem .6rem;border-bottom:1px solid var(--hair)}',
-  '.md .code-copy{font:inherit;font-size:.75rem;color:var(--muted);background:none;border:0;border-radius:5px;padding:.2rem .45rem;cursor:pointer}',
-  '.md .code-copy:hover{color:var(--fg);background:var(--hair)}.md .code-copy:focus-visible{outline:2px solid var(--fg);outline-offset:2px}',
   '.md .code-block pre{margin:0;border:0;border-radius:0}',
   '.md .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}',
   '.md blockquote{margin:.6rem 0;padding-left:1rem;border-left:2px solid var(--hair);color:var(--muted)}',
@@ -786,11 +784,15 @@ const STYLE = [
   'article.docs .note{max-width:44rem;margin:1rem 0;padding:.7rem 1.1rem;border:1px solid rgb(var(--amber-rgb)/.35);border-radius:14px;font-size:.9rem;color:var(--muted)}',
   'article.docs .note>:first-child{margin-top:0}article.docs .note>:last-child{margin-bottom:0}',
   // A command: one line of mono on a quiet surface, and a copy button docs.js reveals.
-  '.cmd{display:flex;align-items:center;gap:.5rem;max-width:44rem;margin:.75rem 0;border:1px solid var(--hair);border-radius:12px;background:var(--code)}',
+  '.cmd{display:flex;align-items:center;gap:.5rem;max-width:44rem;margin:.75rem 0;border-radius:12px;background:var(--code)}',
   '.cmd pre{flex:1;min-width:0;margin:0;padding:.75rem 1rem;background:none;border-radius:0;font-size:.88rem;white-space:pre-wrap;overflow-wrap:anywhere}',
-  '.cmd .copy{all:unset;flex:none;margin-right:.45rem;padding:.3rem .6rem;border-radius:7px;font-size:.76rem;color:var(--muted);cursor:pointer}',
-  '.cmd .copy:hover{background:var(--hair);color:var(--fg)}.cmd .copy:focus-visible{outline:2px solid var(--green);outline-offset:1px}',
-  '.cmd .copy.done{color:var(--green)}',
+  // The copy button (COPY_INNER): a quiet pill, outlined on hover, "Copied" with a check once it has.
+  ':is(.cmd .copy,.md .code-copy){all:unset;flex:none;display:inline-flex;align-items:center;height:1.75rem;padding:0 .65rem;border-radius:999px;font-size:.8125rem;line-height:1;color:var(--muted);cursor:pointer;white-space:nowrap}',
+  '.cmd .copy{margin-right:.5rem}',
+  ':is(.cmd .copy,.md .code-copy):hover{color:var(--fg);box-shadow:inset 0 0 0 1px var(--fg)}:is(.cmd .copy,.md .code-copy):focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}',
+  ':is(.cmd .copy,.md .code-copy).done{color:var(--fg)}',
+  ':is(.c-idle,.c-done){display:inline-flex;align-items:center;gap:.375rem}.c-done{display:none}.done>.c-idle{display:none}.done>.c-done{display:inline-flex}',
+  ':is(.c-idle,.c-done)>svg{width:1rem;height:1rem;flex:none}',
   // Tables: a quiet frame, scrolling sideways on a narrow screen rather than squeezing.
   '.tbl{overflow-x:auto;margin:1rem 0;border:1px solid var(--hair);border-radius:14px}',
   '.tbl table{width:100%;border-collapse:collapse;font-size:.9rem}',
@@ -834,11 +836,12 @@ const STYLE = [
  * redirects against it too, so the sign-in form, whose POST redirects to the owner's PDS, needs more
  * than 'self'.
  */
-function headers(formAction = "'self'", script = false): Record<string, string> {
-  // The chat page loads /chat.js and talks to the service with fetch; the docs load /docs.js. No other page runs scripts.
-  const scripts = script ? "; script-src 'self'; connect-src 'self'" : ''
+function headers(formAction = "'self'", script: boolean | 'only' = false): Record<string, string> {
+  // The chat page loads /chat.js and talks to the service with fetch; the docs load /docs.js. No other page runs scripts,
+  // except the landing, which loads /docs.js for its copy button and gets nothing else ('only').
+  const scripts = script === 'only' ? "; script-src 'self'" : script ? "; script-src 'self'; connect-src 'self'" : ''
   // The chat composer previews pasted images from blob: URLs before they're sent.
-  const images = script ? "'self' blob:" : "'self'"
+  const images = script === true ? "'self' blob:" : "'self'"
   return {
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
@@ -867,6 +870,13 @@ const ICON_NAV = (body: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
 /** The asking icon: a question mark that starts as a curl of shell. The alert for anything waiting on its owner. */
 export const ICON_NEEDS_YOU = ICON_NAV('<path d="M12.2 9.3c-.7 0-1-.9-.4-1.3.9-.6 2.3-.1 2.4 1.1.1 1.6-1.6 2-3.1 1.6C9.4 10.2 8.6 8.3 9.4 6.6 10.3 4.9 12.5 4.3 14.4 5 16.6 5.8 17.4 8.4 16.3 10.4c-.8 1.4-2.3 1.9-3.4 2.7-.6.5-.8 1.1-.8 1.9"/><circle cx="12.1" cy="18.6" r=".9" fill="currentColor" stroke="none"/>')
+/**
+ * Inside every copy button: the copy glyph and "Copy", and the check and "Copied", which a button
+ * with the class done shows instead. Docs, the landing and chat code blocks all use it.
+ */
+export const COPY_INNER =
+  `<span class="c-idle">${ICON_NAV('<rect x="8.5" y="8.5" width="10" height="11" rx="1.5"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H7A1.5 1.5 0 0 0 5.5 6v8.5A1.5 1.5 0 0 0 7 16h1.5"/>')}Copy</span>` +
+  `<span class="c-done">${ICON_NAV('<path d="M5.5 12.5l4.5 4.5 8.5-9.5"/>')}Copied</span>`
 const NAV_HOME = ICON_NAV('<path d="M4.5 10.5 12 4.5l7.5 6V19a.5.5 0 0 1-.5.5h-4.5v-5h-5v5H5a.5.5 0 0 1-.5-.5z"/>')
 const NAV_CHAT = ICON_NAV('<path d="M5 6.5c0-1.1.9-2 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10l-4 3.5v-3.5H7a2 2 0 0 1-2-2z"/>')
 const NAV_COMPUTER = ICON_NAV('<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>')
@@ -968,7 +978,7 @@ export function page(
   status: number,
   title: string,
   main: string,
-  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean; style?: string } = {},
+  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean | 'only'; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean; style?: string } = {},
 ): Page {
   const head =
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
@@ -1057,14 +1067,14 @@ export function landingPage(
         ([icon, title, text]) => `<div class="point">${ICON_NAV(icon)}<h2>${esc(title)}</h2><p>${text}</p></div>`,
       ).join('')}</section>` +
       (install
-        ? `<section class="start"><h2>Start in a terminal</h2><pre><code>${esc(install)}</code></pre>` +
+        ? `<section class="start"><h2>Start in a terminal</h2><div class="cmd"><pre><code>${esc(install)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>${COPY_INNER}</button></div>` +
           `<p>It signs you in. Then <code>languid</code> makes your first agent, and the same one waits here in the browser.</p></section>`
         : '') +
       `<footer class="foot"><p>Alpha software. Agents live on a PDS Languid runs for now, so be careful what you give them.</p>` +
       `<p class="links"><a href="/docs">Docs</a><a href="/llms.txt">llms.txt</a>` +
       (SOURCE_URL ? `<span><a href="${esc(SOURCE_URL)}">Source code</a> · AGPL</span>` : '') +
-      `</p></footer>`,
-    { formAction, nav, path: '', footer: false, bodyClass: 'landing', style: LANDING_STYLE },
+      `</p></footer><script src="${DOCS_JS_HREF}" defer></script>`,
+    { formAction, nav, path: '', footer: false, bodyClass: 'landing', style: LANDING_STYLE, script: 'only' },
   )
 }
 
@@ -1133,7 +1143,7 @@ const LANDING_STYLE = [
   '.landing :not(pre)>code{font-family:' + MONO + ';font-size:.86em;background:var(--code);padding:.1em .4em;border-radius:6px}',
   '.start{margin:clamp(4rem,10vw,6rem) 0 0;max-width:36rem}',
   `.start h2{margin:0 0 var(--s-4);font-family:${DISPLAY};font-weight:var(--w-regular);font-size:var(--d-md)}`,
-  '.start pre{margin:0;padding:var(--s-3) var(--s-4);background:var(--code);border-radius:var(--r-block);font-size:var(--t-sm);overflow-x:auto}',
+  '.start .cmd{margin:0}.start pre{padding:var(--s-3) var(--s-4);font-size:var(--t-sm);white-space:pre;overflow-x:auto}',
   '.start p{margin:var(--s-3) 0 0;color:var(--muted);font-size:var(--t-sm)}',
   '.foot{margin:clamp(4rem,10vw,6rem) 0 0;padding-top:var(--s-5);border-top:var(--hairline) solid var(--hair);display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--s-3) var(--s-6);font-size:var(--t-sm);color:var(--muted);text-align:left}',
   '.foot p{margin:0}.foot .links{display:flex;flex-wrap:wrap;gap:var(--s-5)}',
@@ -1443,7 +1453,6 @@ export const DOCS_JS = String.raw`(() => {
       const code = button.closest('.cmd').querySelector('code')
       try {
         await navigator.clipboard.writeText(code.textContent)
-        button.textContent = 'Copied'
         button.classList.add('done')
       } catch {
         const range = document.createRange()
@@ -1451,11 +1460,9 @@ export const DOCS_JS = String.raw`(() => {
         const sel = getSelection()
         sel.removeAllRanges()
         sel.addRange(range)
-        button.textContent = 'Selected'
       }
       clearTimeout(timer)
       timer = setTimeout(() => {
-        button.textContent = 'Copy'
         button.classList.remove('done')
       }, 1600)
     })
@@ -2246,7 +2253,8 @@ export const CHAT_JS = String.raw`(() => {
   const codeBlock = (text) => {
     const block = el('div', 'code-block')
     const toolbar = block.appendChild(el('div', 'code-toolbar'))
-    const button = toolbar.appendChild(el('button', 'code-copy', 'Copy'))
+    const button = toolbar.appendChild(el('button', 'code-copy'))
+    button.insertAdjacentHTML('afterbegin', ${JSON.stringify(COPY_INNER)})
     button.type = 'button'
     button.setAttribute('aria-label', 'Copy code')
     const feedback = toolbar.appendChild(el('span', 'sr-only'))
@@ -2257,14 +2265,18 @@ export const CHAT_JS = String.raw`(() => {
       button.disabled = true
       try {
         await copyText(text)
-        button.textContent = 'Copied!'
+        button.classList.add('done')
         feedback.textContent = 'Code copied to clipboard'
       } catch {
         button.textContent = 'Copy failed'
         feedback.textContent = 'Copy failed. Select it to copy manually.'
       } finally {
         button.disabled = false
-        reset = setTimeout(() => { button.textContent = 'Copy'; feedback.textContent = '' }, 2000)
+        reset = setTimeout(() => {
+          button.classList.remove('done')
+          if (!button.firstElementChild) { button.textContent = ''; button.insertAdjacentHTML('afterbegin', ${JSON.stringify(COPY_INNER)}) }
+          feedback.textContent = ''
+        }, 2000)
       }
     })
     block.appendChild(el('pre')).appendChild(el('code', null, text))

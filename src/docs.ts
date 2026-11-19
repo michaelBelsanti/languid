@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import { Marked, type Tokens } from 'marked'
 import { TURN_MAP_HTML } from './docs-turn.ts'
-import { DOCS_JS_HREF, esc, installCommand, LOGO, loginCommand, page, type Page } from './web.ts'
+import { COPY_INNER, DOCS_JS_HREF, esc, installCommand, LOGO, loginCommand, page, type Page } from './web.ts'
 
 const SOURCE = 'https://tangled.org/cameron.stream/languid'
 
@@ -101,7 +101,7 @@ function render(md: string): { html: string; title: string; headings: { id: stri
       },
       code({ text, lang }: Tokens.Code) {
         if ((lang === 'sh' || lang === 'bash') && !text.includes('\n') && !text.includes('#'))
-          return `<div class="cmd"><pre><code>${esc(text)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>Copy</button></div>`
+          return `<div class="cmd"><pre><code>${esc(text)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>${COPY_INNER}</button></div>`
         return `<pre><code>${esc(text)}</code></pre>`
       },
       table(token: Tokens.Table) {
