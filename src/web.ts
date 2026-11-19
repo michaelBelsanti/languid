@@ -1074,7 +1074,7 @@ export function landingPage(
     attempt.status ?? 200,
     'Languid',
     `<section class="hero" id="sign-in"><p class="lede">An open agent platform on atproto.</p>` +
-      `<h1>Agents that take their time and respect yours.</h1>` +
+      `<h1>Agents for the Atmosphere</h1>` +
       `<p class="sub">Give your agent work from wherever you are. It remembers what it learns, works on your computers, and asks you before anything risky.</p>${form}` +
       (INVITES_FROM ? `<p class="invite">New here? Ask ${bluesky(INVITES_FROM)} on Bluesky for an invite.</p>` : '') +
       `</section>` +
