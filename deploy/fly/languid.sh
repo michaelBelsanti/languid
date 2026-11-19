@@ -45,7 +45,7 @@ case "${LANGUID_ROLE:-runner}" in
     fi
     : "${LANGUID_SERVICE_URL:?set LANGUID_SERVICE_URL}"
     : "${LANGUID_JOIN_CODE:?set LANGUID_JOIN_CODE (from: languid computer invite)}"
-    exec node src/cli.ts computer join "$LANGUID_SERVICE_URL" "$LANGUID_JOIN_CODE" --name "${LANGUID_COMPUTER_NAME:-${LANGUID_MACHINE_NAME:-fly}}"
+    exec node src/cli.ts computer join "$LANGUID_SERVICE_URL" "$LANGUID_JOIN_CODE" --name "${LANGUID_COMPUTER_NAME:-${LANGUID_MACHINE_NAME:-fly}}" --yes
     ;;
   *)
     echo "unknown LANGUID_ROLE: $LANGUID_ROLE" >&2

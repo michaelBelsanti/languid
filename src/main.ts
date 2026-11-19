@@ -77,7 +77,7 @@ const COMMANDS: Record<string, string[]> = {
   computer: [
     'languid computer setup [--name n] [--agent a,b] [--yes]    make this computer run tools: register it and start its runner at login (macOS/Linux); --yes accepts what that saves without asking',
     'languid computer invite [--agent a,b] [--ttl 15]   one-time join command for a computer without the owner token',
-    'languid computer join <service-url> <code> [--name n]   (new computer) register and start its runner',
+    'languid computer join <service-url> <code> [--name n] [--yes]   (new computer) register and start its runner; --yes without a terminal',
     'languid computer run                               (joined computer) start its runner again',
     'languid computer tray                              (Linux desktop) show the tray icon; setup starts it, and the desktop at login',
     'languid computer list                              registered computers and whether they are connected',
@@ -575,11 +575,11 @@ const wrap = (text: string, width = Math.min(80, process.stdout.columns || 80)) 
  * Before this computer is connected: what that saves and who can read it (src/computer-risk.ts),
  * then an explicit yes. Without a terminal to ask in, only `--yes` counts as one.
  */
-async function confirmConnect(serviceUrl: string, yes?: boolean, ask = true): Promise<boolean> {
+async function confirmConnect(serviceUrl: string, yes?: boolean): Promise<boolean> {
   console.log(`\n${c.bold(RISK_TITLE)}`)
   console.log(wrap(RISK_LINES.join(' ')))
   console.log(c.dim(`${new URL(RISK_DOCS, serviceUrl)}\n`))
-  if (yes || !ask) return true
+  if (yes) return true
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     console.error(c.yellow('not connected: run again with --yes once you accept this'))
     return false
@@ -1489,9 +1489,8 @@ async function computerCommand(state: ReturnType<typeof loadState>, rest: string
   if (sub === 'join') {
     const [serviceUrl, code] = rest.slice(1)
     if (!serviceUrl || !code) throw new UsageError('usage: computer join <service-url> <code>', 'computer')
-    // Join codes come from the Computers page, under the same notice; a runner started by a script (deploy/fly) just shows it.
-    const tty = process.stdin.isTTY && process.stdout.isTTY
-    if (!(await confirmConnect(serviceUrl, values.yes, tty))) return console.log(c.dim('this computer is not connected'))
+    // Same notice as setup. Without a terminal to ask in, it refuses unless --yes (deploy/fly passes it).
+    if (!(await confirmConnect(serviceUrl, values.yes))) return console.log(c.dim('this computer is not connected'))
     const res = await register(serviceUrl, code, values.name)
     // Re-read: register just wrote the runner token to this same file. Saving the
     // copy loaded at startup would put the invite back and delete that token.
