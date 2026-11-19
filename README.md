@@ -16,7 +16,7 @@ Languid runs agents that remember. Each agent is its own atproto account, and it
 
 ## Get started
 
-You need an invite link and [Node 22.18 or newer](https://nodejs.org/en/download).
+You need an invite link and [Node 22.18 or newer](https://nodejs.org/en/download). Want to try it? Message me on Bluesky at [@cameron.stream](https://bsky.app/profile/cameron.stream) for an invite.
 
 ```sh
 curl -fsSL https://languid.ai/install | sh
