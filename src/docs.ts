@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import { Marked, type Tokens } from 'marked'
 import { TURN_MAP_HTML } from './docs-turn.ts'
-import { COPY_INNER, DOCS_JS_HREF, esc, installCommand, LOGO, loginCommand, page, type Page } from './web.ts'
+import { COPY_INNER, DOCS_JS_HREF, esc, installCommand, installCommandWindows, LOGO, loginCommand, page, type Page } from './web.ts'
 
 const SOURCE = 'https://tangled.org/cameron.stream/languid'
 
@@ -63,6 +63,7 @@ const read = (file: string) => {
 export function docMarkdown(doc: DocPage, origin: string): string {
   const fileDir = doc.file.slice(0, doc.file.lastIndexOf('/') + 1)
   return read(doc.file)
+    .replaceAll('@INSTALL_WINDOWS@', installCommandWindows(origin) ?? `irm ${origin}/install.ps1 | iex`)
     .replaceAll('@INSTALL@', installCommand(origin) ?? `curl -fsSL ${origin}/install | sh`)
     .replaceAll('@LOGIN@', loginCommand(origin))
     .replaceAll('@SERVICE@', origin)

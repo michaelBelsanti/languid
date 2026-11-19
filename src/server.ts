@@ -5493,10 +5493,10 @@ export function createService(opts: ServeOptions) {
         return writePage(req, res, simplePage(e?.status ?? 500, 'Sign-up failed', `<p>Something broke on the service. Try again shortly.</p>`))
       }
     }
-    if ((url.pathname === '/install' || url.pathname === '/install.sh') && (req.method === 'GET' || req.method === 'HEAD')) {
+    if ((url.pathname === '/install' || url.pathname === '/install.sh' || url.pathname === '/install.ps1') && (req.method === 'GET' || req.method === 'HEAD')) {
       const retry = limit('pages', ip)
       if (retry) return tooMany(res, retry)
-      const script = installScript('origin' in signIn ? signIn.origin : opts.url ?? DEFAULT_SERVICE)
+      const script = installScript('origin' in signIn ? signIn.origin : opts.url ?? DEFAULT_SERVICE, url.pathname === '/install.ps1' ? 'ps1' : 'sh')
       if (!script) return send(404, { error: 'NotFound', message: 'this service has no install script' })
       res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' })
       return res.end(req.method === 'HEAD' ? undefined : script)

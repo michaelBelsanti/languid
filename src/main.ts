@@ -1510,6 +1510,11 @@ async function computerCommand(state: ReturnType<typeof loadState>, rest: string
     }
   }
   if (sub === 'tray') return trayComputer()
+  if (sub === 'report') {
+    // The Windows tray reports its own errors through here (windows/Languid.ps1).
+    const source = rest[1] === 'tray' || rest[1] === 'setup' ? rest[1] : 'runner'
+    return reportComputerError(source, new Error(process.env.LANGUID_REPORT_MESSAGE || 'unknown error'))
+  }
 
   if (sub === 'attach' && (!rest[1] || !values.agent || !String(values.agent).split(',').some((a) => a.trim()))) {
     throw new UsageError('usage: computer attach <name> --agent <agent[,agent…]>', 'computer')
@@ -1637,6 +1642,25 @@ async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
     const online = await waitForRunner(client, computer!.name)
     console.log(online ? `runner "${computer!.name}" is connected; it starts at login (${names.label})` : c.yellow(`runner started but not connected yet; check: ${log}`))
     console.log(c.dim(`logs: tail -f ${JSON.stringify(log)}    stop: launchctl bootout ${service}`))
+    return
+  }
+  if (process.platform === 'win32') {
+    // The tray app (windows/Languid.ps1) runs every runner here as its children, like Languid.app.
+    const dir = path.join(process.env.APPDATA ?? path.join(os.homedir(), 'AppData/Roaming'), 'Languid')
+    const log = path.join(process.env.LOCALAPPDATA ?? dir, 'Languid', 'Logs', names.log)
+    fs.mkdirSync(path.join(dir, 'runners'), { recursive: true })
+    fs.mkdirSync(path.dirname(log), { recursive: true })
+    const config = { label: names.label, node: process.execPath, cli: path.join(ROOT, 'src/cli.ts'), home: home(), log, path: process.env.PATH ?? '' }
+    fs.writeFileSync(path.join(dir, 'runners', `${names.label}.json`), JSON.stringify(config, null, 2) + '\n')
+    fs.writeFileSync(path.join(dir, 'snail.json'), JSON.stringify(snailPaths(ROOT)))
+    const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', path.join(ROOT, 'windows', 'Languid.ps1')]
+    const reg = spawnSync('reg', ['add', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'Languid', '/t', 'REG_SZ', '/d', `powershell.exe ${args.map((a) => (a.includes(' ') ? `"${a}"` : a)).join(' ')}`, '/f'], { encoding: 'utf8', windowsHide: true })
+    if (reg.status !== 0) throw new Error(`couldn't add Languid to the login items: ${(reg.stderr || reg.stdout).trim()}`)
+    // A tray that's already running picks up the new runner within a few seconds; a second one exits.
+    spawn('powershell.exe', args, { detached: true, stdio: 'ignore', windowsHide: true }).unref()
+    const online = await waitForRunner(client, computer!.name)
+    console.log(online ? `runner "${computer!.name}" is connected; Languid starts it at login` : c.yellow(`runner started but not connected yet; check: ${log}`))
+    console.log(c.dim(`logs: ${log}    stop: Quit Languid in the notification area`))
     return
   }
   if (process.platform !== 'linux' || spawnSync('systemctl', ['--user', 'show-environment'], { stdio: 'ignore' }).status !== 0) {

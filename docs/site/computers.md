@@ -20,7 +20,7 @@ When the runner, the tray or setup hits an error, it sends the error message, yo
 languid computer setup
 ```
 
-Skip this if you connected it when you installed. It shows [what gets saved](#what-gets-saved) and asks before connecting. On macOS and Linux the runner starts now and again at every login. On other systems, keep this running in a terminal:
+Skip this if you connected it when you installed. It shows [what gets saved](#what-gets-saved) and asks before connecting. On macOS, Linux and Windows the runner starts now and again at every login. On other systems, keep this running in a terminal:
 
 ```sh
 languid computer run
@@ -45,6 +45,16 @@ On a Linux desktop, `languid computer setup` also puts a snail in the system tra
 - **Quit Languid**, which stops every runner on this computer
 
 systemd runs the runners, so they keep working on a computer without a desktop. The tray starts with your desktop. KDE, XFCE, Cinnamon and Ubuntu show it. On other GNOME desktops, install the AppIndicator extension to see it.
+
+## Languid on Windows
+
+Install it from PowerShell:
+
+```powershell
+@INSTALL_WINDOWS@
+```
+
+It needs [Node](https://nodejs.org) 22.18 or newer, and [Git for Windows](https://git-scm.com/download/win), whose bash runs your agents' commands. `languid computer setup` puts the snail in the notification area, with the same menu as Languid.app, and runs the runners from there. Windows support is new, so tell us what breaks.
 
 ## Add another computer
 

@@ -131,3 +131,12 @@ test('computer reports become ops events without content', () => {
   assert.equal(computerEvent({ source: 'shell', message: 'x' }, undefined, undefined), undefined)
   assert.equal(computerEvent({ source: 'runner' }, undefined, undefined), undefined)
 })
+
+test('the Windows install script is served filled in', async () => {
+  const { installScript, installCommandWindows } = await import('../src/web.ts')
+  const ps1 = installScript('https://languid.example', 'ps1')!
+  assert.match(ps1, /\$Service = if \(\$env:LANGUID_SERVER\) \{ \$env:LANGUID_SERVER \} else \{ 'https:\/\/languid.example' \}/)
+  assert.ok(!ps1.includes('@TARBALL@'))
+  assert.match(installScript('https://languid.example')!, /^#!\/bin\/sh/)
+  assert.equal(installCommandWindows('https://languid.example'), 'irm https://languid.example/install.ps1 | iex')
+})

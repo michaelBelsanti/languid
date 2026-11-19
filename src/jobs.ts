@@ -11,7 +11,8 @@
 // The shell writes the log and the exit code, not the runner, so a job survives the runner
 // restarting (or being upgraded) and its result is still there when the runner comes back.
 
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { getShellConfig } from '@earendil-works/pi-coding-agent'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -72,9 +73,12 @@ const readBootId = () => {
   }
 }
 
+// Windows has no process groups: the wrapper's pid stands for the job, and taskkill /T takes its tree.
+const WINDOWS = process.platform === 'win32'
+
 const alive = (pgid: number) => {
   try {
-    process.kill(-pgid, 0)
+    process.kill(WINDOWS ? pgid : -pgid, 0)
     return true
   } catch (e: any) {
     return e.code === 'EPERM'
@@ -147,7 +151,8 @@ export class JobManager {
     const id = `job_${crypto.randomBytes(5).toString('hex')}`
     fs.mkdirSync(path.join(this.dir, id), { mode: 0o700 })
     fs.writeFileSync(this.logPath(id), '', { mode: 0o600 })
-    const child = spawn('bash', ['-c', WRAPPER], {
+    // On Windows, bash is Git Bash, found the way pi finds it.
+    const child = spawn(WINDOWS ? getShellConfig().shell : 'bash', ['-c', WRAPPER], {
       cwd,
       env: {
         ...(opts.env ?? process.env),
@@ -206,6 +211,10 @@ export class JobManager {
     if (meta.status !== 'running') return meta
     // Record the outcome first: once the group is gone, a missing exit file would read as "lost".
     const updated = this.update(id, { status, finishedAt: new Date().toISOString() })
+    if (WINDOWS) {
+      spawnSync('taskkill', ['/PID', String(meta.pgid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+      return updated
+    }
     try {
       process.kill(-meta.pgid, 'SIGTERM')
     } catch {}

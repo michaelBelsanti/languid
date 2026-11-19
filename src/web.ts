@@ -1450,13 +1450,16 @@ export const installCommand = (origin: string): string | undefined => (SOURCE_TA
  * The install script (scripts/install.sh), filled in with this service and where the code is.
  * Undefined when there's no code to point it at, or the values wouldn't be safe in a shell string.
  */
-export function installScript(origin: string): string | undefined {
+export function installScript(origin: string, kind: 'sh' | 'ps1' = 'sh'): string | undefined {
   const safe = (s: string) => /^https?:\/\/[^\s"'`$\\]+$/.test(s)
   if (!SOURCE_TARBALL || !safe(SOURCE_TARBALL) || !safe(origin)) return undefined
-  installTemplate ??= fs.readFileSync(new URL('../scripts/install.sh', import.meta.url), 'utf8')
-  return installTemplate.replaceAll('@SERVICE@', origin).replaceAll('@TARBALL@', SOURCE_TARBALL)
+  const template = (installTemplates[kind] ??= fs.readFileSync(new URL(`../scripts/install.${kind}`, import.meta.url), 'utf8'))
+  return template.replaceAll('@SERVICE@', origin).replaceAll('@TARBALL@', SOURCE_TARBALL)
 }
-let installTemplate: string | undefined
+const installTemplates: { sh?: string; ps1?: string } = {}
+
+/** How to install the CLI on Windows, in PowerShell: scripts/install.ps1. */
+export const installCommandWindows = (origin: string): string | undefined => (SOURCE_TARBALL ? `irm ${origin}/install.ps1 | iex` : undefined)
 
 /** The docs pages' script: copy buttons on the commands, and the panel marking the section in view. */
 export const DOCS_JS = String.raw`(() => {
