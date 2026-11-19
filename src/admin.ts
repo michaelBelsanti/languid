@@ -40,7 +40,7 @@ export interface AdminView {
 
 const CSS =
   '<style>' +
-  '.owners{width:100%;border-collapse:collapse;margin:1rem 0;font-size:.92rem}' +
+  '.owners-wrap{overflow-x:auto;margin:1rem 0}.owners{width:100%;border-collapse:collapse;font-size:.92rem}.owners .handle{white-space:nowrap}' +
   '.owners th{text-align:left;font-weight:500;font-size:.8rem;color:var(--muted);padding:.4rem .5rem;border-bottom:1px solid var(--line)}' +
   '.owners td{padding:.6rem .5rem;border-bottom:1px solid var(--line);vertical-align:top}' +
   '.owners .num{font-variant-numeric:tabular-nums;white-space:nowrap}' +
@@ -48,7 +48,7 @@ const CSS =
   '.owners form{display:flex;gap:.4rem;align-items:center;margin:0 0 .4rem}.owners td.change{min-width:15.5rem}' +
   '.owners input[type=text]{flex:none;width:5rem;padding:.25rem .65rem}' +
   'button.small{padding:.25rem .8rem;font-size:.85rem;white-space:nowrap}' +
-  '.muted{color:var(--muted)}.did{font-size:.75rem;word-break:break-all}' +
+  '.muted{color:var(--muted)}.did{font-size:.75rem;white-space:nowrap}' +
   '.notice{border-left:3px solid var(--green);padding:.25rem .75rem;margin:1rem 0}.notice.error{border-color:#dc2626}' +
   '.invite label{display:block;margin:.6rem 0 .25rem;font-size:.9rem}.invite input{max-width:12rem}' +
   '.link{word-break:break-all;user-select:all}' +
@@ -82,14 +82,14 @@ function row(o: AdminOwner, sandboxes = false): string {
     o.budgetUsd === undefined
       ? `<span class="muted">unlimited</span>`
       : `${money(o.budgetUsd)}<br><span class="${left! <= 0 ? 'out' : 'muted'}">${left! <= 0 ? 'used up' : `${money(left!)} left`}</span>`
-  const agents = o.agents.length ? o.agents.map((a) => esc(a.handle)).join('<br>') : '<span class="muted">none</span>'
+  const agents = o.agents.length ? o.agents.map((a) => `<span class="handle">${esc(a.handle)}</span>`).join('<br>') : '<span class="muted">none</span>'
   const form = (action: string, body: string) => `<form method="post" action="/admin">${hidden('action', action)}${hidden('owner', o.did)}${body}</form>`
   const forms =
     form('add', `<input type="text" name="usd" inputmode="decimal" placeholder="5.00" aria-label="Dollars to add for ${esc(o.handle)}" required><button class="small">Add credit</button>`) +
     form('set', `<input type="text" name="usd" inputmode="decimal" placeholder="${o.budgetUsd ?? '20'}" aria-label="New budget for ${esc(o.handle)}" required><button class="small">Set budget</button>`) +
     (o.budgetUsd === undefined ? '' : form('unlimited', `<button class="small">Make unlimited</button>`))
   return (
-    `<tr><td>${esc(o.handle)}<br><span class="muted did">${esc(o.did)}</span></td>` +
+    `<tr><td><span class="handle">${esc(o.handle)}</span><br><span class="muted did">${esc(o.did)}</span></td>` +
     `<td>${agents}</td><td class="num">${money(o.spentUsd)}${o.providerCostUsd ? `<br><span class="muted">${money(o.providerCostUsd)} at cost</span>` : ''}</td><td class="num">${budget}</td>` +
     (sandboxes ? `<td class="change">${plans(o, form)}</td>` : '') +
     `<td class="change">${forms}</td></tr>`
@@ -103,7 +103,7 @@ export function adminPage(v: AdminView): Page {
       `expires ${esc(v.invite.expiresAt.slice(0, 10))}). Shown once, works ${(v.invite.uses ?? 1) > 1 ? `for ${v.invite.uses} people` : 'once'}:</p><p class="link"><code>${esc(v.invite.url)}</code></p>${v.invite.qr ? qrFigure(v.invite.qr) : ''}</section>`
     : ''
   const table = v.owners.length
-    ? `<table class="owners"><thead><tr><th>Owner</th><th>Agents</th><th>Spent</th><th>Budget</th>${v.sandboxes ? '<th>Cloud</th>' : ''}<th>Change</th></tr></thead><tbody>${v.owners.map((o) => row(o, v.sandboxes)).join('')}</tbody></table>`
+    ? `<div class="owners-wrap"><table class="owners"><thead><tr><th>Owner</th><th>Agents</th><th>Spent</th><th>Budget</th>${v.sandboxes ? '<th>Cloud</th>' : ''}<th>Change</th></tr></thead><tbody>${v.owners.map((o) => row(o, v.sandboxes)).join('')}</tbody></table></div>`
     : `<p class="muted">No one has signed up yet.</p>`
   return page(
     200,
