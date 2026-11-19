@@ -18,8 +18,9 @@
 
 import crypto from 'node:crypto'
 import http from 'node:http'
-import { getSupportedThinkingLevels, type AssistantMessage, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
+import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
 import { DEFAULT_REASONING, Harness } from './harness.ts'
+import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
 import { agentSession, checkHandle, createAccount, createAgent, DELETE_GRACE_DAYS, deactivateAgent, handleDomain, installationAuthority, knownAccounts, moveHandle, opsAuthority, purgeDeletedAgents, resolveHandle } from './manager.ts'
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { Actor } from './atproto/space.ts'
@@ -476,6 +477,7 @@ export function createService(opts: ServeOptions) {
       }
       for (const name of Object.keys(readState().agents)) {
         if (wakeupAbort.signal.aborted) return
+        await idleCompaction(name)
         if ((wakeupRetry.get(name)?.after ?? 0) > Date.now()) continue
         try {
           const claimed = await withLock(name, async () => {
@@ -541,10 +543,99 @@ export function createService(opts: ServeOptions) {
           if (failures === 1) reportError(name, 'wakeup', e)
         }
       }
-      // Ticked by hand (tests): finish this sweep's Machine runs before returning.
-      if (opts.wakeups === false) await Promise.all([...machineRuns])
+      // Ticked by hand (tests): finish this sweep's Machine runs and idle compactions before returning.
+      if (opts.wakeups === false) await Promise.all([...machineRuns, ...idleRuns])
     })().finally(() => { ticking = undefined })
     return ticking
+  }
+  // Idle compaction (src/compaction.ts): a long thread that has gone quiet is summarized while the
+  // provider still has it cached. At most one per agent at a time, in the background; one try per
+  // quiet stretch (the latest message it was tried after), so a failure or a thread with nothing
+  // old enough isn't asked again until someone writes in it.
+  const idleTried = new Map<string, string>()
+  const idleRetry = new Map<string, { after: number; failures: number }>()
+  const idleBusy = new Set<string>()
+  const idleRuns = new Set<Promise<void>>()
+  /** Whether a thread's model runs on Languid's keys and credit (not the owner's own connection). */
+  const hostedModel = (owner: string, model: { provider: string; id: string }) => !ownerFunded(owner, model) && onLanguidKeys(model)
+  async function idleCompaction(name: string) {
+    if (idleBusy.has(name) || (idleRetry.get(name)?.after ?? 0) > Date.now()) return
+    let found: { h: Harness; thread: string } | undefined
+    try {
+      found = await withLock(name, async () => {
+        const h = await store(name, null)
+        const limits = h.compactionSettings()
+        // Each thread's latest message, in one pass (liveMessages per thread would sort them all each time).
+        const lastOf = new Map<string, (typeof h.messages)[number]>()
+        for (const m of h.messages) {
+          if (m.value.stopReason === 'error' || m.value.stopReason === 'aborted') continue
+          const prev = lastOf.get(m.value.thread)
+          if (!prev || transcriptKey(m) > transcriptKey(prev)) lastOf.set(m.value.thread, m)
+        }
+        for (const t of h.threads) {
+          const thread = t.rkey
+          let model: Model<any>
+          try {
+            model = h.model(thread)
+          } catch {
+            continue
+          }
+          const settings = idleSettings(h.config, hostedModel(h.entry.owner, model), limits?.threshold)
+          if (!settings.enabled) continue
+          const last = lastOf.get(thread)
+          const candidate = {
+            ephemeral: t.value.ephemeral,
+            idleCompaction: t.value.idleCompaction,
+            automated: !!h.wakeupOf(thread),
+            running: activeRuns.has(runKey(name, thread)) || h.turnRunning(thread),
+            parked: h.parkedCalls(thread).length > 0,
+            ...(last ? { last: { rkey: last.rkey, role: last.value.role, stopReason: last.value.stopReason, createdAt: last.value.createdAt } } : {}),
+            summarizedAt: h.latestSummary(thread)?.value.createdAt,
+            contextTokens: 0,
+          }
+          // Cheap checks first; counting the context compiles the whole thread.
+          if (!idleCompactionDue({ ...candidate, contextTokens: Infinity }, settings, Date.now(), idleTried.get(runKey(name, thread)))) continue
+          // Too short counts as tried too: the thread doesn't grow until someone writes in it.
+          idleTried.set(runKey(name, thread), last!.rkey)
+          if (!idleCompactionDue({ ...candidate, contextTokens: h.contextTokens(thread) }, settings)) continue
+          return { h, thread }
+        }
+        return undefined
+      })
+    } catch (e: any) {
+      log(`idle compaction scan for ${name} failed: ${e?.message ?? e}`)
+      return
+    }
+    if (!found) return
+    const { h, thread } = found
+    const owner = h.entry.owner
+    idleBusy.add(name)
+    const p = (async () => {
+      const model = h.model(thread)
+      // No credit (or no credentials): skip quietly; the next turn compacts at the threshold as usual.
+      if (budgetRefusal(readState(), owner, model, ownerFunded(owner, model))) return
+      if (!(await h.models.getAuth(model.provider as any).catch(() => undefined))) return
+      const end = limiter ? limiter.startStream(owner) : () => {}
+      // Busy right now: try again next sweep.
+      if (!end) return void idleTried.delete(runKey(name, thread))
+      try {
+        const r = await h.compact(thread, { trigger: 'idle', signal: wakeupAbort.signal })
+        idleRetry.delete(name)
+        log(r.compacted ? `idle compaction of ${name}'s thread ${thread}: ${r.tokensBefore} -> ${r.tokensAfter} tokens (${r.via})` : `idle compaction of ${name}'s thread ${thread} skipped: ${r.reason}`)
+      } catch (e: any) {
+        if (e instanceof BudgetError || wakeupAbort.signal.aborted) return
+        const failures = (idleRetry.get(name)?.failures ?? 0) + 1
+        idleRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
+        log(`idle compaction of ${name}'s thread ${thread} failed: ${e?.message ?? e}`)
+        if (failures === 1) ops.event(errorEvent('warn', 'other', e, { subject: name, message: 'idle compaction failed' }))
+      } finally {
+        end()
+      }
+    })().finally(() => {
+      idleBusy.delete(name)
+      idleRuns.delete(p)
+    })
+    idleRuns.add(p)
   }
   /** The header a proxy in front of the service puts the client's address in, if there is one. */
   const clientIpHeader = ((opts.limits && opts.limits.clientIpHeader) || process.env.LANGUID_CLIENT_IP_HEADER || '').toLowerCase() || undefined
@@ -3277,10 +3368,28 @@ export function createService(opts: ServeOptions) {
           }
           const reserveTokens = read('reserveTokens', 'Room to leave free', L.reserveTokens)
           const keepRecentTokens = read('keepRecentTokens', 'Recent history kept', L.keepRecentTokens)
-          const compaction = { ...(reserveTokens ? { reserveTokens } : {}), ...(keepRecentTokens ? { keepRecentTokens } : {}) }
+          const idle = h.config.compaction?.idle
+          const compaction = { ...(reserveTokens ? { reserveTokens } : {}), ...(keepRecentTokens ? { keepRecentTokens } : {}), ...(idle ? { idle } : {}) }
           await withLock(h.entry.name, () => h.updateConfig({ compaction: Object.keys(compaction).length ? compaction : undefined }))
           log(`${who.handle} set ${name}'s compaction to ${JSON.stringify(compaction)} from settings`)
           return back({ text: Object.keys(compaction).length ? 'Saved how it handles long threads.' : 'Saved: long threads use the defaults.' }, 'long-threads')
+        }
+        if (action === 'idle-compaction') {
+          const raw = (form.get('idleMinutes') ?? '').replace(/[,_\s]/g, '')
+          const minutes = raw ? Number(raw) : undefined
+          const B = IDLE_LIMITS.minutes
+          if (minutes !== undefined && (!Number.isInteger(minutes) || minutes < B.min || minutes > B.max)) throw invalid(`Minutes of quiet must be a whole number from ${B.min} to ${B.max.toLocaleString('en-US')}`)
+          const on = form.get('idleEnabled') === 'on'
+          const model = h.model()
+          // Matching the default isn't saved, so the setting follows the model: on for Languid's credit, off for the owner's own connection.
+          const fallback = hostedModel(h.entry.owner, model)
+          const prev = h.config.compaction?.idle
+          const idle = { ...(on !== fallback ? { enabled: on } : {}), ...(minutes ? { minutes } : {}), ...(prev?.minTokens ? { minTokens: prev.minTokens } : {}) }
+          const { idle: _old, ...rest } = h.config.compaction ?? {}
+          const compaction = { ...rest, ...(Object.keys(idle).length ? { idle } : {}) }
+          await withLock(h.entry.name, () => h.updateConfig({ compaction: Object.keys(compaction).length ? compaction : undefined }))
+          log(`${who.handle} set ${name}'s idle compaction to ${JSON.stringify(idle)} from settings`)
+          return back({ text: on ? 'Saved: quiet conversations are compacted.' : "Saved: quiet conversations aren't compacted." }, 'long-threads')
         }
         if (action === 'auto-title') {
           const on = form.get('autoTitle') === 'on'
@@ -3461,6 +3570,13 @@ export function createService(opts: ServeOptions) {
         houseModels: houseModels(),
         systemPrompt: h.config.systemPrompt,
         compaction: h.config.compaction ?? {},
+        idleDefault: (() => {
+          try {
+            return hostedModel(h.entry.owner, h.model())
+          } catch {
+            return false
+          }
+        })(),
         limits: h.compactionSettings(),
         wakeOnJobEnd: (await withLock(h.entry.name, () => migrated(h))).some((m) => m.value.trigger.type === 'jobEnd' && m.value.enabled),
         autoTitle: readState().preferences?.[who.did]?.autoTitle !== false,

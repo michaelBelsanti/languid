@@ -14,13 +14,15 @@
 // pi-agent-core's in-memory transcript is only scratch.
 
 import { Agent, type AgentEvent, type AgentTool, type ThinkingLevel } from '@earendil-works/pi-agent-core'
-import { clampThinkingLevel, createInitialSystemMessage, type AssistantMessage, type Model, type Models } from '@earendil-works/pi-ai'
+import { clampThinkingLevel, createInitialSystemMessage, normalizeContext, PI_ATTRIBUTION, type AssistantMessage, type Model, type Models } from '@earendil-works/pi-ai'
 import type { Session } from './atproto/xrpc.ts'
 import {
+  cachedSummaryPrompt,
   chunkBudget,
   compactionSettings,
   estimateContext,
   findCut,
+  messageOpening,
   serializeChunks,
   SUMMARY_SYSTEM_PROMPT,
   SUMMARY_TOKENS,
@@ -69,7 +71,12 @@ export interface CompactResult {
   summary?: string
   tokensBefore: number
   tokensAfter: number
+  /** How the summary was asked for: after the thread's own context (cache-friendly), or from a text transcript. */
+  via?: 'context' | 'transcript'
 }
+
+/** Room for the request asking for the summary, on top of the thread's context and the summary itself. */
+const SUMMARY_REQUEST_TOKENS = 2_000
 
 /** How hard a model that can reason does, when neither the thread nor the agent says. */
 export const DEFAULT_REASONING = 'medium'
@@ -220,27 +227,45 @@ export class Harness extends AgentStore {
     if (cut <= 0) return { compacted: false, reason: 'nothing old enough to summarize', tokensBefore, tokensAfter: tokensBefore }
 
     const previous = this.latestSummary(thread)?.value
-    let summary = previous?.summary
     const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
-    for (const chunk of serializeChunks(groups.slice(0, cut), chunkBudget(model))) {
-      const res = await this.models
-        .streamSimple(
-          model,
-          {
-            messages: [
-              createInitialSystemMessage(SUMMARY_SYSTEM_PROMPT, [])!,
-              { role: 'user', content: summaryPrompt(chunk, summary, opts.instructions), timestamp: Date.now() },
-            ],
-          } as any,
-          { maxTokens: summaryMaxTokens(model), signal: opts.signal } as any,
-        )
-        .result()
-      if (res.stopReason === 'error' || res.stopReason === 'aborted') throw new Error(`compaction failed: ${res.errorMessage ?? res.stopReason}`)
-      if (res.stopReason === 'length') throw new Error('compaction failed: the summary hit the output limit')
-      const text = res.content.filter((c) => c.type === 'text').map((c: any) => c.text).join('\n').trim()
-      if (!text) throw new Error('compaction failed: the model returned no summary')
-      summary = text
-      for (const k of ['input', 'output', 'cacheRead', 'cacheWrite'] as const) usage[k] += res.usage?.[k] ?? 0
+    const add = (u?: Partial<typeof usage>) => {
+      for (const k of ['input', 'output', 'cacheRead', 'cacheWrite'] as const) usage[k] += u?.[k] ?? 0
+    }
+    // First, the cache-friendly way: the thread's context as its turns send it, then the request.
+    // It's skipped when the thread is too big for the model to take whole (the overflow case), or when
+    // a client runs the turns on its own model (a different cache entirely).
+    let summary: string | undefined
+    let via: CompactResult['via'] = 'transcript'
+    const window = model.contextWindow || 128_000
+    if (opts.trigger !== 'overflow' && !opts.contextWindow && tokensBefore + summaryMaxTokens(model) + SUMMARY_REQUEST_TOKENS <= window) {
+      const first = live[cut]
+      const said = first.value.parts.filter((p) => p.type === 'text').map((p: any) => p.text).join('\n').trim()
+      const opening = said ? (said.length > 300 ? `${said.slice(0, 300)}…` : said) : messageOpening(groups[cut])
+      summary = await this.summarizeInContext(thread, model, { role: first.value.role, at: first.value.createdAt, opening }, !!previous, opts, add)
+      if (summary) via = 'context'
+    }
+    if (!summary) {
+      summary = previous?.summary
+      for (const chunk of serializeChunks(groups.slice(0, cut), chunkBudget(model))) {
+        const res = await this.models
+          .streamSimple(
+            model,
+            {
+              messages: [
+                createInitialSystemMessage(SUMMARY_SYSTEM_PROMPT, [])!,
+                { role: 'user', content: summaryPrompt(chunk, summary, opts.instructions), timestamp: Date.now() },
+              ],
+            } as any,
+            { maxTokens: summaryMaxTokens(model), signal: opts.signal } as any,
+          )
+          .result()
+        if (res.stopReason === 'error' || res.stopReason === 'aborted') throw new Error(`compaction failed: ${res.errorMessage ?? res.stopReason}`)
+        if (res.stopReason === 'length') throw new Error('compaction failed: the summary hit the output limit')
+        const text = res.content.filter((c) => c.type === 'text').map((c: any) => c.text).join('\n').trim()
+        if (!text) throw new Error('compaction failed: the model returned no summary')
+        summary = text
+        add(res.usage)
+      }
     }
 
     const rec = await this.create<Summary>(NSID.summary, {
@@ -256,7 +281,51 @@ export class Harness extends AgentStore {
       createdAt: now(),
     })
     this.summaries.push(rec)
-    return { compacted: true, summary: summary!, tokensBefore, tokensAfter: estimateContext(this.compileTranscript(thread)) }
+    return { compacted: true, summary: summary!, tokensBefore, tokensAfter: estimateContext(this.compileTranscript(thread)), via }
+  }
+
+  /**
+   * The summary request as the thread's next turn: the same system prompt, tool declarations,
+   * messages, session and reasoning level the turns send (so the provider reads it all from its
+   * prompt cache), then one more user message asking for the summary of everything before
+   * `firstKept`. No tools run. Undefined when the model didn't return a usable summary (it called a
+   * tool, ran out of room, failed): the caller falls back to the transcript way.
+   */
+  async summarizeInContext(
+    thread: string,
+    model: Model<any>,
+    firstKept: Parameters<typeof cachedSummaryPrompt>[0],
+    hasPrevious: boolean,
+    opts: CompactOptions,
+    addUsage: (u?: AssistantMessage['usage']) => void = () => {},
+  ): Promise<string | undefined> {
+    await this.loadImages(thread)
+    const messages = this.summaryRequestMessages(thread, firstKept, hasPrevious, opts.instructions)
+    const level = this.reasoning(thread)
+    let res: AssistantMessage
+    try {
+      res = await this.models
+        .streamSimple(model, normalizeContext({ messages } as any), { reasoning: level === 'off' ? undefined : level, identity: { attribution: PI_ATTRIBUTION }, signal: opts.signal } as any)
+        .result()
+    } catch (e) {
+      if (opts.signal?.aborted) throw e
+      return undefined
+    }
+    addUsage(res.usage)
+    if (res.stopReason === 'aborted' && opts.signal?.aborted) throw new Error('compaction failed: aborted')
+    if (res.stopReason !== 'stop' || res.content.some((c) => c.type === 'toolCall')) return undefined
+    const text = res.content.filter((c) => c.type === 'text').map((c: any) => c.text).join('\n').trim()
+    return text || undefined
+  }
+
+  /** The messages of a cache-friendly summary request: the turn's own transcript, then the ask. */
+  summaryRequestMessages(thread: string, firstKept: Parameters<typeof cachedSummaryPrompt>[0], hasPrevious: boolean, instructions?: string) {
+    // The options of the thread's latest run (its computer, its sender), so the system prompt matches what was cached.
+    const session = this.turns.get(thread)?.options ?? {}
+    return [
+      ...this.compileTranscript(thread, undefined, session),
+      { role: 'user' as const, content: cachedSummaryPrompt(firstKept, hasPrevious, instructions), timestamp: Date.now() },
+    ]
   }
 
   /** Record a user message and run the thread until it's answered. Throws if the model call fails. */
@@ -284,6 +353,11 @@ export class Harness extends AgentStore {
 
   get running() {
     return [...this.turns.values()].some((t) => t.running)
+  }
+
+  /** Whether a turn is running in the thread. */
+  turnRunning(thread: string): boolean {
+    return this.turns.get(thread)?.running ?? false
   }
 }
 

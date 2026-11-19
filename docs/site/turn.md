@@ -39,7 +39,7 @@ Twice a second the page asks for the run's new events (`GET runs/<id>?since=n`),
 
 ### Building the prompt
 
-The turn loop rebuilds the whole conversation from the records in memory: the system prompt, pinned blocks, the list of other blocks, the latest summary, then the messages. If that would come close to the model's context window, it compacts first: one extra model call writes an `ai.languid.conversation.summary` record, which stands in for the older messages.
+The turn loop rebuilds the whole conversation from the records in memory: the system prompt, pinned blocks, the list of other blocks, the latest summary, then the messages. If that would come close to the model's context window, it compacts first: one extra model call writes an `ai.languid.conversation.summary` record, which stands in for the older messages. That call sends the same context the turn would, plus a request for the summary, so the provider can answer it from its prompt cache. A long thread that has been quiet for a few minutes is compacted the same way (trigger `idle`), before its cache expires.
 
 ### Calling the model
 

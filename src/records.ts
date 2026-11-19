@@ -179,7 +179,12 @@ export interface AgentConfig {
   /** Unused since compaction (Nov 11); older config records still carry it. */
   messageWindow?: number
   /** Context compaction tuning; defaults in src/compaction.ts. */
-  compaction?: { reserveTokens?: number; keepRecentTokens?: number }
+  compaction?: {
+    reserveTokens?: number
+    keepRecentTokens?: number
+    /** Summarize long threads once they go quiet (src/compaction.ts idleSettings). Absent `enabled`: on for models on Languid's credit, off for the owner's own keys. */
+    idle?: { enabled?: boolean; minutes?: number; minTokens?: number }
+  }
   /** Which XRPC methods the agent's scripts may call (src/policy.ts). Absent: DEFAULT_POLICY. */
   policy?: { rules: { method: string; collection?: string; rkey?: string; repo?: 'self' | 'network'; effect: 'allow' | 'approve' | 'deny' }[] }
   /** No longer set: a `jobEnd` Machine replaces it (src/machines.ts migrates and clears it). */
@@ -215,6 +220,8 @@ export interface Thread {
   model?: { provider: string; id: string; reasoning?: string }
   /** A one-off thread the service deletes once its run ends (a memory correction). Never listed. */
   ephemeral?: boolean
+  /** false: the owner turned idle compaction off for this thread. */
+  idleCompaction?: boolean
 }
 
 export type MessagePart =
@@ -416,7 +423,7 @@ export interface Summary {
   messageCount: number
   /** Estimated context tokens before compacting. */
   tokensBefore: number
-  trigger: 'threshold' | 'manual' | 'overflow'
+  trigger: 'threshold' | 'manual' | 'overflow' | 'idle'
   provider: string
   model: string
   usage?: { input: number; output: number; cacheRead: number; cacheWrite: number }

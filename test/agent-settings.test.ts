@@ -133,6 +133,22 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   r = await post({ action: 'compaction', reserveTokens: '', keepRecentTokens: '' })
   assert.match(await fresh(), /name="reserveTokens"[^>]*value=""/)
 
+  // Quiet conversations: on by default for a model on Languid's credit (a dev stack names no house models).
+  assert.match(await fresh(), /name="idleEnabled" value="on" checked/)
+  r = await post({ action: 'idle-compaction' })
+  assert.match(r.headers.get('location')!, /done=.*#long-threads$/)
+  assert.doesNotMatch(await fresh(), /name="idleEnabled" value="on" checked/)
+  // Saving the other numbers keeps it off.
+  await post({ action: 'compaction', reserveTokens: '', keepRecentTokens: '' })
+  assert.doesNotMatch(await fresh(), /name="idleEnabled" value="on" checked/)
+  await post({ action: 'idle-compaction', idleEnabled: 'on', idleMinutes: '10' })
+  html = await fresh()
+  assert.match(html, /name="idleEnabled" value="on" checked/)
+  assert.match(html, /name="idleMinutes"[^>]*value="10"/)
+  r = await post({ action: 'idle-compaction', idleEnabled: 'on', idleMinutes: '0' })
+  assert.match(r.headers.get('location')!, /error=/)
+  await post({ action: 'idle-compaction', idleEnabled: 'on', idleMinutes: '' })
+
   // Background jobs.
   await post({ action: 'jobs', wakeOnJobEnd: 'on' })
   assert.match(await fresh(), /name="wakeOnJobEnd" value="on" checked/)

@@ -59,3 +59,5 @@ Use the instructions for how the agent should behave. Use blocks for what it kno
 When a thread gets close to the model's context window, Languid summarizes its older messages so the conversation can keep going. Every message stays in the thread, and the summary changes only what Languid sends the model. Just before this happens, Languid warns the agent so it can save anything important to its blocks.
 
 In pi, `/compact` summarizes the thread now. You can tune when summaries happen on the agent's settings page, under **Long threads**.
+
+When a long conversation goes quiet, your agent summarizes it so picking it back up costs less. After about four minutes without a new message, a thread past 100,000 tokens is summarized while the provider still has it cached, so the summary reads the thread at the cached price. This is on by default for models that run on Languid's credit and off for models on your own connection. Turn it on or off, or change the minutes, under **Long threads** as well.

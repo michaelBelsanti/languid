@@ -208,3 +208,107 @@ export const PRESSURE_NOTE =
   '<memory_pressure>\nYour context is nearly full. Soon the oldest messages of this conversation will be replaced by a summary. ' +
   'If anything in them should outlast that (facts about the user, decisions, ongoing work), save it to your memory blocks now. ' +
   'If it is already saved, carry on normally.\n</memory_pressure>'
+
+// ---- idle compaction
+//
+// A long thread that goes quiet is summarized while the provider still has its prompt cached, so
+// the summary request reads the whole thread from the cache, and the next turn starts from a small
+// context instead of re-sending the long one at full price.
+
+/**
+ * Default minutes of quiet before idle compaction. Providers keep a prompt cached for about five
+ * minutes after its last use (Anthropic's default, OpenAI, Together, DeepSeek), so this fires just
+ * inside that, while the summary request can still read the thread from the cache.
+ */
+export const DEFAULT_IDLE_MINUTES = 4
+/** Default context size below which a quiet thread is left as it is. */
+export const DEFAULT_IDLE_MIN_TOKENS = 100_000
+export const IDLE_LIMITS = { minutes: { min: 1, max: 1440 }, minTokens: { min: 10_000, max: 2_000_000 } }
+
+export interface IdleSettings {
+  enabled: boolean
+  minutes: number
+  minTokens: number
+}
+
+/**
+ * Idle compaction for a thread whose model is `hosted` (runs on Languid's keys and credit): on by
+ * default there, off for the owner's own keys, unless the agent's config says. minTokens stays
+ * under the compaction threshold, so a thread that would be compacted anyway still counts.
+ */
+export function idleSettings(config: Pick<AgentConfig, 'compaction'>, hosted: boolean, threshold?: number): IdleSettings {
+  const idle = config.compaction?.idle
+  const minutes = Math.min(IDLE_LIMITS.minutes.max, Math.max(IDLE_LIMITS.minutes.min, idle?.minutes ?? DEFAULT_IDLE_MINUTES))
+  let minTokens = Math.max(0, idle?.minTokens ?? DEFAULT_IDLE_MIN_TOKENS)
+  if (threshold && threshold > 0) minTokens = Math.min(minTokens, Math.floor(threshold * 0.9))
+  return { enabled: idle?.enabled ?? hosted, minutes, minTokens }
+}
+
+/** What the idle check needs to know about one thread. */
+export interface IdleThread {
+  ephemeral?: boolean
+  /** The owner turned idle compaction off for this thread. */
+  idleCompaction?: boolean
+  /** Made for a wakeup or a Machine run. */
+  automated: boolean
+  /** A turn is running in it. */
+  running: boolean
+  /** Calls in it wait for the owner's answer. */
+  parked: boolean
+  /** Its latest live message. */
+  last?: { rkey: string; role: 'user' | 'assistant'; stopReason?: string; createdAt: string }
+  /** When its latest summary was written. */
+  summarizedAt?: string
+  contextTokens: number
+}
+
+/**
+ * Whether a thread is due an idle compaction: quiet for `minutes` since a finished reply, at least
+ * `minTokens` long, and not summarized since. `tried` is the latest message an idle compaction was
+ * already attempted after, so one quiet stretch gets at most one try.
+ */
+export function idleCompactionDue(t: IdleThread, s: IdleSettings, at = Date.now(), tried?: string): boolean {
+  if (!s.enabled || t.ephemeral || t.idleCompaction === false || t.automated || t.running || t.parked) return false
+  const last = t.last
+  if (!last || last.role !== 'assistant' || last.stopReason !== 'stop') return false
+  if (tried === last.rkey) return false
+  if (at - Date.parse(last.createdAt) < s.minutes * 60_000) return false
+  if (t.summarizedAt && Date.parse(t.summarizedAt) >= Date.parse(last.createdAt)) return false
+  return t.contextTokens >= s.minTokens
+}
+
+/**
+ * The last message of a cache-friendly summary request: it follows the thread's own context, exactly
+ * as the agent's turns send it, so the provider reads all of that from its prompt cache. `firstKept`
+ * is the start of the first message that stays verbatim; the summary covers only what comes before.
+ */
+export function cachedSummaryPrompt(firstKept: { role: 'user' | 'assistant'; at: string; opening: string }, hasPrevious: boolean, instructions?: string): string {
+  let text = '<compaction_request>\n'
+  text += `${SUMMARY_SYSTEM_PROMPT.replace('You are summarizing', 'Pause here: you are summarizing')} Do NOT call any tools.\n\n`
+  text +=
+    `Summarize the conversation above, from its start up to (not including) the ${firstKept.role === 'user' ? 'user message' : 'assistant message'} from ${firstKept.at} that begins:\n` +
+    `<first_kept>\n${firstKept.opening}\n</first_kept>\n` +
+    'That message and everything after it stay in the context word for word, so leave them out. ' +
+    'Under Current state, describe where things stood just before it.\n\n'
+  if (hasPrevious) {
+    text +=
+      'The conversation starts with a <summary> of even older messages. Write one updated summary covering both: ' +
+      'keep everything from that summary that still matters, add what is new, update the current state.\n\n'
+  }
+  text += SECTIONS
+  if (instructions) text += `\n\nAlso focus on: ${instructions}`
+  return `${text}\n</compaction_request>`
+}
+
+/** The opening of a message, for cachedSummaryPrompt to point at. */
+export function messageOpening(messages: PiMessage[], chars = 300): string {
+  for (const m of messages as any[]) {
+    let t = text(m.content)
+    if (!t && m.role === 'assistant') {
+      const calls = m.content.filter((c: any) => c.type === 'toolCall')
+      if (calls.length) t = `[tool calls: ${calls.map((c: any) => c.name).join(', ')}]`
+    }
+    if (t) return t.length > chars ? `${t.slice(0, chars)}…` : t
+  }
+  return '(a message with no text)'
+}

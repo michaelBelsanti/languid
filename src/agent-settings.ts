@@ -5,7 +5,7 @@
 // the computers and Discord pages.
 
 import type { CompactionSettings } from './compaction.ts'
-import { DEFAULT_KEEP_RECENT_TOKENS, DEFAULT_RESERVE_TOKENS } from './compaction.ts'
+import { DEFAULT_IDLE_MINUTES, DEFAULT_KEEP_RECENT_TOKENS, DEFAULT_RESERVE_TOKENS, IDLE_LIMITS } from './compaction.ts'
 import { RULE_TOOLS, toolMode, type ComputerRules } from './permissions.ts'
 import type { PolicyRule } from './policy.ts'
 import type { Block } from './records.ts'
@@ -36,7 +36,9 @@ export interface SettingsView {
   /** The models Languid picks (LANGUID_HOUSE_MODELS), first in the menu. */
   houseModels?: string[]
   systemPrompt: string
-  compaction: { reserveTokens?: number; keepRecentTokens?: number }
+  compaction: { reserveTokens?: number; keepRecentTokens?: number; idle?: { enabled?: boolean; minutes?: number; minTokens?: number } }
+  /** Whether the agent's model runs on Languid's credit, so quiet conversations are compacted unless the owner turns it off. */
+  idleDefault?: boolean
   /** What compaction works out to with the current model, if it is known. */
   limits?: CompactionSettings
   wakeOnJobEnd: boolean
@@ -207,6 +209,8 @@ export function agentSettingsPage(v: SettingsView): Page {
   const effective = v.limits
     ? `<p>With ${esc(currentModel?.name ?? current)} (${tokenSize(v.limits.contextWindow)}), a thread is summarized past about <b>${n(v.limits.threshold)}</b> tokens, keeping the last <b>${n(v.limits.keepRecent)}</b> as they were. From about ${n(v.limits.pressure)} it's reminded to save to memory first.</p>`
     : `<p class="muted">Unknown model, so the numbers can't be shown.</p>`
+  const idle = v.compaction.idle
+  const idleOn = idle?.enabled ?? !!v.idleDefault
   const compactionCard =
     `<section class="card" id="long-threads"><h2>Long threads</h2>` +
     `<p class="muted">Older messages are summarized as a thread nears the context window. The full thread stays in its records.</p>` +
@@ -219,6 +223,16 @@ export function agentSettingsPage(v: SettingsView): Page {
         `<div class="num"><label for="keep">Recent history kept word for word</label>` +
         `<input id="keep" name="keepRecentTokens" type="number" inputmode="numeric" min="${k.min}" max="${k.max}" step="1" placeholder="${n(DEFAULT_KEEP_RECENT_TOKENS)} (default)" value="${v.compaction.keepRecentTokens ?? ''}">` +
         `<small>Tokens of the latest messages left unsummarized. At most 30% of the window.</small></div>` +
+        `<p><button class="small">Save</button></p>`,
+    ) +
+    form(
+      'idle-compaction',
+      `<label class="choice"><input type="checkbox" name="idleEnabled" value="on"${idleOn ? ' checked' : ''}>` +
+        `<span>Compact quiet conversations<small>When a long conversation goes quiet, your agent summarizes it so picking it back up costs less.</small></span></label>` +
+        `<p class="muted">${v.idleDefault ? `On by default with ${esc(currentModel?.name ?? current)}, since it runs on Languid's credit.` : `Off by default with ${esc(currentModel?.name ?? current)}, since it runs on your own connection.`}</p>` +
+        `<div class="num"><label for="idle-minutes">Minutes of quiet</label>` +
+        `<input id="idle-minutes" name="idleMinutes" type="number" inputmode="numeric" min="${IDLE_LIMITS.minutes.min}" max="${IDLE_LIMITS.minutes.max}" step="1" placeholder="${DEFAULT_IDLE_MINUTES} (default)" value="${idle?.minutes ?? ''}">` +
+        `<small>The default summarizes while the provider still has the conversation cached.</small></div>` +
         `<p><button class="small">Save</button></p>`,
     ) +
     `</section>`
