@@ -150,7 +150,9 @@ const FOOT_AND_SHELL = [
   'body input[type=number]{width:6.5rem;flex:none;font-variant-numeric:tabular-nums}',
   'body input:is([type=text],[type=number],[type=url],[type=password],[type=search],:not([type])):hover{border-color:var(--fg)}',
   'body input:is([type=checkbox],[type=radio]){accent-color:var(--fg);width:1rem;height:1rem}',
-  'body textarea{font:inherit;font-size:.9rem;line-height:1.5;color:var(--fg);padding:.7rem .95rem}',
+  // Multi-line fields: the same outline as the pills, on the page's own background (no browser fill), with rounded corners.
+  'body textarea{font:inherit;font-size:.9rem;line-height:1.5;color:var(--fg);padding:.7rem .95rem;border:1px solid var(--muted);background:transparent;resize:vertical}',
+  'body textarea:hover{border-color:var(--fg)}body textarea:focus{outline:none;border-color:var(--fg)}',
   '.app-body>main label{margin-right:var(--s-2)}',
   '.app-body>main .field{gap:.6rem 1rem}.app-body>main .field label{min-width:9rem;font-size:.92rem;color:var(--ink2)}',
   '.app-body>main :is(p,small,label,li,td){overflow-wrap:anywhere}.app-body>main p{max-width:46rem}',
@@ -345,7 +347,7 @@ const SYSTEM = [
   'body :is(button:not([class]),button.small,button.yes,button[data-approve],form.signin>button,form.signup button,.feedback .row button){display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);font-size:var(--t-sm);line-height:1;border-radius:var(--r-pill)}',
   'body :is(button.small,.approval .buttons button,.feedback .row button){height:var(--control-sm);padding:0 var(--s-3)}',
   'body :is(select,input:is([type=text],[type=number],[type=url],[type=password],[type=search],:not([type]))){height:var(--control);padding-top:0;padding-bottom:0;font-size:var(--t-sm)}',
-  'body textarea{border-radius:var(--r-block);font-size:var(--t-sm)}',
+  'body textarea{border-radius:var(--r-panel);font-size:var(--t-sm)}',
   'form.composer .pill{height:var(--control-sm);font-size:var(--t-xs);border-radius:var(--r-pill)}',
   '.thread-panel .new{height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}',
   // Badges.
