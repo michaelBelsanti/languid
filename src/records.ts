@@ -4,10 +4,15 @@
 // JSON from a model (tool arguments, tool schemas) is stored as a JSON string.
 
 export const NSID = {
+  /** No longer written: the agent's name, once public. Existing copies are deleted (`languid admin privatize`). */
   agentProfile: 'ai.languid.agent.profile',
   agentOwner: 'ai.languid.agent.owner',
   agentLink: 'ai.languid.agent.link',
-  /** What the owner said they use Languid for, in their own public repo. Owner-written; agents can't write it (src/policy.ts). */
+  /**
+   * What the owner said they use Languid for, in their own private owner space (ownerSpaceRef). It
+   * was in their public repo until Nov 19; it moves the next time it's read with a sign-in that can.
+   * Owner-written; agents can't write it (src/policy.ts).
+   */
   ownerProfile: 'ai.languid.owner.profile',
   agentConfig: 'ai.languid.agent.config',
   block: 'ai.languid.memory.block',
@@ -33,6 +38,8 @@ export const NSID = {
   evalRun: 'ai.languid.eval.run',
   evalResult: 'ai.languid.eval.result',
   spaceAgent: 'ai.languid.space.agent',
+  /** An owner's own private space (skey `self`), holding what's about them rather than one agent: the owner profile. */
+  spaceOwner: 'ai.languid.space.owner',
   /** An agent's error reports, in a space of its own (src/telemetry.ts). */
   spaceTelemetry: 'ai.languid.space.telemetry',
   telemetryError: 'ai.languid.telemetry.error',
@@ -40,8 +47,19 @@ export const NSID = {
   telemetryFeedback: 'ai.languid.telemetry.feedback',
 } as const
 
-/** Collections that live in public repos, not in an agent's space. */
-const PUBLIC_COLLECTIONS: string[] = [NSID.agentProfile, NSID.agentOwner, NSID.agentLink, NSID.ownerProfile]
+/**
+ * The only records Languid keeps in public repos: links between an agent and another DID, provable
+ * from both sides. Everything else (preferences, settings, memory, conversations, tool runs,
+ * approvals) goes in a private space.
+ */
+export const PUBLIC_COLLECTIONS: string[] = [NSID.agentOwner, NSID.agentLink]
+/** What once was public and isn't any more: never written publicly again, and old copies are deleted. */
+export const FORMERLY_PUBLIC: string[] = [NSID.agentProfile, NSID.ownerProfile]
+/** Collections in an owner's own space. */
+const OWNER_SPACE_COLLECTIONS: string[] = [NSID.ownerProfile]
+
+/** An owner's own space: at://<owner DID>/space/ai.languid.space.owner/self. */
+export const ownerSpaceRef = (ownerDid: string) => `at://${ownerDid}/space/${NSID.spaceOwner}/self`
 
 /** The kinds of work the onboarding step offers, by the value stored in ai.languid.owner.profile's `work`. */
 export const OWNER_WORK = {
@@ -463,7 +481,27 @@ export function spaceAgentLexicon() {
         key: 'any',
         title: 'Languid agent',
         description: "An agent's private state: its blocks, conversations, tools and computers.",
-        collections: Object.values(NSID).filter((n) => n.startsWith('ai.languid.') && n !== NSID.spaceAgent && !PUBLIC_COLLECTIONS.includes(n)).sort(),
+        collections: Object.values(NSID)
+          .filter((n) => n.startsWith('ai.languid.') && n !== NSID.spaceAgent && n !== NSID.spaceOwner && ![...PUBLIC_COLLECTIONS, ...FORMERLY_PUBLIC].includes(n))
+          .sort(),
+      },
+    },
+  }
+}
+
+/** The space type declaration for an owner's own space, published beside spaceAgentLexicon; sign-in asks to write it. */
+export function spaceOwnerLexicon() {
+  return {
+    $type: 'com.atproto.lexicon.schema',
+    lexicon: 1,
+    id: NSID.spaceOwner,
+    defs: {
+      main: {
+        type: 'space',
+        key: 'any',
+        title: 'Languid owner',
+        description: 'What you told Languid about yourself, such as what you use it for. Private to you.',
+        collections: [...OWNER_SPACE_COLLECTIONS],
       },
     },
   }

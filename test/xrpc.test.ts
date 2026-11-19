@@ -165,9 +165,9 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   assert.match(found.value.decl, /com_atproto_repo_getRecord\(args: \{/)
 
   // Another repo over the network: the agent's public repo, by handle.
-  const pub = await run(`return await tools.com_atproto_repo_getRecord({ repo: '${entry.agent.handle}', collection: '${NSID.agentProfile}', rkey: 'self' })`)
+  const pub = await run(`return await tools.com_atproto_repo_getRecord({ repo: '${entry.agent.handle}', collection: '${NSID.agentOwner}', rkey: 'self' })`)
   assert.equal(pub.isError, false, pub.text)
-  assert.equal(pub.value.value.name, entry.name)
+  assert.equal(pub.value.value.owner, entry.owner)
   const ssrf = await run(`return await tools.com_atproto_repo_describeRepo({ repo: 'did:web:localhost' })`)
   assert.equal(ssrf.isError, true)
   assert.match(ssrf.text, /private address/)
@@ -256,7 +256,7 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   assert.match(foreign.text, /denied: .*only to its own space and its own public repo/)
   const own = await run(`return await tools.com_atproto_repo_putRecord({ collection: '${NSID.agentConfig}', rkey: 'self', record: {} })`)
   assert.match(own.text, /denied: .*never allowed/)
-  const ownPublic = await run(`return await tools.com_atproto_repo_deleteRecord({ repo: '${entry.agent.did}', collection: '${NSID.agentProfile}', rkey: 'self' })`)
+  const ownPublic = await run(`return await tools.com_atproto_repo_deleteRecord({ repo: '${entry.agent.did}', collection: '${NSID.agentOwner}', rkey: 'self' })`)
   assert.match(ownPublic.text, /denied: .*never allowed/)
   // A rule naming a record key allows that key only.
   assert.equal((await run(`return await tools.com_atproto_repo_putRecord({ collection: 'com.example.pinned', rkey: 'only', record: {} })`)).isError, false)

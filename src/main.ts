@@ -17,7 +17,7 @@ import { runnerPlist, runnerService } from './launch-agent.ts'
 import { appPath, ensureMacApp, installAppRunner, runnersDir } from './mac-app.ts'
 import { agentSession, checkAgentName, createAgent, deleteAccount, restoreAgent, ensureOwner, findOrphans, handleDomain, installationAuthority, rehandle } from './manager.ts'
 import { migrateAuthority } from './migrate.ts'
-import { NSID, spaceAgentLexicon } from './records.ts'
+import { NSID, spaceAgentLexicon, spaceOwnerLexicon } from './records.ts'
 import { connect, register, RunnerRevoked } from './runner.ts'
 import { JobManager } from './jobs.ts'
 import { createService, localClientUrl } from './server.ts'
@@ -475,12 +475,14 @@ async function firstRun() {
   return chatCommand([])
 }
 
-/** Publish the agent space type from the installation owner's repo. Unless `force`, only when it differs from what's there. */
-async function publishLexicon(state: ReturnType<typeof loadState>, force: boolean) {
+/**
+ * Publish a space type (the agent space by default; the owner space too, spaceOwnerLexicon) from the
+ * installation owner's repo. Unless `force`, only when it differs from what's there.
+ */
+async function publishLexicon(state: ReturnType<typeof loadState>, force: boolean, record: { id: string; defs: { main: { collections: string[] } } } = spaceAgentLexicon()) {
   const owner = state.owner!
   const session = await Session.login(state.pds, owner.did, owner.password)
-  const record = spaceAgentLexicon()
-  const where = { repo: owner.did, collection: 'com.atproto.lexicon.schema', rkey: NSID.spaceAgent }
+  const where = { repo: owner.did, collection: 'com.atproto.lexicon.schema', rkey: record.id }
   const uri = `at://${owner.did}/${where.collection}/${where.rkey}`
   const current = await session.call('com.atproto.repo.getRecord', { params: where }).catch(() => undefined)
   // The PDS hands records back with their keys reordered (DAG-CBOR), so compare with keys sorted.
@@ -1099,10 +1101,12 @@ async function main() {
       // Keep the published space type in step with the code, so a renamed or new collection is covered
       // by sign-in grants without anyone remembering to run publish-lexicon after a deploy.
       if (state.owner) {
-        publishLexicon(state, false).then(
-          (r) => r.changed && console.log(`published the space type: ${r.record.defs.main.collections.length} collections`),
-          (err) => console.log(c.yellow(`could not publish the space type: ${err instanceof Error ? err.message : err}`)),
-        )
+        for (const lexicon of [spaceAgentLexicon(), spaceOwnerLexicon()]) {
+          publishLexicon(state, false, lexicon).then(
+            (r) => r.changed && console.log(`published the space type ${r.record.id}: ${r.record.defs.main.collections.length} collections`),
+            (err) => console.log(c.yellow(`could not publish the space type ${lexicon.id}: ${err instanceof Error ? err.message : err}`)),
+          )
+        }
       }
       console.log(c.dim(`clients on this computer find it via ${home()}/state.json`))
       return // server keeps the process alive
@@ -1231,6 +1235,7 @@ async function main() {
           console.log(`  DNS      TXT _lexicon.eval.languid.ai  "did=${owner.did}"`)
           return
         }
+        await publishLexicon(state, true, spaceOwnerLexicon()).then((r) => console.log(`${r.changed ? 'published' : 'already current:'} ${r.uri}`))
         const { uri, record, changed } = await publishLexicon(state, true)
         const owner = state.owner
         const authority = NSID.spaceAgent.split('.').slice(0, -1).reverse().join('.')

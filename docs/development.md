@@ -322,9 +322,9 @@ Methods (`src/methods.ts`):
 
 | NSID | rkey | where |
 | --- | --- | --- |
-| `ai.languid.agent.profile` | self | agent public repo |
 | `ai.languid.agent.owner` | self | agent public repo |
 | `ai.languid.agent.link` | agent DID | owner public repo |
+| `ai.languid.owner.profile` | self | owner space (`at://<owner>/space/ai.languid.space.owner/self`) |
 | `ai.languid.agent.config` | self | agent space |
 | `ai.languid.memory.block` | label | agent space |
 | `ai.languid.conversation.thread` | tid | agent space |

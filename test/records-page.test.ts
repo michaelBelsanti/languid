@@ -123,7 +123,7 @@ test('owners browse an agent\'s records', { skip: skipWithoutStack(up) }, async 
   const index = await (await get(base)).text()
   const agentDid = encodeURIComponent(entry.agent.did)
   assert.match(index, new RegExp(`href="${base}/space/${agentDid}/ai\\.languid\\.memory\\.block"`))
-  assert.match(index, new RegExp(`href="${base}/repo/${agentDid}/ai\\.languid\\.agent\\.profile"`))
+  assert.match(index, new RegExp(`href="${base}/repo/${agentDid}/ai\\.languid\\.agent\\.owner"`))
 
   // A collection, a record with its JSON, and the raw JSON.
   const blocks = await (await get(`${base}/space/${agentDid}/ai.languid.memory.block`)).text()
@@ -135,7 +135,7 @@ test('owners browse an agent\'s records', { skip: skipWithoutStack(up) }, async 
   assert.equal(raw.uri, `${entry.space}/${entry.agent.did}/ai.languid.memory.block/${decodeURIComponent(rkey)}`)
 
   // Public records, and jumping by AT URI.
-  assert.equal((await get(`${base}/repo/${agentDid}/ai.languid.agent.profile/self`)).status, 200)
+  assert.equal((await get(`${base}/repo/${agentDid}/ai.languid.agent.owner/self`)).status, 200)
   const jump = await get(`${base}?uri=${encodeURIComponent(raw.uri)}`)
   assert.equal(jump.status, 303)
   assert.equal(jump.headers.get('location'), `${base}/space/${agentDid}/ai.languid.memory.block/${rkey}`)

@@ -28,13 +28,21 @@ import { esc, notInvitedPage, sentence, simplePage, terminalConfirmPage, termina
 export type { Page }
 
 /**
- * `atproto` identifies the owner. The `space:` permission is for agent spaces under the owner's own
- * DID (the default authority, `self`) and nothing else: create them and manage their members. The
- * only data action is `read_self`, the narrowest there is; the agent, not the owner, writes records.
- * The authorization server must be able to resolve the space type's lexicon (records.ts) or it
+ * `atproto` identifies the owner. The first `space:` permission is for agent spaces under the owner's
+ * own DID (the default authority, `self`) and nothing else: create them and manage their members.
+ * Its only data action is `read_self`, the narrowest there is; the agent, not the owner, writes
+ * records. The second is the owner's own private space (skey `self`), where the service keeps the
+ * owner profile for them: create it, add the owner as its member, and read and write that one
+ * collection. `repo:` allows only deleting the profile's old public copy (it was public until Nov 19).
+ * The authorization server must be able to resolve both space types' lexicons (records.ts) or it
  * refuses the request.
  */
-export const OAUTH_SCOPE = `atproto space:${NSID.spaceAgent}?action=read_self&manage=create&manage=update repo:${NSID.ownerProfile}`
+export const OAUTH_SCOPE = [
+  'atproto',
+  `space:${NSID.spaceAgent}?action=read_self&manage=create&manage=update`,
+  `space:${NSID.spaceOwner}?skey=self&collection=${NSID.ownerProfile}&action=read_self&action=create&action=update&manage=create&manage=update`,
+  `repo:${NSID.ownerProfile}?action=delete`,
+].join(' ')
 const FLOW_COOKIE = 'languid_login'
 /** A browser's signed-in session (web sign-in): a session token, the same kind the CLI gets. */
 export const SESSION_COOKIE = 'languid_session'

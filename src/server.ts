@@ -42,6 +42,7 @@ import { correctionPrompt, MEMORY_JS, memoryPage } from './memory-page.ts'
 import { schedulesPage, UNITS, validZone, zonedToIso } from './schedules-page.ts'
 import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, refTarget, repoOf, repoPage, uriHref, type Listing, type Members, type RecordRow, type RepoRef, type Where } from './records-page.ts'
 import { SpaceRepo } from './atproto/space.ts'
+import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwnerProfile, writeOwnerProfile } from './owner-space.ts'
 import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { DEFAULT_POLICY, isWriteRule, parsePolicy, writeRule } from './policy.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
@@ -2174,8 +2175,9 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
-   * Each owner's ai.languid.owner.profile as last read from or written to their repo: null when they
-   * have none. Derived from the repo, which is the source of truth; a restart reads it again.
+   * Each owner's ai.languid.owner.profile as last read from or written to their private owner space
+   * (src/owner-space.ts): null when they have none. Derived from the PDS, which is the source of
+   * truth; a restart reads it again.
    */
   const ownerProfiles = new Map<string, OwnerProfile | null>()
   /** Owners whose profile couldn't be read just now, and when to try again. */
@@ -2186,23 +2188,25 @@ export function createService(opts: ServeOptions) {
     if (ownerProfiles.has(did)) return ownerProfiles.get(did)
     if ((ownerProfileRetry.get(did) ?? 0) > Date.now()) return undefined
     try {
-      const { call } = await ownerActor(did)
-      const r = await call('com.atproto.repo.getRecord', { params: { repo: did, collection: NSID.ownerProfile, rkey: 'self' } })
-      const p = parseOwnerProfile(r?.value) ?? null
-      ownerProfiles.set(did, p)
-      return p
-    } catch (e: any) {
-      if (e instanceof XrpcError && (e.error === 'RecordNotFound' || (e.status === 400 && /not found/i.test(e.message)))) {
-        ownerProfiles.set(did, null)
-        return null
+      const owner = await ownerActor(did)
+      const found = await readOwnerProfile(owner)
+      ownerProfiles.set(did, found?.profile ?? null)
+      // One still in their public repo moves into their space, if this sign-in has the permission.
+      if (found?.where === 'public') {
+        await moveOwnerProfile(owner, found).then(
+          (moved) => log(`owner profile of ${did}: ${moved ? 'copied into their space' : "this sign-in can't write their space"}${DELETE_PUBLIC_PROFILES ? '; public copy deleted' : ''}`),
+          (e) => log(`owner profile of ${did}: couldn't move it into their space: ${e?.message ?? e}`),
+        )
       }
+      return found?.profile ?? null
+    } catch (e: any) {
       log(`owner profile of ${did} unreadable: ${e?.message ?? e}`)
       ownerProfileRetry.set(did, Date.now() + 5 * 60_000)
       return undefined
     }
   }
 
-  /** Save what the owner chose to ai.languid.owner.profile in their repo. Throws LoginError 403 when their sign-in lacks the permission. */
+  /** Save what the owner chose to ai.languid.owner.profile in their private owner space. Throws LoginError 403 when their sign-in lacks the permission. */
   async function saveOwnerProfile(did: string, choice: { use: 'personal' | 'work'; work?: OwnerWork; workOther?: string }): Promise<OwnerProfile> {
     const prev = await ownerProfileOf(did)
     const t = now()
@@ -2217,9 +2221,10 @@ export function createService(opts: ServeOptions) {
       createdAt: prev?.createdAt || t,
       updatedAt: t,
     }
-    const { call } = await ownerActor(did)
+    const owner = await ownerActor(did)
     try {
-      await call('com.atproto.repo.putRecord', { body: { repo: did, collection: NSID.ownerProfile, rkey: 'self', record } })
+      await writeOwnerProfile(owner, record)
+      if (DELETE_PUBLIC_PROFILES) await deletePublicProfile(owner).catch((e) => log(`owner profile of ${did}: public copy not deleted: ${e?.message ?? e}`))
     } catch (e: any) {
       if (e instanceof XrpcError && (e.status === 401 || e.status === 403)) throw new LoginError(403, e.message)
       throw e
@@ -2229,6 +2234,34 @@ export function createService(opts: ServeOptions) {
     ownerProfileRetry.delete(did)
     log(`owner profile of ${did}: ${saved.use}${saved.work ? ` (${saved.work})` : ''}`)
     return saved
+  }
+
+  /**
+   * Records that used to be public and aren't any more (FORMERLY_PUBLIC): delete each agent's
+   * ai.languid.agent.profile, and move each owner's profile into their space (deleting the public
+   * copy). Runs at start; repeating it finds nothing to do.
+   */
+  async function privatizeFormerlyPublic() {
+    const state = readState()
+    for (const entry of Object.values(state.agents)) {
+      try {
+        const session = await agentSession(state, entry)
+        const where = { repo: session.did, collection: NSID.agentProfile, rkey: 'self' }
+        const had = await session.call('com.atproto.repo.getRecord', { params: where }).then(() => true, () => false)
+        if (!had) continue
+        await session.call('com.atproto.repo.deleteRecord', { body: where })
+        log(`deleted ${entry.name}'s public ${NSID.agentProfile}`)
+      } catch (e: any) {
+        log(`couldn't delete ${entry.name}'s public ${NSID.agentProfile}: ${e?.message ?? e}`)
+      }
+    }
+    const owners = new Set([...(state.owner ? [state.owner.did] : []), ...Object.keys(state.owners ?? {}), ...Object.values(state.agents).map((a) => a.owner)])
+    for (const did of owners) {
+      if (!did) continue
+      ownerProfiles.delete(did)
+      ownerProfileRetry.delete(did)
+      await ownerProfileOf(did).catch(() => undefined)
+    }
   }
 
   /** Home's and About you's form: save the choice, or (Home only) skip it, then go back. */
@@ -5232,6 +5265,7 @@ export function createService(opts: ServeOptions) {
       // Seal any secrets state.json still holds in plain text, now that there's a key (see secrets.ts).
       if (process.env.LANGUID_SECRET_KEY && !opts.state) saveState(loadState())
       if (opts.discord !== false) discord.startAll()
+      if (!opts.state) void privatizeFormerlyPublic().catch((e) => log(`privatizing old public records failed: ${e?.message ?? e}`))
       resolve(server)
     })),
     /**

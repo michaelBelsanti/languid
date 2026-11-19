@@ -353,14 +353,14 @@ export async function createAgent(
     s.agents[name] = entry
   })
 
-  // Public records: the owner link, provable from both sides.
+  // The only public records: the owner link, provable from both sides (PUBLIC_COLLECTIONS). The
+  // agent's name and everything else is private, in the space.
   const agentSession = await Session.login(state.pds, agent.handle, agent.password)
   const t = now()
   const putPublic = (s: Session, collection: string, rkey: string, record: object) =>
     s.call('com.atproto.repo.putRecord', {
       body: { repo: s.did, collection, rkey, record: { $type: collection, ...record } },
     })
-  await putPublic(agentSession, NSID.agentProfile, 'self', { name, createdAt: t })
   await putPublic(agentSession, NSID.agentOwner, 'self', { owner: owner.did, space, createdAt: t })
   // The owner's half of the link goes in the owner's public repo. Only the installation owner's:
   // a signed-in owner grants nothing on their repo.

@@ -31,7 +31,7 @@ test('oauthOrigin accepts only loopback or HTTPS on 443', async () => {
   assert.equal(loopbackId.origin + loopbackId.pathname, 'http://localhost/')
   assert.equal(loopbackId.searchParams.get('redirect_uri'), 'http://127.0.0.1:2590/oauth/callback')
   // Identity, plus creating and managing the owner's own agent spaces. Nothing on their public repo.
-  assert.equal(loopbackId.searchParams.get('scope'), 'atproto space:ai.languid.space.agent?action=read_self&manage=create&manage=update repo:ai.languid.owner.profile')
+  assert.equal(loopbackId.searchParams.get('scope'), 'atproto space:ai.languid.space.agent?action=read_self&manage=create&manage=update space:ai.languid.space.owner?skey=self&collection=ai.languid.owner.profile&action=read_self&action=create&action=update&manage=create&manage=update repo:ai.languid.owner.profile?action=delete')
   assert.equal(clientMetadata('https://languid.ai', false).client_id, 'https://languid.ai/oauth/client-metadata.json')
 })
 
