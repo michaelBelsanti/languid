@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ago, APP_NAV, appNav, chatPage, NAV_NEST, type ChatView } from '../src/web.ts'
+import { ago, APP_NAV, appNav, chatPage, feedbackHtml, NAV_NEST, type ChatView } from '../src/web.ts'
 
 const view: ChatView = {
   agent: 'scout', handle: 'scout.test', model: 'test/model', models: [],
@@ -199,4 +199,11 @@ test('the + menu holds Add image, then the model, computer and permissions rows 
   const bare = String(chatPage({ ...view, computers: [] }).body)
   assert.doesNotMatch(bare, /id="computer"|id="approval"/)
   assert.match(bare, /role="menuitem" class="row" id="model"/)
+})
+
+test('a reply row carries a copy button beside 👍/👎, outside the pill button rule', () => {
+  const row = feedbackHtml('3abc')
+  assert.match(row, /data-verdict="bad"[^]*<button type="button" data-copy aria-label="Copy reply" title="Copy"><svg /)
+  const html = String(chatPage(view).body)
+  assert.match(html, /button:not\(\[class\]\):not\(\[data-verdict\]\):not\(\[data-copy\]\)/)
 })

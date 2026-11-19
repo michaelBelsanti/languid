@@ -344,7 +344,7 @@ const SYSTEM = [
   // Labels: one style for section labels, table heads and eyebrows.
   '.app-nav h2,.owners th,.tbl th,table.sum th,.label,.eyebrow{font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}',
   // Controls: one height, one text size, pills.
-  'body :is(button:not([class]):not([data-verdict]),button.small,button.yes,button[data-approve],form.signin>button,form.signup button,.feedback .row button){display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);font-size:var(--t-sm);line-height:1;border-radius:var(--r-pill)}',
+  'body :is(button:not([class]):not([data-verdict]):not([data-copy]),button.small,button.yes,button[data-approve],form.signin>button,form.signup button,.feedback .row button){display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);font-size:var(--t-sm);line-height:1;border-radius:var(--r-pill)}',
   'body :is(button.small,.approval .buttons button,.feedback .row button){height:var(--control-sm);padding:0 var(--s-3)}',
   'body :is(select,input:is([type=text],[type=number],[type=url],[type=password],[type=search],:not([type]))){height:var(--control);padding-top:0;padding-bottom:0;font-size:var(--t-sm)}',
   'body textarea{border-radius:var(--r-panel);font-size:var(--t-sm)}',
@@ -919,9 +919,13 @@ export const ICON_NEEDS_YOU = ICON_NAV('<path d="M12.2 9.3c-.7 0-1-.9-.4-1.3.9-.
  * Inside every copy button: the copy glyph and "Copy", and the check and "Copied", which a button
  * with the class done shows instead. Docs, the landing and chat code blocks all use it.
  */
+/** The copy glyph: a sheet in front, and the corner of the one behind it. Copy buttons everywhere draw it. */
+const ICON_COPY = ICON_NAV('<rect x="9" y="8" width="11" height="13" rx="2"/><path d="M15 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>')
+/** The check a copy button turns into once it has copied. */
+const ICON_COPIED = ICON_NAV('<path d="M4.5 12.5l5 5L19.5 7"/>')
 export const COPY_INNER =
-  `<span class="c-idle">${ICON_NAV('<rect x="8.5" y="8.5" width="10" height="11" rx="1.5"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H7A1.5 1.5 0 0 0 5.5 6v8.5A1.5 1.5 0 0 0 7 16h1.5"/>')}Copy</span>` +
-  `<span class="c-done">${ICON_NAV('<path d="M5.5 12.5l4.5 4.5 8.5-9.5"/>')}Copied</span>`
+  `<span class="c-idle">${ICON_COPY}Copy</span>` +
+  `<span class="c-done">${ICON_COPIED}Copied</span>`
 const NAV_HOME = ICON_NAV('<path d="M4.5 10.5 12 4.5l7.5 6V19a.5.5 0 0 1-.5.5h-4.5v-5h-5v5H5a.5.5 0 0 1-.5-.5z"/>')
 /** Inbox: a tray. */
 const NAV_INBOX = ICON_NAV('<path d="M4.5 13.5 7 5.5h10l2.5 8V18a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5z"/><path d="M4.5 13.5H9l1 2h4l1-2h4.5"/>')
@@ -1982,12 +1986,13 @@ const resumeHtml = (agent: string) => `<div class="resume"><p>${esc(agent)} stop
 const THUMB_UP = 'M7 11v9H4v-9zM7 11l4-8a2 2 0 0 1 3 2l-1 5h6a2 2 0 0 1 2 2.3l-1.3 6A2 2 0 0 1 17.7 20H7'
 const THUMB_DOWN = 'M7 13V4H4v9zM7 13l4 8a2 2 0 0 0 3-2l-1-5h6a2 2 0 0 0 2-2.3l-1.3-6A2 2 0 0 0 17.7 4H7'
 
-/** 👍/👎 under a reply: either one saves this moment as an eval case (docs/evals.md). chat.js makes the same for live replies. */
+/** 👍/👎 under a reply: either one saves this moment as an eval case (docs/evals.md). Then copy, for the reply's text. chat.js makes the same for live replies. */
 export function feedbackHtml(rkey: string): string {
   return (
     `<div class="feedback" data-message="${esc(rkey)}">` +
     `<button type="button" data-verdict="good" aria-label="Good reply: save as an eval case" title="Good: save as an eval case">${ICON_UP}</button>` +
-    `<button type="button" data-verdict="bad" aria-label="Wrong reply: save as an eval case" title="Wrong: save as an eval case">${ICON_DOWN}</button></div>`
+    `<button type="button" data-verdict="bad" aria-label="Wrong reply: save as an eval case" title="Wrong: save as an eval case">${ICON_DOWN}</button>` +
+    `<button type="button" data-copy aria-label="Copy reply" title="Copy">${ICON_COPY}</button></div>`
   )
 }
 
@@ -2489,8 +2494,10 @@ export const CHAT_JS = String.raw`(() => {
     }
     return out
   }
-  /** Shows text as markdown, or as plain text if rendering fails. */
+  /** Shows text as markdown, or as plain text if rendering fails, and keeps the markdown for the reply's copy button. */
+  const sources = new WeakMap()
   const render = (node, text) => {
+    sources.set(node, text)
     try {
       node.replaceChildren(md(text))
       node.classList.add('md')
@@ -3170,10 +3177,12 @@ export const CHAT_JS = String.raw`(() => {
   // 👍/👎 under a reply: say what good looks like, and the moment is saved as an eval case.
   const UP = ${JSON.stringify(THUMB_UP)}
   const DOWN = ${JSON.stringify(THUMB_DOWN)}
+  const COPY = ${JSON.stringify(ICON_COPY)}
+  const COPIED = ${JSON.stringify(ICON_COPIED)}
   const thumb = (d) => {
     const NS = 'http://www.w3.org/2000/svg'
     const svg = document.createElementNS(NS, 'svg')
-    for (const [k, v] of [['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '2'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']]) svg.setAttribute(k, v)
+    for (const [k, v] of [['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.5'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']]) svg.setAttribute(k, v)
     const path = svg.appendChild(document.createElementNS(NS, 'path'))
     path.setAttribute('d', d)
     return svg
@@ -3189,14 +3198,41 @@ export const CHAT_JS = String.raw`(() => {
       b.setAttribute('aria-label', label)
       b.title = verdict === 'good' ? 'Good: save as an eval case' : 'Wrong: save as an eval case'
     }
+    const c = d.appendChild(el('button'))
+    c.type = 'button'
+    c.dataset.copy = ''
+    c.setAttribute('aria-label', 'Copy reply')
+    c.title = 'Copy'
+    c.innerHTML = COPY
     return d
   }
+  // Copy: the reply's markdown, or its text if the source isn't here. The check shows for a moment.
+  log.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('.feedback > button[data-copy]')
+    if (!b) return
+    const msg = b.parentElement.previousElementSibling
+    if (!msg || !msg.classList.contains('assistant')) return
+    clearTimeout(b._reset)
+    try {
+      await copyText(sources.get(msg) ?? msg.innerText)
+      b.innerHTML = COPIED
+      b.title = 'Copied'
+      b.setAttribute('aria-label', 'Copied')
+    } catch {
+      b.title = 'Copy failed'
+    }
+    b._reset = setTimeout(() => {
+      b.innerHTML = COPY
+      b.title = 'Copy'
+      b.setAttribute('aria-label', 'Copy reply')
+    }, 1500)
+  })
   log.addEventListener('click', (ev) => {
     const b = ev.target.closest('.feedback > button[data-verdict]')
     if (!b) return
     const box = b.parentElement
     const verdict = b.dataset.verdict
-    for (const x of box.querySelectorAll(':scope > button')) x.setAttribute('aria-pressed', String(x === b))
+    for (const x of box.querySelectorAll(':scope > button[data-verdict]')) x.setAttribute('aria-pressed', String(x === b))
     box.querySelector('form')?.remove()
     box.querySelector('.said')?.remove()
     box.classList.add('open')
@@ -3217,7 +3253,7 @@ export const CHAT_JS = String.raw`(() => {
     cancel.addEventListener('click', () => {
       f.remove()
       box.classList.remove('open')
-      for (const x of box.querySelectorAll(':scope > button')) x.setAttribute('aria-pressed', 'false')
+      for (const x of box.querySelectorAll(':scope > button[data-verdict]')) x.setAttribute('aria-pressed', 'false')
     })
     const save = row.appendChild(el('button', 'primary', 'Save as a case'))
     save.type = 'submit'
