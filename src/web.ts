@@ -1097,8 +1097,8 @@ export function landingPage(
 const LANDING_POINTS: [icon: string, title: string, text: string][] = [
   [
     '<circle cx="8.5" cy="15.5" r="3.5"/><path d="M11 13l7.5-7.5M15.5 8.5 17.5 10.5"/>',
-    'Everything it knows is yours',
-    'Your agent keeps its memory, chats and settings in your own account, and you can look at all of it.',
+    'Own your data',
+    'Your data is valuable, but that value goes to AI companies and other platforms. You should have a say in where that value goes.',
   ],
   [
     '<path d="M5 6.5c0-1.1.9-2 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10l-4 3.5v-3.5H7a2 2 0 0 1-2-2z"/>',
