@@ -10,6 +10,7 @@
 !packages/pi-languid/package.json
 !deploy/fly/languid.sh
 !scripts/install.sh
+!scripts/install.ps1
 !docs/site/**
 !docs/hosting.md
 !docs/evals.md
