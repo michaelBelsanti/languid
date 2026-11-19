@@ -935,7 +935,7 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
     `<h2>Manage</h2>` +
     item('/computers', NAV_COMPUTER, 'Computers') +
     item('/discord', NAV_DISCORD, 'Discord') +
-    item('/settings/models', NAV_MODEL, 'Model connections') +
+    item('/settings/models', NAV_MODEL, 'Models') +
     item('/usage', NAV_USAGE, 'Usage') +
     item('/billing', NAV_CARD, 'Billing') +
     item('/docs', NAV_DOCS, 'Docs').replace('href="/docs"', 'href="/docs"' + NEW_TAB).replace('</a>', ICON_EXTERNAL + '</a>') +
