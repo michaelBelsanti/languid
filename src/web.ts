@@ -1279,13 +1279,13 @@ export function aboutYouCard(v: {
     : v.error
       ? `<p class="error" role="alert">${esc(v.error)}</p>`
       : ''
-  const skip = v.next === '/' ? `<button name="use" value="skip">Skip</button>` : ''
+  const skip = v.next === '/' ? `<button name="use" value="skip">Skip for now</button>` : ''
   if (v.step === 'use') {
     return (
-      `<section class="about" id="about" aria-label="About you"><h2>What will you use Languid for?</h2>` +
-      `<p>Your new agents start out knowing this, so they talk in your terms.</p>${again}` +
+      `<section class="about" id="about" aria-label="About you"><h2>What brings you to Languid?</h2>` +
+      `<p>New agents will know from the start.</p>${again}` +
       `<form method="post" action="/profile">${hidden}<div class="choices">` +
-      `<button name="use" value="personal"${on(c?.use === 'personal')}>Personal things</button>` +
+      `<button name="use" value="personal"${on(c?.use === 'personal')}>Personal</button>` +
       `<button name="use" value="work"${on(c?.use === 'work')}>Work</button></div>` +
       (skip ? `<div class="foot">${skip}</div>` : '') +
       `</form></section>`

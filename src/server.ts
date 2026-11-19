@@ -469,7 +469,7 @@ export function createService(opts: ServeOptions) {
 
   /** The owner of things recorded before sign-in existed. */
   const installOwner = (state: State) => state.owner?.did ?? ''
-  /** Set when an owner skips Home's What will you use Languid for? step. */
+  /** Set when an owner skips Home's What brings you to Languid? step. */
   const ABOUT_SKIP_COOKIE = 'languid_about_skip'
   const agentsOf = (state: State, did: string) => Object.values(state.agents).filter((a) => a.owner === did).map((a) => a.name)
   /** Whose a runner is, by its key in state.runners. */
