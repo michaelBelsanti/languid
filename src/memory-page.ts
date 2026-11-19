@@ -51,7 +51,7 @@ const CSS =
   '.blocks details.correct>summary svg{width:14px;height:14px}.blocks details.correct[open]>summary svg{transform:none}' +
   '.correct form{margin:.75rem 0 0;max-width:42rem;display:grid;gap:.5rem}' +
   '.correct label{font-size:.88rem;color:var(--ink2)}' +
-  '.correct textarea{width:100%;box-sizing:border-box;font:inherit;font-size:.95rem;padding:.6rem .75rem;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);resize:vertical}' +
+  '.correct textarea{width:100%;box-sizing:border-box;resize:vertical}' +
   '.correct .quoted{margin:0;padding:.35rem .75rem;border-left:2px solid var(--fg);background:var(--tint);font-size:.9rem;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink2)}' +
   '.correct .quoted[hidden]{display:none}' +
   '.correct .row{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;margin:0}' +

@@ -110,7 +110,7 @@ const CSS =
   '.acts .danger{border-color:var(--red);color:var(--red)}.acts .danger:hover{background:var(--red);color:var(--bg)}' +
   '.add{max-width:46rem;display:grid;gap:1rem;margin:.5rem 0 0}' +
   '.add label{display:grid;gap:.35rem;font-size:.88rem;color:var(--muted)}' +
-  '.add textarea{min-height:5.5rem;font:inherit;font-size:.95rem}' +
+  '.add textarea{min-height:5.5rem;resize:vertical}' +
   '.add .line{display:flex;gap:.75rem 1rem;flex-wrap:wrap;align-items:start}' +
   '.add .line label{flex:1 1 12rem}' +
   '.add .every{display:flex;gap:.5rem}.add .every input{width:5rem}' +

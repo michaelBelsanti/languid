@@ -75,7 +75,7 @@ const CSS =
   '.choice{display:flex;gap:.6rem;align-items:flex-start;margin:.5rem 0;cursor:pointer}' +
   '.choice input{flex:none;width:auto;margin:.3rem 0 0;accent-color:var(--green)}' +
   'select{font:inherit;padding:.25rem .5rem;border:2px solid var(--line);border-radius:8px;background:transparent;color:inherit;max-width:100%}' +
-  'textarea{width:100%;box-sizing:border-box;font:inherit;font-size:.88rem;padding:.5rem .6rem;border:2px solid var(--line);border-radius:8px;background:transparent;color:inherit;resize:vertical}' +
+  'textarea{width:100%;box-sizing:border-box;resize:vertical}' +
   'textarea.code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem}' +
   'button.small{padding:.25rem .75rem;font-size:.88rem}' +
   'button.link{background:none;border:none;padding:0;color:var(--green);font:inherit;font-size:.85rem;cursor:pointer;text-decoration:underline}' +

@@ -166,7 +166,7 @@ const FOOT_AND_SHELL = [
   // A dashed list's hanging indent belongs to its own text only, never to badges, buttons or blocks inside it.
   'li *{text-indent:0}',
   '.app-body>main .card h2{margin:0 0 .4rem;font-size:1.35rem}',
-  'body select{border:1px solid var(--muted);border-radius:999px;padding:.35rem .8rem}body textarea{border:1px solid var(--muted);border-radius:14px}',
+  'body select{border:1px solid var(--muted);border-radius:999px;padding:.35rem .8rem}',
   'body .notice{border-left:2px solid var(--fg)}',
   // What connecting a computer exposes (riskNotice): set apart, ahead of the commands that connect one.
   '.risk{border-left:2px solid var(--fg);padding:.1rem 0 .1rem 1rem;margin:1rem 0;max-width:40rem}.risk h3{margin:0 0 .35rem;font-size:1rem}.risk p{margin:0}',
@@ -598,7 +598,7 @@ const STYLE = [
   '.feedback>button[aria-pressed=true]{color:var(--fg);background:var(--tint)}',
   '.feedback svg{width:1rem;height:1rem;color:inherit;fill:none;stroke:currentColor}',
   '.feedback form{flex-basis:100%;display:flex;flex-direction:column;gap:.5rem;margin-top:.35rem;padding:.75rem;border:1px solid var(--hair);border-radius:10px}',
-  '.feedback textarea{font:inherit;font-size:.92rem;min-height:4.5rem;resize:vertical;padding:.5rem .6rem;border:1px solid var(--hair);border-radius:8px;background:var(--bg);color:var(--fg)}',
+  '.feedback textarea{min-height:4.5rem;resize:vertical}',
   '.feedback .row{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center;font-size:.85rem;color:var(--muted)}',
   '.feedback>button+button{margin-left:0}',
   '.feedback .row button{padding:.3rem .85rem;font-size:.85rem}',
