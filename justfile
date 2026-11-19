@@ -4,6 +4,7 @@ host_app := "languid-nimbus"
 runner_app := "nimbus-runner-4167fc"
 pds_app := "languid-pds"
 # Each image is tagged with the commit it was built from: fly releases -a <app> --image
+# Images build on Depot (--depot=true), never on a builder app in our Fly account: that app keeps a 50 GB disk billed all month.
 label := "git-" + `git rev-parse --short=12 HEAD`
 
 # List recipes
@@ -33,15 +34,15 @@ deploy: _clean check deploy-host deploy-runner restart-local-runner
 
 # Deploy the languid service (Fly, tailnet only)
 deploy-host: _clean _preflight
-    deploy/fly/locked.sh fly deploy . -a {{host_app}} --config deploy/fly/host.toml --image-label {{label}}
+    deploy/fly/locked.sh fly deploy . -a {{host_app}} --config deploy/fly/host.toml --image-label {{label}} --depot=true
 
 # Deploy a Fly runner (default: the "fly" computer)
 deploy-runner app=runner_app: _clean _preflight
-    deploy/fly/locked.sh fly deploy . -a {{app}} --config deploy/fly/runner.toml --image-label {{label}}
+    deploy/fly/locked.sh fly deploy . -a {{app}} --config deploy/fly/runner.toml --image-label {{label}} --depot=true
 
 # Deploy the PDS (rarely needed: it doesn't run languid code)
 deploy-pds: _clean
-    deploy/fly/locked.sh fly deploy . -a {{pds_app}} --config deploy/fly/pds.toml --image-label {{label}} --ha=false
+    deploy/fly/locked.sh fly deploy . -a {{pds_app}} --config deploy/fly/pds.toml --image-label {{label}} --depot=true --ha=false
 
 # Restart this computer's runner (systemd user unit) so it runs the checked-out code
 restart-local-runner:
