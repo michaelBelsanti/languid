@@ -7,6 +7,7 @@
 import QRCode from 'qrcode'
 import type { FunnelRow } from './funnel.ts'
 import { KINDS, LEVELS, RETENTION_DAYS, type OpsEvent } from './ops.ts'
+import type { Feedback } from './telemetry.ts'
 import { esc, page, type Page } from './web.ts'
 
 /** A QR code of `url`: SVG markup to show on the page, and a 1024px PNG as a data URL to download. */
@@ -143,7 +144,7 @@ export function adminPage(v: AdminView): Page {
     'Admin · Languid',
     CSS +
       `<h1>Admin</h1>` +
-      `<p><a href="/admin/logs">Logs</a></p>` +
+      `<p><a href="/admin/logs">Logs</a> · <a href="/admin/feedback">Feedback</a></p>` +
       `<p class="muted">Invited owners and their spend on the service's model keys. Their own ChatGPT or Anthropic keys don't count.</p>` +
       notice +
       invite +
@@ -205,6 +206,50 @@ export function adminLogsPage(v: AdminLogsView): Page {
       (v.fromMemory ? `<p class="notice error" role="alert">The ops space couldn't be read; these are only what this process saw since it started.</p>` : '') +
       filter('Level', LEVELS, v.level, (x) => link(x, v.kind)) +
       filter('Kind', KINDS, v.kind, (x) => link(v.level, x)) +
+      rows,
+    { path: '/admin', app: true },
+  )
+}
+
+export interface AdminFeedbackView {
+  /** Newest first, from every agent whose owner shares it. */
+  feedback: (Feedback & { handle: string })[]
+  /** Agents that share, and agents that don't (their feedback stays in their own space). */
+  sharing: number
+  notSharing: number
+  /** The account it's shared with (ops.languid.ai). */
+  destination: string
+  kind?: string
+}
+
+/** `/admin/feedback`: what agents sent the maintainer with their feedback tool. */
+export function adminFeedbackPage(v: AdminFeedbackView): Page {
+  const kinds = ['bug', 'idea', 'other']
+  const shown = v.feedback.filter((f) => !v.kind || f.kind === v.kind).slice(0, 500)
+  const filter =
+    `<p class="filters"><span class="muted">Kind</span> ` +
+    [undefined, ...kinds].map((x) => (x === v.kind ? `<b>${x ?? 'all'}</b>` : `<a href="/admin/feedback${x ? `?kind=${x}` : ''}">${x ?? 'all'}</a>`)).join(' ') +
+    '</p>'
+  const rows = shown.length
+    ? `<div class="owners-wrap"><table class="owners logs"><thead><tr><th>When (UTC)</th><th>Kind</th><th>Agent</th><th>Feedback</th></tr></thead><tbody>` +
+      shown
+        .map(
+          (f) =>
+            `<tr><td><span class="num">${esc(f.createdAt.replace('T', ' ').slice(5, 16))}</span></td><td>${esc(f.kind)}</td><td>${esc(f.handle)}</td>` +
+            `<td><div class="text">${esc(f.text)}</div>` +
+            `${f.model || f.version ? `<span class="muted">${[f.model ? `${f.provider}/${f.model}` : '', f.version ? f.version.slice(0, 7) : ''].filter(Boolean).map((x) => esc(x)).join(' · ')}</span>` : ''}</td></tr>`,
+        )
+        .join('') +
+      `</tbody></table></div>`
+    : `<p class="muted">No feedback${v.kind ? ' of this kind' : ''} yet.</p>`
+  return page(
+    200,
+    'Feedback · Languid',
+    CSS +
+      '<style>.filters{margin:.25rem 0}.filters a,.filters b{margin-right:.5rem}.logs .text{white-space:pre-wrap;word-break:break-word}</style>' +
+      `<h1>Feedback</h1>` +
+      `<p class="muted">From ${v.sharing} agent${v.sharing === 1 ? '' : 's'} whose owners share with ${esc(v.destination)}. ${v.notSharing} don't share yet. Error reports are on <a href="/errors">Error reports</a>.</p>` +
+      filter +
       rows,
     { path: '/admin', app: true },
   )

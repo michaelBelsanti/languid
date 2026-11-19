@@ -7,9 +7,11 @@
 // owner reads. It holds error reports and the owner's sharing decision, nothing else, so sharing
 // it never shows anyone the agent's memory, messages or tool output.
 //
-// Sharing adds the recipient (cameron.languid.ai unless LANGUID_TELEMETRY_RECIPIENT says
-// otherwise) as a read-only member; stopping removes them. The membership is the grant; the
-// `sharing` record remembers the owner's answer, so they're asked once.
+// Sharing adds the recipient as a read-only member; stopping removes them. The membership is the
+// grant; the `sharing` record remembers the owner's answer, so they're asked once. The recipient is
+// the service's ops account (ops.languid.ai, src/ops.ts), Languid's one destination for feedback and
+// error reports, which /admin/feedback and the maintainer's agents read; LANGUID_TELEMETRY_RECIPIENT
+// overrides it. Spaces shared with an earlier recipient move to the current one (follow()).
 //
 // A report is scrubbed before it's written: tokens, keys and passwords that look like secrets are
 // replaced, home directories are shortened, and every field is capped. Callers pass errors, never
@@ -23,7 +25,12 @@ import { XrpcError, type Session } from './atproto/xrpc.ts'
 import { resolveRepo } from './atproto/identity.ts'
 import { NSID, now } from './records.ts'
 
-export const TELEMETRY_RECIPIENT = () => process.env.LANGUID_TELEMETRY_RECIPIENT || 'cameron.languid.ai'
+let defaultRecipient = 'ops.languid.ai'
+/** The service sets this to its ops account's handle once it knows it (another handle domain in dev). */
+export function setTelemetryRecipient(handle: string) {
+  defaultRecipient = handle
+}
+export const TELEMETRY_RECIPIENT = () => process.env.LANGUID_TELEMETRY_RECIPIENT || defaultRecipient
 
 export const SOURCES = ['cli', 'service', 'run', 'model', 'wakeup'] as const
 export type Source = (typeof SOURCES)[number]
@@ -342,6 +349,18 @@ export class AgentTelemetry {
     if (!sharing.recipientHandle) delete sharing.recipientHandle
     await this.repo.put(NSID.telemetrySharing, 'self', { ...sharing })
     return sharing
+  }
+
+  /**
+   * If the owner shared with an earlier recipient (cameron.languid.ai, before the ops account was
+   * the destination), share with the current one instead: the owner's yes was to the Languid
+   * maintainer, whichever account reads for them. Returns whether it moved. Never makes the space.
+   */
+  async follow(localPds: string): Promise<boolean> {
+    const sharing = await this.existingSharing()
+    if (!sharing?.share || sharing.recipientHandle === TELEMETRY_RECIPIENT()) return false
+    await this.setSharing(true, sharing.decidedBy, localPds)
+    return true
   }
 
   async list(limit = 50): Promise<SpaceRecord<ErrorReport>[]> {

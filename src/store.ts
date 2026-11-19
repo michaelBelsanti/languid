@@ -78,6 +78,8 @@ export interface Messenger {
 export interface FeedbackSink {
   submit(agent: string, kind: unknown, text: unknown, model: { provider: string; model: string }): Promise<{ saved: boolean; shared: boolean; recipient: string }>
   share(agent: string): Promise<string>
+  /** Everything shared with the maintainer, as text: only on the maintainer's own agents. */
+  inbox?(opts: { kind?: string; limit?: number }): Promise<string>
 }
 
 export interface StoreHooks {
@@ -741,16 +743,20 @@ export class AgentStore {
     }
     if (name === 'job_stop') return this.stopJob(String(params?.job ?? ''))
     if (name === 'dismiss') return { text: 'dismissed: no answer will be sent', isError: false }
-    if (name === 'feedback' || name === 'feedback_share') {
+    if (name === 'feedback' || name === 'feedback_share' || name === 'feedback_inbox') {
       if (!this.feedback) return { text: 'Feedback is off on this service.', isError: true }
       try {
+        if (name === 'feedback_inbox') {
+          if (!this.feedback.inbox) return { text: 'Only the Languid maintainer\'s agents can read the feedback inbox.', isError: true }
+          return { text: await this.feedback.inbox({ kind: typeof params?.kind === 'string' ? params.kind : undefined, limit: Number(params?.limit) || undefined }), isError: false }
+        }
         if (name === 'feedback_share') return { text: await this.feedback.share(this.entry.name), isError: false }
         const r = await this.feedback.submit(this.entry.name, params?.kind, params?.text, { provider: this.config.provider, model: this.config.model })
         if (!r.saved) return { text: 'Not saved: you sent the same feedback a moment ago, or too much this hour.', isError: true }
         return {
           text: r.shared
-            ? `Sent: your error reports are shared with ${r.recipient}, the Languid maintainer.`
-            : `Saved in your error-reports space, but not shared yet: your owner hasn't shared it with ${r.recipient}, the Languid maintainer. ` +
+            ? `Sent: your error reports and feedback are shared with ${r.recipient}, the Languid maintainer, who will see it.`
+            : `Saved in your error-reports space, but the maintainer can't see it yet: your owner hasn't shared that space with ${r.recipient}, the Languid maintainer. ` +
               'Tell your owner what you sent and ask whether they\'ll share your error reports and feedback (only that space, never your memory or messages). Call feedback_share only if they say yes.',
           isError: false,
         }

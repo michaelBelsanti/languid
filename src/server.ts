@@ -49,7 +49,7 @@ import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looks
 import { DEFAULT_POLICY, isWriteRule, parsePolicy, writeRule } from './policy.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
-import { adminLogsPage, adminPage, inviteQr, type AdminView } from './admin.ts'
+import { adminFeedbackPage, adminLogsPage, adminPage, inviteQr, type AdminView } from './admin.ts'
 import { usagePage, USAGE_RANGES } from './usage-page.ts'
 import { inboxPage, type PendingApproval } from './inbox-page.ts'
 import { summarizeUsage } from './usage.ts'
@@ -92,7 +92,7 @@ import { machineUsage, usageTag } from './usage.ts'
 import { tid } from './atproto/tid.ts'
 import { Funnel, funnelRows, type FunnelStep } from './funnel.ts'
 import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, OpsSpace } from './ops.ts'
-import { AgentTelemetry, clientReport, errorReport, feedbackRecord, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type Feedback, type Source } from './telemetry.ts'
+import { AgentTelemetry, clientReport, errorReport, feedbackRecord, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type Feedback, type Source } from './telemetry.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
 const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
@@ -355,6 +355,50 @@ export function createService(opts: ServeOptions) {
   const loadedStores = new Map<string, Harness>()
   /** Each agent's error reports (src/telemetry.ts), with its own login, apart from its store. */
   const telemetries = new Map<string, Promise<AgentTelemetry>>()
+  /**
+   * Where feedback and error reports go: the ops account (ops.<handle domain>, src/ops.ts), made
+   * if it isn't there yet. Sharing a telemetry space adds it as a reader. Undefined when
+   * LANGUID_TELEMETRY_RECIPIENT names someone else.
+   */
+  async function feedbackDestination(): Promise<string | undefined> {
+    if (process.env.LANGUID_TELEMETRY_RECIPIENT) return undefined
+    if (!readState().ops) await opsAuthority(readState)
+    const account = readState().ops
+    if (account) setTelemetryRecipient(account.handle)
+    return account?.did
+  }
+  if (readState().ops) setTelemetryRecipient(readState().ops!.handle)
+  /** Spaces owners shared before the ops account was the destination now share with it (AgentTelemetry.follow). */
+  async function followFeedbackDestination() {
+    if (!(await feedbackDestination())) return
+    for (const name of Object.keys(readState().agents)) {
+      try {
+        if (await (await telemetryOf(name)).follow(readState().pds)) log(`${name}'s shared error reports and feedback now go to ${TELEMETRY_RECIPIENT()}`)
+      } catch (e: any) {
+        log(`${name}'s error reports couldn't move to ${TELEMETRY_RECIPIENT()}: ${e?.message ?? e}`)
+      }
+    }
+  }
+  /** Who the installation owner reads shared feedback as: themselves (old shares) and the ops account. */
+  const maintainerDids = () => [installOwner(readState()), readState().ops?.did].filter((d): d is string => !!d)
+  /** The feedback inbox: every shared report or feedback, newest first, as text for an agent. */
+  async function feedbackInboxText({ kind, limit }: { kind?: string; limit?: number }): Promise<string> {
+    const n = Math.min(200, Math.max(1, limit || 30))
+    const agents = await sharedWith(maintainerDids(), n)
+    const when = (s: string) => `${s.replace('T', ' ').slice(0, 16)} UTC`
+    if (kind === 'errors') {
+      const rows = agents.flatMap((a) => a.reports.map((r) => ({ ...r, handle: a.handle }))).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).slice(0, n)
+      if (!rows.length) return `No error reports shared (${agents.length} agent(s) share).`
+      return rows.map((r) => `- ${when(r.createdAt)} ${r.handle} [${r.source}] ${r.name}: ${r.message}${r.method ? ` (${r.method})` : ''}${r.version ? ` @${r.version.slice(0, 7)}` : ''}`).join('\n')
+    }
+    const rows = agents
+      .flatMap((a) => a.feedback.map((f) => ({ ...f, handle: a.handle })))
+      .filter((f) => !kind || f.kind === kind)
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+      .slice(0, n)
+    if (!rows.length) return `No feedback${kind ? ` of kind ${kind}` : ''} yet, from ${agents.length} agent(s) that share.`
+    return rows.map((f) => `## ${f.kind} from ${f.handle}, ${when(f.createdAt)}${f.model ? ` (${f.provider}/${f.model})` : ''}${f.version ? ` @${f.version.slice(0, 7)}` : ''}\n${f.text}`).join('\n\n')
+  }
   function telemetryOf(agent: string): Promise<AgentTelemetry> {
     let t = telemetries.get(agent)
     if (!t) {
@@ -589,11 +633,14 @@ export function createService(opts: ServeOptions) {
             },
             // Runs only once the owner approved the call (feedback_share always asks).
             share: async (agent) => {
+              await feedbackDestination()
               const owner = readState().agents[agent]?.owner ?? installOwner(readState())
               const sharing = await (await telemetryOf(agent)).setSharing(true, owner, readState().pds)
               log(`${agent}'s owner approved sharing its error reports and feedback`)
               return `Shared: ${sharing.recipientHandle ?? sharing.recipient}, the Languid maintainer, can now read your error reports and feedback. Your owner can stop this on your settings page.`
             },
+            // The maintainer's own agents read what everyone shared.
+            ...((entry.owner ?? installOwner(state)) === installOwner(state) && installOwner(state) ? { inbox: feedbackInboxText } : {}),
           }
         }
         st.runners = hub.forOwner(entry.owner ?? installOwner(state), (r) => r.owner ?? installOwner(readState()))
@@ -1418,17 +1465,19 @@ export function createService(opts: ServeOptions) {
     return agent
   }
   queries['ai.languid.telemetry.getStatus'] = async ({ agent }, caller) => (await telemetryOf(ownAgent(agent, caller))).status()
-  queries['ai.languid.telemetry.listShared'] = async ({ limit }, caller) => ({ agents: await sharedWith(caller.did, Math.min(500, Math.max(1, Number(limit) || 100))) })
-  /** The reports owners have shared with `did`: only agents whose owner said yes and which have `did` as a member. */
-  async function sharedWith(did: string, n: number) {
+  /** The installation owner also reads what's shared with the ops account, the feedback destination. */
+  const readsAs = (did: string) => (did === installOwner(readState()) ? maintainerDids() : [did])
+  queries['ai.languid.telemetry.listShared'] = async ({ limit }, caller) => ({ agents: await sharedWith(readsAs(caller.did), Math.min(500, Math.max(1, Number(limit) || 100))) })
+  /** The reports owners have shared with any of `dids`: only agents whose owner said yes and which have that recipient as a member. */
+  async function sharedWith(dids: string[], n: number) {
     const state = readState()
     const agents: { agent: string; handle: string; reports: (ErrorReport & { rkey: string })[]; feedback: (Feedback & { rkey: string })[] }[] = []
     for (const [name, entry] of Object.entries(state.agents)) {
       try {
         const t = await telemetryOf(name)
         const sharing = await t.existingSharing()
-        if (!sharing?.share || sharing.recipient !== did) continue
-        if (!(await t.members()).some((m) => m.did === did)) continue
+        if (!sharing?.share || !dids.includes(sharing.recipient)) continue
+        if (!(await t.members()).some((m) => m.did === sharing.recipient)) continue
         agents.push({
           agent: name,
           handle: entry.agent.handle,
@@ -1465,6 +1514,7 @@ export function createService(opts: ServeOptions) {
       if (typeof share !== 'boolean') throw invalid('share must be true or false')
       let sharing
       try {
+        if (share) await feedbackDestination()
         sharing = await (await telemetryOf(name)).setSharing(share, caller.did, readState().pds)
       } catch (e: any) {
         if (e instanceof TelemetryError) throw invalid(e.message)
@@ -3318,6 +3368,7 @@ export function createService(opts: ServeOptions) {
         if (action === 'telemetry-share' || action === 'telemetry-stop') {
           const share = action === 'telemetry-share'
           try {
+            if (share) await feedbackDestination()
             const sharing = await (await telemetryOf(name)).setSharing(share, who.did, readState().pds)
             log(`${who.handle} ${share ? 'shares' : 'does not share'} ${name}'s error reports from settings`)
             return back({ text: share ? `Error reports are shared with ${sharing.recipientHandle ?? sharing.recipient}.` : 'Error reports are not shared.' }, 'errors')
@@ -4179,7 +4230,7 @@ export function createService(opts: ServeOptions) {
       return res.end()
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows reports.</p>'))
-    const agents = await sharedWith(who.did, 100)
+    const agents = await sharedWith(readsAs(who.did), 100)
     const all = agents.flatMap((a) => a.reports.map((r) => ({ ...r, handle: a.handle }))).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
     const rows = all.length
       ? `<ul class="rows">` +
@@ -4226,6 +4277,21 @@ export function createService(opts: ServeOptions) {
     const kind = url.searchParams.get('kind') ?? undefined
     const { events, fromMemory } = await ops.list()
     return writePage(req, res, adminLogsPage({ events, fromMemory, ...(level && (LEVELS as readonly string[]).includes(level) ? { level } : {}), ...(kind && (KINDS as readonly string[]).includes(kind) ? { kind } : {}) }))
+  }
+
+  /** `/admin/feedback`: what agents sent the maintainer, from every agent whose owner shares it. Installation owner only. */
+  async function adminFeedbackRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins ? webSession(req.headers.cookie) : undefined
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    const install = installOwner(readState())
+    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows feedback.</p>'))
+    const agents = await sharedWith(maintainerDids(), 200)
+    const feedback = agents.flatMap((a) => a.feedback.map((f) => ({ ...f, handle: a.handle }))).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+    const kind = url.searchParams.get('kind') ?? undefined
+    const notSharing = Object.keys(readState().agents).length - agents.length
+    return writePage(req, res, adminFeedbackPage({ feedback, sharing: agents.length, notSharing, destination: TELEMETRY_RECIPIENT(), ...(kind ? { kind } : {}) }))
   }
 
   async function adminRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
@@ -5535,6 +5601,7 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/discord' || url.pathname.startsWith('/discord/')) return discordRequest(url, req, res, ip)
     if (url.pathname === '/admin') return adminRequest(url, req, res, ip)
     if (url.pathname === '/admin/logs') return adminLogsRequest(url, req, res, ip)
+    if (url.pathname === '/admin/feedback') return adminFeedbackRequest(url, req, res, ip)
     if (url.pathname === '/settings/credits') {
       res.writeHead(303, { location: `/billing${url.search}`, 'cache-control': 'no-store' })
       return res.end()
@@ -5679,6 +5746,7 @@ export function createService(opts: ServeOptions) {
         void ops.flush()
       }
       if (!opts.state) void privatizeFormerlyPublic().catch((e) => log(`privatizing old public records failed: ${e?.message ?? e}`))
+      if (opts.ops && opts.telemetry !== false) void followFeedbackDestination().catch((e) => log(`moving shared error reports to the feedback destination failed: ${e?.message ?? e}`))
       resolve(server)
     })),
     /**

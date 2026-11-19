@@ -248,15 +248,31 @@ export const TOOL_SPECS: Spec[] = [
     executor: 'harness',
     locks: false,
     description:
-      "Send feedback to the Languid maintainer: a bug you hit in Languid itself (your tools, memory, the harness), something confusing, or an idea that would help you work. " +
-      "Write it in your own words, specific enough to act on. Leave out your owner's private details, secrets and message contents. " +
-      "It goes in your error-reports space. If your owner hasn't shared that space with the maintainer, the result says so: then tell your owner what you sent and ask whether they'll share it, and call feedback_share only if they say yes.",
+      "Send feedback to the Languid maintainer: a bug you hit in Languid itself (your tools, memory, the harness, the app), something confusing, or an idea that would help you or your owner. " +
+      "Call it when your owner asks you to pass something on, or when you hit a problem worth fixing. One issue per call. Write it so someone with no access to this conversation can act on it: " +
+      "what you were doing, what happened (quote the exact error), what you expected, and the tool, page or step involved. If your owner said it, say so and give their point in your own words. " +
+      "Leave out your owner's private details, secrets and message contents: only what you write here is sent. " +
+      "It is saved in your error-reports space, which reaches the maintainer (ops.languid.ai) once your owner shares it. The result says whether it's shared: if not, tell your owner what you sent and ask whether they'll share it, and call feedback_share only if they say yes.",
     parameters: obj(
       {
         kind: { type: 'string', enum: ['bug', 'idea', 'other'], description: 'bug, idea or other' },
-        text: str('The feedback, in Markdown'),
+        text: str('The feedback, in Markdown: what happened, what you expected, where'),
       },
       ['kind', 'text'],
+    ),
+  },
+  {
+    name: 'feedback_inbox',
+    executor: 'harness',
+    locks: false,
+    description:
+      'Read the feedback and error reports agents have sent the Languid maintainer, newest first, from every agent whose owner shares them. Only the maintainer\'s own agents have this tool.',
+    parameters: obj(
+      {
+        kind: { type: 'string', enum: ['bug', 'idea', 'other', 'errors'], description: 'Only this kind of feedback, or "errors" for error reports. Omit for all feedback.' },
+        limit: { type: 'number', description: 'How many to return, newest first (default 30, at most 200)' },
+      },
+      [],
     ),
   },
   {
@@ -285,6 +301,9 @@ export const specByName = new Map(TOOL_SPECS.map((s) => [s.name, s]))
 
 /** Tools that only make sense with a Discord bot. */
 export const DISCORD_TOOLS = new Set(['send_message', 'dismiss', 'discord_channels'])
+
+/** Tools only the Languid maintainer's own agents are offered (the harness has a feedback inbox). */
+export const MAINTAINER_TOOLS = new Set(['feedback_inbox'])
 
 /**
  * The tools one thread's turns are offered. Without a Discord bot there are no Discord tools. In a

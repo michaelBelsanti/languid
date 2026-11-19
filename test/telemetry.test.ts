@@ -158,7 +158,7 @@ test('owners share error reports with the recipient, and stop', { skip: skipWith
   }
   const said = await h.executeTool('feedback', 'fb1', { call_intention: 'Tell the maintainer', kind: 'bug', text: 'block_replace fails on emoji' })
   assert.equal(said.isError, false)
-  assert.match(said.text, /not shared yet.*Call feedback_share only if they say yes/s)
+  assert.match(said.text, /can't see it yet.*Call feedback_share only if they say yes/s)
   assert.equal((await h.executeTool('feedback', 'fb2', { call_intention: 'Again', kind: 'bug', text: 'block_replace fails on emoji' })).isError, true, 'the same feedback twice in a minute is dropped')
   assert.equal((await owner.telemetryStatus()).feedback?.[0].text, 'block_replace fails on emoji')
 
