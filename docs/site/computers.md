@@ -4,13 +4,21 @@ Let your agents read files and run commands on your own computers, and decide wh
 
 A computer runs a small program called a runner. The runner asks Languid for work and sends back the results. It only connects out, so the computer needs no open port and no public address.
 
+## What gets saved
+
+Every tool call is a record in the agent's space on its PDS. That includes each command an agent runs, its output, and the contents of every file it reads or writes.
+
+The space is private: only you and the agent are members. It is not end-to-end encrypted, though. The PDS operator can read it, Languid's service reads it to run your agent, and your model provider sees whatever the agent sends it.
+
+So keep keys, passwords and private files out of your agents' reach. Don't connect a computer whose files you wouldn't share with them, and deny calls that would read secrets. You can see every saved call on the agent's **Records** page.
+
 ## Add this computer
 
 ```sh
 languid computer setup
 ```
 
-Skip this if you said yes when you installed. On macOS and Linux the runner starts now and again at every login. On other systems, keep this running in a terminal:
+Skip this if you connected it when you installed. It shows [what gets saved](#what-gets-saved) and asks before connecting. On macOS and Linux the runner starts now and again at every login. On other systems, keep this running in a terminal:
 
 ```sh
 languid computer run
@@ -18,7 +26,7 @@ languid computer run
 
 ## Add another computer
 
-Run the install command on that computer and say yes when it asks about running commands:
+Run the install command on that computer and answer y when it asks to connect:
 
 ```sh
 @INSTALL@

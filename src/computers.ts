@@ -2,7 +2,7 @@
 // and which agents it works for. Plain forms, no script, like the ChatGPT settings page. Kept out of
 // web.ts so the chat's design work there and this page don't step on each other.
 
-import { ago, esc, page, sentence, type Page } from './web.ts'
+import { ago, esc, page, riskNotice, sentence, type Page } from './web.ts'
 
 export interface ComputerRow {
   name: string
@@ -112,6 +112,7 @@ export function computersPage(v: ComputersView): Page {
       notice +
       list +
       `<h2>Add a computer</h2>` +
+      riskNotice() +
       `<p>On a computer where you're signed in with <code>languid login</code>:</p><pre><code>languid computer setup</code></pre>` +
       `<p>Or join without signing in:</p>` +
       invite +

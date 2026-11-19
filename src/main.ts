@@ -24,6 +24,7 @@ import { createService, localClientUrl } from './server.ts'
 import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient } from './client.ts'
 import { languidVersion } from './telemetry.ts'
+import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
 import { computerName, currentLogin, DEFAULT_SERVICE, findLogin, forgetLogin, getAgent, home, loadState, registrations, savedLogins, saveState, setRunner, updateState, useLogin, type SavedLogin } from './state.ts'
 import { callIntention, callSummary } from './web.ts'
 
@@ -70,7 +71,7 @@ const COMMANDS: Record<string, string[]> = {
     '    --url (or LANGUID_URL): the address computers and clients use; --tailnet: listen on this node\'s tailnet address',
   ],
   computer: [
-    'languid computer setup [--name n] [--agent a,b]    make this computer run tools: register it and start its runner at login (macOS/Linux)',
+    'languid computer setup [--name n] [--agent a,b] [--yes]    make this computer run tools: register it and start its runner at login (macOS/Linux); --yes accepts what that saves without asking',
     'languid computer invite [--agent a,b] [--ttl 15]   one-time join command for a computer without the owner token',
     'languid computer join <service-url> <code> [--name n]   (new computer) register and start its runner',
     'languid computer run                               (joined computer) start its runner again',
@@ -544,17 +545,42 @@ async function offerComputerSetup() {
   const hint = 'to let your agents run commands on this computer: languid computer setup'
   if (!process.stdin.isTTY || !process.stdout.isTTY) return console.log(c.dim(hint))
   console.log('\nYour agents can work on this computer: read files and run commands here.')
-  console.log(c.dim('You are asked before every bash, edit and write. It keeps running in the background and starts at login.'))
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
-  const ans = (await rl.question('Set up this computer for your agents? [Y/n] ')).trim().toLowerCase()
-  rl.close()
-  if (ans && ans !== 'y' && ans !== 'yes') return console.log(c.dim(`skipped; ${hint}`))
+  console.log(c.dim('It keeps running in the background and starts at login.'))
+  if (!(await confirmConnect(client.url))) return console.log(c.dim(`skipped; ${hint}`))
   try {
-    await setupComputer(state, {})
+    await setupComputer(state, { yes: true })
   } catch (e: any) {
     console.error(c.yellow(`could not set up this computer: ${e.message}`))
     console.error(c.dim('try again with: languid computer setup'))
   }
+}
+
+/** Word-wraps `text` to the terminal's width (80 at most), for prose the CLI prints. */
+const wrap = (text: string, width = Math.min(80, process.stdout.columns || 80)) =>
+  text.split(' ').reduce((lines, word) => {
+    const last = lines[lines.length - 1]
+    if (last && (last + ' ' + word).length <= width) lines[lines.length - 1] = last + ' ' + word
+    else lines.push(word)
+    return lines
+  }, [] as string[]).join('\n')
+
+/**
+ * Before this computer is connected: what that saves and who can read it (src/computer-risk.ts),
+ * then an explicit yes. Without a terminal to ask in, only `--yes` counts as one.
+ */
+async function confirmConnect(serviceUrl: string, yes?: boolean, ask = true): Promise<boolean> {
+  console.log(`\n${c.bold(RISK_TITLE)}`)
+  console.log(wrap(RISK_LINES.join(' ')))
+  console.log(c.dim(`${new URL(RISK_DOCS, serviceUrl)}\n`))
+  if (yes || !ask) return true
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    console.error(c.yellow('not connected: run again with --yes once you accept this'))
+    return false
+  }
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+  const ans = (await rl.question('Connect this computer? [y/N] ')).trim().toLowerCase()
+  rl.close()
+  return ans === 'y' || ans === 'yes'
 }
 
 const dollars = (v: string, flag: string) => {
@@ -1444,6 +1470,9 @@ async function computerCommand(state: ReturnType<typeof loadState>, rest: string
   if (sub === 'join') {
     const [serviceUrl, code] = rest.slice(1)
     if (!serviceUrl || !code) throw new UsageError('usage: computer join <service-url> <code>', 'computer')
+    // Join codes come from the Computers page, under the same notice; a runner started by a script (deploy/fly) just shows it.
+    const tty = process.stdin.isTTY && process.stdout.isTTY
+    if (!(await confirmConnect(serviceUrl, values.yes, tty))) return console.log(c.dim('this computer is not connected'))
     const res = await register(serviceUrl, code, values.name)
     // Re-read: register just wrote the runner token to this same file. Saving the
     // copy loaded at startup would put the invite back and delete that token.
@@ -1520,6 +1549,7 @@ async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
   if (registered && !values.name && !values.agent) {
     console.log(`"${computer!.name}" is already registered with ${client.url} for ${login.handle}`)
   } else {
+    if (!(await confirmConnect(client.url, values.yes))) return console.log(c.dim('this computer is not connected'))
     const agents = values.agent ? String(values.agent).split(',').map((a: string) => a.trim()).filter(Boolean) : undefined
     const inv = await client.inviteComputer(agents, 5)
     const res = await register(client.url, inv.code, values.name ?? computer?.name)

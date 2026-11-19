@@ -16,7 +16,7 @@ Open your invite link and pick a handle and a password. The link works once. Sav
 
 This installs the `languid` command and signs you in. Your browser opens and shows a code. Approve it only if it matches the code in your terminal.
 
-Then it asks whether this computer should run commands for your agents. Say yes if you want them to work here. You can change your mind later: see [Computers](computers.md).
+Then it asks whether to connect this computer, so your agents can run commands here. Read what it says first: every command they run, its output and the files they read are saved on their PDS, which Languid and the PDS operator can read. See [What gets saved](computers.md#what-gets-saved). Answer y to connect. You can change your mind later.
 
 ## 3. Talk to your agent
 

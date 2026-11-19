@@ -9,6 +9,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { diffLines, diffWordsWithSpace } from 'diff'
 import { DEFAULT_SERVICE } from './state.ts'
+import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
 import { CONNECTION_SHOWN, CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { MANAGED_MARKUP } from './owners.ts'
 import { OWNER_WORK, ownerProfileSummary, type OwnerProfile } from './records.ts'
@@ -165,6 +166,8 @@ const FOOT_AND_SHELL = [
   '.app-body>main .card h2{margin:0 0 .4rem;font-size:1.35rem}',
   'body select{border:1px solid var(--muted);border-radius:999px;padding:.35rem .8rem}body textarea{border:1px solid var(--muted);border-radius:14px}',
   'body .notice{border-left:2px solid var(--fg)}',
+  // What connecting a computer exposes (riskNotice): set apart, ahead of the commands that connect one.
+  '.risk{border-left:2px solid var(--fg);padding:.1rem 0 .1rem 1rem;margin:1rem 0;max-width:40rem}.risk h3{margin:0 0 .35rem;font-size:1rem}.risk p{margin:0}',
   '.app-body>main .rows li{border-bottom-color:var(--hair)}',
   // Home.
   '.lede{font-size:1.1rem;color:var(--ink2);max-width:40rem}',
@@ -1045,6 +1048,10 @@ export function landingPage(
   )
 }
 
+/** What connecting a computer exposes, shown before every command or button that connects one. */
+export const riskNotice = () =>
+  `<aside class="risk" aria-label="${esc(RISK_TITLE)}"><h3>${esc(RISK_TITLE)}</h3><p>${RISK_LINES.map(esc).join(' ')} <a href="${RISK_DOCS}">More</a></p></aside>`
+
 /** How a terminal signs in to this service: plain `languid login` for the hosted one. */
 export const loginCommand = (origin: string) => (origin === DEFAULT_SERVICE ? 'languid login' : `languid login --url ${origin}`)
 
@@ -1130,6 +1137,7 @@ export function accountPage(who: {
   // The terminal commands matter until there's a computer; after that they fold away.
   const anyComputer = who.agents.some((a) => (who.cards?.[a]?.computers ?? 0) > 0)
   const terminal =
+    riskNotice() +
     `<pre><code>${installCommand(who.origin) ? `${esc(installCommand(who.origin)!)}\n` : ''}${esc(loginCommand(who.origin))}\nlanguid computer setup\nlanguid chat ${esc(who.agents[0] ?? '<agent>')}</code></pre>` +
     `<p class="muted"><code>computer setup</code> lets your agents work on that computer. <a href="/docs">Docs</a></p>`
   return page(

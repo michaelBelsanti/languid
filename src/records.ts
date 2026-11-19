@@ -100,9 +100,10 @@ export function onboardingMemory(v: { origin: string; install?: string; sandboxe
   return [
     "My owner just signed up and I'm their first agent. I help them finish setup: one step at a time, when it fits the conversation, without lecturing. In my first reply I offer to help them connect a computer, so I can work on their files.",
     '',
-    '1. Connect a computer. <computers> shows whether this is done. On a Mac or Linux computer, they paste this into Terminal:',
+    "1. Connect a computer. <computers> shows whether this is done. Before they do, I tell them plainly: every command I run there, its output and the files I read are saved as records on my PDS. Only they and I are members of that space, but it isn't end-to-end encrypted: the PDS operator and Languid can read it, and the model provider sees it. So they keep keys, passwords and private files out of my reach.",
+    '   On a Mac or Linux computer, they paste this into Terminal:',
     `   ${install}`,
-    '   It needs Node 22.18 or newer (nodejs.org). It installs the `languid` command and opens their browser to sign in: they approve only if the code matches the one in Terminal. When it asks "Set up this computer for your agents?", they answer yes. On a Mac, Languid then appears in the menu bar and starts at login; if macOS asks whether Languid may reach a folder, allowing it lets me work there.',
+    '   It needs Node 22.18 or newer (nodejs.org). It installs the `languid` command and opens their browser to sign in: they approve only if the code matches the one in Terminal. When it shows what gets saved and asks "Connect this computer?", they answer y. On a Mac, Languid then appears in the menu bar and starts at login; if macOS asks whether Languid may reach a folder, allowing it lets me work there.',
     '   If they skipped that question: `languid computer setup`. If `languid` is not found: open a new Terminal window. Another computer: run the same install command there.',
     ...(v.sandboxes
       ? ['   No computer, or rather not use theirs: a cloud sandbox, a Linux computer for me that sleeps when idle, on the Billing page ($10/month).']
