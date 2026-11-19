@@ -1068,7 +1068,7 @@ export function landingPage(
       ).join('')}</section>` +
       (install
         ? `<section class="start"><h2>Start in a terminal</h2><div class="cmd"><pre><code>${esc(install)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>${COPY_INNER}</button></div>` +
-          `<p>It signs you in. Then <code>languid</code> makes your first agent, and the same one waits here in the browser.</p></section>`
+          `<p>Install and sign in, then run <code>languid</code> to meet your first agent. You can talk to it here in the browser too.</p></section>`
         : '') +
       `<footer class="foot"><p>Alpha software. Agents live on a PDS Languid runs for now, so be careful what you give them.</p>` +
       `<p class="links"><a href="/docs">Docs</a><a href="/llms.txt">llms.txt</a>` +
