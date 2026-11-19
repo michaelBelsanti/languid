@@ -54,6 +54,7 @@ primary_region = "sjc"
   destination = "/data"
 
 [[vm]]
-  # Shared CPU: turns mostly wait on model APIs, and a dedicated core cost ~$32/mo vs ~$12 (Nov 19).
-  size = "shared-cpu-2x"
-  memory = "2gb"
+  # Turns mostly wait on model APIs: over Nov 16-19 it peaked at 453 MB and 16% of one core.
+  # shared-cpu-1x with 1 GB is about $6/mo (a dedicated core was $32).
+  size = "shared-cpu-1x"
+  memory = "1gb"
