@@ -1074,8 +1074,7 @@ export function landingPage(
     attempt.status ?? 200,
     'Languid',
     `<section class="hero" id="sign-in"><p class="lede">An open agent platform on atproto.</p>` +
-      `<h1>Agents for the Atmosphere</h1>` +
-      `<p class="sub">Give your agent work from wherever you are. It remembers what it learns, works on your computers, and asks you before anything risky.</p>${form}` +
+      `<h1>Agents for the Atmosphere</h1>${form}` +
       (INVITES_FROM ? `<p class="invite">New here? Ask ${bluesky(INVITES_FROM)} on Bluesky for an invite.</p>` : '') +
       `</section>` +
       `<figure class="scene" aria-hidden="true">${LANDING_SCENE}</figure>` +
@@ -1143,7 +1142,6 @@ const LANDING_STYLE = [
   'body.landing a{transition:none}',
   '.hero{display:grid;justify-items:start;gap:var(--s-5);margin:clamp(3rem,10vw,7rem) 0 0}',
   '.hero .lede{margin:0;font-size:var(--t-lg);color:var(--muted)}',
-  '.hero .sub{margin:0;max-width:34rem;font-size:var(--t-lg);line-height:1.5;color:var(--ink2)}',
   `.hero h1{margin:0;font-family:${DISPLAY};font-weight:var(--w-regular);font-size:clamp(2.5rem,7vw,5.25rem);line-height:1.04;letter-spacing:-.01em;max-width:15ch;text-wrap:balance}`,
   '.hero form.signin{margin-top:var(--s-4);gap:var(--s-2);flex-wrap:nowrap;width:100%;max-width:26rem}',
   '.hero form.signin input{flex:1;min-width:0;height:var(--control);font-size:var(--t-sm)}',
