@@ -27,7 +27,7 @@ export const EXTRA_MODELS: Record<string, Record<string, unknown>[]> = {
       id: 'thinkingmachines/Inkling-2-Small',
       name: 'Inkling 2 Small',
       reasoning: true,
-      input: ['text'],
+      input: ['text', 'image'],
       contextWindow: 1_048_576,
       maxTokens: 65_536,
       cost: { input: 0.3, output: 1, cacheRead: 0.03, cacheWrite: 0 },
