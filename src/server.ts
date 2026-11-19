@@ -1491,6 +1491,12 @@ export function createService(opts: ServeOptions) {
     return agents
   }
 
+  /** The feedback inbox, for the installation owner's own clients (a local CLI run's feedback_inbox). */
+  queries['ai.languid.telemetry.feedbackInbox'] = async ({ kind, limit }, caller) => {
+    requireInstallOwner(caller)
+    return { text: await feedbackInboxText({ kind: typeof kind === 'string' && kind ? kind : undefined, limit: Number(limit) || undefined }) }
+  }
+
   queries['ai.languid.admin.listOwners'] = async (_input, caller) => {
     requireInstallOwner(caller)
     const state = readState()
@@ -1522,6 +1528,21 @@ export function createService(opts: ServeOptions) {
       }
       log(`${caller.handle} ${share ? 'shares' : 'stopped sharing'} ${name}'s error reports${share ? ` with ${sharing.recipientHandle ?? sharing.recipient}` : ''}`)
       return { sharing }
+    },
+    // Feedback from one of the caller's agents run outside the service (the CLI's feedback tool), saved like the service's own.
+    'ai.languid.telemetry.sendFeedback': async ({ agent, kind, text, provider, model }, caller) => {
+      const name = ownAgent(agent, caller)
+      if (opts.telemetry === false) throw invalid('feedback is off on this service')
+      const t = await telemetryOf(name)
+      let rkey
+      try {
+        rkey = await t.recordFeedback(feedbackRecord(kind, text, { ...(typeof provider === 'string' ? { provider } : {}), ...(typeof model === 'string' ? { model } : {}) }))
+      } catch (e: any) {
+        if (e instanceof TelemetryError) throw invalid(e.message)
+        throw e
+      }
+      if (rkey) log(`feedback ${rkey} from ${name} (via ${caller.via})`)
+      return { saved: !!rkey, ...(await t.isShared()) }
     },
     'ai.languid.telemetry.clear': async ({ agent }, caller) => ({ deleted: await (await telemetryOf(ownAgent(agent, caller))).clear() }),
     // Always allow a tool on one of the agent's computers (pi's "Yes, and always allow"). Only tools

@@ -220,6 +220,16 @@ export class LanguidClient {
     return this.post<{ sharing: Sharing }>('ai.languid.telemetry.setSharing', { share })
   }
 
+  /** Save the agent's feedback in its error-reports space (the feedback tool, run outside the service). */
+  sendFeedback(feedback: { kind?: unknown; text?: unknown; provider?: string; model?: string }) {
+    return this.post<{ saved: boolean; shared: boolean; recipient: string }>('ai.languid.telemetry.sendFeedback', feedback)
+  }
+
+  /** What agents shared with the maintainer, as text. The installation owner only. */
+  feedbackInbox(opts: { kind?: string; limit?: number } = {}) {
+    return xrpc<{ text: string }>(this.url, 'ai.languid.telemetry.feedbackInbox', { params: { ...opts }, headers: this.headers })
+  }
+
   clearErrors() {
     return this.post<{ deleted: number }>('ai.languid.telemetry.clear')
   }

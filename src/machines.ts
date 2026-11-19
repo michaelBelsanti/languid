@@ -67,25 +67,34 @@ export const BLOCK_TOOLS: Record<string, string> = {
 const blockRequest = (method: string) => ({ method, repo: 'self' as const, collection: NSID.block, write: true })
 const BLOCK_SHAPE = { collection: true, repos: ['self' as const] }
 
+/** Whether the agent can send feedback, and read the maintainer's inbox (the harness's FeedbackSink, src/store.ts). */
+export type MachineFeedback = { inbox?: unknown } | undefined
+
 /**
  * The tools a run may see under `policy`: block tools whose method it allows (or asks about), and
  * xrpc when it allows some method that isn't a block edit. Never computers, messages or Discord.
+ * A run with tools also gets feedback when the agent has it (it only saves to the agent's own
+ * space), and feedback_inbox on the maintainer's agents; a Machine granted nothing stays tool-free.
+ * Never feedback_share: that needs the owner in conversation.
  */
-export function machineToolNames(policy: Policy): string[] {
+export function machineToolNames(policy: Policy, feedback?: MachineFeedback): string[] {
   const out = Object.entries(BLOCK_TOOLS).filter(([, method]) => visible(policy, method, BLOCK_SHAPE)).map(([name]) => name)
   const blockMethods = new Set(Object.values(BLOCK_TOOLS))
   if (visibleMethods(policy).some((m) => !blockMethods.has(m.nsid))) out.push('xrpc')
+  if (out.length && feedback) out.push('feedback')
+  if (out.length && feedback?.inbox) out.push('feedback_inbox')
   return out
 }
 
-export function machineTools(policy: Policy): Tool[] {
-  const names = new Set(machineToolNames(policy))
+export function machineTools(policy: Policy, feedback?: MachineFeedback): Tool[] {
+  const names = new Set(machineToolNames(policy, feedback))
   return piTools().filter((t) => names.has(t.name))
 }
 
 /** What happens to a call of `tool` under `policy`. xrpc scripts are checked per method as they run. */
-export function toolEffect(policy: Policy, tool: string): Effect {
+export function toolEffect(policy: Policy, tool: string, feedback?: MachineFeedback): Effect {
   if (tool === 'xrpc') return machineToolNames(policy).includes('xrpc') ? 'allow' : 'deny'
+  if (tool === 'feedback' || tool === 'feedback_inbox') return machineToolNames(policy, feedback).includes(tool) ? 'allow' : 'deny'
   const method = BLOCK_TOOLS[tool]
   return method ? decide(policy, blockRequest(method)).effect : 'deny'
 }
@@ -311,6 +320,8 @@ export interface MachineHost {
   approvalOf(requestRkey: string): SpaceRecord<{ approved: boolean }> | undefined
   writeApprovalRequest(value: any): Promise<unknown>
   turnRecords(toolCallId: string): Set<string>
+  /** Set when the agent can send feedback (and, with inbox, read the maintainer's). */
+  feedback?: MachineFeedback
 }
 
 /** The calls of the thread's latest reply that have no result yet. */
@@ -342,7 +353,7 @@ export type MachineOutcome = 'done' | 'parked'
 export async function performMachine(h: MachineHost, wakeup: SpaceRecord<Wakeup>, machine: SpaceRecord<Machine> | undefined, signal?: AbortSignal): Promise<MachineOutcome> {
   const thread = wakeup.value.thread
   const policy = machinePolicy(h.policy(), machine?.value)
-  const tools = machineTools(policy)
+  const tools = machineTools(policy, h.feedback)
   const session = { machine: { policy } }
   if (!tools.length) {
     const abort = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(60_000)])
@@ -374,7 +385,7 @@ export async function performMachine(h: MachineHost, wakeup: SpaceRecord<Wakeup>
           continue
         }
         effect = 'allow'
-      } else effect = toolEffect(policy, c.value.tool)
+      } else effect = toolEffect(policy, c.value.tool, h.feedback)
       if (effect === 'deny') {
         await result(`Not run: this Machine may not use ${c.value.tool}.`, true)
         continue

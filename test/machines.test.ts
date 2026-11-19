@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import {
   machinePolicy,
   machineToolNames,
+  machineTools,
   mayOf,
   MAX_STEPS,
   MEMORY_KEEPER,
@@ -223,6 +224,32 @@ test("permissions only narrow the agent's policy, and agent scripts can't make M
   assert.equal(decide(wide, { method: 'com.atproto.repo.putRecord', repo: 'self', collection: NSID.machine, write: true }).effect, 'deny')
   for (const tool of ['bash', 'send_message', 'discord_channels', 'feedback', 'job_stop']) assert.equal(toolEffect(wide, tool), 'deny', tool)
   assert.ok(!METHODS.some((m) => m.nsid.startsWith('ai.languid.machine')), 'no script method reaches Machines')
+})
+
+test('Machines with tools may send feedback, the maintainer\'s may read the inbox, and none may share', () => {
+  const memory = machinePolicy(DEFAULT_POLICY, { permissions: permissionsFrom({ editMemory: true }) })
+  const blocks = ['block_append', 'block_replace', 'block_rewrite', 'block_create', 'block_pin']
+  const sink = {}
+  const maintainer = { inbox: async () => '' }
+  assert.deepEqual(machineToolNames(memory, sink), [...blocks, 'feedback'])
+  assert.deepEqual(machineToolNames(memory, maintainer), [...blocks, 'feedback', 'feedback_inbox'])
+  assert.deepEqual(machineTools(memory, maintainer).map((t) => t.name).filter((n) => n.startsWith('feedback')), ['feedback', 'feedback_inbox'])
+  assert.equal(toolEffect(memory, 'feedback', sink), 'allow')
+  assert.equal(toolEffect(memory, 'feedback_inbox', sink), 'deny')
+  assert.equal(toolEffect(memory, 'feedback_inbox', maintainer), 'allow')
+  assert.equal(toolEffect(memory, 'feedback_share', maintainer), 'deny')
+  // Without feedback on the service, nothing changes; a Machine granted nothing stays tool-free.
+  assert.equal(toolEffect(memory, 'feedback'), 'deny')
+  assert.deepEqual(machineToolNames(machinePolicy(DEFAULT_POLICY, {}), maintainer), [])
+  assert.equal(toolEffect(machinePolicy(DEFAULT_POLICY, {}), 'feedback', maintainer), 'deny')
+})
+
+test('a Machine run sends feedback through executeTool', async () => {
+  const x = host([{ stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'f', name: 'feedback', arguments: { call_intention: 'Report the bug', kind: 'bug', text: 'it broke' } }] }, done], undefined)
+  x.h.feedback = {}
+  assert.equal(await performMachine(x.h, x.wakeup as any, x.machineRec as any), 'done')
+  assert.deepEqual(x.ran, ['feedback:f'])
+  assert.equal(x.requests.length, 0, 'nobody is asked')
 })
 
 /** A harness for the worker: records in memory, a scripted model, block tools that note their calls. */

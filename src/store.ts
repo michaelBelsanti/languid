@@ -1366,7 +1366,7 @@ export class AgentStore {
         if (w.kind === 'machine') {
           const machine = this.recordsOf<Machine>(NSID.machine).find((m) => m.uri === w.source.uri)
           const conversation = w.subject?.uri.includes(`/${NSID.message}/`) ? this.conversationText(w.subject) : undefined
-          const tools = !!machine && machineToolNames(machinePolicy(this.policy(), machine.value)).length > 0
+          const tools = !!machine && machineToolNames(machinePolicy(this.policy(), machine.value), this.feedback).length > 0
           out.push({ role: 'user', content: machineInput(w, { name: machine?.value.name, tools, ...(conversation ? { conversation } : {}) }), timestamp: Date.parse(w.createdAt) })
           continue
         }

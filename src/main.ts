@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util'
 import { SpaceRepo } from './atproto/space.ts'
 import { Session, XrpcError, xrpc } from './atproto/xrpc.ts'
 import { Harness } from './harness.ts'
+import type { FeedbackSink } from './store.ts'
 import { createModels } from './models.ts'
 import { runnerPlist, runnerService } from './launch-agent.ts'
 import { appPath, ensureMacApp, installAppRunner, runnersDir, snailPaths } from './mac-app.ts'
@@ -158,6 +159,45 @@ async function serviceUp(state: ReturnType<typeof loadState>) {
   const url = process.env.LANGUID_SERVER ?? state.server?.url
   if (!url) return false
   return fetch(new URL('/xrpc/_health', url), { signal: AbortSignal.timeout(3000) }).then((r) => r.ok, () => false)
+}
+
+/**
+ * Feedback from a local run (the feedback tools) goes through the configured service, which saves it
+ * in the agent's error-reports space. None without a service. The inbox only for the installation owner.
+ */
+async function cliFeedback(state: ReturnType<typeof loadState>, agent: string): Promise<FeedbackSink | undefined> {
+  let client: LanguidClient
+  try {
+    client = LanguidClient.fromState(state, agent)
+  } catch {
+    return undefined
+  }
+  client.via = 'cli'
+  const sink: FeedbackSink = {
+    submit: (_agent, kind, text, model) => client.sendFeedback({ kind, text, provider: model.provider, model: model.model }),
+    // Runs only once the owner said yes at the terminal (askShare).
+    share: async () => {
+      const { sharing } = await client.setErrorSharing(true)
+      return `Shared: ${sharing.recipientHandle ?? sharing.recipient}, the Languid maintainer, can now read your error reports and feedback. Your owner can stop this with: languid errors stop ${agent}`
+    },
+  }
+  // Only the installation owner may list owners: the cheapest "is this the maintainer" there is.
+  const owner = await Promise.race([client.listOwners().then(() => true, () => false), new Promise<boolean>((r) => setTimeout(() => r(false), 3000).unref())])
+  if (owner) sink.inbox = async (o) => (await client.feedbackInbox(o)).text
+  return sink
+}
+
+/** Whether the owner, at this terminal, agrees to share the agent's error reports and feedback. */
+async function askShare(agent: string): Promise<true | string> {
+  const later = `share them yourself with: languid errors share ${agent}`
+  if (!process.stdin.isTTY || !process.stderr.isTTY) return `only your owner can agree to share, and no one is here to ask; they can ${later}`
+  const rl = readline.createInterface({ input: process.stdin, output: process.stderr })
+  try {
+    const answer = (await rl.question(`${agent} asks to share its error reports and feedback with the Languid maintainer (never memory or messages). Share? [y/N] `)).trim().toLowerCase()
+    return answer === 'y' || answer === 'yes' ? true : 'the owner did not agree to share'
+  } finally {
+    rl.close()
+  }
 }
 
 /** An agent name: known locally, or (when a service is up) left for the service to check. */
@@ -1052,8 +1092,14 @@ async function main() {
         onToolCall: (call) => console.error(c.dim(`  ⚙ ${call.tool} ${oneLine(call.argumentsJson, 120)}${call.assignedComputer ? ` @${call.assignedComputer}` : ''}`)),
         onToolResult: (r) => console.error(r.isError ? c.red(`    ✗ ${oneLine(r.output, 120)}`) : c.dim(`    ✓ ${oneLine(r.output, 120)}`)),
         // Nobody is there to ask: without --yes, computer tools that change things are denied.
-        approve: values.yes ? undefined : async () => false,
+        // Sharing feedback is the owner's own yes, never --yes: asked at the terminal, or denied.
+        approve: async (call) => {
+          if (call.tool === 'feedback_share') return askShare(entry.name)
+          // An xrpc script's method that asks (tool is its NSID) has no one to ask, --yes or not.
+          return values.yes && !call.tool.includes('.') ? true : values.yes ? 'it needs the owner\'s approval, and no one is here to ask' : false
+        },
       })
+      harness.feedback = await cliFeedback(state, entry.name)
       await harness.load()
       const auth = await harness.models.getAuth(harness.config.provider as any).catch(() => undefined)
       if (!auth) throw new Error(`no credentials for ${harness.config.provider}: log in with pi (/login) or set its API key`)

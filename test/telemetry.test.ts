@@ -177,6 +177,15 @@ test('owners share error reports with the recipient, and stop', { skip: skipWith
   assert.equal(inbox.agents[0].feedback![0].kind, 'bug')
   assert.match((await h.executeTool('feedback', 'fb3', { call_intention: 'More', kind: 'idea', text: 'a search tool' })).text, /^Sent/)
   assert.equal((await owner.reportError({ ...crash, message: 'another' })).decided, true)
+  // A local CLI run's feedback goes through the service, into the same space.
+  const viaCli = await owner.sendFeedback({ kind: 'idea', text: 'from a local run', provider: 'anthropic', model: 'm' })
+  assert.deepEqual(viaCli, { saved: true, shared: true, recipient: recipient.handle })
+  assert.equal((await owner.sendFeedback({ kind: 'idea', text: 'from a local run' })).saved, false, 'the same feedback twice in a minute is dropped')
+  await assert.rejects(owner.sendFeedback({ kind: 'bug', text: '  ' }), /text is required/)
+  await assert.rejects(asRecipient.sendFeedback({ kind: 'bug', text: 'not my agent' }), /AgentNotFound|no agent/)
+  // The inbox as text, for the installation owner's own runs only.
+  assert.match((await owner.feedbackInbox()).text, /No feedback|##/)
+  await assert.rejects(asRecipient.feedbackInbox(), /Forbidden|installation owner/)
 
   // The owner's own inbox doesn't include it: it's shared with the recipient, not them.
   assert.deepEqual((await owner.listSharedErrors()).agents, [])
@@ -191,7 +200,7 @@ test('owners share error reports with the recipient, and stop', { skip: skipWith
   assert.deepEqual((await asRecipient.listSharedErrors()).agents, [])
 
   // Clearing deletes the reports; the decision stays.
-  assert.equal((await owner.clearErrors()).deleted, 4, 'two reports and two feedback')
+  assert.equal((await owner.clearErrors()).deleted, 5, 'two reports and three feedback')
   status = await owner.telemetryStatus()
   assert.equal(status.count, 0)
   assert.equal(status.sharing?.share, false)

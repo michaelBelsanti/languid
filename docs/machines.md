@@ -56,6 +56,7 @@ tools are what the Machine's permissions leave after the floor and the agent's p
 tools whose `ai.languid.memory.*Block` method is allowed, and `xrpc` when some other method is
 (scripts run under the narrowed policy). Never computers, `send_message` or Discord. A Machine
 with no permissions is the old schedule worker: one call, no tools.
+Where the service has feedback on, every Machine with tools also gets `feedback` (allowed: it only saves to the agent's own space), the maintainer's agents' Machines get `feedback_inbox`, and none get `feedback_share`, which needs the owner in conversation.
 
 Only the last reply (the one with no tool calls) names the wakeup, so a run cut off by a restart
 or its deadline goes on from its records at the next sweep. Out of steps, the service closes the
