@@ -550,8 +550,8 @@ const STYLE = [
     '.thread-panel{display:flex;flex-direction:column;position:fixed;top:0;left:0;bottom:0;width:16rem;z-index:4;padding:0 .75rem 1rem;' +
     'border-right:1px solid var(--hair);background:var(--bg);font-size:.85rem;color:var(--muted)}' +
     // The mark moves up into the panel, which stays put while the chat scrolls. The page's header
-    // keeps its place (and Docs) with the mark hidden, so the rules under each line up.
-    'body.wide>header .mark{visibility:hidden}' +
+    // keeps its place with the mark and Docs hidden (the sidebar has both), so the rules under each line up.
+    'body.wide>header .mark{visibility:hidden}body.wide>header nav{visibility:hidden}' +
     // Whose threads these are, and which of its computers are up.
     '.thread-panel .agent-card{display:flex;flex-direction:column;padding:0 .65rem;margin:0 0 1.5rem}' +
     '.thread-panel .agent-card b{font-size:.95rem;font-weight:550;color:var(--fg);letter-spacing:0}' +
