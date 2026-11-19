@@ -296,7 +296,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       let sub = NSMenu()
       sub.autoenablesItems = false
       if r.status != .signedOut { sub.addItem(action(r.paused ? "Resume" : "Pause", #selector(togglePause), tag: i)) }
-      if account.service != nil { sub.addItem(action("Open Languid", #selector(openService), tag: i)) }
+      if let service = account.service, isSafeServiceURL(service) { sub.addItem(action("Open Languid", #selector(openService), tag: i)) }
       sub.addItem(action("Show Log", #selector(showLog), tag: i))
       header.submenu = sub
       menu.addItem(header)
@@ -327,9 +327,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     return m
   }
 
-  @objc func togglePause(_ m: NSMenuItem) { let r = runners[m.tag]; r.setPaused(!r.paused) }
-  @objc func openService(_ m: NSMenuItem) { if let u = runners[m.tag].account.service { NSWorkspace.shared.open(u) } }
-  @objc func showLog(_ m: NSMenuItem) { NSWorkspace.shared.open(URL(fileURLWithPath: runners[m.tag].config.log)) }
+  private func isSafeServiceURL(_ url: URL) -> Bool {
+    guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return false }
+    guard let host = url.host, !host.isEmpty else { return false }
+    return true
+  }
+
+  @objc func togglePause(_ m: NSMenuItem) {
+    guard runners.indices.contains(m.tag) else { return }
+    let r = runners[m.tag]
+    r.setPaused(!r.paused)
+  }
+  @objc func openService(_ m: NSMenuItem) {
+    guard runners.indices.contains(m.tag), let u = runners[m.tag].account.service, isSafeServiceURL(u) else { return }
+    NSWorkspace.shared.open(u)
+  }
+  @objc func showLog(_ m: NSMenuItem) {
+    guard runners.indices.contains(m.tag) else { return }
+    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: runners[m.tag].config.log)])
+  }
   @objc func toggleLogin() {
     launchctl([startsAtLogin() ? "disable" : "enable", "\(domain)/\(appLabel)"])
     refresh()

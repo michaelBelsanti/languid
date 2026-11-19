@@ -5,6 +5,7 @@ import { isWriteRule, parsePolicy, writeRule } from './policy.ts'
 import { spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline/promises'
@@ -36,6 +37,150 @@ import { callIntention, callSummary } from './web.ts'
 const ROOT = path.resolve(import.meta.dirname, '..')
 /** Exit status of a runner whose token was revoked; service managers don't restart it. */
 const EXIT_REVOKED = 3
+const COMPUTER_NAME_RE = /^[a-z0-9][a-z0-9-]{0,39}$/
+
+const localOrTailnetIps = new net.BlockList()
+localOrTailnetIps.addSubnet('127.0.0.0', 8, 'ipv4')
+localOrTailnetIps.addSubnet('100.64.0.0', 10, 'ipv4')
+localOrTailnetIps.addAddress('::1', 'ipv6')
+localOrTailnetIps.addSubnet('fd7a:115c:a1e0::', 48, 'ipv6')
+
+/**
+ * Whether `hostname` (as returned by `URL.hostname`, where IPv6 literals are bracketed) is loopback
+ * (`127.0.0.0/8`, `localhost`, `[::1]`) or Tailscale (`100.64.0.0/10`, `*.ts.net`, `fd7a:115c:a1e0::/48`).
+ */
+export function isLoopbackOrTailnetHost(hostname: string): boolean {
+  const host = hostname.toLowerCase()
+  if (host === 'localhost') return true
+  if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.ts\.net$/.test(host)) return true
+  const raw = host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host
+  const ipType = net.isIP(raw)
+  if (ipType === 4) return localOrTailnetIps.check(raw, 'ipv4')
+  if (ipType === 6) return localOrTailnetIps.check(raw, 'ipv6')
+  return false
+}
+
+/**
+ * Validate a service URL before sending credentials or login requests (`login` and `computer join`).
+ * Refuses cleartext `http://` for non-loopback, non-Tailscale hosts unless `insecureHttp` is set.
+ */
+export function validateServiceUrl(rawUrl: string, opts: { insecureHttp?: boolean } = {}): URL {
+  if (typeof rawUrl !== 'string' || !rawUrl || /[\x00-\x1f\x7f\s]/.test(rawUrl)) {
+    throw new Error('service URL must not be empty or contain control characters or whitespace')
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    throw new Error(`invalid service URL: ${rawUrl}`)
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error(`unsupported service URL scheme "${parsed.protocol}"; expected https: or http:`)
+  }
+  if (!parsed.hostname) throw new Error(`service URL has no host: ${rawUrl}`)
+  if (parsed.protocol === 'https:') return parsed
+  if (isLoopbackOrTailnetHost(parsed.hostname) || opts.insecureHttp) return parsed
+  throw new Error(`refusing cleartext http:// URL (${parsed.origin}) for non-loopback, non-Tailscale host; use https:// or pass --insecure-http`)
+}
+
+/**
+ * Validate `started.url` returned by `/oauth/login/start` before displaying or passing it to an OS
+ * browser opener: must parse cleanly, contain no control characters or whitespace, match the selected
+ * service's exact origin, and use `https:` (or `http:` only for loopback/Tailscale, or when
+ * `--insecure-http` was explicitly passed).
+ */
+export function validateBrowserLoginUrl(rawUrl: unknown, serviceUrl: string, opts: { insecureHttp?: boolean } = {}): string {
+  if (typeof rawUrl !== 'string' || !rawUrl) throw new Error('service returned a missing login URL')
+  if (/[\x00-\x1f\x7f\s]/.test(rawUrl)) throw new Error('service returned a login URL containing control characters or whitespace')
+  let parsed: URL
+  let expected: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    throw new Error('service returned an invalid login URL')
+  }
+  try {
+    expected = new URL(serviceUrl)
+  } catch {
+    throw new Error(`invalid service URL: ${serviceUrl}`)
+  }
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && (isLoopbackOrTailnetHost(parsed.hostname) || opts.insecureHttp))) {
+    throw new Error(`refusing to open login URL with disallowed scheme or cleartext host: ${parsed.origin}`)
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('refusing to open login URL with embedded credentials')
+  }
+  if (parsed.origin === 'null' || parsed.origin !== expected.origin) {
+    throw new Error(`refusing to open login URL whose origin (${parsed.origin}) does not match the service (${expected.origin})`)
+  }
+  const canonical = parsed.href
+  if (/[\x00-\x1f\x7f\s]/.test(canonical)) throw new Error('service returned an unsafe login URL')
+  return canonical
+}
+
+/** OS browser opener command prefix (the validated URL is appended as the final argument). */
+export function browserOpener(platform: NodeJS.Platform = process.platform): string[] {
+  if (platform === 'darwin') return ['open', '--']
+  if (platform === 'win32') return ['rundll32', 'url.dll,FileProtocolHandler']
+  return ['xdg-open']
+}
+
+function assertNoControlChars(value: string, label: string) {
+  if (!value) throw new Error(`${label} must not be empty`)
+  if (/[\x00-\x1f\x7f]/.test(value)) throw new Error(`${label} must not contain newlines or control characters`)
+}
+
+/** Quote a string for a systemd unit value (`systemd.syntax(7)`). */
+function systemdQuote(value: string, label: string, opts: { escapeDollar?: boolean } = {}): string {
+  assertNoControlChars(value, label)
+  let escaped = value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%')
+  if (opts.escapeDollar) escaped = escaped.replace(/\$/g, () => '$$')
+  return `"${escaped}"`
+}
+
+/** Generate the Linux systemd user unit file for `languid computer setup`. */
+export function systemdUnit(opts: {
+  name: string
+  serviceUrl: string
+  home: string
+  execPath: string
+  cli: string
+  log?: string
+  revoked?: number
+}): string {
+  if (!COMPUTER_NAME_RE.test(opts.name)) {
+    throw new Error(`invalid computer name "${opts.name}": must match ${COMPUTER_NAME_RE}`)
+  }
+  assertNoControlChars(opts.serviceUrl, 'service URL')
+  assertNoControlChars(opts.home, 'LANGUID_HOME')
+  assertNoControlChars(opts.execPath, 'node executable path')
+  assertNoControlChars(opts.cli, 'CLI path')
+  if (opts.log !== undefined) assertNoControlChars(opts.log, 'log path')
+  const revoked = opts.revoked ?? EXIT_REVOKED
+  if (!Number.isInteger(revoked) || revoked < 0 || revoked > 255) {
+    throw new Error(`invalid RestartPreventExitStatus: ${revoked}`)
+  }
+  const descUrl = opts.serviceUrl.replace(/%/g, '%%')
+  const descHome = opts.home.replace(/%/g, '%%')
+  const execNode = systemdQuote(opts.execPath, 'node executable path', { escapeDollar: true })
+  const execCli = systemdQuote(opts.cli, 'CLI path', { escapeDollar: true })
+  const envHome = systemdQuote(`LANGUID_HOME=${opts.home}`, 'LANGUID_HOME')
+  const logLines = opts.log !== undefined ? `StandardOutput=append:${opts.log.replace(/%/g, '%%')}\nStandardError=append:${opts.log.replace(/%/g, '%%')}\n` : ''
+  return `[Unit]
+Description=languid runner "${opts.name}" (runs agent tools for ${descUrl}, from ${descHome})
+
+[Service]
+ExecStart=${execNode} ${execCli} computer run
+Environment=${envHome}
+WorkingDirectory=%h
+${logLines}Restart=always
+RestartSec=5
+RestartPreventExitStatus=${revoked}
+
+[Install]
+WantedBy=default.target
+`
+}
 
 const c = {
   dim: (s: string) => `\x1b[2m${s}\x1b[0m`,
@@ -78,7 +223,7 @@ const COMMANDS: Record<string, string[]> = {
   computer: [
     'languid computer setup [--name n] [--agent a,b] [--yes]    make this computer run tools: register it and start its runner at login (macOS/Linux); --yes accepts what that saves without asking',
     'languid computer invite [--agent a,b] [--ttl 15]   one-time join command for a computer without the owner token',
-    'languid computer join <service-url> <code> [--name n] [--yes]   (new computer) register and start its runner; --yes without a terminal',
+    'languid computer join <service-url> [code] [--name n] [--yes]   (new computer) register and start its runner (or set LANGUID_JOIN_CODE); --yes without a terminal',
     'languid computer run                               (joined computer) start its runner again',
     'languid computer tray                              (Linux desktop) show the tray icon; setup starts it, and the desktop at login',
     'languid computer list                              registered computers and whether they are connected',
@@ -154,9 +299,24 @@ function requireAgent(state: ReturnType<typeof loadState>, name: string | undefi
   return getAgent(state, name)
 }
 
+/** Service URL and bearer token for this CLI invocation, honoring `--as <handle>` in-process. */
+function activeServer(state: ReturnType<typeof loadState>): { url?: string; token?: string } {
+  if (asLogin) return { url: asLogin.url, token: asLogin.token }
+  return {
+    url: process.env.LANGUID_SERVER ?? state.server?.url,
+    token: process.env.LANGUID_SERVER_TOKEN ?? state.server?.token,
+  }
+}
+
+/** A LanguidClient for this CLI invocation, honoring `--as <handle>` without exporting tokens to process.env. */
+function clientFromState(state: ReturnType<typeof loadState>, agent: string): LanguidClient {
+  if (asLogin) return new LanguidClient(asLogin.url, asLogin.token, agent)
+  return LanguidClient.fromState(state, agent)
+}
+
 /** Whether a languid service is configured and answering. Clients of a remote service need no local agent credentials. */
 async function serviceUp(state: ReturnType<typeof loadState>) {
-  const url = process.env.LANGUID_SERVER ?? state.server?.url
+  const { url } = activeServer(state)
   if (!url) return false
   return fetch(new URL('/xrpc/_health', url), { signal: AbortSignal.timeout(3000) }).then((r) => r.ok, () => false)
 }
@@ -168,7 +328,7 @@ async function serviceUp(state: ReturnType<typeof loadState>) {
 async function cliFeedback(state: ReturnType<typeof loadState>, agent: string): Promise<FeedbackSink | undefined> {
   let client: LanguidClient
   try {
-    client = LanguidClient.fromState(state, agent)
+    client = clientFromState(state, agent)
   } catch {
     return undefined
   }
@@ -230,7 +390,7 @@ async function parseModel(spec: string, cmd: string) {
  */
 async function makeAgent(state: ReturnType<typeof loadState>, name: string, model?: { provider: string; model: string }) {
   if (!state.owner && (await serviceUp(state))) {
-    const made = await LanguidClient.fromState(state, '').createAgent(name, model)
+    const made = await clientFromState(state, '').createAgent(name, model)
     return { name: made.name ?? name, handle: made.handle, did: made.did, space: made.space }
   }
   const a = await createAgent(state, name, { model })
@@ -240,8 +400,7 @@ async function makeAgent(state: ReturnType<typeof loadState>, name: string, mode
 /** The signed-in owner's agents, as the service lists them; on the service host, the ones in local state. */
 async function ownerAgents(state: ReturnType<typeof loadState>): Promise<string[]> {
   if (state.owner) return Object.keys(state.agents)
-  const url = process.env.LANGUID_SERVER ?? state.server?.url
-  const token = process.env.LANGUID_SERVER_TOKEN ?? state.server?.token
+  const { url, token } = activeServer(state)
   if (!url || !token) return []
   try {
     return (await xrpc<{ agents: string[] }>(url, 'ai.languid.session.get', { headers: { authorization: `Bearer ${token}` } })).agents ?? []
@@ -345,9 +504,11 @@ function takeAs(argv: string[]): string[] {
   if (name === undefined) return out
   if (!name) throw new UsageError('--as needs a handle', 'account')
   asLogin = findLogin(loadState(), name)
-  // The environment reaches everything that talks to the service, pi (a child process) included.
+  // Export only the non-secret account selector and service URL so child processes (pi) resolve
+  // the token from state.json instead of inheriting a raw bearer token in their environment.
+  process.env.LANGUID_AS = asLogin.did
   process.env.LANGUID_SERVER = asLogin.url
-  process.env.LANGUID_SERVER_TOKEN = asLogin.token
+  delete process.env.LANGUID_SERVER_TOKEN
   return out
 }
 
@@ -428,7 +589,7 @@ async function accountCommand(state: ReturnType<typeof loadState>, rest: string[
 async function chatCommand(args: string[]) {
   const state = loadState()
   if (!(await serviceUp(state))) {
-    const url = process.env.LANGUID_SERVER ?? state.server?.url
+    const { url } = activeServer(state)
     throw new Error(url ? `the languid service at ${url} is not answering` : `no languid service configured in ${home()}/state.json; start one with: languid serve`)
   }
   const named = args[0] && !args[0].startsWith('-') ? args[0] : undefined
@@ -438,7 +599,7 @@ async function chatCommand(args: string[]) {
   let agent = named ?? rememberedAgent(state) ?? (local.length === 1 ? local[0] : undefined) ?? (await pickAgent(state))
   let info
   try {
-    info = await LanguidClient.fromState(state, agent).describe()
+    info = await clientFromState(state, agent).describe()
   } catch (e: any) {
     if (e?.error !== 'AgentNotFound') throw new Error(`cannot open ${agent}: ${e.message}`)
     if (named) {
@@ -452,7 +613,7 @@ async function chatCommand(args: string[]) {
     console.error(c.yellow(`${agent} is gone; pick another`))
     rememberAgent(undefined)
     agent = await pickAgent(state)
-    info = await LanguidClient.fromState(state, agent).describe()
+    info = await clientFromState(state, agent).describe()
   }
   if (rememberedAgent(state) !== agent) rememberAgent(agent)
   // Work on this computer unless told otherwise.
@@ -465,7 +626,13 @@ async function chatCommand(args: string[]) {
   const pkg = path.join(ROOT, 'packages/pi-languid')
   const pi = path.join(pkg, 'node_modules/.bin/pi')
   if (!fs.existsSync(pi)) throw new Error(`pi is not installed in ${pkg}; run pnpm install in ${ROOT}`)
-  const child = spawn(pi, ['-e', pkg, '--languid', agent, ...piArgs], { stdio: 'inherit' })
+  const childEnv: NodeJS.ProcessEnv = { ...process.env }
+  if (asLogin) {
+    childEnv.LANGUID_AS = asLogin.did
+    childEnv.LANGUID_SERVER = asLogin.url
+    delete childEnv.LANGUID_SERVER_TOKEN
+  }
+  const child = spawn(pi, ['-e', pkg, '--languid', agent, ...piArgs], { stdio: 'inherit', env: childEnv })
   for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => {})
   const code: number = await new Promise((resolve, reject) => {
     child.on('error', reject)
@@ -494,7 +661,7 @@ async function offerAttach(state: ReturnType<typeof loadState>, agent: string, h
     return false
   }
   try {
-    await LanguidClient.fromState(state, '').attachComputer(here, [agent])
+    await clientFromState(state, '').attachComputer(here, [agent])
     return true
   } catch (e: any) {
     console.error(c.yellow(`could not let ${agent} use this computer: ${String(e.message).replace(/^[\w.]+: \d+ \w+ /, '')}`))
@@ -509,8 +676,7 @@ async function offerAttach(state: ReturnType<typeof loadState>, agent: string, h
  */
 async function firstRun() {
   const state = loadState()
-  const url = process.env.LANGUID_SERVER ?? state.server?.url
-  const token = process.env.LANGUID_SERVER_TOKEN ?? state.server?.token
+  const { url, token } = activeServer(state)
   const lapsed = url && token ? await fetch(new URL('/xrpc/ai.languid.session.get', url), { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) }).then((r) => r.status === 401, () => false) : false
   if (!url || !token || lapsed) {
     console.log(lapsed ? 'Your sign-in has expired; sign in again.\n' : `Welcome to Languid. First, sign in${url ? '' : ' to languid.ai'}.\n`)
@@ -539,8 +705,9 @@ async function publishLexicon(state: ReturnType<typeof loadState>, force: boolea
 }
 
 /** Sign in to a service with an atproto account: the browser does the sign-in, this terminal gets the session. */
-async function loginCommand(state: ReturnType<typeof loadState>, handleArg: string | undefined, urlArg: string | undefined) {
+async function loginCommand(state: ReturnType<typeof loadState>, handleArg: string | undefined, urlArg: string | undefined, opts: { insecureHttp?: boolean } = {}) {
   const url = urlArg ?? process.env.LANGUID_SERVER ?? state.server?.url ?? DEFAULT_SERVICE
+  validateServiceUrl(url, opts)
   // No handle needed: the browser says who, from its own sign-in or by asking.
   // Without a handle, the browser asks, so `languid login` can add another account as easily as renew this one.
   const handle = handleArg ?? state.owner?.handle
@@ -551,12 +718,13 @@ async function loginCommand(state: ReturnType<typeof loadState>, handleArg: stri
     return data
   }
   const started = await post('/oauth/login/start', handle ? { handle } : {})
-  console.log(`Open this to sign in${handle ? ` as ${c.bold(handle)}` : ''}:\n\n  ${c.cyan(started.url)}\n`)
+  const loginUrl = validateBrowserLoginUrl(started.url, url, opts)
+  console.log(`Open this to sign in${handle ? ` as ${c.bold(handle)}` : ''}:\n\n  ${c.cyan(loginUrl)}\n`)
   console.log(`Then approve only if the page shows this code: ${c.bold(started.code)}\n`)
-  const opener = process.platform === 'darwin' ? ['open'] : process.platform === 'win32' ? ['cmd', '/c', 'start', ''] : ['xdg-open']
+  const opener = browserOpener()
   if (process.stdout.isTTY && !process.env.LANGUID_NO_BROWSER) {
     try {
-      const child = spawn(opener[0], [...opener.slice(1), started.url], { stdio: 'ignore', detached: true })
+      const child = spawn(opener[0], [...opener.slice(1), loginUrl], { stdio: 'ignore', detached: true })
       child.on('error', () => {})
       child.unref()
     } catch {}
@@ -584,7 +752,7 @@ async function loginCommand(state: ReturnType<typeof loadState>, handleArg: stri
  */
 async function offerComputerSetup() {
   const state = loadState()
-  const client = LanguidClient.fromState(state, '')
+  const client = clientFromState(state, '')
   if (currentLogin(state)?.runner) return
   // Set up before accounts had their own registration: it's this account's if the service lists it.
   const legacy = state.computer?.serviceUrl === client.url ? state.computer.name : undefined
@@ -638,7 +806,7 @@ const dollars = (v: string, flag: string) => {
 
 /** `languid admin invite-owner | owners | budget`: through the service, as the installation owner. */
 async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], values: { budget?: string; model?: string; days?: string; uses?: string }) {
-  const client = LanguidClient.fromState(state, '')
+  const client = clientFromState(state, '')
   if (rest[0] === 'invite-owner') {
     const slash = values.model?.indexOf('/') ?? -1
     if (values.model && slash < 1) throw new UsageError('--model is provider/id, e.g. openrouter/deepseek/deepseek-v4-flash', 'admin')
@@ -685,7 +853,7 @@ async function errorsCommand(state: ReturnType<typeof loadState>, rest: string[]
     `${c.dim(when(r.createdAt))} ${who ? `${who} ` : ''}${c.red(r.name)} ${c.dim(`[${r.source}${r.method ? ` ${r.method}` : ''}${r.provider ? ` ${r.provider}/${r.model ?? ''}` : ''}]`)} ${r.message.split('\n')[0]}`
   const fbLine = (f: { kind: string; text: string; createdAt: string }, who?: string) => `${c.dim(when(f.createdAt))} ${who ? `${who} ` : ''}${c.cyan(`feedback (${f.kind})`)} ${f.text.replace(/\s+/g, ' ').slice(0, 300)}`
   if (sub === 'inbox') {
-    const { agents } = await LanguidClient.fromState(state, '').listSharedErrors()
+    const { agents } = await clientFromState(state, '').listSharedErrors()
     if (values.json) return console.log(JSON.stringify(agents, null, 2))
     const all = agents.flatMap((a) => a.reports.map((r) => ({ r, who: `@${a.handle}` }))).sort((a, b) => (a.r.createdAt < b.r.createdAt ? 1 : -1))
     const feedback = agents.flatMap((a) => (a.feedback ?? []).map((f) => ({ f, who: a.handle }))).sort((a, b) => (a.f.createdAt < b.f.createdAt ? 1 : -1))
@@ -695,7 +863,7 @@ async function errorsCommand(state: ReturnType<typeof loadState>, rest: string[]
     return
   }
   const name = agentName(state, args[0] ?? rememberedAgent(state), cmd, true)
-  const client = LanguidClient.fromState(state, name)
+  const client = clientFromState(state, name)
   if (sub === 'share' || sub === 'stop') {
     const { sharing } = await client.setErrorSharing(sub === 'share')
     const who = sharing.recipientHandle ? `@${sharing.recipientHandle}` : sharing.recipient
@@ -746,7 +914,7 @@ async function reportCrash(e: any) {
   const agent = (named?.split(',')[0] || rememberedAgent(state)) ?? ''
   if (!agent || process.env.LANGUID_TELEMETRY === 'off') return
   const command = argv.find((a) => !a.startsWith('-'))
-  const client = LanguidClient.fromState(state, agent)
+  const client = clientFromState(state, agent)
   const within = <T,>(p: Promise<T>) => Promise.race([p, new Promise<undefined>((r) => { (setTimeout(r, 4000) as any).unref?.() })])
   const r = await within(
     client.reportError({
@@ -787,7 +955,7 @@ async function permissionsCommand(state: ReturnType<typeof loadState>, rest: str
   if (!args[0]) throw new UsageError('missing <agent> argument', cmd)
   if (!(await serviceUp(state))) throw new UsageError('permissions needs a running languid service', cmd)
   const name = agentName(state, args[0], cmd, true)
-  const client = LanguidClient.fromState(state, name)
+  const client = clientFromState(state, name)
   const perms = await client.getPermissions()
   const rulesOf = (computer: string) => perms.computers.find((c) => c.computer === computer)?.rules ?? { allow: [], deny: [], allowCommands: [], denyCommands: [] }
 
@@ -924,6 +1092,7 @@ async function main() {
       port: { type: 'string' },
       host: { type: 'string' },
       url: { type: 'string' },
+      'insecure-http': { type: 'boolean', default: false },
       tailnet: { type: 'boolean', default: false },
       agent: { type: 'string' },
       ttl: { type: 'string', default: '15' },
@@ -1000,7 +1169,7 @@ async function main() {
         // The service is the single writer: go through it when it's running, so its cache stays right.
         if (await serviceUp(state)) {
           const name = agentName(state, rest[1], 'agent', true)
-          const client = LanguidClient.fromState(state, name)
+          const client = clientFromState(state, name)
           const before = (await client.describe()).model
           if (!m) return console.log(`${name} uses ${before.provider}/${before.id}`)
           await client.setModel(m.provider, m.model)
@@ -1025,7 +1194,7 @@ async function main() {
         if (!state.owner && (await serviceUp(state))) {
           const names = await ownerAgents(state)
           if (!names.length) return console.log(c.dim('no agents yet; create one with: languid agent create <name>'))
-          const infos = await Promise.all(names.map((n) => LanguidClient.fromState(state, n).describe().catch(() => undefined)))
+          const infos = await Promise.all(names.map((n) => clientFromState(state, n).describe().catch(() => undefined)))
           names.forEach((n, i) => {
             const a = infos[i]
             console.log(a ? `${n}\t${a.handle}\t${a.model.provider}/${a.model.id}\t${a.did}` : n)
@@ -1056,7 +1225,7 @@ async function main() {
       const cwd = values.computer && values.computer === computerName(state) ? process.cwd() : undefined
       // A running service owns the agent's records: run there (ai.languid.agent.run) instead of here.
       if (remote) {
-        const client = LanguidClient.fromState(state, name)
+        const client = clientFromState(state, name)
         client.via = 'cli'
         const result = await client.runToCompletion(prompt, {
           thread: values.thread,
@@ -1173,7 +1342,7 @@ async function main() {
     }
 
     case 'login':
-      return loginCommand(state, rest[0], values.url)
+      return loginCommand(state, rest[0], values.url, { insecureHttp: values['insecure-http'] })
 
     case 'logout': {
       const target = rest[0] ? findLogin(state, rest[0]) : currentLogin(state)
@@ -1192,8 +1361,7 @@ async function main() {
       return accountCommand(state, rest)
 
     case 'whoami': {
-      const url = process.env.LANGUID_SERVER ?? state.server?.url
-      const token = process.env.LANGUID_SERVER_TOKEN ?? state.server?.token
+      const { url, token } = activeServer(state)
       if (!url || !token) throw new Error('not signed in; run: languid login')
       const me = await xrpc<{ did: string; handle?: string; via: string; agents: string[] }>(url, 'ai.languid.session.get', { headers: { authorization: `Bearer ${token}` } })
       console.log(`${me.handle ?? state.owner?.handle ?? '(installation owner)'} ${c.dim(me.did)}`)
@@ -1210,7 +1378,7 @@ async function main() {
       const [action, name, ...args] = rest
       if (!name || !['add', 'list', 'enable', 'disable', 'delete', 'jobs'].includes(action ?? '')) throw new UsageError('expected a wakeups subcommand and agent', cmd)
       if (!(await serviceUp(state))) throw new UsageError('wakeups requires a running languid service', cmd)
-      const client = LanguidClient.fromState(state, name)
+      const client = clientFromState(state, name)
       if (action === 'list') return console.log(JSON.stringify(await client.listWakeups(), null, 2))
       if (action === 'add') {
         if (!values.at || !args.length) throw new UsageError('add requires --at and a prompt', cmd)
@@ -1533,8 +1701,12 @@ async function main() {
 async function computerCommand(state: ReturnType<typeof loadState>, rest: string[], values: any) {
   const sub = rest[0]
   if (sub === 'join') {
-    const [serviceUrl, code] = rest.slice(1)
-    if (!serviceUrl || !code) throw new UsageError('usage: computer join <service-url> <code>', 'computer')
+    const [serviceUrl, codeArg] = rest.slice(1)
+    const envCode = process.env.LANGUID_JOIN_CODE?.trim()
+    delete process.env.LANGUID_JOIN_CODE
+    const code = codeArg || envCode
+    if (!serviceUrl || !code) throw new UsageError('usage: computer join <service-url> [code] (or set LANGUID_JOIN_CODE)', 'computer')
+    validateServiceUrl(serviceUrl, { insecureHttp: values['insecure-http'] })
     // Same notice as setup. Without a terminal to ask in, it refuses unless --yes (deploy/fly passes it).
     if (!(await confirmConnect(serviceUrl, values.yes))) return console.log(c.dim('this computer is not connected'))
     const res = await register(serviceUrl, code, values.name)
@@ -1570,7 +1742,7 @@ async function computerCommand(state: ReturnType<typeof loadState>, rest: string
 
   // The rest are the owner's: they go through the service, wherever it runs.
   if (!(await serviceUp(state))) throw new Error('no languid service answering; start one with languid serve (or set LANGUID_SERVER)')
-  const client = LanguidClient.fromState(state, '')
+  const client = clientFromState(state, '')
   if (sub === 'invite') {
     const agents = values.agent ? String(values.agent).split(',').map((a: string) => a.trim()).filter(Boolean) : undefined
     const minutes = Number(values.ttl)
@@ -1617,7 +1789,7 @@ async function computerCommand(state: ReturnType<typeof loadState>, rest: string
  */
 async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
   if (!(await serviceUp(state))) throw new Error('no languid service answering; this computer needs the service URL and owner token in its state.json first')
-  const client = LanguidClient.fromState(state, '')
+  const client = clientFromState(state, '')
   const login = currentLogin(state)
   if (!login) throw new Error('not signed in; sign in with: languid login')
   // This account's registration, or one from setup before accounts had their own, if it's this account's.
@@ -1719,24 +1891,17 @@ async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
   // The log is a file, so the tray's Show Log opens it the way Languid.app's does.
   const log = path.join(linuxLogDir(), names.log)
   fs.mkdirSync(path.dirname(log), { recursive: true })
-  const unit = `[Unit]
-Description=languid runner "${computer!.name}" (runs agent tools for ${client.url}, from ${home()})
-
-[Service]
-ExecStart=${process.execPath} ${path.join(ROOT, 'src/cli.ts')} computer run
-Environment=LANGUID_HOME=${home()}
-WorkingDirectory=%h
-StandardOutput=append:${log}
-StandardError=append:${log}
-Restart=always
-RestartSec=5
-RestartPreventExitStatus=${EXIT_REVOKED}
-
-[Install]
-WantedBy=default.target
-`
+  const unit = systemdUnit({
+    name: computer!.name,
+    serviceUrl: client.url,
+    home: home(),
+    execPath: process.execPath,
+    cli: path.join(ROOT, 'src/cli.ts'),
+    log,
+    revoked: EXIT_REVOKED,
+  })
   fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, RUNNER_UNIT), unit)
+  fs.writeFileSync(path.join(dir, RUNNER_UNIT), unit, { mode: 0o600 })
   const systemctl = (...args: string[]) => {
     const r = spawnSync('systemctl', ['--user', ...args], { encoding: 'utf8' })
     if (r.status !== 0) throw new Error(`systemctl --user ${args.join(' ')} failed: ${(r.stderr || r.stdout).trim()}`)
@@ -1813,10 +1978,13 @@ async function waitForRunner(client: LanguidClient, name: string) {
 /** Serve every registration on this computer (registrations in state.ts): each account's, in one process. */
 async function runComputer(state: ReturnType<typeof loadState>) {
   const env = process.env
+  const runnerToken = env.LANGUID_RUNNER_TOKEN
+  delete env.LANGUID_RUNNER_TOKEN
+  delete env.LANGUID_JOIN_CODE
   const regs = registrations(state)
   // A cloud sandbox gets its runner token in the environment instead of joining with an invite.
-  if (!regs.length && env.LANGUID_RUNNER_TOKEN && env.LANGUID_SERVICE_URL) {
-    regs.push({ name: env.LANGUID_RUNNER_NAME ?? 'cloud', token: env.LANGUID_RUNNER_TOKEN, serviceUrl: env.LANGUID_SERVICE_URL })
+  if (!regs.length && runnerToken && env.LANGUID_SERVICE_URL) {
+    regs.push({ name: env.LANGUID_RUNNER_NAME ?? 'cloud', token: runnerToken, serviceUrl: env.LANGUID_SERVICE_URL })
   }
   const idleS = Number(env.LANGUID_RUNNER_IDLE_EXIT ?? '')
   if (!regs.length) throw new Error('this computer runs tools for no account yet; run: languid computer setup')
@@ -1905,18 +2073,30 @@ function describeError(e: any): string {
   return e?.message ?? String(e)
 }
 
-main().catch(async (e) => {
-  if (e instanceof UsageError) {
-    console.error(`${c.red('error:')} ${e.message}\n`)
-    const lines = e.cmd ? COMMANDS[e.cmd] : Object.values(COMMANDS).flat()
-    console.error(`usage:\n${lines.map((l) => `  ${l}`).join('\n')}`)
-    process.exit(2)
+const isCliEntry = (() => {
+  if (!process.argv[1]) return false
+  try {
+    const entry = fs.realpathSync(process.argv[1])
+    return entry === fs.realpathSync(import.meta.filename) || entry === fs.realpathSync(path.join(import.meta.dirname, 'cli.ts'))
+  } catch {
+    return false
   }
-  console.error(`${c.red('error:')} ${describeError(e)}`)
-  // Plain Errors are our own messages; anything else (TypeError, …) is likely a bug.
-  const bug = e?.constructor !== Error && !(e instanceof XrpcError) && !(e instanceof TypeError && e.message === 'fetch failed')
-  if (process.env.LANGUID_DEBUG) console.error(e)
-  else if (bug) console.error(c.dim('(set LANGUID_DEBUG=1 for a stack trace)'))
-  if (bug) await reportCrash(e).catch(() => {})
-  process.exit(1)
-})
+})()
+
+if (isCliEntry) {
+  main().catch(async (e) => {
+    if (e instanceof UsageError) {
+      console.error(`${c.red('error:')} ${e.message}\n`)
+      const lines = e.cmd ? COMMANDS[e.cmd] : Object.values(COMMANDS).flat()
+      console.error(`usage:\n${lines.map((l) => `  ${l}`).join('\n')}`)
+      process.exit(2)
+    }
+    console.error(`${c.red('error:')} ${describeError(e)}`)
+    // Plain Errors are our own messages; anything else (TypeError, …) is likely a bug.
+    const bug = e?.constructor !== Error && !(e instanceof XrpcError) && !(e instanceof TypeError && e.message === 'fetch failed')
+    if (process.env.LANGUID_DEBUG) console.error(e)
+    else if (bug) console.error(c.dim('(set LANGUID_DEBUG=1 for a stack trace)'))
+    if (bug) await reportCrash(e).catch(() => {})
+    process.exit(1)
+  })
+}

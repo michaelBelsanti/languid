@@ -57,3 +57,33 @@ test('the account page shows how to set up a computer between signing in and cha
   assert.match(elsewhere, /<code>curl -fsSL https:\/\/agents\.example\.com\/install \| sh\nlanguid login --url https:\/\/agents\.example\.com\n/)
   assert.match(html, /<code>computer setup<\/code> lets your agents work on that computer/)
 })
+
+test('computer join accepts LANGUID_JOIN_CODE and enforces HTTPS unless loopback/Tailscale or --insecure-http (M17, L7)', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-computer-join-'))
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  const run = (args: string[], extraEnv: Record<string, string> = {}) =>
+    spawnSync(process.execPath, [cli, ...args], {
+      encoding: 'utf8',
+      env: { ...process.env, LANGUID_HOME: home, ...extraEnv },
+    })
+
+  // Missing both positional code and LANGUID_JOIN_CODE fails with usage error (exit 2).
+  const missing = run(['computer', 'join', 'https://languid.ai'], { LANGUID_JOIN_CODE: '' })
+  assert.equal(missing.status, 2)
+  assert.match(missing.stderr, /LANGUID_JOIN_CODE/)
+
+  // Cleartext http:// for a non-loopback, non-Tailscale host is refused even when LANGUID_JOIN_CODE is set.
+  const cleartextEnv = run(['computer', 'join', 'http://example.com', '--name', 'fly'], { LANGUID_JOIN_CODE: 'secret-code' })
+  assert.equal(cleartextEnv.status, 1)
+  assert.match(cleartextEnv.stderr, /refusing cleartext http:\/\/ URL.*--insecure-http/)
+
+  // Cleartext http:// is also refused when code is passed positionally.
+  const cleartextArg = run(['computer', 'join', 'http://example.com', 'secret-code', '--name', 'fly'])
+  assert.equal(cleartextArg.status, 1)
+  assert.match(cleartextArg.stderr, /refusing cleartext http:\/\/ URL.*--insecure-http/)
+
+  // Omitting positional code with LANGUID_JOIN_CODE set passes arg + URL validation for loopback/Tailscale.
+  const envJoin = run(['computer', 'join', 'http://127.0.0.1:1', '--name', 'fly', '--yes'], { LANGUID_JOIN_CODE: 'secret-code' })
+  assert.equal(envJoin.status, 1)
+  assert.doesNotMatch(envJoin.stderr, /usage: computer join|refusing cleartext/)
+})

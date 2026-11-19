@@ -53,3 +53,57 @@ test('the app draws the snail from SNAIL in web.ts', () => {
   assert.ok(paths.every((d) => /^M[\d. LHQC]+$/.test(d)))
   assert.match(infoPlist('1.0.0', paths, 'abc'), /<key>CFBundleName<\/key><string>Languid<\/string>/)
 })
+
+test('systemdUnit validates computer name, rejects newlines/control chars, and quotes paths and env (M13)', async () => {
+  const { systemdUnit } = await import('../src/main.ts')
+
+  const basic = systemdUnit({
+    name: 'clipper-01',
+    serviceUrl: 'https://languid.ai',
+    home: '/home/me/.languid',
+    execPath: '/usr/bin/node',
+    cli: '/home/me/.languid/app/src/cli.ts',
+    revoked: 3,
+  })
+  assert.match(basic, /^Description=languid runner "clipper-01" \(runs agent tools for https:\/\/languid\.ai, from \/home\/me\/\.languid\)$/m)
+  assert.match(basic, /^ExecStart="\/usr\/bin\/node" "\/home\/me\/\.languid\/app\/src\/cli\.ts" computer run$/m)
+  assert.match(basic, /^Environment="LANGUID_HOME=\/home\/me\/\.languid"$/m)
+  assert.match(basic, /^RestartPreventExitStatus=3$/m)
+
+  // Paths with spaces, quotes, backslashes, % specifiers, and $ env expansion are safely escaped.
+  const quoted = systemdUnit({
+    name: 'box',
+    serviceUrl: 'https://languid.ai/a%20b',
+    home: '/home/me/a "b" \\ %h $HOME',
+    execPath: '/opt/my "node"/$bin/node',
+    cli: '/opt/a\\b/100%/$dir/src/cli.ts',
+  })
+  assert.match(quoted, /^Description=languid runner "box" \(runs agent tools for https:\/\/languid\.ai\/a%%20b, from \/home\/me\/a "b" \\ %%h \$HOME\)$/m)
+  assert.match(quoted, /^ExecStart="\/opt\/my \\"node\\"\/\$\$bin\/node" "\/opt\/a\\\\b\/100%%\/\$\$dir\/src\/cli\.ts" computer run$/m)
+  assert.match(quoted, /^Environment="LANGUID_HOME=\/home\/me\/a \\"b\\" \\\\ %%h \$HOME"$/m)
+
+  // Invalid computer names (including directive injection attempts) are rejected.
+  for (const badName of ['', '-bad', 'BadUpper', 'a_b', 'a b', 'a'.repeat(41), 'box\nExecStartPre=/bin/sh -c id', 'box\r\nExecStartPre=/bin/id']) {
+    assert.throws(
+      () => systemdUnit({ name: badName, serviceUrl: 'https://languid.ai', home: '/h', execPath: '/node', cli: '/cli.ts' }),
+      /invalid computer name/,
+      `expected rejection for name ${JSON.stringify(badName)}`,
+    )
+  }
+
+  // Newlines and control characters are rejected in every interpolated field.
+  for (const [field, overrides] of [
+    ['serviceUrl', { serviceUrl: 'https://languid.ai\nExecStartPre=/bin/evil' }],
+    ['serviceUrl CR', { serviceUrl: 'https://languid.ai\rfoo' }],
+    ['home', { home: '/home/me\nExecStartPre=/bin/evil' }],
+    ['home NUL', { home: '/home/me\0bad' }],
+    ['execPath', { execPath: '/usr/bin/node\nExecStartPre=/bin/evil' }],
+    ['cli', { cli: '/app/src/cli.ts\nExecStartPre=/bin/evil' }],
+  ] as const) {
+    assert.throws(
+      () => systemdUnit({ name: 'box', serviceUrl: 'https://languid.ai', home: '/h', execPath: '/node', cli: '/cli.ts', ...overrides }),
+      /newlines or control characters/,
+      `expected rejection for ${field}`,
+    )
+  }
+})

@@ -167,3 +167,100 @@ test('a terminal signs in without naming an account', async (t) => {
   // A malformed handle is still refused when one is given.
   assert.equal((await post('/oauth/login/start', { handle: 'not a handle' })).status, 400)
 })
+
+test('validateBrowserLoginUrl and browserOpener reject unsafe URLs and avoid shell launchers (H10)', async () => {
+  const { browserOpener, isLoopbackOrTailnetHost, validateBrowserLoginUrl, validateServiceUrl } = await import('../src/main.ts')
+
+  // OS browser opener prefixes: -- on macOS, rundll32 (no cmd /c) on Windows, xdg-open on Linux.
+  assert.deepEqual(browserOpener('darwin'), ['open', '--'])
+  assert.deepEqual(browserOpener('win32'), ['rundll32', 'url.dll,FileProtocolHandler'])
+  assert.ok(!browserOpener('win32').includes('cmd'))
+  assert.deepEqual(browserOpener('linux'), ['xdg-open'])
+
+  // Loopback & Tailscale host classification.
+  for (const host of ['localhost', '127.0.0.1', '127.0.0.2', '[::1]', '100.64.0.1', '100.127.255.254', 'desk.tailnet.ts.net', '[fd7a:115c:a1e0::1]', '[fd7a:115c:a1e0:1234::5]']) {
+    assert.equal(isLoopbackOrTailnetHost(host), true, `expected ${host} to be loopback/tailnet`)
+  }
+  for (const host of ['example.com', '192.168.1.10', '100.63.255.255', '100.128.0.1', 'ts.net', 'evilts.net', '[fd7a:115c:a1e1::1]', '[::ffff:8.8.8.8]']) {
+    assert.equal(isLoopbackOrTailnetHost(host), false, `expected ${host} NOT to be loopback/tailnet`)
+  }
+
+  // Valid login URLs matching the selected service origin.
+  assert.equal(
+    validateBrowserLoginUrl('https://languid.ai/oauth/login?flow=abc', 'https://languid.ai'),
+    'https://languid.ai/oauth/login?flow=abc',
+  )
+  assert.equal(
+    validateBrowserLoginUrl('http://127.0.0.1:2590/oauth/login?flow=abc', 'http://127.0.0.1:2590'),
+    'http://127.0.0.1:2590/oauth/login?flow=abc',
+  )
+  assert.equal(
+    validateBrowserLoginUrl('http://localhost:2590/oauth/login?flow=abc', 'http://localhost:2590'),
+    'http://localhost:2590/oauth/login?flow=abc',
+  )
+  assert.equal(
+    validateBrowserLoginUrl('http://[::1]:2590/oauth/login?flow=abc', 'http://[::1]:2590'),
+    'http://[::1]:2590/oauth/login?flow=abc',
+  )
+  assert.equal(
+    validateBrowserLoginUrl('http://box.tail123.ts.net:2590/oauth/login?flow=abc', 'http://box.tail123.ts.net:2590'),
+    'http://box.tail123.ts.net:2590/oauth/login?flow=abc',
+  )
+  assert.equal(
+    validateBrowserLoginUrl('http://100.100.1.2:2590/oauth/login?flow=abc', 'http://100.100.1.2:2590'),
+    'http://100.100.1.2:2590/oauth/login?flow=abc',
+  )
+  assert.equal(
+    validateBrowserLoginUrl('http://[fd7a:115c:a1e0::42]:2590/oauth/login?flow=abc', 'http://[fd7a:115c:a1e0::42]:2590'),
+    'http://[fd7a:115c:a1e0::42]:2590/oauth/login?flow=abc',
+  )
+
+  // Reject wrong origins, dangerous schemes, flags, control chars, whitespace, credentials, and cleartext public HTTP.
+  const badUrls: [unknown, string][] = [
+    ['https://evil.example/oauth/login?flow=abc', 'https://languid.ai'],
+    ['https://languid.ai:8443/oauth/login?flow=abc', 'https://languid.ai'],
+    ['http://languid.ai/oauth/login?flow=abc', 'https://languid.ai'],
+    ['http://languid.ai/oauth/login?flow=abc', 'http://languid.ai'],
+    ['file:///Applications/Calculator.app', 'https://languid.ai'],
+    ['javascript:alert(1)', 'https://languid.ai'],
+    ['smb://evil.example/share/run.app', 'https://languid.ai'],
+    ['-a Calculator', 'https://languid.ai'],
+    ['https://languid.ai/oauth/login?flow=a&b=c & calc.exe', 'https://languid.ai'],
+    ['https://languid.ai/oauth/login\nhttps://evil.example', 'https://languid.ai'],
+    ['https://languid.ai/oauth/login\r\n', 'https://languid.ai'],
+    ['https://languid.ai/oauth/login\x1b[31m', 'https://languid.ai'],
+    ['https://languid.ai/oauth/login\t', 'https://languid.ai'],
+    ['https://user:pass@languid.ai/oauth/login?flow=abc', 'https://languid.ai'],
+    ['', 'https://languid.ai'],
+    [undefined, 'https://languid.ai'],
+  ]
+  for (const [candidate, service] of badUrls) {
+    assert.throws(() => validateBrowserLoginUrl(candidate, service), `expected rejection for ${JSON.stringify(candidate)}`)
+  }
+
+  // validateServiceUrl enforces HTTPS for non-loopback/non-Tailscale hosts unless --insecure-http is set (L7).
+  assert.equal(validateServiceUrl('https://languid.ai').origin, 'https://languid.ai')
+  assert.equal(validateServiceUrl('http://127.0.0.1:2590').origin, 'http://127.0.0.1:2590')
+  assert.equal(validateServiceUrl('http://localhost:2590').origin, 'http://localhost:2590')
+  assert.equal(validateServiceUrl('http://[::1]:2590').origin, 'http://[::1]:2590')
+  assert.equal(validateServiceUrl('http://100.64.0.5:2590').origin, 'http://100.64.0.5:2590')
+  assert.equal(validateServiceUrl('http://node.tailnet.ts.net:2590').origin, 'http://node.tailnet.ts.net:2590')
+  assert.equal(validateServiceUrl('http://[fd7a:115c:a1e0::1]:2590').origin, 'http://[fd7a:115c:a1e0::1]:2590')
+  assert.throws(() => validateServiceUrl('http://example.com'), /--insecure-http/)
+  assert.throws(() => validateServiceUrl('http://192.168.1.5:2590'), /--insecure-http/)
+  assert.equal(validateServiceUrl('http://example.com', { insecureHttp: true }).origin, 'http://example.com')
+  assert.throws(() => validateServiceUrl('file:///etc/passwd', { insecureHttp: true }), /unsupported service URL scheme/)
+  assert.throws(() => validateServiceUrl('https://languid.ai\n'), /control characters or whitespace/)
+})
+
+test('languid login refuses cleartext http:// for non-loopback/non-Tailscale URLs without --insecure-http (L7)', async (t) => {
+  const { spawnSync } = await import('node:child_process')
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-login-http-'))
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  const res = spawnSync(process.execPath, [cli, 'login', '--url', 'http://example.com'], {
+    encoding: 'utf8',
+    env: { ...process.env, LANGUID_HOME: home, LANGUID_NO_BROWSER: '1' },
+  })
+  assert.equal(res.status, 1)
+  assert.match(res.stderr, /refusing cleartext http:\/\/ URL.*--insecure-http/)
+})

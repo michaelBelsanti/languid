@@ -29,7 +29,7 @@ import path from 'node:path'
 import { getAgentDir, keyHint, keyText, rawKeyHint, truncateToVisualLines, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent'
 import { moveRules } from '../../src/approvals.ts'
 import { LanguidClient, type RecordedCall, type ThreadInfo } from '../../src/client.ts'
-import { loadState } from '../../src/state.ts'
+import { loadState, savedLogins, type State } from '../../src/state.ts'
 import { callIntention, PI_TOOLS, TOOL_SPECS, withoutIntention, type PiToolName } from '../../src/tools.ts'
 import { footerLine, statusLine } from './status.ts'
 import { registerToolIntentStatus } from './working-message.ts'
@@ -62,6 +62,33 @@ function deadline<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
 }
 const LANGUID_TOOLS = TOOL_SPECS.map((s) => s.name)
 const BLOCK_TOOLS = TOOL_SPECS.filter((s) => s.executor === 'harness').map((s) => s.name)
+
+/**
+ * Build a LanguidClient for `agent` from local state and environment:
+ * - Honors an explicitly set `LANGUID_SERVER_TOKEN` for backwards compatibility.
+ * - Otherwise, when `LANGUID_AS` is set (by `languid --as <handle> chat`), resolves the matching
+ *   signed-in account's token from `state.json` so raw bearer tokens aren't passed through child env.
+ * - Otherwise falls back to `LanguidClient.fromState(state, agent)`.
+ */
+export function clientForAgent(state: State, agent: string, env: NodeJS.ProcessEnv = process.env): LanguidClient {
+  if (env.LANGUID_SERVER_TOKEN) {
+    const url = env.LANGUID_SERVER || state.server?.url
+    if (!url) throw new Error('no languid service configured; start one with: languid serve')
+    return new LanguidClient(url, env.LANGUID_SERVER_TOKEN, agent)
+  }
+  const as = env.LANGUID_AS
+  if (as) {
+    const serverUrl = env.LANGUID_SERVER || undefined
+    const matches = savedLogins(state).filter((a) => (a.did === as || a.handle === as) && (!serverUrl || a.url === serverUrl))
+    if (matches.length === 1) return new LanguidClient(matches[0].url, matches[0].token, agent)
+    if (matches.length > 1) throw new Error(`multiple accounts match LANGUID_AS="${as}"; set LANGUID_SERVER too`)
+    throw new Error(`no signed-in account matching LANGUID_AS="${as}"${serverUrl ? ` at ${serverUrl}` : ''}`)
+  }
+  const url = env.LANGUID_SERVER ?? state.server?.url
+  const token = env.LANGUID_SERVER_TOKEN ?? state.server?.token
+  if (!url || !token) throw new Error('no languid service configured; start one with: languid serve')
+  return new LanguidClient(url, token, agent)
+}
 
 export default function languid(pi: ExtensionAPI) {
   pi.registerFlag('languid', { description: 'Attach to a languid agent by name', type: 'string' })
@@ -316,7 +343,8 @@ export default function languid(pi: ExtensionAPI) {
   }
 
   async function attach(name: string, ctx: ExtensionContext) {
-    const c = LanguidClient.fromState(loadState(), name)
+    const state = loadState()
+    const c = clientForAgent(state, name)
     c.via = 'pi'
     // Independent requests, made together: attaching costs one round trip, not several.
     const [info, models] = await deadline(Promise.all([c.describe(), c.listModels()]), ATTACH_TIMEOUT_MS, new URL(c.url).host)

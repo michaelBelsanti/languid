@@ -71,3 +71,40 @@ test('languid account, logout <handle> and --as', async (t) => {
   assert.equal(read().login, undefined)
   assert.deepEqual(read().accounts, [])
 })
+
+test('pi-languid resolves LANGUID_AS from state.json without requiring LANGUID_SERVER_TOKEN (L7)', async () => {
+  const { clientForAgent } = await import('../packages/pi-languid/index.ts')
+  const state: State = { ...before(), accounts: [alice, bob] }
+
+  // Account selector via LANGUID_AS + LANGUID_SERVER resolves the matching login token from state.json.
+  const asBob = clientForAgent(state, 'scout', { LANGUID_AS: bob.did, LANGUID_SERVER: bob.url })
+  assert.equal(asBob.url, bob.url)
+  assert.equal((asBob as any).headers.authorization, `Bearer ${bob.token}`)
+
+  // Handle selector works too when unambiguous.
+  const asAliceByHandle = clientForAgent(state, 'larry', { LANGUID_AS: alice.handle })
+  assert.equal(asAliceByHandle.url, alice.url)
+  assert.equal((asAliceByHandle as any).headers.authorization, `Bearer ${alice.token}`)
+
+  // Explicitly set LANGUID_SERVER_TOKEN remains backwards-compatible.
+  const explicit = clientForAgent(state, 'scout', { LANGUID_SERVER: 'https://custom.example', LANGUID_SERVER_TOKEN: 'explicit-tok', LANGUID_AS: bob.did })
+  assert.equal(explicit.url, 'https://custom.example')
+  assert.equal((explicit as any).headers.authorization, 'Bearer explicit-tok')
+
+  // Fallback without LANGUID_AS or LANGUID_SERVER_TOKEN uses state.server.
+  const fallback = clientForAgent(state, 'larry', {})
+  assert.equal(fallback.url, alice.url)
+  assert.equal((fallback as any).headers.authorization, `Bearer ${alice.token}`)
+
+  // Unknown account fails cleanly.
+  assert.throws(() => clientForAgent(state, 'scout', { LANGUID_AS: 'did:plc:nobody' }), /no signed-in account matching/)
+
+  // Same DID on two services requires LANGUID_SERVER to disambiguate.
+  const dupState: State = {
+    ...before(),
+    accounts: [alice, { ...alice, url: 'https://other.example', token: 'lgs_alice_other' }],
+  }
+  assert.throws(() => clientForAgent(dupState, 'larry', { LANGUID_AS: alice.did }), /multiple accounts match/)
+  const disambiguated = clientForAgent(dupState, 'larry', { LANGUID_AS: alice.did, LANGUID_SERVER: 'https://other.example' })
+  assert.equal((disambiguated as any).headers.authorization, 'Bearer lgs_alice_other')
+})
