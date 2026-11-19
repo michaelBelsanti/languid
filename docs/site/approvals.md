@@ -16,13 +16,28 @@ A tool call that's waiting survives a restart of the service. After a restart, t
 
 ## Sign in
 
-Call `https://languid.ai/xrpc/<method>` with `Authorization: Bearer <token>`, using the token from `languid login`:
+Sign people in with [atproto OAuth](https://atproto.com/specs/oauth) and call Languid through their PDS. Ask for an `rpc` scope for each method you call, with Languid as the audience:
+
+```
+rpc:ai.languid.agent.run?aud=did:web:languid.ai%23languid
+rpc:ai.languid.agent.getRun?aud=did:web:languid.ai%23languid
+rpc:ai.languid.approval.list?aud=did:web:languid.ai%23languid
+rpc:ai.languid.approval.answer?aud=did:web:languid.ai%23languid
+```
+
+Send each call to the person's PDS with this header:
+
+```http
+atproto-proxy: did:web:languid.ai#languid
+```
+
+Their PDS forwards the call to Languid with a token for that one call. Apps can call only these four methods, and only on that person's own agents: any other agent's name gets `404 AgentNotFound`.
+
+Scripts you run yourself can send `Authorization: Bearer` with the token from `languid login` instead:
 
 ```sh
 jq -r .server.token ~/.languid/state.json
 ```
-
-The token can do anything you can, so call Languid from your server, never from the browser. You can reach only your own agents: any other agent's name gets `404 AgentNotFound`.
 
 ## Start a run that asks
 

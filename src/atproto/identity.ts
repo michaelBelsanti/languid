@@ -182,6 +182,17 @@ export async function verifiedHandle(did: string, localPds: string, signal?: Abo
   }
 }
 
+/** The atproto signing key (publicKeyMultibase of `#atproto`) in a DID's document; undefined if it lists none. */
+export async function atprotoSigningKey(did: string, localPds: string, signal?: AbortSignal): Promise<string | undefined> {
+  if (!DID.test(did)) return undefined
+  const trusted = [new URL(localPds).origin, new URL(PLC_URL()).origin]
+  const doc = await didDocument(did, trusted, signal)
+  if (doc?.id !== did) throw new IdentityError(`the DID document for ${did} names ${doc?.id}`)
+  const methods = Array.isArray(doc.verificationMethod) ? doc.verificationMethod : []
+  const vm = methods.find((m: any) => m?.id === '#atproto' || m?.id === `${did}#atproto`)
+  return typeof vm?.publicKeyMultibase === 'string' ? vm.publicKeyMultibase : undefined
+}
+
 async function resolveHandle(handle: string, localPds: string, trusted: string[], signal?: AbortSignal): Promise<string> {
   try {
     const r = await guardedFetch(xrpcUrl(localPds, 'com.atproto.identity.resolveHandle', { handle }), trusted, signal)

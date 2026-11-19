@@ -44,7 +44,8 @@ import { machinePage, machinesPage } from './machines-page.ts'
 import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, refTarget, repoOf, repoPage, uriHref, type Listing, type Members, type RecordRow, type RepoRef, type Where } from './records-page.ts'
 import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
 import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwnerProfile, writeOwnerProfile } from './owner-space.ts'
-import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
+import { atprotoSigningKey, guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
+import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
 import { DEFAULT_POLICY, isWriteRule, parsePolicy, writeRule } from './policy.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
@@ -157,7 +158,8 @@ async function readJson(req: http.IncomingMessage, max: number): Promise<any> {
 /** Who is calling: an owner DID, from a login session or the installation's token. */
 interface Caller {
   did: string
-  via: 'session' | 'token'
+  /** app: an app calling through the owner's PDS with a service token (service-auth.ts); it can call only APP_METHODS. */
+  via: 'session' | 'token' | 'app'
   handle?: string
   /** For sessions: the state key, so the session can be ended. */
   session?: string
@@ -2018,6 +2020,22 @@ export function createService(opts: ServeOptions) {
 
   // Sign-in with an atproto account. Needs an address an authorization server accepts as a client.
   const where = opts.url ? oauthOrigin(opts.url) : { reason: 'the service has no URL configured' }
+  /** did:web of this service, which PDSes forward app calls to; none without a public HTTPS address. */
+  const appDid = 'origin' in where && !where.loopback ? serviceDid(where.origin) : undefined
+  const signingKeys = new Map<string, { key: string | undefined; at: number }>()
+  const serviceAuth = appDid
+    ? new ServiceAuth({
+        did: appDid,
+        resolveKey: async (did, fresh) => {
+          const hit = signingKeys.get(did)
+          if (hit && !fresh && Date.now() - hit.at < 10 * 60_000) return hit.key
+          const key = await atprotoSigningKey(did, readState().pds)
+          if (signingKeys.size >= 10_000) signingKeys.clear()
+          signingKeys.set(did, { key, at: Date.now() })
+          return key
+        },
+      })
+    : undefined
   let logins: Logins | undefined
   if ('origin' in where) {
     const state = readState()
@@ -5440,6 +5458,10 @@ export function createService(opts: ServeOptions) {
       return runnerRequest(url.pathname.slice(6), req, res, send, ip)
     }
     if (url.pathname.startsWith('/oauth/')) return oauthRequest(url, req, res, send, ip)
+    // Where PDSes send app calls made with atproto-proxy: did:web:<host>#languid.
+    if (url.pathname === '/.well-known/did.json' && appDid && 'origin' in where && (req.method === 'GET' || req.method === 'HEAD')) {
+      return send(200, serviceDidDocument(appDid, where.origin))
+    }
     if (MCP_PATHS.has(url.pathname)) return mcpRequest(url, req, res, ip)
     if ((url.pathname === '/docs' || url.pathname.startsWith('/docs/') || url.pathname === '/llms.txt') && (req.method === 'GET' || req.method === 'HEAD')) {
       const retry = limit('pages', ip)
@@ -5571,7 +5593,20 @@ export function createService(opts: ServeOptions) {
       if (retry) return tooMany(res, retry)
       return writePage(req, res, notFoundPage(url.pathname))
     }
-    const caller = authenticate(req.headers.authorization, req)
+    const nsid = url.pathname.startsWith('/xrpc/') ? url.pathname.slice(6) : ''
+    let caller = authenticate(req.headers.authorization, req)
+    // An app calling through the owner's PDS: a service token for one method (service-auth.ts).
+    const bearer = (req.headers.authorization ?? '').match(/^Bearer (\S+)$/)?.[1]
+    if (!caller && serviceAuth && bearer && looksLikeJwt(bearer)) {
+      try {
+        caller = { did: await serviceAuth.verify(bearer, nsid), via: 'app' }
+      } catch (e: any) {
+        // Not counted as a wrong token: every app call from one PDS shares its address.
+        if (e instanceof ServiceAuthError) return send(401, { error: e.error, message: e.message })
+        log(`service auth failed: ${e?.stack ?? e}`)
+        return send(500, { error: 'InternalServerError', message: 'checking the service token failed' })
+      }
+    }
     if (!caller || caller === 'token-elsewhere') {
       // Only a token that was presented and refused counts; a request without one (a browser's /favicon.ico) doesn't.
       if (req.headers.authorization) limit('authFailures', ip)
@@ -5581,7 +5616,6 @@ export function createService(opts: ServeOptions) {
           : 'missing, invalid or expired bearer token; sign in with: languid login'
       return send(401, { error: 'AuthRequired', message })
     }
-    const nsid = url.pathname.startsWith('/xrpc/') ? url.pathname.slice(6) : ''
     const retry =
       limit('owner', caller.did) ||
       (MODEL_METHODS.has(nsid) ? limit('model', caller.did) : 0) ||
