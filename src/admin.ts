@@ -6,6 +6,7 @@
 
 import QRCode from 'qrcode'
 import type { FunnelRow } from './funnel.ts'
+import { KINDS, LEVELS, RETENTION_DAYS, type OpsEvent } from './ops.ts'
 import { esc, page, type Page } from './web.ts'
 
 /** A QR code of `url`: SVG markup to show on the page, and a 1024px PNG as a data URL to download. */
@@ -142,6 +143,7 @@ export function adminPage(v: AdminView): Page {
     'Admin · Languid',
     CSS +
       `<h1>Admin</h1>` +
+      `<p><a href="/admin/logs">Logs</a></p>` +
       `<p class="muted">Invited owners and their spend on the service's model keys. Their own ChatGPT or Anthropic keys don't count.</p>` +
       notice +
       invite +
@@ -154,6 +156,56 @@ export function adminPage(v: AdminView): Page {
       `<label for="invite-days">Link good for (days)</label><input id="invite-days" type="text" name="days" inputmode="numeric" value="7">` +
       `<p><button>Make invite link</button></p></form>` +
       `<p class="muted">${v.openInvites} sign-up${v.openInvites === 1 ? '' : 's'} left on open invites.</p>`,
+    { path: '/admin', app: true },
+  )
+}
+
+export interface AdminLogsView {
+  events: OpsEvent[]
+  /** The PDS couldn't be read: these are only what this process saw since it started. */
+  fromMemory: boolean
+  level?: string
+  kind?: string
+}
+
+/** `/admin/logs`: the service's ops events (src/ops.ts), newest first, filtered by level and kind. */
+export function adminLogsPage(v: AdminLogsView): Page {
+  const shown = v.events.filter((e) => (!v.level || e.level === v.level) && (!v.kind || e.kind === v.kind)).slice(0, 500)
+  const link = (level?: string, kind?: string) => {
+    const q = new URLSearchParams({ ...(level ? { level } : {}), ...(kind ? { kind } : {}) }).toString()
+    return `/admin/logs${q ? `?${q}` : ''}`
+  }
+  const filter = (label: string, values: readonly string[], current: string | undefined, href: (x?: string) => string) =>
+    `<p class="filters"><span class="muted">${label}</span> ` +
+    [undefined, ...values].map((x) => (x === current ? `<b>${x ?? 'all'}</b>` : `<a href="${esc(href(x))}">${x ?? 'all'}</a>`)).join(' ') +
+    '</p>'
+  const at = (s: string) => `<span class="num">${esc(s.replace('T', ' ').slice(5, 19))}</span>`
+  const rows = shown.length
+    ? `<div class="owners-wrap"><table class="owners logs"><thead><tr><th>When (UTC)</th><th>Level</th><th>Kind</th><th>What</th></tr></thead><tbody>` +
+      shown
+        .map(
+          (e) =>
+            `<tr class="${esc(e.level)}"><td>${at(e.createdAt)}${e.count && e.count > 1 ? `<br><span class="muted">×${e.count}, last ${at(e.lastAt ?? e.createdAt)}</span>` : ''}</td>` +
+            `<td>${esc(e.level)}</td><td>${esc(e.kind)}</td>` +
+            `<td>${e.name ? `<code>${esc(e.name)}</code> ` : ''}${esc(e.message)}` +
+            `${e.subject || e.method ? `<br><span class="muted">${[e.subject, e.method].filter(Boolean).map((x) => esc(x!)).join(' · ')}</span>` : ''}` +
+            `${e.version ? ` <span class="muted">${esc(e.version.slice(0, 7))}</span>` : ''}` +
+            `${e.stack ? `<details><summary>Stack</summary><pre>${esc(e.stack)}</pre></details>` : ''}</td></tr>`,
+        )
+        .join('') +
+      `</tbody></table></div>`
+    : `<p class="muted">Nothing logged${v.level || v.kind ? ' with these filters' : ''}.</p>`
+  return page(
+    200,
+    'Logs · Languid',
+    CSS +
+      '<style>.filters{margin:.25rem 0}.filters a,.filters b{margin-right:.5rem}.logs tr.error td:nth-child(2){color:#dc2626;font-weight:500}.logs pre{white-space:pre-wrap;font-size:.75rem}</style>' +
+      `<h1>Logs</h1>` +
+      `<p class="muted">The service's errors and lifecycle, kept in the ops space for ${RETENTION_DAYS} days. Live output: <code>fly logs -a languid-nimbus</code>. Agents' own error reports are on <a href="/errors">Error reports</a>.</p>` +
+      (v.fromMemory ? `<p class="notice error" role="alert">The ops space couldn't be read; these are only what this process saw since it started.</p>` : '') +
+      filter('Level', LEVELS, v.level, (x) => link(x, v.kind)) +
+      filter('Kind', KINDS, v.kind, (x) => link(v.level, x)) +
+      rows,
     { path: '/admin', app: true },
   )
 }

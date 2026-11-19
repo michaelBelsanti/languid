@@ -102,6 +102,8 @@ export interface State {
   /** The agent `languid chat` opens when none is named: the last one used. */
   defaultAgent?: string
   owner?: Account
+  /** The service's ops account (ops.<handle domain>): authority of the ops space (src/ops.ts). Made on first use. */
+  ops?: Account
   /**
    * Old layout: space authority accounts this installation made on its own PDS, one per owner, by
    * owner DID. New spaces belong to the owner's own DID; these stay known (so `admin prune` leaves
@@ -182,6 +184,7 @@ function mapSecrets(state: State, f: (v: string) => string): State {
     if (a?.password) a.password = f(a.password)
   }
   account(s.owner)
+  account(s.ops)
   for (const e of Object.values(s.agents ?? {})) {
     account(e.agent)
     account(e.authority)

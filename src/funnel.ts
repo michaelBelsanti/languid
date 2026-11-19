@@ -1,22 +1,18 @@
 // The sign-up funnel: how far each new owner got (signed up, signed in, said what Languid is for,
 // made an agent, sent it a message), so the operator can see where people stop.
 //
-// One record per step an owner reaches, kept on the PDS in a private space of the installation
-// owner's (the operator's), at://<operator DID>/space/ai.languid.space.ops/self. The operator is
-// its only member; owners' own records never go there, only the step, their DID and handle, and for
-// a failed sign-in the reason. /admin reads it.
+// One record per step an owner reaches, kept in the ops space (src/ops.ts), which belongs to the
+// service's ops account and which the installation owner reads. Owners' own records never go there,
+// only the step, their DID and handle, and for a failed sign-in the reason. /admin reads it.
 //
 // Writes are best effort: a step that can't be recorded is logged and dropped, never an error for
 // the owner. Steps an owner reaches once (signed up, first agent, …) are written once; sign-in
 // attempts and failures at most once every ten minutes per owner.
 
-import { SpaceRepo, type Actor } from './atproto/space.ts'
+import type { SpaceRepo } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
-import { XrpcError } from './atproto/xrpc.ts'
+import { FUNNEL_COLLECTION } from './ops.ts'
 import { now } from './records.ts'
-
-export const OPS_SPACE_TYPE = 'ai.languid.space.ops'
-export const FUNNEL_COLLECTION = 'ai.languid.ops.funnel'
 
 /** In the order an owner meets them. */
 export const FUNNEL_STEPS = ['signed-up', 'sign-in-started', 'sign-in-failed', 'signed-in', 'onboarded', 'first-agent', 'first-chat'] as const
@@ -37,49 +33,23 @@ export interface FunnelEvent {
   createdAt: string
 }
 
-export const opsSpaceRef = (operatorDid: string) => `at://${operatorDid}/space/${OPS_SPACE_TYPE}/self`
-
 export class Funnel {
-  private actor?: Promise<{ repo: SpaceRepo }>
   private events?: Promise<FunnelEvent[]>
   private writing: Promise<unknown> = Promise.resolve()
 
-  /** `operator` logs in as the installation owner; `log` reports a step that couldn't be written. */
-  private operator: () => Promise<Actor>
+  /** `open` gives the ops space; `log` reports a step that couldn't be written. */
+  private open: () => Promise<SpaceRepo>
   private log: (line: string) => void
 
-  constructor(operator: () => Promise<Actor>, log: (line: string) => void = () => {}) {
-    this.operator = operator
+  constructor(open: () => Promise<SpaceRepo>, log: (line: string) => void = () => {}) {
+    this.open = open
     this.log = log
-  }
-
-  private open() {
-    this.actor ??= (async () => {
-      const actor = await this.operator()
-      const space = opsSpaceRef(actor.did)
-      try {
-        await actor.call('com.atproto.space.getSpace', { params: { space } })
-      } catch (e) {
-        if (!(e instanceof XrpcError && e.error === 'SpaceNotFound')) throw e
-        try {
-          await actor.call('com.atproto.space.createSpace', { body: { spaceType: OPS_SPACE_TYPE, skey: 'self', policy: { $type: 'com.atproto.memberspace.policy' } } })
-        } catch (e) {
-          if (!(e instanceof XrpcError && e.error === 'SpaceAlreadyExists')) throw e
-        }
-        await actor.call('com.atproto.memberspace.putMembers', { body: { space, members: [{ did: actor.did, read: true, write: true }] } })
-      }
-      return { repo: new SpaceRepo(actor, space) }
-    })().catch((e) => {
-      this.actor = undefined
-      throw e
-    })
-    return this.actor
   }
 
   /** Every step recorded so far, oldest first. Read from the PDS once, then kept up to date here. */
   list(): Promise<FunnelEvent[]> {
     this.events ??= this.open()
-      .then(({ repo }) => repo.list<FunnelEvent>(FUNNEL_COLLECTION))
+      .then((repo) => repo.list<FunnelEvent>(FUNNEL_COLLECTION))
       .then((records) => records.map((r) => r.value).sort((a, b) => a.createdAt.localeCompare(b.createdAt)))
       .catch((e) => {
         this.events = undefined
@@ -101,7 +71,7 @@ export class Funnel {
         const event: FunnelEvent = { step, owner, createdAt: now() }
         if (extra.handle) event.handle = extra.handle.slice(0, 253)
         if (extra.detail) event.detail = extra.detail.slice(0, 300)
-        const { repo } = await this.open()
+        const repo = await this.open()
         await repo.put(FUNNEL_COLLECTION, tid(), { ...event })
         events.push(event)
       } catch (e: any) {

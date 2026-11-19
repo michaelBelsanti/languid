@@ -20,7 +20,7 @@ import crypto from 'node:crypto'
 import http from 'node:http'
 import { getSupportedThinkingLevels, type AssistantMessage, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
 import { DEFAULT_REASONING, Harness } from './harness.ts'
-import { agentSession, checkHandle, createAccount, createAgent, DELETE_GRACE_DAYS, deactivateAgent, handleDomain, installationAuthority, purgeDeletedAgents } from './manager.ts'
+import { agentSession, checkHandle, createAccount, createAgent, DELETE_GRACE_DAYS, deactivateAgent, handleDomain, installationAuthority, opsAuthority, purgeDeletedAgents } from './manager.ts'
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { Actor } from './atproto/space.ts'
 import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
@@ -47,7 +47,7 @@ import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { DEFAULT_POLICY, isWriteRule, parsePolicy, writeRule } from './policy.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
-import { adminPage, inviteQr, type AdminView } from './admin.ts'
+import { adminLogsPage, adminPage, inviteQr, type AdminView } from './admin.ts'
 import { usagePage, USAGE_RANGES } from './usage-page.ts'
 import { inboxPage, type PendingApproval } from './inbox-page.ts'
 import { summarizeUsage } from './usage.ts'
@@ -87,6 +87,7 @@ import { specByName, takesLock } from './tools.ts'
 import { pendingWakeups, performWakeup, reconcileWakeups, ref, validateSchedule } from './wakeups.ts'
 import { tid } from './atproto/tid.ts'
 import { Funnel, funnelRows, type FunnelStep } from './funnel.ts'
+import { errorEvent, KINDS, LEVELS, OpsLog, OpsSpace } from './ops.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type Feedback, type Source } from './telemetry.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
@@ -197,6 +198,8 @@ export interface ServeOptions {
   wakeups?: { intervalMs?: number } | false
   /** false: record no error reports (src/telemetry.ts). */
   telemetry?: false
+  /** Write the service's ops events to the ops space (src/ops.ts). `languid serve` turns it on; tests leave it off. */
+  ops?: boolean
   /** Connect the Discord bots owners added on /discord (on by default; tests turn it off). */
   discord?: boolean
   /** Cloud sandboxes (sandboxes.ts). Defaults to Modal when MODAL_TOKEN_ID and MODAL_TOKEN_SECRET are set; tests pass a fake. */
@@ -294,6 +297,17 @@ export function localClientUrl(url: string, host: string, port: number, tailnetN
 export function createService(opts: ServeOptions) {
   const readState = opts.state ?? loadState
   const log = opts.log ?? (() => {})
+  /** The ops space (src/ops.ts): the service's own log and the sign-up funnel, on the ops account. */
+  const opsSpace = new OpsSpace({
+    account: () => opsAuthority(readState),
+    readers: () => {
+      const owner = readState().owner?.did
+      return owner ? [owner] : []
+    },
+    legacy: async () => (readState().owner ? installationAuthority(readState()) : undefined),
+    log,
+  })
+  const ops = new OpsLog(() => opsSpace.open(), log)
   const approvalTimeout = opts.approvalTimeoutMs ?? APPROVAL_TIMEOUT_MS
   const getModels = opts.models ?? createModels
   const chatgpt = opts.chatgpt ?? new ChatGPTConnections()
@@ -352,6 +366,8 @@ export function createService(opts: ServeOptions) {
   }
   /** Record an error for an agent, in the background. A report that can't be written is only logged. */
   function reportError(agent: unknown, source: Source, error: unknown, extra: { method?: string; provider?: string; model?: string } = {}) {
+    // Languid's own bugs always reach the ops log (no content, just the agent's name and the error).
+    if (source === 'service') ops.event(errorEvent('error', 'bug', error, { subject: typeof agent === 'string' ? agent : undefined, method: extra.method }))
     if (opts.telemetry === false || typeof agent !== 'string' || !readState().agents[agent]) return
     void writeReport(agent, errorReport(source, error, extra))
   }
@@ -399,9 +415,13 @@ export function createService(opts: ServeOptions) {
       if (Date.now() - lastPurge > 3600000) {
         lastPurge = Date.now()
         try {
-          for (const name of await purgeDeletedAgents(readState())) log(`deleted agent ${name}'s account for good: its grace period is over`)
+          for (const name of await purgeDeletedAgents(readState())) {
+            log(`deleted agent ${name}'s account for good: its grace period is over`)
+            ops.event({ level: 'info', kind: 'purge', message: `deleted agent ${name}'s account for good`, subject: name })
+          }
         } catch (e: any) {
           log(`purging deleted agents failed: ${e?.message ?? e}`)
+          ops.event(errorEvent('warn', 'purge', e, { message: 'purging deleted agents failed' }))
         }
       }
       for (const name of Object.keys(readState().agents)) {
@@ -607,8 +627,8 @@ export function createService(opts: ServeOptions) {
   /** The OAuth client, when sign-in is on. Also how the service acts as a signed-in owner (creating their agents' spaces). */
   let protocol: OAuthProtocol | undefined
 
-  /** Where new owners stop (src/funnel.ts): kept in the installation owner's private ops space. */
-  const funnel = new Funnel(() => installationAuthority(readState()), log)
+  /** Where new owners stop (src/funnel.ts): kept in the ops space. */
+  const funnel = new Funnel(() => opsSpace.open(), log)
   /** Record that an invited owner reached a step. Only owners who signed up with an invite are counted. */
   function funnelStep(step: FunnelStep, did: string | undefined, extra: { detail?: string } = {}) {
     const state = readState()
@@ -3993,6 +4013,20 @@ export function createService(opts: ServeOptions) {
     return writePage(req, res, page(200, 'Error reports · Languid', `${css}<h1>Error reports</h1>${intro}${feedbackRows}${feedback.length ? '<h2>Errors</h2>' : ''}${rows}`, { app: true, path: '/errors' }))
   }
 
+  /** `/admin/logs`: the ops events, for the installation owner only (everyone else gets not-found). */
+  async function adminLogsRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins ? webSession(req.headers.cookie) : undefined
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    const install = installOwner(readState())
+    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows logs.</p>'))
+    const level = url.searchParams.get('level') ?? undefined
+    const kind = url.searchParams.get('kind') ?? undefined
+    const { events, fromMemory } = await ops.list()
+    return writePage(req, res, adminLogsPage({ events, fromMemory, ...(level && (LEVELS as readonly string[]).includes(level) ? { level } : {}), ...(kind && (KINDS as readonly string[]).includes(kind) ? { kind } : {}) }))
+  }
+
   async function adminRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
     const retry = pageLimit(ip, who)
@@ -5294,6 +5328,7 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/computers') return computersRequest(url, req, res, ip)
     if (url.pathname === '/discord' || url.pathname.startsWith('/discord/')) return discordRequest(url, req, res, ip)
     if (url.pathname === '/admin') return adminRequest(url, req, res, ip)
+    if (url.pathname === '/admin/logs') return adminLogsRequest(url, req, res, ip)
     if (url.pathname === '/settings/credits') {
       res.writeHead(303, { location: `/billing${url.search}`, 'cache-control': 'no-store' })
       return res.end()
@@ -5393,8 +5428,9 @@ export function createService(opts: ServeOptions) {
     } catch (e: any) {
       if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
       log(`${nsid} failed: ${e?.stack ?? e}`)
-      // Only the caller's own agent gets the report.
+      // Only the caller's own agent gets the report; the ops log gets every unexpected failure.
       if (typeof input?.agent === 'string' && readState().agents[input.agent]?.owner === caller.did) reportError(input.agent, 'service', e, { method: nsid })
+      else ops.event(errorEvent('error', 'bug', e, { method: nsid }))
       send(500, { error: 'InternalServerError', message: e?.message ?? String(e) })
     }
   })
@@ -5411,6 +5447,11 @@ export function createService(opts: ServeOptions) {
       // Seal any secrets state.json still holds in plain text, now that there's a key (see secrets.ts).
       if (process.env.LANGUID_SECRET_KEY && !opts.state) saveState(loadState())
       if (opts.discord !== false) discord.startAll()
+      if (opts.ops) {
+        ops.start()
+        ops.event({ level: 'info', kind: 'boot', message: `started${process.env.FLY_MACHINE_ID ? ` on ${process.env.FLY_MACHINE_ID}` : ''}` })
+        void ops.flush()
+      }
       if (!opts.state) void privatizeFormerlyPublic().catch((e) => log(`privatizing old public records failed: ${e?.message ?? e}`))
       resolve(server)
     })),
@@ -5420,15 +5461,20 @@ export function createService(opts: ServeOptions) {
      */
     interruptRuns: async (reason: string, ms = 4000) => {
       const going = [...runs.values()].filter((r) => r.status === 'running')
+      ops.event({ level: 'info', kind: 'boot', message: `stopping: ${reason}${going.length ? ` (${going.length} run(s) cut off)` : ''}` })
+      const flushed = opts.ops ? ops.flush() : Promise.resolve()
       const writes = going.map((r) => {
         log(`run ${r.id} for ${r.agent} cut off: ${reason}`)
         const e = Object.assign(new Error(`a run on thread ${r.thread} was cut off: ${reason}`), { name: 'RunLost', stack: undefined })
         return opts.telemetry === false || !readState().agents[r.agent] ? Promise.resolve(undefined) : writeReport(r.agent, errorReport('run', e, { method: r.id.startsWith('wakeup:') ? 'wakeup' : 'ai.languid.agent.run' }))
       })
-      await Promise.race([Promise.all(writes), new Promise((r) => setTimeout(r, ms))])
+      await Promise.race([Promise.all([...writes, flushed]), new Promise((r) => setTimeout(r, ms))])
       return going.length
     },
+    /** The ops log (src/ops.ts), for the process's own crash handlers. */
+    ops,
     close: async () => {
+      ops.stop()
       if (wakeupTimer) clearInterval(wakeupTimer)
       wakeupAbort.abort()
       discord.stopAll()

@@ -149,7 +149,7 @@ export async function purgeDeletedAgents(state: State, now = new Date()) {
  */
 const RESERVED = new Set(
   ('pds www api app admin root languid mail smtp imap ftp ns1 ns2 docs blog status help support about ' +
-    'auth oauth login signup account accounts cdn static assets dev test staging plc relay appview xrpc').split(' '),
+    'auth oauth login signup account accounts cdn static assets dev test staging plc relay appview xrpc ops').split(' '),
 )
 
 export function checkHandle(handle: string) {
@@ -169,6 +169,7 @@ export async function moveHandle(pds: string, account: Account, handle: string) 
 export function knownAccounts(state: State): Account[] {
   return [
     state.owner,
+    state.ops,
     ...Object.values(state.authorities ?? {}),
     ...Object.values(state.agents).flatMap((a) => [a.agent, a.authority]),
     // Deleted agents' accounts are deactivated, not gone, until their grace period ends.
@@ -195,8 +196,8 @@ export async function rehandle(state: State, domain: string, apply: boolean) {
   return moves
 }
 
-export async function createAccount(pds: string, handle: string, password = crypto.randomBytes(24).toString('base64url')): Promise<Account> {
-  checkHandle(handle)
+export async function createAccount(pds: string, handle: string, password = crypto.randomBytes(24).toString('base64url'), opts: { reserved?: boolean } = {}): Promise<Account> {
+  if (!opts.reserved) checkHandle(handle)
   const { code } = await xrpc(pds, 'com.atproto.server.createInviteCode', { body: { useCount: 1 }, headers: adminAuth() })
   const res = await xrpc(pds, 'com.atproto.server.createAccount', {
     body: { handle, email: `${handle}@languid.invalid`, password, inviteCode: code },
@@ -281,6 +282,31 @@ export async function installationAuthority(state: State): Promise<Authority> {
   if (!owner) throw new Error('no owner account yet; create one first with: languid init')
   const session = await Session.login(state.pds, owner.did, owner.password)
   return { did: owner.did, call: (nsid, opts) => session.call(nsid, opts) }
+}
+
+/**
+ * The service's ops account, signed in: made on this installation's PDS (as ops.<handle domain>) the
+ * first time it's needed, and kept in state like the owner's. `read`/`save` are the service's state.
+ */
+let opsMaking: Promise<Account> | undefined
+export async function opsAuthority(read: () => State, save: (s: State) => void = saveState): Promise<Authority> {
+  let account = read().ops
+  if (!account) {
+    opsMaking ??= (async () => {
+      const state = read()
+      if (state.ops) return state.ops
+      const made = await createAccount(state.pds, `ops${await handleDomain(state.pds)}`, undefined, { reserved: true })
+      const fresh = read()
+      fresh.ops = made
+      save(fresh)
+      return made
+    })().finally(() => {
+      opsMaking = undefined
+    })
+    account = await opsMaking
+  }
+  const session = await Session.login(read().pds, account.did, account.password)
+  return { did: account.did, call: (nsid, opts) => session.call(nsid, opts) }
 }
 
 /**

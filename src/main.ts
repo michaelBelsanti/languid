@@ -15,6 +15,7 @@ import { Harness } from './harness.ts'
 import { createModels } from './models.ts'
 import { runnerPlist, runnerService } from './launch-agent.ts'
 import { appPath, ensureMacApp, installAppRunner, runnersDir } from './mac-app.ts'
+import { errorEvent } from './ops.ts'
 import { agentSession, checkAgentName, createAgent, deleteAccount, restoreAgent, ensureOwner, findOrphans, handleDomain, installationAuthority, rehandle } from './manager.ts'
 import { migrateAuthority } from './migrate.ts'
 import { NSID, spaceAgentLexicon, spaceOwnerLexicon } from './records.ts'
@@ -1086,7 +1087,16 @@ async function main() {
         token,
         url,
         log: (s) => console.log(c.dim(new Date().toISOString().slice(11, 19)), s),
+        ops: true,
       })
+      // A crash still crashes, as Node would, but lands in the ops log first (at most 3s to write it).
+      const crash = (kind: string) => (e: unknown) => {
+        console.error(`${kind}:`, e)
+        svc.ops.event(errorEvent('error', 'crash', e, { message: kind }))
+        void Promise.race([svc.ops.flush(), new Promise((r) => setTimeout(r, 3000))]).finally(() => process.exit(1))
+      }
+      process.on('uncaughtException', crash('uncaught exception'))
+      process.on('unhandledRejection', crash('unhandled rejection'))
       await svc.listen()
       console.log(`languid service listening on ${url}`)
       // A deploy stops the service: note the runs it cuts off in their agents' error reports first.
