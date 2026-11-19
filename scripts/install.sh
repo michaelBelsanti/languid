@@ -71,6 +71,13 @@ if [ -z "$first" ]; then
       systemctl --user cat "$unit" 2>/dev/null | grep -qF "$APP/src/cli.ts" &&
         systemctl --user restart "$unit" && say "restarted this computer's runner ($unit)"
     done
+    # The tray (src/tray.ts) runs the old code until it restarts too.
+    if pkill -f "$APP/src/cli.ts computer tray" 2>/dev/null && { [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; }; then
+      sleep 1
+      log="${XDG_STATE_HOME:-$HOME/.local/state}/languid/tray.log"
+      mkdir -p "$(dirname "$log")"
+      (cd && nohup node "$APP/src/cli.ts" computer tray >>"$log" 2>&1 &) && say "restarted the Languid tray"
+    fi
   fi
 fi
 

@@ -29,7 +29,7 @@ export const LEVELS = ['error', 'warn', 'info'] as const
 export type Level = (typeof LEVELS)[number]
 
 /** What happened, broadly: a filter on /admin/logs. */
-export const KINDS = ['boot', 'crash', 'bug', 'pds', 'purge', 'other'] as const
+export const KINDS = ['boot', 'crash', 'bug', 'pds', 'purge', 'computer', 'other'] as const
 export type Kind = (typeof KINDS)[number]
 
 /** ai.languid.ops.event: one thing the service did or hit. */
@@ -128,6 +128,28 @@ export class OpsSpace {
       this.opts.log?.(`ops: couldn't copy the old funnel: ${e?.message ?? e}`)
     }
   }
+}
+
+/**
+ * An ops event from a computer's report (src/computer-report.ts): its runner, tray or setup hit an
+ * error. `owner` is the computer's owner's DID. Only the report's known fields are kept.
+ */
+export function computerEvent(report: any, owner: string | undefined, computer: string | undefined): Omit<OpsEvent, 'createdAt'> | undefined {
+  const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
+  const source = str(report?.source)
+  const message = str(report?.message)
+  if (!message || !source || !['runner', 'tray', 'setup'].includes(source)) return
+  const where = [str(report.platform), str(report.version)].filter(Boolean).join(' ')
+  const ev: Omit<OpsEvent, 'createdAt'> = {
+    level: report.level === 'warn' ? 'warn' : 'error',
+    kind: 'computer',
+    message: `${computer ?? 'a computer'}${where ? ` (${where})` : ''}: ${message}`,
+    method: `computer ${source}`,
+  }
+  if (owner) ev.subject = owner
+  if (str(report.name)) ev.name = report.name
+  if (str(report.stack)) ev.stack = report.stack
+  return ev
 }
 
 /** An ops event from an error: class, message and frames, scrubbed. */

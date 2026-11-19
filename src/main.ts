@@ -14,7 +14,7 @@ import { Session, XrpcError, xrpc } from './atproto/xrpc.ts'
 import { Harness } from './harness.ts'
 import { createModels } from './models.ts'
 import { runnerPlist, runnerService } from './launch-agent.ts'
-import { appPath, ensureMacApp, installAppRunner, runnersDir } from './mac-app.ts'
+import { appPath, ensureMacApp, installAppRunner, runnersDir, snailPaths } from './mac-app.ts'
 import { errorEvent } from './ops.ts'
 import { agentSession, checkAgentName, createAgent, deleteAccount, restoreAgent, ensureOwner, findOrphans, handleDomain, installationAuthority, rehandle } from './manager.ts'
 import { migrateAuthority } from './migrate.ts'
@@ -26,6 +26,9 @@ import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient } from './client.ts'
 import { languidVersion } from './telemetry.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
+import { reportComputerError } from './computer-report.ts'
+import { autostartEntry, autostartFile, linuxLogDir, runTray, TRAY_NAME } from './tray.ts'
+import { Bus } from './dbus.ts'
 import { computerName, currentLogin, DEFAULT_SERVICE, findLogin, forgetLogin, getAgent, home, loadState, registrations, savedLogins, saveState, setRunner, updateState, useLogin, type SavedLogin } from './state.ts'
 import { callIntention, callSummary } from './web.ts'
 
@@ -76,6 +79,7 @@ const COMMANDS: Record<string, string[]> = {
     'languid computer invite [--agent a,b] [--ttl 15]   one-time join command for a computer without the owner token',
     'languid computer join <service-url> <code> [--name n]   (new computer) register and start its runner',
     'languid computer run                               (joined computer) start its runner again',
+    'languid computer tray                              (Linux desktop) show the tray icon; setup starts it, and the desktop at login',
     'languid computer list                              registered computers and whether they are connected',
     'languid computer attach <name> --agent a,b          let existing agents use a registered computer',
     'languid computer remove <name>                     forget a computer: its record in every agent and its token',
@@ -1498,7 +1502,15 @@ async function computerCommand(state: ReturnType<typeof loadState>, rest: string
     return runComputer(current)
   }
   if (sub === 'run') return runComputer(state)
-  if (sub === 'setup') return setupComputer(state, values)
+  if (sub === 'setup') {
+    try {
+      return await setupComputer(state, values)
+    } catch (e) {
+      await reportComputerError('setup', e)
+      throw e
+    }
+  }
+  if (sub === 'tray') return trayComputer()
 
   if (sub === 'attach' && (!rest[1] || !values.agent || !String(values.agent).split(',').some((a) => a.trim()))) {
     throw new UsageError('usage: computer attach <name> --agent <agent[,agent…]>', 'computer')
@@ -1633,6 +1645,9 @@ async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
     return
   }
   const dir = path.join(os.homedir(), '.config/systemd/user')
+  // The log is a file, so the tray's Show Log opens it the way Languid.app's does.
+  const log = path.join(linuxLogDir(), names.log)
+  fs.mkdirSync(path.dirname(log), { recursive: true })
   const unit = `[Unit]
 Description=languid runner "${computer!.name}" (runs agent tools for ${client.url}, from ${home()})
 
@@ -1640,6 +1655,8 @@ Description=languid runner "${computer!.name}" (runs agent tools for ${client.ur
 ExecStart=${process.execPath} ${path.join(ROOT, 'src/cli.ts')} computer run
 Environment=LANGUID_HOME=${home()}
 WorkingDirectory=%h
+StandardOutput=append:${log}
+StandardError=append:${log}
 Restart=always
 RestartSec=5
 RestartPreventExitStatus=${EXIT_REVOKED}
@@ -1658,8 +1675,60 @@ WantedBy=default.target
   systemctl('restart', RUNNER_UNIT)
   // The unit is up once the service sees the runner's first poll.
   const online = await waitForRunner(client, computer!.name)
-  console.log(online ? `runner "${computer!.name}" is connected; it starts at login (${RUNNER_UNIT})` : c.yellow(`runner started but not connected yet; check: journalctl --user -u ${RUNNER_UNIT}`))
-  console.log(c.dim(`logs: journalctl --user -u ${RUNNER_UNIT} -f    stop: systemctl --user disable --now ${RUNNER_UNIT}`))
+  const tray = await startTray()
+  console.log(online ? `runner "${computer!.name}" is connected; it starts at login (${RUNNER_UNIT})` : c.yellow(`runner started but not connected yet; check: ${log}`))
+  if (tray) console.log(tray)
+  console.log(c.dim(`logs: tail -f ${JSON.stringify(log)}    stop: ${tray ? 'Quit Languid in the tray, or ' : ''}systemctl --user disable --now ${RUNNER_UNIT}`))
+}
+
+/**
+ * On a Linux desktop: add the tray to the desktop's autostart and start it now (src/tray.ts). One
+ * tray shows every runner here, so a running one just picks up a new runner. Returns what to tell
+ * the owner, or nothing without a desktop.
+ */
+async function startTray(): Promise<string | undefined> {
+  if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return
+  let bus: Bus
+  try {
+    bus = await Bus.connect()
+  } catch {
+    return
+  }
+  try {
+    const exec = [process.execPath, path.join(ROOT, 'src/cli.ts'), 'computer', 'tray']
+    fs.mkdirSync(path.dirname(autostartFile()), { recursive: true })
+    fs.writeFileSync(autostartFile(), autostartEntry(exec))
+    if (!(await bus.nameHasOwner('org.kde.StatusNotifierWatcher'))) {
+      return c.dim('this desktop shows no tray icons; on GNOME, the AppIndicator extension adds them (the runner works without one)')
+    }
+    if (!(await bus.nameHasOwner(TRAY_NAME))) {
+      const out = fs.openSync(path.join(linuxLogDir(), 'tray.log'), 'a')
+      const { LANGUID_HOME: _, ...env } = process.env
+      spawn(exec[0], exec.slice(1), { detached: true, stdio: ['ignore', out, out], cwd: os.homedir(), env }).unref()
+      fs.closeSync(out)
+    }
+    return 'the snail in your tray pauses, resumes and shows the runner'
+  } catch (e) {
+    await reportComputerError('setup', e, { level: 'warn' })
+    return c.yellow(`couldn't start the tray: ${(e as Error).message}`)
+  } finally {
+    bus.close()
+  }
+}
+
+/** languid computer tray: the Linux tray (src/tray.ts). Setup starts it, and the desktop at login. */
+async function trayComputer() {
+  if (process.platform !== 'linux') throw new Error(process.platform === 'darwin' ? 'on a Mac, Languid.app is the tray: languid computer setup' : 'the tray runs on Linux desktops')
+  const report = (e: unknown) => void reportComputerError('tray', e)
+  const crash = async (e: unknown) => {
+    console.error(e)
+    await reportComputerError('tray', e)
+    process.exit(1)
+  }
+  process.on('uncaughtException', crash)
+  process.on('unhandledRejection', crash)
+  const stamp = () => new Date().toISOString().slice(0, 19)
+  await runTray({ snail: snailPaths(ROOT), log: (s) => console.log(stamp(), s), report })
 }
 
 async function waitForRunner(client: LanguidClient, name: string) {
@@ -1683,6 +1752,14 @@ async function runComputer(state: ReturnType<typeof loadState>) {
   const stamp = () => c.dim(new Date().toISOString().slice(11, 19))
   // Under Languid.app, stdin is a pipe from the app: when the app goes, so does the runner.
   if (process.env.LANGUID_APP) process.stdin.on('end', () => process.exit(0)).resume()
+  // A crash is reported to each service's ops log (errors only, never tool calls) before the runner exits.
+  const crash = async (e: unknown) => {
+    console.error(e)
+    await reportComputerError('runner', e, { targets: regs })
+    process.exit(1)
+  }
+  process.on('uncaughtException', crash)
+  process.on('unhandledRejection', crash)
   let revoked = 0
   await Promise.all(regs.map(async (r) => {
     const who = r.handle ?? r.name
@@ -1693,7 +1770,10 @@ async function runComputer(state: ReturnType<typeof loadState>) {
     try {
       await connect({ serviceUrl: r.serviceUrl, token: r.token, log, jobs, ...(idleS > 0 ? { idleExitMs: idleS * 1000 } : {}) })
     } catch (e) {
-      if (!(e instanceof RunnerRevoked)) throw e
+      if (!(e instanceof RunnerRevoked)) {
+        await reportComputerError('runner', e, { targets: [r] })
+        throw e
+      }
       console.error(`${c.red('error:')} ${who}: ${e.message}`)
       // The others keep running; with none left, exit so the service manager doesn't restart it.
       if (++revoked === regs.length) process.exit(EXIT_REVOKED)

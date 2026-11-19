@@ -91,7 +91,7 @@ import { DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, migrateLegacy, parked, performMach
 import { machineUsage, usageTag } from './usage.ts'
 import { tid } from './atproto/tid.ts'
 import { Funnel, funnelRows, type FunnelStep } from './funnel.ts'
-import { errorEvent, KINDS, LEVELS, OpsLog, OpsSpace } from './ops.ts'
+import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, OpsSpace } from './ops.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type Feedback, type Source } from './telemetry.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
@@ -1902,9 +1902,9 @@ export function createService(opts: ServeOptions) {
     return { name, token, agents }
   }
 
-  const RUNNER_METHODS = new Set(['poll', 'result', 'jobDone'].map((m) => `/xrpc/ai.languid.runner.${m}`))
+  const RUNNER_METHODS = new Set(['poll', 'result', 'jobDone', 'report'].map((m) => `/xrpc/ai.languid.runner.${m}`))
 
-  /** Runner endpoints (poll, result, jobDone) authenticate with the runner's own token, not the owner's. */
+  /** Runner endpoints (poll, result, jobDone, report) authenticate with the runner's own token, not the owner's. */
   async function runnerRequest(nsid: string, req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void, ip: string) {
     const token = (req.headers.authorization ?? '').replace(/^Bearer /, '')
     const key = token ? hub.authenticate(token) : undefined
@@ -1930,6 +1930,14 @@ export function createService(opts: ServeOptions) {
       return send(200, await pending)
     }
     if (nsid === 'ai.languid.runner.jobDone') return send(...(await jobDone(key, input)))
+    if (nsid === 'ai.languid.runner.report') {
+      // A computer's runner, tray or setup hit an error: into the ops log (errors and metadata only).
+      const state = readState()
+      const ev = computerEvent(input, runnerOwner(state, key), state.runners[key]?.name)
+      if (!ev) return send(400, { error: 'InvalidRequest', message: 'a report needs source and message' })
+      ops.event(ev)
+      return send(200, {})
+    }
     const ok = hub.result(key, String(input.id ?? ''), input)
     return ok ? send(200, {}) : send(404, { error: 'JobNotFound', message: 'no such job (it may have timed out)' })
   }

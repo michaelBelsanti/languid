@@ -12,6 +12,8 @@ The space is private: only you and the agent are members. It is not end-to-end e
 
 So keep keys, passwords and private files out of your agents' reach. Don't connect a computer whose files you wouldn't share with them, and deny calls that would read secrets. You can see every saved call on the agent's **Records** page.
 
+When the runner, the tray or setup hits an error, it sends the error message, your operating system and the Languid version to Languid, so we can fix it. Commands, files and output stay out of these reports.
+
 ## Add this computer
 
 ```sh
@@ -33,6 +35,16 @@ On a Mac, `languid computer setup` installs Languid.app in `~/Applications` and 
 - **Quit Languid**, which stops every runner on this Mac
 
 One runner serves every account signed in on the Mac, so a second account needs no second app. Building the app needs Xcode's command line tools (`xcode-select --install`). Without them, setup runs the runner at login without the menu-bar app.
+
+## The tray on Linux
+
+On a Linux desktop, `languid computer setup` also puts a snail in the system tray. Its menu matches Languid.app's:
+
+- an entry for each account, with **Pause** or **Resume**, **Open Languid** and **Show Log**
+- **Start at Login**, which starts every runner when you log in
+- **Quit Languid**, which stops every runner on this computer
+
+systemd runs the runners, so they keep working on a computer without a desktop. The tray starts with your desktop. KDE, XFCE, Cinnamon and Ubuntu show it. On other GNOME desktops, install the AppIndicator extension to see it.
 
 ## Add another computer
 
