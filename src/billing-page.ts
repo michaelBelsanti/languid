@@ -1,7 +1,7 @@
 // `/billing`: what an owner pays for. Model credit (packs through Stripe Checkout), and the monthly
 // plans: a cloud sandbox and a volume for it. Plain forms, no script.
 
-import { CREDIT_PACKS, isActive, isComp, PLANS, type CreditGrant, type Plan, type Subscription } from './billing.ts'
+import { CREDIT_MAX, CREDIT_MIN, CREDIT_PACKS, isActive, isComp, PLANS, type CreditGrant, type Plan, type Subscription } from './billing.ts'
 import { esc, page, type Page } from './web.ts'
 
 export interface BillingView {
@@ -30,7 +30,8 @@ const CSS =
   '.billing .notice{border-left:3px solid var(--fg);padding:.25rem .75rem;margin:var(--s-4) 0}.billing .notice.error{border-color:var(--red);color:var(--red)}' +
   '.billing .balance{display:flex;align-items:baseline;gap:var(--s-3);flex-wrap:wrap}' +
   '.billing .balance b{font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-size:var(--d-lg);font-weight:400;line-height:1.1;font-variant-numeric:tabular-nums}' +
-  '.billing .packs{display:flex;gap:var(--s-2);flex-wrap:wrap;margin-top:var(--s-4)}.billing form{margin:0}' +
+  '.billing .packs{display:flex;gap:var(--s-2);flex-wrap:wrap;align-items:center;margin-top:var(--s-4)}.billing form{margin:0}' +
+  '.billing .custom{display:flex;gap:var(--s-2);align-items:center}.billing .custom label{display:flex;align-items:center;gap:.25rem}' +
   '.billing .plan{display:grid;grid-template-columns:1fr auto;gap:var(--s-2) var(--s-4);align-items:start;padding:var(--s-4) 0;border-top:var(--hairline) solid var(--hair)}' +
   '.billing .plan:first-of-type{border-top:0;padding-top:0}' +
   '.billing .plan h3{margin:0;font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-size:var(--t-lg);font-weight:400}' +
@@ -79,7 +80,7 @@ export function billingPage(v: BillingView): Page {
   if (!v.credit) credit += `<p class="muted">Your calls on this service's keys aren't metered.</p>`
   else {
     credit += `<div class="balance"><b>${money(v.credit.left)}</b><span class="muted">left of ${money(v.credit.budget)} · ${money(v.credit.spent)} spent · <a href="/usage">Usage</a></span></div>`
-    if (v.stripe) credit += `<div class="packs">${CREDIT_PACKS.map((usd) => form({ action: 'credit', usd: String(usd) }, `Add ${money(usd)}`)).join('')}</div><p class="hint">Paid once by card${v.tax ? ', plus any sales tax' : ''}.</p>`
+    if (v.stripe) credit += `<div class="packs">${CREDIT_PACKS.map((usd) => form({ action: 'credit', usd: String(usd) }, `Add ${money(usd)}`)).join('')}<form method="post" action="/billing" class="custom"><input type="hidden" name="action" value="credit"><label>$<input type="number" name="usd" min="${CREDIT_MIN}" max="${CREDIT_MAX}" step="1" required placeholder="Other" aria-label="Other amount in dollars"></label><button>Add</button></form></div><p class="hint">Paid once by card${v.tax ? ', plus any sales tax' : ''}. Any whole amount from $${CREDIT_MIN} to $${CREDIT_MAX}.</p>`
     else credit += `<p class="hint">Buying credit isn't open yet.</p>`
   }
 

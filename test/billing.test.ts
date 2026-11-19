@@ -3,7 +3,15 @@
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import test from 'node:test'
-import { applyStripeEvent, createCreditCheckout, grantCredit, grantsOf, verifyStripeSignature } from '../src/billing.ts'
+import { applyStripeEvent, createCreditCheckout, creditAmount, grantCredit, grantsOf, verifyStripeSignature } from '../src/billing.ts'
+
+test('an amount the owner types: whole dollars from $10 to $500', () => {
+  assert.equal(creditAmount('37'), 37)
+  assert.equal(creditAmount(' $120 '), 120)
+  assert.equal(creditAmount('10'), 10)
+  assert.equal(creditAmount('500.00'), 500)
+  for (const bad of ['9', '501', '12.50', '-20', '', 'abc', '1e2', null, '0x20']) assert.equal(creditAmount(bad), undefined, String(bad))
+})
 
 const owner = () => ({ owners: { 'did:x': { handle: 'x', createdAt: '', budgetUsd: 5, spentUsd: 4 } } }) as any
 const paid = (id = 'cs_1', cents = 1000) => ({

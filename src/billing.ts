@@ -61,6 +61,18 @@ export const customerOf = (state: State, did: string) => state.billing?.[did]?.s
 /** Packs on sale, in US dollars. Stripe's card fee is 2.9% + $0.30, which a $5 pack wouldn't cover. */
 export const CREDIT_PACKS = [10, 25, 50] as const
 
+/** The range for an amount the owner types in, whole dollars. The low end is the smallest pack, for the same card fee. */
+export const CREDIT_MIN = 10
+export const CREDIT_MAX = 500
+
+/** An amount from the credit form in whole dollars, or undefined if it isn't one on sale. */
+export function creditAmount(input: unknown): number | undefined {
+  const text = String(input ?? '').trim().replace(/^\$/, '')
+  if (!/^\d+(\.0+)?$/.test(text)) return undefined
+  const usd = Number(text)
+  return usd >= CREDIT_MIN && usd <= CREDIT_MAX ? usd : undefined
+}
+
 export type CreditGrant = {
   did: string
   /** Positive for credit, negative for a refund. */

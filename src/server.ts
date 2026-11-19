@@ -50,7 +50,7 @@ import { discordBotPage, discordPage } from './discord/page.ts'
 import { adminPage, inviteQr, type AdminView } from './admin.ts'
 import { usagePage, USAGE_RANGES } from './usage-page.ts'
 import { summarizeUsage } from './usage.ts'
-import { applyStripeEvent, COMP, CREDIT_PACKS, createCreditCheckout, createPortalSession, createSubscriptionCheckout, customerOf, isComp, grantCredit, grantsOf, isActive, isPlan, PLANS, setCancelAtPeriodEnd, stripeConfig, subscriptionEventOwner, verifyStripeSignature, type BillingEntry } from './billing.ts'
+import { applyStripeEvent, COMP, CREDIT_MAX, CREDIT_MIN, createCreditCheckout, creditAmount, createPortalSession, createSubscriptionCheckout, customerOf, isComp, grantCredit, grantsOf, isActive, isPlan, PLANS, setCancelAtPeriodEnd, stripeConfig, subscriptionEventOwner, verifyStripeSignature, type BillingEntry } from './billing.ts'
 import { billingPage } from './billing-page.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
@@ -4108,9 +4108,10 @@ export function createService(opts: ServeOptions) {
       if (!stripe) return back('Buying isn\'t open yet.', true)
       try {
         if (action === 'credit') {
-          const usd = Number(form.get('usd'))
+          const usd = creditAmount(form.get('usd'))
           const o = state.owners?.[who.did]
-          if (!o || !(CREDIT_PACKS as readonly number[]).includes(usd)) return back("Can't buy that.", true)
+          if (!o) return back("Can't buy that.", true)
+          if (usd === undefined) return back(`Pick a whole amount from $${CREDIT_MIN} to $${CREDIT_MAX}.`, true)
           const session = await createCreditCheckout(stripe, { did: who.did, handle: who.handle, usd, origin, customer: customerOf(state, who.did) })
           log(`${who.handle} started a $${usd} credit checkout (${session.id})`)
           return checkout(session.url)
