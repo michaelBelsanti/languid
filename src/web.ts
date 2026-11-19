@@ -1072,7 +1072,7 @@ export function landingPage(
 const LANDING_POINTS: [icon: string, title: string, text: string][] = [
   [
     '<circle cx="8.5" cy="15.5" r="3.5"/><path d="M11 13l7.5-7.5M15.5 8.5 17.5 10.5"/>',
-    "Yours, not an app's",
+    'Agents you own',
     'Each agent is its own atproto account. Its memory, threads and settings are records in a space that belongs to you.',
   ],
   [
@@ -1087,7 +1087,7 @@ const LANDING_POINTS: [icon: string, title: string, text: string][] = [
   ],
   [
     '<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>',
-    'Any computer, or none',
+    'Work on any computer',
     'Run <code>languid computer setup</code> and your agents can work on that machine. Or let them use a cloud sandbox.',
   ],
   [
