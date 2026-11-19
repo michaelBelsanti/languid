@@ -6,7 +6,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { Bus, decodeMessage, encodeMessage, MessageType, splitSignature, variant, Variant } from '../src/dbus.ts'
 import { computerEvent } from '../src/ops.ts'
-import { computerReport } from '../src/computer-report.ts'
+import { computerReport, scriptError } from '../src/computer-report.ts'
 import { snailPaths } from '../src/mac-app.ts'
 import { autostartEntry, buildMenu, menuLayout, parseUnit, readLog, runnerAccount, runnerStatus, snailPixmap, snailSegments, statusLine, trayRunners } from '../src/tray.ts'
 
@@ -130,6 +130,14 @@ test('computer reports become ops events without content', () => {
   assert.ok(!('extra' in ev))
   assert.equal(computerEvent({ source: 'shell', message: 'x' }, undefined, undefined), undefined)
   assert.equal(computerEvent({ source: 'runner' }, undefined, undefined), undefined)
+})
+
+test('a Windows tray error keeps its script frames, without the home directory', () => {
+  const trace = 'at Start-Runner, C:\\Users\\Jo Smith\\AppData\\Local\\Languid\\Languid.ps1: line 140\r\nat <ScriptBlock>, c:\\users\\jo\\x.ps1: line 290'
+  const report = computerReport('tray', scriptError('Exception calling "Start"', 'System.ComponentModel.Win32Exception', trace))
+  assert.equal(report.name, 'System.ComponentModel.Win32Exception')
+  assert.equal(report.stack, '    at Start-Runner, ~\\AppData\\Local\\Languid\\Languid.ps1: line 140\n    at <ScriptBlock>, ~\\x.ps1: line 290')
+  assert.equal(computerReport('tray', scriptError('')).message, 'unknown error')
 })
 
 test('the Windows install script is served filled in', async () => {

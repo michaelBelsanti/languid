@@ -38,6 +38,19 @@ export function computerReport(source: ReportSource, error: unknown, level: 'err
   return report
 }
 
+/**
+ * An error from a script that reports through `languid computer report` (the Windows tray):
+ * its message, type, and PowerShell's ScriptStackTrace ("at Fn, C:\...\Languid.ps1: line 12"),
+ * indented so its lines count as frames.
+ */
+export function scriptError(message: string, name?: string, stack?: string): Error {
+  const e = new Error(message || 'unknown error')
+  if (name) e.name = name
+  const frames = (stack ?? '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l.startsWith('at '))
+  e.stack = [`${e.name}: ${e.message}`, ...frames.map((l) => `    ${l}`)].join('\n')
+  return e
+}
+
 /** Send a report to every service this computer runs tools for (once per service). Never throws. */
 export async function reportComputerError(
   source: ReportSource,

@@ -20,14 +20,19 @@ $mutex = New-Object System.Threading.Mutex($true, 'Local\ai.languid.Tray', [ref]
 if (-not $created) { exit 0 }
 
 # MARK: Error reports: crashes go to the ops log through the CLI (src/computer-report.ts).
-function Report-Error($err) {
+# Sends the message, the exception's type and the script frames; never runner output.
+function Report-Error($err, [string]$level = 'error', $cfg = $null, [string]$source = 'tray') {
   try {
-    $cfg = Get-ChildItem $RunnersDir -Filter *.json -ErrorAction SilentlyContinue | Select-Object -First 1 | Get-Content -Raw | ConvertFrom-Json
+    if (-not $cfg) { $cfg = Get-ChildItem $RunnersDir -Filter *.json -ErrorAction SilentlyContinue | Select-Object -First 1 | Get-Content -Raw | ConvertFrom-Json }
     if ($cfg) {
       $msg = "$err"
       if ($msg.Length -gt 900) { $msg = $msg.Substring(0, 900) }
       $env:LANGUID_REPORT_MESSAGE = $msg
-      Start-Process -WindowStyle Hidden -FilePath $cfg.node -ArgumentList @("`"$($cfg.cli)`"", 'computer', 'report', 'tray') -Wait
+      $env:LANGUID_REPORT_LEVEL = $level
+      $env:LANGUID_REPORT_NAME = if ($err -is [System.Management.Automation.ErrorRecord]) { $err.Exception.GetType().FullName } else { '' }
+      $env:LANGUID_REPORT_STACK = if ($err -is [System.Management.Automation.ErrorRecord]) { "$($err.ScriptStackTrace)" } else { '' }
+      $env:LANGUID_HOME = $cfg.home
+      Start-Process -WindowStyle Hidden -FilePath $cfg.node -ArgumentList @("`"$($cfg.cli)`"", 'computer', 'report', $source) -Wait
     }
   } catch {}
 }
@@ -183,6 +188,9 @@ function On-Exit($r, $code) {
   $r.process = $null
   if ($r.stopping) { $r.stopping = $false; return }
   if ($code -eq $ExitRevoked) { $r.status = 'signedOut'; return }
+  # A runner that dies before its own handler runs (a broken install, a missing module) says
+  # nothing itself; report the first exit per run of the tray, not every 5-second restart.
+  if ($code -ne 0 -and -not $r.reported) { $r.reported = $true; Report-Error "the runner exited with code $code" 'warn' $r.config 'runner' }
   $r.status = 'reconnecting'
   $r.restartAt = (Get-Date).AddSeconds(5)
 }

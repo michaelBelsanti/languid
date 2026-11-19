@@ -26,7 +26,7 @@ import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient } from './client.ts'
 import { languidVersion } from './telemetry.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
-import { reportComputerError } from './computer-report.ts'
+import { reportComputerError, scriptError } from './computer-report.ts'
 import { autostartEntry, autostartFile, linuxLogDir, runTray, TRAY_NAME } from './tray.ts'
 import { Bus } from './dbus.ts'
 import { computerName, currentLogin, DEFAULT_SERVICE, findLogin, forgetLogin, getAgent, home, loadState, registrations, savedLogins, saveState, setRunner, updateState, useLogin, type SavedLogin } from './state.ts'
@@ -1511,9 +1511,11 @@ async function computerCommand(state: ReturnType<typeof loadState>, rest: string
   }
   if (sub === 'tray') return trayComputer()
   if (sub === 'report') {
-    // The Windows tray reports its own errors through here (windows/Languid.ps1).
+    // The Windows tray reports its own errors, and its runners' exits, through here (windows/Languid.ps1).
     const source = rest[1] === 'tray' || rest[1] === 'setup' ? rest[1] : 'runner'
-    return reportComputerError(source, new Error(process.env.LANGUID_REPORT_MESSAGE || 'unknown error'))
+    const env = process.env
+    const error = scriptError(env.LANGUID_REPORT_MESSAGE ?? '', env.LANGUID_REPORT_NAME || undefined, env.LANGUID_REPORT_STACK)
+    return reportComputerError(source, error, { level: env.LANGUID_REPORT_LEVEL === 'warn' ? 'warn' : 'error' })
   }
 
   if (sub === 'attach' && (!rest[1] || !values.agent || !String(values.agent).split(',').some((a) => a.trim()))) {

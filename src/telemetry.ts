@@ -115,6 +115,7 @@ export function scrub(text: string, limit: number): string {
   const home = os.homedir()
   if (home && home.length > 1) s = s.split(home).join('~')
   s = s.replace(/\/(Users|home)\/[^/\s]+/g, '~')
+  s = s.replace(/\b[A-Za-z]:[\\/]+Users[\\/]+[^\\/\r\n:"']+/gi, '~') // Windows names may have spaces
   return s.length > limit ? `${s.slice(0, limit - 1)}…` : s
 }
 
