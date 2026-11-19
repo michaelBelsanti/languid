@@ -82,8 +82,11 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   const back = await fetch(`${url}/oauth/callback?state=${st}&code=x`, { redirect: 'manual', headers: { cookie: flow } })
   const cookie = back.headers.getSetCookie().find((c) => c.startsWith('languid_session='))!.split(';')[0]
 
+  const { SETTINGS_TABS } = await import('../src/agent-settings.ts')
   const page = `${url}/agents/${entry.name}/settings`
-  const view = async () => (await fetch(page, { headers: { cookie, accept: 'text/html' } })).text()
+  const tabView = async (tab = '') => (await fetch(`${page}${tab ? `?tab=${tab}` : ''}`, { headers: { cookie, accept: 'text/html' } })).text()
+  // Every card, across the five tabs.
+  const view = async () => (await Promise.all(SETTINGS_TABS.map((t) => tabView(t.id)))).join('\n')
   const post = (body: Record<string, string | string[]>, origin = url) => {
     const form = new URLSearchParams()
     for (const [k, v] of Object.entries(body)) for (const x of [v].flat()) form.append(k, x)
@@ -102,6 +105,10 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   assert.match(html, /name="computer" value="box" checked/)
   assert.match(html, new RegExp(`\\d+ blocks, \\d+ pinned\\. <a href="/agents/${entry.name}/memory">`))
   assert.match(html, /It uses the default rules/)
+  // Tabs: General by default, the others one link away.
+  const general = await tabView()
+  assert.match(general, /<nav class="tabs"[^>]*>.*aria-current="page">General</)
+  assert.doesNotMatch(general, /name="computer"/)
   // The chat and account pages link here.
   assert.match(await (await fetch(`${url}/agents/${entry.name}`, { headers: { cookie, accept: 'text/html' } })).text(), new RegExp(`href="/agents/${entry.name}/settings"`))
   assert.match(await (await fetch(`${url}/`, { headers: { cookie } })).text(), new RegExp(`href="/agents/${entry.name}/settings"`))
@@ -181,7 +188,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   // record pi sees; a rule that isn't one plain command refused; a computer it doesn't have refused.
   assert.match(await fresh(), /<select name="tool:bash" aria-label="bash on box"><option value="ask" selected>/)
   r = await post({ action: 'rules', computer: 'box', 'tool:bash': 'ask', 'tool:edit': 'allow', 'tool:write': 'deny', allowCommands: 'git status\r\n  npm   test \n\ngit status', denyCommands: 'rm -rf' })
-  assert.match(r.headers.get('location')!, /done=.*#rules$/)
+  assert.match(r.headers.get('location')!, /\?tab=computers&done=.*#rules$/)
   html = await fresh()
   assert.match(html, /name="tool:edit"[^>]*>(<option[^>]*>[^<]*<\/option>)*<option value="allow" selected>/)
   assert.match(html, /name="tool:write"[^>]*>(<option[^>]*>[^<]*<\/option>)*<option value="deny" selected>/)
@@ -245,6 +252,22 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   r = await post({ action: 'write-remove', rule })
   assert.match(new URL(r.headers.get('location')!, url).searchParams.get('done')!, /no longer write app\.bsky\.feed\.post/)
   assert.match(await fresh(), /It uses the default rules/, 'back to the default')
+
+  // Handle: a new label under the same domain; the DID stays, and the agent still signs in.
+  const oldHandle = entry.agent.handle
+  const domain = oldHandle.slice(oldHandle.indexOf('.'))
+  const label = `h${crypto.randomBytes(4).toString('hex')}`
+  r = await post({ action: 'handle', handle: 'no' })
+  assert.match(r.headers.get('location')!, /\?tab=general&error=.*#handle$/)
+  r = await post({ action: 'handle', handle: oldHandle.slice(0, -domain.length) })
+  assert.match(new URL(r.headers.get('location')!, url).searchParams.get('done')!, /No change/)
+  r = await post({ action: 'handle', handle: label })
+  assert.equal(new URL(r.headers.get('location')!, url).searchParams.get('done'), `Saved: its handle is ${label}${domain} now.`)
+  assert.match(await tabView('general'), new RegExp(`now <b>${label}${domain.replace(/\./g, '\\.')}</b>`))
+  const resolved = await fetch(`${pds}/xrpc/com.atproto.identity.resolveHandle?handle=${label}${domain}`).then((x) => x.json())
+  assert.equal(resolved.did, entry.agent.did)
+  r = await post({ action: 'handle', handle: oldHandle.slice(0, -domain.length) })
+  assert.match(new URL(r.headers.get('location')!, url).searchParams.get('done')!, /Saved: its handle is/)
 
   // Deleting: only with the handle typed out; then gone from Languid, its account deactivated, restorable.
   const { deactivateAgent, restoreAgent, purgeDeletedAgents } = await import('../src/manager.ts')

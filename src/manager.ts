@@ -416,5 +416,6 @@ export async function createAgent(
 }
 
 export async function agentSession(state: State, entry: AgentEntry) {
-  return Session.login(state.pds, entry.agent.handle, entry.agent.password)
+  // By DID: a handle can change under a running store (settings), and the DID can't.
+  return Session.login(state.pds, entry.agent.did, entry.agent.password)
 }

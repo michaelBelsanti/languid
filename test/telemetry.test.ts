@@ -61,7 +61,7 @@ test('an error becomes a capped report with its frames and where it happened', (
 
 test('the settings page asks once, then offers to stop', () => {
   const base = {
-    agent: 'scout', handle: 'scout.test', did: 'did:plc:x', model: { provider: 'a', id: 'b' }, models: [], systemPrompt: '', compaction: {},
+    agent: 'scout', handle: 'scout.test', handleDomain: '.test', tab: 'advanced', did: 'did:plc:x', model: { provider: 'a', id: 'b' }, models: [], systemPrompt: '', compaction: {},
     wakeOnJobEnd: false, computers: [], rules: [], blocks: [], defaultPolicy: '{}', writeRules: [],
   }
   const status = { space: 'at://x/space/y/self', recipient: { handle: 'cameron.languid.ai' }, shared: false, count: 1, recent: [{ rkey: 'r', source: 'cli' as const, name: 'TypeError', message: '<b>boom</b>', createdAt: '2026-11-17T08:00:00Z' }] }

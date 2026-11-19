@@ -20,7 +20,7 @@ import crypto from 'node:crypto'
 import http from 'node:http'
 import { getSupportedThinkingLevels, type AssistantMessage, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
 import { DEFAULT_REASONING, Harness } from './harness.ts'
-import { agentSession, checkHandle, createAccount, createAgent, DELETE_GRACE_DAYS, deactivateAgent, handleDomain, installationAuthority, opsAuthority, purgeDeletedAgents } from './manager.ts'
+import { agentSession, checkHandle, createAccount, createAgent, DELETE_GRACE_DAYS, deactivateAgent, handleDomain, installationAuthority, knownAccounts, moveHandle, opsAuthority, purgeDeletedAgents, resolveHandle } from './manager.ts'
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { Actor } from './atproto/space.ts'
 import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
@@ -37,7 +37,7 @@ import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRu
 import { hashToken, RunnerHub } from './hub.ts'
 import { ACCOUNTS_COOKIE, atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
 import { computersPage, type ComputerRow } from './computers.ts'
-import { agentSettingsPage, SETTINGS_LIMITS } from './agent-settings.ts'
+import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
 import { correctionPrompt, MEMORY_JS, memoryPage } from './memory-page.ts'
 import { schedulesPage, UNITS, validZone, zonedToIso } from './schedules-page.ts'
 import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, refTarget, repoOf, repoPage, uriHref, type Listing, type Members, type RecordRow, type RepoRef, type Where } from './records-page.ts'
@@ -3000,7 +3000,7 @@ export function createService(opts: ServeOptions) {
     const path = `/agents/${encodeURIComponent(name)}/settings`
     const back = (notice: { text: string; error?: boolean }, section: string) => {
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
-      res.writeHead(303, { location: `${path}?${q}#${section}`, 'cache-control': 'no-store' })
+      res.writeHead(303, { location: `${path}?tab=${tabOf(section)}&${q}#${section}`, 'cache-control': 'no-store' })
       res.end()
     }
     const h = await store(name, who.did)
@@ -3036,6 +3036,37 @@ export function createService(opts: ServeOptions) {
           else delete h.entry.displayName
           log(`${who.handle} named ${name} "${wanted}" from settings`)
           return back({ text: wanted ? `Saved: it's called ${wanted} now.` : `Saved: it's called ${name} again.` }, 'name')
+        }
+        if (action === 'handle') {
+          // A new label under the PDS's handle domain. The DID stays; the PDS updates its DID document.
+          const domain = await handleDomain(readState().pds)
+          let label = (form.get('handle') ?? '').trim().toLowerCase().replace(/^@/, '')
+          if (label.endsWith(domain)) label = label.slice(0, -domain.length)
+          if (!HANDLE_LABEL.test(label) || label.includes('--')) return back({ text: 'Handles are 3 to 20 characters: a–z, 0–9, and hyphens in the middle.', error: true }, 'handle')
+          const handle = `${label}${domain}`
+          if (handle === h.entry.agent.handle) return back({ text: 'No change to the handle.' }, 'handle')
+          try {
+            checkHandle(handle)
+          } catch (e: any) {
+            return back({ text: sentence(e.message), error: true }, 'handle')
+          }
+          return await withLock(`handle:${handle}`, async () => {
+            const s = readState()
+            // Agent names stay theirs too: a new agent "label" would want this handle.
+            const ours = knownAccounts(s).some((a) => a.handle === handle) || (label !== name && !!s.agents[label]) || !!s.deletedAgents?.[label]
+            if (ours || Object.values(s.owners ?? {}).some((o) => o.handle === handle) || (await resolveHandle(s.pds, handle))) {
+              return back({ text: `${handle} is taken.`, error: true }, 'handle')
+            }
+            const entry = s.agents[name]
+            if (!entry) return back({ text: 'That failed. Try again.', error: true }, 'handle')
+            const before = entry.agent.handle
+            await moveHandle(s.pds, entry.agent, handle)
+            saveState(s)
+            h.entry.agent.handle = handle
+            h.handles.set(h.entry.agent.did, handle)
+            log(`${who.handle} moved ${name} from ${before} to ${handle} from settings`)
+            return back({ text: `Saved: its handle is ${handle} now.` }, 'handle')
+          })
         }
         if (action === 'model') {
           const value = form.get('model') ?? ''
@@ -3246,7 +3277,9 @@ export function createService(opts: ServeOptions) {
         agent: name,
         ...(readState().agents[name]?.displayName ? { displayName: readState().agents[name].displayName } : {}),
         handle: h.entry.agent.handle,
+        handleDomain: await handleDomain(readState().pds).catch(() => h.entry.agent.handle.slice(h.entry.agent.handle.indexOf('.'))),
         did: h.entry.agent.did,
+        ...(url.searchParams.get('tab') ? { tab: url.searchParams.get('tab')! } : {}),
         model: { provider: h.config.provider, id: h.config.model },
         reasoning: h.config.reasoning ?? DEFAULT_REASONING,
         models: models.map((m) => ({ provider: m.provider, id: m.id, name: m.name, contextWindow: m.contextWindow, connection: connectionOf(who.did, m) })),

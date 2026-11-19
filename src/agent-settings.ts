@@ -1,5 +1,5 @@
 // An agent's settings page (`/agents/<name>/settings`): everything about the agent its owner can
-// change, in one place. Its model and instructions, how it compacts long threads, whether it wakes
+// change, in five tabs. Its display name and handle, model and instructions, how it compacts long threads, whether it wakes
 // for finished jobs, which computers it may use and what runs there without asking (per tool, and bash commands), which memory
 // blocks it has (read and pinned on the memory page), which records its scripts may write, and (advanced) which methods they may call. Plain forms, no script, like
 // the computers and Discord pages.
@@ -21,7 +21,11 @@ export interface SettingsView {
   /** The display name the owner set, if any. */
   displayName?: string
   handle: string
+  /** The suffix every handle on its PDS has, like ".languid.ai". */
+  handleDomain: string
   did: string
+  /** The tab shown: one of SETTINGS_TABS. */
+  tab?: string
   model: { provider: string; id: string }
   /** Models the service can call for this owner. */
   models: { provider: string; id: string; name: string; contextWindow?: number; connection?: Connection }[]
@@ -60,6 +64,25 @@ export const SETTINGS_LIMITS = {
   reserveTokens: { min: 1_000, max: 200_000 },
   keepRecentTokens: { min: 1_000, max: 500_000 },
   policyRules: 200,
+}
+
+/** The settings page's tabs, each a few cards; save handlers send the owner back to a card's tab. */
+export const SETTINGS_TABS = [
+  { id: 'general', label: 'General', sections: ['name', 'handle', 'model', 'instructions'] },
+  { id: 'threads', label: 'Threads', sections: ['long-threads', 'jobs', 'chats'] },
+  { id: 'computers', label: 'Computers', sections: ['computers', 'rules'] },
+  { id: 'records', label: 'Records', sections: ['memory', 'writes', 'permissions'] },
+  { id: 'advanced', label: 'Advanced', sections: ['errors', 'about', 'delete'] },
+] as const
+
+/** The tab a card is on (General for anything unknown). */
+export const tabOf = (section: string) => SETTINGS_TABS.find((t) => (t.sections as readonly string[]).includes(section))?.id ?? 'general'
+
+/** A context window in words a person reads: "1M tokens", "200K tokens". */
+export function tokenSize(x: number) {
+  if (x >= 950_000) return `${+(x / 1_000_000).toFixed(1)}M tokens`
+  if (x >= 1_000) return `${Math.round(x / 1_000)}K tokens`
+  return `${x} tokens`
 }
 
 const CSS =
@@ -102,7 +125,10 @@ const CSS =
   '.rules-for{border-top:1px solid var(--line);padding-top:.6rem;margin-top:.8rem}.rules-for h3{margin:0 0 .3rem;font-size:.95rem}' +
   '.modes{display:grid;gap:.4rem;margin:.4rem 0}' +
   '.mode{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:space-between}.mode small{color:var(--muted);font-size:.85rem}' +
-  'nav.jump{display:flex;flex-wrap:wrap;gap:.25rem 1rem;font-size:.88rem;margin:.5rem 0 0}' +
+  'nav.tabs{display:flex;flex-wrap:wrap;gap:0 1.25rem;margin:.75rem 0 0;border-bottom:1px solid var(--line)}' +
+  'nav.tabs a{padding:.4rem 0;margin-bottom:-1px;border-bottom:2px solid transparent;color:var(--muted);text-decoration:none}' +
+  'nav.tabs a:hover{color:inherit}nav.tabs a[aria-current]{color:inherit;border-bottom-color:currentColor}' +
+  '.handle-domain{color:var(--muted)}' +
   '</style>'
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
@@ -118,9 +144,18 @@ export function agentSettingsPage(v: SettingsView): Page {
 
   const shown = v.displayName || v.agent
 
-  // ---- name
+  // ---- display name and handle
+  const handleLabel = v.handle.endsWith(v.handleDomain) ? v.handle.slice(0, -v.handleDomain.length) : v.handle
+  const handleCard =
+    `<section class="card" id="handle"><h2>Handle</h2>` +
+    `<p class="muted">Its address on atproto, now <b>${esc(v.handle)}</b>. Links and mentions with the old handle stop working.</p>` +
+    form(
+      'handle',
+      `<div class="field"><input name="handle" value="${esc(handleLabel)}" maxlength="20" aria-label="Handle" autocomplete="off" autocapitalize="off" spellcheck="false" required><span class="handle-domain">${esc(v.handleDomain)}</span><button class="small">Save</button></div>`,
+    ) +
+    `</section>`
   const nameCard =
-    `<section class="card" id="name"><h2>Name</h2>` +
+    `<section class="card" id="name"><h2>Display name</h2>` +
     `<p class="muted">Shown in Languid and on its profile. Empty uses <b>${esc(v.agent)}</b>.</p>` +
     form(
       'name',
@@ -133,7 +168,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   // so a model listed twice is selected once: in Recent when it's there.
   const modelOption = (m: SettingsView['models'][number], selected: boolean) => {
     const value = `${m.provider}/${m.id}`
-    return `<option value="${esc(value)}"${selected ? ' selected' : ''}>${esc(m.name)} · ${esc(makerOf(m))}${m.contextWindow ? ` · ${n(Math.round(m.contextWindow / 1000))}k` : ''}</option>`
+    return `<option value="${esc(value)}"${selected ? ' selected' : ''}>${esc(m.name)} · ${esc(makerOf(m))}${m.contextWindow ? ` · ${tokenSize(m.contextWindow)}` : ''}</option>`
   }
   const recent = (v.recentModels ?? []).flatMap((x) => v.models.filter((m) => `${m.provider}/${m.id}` === x)).slice(0, RECENT_SHOWN)
   const house = (v.houseModels ?? []).flatMap((x) => v.models.filter((m) => `${m.provider}/${m.id}` === x))
@@ -148,7 +183,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     CONNECTIONS.map((c) => optgroup(c.label, v.models.filter((m) => (m.connection ?? 'languid') === c.id), false)).join('')
   const modelCard =
     `<section class="card" id="model"><h2>Model</h2>` +
-    `<p class="muted">New threads start on this; a thread can pick another in the chat. The number is the context window.</p>` +
+    `<p class="muted">New threads start on this; a thread can pick another in the chat.</p>` +
     form('model', `<div class="field"><select name="model" aria-label="Model">${modelOptions}</select>` +
       `<select name="reasoning" aria-label="Reasoning" title="Reasoning, for models that can">` +
       ['off', 'low', 'medium', 'high'].map((k) => `<option value="${k}"${k === (v.reasoning ?? 'medium') ? ' selected' : ''}>${k === 'off' ? 'No reasoning' : `${k.charAt(0).toUpperCase()}${k.slice(1)} reasoning`}</option>`).join('') +
@@ -170,7 +205,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   const r = SETTINGS_LIMITS.reserveTokens
   const k = SETTINGS_LIMITS.keepRecentTokens
   const effective = v.limits
-    ? `<p>With ${esc(currentModel?.name ?? current)} (${n(v.limits.contextWindow)} tokens), a thread is summarized past about <b>${n(v.limits.threshold)}</b> tokens, keeping the last <b>${n(v.limits.keepRecent)}</b> as they were. From about ${n(v.limits.pressure)} it's reminded to save to memory first.</p>`
+    ? `<p>With ${esc(currentModel?.name ?? current)} (${tokenSize(v.limits.contextWindow)}), a thread is summarized past about <b>${n(v.limits.threshold)}</b> tokens, keeping the last <b>${n(v.limits.keepRecent)}</b> as they were. From about ${n(v.limits.pressure)} it's reminded to save to memory first.</p>`
     : `<p class="muted">Unknown model, so the numbers can't be shown.</p>`
   const compactionCard =
     `<section class="card" id="long-threads"><h2>Long threads</h2>` +
@@ -387,28 +422,34 @@ export function agentSettingsPage(v: SettingsView): Page {
     ) +
     `</section>`
 
+  const cards: Record<string, string> = {
+    name: nameCard,
+    handle: handleCard,
+    model: modelCard,
+    instructions: promptCard,
+    'long-threads': compactionCard,
+    jobs: jobsCard,
+    chats: chatsCard,
+    computers: computersCard,
+    rules: rulesCard,
+    memory: blocksCard,
+    writes: writesCard,
+    permissions: policyCard,
+    errors: reportsCard,
+    about,
+    delete: deleteCard,
+  }
+  const tab = SETTINGS_TABS.find((x) => x.id === v.tab) ?? SETTINGS_TABS[0]
+
   return page(
     200,
     `Settings · ${shown} · Languid`,
     CSS +
       `<p class="crumbs"><a href="${base}">${esc(shown)}</a> /</p>` +
       `<h1>Settings</h1>` +
-      `<nav class="jump" aria-label="Sections"><a href="#name">Name</a><a href="#model">Model</a><a href="#instructions">Instructions</a><a href="#long-threads">Long threads</a><a href="#jobs">Jobs</a><a href="#computers">Computers</a><a href="#rules">Without asking</a><a href="${base}/memory">Memory</a><a href="#writes">Record writes</a><a href="#permissions">Permissions</a>${t ? '<a href="#errors">Error reports</a>' : ''}</nav>` +
+      `<nav class="tabs" aria-label="Settings">${SETTINGS_TABS.map((x) => `<a href="${action}?tab=${x.id}"${x.id === tab.id ? ' aria-current="page"' : ''}>${x.label}</a>`).join('')}</nav>` +
       noticeHtml(v.notice) +
-      nameCard +
-      modelCard +
-      promptCard +
-      compactionCard +
-      jobsCard +
-      chatsCard +
-      computersCard +
-      rulesCard +
-      blocksCard +
-      writesCard +
-      policyCard +
-      reportsCard +
-      about +
-      deleteCard +
+      tab.sections.map((id) => cards[id]).join('') +
       `<p><a href="${base}">Back to the chat</a></p>`,
     { path: `/agents/@${v.handle}/settings`, app: true },
   )
