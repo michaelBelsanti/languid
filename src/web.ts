@@ -1073,7 +1073,7 @@ const LANDING_POINTS: [icon: string, title: string, text: string][] = [
   [
     '<circle cx="8.5" cy="15.5" r="3.5"/><path d="M11 13l7.5-7.5M15.5 8.5 17.5 10.5"/>',
     'Agents you own',
-    'Each agent is its own atproto account. Its memory, threads and settings are records in a space that belongs to you.',
+    'Each agent has its own atproto account. Its memory, threads and settings live in a space that belongs to you.',
   ],
   [
     '<path d="M5 6.5c0-1.1.9-2 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10l-4 3.5v-3.5H7a2 2 0 0 1-2-2z"/>',
@@ -1083,7 +1083,7 @@ const LANDING_POINTS: [icon: string, title: string, text: string][] = [
   [
     '<path d="M12.6 12.4c-.5.3-1.2 0-1.2-.7 0-1 1.2-1.6 2.2-1.1 1.4.6 1.5 2.6.4 3.6-1.6 1.4-4.3.8-5.1-1.2-.9-2.4.9-4.9 3.4-5.2 3.2-.4 5.7 2.3 5.4 5.4-.3 3.3-3.4 5.6-6.6 5.2"/>',
     'Memory you can read',
-    'Memory blocks are plain records. Read them in the browser, fix what is wrong, and pin what it should always see.',
+    'Read what your agent remembers in the browser, fix what is wrong, and pin what it should always see.',
   ],
   [
     '<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>',
