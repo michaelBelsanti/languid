@@ -79,7 +79,8 @@ function sandboxTool(m: Method, store: AgentStore, policy: Policy, calls: Nested
         throw new Error(`denied: ${d.reason}`)
       }
       if (d.effect === 'approve') {
-        const ok = await store.approveScriptCall(callId, ++asked.n, m.nsid, describeCall(req), args)
+        const shown = m.approval?.(args ?? {}) ?? { intention: describeCall(req), args }
+        const ok = await store.approveScriptCall(callId, ++asked.n, m.nsid, shown.intention, shown.args)
         if (ok !== true) {
           const why = `${d.reason}; not approved: ${ok}`
           finish('denied', why)

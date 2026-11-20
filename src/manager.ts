@@ -149,7 +149,7 @@ export async function purgeDeletedAgents(state: State, now = new Date()) {
  */
 const RESERVED = new Set(
   ('pds www api app admin root languid mail smtp imap ftp ns1 ns2 docs blog status help support about ' +
-    'auth oauth login signup account accounts cdn static assets dev test staging plc relay appview xrpc ops').split(' '),
+    'auth oauth login signup account accounts cdn static assets dev test staging plc relay appview xrpc ops sites').split(' '),
 )
 
 export function checkHandle(handle: string) {

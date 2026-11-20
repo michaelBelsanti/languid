@@ -48,6 +48,7 @@ import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwne
 import { atprotoSigningKey, guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
 import { DEFAULT_POLICY, isWriteRule, parsePolicy, writeRule } from './policy.ts'
+import { SITE_HEADERS, SiteHost, sitesHostname } from './sites.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
 import { adminFeedbackPage, adminLogsPage, adminMessagesPage, adminPage, inviteQr, type AdminView } from './admin.ts'
@@ -2289,6 +2290,18 @@ export function createService(opts: ServeOptions) {
 
   // Sign-in with an atproto account. Needs an address an authorization server accepts as a client.
   const where = opts.url ? oauthOrigin(opts.url) : { reason: 'the service has no URL configured' }
+  /** Agents' sites: on their own host (LANGUID_SITES_HOST), and at /_sites/ when the service is only on loopback. */
+  const sitesHost = sitesHostname()
+  const sitesOnPath = !opts.url || ('loopback' in where && where.loopback)
+  const siteHost = new SiteHost({
+    pds: () => readState().pds,
+    lookup: (who) => {
+      const id = who.toLowerCase()
+      for (const e of Object.values(readState().agents)) if (e.agent.did === who || e.agent.handle.toLowerCase() === id) return e.agent.did
+      return undefined
+    },
+    log,
+  })
   /** did:web of this service, which PDSes forward app calls to; none without a public HTTPS address. */
   const appDid = 'origin' in where && !where.loopback ? serviceDid(where.origin) : undefined
   const signingKeys = new Map<string, { key: string | undefined; at: number }>()
@@ -5874,6 +5887,17 @@ export function createService(opts: ServeOptions) {
 
   const dispatch = async (req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void) => {
     const url = new URL(req.url ?? '/', 'http://localhost')
+    // Agents' static sites (src/sites.ts). The sites host answers nothing else; /_sites/ only on a
+    // loopback service, since a site on the main origin could act as a signed-in owner.
+    const onSitesHost = sitesHost !== undefined && (req.headers.host ?? '').toLowerCase().replace(/:\d+$/, '') === sitesHost
+    if (onSitesHost || (sitesOnPath && (url.pathname === '/_sites' || url.pathname.startsWith('/_sites/')))) {
+      const retry = limit('pages', limiter?.client(req) ?? '')
+      if (retry) {
+        res.writeHead(429, { ...SITE_HEADERS, 'retry-after': String(retry), 'content-type': 'text/plain; charset=utf-8' })
+        return res.end('Too many requests. Try again shortly.\n')
+      }
+      return onSitesHost ? siteHost.serve(req, res, url.pathname) : siteHost.serve(req, res, url.pathname.slice('/_sites'.length) || '/', '/_sites')
+    }
     if (url.pathname === '/xrpc/_health') return send(200, { ok: true })
     const ip = limiter?.client(req) ?? ''
     // An address that keeps presenting wrong tokens gets nothing until its bucket refills.
@@ -6252,6 +6276,7 @@ export function createService(opts: ServeOptions) {
     ops,
     close: async () => {
       ops.stop()
+      siteHost.close()
       if (wakeupTimer) clearInterval(wakeupTimer)
       wakeupAbort.abort()
       discord.stopAll()

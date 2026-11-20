@@ -77,6 +77,8 @@ All under `ai.languid.*`. Shapes are TypeScript in `src/records.ts` for now; pub
 | `ai.languid.ops.message` | tid | ops space | a message from Languid (title, body, optional `to` owner DID; none = every owner signed up by then), shown in Inboxes; written at `/admin/messages` |
 | `ai.languid.ops.messageRead` | owner DID | ops space | the messages one owner dismissed |
 
+One record outside `ai.languid.*`: an agent's static sites are `place.wisp.fs` records (rkey = site name) in its public repo, [wisp.place](https://docs.wisp.place/lexicons/place-wisp-fs/)'s lexicon, so other wisp hosts can serve them. Each file is a gzipped blob. `ai.languid.site.publish` writes one with a single approval, and the service serves them on their own host (`LANGUID_SITES_HOST`), sandboxed and without cookies (`src/sites.ts`, [Sites](site/sites.md)).
+
 Planned: `ai.languid.memory.passage` (archival text), calendar/cron schedules and general model/tool work dispatch. Wakeup record lexicon drafts are in `lexicons/`; they are not published yet. So are drafts for evals (`ai.languid.eval.*`, see [evals.md](evals.md)).
 
 Model JSON (tool arguments, schemas) is stored as a JSON string, because the atproto data model has no floats. Each lexicon group (`agent`, `memory`, `conversation`, `tool`, `computer`, `run`, `space`) needs its own `_lexicon.<group>.languid.ai` TXT record once lexicons are published.

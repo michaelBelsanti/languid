@@ -12,6 +12,7 @@ import { guardedFetch, PLC_URL, resolveRepo, xrpcUrl } from './atproto/identity.
 import type { SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import { NSID } from './records.ts'
+import { buildRoot, filesOf, gzip, MAX_SITE_FILES, siteChanged, siteNameOf, siteUrl, SITE_NSID, type BlobRef, type SiteRecord } from './sites.ts'
 import type { MethodShape, PolicyRequest } from './policy.ts'
 import type { AgentStore } from './store.ts'
 
@@ -47,6 +48,11 @@ export interface Method {
    * reads with ctx.allowed and leaves out the ones the policy doesn't allow.
    */
   perCollection?: boolean
+  /**
+   * What an approval question shows the owner, when not the call's arguments as they are: a
+   * sentence, and arguments short enough for the request record (a site's file list, not its bytes).
+   */
+  approval?(args: any): { intention: string; args: unknown }
   run(args: any, ctx: MethodContext): Promise<unknown>
 }
 
@@ -493,6 +499,120 @@ const uploadBlob: Method = {
   },
 }
 
+// ---- static sites (src/sites.ts) ------------------------------------------------
+// A site is one place.wisp.fs record in the agent's public repo, its files gzipped blobs. One
+// publish is one question for the owner, not one per file.
+
+const siteParam = str('Site name: a lowercase slug (a-z, 0-9, dashes), like "my-site". It is the record key and part of the URL.')
+const siteTarget = (args: any) => ({ repo: 'network' as const, collection: SITE_NSID, rkey: typeof args?.site === 'string' && args.site ? args.site : undefined, write: true })
+const siteOf = (ctx: MethodContext, site: string) => ({ url: siteUrl(ctx.store.entry.agent.handle, site, ctx.store.state.server?.url), uri: `at://${ctx.store.entry.agent.did}/${SITE_NSID}/${site}` })
+
+const publishSite: Method = {
+  nsid: 'ai.languid.site.publish',
+  kind: 'procedure',
+  description:
+    `Publish a static site (HTML, CSS, JS, images) to your public repo, where anyone can read it, and get its URL. ` +
+    `Publishing the same name again replaces the whole site. Paths are relative to the site root ("index.html", "css/site.css"); a directory serves its index.html, and a root 404.html serves for missing paths. ` +
+    `At most ${MAX_SITE_FILES} files and ${MAX_BLOB_BYTES / 1024} KB per file after gzip. Pages run sandboxed: scripts work, but no cookies, and fetch() only reaches the sites host.`,
+  input: obj(
+    {
+      site: siteParam,
+      files: {
+        type: 'array',
+        description: 'Every file of the site',
+        items: obj(
+          {
+            path: str('Path in the site, like "index.html" or "img/logo.png"'),
+            data: str('The contents: text, or base64 with encoding "base64"'),
+            encoding: { type: 'string', enum: ['utf8', 'base64'], description: 'How data is written; default utf8' },
+            mimeType: str('Content type; omit to infer it from the extension'),
+          },
+          ['path', 'data'],
+        ),
+      },
+    },
+    ['site', 'files'],
+  ),
+  output: obj({ url: str('Where the site is served'), uri: str('The place.wisp.fs record'), fileCount: { type: 'integer' } }, ['url', 'uri', 'fileCount']),
+  target: siteTarget,
+  shape: { collection: true, repos: ['network'] },
+  approval(args) {
+    const files = Array.isArray(args?.files) ? args.files : []
+    const paths = files.slice(0, 50).map((f: any) => `${typeof f?.path === 'string' ? f.path.slice(0, 200) : '?'} (${typeof f?.data === 'string' ? f.data.length : 0} chars)`)
+    if (files.length > 50) paths.push(`… and ${files.length - 50} more`)
+    return { intention: `publish the site "${String(args?.site).slice(0, 63)}" (${files.length} file${files.length === 1 ? '' : 's'}) in its public repo`, args: { site: args?.site, files: paths } }
+  },
+  async run(args, ctx) {
+    const site = siteNameOf(args?.site)
+    const files = filesOf(args?.files)
+    const packed = files.map((f) => ({ ...f, gz: gzip(f.bytes) }))
+    const big = packed.find((f) => f.gz.length > MAX_BLOB_BYTES)
+    if (big) throw new Error(`${big.path.join('/')} is ${big.gz.length} bytes gzipped; at most ${MAX_BLOB_BYTES} per file`)
+    // The record has to hold the whole tree; check before uploading anything.
+    const placeholder: BlobRef = { $type: 'blob', ref: { $link: 'bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku' }, mimeType: 'application/octet-stream', size: MAX_BLOB_BYTES }
+    const record: SiteRecord = { $type: SITE_NSID, site, root: buildRoot(packed.map((f) => ({ path: f.path, mimeType: f.mimeType, blob: placeholder }))), fileCount: files.length, createdAt: new Date().toISOString() }
+    const bytes = Buffer.byteLength(JSON.stringify(record))
+    if (bytes > MAX_RECORD_BYTES) throw new Error(`the site's file tree is ${bytes} bytes as a record; at most ${MAX_RECORD_BYTES}. Use fewer files or shorter paths`)
+    // Uploads, a few at a time. A blob no record references is discarded by the PDS, so a failure part way leaves nothing behind.
+    const blobs: BlobRef[] = new Array(packed.length)
+    let next = 0
+    await Promise.all(
+      Array.from({ length: Math.min(4, packed.length) }, async () => {
+        while (next < packed.length) {
+          const i = next++
+          ctx.signal?.throwIfAborted()
+          blobs[i] = (await ctx.store.session.upload<{ blob: BlobRef }>('com.atproto.repo.uploadBlob', packed[i].gz, 'application/octet-stream')).blob
+        }
+      }),
+    )
+    record.root = buildRoot(packed.map((f, i) => ({ path: f.path, mimeType: f.mimeType, blob: blobs[i] })))
+    await publicWrite(ctx, 'com.atproto.repo.putRecord', { collection: SITE_NSID, rkey: site, record, validate: false })
+    siteChanged(ctx.store.entry.agent.did, site)
+    return { ...siteOf(ctx, site), fileCount: files.length }
+  },
+}
+
+const deleteSite: Method = {
+  nsid: 'ai.languid.site.delete',
+  kind: 'procedure',
+  description: 'Take down one of your published sites: deletes its place.wisp.fs record, and its files go with it.',
+  input: obj({ site: siteParam }, ['site']),
+  output: obj({ deleted: { type: 'boolean' } }, ['deleted']),
+  target: siteTarget,
+  shape: { collection: true, repos: ['network'] },
+  approval: (args) => ({ intention: `take down the site "${String(args?.site).slice(0, 63)}" from its public repo`, args: { site: args?.site } }),
+  async run(args, ctx) {
+    const site = siteNameOf(args?.site)
+    await publicWrite(ctx, 'com.atproto.repo.deleteRecord', { collection: SITE_NSID, rkey: site })
+    siteChanged(ctx.store.entry.agent.did, site)
+    return { deleted: true }
+  },
+}
+
+const listSites: Method = {
+  nsid: 'ai.languid.site.list',
+  kind: 'query',
+  description: 'List the sites you have published, with their URLs.',
+  input: obj({}),
+  output: obj({ sites: { type: 'array', items: obj({ site: str('Name'), url: str('URL'), fileCount: { type: 'integer' }, createdAt: str('When it was published') }) } }, ['sites']),
+  target: () => ({ repo: 'network', collection: SITE_NSID, write: false }),
+  shape: { collection: true, repos: ['network'] },
+  async run(_args, ctx) {
+    const sites: unknown[] = []
+    let cursor: string | undefined
+    do {
+      const page: any = await ctx.store.session.call('com.atproto.repo.listRecords', { params: { repo: ctx.store.entry.agent.did, collection: SITE_NSID, limit: 100, cursor } })
+      for (const r of page.records ?? []) {
+        const site = String(r.uri).split('/').pop()!
+        sites.push({ site, url: siteOf(ctx, site).url, fileCount: r.value?.fileCount, createdAt: r.value?.createdAt })
+      }
+      cursor = page.cursor
+    } while (cursor && sites.length < 1000)
+    return { sites }
+  },
+}
+
+export const SITE_METHODS: Method[] = [publishSite, deleteSite, listSites]
 
 // ---- evals (docs/evals.md) --------------------------------------------------
 // The agent can see the cases it's held to, write its own, and run them on scratch copies of
@@ -629,5 +749,5 @@ const getRun: Method = {
 
 export const EVAL_METHODS: Method[] = [listCases, putCase, startRun, getRun]
 
-export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, uploadBlob, searchRecords, ...blockMethods, renameThread, ...EVAL_METHODS]
+export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, uploadBlob, searchRecords, ...blockMethods, renameThread, ...SITE_METHODS, ...EVAL_METHODS]
 export const methodByNsid = new Map(METHODS.map((m) => [m.nsid, m]))

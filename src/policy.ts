@@ -55,7 +55,8 @@ export const WRITE_METHOD = 'com.atproto.repo.*Record'
 /**
  * Default policy: read repos, edit own blocks, rename own conversation threads, run evals on itself,
  * write records for other atproto apps (actor.rpg, app.bsky.*, ...) to its own space or public
- * repo, asking the owner before each write, and upload the blobs those records reference. The floor still refuses ai.languid.* and foreign repos.
+ * repo, asking the owner before each write, upload the blobs those records reference, and publish
+ * static sites, asking once per publish. The floor still refuses ai.languid.* and foreign repos.
  */
 export const DEFAULT_POLICY: Policy = {
   rules: [
@@ -68,6 +69,9 @@ export const DEFAULT_POLICY: Policy = {
     { method: WRITE_METHOD, collection: '*', effect: 'approve' },
     // The record that references a blob asks first; a blob nothing references is discarded by the PDS.
     { method: 'com.atproto.repo.uploadBlob', effect: 'allow' },
+    // Static sites (src/sites.ts): listing is a read; publishing or taking one down asks, once per call.
+    { method: 'ai.languid.site.list', effect: 'allow' },
+    { method: 'ai.languid.site.*', collection: 'place.wisp.fs', effect: 'approve' },
   ],
 }
 
