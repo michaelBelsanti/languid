@@ -77,6 +77,8 @@ export interface OwnerEntry {
   model?: { provider: string; model: string }
   /** Their Stripe Customer id, from their first credit purchase. */
   stripeCustomer?: string
+  /** When they last used the service (a page or an XRPC call), written at most every five minutes. */
+  lastSeenAt?: string
 }
 
 export interface SessionEntry {

@@ -5,11 +5,13 @@
 // Only the installation owner ever sees it: the server answers everyone else with the not-found page.
 
 import QRCode from 'qrcode'
-import type { FunnelRow } from './funnel.ts'
+import { FUNNEL_SINCE, type FunnelEvent, type FunnelRow, type FunnelTime } from './funnel.ts'
 import { messageBody } from './inbox-page.ts'
 import { MESSAGE_LIMITS, type InboxMessage } from './messages.ts'
 import { KINDS, LEVELS, RETENTION_DAYS, type OpsEvent } from './ops.ts'
+import type { CreditGrant } from './billing.ts'
 import type { Feedback } from './telemetry.ts'
+import type { UsageSummary } from './usage.ts'
 import { esc, page, type Page } from './web.ts'
 
 /** A QR code of `url`: SVG markup to show on the page, and a 1024px PNG as a data URL to download. */
@@ -43,33 +45,90 @@ export interface AdminView {
   invite?: { url: string; expiresAt: string; budgetUsd?: number; uses?: number; qr?: { svg: string; png: string } }
   /** How far each owner got, newest sign-up first. Undefined when the funnel couldn't be read. */
   funnel?: FunnelRow[]
+  /** Sign-ups that failed before an account was made, newest first. */
+  failedSignups?: FunnelEvent[]
+  /** The funnel's cohort (a key of COHORTS); empty for all owners. */
+  cohort?: string
 }
 
-/** When, as a short UTC date and time; `before`: done before the funnel was recorded. */
-const when = (at?: string) => (!at ? '<span class="muted">·</span>' : at === 'before' ? '✓' : `<span class="num">${esc(at.replace('T', ' ').slice(5, 16))}</span>`)
+/** A short UTC date and time. */
+const short = (at: string) => `<span class="num">${esc(at.replace('T', ' ').slice(5, 16))}</span>`
 
-/** The funnel: how many owners reached each step, then one row per owner. */
-function funnelSection(rows: FunnelRow[]): string {
-  const steps: [keyof FunnelRow, string][] = [
+/** When, as a short UTC date and time; `before`: done before the funnel was recorded. */
+const when = (at?: string) => (!at ? '<span class="muted">·</span>' : at === 'before' ? '✓' : short(at))
+
+/** A step's cell: when, or that nothing could have recorded it, or (a dot) not reached. */
+function stepCell(r: FunnelRow, k: FunnelTime): string {
+  const at = r[k]
+  if (!at && r.unrecorded?.includes(k)) return '<span class="muted small">not recorded</span>'
+  if (k === 'signedIn' && at && r.signedInDerived) return `${short(at)} <span class="muted small" title="From their sessions, not recorded at the time">derived</span>`
+  if (k === 'onboardingOpened' && at && r.screens?.length) return `${when(at)}<br><span class="muted small">${r.screens.map(esc).join(', ')}</span>`
+  return when(at)
+}
+
+const failureCell = (f?: { at: string; detail?: string }) => (f ? `${short(f.at)} <span class="muted">${esc(f.detail ?? '')}</span>` : '')
+
+/** Cohorts the funnel can be cut to: everyone, or owners who signed up since a day. */
+export const COHORTS: { key: string; label: string; days?: number; since?: string }[] = [
+  { key: '', label: 'All owners' },
+  { key: '7d', label: 'Last 7 days', days: 7 },
+  { key: '30d', label: 'Last 30 days', days: 30 },
+  { key: 'recorded', label: 'Since the funnel began', since: FUNNEL_SINCE },
+]
+
+/** The first sign-up time a cohort includes, if it's cut. */
+export function cohortSince(key: string | undefined, now = Date.now()): string | undefined {
+  const c = COHORTS.find((x) => x.key === key)
+  if (!c) return undefined
+  return c.since ?? (c.days ? new Date(now - c.days * 86400_000).toISOString() : undefined)
+}
+
+/** The funnel: how many owners reached each step, then one row per owner, then failed sign-ups. */
+function funnelSection(all: FunnelRow[], cohort = '', failed: FunnelEvent[] = []): string {
+  const since = cohortSince(cohort)
+  const rows = since ? all.filter((r) => (r.signedUp ?? '') >= since) : all
+  const steps: [FunnelTime, string][] = [
     ['signedUp', 'Signed up'],
     ['signInStarted', 'Went to sign in'],
     ['signedIn', 'Signed in'],
+    ['onboardingOpened', 'Saw onboarding'],
     ['onboarded', 'Onboarded'],
+    ['firstAgentFormOpened', 'Saw agent form'],
     ['firstAgent', 'Agent'],
     ['firstChat', 'Chatted'],
   ]
-  const counts = steps.map(([k, label]) => `<li><b>${rows.filter((r) => r[k]).length}</b> ${label.toLowerCase()}</li>`).join('')
+  const label = COHORTS.find((c) => c.key === cohort)?.label ?? 'All owners'
+  const cohorts =
+    `<p class="filters"><span class="muted">Cohort</span> ` +
+    COHORTS.map((c) => (c.key === cohort ? `<b>${esc(c.label)}</b>` : `<a href="/admin${c.key ? `?cohort=${c.key}` : ''}#funnel">${esc(c.label)}</a>`)).join(' ') +
+    '</p>'
+  const counts = steps
+    .map(([k, l]) => {
+      const n = rows.filter((r) => r[k]).length
+      const unknown = rows.filter((r) => !r[k] && r.unrecorded?.includes(k)).length
+      return `<li><b>${n}</b> ${l.toLowerCase()}${unknown ? ` <span class="muted small">(${unknown} not recorded)</span>` : ''}</li>`
+    })
+    .join('')
   const body = rows
     .map(
       (r) =>
-        `<tr><td class="handle">${esc(r.handle)}</td>${steps.map(([k]) => `<td>${when(r[k] as string | undefined)}</td>`).join('')}` +
-        `<td>${r.lastFailure ? `<span class="num">${esc(r.lastFailure.at.replace('T', ' ').slice(5, 16))}</span> <span class="muted">${esc(r.lastFailure.detail ?? '')}</span>` : ''}</td></tr>`,
+        `<tr><td class="handle"><a href="/admin/owners/${encodeURIComponent(r.handle)}">${esc(r.handle)}</a></td>${steps.map(([k]) => `<td>${stepCell(r, k)}</td>`).join('')}` +
+        `<td>${r.lastSeenAt ? short(r.lastSeenAt) : '<span class="muted">·</span>'}</td>` +
+        `<td>${[['Sign-in', r.lastFailure], ['Agent', r.lastAgentFailure], ['Chat', r.lastChatFailure]].filter(([, f]) => f).map(([l, f]) => `<div><span class="muted">${l}</span> ${failureCell(f as { at: string; detail?: string })}</div>`).join('')}</td></tr>`,
     )
     .join('')
+  const signups = failed.length
+    ? `<h3>Failed sign-ups</h3><div class="owners-wrap"><table class="owners funnel"><thead><tr><th>When</th><th>Handle asked for</th><th>Why</th></tr></thead><tbody>` +
+      failed.slice(0, 50).map((e) => `<tr><td>${short(e.createdAt)}</td><td class="handle">${esc(e.handle ?? '')}</td><td class="muted">${esc(e.detail ?? '')}</td></tr>`).join('') +
+      `</tbody></table></div>`
+    : ''
   return (
-    `<h2>Funnel</h2><p class="muted">How far each owner got (UTC). Steps before Nov 19 weren't recorded, except sign-up and agents.</p>` +
+    `<h2 id="funnel">Funnel</h2><p class="muted">How far each owner got (UTC). Recording began Nov 19 19:38; “not recorded” marks steps an owner who signed up earlier may have reached unseen, a dot a step not reached.</p>` +
+    cohorts +
+    `<p class="muted small">${esc(label)}: ${rows.length} owner${rows.length === 1 ? '' : 's'}</p>` +
     `<ul class="counts">${counts}</ul>` +
-    `<div class="owners-wrap"><table class="owners funnel"><thead><tr><th>Owner</th>${steps.map(([, l]) => `<th>${l}</th>`).join('')}<th>Last failed sign-in</th></tr></thead><tbody>${body}</tbody></table></div>`
+    `<div class="owners-wrap"><table class="owners funnel"><thead><tr><th>Owner</th>${steps.map(([, l]) => `<th>${l}</th>`).join('')}<th>Last seen</th><th>Last failures</th></tr></thead><tbody>${body}</tbody></table></div>` +
+    signups
   )
 }
 
@@ -83,7 +142,7 @@ const CSS =
   '.owners form{display:flex;gap:.4rem;align-items:center;margin:0 0 .4rem}.owners td.change{min-width:15.5rem}' +
   '.owners input[type=text]{flex:none;width:5rem;padding:.25rem .65rem}' +
   'button.small{padding:.25rem .8rem;font-size:.85rem;white-space:nowrap}' +
-  '.muted{color:var(--muted)}.did{font-size:.75rem;white-space:nowrap}' +
+  '.muted{color:var(--muted)}.small{font-size:.8rem}.filters{margin:.25rem 0}.filters a,.filters b{margin-right:.5rem}.did{font-size:.75rem;white-space:nowrap}' +
   '.notice{border-left:3px solid var(--green);padding:.25rem .75rem;margin:1rem 0}.notice.error{border-color:#dc2626}' +
   '.invite label{display:block;margin:.6rem 0 .25rem;font-size:.9rem}.invite input{max-width:12rem}' +
   '.link{word-break:break-all;user-select:all}' +
@@ -125,7 +184,7 @@ function row(o: AdminOwner, sandboxes = false): string {
     form('set', `<input type="text" name="usd" inputmode="decimal" placeholder="${o.budgetUsd ?? '20'}" aria-label="New budget for ${esc(o.handle)}" required><button class="small">Set budget</button>`) +
     (o.budgetUsd === undefined ? '' : form('unlimited', `<button class="small">Make unlimited</button>`))
   return (
-    `<tr><td><span class="handle">${esc(o.handle)}</span><br><span class="muted did">${esc(o.did)}</span></td>` +
+    `<tr><td><a class="handle" href="/admin/owners/${encodeURIComponent(o.handle)}">${esc(o.handle)}</a><br><span class="muted did">${esc(o.did)}</span></td>` +
     `<td>${agents}</td><td class="num">${money(o.spentUsd)}${o.providerCostUsd ? `<br><span class="muted">${money(o.providerCostUsd)} at cost</span>` : ''}</td><td class="num">${budget}</td>` +
     (sandboxes ? `<td class="change">${plans(o, form)}</td>` : '') +
     `<td class="change">${forms}</td></tr>`
@@ -151,7 +210,7 @@ export function adminPage(v: AdminView): Page {
       notice +
       invite +
       table +
-      (v.funnel ? funnelSection(v.funnel) : `<h2>Funnel</h2><p class="muted">The funnel couldn't be read from the PDS just now.</p>`) +
+      (v.funnel ? funnelSection(v.funnel, v.cohort, v.failedSignups) : `<h2>Funnel</h2><p class="muted">The funnel couldn't be read from the PDS just now.</p>`) +
       `<h2>Invite someone</h2>` +
       `<form method="post" action="/admin" class="invite">${hidden('action', 'invite')}` +
       `<label for="invite-usd">Budget in dollars (empty for unlimited)</label><input id="invite-usd" type="text" name="usd" inputmode="decimal" placeholder="10.00" value="5">` +
@@ -159,6 +218,103 @@ export function adminPage(v: AdminView): Page {
       `<label for="invite-days">Link good for (days)</label><input id="invite-days" type="text" name="days" inputmode="numeric" value="7">` +
       `<p><button>Make invite link</button></p></form>` +
       `<p class="muted">${v.openInvites} sign-up${v.openInvites === 1 ? '' : 's'} left on open invites.</p>`,
+    { path: '/admin', app: true },
+  )
+}
+
+export interface AdminOwnerView {
+  did: string
+  handle: string
+  createdAt?: string
+  lastSeenAt?: string
+  budgetUsd?: number
+  spentUsd: number
+  providerCostUsd?: number
+  /** Their agents, by name only. */
+  agents: string[]
+  /** Their funnel steps, oldest first. */
+  funnel: FunnelEvent[]
+  /** Ops events whose subject is their DID or one of their agents, newest first. */
+  events: OpsEvent[]
+  /** The ops space couldn't be read; events are this process's only. */
+  fromMemory?: boolean
+  /** Their sessions still kept: kind and when only. */
+  sessions: { kind: string; createdAt: string }[]
+  /** Model spend over the last 30 days. */
+  usage: UsageSummary
+  grants: CreditGrant[]
+}
+
+/** Ops events as /admin/logs shows them. */
+function eventRows(events: OpsEvent[]): string {
+  const at = (s: string) => `<span class="num">${esc(s.replace('T', ' ').slice(5, 19))}</span>`
+  return (
+    `<div class="owners-wrap"><table class="owners logs"><thead><tr><th>When (UTC)</th><th>Level</th><th>Kind</th><th>What</th></tr></thead><tbody>` +
+    events
+      .map(
+        (e) =>
+          `<tr class="${esc(e.level)}"><td>${at(e.createdAt)}${e.count && e.count > 1 ? `<br><span class="muted">×${e.count}, last ${at(e.lastAt ?? e.createdAt)}</span>` : ''}</td>` +
+          `<td>${esc(e.level)}</td><td>${esc(e.kind)}</td>` +
+          `<td>${e.name ? `<code>${esc(e.name)}</code> ` : ''}${esc(e.message)}` +
+          `${e.subject || e.method ? `<br><span class="muted">${[e.subject, e.method].filter(Boolean).map((x) => esc(x!)).join(' · ')}</span>` : ''}` +
+          `${e.version ? ` <span class="muted">${esc(e.version.slice(0, 7))}</span>` : ''}` +
+          `${e.stack ? `<details><summary>Stack</summary><pre>${esc(e.stack)}</pre></details>` : ''}</td></tr>`,
+      )
+      .join('') +
+    `</tbody></table></div>`
+  )
+}
+
+/** `/admin/owners/<handle>`: one owner, from the ops space and the service's own state. Never their agents' spaces. */
+export function adminOwnerPage(v: AdminOwnerView): Page {
+  const dl = (pairs: [string, string][]) => `<dl class="facts">${pairs.map(([k, x]) => `<dt>${esc(k)}</dt><dd>${x}</dd>`).join('')}</dl>`
+  const facts = dl([
+    ['DID', `<span class="did">${esc(v.did)}</span>`],
+    ['Signed up', v.createdAt ? short(v.createdAt) : '<span class="muted">·</span>'],
+    ['Last seen', v.lastSeenAt ? short(v.lastSeenAt) : '<span class="muted">not yet recorded</span>'],
+    ['Spent', `${money(v.spentUsd)}${v.providerCostUsd ? ` <span class="muted">(${money(v.providerCostUsd)} at cost)</span>` : ''}`],
+    ['Budget', v.budgetUsd === undefined ? '<span class="muted">unlimited</span>' : money(v.budgetUsd)],
+    ['Agents', v.agents.length ? v.agents.map((a) => `<span class="handle">${esc(a)}</span>`).join(', ') : '<span class="muted">none</span>'],
+  ])
+  const funnel = v.funnel.length
+    ? `<ol class="steps">${v.funnel.map((e) => `<li>${short(e.createdAt)} <b>${esc(e.step)}</b>${e.detail ? ` <span class="muted">${esc(e.detail)}</span>` : ''}</li>`).join('')}</ol>`
+    : `<p class="muted">No steps recorded.</p>`
+  const sessions = v.sessions.length
+    ? `<ul class="plain">${v.sessions.map((x) => `<li>${short(x.createdAt)} <span class="muted">${esc(x.kind)}</span></li>`).join('')}</ul>`
+    : `<p class="muted">None kept.</p>`
+  const t = v.usage.total
+  const usedDays = v.usage.days.filter((d) => d.totals.calls)
+  const usage = t.calls
+    ? `<p>${t.calls} call${t.calls === 1 ? '' : 's'}, ${money(t.charged)} charged (${money(t.cost)} at cost) in the last 30 days.</p>` +
+      `<div class="owners-wrap"><table class="owners"><thead><tr><th>By agent</th><th>Calls</th><th>Charged</th></tr></thead><tbody>${v.usage.byAgent.map((a) => `<tr><td class="handle">${esc(a.name)}</td><td class="num">${a.totals.calls}</td><td class="num">${money(a.totals.charged)}</td></tr>`).join('')}</tbody></table></div>` +
+      `<div class="owners-wrap"><table class="owners"><thead><tr><th>By model</th><th>Calls</th><th>Charged</th></tr></thead><tbody>${v.usage.byModel.map((a) => `<tr><td>${esc(a.name)}</td><td class="num">${a.totals.calls}</td><td class="num">${money(a.totals.charged)}</td></tr>`).join('')}</tbody></table></div>` +
+      `<div class="owners-wrap"><table class="owners"><thead><tr><th>Day</th><th>Calls</th><th>Charged</th></tr></thead><tbody>${usedDays.reverse().map((d) => `<tr><td class="num">${esc(d.day)}</td><td class="num">${d.totals.calls}</td><td class="num">${money(d.totals.charged)}</td></tr>`).join('')}</tbody></table></div>`
+    : `<p class="muted">No model calls in the last 30 days.</p>`
+  const grants = v.grants.length
+    ? `<ul class="plain">${v.grants.map((g) => `<li>${short(g.at)} <span class="num">${money(g.usd)}</span> <span class="muted">${esc(g.source)}</span></li>`).join('')}</ul>`
+    : `<p class="muted">None.</p>`
+  const events = v.events.length ? eventRows(v.events.slice(0, 200)) : `<p class="muted">No ops events about them or their agents.</p>`
+  return page(
+    200,
+    `${v.handle} · Admin · Languid`,
+    CSS +
+      '<style>.facts{display:grid;grid-template-columns:max-content 1fr;gap:.25rem 1rem;margin:1rem 0}.facts dt{color:var(--muted);font-size:.85rem}.facts dd{margin:0}' +
+      '.steps,.plain{list-style:none;padding:0;margin:.5rem 0}.steps li,.plain li{padding:.2rem 0}.steps li::before,.plain li::before{content:none}' +
+      '.logs tr.error td:nth-child(2){color:#dc2626;font-weight:500}.logs pre{white-space:pre-wrap;font-size:.75rem}</style>' +
+      `<h1>${esc(v.handle)}</h1>` +
+      `<p><a href="/admin">Admin</a> · <a href="/admin/logs">Logs</a></p>` +
+      `<p class="muted">From the ops space and the service's records of this owner. Nothing here is read from their agents' spaces.</p>` +
+      facts +
+      `<h2>Funnel</h2>${funnel}` +
+      // Daily run counts go here once the ops space has them (the run-history work): read them in
+      // adminOwnerRequest and add a section; counts only, never what the runs said.
+      `<h2>Runs</h2><p class="muted">Daily run counts aren't in the ops space yet.</p>` +
+      `<h2>Model spend</h2>${usage}` +
+      `<h2>Credit</h2>${grants}` +
+      `<h2>Sessions</h2>${sessions}` +
+      `<h2>Ops events</h2>` +
+      (v.fromMemory ? `<p class="notice error" role="alert">The ops space couldn't be read; these are only what this process saw since it started.</p>` : '') +
+      events,
     { path: '/admin', app: true },
   )
 }

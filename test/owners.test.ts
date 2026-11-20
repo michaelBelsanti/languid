@@ -291,12 +291,33 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const room = new URL(/<code>([^<]*\/signup\?code=[A-Za-z0-9_-]{24})<\/code>/.exec(roomHtml)![1]).searchParams.get('code')!
   assert.match((await adminPost(aliceCookie, { action: 'invite', uses: '0' })).headers.get('location')!, /error=/)
   for (const handle of ['room-a', 'room-b']) assert.equal((await signup({ ...good, code: room, handle })).status, 303)
-  assert.match(roomHtml, /<h2>Funnel<\/h2>/)
+  assert.match(roomHtml, /<h2[^>]*>Funnel<\/h2>/)
   assert.equal((await signup({ ...good, code: room, handle: 'room-c' })).status, 410)
   const roomOwners = Object.values(loadState().owners!).filter((o) => o.handle.startsWith('room-'))
   assert.deepEqual(roomOwners.map((o) => o.budgetUsd), [5, 5])
   await assert.rejects(admin.inviteOwner({ uses: 1000 }), /uses must be a whole number/)
   assert.equal((await admin.inviteOwner({ uses: 3 })).uses, 3)
+  // /admin/owners/<handle>: one owner's page, for the installation owner only.
+  assert.equal((await fetch(`${url}/admin/owners/robin.languid.test`, { headers: { cookie: bobCookie } })).status, 404)
+  assert.equal((await fetch(`${url}/admin/owners/nobody.languid.test`, { headers: { cookie: aliceCookie } })).status, 404)
+  const ownerRes = await fetch(`${url}/admin/owners/robin.languid.test`, { headers: { cookie: aliceCookie } })
+  assert.equal(ownerRes.status, 200)
+  const ownerHtml = await ownerRes.text()
+  assert.match(ownerHtml, /<h1>robin\.languid\.test<\/h1>/)
+  assert.match(ownerHtml, /Model spend/)
+  assert.match(ownerHtml, /Daily run counts/)
+  assert.match(adminHtml, /href="\/admin\/owners\/robin\.languid\.test"/)
+  // Any signed-in request notes when the owner was last seen, at most every five minutes.
+  const robinWeb = `lgs_${'r'.repeat(43)}`
+  const withRobin = loadState()
+  withRobin.sessions![hashToken(robinWeb)] = { did: made.did, handle: 'robin.languid.test', kind: 'web', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString() }
+  saveState(withRobin)
+  await fetch(`${url}/usage`, { headers: { cookie: `languid_session=${robinWeb}` } })
+  const seenAt = loadState().owners![made.did].lastSeenAt
+  assert.ok(seenAt && Date.now() - Date.parse(seenAt) < 60_000)
+  await fetch(`${url}/usage`, { headers: { cookie: `languid_session=${robinWeb}` } })
+  assert.equal(loadState().owners![made.did].lastSeenAt, seenAt)
+  assert.match(await (await fetch(`${url}/admin/owners/robin.languid.test`, { headers: { cookie: aliceCookie } })).text(), /Last seen<\/dt><dd><span class="num">/)
   // Invites and /admin's Add are in the credit ledger.
   const grants = Object.values(loadState().creditGrants ?? {})
   assert.ok(grants.some((g) => g.source === 'invite' && g.usd === 5))

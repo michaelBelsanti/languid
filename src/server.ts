@@ -53,7 +53,7 @@ import { DEFAULT_POLICY, isWriteRule, parsePolicy, writeRule } from './policy.ts
 import { SITE_HEADERS, SiteHost, sitesHostname } from './sites.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
-import { adminFeedbackPage, adminLogsPage, adminMessagesPage, adminPage, inviteQr, type AdminView } from './admin.ts'
+import { adminFeedbackPage, adminLogsPage, adminMessagesPage, adminOwnerPage, adminPage, COHORTS, inviteQr, type AdminView } from './admin.ts'
 import { OpsMessages } from './messages.ts'
 import { usagePage, USAGE_RANGES } from './usage-page.ts'
 import { inboxPage, type PendingApproval } from './inbox-page.ts'
@@ -99,10 +99,10 @@ import { blockChanges, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, mayOf, migrateLegacy
 import { machineUsage } from './usage.ts'
 import { chatKind, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { tid } from './atproto/tid.ts'
-import { Funnel, funnelRows, type FunnelStep } from './funnel.ts'
+import { failedSignups, firstSessionOf, Funnel, funnelRows, signupOwner, type FunnelEvent, type FunnelStep } from './funnel.ts'
 import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, OpsSpace } from './ops.ts'
 import { FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
-import { AgentTelemetry, clientReport, errorReport, feedbackRecord, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type Feedback, type Source } from './telemetry.ts'
+import { AgentTelemetry, clientReport, errorReport, feedbackRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type Feedback, type Source } from './telemetry.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
 const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
@@ -179,6 +179,10 @@ interface Caller {
 type Handler = (input: any, caller: Caller) => Promise<unknown>
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60_000
+/** How often an owner's lastSeenAt is written, at most. */
+const LAST_SEEN_EVERY_MS = 5 * 60_000
+/** A run failing this soon after an owner's first message counts as their first chat failing. */
+const FIRST_CHAT_WINDOW_MS = 30 * 60_000
 /** How many other accounts a browser keeps signed in beside the one in use. */
 const MAX_OTHER_ACCOUNTS = 5
 /** Agents a signed-in owner may have. Each one is an account on the PDS and a DID on the PLC directory, which is permanent. */
@@ -910,11 +914,51 @@ export function createService(opts: ServeOptions) {
   /** Where new owners stop (src/funnel.ts): kept in the ops space. */
   const funnel = new Funnel(() => opsSpace.open(), log)
   /** Record that an invited owner reached a step. Only owners who signed up with an invite are counted. */
-  function funnelStep(step: FunnelStep, did: string | undefined, extra: { detail?: string } = {}) {
+  function funnelStep(step: FunnelStep, did: string | undefined, extra: { detail?: string; at?: string; when?: (mine: FunnelEvent[]) => boolean } = {}) {
     const state = readState()
     const o = did ? state.owners?.[did] : undefined
     if (!o || !state.owner) return
-    void funnel.record(step, did!, { handle: o.handle, ...extra })
+    void funnel.record(step, did!, { handle: o.handle, ...extra, ...(extra.detail ? { detail: scrub(extra.detail, 300) } : {}) })
+  }
+  /** A failure's reason for the funnel: its error code and message, scrubbed and short. */
+  const failureText = (e: unknown) => {
+    const err = e as any
+    const message = String(err?.message ?? err ?? 'failed')
+    return scrub(err instanceof XrpcHttpError ? `${err.error}: ${message}` : message, 300)
+  }
+  /** Only until the owner has reached `step`: failures on the way to it. */
+  const until = (step: FunnelStep) => (mine: FunnelEvent[]) => !mine.some((e) => e.step === step)
+
+  /**
+   * Sign-ins from before the funnel recorded them: an owner with no `signed-in` step whose earliest
+   * kept web or CLI session says when, gets one, backdated, marked `backfill`. Once per boot; a
+   * second pass finds nothing to write.
+   */
+  async function backfillSignIns() {
+    const events = await funnel.list()
+    const state = readState()
+    for (const [did, o] of Object.entries(state.owners ?? {})) {
+      if (events.some((e) => e.owner === did && e.step === 'signed-in')) continue
+      const first = firstSessionOf(state, did)
+      if (first) await funnel.record('signed-in', did, { handle: o.handle, detail: 'backfill', at: first })
+    }
+  }
+
+  /** When an owner last used the service: written to state at most every five minutes each. */
+  const lastSeenWritten = new Map<string, number>()
+  function sawOwner(did: string) {
+    const t = Date.now()
+    if (t - (lastSeenWritten.get(did) ?? 0) < LAST_SEEN_EVERY_MS) return
+    lastSeenWritten.set(did, t)
+    try {
+      const st = readState()
+      const o = st.owners?.[did]
+      if (!o) return
+      o.lastSeenAt = new Date(t).toISOString()
+      saveState(st)
+    } catch (e: any) {
+      log(`last seen for ${did} not saved: ${e?.message ?? e}`)
+    }
   }
   /** An invited owner by handle (as typed at sign-in) or DID. */
   const ownerByHandle = (handle: string) => {
@@ -954,7 +998,17 @@ export function createService(opts: ServeOptions) {
     }
   }
 
-  async function startRun(
+  /** startRunNow, noting a failure in the funnel when an owner's first message doesn't go through. */
+  async function startRun(...args: Parameters<typeof startRunNow>): ReturnType<typeof startRunNow> {
+    try {
+      return await startRunNow(...args)
+    } catch (e) {
+      if (!args[1].from) funnelStep('first-chat-failed', args[0].did, { detail: failureText(e), when: until('first-chat') })
+      throw e
+    }
+  }
+
+  async function startRunNow(
     caller: Caller,
     input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string; reasoning?: string }; from?: Sender; stream?: () => void; queue?: boolean; task?: string },
     approval: ApprovalMode,
@@ -1289,6 +1343,8 @@ export function createService(opts: ServeOptions) {
         if (!stopped) {
           run.error = e?.message ?? String(e)
           reportError(name, 'run', e, { method: 'ai.languid.agent.run', provider: model.provider, model: model.id })
+          // The first conversation's run failing (no credit, a model that won't answer) stops people as surely as a send that fails.
+          funnelStep('first-chat-failed', caller.did, { detail: `run: ${failureText(e)}`, when: (mine) => mine.some((m) => m.step === 'first-chat' && Date.now() - Date.parse(m.createdAt) < FIRST_CHAT_WINDOW_MS) })
         }
       } finally {
         activeRuns.delete(key)
@@ -3001,6 +3057,7 @@ export function createService(opts: ServeOptions) {
     const key = hashToken(token)
     const session = readState().sessions?.[key]
     if (!session || session.kind !== 'web' || Date.parse(session.expiresAt) <= Date.now()) return undefined
+    sawOwner(session.did)
     return { key, token, ...session }
   }
 
@@ -3221,6 +3278,7 @@ export function createService(opts: ServeOptions) {
     }
     const message = String((last as any)?.message ?? last ?? 'Make your first agent below.')
     log(`first agent for ${who.handle} wasn't made: ${message}`)
+    funnelStep('first-agent-failed', who.did, { detail: `automatic: ${failureText(last ?? message)}`, when: until('first-agent') })
     const shown = message.slice(0, 200)
     issueNotice(who.did, '/', 'error', shown)
     return `/?error=${encodeURIComponent(shown)}#new-agent`
@@ -3332,6 +3390,11 @@ export function createService(opts: ServeOptions) {
         : profile === null ? 'use'
         : profile?.use === 'work' && !profile.work ? 'work'
         : undefined
+      if (req.method === 'GET' && step) {
+        funnelStep('onboarding-opened', who.did, { when: until('onboarded') })
+        funnelStep('onboarding-step', who.did, { detail: step, when: until('onboarded') })
+      }
+      if (req.method === 'GET' && !step && !names.length) funnelStep('first-agent-form-opened', who.did, { when: until('first-agent') })
       return writePage(req, res, accountPage({
         ...(step ? { about: aboutYouCard({ step, next: '/', current: profile ?? undefined }) } : {}),
         handle: who.handle, did: who.did, agents: names, origin: signIn.origin, budget,
@@ -5102,6 +5165,46 @@ export function createService(opts: ServeOptions) {
     return writePage(req, res, adminLogsPage({ events, fromMemory, ...(level && (LEVELS as readonly string[]).includes(level) ? { level } : {}), ...(kind && (KINDS as readonly string[]).includes(kind) ? { kind } : {}) }))
   }
 
+  /**
+   * `/admin/owners/<handle>`: one owner's funnel, ops events about them or their agents, sessions,
+   * spend and credit, from the ops space and state. Installation owner only; never their agents' spaces.
+   */
+  async function adminOwnerRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins ? webSession(req.headers.cookie) : undefined
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    const install = installOwner(readState())
+    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows an owner.</p>'))
+    let handle: string
+    try {
+      handle = decodeURIComponent(url.pathname.slice('/admin/owners/'.length))
+    } catch {
+      return writePage(req, res, notFoundPage(url.pathname))
+    }
+    const state = readState()
+    const did = ownerByHandle(handle)
+    const o = did ? state.owners?.[did] : undefined
+    if (!did || !o) return writePage(req, res, notFoundPage(url.pathname))
+    const agents = agentsOf(state, did)
+    const subjects = new Set([did, ...agents, ...agents.map((n) => state.agents[n].agent.did)])
+    const [steps, { events, fromMemory }] = await Promise.all([funnel.list().catch(() => [] as FunnelEvent[]), ops.list()])
+    const summary = ownerSummary(did, o)
+    return writePage(req, res, adminOwnerPage({
+      did, handle: o.handle, createdAt: o.createdAt, agents,
+      spentUsd: summary.spentUsd,
+      ...(summary.budgetUsd !== undefined ? { budgetUsd: summary.budgetUsd } : {}),
+      ...(summary.providerCostUsd ? { providerCostUsd: summary.providerCostUsd } : {}),
+      ...(o.lastSeenAt ? { lastSeenAt: o.lastSeenAt } : {}),
+      funnel: steps.filter((e) => e.owner === did),
+      events: events.filter((e) => e.subject && subjects.has(e.subject)),
+      fromMemory,
+      sessions: Object.values(state.sessions ?? {}).filter((x) => x.did === did).map((x) => ({ kind: x.kind ?? 'cli', createdAt: x.createdAt })).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+      usage: summarizeUsage(state, did, 30),
+      grants: Object.values(state.creditGrants ?? {}).filter((g) => g.did === did).sort((a, b) => b.at.localeCompare(a.at)),
+    }))
+  }
+
   /** `/admin/feedback`: what agents sent the maintainer, from every agent whose owner shares it. Installation owner only. */
   async function adminFeedbackRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
@@ -5203,8 +5306,17 @@ export function createService(opts: ServeOptions) {
         })
         .sort((a, b) => a.handle.localeCompare(b.handle))
       const openInvites = openInviteUses(state)
-      const funnelOwners = Object.entries(state.owners ?? {}).map(([did, o]) => ({ did, handle: o.handle, createdAt: o.createdAt, agents: agentsOf(state, did).length > 0 }))
-      return adminPage({ owners, openInvites, sandboxes: !!sandboxes, ...(events ? { funnel: funnelRows(funnelOwners, events) } : {}), ...extra })
+      const funnelOwners = Object.entries(state.owners ?? {}).map(([did, o]) => {
+        const firstSession = firstSessionOf(state, did)
+        return { did, handle: o.handle, createdAt: o.createdAt, agents: agentsOf(state, did).length > 0, ...(firstSession ? { firstSession } : {}), ...(o.lastSeenAt ? { lastSeenAt: o.lastSeenAt } : {}) }
+      })
+      const cohort = url.searchParams.get('cohort') ?? ''
+      return adminPage({
+        owners, openInvites, sandboxes: !!sandboxes,
+        ...(events ? { funnel: funnelRows(funnelOwners, events), failedSignups: failedSignups(events) } : {}),
+        ...(COHORTS.some((c) => c.key === cohort) ? { cohort } : {}),
+        ...extra,
+      })
     }
     const back = (text: string, error = false) => {
       issueNotice(who.did, '/admin', error ? 'error' : 'done', text)
@@ -5731,7 +5843,12 @@ export function createService(opts: ServeOptions) {
     const password = form.get('password') ?? ''
     if (!logins.sameOrigin(req.headers.origin)) return page(simplePage(403, 'Not from here', `<p>This sign-up didn't come from this service's own page.</p>`))
     const domain = await ownerDomain()
-    const again = (error: string, status = 400) => page(signupPage(code, domain, { error, handle: label, status }))
+    const again = (error: string, status = 400) => {
+      // No account, so no DID: the invite stands in for the owner (src/funnel.ts).
+      const invite = findOwnerInvite(readState(), code)
+      if (invite && readState().owner) void funnel.record('sign-up-failed', signupOwner(invite.key), { handle: label.slice(0, 40), detail: scrub(error, 300) })
+      return page(signupPage(code, domain, { error, handle: label, status }))
+    }
     if (!findOwnerInvite(readState(), code)) return page(signupGonePage())
     if (!HANDLE_LABEL.test(label) || label.includes('--')) return again('Handles are 3 to 20 characters: a–z, 0–9, and hyphens in the middle.')
     if (password.length < MIN_PASSWORD) return again(`Passwords need at least ${MIN_PASSWORD} characters.`)
@@ -6589,6 +6706,7 @@ export function createService(opts: ServeOptions) {
     // access token works at /mcp only, and its refresh token only at /mcp/token.
     const usable = session && (session.kind === undefined || (route === 'mcp' && session.kind === 'mcp'))
     if (!session || !usable || Date.parse(session.expiresAt) <= Date.now()) return undefined
+    sawOwner(session.did)
     return { did: session.did, handle: session.handle, via: 'session', session: key }
   }
 
@@ -6654,6 +6772,7 @@ export function createService(opts: ServeOptions) {
       } catch (e: any) {
         if (e instanceof XrpcHttpError && e.status === 429) return tooMany(res, (e as any).retryAfter ?? 60, e.message)
         const shown = String(e?.message ?? e).slice(0, 200)
+        funnelStep('first-agent-failed', who.did, { detail: failureText(e), when: until('first-agent') })
         issueNotice(who.did, '/', 'error', shown)
         location = `/?error=${encodeURIComponent(shown)}#new-agent`
       }
@@ -6770,6 +6889,7 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/admin/logs') return adminLogsRequest(url, req, res, ip)
     if (url.pathname === '/admin/feedback') return adminFeedbackRequest(url, req, res, ip)
     if (url.pathname === '/admin/messages') return adminMessagesRequest(url, req, res, ip)
+    if (url.pathname.startsWith('/admin/owners/')) return adminOwnerRequest(url, req, res, ip)
     if (url.pathname === '/settings/credits') {
       res.writeHead(303, { location: `/billing${url.search}`, 'cache-control': 'no-store' })
       return res.end()
@@ -6965,6 +7085,7 @@ export function createService(opts: ServeOptions) {
         ops.start()
         ops.event({ level: 'info', kind: 'boot', message: `started${process.env.FLY_MACHINE_ID ? ` on ${process.env.FLY_MACHINE_ID}` : ''}` })
         void ops.flush()
+        if (readState().owner) void backfillSignIns().catch((e) => log(`funnel: sign-in backfill failed: ${e?.message ?? e}`))
       }
       // Tasks after the runs picked up, so a task already going again isn't started twice.
       void pickUpCutOff().then(() => resumeTasks())
