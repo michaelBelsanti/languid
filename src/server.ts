@@ -67,7 +67,7 @@ import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { aboutYouCard, aboutYouPage, accountPage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, suggestedAgentBase, toPds, type ChatItem } from './web.ts'
+import { aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, isFirstJob, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, suggestedAgentBase, toPds, type ChatItem } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { AgentStore, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions } from './store.ts'
@@ -96,7 +96,7 @@ import {
 } from './mcp.ts'
 import { specByName, takesLock } from './tools.ts'
 import { pendingWakeups, performWakeup, reconcileWakeups, ref } from './wakeups.ts'
-import { blockChanges, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, mayOf, migrateLegacy, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine } from './machines.ts'
+import { blockChanges, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, MEMORY_KEEPER, mayOf, migrateLegacy, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine } from './machines.ts'
 import { machineUsage } from './usage.ts'
 import { chatKind, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { tid } from './atproto/tid.ts'
@@ -3461,6 +3461,90 @@ export function createService(opts: ServeOptions) {
     return task
   }
 
+  /** Short words a first agent is offered as its name, before the owner picks their own. */
+  const READY_NAMES = ['fern', 'wren', 'moss', 'juniper', 'pip', 'sorrel', 'basil', 'hazel', 'clover', 'rowan', 'olive', 'ivy', 'sage', 'linden', 'aster', 'briar', 'finch', 'heron', 'maple', 'willow', 'tansy', 'yarrow', 'kestrel', 'birch']
+
+  /** A ready-made first-agent name: a short word, the same for an owner on each visit, free on this service. */
+  function readyName(state: State, who: { did: string; handle: string }): string {
+    const free = (n: string) => !Object.hasOwn(state.agents, n) && !(state.deletedAgents && Object.hasOwn(state.deletedAgents, n))
+    let h = 0
+    for (const c of who.did) h = (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0
+    const word = (i: number) => READY_NAMES[(h + i) % READY_NAMES.length]
+    for (let i = 0; i < READY_NAMES.length; i++) if (free(word(i))) return word(i)
+    for (let i = 0; i < 60; i++) {
+      const n = `${word(i)}-${(((h >>> 8) + i * 7) % 90) + 10}`
+      if (free(n)) return n
+    }
+    return `${suggestedAgentBase(who.handle)}-agent`
+  }
+
+  /** An agent's display name, on its public profile and in state, keeping the rest of the profile. */
+  async function nameAgent(h: Store, name: string, wanted: string) {
+    const session = await agentSession(readState(), h.entry)
+    const old = await session
+      .call('com.atproto.repo.getRecord', { params: { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self' } })
+      .then((r: any) => r.value as Record<string, unknown>)
+      .catch(() => ({}) as Record<string, unknown>)
+    const { displayName: _, ...rest } = old
+    await session.call('com.atproto.repo.putRecord', { body: { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self', record: { ...rest, $type: 'app.bsky.actor.profile', displayName: wanted } } })
+    const s = readState()
+    if (s.agents[name]) {
+      s.agents[name].displayName = wanted
+      saveState(s)
+    }
+    h.entry.displayName = wanted
+  }
+
+  /**
+   * The welcome page's Start: the agent waking up goes out at once, then the service makes the agent
+   * with its memory Machine, sends the first job as its first message, and ends the page by moving
+   * the browser to that chat (or back to the form, with the reason).
+   */
+  async function firstAgentRequest(who: { did: string; handle: string }, form: URLSearchParams, job: FirstJob, res: http.ServerResponse) {
+    const task = job === 'other' ? (form.get('task') ?? '').slice(0, FIRST_TASK_MAX) : undefined
+    const name = normalizeAgentName(form.get('name') ?? '')
+    const prompt = firstJobPrompt(job, task)
+    const back = (message: string) => {
+      const shown = message.slice(0, 200)
+      issueNotice(who.did, '/', 'error', shown)
+      return `/?${new URLSearchParams({ job, ...(task ? { task } : {}), ...(name ? { name } : {}), error: shown })}`
+    }
+    const redirect = (location: string) => {
+      res.writeHead(303, { location, 'cache-control': 'no-store' })
+      res.end()
+    }
+    if (agentsOf(readState(), who.did).length || !prompt) return redirect('/')
+    if (!name) return redirect(back('Give your agent a name.'))
+    res.writeHead(200, wakingHeaders())
+    res.write(wakingStart(name))
+    let location: string
+    try {
+      await makeAgent(who, name)
+      location = agentBase(name)
+      const thread = await setupFirstAgent(who, name, prompt)
+      if (thread) location = `${agentBase(name)}?thread=${encodeURIComponent(thread)}`
+    } catch (e: any) {
+      funnelStep('first-agent-failed', who.did, { detail: failureText(e), when: until('first-agent') })
+      location = back(e instanceof XrpcHttpError && e.status === 429 ? e.message : webAgentCreateError(e, who.handle, name))
+    }
+    res.end(wakingEnd(location))
+  }
+
+  /** After a first agent is made: its display name, its memory Machine and its first message. Each is best effort. Returns the thread. */
+  async function setupFirstAgent(who: { did: string; handle: string }, name: string, prompt: string): Promise<string | undefined> {
+    const h = await store(name, who.did)
+    const display = name.charAt(0).toUpperCase() + name.slice(1)
+    await nameAgent(h, name, display).catch((e: any) => log(`first agent ${name}: display name not set: ${e?.message ?? e}`))
+    await createMachine(h, { ...MEMORY_KEEPER }, who.did).catch((e: any) => log(`first agent ${name}: memory Machine not made: ${e?.message ?? e}`))
+    try {
+      const started = await startRun({ did: who.did, handle: who.handle, via: 'session' }, { agent: name, prompt, via: 'web' }, 'ask')
+      return started.thread
+    } catch (e: any) {
+      log(`first agent ${name}: first message not sent: ${e?.message ?? e}`)
+      return undefined
+    }
+  }
+
   /** Make an agent for an owner: its account on this PDS, its space under the owner's own DID. The CLI and the Home page both come here. */
   function makeAgent(caller: { did: string; handle?: string }, name: string, model?: { provider: string; model: string }, makeOpts?: { skipRateLimit?: boolean }) {
     if (!makeOpts?.skipRateLimit) {
@@ -3542,6 +3626,30 @@ export function createService(opts: ServeOptions) {
       const deleted = takeNotice(who.did, '/', 'deleted', query.get('deleted')?.slice(0, 80), consume)
       const failed = takeNotice(who.did, '/', 'error', query.get('error')?.slice(0, 200), consume)
       const names = agentsOf(state, who.did)
+      // No agent yet: only the welcome flow, full screen, to a first agent and its first chat.
+      if (!names.length) {
+        const rawJob = query.get('job')
+        const job = isFirstJob(rawJob) ? rawJob : undefined
+        const task = job === 'other' ? (query.get('task') ?? '').slice(0, FIRST_TASK_MAX) : undefined
+        const typed = normalizeAgentName(query.get('name') ?? '')
+        const name = typed || readyName(state, who)
+        const step = job && (job !== 'other' || task?.trim()) ? 'meet' : 'job'
+        if (req.method === 'GET') {
+          if (step === 'job') funnelStep('first-agent-form-opened', who.did, { when: until('first-agent') })
+          else funnelStep('onboarding-step', who.did, { detail: `job: ${job}`, when: until('first-agent') })
+        }
+        const model = await defaultModelFor(who.did, state).catch(() => undefined)
+        const label = model ? (await (await ownerModels(who.did)).getAvailable()).find((m) => m.provider === model.provider && m.id === model.model)?.name : undefined
+        return writePage(req, res, welcomePage({
+          step, name,
+          ...(job ? { job } : {}),
+          ...(task ? { task } : {}),
+          ...(label ? { model: label } : {}),
+          ...(budget ? { credit: Math.max(0, budget.budgetUsd - budget.spentUsd) } : {}),
+          ...(failed ? { error: failed } : {}),
+          ...(deleted ? { notice: `Deleted ${deleted}. Its account can be restored for ${DELETE_GRACE_DAYS} days; ask the Languid maintainer.` } : {}),
+        }))
+      }
       // Each agent's card: its model, its latest thread and when it last moved, and whether it has a computer.
       const cards = Object.fromEntries(
         await Promise.all(
@@ -7080,6 +7188,8 @@ export function createService(opts: ServeOptions) {
       }
       if (!logins.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+      const job = form.get('job')
+      if (isFirstJob(job)) return firstAgentRequest(who, form, job, res)
       const name = normalizeAgentName(form.get('name') ?? '')
       let location = '/'
       try {

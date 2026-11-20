@@ -232,12 +232,15 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.equal(back.status, 303)
   const session = back.headers.getSetCookie()[1].split(';')[0]
   const account = await (await fetch(`${url}/`, { headers: { cookie: session } })).text()
-  assert.ok(account.includes('robin.languid.test'), 'the sidebar says who is signed in')
-  assert.match(account, /<b>\$10\.00<\/b> credit left/, 'Home shows credit left')
-  assert.match(account, /<span class="bal" title="Credit">\$10\.00<\/span>/, 'the sidebar shows credit left')
+  // No agent yet: Home is the full-screen welcome, with the credit on the new agent's card.
+  assert.match(account, /Pick a first job\./, 'a new owner gets the welcome page')
+  assert.ok(!account.includes('<aside class="app-nav"'), 'the welcome page has no sidebar')
+  assert.match(account, /\$10\.00 credit/, 'the welcome card shows credit left')
   // Usage: theirs, signed in only.
   assert.equal((await fetch(`${url}/usage`, { redirect: 'manual' })).status, 303)
   const usageHtml = await (await fetch(`${url}/usage?days=7`, { headers: { cookie: session } })).text()
+  assert.ok(usageHtml.includes('robin.languid.test'), 'the sidebar says who is signed in')
+  assert.match(usageHtml, /<span class="bal" title="Credit">\$10\.00<\/span>/, 'the sidebar shows credit left')
   assert.match(usageHtml, /<h1>Usage<\/h1>/)
   assert.match(usageHtml, /Credit left<\/span><span class="num">\$10\.00/)
   assert.match(usageHtml, /No model calls in the last 7 days/)

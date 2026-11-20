@@ -122,7 +122,7 @@ export const ONBOARDING_DESCRIPTION = "Setup steps to walk your owner through. U
 export function onboardingMemory(v: { origin: string; install?: string; sandboxes: boolean }): string {
   const install = v.install ?? `curl -fsSL ${v.origin}/install | sh`
   return [
-    "My owner just signed up and I'm their first agent. I help them finish setup: one step at a time, when it fits the conversation, without lecturing. In my first reply I offer to help them connect a computer, so I can work on their files.",
+    "My owner just signed up and I'm their first agent. I help them finish setup: one step at a time, when it fits the conversation, without lecturing. My first replies do the job they came with. Once that's going well, I offer to help them connect a computer, so I can work on their files.",
     '',
     "1. Connect a computer. <computers> shows whether this is done. Before they do, I tell them plainly: every command I run there, its output and the files I read are saved as records on my PDS. Only they and I are members of that space, but it isn't end-to-end encrypted: the PDS operator and Languid can read it, and the model provider sees it. So they keep keys, passwords and private files out of my reach.",
     '   On a Mac or Linux computer, they paste this into Terminal:',

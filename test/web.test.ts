@@ -248,14 +248,15 @@ test('landing page and web sign-in', async (t) => {
   assert.ok(!m.back.headers.getSetCookie().some((c) => c.startsWith('languid_session=')))
   assert.equal(Object.values(loadState().sessions!).filter((s) => s.did === mallory.did).length, 0)
 
-  // A listed DID can sign in too; with no agents yet, Home folds terminal setup away and suggests a first-agent name.
+  // A listed DID can sign in too; with no agents yet, Home is the full-screen welcome to a first agent.
   const b = await signIn(bob)
   assert.equal(b.back.status, 303)
   const bobSession = b.back.headers.getSetCookie()[1].split(';')[0]
   const bobHome = await (await home(bobSession)).text()
-  assert.match(bobHome, /No agents yet/)
-  assert.match(bobHome, /placeholder="bob-agent"/)
-  assert.match(bobHome, /<details class="term"><summary>Use from a terminal<\/summary>/)
+  assert.match(bobHome, /<title>Welcome · Languid<\/title>/)
+  assert.match(bobHome, /Pick a first job\./)
+  assert.ok(!bobHome.includes('<aside class="app-nav"'), 'the welcome page has no sidebar')
+  assert.match(bobHome, /<form method="post" action="\/oauth\/web\/logout">/, 'a new owner can still sign out')
 
   // Signing out needs this service's page; then the session is gone and the cookie cleared.
   const logout = (cookie: string, origin?: string) =>
@@ -301,7 +302,8 @@ test('landing page and web sign-in', async (t) => {
     assert.equal(switched.status, 303)
     const sc = switched.headers.getSetCookie().map((c) => c.split(';')[0])
     assert.deepEqual(sc, [bobSession, `languid_accounts=${aliceSession.split('=')[1]}`])
-    assert.match(await (await home(sc.join('; '))).text(), /<div class="acct current" aria-current="true">.*?bob\.test/)
+    // Bob has no agent, so Home is the welcome page; the account menu is on every other page.
+    assert.match(await (await fetch(`${url}/usage`, { headers: { cookie: sc.join('; ') } })).text(), /<div class="acct current" aria-current="true">.*?bob\.test/)
     // Signing out of Alice leaves Bob signed in, in use.
     const out = await logout(both, url)
     assert.deepEqual(out.headers.getSetCookie().map((c) => c.split(';')[0]), [bobSession, 'languid_accounts='])
@@ -330,7 +332,7 @@ test('landing page and web sign-in', async (t) => {
   }
 
   // An expired browser session doesn't open them either.
-  assert.match(await (await home(bobSession)).text(), /<h1>Home<\/h1>/)
+  assert.match(await (await home(bobSession)).text(), /Pick a first job\./, 'still signed in (Bob has no agent, so the welcome page)')
   const st3 = loadState()
   for (const s of Object.values(st3.sessions!)) s.expiresAt = new Date(Date.now() - 1000).toISOString()
   saveState(st3)
