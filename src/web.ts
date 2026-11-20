@@ -3295,14 +3295,14 @@ export const CHAT_JS = String.raw`(() => {
   // 👍/👎 under a reply: say what good looks like, and the moment is saved as an eval case.
   const UP = ${JSON.stringify(THUMB_UP)}
   const DOWN = ${JSON.stringify(THUMB_DOWN)}
-  const COPY = ${JSON.stringify(ICON_COPY)}
-  const COPIED = ${JSON.stringify(ICON_COPIED)}
-  const thumb = (d) => {
+  // ICON_COPY and ICON_COPIED as path data, built as elements: the script never writes HTML.
+  const COPY = ['M11 8h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z', 'M15 8V5a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3']
+  const COPIED = ['M4.5 12.5l5 5L19.5 7']
+  const thumb = (...ds) => {
     const NS = 'http://www.w3.org/2000/svg'
     const svg = document.createElementNS(NS, 'svg')
     for (const [k, v] of [['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.5'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']]) svg.setAttribute(k, v)
-    const path = svg.appendChild(document.createElementNS(NS, 'path'))
-    path.setAttribute('d', d)
+    for (const d of ds) svg.appendChild(document.createElementNS(NS, 'path')).setAttribute('d', d)
     return svg
   }
   function feedbackNode(rkey) {
@@ -3321,7 +3321,7 @@ export const CHAT_JS = String.raw`(() => {
     c.dataset.copy = ''
     c.setAttribute('aria-label', 'Copy reply')
     c.title = 'Copy'
-    c.innerHTML = COPY
+    c.appendChild(thumb(...COPY))
     return d
   }
   // Copy: the reply's markdown, or its text if the source isn't here. The check shows for a moment.
@@ -3333,14 +3333,14 @@ export const CHAT_JS = String.raw`(() => {
     clearTimeout(b._reset)
     try {
       await copyText(sources.get(msg) ?? msg.innerText)
-      b.innerHTML = COPIED
+      b.replaceChildren(thumb(...COPIED))
       b.title = 'Copied'
       b.setAttribute('aria-label', 'Copied')
     } catch {
       b.title = 'Copy failed'
     }
     b._reset = setTimeout(() => {
-      b.innerHTML = COPY
+      b.replaceChildren(thumb(...COPY))
       b.title = 'Copy'
       b.setAttribute('aria-label', 'Copy reply')
     }, 1500)

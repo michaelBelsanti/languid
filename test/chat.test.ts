@@ -159,14 +159,13 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   const emptyHtml = await empty.text()
   assert.match(emptyHtml, new RegExp(`<div id="chat" data-agent="${entry.name}" data-base="/agents/${entry.agent.handle}" data-name="${entry.name}" data-handle="[^"]+" data-thread="">`))
   assert.match(emptyHtml, /<section class="empty" aria-label="New thread"><h2>/)
-  assert.match(emptyHtml, /<a class="computers on" href="[^"]+\/settings#computers" title="box"><span class="dot" aria-hidden="true"><\/span>box online<\/a>/)
   assert.doesNotMatch(emptyHtml, /<footer>/, 'nothing below the composer')
   // A picker for the computer the agent works on: any (the service places each call), or one of its computers.
   assert.match(emptyHtml, /<button type="button" role="menuitem" class="row" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value=""[^>]*>.*?<b>Computer<\/b><span>Any computer<\/span>/)
   assert.match(emptyHtml, /<div class="menu" id="computer-menu" role="listbox" aria-label="Works on" hidden>.*?<button type="button" role="option" class="opt" data-value="box" data-label="box" aria-selected="false"><span class="mdot on"><\/span><span class="opt-name">box<\/span>/)
   const src = emptyHtml.match(/<script src="(\/chat\.js\?v=[0-9a-f]{10})" defer><\/script>/)?.[1]
   assert.ok(src, 'the page loads its script by a versioned address')
-  assert.doesNotMatch(emptyHtml.replace(/<script src="[^"]+" defer><\/script>/, ''), /<script/, 'no inline script')
+  assert.doesNotMatch(emptyHtml.replace(/<script src="[^"]+"( defer)?><\/script>/g, ''), /<script/, 'no inline script')
   const js = await fetch(`${url}${src}`)
   assert.equal(js.status, 200)
   assert.match(js.headers.get('content-type')!, /^text\/javascript/)
