@@ -13,6 +13,6 @@ export function agentSummary(info: AgentSummary): { name: string; handle: string
   return {
     name: label(info.name),
     handle: `@${label(info.handle).replace(/^@/, '')}`,
-    details: `${blocks} memory block${blocks === 1 ? '' : 's'} · ${computers} computer${computers === 1 ? '' : 's'}`,
+    details: `${blocks} block${blocks === 1 ? '' : 's'} · ${computers} computer${computers === 1 ? '' : 's'}`,
   }
 }
