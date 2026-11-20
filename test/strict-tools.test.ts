@@ -152,6 +152,56 @@ test('a strict call comes back without the nulls it had to write', async () => {
   assert.deepEqual((final.content.find((c: any) => c.type === 'toolCall') as any).arguments, { call_intention: 'Say hi', command: 'echo hi' })
 })
 
+test('provider diagnostics are off by default and limited to Inkling OpenAI SSE', () => {
+  const transport = async () => new Response('unused')
+  let passed: any
+  const fake = { streamSimple: (_model: any, _context: any, options: any) => { passed = options; return {} } }
+  const options = { fetch: transport }
+  const context = { messages: [] }
+  for (const [env, model, wrapped] of [
+    [{}, inkling, false],
+    [{ LANGUID_PROVIDER_DIAGNOSTICS: '1' }, { ...inkling, id: 'other' }, false],
+    [{ LANGUID_PROVIDER_DIAGNOSTICS: '1' }, { ...inkling, api: 'openai-responses' }, false],
+    [{ LANGUID_PROVIDER_DIAGNOSTICS: '1' }, inkling, true],
+  ] as const) {
+    strictModels(fake as any, env).streamSimple(model as any, context, options)
+    assert.equal(passed.fetch !== transport, wrapped)
+    assert.equal(options.fetch, transport, 'caller options are never mutated')
+  }
+})
+
+test('raw provider text and tool names are not guessed or rewritten', async (t) => {
+  const summaries: any[] = []
+  t.mock.method(console, 'error', (value: string) => summaries.push(JSON.parse(value)))
+  const content = 'Quoted token: <|end_message|>'
+  const args = { call_intention: 'Read a file', path: '/private/example' }
+  const events = [
+    { content },
+    { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'bash', arguments: JSON.stringify(args) } }] },
+  ]
+  const bytes = events.map((delta) => `data: ${JSON.stringify({ id: 'test', choices: [{ index: 0, delta, finish_reason: null }] })}\n\n`).join('') + `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] })}\n\ndata: [DONE]\n\n`
+  const strict = strictModels((await runtime()) as any, { LANGUID_PROVIDER_DIAGNOSTICS: '1' })
+  const response = await strict.streamSimple(inkling, { messages: [createInitialSystemMessage('test', piTools())!, { role: 'user', content: 'test', timestamp: 0 }] } as any, {
+    apiKey: 'not-a-real-key',
+    fetch: async () => new Response(bytes, { headers: { 'content-type': 'text/event-stream' } }),
+  }).result()
+  assert.notEqual(response.stopReason, 'error', response.errorMessage)
+  assert.equal(response.content.find((c: any) => c.type === 'text')?.text, content)
+  const call = response.content.find((c: any) => c.type === 'toolCall') as any
+  assert.equal(call.name, 'bash')
+  assert.deepEqual(call.arguments, args)
+  assert.equal(summaries.length, 1)
+  assert.equal(summaries[0].markers, 1)
+  assert.equal(summaries[0].strict, piTools().length)
+  assert.equal(summaries[0].calls[0].tool, piTools().findIndex((t) => t.name === 'bash'))
+  assert.ok(summaries[0].calls[0].missing > 0)
+  assert.ok(summaries[0].calls[0].extra > 0)
+  assert.doesNotMatch(JSON.stringify(summaries), /private|Quoted|Read a file|end_message/)
+  // Fail closed under the declared tool schema; do not silently reinterpret this as read.
+  const { validateToolArguments } = await import('@earendil-works/pi-ai')
+  assert.throws(() => validateToolArguments(piTools().find((t) => t.name === 'bash')!, call))
+})
+
 test('send_message outside Discord still requires call_intention', () => {
   const send = threadToolSpecs({ bot: true, discordThread: false }).find((s) => s.name === 'send_message')!
   assert.deepEqual((send.parameters as any).required, [CALL_INTENTION, 'text', 'to'])

@@ -10,6 +10,7 @@
 | [connectors.md](connectors.md) | proposal: a work queue per thread, tool results as approvals, computers that declare their tools, app passwords, an SDK, and a Discord bot on it |
 | [decisions.md](decisions.md) | why things are the way they are, dated |
 | [economics.md](economics.md) | what a hosted languid can charge for without making self-hosting worse |
+| [provider-diagnostics.md](provider-diagnostics.md) | Inkling incident evidence and opt-in content-free provider SSE diagnostics |
 | [release-readiness.md](release-readiness.md) | December 1 release gates: six tracked tasks, acceptance criteria and approval boundaries |
 | [../ROADMAP.md](../ROADMAP.md) | what's left to build |
 

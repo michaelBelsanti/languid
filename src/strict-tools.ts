@@ -20,6 +20,7 @@
 import type { Api, AssistantMessageEvent, Context, Model, Models, Tool, ToolCall } from '@earendil-works/pi-ai'
 import { createAssistantMessageEventStream } from '@earendil-works/pi-ai'
 import { selfHostedInkling, INKLING } from './models.ts'
+import { diagnosticFetch } from './provider-diagnostics.ts'
 
 type Schema = Record<string, any>
 
@@ -170,6 +171,11 @@ function cleanEvent(tools: Map<string, Tool>, e: AssistantMessageEvent) {
 /** `models` with every call's tools sent strictly where they can be (see the top of this file). */
 export function strictModels<T extends Models>(models: T, env: NodeJS.ProcessEnv = process.env): T {
   const streamSimple: Models['streamSimple'] = (model, context, options) => {
+    // Opt-in, Inkling/OpenAI SSE only. The summary has counts and tool indexes, never content.
+    // Keep the caller's transport, and do not install a process-global fetch hook.
+    if (env.LANGUID_PROVIDER_DIAGNOSTICS === '1' && `${model.provider}/${model.id}` === INKLING && model.api === 'openai-completions') {
+      options = { ...options, fetch: diagnosticFetch(options?.fetch ?? globalThis.fetch, (summary) => console.error(JSON.stringify(summary))) }
+    }
     const strict = strictContext(model, context)
     const called = strictModel(model, env)
     const inner = models.streamSimple(called, strict, options)
