@@ -236,6 +236,20 @@ export type RunEvent =
   /** `request`: the ai.languid.approval.request record behind it, to answer with ai.languid.approval.answer. */
   | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; computer?: string; machine?: string; always?: AlwaysRule; request?: string }
   | { seq: number; type: 'decision'; id: string; approved: boolean; reason?: string }
+  /** A message the owner queued during the run (see Queued) is in the thread now: the next model request sees it. */
+  | { seq: number; type: 'queued_sent'; id: string; text: string; images: number; message: string }
+
+/**
+ * A message the owner sent while the thread's run was going, held until the run's next model
+ * request: until then the owner can edit or remove it. Lives in memory with the run; a restart
+ * hands it to the run that picks the thread up (PendingPickup.queued).
+ */
+interface Queued {
+  id: string
+  text: string
+  images: { data: string; mimeType: string }[]
+  from: Sender
+}
 
 interface Run {
   id: string
@@ -253,6 +267,8 @@ interface Run {
   finishedAt?: string
   /** How to start it again if a restart cuts it off (interruptRuns notes it, the next boot resumes it). */
   pickup?: PendingPickup
+  /** Queued messages the run ended without taking (stopped, failed): the chat puts them back in the composer. */
+  unsent?: { id: string; text: string }[]
 }
 
 /**
@@ -456,6 +472,9 @@ export function createService(opts: ServeOptions) {
   const bootedAt = Date.now()
   /** runKey(agent, thread) -> id of the thread's active run. One run per thread; an agent's threads run at the same time. */
   const activeRuns = new Map<string, string>()
+  /** Messages queued on a thread with a run (runKey -> oldest first). See Queued. */
+  const queues = new Map<string, Queued[]>()
+  const MAX_QUEUED = 20
   const runKey = (agent: string, thread: string) => `${agent}/${thread}`
   /** Client message keys being written right now, so two sends of one key can't both start turns. */
   const sending = new Set<string>()
@@ -898,9 +917,9 @@ export function createService(opts: ServeOptions) {
 
   async function startRun(
     caller: Caller,
-    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string; reasoning?: string }; from?: Sender; stream?: () => void },
+    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string; reasoning?: string }; from?: Sender; stream?: () => void; queue?: boolean },
     approval: ApprovalMode,
-  ): Promise<{ run: string; thread: string; accepted: 'started' | 'queued' | 'duplicate'; since: number; message: string }> {
+  ): Promise<{ run: string; thread: string; accepted: 'started' | 'queued' | 'duplicate'; since: number; message: string; queued?: string }> {
     const { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images = [], model: picked } = input
     validateImages(images)
     const h = await store(agent, caller.did)
@@ -939,6 +958,23 @@ export function createService(opts: ServeOptions) {
     if (!auth) throw new XrpcHttpError(400, 'NoCredentials', `no credentials for ${model.provider} on the service host`)
     const refusal = budgetRefusal(readState(), caller.did, model, ownerFunded(caller.did, model))
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
+
+    // `queue` (the web chat): a message for a thread with a run waits for the run's next model request,
+    // editable until then, rather than being written now. No await between the check and the push,
+    // so the run either takes it or is still going.
+    if (input.queue && th) {
+      const key = runKey(name, th)
+      const active = runs.get(activeRuns.get(key) ?? '')
+      if (active) {
+        const q = queues.get(key) ?? []
+        if (q.length >= MAX_QUEUED) throw new XrpcHttpError(429, 'QueueFull', `at most ${MAX_QUEUED} queued messages a thread`)
+        const id = crypto.randomUUID()
+        q.push({ id, text, images, from: runSession.from })
+        queues.set(key, q)
+        log(`run ${active.id} on ${name}/${th}: message queued (${q.length} waiting)`)
+        return { run: active.id, thread: th, accepted: 'queued', since: active.events.length, message: '', queued: id }
+      }
+    }
 
     // A new run holds one of the owner's model streams for as long as it goes. Reserved before the
     // message is written, so a refusal leaves nothing behind.
@@ -1147,7 +1183,24 @@ export function createService(opts: ServeOptions) {
       return true
     }
 
+    /** Write the thread's queued messages, oldest first, unless the run was stopped. One that fails stays queued (with those after it), and the run fails. */
+    const deliverQueued = async () => {
+      const q = queues.get(key)
+      // Stopped: what's queued goes back to the owner (run.unsent), not into the thread.
+      while (q?.length && !stopped) {
+        const m = q[0]
+        const content = m.images.length ? [{ type: 'text' as const, text: m.text }, ...m.images.map((i) => ({ type: 'image' as const, data: i.data, mimeType: i.mimeType }))] : m.text
+        const sent = await h.persistUser(th, { role: 'user', content, timestamp: Date.now() }, m.from)
+        // Edited while it was written: the record has the text it had, which is what the run sees.
+        if (q[0] === m) q.shift()
+        else q.splice(q.indexOf(m), 1)
+        push({ type: 'queued_sent', id: m.id, text: m.text, images: m.images.length, message: sent.rkey })
+      }
+      if (q && !q.length) queues.delete(key)
+    }
+
     turn.hooks = {
+      beforeRequest: deliverQueued,
       onTextDelta: (d: string) => (run.partial = (run.partial ?? '') + d),
       onAssistantDone: () => {
         const text = (run.partial ?? '').trim()
@@ -1184,13 +1237,14 @@ export function createService(opts: ServeOptions) {
           const answered = await turn.run(runSession, { resume })
           resume = false
           if (stopped || !answered) break
-          if (h.pending(th)) continue
+          // The check and giving up the thread are one step, so a message queued after it starts a new run.
+          if (h.pending(th) || queues.get(key)?.length) continue
           // A new thread's name, being written alongside: give it up to 5 s, so the run's last
           // status carries it. Then look for a message once more, as above.
           if (!title) break
           await Promise.race([title, new Promise((r) => setTimeout(r, TITLE_WAIT_MS).unref?.())])
           title = undefined
-          if (!h.pending(th)) break
+          if (!h.pending(th) && !queues.get(key)?.length) break
         }
         run.status = 'done'
       } catch (e: any) {
@@ -1203,6 +1257,10 @@ export function createService(opts: ServeOptions) {
         activeRuns.delete(key)
         stream?.()
         stream = undefined
+        // Queued messages the run didn't take (Stop, a failure, the step limit) go back to the owner.
+        const left = queues.get(key)
+        if (left?.length) run.unsent = left.map((m) => ({ id: m.id, text: m.text }))
+        queues.delete(key)
         run.finishedAt = new Date().toISOString()
         run.partial = undefined
         runControls.delete(run.id)
@@ -1275,6 +1333,21 @@ export function createService(opts: ServeOptions) {
         log(`could not pick up ${p.agent}/${p.thread} after the restart: ${e?.message ?? e}`)
       } finally {
         pickingUp.delete(runKey(p.agent, p.thread))
+      }
+      // Messages queued before the restart: sent now, joining the run just picked up (or starting one).
+      for (const m of p.queued ?? []) {
+        const caller: Caller = { did: p.owner, via: 'session' }
+        try {
+          await startRun(caller, { agent: p.agent, prompt: m.text, thread: p.thread, via: p.via, computer: p.computer, images: m.images ?? [], from: m.from ?? { did: p.owner, via: p.via } }, p.approval)
+        } catch (e: any) {
+          log(`a message queued on ${p.agent}/${p.thread} before the restart could not start a run (${e?.message ?? e}); saving it in the thread`)
+          try {
+            const h = await store(p.agent, p.owner)
+            await h.persistUser(p.thread, { role: 'user', content: m.text, timestamp: Date.now() }, m.from ?? { did: p.owner, via: p.via })
+          } catch (err: any) {
+            log(`a message queued on ${p.agent}/${p.thread} before the restart was lost: ${err?.message ?? err}`)
+          }
+        }
       }
     }
   }
@@ -1531,7 +1604,9 @@ export function createService(opts: ServeOptions) {
   function runStatus(r: Run, since: unknown) {
     const from = Math.max(0, Number(since ?? 0) || 0)
     const { events, ...rest } = r
-    return { ...rest, run: r.id, events: events.slice(from), next: events.length }
+    // Messages waiting for the run's next model request, so every open chat shows them.
+    const waiting = r.status === 'running' ? (queues.get(runKey(r.agent, r.thread)) ?? []).map((m) => ({ id: m.id, text: m.text, images: m.images.length })) : []
+    return { ...rest, run: r.id, events: events.slice(from), next: events.length, ...(waiting.length ? { queued: waiting } : {}) }
   }
 
   /**
@@ -3289,7 +3364,7 @@ export function createService(opts: ServeOptions) {
         own()
         const modelRetry = limit('model', caller.did)
         if (modelRetry) return tooMany(res, modelRetry)
-        const { text, thread, computer, approval = 'ask', clientMessageId, images, model: pickedModel, reasoning: pickedReasoning } = await readJson(req, MAX_BODY.chat)
+        const { text, thread, computer, approval = 'ask', clientMessageId, images, model: pickedModel, reasoning: pickedReasoning, queue } = await readJson(req, MAX_BODY.chat)
         // The page's permissions pill: ask before each change (the default), allow them all, as
         // `languid run --yes` does, or Auto (src/auto-approve.ts).
         if (approval !== 'ask' && approval !== 'allow' && approval !== 'auto') throw invalid('approval must be "ask", "allow" or "auto"')
@@ -3303,9 +3378,26 @@ export function createService(opts: ServeOptions) {
           const available = await (await ownerModels(caller.did)).getAvailable()
           if (!available.some((m) => m.provider === model!.provider && m.id === model!.id)) throw invalid(`this service can't call ${pickedModel}`)
         }
-        const started = await startRun(caller, { agent: name, prompt: text, thread: thread || undefined, computer: computer || undefined, via: 'web', clientMessageId, model, ...(images === undefined ? {} : { images }) }, approval)
-        log(`chat: ${who.handle} -> ${name} (run ${started.run})`)
+        const started = await startRun(caller, { agent: name, prompt: text, thread: thread || undefined, computer: computer || undefined, via: 'web', clientMessageId, model, queue: queue === true, ...(images === undefined ? {} : { images }) }, approval)
+        log(`chat: ${who.handle} -> ${name} (run ${started.run}${started.queued ? ', queued' : ''})`)
         return send(200, started)
+      }
+      if (req.method === 'POST' && rest.length === 1 && rest[0] === 'queued') {
+        // Edit or remove a message queued during a run, until the run takes it.
+        own()
+        const { thread, id, text, remove } = await readJson(req, MAX_BODY.chat)
+        if (typeof thread !== 'string' || typeof id !== 'string') throw invalid('thread and id are required')
+        const h = await store(name, caller.did)
+        const q = queues.get(runKey(h.entry.name, requireThread(h, thread)))
+        const m = q?.find((x) => x.id === id)
+        if (!q || !m) throw new XrpcHttpError(409, 'AlreadySent', 'that message is in the thread already')
+        if (remove === true || (typeof text === 'string' && !text.trim() && !m.images.length)) {
+          q.splice(q.indexOf(m), 1)
+          return send(200, { removed: true })
+        }
+        if (typeof text !== 'string' || text.length > 100_000) throw invalid('text is required')
+        m.text = text.trim()
+        return send(200, { id, text: m.text })
       }
       if (req.method === 'POST' && rest.length === 1 && rest[0] === 'resume') {
         own()
@@ -6548,7 +6640,11 @@ export function createService(opts: ServeOptions) {
     interruptRuns: async (reason: string, ms = 4000) => {
       const going = [...runs.values()].filter((r) => r.status === 'running')
       // Note the chat runs so the next boot picks them up (wakeup runs resume from their own records).
-      const pickups = going.flatMap((r) => (r.pickup && !r.id.startsWith('wakeup:') ? [r.pickup] : []))
+      const pickups = going.flatMap((r) => {
+        if (!r.pickup || r.id.startsWith('wakeup:')) return []
+        const q = queues.get(runKey(r.agent, r.thread))
+        return [q?.length ? { ...r.pickup, queued: q.map((m) => ({ text: m.text, from: m.from, ...(m.images.length ? { images: m.images } : {}) })) } : r.pickup]
+      })
       if (pickups.length) {
         try {
           const state = readState()

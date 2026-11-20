@@ -14,6 +14,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 11, date: '2026-11-20', title: 'Send while your agent works', body: 'Messages you send while your agent is working wait under the chat until their next step, and you can edit or remove them until then. Stop ends the run and puts anything still waiting back in the box.' },
   { n: 10, date: '2026-11-20', title: 'Speech and models from your own code', body: 'Turn speech into text and run models on Sail Research from your own scripts, billed to your credit at cost plus 5%. Pick flex to pay least when you can wait. See Speech and models API in the docs.' },
   { n: 9, date: '2026-11-20', title: 'Switch agents from the sidebar', body: 'The sidebar shows one agent at a time. Click its name to switch to another agent or make a new one. Languid remembers the last agent you opened.' },
   { n: 8, date: '2026-11-20', title: 'Work carries on after updates', body: 'When Languid restarts for an update, your agent picks up where they left off.' },
