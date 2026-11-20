@@ -3079,10 +3079,17 @@ export const CHAT_JS = String.raw`(() => {
     })
   }
   input.addEventListener('paste', (ev) => {
-    const files = [...(ev.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'))
+    const clipboard = ev.clipboardData
+    if (!clipboard) return
+    // Some clipboard sources expose images as items rather than in the file list. Prefer the
+    // file list when present: browsers commonly expose the same image through both APIs.
+    let files = [...(clipboard.files || [])].filter((f) => f.type.startsWith('image/'))
+    if (!files.length) files = [...(clipboard.items || [])]
+      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      .map((item) => item.getAsFile()).filter(Boolean)
     if (!files.length) return
     // An image copied with text beside it (from a page, say) pastes both.
-    if (!ev.clipboardData.types.includes('text/plain')) ev.preventDefault()
+    if (![...(clipboard.types || [])].includes('text/plain')) ev.preventDefault()
     addImages(files)
   })
   const carriesFiles = (ev) => [...(ev.dataTransfer?.types || [])].includes('Files')
