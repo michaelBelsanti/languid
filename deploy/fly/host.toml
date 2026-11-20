@@ -21,6 +21,8 @@ primary_region = "sjc"
   LANGUID_URL = "https://languid.ai"
   # Fly's proxy puts the client's address here; rate limits key on it, and it marks requests as public.
   LANGUID_CLIENT_IP_HEADER = "fly-client-ip"
+  # Agents' static sites (src/sites.ts) are served on this host, never on languid.ai itself.
+  LANGUID_SITES_HOST = "sites.languid.ai"
   # Everyone but the installation owner runs only DeepSeek and the picks below on the service's keys; their own connections are unlimited. New agents start on Inkling 2 Small.
   LANGUID_GUEST_MODELS = "together/deepseek-ai/,openrouter/deepseek/"
   LANGUID_GUEST_MODEL = "together/thinkingmachines/Inkling-2-Small"
