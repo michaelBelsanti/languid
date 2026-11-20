@@ -378,27 +378,30 @@ const SYSTEM = [
   // The lockup sits on its baseline, so in a bar of fixed height it wraps to centre that line.
   ':is(.app-nav,.thread-panel,.docs-panel)>.mark{flex-wrap:wrap;align-content:center}',
   // The sidebar is one column that doesn't scroll: Home and Inbox, the agent and its menu stay put, its threads scroll in the
-  // height that's left, and Manage and the account keep to the bottom. Every row has Home's shape, and nothing nests.
+  // height that's left, and the account keeps to the bottom. Every row has Home's shape, and nothing nests.
   '.app-nav>*{flex:none}.app-nav>.nest{display:contents}.app-nav .nest>:not(.threads){flex:none}',
-  '.app-nav .agent-menu{display:flex;flex-direction:column}',
+  // The agent's pages: one row of icons under the switcher, the page you're on filled in.
+  '.app-nav .agent-menu{display:flex;gap:.15rem;margin:0 0 var(--s-1)}',
+  '.app-nav .agent-menu a.item.sub{flex:1 1 0;justify-content:center;height:2rem;padding:0;border-radius:var(--r-pill)}',
+  '.app-nav .agent-menu a.item.sub svg{width:17px;height:17px}.app-nav .agent-menu a.item.sub:hover svg,.app-nav .agent-menu a.item.sub[aria-current] svg{color:var(--fg)}',
   '.app-nav .nest a.item .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}',
   '.app-nav .nest a.item.new{height:auto;margin-top:var(--s-2);border:0;font-size:inherit}',
   '.app-nav .nest>.threads{flex:1 1 0;min-height:0;overflow-y:auto;display:block;margin:0 -.75rem var(--s-2);padding:0 .75rem}',
   '.app-nav .nest .threads li{position:relative}.app-nav .nest .threads li.group{display:none}',
   // A thread's name lines up with the labels above it, and its age sits at the right, faint, until the pencil takes its place.
   '.app-nav .nest .threads a{display:flex;align-items:baseline;gap:.5rem;padding:.42rem .6rem .42rem calc(1.15rem + 17px);border-radius:var(--r-pill);color:var(--fg);font-weight:400;text-decoration:none;white-space:nowrap}',
-  '.app-nav .nest .threads a:hover{background:var(--tint);color:var(--fg)}.app-nav .nest .threads li.on a{background:var(--tint2)}',
+  '.app-nav .nest .threads a:hover{background:var(--tint);color:var(--fg)}.app-nav .nest .threads li.on a{background:var(--tint2);font-weight:500}',
   '.app-nav .nest .threads .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}',
   '.app-nav .nest .threads time{flex:none;margin-left:auto;font-size:var(--t-xs);color:var(--faint);font-variant-numeric:tabular-nums}',
   '.app-nav .nest .threads li:is(:hover,:focus-within) time{visibility:hidden}',
   '@media(hover:none){.app-nav .nest .threads a{padding-right:2.1rem}}',
   '.app-nav .nest .threads li.more{padding:.42rem .6rem .42rem calc(1.15rem + 17px);font-size:var(--t-xs);color:var(--faint)}',
-  // Manage, two to a row under a hairline, quieter than the agent's rows.
-  '.app-nav .manage{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 .2rem;margin:auto 0 0;padding-top:var(--s-2);border-top:1px solid var(--hair)}',
-  '.app-nav .manage a.item{gap:.45rem;padding:.34rem .25rem .34rem .6rem;font-size:var(--t-xs);color:var(--muted)}.app-nav .manage a.item{position:relative}.app-nav .manage a.item .dot{position:absolute;left:calc(.6rem + 11px);top:.3rem;width:6px;height:6px;margin:0;box-shadow:0 0 0 2px var(--bg)}.app-nav .manage a.item:hover,.app-nav .manage a.item[aria-current]{color:var(--fg)}',
-  '.app-nav .manage a.item svg:not(.shell){width:15px;height:15px}.app-nav .manage a.item>svg.ext:not(.shell){width:11px;height:11px;margin-left:.15rem}',
-  '.app-nav .nav-foot{margin-top:0;padding-top:var(--s-1)}',
-  '@media(max-width:48rem){.app-nav .manage{display:contents}.app-nav .manage a.item{color:var(--fg)}}',
+  // Manage: the account menu's first rows, the same shape as its others.
+  '.app-nav .who .manage{display:flex;flex-direction:column}',
+  '.app-nav .who .manage a.item{gap:.55rem;padding:.42rem .55rem;border-radius:10px;font-size:.84rem;font-weight:400}.app-nav .who .manage a.item:hover{background:var(--tint2)}',
+  '.app-nav .who .manage a.item svg{display:block;width:15px;height:15px}.app-nav .who .manage a.item>svg.ext{width:11px;height:11px;margin-left:.15rem}',
+  '.app-nav .who .manage .bal{margin-left:auto;font-weight:500;font-variant-numeric:tabular-nums}',
+  '.app-nav .nav-foot{margin-top:auto;padding-top:var(--s-1);border-top:1px solid var(--hair)}',
   // The agent switcher: the current agent's row opens a menu of every agent, a check by the current one, and New agent.
   '.app-nav .switch{position:relative;margin:var(--s-4) 0 var(--s-1)}.app-nav .switch>summary>.shell:not(.waiting){width:17px;height:17px}',
   '.app-nav .switch>summary{list-style:none;display:flex;align-items:center;gap:.55rem;padding:.325rem .6rem;border-radius:var(--r-pill);cursor:pointer;color:var(--fg)}',
@@ -499,10 +502,10 @@ const STYLE = [
   '.app-nav .who :is(.acct,.act){all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:.55rem;padding:.42rem .55rem;border-radius:10px;font-size:.84rem;color:var(--fg);cursor:pointer;text-decoration:none}',
   '.app-nav .who :is(button.acct,.act):hover{background:var(--tint2)}.app-nav .who :is(button.acct,.act):focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
   '.app-nav .who .acct.current{cursor:default;font-weight:500}.app-nav .who .acct.current svg{color:var(--fg)}',
-  '.app-nav .credit{display:flex;align-items:baseline;justify-content:space-between;gap:.5rem;padding:.45rem .6rem;border-radius:999px;font-size:.8rem;color:var(--muted);text-decoration:none}',
-  '.app-nav .credit b{font-weight:500;color:var(--fg);font-variant-numeric:tabular-nums}.app-nav .credit:hover{background:var(--tint2);color:var(--fg)}',
-  '.app-nav .credit.out,.app-nav .credit.out b{color:var(--fg);font-weight:600}',
-  '.app-nav .credit+.who{margin-top:0;padding-top:0}.app-nav .nav-foot{position:sticky;bottom:-1rem;z-index:3;margin:auto -.75rem -1rem;padding:0 .75rem 1rem;background:var(--bg)}',
+  '.app-nav .who summary{position:relative}.app-nav .who .bal{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}.app-nav .who .bal.out{color:var(--fg);font-weight:600}',
+  '.app-nav .who summary>.dot{position:absolute;left:calc(.6rem + 1.4rem - 5px);top:.3rem;width:7px;height:7px;border-radius:50%;background:var(--fg);box-shadow:0 0 0 2px var(--bg)}',
+  '.app-nav .who .menu{max-height:calc(100dvh - 5rem);overflow-y:auto}',
+  '.app-nav .nav-foot{position:sticky;bottom:-1rem;z-index:3;margin:auto -.75rem -1rem;padding:var(--s-1) .75rem 1rem;background:var(--bg)}',
   '.app-top{position:sticky;top:0;z-index:2;height:3.5rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:0 2.5rem;border-bottom:1px solid var(--hr);background:var(--bg);font-size:.85rem;color:var(--muted)}',
   '.app-top b{color:var(--fg);font-weight:550}.app-top nav a{color:var(--muted);text-decoration:none}.app-top nav a:hover{color:var(--fg)}',
   '.app-body>main{padding:2rem 2.5rem 4rem;max-width:72rem}',
@@ -522,7 +525,7 @@ const STYLE = [
     '.app-nav a.item{padding:.35rem .55rem}.app-nav .row a.item{padding-right:.55rem}.app-nav a.item svg{display:none}' +
     '.app-nav .who{margin:0 0 0 auto;padding:0}.app-nav .who summary{padding:.3rem .45rem}.app-nav .who summary .handle,.app-nav .who summary svg{display:none}' +
     '.app-nav .nav-foot{display:contents}.app-nav{overflow:visible}.app-nav .who .menu{left:auto;right:0;bottom:auto;top:calc(100% + .25rem);width:min(16rem,calc(100vw - 1.5rem))}' +
-    '.app-nav .credit{margin:0 0 0 auto;padding:.35rem .55rem;border:0}.app-nav .credit span{display:none}.app-nav .credit+.who{margin-left:.25rem}' +
+    '.app-nav .who summary .bal{display:none}' +
     '.app-top{display:none}.app-body>main{padding:1.25rem 1rem 3rem}}',
   // Chat is correspondence, not a dashboard: quiet surfaces, generous rhythm, and green
   // reserved for actions and actual activity. Computer and model details stay close to the composer.
@@ -1027,30 +1030,28 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
     item('/', NAV_HOME, 'Home', true) +
     item('/inbox', NAV_INBOX, 'Inbox').replace('</a>', waiting ? `<span class="state count" title="${waiting} waiting on you">${ICON_NEEDS_YOU}${waiting}</span></a>` : '</a>') +
     agents +
-    // The places to manage things, two to a row under the threads, so the threads keep the height.
-    `<nav class="manage" aria-label="Manage">` +
-    item('/computers', NAV_COMPUTER, 'Computers') +
-    item('/discord', NAV_DISCORD, 'Discord') +
-    item('/settings/models', NAV_MODEL, 'Models') +
-    item('/usage', NAV_USAGE, 'Usage') +
-    item('/billing', NAV_CARD, 'Billing') +
-    item('/whats-new', NAV_NEWS, 'What’s new').replace('</a>', v.news ? '<span class="dot" title="Something new since you last looked"></span></a>' : '</a>') +
-    item('/docs', NAV_DOCS, 'Docs').replace('href="/docs"', 'href="/docs"' + NEW_TAB).replace('</a>', ICON_EXTERNAL + '</a>') +
-    (v.admin ? item('/admin', NAV_KEY, 'Admin') : '') +
-    `</nav>` +
-    // What's left of their model credit and who's signed in, at the bottom.
+    // Who's signed in, with what's left of their credit; the places to manage things are in its menu, so the threads keep the height.
     `<div class="nav-foot">` +
-    (v.creditUsd === undefined
-      ? ''
-      : `<a class="credit${v.creditUsd <= 0 ? ' out' : ''}" href="/usage" title="Usage and credit"><span>${v.creditUsd <= 0 ? 'Out of credit' : 'Credit'}</span><b>$${v.creditUsd.toFixed(2)}</b></a>`) +
-    accountMenu(v.handle, v.accounts ?? []) +
+    accountMenu(v.handle, v.accounts ?? [], {
+      creditUsd: v.creditUsd,
+      news: v.news,
+      manage:
+        item('/usage', NAV_USAGE, 'Usage').replace('</a>', v.creditUsd === undefined ? '</a>' : `<b class="bal">$${v.creditUsd.toFixed(2)}</b></a>`) +
+        item('/billing', NAV_CARD, 'Billing') +
+        item('/settings/models', NAV_MODEL, 'Models') +
+        item('/computers', NAV_COMPUTER, 'Computers') +
+        item('/discord', NAV_DISCORD, 'Discord') +
+        item('/whats-new', NAV_NEWS, 'What’s new').replace('</a>', v.news ? '<span class="dot" title="Something new since you last looked"></span></a>' : '</a>') +
+        item('/docs', NAV_DOCS, 'Docs').replace('href="/docs"', 'href="/docs"' + NEW_TAB).replace('</a>', ICON_EXTERNAL + '</a>') +
+        (v.admin ? item('/admin', NAV_KEY, 'Admin') : ''),
+    }) +
     `</div>`
   )
 }
 
 /** Marks the agent's page this is (Memory, Settings and the rest) in its menu. */
 function markSub(nest: string, path: string): string {
-  return nest.replace(/<a class="item sub" href="([^"]+)">/g, (m, href: string) => (path === href || path.startsWith(href + '/') ? `<a class="item sub" href="${href}" aria-current="page">` : m))
+  return nest.replace(/<a class="item sub" href="([^"]+)"/g, (m, href: string) => (path === href || path.startsWith(href + '/') ? `${m} aria-current="page"` : m))
 }
 
 const NAV_CHEVRON = ICON_NAV('<path d="m8 10 4-4 4 4M8 14l4 4 4-4"/>')
@@ -1060,14 +1061,18 @@ const NAV_PERSON = ICON_NAV('<circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c
 const NAV_OUT = ICON_NAV('<path d="M14 4.5H6a.5.5 0 0 0-.5.5v14a.5.5 0 0 0 .5.5h8M10.5 12h9M16.5 8.5 20 12l-3.5 3.5"/>')
 
 /**
- * Who's signed in, at the foot of the sidebar: a menu of the browser's signed-in accounts (one click
- * switches), adding another, and signing out of the one in use. No script: a details element.
+ * Who's signed in, at the foot of the sidebar, with what's left of their credit: a menu of the places to manage things, the
+ * browser's signed-in accounts (one click switches), adding another, and signing out of the one in use. No script: a details element.
  */
-function accountMenu(handle: string, others: { did: string; handle: string }[]): string {
+function accountMenu(handle: string, others: { did: string; handle: string }[], more: { creditUsd?: number; news?: boolean; manage?: string } = {}): string {
   const initial = (h: string) => `<span class="avatar" aria-hidden="true">${esc((h.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase())}</span>`
+  const out = more.creditUsd !== undefined && more.creditUsd <= 0
+  const credit = more.creditUsd === undefined ? '' : `<span class="bal${out ? ' out' : ''}" title="Credit">${out ? 'Out of credit' : `$${more.creditUsd.toFixed(2)}`}</span>`
+  const dot = more.news ? '<span class="dot" title="Something new since you last looked"></span>' : ''
   return (
-    `<details class="who"><summary title="${esc(handle)}">${initial(handle)}<span class="handle">${esc(handle)}</span>${NAV_CHEVRON}</summary>` +
+    `<details class="who"><summary title="${esc(handle)}">${initial(handle)}${dot}<span class="handle">${esc(handle)}</span>${credit}${NAV_CHEVRON}</summary>` +
     `<div class="menu">` +
+    (more.manage ? `<nav class="manage" aria-label="Manage">${more.manage}</nav><hr>` : '') +
     `<div class="acct current" aria-current="true">${initial(handle)}<span class="handle">${esc(handle)}</span>${NAV_CHECK}</div>` +
     others
       .map((o) => `<form method="post" action="/oauth/web/switch"><input type="hidden" name="did" value="${esc(o.did)}"><button class="acct" title="Switch to ${esc(o.handle)}">${initial(o.handle)}<span class="handle">${esc(o.handle)}</span></button></form>`)
@@ -2193,20 +2198,21 @@ export function agentNest(agent: string, threads: { rkey: string; name: string; 
   const on = (rkey: string) => (rkey === thread ? ' class="on"' : '')
   const renameButton = (t: { rkey: string; name: string }) =>
     `<button type="button" class="rename" data-thread="${esc(t.rkey)}" data-name="${esc(t.name)}" aria-label="Rename thread: ${esc(t.name)}" title="Rename">${ICON_RENAME}</button>`
-  const sub = (href: string, glyph: string, label: string) => `<a class="item sub" href="${href}">${glyph}<span class="t">${label}</span></a>`
+  // The agent's pages are one row of icons (each named in its tooltip and to screen readers), so the threads keep the height.
+  const sub = (href: string, glyph: string, label: string) => `<a class="item sub" href="${href}" title="${label}" aria-label="${label}">${glyph}</a>`
   const threadItem = (t: { rkey: string; name: string; updatedAt: string }) =>
     `<li${on(t.rkey)}><a href="${threadHref(t.rkey)}"${t.rkey === thread ? ' aria-current="page"' : ''} title="${esc(t.name)}">` +
     `<span class="t">${esc(t.name)}</span><time datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time></a>${renameButton(t)}</li>`
   const fresh = thread === undefined
   return (
-    `<div class="agent-menu">` +
+    `<nav class="agent-menu" aria-label="Agent pages">` +
     sub(`${base}/memory`, ICON_MEMORY, 'Memory') +
     sub(`${base}/records`, ICON_RECORDS, 'Records') +
     sub(`${base}/evals`, ICON_EVALS, 'Evals') +
     sub(`${base}/machines`, ICON_SCHEDULES, 'Machines') +
     sub(`${base}/activity`, ICON_ACTIVITY, 'Activity') +
     sub(`${base}/settings`, NAV_GEAR, 'Settings') +
-    `</div>` +
+    `</nav>` +
     `<a class="item new${fresh ? ' on' : ''}" href="${base}?new"${fresh ? ' aria-current="page"' : ''}>${ICON_PLUS}New thread</a>` +
     `<ul class="threads">${threads.slice(0, PANEL_THREADS).map(threadItem).join('')}` +
     (threads.length > PANEL_THREADS ? `<li class="more">${threads.length - PANEL_THREADS} older threads aren't listed.</li>` : '') +

@@ -234,7 +234,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const account = await (await fetch(`${url}/`, { headers: { cookie: session } })).text()
   assert.ok(account.includes('robin.languid.test'), 'the sidebar says who is signed in')
   assert.match(account, /<b>\$10\.00<\/b> credit left/, 'Home shows credit left')
-  assert.match(account, /<a class="credit" href="\/usage" title="Usage and credit"><span>Credit<\/span><b>\$10\.00<\/b><\/a>/, 'the sidebar shows credit left')
+  assert.match(account, /<span class="bal" title="Credit">\$10\.00<\/span>/, 'the sidebar shows credit left')
   // Usage: theirs, signed in only.
   assert.equal((await fetch(`${url}/usage`, { redirect: 'manual' })).status, 303)
   const usageHtml = await (await fetch(`${url}/usage?days=7`, { headers: { cookie: session } })).text()

@@ -22,7 +22,7 @@ test('a new thread opens on one greeting: who the agent is, and nothing else', (
   assert.match(html, /<section class="empty" aria-label="New thread"><h2>scout<\/h2><p class="handle">scout\.test<\/p><\/section>/)
   assert.doesNotMatch(html, /Memory carries over|Asks before|class="facts"/)
   // Its computers in one line in the sidebar, not one each: an agent can have many. It rides on Settings, where they're listed.
-  assert.match(html, /<a class="item sub" href="\/agents\/scout\/settings">.*?<span class="t">Settings<\/span><\/a>/)
+  assert.match(html, /<a class="item sub" href="\/agents\/scout\/settings" title="Settings" aria-label="Settings"><svg[^]*?<\/svg><\/a>/)
   // The sidebar doesn't count computers; the composer's computer pill and Settings show them.
   assert.doesNotMatch(html, /1 of 2|class="meta on"/)
   // The top bar keeps to the thread: the agent's pages and Docs are in the sidebar.
@@ -128,7 +128,7 @@ test('threads are listed in a panel on the left, newest first, with how long ago
   // Elsewhere, the remembered agent's menu shows, with no thread marked; a page of another agent shows that one.
   const home = appNav({ handle: 'me.test', agents, path: '/', agent: 'other' })
   assert.match(home, /<summary class="agent waiting"[^>]*>[^]*?<span class="name">other<\/span>/)
-  assert.match(home, /<a class="item sub" href="\/agents\/other\/memory">/)
+  assert.match(home, /<a class="item sub" href="\/agents\/other\/memory" title="Memory" aria-label="Memory">/)
   assert.match(home, /<a class="item new" href="\/agents\/other\?new">/)
   assert.match(appNav({ handle: 'me.test', agents, path: '/agents/scout/memory', agent: 'other' }), /<summary[^>]*>[^]*?<span class="name">scout<\/span>/)
   assert.match(appNav({ handle: 'me.test', agents: [], path: '/' }), /No agents yet\.[^]*?href="\/#new-agent"/)
@@ -240,7 +240,27 @@ test('the sidebar is flat and keeps still: one row shape, no Agent heading, the 
   const agents = [{ name: 'scout', handle: 'scout.test' }]
   const nav = appNav({ handle: 'me.test', agents, path: '/agents/scout/memory' })
   assert.doesNotMatch(nav, /<h2>/)
-  assert.match(nav, /<a class="item sub" href="\/agents\/scout\/memory" aria-current="page">/)
-  assert.doesNotMatch(nav, /<a class="item sub" href="\/agents\/scout\/settings" aria-current/)
-  assert.match(nav, /<\/script><nav class="manage" aria-label="Manage"><a class="item" href="\/computers">[^]*<\/nav><div class="nav-foot">/)
+  assert.match(nav, /<a class="item sub" href="\/agents\/scout\/memory" aria-current="page" title="Memory" aria-label="Memory">/)
+  assert.doesNotMatch(nav, /<a class="item sub" href="\/agents\/scout\/settings"[^>]*aria-current/)
+})
+
+test('the threads get the sidebar: the agent’s pages are one row of icons, and Manage is in the account menu', () => {
+  const agents = [{ name: 'scout', handle: 'scout.test' }]
+  const nav = appNav({ handle: 'me.test', agents, path: '/agents/scout/activity', creditUsd: 4.5, admin: true, news: true })
+  // Six icons in one row, each named for screen readers and in its tooltip, the page you're on marked.
+  const menu = /<nav class="agent-menu" aria-label="Agent pages">([^]*?)<\/nav>/.exec(nav)?.[1] ?? ''
+  assert.deepEqual([...menu.matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1]), ['Memory', 'Records', 'Evals', 'Machines', 'Activity', 'Settings'])
+  assert.doesNotMatch(menu, /<span class="t">/)
+  assert.match(menu, /href="\/agents\/scout\/activity" aria-current="page" title="Activity" aria-label="Activity"/)
+  // New thread follows, then the threads, then the account: nothing else between the list and the foot.
+  assert.match(nav, /<\/nav><a class="item new" href="\/agents\/scout\?new">[^<]*<svg[^]*?New thread<\/a><ul class="threads">/)
+  assert.ok(nav.indexOf('class="nav-foot"') > nav.indexOf('<ul class="threads">'))
+  const foot = nav.slice(nav.indexOf('<div class="nav-foot">'))
+  // The account row carries the credit and the What's new dot; its menu opens on the places to manage things.
+  assert.match(foot, /<summary title="me\.test"><span class="avatar"[^>]*>M<\/span><span class="dot"[^>]*><\/span><span class="handle">me\.test<\/span><span class="bal" title="Credit">\$4\.50<\/span>/)
+  assert.match(foot, /<div class="menu"><nav class="manage" aria-label="Manage"><a class="item" href="\/usage">[^]*?Usage<b class="bal">\$4\.50<\/b><\/a>[^]*?href="\/computers"[^]*?href="\/discord"[^]*?href="\/whats-new"[^]*?href="\/admin"[^]*?<\/nav><hr>/)
+  assert.ok(foot.indexOf('href="/admin"') < foot.indexOf('Sign out'))
+  assert.equal((nav.match(/class="manage"/g) ?? []).length, 1)
+  // Out of credit says so on the row.
+  assert.match(appNav({ handle: 'me.test', agents, path: '/', creditUsd: 0 }), /<span class="bal out" title="Credit">Out of credit<\/span>/)
 })
