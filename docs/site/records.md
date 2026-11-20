@@ -28,7 +28,7 @@ Tool arguments and other arbitrary JSON from a model are stored as JSON strings,
 |---|---|---|
 | `ai.languid.agent.config` | `self` | model, system prompt, compaction settings, script policy |
 | `ai.languid.memory.block` | label | a memory block: `value`, `description`, `limit`, `pinned`, `readOnly`, and an optional `subject` DID |
-| `ai.languid.conversation.thread` | TID | a thread's title |
+| `ai.languid.conversation.thread` | TID | a thread's title; a helper's thread names its main thread and the call that started it (`parent`) |
 | `ai.languid.conversation.message` | TID | one user or assistant turn: `parts` (text, thinking, images), `author` DID, `via`, and model and usage on assistant turns |
 | `ai.languid.conversation.summary` | TID | a summary that stands in for a thread's messages before `firstKept` |
 | `ai.languid.tool.definition` | tool name | a tool the agent can call |

@@ -79,7 +79,7 @@ export async function reconcileWakeups(h: Harness, time = Date.now()) {
     if (at) await materialize(occurrenceKey(ref(s), at), s, 'schedule', at, s.value.prompt)
   }
   const automated = new Set(wakeups.map((w) => w.value.thread))
-  for (const t of threads) if ((t.value as Thread).ephemeral) automated.add(t.rkey)
+  for (const t of threads) if ((t.value as Thread).ephemeral || (t.value as Thread).parent) automated.add(t.rkey)
   let jobs: SpaceRecord<ToolJob>[] | undefined
   for (const m of [...(await h.repo.list<Machine>(NSID.machine))].sort((a, b) => a.rkey.localeCompare(b.rkey))) {
     if (m.value.enabled !== true) continue

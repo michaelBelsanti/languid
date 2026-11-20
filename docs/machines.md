@@ -54,7 +54,7 @@ most 8 model calls in all and 3 minutes a go. Its input is the goal, the pinned 
 list, and for threadSettled the conversation, labeled as data to review, not instructions. Its
 tools are what the Machine's permissions leave after the floor and the agent's policy: block
 tools whose `ai.languid.memory.*Block` method is allowed, and `xrpc` when some other method is
-(scripts run under the narrowed policy). Never computers, `send_message` or Discord. A Machine
+(scripts run under the narrowed policy). Never computers, `send_message`, Discord or `task`. A Machine
 with no permissions is the old schedule worker: one call, no tools.
 Where the service has feedback on, every Machine with tools also gets `feedback` (allowed: it only saves to the agent's own space), the maintainer's agents' Machines get `feedback_inbox`, and none get `feedback_share`, which needs the owner in conversation.
 

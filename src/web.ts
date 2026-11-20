@@ -1949,10 +1949,16 @@ export function argsHtml(tool: string, args: string, cls?: string): string {
 const callState = (c: ChatCall) => (c.output === undefined ? '' : c.isError ? ' err' : ' ok')
 const callStateLabel = (c: ChatCall) => (c.output === undefined ? 'no result' : c.isError ? 'failed' : 'done')
 
+/** A `task` call's helper thread, from its result (docs/agents.md). chat.js finds it the same way. */
+export const helperThread = (tool: string, output?: string) => (tool === 'task' ? /(?:^|\n)Helper thread: ([a-z0-9]+)\s*$/.exec(output ?? '')?.[1] : undefined)
+
 function callHtml(c: ChatCall): string {
+  const helper = helperThread(c.tool, c.output)
   return (
     `<details class="tool${callState(c)}" data-id="${esc(c.id)}"><summary>${callLabel(c.tool, c.arguments, c.computer, callStateLabel(c))}</summary>` +
-    `<div class="io">${argsHtml(c.tool, c.arguments, 'args')}<pre class="out">${c.output === undefined ? '' : esc(clip(c.output))}</pre></div></details>`
+    `<div class="io">${argsHtml(c.tool, c.arguments, 'args')}<pre class="out">${c.output === undefined ? '' : esc(clip(c.output))}</pre>` +
+    (helper ? `<p class="helper"><a href="?thread=${esc(helper)}">Open the helper's thread</a></p>` : '') +
+    `</div></details>`
   )
 }
 
@@ -3508,6 +3514,12 @@ export const CHAT_JS = String.raw`(() => {
       const d = byId('details.tool', e.id) || addCall(callNode({ id: e.id, tool: e.tool, arguments: '' }))
       const out = e.output.length > 4000 ? e.output.slice(0, 4000) + '\n… (' + (e.output.length - 4000) + ' more characters)' : e.output
       d.querySelector('.out').textContent = out
+      const helper = e.tool === 'task' ? /(?:^|\n)Helper thread: ([a-z0-9]+)\s*$/.exec(e.output || '') : null
+      if (helper && !d.querySelector('.helper')) {
+        const a = el('a', null, "Open the helper's thread")
+        a.href = '?thread=' + encodeURIComponent(helper[1])
+        d.querySelector('.io').appendChild(el('p', 'helper')).appendChild(a)
+      }
       d.classList.remove('live')
       d.classList.add(e.isError ? 'err' : 'ok')
       d.querySelector('.dot').setAttribute('aria-label', e.isError ? 'failed' : 'done')

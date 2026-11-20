@@ -34,7 +34,7 @@ import { NSID, now, type Summary } from './records.ts'
 import type { AgentEntry, State } from './state.ts'
 import { AgentStore, type SessionOptions, type StoreHooks } from './store.ts'
 import { strictModels } from './strict-tools.ts'
-import { MAINTAINER_TOOLS, takesLock, threadToolSpecs, TOOL_SPECS } from './tools.ts'
+import { HELPER_EXCLUDED, MAINTAINER_TOOLS, takesLock, threadToolSpecs, TOOL_SPECS } from './tools.ts'
 
 export type HarnessHooks = StoreHooks & {
   onTextDelta?: (delta: string) => void
@@ -152,7 +152,10 @@ export class Harness extends AgentStore {
   agentTools(thread?: string): AgentTool<any>[] {
     const all = thread === undefined ? TOOL_SPECS : threadToolSpecs(this.messenger?.reach?.(this.entry.name, thread) ?? { bot: false, discordThread: false })
     // The feedback inbox only for the maintainer's own agents (the service gives their harness one).
-    const specs = this.feedback?.inbox ? all : all.filter((s) => !MAINTAINER_TOOLS.has(s.name))
+    let specs = this.feedback?.inbox ? all : all.filter((s) => !MAINTAINER_TOOLS.has(s.name))
+    // Helpers get fewer tools (docs/agents.md).
+    const excluded = thread === undefined ? undefined : this.excludedTools(thread)
+    if (excluded) specs = specs.filter((s) => !excluded.has(s.name))
     return specs.map((spec) => ({
       name: spec.name,
       label: spec.name,

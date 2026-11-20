@@ -284,6 +284,24 @@ export const TOOL_SPECS: Spec[] = [
     parameters: obj({}, []),
   },
   {
+    name: 'task',
+    executor: 'harness',
+    locks: false,
+    description:
+      'Hand a job to a helper: you, in a new thread of your own, with your memory and tools, working on it while you wait. ' +
+      'The helper sees only the prompt, never this conversation, so write the whole job into it: the goal, what you already know, where to look, and what to bring back. ' +
+      "The result is the helper's final reply, once it has finished, however long that takes. Call task several times in one turn to run helpers at the same time. " +
+      'Each helper costs what a conversation of yours would, so use one for work that is long, separate, or worth doing in parallel.',
+    parameters: obj(
+      {
+        prompt: str('The whole job, self-contained: goal, context, and what the reply should contain'),
+        title: str('A short name for the helper\'s thread'),
+        model: str('Optional: a model for the helper, as provider/id. Omit to use this thread\'s model.'),
+      },
+      ['prompt'],
+    ),
+  },
+  {
     name: 'job_stop',
     executor: 'harness',
     description: 'Stop a background job (listed in <jobs>): kills its command and everything it started.',
@@ -301,6 +319,9 @@ export const specByName = new Map(TOOL_SPECS.map((s) => [s.name, s]))
 
 /** Tools that only make sense with a Discord bot. */
 export const DISCORD_TOOLS = new Set(['send_message', 'dismiss', 'discord_channels'])
+
+/** Tools a helper (a `task` thread) never gets: no helpers of its own, no messages out. */
+export const HELPER_EXCLUDED = new Set(['task', 'send_message', 'dismiss', 'discord_channels'])
 
 /** Tools only the Languid maintainer's own agents are offered (the harness has a feedback inbox). */
 export const MAINTAINER_TOOLS = new Set(['feedback_inbox'])

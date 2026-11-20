@@ -222,6 +222,11 @@ export interface Thread {
   ephemeral?: boolean
   /** false: the owner turned idle compaction off for this thread. */
   idleCompaction?: boolean
+  /**
+   * A delegated task's thread (a helper, docs/agents.md): the thread and tool.call rkey of the
+   * `task` call that started it. An ordinary thread otherwise, kept like any other; lists leave it out.
+   */
+  parent?: { thread: string; call: string }
 }
 
 export type MessagePart =

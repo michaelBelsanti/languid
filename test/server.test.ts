@@ -172,7 +172,7 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   assert.deepEqual(ctx.map((m) => m.role), ['system', 'user', 'assistant', 'toolResult', 'toolResult', 'toolResult', 'toolResult', 'toolResult', 'toolResult', 'assistant'])
   const system = ctx[0] as any
   assert.match(String(system.content), /<computers>[\s\S]*box/)
-  assert.equal(system.toolsAdded.length, 17)
+  assert.equal(system.toolsAdded.length, 18)
   for (const name of ['send_message', 'dismiss', 'discord_channels']) {
     assert.ok(!system.toolsAdded.some((t: any) => t.name === name), `${name} is not offered without a bot`)
   }

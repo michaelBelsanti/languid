@@ -53,6 +53,8 @@ export interface SettingsView {
   defaultPolicy: string
   /** The record-write rules in its policy (see isWriteRule), in order. */
   writeRules: PolicyRule[]
+  /** How many task threads it has: helpers' and one-off ones, which thread lists leave out. */
+  taskThreads?: number
   /** Its error reports and whether they're shared; undefined if they couldn't be read. */
   telemetry?: TelemetryStatus
   notice?: Notice
@@ -71,7 +73,7 @@ export const SETTINGS_LIMITS = {
 /** The settings page's tabs, each a few cards; save handlers send the owner back to a card's tab. */
 export const SETTINGS_TABS = [
   { id: 'general', label: 'General', sections: ['name', 'handle', 'model', 'instructions'] },
-  { id: 'threads', label: 'Threads', sections: ['long-threads', 'jobs', 'chats'] },
+  { id: 'threads', label: 'Threads', sections: ['long-threads', 'jobs', 'chats', 'tasks'] },
   { id: 'computers', label: 'Computers', sections: ['computers', 'rules'] },
   { id: 'records', label: 'Records', sections: ['memory', 'writes', 'permissions'] },
   { id: 'advanced', label: 'Advanced', sections: ['errors', 'about', 'delete'] },
@@ -257,6 +259,20 @@ export function agentSettingsPage(v: SettingsView): Page {
         `<p><button class="small">Save</button></p>`,
     ) +
     `</section>`
+
+  // ---- task threads: kept until the owner deletes them, only shown when there are some
+  const tasks = v.taskThreads ?? 0
+  const threadsWord = `${n(tasks)} task thread${tasks === 1 ? '' : 's'}`
+  const tasksCard = tasks
+    ? `<section class="card" id="tasks"><h2>Task threads</h2>` +
+      `<p class="muted">You have ${threadsWord}: work ${esc(shown)} handed to helpers, and one-off runs such as memory corrections. They stay out of the thread list and ${esc(shown)} can still read them.</p>` +
+      form(
+        'delete-tasks',
+        `<label class="choice"><input type="checkbox" name="confirm" value="yes" required><span>Delete ${threadsWord} and every message, tool call and result in them<small>This can't be undone.</small></span></label>` +
+          `<p><button class="small">Delete ${threadsWord}</button></p>`,
+      ) +
+      `</section>`
+    : ''
 
   // ---- computers and always-allow rules
   const computerList = v.computers.length
@@ -444,6 +460,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     'long-threads': compactionCard,
     jobs: jobsCard,
     chats: chatsCard,
+    tasks: tasksCard,
     computers: computersCard,
     rules: rulesCard,
     memory: blocksCard,

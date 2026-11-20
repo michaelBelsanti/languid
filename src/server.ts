@@ -66,7 +66,7 @@ import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SEC
 import { aboutYouCard, aboutYouPage, accountPage, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
-import { AgentStore, needsApproval, transcriptKey, type Sender, type SessionOptions } from './store.ts'
+import { AgentStore, needsApproval, transcriptKey, type AgentLink, type Sender, type SessionOptions } from './store.ts'
 import {
   ACCESS_TTL_MS,
   answerRpc,
@@ -455,7 +455,20 @@ export function createService(opts: ServeOptions) {
   /** Client message keys being written right now, so two sends of one key can't both start turns. */
   const sending = new Set<string>()
   /** Live controls of active runs: their open approvals, and stopping them. Not part of what getRun returns. */
-  const runControls = new Map<string, { approvals: Map<string, (approved: boolean, reason?: string) => void>; stop: () => void; setMode?: (m: ApprovalMode) => void }>()
+  const runControls = new Map<
+    string,
+    {
+      approvals: Map<string, (approved: boolean, reason?: string) => void>
+      stop: () => void
+      setMode?: (m: ApprovalMode) => void
+      /** The run's approval mode now, which its helpers start with (docs/agents.md). */
+      mode?: () => ApprovalMode
+      /** Its helpers' runs (`task`), stopped with it. */
+      helpers?: Set<string>
+    }
+  >()
+  /** Run id -> settles when that run ends (helpers wait on it). */
+  const runFinished = new Map<string, Promise<void>>()
   /** Approval request URI -> the run and call waiting on it. The records are the truth; this wakes the waiter. */
   const approvalWaiters = new Map<string, { run: string; callId: string }>()
   /** Requests being answered right now, so two answers can't both be written. */
@@ -597,7 +610,8 @@ export function createService(opts: ServeOptions) {
           if (!settings.enabled) continue
           const last = lastOf.get(thread)
           const candidate = {
-            ephemeral: t.value.ephemeral,
+            // A finished helper is read, not continued: no idle summaries for it either.
+            ephemeral: t.value.ephemeral || !!t.value.parent,
             idleCompaction: t.value.idleCompaction,
             automated: !!h.wakeupOf(thread),
             running: activeRuns.has(runKey(name, thread)) || h.turnRunning(thread),
@@ -752,6 +766,7 @@ export function createService(opts: ServeOptions) {
             ...((entry.owner ?? installOwner(state)) === installOwner(state) && installOwner(state) ? { inbox: feedbackInboxText } : {}),
           }
         }
+        st.agents = agentLink()
         st.runners = hub.forOwner(entry.owner ?? installOwner(state), (r) => r.owner ?? installOwner(readState()))
         // The agent's own evals: trials run on scratch copies the owner makes, in the background.
         st.evalHost = {
@@ -869,7 +884,7 @@ export function createService(opts: ServeOptions) {
 
   async function startRun(
     caller: Caller,
-    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string; reasoning?: string } },
+    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string; reasoning?: string }; from?: Sender },
     approval: ApprovalMode,
   ): Promise<{ run: string; thread: string; accepted: 'started' | 'queued' | 'duplicate'; since: number; message: string }> {
     const { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images = [], model: picked } = input
@@ -883,7 +898,8 @@ export function createService(opts: ServeOptions) {
     }
     const text = prompt.trim()
     await refreshRunners(h)
-    const runSession = { ...sessionOf(h, { computer, cwd }), from: senderOf(caller, via) }
+    // A message from an agent (a helper's job, another agent's message) names its own author; the caller is the owner who pays.
+    const runSession = { ...sessionOf(h, { computer, cwd }), from: input.from ?? senderOf(caller, via) }
     let th: string | undefined = latest ? h.latestThread()?.rkey : thread === undefined ? undefined : requireThread(h, thread)
 
     // The same message again (a retry, a redelivered event): point at it rather than record it twice.
@@ -942,7 +958,7 @@ export function createService(opts: ServeOptions) {
     if (joined) {
       if (end) end()
       log(`run ${joined.id} on ${name}/${th} takes a queued message`)
-      funnelStep('first-chat', caller.did, { detail: typeof via === 'string' ? via : 'cli' })
+      if (!input.from) funnelStep('first-chat', caller.did, { detail: typeof via === 'string' ? via : 'cli' })
       return { run: joined.id, thread: th, accepted: 'queued', since: joined.events.length, message: sent.uri }
     }
     if (!end) {
@@ -955,7 +971,7 @@ export function createService(opts: ServeOptions) {
     }
     const title = autoTitle(h, caller.did, th, text)
     const run = launchRun(h, caller, th, { model, auth, approval, via, runSession, release: end, computer, ...(title ? { title } : {}) })
-    funnelStep('first-chat', caller.did, { detail: typeof via === 'string' ? via : 'cli' })
+    if (!input.from) funnelStep('first-chat', caller.did, { detail: typeof via === 'string' ? via : 'cli' })
     return { run: run.id, thread: th, accepted: 'started', since: 0, message: sent.uri }
   }
 
@@ -1008,12 +1024,18 @@ export function createService(opts: ServeOptions) {
     const turn = h.turn(th)
     const approvals = new Map<string, (approved: boolean, reason?: string) => void>()
     let stopped = false
+    const helpers = new Set<string>()
+    let ended!: () => void
+    runFinished.set(run.id, new Promise<void>((r) => (ended = r)))
     runControls.set(run.id, {
       approvals,
+      helpers,
+      mode: () => approval,
       stop: () => {
         stopped = true
         run.stopped = true
         for (const answer of [...approvals.values()]) answer(false, 'the run was stopped')
+        for (const id of [...helpers]) runControls.get(id)?.stop()
         turn.abort()
       },
       // The chat's permission control, changed while the run goes: the calls still to come follow it.
@@ -1067,7 +1089,9 @@ export function createService(opts: ServeOptions) {
       let v: AutoVerdict
       if (autoRefusal(readState(), owner)) v = { decision: 'inbox', reason: 'no_credit', latencyMs: 0 }
       else {
-        const latest = h.messages.findLast((m) => m.value.thread === th && m.value.role === 'user' && m.value.author === owner)
+        // A helper does what its main thread asked: what the owner said there is the request.
+        const asked = h.threads.find((t) => t.rkey === th)?.value.parent?.thread ?? th
+        const latest = h.messages.findLast((m) => m.value.thread === asked && m.value.role === 'user' && m.value.author === owner)
         const request = latest ? latest.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n') : ''
         v = await autoApprove({ tool: call.tool, argumentsJson: call.argumentsJson, request })
       }
@@ -1148,6 +1172,8 @@ export function createService(opts: ServeOptions) {
         runControls.delete(run.id)
         turn.hooks = {}
         log(`run ${run.id} ${stopped ? 'stopped' : run.status}${run.error ? `: ${run.error}` : ''}`)
+        ended()
+        runFinished.delete(run.id)
       }
     })()
     return run
@@ -3609,6 +3635,18 @@ export function createService(opts: ServeOptions) {
           saveState(state)
           return back({ text: on ? 'Saved: new chats get a title.' : "Saved: new chats aren't titled." }, 'chats')
         }
+        if (action === 'delete-tasks') {
+          if (form.get('confirm') !== 'yes') return back({ text: 'Not deleted: tick the box to confirm.', error: true }, 'tasks')
+          let deleted = 0
+          for (const t of h.taskThreads()) {
+            // A helper still working keeps its thread.
+            if (activeRuns.has(runKey(name, t.rkey))) continue
+            await withLock(name, () => h.deleteThread(t.rkey))
+            deleted++
+          }
+          log(`${who.handle} deleted ${deleted} task thread(s) of ${name} from settings`)
+          return back({ text: `Deleted ${deleted} task thread${deleted === 1 ? '' : 's'}.` }, 'tasks')
+        }
         if (action === 'jobs') {
           const on = form.get('wakeOnJobEnd') === 'on'
           await setJobWakeups(h, on, who.did)
@@ -3798,6 +3836,7 @@ export function createService(opts: ServeOptions) {
         ...(h.config.policy === undefined ? {} : { policy: JSON.stringify(h.config.policy, null, 2) }),
         defaultPolicy: JSON.stringify(DEFAULT_POLICY, null, 2),
         writeRules: h.policy().rules.filter(isWriteRule),
+        taskThreads: h.taskThreads().length,
         ...(telemetry ? { telemetry } : {}),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
@@ -5389,6 +5428,99 @@ export function createService(opts: ServeOptions) {
       await new Promise((resolve) => setTimeout(resolve, Math.min(300, Math.max(0, deadline - Date.now()))))
     }
   }
+
+  // ---- helpers (docs/agents.md) ----------------------------------------------------------------
+
+  /** The first message of a helper's thread: what it is, then the job. */
+  const helperPrompt = (prompt: string, title: string) =>
+    `You are a helper working for your main thread ("${title}"). Do the job below on your own: no one will answer questions here. ` +
+    'Your final reply is returned to the main thread as the result, so make it complete: what you found or did, and anything it needs to carry on.\n\n' +
+    prompt
+
+  /** The last thing an agent said in a thread, from its records. */
+  function lastReply(h: Harness, thread: string): string {
+    const said = h.messages
+      .filter((m) => m.value.thread === thread && m.value.role === 'assistant' && m.value.stopReason !== 'error')
+      .sort((a, b) => (transcriptKey(a) < transcriptKey(b) ? -1 : 1))
+      .map(textOf)
+      .filter(Boolean)
+    return said.at(-1) ?? ''
+  }
+
+  /** Wait until a run ends, or `signal` aborts. True if it ended. */
+  async function waitForRun(id: string, signal?: AbortSignal): Promise<boolean> {
+    const done = runFinished.get(id)
+    if (!done) return true
+    if (signal?.aborted) return false
+    let onAbort: (() => void) | undefined
+    const ended = await Promise.race([
+      done.then(() => true),
+      new Promise<boolean>((r) => {
+        onAbort = () => r(false)
+        signal?.addEventListener('abort', onAbort, { once: true })
+      }),
+    ])
+    if (onAbort) signal?.removeEventListener('abort', onAbort)
+    return ended
+  }
+
+  /**
+   * `task`: the same agent, in a new child thread, on the job; its final reply is the result. No cap
+   * on how many or how long: it runs until it finishes or its main run is stopped. Each takes one of
+   * the owner's concurrent runs (the limiter), like any run.
+   */
+  async function runHelper(agent: string, from: { thread: string; call: string }, args: { prompt: string; title?: string; model?: string }, signal?: AbortSignal) {
+    const h = await store(agent, null)
+    const owner = readState().agents[agent]?.owner ?? h.entry.owner ?? installOwner(readState())
+    const parentRun = activeRuns.get(runKey(agent, from.thread))
+    const ctl = parentRun ? runControls.get(parentRun) : undefined
+    // A run with no controls (a local client's call) has no one to ask.
+    const approval: ApprovalMode = ctl?.mode?.() ?? 'deny'
+    let model: { provider: string; id: string } | undefined
+    if (args.model) {
+      const slash = args.model.indexOf('/')
+      const provider = slash > 0 ? args.model.slice(0, slash) : ''
+      const id = slash > 0 ? args.model.slice(slash + 1) : ''
+      const available = await (await ownerModels(owner)).getAvailable().catch(() => [])
+      if (!available.some((m) => m.provider === provider && m.id === id)) return { text: `${args.model} isn't a model your owner can use. Give provider/id, or leave model out.`, isError: true }
+      model = { provider, id }
+    } else {
+      const m = h.model(from.thread)
+      model = { provider: m.provider, id: m.id }
+    }
+    const parentTitle = h.threads.find((t) => t.rkey === from.thread)?.value.title ?? 'main thread'
+    const title = (args.title || args.prompt).replace(/\s+/g, ' ').trim().slice(0, 80)
+    const child = await withLock(agent, () => h.newThread(`Helper: ${title}`, { named: true, parent: from }))
+    let started
+    try {
+      started = await startRun(
+        { did: owner, via: 'token' },
+        { agent, prompt: helperPrompt(args.prompt, parentTitle), thread: child.rkey, via: 'agent', from: { did: h.entry.agent.did, via: 'agent' }, model },
+        approval,
+      )
+    } catch (e: any) {
+      await withLock(agent, () => h.deleteThread(child.rkey)).catch(() => {})
+      return { text: `The helper didn't start: ${e?.message ?? e}`, isError: true }
+    }
+    ctl?.helpers?.add(started.run)
+    log(`${agent}: helper ${started.run} on ${child.rkey} for call ${from.call} (writes: ${approval})`)
+    try {
+      const ended = await waitForRun(started.run, signal)
+      if (!ended) {
+        runControls.get(started.run)?.stop()
+        await waitForRun(started.run)
+      }
+      const r = runs.get(started.run)
+      const reply = lastReply(h, child.rkey)
+      const why = !ended || r?.stopped ? 'The helper was stopped; this is what it said so far.' : r?.status === 'error' ? `The helper failed: ${r.error ?? 'unknown error'}.` : ''
+      const text = [why, reply || (why ? '' : 'The helper ended without a reply.'), `Helper thread: ${child.rkey}`].filter(Boolean).join('\n\n')
+      return { text, isError: !reply && (!!why || r?.status === 'error') }
+    } finally {
+      ctl?.helpers?.delete(started.run)
+    }
+  }
+
+  const agentLink = (): AgentLink => ({ task: runHelper })
 
   const agentSchema = { type: 'string', description: 'The agent: its name, handle or DID, from list_agents.' }
   const waitSchema = { type: 'integer', minimum: 0, maximum: MCP_MAX_WAIT_MS, description: `How long to wait for the reply, in milliseconds (default 20000, at most ${MCP_MAX_WAIT_MS}). Running out never cancels the send.` }

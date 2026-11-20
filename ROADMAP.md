@@ -64,7 +64,9 @@ Working today, on a local dev stack and on the hosted service at [languid.ai](ht
   - [ ] A cheaper summarizer model as a config option.
 - [ ] **Conversation search and archival memory.** A crude form exists (Nov 12): `ai.languid.memory.searchRecords` in scripts matches fields exactly and searches substrings over the agent's own records, in memory. Still needed: `ai.languid.memory.passage` records, search tools over messages and passages, and a derived index (full text plus embeddings), rebuildable from records.
 - [ ] **Schedules and background runs.** `ai.languid.run.schedule` records (interval, cron or one-off; prompt; thread; enabled) and a scheduler that starts runs. Once work items exist, a schedule creates a pending model turn instead of starting a run itself. Step-count and compaction triggers drive background runs that tidy and consolidate blocks.
-- [ ] **Shared blocks and multiple agents.** A shared space type (`ai.languid.space.shared`) several agents belong to. Subagents as other agent DIDs.
+- [x] **Helpers.** `task` runs the agent on a child thread, as many as it needs, until each finishes, and returns its reply ([docs/agents.md](docs/agents.md)).
+- [ ] **Messaging other agents.** An agent creates a space, shares it with another Languid agent, and writes the message there as a user message. Paying to run someone else's agent logs a payment, with allowlists.
+- [ ] **Shared blocks and multiple agents.** A shared space type (`ai.languid.space.shared`) several agents belong to. Subagents shipped Nov 20 as helper threads of the same agent (`task`, above).
 
 ## 3. Portability
 
