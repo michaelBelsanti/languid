@@ -81,6 +81,22 @@ test('image-only web messages reach the model and persist as private retrievable
   const user = seen.findLast((m) => m.role === 'user')!
   assert.ok(Array.isArray(user.content))
   assert.deepEqual(user.content.find((p) => p.type === 'image'), { type: 'image', data, mimeType: 'image/png' })
+  // cameron.stream redraws its optimistic image from getContext after a run.
+  // A fresh service has the records but none of the in-memory image bytes.
+  const expectedImage = { type: 'image', data, mimeType: 'image/png' }
+  const contextImage = async (reader = client) => {
+    const messages = await reader.getContext(sent.thread)
+    const content = messages.findLast((m) => m.role === 'user')!.content
+    assert.ok(Array.isArray(content))
+    return content.find((p) => p.type === 'image')
+  }
+  assert.deepEqual(await contextImage(), expectedImage, 'warm context includes image')
+  const coldService = createService({ host: '127.0.0.1', port: 0, token, oauth, models: async () => models })
+  await coldService.listen()
+  t.after(() => coldService.close())
+  const coldClient = new LanguidClient(`http://127.0.0.1:${(coldService.server.address() as net.AddressInfo).port}`, token, entry.name)
+  assert.deepEqual(await contextImage(coldClient), expectedImage, 'cold context fetches the private blob, not an unavailable placeholder')
+
   const html = await (await fetch(`${base}?thread=${sent.thread}`, { headers: { cookie } })).text()
   const src = html.match(/<div class="pics"><img src="([^"]+)"/)?.[1]
   assert.ok(src && /\/images\/b[a-z2-7]{50,}$/.test(src))

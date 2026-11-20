@@ -1747,6 +1747,9 @@ export function createService(opts: ServeOptions) {
       const s = await store(agent, caller.did)
       await refreshRunners(s)
       const th = requireThread(s, thread)
+      // Context is also used to redraw chat history. A fresh store (or an
+      // evicted image cache) has blob refs but no bytes until we load them.
+      await s.loadImages(th)
       return { messages: s.compileTranscript(th, undefined, sessionOf(s, session)) }
     },
   }
