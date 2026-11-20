@@ -75,6 +75,10 @@ test('the settings page asks once, then offers to stop', () => {
   const withFeedback = agentSettingsPage({ ...base, telemetry: { ...status, feedback: [{ rkey: 'f', kind: 'idea', text: 'a <search> tool', createdAt: '2026-11-17T08:00:00Z' }], feedbackCount: 1 } }).body
   assert.match(withFeedback, /Feedback from scout/)
   assert.ok(withFeedback.includes('a &#60;search&#62; tool'))
+  const reply = { rkey: 'r1', feedback: 'f', status: 'fixed' as const, text: 'Shipped <it>', version: 'v196', createdAt: '2026-11-18T08:00:00Z', delivered: true }
+  const replied = agentSettingsPage({ ...base, telemetry: { ...status, feedback: [{ rkey: 'f', kind: 'idea', text: 'a search tool', createdAt: '2026-11-17T08:00:00Z', reply }], feedbackCount: 1 } }).body
+  assert.match(replied, /fixed v196<\/span> Languid's maintainer: Shipped &#60;it&#62;/)
+  assert.match(replied, /scout has seen it/)
   assert.doesNotMatch(shared, /No thanks/)
 })
 
@@ -203,7 +207,7 @@ test('owners share error reports with the recipient, and stop', { skip: skipWith
   await assert.rejects(owner.triageFeedback({ feedback: sharedFeedback.uri + '-missing', status: 'resolved' }), /FeedbackNotFound|not currently shared/)
   const unsupported = await fetch(`${url}/xrpc/ai.languid.telemetry.triageFeedback`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ feedback: sharedFeedback.uri, status: 'resolved', reply: 'do not fake delivery' }) })
   assert.equal(unsupported.status, 400)
-  assert.match(await unsupported.text(), /agent inbox replies are not supported/)
+  assert.match(await unsupported.text(), /never sent; answer the agent with ai\.languid\.telemetry\.replyFeedback/)
   const resolved = await owner.triageFeedback({ feedback: sharedFeedback.uri, status: 'resolved', note: 'private maintainer note', fix: 'https://example.org/commit/abc' })
   assert.equal(resolved.triage.cid, sharedFeedback.cid)
   assert.match((await owner.feedbackInbox({ status: 'resolved' })).text, /Status: resolved/)
@@ -251,4 +255,118 @@ test('feedback is checked and scrubbed, and sharing it always asks the owner', (
   assert.equal(needsApproval('feedback'), false)
   assert.match(callSummary('feedback_share', '{"call_intention":"x"}'), /Share error reports and feedback/)
   assert.equal(callSummary('feedback', '{"call_intention":"x","kind":"bug","text":"it broke"}'), 'it broke')
+})
+
+test('the maintainer replies to shared feedback from the CLI, and the agent is told once', { skip: skipWithoutStack(up) }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-feedback-reply-'))
+  const { loadState, saveState } = await import('../src/state.ts')
+  const { createAccount, createAgent, ensureOwner, deleteAccount } = await import('../src/manager.ts')
+  const { createService } = await import('../src/server.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+  const { hashToken } = await import('../src/hub.ts')
+  const { Session } = await import('../src/atproto/xrpc.ts')
+  const { Harness } = await import('../src/harness.ts')
+  const { createModels } = await import('../src/models.ts')
+  const { adminFeedbackPage } = await import('../src/admin.ts')
+
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  await ensureOwner(state, `fo${sfx}.test`)
+  const entry = await createAgent(state, `f${sfx}`)
+  const other = await createAccount(state.pds, `fx${sfx}.test`)
+  // Shared with this test's own ops account, which the maintainer reads as (the dev PDS's ops.test may belong to another installation).
+  const opsAccount = await createAccount(state.pds, `fops${sfx}.test`)
+  const before = process.env.LANGUID_TELEMETRY_RECIPIENT
+  process.env.LANGUID_TELEMETRY_RECIPIENT = opsAccount.handle
+  const otherToken = `lgs_${crypto.randomBytes(32).toString('base64url')}`
+  const st = loadState()
+  st.ops = opsAccount
+  st.sessions = { ...st.sessions, [hashToken(otherToken)]: { did: other.did, handle: other.handle, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString() } }
+  saveState(st)
+
+  const port = await freePort()
+  const url = `http://127.0.0.1:${port}`
+  const token = crypto.randomBytes(16).toString('hex')
+  const svc = createService({ host: '127.0.0.1', port, token, url, limits: false, wakeups: false, discord: false })
+  await svc.listen()
+  t.after(async () => {
+    await svc.close()
+    if (before === undefined) delete process.env.LANGUID_TELEMETRY_RECIPIENT
+    else process.env.LANGUID_TELEMETRY_RECIPIENT = before
+    for (const did of [entry.agent.did, other.did, opsAccount.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+
+  const owner = new LanguidClient(url, token, entry.name)
+  const stranger = new LanguidClient(url, otherToken, entry.name)
+  const { saved } = await owner.sendFeedback({ kind: 'bug', text: 'block_replace fails on emoji\nsecond line', provider: 'anthropic', model: 'm' })
+  assert.ok(saved)
+  const rkey = (await owner.telemetryStatus()).feedback![0].rkey
+  const reply = { agent: entry.name, rkey, status: 'fixed' as const, text: 'Fixed: emoji count as one character now.', version: 'v196' }
+
+  // Only the installation owner replies, and only to feedback that's shared with the maintainer.
+  await assert.rejects(stranger.replyFeedback(reply), /Forbidden|installation owner/)
+  await assert.rejects(stranger.feedbackItems(), /Forbidden|installation owner/)
+  await assert.rejects(owner.replyFeedback(reply), /NotShared|isn't shared/)
+  await owner.setErrorSharing(true)
+  await assert.rejects(owner.replyFeedback({ ...reply, status: 'done' as any }), /status must be/)
+  await assert.rejects(owner.replyFeedback({ ...reply, rkey: '3zzzzzzzzzzzz' }), /no feedback/)
+  await assert.rejects(owner.replyFeedback({ ...reply, agent: 'nobody' }), /AgentNotFound|no agent/)
+
+  // Listings show it open, then with its status.
+  let items = (await owner.feedbackItems()).items
+  assert.equal(items.length, 1)
+  assert.deepEqual([items[0].agent, items[0].rkey, items[0].kind, items[0].replyStatus], [entry.name, rkey, 'bug', 'open'])
+  assert.equal((await owner.feedbackItems({ open: true })).items.length, 1)
+  assert.match((await owner.feedbackInbox()).text, new RegExp(`Agent: ${entry.name}, rkey ${rkey}\nStatus: open\nReply: none yet`))
+
+  const sent = await owner.replyFeedback(reply)
+  assert.equal(sent.reply.delivered, false)
+  items = (await owner.feedbackItems()).items
+  assert.equal(items[0].replyStatus, 'fixed')
+  assert.equal(items[0].reply?.version, 'v196')
+  assert.equal((await owner.feedbackItems({ open: true })).items.length, 0)
+  assert.equal((await owner.feedbackItems({ kind: 'idea' })).items.length, 0)
+  assert.match((await owner.feedbackInbox()).text, /Reply: fixed \(v196\): Fixed: emoji/)
+  assert.match((await owner.feedbackInbox({ open: true })).text, /No unanswered feedback/)
+  assert.equal((await owner.listSharedErrors()).agents[0].feedback![0].reply?.status, 'fixed')
+  // The reply record is in the agent's telemetry space.
+  const agentSess = await Session.login(pds, entry.agent.handle, entry.agent.password)
+  const space = (await owner.telemetryStatus()).space
+  const record = (await agentSess.call('com.atproto.space.getRecord', { params: { space, repo: entry.agent.did, collection: 'ai.languid.telemetry.feedbackReply', rkey: sent.rkey } })).value
+  assert.equal(record.feedback, rkey)
+  assert.equal(record.status, 'fixed')
+  // The admin page: a Status column, and open only.
+  const page = adminFeedbackPage({ feedback: items, sharing: 1, notSharing: 0, destination: 'ops.test' }).body
+  assert.match(page, /<th>Reply<\/th>/)
+  assert.match(page, /fixed/)
+  assert.match(adminFeedbackPage({ feedback: items, sharing: 1, notSharing: 0, destination: 'ops.test', open: true }).body, /No unanswered feedback/)
+
+  // Delivery: the agent's next turn is told once, and the reply is marked delivered.
+  const h = new Harness(loadState(), entry, agentSess, createModels() as any)
+  await h.load()
+  const tel = new AgentTelemetry(agentSess, state.owner!.did)
+  h.feedback = { submit: async () => ({ saved: false, shared: true, recipient: '' }), share: async () => 'unused', replies: () => tel.takeReplies() }
+  const thread = (await h.newThread('t')).rkey
+  await h.persistUser(thread, { role: 'user', content: 'hi', timestamp: Date.now() })
+  const notes = await h.turnNotices(thread)
+  assert.deepEqual(notes, ['The Languid maintainer replied to your feedback "block_replace fails on emoji": fixed (v196). Fixed: emoji count as one character now.'])
+  assert.deepEqual(await h.turnNotices(thread), notes, 'the same for every request of that turn')
+  const system = h.compileTranscript(thread, [], { notices: notes })[0] as any
+  assert.match(JSON.stringify(system), /<notices>.*replied to your feedback/)
+  assert.equal((await owner.telemetryStatus()).feedback![0].reply?.delivered, true)
+  await h.persistUser(thread, { role: 'user', content: 'again', timestamp: Date.now() })
+  assert.deepEqual(await h.turnNotices(thread), [], 'told once: the next turn has nothing')
+  assert.doesNotMatch(JSON.stringify(h.compileTranscript(thread, [], {})[0]), /<notices>/)
+
+  // A local CLI run takes them through the service, also once.
+  await owner.replyFeedback({ ...reply, status: 'noted', text: 'One more thing.', version: undefined })
+  assert.deepEqual((await owner.takeFeedbackReplies()).notes, ['The Languid maintainer replied to your feedback "block_replace fails on emoji": noted. One more thing.'])
+  assert.deepEqual((await owner.takeFeedbackReplies()).notes, [])
+  await assert.rejects(stranger.takeFeedbackReplies(), /AgentNotFound|no agent/)
+  assert.equal((await owner.feedbackItems()).items[0].replyStatus, 'noted', 'the latest reply wins')
+
+  // Clearing takes the replies with the feedback.
+  assert.equal((await owner.clearErrors()).deleted, 1)
+  assert.deepEqual((await tel.listReplies()).length, 0)
 })

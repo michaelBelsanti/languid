@@ -106,6 +106,22 @@ export class Harness extends AgentStore {
   private turns = new Map<string, ThreadTurn>()
   /** In-flight compaction per thread, so concurrent requests don't summarize twice. */
   private compacting = new Map<string, Promise<CompactResult>>()
+  /** Each thread's notices, held for the turn that answers its latest user message. */
+  private notices = new Map<string, { at: string; notes: string[] }>()
+
+  /**
+   * The notices of the turn answering the thread's latest user message: taken (and so marked told)
+   * when that turn starts, then the same for each of its requests, and gone once a newer message
+   * starts another turn.
+   */
+  async turnNotices(thread: string): Promise<string[]> {
+    const at = this.liveMessages(thread).findLast((m) => m.value.role === 'user')?.rkey ?? ''
+    const held = this.notices.get(thread)
+    if (held && held.at === at) return held.notes
+    const notes = await this.takeNotices()
+    this.notices.set(thread, { at, notes })
+    return notes
+  }
 
   constructor(state: State, entry: AgentEntry, session: Session, models: Models, hooks: HarnessHooks = {}) {
     super(state, entry, session, hooks)
@@ -122,6 +138,7 @@ export class Harness extends AgentStore {
   override async deleteThread(rkey: string) {
     await super.deleteThread(rkey)
     this.turns.delete(rkey)
+    this.notices.delete(rkey)
   }
 
   /** The thread's turn loop. */
@@ -470,6 +487,8 @@ export class ThreadTurn {
     if (this._agent) this._agent.state.tools = this.h.agentTools(this.thread)
     try {
       await this.deliver()
+      const notices = await this.h.turnNotices(this.thread)
+      if (notices.length) this.options = { ...options, notices }
       while (this.h.pending(this.thread) || (resume && this.h.canContinue(this.thread))) {
         resume = false
         if (this.steps >= MAX_TURNS_PER_RUN) return false

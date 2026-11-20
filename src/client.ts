@@ -21,7 +21,7 @@ import type { Block, Via, Schedule, Wakeup, StrongRef, Machine, MachineTrigger }
 import type { SpaceRecord } from './atproto/space.ts'
 import type { ToolContent } from './runner.ts'
 import type { State } from './state.ts'
-import type { ErrorReport, Feedback, Sharing, TelemetryStatus } from './telemetry.ts'
+import type { ErrorReport, FeedbackItem, FeedbackReply, ReplyStatus, Sharing, TelemetryStatus } from './telemetry.ts'
 
 /** An open approval request, as ai.languid.approval.list returns it. */
 export interface ApprovalRequestView {
@@ -237,8 +237,27 @@ export class LanguidClient {
   }
 
   /** What agents shared with the maintainer, as text. The installation owner only. */
-  feedbackInbox(opts: { kind?: string; limit?: number; status?: string } = {}) {
-    return xrpc<{ text: string }>(this.url, 'ai.languid.telemetry.feedbackInbox', { params: { ...opts }, headers: this.headers })
+  feedbackInbox(opts: { kind?: string; limit?: number; status?: string; open?: boolean } = {}) {
+    return xrpc<{ text: string }>(this.url, 'ai.languid.telemetry.feedbackInbox', { params: { ...opts, open: opts.open ? 'true' : undefined }, headers: this.headers })
+  }
+
+  /**
+   * Shared feedback as items: each one's agent, rkey, private triage, and replyStatus (the latest
+   * reply's status, or 'open' until there is one). The installation owner only.
+   */
+  feedbackItems(opts: { kind?: string; open?: boolean; status?: string; limit?: number } = {}) {
+    const params: Record<string, unknown> = { format: 'json', ...(opts.kind ? { kind: opts.kind } : {}), ...(opts.open ? { open: 'true' } : {}), ...(opts.status ? { status: opts.status } : {}), ...(opts.limit ? { limit: opts.limit } : {}) }
+    return xrpc<{ items: (FeedbackItem & { uri: string; cid: string; agent: string; handle: string; replyStatus: string; triage?: import('./feedback-triage.ts').FeedbackTriage })[] }>(this.url, 'ai.languid.telemetry.feedbackInbox', { params, headers: this.headers })
+  }
+
+  /** Answer one agent's feedback; the agent is told on its next turn. The installation owner only. */
+  replyFeedback(reply: { agent: string; rkey: string; status: ReplyStatus; text: string; version?: string }) {
+    return xrpc<{ rkey: string; reply: FeedbackReply }>(this.url, 'ai.languid.telemetry.replyFeedback', { body: reply, headers: this.headers })
+  }
+
+  /** The maintainer's replies this agent hasn't been told of yet, as notes; marked told (a local run's next turn). */
+  takeFeedbackReplies() {
+    return this.post<{ notes: string[] }>('ai.languid.telemetry.takeReplies')
   }
 
   clearErrors() {
@@ -247,7 +266,7 @@ export class LanguidClient {
 
   /** Error reports other owners shared with the signed-in account. */
   listSharedErrors(limit = 100) {
-    return xrpc<{ agents: { agent: string; handle: string; reports: (ErrorReport & { rkey: string })[]; feedback?: (Feedback & { rkey: string; uri: string; cid: string })[] }[] }>(this.url, 'ai.languid.telemetry.listShared', { params: { limit }, headers: this.headers })
+    return xrpc<{ agents: { agent: string; handle: string; reports: (ErrorReport & { rkey: string })[]; feedback?: (FeedbackItem & { uri: string; cid: string })[] }[] }>(this.url, 'ai.languid.telemetry.listShared', { params: { limit }, headers: this.headers })
   }
 
   /** A client for the service configured in local state (`languid serve` writes it). */

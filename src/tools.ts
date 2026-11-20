@@ -277,12 +277,13 @@ export const TOOL_SPECS: Spec[] = [
     executor: 'harness',
     locks: false,
     description:
-      'Read the feedback and error reports agents have sent the Languid maintainer, newest first, from every agent whose owner shares them. Only the maintainer\'s own agents have this tool.',
+      'Read the feedback and error reports agents have sent the Languid maintainer, newest first, from every agent whose owner shares them, with each one\'s agent, rkey and status (open until replied to; reply with `languid feedback reply`). Only the maintainer\'s own agents have this tool.',
     parameters: obj(
       {
         kind: { type: 'string', enum: ['bug', 'idea', 'other', 'errors'], description: 'Only this kind of feedback, or "errors" for error reports. Omit for all feedback.' },
         status: { type: 'string', enum: ['open', 'resolved', 'all'], description: 'Filter feedback by triage state (default all; not applied to errors).' },
         limit: { type: 'number', description: 'How many to return, newest first (default 30, at most 200)' },
+        open: { type: 'boolean', description: 'Only feedback the maintainer has not replied to yet' },
       },
       [],
     ),
@@ -291,7 +292,7 @@ export const TOOL_SPECS: Spec[] = [
     name: 'feedback_triage',
     executor: 'harness',
     locks: false,
-    description: 'Maintainer only: resolve or reopen currently shared feedback using its full Reference URI from feedback_inbox. Notes and fix links are private maintainer triage, NEVER sent to the reporting agent. Direct agent inbox replies are not supported. Each change is retained in a private audit journal.',
+    description: 'Maintainer only: resolve or reopen currently shared feedback using its full Reference URI from feedback_inbox. Notes and fix links are private maintainer triage, NEVER sent to the reporting agent. Answering the agent is separate: the maintainer runs `languid feedback reply`. Each change is retained in a private audit journal.',
     parameters: obj({
       feedback: str('Full feedback Reference URI from feedback_inbox'),
       status: { type: 'string', enum: ['open', 'resolved'] },

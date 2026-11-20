@@ -83,6 +83,60 @@ export function feedbackRecord(kind: unknown, text: unknown, extra: { provider?:
   return f
 }
 
+export const REPLY_STATUSES = ['fixed', 'wontfix', 'needs-info', 'noted'] as const
+export type ReplyStatus = (typeof REPLY_STATUSES)[number]
+
+/**
+ * ai.languid.telemetry.feedbackReply: the maintainer's answer to one feedback record, written into
+ * the agent's telemetry space by the service (with the agent's login). `delivered` turns true once
+ * the agent's next turn has seen it.
+ */
+export interface FeedbackReply {
+  /** The rkey of the ai.languid.telemetry.feedback record it answers. */
+  feedback: string
+  status: ReplyStatus
+  /** Scrubbed and capped like feedback. */
+  text: string
+  /** The release the fix is in, like v196 or a commit. */
+  version?: string
+  createdAt: string
+  delivered?: boolean
+}
+
+/** A feedback record with its rkey and the latest reply to it, if any. */
+export type FeedbackItem = Feedback & { rkey: string; uri?: string; cid?: string; reply?: FeedbackReply & { rkey: string } }
+
+/** A reply from the maintainer: checked, scrubbed and capped. */
+export function replyRecord(input: { feedback?: unknown; status?: unknown; text?: unknown; version?: unknown }): FeedbackReply {
+  const { feedback, status, text, version } = input
+  if (typeof feedback !== 'string' || !/^[A-Za-z0-9._:~-]{1,512}$/.test(feedback)) throw new TelemetryError('rkey is required')
+  if (!REPLY_STATUSES.includes(status as ReplyStatus)) throw new TelemetryError(`status must be one of ${REPLY_STATUSES.join(', ')}`)
+  if (typeof text !== 'string' || !text.trim()) throw new TelemetryError('text is required')
+  const r: FeedbackReply = { feedback, status: status as ReplyStatus, text: scrub(text.trim(), 4000), createdAt: now(), delivered: false }
+  if (version !== undefined && version !== null && version !== '') {
+    if (typeof version !== 'string' || !/^[A-Za-z0-9._+-]{1,40}$/.test(version)) throw new TelemetryError('version is a short label, like v196')
+    r.version = version
+  }
+  return r
+}
+
+/** What the agent is told of a reply, once, on its next turn. */
+export function replyNote(reply: FeedbackReply, feedback?: Feedback): string {
+  const first = feedback?.text.split('\n').find((l) => l.trim())?.trim() ?? ''
+  const about = first ? ` "${first.length > 80 ? `${first.slice(0, 79)}…` : first}"` : ''
+  return `The Languid maintainer replied to your feedback${about}: ${reply.status}${reply.version ? ` (${reply.version})` : ''}. ${reply.text}`
+}
+
+/** The latest reply to each feedback record, by the feedback's rkey. */
+export function latestReplies(replies: SpaceRecord<FeedbackReply>[]): Map<string, FeedbackReply & { rkey: string }> {
+  const out = new Map<string, FeedbackReply & { rkey: string }>()
+  for (const r of replies) {
+    const had = out.get(r.value.feedback)
+    if (!had || had.rkey < r.rkey) out.set(r.value.feedback, { ...r.value, rkey: r.rkey })
+  }
+  return out
+}
+
 /** ai.languid.telemetry.sharing/self: the owner's answer. */
 export interface Sharing {
   share: boolean
@@ -194,8 +248,8 @@ export interface TelemetryStatus {
   count: number
   recent: (ErrorReport & { rkey: string })[]
   feedbackCount?: number
-  /** The agent's own feedback, newest first. */
-  feedback?: (Feedback & { rkey: string })[]
+  /** The agent's own feedback, newest first, each with the maintainer's latest reply. */
+  feedback?: FeedbackItem[]
 }
 
 /**
@@ -290,6 +344,53 @@ export class AgentTelemetry {
   async listFeedback(limit = 50): Promise<SpaceRecord<Feedback>[]> {
     await this.open()
     return (await this.repo.list<Feedback>(NSID.telemetryFeedback)).reverse().slice(0, limit)
+  }
+
+  /** The agent's feedback, newest first, each with the maintainer's latest reply. */
+  async feedbackItems(limit = 50): Promise<(FeedbackItem & { uri: string; cid: string })[]> {
+    const [feedback, replies] = await Promise.all([this.listFeedback(limit), this.listReplies()])
+    const latest = latestReplies(replies)
+    return feedback.map((r) => ({ ...r.value, rkey: r.rkey, uri: r.uri, cid: r.cid, ...(latest.has(r.rkey) ? { reply: latest.get(r.rkey)! } : {}) }))
+  }
+
+  async listReplies(): Promise<SpaceRecord<FeedbackReply>[]> {
+    await this.open()
+    return this.repo.list<FeedbackReply>(NSID.telemetryFeedbackReply)
+  }
+
+  /** Whether undelivered replies may be waiting: unknown (undefined) until looked at once. */
+  private repliesPending?: boolean
+
+  /** Write the maintainer's reply. The feedback it answers must be here. Returns its rkey. */
+  async recordReply(reply: FeedbackReply): Promise<string> {
+    await this.open()
+    if (!(await this.repo.get(NSID.telemetryFeedback, reply.feedback))) throw new TelemetryError(`no feedback ${reply.feedback} from this agent`)
+    const rkey = tid()
+    await this.repo.put(NSID.telemetryFeedbackReply, rkey, { ...reply })
+    this.repliesPending = true
+    return rkey
+  }
+
+  /**
+   * The replies the agent hasn't been told of yet, as notes for its next turn, marked delivered as
+   * they're taken (so each is told once). Never makes the space; remembers when there's nothing.
+   */
+  async takeReplies(): Promise<string[]> {
+    if (this.repliesPending === false) return []
+    if (!(await this.exists())) {
+      this.repliesPending = false
+      return []
+    }
+    this.repliesPending = false
+    const waiting = (await this.listReplies()).filter((r) => r.value.delivered === false)
+    if (!waiting.length) return []
+    const notes: string[] = []
+    for (const r of waiting) {
+      const feedback = (await this.repo.get<Feedback>(NSID.telemetryFeedback, r.value.feedback).catch(() => undefined))?.value
+      await this.repo.put(NSID.telemetryFeedbackReply, r.rkey, { ...r.value, delivered: true })
+      notes.push(replyNote(r.value, feedback))
+    }
+    return notes
   }
 
   /** Whether it's shared with the recipient right now: the owner said yes and they're a member. */
@@ -389,7 +490,14 @@ export class AgentTelemetry {
   async status(limit = 10): Promise<TelemetryStatus> {
     if (!(await this.exists())) return { space: this.space, recipient: { handle: TELEMETRY_RECIPIENT() }, shared: false, count: 0, recent: [], feedbackCount: 0, feedback: [] }
     await this.open()
-    const [sharing, members, reports, feedback] = await Promise.all([this.sharing(), this.members(), this.repo.list<ErrorReport>(NSID.telemetryError), this.repo.list<Feedback>(NSID.telemetryFeedback)])
+    const [sharing, members, reports, feedback, replies] = await Promise.all([
+      this.sharing(),
+      this.members(),
+      this.repo.list<ErrorReport>(NSID.telemetryError),
+      this.repo.list<Feedback>(NSID.telemetryFeedback),
+      this.listReplies(),
+    ])
+    const latest = latestReplies(replies)
     const shared = !!sharing?.share && members.some((m) => m.did === sharing.recipient)
     const handle = TELEMETRY_RECIPIENT()
     return {
@@ -400,14 +508,17 @@ export class AgentTelemetry {
       count: reports.length,
       recent: reports.reverse().slice(0, limit).map((r) => ({ ...r.value, rkey: r.rkey })),
       feedbackCount: feedback.length,
-      feedback: feedback.reverse().slice(0, limit).map((r) => ({ ...r.value, rkey: r.rkey })),
+      feedback: feedback
+        .reverse()
+        .slice(0, limit)
+        .map((r) => ({ ...r.value, rkey: r.rkey, ...(latest.has(r.rkey) ? { reply: latest.get(r.rkey)! } : {}) })),
     }
   }
 
-  /** Delete every report and all feedback (the sharing decision stays). */
+  /** Delete every report and all feedback, with its replies (the sharing decision stays). Counts reports and feedback. */
   async clear(): Promise<number> {
     const all = [...(await this.list(Number.MAX_SAFE_INTEGER)), ...(await this.listFeedback(Number.MAX_SAFE_INTEGER))]
-    for (const r of all) await this.repo.delete(r.collection, r.rkey)
+    for (const r of [...all, ...(await this.listReplies())]) await this.repo.delete(r.collection, r.rkey)
     return all.length
   }
 }

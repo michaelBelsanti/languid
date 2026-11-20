@@ -104,8 +104,8 @@ import { CLIENT_ERRORS_JS, CLIENT_ERRORS_PATH, clientErrorEvent } from './client
 import { routeTemplate, Visits, type Visit } from './visits.ts'
 import { failedSignups, firstSessionOf, Funnel, funnelRows, signupOwner, type FunnelEvent, type FunnelStep } from './funnel.ts'
 import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, OpsSpace } from './ops.ts'
-import { FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
-import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type Feedback, type Source } from './telemetry.ts'
+import { FeedbackTriageJournal, triageFilter, type FeedbackTriage } from './feedback-triage.ts'
+import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
 const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
@@ -432,9 +432,31 @@ export function createService(opts: ServeOptions) {
   }
   /** Who the installation owner reads shared feedback as: themselves (old shares) and the ops account. */
   const maintainerDids = () => [installOwner(readState()), readState().ops?.did].filter((d): d is string => !!d)
-  /** The feedback inbox: every shared report or feedback, newest first, as text for an agent. */
-  async function feedbackInboxText({ kind, limit, status }: { kind?: string; limit?: number; status?: string }): Promise<string> {
+  /**
+   * One shared feedback record, with the agent it came from, the maintainer's private triage, and
+   * the latest reply sent to the agent (replyStatus: its status, or 'open' until there is one).
+   */
+  type InboxItem = FeedbackItem & { uri: string; cid: string; agent: string; handle: string; replyStatus: string; triage?: FeedbackTriage }
+  /**
+   * Every feedback record shared with the maintainer, newest first: of one kind, by triage status
+   * (open, resolved or all), or only those with no reply yet (open). Filtered before the limit.
+   */
+  async function feedbackItems(
+    { kind, open, status, limit }: { kind?: string; open?: boolean; status?: string; limit?: number },
+    agents?: Awaited<ReturnType<typeof sharedWith>>,
+  ): Promise<InboxItem[]> {
     const filter = triageFilter(status)
+    const n = Math.min(500, Math.max(1, limit || 30))
+    agents ??= await sharedWith(maintainerDids(), Number.MAX_SAFE_INTEGER)
+    const triage = agents.some((a) => a.feedback.length) ? await feedbackTriage.latest() : new Map<string, FeedbackTriage>()
+    return agents
+      .flatMap((a) => a.feedback.map((f) => ({ ...f, agent: a.agent, handle: a.handle, replyStatus: f.reply?.status ?? 'open', triage: triage.get(f.uri) })))
+      .filter((f) => (!kind || f.kind === kind) && (!open || !f.reply) && (!filter || (f.triage?.status ?? 'open') === filter))
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+      .slice(0, n)
+  }
+  /** The feedback inbox: every shared report or feedback, newest first, as text for an agent. */
+  async function feedbackInboxText({ kind, limit, status, open }: { kind?: string; limit?: number; status?: string; open?: boolean }): Promise<string> {
     const n = Math.min(200, Math.max(1, limit || 30))
     const agents = await sharedWith(maintainerDids(), Number.MAX_SAFE_INTEGER)
     const when = (s: string) => `${s.replace('T', ' ').slice(0, 16)} UTC`
@@ -443,14 +465,16 @@ export function createService(opts: ServeOptions) {
       if (!rows.length) return `No error reports shared (${agents.length} agent(s) share).`
       return rows.map((r) => `- ${when(r.createdAt)} ${r.handle} [${r.source}] ${r.name}: ${r.message}${r.method ? ` (${r.method})` : ''}${r.version ? ` @${r.version.slice(0, 7)}` : ''}`).join('\n')
     }
-    const triage = agents.some((a) => a.feedback.length) ? await feedbackTriage.latest() : new Map()
-    const rows = agents
-      .flatMap((a) => a.feedback.map((f) => ({ ...f, handle: a.handle, triage: triage.get(f.uri) })))
-      .filter((f) => (!kind || f.kind === kind) && (!filter || (f.triage?.status ?? 'open') === filter))
-      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
-      .slice(0, n)
-    if (!rows.length) return `No feedback${kind ? ` of kind ${kind}` : ''} yet, from ${agents.length} agent(s) that share.`
-    return rows.map((f) => `## ${f.kind} from ${f.handle}, ${when(f.createdAt)}${f.model ? ` (${f.provider}/${f.model})` : ''}${f.version ? ` @${f.version.slice(0, 7)}` : ''}\nReference: ${f.uri}\nCID: ${f.cid}\nStatus: ${f.triage?.status ?? 'open'}\n${f.text}${f.triage?.note ? `\nInternal note (not sent): ${f.triage.note}` : ''}${f.triage?.fix ? `\nFix: ${f.triage.fix}` : ''}`).join('\n\n')
+    const rows = await feedbackItems({ kind, open, status, limit: n }, agents)
+    if (!rows.length) return `No ${open ? 'unanswered ' : ''}feedback${kind ? ` of kind ${kind}` : ''} yet, from ${agents.length} agent(s) that share.`
+    const reply = (f: InboxItem) => (f.reply ? `${f.reply.status}${f.reply.version ? ` (${f.reply.version})` : ''}: ${f.reply.text}` : 'none yet')
+    return rows
+      .map(
+        (f) =>
+          `## ${f.kind} from ${f.handle}, ${when(f.createdAt)}${f.model ? ` (${f.provider}/${f.model})` : ''}${f.version ? ` @${f.version.slice(0, 7)}` : ''}\nReference: ${f.uri}\nCID: ${f.cid}\nAgent: ${f.agent}, rkey ${f.rkey}\nStatus: ${f.triage?.status ?? 'open'}\nReply: ${reply(f)}\n${f.text}` +
+          `${f.triage?.note ? `\nInternal note (not sent): ${f.triage.note}` : ''}${f.triage?.fix ? `\nFix: ${f.triage.fix}` : ''}`,
+      )
+      .join('\n\n')
   }
   function telemetryOf(agent: string): Promise<AgentTelemetry> {
     let t = telemetries.get(agent)
@@ -847,8 +871,10 @@ export function createService(opts: ServeOptions) {
               log(`${agent}'s owner approved sharing its error reports and feedback`)
               return `Shared: ${sharing.recipientHandle ?? sharing.recipient}, the Languid maintainer, can now read your error reports and feedback. Your owner can stop this on your settings page.`
             },
+            // The maintainer's replies, told once on the agent's next turn.
+            replies: async (agent) => (await telemetryOf(agent)).takeReplies(),
             // The maintainer's own agents read what everyone shared.
-            ...((entry.owner ?? installOwner(state)) === installOwner(state) && installOwner(state) ? { inbox: feedbackInboxText, triage: async (input) => { await triageFeedback(input, entry.agent.did); return 'Triage saved. Internal notes were not sent; agent inbox replies are not supported.' } } : {}),
+            ...((entry.owner ?? installOwner(state)) === installOwner(state) && installOwner(state) ? { inbox: feedbackInboxText, triage: async (input) => { await triageFeedback(input, entry.agent.did); return 'Triage saved. Internal notes were not sent; to answer the agent, use: languid feedback reply' } } : {}),
           }
         }
         st.agents = agentLink()
@@ -1947,7 +1973,7 @@ export function createService(opts: ServeOptions) {
   /** The reports owners have shared with any of `dids`: only agents whose owner said yes and which have that recipient as a member. */
   async function sharedWith(dids: string[], n: number) {
     const state = readState()
-    const agents: { agent: string; handle: string; reports: (ErrorReport & { rkey: string })[]; feedback: (Feedback & { rkey: string; uri: string; cid: string })[] }[] = []
+    const agents: { agent: string; handle: string; reports: (ErrorReport & { rkey: string })[]; feedback: (FeedbackItem & { uri: string; cid: string })[] }[] = []
     for (const [name, entry] of Object.entries(state.agents)) {
       try {
         const t = await telemetryOf(name)
@@ -1958,7 +1984,7 @@ export function createService(opts: ServeOptions) {
           agent: name,
           handle: entry.agent.handle,
           reports: (await t.list(n)).map((r) => ({ ...r.value, rkey: r.rkey })),
-          feedback: (await t.listFeedback(n)).map((r) => ({ ...r.value, rkey: r.rkey, uri: r.uri, cid: r.cid })),
+          feedback: await t.feedbackItems(n),
         })
       } catch (e: any) {
         log(`shared reports: ${name}'s unreadable: ${e?.message ?? e}`)
@@ -1967,11 +1993,16 @@ export function createService(opts: ServeOptions) {
     return agents
   }
 
-  /** The feedback inbox, for the installation owner's own clients (a local CLI run's feedback_inbox). */
-  queries['ai.languid.telemetry.feedbackInbox'] = async ({ kind, limit, status }, caller) => {
+  /**
+   * The feedback inbox, for the installation owner's own clients (a local CLI run's feedback_inbox,
+   * `languid feedback`): text, or with format=json, the items with their agent, rkey, triage and reply.
+   */
+  queries['ai.languid.telemetry.feedbackInbox'] = async ({ kind, limit, status, open, format }, caller) => {
     requireInstallOwner(caller)
     try { triageFilter(status) } catch (e: any) { throw invalid(e.message) }
-    return { text: await feedbackInboxText({ kind: typeof kind === 'string' && kind ? kind : undefined, limit: Number(limit) || undefined, status }) }
+    const o = { kind: typeof kind === 'string' && kind ? kind : undefined, open: open === true || open === 'true', limit: Number(limit) || undefined, status: typeof status === 'string' ? status : undefined }
+    if (format === 'json') return { items: await feedbackItems({ ...o, limit: o.limit ?? 100 }) }
+    return { text: await feedbackInboxText(o) }
   }
 
   queries['ai.languid.admin.listOwners'] = async (_input, caller) => {
@@ -1987,7 +2018,7 @@ export function createService(opts: ServeOptions) {
     const shared = await sharedWith(maintainerDids(), Number.MAX_SAFE_INTEGER)
     const original = shared.flatMap((a) => a.feedback).find((f) => f.uri === input.feedback)
     if (!original) throw new XrpcHttpError(404, 'FeedbackNotFound', 'feedback is not currently shared with the maintainer')
-    if (input.reply !== undefined) throw invalid('agent inbox replies are not supported; notes are private and never sent')
+    if (input.reply !== undefined) throw invalid('triage notes are private and never sent; answer the agent with ai.languid.telemetry.replyFeedback (languid feedback reply)')
     try { return await feedbackTriage.record(original, actor, input) }
     catch (e: any) { throw invalid(e.message) }
   }
@@ -2036,6 +2067,33 @@ export function createService(opts: ServeOptions) {
       return { saved: !!rkey, ...(await t.isShared()) }
     },
     'ai.languid.telemetry.clear': async ({ agent }, caller) => ({ deleted: await (await telemetryOf(ownAgent(agent, caller))).clear() }),
+    // The maintainer answers one feedback record: written into the agent's telemetry space, told to the agent on its next turn.
+    'ai.languid.telemetry.replyFeedback': async ({ agent, rkey, status, text, version }, caller) => {
+      requireInstallOwner(caller)
+      if (typeof agent !== 'string' || !readState().agents[agent]) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
+      const t = await telemetryOf(agent)
+      // Only feedback the owner shared with the maintainer, the same test sharedWith makes.
+      const sharing = await t.existingSharing()
+      if (!sharing?.share || !maintainerDids().includes(sharing.recipient) || !(await t.members()).some((m) => m.did === sharing.recipient && m.read)) {
+        throw new XrpcHttpError(403, 'NotShared', `${agent}'s feedback isn't shared with the Languid maintainer`)
+      }
+      let reply, replyKey
+      try {
+        reply = replyRecord({ feedback: rkey, status, text, version })
+        replyKey = await t.recordReply(reply)
+      } catch (e: any) {
+        if (e instanceof TelemetryError) throw invalid(e.message)
+        throw e
+      }
+      log(`maintainer replied to ${agent}'s feedback ${rkey}: ${reply.status}`)
+      return { rkey: replyKey, reply }
+    },
+    // A local run's notes for its next turn: the maintainer's replies to the agent's feedback, marked told.
+    'ai.languid.telemetry.takeReplies': async ({ agent }, caller) => {
+      const name = ownAgent(agent, caller)
+      if (opts.telemetry === false) return { notes: [] }
+      return { notes: await (await telemetryOf(name)).takeReplies() }
+    },
     // Always allow a tool on one of the agent's computers (pi's "Yes, and always allow"). Only tools
     // that otherwise ask, and only computers the agent has: a rule for a name it doesn't have yet
     // would quietly cover whichever computer later takes that name.
@@ -2699,7 +2757,8 @@ export function createService(opts: ServeOptions) {
       } catch (e: any) {
         log(`compaction of ${s.entry.name} thread ${thread} failed: ${e?.message ?? e}`)
       }
-      messages = s.compileTranscript(thread, undefined, sessionOf(s, input))
+      const notices = await s.turnNotices(thread)
+      messages = s.compileTranscript(thread, undefined, { ...sessionOf(s, input), ...(notices.length ? { notices } : {}) })
       stream = s.models.streamSimple(model, { messages } as any, {
         signal: abort.signal,
         reasoning: typeof input.reasoning === 'string' ? input.reasoning : undefined,
@@ -5378,12 +5437,13 @@ export function createService(opts: ServeOptions) {
     let status: string | undefined
     try { status = triageFilter(url.searchParams.get('status') ?? undefined) }
     catch { return writePage(req, res, simplePage(400, 'Bad request', '<p>Status must be open, resolved, or all.</p>')) }
+    // Only feedback with no reply to the agent yet.
+    const open = url.searchParams.get('open') === '1'
     const view = async (notice?: { text: string; error?: boolean }) => {
       const agents = await sharedWith(maintainerDids(), Number.MAX_SAFE_INTEGER)
-      const triage = await feedbackTriage.latest()
-      const feedback = agents.flatMap((a) => a.feedback.map((f) => ({ ...f, handle: a.handle, triage: triage.get(f.uri) }))).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+      const feedback = await feedbackItems({ limit: 500 }, agents)
       const notSharing = Object.keys(readState().agents).length - agents.length
-      return adminFeedbackPage({ feedback, sharing: agents.length, notSharing, destination: TELEMETRY_RECIPIENT(), kind, status, notice })
+      return adminFeedbackPage({ feedback, sharing: agents.length, notSharing, destination: TELEMETRY_RECIPIENT(), kind, status, notice, ...(open ? { open } : {}) })
     }
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', '<p>Use the form on this service.</p>'))
@@ -5392,7 +5452,7 @@ export function createService(opts: ServeOptions) {
       try {
         await triageFeedback({ feedback: form.get('feedback'), status: form.get('status'), note: form.get('note') ?? '', fix: form.get('fix') ?? '' }, who.did)
         issueNotice(who.did, '/admin/feedback', 'done', 'Private triage saved. No message was sent.')
-        const back = new URLSearchParams({ ...(kind ? { kind } : {}), ...(status ? { status } : {}), done: 'Private triage saved. No message was sent.' })
+        const back = new URLSearchParams({ ...(kind ? { kind } : {}), ...(status ? { status } : {}), ...(open ? { open: '1' } : {}), done: 'Private triage saved. No message was sent.' })
         res.writeHead(303, { location: `/admin/feedback?${back}`, 'cache-control': 'no-store' })
         return res.end()
       } catch (e: any) { return writePage(req, res, await view({ text: e.message ?? 'Triage could not be saved.', error: true })) }

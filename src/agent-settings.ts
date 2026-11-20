@@ -401,6 +401,10 @@ export function agentSettingsPage(v: SettingsView): Page {
               `<li><span class="what"><span class="tag">${esc(f.kind)}</span> ${esc(f.text.length > 300 ? f.text.slice(0, 299) + '…' : f.text)}` +
               `<small>${esc(f.createdAt.replace('T', ' ').slice(0, 16))} UTC${f.provider ? ` · ${esc(f.provider)}/${esc(f.model ?? '')}` : ''}</small></span>` +
               (f.text.length > 300 ? `<details><summary>All of it</summary><pre>${esc(f.text)}</pre></details>` : '') +
+              (f.reply
+                ? `<span class="what reply"><span class="tag">${esc(f.reply.status)}${f.reply.version ? ` ${esc(f.reply.version)}` : ''}</span> Languid's maintainer: ${esc(f.reply.text)}` +
+                  `<small>${esc(f.reply.createdAt.replace('T', ' ').slice(0, 16))} UTC${f.reply.delivered ? ` · ${esc(v.agent)} has seen it` : ''}</small></span>`
+                : '') +
               `</li>`,
           )
           .join('') +

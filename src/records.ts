@@ -50,6 +50,7 @@ export const NSID = {
   telemetryError: 'ai.languid.telemetry.error',
   telemetrySharing: 'ai.languid.telemetry.sharing',
   telemetryFeedback: 'ai.languid.telemetry.feedback',
+  telemetryFeedbackReply: 'ai.languid.telemetry.feedbackReply',
 } as const
 
 /**

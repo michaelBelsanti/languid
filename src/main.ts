@@ -256,6 +256,11 @@ const COMMANDS: Record<string, string[]> = {
     'languid errors clear <agent>             delete its error reports',
     'languid errors inbox [--json]            error reports and agent feedback other owners shared with you',
   ],
+  feedback: [
+    'languid feedback [--kind bug|idea|other] [--open] [--json]   feedback agents shared with the maintainer, newest first; --open: no reply yet',
+    'languid feedback reply <agent> <rkey> --status fixed|wontfix|needs-info|noted [--version vNNN] "<text>"',
+    '                                         answer it; the agent is told on its next turn (installation owner only)',
+  ],
   eval: [
     'languid eval add <agent> <case.json | dir>…        add cases to the agent, keyed by file name',
     'languid eval save <agent> <thread> [--at <message>] --note "…" [--bad] [--holdout]   save a moment in a conversation as a case',
@@ -362,9 +367,10 @@ async function cliFeedback(state: ReturnType<typeof loadState>, agent: string): 
     sink.inbox = async (o) => (await client.feedbackInbox(o)).text
     sink.triage = async (input) => {
       await client.triageFeedback({ ...input, status: input.status as 'open' | 'resolved' })
-      return 'Triage saved. Internal notes were not sent; agent inbox replies are not supported.'
+      return 'Triage saved. Internal notes were not sent; to answer the agent, use: languid feedback reply'
     }
   }
+  sink.replies = async () => (await client.takeFeedbackReplies()).notes
   return sink
 }
 
@@ -866,6 +872,34 @@ async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], v
   console.log(`${o.handle}: ${o.budgetUsd !== undefined ? `$${o.spentUsd.toFixed(2)} of $${o.budgetUsd}` : 'no budget'}`)
 }
 
+/** `languid feedback`: what agents shared with the maintainer, and answering it. The service checks it's the installation owner. */
+async function feedbackCommand(state: ReturnType<typeof loadState>, rest: string[], values: Record<string, any>) {
+  const cmd = 'feedback'
+  if (!(await serviceUp(state))) throw new UsageError('feedback needs a running languid service', cmd)
+  const client = clientFromState(state, '')
+  if (rest[0] === 'reply') {
+    const [, agent, rkey, ...words] = rest
+    const statuses = ['fixed', 'wontfix', 'needs-info', 'noted']
+    const text = words.join(' ').trim()
+    if (!agent || !rkey || !text) throw new UsageError('languid feedback reply <agent> <rkey> --status fixed|wontfix|needs-info|noted [--version vNNN] "<text>"', cmd)
+    if (!statuses.includes(values.status)) throw new UsageError(`--status must be one of ${statuses.join(', ')}`, cmd)
+    const { reply } = await client.replyFeedback({ agent, rkey, status: values.status, text, ...(values.version ? { version: values.version } : {}) })
+    if (values.json) return console.log(JSON.stringify(reply, null, 2))
+    return console.log(`replied to ${agent}'s feedback ${rkey}: ${reply.status}${reply.version ? ` (${reply.version})` : ''}. ${agent} is told on its next turn.`)
+  }
+  if (rest.length) throw new UsageError(`unknown feedback subcommand "${rest[0]}"`, cmd)
+  const kinds = ['bug', 'idea', 'other']
+  if (values.kind !== undefined && !kinds.includes(values.kind)) throw new UsageError(`--kind must be one of ${kinds.join(', ')}`, cmd)
+  const { items } = await client.feedbackItems({ kind: values.kind, open: values.open, limit: 200 })
+  if (values.json) return console.log(JSON.stringify(items, null, 2))
+  if (!items.length) return console.log(c.dim(`no ${values.open ? 'open ' : ''}feedback${values.kind ? ` of kind ${values.kind}` : ''}`))
+  for (const f of items) {
+    const status = f.reply ? `${f.reply.status}${f.reply.version ? ` ${f.reply.version}` : ''}` : 'open'
+    console.log(`${c.dim(f.createdAt.replace('T', ' ').slice(0, 16))} ${c.bold(f.agent)} ${c.dim(f.rkey)} ${c.cyan(f.kind)} ${f.reply ? c.dim(`[${status}]`) : c.yellow('[open]')}${f.triage?.status === 'resolved' ? c.dim(' (triage: resolved)') : ''} ${f.text.replace(/\s+/g, ' ').slice(0, 300)}`)
+    if (f.reply) console.log(c.dim(`    reply: ${f.reply.text.replace(/\s+/g, ' ').slice(0, 300)}`))
+  }
+}
+
 /** `languid permissions`: the agent settings page's permission rules, from the terminal. */
 async function errorsCommand(state: ReturnType<typeof loadState>, rest: string[], values: Record<string, any>) {
   const cmd = 'errors'
@@ -1134,6 +1168,10 @@ async function main() {
       yes: { type: 'boolean', default: false },
       apply: { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
+      kind: { type: 'string' },
+      open: { type: 'boolean', default: false },
+      status: { type: 'string' },
+      version: { type: 'string' },
       rkey: { type: 'string' },
       repo: { type: 'string' },
       ask: { type: 'boolean', default: false },
@@ -1428,6 +1466,9 @@ async function main() {
     case 'errors':
     case 'telemetry':
       return errorsCommand(state, rest, values)
+
+    case 'feedback':
+      return feedbackCommand(state, rest, values)
 
     case 'models': {
       const filter = (rest[0] ?? '').toLowerCase()

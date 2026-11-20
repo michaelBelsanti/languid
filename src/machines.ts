@@ -401,6 +401,8 @@ export interface MachineHost {
   turnRecords(toolCallId: string): Set<string>
   /** Set when the agent can send feedback (and, with inbox, read the maintainer's). */
   feedback?: MachineFeedback
+  /** Notes the agent hasn't been told yet (src/store.ts), taken once. */
+  takeNotices?(): Promise<string[]>
 }
 
 /** The calls of the thread's latest reply that have no result yet. */
@@ -433,7 +435,8 @@ export async function performMachine(h: MachineHost, wakeup: SpaceRecord<Wakeup>
   const thread = wakeup.value.thread
   const policy = machinePolicy(h.policy(), machine?.value)
   const tools = machineTools(policy, h.feedback)
-  const session = { machine: { policy } }
+  const notices = (await h.takeNotices?.()) ?? []
+  const session = { machine: { policy }, ...(notices.length ? { notices } : {}) }
   if (!tools.length) {
     const abort = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(60_000)])
     abort.throwIfAborted()

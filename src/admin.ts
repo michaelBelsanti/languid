@@ -10,7 +10,7 @@ import { messageBody } from './inbox-page.ts'
 import { MESSAGE_LIMITS, type InboxMessage } from './messages.ts'
 import { KINDS, LEVELS, RETENTION_DAYS, type OpsEvent } from './ops.ts'
 import type { CreditGrant } from './billing.ts'
-import type { Feedback } from './telemetry.ts'
+import type { FeedbackItem } from './telemetry.ts'
 import type { UsageSummary } from './usage.ts'
 import type { Visit } from './visits.ts'
 import { esc, page, type Page } from './web.ts'
@@ -396,7 +396,7 @@ export function adminLogsPage(v: AdminLogsView): Page {
 
 export interface AdminFeedbackView {
   /** Newest first, from every agent whose owner shares it. */
-  feedback: (Feedback & { handle: string; uri?: string; cid?: string; triage?: import('./feedback-triage.ts').FeedbackTriage })[]
+  feedback: (Omit<FeedbackItem, 'rkey'> & { rkey?: string; agent?: string; handle: string; triage?: import('./feedback-triage.ts').FeedbackTriage })[]
   /** Agents that share, and agents that don't (their feedback stays in their own space). */
   sharing: number
   notSharing: number
@@ -405,33 +405,44 @@ export interface AdminFeedbackView {
   kind?: string
   status?: string
   notice?: { text: string; error?: boolean }
+  /** Only feedback with no reply to the agent yet. */
+  open?: boolean
 }
 
 /** `/admin/feedback`: what agents sent the maintainer with their feedback tool. */
 export function adminFeedbackPage(v: AdminFeedbackView): Page {
   const kinds = ['bug', 'idea', 'other']
-  const shown = v.feedback.filter((f) => (!v.kind || f.kind === v.kind) && (!v.status || v.status === 'all' || (f.triage?.status ?? 'open') === v.status)).slice(0, 500)
-  const link = (kind?: string, status?: string) => '/admin/feedback?' + new URLSearchParams({ ...(kind ? { kind } : {}), ...(status ? { status } : {}) })
+  const shown = v.feedback
+    .filter((f) => (!v.kind || f.kind === v.kind) && (!v.status || v.status === 'all' || (f.triage?.status ?? 'open') === v.status) && (!v.open || !f.reply))
+    .slice(0, 500)
+  const link = (kind?: string, status?: string, open = v.open) => '/admin/feedback?' + new URLSearchParams({ ...(kind ? { kind } : {}), ...(status ? { status } : {}), ...(open ? { open: '1' } : {}) })
   const filter =
     `<p class="filters"><span class="muted">Kind</span> ` +
     [undefined, ...kinds].map((x) => (x === v.kind ? `<b>${x ?? 'all'}</b>` : `<a href="${esc(link(x, v.status))}">${x ?? 'all'}</a>`)).join(' ') +
-    '</p>' + '<p class="filters"><span class="muted">Status</span> ' +
-    [undefined, 'open', 'resolved'].map((x) => x === v.status ? `<b>${x ?? 'all'}</b>` : `<a href="${esc(link(v.kind, x))}">${x ?? 'all'}</a>`).join(' ') + '</p>'
+    '</p>' + '<p class="filters"><span class="muted">Triage</span> ' +
+    [undefined, 'open', 'resolved'].map((x) => x === v.status ? `<b>${x ?? 'all'}</b>` : `<a href="${esc(link(v.kind, x))}">${x ?? 'all'}</a>`).join(' ') + '</p>' +
+    '<p class="filters"><span class="muted">Reply</span> ' +
+    [false, true].map((o) => (o === !!v.open ? `<b>${o ? 'open only' : 'any'}</b>` : `<a href="${esc(link(v.kind, v.status, o))}">${o ? 'open only' : 'any'}</a>`)).join(' ') + '</p>'
+  const status = (f: Pick<FeedbackItem, 'reply'>) =>
+    f.reply
+      ? `${esc(f.reply.status)}${f.reply.version ? ` <span class="muted">${esc(f.reply.version)}</span>` : ''}<div class="text muted">${esc(f.reply.text)}</div>`
+      : '<span class="muted">open</span>'
   const rows = shown.length
-    ? `<div class="owners-wrap"><table class="owners logs"><thead><tr><th>When (UTC)</th><th>Kind</th><th>Agent</th><th>Feedback</th></tr></thead><tbody>` +
+    ? `<div class="owners-wrap"><table class="owners logs"><thead><tr><th>When (UTC)</th><th>Kind</th><th>Agent</th><th>Feedback</th><th>Reply</th></tr></thead><tbody>` +
       shown
         .map(
           (f) =>
-            `<tr><td><span class="num">${esc(f.createdAt.replace('T', ' ').slice(5, 16))}</span></td><td>${esc(f.kind)}</td><td>${esc(f.handle)}</td>` +
+            `<tr><td><span class="num">${esc(f.createdAt.replace('T', ' ').slice(5, 16))}</span></td><td>${esc(f.kind)}</td><td>${esc(f.handle)}${f.agent ? `<br><span class="muted">${esc(f.agent)} · ${esc(f.rkey ?? '')}</span>` : ''}</td>` +
             `<td><div class="text">${esc(f.text)}</div>` +
             (f.uri ? `<details><summary>${esc(f.triage?.status ?? 'open')} · Triage</summary><p>Reference: <code>${esc(f.uri)}</code></p><p>CID: <code>${esc(f.cid ?? '')}</code></p>` +
               `<form method="post" action="${esc(link(v.kind, v.status))}"><input type="hidden" name="feedback" value="${esc(f.uri)}"><label>Status <select name="status"><option value="open"${f.triage?.status !== 'resolved' ? ' selected' : ''}>Open / reopen</option><option value="resolved"${f.triage?.status === 'resolved' ? ' selected' : ''}>Resolved</option></select></label>` +
               `<label>Internal note (never sent)<textarea name="note" maxlength="4000">${esc(f.triage?.note ?? '')}</textarea></label><label>Fix link (HTTPS)<input name="fix" maxlength="1000" value="${esc(f.triage?.fix ?? '')}"></label><button>Save private triage</button></form></details>` : '') +
-            `${f.model || f.version ? `<span class="muted">${[f.model ? `${f.provider}/${f.model}` : '', f.version ? f.version.slice(0, 7) : ''].filter(Boolean).map((x) => esc(x)).join(' · ')}</span>` : ''}</td></tr>`,
+            `${f.model || f.version ? `<span class="muted">${[f.model ? `${f.provider}/${f.model}` : '', f.version ? f.version.slice(0, 7) : ''].filter(Boolean).map((x) => esc(x)).join(' · ')}</span>` : ''}</td>` +
+            `<td>${status(f)}</td></tr>`,
         )
         .join('') +
       `</tbody></table></div>`
-    : `<p class="muted">No feedback${v.kind ? ' of this kind' : ''} yet.</p>`
+    : `<p class="muted">No ${v.open ? 'unanswered ' : ''}feedback${v.kind || v.status ? ' matching this filter' : ''} yet.</p>`
   return page(
     200,
     'Feedback · Languid',
@@ -439,7 +450,7 @@ export function adminFeedbackPage(v: AdminFeedbackView): Page {
       '<style>.filters{margin:.25rem 0}.filters a,.filters b{margin-right:.5rem}.logs .text{white-space:pre-wrap;word-break:break-word}</style>' +
       `<h1>Feedback</h1>` +
       (v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="status">${esc(v.notice.text)}</p>` : '') +
-      '<p class="muted">Triage notes are private to the maintainer. Direct replies to agent inboxes are not supported; resolving does not send a message.</p>' +
+      '<p class="muted">Triage notes are private to the maintainer, and resolving does not send a message. To answer an agent, run <code>languid feedback reply</code>; it hears back on its next turn.</p>' +
       `<p class="muted">From ${v.sharing} agent${v.sharing === 1 ? '' : 's'} whose owners share with ${esc(v.destination)}. ${v.notSharing} don't share yet. Error reports are on <a href="/errors">Error reports</a>.</p>` +
       filter +
       rows,

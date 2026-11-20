@@ -81,8 +81,10 @@ export interface FeedbackSink {
   submit(agent: string, kind: unknown, text: unknown, model: { provider: string; model: string }): Promise<{ saved: boolean; shared: boolean; recipient: string }>
   share(agent: string): Promise<string>
   /** Everything shared with the maintainer, as text: only on the maintainer's own agents. */
-  inbox?(opts: { kind?: string; limit?: number; status?: string }): Promise<string>
+  inbox?(opts: { kind?: string; limit?: number; status?: string; open?: boolean }): Promise<string>
   triage?(input: { feedback: string; status: string; note?: string; fix?: string }): Promise<string>
+  /** The maintainer's replies to the agent's feedback it hasn't seen yet, as notes; marked delivered as they're taken. */
+  replies?(agent: string): Promise<string[]>
 }
 
 /**
@@ -142,6 +144,8 @@ export interface SessionOptions {
   contextWindow?: number
   /** A Machine run (src/machines.ts): scripts work under its narrowed policy, and there are no computers. */
   machine?: { policy: Policy }
+  /** Notes for this turn only, told once (the maintainer's replies to the agent's feedback). */
+  notices?: string[]
 }
 
 /** The sender of a user turn: an authenticated DID, and the client it came through. */
@@ -254,6 +258,16 @@ export class AgentStore {
   messenger?: Messenger
   /** Where feedback goes: the agent's error-reports space (src/telemetry.ts). Set by the service. */
   feedback?: FeedbackSink
+
+  /** Notes the agent hasn't been told yet (the maintainer's replies to its feedback), taken once. Best effort: none on failure. */
+  async takeNotices(): Promise<string[]> {
+    if (!this.feedback?.replies) return []
+    try {
+      return await this.feedback.replies(this.entry.name)
+    } catch {
+      return []
+    }
+  }
   /** Tasks (`task`). Set by the service. */
   agents?: AgentLink
   /** Hooks of the turn running in a thread, over the agent-wide ones (threads run at the same time). */
@@ -904,7 +918,7 @@ export class AgentStore {
         }
         if (name === 'feedback_inbox') {
           if (!this.feedback.inbox) return { text: 'Only the Languid maintainer\'s agents can read the feedback inbox.', isError: true }
-          return { text: await this.feedback.inbox({ kind: typeof params?.kind === 'string' ? params.kind : undefined, limit: Number(params?.limit) || undefined, status: params?.status }), isError: false }
+          return { text: await this.feedback.inbox({ kind: typeof params?.kind === 'string' ? params.kind : undefined, limit: Number(params?.limit) || undefined, status: params?.status, open: params?.open === true }), isError: false }
         }
         if (name === 'feedback_share') return { text: await this.feedback.share(this.entry.name), isError: false }
         const r = await this.feedback.submit(this.entry.name, params?.kind, params?.text, { provider: this.config.provider, model: this.config.model })
@@ -1461,6 +1475,8 @@ export class AgentStore {
     // Most stable first, so a change late in the prompt leaves the provider's cached prefix before it:
     // the instructions and fixed notes, then memory (changes when the agent edits a block), then what
     // changes on its own (computers going on and offline, jobs, running work, the date).
+    // Told once, so last: the cached prefix before it holds for the turns after.
+    const notices = session.notices?.length ? ['<notices>', 'Told once, for this turn only.', ...session.notices.map((n) => `- ${n}`), '</notices>'] : []
     const parts = [this.config.systemPrompt, renderXrpcContext(session.machine?.policy ?? this.policy(), SPACE_COLLECTIONS)]
     if (!session.machine) parts.push(MESSAGES_NOTE)
     parts.push('<pinned_blocks>')
@@ -1480,6 +1496,7 @@ export class AgentStore {
     }
     if (session.machine) {
       parts.push(`<environment>\nyou: ${this.entry.name} (${this.entry.agent.handle}, ${this.entry.agent.did})\nyour owner: ${this.handles.get(this.entry.owner) ?? this.entry.owner}\ncurrent date: ${new Date().toDateString()}\n</environment>`)
+      parts.push(...notices)
       return parts.join('\n')
     }
     parts.push('<computers>')
@@ -1511,6 +1528,7 @@ export class AgentStore {
         `your owner: ${this.handles.has(this.entry.owner) ? `${this.handles.get(this.entry.owner)} (${this.entry.owner})` : this.entry.owner}\n` +
         `your PDS: ${this.state.pds}\nyour model: ${this.config.provider}/${this.config.model}\ncurrent date: ${new Date().toDateString()}\n</environment>`,
     )
+    parts.push(...notices)
     return parts.join('\n')
   }
 
