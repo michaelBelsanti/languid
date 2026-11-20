@@ -41,6 +41,8 @@ export type HarnessHooks = StoreHooks & {
   onThinkingDelta?: (delta: string) => void
   /** A model call failed in a way that usually passes (overloaded, rate limited, 5xx, network); it's tried again after `waitMs`. */
   onRetry?: (attempt: number, error: string, waitMs: number) => void
+  /** Before each model request: write the messages the owner queued during the run, so the request sees them. */
+  beforeRequest?: () => Promise<void>
 }
 
 const MAX_TURNS_PER_RUN = 40
@@ -440,7 +442,7 @@ export class ThreadTurn {
     // Which tools apply can change between turns (a Discord channel starts talking in this thread).
     if (this._agent) this._agent.state.tools = this.h.agentTools(this.thread)
     try {
-      await this.settle()
+      await this.deliver()
       while (this.h.pending(this.thread) || (resume && this.h.canContinue(this.thread))) {
         resume = false
         if (this.steps >= MAX_TURNS_PER_RUN) return false
@@ -465,7 +467,7 @@ export class ThreadTurn {
           throw new Error(`model ${last.stopReason}: ${last.errorMessage ?? 'unknown error'}`)
         }
         if (!last) return false
-        await this.settle()
+        await this.deliver()
       }
       return true
     } finally {
@@ -480,6 +482,12 @@ export class ThreadTurn {
     while (this.writes.size) await Promise.all([...this.writes])
   }
 
+  /** Queued messages written, then every write the next request waits for. */
+  private async deliver() {
+    await this.hooks.beforeRequest?.()
+    await this.settle()
+  }
+
   private buildAgent(): Agent {
     const h = this.h
     const agent = new Agent({
@@ -487,7 +495,7 @@ export class ThreadTurn {
       streamFn: h.models.streamSimple.bind(h.models),
       toolExecution: 'parallel',
       prepareRequest: async ({ context }, signal) => {
-        await this.settle()
+        await this.deliver()
         await h.compactIfNeeded(this.thread, signal, this.options.contextWindow)
         const live = h.liveMessages(this.thread)
         this.contextEnd = live.reduce<string | undefined>((max, m) => (max === undefined || m.rkey > max ? m.rkey : max), undefined)

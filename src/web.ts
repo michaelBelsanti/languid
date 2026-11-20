@@ -753,6 +753,15 @@ const STYLE = [
   'form.composer .mic[aria-pressed=true],form.composer .mic[aria-pressed=true]:hover{background:var(--fg);color:var(--bg)}',
   // While the agent works, Stop shows the shell winding; pointing at it (or focusing it) shows the square it does.
   'form.composer .send.stop .shell{width:auto;height:17px;color:inherit}form.composer .send.stop>svg:not(.shell),form.composer .send.stop:is(:hover,:focus-visible)>.shell{display:none}form.composer .send.stop:is(:hover,:focus-visible)>svg:not(.shell){display:block}',
+  // Sending while the agent works: Send beside Stop, and the message waits under the chat, dashed, until the next step takes it.
+  'form.composer .send+.stop{margin-left:var(--s-2)}',
+  '#queued{display:flex;flex-direction:column;align-items:flex-end;gap:var(--s-2);margin:-.5rem 0 1.5rem}#queued[hidden]{display:none}',
+  '#queued>.msg.user{background:transparent;border:1px dashed var(--line);display:flex;flex-direction:column;gap:var(--s-2);min-width:min(16rem,85%)}',
+  '#queued .q-pics{font-size:var(--t-sm);color:var(--muted)}',
+  '#queued .q-bar{display:flex;align-items:center;gap:var(--s-3);font-size:var(--t-xs);color:var(--faint);white-space:normal}',
+  '#queued .q-bar .q-label{margin-right:auto;letter-spacing:.06em;text-transform:uppercase}',
+  '#queued .q-bar button{padding:0;border:0;border-radius:0;background:none;color:var(--muted);font-size:var(--t-xs);cursor:pointer}#queued .q-bar button:hover{background:none;color:var(--fg);text-decoration:underline;text-underline-offset:.2em}',
+  '#queued textarea{width:100%;min-height:3.2rem;resize:vertical;border:0;padding:0;background:transparent;color:var(--fg);font:inherit;line-height:inherit;outline:0}',
   // The menus a pill opens, above the card.
   'form.composer .menu{position:absolute;left:.5rem;bottom:calc(100% + .6rem);z-index:3;width:min(23rem,calc(100% - 1rem));max-height:min(26rem,55vh);overflow-y:auto;padding:.4rem;' +
     'background:var(--glass);backdrop-filter:blur(24px) saturate(150%);-webkit-backdrop-filter:blur(24px) saturate(150%);border:1px solid var(--hair);border-radius:20px;' +
@@ -2277,7 +2286,7 @@ export function chatPage(v: ChatView): Page {
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
       `<div id="chat" data-agent="${esc(v.agent)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
-      `><div id="log">${log}</div>` +
+      `><div id="log">${log}</div><div id="queued" aria-label="Queued messages" hidden></div>` +
       `<form class="composer" id="composer"><div class="activity"><span class="pip" aria-hidden="true"></span><span id="status" role="status"></span></div>` +
       `<div class="wrap">` +
       `<div class="card" id="card"><div class="tray" id="tray" hidden></div>` +
@@ -2315,6 +2324,9 @@ export const CHAT_JS = String.raw`(() => {
   const sendButton = form.querySelector('button[type=submit]')
   const stopButton = document.getElementById('stop')
   const status = document.getElementById('status')
+  // Messages queued during a run (see queueMessage), and the images each took, to show or put back.
+  const queuedBox = document.getElementById('queued')
+  const queuedPics = new Map()
   let thread = root.dataset.thread || ''
   let run = root.dataset.run || ''
   let since = Number(root.dataset.since || 0)
@@ -3094,14 +3106,16 @@ export const CHAT_JS = String.raw`(() => {
   // Send once there's text or an image (dim while empty if there's no mic), and Stop while a run goes.
   const mic = document.getElementById('mic')
   let busyNow = false
+  let sending = false
   let micOn = false
   let listening = false
   const canSend = () => {
     const empty = !input.value.trim() && !pending.length
     const showMic = micOn && !busyNow && (empty || listening || mic.disabled)
     if (mic) mic.hidden = !showMic
-    sendButton.hidden = busyNow || showMic
-    sendButton.disabled = empty
+    // While a run goes, Stop stays; Send joins it once there's something to queue.
+    sendButton.hidden = showMic || (busyNow && empty)
+    sendButton.disabled = empty || sending
     stopButton.hidden = !busyNow
   }
   // The mic: click to speak, click again (or wait out 5 minutes) and the words land in the box to edit.
@@ -3499,6 +3513,29 @@ export const CHAT_JS = String.raw`(() => {
   }
 
   function handle(e) {
+    if (e.type === 'queued_sent') {
+      // A queued message is in the thread now: it moves into the conversation where the agent read it.
+      for (const n of [...queuedBox.children]) if (n.dataset.id === e.id) n.remove()
+      queuedBox.hidden = !queuedBox.children.length
+      const pics = queuedPics.get(e.id) || []
+      queuedPics.delete(e.id)
+      if (pics.length) {
+        const row = el('div', 'pics')
+        for (const p of pics) {
+          const img = row.appendChild(el('img'))
+          img.src = p.url
+          img.alt = 'Image sent with the message'
+        }
+        add(row)
+      }
+      if (e.text) {
+        const msg = el('div', 'msg user')
+        msg.appendChild(el('span', 'who', 'You'))
+        msg.appendChild(document.createTextNode(e.text))
+        add(msg)
+      }
+      return
+    }
     if (e.type === 'text') {
       // The reply streamed so far becomes the reply: the last words fade in where they are.
       if (live && live.parentNode === log) {
@@ -3584,17 +3621,22 @@ export const CHAT_JS = String.raw`(() => {
 
   async function poll() {
     if (!run) return
+    const mine = run
     let st
     try {
       st = await api('/runs/' + encodeURIComponent(run) + '?since=' + since)
       failures = 0
+      // A message sent as the run ended started another: this poll's run is over.
+      if (run !== mine) return
     } catch (err) {
+      if (run !== mine) return
       if (err.status === 404) return lost()
       failures++
       status.textContent = 'Reconnecting'
       return setTimeout(poll, Math.min(10000, 1000 * failures))
     }
     for (const e of st.events) handle(e)
+    if (st.status === 'running') showQueued(st.queued || [])
     if (st.title && st.thread) renamed(st.thread, st.title)
     since = st.next
     if (st.status === 'running') {
@@ -3606,7 +3648,18 @@ export const CHAT_JS = String.raw`(() => {
   function finish(st) {
     showPartial('')
     run = ''
-    setBusy(false, st.stopped ? 'Stopped' : '')
+    // Queued messages the run didn't take go back in the box, with their images, to send or change.
+    const unsent = (st.unsent || []).filter((u) => queuedPics.has(u.id) || u.text)
+    if (unsent.length) {
+      for (const u of unsent) pending.push(...(queuedPics.get(u.id) || []))
+      input.value = [...unsent.map((u) => u.text), input.value.trim()].filter(Boolean).join('\n\n')
+      renderTray()
+      grow()
+    }
+    queuedBox.replaceChildren()
+    queuedBox.hidden = true
+    queuedPics.clear()
+    setBusy(false, (st.stopped ? 'Stopped' : '') + (unsent.length ? (st.stopped ? '. ' : '') + 'Your queued ' + (unsent.length === 1 ? 'message is' : 'messages are') + ' back in the box' : ''))
     for (const box of log.querySelectorAll('.approval .buttons')) box.remove()
     if (st.status === 'error') add(el('p', 'error', upper(st.error || 'the run failed.')))
     input.focus()
@@ -3742,10 +3795,149 @@ export const CHAT_JS = String.raw`(() => {
     }
   })
 
+  // Messages sent while the agent works wait under the chat until its next step takes them. Until
+  // then each can be edited or removed; every open chat shows them (the run's status lists them).
+  function queuedNode(q) {
+    const box = el('div', 'msg user')
+    box.dataset.id = q.id
+    box.dataset.at = String(Date.now())
+    box.appendChild(el('span', 'q-text', q.text))
+    if (q.images) box.appendChild(el('span', 'q-pics', q.images === 1 ? '1 image' : q.images + ' images'))
+    const bar = box.appendChild(el('span', 'q-bar'))
+    bar.appendChild(el('span', 'q-label', 'Queued'))
+    for (const [cls, label] of [['q-edit', 'Edit'], ['q-remove', 'Remove']]) {
+      const b = bar.appendChild(el('button', cls, label))
+      b.type = 'button'
+    }
+    return box
+  }
+  function showQueued(list) {
+    const ids = new Set(list.map((q) => q.id))
+    // One just sent may be newer than the status that's arriving: leave it a moment.
+    for (const n of [...queuedBox.children]) if (!ids.has(n.dataset.id) && Date.now() - Number(n.dataset.at) > 3000) n.remove()
+    for (const q of list) {
+      const n = [...queuedBox.children].find((x) => x.dataset.id === q.id)
+      if (!n) queuedBox.appendChild(queuedNode(q))
+      else if (!n.classList.contains('editing')) n.querySelector('.q-text').textContent = q.text
+    }
+    queuedBox.hidden = !queuedBox.children.length
+  }
+  function editQueued(box) {
+    if (box.classList.contains('editing')) return
+    box.classList.add('editing')
+    const shown = box.querySelector('.q-text')
+    const field = el('textarea')
+    field.value = shown.textContent
+    field.setAttribute('aria-label', 'Edit queued message')
+    shown.replaceWith(field)
+    const bar = box.querySelector('.q-bar')
+    const before = [...bar.children]
+    const save = el('button', 'q-save', 'Save')
+    const cancel = el('button', 'q-cancel', 'Cancel')
+    save.type = cancel.type = 'button'
+    bar.replaceChildren(el('span', 'q-label', 'Editing'), cancel, save)
+    const done = (text) => {
+      shown.textContent = text
+      field.replaceWith(shown)
+      bar.replaceChildren(...before)
+      box.classList.remove('editing')
+    }
+    cancel.addEventListener('click', () => done(shown.textContent))
+    save.addEventListener('click', async () => {
+      save.disabled = true
+      try {
+        const r = await api('/queued', { thread, id: box.dataset.id, text: field.value })
+        if (r.removed) return box.remove(), (queuedBox.hidden = !queuedBox.children.length)
+        done(r.text)
+      } catch (err) {
+        save.disabled = false
+        status.textContent = err.status === 409 ? 'Too late to edit: ' + agentName + ' has it already' : upper(err.message)
+        if (err.status === 409) done(shown.textContent)
+      }
+    })
+    field.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); save.click() }
+      else if (ev.key === 'Escape') { ev.preventDefault(); cancel.click() }
+    })
+    field.focus()
+    field.setSelectionRange(field.value.length, field.value.length)
+  }
+  queuedBox.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button')
+    const box = b && b.closest('#queued>.msg')
+    if (!box) return
+    if (b.classList.contains('q-edit')) return editQueued(box)
+    if (!b.classList.contains('q-remove')) return
+    b.disabled = true
+    try {
+      await api('/queued', { thread, id: box.dataset.id, remove: true })
+      for (const p of queuedPics.get(box.dataset.id) || []) URL.revokeObjectURL(p.url)
+      queuedPics.delete(box.dataset.id)
+      box.remove()
+      queuedBox.hidden = !queuedBox.children.length
+    } catch (err) {
+      b.disabled = false
+      status.textContent = err.status === 409 ? 'Too late to remove: ' + agentName + ' has it already' : upper(err.message)
+    }
+  })
+  async function queueMessage(text) {
+    const going = pending.slice()
+    sending = true
+    canSend()
+    try {
+      await Promise.all(going.map((p) => p.ready))
+      const sent = going.filter((p) => p.data)
+      if (!text && !sent.length) return
+      const body = { text, thread, queue: true }
+      if (sent.length) body.images = sent.map((p) => ({ data: p.data, mimeType: p.mimeType }))
+      if (picker && picker.dataset.value) body.computer = picker.dataset.value
+      if (approvalPicker) body.approval = approvalPicker.dataset.value
+      const r = await api('/send', body)
+      input.value = ''
+      grow()
+      pending = pending.filter((p) => !going.includes(p))
+      renderTray()
+      if (r.queued) {
+        queuedPics.set(r.queued, sent)
+        queuedBox.appendChild(queuedNode({ id: r.queued, text, images: sent.length }))
+        queuedBox.hidden = false
+        window.scrollTo(0, document.body.scrollHeight)
+        return
+      }
+      // The run ended as the message went: it started a new one, which this page follows now.
+      if (sent.length) {
+        const row = el('div', 'pics')
+        for (const p of sent) {
+          const img = row.appendChild(el('img'))
+          img.src = p.url
+          img.alt = 'Image sent with the message'
+        }
+        add(row)
+      }
+      if (text) {
+        const msg = el('div', 'msg user')
+        msg.appendChild(el('span', 'who', 'You'))
+        msg.appendChild(document.createTextNode(text))
+        add(msg)
+      }
+      run = r.run
+      since = r.since || 0
+      setBusy(true, agentName + ' is working')
+      poll()
+    } catch (err) {
+      status.textContent = upper(err.message)
+    } finally {
+      sending = false
+      canSend()
+    }
+  }
+
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault()
     const text = input.value.trim()
-    if ((!text && !pending.length) || run) return
+    if ((!text && !pending.length) || sending) return
+    if (run) return queueMessage(text)
+    sending = true
     setBusy(true, 'Sending')
     try {
       await Promise.all(pending.map((p) => p.ready))
@@ -3796,6 +3988,9 @@ export const CHAT_JS = String.raw`(() => {
     } catch (err) {
       setBusy(false, '')
       add(el('p', 'error', upper(err.message)))
+    } finally {
+      sending = false
+      canSend()
     }
   })
 

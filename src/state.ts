@@ -102,6 +102,8 @@ export interface PendingPickup {
   approval: 'deny' | 'allow' | 'ask' | 'auto'
   via: string
   computer?: string
+  /** Messages the owner queued that the run hadn't taken yet: sent into the thread when it's picked up. */
+  queued?: { text: string; images?: { data: string; mimeType: string }[]; from?: { did: string; via: string } }[]
 }
 
 export interface State {
