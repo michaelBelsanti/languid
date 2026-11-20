@@ -31,6 +31,7 @@ import { clientUpdateNotice } from './client-update.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
 import { reportComputerError, scriptError } from './computer-report.ts'
 import { autostartEntry, autostartFile, linuxLogDir, runTray, TRAY_NAME } from './tray.ts'
+import { SNAIL_ROWS } from './banner.ts'
 import { Bus } from './dbus.ts'
 import { computerName, currentLogin, DEFAULT_SERVICE, findLogin, forgetLogin, getAgent, home, loadState, registrations, savedLogins, saveState, setRunner, updateState, useLogin, type SavedLogin } from './state.ts'
 import { callIntention, callSummary } from './web.ts'
@@ -283,8 +284,8 @@ const COMMANDS: Record<string, string[]> = {
     'languid admin publish-lexicon eval       publish the eval lexicons (ai.languid.eval.*) from the owner\'s account',
   ],
 }
-/** The snail (SNAIL in src/web.ts) in quadrant blocks, 8 columns by 3 rows, for the top of the usage. */
-const BANNER = ['▗▛▀▜▙ ▄▗', '█▝█▄▛ ▜▛  Languid', '▝▜▄▄▄▄▟▘']
+/** The snail with the name beside it, for the top of the usage. */
+const BANNER = [SNAIL_ROWS[0], `${SNAIL_ROWS[1]}  Languid`, SNAIL_ROWS[2]]
 
 /** The banner, on a terminal at least 40 columns wide; nothing when piped or narrow. */
 function banner(): string {

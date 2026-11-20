@@ -28,6 +28,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { getAgentDir, keyHint, keyText, rawKeyHint, truncateToVisualLines, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent'
 import { moveRules } from '../../src/approvals.ts'
+import { SNAIL_BRAILLE } from '../../src/banner.ts'
 import { LanguidClient, type RecordedCall, type ThreadInfo } from '../../src/client.ts'
 import { loadState, savedLogins, type State } from '../../src/state.ts'
 import { callIntention, PI_TOOLS, TOOL_SPECS, withoutIntention, type PiToolName } from '../../src/tools.ts'
@@ -270,9 +271,15 @@ export default function languid(pi: ExtensionAPI) {
             rawKeyHint(`${keyText('app.clear')}/${keyText('app.exit')}`, 'clear/exit'),
             keyHint('app.tools.expand', 'more'),
           ].join(theme.fg('muted', ' · '))
+          const brand = theme.bold(theme.fg('accent', 'Languid'))
+          const site = theme.fg('dim', 'languid.ai')
+          // The snail, with the name, site and greeting beside it, centred on its six rows.
+          const beside = ['', brand, site, '', "What's up?", '']
+          const top = width < 40
+            ? [`${brand}  ${site}`, "What's up?"]
+            : ['', ...SNAIL_BRAILLE.map((row, i) => `${theme.fg('accent', row)}   ${beside[i]}`.trimEnd())]
           const text = [
-            `${theme.bold(theme.fg('accent', '🐌 languid'))}  ${theme.fg('dim', 'languid.ai')}`,
-            "What's up?",
+            ...top,
             '',
             commands,
             hints,
