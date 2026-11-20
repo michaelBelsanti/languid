@@ -376,22 +376,31 @@ const SYSTEM = [
   '.mark{align-items:baseline;gap:.47rem}.mark b{font-size:var(--d-sm);font-weight:var(--w-regular)}.logo{width:auto;height:.9375rem;top:0}',
   // The lockup sits on its baseline, so in a bar of fixed height it wraps to centre that line.
   ':is(.app-nav,.thread-panel,.docs-panel)>.mark{flex-wrap:wrap;align-content:center}',
-  // The open agent's chat: its links, New thread and its threads, tucked under its row in the sidebar.
-  // A long thread list scrolls the whole sidebar; nothing in it squeezes to fit.
-  '.app-nav.thread-panel{overflow-y:auto}.app-nav>*{flex:none}',
-  '.app-nav .nest{display:flex;flex-direction:column;margin:0 0 var(--s-3);padding-left:1.6rem}',
-  // One menu: every row the same size and shape, an icon column, and the threads' names lined up with the labels.
-  '.app-nav .nest{--icon-col:calc(15px + .55rem)}',
-  '.app-nav .agent-menu{display:flex;flex-direction:column;margin:0 0 var(--s-2)}',
-  '.app-nav .nest :is(a.sub,a.new){display:flex;align-items:center;gap:.55rem;height:auto;padding:.32rem .6rem;border:0;border-radius:var(--r-pill);color:var(--muted);font-size:var(--t-sm);text-decoration:none;white-space:nowrap}',
-  '.app-nav .nest :is(a.sub,a.new) svg{width:15px;height:15px;flex:none}',
-  '.app-nav .nest :is(a.sub,a.new):hover{background:var(--tint);color:var(--fg)}.app-nav .nest a.new.on{background:var(--tint2);color:var(--fg)}',
-  '.app-nav .nest a.sub .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}',
-  '.app-nav .nest .threads a{padding-left:calc(.6rem + var(--icon-col))}',
-  '.app-nav .nest .more-threads>summary{padding-left:calc(.6rem + var(--icon-col))}',
+  // The sidebar is one column that doesn't scroll: Home and Inbox, the agent and its menu stay put, its threads scroll in the
+  // height that's left, and Manage and the account keep to the bottom. Every row has Home's shape, and nothing nests.
+  '.app-nav>*{flex:none}.app-nav>.nest{display:contents}.app-nav .nest>:not(.threads){flex:none}',
+  '.app-nav .agent-menu{display:flex;flex-direction:column}',
+  '.app-nav .nest a.item .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}',
+  '.app-nav .nest a.item.new{height:auto;margin-top:var(--s-2);border:0;font-size:inherit}',
+  '.app-nav .nest>.threads{flex:1 1 0;min-height:0;overflow-y:auto;display:block;margin:0 -.75rem var(--s-2);padding:0 .75rem}',
+  '.app-nav .nest .threads li{position:relative}.app-nav .nest .threads li.group{display:none}',
+  // A thread's name lines up with the labels above it, and its age sits at the right, faint, until the pencil takes its place.
+  '.app-nav .nest .threads a{display:flex;align-items:baseline;gap:.5rem;padding:.42rem .6rem .42rem calc(1.15rem + 17px);border-radius:var(--r-pill);color:var(--fg);font-weight:400;text-decoration:none;white-space:nowrap}',
+  '.app-nav .nest .threads a:hover{background:var(--tint);color:var(--fg)}.app-nav .nest .threads li.on a{background:var(--tint2)}',
+  '.app-nav .nest .threads .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}',
+  '.app-nav .nest .threads time{flex:none;margin-left:auto;font-size:var(--t-xs);color:var(--faint);font-variant-numeric:tabular-nums}',
+  '.app-nav .nest .threads li:is(:hover,:focus-within) time{visibility:hidden}',
+  '@media(hover:none){.app-nav .nest .threads a{padding-right:2.1rem}}',
+  '.app-nav .nest .threads li.more{padding:.42rem .6rem .42rem calc(1.15rem + 17px);font-size:var(--t-xs);color:var(--faint)}',
+  // Manage, two to a row under a hairline, quieter than the agent's rows.
+  '.app-nav .manage{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 .2rem;margin:auto 0 0;padding-top:var(--s-2);border-top:1px solid var(--hair)}',
+  '.app-nav .manage a.item{gap:.45rem;padding:.34rem .25rem .34rem .6rem;font-size:var(--t-xs);color:var(--muted)}.app-nav .manage a.item{position:relative}.app-nav .manage a.item .dot{position:absolute;left:calc(.6rem + 11px);top:.3rem;width:6px;height:6px;margin:0;box-shadow:0 0 0 2px var(--bg)}.app-nav .manage a.item:hover,.app-nav .manage a.item[aria-current]{color:var(--fg)}',
+  '.app-nav .manage a.item svg:not(.shell){width:15px;height:15px}.app-nav .manage a.item>svg.ext:not(.shell){width:11px;height:11px;margin-left:.15rem}',
+  '.app-nav .nav-foot{margin-top:0;padding-top:var(--s-1)}',
+  '@media(max-width:48rem){.app-nav .manage{display:contents}.app-nav .manage a.item{color:var(--fg)}}',
   // The agent switcher: the current agent's row opens a menu of every agent, a check by the current one, and New agent.
-  '.app-nav .switch{position:relative;margin:0 0 var(--s-1)}',
-  '.app-nav .switch>summary{list-style:none;display:flex;align-items:center;gap:.55rem;padding:.42rem .6rem;border-radius:var(--r-pill);cursor:pointer;color:var(--fg)}',
+  '.app-nav .switch{position:relative;margin:var(--s-4) 0 var(--s-1)}.app-nav .switch>summary>.shell:not(.waiting){width:17px;height:17px}',
+  '.app-nav .switch>summary{list-style:none;display:flex;align-items:center;gap:.55rem;padding:.325rem .6rem;border-radius:var(--r-pill);cursor:pointer;color:var(--fg)}',
   '.app-nav .switch>summary::-webkit-details-marker{display:none}.app-nav .switch>summary:hover{background:var(--tint)}.app-nav .switch[open]>summary{background:var(--tint2)}',
   '.app-nav .switch>summary:focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
   `.app-nav .switch .name{flex:0 1 auto;min-width:0;font-family:${DISPLAY};font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`,
@@ -404,10 +413,6 @@ const SYSTEM = [
   '.app-nav .switch :is(.acct,.act):hover{background:var(--tint2);color:var(--fg)}.app-nav .switch :is(.acct,.act):focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
   '.app-nav .switch .acct .name{font-size:.95rem}.app-nav .switch .acct>svg:not(.shell){width:15px;height:15px;flex:none;margin-left:auto;color:var(--fg)}.app-nav .switch .acct .state+svg{margin-left:0}',
   '.app-nav .switch .act svg{width:15px;height:15px;flex:none;color:var(--muted)}.app-nav .switch .acct[aria-current]{font-weight:500}',
-  '.app-nav .nest .threads{flex:none;overflow:visible;margin:0;padding:0}',
-  '.app-nav .nest li.group{display:none}',
-  '.app-nav .more-threads>summary{list-style:none;cursor:pointer;padding:.32rem .6rem;border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted)}.app-nav .more-threads>summary::-webkit-details-marker{display:none}',
-  '.app-nav .more-threads>summary:hover{background:var(--tint);color:var(--fg)}.app-nav .more-threads[open]>summary{display:none}',
   // A section after the wordmark, like /docs, is part of the lockup: same face and size, quieter.
   `.mark .path{font-family:${DISPLAY};font-size:var(--d-sm);font-weight:var(--w-regular);color:var(--faint);margin-left:.35rem}`,
   // Notices: one shape.
@@ -867,12 +872,9 @@ const STYLE = [
   FOOT_AND_SHELL,
   SYSTEM,
   CHAT,
-  // Wide, the conversation sits in the middle of the window and the sidebar floats, unruled, in the middle of
-  // the space to its left. When that space is narrower than the sidebar, the chat moves right to make room.
-  '@media(min-width:48rem){' +
-    'body.wide{margin-left:max(16rem,(100% - 46rem)/2)}' +
-    'body.wide .app-nav.thread-panel{left:max(0%,(100% - 46rem)/4 - 8rem);border-right:0;background:transparent}' +
-    '}',
+  // Wide, the conversation sits in the middle of the window, and the sidebar stays at the left edge as on every other page.
+  // When the space beside it is narrower than the sidebar, the chat moves right to make room.
+  '@media(min-width:48rem){body.wide{margin-left:max(16rem,(100% - 46rem)/2)}}',
   '[hidden]{display:none!important}',
 ].join('')
 
@@ -1007,13 +1009,14 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
       `<hr><a class="act" href="/#new-agent">${NAV_PLUS}New agent</a>` +
       `</div></details>` +
       // The current agent's menu and threads: the chat page sends its own (with the thread it shows marked); other pages get the server's.
-      `<div class="nest" id="nav-nest">${v.nest ?? agentNest(cur.name, [], null)}</div><script src="${NAV_JS_HREF}"></script>`
+      `<div class="nest" id="nav-nest">${markSub(v.nest ?? agentNest(cur.name, [], null), v.path)}</div><script src="${NAV_JS_HREF}"></script>`
     : `<p class="empty-note">No agents yet.</p><a class="item" href="/#new-agent">${NAV_PLUS}New agent</a>`
   return (
     item('/', NAV_HOME, 'Home', true) +
     item('/inbox', NAV_INBOX, 'Inbox').replace('</a>', waiting ? `<span class="state count" title="${waiting} waiting on you">${ICON_NEEDS_YOU}${waiting}</span></a>` : '</a>') +
-    `<h2>Agent</h2>${agents}` +
-    `<h2>Manage</h2>` +
+    agents +
+    // The places to manage things, two to a row under the threads, so the threads keep the height.
+    `<nav class="manage" aria-label="Manage">` +
     item('/computers', NAV_COMPUTER, 'Computers') +
     item('/discord', NAV_DISCORD, 'Discord') +
     item('/settings/models', NAV_MODEL, 'Models') +
@@ -1022,7 +1025,8 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
     item('/whats-new', NAV_NEWS, 'What’s new').replace('</a>', v.news ? '<span class="dot" title="Something new since you last looked"></span></a>' : '</a>') +
     item('/docs', NAV_DOCS, 'Docs').replace('href="/docs"', 'href="/docs"' + NEW_TAB).replace('</a>', ICON_EXTERNAL + '</a>') +
     (v.admin ? item('/admin', NAV_KEY, 'Admin') : '') +
-    // What's left of their model credit and who's signed in, pinned to the bottom while the rest scrolls.
+    `</nav>` +
+    // What's left of their model credit and who's signed in, at the bottom.
     `<div class="nav-foot">` +
     (v.creditUsd === undefined
       ? ''
@@ -1030,6 +1034,11 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
     accountMenu(v.handle, v.accounts ?? []) +
     `</div>`
   )
+}
+
+/** Marks the agent's page this is (Memory, Settings and the rest) in its menu. */
+function markSub(nest: string, path: string): string {
+  return nest.replace(/<a class="item sub" href="([^"]+)">/g, (m, href: string) => (path === href || path.startsWith(href + '/') ? `<a class="item sub" href="${href}" aria-current="page">` : m))
 }
 
 const NAV_CHEVRON = ICON_NAV('<path d="m8 10 4-4 4 4M8 14l4 4 4-4"/>')
@@ -2117,8 +2126,6 @@ const ICON_DOWN = icon(`<path d="${THUMB_DOWN}"/>`)
 
 /** Threads the left panel lists; older ones are counted, not shown. */
 const PANEL_THREADS = 100
-/** Threads shown under the open agent in the sidebar before the rest fold away. */
-const NEST_THREADS = 5
 
 /** How long ago, as the thread panel shows it: "now", "5m", "3h", "2d", then the date. */
 export function ago(iso: string, now = Date.now()): string {
@@ -2135,8 +2142,8 @@ export function ago(iso: string, now = Date.now()): string {
 }
 
 /**
- * The current agent's part of the sidebar: its pages, as rows of one menu, then New thread and its latest threads, the rest behind
- * a toggle. thread is the one shown, on the chat page; undefined there means a new one, and null means no thread is open (another page).
+ * The current agent's part of the sidebar: its pages, rows like Home's, then New thread and its latest threads, which scroll on their
+ * own. thread is the one shown, on the chat page; undefined there means a new one, and null means no thread is open (another page).
  */
 export function agentNest(agent: string, threads: { rkey: string; name: string; updatedAt: string }[], thread?: string | null, now = Date.now()): string {
   const base = `/agents/${encodeURIComponent(agent)}`
@@ -2144,7 +2151,7 @@ export function agentNest(agent: string, threads: { rkey: string; name: string; 
   const on = (rkey: string) => (rkey === thread ? ' class="on"' : '')
   const renameButton = (t: { rkey: string; name: string }) =>
     `<button type="button" class="rename" data-thread="${esc(t.rkey)}" data-name="${esc(t.name)}" aria-label="Rename thread: ${esc(t.name)}" title="Rename">${ICON_RENAME}</button>`
-  const sub = (href: string, glyph: string, label: string) => `<a class="sub" href="${href}">${glyph}<span class="t">${label}</span></a>`
+  const sub = (href: string, glyph: string, label: string) => `<a class="item sub" href="${href}">${glyph}<span class="t">${label}</span></a>`
   const threadItem = (t: { rkey: string; name: string; updatedAt: string }) =>
     `<li${on(t.rkey)}><a href="${threadHref(t.rkey)}"${t.rkey === thread ? ' aria-current="page"' : ''} title="${esc(t.name)}">` +
     `<span class="t">${esc(t.name)}</span><time datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time></a>${renameButton(t)}</li>`
@@ -2157,15 +2164,10 @@ export function agentNest(agent: string, threads: { rkey: string; name: string; 
     sub(`${base}/machines`, ICON_SCHEDULES, 'Machines') +
     sub(`${base}/settings`, NAV_GEAR, 'Settings') +
     `</div>` +
-    `<a class="new${fresh ? ' on' : ''}" href="${base}?new"${fresh ? ' aria-current="page"' : ''}>${ICON_PLUS}New thread</a>` +
-    `<ul class="threads">${threads.slice(0, NEST_THREADS).map(threadItem).join('')}</ul>` +
-    // The rest wait behind a toggle, so the sidebar below this agent stays where it was.
-    (threads.length > NEST_THREADS
-      ? `<details class="more-threads"${threads.slice(NEST_THREADS, PANEL_THREADS).some((t) => t.rkey === thread) ? ' open' : ''}>` +
-        `<summary>${Math.min(threads.length, PANEL_THREADS) - NEST_THREADS} more</summary>` +
-        `<ul class="threads rest">${threads.slice(NEST_THREADS, PANEL_THREADS).map(threadItem).join('')}</ul></details>`
-      : '') +
-    (threads.length > PANEL_THREADS ? `<p class="more">${threads.length - PANEL_THREADS} older threads aren't listed.</p>` : '')
+    `<a class="item new${fresh ? ' on' : ''}" href="${base}?new"${fresh ? ' aria-current="page"' : ''}>${ICON_PLUS}New thread</a>` +
+    `<ul class="threads">${threads.slice(0, PANEL_THREADS).map(threadItem).join('')}` +
+    (threads.length > PANEL_THREADS ? `<li class="more">${threads.length - PANEL_THREADS} older threads aren't listed.</li>` : '') +
+    `</ul>`
   )
 }
 
@@ -4152,15 +4154,15 @@ export const CHAT_JS = String.raw`(() => {
   function listThread(rkey, text) {
     const href = base + '?thread=' + encodeURIComponent(rkey)
     const preview = text.replace(/\s+/g, ' ').trim().slice(0, 80)
-    for (const n of document.querySelectorAll('.thread-panel .new, .threads li.new')) n.classList.remove('on')
-    for (const n of document.querySelectorAll('.thread-panel .new[aria-current]')) n.removeAttribute('aria-current')
+    for (const n of document.querySelectorAll('.app-nav .new, .threads li.new')) n.classList.remove('on')
+    for (const n of document.querySelectorAll('.app-nav .new[aria-current]')) n.removeAttribute('aria-current')
     for (const list of document.querySelectorAll('ul.threads:not(.rest)')) {
       for (const li of list.querySelectorAll('li.on')) li.classList.remove('on')
       for (const a of list.querySelectorAll('a[aria-current]')) a.removeAttribute('aria-current')
       const li = el('li', 'on')
       const a = el('a')
       a.href = href
-      if (list.closest('.thread-panel')) {
+      if (list.closest('.app-nav')) {
         a.title = preview
         a.setAttribute('aria-current', 'page')
         a.appendChild(el('span', 't', preview))
@@ -4174,7 +4176,7 @@ export const CHAT_JS = String.raw`(() => {
       li.appendChild(renameButton(rkey, preview))
       const first = list.querySelector('li.new')
       let after = first
-      if (list.closest('.thread-panel')) {
+      if (list.closest('.app-nav')) {
         after = list.querySelector('li.group[data-group=day]')
         if (!after) {
           after = el('li', 'group', 'Past day')
@@ -4193,7 +4195,7 @@ export const CHAT_JS = String.raw`(() => {
   }
 
   // The open thread, scrolled into view in the panel when the list is long.
-  const openThread = document.querySelector('.thread-panel li.on')
+  const openThread = document.querySelector('.app-nav li.on')
   if (openThread) openThread.scrollIntoView({ block: 'nearest' })
 
   // The open question: ⌘↵ (Ctrl+Enter) allows it, Esc denies it. Plain Enter only ever sends.

@@ -22,7 +22,7 @@ test('a new thread opens on one greeting: who the agent is, and nothing else', (
   assert.match(html, /<section class="empty" aria-label="New thread"><h2>scout<\/h2><p class="handle">scout\.test<\/p><\/section>/)
   assert.doesNotMatch(html, /Memory carries over|Asks before|class="facts"/)
   // Its computers in one line in the sidebar, not one each: an agent can have many. It rides on Settings, where they're listed.
-  assert.match(html, /<a class="sub" href="\/agents\/scout\/settings">.*?<span class="t">Settings<\/span><\/a>/)
+  assert.match(html, /<a class="item sub" href="\/agents\/scout\/settings">.*?<span class="t">Settings<\/span><\/a>/)
   // The sidebar doesn't count computers; the composer's computer pill and Settings show them.
   assert.doesNotMatch(html, /1 of 2|class="meta on"/)
   // The top bar keeps to the thread: the agent's pages and Docs are in the sidebar.
@@ -116,7 +116,7 @@ test('threads are listed in a panel on the left, newest first, with how long ago
   assert.match(html, new RegExp(`<aside class="app-nav thread-panel" aria-label="Languid"><a class="mark" href="/"><svg class="logo"[^>]*>.*?</svg><b>Languid</b></a>${APP_NAV}</aside>`))
   const panel = html.slice(html.indexOf(NAV_NEST[0]), html.indexOf(NAV_NEST[1]))
   assert.ok(panel, 'the page has its part of the sidebar')
-  assert.match(panel, /<a class="new" href="\/agents\/scout\?new">/)
+  assert.match(panel, /<a class="item new" href="\/agents\/scout\?new">/)
   const agents = [{ name: 'scout', handle: 'scout.test' }, { name: 'other', handle: 'other.test', state: 'waiting' as const }]
   const nav = appNav({ handle: 'me.test', agents, path: '/agents/scout', nest: 'NEST' })
   // One agent at a time: its row opens a switcher listing every agent (a check by the current one) and New agent; its menu sits under it.
@@ -128,15 +128,15 @@ test('threads are listed in a panel on the left, newest first, with how long ago
   // Elsewhere, the remembered agent's menu shows, with no thread marked; a page of another agent shows that one.
   const home = appNav({ handle: 'me.test', agents, path: '/', agent: 'other' })
   assert.match(home, /<summary class="agent waiting"[^>]*>[^]*?<span class="name">other<\/span>/)
-  assert.match(home, /<a class="sub" href="\/agents\/other\/memory">/)
-  assert.match(home, /<a class="new" href="\/agents\/other\?new">/)
+  assert.match(home, /<a class="item sub" href="\/agents\/other\/memory">/)
+  assert.match(home, /<a class="item new" href="\/agents\/other\?new">/)
   assert.match(appNav({ handle: 'me.test', agents, path: '/agents/scout/memory', agent: 'other' }), /<summary[^>]*>[^]*?<span class="name">scout<\/span>/)
   assert.match(appNav({ handle: 'me.test', agents: [], path: '/' }), /No agents yet\.[^]*?href="\/#new-agent"/)
   assert.match(panel, /<li class="on"><a href="\/agents\/scout\?thread=b" aria-current="page"[^>]*><span class="t">Second &#60;one&#62;<\/span><time[^>]*>5m<\/time>/)
   assert.match(panel, /<li><a href="\/agents\/scout\?thread=a"[^>]*><span class="t">Named by hand<\/span><time[^>]*>3h<\/time><\/a><button type="button" class="rename" data-thread="a"/)
   assert.ok(panel.indexOf('thread=b') < panel.indexOf('thread=a'))
   // A new thread marks the panel's New link as the page you're on.
-  assert.match(String(chatPage(view).body), /<a class="new on" href="\/agents\/scout\?new" aria-current="page">/)
+  assert.match(String(chatPage(view).body), /<a class="item new on" href="\/agents\/scout\?new" aria-current="page">/)
 })
 
 test('ago reads like a list, not a clock', () => {
@@ -217,8 +217,30 @@ test('a reply row carries a copy button beside 👍/👎, outside the pill butto
   assert.match(html, /button:not\(\[class\]\):not\(\[data-verdict\]\):not\(\[data-copy\]\)/)
 })
 
-test('wide, the chat sits in the middle of the window and the sidebar floats to its left', () => {
+test('wide, the chat sits in the middle of the window and the sidebar stays at the left edge, as on every app page', () => {
   const html = String(chatPage(view).body)
   assert.match(html, /body\.wide\{margin-left:max\(16rem,\(100% - 46rem\)\/2\)\}/)
-  assert.match(html, /body\.wide \.app-nav\.thread-panel\{left:max\(0%,\(100% - 46rem\)\/4 - 8rem\);border-right:0/)
+  assert.doesNotMatch(html, /body\.wide \.app-nav\.thread-panel\{left:/)
+})
+
+test('the sidebar is flat and keeps still: one row shape, no Agent heading, the threads alone scroll', () => {
+  const now = Date.now()
+  const threads = Array.from({ length: 120 }, (_, i) => ({ rkey: `t${i}`, title: '', name: `Thread ${i}`, preview: '', updatedAt: new Date(now - i * 60_000).toISOString() }))
+  const html = String(chatPage({ ...view, thread: 't3', threads }).body)
+  const panel = html.slice(html.indexOf(NAV_NEST[0]), html.indexOf(NAV_NEST[1]))
+  // Up to 100 threads in one list, no "N more" toggle, and a count of the rest.
+  assert.doesNotMatch(panel, /more-threads|<details/)
+  assert.equal((panel.match(/<li( class="on")?><a href=/g) ?? []).length, 100)
+  assert.match(panel, /<li class="more">20 older threads aren't listed\.<\/li><\/ul>$/)
+  // The thread list takes the height that's left and scrolls on its own; nothing nests.
+  assert.match(html, /\.app-nav>\.nest\{display:contents\}/)
+  assert.match(html, /\.app-nav \.nest>\.threads\{flex:1 1 0;min-height:0;overflow-y:auto/)
+  assert.doesNotMatch(html, /\.app-nav \.nest\{[^}]*padding-left/)
+  assert.match(html, /\.app-nav \.nest \.threads time\{flex:none;margin-left:auto;font-size:var\(--t-xs\);color:var\(--faint\);font-variant-numeric:tabular-nums\}/)
+  const agents = [{ name: 'scout', handle: 'scout.test' }]
+  const nav = appNav({ handle: 'me.test', agents, path: '/agents/scout/memory' })
+  assert.doesNotMatch(nav, /<h2>/)
+  assert.match(nav, /<a class="item sub" href="\/agents\/scout\/memory" aria-current="page">/)
+  assert.doesNotMatch(nav, /<a class="item sub" href="\/agents\/scout\/settings" aria-current/)
+  assert.match(nav, /<\/script><nav class="manage" aria-label="Manage"><a class="item" href="\/computers">[^]*<\/nav><div class="nav-foot">/)
 })
