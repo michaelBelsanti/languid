@@ -275,6 +275,7 @@ const COMMANDS: Record<string, string[]> = {
     'languid admin owners                     invited owners, their agents, and what their model calls have cost',
     'languid admin budget <handle> <usd|none>  set an invited owner\'s model budget',
     'languid admin prune [--yes]               delete PDS accounts this installation does not know about',
+    'languid admin summaries [--since <date>] [--trigger idle] [--json]   conversation summaries across agents: when, why, tokens and cache reads (no content)',
     'languid admin restore-agent [<name>]      list deleted agents, or restore one within its grace period',
     'languid admin rehandle [--yes]            move this installation\'s accounts to the PDS\'s first handle domain (DIDs stay)',
     'languid admin migrate-authority <agent> [--apply]   move an agent\'s space under its owner\'s own DID (dry run without --apply)',
@@ -1102,6 +1103,7 @@ async function main() {
       holdout: { type: 'boolean', default: false },
       suite: { type: 'string' },
       since: { type: 'string' },
+      trigger: { type: 'string' },
       run: { type: 'string' },
       pairs: { type: 'boolean', default: false },
       trust: { type: 'boolean', default: false },
@@ -1431,6 +1433,28 @@ async function main() {
 
     case 'admin': {
       if (rest[0] === 'invite-owner' || rest[0] === 'owners' || rest[0] === 'budget') return ownerAdmin(state, rest, values)
+      if (rest[0] === 'summaries') {
+        const since = typeof values.since === 'string' ? values.since : '1970-01-01'
+        const trigger = typeof values.trigger === 'string' ? values.trigger : undefined
+        const rows: Record<string, unknown>[] = []
+        for (const entry of Object.values(state.agents)) {
+          try {
+            const repo = new SpaceRepo(await agentSession(state, entry), entry.space)
+            for (const r of await repo.list<any>(NSID.summary)) {
+              const v = r.value
+              if (v.createdAt < since || (trigger && v.trigger !== trigger)) continue
+              rows.push({ at: v.createdAt, agent: entry.name, thread: v.thread, trigger: v.trigger, model: `${v.provider}/${v.model}`, tokensBefore: v.tokensBefore, messageCount: v.messageCount, ...(v.usage ? { input: v.usage.input, cacheRead: v.usage.cacheRead, cacheWrite: v.usage.cacheWrite, output: v.usage.output } : {}) })
+            }
+          } catch (e: any) {
+            console.error(c.dim(`${entry.name}: ${e?.message ?? e}`))
+          }
+        }
+        rows.sort((a, b) => String(a.at).localeCompare(String(b.at)))
+        if (values.json) return console.log(JSON.stringify(rows, null, 2))
+        if (!rows.length) return console.log(c.dim('no summaries'))
+        for (const r of rows) console.log(`${r.at}\t${r.agent}\t${r.trigger}\t${r.model}\t${r.tokensBefore} tokens\tinput ${r.input ?? '?'} cache read ${r.cacheRead ?? '?'}\t${r.thread}`)
+        return
+      }
       if (rest[0] === 'restore-agent') {
         const name = rest[1]
         if (!name) {

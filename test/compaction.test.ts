@@ -227,9 +227,18 @@ test('the summary request repeats the turn\'s own request, then asks for the sum
   await h.prompt(thread, 'second question')
   const turn = requests.at(-1)
 
+  const events: any[] = []
+  h.onCompacted = (e) => events.push(e)
   const r = await h.compact(thread, { force: true, trigger: 'idle' })
   assert.equal(r.compacted, true)
   assert.equal(r.via, 'context')
+  // The service logs each one to ops: counts and the path taken, never the summary.
+  assert.equal(events.length, 1)
+  assert.equal(events[0].trigger, 'idle')
+  assert.equal(events[0].via, 'context')
+  assert.equal(events[0].thread, thread)
+  assert.equal(typeof events[0].usage.cacheRead, 'number')
+  assert.ok(!('summary' in events[0]))
   const ask = requests.at(-1)
   // Everything the last turn sent comes first, unchanged (the provider's cached prefix): system prompt, tools, messages.
   assert.deepEqual(ask.messages.slice(0, turn.messages.length), turn.messages)
@@ -251,5 +260,6 @@ test('the summary request repeats the turn\'s own request, then asks for the sum
   ])
   const fallback = await h.compact(thread, { force: true, trigger: 'idle' })
   assert.equal(fallback.via, 'transcript')
+  assert.equal(events.at(-1).via, 'transcript')
   assert.equal(h.latestSummary(thread)!.value.summary, 'TRANSCRIPT SUMMARY')
 })

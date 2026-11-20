@@ -683,7 +683,7 @@ export function createService(opts: ServeOptions) {
         const failures = (idleRetry.get(name)?.failures ?? 0) + 1
         idleRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
         log(`idle compaction of ${name}'s thread ${thread} failed: ${e?.message ?? e}`)
-        if (failures === 1) ops.event(errorEvent('warn', 'other', e, { subject: name, message: 'idle compaction failed' }))
+        if (failures === 1) ops.event(errorEvent('warn', 'compaction', e, { subject: name, message: 'idle compaction failed' }))
       } finally {
         end()
       }
@@ -770,6 +770,11 @@ export function createService(opts: ServeOptions) {
         // Model calls are metered against the agent's owner (their budget, if they have one).
         const models = meteredModels(await ownerModels(entry.owner ?? installOwner(state)), entry.owner ?? installOwner(state), readState, saveState, log, (m) => ownerFunded(entry.owner ?? installOwner(state), m), entry.name)
         const st = new Harness(state, entry, await agentSession(state, entry), models)
+        st.onCompacted = (e) => {
+          const message = `${e.trigger} compaction of thread ${e.thread} on ${e.provider}/${e.model} (${e.via === 'context' ? 'cached request' : 'transcript fallback'}): ${e.tokensBefore} -> ${e.tokensAfter} tokens, ${e.messages} messages summarized; input ${e.usage.input}, cache read ${e.usage.cacheRead}, cache write ${e.usage.cacheWrite}, output ${e.usage.output}`
+          log(`${entry.name}: ${message}`)
+          ops.event({ level: 'info', kind: 'compaction', subject: entry.name, message })
+        }
         st.messenger = {
           send: (agent, thread, text, to) => discord.deliver(agent, thread, text, to),
           destinations: (agent) => discord.destinations(agent),

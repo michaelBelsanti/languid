@@ -83,8 +83,24 @@ const SUMMARY_REQUEST_TOKENS = 2_000
 /** How hard a model that can reason does, when neither the thread nor the agent says. */
 export const DEFAULT_REASONING = 'medium'
 
+/** A summary just written, for the service's ops log. Counts only, never content. */
+export interface CompactionEvent {
+  thread: string
+  trigger: Summary['trigger']
+  via: 'context' | 'transcript'
+  provider: string
+  model: string
+  tokensBefore: number
+  tokensAfter: number
+  /** Messages newly summarized. */
+  messages: number
+  usage: { input: number; output: number; cacheRead: number; cacheWrite: number }
+}
+
 export class Harness extends AgentStore {
   models: Models
+  /** Told of each summary written (the service logs it to ops). */
+  onCompacted?: (e: CompactionEvent) => void
   declare hooks: HarnessHooks
   /** Each thread's turn loop, made on first use. */
   private turns = new Map<string, ThreadTurn>()
@@ -292,7 +308,11 @@ export class Harness extends AgentStore {
       createdAt: now(),
     })
     this.summaries.push(rec)
-    return { compacted: true, summary: summary!, tokensBefore, tokensAfter: estimateContext(this.compileTranscript(thread)), via }
+    const tokensAfter = estimateContext(this.compileTranscript(thread))
+    try {
+      this.onCompacted?.({ thread, trigger: rec.value.trigger, via, provider: model.provider, model: model.id, tokensBefore, tokensAfter, messages: cut, usage })
+    } catch {}
+    return { compacted: true, summary: summary!, tokensBefore, tokensAfter, via }
   }
 
   /**
