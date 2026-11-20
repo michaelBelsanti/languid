@@ -7057,12 +7057,14 @@ export function createService(opts: ServeOptions) {
       const state = readState()
       const name = agentNameOf(state, seg)
       const entry = name ? state.agents[name] : undefined
-      if (entry && seg !== entry.agent.handle) {
-        const who = (req.method === 'GET' || req.method === 'HEAD') && logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
-        if (who && entry.owner === who.did) {
-          res.writeHead(301, { location: `/agents/${encodeURIComponent(entry.agent.handle)}${agentSeg[2] ?? ''}${url.search}`, 'cache-control': 'no-store' })
-          return res.end()
-        }
+      const getting = req.method === 'GET' || req.method === 'HEAD'
+      // No page ends in a slash: /agents/<handle>/machines/ is /agents/<handle>/machines.
+      const tail = (agentSeg[2] ?? '').replace(/\/+$/, '')
+      const who = getting && entry && seg !== entry.agent.handle && logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
+      const canonical = who && entry && entry.owner === who.did ? encodeURIComponent(entry.agent.handle) : agentSeg[1]
+      if (getting && (canonical !== agentSeg[1] || tail !== (agentSeg[2] ?? ''))) {
+        res.writeHead(301, { location: `/agents/${canonical}${tail}${url.search}`, 'cache-control': 'no-store' })
+        return res.end()
       }
       if (entry && seg !== name) url.pathname = `/agents/${encodeURIComponent(entry.name)}${agentSeg[2] ?? ''}`
     }
