@@ -386,6 +386,11 @@ export class Harness extends AgentStore {
     return [...this.turns.values()].some((t) => t.running)
   }
 
+  /** When the thread's latest model request started (ms since epoch), while this process has seen one. */
+  lastRequestAt(thread: string): number | undefined {
+    return this.turns.get(thread)?.requestAt
+  }
+
   /** Whether a turn is running in the thread. */
   turnRunning(thread: string): boolean {
     return this.turns.get(thread)?.running ?? false
@@ -406,6 +411,8 @@ export class ThreadTurn {
   options: SessionOptions = {}
   private steps = 0
   private lastAssistant?: AssistantMessage
+  /** When the latest model request started (ms). */
+  requestAt?: number
   /** The rkey of the newest message record in the latest request's context. */
   private contextEnd?: string
   /** Writes into this thread that the next model request must see. */
@@ -518,6 +525,8 @@ export class ThreadTurn {
         await this.deliver()
         await h.compactIfNeeded(this.thread, signal, this.options.contextWindow)
         const live = h.liveMessages(this.thread)
+        // The provider caches this request's prompt from now: idle compaction counts its quiet from here.
+        this.requestAt = Date.now()
         this.contextEnd = live.reduce<string | undefined>((max, m) => (max === undefined || m.rkey > max ? m.rkey : max), undefined)
         return { context: { ...context, messages: h.compileTranscript(this.thread, this.agent.state.tools, this.options) } }
       },

@@ -675,6 +675,7 @@ export function createService(opts: ServeOptions) {
             running: activeRuns.has(runKey(name, thread)) || h.turnRunning(thread),
             parked: h.parkedCalls(thread).length > 0,
             ...(last ? { last: { rkey: last.rkey, role: last.value.role, stopReason: last.value.stopReason, createdAt: last.value.createdAt } } : {}),
+            requestAt: h.lastRequestAt(thread),
             summarizedAt: h.latestSummary(thread)?.value.createdAt,
             contextTokens: 0,
           }

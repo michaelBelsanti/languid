@@ -1429,7 +1429,12 @@ export class AgentStore {
     const pinned = blocks.filter((b) => b.pinned)
     const unpinned = blocks.filter((b) => !b.pinned)
     const esc = (s: string) => s.replace(/"/g, '&quot;')
-    const parts = [this.config.systemPrompt, '<pinned_blocks>']
+    // Most stable first, so a change late in the prompt leaves the provider's cached prefix before it:
+    // the instructions and fixed notes, then memory (changes when the agent edits a block), then what
+    // changes on its own (computers going on and offline, jobs, running work, the date).
+    const parts = [this.config.systemPrompt, renderXrpcContext(session.machine?.policy ?? this.policy(), SPACE_COLLECTIONS)]
+    if (!session.machine) parts.push(MESSAGES_NOTE)
+    parts.push('<pinned_blocks>')
     for (const b of pinned) {
       parts.push(
         `<block label="${esc(b.label)}" description="${esc(b.description)}"${this.subjectAttrs(b)} chars="${b.value.length}/${b.limit}"${b.readOnly ? ' read_only="true"' : ''}>\n${b.value}\n</block>`,
@@ -1444,7 +1449,6 @@ export class AgentStore {
       }
       parts.push('</unpinned_blocks>')
     }
-    parts.push(renderXrpcContext(session.machine?.policy ?? this.policy(), SPACE_COLLECTIONS))
     if (session.machine) {
       parts.push(`<environment>\nyou: ${this.entry.name} (${this.entry.agent.handle}, ${this.entry.agent.did})\nyour owner: ${this.handles.get(this.entry.owner) ?? this.entry.owner}\ncurrent date: ${new Date().toDateString()}\n</environment>`)
       return parts.join('\n')
@@ -1477,7 +1481,6 @@ export class AgentStore {
       `<environment>\nyou: ${this.entry.name} (${this.entry.agent.handle}, ${this.entry.agent.did})\n` +
         `your owner: ${this.handles.has(this.entry.owner) ? `${this.handles.get(this.entry.owner)} (${this.entry.owner})` : this.entry.owner}\n` +
         `your PDS: ${this.state.pds}\nyour model: ${this.config.provider}/${this.config.model}\ncurrent date: ${new Date().toDateString()}\n</environment>`,
-      MESSAGES_NOTE,
     )
     return parts.join('\n')
   }

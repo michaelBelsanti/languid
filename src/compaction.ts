@@ -216,11 +216,12 @@ export const PRESSURE_NOTE =
 // context instead of re-sending the long one at full price.
 
 /**
- * Default minutes of quiet before idle compaction. Providers keep a prompt cached for about five
- * minutes after its last use (Anthropic's default, OpenAI, Together, DeepSeek), so this fires just
- * inside that, while the summary request can still read the thread from the cache.
+ * Default minutes of quiet before idle compaction, counted from when the thread's last model request
+ * started (when the provider cached its prompt). Providers keep a prompt cached for about five
+ * minutes after its last use (Anthropic's default, OpenAI, Together, DeepSeek); three leaves room
+ * for the sweep's 30-second interval and a cache that expires a little early.
  */
-export const DEFAULT_IDLE_MINUTES = 4
+export const DEFAULT_IDLE_MINUTES = 3
 /** Default context size below which a quiet thread is left as it is. */
 export const DEFAULT_IDLE_MIN_TOKENS = 100_000
 export const IDLE_LIMITS = { minutes: { min: 1, max: 1440 }, minTokens: { min: 10_000, max: 2_000_000 } }
@@ -257,6 +258,8 @@ export interface IdleThread {
   parked: boolean
   /** Its latest live message. */
   last?: { rkey: string; role: 'user' | 'assistant'; stopReason?: string; createdAt: string }
+  /** When the model request behind the latest reply started (ms), if this process saw it; else the reply's createdAt counts. */
+  requestAt?: number
   /** When its latest summary was written. */
   summarizedAt?: string
   contextTokens: number
@@ -272,7 +275,7 @@ export function idleCompactionDue(t: IdleThread, s: IdleSettings, at = Date.now(
   const last = t.last
   if (!last || last.role !== 'assistant' || last.stopReason !== 'stop') return false
   if (tried === last.rkey) return false
-  if (at - Date.parse(last.createdAt) < s.minutes * 60_000) return false
+  if (at - (t.requestAt ?? Date.parse(last.createdAt)) < s.minutes * 60_000) return false
   if (t.summarizedAt && Date.parse(t.summarizedAt) >= Date.parse(last.createdAt)) return false
   return t.contextTokens >= s.minTokens
 }

@@ -31,7 +31,7 @@ test('idle compaction is on for hosted models and off for the owner\'s own keys,
   assert.equal(idleSettings({ compaction: { idle: { enabled: true } } }, false).enabled, true)
   assert.equal(idleSettings({ compaction: { idle: { enabled: false } } }, true).enabled, false)
   const s = idleSettings({}, true)
-  assert.equal(s.minutes, 4)
+  assert.equal(s.minutes, 3)
   assert.equal(s.minTokens, 100_000)
   // minTokens stays under the compaction threshold, so a small window still gets idle compaction.
   assert.equal(idleSettings({}, true, 50_000).minTokens, 45_000)
@@ -41,7 +41,10 @@ test('idle compaction is on for hosted models and off for the owner\'s own keys,
 test('a long thread is due once it has been quiet for the minutes after a finished reply', () => {
   const s = idleSettings({}, true)
   assert.equal(idleCompactionDue(quiet(), s, at), true)
-  assert.equal(idleCompactionDue(quiet(), s, at - 2 * 60_000), false, 'not quiet long enough')
+  assert.equal(idleCompactionDue(quiet(), s, at - 3 * 60_000), false, 'not quiet long enough')
+  // Counted from when the last request started, when this process saw it: a long reply doesn't push it past the cache.
+  assert.equal(idleCompactionDue(quiet({ requestAt: Date.parse('2026-11-19T11:58:00Z') }), s, at - 4 * 60_000), true)
+  assert.equal(idleCompactionDue(quiet({ requestAt: Date.parse('2026-11-19T11:59:30Z') }), s, at - 4 * 60_000), false)
   assert.equal(idleCompactionDue(quiet({ contextTokens: 90_000 }), s, at), false, 'too short')
   assert.equal(idleCompactionDue(quiet(), idleSettings({}, false), at), false, 'own keys: off by default')
   assert.equal(idleCompactionDue(quiet(), idleSettings({ compaction: { idle: { enabled: true } } }, false), at), true, 'own keys, turned on')
