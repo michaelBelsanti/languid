@@ -291,7 +291,9 @@ function banner(): string {
   return `${BANNER.map((l) => l.replace('Languid', c.bold('Languid'))).join('\n')}\n\n`
 }
 
-const USAGE = `languid — atproto-native agent hosting\n\n${Object.values(COMMANDS).flat().map((l) => `  ${l}`).join('\n')}\n`
+// Keep server administration discoverable through explicit `admin --help`, not client help.
+const CLIENT_COMMANDS = Object.entries(COMMANDS).filter(([name]) => name !== 'admin').flatMap(([, lines]) => lines)
+const USAGE = `languid — atproto-native agent hosting\n\n${CLIENT_COMMANDS.map((l) => `  ${l}`).join('\n')}\n`
 
 /** A mistake in how the CLI was invoked: printed with the relevant usage, exit 2. */
 class UsageError extends Error {
@@ -2102,7 +2104,7 @@ if (isCliEntry) {
   main().catch(async (e) => {
     if (e instanceof UsageError) {
       console.error(`${c.red('error:')} ${e.message}\n`)
-      const lines = e.cmd ? COMMANDS[e.cmd] : Object.values(COMMANDS).flat()
+      const lines = e.cmd ? COMMANDS[e.cmd] : CLIENT_COMMANDS
       console.error(`usage:\n${lines.map((l) => `  ${l}`).join('\n')}`)
       process.exit(2)
     }
