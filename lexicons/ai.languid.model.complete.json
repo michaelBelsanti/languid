@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "One model call on Sail Research, billed to the owner's credit at Sail's list price for the speed plus 5% (chargedUsd in the output, US dollars, when billed) and shown in usage under the agent. asap answers in the call; balanced and flex queue it and return an id to poll with ai.languid.model.getCompletion. Prompts and answers aren't stored on the service. Owner only.",
+      "description": "One model call on Together, billed to the owner's credit at Together's list price plus 5% (chargedUsd in the output, US dollars) and shown in usage under the agent. The answer comes back in the call. Prompts and answers aren't stored on the service. Owner only.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -21,17 +21,7 @@
             },
             "model": {
               "type": "string",
-              "description": "A Sail model id, e.g. zai-org/GLM-5.3-Flash."
-            },
-            "speed": {
-              "type": "string",
-              "knownValues": [
-                "asap",
-                "balanced",
-                "flex"
-              ],
-              "default": "asap",
-              "description": "asap: answers now. balanced: may queue up to 5 minutes. flex: cheapest, starts within an hour."
+              "description": "A Together model id, e.g. deepseek-ai/DeepSeek-V4.1-Flash (a together/ prefix is accepted)."
             },
             "system": {
               "type": "string"
@@ -70,11 +60,7 @@
         },
         {
           "name": "NotConfigured",
-          "description": "501: the service has no inference provider set up."
-        },
-        {
-          "name": "ProviderBusy",
-          "description": "503: the model has no room at this speed now; retry, or use a slower speed."
+          "description": "501: the service has no Together credentials set up."
         },
         {
           "name": "InferenceFailed",
@@ -104,47 +90,30 @@
     "completion": {
       "type": "object",
       "required": [
-        "status",
+        "text",
         "model",
-        "speed"
+        "stopReason",
+        "usage"
       ],
       "properties": {
-        "id": {
-          "type": "string",
-          "description": "With balanced and flex: poll ai.languid.model.getCompletion with it."
-        },
-        "status": {
-          "type": "string",
-          "knownValues": [
-            "queued",
-            "in_progress",
-            "completed",
-            "incomplete",
-            "failed",
-            "cancelled"
-          ]
-        },
-        "model": {
-          "type": "string"
-        },
-        "speed": {
-          "type": "string",
-          "knownValues": [
-            "asap",
-            "balanced",
-            "flex"
-          ]
-        },
         "text": {
           "type": "string",
-          "description": "The answer, once the call has ended."
+          "description": "The answer."
+        },
+        "model": {
+          "type": "string",
+          "description": "together/<model id>."
+        },
+        "stopReason": {
+          "type": "string",
+          "knownValues": [
+            "stop",
+            "length"
+          ]
         },
         "usage": {
           "type": "ref",
           "ref": "#usage"
-        },
-        "error": {
-          "type": "string"
         }
       }
     },

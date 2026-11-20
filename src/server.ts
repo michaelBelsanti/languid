@@ -56,16 +56,15 @@ import { OpsMessages } from './messages.ts'
 import { usagePage, USAGE_RANGES } from './usage-page.ts'
 import { inboxPage, type PendingApproval } from './inbox-page.ts'
 import { LATEST_NEWS, NEWS_COOKIE, NEWS_PATH, newsPage, newsUnread } from './news-page.ts'
-import { summarizeUsage } from './usage.ts'
+import { recordUsage, summarizeUsage } from './usage.ts'
 import { applyStripeEvent, COMP, CREDIT_MAX, CREDIT_MIN, createCreditCheckout, creditAmount, createPortalSession, createSubscriptionCheckout, customerOf, isComp, grantCredit, grantsOf, isActive, isPlan, PLANS, setCancelAtPeriodEnd, stripeConfig, subscriptionEventOwner, verifyStripeSignature, type BillingEntry } from './billing.ts'
 import { billingPage } from './billing-page.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
-import { canInfer, chargeInference, inferenceRefusal, newCompletionId, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Speed } from './sail.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { aboutYouCard, aboutYouPage, accountPage, AGENT_COOKIE, agentNest, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
-import { budgetRefusal, BudgetError, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
+import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { AgentStore, needsApproval, transcriptKey, type AgentLink, type Sender, type SessionOptions } from './store.ts'
 import {
@@ -217,8 +216,6 @@ export interface ServeOptions {
   approvalTimeoutMs?: number
   /** Speech to text (default transcribe.ts, Whisper on Together); tests pass a fake. */
   transcribe?: (audio: Buffer, mimeType: string) => Promise<{ text: string; seconds: number }>
-  /** Inference for outside clients (sail.ts); tests pass one with a fake fetch. */
-  sail?: Sail
 }
 
 export type RunEvent =
@@ -2189,86 +2186,66 @@ export function createService(opts: ServeOptions) {
   }
   procedures['ai.languid.voice.transcribe'] = (input, caller) => transcribeFor(ownAgent(input?.agent, caller), caller, input)
 
-  // Inference for outside clients, on Sail at its list price plus 5% (sail.ts). asap answers in the
-  // call; balanced and flex return an id to poll with ai.languid.model.getCompletion.
-  const sail = opts.sail ?? new Sail()
-  const sailFailed = (e: any): never => {
-    if (e instanceof XrpcHttpError) throw e
-    if (e instanceof SailError && e.status === 501) throw new XrpcHttpError(501, 'NotConfigured', e.message)
-    if (e instanceof SailError && (e.status === 429 || e.status === 503)) throw new XrpcHttpError(503, 'ProviderBusy', 'the model is busy; try again shortly, or use a slower speed')
-    if (e instanceof SailError && e.status >= 400 && e.status < 500) throw invalid(e.message)
-    log(`inference failed: ${e?.message ?? e}`)
-    throw new XrpcHttpError(502, 'InferenceFailed', "the model call failed; try again")
-  }
-  /** Bill a finished call once, and answer with what the client sees. */
-  const finished = (id: string | undefined, c: { owner: string; agent: string; model: string; speed: Speed }, r: Awaited<ReturnType<Sail['get']>>) => {
-    const done = r.status === 'completed' || r.status === 'incomplete' || r.status === 'failed' || r.status === 'cancelled'
-    let costUsd: number | undefined
-    if (done) {
-      const state = readState()
-      const job = id ? state.completions?.[id] : undefined
-      if (!id || (job && !job.billed)) {
-        if (r.usage) costUsd = chargeInference(state, c.owner, c.agent, c.model, c.speed, r.usage)
-        if (job) job.billed = true
-        saveState(state)
-      }
-    }
-    return {
-      ...(id ? { id } : {}),
-      status: r.status,
-      model: c.model,
-      speed: c.speed,
-      ...(done ? { text: r.text } : {}),
-      ...(done && r.usage ? { usage: r.usage } : {}),
-      ...(costUsd !== undefined ? { chargedUsd: costUsd } : {}),
-      ...(r.status === 'failed' || r.status === 'incomplete' ? { error: r.error ?? r.status } : {}),
-    }
-  }
+  // Inference for outside clients, on Together through the service's own models at Together's list
+  // price plus 5%. A slower, cheaper lane (batch, or another provider) can be added later.
   procedures['ai.languid.model.complete'] = async (input, caller) => {
     const agent = ownAgent(input?.agent, caller)
-    const { model, system, messages, maxTokens } = input ?? {}
-    const speed: Speed = input?.speed ?? 'asap'
-    if (!SPEEDS.includes(speed)) throw invalid('speed is asap, balanced or flex')
-    if (typeof model !== 'string' || !Object.hasOwn(SAIL_MODELS, model)) throw invalid(`model is one of ${Object.keys(SAIL_MODELS).join(', ')}`)
-    if (!SAIL_MODELS[model][speed]) throw invalid(`${model} runs only at ${Object.keys(SAIL_MODELS[model]).join(', ')}`)
+    const { system, messages, maxTokens } = input ?? {}
+    if (typeof input?.model !== 'string' || !input.model.trim()) throw invalid('model is a Together model id, e.g. deepseek-ai/DeepSeek-V4.1-Flash')
+    const id = input.model.trim().replace(/^together\//, '')
     if (system !== undefined && typeof system !== 'string') throw invalid('system is text')
     if (!Array.isArray(messages) || !messages.length || messages.length > 1000) throw invalid('messages is a list of 1 to 1000 {role, content}')
     for (const m of messages) if (!m || (m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string') throw invalid('each message is {role: "user" or "assistant", content: text}')
     if (maxTokens !== undefined && (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 1_000_000)) throw invalid('maxTokens is a whole number of tokens')
-    if (!canInfer() && !opts.sail) throw new XrpcHttpError(501, 'NotConfigured', 'inference is not set up on this service')
-    const refusal = inferenceRefusal(readState(), caller.did)
-    if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
-    const req = { model, speed, system, maxTokens, messages: messages.map((m: any) => ({ role: m.role, content: m.content })) }
-    const c = { owner: caller.did, agent, model, speed }
-    if (speed === 'asap') {
-      // Holds one of the owner's model streams while it runs, like a chat turn.
-      const end = limiter ? limiter.startStream(caller.did) : () => {}
-      if (!end) throw new XrpcHttpError(429, 'RateLimitExceeded', 'too many model calls at once; try again shortly')
-      try {
-        const r = await sail.create(req).catch(sailFailed)
-        log(`ai.languid.model.complete ${agent} ${model} asap ${r.status}`)
-        return finished(undefined, c, r)
-      } finally {
-        end()
+    const models = await getModels()
+    const model = models.getModel('together', id)
+    if (!model) throw invalid(`${id} isn't a Together model this service knows`)
+    if (!(model.cost?.input > 0 || model.cost?.output > 0)) throw invalid(`${id} has no Together price, so it can't be billed`)
+    const auth = await models.getAuth('together').catch(() => undefined)
+    if (!auth) throw new XrpcHttpError(501, 'NotConfigured', 'inference is not set up on this service')
+    if ((budgetLeft(readState(), caller.did) ?? Infinity) <= 0) throw new XrpcHttpError(402, 'BudgetExhausted', 'your credit is used up; add more on Billing')
+    // Holds one of the owner's model streams while it runs, like a chat turn.
+    const end = limiter ? limiter.startStream(caller.did) : () => {}
+    if (!end) throw new XrpcHttpError(429, 'RateLimitExceeded', 'too many model calls at once; try again shortly')
+    let r: AssistantMessage
+    try {
+      const now = Date.now()
+      const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }
+      const ctx = {
+        ...(system ? { systemPrompt: system } : {}),
+        messages: messages.map((m: any) =>
+          m.role === 'user'
+            ? { role: 'user' as const, content: m.content, timestamp: now }
+            : ({ role: 'assistant', content: [{ type: 'text', text: m.content }], api: model.api, provider: model.provider, model: model.id, usage: zero, stopReason: 'stop', timestamp: now } as AssistantMessage),
+        ),
       }
+      r = await models.streamSimple(model, ctx as any, { ...(maxTokens ? { maxTokens } : {}), signal: AbortSignal.timeout(15 * 60_000) }).result()
+    } finally {
+      end()
     }
-    const r = await sail.create(req).catch(sailFailed)
-    const id = newCompletionId()
+    if (r.stopReason === 'error' || r.stopReason === 'aborted') {
+      log(`ai.languid.model.complete ${agent} together/${id} failed: ${r.errorMessage ?? r.stopReason}`)
+      throw new XrpcHttpError(502, 'InferenceFailed', 'the model call failed; try again')
+    }
+    const u = r.usage
+    const cost = u?.cost?.total ?? 0
     const state = readState()
-    pruneCompletions(state)
-    ;(state.completions ??= {})[id] = { ...c, sail: r.id, at: new Date().toISOString() }
+    const o = state.owners?.[caller.did]
+    const charged = o ? managedPrice(cost) : 0
+    if (o) {
+      o.spentUsd = (o.spentUsd ?? 0) + charged
+      o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
+    }
+    recordUsage(state, caller.did, { at: new Date().toISOString(), agent, model: `together/${id}`, input: u?.input ?? 0, output: u?.output ?? 0, cached: u?.cacheRead ?? 0, cost, charged })
     saveState(state)
-    log(`ai.languid.model.complete ${agent} ${model} ${speed} queued`)
-    return finished(id, c, r)
-  }
-  queries['ai.languid.model.getCompletion'] = async ({ id }, caller) => {
-    const job = typeof id === 'string' && Object.hasOwn(readState().completions ?? {}, id) ? readState().completions![id] : undefined
-    if (!job || job.owner !== caller.did) throw new XrpcHttpError(404, 'CompletionNotFound', 'no such call of yours, or it has expired')
-    const r = await sail.get(job.sail).catch((e) => {
-      if (e instanceof SailError && e.status === 404) throw new XrpcHttpError(404, 'CompletionNotFound', 'its answer has expired at the provider (answers last 10 minutes after the first read)')
-      return sailFailed(e)
-    })
-    return finished(id, job, r)
+    log(`ai.languid.model.complete ${agent} together/${id} ${r.stopReason}`)
+    return {
+      text: r.content.filter((c) => c.type === 'text').map((c: any) => c.text).join(''),
+      model: `together/${id}`,
+      stopReason: r.stopReason,
+      usage: { inputTokens: u?.input ?? 0, cachedTokens: u?.cacheRead ?? 0, outputTokens: u?.output ?? 0 },
+      chargedUsd: charged,
+    }
   }
 
   // The computer methods' old names, still answered for runners and CLIs installed before the

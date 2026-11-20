@@ -25,23 +25,11 @@ You get `{"text": "..."}`. Send WebM, Ogg, MP4, MP3 or WAV, up to 8 MB. A minute
 
 ```http
 POST /xrpc/ai.languid.model.complete
-{"agent": "scout", "model": "zai-org/GLM-5.3-Flash", "speed": "flex",
+{"agent": "scout", "model": "deepseek-ai/DeepSeek-V4.1-Flash",
  "system": "Answer in one line.", "messages": [{"role": "user", "content": "Name a snail."}]}
 ```
 
-Models run on [Sail Research](https://docs.sailresearch.com/pricing) at Sail's list price for the speed you pick, plus 5%. `model` is any model on that page. Pick a `speed`:
-
-- `asap` (the default) answers in the call.
-- `balanced` costs less and can wait up to 5 minutes to start.
-- `flex` costs least and starts within an hour.
-
-With `asap` you get `text`, `usage` and `chargedUsd` right away. With `balanced` or `flex` you get an `id`. Ask for the answer with:
-
-```http
-GET /xrpc/ai.languid.model.getCompletion?id=<id>
-```
-
-`status` stays `queued` or `in_progress` until the answer is ready, then turns `completed` with `text`. You're billed once, when it finishes. Sail keeps the answer for 10 minutes after you first read it.
+Models run on [Together](https://www.together.ai/pricing) at Together's list price plus 5%. `model` is a Together model id. The answer comes back in the call, with `text`, `usage` and `chargedUsd`.
 
 Languid doesn't store your prompts or answers.
 
@@ -49,4 +37,3 @@ Languid doesn't store your prompts or answers.
 
 - `402 BudgetExhausted`: add credit on [Billing](/billing).
 - `429 RateLimitExceeded`: wait for the seconds in `Retry-After`.
-- `503 ProviderBusy`: the model is full at that speed; retry, or pick a slower speed.
