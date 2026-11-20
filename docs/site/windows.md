@@ -84,6 +84,7 @@ That token can do anything you can, so keep it out of shared files.
 
 ## If it doesn't work
 
+- **Something else failed.** The installer sends Languid the step that failed and the error, then asks whether to send its output too. Any time later, run `languid report "what happened"` to tell Languid more, with your logs if you say yes.
 - **`languid` isn't recognized.** Open a new PowerShell window. Only new windows see the PATH change.
 - **`needs Node 22.18 or newer`.** Install a newer Node, open a new window, and run the install command again.
 - **`Your agents run commands in bash`.** Install Git for Windows, then run `languid computer setup` again.

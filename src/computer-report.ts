@@ -5,6 +5,7 @@
 // arguments or output. Best effort: a report that can't be sent is dropped.
 import { languidVersion, scrub } from './telemetry.ts'
 import { loadState, registrations, type State } from './state.ts'
+import { installedClient } from './client-update.ts'
 
 export const REPORT_SOURCES = ['runner', 'tray', 'setup'] as const
 export type ReportSource = (typeof REPORT_SOURCES)[number]
@@ -51,17 +52,27 @@ export function scriptError(message: string, name?: string, stack?: string): Err
   return e
 }
 
-/** Send a report to every service this computer runs tools for (once per service). Never throws. */
+/**
+ * Send a report to every service this computer runs tools for (once per service). Before setup has
+ * a runner token (a first setup that fails), it goes to the installing service as a problem report
+ * instead (ai.languid.ops.report), and the report's id comes back. Never throws.
+ */
 export async function reportComputerError(
   source: ReportSource,
   error: unknown,
-  opts: { state?: State; targets?: { serviceUrl: string; token: string }[]; level?: 'error' | 'warn'; timeoutMs?: number } = {},
-): Promise<void> {
+  opts: { state?: State; targets?: { serviceUrl: string; token: string }[]; level?: 'error' | 'warn'; timeoutMs?: number; serviceUrl?: string } = {},
+): Promise<string | undefined> {
   try {
     if (process.env.LANGUID_NO_REPORTS) return
     const report = computerReport(source, error, opts.level)
     const seen = new Set<string>()
     const sends = (opts.targets ?? registrations(opts.state ?? loadState())).filter((r) => !seen.has(r.serviceUrl) && seen.add(r.serviceUrl))
+    if (!sends.length) {
+      const service = opts.serviceUrl ?? process.env.LANGUID_SERVER ?? installedClient()?.service
+      if (!service) return
+      const { source: step, ...rest } = report
+      return (await sendProblemReport(service, { ...rest, step }, { timeoutMs: opts.timeoutMs }))?.id
+    }
     await Promise.all(sends.map((r) =>
       fetch(new URL('/xrpc/ai.languid.runner.report', r.serviceUrl), {
         method: 'POST',
@@ -71,4 +82,36 @@ export async function reportComputerError(
       }).catch(() => {}),
     ))
   } catch {}
+}
+
+/** What ai.languid.ops.report takes (src/ops.ts reportEvent). `log` and `note` only with the person's yes. */
+export interface ProblemReport {
+  step: string
+  message?: string
+  level?: 'error' | 'warn' | 'info'
+  name?: string
+  stack?: string
+  platform?: string
+  version?: string
+  note?: string
+  log?: string
+  /** The id of an earlier report this adds to. */
+  id?: string
+}
+
+/** Send a problem report to the service's ops log. Undefined if it couldn't be sent. Never throws. */
+export async function sendProblemReport(serviceUrl: string, report: ProblemReport, opts: { token?: string; timeoutMs?: number } = {}): Promise<{ id: string } | undefined> {
+  try {
+    const res = await fetch(new URL('/xrpc/ai.languid.ops.report', serviceUrl), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}) },
+      body: JSON.stringify(report),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 8000),
+    })
+    if (!res.ok) return
+    const body = (await res.json()) as { id?: unknown }
+    return typeof body.id === 'string' ? { id: body.id } : undefined
+  } catch {
+    return undefined
+  }
 }

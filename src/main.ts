@@ -26,10 +26,10 @@ import { JobManager } from './jobs.ts'
 import { createService, localClientUrl } from './server.ts'
 import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient } from './client.ts'
-import { languidVersion } from './telemetry.ts'
-import { clientUpdateNotice } from './client-update.ts'
+import { languidVersion, scrub } from './telemetry.ts'
+import { clientUpdateNotice, installedClient } from './client-update.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
-import { reportComputerError, scriptError } from './computer-report.ts'
+import { reportComputerError, scriptError, sendProblemReport } from './computer-report.ts'
 import { autostartEntry, autostartFile, linuxLogDir, runTray, TRAY_NAME } from './tray.ts'
 import { SNAIL_ROWS } from './banner.ts'
 import { Bus } from './dbus.ts'
@@ -260,6 +260,9 @@ const COMMANDS: Record<string, string[]> = {
     'languid feedback [--kind bug|idea|other] [--open] [--json]   feedback agents shared with the maintainer, newest first; --open: no reply yet',
     'languid feedback reply <agent> <rkey> --status fixed|wontfix|needs-info|noted [--version vNNN] "<text>"',
     '                                         answer it; the agent is told on its next turn (installation owner only)',
+  ],
+  report: [
+    'languid report ["what went wrong"] [--logs]   send Languid a problem report from this computer, with this computer\'s Languid logs if you say yes',
   ],
   eval: [
     'languid eval add <agent> <case.json | dir>…        add cases to the agent, keyed by file name',
@@ -796,8 +799,10 @@ async function offerComputerSetup() {
   try {
     await setupComputer(state, { yes: true })
   } catch (e: any) {
+    const id = await reportComputerError('setup', e, { serviceUrl: client.url })
     console.error(c.yellow(`could not set up this computer: ${e.message}`))
     console.error(c.dim('try again with: languid computer setup'))
+    reportHint(id)
   }
 }
 
@@ -1006,6 +1011,85 @@ async function reportCrash(e: any) {
   }
 }
 
+/** Where this computer's runners write their logs (computer setup), on each platform. */
+function runnerLogDir(): string {
+  if (process.platform === 'darwin') return path.join(os.homedir(), 'Library/Logs/languid')
+  if (process.platform === 'win32') return path.join(process.env.LOCALAPPDATA ?? path.join(os.homedir(), 'AppData/Local'), 'Languid', 'Logs')
+  return linuxLogDir()
+}
+
+/** The last lines of each Languid log on this computer, newest file first, scrubbed, at most `max` characters. */
+function recentLogs(max = 12_000): string {
+  const dir = runnerLogDir()
+  let files: { file: string; at: number }[] = []
+  try {
+    files = fs.readdirSync(dir).filter((f) => f.endsWith('.log')).map((f) => ({ file: path.join(dir, f), at: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.at - a.at)
+  } catch {
+    return ''
+  }
+  const parts: string[] = []
+  let left = max
+  for (const { file } of files) {
+    if (left < 500) break
+    try {
+      const fd = fs.openSync(file, 'r')
+      const size = fs.fstatSync(fd).size
+      const buf = Buffer.alloc(Math.min(size, 64 * 1024))
+      fs.readSync(fd, buf, 0, buf.length, size - buf.length)
+      fs.closeSync(fd)
+      const tail = buf.toString('utf8').replace(/\x1b\[[0-9;]*m/g, '').split(/\r?\n/).slice(-80).join('\n')
+      const part = `== ${path.basename(file)} ==\n${scrub(tail, left)}`
+      parts.push(part)
+      left -= part.length
+    } catch {}
+  }
+  return parts.join('\n\n')
+}
+
+/**
+ * `languid report`: a problem report to the service's ops log (ai.languid.ops.report), for when
+ * something went wrong on this computer: what happened in the person's words, the OS and version,
+ * and, only with a yes, the last lines of this computer's Languid logs. Signed in, it names the owner.
+ */
+async function reportCommand(state: ReturnType<typeof loadState>, rest: string[], values: Record<string, any>) {
+  const tty = process.stdin.isTTY && process.stdout.isTTY
+  const rl = tty ? readline.createInterface({ input: process.stdin, output: process.stdout }) : undefined
+  try {
+    let note = rest.join(' ').trim()
+    if (!note && rl) note = (await rl.question('What went wrong? ')).trim()
+    if (!note) throw new UsageError('say what went wrong: languid report "what happened"', 'report')
+    let logs = Boolean(values.logs)
+    if (!logs && rl && fs.existsSync(runnerLogDir())) {
+      console.log(c.dim(`The logs show what this computer's runners did, which can include commands your agents ran. Home folders and anything that looks like a secret are removed.`))
+      const a = (await rl.question("Include the last lines of this computer's Languid logs? [y/N] ")).trim().toLowerCase()
+      logs = a === 'y' || a === 'yes'
+    }
+    const login = currentLogin(state)
+    const service = login?.url ?? process.env.LANGUID_SERVER ?? installedClient()?.service ?? DEFAULT_SERVICE
+    const log = logs ? recentLogs() : ''
+    const sent = await sendProblemReport(
+      service,
+      {
+        step: 'report',
+        note: scrub(note, 2000),
+        platform: `${process.platform}/${process.arch} ${os.release()}`,
+        ...(languidVersion() ? { version: languidVersion() } : {}),
+        ...(log ? { log } : {}),
+      },
+      { token: login?.token },
+    )
+    if (!sent) throw new Error(`couldn't reach ${service} to send the report; try again in a minute`)
+    console.log(`Sent (${sent.id}). Thanks: mention ${sent.id} if you write to Languid about it.`)
+  } finally {
+    rl?.close()
+  }
+}
+
+/** After a failure on this computer: the report's id when one was sent, and how to add more. */
+function reportHint(id?: string) {
+  console.error(c.dim(`${id ? `Languid got a report of this error (${id}). ` : ''}To tell Languid more, with your logs if you like: languid report`))
+}
+
 async function permissionsCommand(state: ReturnType<typeof loadState>, rest: string[], values: Record<string, any>) {
   const cmd = 'permissions'
   const subs = ['tool', 'command', 'reset', 'write', 'policy']
@@ -1166,6 +1250,7 @@ async function main() {
       computer: { type: 'string' },
       continue: { type: 'boolean', short: 'c', default: false },
       yes: { type: 'boolean', default: false },
+      logs: { type: 'boolean', default: false },
       apply: { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
       kind: { type: 'string' },
@@ -1469,6 +1554,8 @@ async function main() {
 
     case 'feedback':
       return feedbackCommand(state, rest, values)
+    case 'report':
+      return reportCommand(state, rest, values)
 
     case 'models': {
       const filter = (rest[0] ?? '').toLowerCase()
@@ -1812,7 +1899,7 @@ async function computerCommand(state: ReturnType<typeof loadState>, rest: string
     try {
       return await setupComputer(state, values)
     } catch (e) {
-      await reportComputerError('setup', e)
+      reportHint(await reportComputerError('setup', e))
       throw e
     }
   }
@@ -2061,6 +2148,9 @@ async function waitForRunner(client: LanguidClient, name: string) {
     await new Promise((r) => setTimeout(r, 500))
     if ((await client.listComputers()).some((m) => m.name === name && m.online)) return true
   }
+  // Most often the tray or service didn't start the runner; its log says why (languid report sends it).
+  await reportComputerError('setup', new Error(`the runner did not connect within 10 seconds of setup on ${process.platform}`), { level: 'warn' })
+  reportHint()
   return false
 }
 

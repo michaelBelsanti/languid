@@ -276,7 +276,7 @@ function eventRows(events: OpsEvent[]): string {
           `<td>${e.name ? `<code>${esc(e.name)}</code> ` : ''}${esc(e.message)}` +
           `${e.subject || e.method ? `<br><span class="muted">${[e.subject, e.method].filter(Boolean).map((x) => esc(x!)).join(' · ')}</span>` : ''}` +
           `${e.version ? ` <span class="muted">${esc(e.version.slice(0, 7))}</span>` : ''}` +
-          `${e.stack ? `<details><summary>Stack</summary><pre>${esc(e.stack)}</pre></details>` : ''}</td></tr>`,
+          `${e.stack ? `<details><summary>Stack</summary><pre>${esc(e.stack)}</pre></details>` : ''}${e.detail ? `<details><summary>Output and note</summary><pre>${esc(e.detail)}</pre></details>` : ''}</td></tr>`,
       )
       .join('') +
     `</tbody></table></div>`
@@ -387,7 +387,7 @@ export function adminLogsPage(v: AdminLogsView): Page {
             `<td>${e.name ? `<code>${esc(e.name)}</code> ` : ''}${esc(e.message)}` +
             `${e.subject || e.method ? `<br><span class="muted">${[e.subject, e.method].filter(Boolean).map((x) => esc(x!)).join(' · ')}</span>` : ''}` +
             `${e.version ? ` <span class="muted">${esc(e.version.slice(0, 7))}</span>` : ''}` +
-            `${e.stack ? `<details><summary>Stack</summary><pre>${esc(e.stack)}</pre></details>` : ''}</td></tr>`,
+            `${e.stack ? `<details><summary>Stack</summary><pre>${esc(e.stack)}</pre></details>` : ''}${e.detail ? `<details><summary>Output and note</summary><pre>${esc(e.detail)}</pre></details>` : ''}</td></tr>`,
         )
         .join('') +
       `</tbody></table></div>`
@@ -398,7 +398,7 @@ export function adminLogsPage(v: AdminLogsView): Page {
     ADMIN_CSS +
       '<style>.filters{margin:.25rem 0}.filters a,.filters b{margin-right:.5rem}.logs tr.error td:nth-child(2){color:#dc2626;font-weight:500}.logs pre{white-space:pre-wrap;font-size:.75rem}</style>' +
       `<h1>Logs</h1>` +
-      `<p class="muted">The service's errors and lifecycle, kept in the ops space for ${RETENTION_DAYS} days. Live output: <code>fly logs -a languid-nimbus</code>. Agents' own error reports are on <a href="/errors">Error reports</a>.</p>` +
+      `<p class="muted">The service's errors and lifecycle, kept in the ops space for ${RETENTION_DAYS} days. Live output: <code>fly logs -a languid-nimbus</code>. Agents' own error reports are on <a href="/errors">Error reports</a>. Problems people report from their computers (the Windows installer, setup, <code>languid report</code>) are kind <a href="/admin/logs?kind=report">report</a>.</p>` +
       (v.fromMemory ? `<p class="notice error" role="alert">The ops space couldn't be read; these are only what this process saw since it started.</p>` : '') +
       filter('Level', LEVELS, v.level, (x) => link(x, v.kind)) +
       filter('Kind', KINDS, v.kind, (x) => link(v.level, x)) +

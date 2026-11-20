@@ -30,7 +30,7 @@ export const LEVELS = ['error', 'warn', 'info'] as const
 export type Level = (typeof LEVELS)[number]
 
 /** What happened, broadly: a filter on /admin/logs. */
-export const KINDS = ['boot', 'crash', 'bug', 'pds', 'purge', 'computer', 'auto_approval', 'compaction', 'client', 'other'] as const
+export const KINDS = ['boot', 'crash', 'bug', 'pds', 'purge', 'computer', 'report', 'auto_approval', 'compaction', 'client', 'other'] as const
 export type Kind = (typeof KINDS)[number]
 
 /** ai.languid.ops.event: one thing the service did or hit. */
@@ -45,6 +45,8 @@ export interface OpsEvent {
   /** Error class and stack frames, scrubbed. */
   name?: string
   stack?: string
+  /** A problem report's output and note, sent only when the person said yes (reportEvent). Scrubbed. */
+  detail?: string
   /** How many times it happened between createdAt and lastAt (one record for repeats). */
   count?: number
   lastAt?: string
@@ -56,7 +58,7 @@ export interface OpsEvent {
 const FLUSH_MS = 30_000
 const REPEAT_MS = 5 * 60_000
 export const RETENTION_DAYS = 90
-const LIMITS = { message: 1000, stack: 4000, subject: 300, method: 200, name: 120 }
+const LIMITS = { message: 1000, stack: 4000, subject: 300, method: 200, name: 120, detail: 16_000 }
 /** Events kept in memory for /admin/logs when the PDS can't be reached. */
 const RING = 500
 
@@ -153,6 +155,41 @@ export function computerEvent(report: any, owner: string | undefined, computer: 
   return ev
 }
 
+/** Where a problem report comes from: the installer's steps, sign-in, computer setup, or `languid report`. */
+export const REPORT_STEPS = ['check', 'download', 'unpack', 'dependencies', 'wrapper', 'path', 'login', 'setup', 'tray', 'runner', 'report'] as const
+
+const INSTALL_STEPS = ['check', 'download', 'unpack', 'dependencies', 'wrapper', 'path']
+
+/**
+ * An ops event from ai.languid.ops.report: a person's computer hit a problem before (or without) a
+ * runner token, like install.ps1 failing, or someone ran `languid report`. Anyone can send one, so
+ * only known fields are kept and everything is scrubbed again by OpsLog.event. `owner` is the
+ * signed-in caller's DID, when the report came with a valid token. `detail` (output and a note) is
+ * only there when the person agreed to send it.
+ */
+export function reportEvent(input: any, id: string, owner?: string): Omit<OpsEvent, 'createdAt'> | undefined {
+  const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined)
+  const step = str(input?.step, 40)
+  const message = str(input?.message, 1000) ?? (step === 'report' ? 'a problem report' : undefined)
+  if (!step || !(REPORT_STEPS as readonly string[]).includes(step) || !message) return
+  const where = ['platform', 'os', 'shell', 'node', 'version'].map((k) => str(input[k], 120)).filter(Boolean).join(', ')
+  const level = input.level === 'warn' || input.level === 'info' ? input.level : step === 'report' ? 'info' : 'error'
+  const ev: Omit<OpsEvent, 'createdAt'> = {
+    level,
+    kind: 'report',
+    message: `${message}${where ? ` (${where})` : ''}`,
+    method: `${step === 'report' ? 'languid report' : INSTALL_STEPS.includes(step) ? `install ${step}` : step} · ${id}`,
+  }
+  if (owner) ev.subject = owner
+  const name = str(input.name, 120)
+  if (name) ev.name = name
+  const stack = str(input.stack, 4000)
+  if (stack) ev.stack = stack
+  const detail = [str(input.note, 2000) && `Note: ${input.note.trim().slice(0, 2000)}`, str(input.log, 14_000)].filter(Boolean).join('\n\n')
+  if (detail) ev.detail = detail
+  return ev
+}
+
 /** An ops event from an error: class, message and frames, scrubbed. */
 export function errorEvent(level: Level, kind: Kind, error: unknown, extra: { subject?: string; method?: string; message?: string } = {}): Omit<OpsEvent, 'createdAt'> {
   const e = error as any
@@ -218,6 +255,7 @@ export class OpsLog {
     if (ev.subject) ev.subject = scrub(ev.subject, LIMITS.subject)
     if (ev.method) ev.method = scrub(ev.method, LIMITS.method)
     if (ev.name) ev.name = scrub(ev.name, LIMITS.name)
+    if (ev.detail) ev.detail = scrub(ev.detail, LIMITS.detail)
     const v = languidVersion()
     if (v) ev.version = v
     const key = `${ev.level}|${ev.kind}|${ev.subject ?? ''}|${ev.message}`

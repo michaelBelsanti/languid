@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SpaceRepo } from '../src/atproto/space.ts'
-import { EVENT_COLLECTION, errorEvent, OpsLog, type OpsEvent } from '../src/ops.ts'
+import { EVENT_COLLECTION, errorEvent, OpsLog, reportEvent, type OpsEvent } from '../src/ops.ts'
 
 function fakeRepo() {
   const records = new Map<string, OpsEvent>()
@@ -66,4 +66,22 @@ test('ops log: unreachable space falls back to memory', async () => {
   const { events, fromMemory } = await log.list()
   assert.equal(fromMemory, true)
   assert.equal(events[0].message, 'unreachable')
+})
+
+test('problem reports: known steps only, facts in the message, output only when sent', () => {
+  assert.equal(reportEvent({ step: 'nope', message: 'x' }, 'r-abc123'), undefined)
+  assert.equal(reportEvent({ step: 'download' }, 'r-abc123'), undefined)
+  const ev = reportEvent({ step: 'dependencies', message: 'installing dependencies failed', os: 'Microsoft Windows NT 10.0.22631.0', shell: 'PowerShell 5.1', node: 'node v22.18.0', version: 'client-1.2.3', name: 'System.Management.Automation.RuntimeException', extra: 'dropped' }, 'r-abc123', 'did:plc:owner')!
+  assert.equal(ev.kind, 'report')
+  assert.equal(ev.level, 'error')
+  assert.equal(ev.method, 'install dependencies · r-abc123')
+  assert.equal(ev.subject, 'did:plc:owner')
+  assert.match(ev.message, /^installing dependencies failed \(Microsoft Windows NT 10\.0\.22631\.0, PowerShell 5\.1, node v22\.18\.0, client-1\.2\.3\)$/)
+  assert.equal(ev.detail, undefined)
+  assert.ok(!('extra' in ev))
+  const more = reportEvent({ step: 'report', note: 'tray never showed up', log: '== runner.log ==\nok' }, 'r-abc124')!
+  assert.equal(more.level, 'info')
+  assert.equal(more.method, 'languid report · r-abc124')
+  assert.equal(more.detail, 'Note: tray never showed up\n\n== runner.log ==\nok')
+  assert.equal(reportEvent({ step: 'setup', message: 'boom' }, 'r-abc125')!.method, 'setup · r-abc125')
 })

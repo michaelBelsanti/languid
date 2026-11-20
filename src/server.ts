@@ -103,7 +103,7 @@ import { tid } from './atproto/tid.ts'
 import { CLIENT_ERRORS_JS, CLIENT_ERRORS_PATH, clientErrorEvent } from './client-errors.ts'
 import { routeTemplate, Visits, type Visit } from './visits.ts'
 import { failedSignups, firstSessionOf, Funnel, funnelRows, signupOwner, type FunnelEvent, type FunnelStep } from './funnel.ts'
-import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, OpsSpace } from './ops.ts'
+import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, OpsSpace, reportEvent } from './ops.ts'
 import { FeedbackTriageJournal, triageFilter, type FeedbackTriage } from './feedback-triage.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 
@@ -7114,6 +7114,26 @@ export function createService(opts: ServeOptions) {
         log(`ai.languid.computer.register failed: ${e?.stack ?? e}`)
         return send(500, { error: 'InternalServerError', message: e?.message ?? String(e) })
       }
+    }
+    // A problem report from someone's computer (install.ps1 failing, setup before a runner token,
+    // `languid report`): into the ops log. No token needed, since the installer has none; a valid
+    // owner token names the owner. Limited per address like computer registration.
+    if (url.pathname === '/xrpc/ai.languid.ops.report' && req.method === 'POST') {
+      const retry = limit('register', ip)
+      if (retry) return tooMany(res, retry)
+      let input: any
+      try {
+        input = await readJson(req, 32 * 1024)
+      } catch (e: any) {
+        return send(e.status ?? 400, { error: e.error ?? 'InvalidRequest', message: e.message })
+      }
+      const who = authenticate(req.headers.authorization, req)
+      const id = typeof input?.id === 'string' && /^r-[a-z0-9]{6}$/.test(input.id) ? input.id : `r-${crypto.randomBytes(4).readUInt32BE(0).toString(36).padStart(6, '0').slice(-6)}`
+      const ev = reportEvent(input, id, who && who !== 'token-elsewhere' ? who.did : undefined)
+      if (!ev) return send(400, { error: 'InvalidRequest', message: 'a report needs a known step and a message' })
+      ops.event(ev)
+      log(`problem report ${id}: ${ev.method}`)
+      return send(200, { id })
     }
     if (RUNNER_METHODS.has(url.pathname) && req.method === 'POST') {
       return runnerRequest(url.pathname.slice(6), req, res, send, ip)
