@@ -29,6 +29,7 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'mcp', title: 'Languid MCP', section: 'Using Languid', file: 'docs/site/mcp.md', description: "Use your agents from any MCP client, such as Claude, ChatGPT, Claude Code or your own scripts." },
   { slug: 'sites', title: 'Sites', section: 'Using Languid', file: 'docs/site/sites.md', description: 'Let an agent publish a small static website to its own atproto repo.' },
   { slug: 'approvals', title: 'Approvals for apps', section: 'Using Languid', file: 'docs/site/approvals.md', description: "Run your agents from your own app, and answer the calls they ask you about." },
+  { slug: 'api', title: 'Speech and models API', section: 'Using Languid', file: 'docs/site/api.md', description: 'Turn speech into text and run models from your own code, billed to your credit.' },
   { slug: 'evals', title: 'Evals', section: 'Using Languid', file: 'docs/evals.md', description: 'Test an agent before you change it, let it improve itself against cases it can\'t game, and keep every trial as training data.' },
   { slug: 'commands', title: 'Commands', section: 'Using Languid', file: 'docs/site/commands.md', description: 'Every languid command an owner uses, and what it does.' },
   { slug: 'self-host', title: 'Self-host', section: 'Self-hosting', file: 'docs/hosting.md', description: 'Run your own Languid on Fly.io: the PDS, the service and runners.' },

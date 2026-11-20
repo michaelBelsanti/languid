@@ -1,0 +1,73 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.voice.transcribe",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Turn a recording into text, billed to the owner's credit at cost plus 5% and shown in usage under the agent. Owner only.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "agent",
+            "audio",
+            "mimeType"
+          ],
+          "properties": {
+            "agent": {
+              "type": "string",
+              "description": "One of the caller's agents; the call shows in usage under it."
+            },
+            "audio": {
+              "type": "string",
+              "description": "The recording, base64; at most 8 MB decoded."
+            },
+            "mimeType": {
+              "type": "string",
+              "description": "audio/webm, audio/ogg, audio/mp4, audio/x-m4a, audio/mpeg or audio/wav; codec parameters are ignored."
+            },
+            "seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 300,
+              "description": "The recording's length, billed only when the transcriber doesn't report one."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "text"
+          ],
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        },
+        {
+          "name": "NotConfigured",
+          "description": "501: the service has no transcriber set up."
+        },
+        {
+          "name": "BudgetExhausted",
+          "description": "402: the owner's credit is used up."
+        },
+        {
+          "name": "TranscriptionFailed",
+          "description": "502: the transcriber couldn't read the recording."
+        }
+      ]
+    }
+  }
+}
