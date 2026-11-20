@@ -14,6 +14,8 @@ RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ./
 COPY packages/pi-languid/package.json packages/pi-languid/package.json
 RUN pnpm install --frozen-lockfile --prod
+# Public client release discovery and version-pinned installers need this at runtime.
+COPY client-release.json ./
 COPY src ./src
 # Served at /install and /install.ps1.
 COPY scripts/install.sh scripts/install.ps1 ./scripts/

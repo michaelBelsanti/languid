@@ -18,6 +18,13 @@ test('stable releases validate strict versions, full revisions/checksums and saf
   assert.ok(rendered.includes(release.revision)); assert.doesNotMatch(rendered, /@[A-Z]+@/)
   assert.ok(publishedClientRelease()?.tarball.endsWith(publishedClientRelease()!.revision)); assert.ok(!publishedClientRelease()?.tarball.endsWith('/main'))
 })
+test('the service image includes its published client release manifest', () => {
+  const allowlist = fs.readFileSync(new URL('../.dockerignore', import.meta.url), 'utf8')
+  const dockerfile = fs.readFileSync(new URL('../deploy/fly/Dockerfile', import.meta.url), 'utf8')
+  assert.match(allowlist, /^!client-release\.json$/m)
+  assert.match(dockerfile, /^COPY client-release\.json \.\/$/m)
+  assert.ok(publishedClientRelease(), 'the committed manifest is valid')
+})
 test('notices only check once a day and never install; checks/refusals leave files untouched', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-update-')), root = path.join(dir, 'app'), cache = path.join(dir, 'cache')
   let calls = 0

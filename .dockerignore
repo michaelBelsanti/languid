@@ -5,6 +5,7 @@
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 !tsconfig.json
+!client-release.json
 !src/**
 !lexicons/**
 !packages/pi-languid/package.json
