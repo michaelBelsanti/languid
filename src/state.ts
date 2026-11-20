@@ -94,7 +94,19 @@ export interface SessionEntry {
   client?: string
 }
 
+/** A chat run a restart cut off, which the next boot resumes (server.ts pickUpCutOff). */
+export interface PendingPickup {
+  agent: string
+  owner: string
+  thread: string
+  approval: 'deny' | 'allow' | 'ask' | 'auto'
+  via: string
+  computer?: string
+}
+
 export interface State {
+  /** On the service host: chat runs the last shutdown cut off, for the next boot to resume. */
+  pickups?: PendingPickup[]
   pds: string
   /** The languid service clients talk to (written by `languid serve`). */
   server?: { url: string; token: string }

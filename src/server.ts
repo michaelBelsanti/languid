@@ -32,7 +32,7 @@ import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT, XAI } from './chatgpt.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
 import { isVia, now, NSID, onboardingMemory, ownerProfileMemory, parseOwnerProfile, OWNER_WORK, type OwnerProfile, type OwnerWork, type ApprovalRequest, type ComputerNode, type Message, type MessagePart, type Schedule, type Wakeup, type Machine } from './records.ts'
-import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, saveState, type State } from './state.ts'
+import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, saveState, type PendingPickup, type State } from './state.ts'
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { hashToken, RunnerHub } from './hub.ts'
@@ -245,6 +245,8 @@ interface Run {
   stopped?: boolean
   startedAt: string
   finishedAt?: string
+  /** How to start it again if a restart cuts it off (interruptRuns notes it, the next boot resumes it). */
+  pickup?: PendingPickup
 }
 
 /**
@@ -254,6 +256,8 @@ interface Run {
  */
 export type ApprovalMode = 'deny' | 'allow' | 'ask' | 'auto'
 const APPROVAL_MODES: readonly string[] = ['deny', 'allow', 'ask', 'auto']
+/** How long a fresh boot waits before resuming cut-off runs, so computers can reconnect first. */
+const PICKUP_DELAY_MS = Number(process.env.LANGUID_PICKUP_DELAY_MS ?? 8000)
 
 /** A rule "Always allow" saves: a bash command by its leading words, or (no command) the tool. */
 export interface AlwaysRule {
@@ -949,7 +953,7 @@ export function createService(opts: ServeOptions) {
       }
     }
     const title = autoTitle(h, caller.did, th, text)
-    const run = launchRun(h, caller, th, { model, auth, approval, via, runSession, release: end, ...(title ? { title } : {}) })
+    const run = launchRun(h, caller, th, { model, auth, approval, via, runSession, release: end, computer, ...(title ? { title } : {}) })
     funnelStep('first-chat', caller.did, { detail: typeof via === 'string' ? via : 'cli' })
     return { run: run.id, thread: th, accepted: 'started', since: 0, message: sent.uri }
   }
@@ -985,7 +989,7 @@ export function createService(opts: ServeOptions) {
     h: Harness,
     caller: Caller,
     th: string,
-    o: { model: ReturnType<Harness['model']>; auth: { source?: string }; approval: ApprovalMode; via: unknown; runSession: SessionOptions; release: () => void; resume?: boolean; run?: Run; title?: Promise<void> },
+    o: { model: ReturnType<Harness['model']>; auth: { source?: string }; approval: ApprovalMode; via: unknown; runSession: SessionOptions; release: () => void; resume?: boolean; run?: Run; title?: Promise<void>; computer?: unknown },
   ): Run {
     const { model, auth, via, runSession, release } = o
     let approval = o.approval
@@ -994,6 +998,7 @@ export function createService(opts: ServeOptions) {
     // A parked run (adoptParked) goes on as itself, so whoever follows it sees the rest.
     const run: Run = o.run ?? { id: crypto.randomUUID(), agent: name, owner: caller.did, thread: th, status: 'running', events: [], startedAt: new Date().toISOString() }
     run.status = 'running'
+    run.pickup = { agent: name, owner: caller.did, thread: th, approval, via: typeof via === 'string' && via ? via : 'api', ...(typeof o.computer === 'string' && o.computer ? { computer: o.computer } : {}) }
     activeRuns.set(key, run.id)
     runs.set(run.id, run)
     for (const old of [...runs.keys()].slice(0, Math.max(0, runs.size - MAX_RUNS_KEPT))) runs.delete(old)
@@ -1013,6 +1018,7 @@ export function createService(opts: ServeOptions) {
       // The chat's permission control, changed while the run goes: the calls still to come follow it.
       setMode: (m: ApprovalMode) => {
         approval = m
+        if (run.pickup) run.pickup.approval = m
       },
     })
     /**
@@ -1175,8 +1181,39 @@ export function createService(opts: ServeOptions) {
       return { run: raced.id, thread: th, accepted: 'queued' as const, since: raced.events.length }
     }
     const runSession = { ...sessionOf(h, { computer }), from: senderOf(caller, via) }
-    const run = launchRun(h, caller, th, { model, auth, approval, via, runSession, release: end, resume: true })
+    const run = launchRun(h, caller, th, { model, auth, approval, via, runSession, release: end, resume: true, computer })
     return { run: run.id, thread: th, accepted: 'started' as const, since: 0 }
+  }
+
+  /**
+   * Resume the runs the last shutdown cut off (interruptRuns noted them), so the owner doesn't have
+   * to. Waits a moment first, for computers to reconnect. A thread that can't be picked up (no
+   * credit, nothing left to do) stays as it is, and the chat offers to continue it.
+   */
+  const pickingUp = new Set<string>()
+  async function pickUpCutOff(delayMs = PICKUP_DELAY_MS) {
+    let pending: PendingPickup[] = []
+    try {
+      const state = readState()
+      pending = state.pickups ?? []
+      if (!pending.length) return
+      delete state.pickups
+      saveState(state)
+    } catch (e: any) {
+      return log(`could not read runs to pick up: ${e?.message ?? e}`)
+    }
+    for (const p of pending) pickingUp.add(runKey(p.agent, p.thread))
+    await new Promise((r) => setTimeout(r, delayMs).unref?.())
+    for (const p of pending) {
+      try {
+        const r = await resumeRun({ did: p.owner, via: 'session' }, p.agent, p.thread, p.approval, p.via, p.computer)
+        log(`picked up ${p.agent}/${p.thread} after the restart (run ${r.run})`)
+      } catch (e: any) {
+        log(`could not pick up ${p.agent}/${p.thread} after the restart: ${e?.message ?? e}`)
+      } finally {
+        pickingUp.delete(runKey(p.agent, p.thread))
+      }
+    }
   }
 
   /** The thread's model and its credentials, and one of the owner's model streams (`end` gives it back). */
@@ -5153,7 +5190,7 @@ export function createService(opts: ServeOptions) {
       threads,
       thread,
       ...(thread ? chatItems(h, thread, caller.did) : { items: [], hidden: 0 }),
-      ...(thread && !live && h.interruptedCalls(thread, bootedAt).length ? { interrupted: true } : {}),
+      ...(thread && !live && h.interruptedCalls(thread, bootedAt).length ? { interrupted: pickingUp.has(runKey(h.entry.name, thread)) ? 'pending' : true } : {}),
       ...(live
         ? {
             run: {
@@ -6179,6 +6216,7 @@ export function createService(opts: ServeOptions) {
         ops.event({ level: 'info', kind: 'boot', message: `started${process.env.FLY_MACHINE_ID ? ` on ${process.env.FLY_MACHINE_ID}` : ''}` })
         void ops.flush()
       }
+      void pickUpCutOff()
       if (!opts.state) void privatizeFormerlyPublic().catch((e) => log(`privatizing old public records failed: ${e?.message ?? e}`))
       if (opts.ops && opts.telemetry !== false) void followFeedbackDestination().catch((e) => log(`moving shared error reports to the feedback destination failed: ${e?.message ?? e}`))
       resolve(server)
@@ -6189,6 +6227,17 @@ export function createService(opts: ServeOptions) {
      */
     interruptRuns: async (reason: string, ms = 4000) => {
       const going = [...runs.values()].filter((r) => r.status === 'running')
+      // Note the chat runs so the next boot picks them up (wakeup runs resume from their own records).
+      const pickups = going.flatMap((r) => (r.pickup && !r.id.startsWith('wakeup:') ? [r.pickup] : []))
+      if (pickups.length) {
+        try {
+          const state = readState()
+          state.pickups = [...(state.pickups ?? []), ...pickups]
+          saveState(state)
+        } catch (e: any) {
+          log(`could not note runs to pick up: ${e?.message ?? e}`)
+        }
+      }
       ops.event({ level: 'info', kind: 'boot', message: `stopping: ${reason}${going.length ? ` (${going.length} run(s) cut off)` : ''}` })
       const flushed = opts.ops ? ops.flush() : Promise.resolve()
       const writes = going.map((r) => {
