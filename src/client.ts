@@ -1,6 +1,7 @@
 // Client for the languid service (src/server.ts). Holds no agent credentials:
 // only the service URL and the owner's bearer token.
 
+import type { RunRecord } from './runs.ts'
 import type { ComputerRules } from './permissions.ts'
 import type { Policy } from './policy.ts'
 import {
@@ -186,6 +187,11 @@ export class LanguidClient {
 
   listWakeups() {
     return this.get<{ schedules: SpaceRecord<Schedule>[]; machines: SpaceRecord<Machine>[]; wakeups: SpaceRecord<Wakeup>[]; pending: StrongRef[]; wakeOnJobEnd: boolean }>('ai.languid.run.list')
+  }
+
+  /** The agent's runs, newest first (docs/site/records.md). Pass the returned cursor for the next page. */
+  listRuns(params: { limit?: number; cursor?: string } = {}) {
+    return this.get<{ runs: SpaceRecord<RunRecord>[]; cursor?: string }>('ai.languid.run.listRuns', params)
   }
 
   /** The agent's Machines (docs/machines.md), each with its runs today and latest run. */

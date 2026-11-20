@@ -6,6 +6,7 @@
 // message names the wakeup; until then the records are the whole state, so a run picks up where it
 // left off after a restart, and a call waiting on the owner parks the run without holding anything.
 
+import { currentRun } from './runs.ts'
 import { createHash } from 'node:crypto'
 import type { Tool } from '@earendil-works/pi-ai'
 import type { SpaceRecord } from './atproto/space.ts'
@@ -458,6 +459,7 @@ export async function performMachine(h: MachineHost, wakeup: SpaceRecord<Wakeup>
           waiting = true
           continue
         }
+        currentRun()?.note(answer.value.approved ? 'approved' : 'denied', c.value.tool)
         if (!answer.value.approved) {
           await result('Declined: your owner said no to this call. It did not run.', true)
           continue
@@ -483,6 +485,7 @@ export async function performMachine(h: MachineHost, wakeup: SpaceRecord<Wakeup>
           expiresAt: NEVER_EXPIRES,
           createdAt: now(),
         })
+        currentRun()?.note('asked', c.value.tool)
         waiting = true
         continue
       }
@@ -495,6 +498,7 @@ export async function performMachine(h: MachineHost, wakeup: SpaceRecord<Wakeup>
         await result(missing, true)
         continue
       }
+      currentRun()?.tool()
       try {
         const r =
           c.value.tool === 'xrpc'

@@ -9,6 +9,7 @@
 // One writer per agent at a time: the Spaces alpha has no compare-and-swap,
 // so concurrent writers to the same block would silently overwrite each other.
 
+import type { RunRecord } from './runs.ts'
 import os from 'node:os'
 import {
   createInitialSystemMessage,
@@ -459,6 +460,20 @@ export class AgentStore {
     const rkey = tid()
     const { uri, cid } = await this.repo.create(collection, { ...value } as Record<string, unknown>, rkey)
     return { uri, cid, collection, rkey, value }
+  }
+
+  /** Write a run's record (src/runs.ts) and keep it for the Activity tab. */
+  async writeRun(value: RunRecord): Promise<Rec<RunRecord>> {
+    const rec = await this.create(NSID.run, value)
+    const list = this.otherRecords.get(NSID.run) ?? []
+    list.push(rec)
+    this.otherRecords.set(NSID.run, list)
+    return rec
+  }
+
+  /** The agent's run records, newest first. */
+  runRecords(): Rec<RunRecord>[] {
+    return [...this.recordsOf<RunRecord>(NSID.run)].sort((a, b) => (a.rkey < b.rkey ? 1 : a.rkey > b.rkey ? -1 : 0))
   }
 
   /** Remember records written by the wakeup reconciler without reloading a live harness. */

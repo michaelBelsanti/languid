@@ -1,0 +1,161 @@
+// Run history: one ai.languid.run record per run an agent makes (a chat turn, a helper, a Machine
+// run, a wakeup), in the agent's private space. The owner sees them on the agent's Activity tab
+// (src/activity-page.ts), apps read them with ai.languid.run.listRuns, and the agent can read its own.
+//
+// A record says what started the run, the model, how long it took, what it used and cost, how
+// many tools it called and approvals it asked for, and how it ended. Never content: prompts,
+// replies and tool arguments stay in the thread's own records, which the run links to by thread.
+// Only the service writes these (the policy floor refuses ai.languid.* writes from scripts).
+//
+// Model calls are counted through usageTag (src/usage.ts): a run's work happens inside
+// withRunTally, and every metered call (src/owners.ts) adds itself to the tally it finds there.
+// Records are kept: they are the agent's history. About 1 KB each.
+
+import { usageTag } from './usage.ts'
+import { scrub } from './telemetry.ts'
+
+export type RunKind = 'chat' | 'helper' | 'machine' | 'wakeup'
+/** done: finished. error: failed. stopped: the owner stopped it. waiting: parked on the owner's answer. */
+export type RunOutcome = 'done' | 'error' | 'stopped' | 'waiting'
+export type RunEventType = 'retry' | 'asked' | 'approved' | 'denied' | 'auto' | 'no_answer' | 'stopped'
+
+/** At most this many events a run; the counts go on past it. */
+export const RUN_EVENTS = 50
+const ERROR_CHARS = 500
+
+export interface RunEventEntry {
+  type: RunEventType
+  at: string
+  /** The tool it was about (approvals). Never its arguments. */
+  tool?: string
+}
+
+/** ai.languid.run. atproto has no floats, so money is in millionths of a dollar. */
+export interface RunRecord {
+  kind: RunKind
+  /** The client that started it: web, discord, cli, api, mcp, memory, agent. */
+  via?: string
+  /** The thread's rkey. */
+  thread: string
+  /** A Machine run: the Machine's rkey. */
+  machine?: string
+  /** `provider/id` of the run's (last) model. */
+  model: string
+  status: RunOutcome
+  /** Why it failed, scrubbed of keys and home paths. */
+  error?: string
+  startedAt: string
+  finishedAt: string
+  durationMs: number
+  modelCalls: number
+  inputTokens: number
+  outputTokens: number
+  cachedTokens: number
+  /** What the provider charged. */
+  costUsdMicros: number
+  /** What the owner paid Languid: 0 on their own key. */
+  chargedUsdMicros: number
+  /** Any of its calls ran on the owner's own key or plan. */
+  ownKey?: boolean
+  toolCalls: number
+  approvals: { asked: number; approved: number; denied: number; auto: number }
+  events?: RunEventEntry[]
+  createdAt: string
+}
+
+/** What a run has used so far. One per run, filled in while it goes. */
+export class RunTally {
+  modelCalls = 0
+  input = 0
+  output = 0
+  cached = 0
+  cost = 0
+  charged = 0
+  ownKey = false
+  toolCalls = 0
+  model?: string
+  approvals = { asked: 0, approved: 0, denied: 0, auto: 0 }
+  unanswered = 0
+  events: RunEventEntry[] = []
+
+  /** A metered model call ended (src/owners.ts). */
+  addCall(c: { model: string; input: number; output: number; cached: number; cost: number; charged: number; ownKey?: boolean }) {
+    this.modelCalls++
+    this.input += c.input
+    this.output += c.output
+    this.cached += c.cached
+    this.cost += c.cost
+    this.charged += c.charged
+    if (c.ownKey) this.ownKey = true
+    this.model = c.model
+  }
+
+  tool() {
+    this.toolCalls++
+  }
+
+  note(type: RunEventType, tool?: string, at = new Date()) {
+    if (type === 'asked' || type === 'approved' || type === 'denied' || type === 'auto') this.approvals[type]++
+    if (type === 'no_answer') this.unanswered++
+    if (this.events.length < RUN_EVENTS) this.events.push({ type, at: at.toISOString(), ...(tool ? { tool } : {}) })
+  }
+}
+
+/** The tally of the run this code is part of, if any. */
+export const currentRun = (): RunTally | undefined => usageTag.getStore()?.run
+
+/** Run `fn` with `tally` as the current run's, keeping what else the tag says (a Machine). */
+export function withRunTally<T>(tally: RunTally, fn: () => T, extra: { machine?: string } = {}): T {
+  return usageTag.run({ ...usageTag.getStore(), ...extra, run: tally }, fn)
+}
+
+const micros = (usd: number) => (Number.isFinite(usd) && usd > 0 ? Math.round(usd * 1_000_000) : 0)
+
+/** The record for a run that ended. */
+export function runRecord(
+  t: RunTally,
+  info: { kind: RunKind; via?: string; thread: string; machine?: string; model: string; status: RunOutcome; error?: unknown; startedAt: string; finishedAt?: string },
+): RunRecord {
+  const finishedAt = info.finishedAt ?? new Date().toISOString()
+  const durationMs = Math.max(0, Date.parse(finishedAt) - Date.parse(info.startedAt)) || 0
+  const err = info.error === undefined ? undefined : typeof (info.error as any)?.message === 'string' ? (info.error as any).message : String(info.error)
+  return {
+    kind: info.kind,
+    ...(info.via ? { via: info.via } : {}),
+    thread: info.thread,
+    ...(info.machine ? { machine: info.machine } : {}),
+    model: t.model ?? info.model,
+    status: info.status,
+    ...(err ? { error: scrub(err, ERROR_CHARS) } : {}),
+    startedAt: info.startedAt,
+    finishedAt,
+    durationMs,
+    modelCalls: t.modelCalls,
+    inputTokens: t.input,
+    outputTokens: t.output,
+    cachedTokens: t.cached,
+    costUsdMicros: micros(t.cost),
+    chargedUsdMicros: micros(t.charged),
+    ...(t.ownKey ? { ownKey: true } : {}),
+    toolCalls: t.toolCalls,
+    approvals: { ...t.approvals },
+    ...(t.events.length ? { events: t.events } : {}),
+    createdAt: finishedAt,
+  }
+}
+
+/** A chat run's kind, from the client that started it. */
+export const chatKind = (via: unknown): RunKind => (via === 'agent' ? 'helper' : 'chat')
+
+/** Totals over some runs, for the Activity tab's summary. */
+export function runTotals(runs: RunRecord[]) {
+  let failed = 0
+  let charged = 0
+  let tokens = 0
+  for (const r of runs) {
+    if (r.status === 'error') failed++
+    charged += r.chargedUsdMicros ?? 0
+    tokens += (r.inputTokens ?? 0) + (r.outputTokens ?? 0)
+  }
+  return { runs: runs.length, failed, chargedUsd: charged / 1_000_000, tokens }
+}

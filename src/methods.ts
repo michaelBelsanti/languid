@@ -72,6 +72,7 @@ export const SPACE_COLLECTIONS: Record<string, string> = {
   [NSID.toolJob]: 'background jobs and their outcomes',
   [NSID.machine]: 'Machines: background work set up on you, by your owner or by you (ai.languid.machine.create); each run has its own thread',
   [NSID.wakeup]: 'automated inputs; assistant messages link back with wakeup URI and CID',
+  [NSID.run]: 'your runs: what started each, model, duration, tokens, cost, approvals and how it ended; `thread` is the thread rkey',
   [NSID.approvalRequest]: 'calls that asked your owner first; `call` is the tool.call',
   [NSID.toolApproval]: "your owner's answers to them, under the request's rkey",
 }

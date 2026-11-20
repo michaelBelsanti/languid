@@ -7,9 +7,13 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { State } from './state.ts'
+import type { RunTally } from './runs.ts'
 
-/** What a model call is for, beyond its agent: set around a Machine run, so its calls are counted to the Machine. */
-export const usageTag = new AsyncLocalStorage<{ machine?: string }>()
+/**
+ * What a model call is for, beyond its agent: set around a Machine run, so its calls are counted to
+ * the Machine, and around every run, so its calls add up in its run record (src/runs.ts).
+ */
+export const usageTag = new AsyncLocalStorage<{ machine?: string; run?: RunTally }>()
 
 export const USAGE_DAYS = 90
 export const RECENT_CALLS = 50

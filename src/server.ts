@@ -43,6 +43,7 @@ import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
 import { correctionPrompt, MEMORY_JS, memoryPage } from './memory-page.ts'
 import { UNITS, validZone, zonedToIso } from './schedules-page.ts'
 import { machinePage, machinesPage } from './machines-page.ts'
+import { ACTIVITY_PAGE_SIZE, activityPage, matches, parseFilter } from './activity-page.ts'
 import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, refTarget, repoOf, repoPage, uriHref, type Listing, type Members, type RecordRow, type RepoRef, type Where } from './records-page.ts'
 import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
 import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwnerProfile, writeOwnerProfile } from './owner-space.ts'
@@ -95,7 +96,8 @@ import {
 import { specByName, takesLock } from './tools.ts'
 import { pendingWakeups, performWakeup, reconcileWakeups, ref } from './wakeups.ts'
 import { blockChanges, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, mayOf, migrateLegacy, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine } from './machines.ts'
-import { machineUsage, usageTag } from './usage.ts'
+import { machineUsage } from './usage.ts'
+import { chatKind, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { tid } from './atproto/tid.ts'
 import { Funnel, funnelRows, type FunnelStep } from './funnel.ts'
 import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, OpsSpace } from './ops.ts'
@@ -571,10 +573,33 @@ export function createService(opts: ServeOptions) {
               const end = limiter ? limiter.startStream(h.entry.owner) : () => {}
               if (!end) throw new Error('owner model concurrency limit reached')
               let outcome = 'done'
+              const machineKey = w.value.kind === 'machine' ? w.value.source.uri.slice(w.value.source.uri.lastIndexOf('/') + 1) : undefined
+              const tally = new RunTally()
+              const startedAt = new Date().toISOString()
+              let failure: unknown
               try {
-                if (w.value.kind === 'machine') outcome = await usageTag.run({ machine: w.value.source.uri.slice(w.value.source.uri.lastIndexOf('/') + 1) }, () => performMachine(h, w, machine, wakeupAbort.signal))
-                else await performWakeup(h, w, wakeupAbort.signal)
-              } finally { end() }
+                if (machineKey) outcome = await withRunTally(tally, () => performMachine(h, w, machine, wakeupAbort.signal), { machine: machineKey })
+                else await withRunTally(tally, () => performWakeup(h, w, wakeupAbort.signal))
+              } catch (e) {
+                failure = e
+                throw e
+              } finally {
+                end()
+                let model = ''
+                try {
+                  const m = h.model(w.value.thread)
+                  model = `${m.provider}/${m.id}`
+                } catch {}
+                writeRunRecord(h, runRecord(tally, {
+                  kind: machineKey ? 'machine' : 'wakeup',
+                  thread: w.value.thread,
+                  ...(machineKey ? { machine: machineKey } : {}),
+                  model,
+                  status: failure !== undefined ? (wakeupAbort.signal.aborted ? 'stopped' : 'error') : outcome === 'parked' ? 'waiting' : 'done',
+                  ...(failure !== undefined ? { error: failure } : {}),
+                  startedAt,
+                }))
+              }
               wakeupRetry.delete(name)
               log(outcome === 'parked' ? `machine run ${w.rkey} for ${name} waits on the owner` : `wakeup ${w.rkey} completed for ${name}`)
             } catch (e: any) {
@@ -1057,6 +1082,11 @@ export function createService(opts: ServeOptions) {
       .catch((e: any) => log(`auto-titling ${name}/${th} failed: ${e?.message ?? e}`))
   }
 
+  /** Write a run's record in the background; one that can't be written is logged and dropped. */
+  function writeRunRecord(h: Harness, rec: RunRecord) {
+    void h.writeRun(rec).catch((e: any) => log(`${h.entry.name}: run record for ${rec.thread} not written: ${e?.message ?? e}`))
+  }
+
   /**
    * Start a run on a thread that has none: the agent answers it on its own while clients poll getRun.
    * The caller has reserved the owner's model stream (`release` gives it back) and made sure no run
@@ -1083,6 +1113,9 @@ export function createService(opts: ServeOptions) {
     runs.set(run.id, run)
     for (const old of [...runs.keys()].slice(0, Math.max(0, runs.size - MAX_RUNS_KEPT))) runs.delete(old)
     const push = (e: NewRunEvent) => run.events.push({ seq: run.events.length, ...e } as RunEvent)
+    /** What this go of the run uses, for its ai.languid.run record (src/runs.ts). */
+    const tally = new RunTally()
+    const startedAt = new Date().toISOString()
 
     const turn = h.turn(th)
     const approvals = new Map<string, (approved: boolean, reason?: string) => void>()
@@ -1095,6 +1128,7 @@ export function createService(opts: ServeOptions) {
       stop: () => {
         stopped = true
         run.stopped = true
+        tally.note('stopped')
         for (const answer of [...approvals.values()]) answer(false, 'the run was stopped')
         turn.abort()
       },
@@ -1117,6 +1151,7 @@ export function createService(opts: ServeOptions) {
           if (!approvals.delete(call.callId)) return
           clearTimeout(timer)
           if (request) approvalWaiters.delete(request)
+          tally.note(approved ? 'approved' : reason === 'no answer in time' ? 'no_answer' : 'denied', call.tool)
           push({ type: 'decision', id: call.callId, approved, ...(reason ? { reason } : {}) })
           resolve(approved ? true : reason === 'no answer in time' ? NO_ANSWER : false)
         }
@@ -1124,6 +1159,7 @@ export function createService(opts: ServeOptions) {
         const timer = setTimeout(() => answer(false, 'no answer in time'), approvalTimeout)
         timer.unref?.()
         approvals.set(call.callId, answer)
+        tally.note('asked', call.tool)
         const always = alwaysRuleFor(call.tool, call.argumentsJson, call.assignedComputer)
         void writeRequest(h, th, call, always, Date.now() + approvalTimeout)
           .catch((e: any) => {
@@ -1168,6 +1204,7 @@ export function createService(opts: ServeOptions) {
       ops.event({ level: v.reason === 'error' ? 'warn' : 'info', kind: 'auto_approval', subject: h.entry.agent.did, message: autoOpsMessage(call.tool, v, charged) })
       log(`run ${run.id}: auto ${v.decision} ${call.tool} (${v.reason}${v.rule ? `:${v.rule}` : ''}${v.error ? `: ${v.error}` : ''}, ${v.latencyMs}ms)`)
       if (v.decision !== 'approved') return false
+      tally.note('auto', call.tool)
       push({ type: 'decision', id: call.callId, approved: true, reason: 'approved by Auto' })
       return true
     }
@@ -1198,9 +1235,15 @@ export function createService(opts: ServeOptions) {
       },
       // Only the web chat offers 👍/👎; other clients see the events they always have.
       onAssistantSaved: (rkey: string, hasText: boolean) => via === 'web' && hasText && push({ type: 'saved', message: rkey }),
-      onToolCall: (call: any) => push({ type: 'tool_call', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer }),
+      onToolCall: (call: any) => {
+        tally.tool()
+        push({ type: 'tool_call', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer })
+      },
       onToolResult: (r: any) => push({ type: 'tool_result', id: r.callId, tool: r.tool, output: r.output, isError: r.isError }),
-      onRetry: (attempt: number, error: string, waitMs: number) => log(`run ${run.id}: model call failed (${error}); try ${attempt + 1} in ${Math.round(waitMs / 1000)}s`),
+      onRetry: (attempt: number, error: string, waitMs: number) => {
+        tally.note('retry')
+        log(`run ${run.id}: model call failed (${error}); try ${attempt + 1} in ${Math.round(waitMs / 1000)}s`)
+      },
       // The owner's rules for the computer decide first, even in a run with no one to ask: a deny
       // rule refuses the call whatever the run's mode, an allow rule runs it. The rest go by the
       // mode: asked about, all allowed (the chat's "allow all"), or denied.
@@ -1216,7 +1259,7 @@ export function createService(opts: ServeOptions) {
       },
     }
     log(`run ${run.id} started for ${name} on thread ${th} (${model.provider}/${model.id}, ${auth.source}, writes: ${approval})`)
-    void (async () => {
+    withRunTally(tally, () => void (async () => {
       try {
         // turn.run answers the thread until it's no longer pending. A message can still land as it
         // returns, so check once more; the check and giving up the thread happen in one step.
@@ -1255,12 +1298,14 @@ export function createService(opts: ServeOptions) {
         runControls.delete(run.id)
         turn.hooks = {}
         log(`run ${run.id} ${stopped ? 'stopped' : run.status}${run.error ? `: ${run.error}` : ''}`)
+        const outcome: RunOutcome = stopped ? 'stopped' : run.status === 'error' ? 'error' : tally.unanswered ? 'waiting' : 'done'
+        writeRunRecord(h, runRecord(tally, { kind: chatKind(via), ...(typeof via === 'string' && via ? { via } : {}), thread: th, model: `${model.provider}/${model.id}`, status: outcome, error: run.error, startedAt, finishedAt: run.finishedAt }))
         ended()
         runFinished.delete(run.id)
         // A task's run ended: its result wakes the thread that started it (deliverTask).
         if (taskEntry(name, th)) void deliverTask(name, th)
       }
-    })()
+    })())
     return run
   }
 
@@ -1658,6 +1703,14 @@ export function createService(opts: ServeOptions) {
         pending: pendingWakeups(wakeups, messages).map(ref),
         wakeOnJobEnd: machines.some((m) => m.value.trigger.type === 'jobEnd' && m.value.enabled),
       }
+    },
+    // The agent's runs, newest first (src/runs.ts): `cursor` is the last rkey of the page before.
+    'ai.languid.run.listRuns': async ({ agent, limit, cursor }, caller) => {
+      const h = await store(agent, caller.did)
+      const n = Math.min(100, Math.max(1, Math.floor(Number(limit)) || 50))
+      const all = h.runRecords().filter((r) => typeof cursor !== 'string' || !cursor || r.rkey < cursor)
+      const runs = all.slice(0, n)
+      return { runs, ...(all.length > n ? { cursor: runs.at(-1)!.rkey } : {}) }
     },
     // Not ai.languid.machine.list: that's the old name of ai.languid.computer.list (LEGACY_METHODS).
     'ai.languid.machine.listMachines': async ({ agent }, caller) => {
@@ -4238,6 +4291,51 @@ export function createService(opts: ServeOptions) {
     return {}
   }
 
+  /** `/agents/<name>/activity`: the Activity tab, the agent's runs from its ai.languid.run records. */
+  async function activityRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    if (!who) {
+      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+      return res.end()
+    }
+    const known = readState().agents[name]
+    if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows.</p>'))
+    const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
+    let zone = 'UTC'
+    try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) zone = decodeURIComponent(cookieZone) } catch {}
+    const h = await store(name, who.did)
+    const all = h.runRecords()
+    const filter = parseFilter(url.searchParams.get('show'))
+    const before = url.searchParams.get('before') ?? ''
+    const shown = all.filter((r) => (!before || r.rkey < before) && matches(r.value, filter))
+    const runs = shown.slice(0, ACTIVITY_PAGE_SIZE)
+    const since = new Date(Date.now() - 30 * 86_400_000).toISOString()
+    const month = runTotals(all.filter((r) => r.value.startedAt >= since).map((r) => r.value))
+    const modelName = (model: string) => {
+      const slash = model.indexOf('/')
+      try {
+        return (slash > 0 && h.models.getModel(model.slice(0, slash) as any, model.slice(slash + 1))?.name) || model.slice(slash + 1) || model
+      } catch {
+        return model.slice(slash + 1) || model
+      }
+    }
+    return writePage(req, res, activityPage({
+      agent: name,
+      handle: h.entry.agent.handle,
+      runs,
+      filter,
+      ...(shown.length > runs.length ? { older: runs.at(-1)!.rkey } : {}),
+      month,
+      threads: new Map(h.threads.map((t) => [t.rkey, t.value.title])),
+      machines: new Map(h.recordsOf<Machine>(NSID.machine).map((m) => [m.rkey, m.value.name])),
+      modelName,
+      zone,
+    }))
+  }
+
   /** `/agents/<name>/machines` and `/agents/<name>/machines/<rkey>`: the Machines tab, and one Machine. */
   async function machinesRequest(name: string, rkey: string | undefined, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
@@ -6674,6 +6772,14 @@ export function createService(opts: ServeOptions) {
     if (schedulesOf) {
       res.writeHead(301, { location: `/agents/${schedulesOf}/machines`, 'cache-control': 'no-store' })
       return res.end()
+    }
+    const activityOfPath = /^\/agents\/([^/]+)\/activity$/.exec(url.pathname)
+    if (activityOfPath) {
+      let name = ''
+      try {
+        name = decodeURIComponent(activityOfPath[1])
+      } catch {}
+      return activityRequest(name, url, req, res, ip)
     }
     const machinesOfPath = /^\/agents\/([^/]+)\/machines(?:\/([^/]+))?$/.exec(url.pathname)
     if (machinesOfPath) {

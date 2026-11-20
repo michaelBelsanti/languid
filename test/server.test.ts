@@ -277,6 +277,24 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   assert.equal(done.status, 'done')
   assert.notEqual(done.thread, thread, 'a run without thread/continue gets a new thread')
 
+  // ---- each run leaves an ai.languid.run record in the agent's space, read with listRuns ----
+  let runList = await client.listRuns()
+  for (let i = 0; i < 50 && !runList.runs.some((r) => r.value.thread === done.thread); i++) {
+    await new Promise((r) => setTimeout(r, 50))
+    runList = await client.listRuns()
+  }
+  const ran = runList.runs.find((r) => r.value.thread === done.thread)
+  assert.ok(ran, 'the run has a record')
+  assert.equal(ran.value.kind, 'chat')
+  assert.equal(ran.value.status, 'done')
+  assert.ok(ran.value.durationMs >= 0 && ran.value.finishedAt >= ran.value.startedAt)
+  assert.ok(runList.runs.some((r) => r.value.thread === thread && r.value.toolCalls === 2), 'a run counts its tool calls')
+  assert.ok(runList.runs.every((r, i, all) => i === 0 || all[i - 1].rkey > r.rkey), 'newest first')
+  const first = await client.listRuns({ limit: 1 })
+  assert.equal(first.runs.length, 1)
+  assert.ok(first.cursor, 'more than one run: a cursor for the next page')
+  assert.notEqual((await client.listRuns({ limit: 1, cursor: first.cursor })).runs[0]?.rkey, first.runs[0].rkey)
+
   // ---- threads run at the same time; a running thread answers messages sent into it ----
   let requested!: () => void
   const slowAsked = new Promise<void>((r) => (requested = r))

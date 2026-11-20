@@ -41,6 +41,7 @@ Tool arguments and other arbitrary JSON from a model are stored as JSON strings,
 | `ai.languid.computer.permissions` | computer name | what runs on that computer without asking |
 | `ai.languid.run.schedule` | TID | a scheduled prompt |
 | `ai.languid.run.wakeup` | TID | one automated run, from a schedule or a finished job |
+| `ai.languid.run` | TID | one run and how it went: `kind` (chat, helper, machine, wakeup), `via`, `thread`, `model`, `status`, `error`, times and `durationMs`, tokens, cost in millionths of a dollar, `toolCalls`, `approvals`, and up to 50 `events`. Written only by Languid; owners read them with `GET /xrpc/ai.languid.run.listRuns?agent=<name>` (`limit`, `cursor`) |
 
 ## How they fit together
 

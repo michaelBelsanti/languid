@@ -33,6 +33,8 @@ export const NSID = {
   /** Old schedules: each becomes a `machine` with a schedule trigger at startup (src/machines.ts), then is deleted. */
   schedule: 'ai.languid.run.schedule',
   wakeup: 'ai.languid.run.wakeup',
+  /** One run the agent made, and how it went (src/runs.ts). Only the service writes it. */
+  run: 'ai.languid.run',
   /** An owner-made background worker on the agent (docs/machines.md). Only the service writes it. */
   machine: 'ai.languid.machine',
   /** Evals (docs/evals.md): the agent's cases and suites, and its runs and their results. */

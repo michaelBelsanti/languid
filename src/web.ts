@@ -2121,6 +2121,7 @@ const ICON_MEMORY = icon('<path d="M6.5 18V6.5a2 2 0 0 1 2-2h9v12h-9a2 2 0 0 0 0
 const ICON_RECORDS = icon('<ellipse cx="12" cy="6.5" rx="6.5" ry="2.5"/><path d="M5.5 6.5v11c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5v-11M5.5 12c0 1.4 2.9 2.5 6.5 2.5s6.5-1.1 6.5-2.5"/>')
 const ICON_EVALS = icon('<path d="M9.5 4.5v5.2L5.2 18a1 1 0 0 0 .9 1.5h11.8a1 1 0 0 0 .9-1.5l-4.3-8.3V4.5M8.5 4.5h7M7.6 14.5h8.8"/>')
 const ICON_SCHEDULES = icon('<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2.5"/>')
+const ICON_ACTIVITY = icon('<path d="M3.5 12h4l2.5-6.5 4 13 2.5-6.5h4"/>')
 const ICON_UP = icon(`<path d="${THUMB_UP}"/>`)
 const ICON_DOWN = icon(`<path d="${THUMB_DOWN}"/>`)
 
@@ -2162,6 +2163,7 @@ export function agentNest(agent: string, threads: { rkey: string; name: string; 
     sub(`${base}/records`, ICON_RECORDS, 'Records') +
     sub(`${base}/evals`, ICON_EVALS, 'Evals') +
     sub(`${base}/machines`, ICON_SCHEDULES, 'Machines') +
+    sub(`${base}/activity`, ICON_ACTIVITY, 'Activity') +
     sub(`${base}/settings`, NAV_GEAR, 'Settings') +
     `</div>` +
     `<a class="item new${fresh ? ' on' : ''}" href="${base}?new"${fresh ? ' aria-current="page"' : ''}>${ICON_PLUS}New thread</a>` +
