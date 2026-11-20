@@ -53,6 +53,7 @@ import { DEFAULT_POLICY, isWriteRule, parsePolicy, writeRule } from './policy.ts
 import { SITE_HEADERS, SiteHost, sitesHostname } from './sites.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
+import { controlRoomPage } from './control-room.ts'
 import { adminFeedbackPage, adminLogsPage, adminMessagesPage, adminOwnerPage, adminPage, COHORTS, inviteQr, type AdminView } from './admin.ts'
 import { OpsMessages } from './messages.ts'
 import { usagePage, USAGE_RANGES } from './usage-page.ts'
@@ -104,7 +105,7 @@ import { routeTemplate, Visits, type Visit } from './visits.ts'
 import { failedSignups, firstSessionOf, Funnel, funnelRows, signupOwner, type FunnelEvent, type FunnelStep } from './funnel.ts'
 import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, OpsSpace } from './ops.ts'
 import { FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
-import { AgentTelemetry, clientReport, errorReport, feedbackRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type Feedback, type Source } from './telemetry.ts'
+import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type Feedback, type Source } from './telemetry.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
 const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
@@ -275,6 +276,8 @@ interface Run {
   partial?: string
   /** The owner stopped it. */
   stopped?: boolean
+  /** It went on from a reply a restart cut off. */
+  resumed?: boolean
   startedAt: string
   finishedAt?: string
   /** How to start it again if a restart cuts it off (interruptRuns notes it, the next boot resumes it). */
@@ -1189,6 +1192,7 @@ export function createService(opts: ServeOptions) {
     // A parked run (adoptParked) goes on as itself, so whoever follows it sees the rest.
     const run: Run = o.run ?? { id: crypto.randomUUID(), agent: name, owner: caller.did, thread: th, status: 'running', events: [], startedAt: new Date().toISOString() }
     run.status = 'running'
+    if (o.resume) run.resumed = true
     run.pickup = { agent: name, owner: caller.did, thread: th, approval, via: typeof via === 'string' && via ? via : 'api', ...(typeof o.computer === 'string' && o.computer ? { computer: o.computer } : {}) }
     activeRuns.set(key, run.id)
     runs.set(run.id, run)
@@ -5283,6 +5287,42 @@ export function createService(opts: ServeOptions) {
     }))
   }
 
+  /** `/admin/control`: the control room, aggregate numbers only (src/control-room.ts). Installation owner only. */
+  async function adminControlRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins ? webSession(req.headers.cookie) : undefined
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    const state = readState()
+    const install = installOwner(state)
+    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows numbers.</p>'))
+    const { events, fromMemory } = await ops.list()
+    const keys = Object.keys(state.runners ?? {}).filter((k) => state.runners[k]?.tokenHash)
+    let approvalsWaiting = 0
+    for (const id of activeRuns.values()) approvalsWaiting += runControls.get(id)?.approvals.size ?? 0
+    return writePage(
+      req,
+      res,
+      controlRoomPage({
+        usage: state.usage ?? {},
+        events,
+        eventsFromMemory: fromMemory,
+        runs: [...runs.values()].map((r) => ({ status: r.status, startedAt: r.startedAt, ...(r.finishedAt ? { finishedAt: r.finishedAt } : {}), ...(r.stopped ? { stopped: true } : {}), ...(r.resumed ? { resumed: true } : {}), ...(r.pickup?.via ? { via: r.pickup.via } : {}) })),
+        live: {
+          activeRuns: activeRuns.size,
+          approvalsWaiting,
+          computersOnline: keys.filter((k) => hub.online(k)).length,
+          computers: keys.length,
+          tasks: state.tasks?.length ?? 0,
+          pickups: state.pickups?.length ?? 0,
+          version: languidVersion(),
+          bootedAt,
+        },
+        window: Number(url.searchParams.get('days')) || 7,
+      }),
+    )
+  }
+
   /** `/admin/feedback`: what agents sent the maintainer, from every agent whose owner shares it. Installation owner only. */
   async function adminFeedbackRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
@@ -6980,6 +7020,7 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/discord' || url.pathname.startsWith('/discord/')) return discordRequest(url, req, res, ip)
     if (url.pathname === '/admin') return adminRequest(url, req, res, ip)
     if (url.pathname === '/admin/logs') return adminLogsRequest(url, req, res, ip)
+    if (url.pathname === '/admin/control') return adminControlRequest(url, req, res, ip)
     if (url.pathname === '/admin/feedback') return adminFeedbackRequest(url, req, res, ip)
     if (url.pathname === '/admin/messages') return adminMessagesRequest(url, req, res, ip)
     if (url.pathname.startsWith('/admin/owners/')) return adminOwnerRequest(url, req, res, ip)

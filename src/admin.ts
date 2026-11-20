@@ -133,7 +133,7 @@ function funnelSection(all: FunnelRow[], cohort = '', failed: FunnelEvent[] = []
   )
 }
 
-const CSS =
+export const ADMIN_CSS =
   '<style>' +
   '.owners-wrap{overflow-x:auto;margin:1rem 0}.owners{width:100%;border-collapse:collapse;font-size:.92rem}.owners .handle{white-space:nowrap}' +
   '.owners th{text-align:left;font-weight:500;font-size:.8rem;color:var(--muted);padding:.4rem .5rem;border-bottom:1px solid var(--line)}' +
@@ -204,9 +204,9 @@ export function adminPage(v: AdminView): Page {
   return page(
     200,
     'Admin · Languid',
-    CSS +
+    ADMIN_CSS +
       `<h1>Admin</h1>` +
-      `<p><a href="/admin/logs">Logs</a> · <a href="/admin/feedback">Feedback</a> · <a href="/admin/messages">Messages</a></p>` +
+      `<p><a href="/admin/control">Control room</a> · <a href="/admin/logs">Logs</a> · <a href="/admin/feedback">Feedback</a> · <a href="/admin/messages">Messages</a></p>` +
       `<p class="muted">Invited owners and their spend on the service's model keys. Their own ChatGPT or Anthropic keys don't count.</p>` +
       notice +
       invite +
@@ -320,7 +320,7 @@ export function adminOwnerPage(v: AdminOwnerView): Page {
   return page(
     200,
     `${v.handle} · Admin · Languid`,
-    CSS +
+    ADMIN_CSS +
       '<style>.facts{display:grid;grid-template-columns:max-content 1fr;gap:.25rem 1rem;margin:1rem 0}.facts dt{color:var(--muted);font-size:.85rem}.facts dd{margin:0}' +
       '.steps,.plain{list-style:none;padding:0;margin:.5rem 0}.steps li,.plain li{padding:.2rem 0}.steps li::before,.plain li::before{content:none}' +
       '.logs tr.error td:nth-child(2){color:#dc2626;font-weight:500}.logs pre{white-space:pre-wrap;font-size:.75rem}</style>' +
@@ -382,7 +382,7 @@ export function adminLogsPage(v: AdminLogsView): Page {
   return page(
     200,
     'Logs · Languid',
-    CSS +
+    ADMIN_CSS +
       '<style>.filters{margin:.25rem 0}.filters a,.filters b{margin-right:.5rem}.logs tr.error td:nth-child(2){color:#dc2626;font-weight:500}.logs pre{white-space:pre-wrap;font-size:.75rem}</style>' +
       `<h1>Logs</h1>` +
       `<p class="muted">The service's errors and lifecycle, kept in the ops space for ${RETENTION_DAYS} days. Live output: <code>fly logs -a languid-nimbus</code>. Agents' own error reports are on <a href="/errors">Error reports</a>.</p>` +
@@ -435,7 +435,7 @@ export function adminFeedbackPage(v: AdminFeedbackView): Page {
   return page(
     200,
     'Feedback · Languid',
-    CSS +
+    ADMIN_CSS +
       '<style>.filters{margin:.25rem 0}.filters a,.filters b{margin-right:.5rem}.logs .text{white-space:pre-wrap;word-break:break-word}</style>' +
       `<h1>Feedback</h1>` +
       (v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="status">${esc(v.notice.text)}</p>` : '') +
@@ -478,7 +478,7 @@ export function adminMessagesPage(v: AdminMessagesView): Page {
   return page(
     200,
     'Messages · Admin · Languid',
-    CSS +
+    ADMIN_CSS +
       '<style>.compose label{display:block;margin:.75rem 0 .25rem}.compose :is(input[type=text],select,textarea){width:100%;max-width:40rem;box-sizing:border-box}.compose textarea{min-height:10rem;font:inherit}' +
       '.sent{list-style:none;padding:0}.sent li{padding:.75rem 0;border-bottom:1px solid var(--line)}.sent li::before{content:none}.sent small{color:var(--muted)}.sent h3{margin:.25rem 0}.sent p{margin:0 0 .5rem;overflow-wrap:anywhere}.sent form{margin:0}</style>' +
       `<h1>Messages</h1>` +
