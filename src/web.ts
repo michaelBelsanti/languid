@@ -1437,6 +1437,88 @@ export function aboutYouCard(v: {
   )
 }
 
+/** A handle label from a name: "Basil Bot" → "basil-bot". The welcome page's script does the same. */
+export function handleFromName(name: string): string {
+  const s = name
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  return (/^[a-z]/.test(s) || !s ? s : `a-${s}`).slice(0, 31).replace(/-+$/, '')
+}
+/** Whether a handle label is one an agent can have here (the shape only; whether it's free is the server's call). */
+export const handleShapeOk = (h: string) => /^[a-z][a-z0-9-]{0,30}$/.test(h) && !h.endsWith('-') && !h.includes('--')
+
+/**
+ * The welcome page's script: tapping a suggested name fills it in, the handle follows the name until
+ * edited on its own, and a quiet check says whether the handle is free.
+ */
+export const WELCOME_JS = String.raw`(() => {
+  const form = document.querySelector('form.wl-name')
+  if (!form) return
+  const name = form.querySelector('#agent-name'), handle = form.querySelector('#agent-handle'), status = form.querySelector('.wl-handle-status')
+  const shown = document.querySelectorAll('[data-agent-name]')
+  let manual = handle.value !== '' && handle.value !== slug(name.value)
+  function slug(v) {
+    let s = v.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+    if (s && !/^[a-z]/.test(s)) s = 'a-' + s
+    return s.slice(0, 31).replace(/-+$/, '')
+  }
+  const say = (text, state) => { status.textContent = text; status.dataset.state = state || '' }
+  let timer = 0, asked = ''
+  function check() {
+    const h = handle.value
+    clearTimeout(timer)
+    if (!h) return say('', '')
+    if (!/^[a-z][a-z0-9-]{0,30}$/.test(h) || h.endsWith('-') || h.includes('--')) return say('Use lowercase letters, numbers and single dashes, starting with a letter.', 'bad')
+    say('Checking…', 'wait')
+    timer = setTimeout(async () => {
+      asked = h
+      try {
+        const r = await fetch('/agents/available?handle=' + encodeURIComponent(h), { credentials: 'same-origin' })
+        const j = await r.json()
+        if (asked !== handle.value) return
+        if (j.available) say('Available', 'ok')
+        else say(j.suggestion ? 'Taken. Try ' + j.suggestion + '.' : 'Taken.', 'bad')
+      } catch { if (asked === handle.value) say('', '') }
+    }, 300)
+  }
+  function syncName() {
+    const v = name.value.trim()
+    for (const el of shown) el.textContent = v || el.dataset.agentName
+    if (!manual) { handle.value = slug(v); fit(); check() }
+  }
+  // The handle input is as wide as its text, so the domain sits right after it.
+  const pen = document.createElement('canvas').getContext('2d')
+  function fit() {
+    const cs = getComputedStyle(handle)
+    pen.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily
+    handle.style.width = Math.ceil(pen.measureText(handle.value || handle.placeholder).width) + 2 + 'px'
+  }
+  if (document.fonts) document.fonts.ready.then(fit)
+  name.addEventListener('input', syncName)
+  handle.addEventListener('input', () => {
+    const v = handle.value.toLowerCase().replace(/[^a-z0-9-]/g, '-')
+    if (v !== handle.value) handle.value = v
+    manual = handle.value !== '' && handle.value !== slug(name.value)
+    if (!handle.value) { manual = false; handle.value = slug(name.value) }
+    fit(); check()
+  })
+  for (const chip of document.querySelectorAll('.wl-suggest a[data-name]')) {
+    chip.addEventListener('click', (e) => {
+      e.preventDefault()
+      name.value = chip.dataset.name
+      manual = false
+      syncName()
+      name.focus()
+    })
+  }
+  fit()
+  if (handle.value) check()
+})()`
+export const WELCOME_JS_HREF = `/welcome.js?v=${crypto.createHash('sha256').update(WELCOME_JS).digest('hex').slice(0, 10)}`
+
 /**
  * The first jobs a new owner picks from on the welcome page. The pick becomes their agent's first
  * message, sent for them, so the chat opens with the reply already arriving.
@@ -1523,9 +1605,17 @@ const WELCOME_STYLE = [
   // The card: the agent as it takes shape.
   '.wl-card{border:1px solid var(--line);border-radius:var(--r-panel);padding:1.75rem;width:100%;max-width:23rem;justify-self:center}',
   '.wl-card .hd{display:flex;align-items:center;justify-content:space-between;gap:1rem}.wl-card .hd .logo{width:2.3rem;height:auto;top:0}.wl-card .st{color:var(--muted);font-size:.85rem}',
+  '.wl-card .wl-unnamed{color:var(--faint)}',
   `.wl-card .nm{display:block;font-family:${DISPLAY};font-size:2.3rem;line-height:1.3;margin:1rem 0 .9rem;overflow-wrap:anywhere}`,
-  '.wl-card input.nm{display:block;width:100%;height:auto;line-height:1.5;padding:.1em 0 .12em;overflow:visible;color:var(--fg);border:0;border-bottom:1.5px solid var(--fg);border-radius:0;background:none;text-transform:capitalize}',
+  '.wl-card input.nm{display:block;width:100%;height:auto;line-height:1.5;padding:.1em 0 .12em;overflow:visible;color:var(--fg);border:0;border-bottom:1.5px solid var(--fg);border-radius:0;background:none}',
   '.wl-card input.nm:focus{outline:none;border-bottom-style:dashed}',
+  '.wl-card input.nm::placeholder{color:var(--faint);text-transform:none}',
+  '.wl-handle{display:flex;align-items:baseline;flex-wrap:wrap;gap:0;margin:-.35rem 0 .2rem;font-size:.95rem;color:var(--muted)}',
+  '.wl-card .wl-handle input{font:inherit;color:var(--fg);background:none;border:0;border-bottom:1px dashed transparent;border-radius:0;height:auto;line-height:1.5;padding:0;margin:0;min-width:4ch;max-width:100%;flex:none}',
+  '.wl-card .wl-handle input:hover{border-bottom-color:var(--line)}.wl-card .wl-handle input:focus{outline:none;border-bottom-color:var(--fg)}.wl-card .wl-handle input::placeholder{color:var(--faint)}',
+  '.wl-handle-status{min-height:1.2rem;margin:0 0 .6rem;font-size:.82rem;color:var(--faint)}.wl-handle-status[data-state=ok]{color:var(--ink2)}.wl-handle-status[data-state=bad]{color:var(--red)}',
+  '.wl-suggest{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1.5rem}',
+  `.wl-suggest .wl-chip{height:2.3rem;padding:0 1rem;font-family:${DISPLAY}}`,
   '.wl-card dl{margin:0;display:grid}.wl-card dl div{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;border-top:1px solid var(--hair);padding:.65rem 0 0;margin-top:.65rem}',
   '.wl-card dt{color:var(--muted);font-size:.92rem;flex:none}.wl-card dd{margin:0;text-align:right;font-size:.92rem;min-width:0;overflow-wrap:anywhere}.wl-card dd.none{color:var(--faint)}',
   // Step two: name and start.
@@ -1546,8 +1636,14 @@ const WELCOME_STYLE = [
  */
 export function welcomePage(v: {
   step: 'job' | 'meet'
-  /** The ready-made name, or what they typed when making the agent failed. */
+  /** The name they typed (or tapped), if any. */
   name: string
+  /** The handle label, from the name unless they edited it. */
+  handle?: string
+  /** Names to tap: short words free on this service. */
+  suggestions?: string[]
+  /** The handle domain, such as `.languid.ai`. */
+  domain?: string
   job?: FirstJob
   /** What they typed under "Something else". */
   task?: string
@@ -1566,7 +1662,7 @@ export function welcomePage(v: {
   const error = (v.notice ? `<p class="notice" role="status">${esc(v.notice)}</p>` : '') + (v.error ? `<p class="error" role="alert">${esc(v.error)}</p>` : '')
   const jobLabel = !v.job ? '' : v.job === 'other' ? (v.task ?? '').trim() : FIRST_JOBS[v.job].title
   const shortJob = jobLabel.length > 48 ? `${jobLabel.slice(0, 47)}…` : jobLabel
-  const display = v.name.charAt(0).toUpperCase() + v.name.slice(1)
+  const display = v.name.trim()
   const card = (name: string) =>
     `<div class="wl-card"><div class="hd">${LOGO}<span class="st">${meet ? 'Ready' : 'Waiting for a job'}</span></div>${name}<dl>` +
     `<div><dt>First job</dt><dd${meet ? '' : ' class="none"'}>${meet ? esc(shortJob) : 'Pick one'}</dd></div>` +
@@ -1583,20 +1679,33 @@ export function welcomePage(v: {
       `<p class="wl-lede">Your agent starts right away and learns the rest as you talk.</p>${error}` +
       `<div class="wl-chips">${chips}<form class="wl-chip wl-else" method="get" action="/"><input type="hidden" name="job" value="other">${WELCOME_PLUS}` +
       `<input name="task" aria-label="Something else" placeholder="Something else" maxlength="${FIRST_TASK_MAX}" autocomplete="off" value="${esc(v.task ?? '')}" required><button>Next</button></form></div></div>` +
-      card(`<span class="nm">${esc(display)}</span>`) +
+      card(`<span class="nm wl-unnamed">Your agent</span>`) +
       `</div></main>`
   } else {
+    const back = `/?job=${encodeURIComponent(v.job!)}${v.job === 'other' ? `&task=${encodeURIComponent(v.task ?? '')}` : ''}`
+    const chips = (v.suggestions ?? [])
+      .map((n) => `<a class="wl-chip" data-name="${esc(n)}" href="${esc(`${back}&name=${encodeURIComponent(n)}`)}">${esc(n)}</a>`)
+      .join('')
+    const handle = v.handle ?? handleFromName(v.name)
     main =
-      `<main class="wl"><form method="post" action="/agents/new" class="wl-grid"><input type="hidden" name="job" value="${esc(v.job!)}">` +
+      `<main class="wl"><form method="post" action="/agents/new" class="wl-grid wl-name"><input type="hidden" name="job" value="${esc(v.job!)}">` +
       (v.job === 'other' ? `<input type="hidden" name="task" value="${esc(v.task ?? '')}">` : '') +
       `<div><a class="wl-eyebrow" href="/">${WELCOME_BACK}${esc(shortJob)}</a><h1>Name your agent.</h1>` +
-      `<p class="wl-lede">We picked ${esc(display)}. Tap the name on the card to change it. The name is also your agent’s handle.</p>${error}` +
+      `<p class="wl-lede">Pick a name or type your own on the card. Your agent’s handle comes from the name, and you can change it.</p>` +
+      (chips ? `<div class="wl-suggest" aria-label="Suggested names">${chips}</div>` : '') +
+      error +
       `<div class="wl-acts"><button>Start</button></div>` +
       `<p class="wl-fine">Pick another model or connect a computer later, in settings.</p></div>` +
-      card(`<input class="nm" id="new-name" name="name" aria-label="Your agent's name" value="${esc(v.name)}" maxlength="31" autocomplete="off" autocapitalize="none" spellcheck="false" required>`) +
+      card(
+        `<input class="nm" id="agent-name" name="name" aria-label="Your agent's name" placeholder="Your agent’s name" value="${esc(display)}" maxlength="64" autocomplete="off" spellcheck="false" required>` +
+          `<p class="wl-handle"><input id="agent-handle" name="handle" aria-label="Handle" placeholder="handle" value="${esc(handle)}" maxlength="31" autocomplete="off" autocapitalize="none" spellcheck="false"><span>${esc(v.domain ?? '')}</span></p>` +
+          `<p class="wl-handle-status" aria-live="polite"></p>`,
+      ) +
       `</form></main>`
   }
-  return { status: v.error ? 400 : 200, headers: headers(), body: welcomeHead() + top + main + '</html>' }
+  // The name step runs /welcome.js (suggestions, the handle preview and its check); step one runs nothing.
+  const script = meet ? `<script src="${WELCOME_JS_HREF}" defer></script>` : ''
+  return { status: v.error ? 400 : 200, headers: headers("'self'", meet), body: welcomeHead() + top + main + script + '</html>' }
 }
 
 const welcomeHead = () =>

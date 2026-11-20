@@ -236,6 +236,10 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.match(account, /Pick a first job\./, 'a new owner gets the welcome page')
   assert.ok(!account.includes('<aside class="app-nav"'), 'the welcome page has no sidebar')
   assert.match(account, /\$10\.00 credit/, 'the welcome card shows credit left')
+  assert.match(account, /<span class="nm wl-unnamed">Your agent<\/span>/, 'no name is picked for them')
+  const robinName = await (await fetch(`${url}/?job=plan`, { headers: { cookie: session } })).text()
+  assert.match(robinName, /class="wl-chip" data-name="[A-Z][a-z]+"/, 'names to tap')
+  assert.match(robinName, /id="agent-handle"[^>]*><span>\.languid\.test<\/span>/, 'the handle with its domain')
   // Usage: theirs, signed in only.
   assert.equal((await fetch(`${url}/usage`, { redirect: 'manual' })).status, 303)
   const usageHtml = await (await fetch(`${url}/usage?days=7`, { headers: { cookie: session } })).text()

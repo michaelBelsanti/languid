@@ -67,7 +67,7 @@ import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, isFirstJob, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, suggestedAgentBase, toPds, type ChatItem } from './web.ts'
+import { aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, suggestedAgentBase, toPds, type ChatItem } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { AgentStore, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions } from './store.ts'
@@ -3464,18 +3464,28 @@ export function createService(opts: ServeOptions) {
   /** Short words a first agent is offered as its name, before the owner picks their own. */
   const READY_NAMES = ['fern', 'wren', 'moss', 'juniper', 'pip', 'sorrel', 'basil', 'hazel', 'clover', 'rowan', 'olive', 'ivy', 'sage', 'linden', 'aster', 'briar', 'finch', 'heron', 'maple', 'willow', 'tansy', 'yarrow', 'kestrel', 'birch']
 
-  /** A ready-made first-agent name: a short word, the same for an owner on each visit, free on this service. */
-  function readyName(state: State, who: { did: string; handle: string }): string {
-    const free = (n: string) => !Object.hasOwn(state.agents, n) && !(state.deletedAgents && Object.hasOwn(state.deletedAgents, n))
-    let h = 0
-    for (const c of who.did) h = (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0
-    const word = (i: number) => READY_NAMES[(h + i) % READY_NAMES.length]
-    for (let i = 0; i < READY_NAMES.length; i++) if (free(word(i))) return word(i)
-    for (let i = 0; i < 60; i++) {
-      const n = `${word(i)}-${(((h >>> 8) + i * 7) % 90) + 10}`
-      if (free(n)) return n
+  /** Whether an agent handle label is free on this service. */
+  function handleFree(state: State, h: string) {
+    return !Object.hasOwn(state.agents, h) && !(state.deletedAgents && Object.hasOwn(state.deletedAgents, h))
+  }
+
+  /** Names to tap on the welcome page: short words whose handles are free here, a different few each time. */
+  function suggestedNames(state: State, count = 6): string[] {
+    const free = READY_NAMES.filter((n) => handleFree(state, n))
+    for (let i = free.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[free[i], free[j]] = [free[j], free[i]]
     }
-    return `${suggestedAgentBase(who.handle)}-agent`
+    return free.slice(0, count).map((n) => n.charAt(0).toUpperCase() + n.slice(1))
+  }
+
+  /** A free handle near `h`, to suggest when `h` is taken. */
+  function freeHandleNear(state: State, h: string): string | undefined {
+    for (let i = 2; i < 50; i++) {
+      const c = `${h.slice(0, 28).replace(/-+$/, '')}-${i}`
+      if (handleShapeOk(c) && handleFree(state, c)) return c
+    }
+    return undefined
   }
 
   /** An agent's display name, on its public profile and in state, keeping the rest of the profile. */
@@ -3502,26 +3512,32 @@ export function createService(opts: ServeOptions) {
    */
   async function firstAgentRequest(who: { did: string; handle: string }, form: URLSearchParams, job: FirstJob, res: http.ServerResponse) {
     const task = job === 'other' ? (form.get('task') ?? '').slice(0, FIRST_TASK_MAX) : undefined
-    const name = normalizeAgentName(form.get('name') ?? '')
+    const display = (form.get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 64)
+    const name = handleFromName(form.get('handle') || display)
     const prompt = firstJobPrompt(job, task)
     const back = (message: string) => {
       const shown = message.slice(0, 200)
       issueNotice(who.did, '/', 'error', shown)
-      return `/?${new URLSearchParams({ job, ...(task ? { task } : {}), ...(name ? { name } : {}), error: shown })}`
+      return `/?${new URLSearchParams({ job, ...(task ? { task } : {}), ...(display ? { name: display } : {}), ...(name ? { handle: name } : {}), error: shown })}`
     }
     const redirect = (location: string) => {
       res.writeHead(303, { location, 'cache-control': 'no-store' })
       res.end()
     }
     if (agentsOf(readState(), who.did).length || !prompt) return redirect('/')
-    if (!name) return redirect(back('Give your agent a name.'))
+    if (!display) return redirect(back('Give your agent a name.'))
+    if (!handleShapeOk(name)) return redirect(back('A handle uses lowercase letters, numbers and single dashes, starting with a letter.'))
+    if (!handleFree(readState(), name)) {
+      const near = freeHandleNear(readState(), name)
+      return redirect(back(`The handle ${name} is taken.${near ? ` Try ${near}.` : ''}`))
+    }
     res.writeHead(200, wakingHeaders())
-    res.write(wakingStart(name))
+    res.write(wakingStart(display))
     let location: string
     try {
       await makeAgent(who, name)
       location = agentBase(name)
-      const thread = await setupFirstAgent(who, name, prompt)
+      const thread = await setupFirstAgent(who, name, display, prompt)
       if (thread) location = `${agentBase(name)}?thread=${encodeURIComponent(thread)}`
     } catch (e: any) {
       funnelStep('first-agent-failed', who.did, { detail: failureText(e), when: until('first-agent') })
@@ -3531,9 +3547,8 @@ export function createService(opts: ServeOptions) {
   }
 
   /** After a first agent is made: its display name, its memory Machine and its first message. Each is best effort. Returns the thread. */
-  async function setupFirstAgent(who: { did: string; handle: string }, name: string, prompt: string): Promise<string | undefined> {
+  async function setupFirstAgent(who: { did: string; handle: string }, name: string, display: string, prompt: string): Promise<string | undefined> {
     const h = await store(name, who.did)
-    const display = name.charAt(0).toUpperCase() + name.slice(1)
     await nameAgent(h, name, display).catch((e: any) => log(`first agent ${name}: display name not set: ${e?.message ?? e}`))
     await createMachine(h, { ...MEMORY_KEEPER }, who.did).catch((e: any) => log(`first agent ${name}: memory Machine not made: ${e?.message ?? e}`))
     try {
@@ -3631,9 +3646,10 @@ export function createService(opts: ServeOptions) {
         const rawJob = query.get('job')
         const job = isFirstJob(rawJob) ? rawJob : undefined
         const task = job === 'other' ? (query.get('task') ?? '').slice(0, FIRST_TASK_MAX) : undefined
-        const typed = normalizeAgentName(query.get('name') ?? '')
-        const name = typed || readyName(state, who)
+        const name = (query.get('name') ?? '').replace(/\s+/g, ' ').trim().slice(0, 64)
+        const handle = handleFromName(query.get('handle') || name)
         const step = job && (job !== 'other' || task?.trim()) ? 'meet' : 'job'
+        const domain = step === 'meet' ? await handleDomain(state.pds).catch(() => '') : ''
         if (req.method === 'GET') {
           if (step === 'job') funnelStep('first-agent-form-opened', who.did, { when: until('first-agent') })
           else funnelStep('onboarding-step', who.did, { detail: `job: ${job}`, when: until('first-agent') })
@@ -3641,7 +3657,7 @@ export function createService(opts: ServeOptions) {
         const model = await defaultModelFor(who.did, state).catch(() => undefined)
         const label = model ? (await (await ownerModels(who.did)).getAvailable()).find((m) => m.provider === model.provider && m.id === model.model)?.name : undefined
         return writePage(req, res, welcomePage({
-          step, name,
+          step, name, handle, domain, suggestions: suggestedNames(state),
           ...(job ? { job } : {}),
           ...(task ? { task } : {}),
           ...(label ? { model: label } : {}),
@@ -7206,6 +7222,23 @@ export function createService(opts: ServeOptions) {
       res.writeHead(303, { location, 'cache-control': 'no-store' })
       return res.end()
     }
+    // The welcome page's handle check: whether a handle is free here, and a nearby one when it isn't.
+    if (url.pathname === '/agents/available' && req.method === 'GET' && logins) {
+      const who = webSession(req.headers.cookie)
+      const retry = pageLimit(ip, who)
+      if (retry) return tooMany(res, retry)
+      const json = (status: number, body: unknown) => {
+        res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+        return res.end(JSON.stringify(body))
+      }
+      if (!who) return json(401, { error: 'AuthRequired', message: 'sign in first' })
+      const h = (url.searchParams.get('handle') ?? '').trim().toLowerCase()
+      if (!handleShapeOk(h)) return json(200, { available: false })
+      const state = readState()
+      if (handleFree(state, h)) return json(200, { available: true })
+      const suggestion = freeHandleNear(state, h)
+      return json(200, suggestion ? { available: false, suggestion } : { available: false })
+    }
     if (url.pathname === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
       const retry = pageLimit(ip, logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined)
       if (retry) return writePage(req, res, withRetry(simplePage(429, 'Slow down', `<p>Too many requests from this address. Try again in ${retry} seconds.</p>`), retry))
@@ -7316,6 +7349,14 @@ export function createService(opts: ServeOptions) {
         'x-content-type-options': 'nosniff',
       })
       return res.end(req.method === 'HEAD' ? undefined : NAV_JS)
+    }
+    if (url.pathname === '/welcome.js' && (req.method === 'GET' || req.method === 'HEAD')) {
+      res.writeHead(200, {
+        'content-type': 'text/javascript; charset=utf-8',
+        'cache-control': 'public, max-age=86400',
+        'x-content-type-options': 'nosniff',
+      })
+      return res.end(req.method === 'HEAD' ? undefined : WELCOME_JS)
     }
     if (url.pathname === '/memory.js' && (req.method === 'GET' || req.method === 'HEAD')) {
       res.writeHead(200, {

@@ -257,6 +257,31 @@ test('landing page and web sign-in', async (t) => {
   assert.match(bobHome, /Pick a first job\./)
   assert.ok(!bobHome.includes('<aside class="app-nav"'), 'the welcome page has no sidebar')
   assert.match(bobHome, /<form method="post" action="\/oauth\/web\/logout">/, 'a new owner can still sign out')
+  // Step one: no name picked yet. Step two: names to tap, an empty name, and the handle with the PDS's domain.
+  assert.match(bobHome, /<span class="nm wl-unnamed">Your agent<\/span>/)
+  const nameStep = await fetch(`${url}/?job=plan`, { headers: { cookie: bobSession } })
+  assert.match(nameStep.headers.get('content-security-policy')!, /script-src 'self'; connect-src 'self'/)
+  const nameHtml = await nameStep.text()
+  assert.match(nameHtml, /Your agent’s handle comes from the name, and you can change it\./)
+  assert.ok((nameHtml.match(/class="wl-chip"/g) ?? []).length >= 3, 'suggested names')
+  assert.doesNotMatch(nameHtml, /data-name="Scout"/, 'a taken name is not suggested')
+  assert.match(nameHtml, /id="agent-name" name="name"[^>]*value=""/)
+  assert.match(nameHtml, /id="agent-handle" name="handle"[^>]*value=""[^>]*><span>[^<]*<\/span>/, "the handle, then its domain (none here: this PDS is down)")
+  const welcomeJs = await fetch(`${url}${/<script src="(\/welcome\.js\?v=[0-9a-f]+)"/.exec(nameHtml)![1]}`)
+  assert.equal(welcomeJs.status, 200)
+  assert.match(welcomeJs.headers.get('content-type')!, /javascript/)
+  assert.match(await welcomeJs.text(), /\/agents\/available\?handle=/)
+  // Whether a handle is free: signed in only, and a nearby free one when it's taken.
+  const available = async (h: string, cookie = bobSession) => {
+    const r = await fetch(`${url}/agents/available?handle=${encodeURIComponent(h)}`, { headers: cookie ? { cookie } : {} })
+    assert.equal(r.headers.get('cache-control'), 'no-store')
+    return { status: r.status, body: await r.json() }
+  }
+  assert.equal((await available('scout', '')).status, 401)
+  assert.deepEqual((await available('basil-bot')).body, { available: true })
+  assert.deepEqual((await available('scout')).body, { available: false, suggestion: 'scout-2' })
+  assert.deepEqual((await available('Bad Handle')).body, { available: false })
+  assert.deepEqual((await available('a--b')).body, { available: false })
 
   // Signing out needs this service's page; then the session is gone and the cookie cleared.
   const logout = (cookie: string, origin?: string) =>
@@ -333,6 +358,27 @@ test('landing page and web sign-in', async (t) => {
 
   // An expired browser session doesn't open them either.
   assert.match(await (await home(bobSession)).text(), /Pick a first job\./, 'still signed in (Bob has no agent, so the welcome page)')
+  // Bob's first agent: a handle that's taken comes back with a free one to try; then "Basil Bot" makes basil-bot, named as typed.
+  const first = (body: Record<string, string>) =>
+    fetch(`${url}/agents/new`, { method: 'POST', redirect: 'manual', headers: { cookie: bobSession, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ job: 'plan', ...body }) })
+  const takenHandle = await first({ name: 'Scout' })
+  assert.equal(takenHandle.status, 303)
+  const takenAt = new URL(takenHandle.headers.get('location')!, url)
+  assert.equal(takenAt.searchParams.get('name'), 'Scout')
+  assert.equal(takenAt.searchParams.get('handle'), 'scout')
+  assert.match(takenAt.searchParams.get('error')!, /^The handle scout is taken\. Try scout-2\.$/)
+  const backHtml = await (await fetch(takenAt, { headers: { cookie: bobSession } })).text()
+  assert.match(backHtml, /is taken\. Try scout-2\./)
+  assert.match(backHtml, /name="name"[^>]*value="Scout"/)
+  const made = await first({ name: '  Basil Bot ', handle: '' })
+  assert.equal(made.status, 200)
+  // This test's PDS is down, so making the account fails after the waking page; the way back keeps the name as typed and its handle.
+  const waking = await made.text()
+  assert.ok(waking.includes('Basil Bot'), 'the waking page names the agent as typed')
+  const madeBack = new URL(/url=([^"]+)"/.exec(waking)![1].replaceAll('&#38;', '&'), url)
+  assert.equal(madeBack.searchParams.get('name'), 'Basil Bot')
+  assert.equal(madeBack.searchParams.get('handle'), 'basil-bot')
+  assert.equal(loadState().agents['basil-bot'], undefined)
   const st3 = loadState()
   for (const s of Object.values(st3.sessions!)) s.expiresAt = new Date(Date.now() - 1000).toISOString()
   saveState(st3)
