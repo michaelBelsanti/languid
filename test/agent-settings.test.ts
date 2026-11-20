@@ -83,7 +83,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   const cookie = back.headers.getSetCookie().find((c) => c.startsWith('languid_session='))!.split(';')[0]
 
   const { SETTINGS_TABS } = await import('../src/agent-settings.ts')
-  const page = `${url}/agents/${entry.name}/settings`
+  let page = `${url}/agents/${entry.agent.handle}/settings`
   const tabView = async (tab = '') => (await fetch(`${page}${tab ? `?tab=${tab}` : ''}`, { headers: { cookie, accept: 'text/html' } })).text()
   // Every card, across the five tabs.
   const view = async () => (await Promise.all(SETTINGS_TABS.map((t) => tabView(t.id)))).join('\n')
@@ -103,15 +103,15 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   let html = await view()
   assert.match(html, new RegExp(`${entry.agent.handle.replace(/\./g, '\\.')}`))
   assert.match(html, /name="computer" value="box" checked/)
-  assert.match(html, new RegExp(`\\d+ blocks, \\d+ pinned\\. <a href="/agents/${entry.name}/memory">`))
+  assert.match(html, new RegExp(`\\d+ blocks, \\d+ pinned\\. <a href="/agents/${entry.agent.handle}/memory">`))
   assert.match(html, /It uses the default rules/)
   // Tabs: General by default, the others one link away.
   const general = await tabView()
   assert.match(general, /<nav class="tabs"[^>]*>.*aria-current="page">General</)
   assert.doesNotMatch(general, /name="computer"/)
   // The chat and account pages link here.
-  assert.match(await (await fetch(`${url}/agents/${entry.name}`, { headers: { cookie, accept: 'text/html' } })).text(), new RegExp(`href="/agents/${entry.name}/settings"`))
-  assert.match(await (await fetch(`${url}/`, { headers: { cookie } })).text(), new RegExp(`href="/agents/${entry.name}/settings"`))
+  assert.match(await (await fetch(`${url}/agents/${entry.agent.handle}`, { headers: { cookie, accept: 'text/html' } })).text(), new RegExp(`href="/agents/${entry.agent.handle}/settings"`))
+  assert.match(await (await fetch(`${url}/`, { headers: { cookie } })).text(), new RegExp(`href="/agents/${entry.agent.handle}/settings"`))
 
   // Only from this service's own page.
   assert.equal((await post({ action: 'prompt', systemPrompt: 'evil' }, 'https://evil.example')).status, 403)
@@ -161,7 +161,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   assert.match(await fresh(), /name="displayName" value="Scout the Second"/)
   const profile = await fetch(`${pds}/xrpc/com.atproto.repo.getRecord?repo=${entry.agent.did}&collection=app.bsky.actor.profile&rkey=self`).then((x) => x.json())
   assert.equal(profile.value.displayName, 'Scout the Second')
-  const chat = await (await fetch(`${url}/agents/${entry.name}`, { headers: { cookie, accept: 'text/html' } })).text()
+  const chat = await (await fetch(`${url}/agents/${entry.agent.handle}`, { headers: { cookie, accept: 'text/html' } })).text()
   // The sidebar's row for it carries the name, with the handle as its title.
   assert.match(chat, new RegExp(`title="${entry.agent.handle.replace(/\./g, '\\.')}"[^>]*>(?:(?!</a>).)*<span class="name">Scout the Second</span>`))
   const home = await (await fetch(`${url}/`, { headers: { cookie } })).text()
@@ -176,7 +176,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   assert.equal(cleared.value.displayName, undefined)
 
   // Memory blocks, on their own page: pin and unpin, by flag only. Pinned blocks are listed before the rest.
-  const memory = `${url}/agents/${entry.name}/memory`
+  const memory = `${url}/agents/${entry.agent.handle}/memory`
   const memoryView = async () => (await fetch(memory, { headers: { cookie, accept: 'text/html' } })).text()
   const pin = (body: Record<string, string>) =>
     fetch(memory, { method: 'POST', redirect: 'manual', headers: { cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) })
@@ -279,11 +279,15 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   assert.match(new URL(r.headers.get('location')!, url).searchParams.get('done')!, /No change/)
   r = await post({ action: 'handle', handle: label })
   assert.equal(new URL(r.headers.get('location')!, url).searchParams.get('done'), `Saved: its handle is ${label}${domain} now.`)
+  // Its pages moved with it.
+  assert.equal(new URL(r.headers.get('location')!, url).pathname, `/agents/${label}${domain}/settings`)
+  page = `${url}/agents/${label}${domain}/settings`
   assert.match(await tabView('general'), new RegExp(`now <b>${label}${domain.replace(/\./g, '\\.')}</b>`))
   const resolved = await fetch(`${pds}/xrpc/com.atproto.identity.resolveHandle?handle=${label}${domain}`).then((x) => x.json())
   assert.equal(resolved.did, entry.agent.did)
   r = await post({ action: 'handle', handle: oldHandle.slice(0, -domain.length) })
   assert.match(new URL(r.headers.get('location')!, url).searchParams.get('done')!, /Saved: its handle is/)
+  page = `${url}/agents/${oldHandle}/settings`
 
   // Deleting: only with the handle typed out; then gone from Languid, its account deactivated, restorable.
   const { deactivateAgent, restoreAgent, purgeDeletedAgents } = await import('../src/manager.ts')

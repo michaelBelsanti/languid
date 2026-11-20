@@ -2,7 +2,7 @@
 // owner's, its own, and how many are held out), its recent runs with pass^k, one run trial by
 // trial, and its eval settings. Plain forms, no script, like the settings page.
 
-import { esc, page, type Page } from './web.ts'
+import { agentBase, esc, page, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
 
@@ -118,7 +118,7 @@ function summaryLine(r: EvalRunRow): string {
 }
 
 export function evalsPage(v: EvalsView): Page {
-  const base = `/agents/${encodeURIComponent(v.agent)}`
+  const base = agentBase(v.agent)
   const action = `${base}/evals`
   const form = (act: string, body: string) => `<form method="post" action="${action}">${hidden('action', act)}${body}</form>`
 
@@ -254,7 +254,7 @@ export function evalsPage(v: EvalsView): Page {
       runsCard +
       settingsCard +
       `<p><a href="${base}">Back to the chat</a> · <a href="${base}/settings">Settings</a></p>`,
-    { path: `/agents/${v.handle}/evals`, app: true },
+    { path: `${base}/evals`, app: true },
   )
 }
 
@@ -334,7 +334,7 @@ function transcriptHtml(t: CaseTrialView['transcript']): string {
 }
 
 export function casePage(v: CaseView): Page {
-  const base = `/agents/${encodeURIComponent(v.agent)}`
+  const base = agentBase(v.agent)
   const evalsHref = `${base}/evals`
   const passed = v.trials.filter((t) => t.passed).length
 
@@ -417,6 +417,6 @@ export function casePage(v: CaseView): Page {
       steps +
       trials +
       `<p><a href="${evalsHref}">All evals</a></p>`,
-    { path: `/agents/${v.handle}/evals/cases/${encodeURIComponent(v.rkey)}`, app: true },
+    { path: `${base}/evals/cases/${encodeURIComponent(v.rkey)}`, app: true },
   )
 }

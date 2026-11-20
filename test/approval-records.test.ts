@@ -155,7 +155,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   const cookie = `languid_session=${ownerWeb}`
   const inbox = await (await fetch(`${url}/inbox`, { headers: { cookie } })).text()
   assert.match(inbox, /<h1>Inbox<\/h1>/)
-  assert.ok(inbox.includes(`/agents/${entry.name}?thread=${second.thread}`), 'it links to the thread')
+  assert.ok(inbox.includes(`/agents/${entry.agent.handle}?thread=${second.thread}`), 'it links to the thread')
   assert.ok(inbox.includes(asked2.request), 'it names the request')
   assert.match(inbox, /href="\/inbox" aria-current="page">[\s\S]*?class="state count"[^>]*>[\s\S]*?1<\/span>/, 'the sidebar counts it')
   assert.equal((await fetch(`${url}/inbox`, { redirect: 'manual' })).status, 303, 'signed out: to the front page')

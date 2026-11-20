@@ -126,7 +126,9 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   const client = new LanguidClient(url, token, entry.name)
   await client.setModel(faux.provider.id, faux.getModel().id)
 
-  const list = `${url}/agents/${entry.name}/machines`
+  // Agent pages are at the agent's full handle; its bare name is the older form.
+  const list = `${url}/agents/${entry.agent.handle}/machines`
+  const shortList = `${url}/agents/${entry.name}/machines`
   const owner = `languid_session=${ownerWeb}`
   let tz = ''
   const view = async (path = list, cookie = owner) => {
@@ -143,7 +145,15 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   const keeper = { action: 'save', name: 'Memory keeper', goal: 'Keep memory current.', when: 'quiet', quiet: '30', model: '', editMemory: 'on', readRecords: 'on', dailyRuns: '50' }
 
   // The old page sends people here. Signed out: to the front page. Someone else: not found, and their forms change nothing.
-  assert.equal((await view(`${url}/agents/${entry.name}/schedules`)).location, `/agents/${entry.name}/machines`)
+  assert.equal((await view(`${url}/agents/${entry.agent.handle}/schedules`)).location, `/agents/${entry.agent.handle}/machines`)
+  // Older links by name: their owner is sent to the handle form, query and all; anyone else isn't told the handle.
+  assert.equal((await view(`${url}/agents/${entry.name}/schedules`)).location, `/agents/${entry.agent.handle}/schedules`)
+  assert.equal((await view(`${shortList}?start=blank`)).status, 301)
+  assert.equal((await view(`${shortList}?start=blank`)).location, `/agents/${entry.agent.handle}/machines?start=blank`)
+  assert.equal((await view(`${url}/agents/${entry.name}`)).location, `/agents/${entry.agent.handle}`)
+  assert.equal((await view(shortList, `languid_session=${otherWeb}`)).status, 404)
+  assert.equal((await view(`${url}/agents/${entry.agent.handle.toUpperCase()}/machines`)).location, `/agents/${entry.agent.handle}/machines`)
+  assert.equal((await view(`${url}/agents/nobody.example.com/machines`)).status, 404)
   assert.equal((await fetch(list, { redirect: 'manual' })).status, 303)
   assert.equal((await view(list, `languid_session=${otherWeb}`)).status, 404)
   assert.equal((await post(keeper, list, `languid_session=${otherWeb}`)).status, 404)
@@ -159,8 +169,10 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   assert.match(html, /name="editMemory" checked/)
   assert.match((await view(`${list}?start=blank`)).html, /name="name" required maxlength="200" value=""/)
 
-  let r = await post(keeper)
+  // A form posted to the older form still works.
+  let r = await post(keeper, shortList)
   assert.equal(r.status, 303)
+  assert.equal(r.location.pathname, `/agents/${entry.agent.handle}/machines`)
   assert.equal(r.location.searchParams.get('done'), 'Added.')
   const mk = (await machines()).find((m) => m.value.name === 'Memory keeper')!
   assert.deepEqual(mk.value.trigger, { $type: 'ai.languid.machine#threadSettled', type: 'threadSettled', quietMinutes: 30 })
@@ -196,7 +208,7 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   ;({ html } = await view(at))
   assert.match(html, /<h1>Morning<\/h1>/)
   assert.match(html, /1 of 5 today/)
-  assert.ok(html.includes(`href="/agents/${entry.name}?thread=${run.value.thread}">Open</a>`), html)
+  assert.ok(html.includes(`href="/agents/${entry.agent.handle}?thread=${run.value.thread}">Open</a>`), html)
 
   // Off and on, from the list.
   r = await post({ action: 'off', back: 'list' }, at)

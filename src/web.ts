@@ -984,6 +984,14 @@ export function shellGlyph(state: AgentState): string {
 /** The cookie that remembers which agent the sidebar shows (the last one opened). */
 export const AGENT_COOKIE = 'languid_agent'
 
+/** How a page finds an agent's full handle by its name; the service sets it (setAgentHandles). */
+let agentHandle: (name: string) => string | undefined = () => undefined
+export function setAgentHandles(of: (name: string) => string | undefined) {
+  agentHandle = of
+}
+/** Where an agent's pages start: /agents/<its full handle>, e.g. /agents/scout.languid.ai. Its name when the handle isn't known. */
+export const agentBase = (name: string) => `/agents/${encodeURIComponent(agentHandle(name) ?? name)}`
+
 /**
  * The sidebar of an app page: home, the current agent (a switcher to pick another, or make one) with its menu and threads
  * under it, the places to manage things, and who's signed in. The current agent is the one whose page this is, or the last
@@ -993,7 +1001,7 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
   const current = (href: string, exact = false) => (exact ? v.path === href : v.path === href || v.path.startsWith(href + '/')) ? ' aria-current="page"' : ''
   const waiting = v.inbox ?? 0
   const item = (href: string, icon: string, label: string, exact = false) => `<a class="item" href="${esc(href)}"${current(href, exact)}>${icon}${esc(label)}</a>`
-  const cur = v.agents.find((a) => v.path === `/agents/${encodeURIComponent(a.name)}` || v.path.startsWith(`/agents/${encodeURIComponent(a.name)}/`)) ?? v.agents.find((a) => a.name === v.agent) ?? v.agents[0]
+  const cur = v.agents.find((a) => v.path === agentBase(a.name) || v.path.startsWith(`${agentBase(a.name)}/`)) ?? v.agents.find((a) => a.name === v.agent) ?? v.agents[0]
   const shown = (a: { name: string; displayName?: string }) => esc(a.displayName ?? a.name)
   const needs = (a: { state?: AgentState }) => (a.state === 'waiting' ? '<span class="state">Needs you</span>' : '')
   const agents = cur
@@ -1003,7 +1011,7 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
       v.agents
         .map((a) => {
           const on = a === cur
-          return `<a class="acct agent ${a.state ?? 'idle'}" href="/agents/${encodeURIComponent(a.name)}" title="${esc(a.handle)}"${on ? ' aria-current="true"' : ''}>${shellGlyph(a.state ?? 'idle')}<span class="name">${shown(a)}</span>${needs(a)}${on ? NAV_CHECK : ''}</a>`
+          return `<a class="acct agent ${a.state ?? 'idle'}" href="${agentBase(a.name)}" title="${esc(a.handle)}"${on ? ' aria-current="true"' : ''}>${shellGlyph(a.state ?? 'idle')}<span class="name">${shown(a)}</span>${needs(a)}${on ? NAV_CHECK : ''}</a>`
         })
         .join('') +
       `<hr><a class="act" href="/#new-agent">${NAV_PLUS}New agent</a>` +
@@ -1275,7 +1283,7 @@ export function accountPage(who: {
 }): Page {
   const nameOf = (a: string) => who.displayNames?.[a] ?? a
   const stateOf = (a: string) => who.states?.[a]?.state ?? 'idle'
-  const href = (a: string) => `/agents/${encodeURIComponent(a)}`
+  const href = (a: string) => agentBase(a)
   const waiting = who.agents.filter((a) => stateOf(a) === 'waiting')
   const running = who.agents.filter((a) => stateOf(a) === 'running')
   const list = (agents: string[]) => { const names = agents.map(nameOf); return names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` }
@@ -2155,7 +2163,7 @@ export function ago(iso: string, now = Date.now()): string {
  * own. thread is the one shown, on the chat page; undefined there means a new one, and null means no thread is open (another page).
  */
 export function agentNest(agent: string, threads: { rkey: string; name: string; updatedAt: string }[], thread?: string | null, now = Date.now()): string {
-  const base = `/agents/${encodeURIComponent(agent)}`
+  const base = agentBase(agent)
   const threadHref = (rkey: string) => `${base}?thread=${encodeURIComponent(rkey)}`
   const on = (rkey: string) => (rkey === thread ? ' class="on"' : '')
   const renameButton = (t: { rkey: string; name: string }) =>
@@ -2184,7 +2192,7 @@ export function agentNest(agent: string, threads: { rkey: string; name: string; 
 /** The chat page: an agent's threads, the one being shown, and a box to talk in. */
 export function chatPage(v: ChatView): Page {
   const shown = v.displayName || v.agent
-  const base = `/agents/${encodeURIComponent(v.agent)}`
+  const base = agentBase(v.agent)
   const computers = v.computers.length
     ? v.computers.map((m) => `${esc(m.name)}${m.online ? '' : ' (offline)'}`).join(', ')
     : 'None yet: <a href="/docs/computers">languid computer setup</a> lets it use a computer'
@@ -2333,7 +2341,7 @@ export function chatPage(v: ChatView): Page {
       `<details class="chat-meta"><summary>About</summary><p>${budget ? budget.slice(3) + '<br>' : ''}Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/records">Records</a> · <a href="${base}/evals">Evals</a> · <a href="${base}/machines">Machines</a></p></details>` +
       `</header>` +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
-      `<div id="chat" data-agent="${esc(v.agent)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +
+      `<div id="chat" data-agent="${esc(v.agent)}" data-base="${esc(base)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
       (v.tasks ? ` data-tasks="${v.tasks}"` : '') +
       `><div id="log">${log}</div><div id="queued" aria-label="Queued messages" hidden></div>` +
@@ -2367,7 +2375,7 @@ export const CHAT_JS = String.raw`(() => {
   'use strict'
   const root = document.getElementById('chat')
   if (!root) return
-  const base = '/agents/' + encodeURIComponent(root.dataset.agent)
+  const base = root.dataset.base || '/agents/' + encodeURIComponent(root.dataset.agent)
   const log = document.getElementById('log')
   const form = document.getElementById('composer')
   const input = form.elements.text

@@ -58,7 +58,7 @@ test('image-only web messages reach the model and persist as private retrievable
   const st = new URL(started.headers.get('location')!).searchParams.get('state')!
   const back = await fetch(`${url}/oauth/callback?state=${st}&code=x`, { redirect: 'manual', headers: { cookie: flow } })
   const cookie = back.headers.getSetCookie().find((c) => c.startsWith('languid_session='))!.split(';')[0]
-  const base = `${url}/agents/${entry.name}`
+  const base = `${url}/agents/${entry.agent.handle}`
   const post = (body: unknown) => fetch(`${base}/send`, {
     method: 'POST', headers: { cookie, origin: url, 'content-type': 'application/json' }, body: JSON.stringify(body),
   })

@@ -6,7 +6,7 @@
 
 import crypto from 'node:crypto'
 import type { Block } from './records.ts'
-import { esc, page, type Page } from './web.ts'
+import { agentBase, esc, page, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
 
@@ -161,7 +161,7 @@ export const MEMORY_JS = String.raw`(() => {
         const replies = []
         for (;;) {
           await new Promise((ok) => setTimeout(ok, 1000))
-          const r = await fetch('/agents/' + encodeURIComponent(agent) + '/runs/' + encodeURIComponent(body.run) + '?since=' + since, { headers: { accept: 'application/json' } })
+          const r = await fetch((form.dataset.base || '/agents/' + encodeURIComponent(agent)) + '/runs/' + encodeURIComponent(body.run) + '?since=' + since, { headers: { accept: 'application/json' } })
           const st = await r.json().catch(() => ({}))
           if (!r.ok) throw new Error(st.message || 'Lost track of the correction. Reload to see the block.')
           for (const ev of st.events || []) if (ev.type === 'text') replies.push(ev.text)
@@ -192,7 +192,7 @@ function day(iso: string): string {
 }
 
 export function memoryPage(v: MemoryView): Page {
-  const base = `/agents/${encodeURIComponent(v.agent)}`
+  const base = agentBase(v.agent)
   const action = `${base}/memory`
   const byLabel = (a: Block, b: Block) => a.label.localeCompare(b.label)
   const pinned = v.blocks.filter((b) => b.pinned).sort(byLabel)
@@ -201,7 +201,7 @@ export function memoryPage(v: MemoryView): Page {
 
   const correct = (b: Block) =>
     `<details class="correct"><summary title="Tell ${esc(v.agent)} what's wrong in ${esc(b.label)}; it fixes it now">${ICON_PEN}Correct</summary>` +
-    `<form method="post" action="${action}" data-agent="${esc(v.agent)}">${hidden('action', 'correct')}${hidden('label', b.label)}${hidden('selection', '')}` +
+    `<form method="post" action="${action}" data-agent="${esc(v.agent)}" data-base="${esc(base)}">${hidden('action', 'correct')}${hidden('label', b.label)}${hidden('selection', '')}` +
     `<blockquote class="quoted" hidden></blockquote>` +
     `<label for="correct-${esc(b.label)}">What should it say instead?</label>` +
     `<textarea id="correct-${esc(b.label)}" name="correction" rows="3" maxlength="4000" required></textarea>` +

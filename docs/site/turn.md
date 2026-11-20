@@ -19,7 +19,7 @@ You ask an agent which tests fail. It runs one `bash` command on your laptop, th
 
 ### You press Send
 
-The chat page sends your text to the service (`POST /agents/<name>/send`), with the thread, the computer picked in the page, and whether to ask before each change or allow them all. The service checks your browser session and your request limits first.
+The chat page sends your text to the service (`POST /agents/<handle>/send`), with the thread, the computer picked in the page, and whether to ask before each change or allow them all. The service checks your browser session and your request limits first.
 
 ### The service opens the agent
 

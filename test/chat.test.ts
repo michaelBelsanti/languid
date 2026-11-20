@@ -113,12 +113,12 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
     return back.headers.getSetCookie().find((c) => c.startsWith('languid_session='))!.split(';')[0]
   }
   const cookie = await signIn(alice.handle)
-  const base = `${url}/agents/${entry.name}`
+  const base = `${url}/agents/${entry.agent.handle}`
   const page = (q = '', c: string | null = cookie) => fetch(`${base}${q}`, { redirect: 'manual', headers: c ? { cookie: c, accept: 'text/html' } : { accept: 'text/html' } })
   // An agent on a model its owner can't run moves to the default when its chat opens; nothing says "unavailable".
   const stale = await new LanguidClient(url, token, entry.name).createAgent(`e${sfx}`, { provider: 'anthropic', model: 'claude-haiku-5-5' })
   t.after(() => deleteAccount(pds, stale.did).catch(() => {}))
-  const staleHtml = await (await fetch(`${url}/agents/${stale.name}`, { headers: { cookie, accept: 'text/html' } })).text()
+  const staleHtml = await (await fetch(`${url}/agents/${stale.handle}`, { headers: { cookie, accept: 'text/html' } })).text()
   assert.doesNotMatch(staleHtml, /unavailable|claude-haiku-5-5/)
   assert.notEqual((await new LanguidClient(url, token, stale.name).describe()).model.provider, 'anthropic')
   const post = (p: string, body: unknown, headers: Record<string, string> = {}) =>
@@ -139,7 +139,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
 
   // Her page links to the chat.
   const home = await (await fetch(`${url}/`, { headers: { cookie } })).text()
-  assert.ok(home.includes(`<a class="nm" href="/agents/${entry.name}" title="${entry.agent.handle}">${entry.name}</a>`))
+  assert.ok(home.includes(`<a class="nm" href="/agents/${entry.agent.handle}" title="${entry.agent.handle}">${entry.name}</a>`))
   assert.ok(home.includes(entry.agent.handle))
 
   // Signed out: the page sends you home, and its calls are refused.
@@ -157,7 +157,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   assert.match(csp, /default-src 'none'/)
   assert.match(csp, /script-src 'self'; connect-src 'self'/)
   const emptyHtml = await empty.text()
-  assert.match(emptyHtml, new RegExp(`<div id="chat" data-agent="${entry.name}" data-name="${entry.name}" data-handle="[^"]+" data-thread="">`))
+  assert.match(emptyHtml, new RegExp(`<div id="chat" data-agent="${entry.name}" data-base="/agents/${entry.agent.handle}" data-name="${entry.name}" data-handle="[^"]+" data-thread="">`))
   assert.match(emptyHtml, /<section class="empty" aria-label="New thread"><h2>/)
   assert.match(emptyHtml, /<a class="computers on" href="[^"]+\/settings#computers" title="box"><span class="dot" aria-hidden="true"><\/span>box online<\/a>/)
   assert.doesNotMatch(emptyHtml, /<footer>/, 'nothing below the composer')

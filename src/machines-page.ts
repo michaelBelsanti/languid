@@ -6,7 +6,7 @@
 import { DEFAULT_DAILY_RUNS, DEFAULT_QUIET_MINUTES, mayOf, MEMORY_KEEPER, memoryConsolidator, type BlockChange } from './machines.ts'
 import type { Machine, MachineTrigger, Wakeup } from './records.ts'
 import { cadence, UNITS, when, zones } from './schedules-page.ts'
-import { esc, page, type Page } from './web.ts'
+import { agentBase, esc, page, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
 type Row<T> = { rkey: string; uri: string; value: T }
@@ -115,7 +115,7 @@ const CSS =
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
 const n = (x: number) => x.toLocaleString('en-US')
-const base = (agent: string) => `/agents/${encodeURIComponent(agent)}`
+const base = (agent: string) => agentBase(agent)
 
 /** When a Machine fires, in words. */
 export function firesWhen(t: MachineTrigger, zone: string): string {

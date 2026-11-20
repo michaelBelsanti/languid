@@ -115,7 +115,7 @@ test('owners browse an agent\'s records', { skip: skipWithoutStack(up) }, async 
   const cookie = back.headers.getSetCookie().find((c) => c.startsWith('languid_session='))!.split(';')[0]
   const get = (p: string) => fetch(`${url}${p}`, { redirect: 'manual', headers: { cookie, accept: 'text/html' } })
 
-  const base = `/agents/${entry.name}/records`
+  const base = `/agents/${entry.agent.handle}/records`
   assert.equal((await fetch(`${url}${base}`, { redirect: 'manual' })).status, 303)
   assert.equal((await get(`/agents/nobody${sfx}/records`)).status, 404)
 

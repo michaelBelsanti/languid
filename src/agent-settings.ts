@@ -11,7 +11,7 @@ import type { PolicyRule } from './policy.ts'
 import type { Block } from './records.ts'
 import type { TelemetryStatus } from './telemetry.ts'
 import { CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
-import { esc, page, type Page } from './web.ts'
+import { agentBase, esc, page, type Page } from './web.ts'
 import { DELETE_GRACE_DAYS } from './manager.ts'
 
 type Notice = { text: string; error?: boolean }
@@ -140,7 +140,7 @@ const n = (x: number) => x.toLocaleString('en-US')
 const noticeHtml = (v?: Notice) => (v ? `<p class="notice${v.error ? ' error' : ''}" role="${v.error ? 'alert' : 'status'}">${esc(v.text)}</p>` : '')
 
 export function agentSettingsPage(v: SettingsView): Page {
-  const base = `/agents/${encodeURIComponent(v.agent)}`
+  const base = agentBase(v.agent)
   const action = `${base}/settings`
   const form = (act: string, body: string, cls = '') => `<form method="post" action="${action}"${cls ? ` class="${cls}"` : ''}>${hidden('action', act)}${body}</form>`
   const current = `${v.model.provider}/${v.model.id}`
@@ -482,6 +482,6 @@ export function agentSettingsPage(v: SettingsView): Page {
       noticeHtml(v.notice) +
       tab.sections.map((id) => cards[id]).join('') +
       `<p><a href="${base}">Back to the chat</a></p>`,
-    { path: `/agents/@${v.handle}/settings`, app: true },
+    { path: `${base}/settings`, app: true },
   )
 }

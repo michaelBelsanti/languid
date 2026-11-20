@@ -66,7 +66,7 @@ import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { aboutYouCard, aboutYouPage, accountPage, AGENT_COOKIE, agentNest, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
+import { aboutYouCard, aboutYouPage, accountPage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { AgentStore, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions } from './store.ts'
@@ -761,7 +761,17 @@ export function createService(opts: ServeOptions) {
   const installOwner = (state: State) => state.owner?.did ?? ''
   /** Set when an owner skips Home's What brings you to Languid? step. */
   const ABOUT_SKIP_COOKIE = 'languid_about_skip'
+  setAgentHandles((name) => readState().agents[name]?.agent.handle)
   const agentsOf = (state: State, did: string) => Object.values(state.agents).filter((a) => a.owner === did).map((a) => a.name)
+  /**
+   * The agent a URL's /agents/<segment> means: its full handle (scout.languid.ai, the form links use) or, from older
+   * links, its name. Undefined when it means neither.
+   */
+  const agentNameOf = (state: State, segment: string): string | undefined => {
+    if (state.agents[segment]) return segment
+    const h = segment.replace(/^@/, '').toLowerCase()
+    return Object.values(state.agents).find((a) => a.agent.handle.toLowerCase() === h)?.name
+  }
   /** Whose a runner is, by its key in state.runners. */
   const runnerOwner = (state: State, key: string) => state.runners[key]?.owner ?? installOwner(state)
   /** The key of an owner's computer by name. Names are unique per owner; another owner can use the same one. */
@@ -3012,7 +3022,7 @@ export function createService(opts: ServeOptions) {
         // The sidebar shows one agent: the one whose page this is, else the last one opened (a cookie), else the first.
         const m = /^\/agents\/([^/]+)/.exec(path)
         let here: string | undefined
-        try { here = m ? decodeURIComponent(m[1]) : undefined } catch {}
+        try { here = m ? agentNameOf(state, decodeURIComponent(m[1])) : undefined } catch {}
         const remembered = cookie(req.headers.cookie, AGENT_COOKIE)
         const agent = here && names.includes(here) ? here : remembered && names.includes(remembered) ? remembered : names[0]
         if (agent && agent !== remembered) {
@@ -3328,7 +3338,7 @@ export function createService(opts: ServeOptions) {
       if (Object.hasOwn(state.agents, name) || (state.deletedAgents && Object.hasOwn(state.deletedAgents, name))) continue
       try {
         await makeAgent(who, name)
-        return `/agents/${encodeURIComponent(name)}`
+        return agentBase(name)
       } catch (e: any) {
         last = e
         // A name someone else's account holds: try the next one. Anything else won't be fixed by another name.
@@ -3492,7 +3502,7 @@ export function createService(opts: ServeOptions) {
         const from = m.value.author === viewer ? undefined : (h.handles.get(m.value.author) ?? m.value.author)
         const images = m.value.parts.flatMap((p) => {
           const id = p.type === 'image' ? AgentStore.imageId(p) : undefined
-          return id ? [`/agents/${encodeURIComponent(h.entry.name)}/images/${id}`] : []
+          return id ? [`${agentBase(h.entry.name)}/images/${id}`] : []
         })
         const task = m.value.task ? taskResult(h, m.value.task, text) : undefined
         all.push({ role: 'user', text, at: m.value.createdAt, ...(from ? { from } : {}), ...(images.length ? { images } : {}), ...(task ? { task } : {}) })
@@ -3983,8 +3993,11 @@ export function createService(opts: ServeOptions) {
     }
     const known = readState().agents[name]
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    const path = `/agents/${encodeURIComponent(name)}/settings`
+    // Read again when going back: changing its handle moves the page.
+    const settingsPath = () => `${agentBase(name)}/settings`
+    const path = settingsPath()
     const back = (notice: { text: string; error?: boolean }, section: string) => {
+      const path = settingsPath()
       issueNotice(who.did, path, notice.error ? 'error' : 'done', notice.text)
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
       res.writeHead(303, { location: `${path}?tab=${tabOf(section)}&${q}#${section}`, 'cache-control': 'no-store' })
@@ -4489,7 +4502,7 @@ export function createService(opts: ServeOptions) {
     }
     const known = readState().agents[name]
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    const list = `/agents/${encodeURIComponent(name)}/machines`
+    const list = `${agentBase(name)}/machines`
     const path = rkey ? `${list}/${encodeURIComponent(rkey)}` : list
     const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
     let zone = 'UTC'
@@ -4607,7 +4620,7 @@ export function createService(opts: ServeOptions) {
     }
     const known = readState().agents[name]
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    const path = `/agents/${encodeURIComponent(name)}/memory`
+    const path = `${agentBase(name)}/memory`
     const back = (notice: { text: string; error?: boolean }, label?: string) => {
       issueNotice(who.did, path, notice.error ? 'error' : 'done', notice.text)
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
@@ -4841,7 +4854,7 @@ export function createService(opts: ServeOptions) {
       return writePage(req, res, recordPage({ ...b, repo, record, resolve, ...(all ? { backlinks: backlinksOf(all, record) } : {}) }))
     } catch (e: any) {
       if (!(e instanceof XrpcHttpError)) log(`records ${rest} for ${name} failed: ${e?.stack ?? e}`)
-      return writePage(req, res, simplePage(502, "Couldn't read that", `<p>${esc(failed(e))}</p><p><a href="/agents/${encodeURIComponent(name)}/records">Back to the records</a></p>`))
+      return writePage(req, res, simplePage(502, "Couldn't read that", `<p>${esc(failed(e))}</p><p><a href="${agentBase(name)}/records">Back to the records</a></p>`))
     }
   }
 
@@ -4859,7 +4872,7 @@ export function createService(opts: ServeOptions) {
     }
     const known = readState().agents[name]
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    const path = `/agents/${encodeURIComponent(name)}/evals`
+    const path = `${agentBase(name)}/evals`
     let backTo = path
     const back = (notice: { text: string; error?: boolean }, extra: Record<string, string> = {}) => {
       issueNotice(who.did, backTo, notice.error ? 'error' : 'done', notice.text)
@@ -6836,7 +6849,7 @@ export function createService(opts: ServeOptions) {
       if (!logins.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       const form = new URLSearchParams(await readText(req, MAX_BODY.register))
       const name = (form.get('name') ?? '').trim()
-      let location = `/agents/${encodeURIComponent(name)}`
+      let location = agentBase(name)
       try {
         if (!name) throw new Error('Give it a name.')
         await makeAgent(who, name)
@@ -6991,6 +7004,27 @@ export function createService(opts: ServeOptions) {
     }
     if (url.pathname === '/stripe/webhook') return stripeWebhook(req, res, ip)
     if (url.pathname === '/errors') return sharedErrorsRequest(url, req, res, ip)
+    // Agent pages live at /agents/<handle>/...; the routes below go by name, so a handle is swapped for its agent's name
+    // here. An older /agents/<name>/... link, opened by its owner, is sent to the handle form; other methods (the chat's
+    // calls from a page loaded before) are served at either.
+    const agentSeg = url.pathname === '/agents/new' ? undefined : /^\/agents\/([^/]+)(\/.*)?$/.exec(url.pathname)
+    if (agentSeg) {
+      let seg = ''
+      try {
+        seg = decodeURIComponent(agentSeg[1])
+      } catch {}
+      const state = readState()
+      const name = agentNameOf(state, seg)
+      const entry = name ? state.agents[name] : undefined
+      if (entry && seg !== entry.agent.handle) {
+        const who = (req.method === 'GET' || req.method === 'HEAD') && logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
+        if (who && entry.owner === who.did) {
+          res.writeHead(301, { location: `/agents/${encodeURIComponent(entry.agent.handle)}${agentSeg[2] ?? ''}${url.search}`, 'cache-control': 'no-store' })
+          return res.end()
+        }
+      }
+      if (entry && seg !== name) url.pathname = `/agents/${encodeURIComponent(entry.name)}${agentSeg[2] ?? ''}`
+    }
     const settingsOf = /^\/agents\/([^/]+)\/settings$/.exec(url.pathname)?.[1]
     if (settingsOf) {
       let name = ''
@@ -7010,7 +7044,11 @@ export function createService(opts: ServeOptions) {
     // The Schedules page became the Machines tab.
     const schedulesOf = /^\/agents\/([^/]+)\/schedules$/.exec(url.pathname)?.[1]
     if (schedulesOf) {
-      res.writeHead(301, { location: `/agents/${schedulesOf}/machines`, 'cache-control': 'no-store' })
+      let name = schedulesOf
+      try {
+        name = decodeURIComponent(schedulesOf)
+      } catch {}
+      res.writeHead(301, { location: `${agentBase(name)}/machines`, 'cache-control': 'no-store' })
       return res.end()
     }
     const activityOfPath = /^\/agents\/([^/]+)\/activity$/.exec(url.pathname)

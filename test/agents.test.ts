@@ -186,10 +186,10 @@ test('tasks return at once, run on child threads, wake their thread with the res
   }
   const cookie = `languid_session=${ownerWeb}`
   // The chat shows the result as a task line, linked to its thread.
-  const chat = await (await fetch(`${url}/agents/${scout.name}?thread=${run1.thread}`, { headers: { cookie } })).text()
+  const chat = await (await fetch(`${url}/agents/${scout.agent.handle}?thread=${run1.thread}`, { headers: { cookie } })).text()
   assert.match(chat, /Task finished: Find the answer/)
   assert.ok(chat.includes(`?thread=${child}`), 'the chat links the task thread')
-  const settings = `${url}/agents/${scout.name}/settings`
+  const settings = `${url}/agents/${scout.agent.handle}/settings`
   const tab = await (await fetch(`${settings}?tab=threads`, { headers: { cookie } })).text()
   assert.match(tab, /You have 7 task threads/)
   const post = (body: Record<string, string>) =>

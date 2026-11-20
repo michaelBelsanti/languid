@@ -262,8 +262,8 @@ test('a Memory keeper reviews a settled conversation, parks on the owner, and go
   // The Inbox lists it under its Machine, linked there and to the run's thread, and the sidebar counts it.
   const inbox = await (await fetch(`${url}/inbox`, { headers: { cookie: `languid_session=${ownerWeb}` } })).text()
   assert.ok(inbox.includes(asked.uri), 'the Inbox names the request')
-  assert.ok(inbox.includes(`/agents/${a.name}/machines/${machine.rkey}">Memory keeper</a>`), 'linked to its Machine')
-  assert.ok(inbox.includes(`/agents/${a.name}?thread=${w.value.thread}`), 'and to the run')
+  assert.ok(inbox.includes(`/agents/${a.agent.handle}/machines/${machine.rkey}">Memory keeper</a>`), 'linked to its Machine')
+  assert.ok(inbox.includes(`/agents/${a.agent.handle}?thread=${w.value.thread}`), 'and to the run')
   assert.match(inbox, /href="\/inbox" aria-current="page">[\s\S]*?class="state count"[^>]*>[\s\S]*?1<\/span>/, 'the sidebar counts it')
   assert.equal((await client.listWakeups()).pending.length, 1)
   // Swept again while waiting: nothing new happens.

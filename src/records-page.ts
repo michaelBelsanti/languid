@@ -4,7 +4,7 @@
 // URIs, member DIDs and rkey references (`thread`, `message`, `call`, …) are links, and the records
 // that point back at it are listed under it. Read-only, no script.
 
-import { esc, page, type Page } from './web.ts'
+import { agentBase, esc, page, type Page } from './web.ts'
 
 /** Where a repo lives: in the agent's space, or a member's public repo. */
 export type Where = 'space' | 'repo'
@@ -61,7 +61,7 @@ const n = (x: number) => x.toLocaleString('en-US')
 
 /** The navigator's URL for a repo, a collection or a record. */
 export function navHref(agent: string, r: { where: Where; did: string }, collection?: string, rkey?: string): string {
-  let p = `/agents/${encodeURIComponent(agent)}/records/${r.where}/${encodeURIComponent(r.did)}`
+  let p = `${agentBase(agent)}/records/${r.where}/${encodeURIComponent(r.did)}`
   if (collection) p += `/${encodeURIComponent(collection)}`
   if (rkey) p += `/${encodeURIComponent(rkey)}`
   return p
@@ -78,7 +78,7 @@ const repoWhy = (r: RepoRef) =>
       : 'Public. Your repo, with the link to this agent.'
 
 function shell(b: Base, title: string, crumbs: string, main: string): Page {
-  const base = `/agents/${encodeURIComponent(b.agent)}`
+  const base = agentBase(b.agent)
   return page(200, `${title} · ${b.handle} · Languid`, CSS + `<p class="crumbs">${crumbs}</p>` + main + `<p style="margin-top:3rem"><a href="${base}">Back to the chat</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/settings">Settings</a></p>`, {
     path: `${base}/records`,
     app: true,
@@ -86,7 +86,7 @@ function shell(b: Base, title: string, crumbs: string, main: string): Page {
 }
 
 function crumbTrail(b: Base, r?: RepoRef, collection?: string, rkey?: string): string {
-  const base = `/agents/${encodeURIComponent(b.agent)}`
+  const base = agentBase(b.agent)
   const parts = [`<a href="${base}">${esc(b.handle)}</a>`, `<a href="${base}/records">Records</a>`]
   if (r) parts.push(collection ? `<a href="${navHref(b.agent, r)}">${esc(repoTitle(r))}</a>` : esc(repoTitle(r)))
   if (r && collection) parts.push(rkey ? `<a href="${navHref(b.agent, r, collection)}">${esc(collection)}</a>` : esc(collection))
@@ -103,7 +103,7 @@ export interface IndexView extends Base {
 }
 
 export function recordsIndexPage(v: IndexView): Page {
-  const base = `/agents/${encodeURIComponent(v.agent)}`
+  const base = agentBase(v.agent)
   const repos = v.repos
     .map(({ repo, collections, error }) => {
       const rows = collections.length
@@ -315,7 +315,7 @@ export function uriHref(m: Members, uri: string): string | undefined {
     id === m.agentRepo.handle || `@${m.agentRepo.handle}` === id ? m.agentRepo.did : id === m.ownerRepo.handle || `@${m.ownerRepo.handle}` === id ? m.ownerRepo.did : id
   if (s === m.space || s.startsWith(`${m.space}/`)) {
     const [repo, collection, rkey] = s.slice(m.space.length + 1).split('/')
-    if (!repo) return `/agents/${encodeURIComponent(m.agent)}/records`
+    if (!repo) return `${agentBase(m.agent)}/records`
     const r = repoOf(m, 'space', byName(repo))
     return r ? navHref(m.agent, r, collection || undefined, rkey || undefined) : undefined
   }

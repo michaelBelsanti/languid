@@ -206,7 +206,7 @@ test('landing page and web sign-in', async (t) => {
   const mineHtml = await mine.text()
   assert.ok(mineHtml.includes('alice.test'), 'the sidebar says who is signed in')
   // Each agent is a card: its name, then a Chat button and its settings.
-  assert.match(mineHtml, /<a class="nm" href="\/agents\/scout" title="[^"]+">scout<\/a>.*?<a class="btn" href="\/agents\/scout\?new">Chat<\/a><a class="set" href="\/agents\/scout\/settings">Settings<\/a>/)
+  assert.match(mineHtml, /<a class="nm" href="\/agents\/scout\.test" title="[^"]+">scout<\/a>.*?<a class="btn" href="\/agents\/scout\.test\?new">Chat<\/a><a class="set" href="\/agents\/scout\.test\/settings">Settings<\/a>/)
   assert.match(mineHtml, /<form class="ag new" id="new-agent" method="post" action="\/agents\/new">/)
   // New agent: only from this service's own page, and a name that's taken comes back as a line under the form.
   const make = (name: string, origin?: string) =>
@@ -223,7 +223,7 @@ test('landing page and web sign-in', async (t) => {
   assert.doesNotMatch(spoofed, /Account suspended/)
   assert.doesNotMatch(spoofed, /FakeAgent/)
   // The sidebar's switcher lists their agents, and it signs them out.
-  assert.match(mineHtml, /<aside class="app-nav"[^>]*>.*?<a class="acct agent [a-z]+" href="\/agents\/scout"/)
+  assert.match(mineHtml, /<aside class="app-nav"[^>]*>.*?<a class="acct agent [a-z]+" href="\/agents\/scout\.test"/)
   assert.ok(mineHtml.includes(`languid login --url ${url}\n`))
   assert.match(mineHtml, /action="\/oauth\/web\/logout"/)
   // A browser session is never an XRPC bearer token.

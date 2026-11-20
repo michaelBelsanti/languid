@@ -2,7 +2,7 @@
 // `/discord/<application id>` is one bot's settings: its agent, how it answers, where it talks,
 // whether it's healthy, and what it did lately. Plain forms, no script, like the computers page.
 
-import { ago, esc, page, type Page } from '../web.ts'
+import { agentBase, ago, esc, page, type Page } from '../web.ts'
 import type { Activity, BotRow, RouteRow } from './bots.ts'
 
 export interface Agent {
@@ -177,7 +177,7 @@ export function discordBotPage(v: BotView): Page {
         .map(
           (r) =>
             `<li><b>${esc(r.name)}</b>${r.guild ? ` <span class="muted">in ${esc(r.guild)}</span>` : ''} · ` +
-            `<a href="/agents/${encodeURIComponent(b.agent)}?thread=${encodeURIComponent(r.thread)}">open the thread</a></li>`,
+            `<a href="${agentBase(b.agent)}?thread=${encodeURIComponent(r.thread)}">open the thread</a></li>`,
         )
         .join('')}</ul>`
     : `<p class="muted">Nowhere yet. Mention it in a channel or DM it.</p>`

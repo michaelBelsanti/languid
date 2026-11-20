@@ -4,7 +4,7 @@
 // Below them, messages from Languid (src/messages.ts), each with Dismiss.
 
 import type { InboxMessage } from './messages.ts'
-import { argsHtml, callIntention, esc, ICON_NEEDS_YOU, lowerFirst, page, type Page } from './web.ts'
+import { agentBase, argsHtml, callIntention, esc, ICON_NEEDS_YOU, lowerFirst, page, type Page } from './web.ts'
 
 /** One waiting call, as the Inbox shows it. */
 export interface PendingApproval {
@@ -58,7 +58,7 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
     `<button${cls ? ` class="${cls}"` : ''}>${inner}</button></form>`
   const row = (a: PendingApproval) => {
     const intention = callIntention(a.arguments)
-    const base = `/agents/${encodeURIComponent(a.agent)}`
+    const base = agentBase(a.agent)
     const thread = `${base}?thread=${encodeURIComponent(a.thread)}`
     const where = a.machine
       ? `${esc(a.agentName)} · <a href="${esc(`${base}/machines/${encodeURIComponent(a.machine.rkey)}`)}">${esc(a.machine.name || 'Machine')}</a> · <a href="${esc(thread)}">Open the run</a>`
