@@ -22,7 +22,7 @@ test('a new thread opens on one greeting: who the agent is, and nothing else', (
   assert.match(html, /<section class="empty" aria-label="New thread"><h2>scout<\/h2><p class="handle">scout\.test<\/p><\/section>/)
   assert.doesNotMatch(html, /Memory carries over|Asks before|class="facts"/)
   // Its computers in one line in the sidebar, not one each: an agent can have many. It rides on Settings, where they're listed.
-  assert.match(html, /<a class="item sub" href="\/agents\/scout\/settings" title="Settings" aria-label="Settings"><svg[^]*?<\/svg><\/a>/)
+  assert.match(html, /<a class="item sub" href="\/agents\/scout\/settings"><svg[^]*?<\/svg><span class="t">Settings<\/span><\/a>/)
   // The sidebar doesn't count computers; the composer's computer pill and Settings show them.
   assert.doesNotMatch(html, /1 of 2|class="meta on"/)
   // The top bar keeps to the thread: the agent's pages and Docs are in the sidebar.
@@ -128,7 +128,7 @@ test('threads are listed in a panel on the left, newest first, with how long ago
   // Elsewhere, the remembered agent's menu shows, with no thread marked; a page of another agent shows that one.
   const home = appNav({ handle: 'me.test', agents, path: '/', agent: 'other' })
   assert.match(home, /<summary class="agent waiting"[^>]*>[^]*?<span class="name">other<\/span>/)
-  assert.match(home, /<a class="item sub" href="\/agents\/other\/memory" title="Memory" aria-label="Memory">/)
+  assert.match(home, /<a class="item sub" href="\/agents\/other\/memory">/)
   assert.match(home, /<a class="item new" href="\/agents\/other\?new">/)
   assert.match(appNav({ handle: 'me.test', agents, path: '/agents/scout/memory', agent: 'other' }), /<summary[^>]*>[^]*?<span class="name">scout<\/span>/)
   assert.match(appNav({ handle: 'me.test', agents: [], path: '/' }), /No agents yet\.[^]*?href="\/#new-agent"/)
@@ -240,18 +240,18 @@ test('the sidebar is flat and keeps still: one row shape, no Agent heading, the 
   const agents = [{ name: 'scout', handle: 'scout.test' }]
   const nav = appNav({ handle: 'me.test', agents, path: '/agents/scout/memory' })
   assert.doesNotMatch(nav, /<h2>/)
-  assert.match(nav, /<a class="item sub" href="\/agents\/scout\/memory" aria-current="page" title="Memory" aria-label="Memory">/)
+  assert.match(nav, /<a class="item sub" href="\/agents\/scout\/memory" aria-current="page">/)
   assert.doesNotMatch(nav, /<a class="item sub" href="\/agents\/scout\/settings"[^>]*aria-current/)
 })
 
-test('the threads get the sidebar: the agent’s pages are one row of icons, and Manage is in the account menu', () => {
+test('the threads get the sidebar: the agent’s pages are a short two-column grid, and Manage is in the account menu', () => {
   const agents = [{ name: 'scout', handle: 'scout.test' }]
   const nav = appNav({ handle: 'me.test', agents, path: '/agents/scout/activity', creditUsd: 4.5, admin: true, news: true })
-  // Six icons in one row, each named for screen readers and in its tooltip, the page you're on marked.
+  // Six pages, each with its icon and its name, two to a row, the page you're on marked.
   const menu = /<nav class="agent-menu" aria-label="Agent pages">([^]*?)<\/nav>/.exec(nav)?.[1] ?? ''
-  assert.deepEqual([...menu.matchAll(/aria-label="([^"]+)"/g)].map((m) => m[1]), ['Memory', 'Records', 'Evals', 'Machines', 'Activity', 'Settings'])
-  assert.doesNotMatch(menu, /<span class="t">/)
-  assert.match(menu, /href="\/agents\/scout\/activity" aria-current="page" title="Activity" aria-label="Activity"/)
+  assert.deepEqual([...menu.matchAll(/<span class="t">([^<]+)<\/span>/g)].map((m) => m[1]), ['Memory', 'Records', 'Evals', 'Machines', 'Activity', 'Settings'])
+  assert.match(menu, /href="\/agents\/scout\/activity" aria-current="page"><svg/)
+  assert.match(String(chatPage(view).body), /\.app-nav \.agent-menu\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/)
   // New thread follows, then the threads, then the account: nothing else between the list and the foot.
   assert.match(nav, /<\/nav><a class="item new" href="\/agents\/scout\?new">[^<]*<svg[^]*?New thread<\/a><ul class="threads">/)
   assert.ok(nav.indexOf('class="nav-foot"') > nav.indexOf('<ul class="threads">'))

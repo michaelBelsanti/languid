@@ -380,10 +380,11 @@ const SYSTEM = [
   // The sidebar is one column that doesn't scroll: Home and Inbox, the agent and its menu stay put, its threads scroll in the
   // height that's left, and the account keeps to the bottom. Every row has Home's shape, and nothing nests.
   '.app-nav>*{flex:none}.app-nav>.nest{display:contents}.app-nav .nest>:not(.threads){flex:none}',
-  // The agent's pages: one row of icons under the switcher, the page you're on filled in.
-  '.app-nav .agent-menu{display:flex;gap:.15rem;margin:0 0 var(--s-1)}',
-  '.app-nav .agent-menu a.item.sub{flex:1 1 0;justify-content:center;height:2rem;padding:0;border-radius:var(--r-pill)}',
-  '.app-nav .agent-menu a.item.sub svg{width:17px;height:17px}.app-nav .agent-menu a.item.sub:hover svg,.app-nav .agent-menu a.item.sub[aria-current] svg{color:var(--fg)}',
+  // The agent's pages: two to a row under the switcher, quiet and short, the page you're on filled in.
+  '.app-nav .agent-menu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 .2rem;margin:0 0 var(--s-1)}',
+  '.app-nav .agent-menu a.item.sub{gap:.45rem;height:1.75rem;padding:0 .25rem 0 .6rem;font-size:var(--t-xs);color:var(--muted)}',
+  '.app-nav .agent-menu a.item.sub:hover,.app-nav .agent-menu a.item.sub[aria-current]{color:var(--fg)}.app-nav .agent-menu a.item.sub svg{width:15px;height:15px}',
+  '.app-nav .agent-menu a.item.sub:hover svg,.app-nav .agent-menu a.item.sub[aria-current] svg{color:var(--fg)}',
   '.app-nav .nest a.item .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}',
   '.app-nav .nest a.item.new{height:auto;margin-top:var(--s-2);border:0;font-size:inherit}',
   '.app-nav .nest>.threads{flex:1 1 0;min-height:0;overflow-y:auto;display:block;margin:0 -.75rem var(--s-2);padding:0 .75rem}',
@@ -2199,8 +2200,8 @@ export function agentNest(agent: string, threads: { rkey: string; name: string; 
   const on = (rkey: string) => (rkey === thread ? ' class="on"' : '')
   const renameButton = (t: { rkey: string; name: string }) =>
     `<button type="button" class="rename" data-thread="${esc(t.rkey)}" data-name="${esc(t.name)}" aria-label="Rename thread: ${esc(t.name)}" title="Rename">${ICON_RENAME}</button>`
-  // The agent's pages are one row of icons (each named in its tooltip and to screen readers), so the threads keep the height.
-  const sub = (href: string, glyph: string, label: string) => `<a class="item sub" href="${href}" title="${label}" aria-label="${label}">${glyph}</a>`
+  // The agent's pages, named, two to a row in short rows, so the threads keep the height.
+  const sub = (href: string, glyph: string, label: string) => `<a class="item sub" href="${href}">${glyph}<span class="t">${label}</span></a>`
   const threadItem = (t: { rkey: string; name: string; updatedAt: string }) =>
     `<li${on(t.rkey)}><a href="${threadHref(t.rkey)}"${t.rkey === thread ? ' aria-current="page"' : ''} title="${esc(t.name)}">` +
     `<span class="t">${esc(t.name)}</span><time datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time></a>${renameButton(t)}</li>`
