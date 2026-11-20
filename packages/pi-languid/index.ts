@@ -256,9 +256,9 @@ export default function languid(pi: ExtensionAPI) {
           const sessionName = pi.getSessionName()
           ctx.ui.setTitle(['languid', name, sessionName, path.basename(ctx.cwd)].filter(Boolean).join(' - '))
           const commands = [
-            ['/threads', 'conversations'],
-            ['/model', 'models'],
-            ['/approvals', 'permissions'],
+            ['/threads', 'switch conversations'],
+            ['/model', 'choose a model'],
+            ['/approvals', 'manage permissions'],
           ].map(([command, description]) =>
             theme.fg('text', command.padEnd(12)) + theme.fg('muted', description),
           ).join('\n')
