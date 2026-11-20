@@ -1643,6 +1643,7 @@ export function createService(opts: ServeOptions) {
         const call = h.getCall(callId)
         if (!call) continue
         let output: string
+        let content: ToolResultMessage['content'] | undefined
         let isError = true
         const rule = outcome === true && call.value.tool !== 'feedback_share' ? h.decideCall(call.value) : undefined
         if (outcome !== true) output = outcome
@@ -1655,13 +1656,14 @@ export function createService(opts: ServeOptions) {
             } catch {}
             const r = await h.executeTool(call.value.tool, callId, args)
             output = r.text
+            content = r.content?.length ? r.content as ToolResultMessage['content'] : undefined
             isError = r.isError
           } catch (e: any) {
             output = e?.message ?? String(e)
           }
         }
         push({ type: 'tool_result', id: callId, tool: call.value.tool, output, isError })
-        await withLock(name, () => h.persistToolResult(th, { role: 'toolResult', toolCallId: callId, toolName: call.value.tool, content: [{ type: 'text', text: output }], isError, timestamp: Date.now() }))
+        await withLock(name, () => h.persistToolResult(th, { role: 'toolResult', toolCallId: callId, toolName: call.value.tool, content: content ?? [{ type: 'text', text: output }], isError, timestamp: Date.now() }))
       }
       if (stopped) return
       const caller: Caller = { did: run.owner, via: 'session' }

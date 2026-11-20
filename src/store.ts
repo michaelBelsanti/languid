@@ -55,7 +55,7 @@ import {
 import { resolveRepo, verifiedHandle } from './atproto/identity.ts'
 import { estimateContext, PRESSURE_NOTE, summaryMessage, type CompactionSettings } from './compaction.ts'
 import { noRunners, type RunnerPool } from './hub.ts'
-import { loadImage } from './images.ts'
+import { loadImage, IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import type { JobReport } from './jobs.ts'
 import { machineInput, machinePolicy, machineToolNames } from './machines.ts'
 import type { ToolContent } from './runner.ts'
@@ -1362,6 +1362,35 @@ export class AgentStore {
       startedAt: call?.value.createdAt ?? now(),
       finishedAt: now(),
     }
+    // Pi reloads server context before its next model call. Keeping images only in the
+    // execute response loses them there (and after restart), so persist private blob refs.
+    if (msg.content.some((c) => c.type === 'image')) {
+      result.content = []
+      let images = 0
+      for (const c of msg.content) {
+        if (c.type === 'text') result.content.push({ type: 'text', text: c.text })
+        else {
+          // Runner/client output is untrusted. Bound decoding, storage and model payloads;
+          // unsupported images become explicit text rather than breaking the whole result.
+          let reason: string | undefined
+          if (++images > MAX_IMAGES) reason = 'too many images'
+          else if (!IMAGE_TYPES.has(c.mimeType)) reason = 'unsupported image type'
+          else if (typeof c.data !== 'string' || !c.data.length || c.data.length > 4 * Math.ceil(MAX_IMAGE_BYTES / 3)) reason = 'empty or oversized image'
+          else if (c.data.length % 4 !== 0 || /[^A-Za-z0-9+/]/.test(c.data.replace(/={1,2}$/, ''))) reason = 'invalid base64'
+          const bytes = reason ? undefined : Buffer.from(c.data, 'base64')
+          if (bytes && bytes.length > MAX_IMAGE_BYTES) reason = 'oversized image'
+          if (reason || !bytes) {
+            result.content.push({ type: 'text', text: `[tool image omitted: ${reason}]` })
+            continue
+          }
+          // An unattached upload is not public; only the private-space result references it.
+          // Downloads below use the agent's authenticated space session, never sync.getBlob.
+          const { blob } = await this.session.upload<{ blob: BlobRef }>('com.atproto.repo.uploadBlob', bytes, c.mimeType)
+          this.cacheImage(blob.ref.$link, c.data)
+          result.content.push({ type: 'image', mimeType: c.mimeType, size: bytes.length, image: blob })
+        }
+      }
+    }
     if (call?.value.assignedComputer) result.computer = call.value.assignedComputer
     const nested = this.nestedCalls.get(msg.toolCallId)
     if (nested) {
@@ -1553,11 +1582,13 @@ export class AgentStore {
 
   /** An image's bytes as base64, fetched from the agent's space if need be; undefined if it's gone. */
   async imageData(p: Extract<MessagePart, { type: 'image' }>): Promise<string | undefined> {
+    if (!IMAGE_TYPES.has(p.mimeType) || p.size > MAX_IMAGE_BYTES) return undefined
     const at = this.cachedImage(p)
     if (at || !p.image) return at
     const cid = p.image.ref.$link
     try {
       const { data } = await this.session.download('com.atproto.space.getBlob', { space: this.repo.space, repo: this.repo.repo, cid })
+      if (!data.length || data.length > MAX_IMAGE_BYTES) return undefined
       const b64 = data.toString('base64')
       this.cacheImage(cid, b64)
       return b64
@@ -1569,8 +1600,15 @@ export class AgentStore {
 
   /** Fetch the images a thread's model context will carry, so compiling it (which can't wait) has them. */
   async loadImages(thread: string): Promise<void> {
-    for (const m of this.liveMessages(thread)) {
+    const live = this.liveMessages(thread)
+    for (const m of live) {
       for (const p of m.value.parts) if (p.type === 'image') await this.imageData(p).catch(() => undefined)
+    }
+    const messages = new Set(live.map((m) => m.rkey))
+    const calls = new Set(this.calls.filter((c) => messages.has(c.value.message)).map((c) => c.rkey))
+    for (const r of this.results) {
+      if (!calls.has(r.value.call)) continue
+      for (const p of r.value.content ?? []) if (p.type === 'image') await this.imageData(p).catch(() => undefined)
     }
   }
 
@@ -1656,7 +1694,12 @@ export class AgentStore {
         role: 'toolResult',
         toolCallId: c.value.callId,
         toolName: c.value.tool,
-        content: [{ type: 'text', text: r ? r.value.output : 'No result was recorded for this call (interrupted).' }],
+        content: r?.value.content?.length ? r.value.content.map((p) => {
+          if (p.type === 'text') return { type: 'text' as const, text: p.text }
+          const data = this.cachedImage(p)
+          return data ? { type: 'image' as const, data, mimeType: p.mimeType }
+            : { type: 'text' as const, text: '[an image returned by this tool is no longer available]' }
+        }) : [{ type: 'text', text: r ? r.value.output : 'No result was recorded for this call (interrupted).' }],
         isError: r ? r.value.isError : true,
         timestamp: r ? Date.parse(r.value.finishedAt) : ts,
       })

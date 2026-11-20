@@ -384,6 +384,8 @@ export interface ToolResult {
   tool: string
   computer?: string
   output: string
+  /** Multimodal tool output in original order; image bytes live in private space blobs. Absent on older/text-only results. */
+  content?: Extract<MessagePart, { type: 'text' | 'image' }>[]
   isError: boolean
   /** xrpc tool only: the methods its script called, in order. */
   nestedCalls?: NestedCall[]

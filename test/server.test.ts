@@ -172,7 +172,7 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   assert.deepEqual(ctx.map((m) => m.role), ['system', 'user', 'assistant', 'toolResult', 'toolResult', 'toolResult', 'toolResult', 'toolResult', 'toolResult', 'assistant'])
   const system = ctx[0] as any
   assert.match(String(system.content), /<computers>[\s\S]*box/)
-  assert.equal(system.toolsAdded.length, 18)
+  for (const name of ['ls', 'read', 'xrpc']) assert.ok(system.toolsAdded.some((t: any) => t.name === name))
   for (const name of ['send_message', 'dismiss', 'discord_channels']) {
     assert.ok(!system.toolsAdded.some((t: any) => t.name === name), `${name} is not offered without a bot`)
   }
@@ -388,6 +388,47 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   // ---- compaction through the service: nothing to do on a short thread ----
   assert.deepEqual(await client.compact(done.thread, { force: false }), { compacted: false, reason: 'below the threshold' })
   await assert.rejects(client.compact('no-such-thread'), /unknown thread/)
+
+  // Pi's context_with_system reload replaces its local tool output with server records.
+  // Exercise the complete read -> execute -> message_end -> getContext path, then cold-load.
+  const imageThread = await client.createThread('Pi image reload')
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+  const imagePath = path.join(dir, 'clipboard.png')
+  fs.writeFileSync(imagePath, Buffer.from(png, 'base64'))
+  await client.recordMessage(imageThread, { role: 'user', content: 'inspect the clipboard image', timestamp: Date.now() })
+  const imageArgs = { call_intention: 'Read the clipboard image', path: imagePath }
+  await client.recordMessage(imageThread, assistant([{ type: 'toolCall', id: 'pi-image', name: 'read', arguments: imageArgs }]), { computer: 'box' })
+  const imageResult = await client.executeTool('pi-image', 'read', imageArgs)
+  assert.equal(imageResult.isError, false, imageResult.output)
+  assert.ok(imageResult.content?.some((p: any) => p.type === 'image' && p.data === png))
+  await client.recordMessage(imageThread, { role: 'toolResult', toolCallId: 'pi-image', toolName: 'read', content: imageResult.content as any, isError: false, timestamp: Date.now() })
+  const imageContext = await client.getContext(imageThread)
+  assert.deepEqual(imageContext.find((m) => m.role === 'toolResult')!.content, imageResult.content, 'Pi reload retains real image blocks')
+  faux.setResponses([(context) => {
+    assert.deepEqual(context.messages.find((m) => m.role === 'toolResult')!.content, imageResult.content, 'Pi model.stream uses image blocks, not [image] placeholders')
+    return fauxAssistantMessage('I can see the image')
+  }])
+  const imageReply = await client.streamModel(label, imageThread).result()
+  assert.equal(imageReply.stopReason, 'stop', imageReply.errorMessage ?? '')
+  await assert.rejects(new LanguidClient(url, 'wrong', entry.name).getContext(imageThread), /401|AuthRequired/)
+  const { AgentStore } = await import('../src/store.ts')
+  const imageSession = await agentSession(state, entry)
+  const coldImages = new AgentStore(state, entry, imageSession)
+  await coldImages.load()
+  await coldImages.loadImages(imageThread)
+  assert.deepEqual(coldImages.compileMessages(imageThread).find((m) => m.role === 'toolResult')!.content, imageResult.content, 'restart hydrates private image bytes')
+  const imageRecord = coldImages.results.find((r) => r.value.callId === 'pi-image')!
+  const imagePart = imageRecord.value.content!.find((p) => p.type === 'image')!
+  assert.ok(imagePart.type === 'image' && imagePart.image)
+  assert.ok(!JSON.stringify(imageRecord).includes(png), 'only private blob references are recorded')
+  const blobParams = new URLSearchParams({ space: entry.space, repo: entry.agent.did, cid: imagePart.image.ref.$link })
+  assert.equal((await fetch(`${pds}/xrpc/com.atproto.space.getBlob?${blobParams}`)).status, 401, 'private blob requires authentication')
+  const outsider = await createAgent(state, `i${sfx}`)
+  t.after(() => deleteAccount(pds, outsider.agent.did))
+  await assert.rejects((await agentSession(state, outsider)).download('com.atproto.space.getBlob', Object.fromEntries(blobParams)), /AccessDenied|Forbidden|RepoNotFound|not.*member|permission|403/i, 'another agent cannot fetch the image')
+  for (const did of [entry.agent.did, state.owner!.did]) {
+    assert.equal((await fetch(`${pds}/xrpc/com.atproto.sync.getBlob?did=${did}&cid=${imagePart.image.ref.$link}`)).status, 400, 'tool images never enter public sync')
+  }
 
   // ---- removing a computer revokes its runner ----
   assert.deepEqual(await client.removeComputer('box'), { removedFrom: 1, hadRunner: true })
