@@ -43,7 +43,8 @@
   },
   "type": "module",
   "bin": {
-    "languid": "src/cli.ts"
+    "languid": "src/cli.ts",
+    "marshell": "src/cli.ts"
   },
   "engines": {
     "node": ">=22.18"

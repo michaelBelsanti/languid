@@ -63,7 +63,9 @@ try {
 }
 
 Set-Content -Path (Join-Path $Bin 'languid.cmd') -Encoding ASCII -Value "@echo off`r`nnode `"$App\src\cli.ts`" %*"
-Write-Host "installed: $Bin\languid.cmd"
+# marshell: the same command, by another name.
+Copy-Item -Force (Join-Path $Bin 'languid.cmd') (Join-Path $Bin 'marshell.cmd')
+Write-Host "installed: $Bin\languid.cmd (and $Bin\marshell.cmd)"
 
 # A computer set up from this install keeps running the old code until the tray restarts it.
 if ($tray) {

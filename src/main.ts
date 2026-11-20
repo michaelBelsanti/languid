@@ -280,6 +280,15 @@ const COMMANDS: Record<string, string[]> = {
     'languid admin publish-lexicon eval       publish the eval lexicons (ai.languid.eval.*) from the owner\'s account',
   ],
 }
+/** The snail (SNAIL in src/web.ts) in quadrant blocks, 8 columns by 3 rows, for the top of the usage. */
+const BANNER = ['▗▛▀▜▙ ▄▗', '█▝█▄▛ ▜▛  Languid', '▝▜▄▄▄▄▟▘']
+
+/** The banner, on a terminal at least 40 columns wide; nothing when piped or narrow. */
+function banner(): string {
+  if (!process.stdout.isTTY || (process.stdout.columns ?? 0) < 40) return ''
+  return `${BANNER.map((l) => l.replace('Languid', c.bold('Languid'))).join('\n')}\n\n`
+}
+
 const USAGE = `languid — atproto-native agent hosting\n\n${Object.values(COMMANDS).flat().map((l) => `  ${l}`).join('\n')}\n`
 
 /** A mistake in how the CLI was invoked: printed with the relevant usage, exit 2. */
@@ -1129,7 +1138,7 @@ async function main() {
   const cmd = rawCommand === 'machine' ? 'computer' : rawCommand
   const state = loadState()
 
-  if (!cmd || (values.help && !COMMANDS[cmd])) return console.log(USAGE)
+  if (!cmd || (values.help && !COMMANDS[cmd])) return console.log(banner() + USAGE)
   if (values.help) return console.log(COMMANDS[cmd].map((l) => `  ${l}`).join('\n'))
 
   switch (cmd) {

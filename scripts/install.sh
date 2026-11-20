@@ -77,7 +77,9 @@ rm -rf "$OLD"
 CLI_Q=$(sh_quote "$APP/src/cli.ts")
 printf '#!/bin/sh\nexec node %s "$@"\n' "$CLI_Q" > "$BIN/languid"
 chmod +x "$BIN/languid"
-say "installed: $BIN/languid"
+# marshell: the same command, by another name.
+ln -sf languid "$BIN/marshell"
+say "installed: $BIN/languid (and $BIN/marshell)"
 
 # A computer set up from this install keeps running the old code until its runner restarts.
 if [ -z "$first" ]; then
