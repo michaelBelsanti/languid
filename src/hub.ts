@@ -12,12 +12,14 @@
 import crypto from 'node:crypto'
 import { execute, type Job, type PollResponse, type RunRequest, type RunResponse } from './runner.ts'
 import type { RunnerEntry } from './state.ts'
+import { sanitizeSkills, type InstalledSkill } from './skills.ts'
 
 /** How the agent store reaches computers. */
 export interface RunnerPool {
   /** The computer has a registered runner. */
   has(name: string): boolean
   online(name: string): boolean
+  skills?(name: string): InstalledSkill[]
   /** Connected right now, not just able to start (a sleeping cloud sandbox is online but not awake). */
   awake?(name: string): boolean
   dispatch(name: string, req: RunRequest): Promise<RunResponse>
@@ -64,6 +66,7 @@ interface Conn {
   queue: Pending[]
   inflight: Map<string, Pending>
   cancel: string[]
+  skills?: InstalledSkill[]
 }
 
 /** Computers that sleep when idle and start on demand (cloud sandboxes). */
@@ -137,6 +140,10 @@ export class RunnerHub implements RunnerPool {
         const k = key(name)
         return !!k && this.online(k)
       },
+      skills: (name) => {
+        const k = key(name)
+        return k ? this.skills(k) : []
+      },
       dispatch: (name, req) => {
         const k = key(name)
         return k ? this.dispatch(k, req) : Promise.resolve({ output: `computer ${name} has no registered runner`, isError: true })
@@ -151,6 +158,10 @@ export class RunnerHub implements RunnerPool {
   online(name: string) {
     const c = this.conns.get(name)
     return !!c && (!!c.waiter || Date.now() - c.lastSeen < ONLINE_GRACE_MS)
+  }
+
+  skills(name: string): InstalledSkill[] {
+    return this.has(name) ? this.conns.get(name)?.skills ?? [] : []
   }
 
   lastSeen(name: string): string | undefined {
@@ -186,7 +197,9 @@ export class RunnerHub implements RunnerPool {
   }
 
   /** A runner's long poll: resolves with jobs as soon as there are any, or empty after a while. */
-  poll(name: string, session: string, running: string[], closed: AbortSignal): Promise<PollResponse> {
+  poll(name: string, session: string, running: string[], closed: AbortSignal, skills?: unknown): Promise<PollResponse> {
+    // Missing metadata (older clients) clears any previous index.
+    this.conn(name).skills = sanitizeSkills(skills)
     const c = this.conn(name)
     c.lastSeen = Date.now()
     if (c.session && c.session !== session) {

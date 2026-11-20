@@ -11,6 +11,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { xrpc } from './atproto/xrpc.ts'
+import { discoverSkills, type InstalledSkill } from './skills.ts'
 import { JobManager, JobYielded, jobBashOperations, type JobReport } from './jobs.ts'
 import { PI_TOOLS, type PiToolName } from './tools.ts'
 
@@ -219,6 +220,8 @@ export async function connect(opts: ConnectOptions): Promise<void> {
 
   let backoff = 1000
   let connected = false
+  let skills: InstalledSkill[] = []
+  let skillsCheckedAt = 0
   while (!opts.signal?.aborted) {
     if (background.running().length) lastActive = Date.now()
     if (idle()) {
@@ -228,7 +231,11 @@ export async function connect(opts: ConnectOptions): Promise<void> {
     }
     let res: Response
     try {
-      res = await post('ai.languid.runner.poll', { session, running: [...running.keys()] }, 60_000)
+      if (Date.now() - skillsCheckedAt > 60_000) {
+        skills = await discoverSkills()
+        skillsCheckedAt = Date.now()
+      }
+      res = await post('ai.languid.runner.poll', { session, running: [...running.keys()], skills }, 60_000)
     } catch (e: any) {
       if (opts.signal?.aborted) break
       if (connected) log(`lost the service (${e.cause?.code ?? e.message}); retrying`)

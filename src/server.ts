@@ -2525,7 +2525,7 @@ export function createService(opts: ServeOptions) {
       res.on('close', () => closed.abort())
       const wasOnline = hub.online(key)
       const running = Array.isArray(input.running) ? input.running.map(String) : []
-      const pending = hub.poll(key, String(input.session ?? ''), running, closed.signal)
+      const pending = hub.poll(key, String(input.session ?? ''), running, closed.signal, input.skills)
       if (!wasOnline) log(`computer ${hub.label(key)} connected`)
       return send(200, await pending)
     }

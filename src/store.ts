@@ -11,6 +11,7 @@
 
 import type { RunRecord } from './runs.ts'
 import os from 'node:os'
+import { skillsContext } from './skills.ts'
 import {
   createInitialSystemMessage,
   type AssistantMessage,
@@ -1450,6 +1451,8 @@ export class AgentStore {
       parts.push(`- ${key}${status}: ${m.value.hostname} (${m.value.os}), capabilities: ${m.value.capabilities.join(', ')}`)
     }
     parts.push('</computers>')
+    const skills = skillsContext(this.computers.keys(), (computer) => this.runners.skills?.(computer) ?? [])
+    if (skills) parts.push(skills)
     const jobs = this.visibleJobs()
     if (jobs.length) {
       parts.push('<jobs>')

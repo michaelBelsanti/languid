@@ -213,6 +213,8 @@ For other computers to reach a service, either run `languid serve --tailnet`, wh
 
 With `--computer <name>`, the agent's computer tools run on that computer unless the model names another, and its context says which computer it's on. An unknown name is rejected and the known ones are listed. Offline computers are marked `[offline]` in the agent's context, and calls to them fail at once.
 
+The runner also indexes user-installed [Agent Skills](skills.md) from `~/.agents/skills/*/SKILL.md`. Agents see a bounded name, description, source computer and path index, then read guidance on demand with normal tool permissions. Discovery does not install software, change PATH or grant tools.
+
 How it's secured:
 
 - **Joining.** The invite code (96 random bits) proves you sent it, expires, and works once. The service writes the computer's `ai.languid.computer.node` record into each invited agent's space and returns a runner token. The computer keeps the token; the service keeps only its SHA-256.
