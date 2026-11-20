@@ -53,7 +53,7 @@ export interface SettingsView {
   defaultPolicy: string
   /** The record-write rules in its policy (see isWriteRule), in order. */
   writeRules: PolicyRule[]
-  /** How many task threads it has: helpers' and one-off ones, which thread lists leave out. */
+  /** How many task threads it has: tasks' and one-off ones, which thread lists leave out. */
   taskThreads?: number
   /** Its error reports and whether they're shared; undefined if they couldn't be read. */
   telemetry?: TelemetryStatus
@@ -265,7 +265,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   const threadsWord = `${n(tasks)} task thread${tasks === 1 ? '' : 's'}`
   const tasksCard = tasks
     ? `<section class="card" id="tasks"><h2>Task threads</h2>` +
-      `<p class="muted">You have ${threadsWord}: work ${esc(shown)} handed to helpers, and one-off runs such as memory corrections. They stay out of the thread list and ${esc(shown)} can still read them.</p>` +
+      `<p class="muted">You have ${threadsWord}: tasks ${esc(shown)} started, and one-off runs such as memory corrections. They stay out of the thread list and ${esc(shown)} can still read them.</p>` +
       form(
         'delete-tasks',
         `<label class="choice"><input type="checkbox" name="confirm" value="yes" required><span>Delete ${threadsWord} and every message, tool call and result in them<small>This can't be undone.</small></span></label>` +

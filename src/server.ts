@@ -33,7 +33,7 @@ import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT, XAI } from './chatgpt.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
 import { isVia, now, NSID, onboardingMemory, ownerProfileMemory, parseOwnerProfile, OWNER_WORK, type OwnerProfile, type OwnerWork, type ApprovalRequest, type ComputerNode, type Message, type MessagePart, type Schedule, type Wakeup, type Machine } from './records.ts'
-import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, saveState, type PendingPickup, type State } from './state.ts'
+import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, saveState, type PendingPickup, type PendingTask, type State } from './state.ts'
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { hashToken, RunnerHub } from './hub.ts'
@@ -68,7 +68,7 @@ import { publishedClientRelease } from './client-release.ts'
 import { aboutYouCard, aboutYouPage, accountPage, AGENT_COOKIE, agentNest, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
-import { AgentStore, needsApproval, transcriptKey, type AgentLink, type Sender, type SessionOptions } from './store.ts'
+import { AgentStore, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions } from './store.ts'
 import {
   ACCESS_TTL_MS,
   answerRpc,
@@ -486,23 +486,18 @@ export function createService(opts: ServeOptions) {
       approvals: Map<string, (approved: boolean, reason?: string) => void>
       stop: () => void
       setMode?: (m: ApprovalMode) => void
-      /** The run's approval mode now, which its helpers start with (docs/agents.md). */
+      /** The run's approval mode now, which its tasks start with (docs/agents.md). */
       mode?: () => ApprovalMode
-      /** Its helpers' runs (`task`), stopped with it. */
-      helpers?: Set<string>
-      /** Aborts when the run is stopped: its helpers waiting for a stream give up. */
-      stopped?: AbortSignal
-      /**
-       * While a `task` call waits on its helper, the run gives its model stream back, so helpers can
-       * have it (a run waiting on a helper uses no model). `release` once per waiting call; `reclaim`
-       * after it, which waits in line for a stream once the last waiting call is done.
-       */
-      release?: () => void
-      reclaim?: () => Promise<void>
     }
   >()
-  /** Run id -> settles when that run ends (helpers wait on it). */
+  /** Run id -> settles when that run ends. */
   const runFinished = new Map<string, Promise<void>>()
+  /** Tasks being started right now (waiting for a run slot), by runKey. */
+  const drivingTasks = new Set<string>()
+  /** Tasks whose result is being delivered right now, by runKey. */
+  const deliveringTasks = new Set<string>()
+  /** Set when the service starts stopping: runs cut off then are picked up, not reported as ended. */
+  let shuttingDown = false
   /** Approval request URI -> the run and call waiting on it. The records are the truth; this wakes the waiter. */
   const approvalWaiters = new Map<string, { run: string; callId: string }>()
   /** Requests being answered right now, so two answers can't both be written. */
@@ -644,7 +639,7 @@ export function createService(opts: ServeOptions) {
           if (!settings.enabled) continue
           const last = lastOf.get(thread)
           const candidate = {
-            // A finished helper is read, not continued: no idle summaries for it either.
+            // A finished task is read, not continued: no idle summaries for it either.
             ephemeral: t.value.ephemeral || !!t.value.parent,
             idleCompaction: t.value.idleCompaction,
             automated: !!h.wakeupOf(thread),
@@ -926,7 +921,7 @@ export function createService(opts: ServeOptions) {
 
   async function startRun(
     caller: Caller,
-    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string; reasoning?: string }; from?: Sender; stream?: () => void; queue?: boolean },
+    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string; reasoning?: string }; from?: Sender; stream?: () => void; queue?: boolean; task?: string },
     approval: ApprovalMode,
   ): Promise<{ run: string; thread: string; accepted: 'started' | 'queued' | 'duplicate'; since: number; message: string; queued?: string }> {
     const { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images = [], model: picked } = input
@@ -940,7 +935,7 @@ export function createService(opts: ServeOptions) {
     }
     const text = prompt.trim()
     await refreshRunners(h)
-    // A message from an agent (a helper's job, another agent's message) names its own author; the caller is the owner who pays.
+    // A message from an agent (a task's job, a task's result, another agent's message) names its own author; the caller is the owner who pays.
     const runSession = { ...sessionOf(h, { computer, cwd }), from: input.from ?? senderOf(caller, via) }
     let th: string | undefined = latest ? h.latestThread()?.rkey : thread === undefined ? undefined : requireThread(h, thread)
 
@@ -988,7 +983,7 @@ export function createService(opts: ServeOptions) {
     // A new run holds one of the owner's model streams for as long as it goes. Reserved before the
     // message is written, so a refusal leaves nothing behind.
     let end: (() => void) | false | undefined
-    // A helper brings the stream it waited in line for (runHelper).
+    // A task's wakeup brings the stream it waited in line for (deliverTask).
     if (input.stream) end = input.stream
     else if (!th || !activeRuns.has(runKey(name, th))) {
       end = limiter ? limiter.startStream(caller.did) : () => {}
@@ -1004,7 +999,7 @@ export function createService(opts: ServeOptions) {
         await withLock(name, () => h.setThreadModel(th!, picked))
       }
       const content = images.length ? [{ type: 'text' as const, text }, ...images.map((i) => ({ type: 'image' as const, data: i.data, mimeType: i.mimeType }))] : text
-      sent = await h.persistUser(th, { role: 'user', content, timestamp: Date.now() }, runSession.from, clientMessageId as string | undefined)
+      sent = await h.persistUser(th, { role: 'user', content, timestamp: Date.now() }, runSession.from, clientMessageId as string | undefined, input.task ? { task: input.task } : {})
     } catch (e) {
       if (end) end()
       throw e
@@ -1070,10 +1065,8 @@ export function createService(opts: ServeOptions) {
     o: { model: ReturnType<Harness['model']>; auth: { source?: string }; approval: ApprovalMode; via: unknown; runSession: SessionOptions; release: () => void; resume?: boolean; run?: Run; title?: Promise<void>; computer?: unknown },
   ): Run {
     const { model, auth, via, runSession } = o
-    /** The run's model stream, given back while it waits on helpers (release/reclaim below). */
+    /** The run's model stream, given back when it ends. */
     let stream: (() => void) | undefined = o.release
-    let waitingOnHelpers = 0
-    const stopping = new AbortController()
     let approval = o.approval
     const name = h.entry.name
     const key = runKey(name, th)
@@ -1089,33 +1082,15 @@ export function createService(opts: ServeOptions) {
     const turn = h.turn(th)
     const approvals = new Map<string, (approved: boolean, reason?: string) => void>()
     let stopped = false
-    const helpers = new Set<string>()
     let ended!: () => void
     runFinished.set(run.id, new Promise<void>((r) => (ended = r)))
     runControls.set(run.id, {
       approvals,
-      helpers,
       mode: () => approval,
-      stopped: stopping.signal,
-      release: () => {
-        if (waitingOnHelpers++ === 0 && stream) {
-          stream()
-          stream = undefined
-        }
-      },
-      reclaim: async () => {
-        if (--waitingOnHelpers > 0 || stream || stopped) return
-        const end = limiter ? await limiter.waitStream(caller.did, stopping.signal) : () => {}
-        // Stopped while in line: nothing to hold.
-        if (end && (stopped || waitingOnHelpers > 0)) end()
-        else if (end) stream = end
-      },
       stop: () => {
         stopped = true
         run.stopped = true
-        stopping.abort()
         for (const answer of [...approvals.values()]) answer(false, 'the run was stopped')
-        for (const id of [...helpers]) runControls.get(id)?.stop()
         turn.abort()
       },
       // The chat's permission control, changed while the run goes: the calls still to come follow it.
@@ -1169,7 +1144,7 @@ export function createService(opts: ServeOptions) {
       let v: AutoVerdict
       if (autoRefusal(readState(), owner)) v = { decision: 'inbox', reason: 'no_credit', latencyMs: 0 }
       else {
-        // A helper does what its main thread asked: what the owner said there is the request.
+        // A task does what the thread that started it asked: what the owner said there is the request.
         const asked = h.threads.find((t) => t.rkey === th)?.value.parent?.thread ?? th
         const latest = h.messages.findLast((m) => m.value.thread === asked && m.value.role === 'user' && m.value.author === owner)
         const request = latest ? latest.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n') : ''
@@ -1277,6 +1252,8 @@ export function createService(opts: ServeOptions) {
         log(`run ${run.id} ${stopped ? 'stopped' : run.status}${run.error ? `: ${run.error}` : ''}`)
         ended()
         runFinished.delete(run.id)
+        // A task's run ended: its result wakes the thread that started it (deliverTask).
+        if (taskEntry(name, th)) void deliverTask(name, th)
       }
     })()
     return run
@@ -3295,6 +3272,16 @@ export function createService(opts: ServeOptions) {
   /** Messages the chat page shows of a thread, at most. */
   const CHAT_ITEMS_SHOWN = 200
 
+  /** A task's result message (deliverTask), as the chat page shows it: how it ended, and its reply. */
+  function taskResult(h: Harness, thread: string, text: string): NonNullable<Extract<ChatItem, { role: 'user' }>['task']> {
+    const [head = '', ...rest] = text.split('\n\n')
+    const body = rest.filter((p) => !/^Task thread: [a-z0-9]+$/.test(p.trim())).join('\n\n')
+    const outcome = /\) finished\./.test(head) ? 'finished' : /was stopped/.test(head) ? 'stopped' : 'failed'
+    const title = h.threads.find((t) => t.rkey === thread)?.value.title ?? /\("(.*)"\)/.exec(head)?.[1] ?? thread
+    const why = outcome === 'failed' ? /failed: (.*?)\.(?: This is what| ?$)/.exec(head)?.[1] : undefined
+    return { thread, title, outcome, reply: body, ...(why ? { why } : {}) }
+  }
+
   /** A thread's messages as the chat page shows them, with each assistant turn's tool calls and results. */
   function chatItems(h: Harness, thread: string, viewer: string): { items: ChatItem[]; hidden: number } {
     const all: ChatItem[] = []
@@ -3307,7 +3294,8 @@ export function createService(opts: ServeOptions) {
           const id = p.type === 'image' ? AgentStore.imageId(p) : undefined
           return id ? [`/agents/${encodeURIComponent(h.entry.name)}/images/${id}`] : []
         })
-        all.push({ role: 'user', text, at: m.value.createdAt, ...(from ? { from } : {}), ...(images.length ? { images } : {}) })
+        const task = m.value.task ? taskResult(h, m.value.task, text) : undefined
+        all.push({ role: 'user', text, at: m.value.createdAt, ...(from ? { from } : {}), ...(images.length ? { images } : {}), ...(task ? { task } : {}) })
         continue
       }
       const calls = h.calls
@@ -3385,6 +3373,14 @@ export function createService(opts: ServeOptions) {
       const own = () => {
         const known = readState().agents[name]
         if (!known || known.owner !== caller.did) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${name}"`)
+      }
+      // The chat page, idle, waits for tasks started in its thread: how many are left, and the run a result woke.
+      if (req.method === 'GET' && rest.length === 1 && rest[0] === 'tasks') {
+        own()
+        const th = url.searchParams.get('thread') ?? ''
+        const pending = (readState().tasks ?? []).filter((t) => t.agent === name && t.parent === th).length
+        const live = runs.get(activeRuns.get(runKey(name, th)) ?? '')
+        return send(200, { pending, run: live?.id ?? '' })
       }
       // An image sent in one of this agent's threads, by its blob CID (or an older image's sha256).
       if (req.method === 'GET' && rest.length === 2 && rest[0] === 'images') {
@@ -3931,8 +3927,8 @@ export function createService(opts: ServeOptions) {
           if (form.get('confirm') !== 'yes') return back({ text: 'Not deleted: tick the box to confirm.', error: true }, 'tasks')
           let deleted = 0
           for (const t of h.taskThreads()) {
-            // A helper still working keeps its thread.
-            if (activeRuns.has(runKey(name, t.rkey))) continue
+            // A task still working, or not yet delivered, keeps its thread.
+            if (activeRuns.has(runKey(name, t.rkey)) || taskEntry(name, t.rkey)) continue
             await withLock(name, () => h.deleteThread(t.rkey))
             deleted++
           }
@@ -5550,6 +5546,7 @@ export function createService(opts: ServeOptions) {
       threads,
       thread,
       ...(thread ? chatItems(h, thread, caller.did) : { items: [], hidden: 0 }),
+      tasks: thread ? (state.tasks ?? []).filter((t) => t.agent === h.entry.name && t.parent === thread).length : 0,
       ...(thread && !live && h.interruptedCalls(thread, bootedAt).length ? { interrupted: pickingUp.has(runKey(h.entry.name, thread)) ? 'pending' : true } : {}),
       ...(live
         ? {
@@ -5737,12 +5734,12 @@ export function createService(opts: ServeOptions) {
     }
   }
 
-  // ---- helpers (docs/agents.md) ----------------------------------------------------------------
+  // ---- tasks (docs/agents.md) ----------------------------------------------------------------
 
-  /** The first message of a helper's thread: what it is, then the job. */
-  const helperPrompt = (prompt: string, title: string) =>
-    `You are a helper working for your main thread ("${title}"). Do the job below on your own: no one will answer questions here. ` +
-    'Your final reply is returned to the main thread as the result, so make it complete: what you found or did, and anything it needs to carry on.\n\n' +
+  /** The first message of a task's thread: what it is, then the job. */
+  const taskPrompt = (prompt: string, title: string) =>
+    `You are working on a task for your thread "${title}". Do the job below on your own: no one will answer questions here. ` +
+    'Your final reply goes back to that thread as the result, so make it complete: what you found or did, and anything it needs to carry on.\n\n' +
     prompt
 
   /** The last thing an agent said in a thread, from its records. */
@@ -5755,101 +5752,210 @@ export function createService(opts: ServeOptions) {
     return said.at(-1) ?? ''
   }
 
-  /** Wait until a run ends, or `signal` aborts. True if it ended. */
-  async function waitForRun(id: string, signal?: AbortSignal): Promise<boolean> {
-    const done = runFinished.get(id)
-    if (!done) return true
-    if (signal?.aborted) return false
-    let onAbort: (() => void) | undefined
-    const ended = await Promise.race([
-      done.then(() => true),
-      new Promise<boolean>((r) => {
-        onAbort = () => r(false)
-        signal?.addEventListener('abort', onAbort, { once: true })
-      }),
-    ])
-    if (onAbort) signal?.removeEventListener('abort', onAbort)
-    return ended
+  /** A task not yet delivered (state.tasks), by agent and the task's thread. */
+  const taskEntry = (agent: string, thread: string): PendingTask | undefined => (readState().tasks ?? []).find((t) => t.agent === agent && t.thread === thread)
+  function dropTask(agent: string, thread: string) {
+    const state = readState()
+    const left = (state.tasks ?? []).filter((t) => !(t.agent === agent && t.thread === thread))
+    if (left.length === (state.tasks ?? []).length) return
+    if (left.length) state.tasks = left
+    else delete state.tasks
+    saveState(state)
+  }
+  /** A function that does its work only the first time it's called. */
+  const once = (f: () => void) => {
+    let done = false
+    return () => {
+      if (!done) {
+        done = true
+        f()
+      }
+    }
   }
 
   /**
-   * `task`: the same agent, in a new child thread, on the job; its final reply is the result. No cap
-   * on how many or how long: it runs until it finishes or its main run is stopped. Each takes one of
-   * the owner's concurrent runs (the limiter), like any run.
+   * `task` (docs/agents.md): the same agent, on a new child thread, on the job. Returns at once with
+   * the task's id; the task runs on its own (driveTask), and when it ends its result wakes the
+   * thread that started it (deliverTask). state.tasks keeps the promise across restarts. No cap on
+   * how many or how long.
    */
-  async function runHelper(agent: string, from: { thread: string; call: string }, args: { prompt: string; title?: string; model?: string }, signal?: AbortSignal) {
+  async function startTask(agent: string, from: { thread: string; call: string }, args: { prompt: string; title?: string; model?: string }) {
     const h = await store(agent, null)
     const owner = readState().agents[agent]?.owner ?? h.entry.owner ?? installOwner(readState())
-    const parentRun = activeRuns.get(runKey(agent, from.thread))
-    const ctl = parentRun ? runControls.get(parentRun) : undefined
+    const parentRun = runs.get(activeRuns.get(runKey(agent, from.thread)) ?? '')
     // A run with no controls (a local client's call) has no one to ask.
-    const approval: ApprovalMode = ctl?.mode?.() ?? 'deny'
-    let model: { provider: string; id: string } | undefined
+    const approval: ApprovalMode = (parentRun ? runControls.get(parentRun.id)?.mode?.() : undefined) ?? 'deny'
+    let model: { provider: string; id: string; reasoning?: string } | undefined
     if (args.model) {
       const slash = args.model.indexOf('/')
       const provider = slash > 0 ? args.model.slice(0, slash) : ''
       const id = slash > 0 ? args.model.slice(slash + 1) : ''
       const available = await (await ownerModels(owner)).getAvailable().catch(() => [])
-      if (!available.some((m) => m.provider === provider && m.id === id)) return { text: `${args.model} isn't a model your owner can use. Give provider/id, or leave model out.`, isError: true }
+      if (!available.some((m) => m.provider === provider && m.id === id)) return { text: `${args.model} isn't a model your owner can use. Give provider/id, or leave model out. Nothing was started.`, isError: true }
       model = { provider, id }
-    } else {
-      const m = h.model(from.thread)
-      model = { provider: m.provider, id: m.id }
-    }
+    } else model = h.threads.find((t) => t.rkey === from.thread)?.value.model
     const parentTitle = h.threads.find((t) => t.rkey === from.thread)?.value.title ?? 'main thread'
     const title = (args.title || args.prompt).replace(/\s+/g, ' ').trim().slice(0, 80)
-    const child = await withLock(agent, () => h.newThread(`Helper: ${title}`, { named: true, parent: from }))
-    // The main run gives its stream back while it waits (so 8 runs each waiting on a helper can't
-    // hold every stream), and the helper waits in line for one instead of being refused.
-    ctl?.release?.()
+    const child = await withLock(agent, () => h.newThread(title, { named: true, parent: { ...from, wake: true } }))
     try {
-      const gone = AbortSignal.any([signal, ctl?.stopped].filter((x): x is AbortSignal => !!x))
-      const queued = limiter?.waiting(owner) ?? 0
-      if (queued) log(`${agent}: helper for call ${from.call} waits for a run slot (${queued} ahead)`)
-      const stream = limiter ? await limiter.waitStream(owner, gone) : () => {}
-      if (!stream) {
-        await withLock(agent, () => h.deleteThread(child.rkey)).catch(() => {})
-        return { text: 'The helper was stopped before it started.', isError: true }
+      if (model) await withLock(agent, () => h.setThreadModel(child.rkey, model))
+      await h.persistUser(child.rkey, { role: 'user', content: taskPrompt(args.prompt, parentTitle), timestamp: Date.now() }, { did: h.entry.agent.did, via: 'agent' })
+    } catch (e: any) {
+      await withLock(agent, () => h.deleteThread(child.rkey)).catch(() => {})
+      return { text: `The task didn't start: ${e?.message ?? e}`, isError: true }
+    }
+    const state = readState()
+    state.tasks = [...(state.tasks ?? []), { agent, owner, thread: child.rkey, parent: from.thread, approval, via: parentRun?.pickup?.via ?? 'agent', startedAt: child.value.createdAt }]
+    saveState(state)
+    log(`${agent}: task ${child.rkey} for call ${from.call} on ${from.thread} (writes: ${approval})`)
+    void driveTask(agent, child.rkey)
+    return {
+      text:
+        `Task ${child.rkey} started. It works on its own, in a thread of its own. When it ends, its result wakes this thread as a new message, however long that takes. ` +
+        `Carry on with other work, or end your turn if there is nothing else to do now.\n\nTask thread: ${child.rkey}`,
+      isError: false,
+    }
+  }
+
+  /**
+   * Run a task's thread until it's answered: waits in line for one of the owner's run slots, then
+   * runs (or picks up a run a restart cut off). A task with nothing left to do is delivered.
+   */
+  async function driveTask(agent: string, child: string) {
+    const key = runKey(agent, child)
+    const t = taskEntry(agent, child)
+    if (!t || drivingTasks.has(key) || activeRuns.has(key) || pickingUp.has(key)) return
+    drivingTasks.add(key)
+    let stream: (() => void) | undefined
+    try {
+      const waiting = limiter?.waiting(t.owner) ?? 0
+      if (waiting) log(`${agent}: task ${child} waits for a run slot (${waiting} ahead)`)
+      const end = limiter ? await limiter.waitStream(t.owner, wakeupAbort.signal) : () => {}
+      if (!end) return
+      stream = once(end)
+      const h = await store(agent, null)
+      if (activeRuns.has(key)) return
+      if (!h.threads.some((x) => x.rkey === child)) {
+        dropTask(agent, child)
+        return
       }
-      let started
+      const interrupted = h.interruptedCalls(child, bootedAt).length
+      if (!interrupted && !h.pending(child)) {
+        void deliverTask(agent, child)
+        return
+      }
+      let model, auth
       try {
-        started = await startRun(
-          { did: owner, via: 'token' },
-          { agent, prompt: helperPrompt(args.prompt, parentTitle), thread: child.rkey, via: 'agent', from: { did: h.entry.agent.did, via: 'agent' }, model, stream },
-          approval,
-        )
+        model = h.model(child)
+        auth = await h.models.getAuth(model.provider as any).catch(() => undefined)
+        if (!auth) throw new Error(`no credentials for ${model.provider} on the service host`)
+        const refusal = budgetRefusal(readState(), t.owner, model, ownerFunded(t.owner, model))
+        if (refusal) throw new Error(refusal)
       } catch (e: any) {
-        stream()
-        await withLock(agent, () => h.deleteThread(child.rkey)).catch(() => {})
-        return { text: `The helper didn't start: ${e?.message ?? e}`, isError: true }
+        void deliverTask(agent, child, `it couldn't start: ${e?.message ?? e}`)
+        return
       }
-      return await followHelper(h, agent, child.rkey, started.run, from, approval, ctl, signal)
+      if (interrupted) await withLock(agent, () => h.closeInterrupted(child, bootedAt))
+      const runSession = { ...sessionOf(h, {}), from: { did: h.entry.agent.did, via: 'agent' } }
+      launchRun(h, { did: t.owner, via: 'token' }, child, { model, auth, approval: t.approval, via: 'agent', runSession, release: stream, resume: interrupted > 0 })
+      stream = undefined
+    } catch (e: any) {
+      log(`${agent}: task ${child} didn't start: ${e?.message ?? e}`)
+      void deliverTask(agent, child, `it couldn't start: ${e?.message ?? e}`)
     } finally {
-      await ctl?.reclaim?.()
+      stream?.()
+      drivingTasks.delete(key)
     }
   }
 
-  /** Wait for a started helper to finish, and say what it said. */
-  async function followHelper(h: Harness, agent: string, child: string, runId: string, from: { thread: string; call: string }, approval: ApprovalMode, ctl: { helpers?: Set<string> } | undefined, signal?: AbortSignal) {
-    ctl?.helpers?.add(runId)
-    log(`${agent}: helper ${runId} on ${child} for call ${from.call} (writes: ${approval})`)
+  /**
+   * Wake the thread that started a task with its result: a message from the agent (via "task",
+   * `task` naming the task's thread) and a run to answer it, after waiting in line for a run slot.
+   * If that thread already has a run, the run takes the message. Delivered once: the message is the
+   * record of it. `failure` says why a task that never ran ended.
+   */
+  async function deliverTask(agent: string, child: string, failure?: string) {
+    const key = runKey(agent, child)
+    // A restart cut the run off: the next boot picks it up and delivers it then.
+    if (shuttingDown || deliveringTasks.has(key)) return
+    const t = taskEntry(agent, child)
+    if (!t) return
+    deliveringTasks.add(key)
+    let stream: (() => void) | undefined
     try {
-      const ended = await waitForRun(runId, signal)
-      if (!ended) {
-        runControls.get(runId)?.stop()
-        await waitForRun(runId)
-      }
-      const r = runs.get(runId)
+      const h = await store(agent, null)
+      if (h.messages.some((m) => m.value.task === child) || !h.threads.some((x) => x.rkey === t.parent)) return dropTask(agent, child)
+      const r = [...runs.values()].findLast((x) => x.agent === agent && x.thread === child)
       const reply = lastReply(h, child)
-      const why = !ended || r?.stopped ? 'The helper was stopped; this is what it said so far.' : r?.status === 'error' ? `The helper failed: ${r.error ?? 'unknown error'}.` : ''
-      const text = [why, reply || (why ? '' : 'The helper ended without a reply.'), `Helper thread: ${child}`].filter(Boolean).join('\n\n')
-      return { text, isError: !reply && (!!why || r?.status === 'error') }
+      const title = h.threads.find((x) => x.rkey === child)?.value.title ?? child
+      const head = failure
+        ? `Task ${child} ("${title}") failed: ${failure}.`
+        : r?.stopped
+          ? `Task ${child} ("${title}") was stopped before it finished.${reply ? ' This is what it said so far.' : ''}`
+          : r?.status === 'error'
+            ? `Task ${child} ("${title}") failed: ${r.error ?? 'unknown error'}.${reply ? ' This is what it said so far.' : ''}`
+            : `Task ${child} ("${title}") finished.${reply ? ' Its reply:' : ' It ended without a reply.'}`
+      const text = [head, reply, `Task thread: ${child}`].filter(Boolean).join('\n\n')
+      const from = { did: h.entry.agent.did, via: 'task' }
+      const end = limiter ? await limiter.waitStream(t.owner, wakeupAbort.signal) : () => {}
+      if (!end) return
+      stream = once(end)
+      if (h.messages.some((m) => m.value.task === child)) return dropTask(agent, child)
+      try {
+        await startRun({ did: t.owner, via: 'token' }, { agent, prompt: text, thread: t.parent, via: t.via, from, task: child, stream }, t.approval)
+        stream = undefined
+        log(`${agent}: task ${child} delivered to ${t.parent}`)
+      } catch (e: any) {
+        // No run (no credit, no credentials): the result is still kept in the thread, for its next run.
+        if (!h.messages.some((m) => m.value.task === child)) await h.persistUser(t.parent, { role: 'user', content: text, timestamp: Date.now() }, from, undefined, { task: child })
+        log(`${agent}: task ${child} delivered to ${t.parent} without a run: ${e?.message ?? e}`)
+      }
+      dropTask(agent, child)
+    } catch (e: any) {
+      log(`${agent}: task ${child} not delivered yet: ${e?.message ?? e}`)
     } finally {
-      ctl?.helpers?.delete(runId)
+      stream?.()
+      deliveringTasks.delete(key)
     }
   }
 
-  const agentLink = (): AgentLink => ({ task: runHelper })
+  /** After a boot: start or deliver every task the last process didn't finish (state.tasks). */
+  async function resumeTasks() {
+    const tasks = readState().tasks ?? []
+    if (tasks.length) log(`${tasks.length} task(s) to finish after the restart`)
+    for (const t of tasks) {
+      if (activeRuns.has(runKey(t.agent, t.thread))) continue
+      void driveTask(t.agent, t.thread).catch((e: any) => log(`task ${t.agent}/${t.thread} not resumed: ${e?.message ?? e}`))
+    }
+  }
+
+  /** <running> (src/store.ts): the agent's tasks not yet delivered, and its threads with a run. */
+  function runningWork(agent: string): RunningWork[] {
+    const out: RunningWork[] = []
+    const seen = new Set<string>()
+    const stateOf = (id: string | undefined): RunningWork['state'] | undefined => {
+      if (!id) return undefined
+      return (runControls.get(id)?.approvals.size ?? 0) > 0 ? 'waiting for approval' : 'running'
+    }
+    for (const t of readState().tasks ?? []) {
+      if (t.agent !== agent) continue
+      const id = activeRuns.get(runKey(agent, t.thread))
+      seen.add(t.thread)
+      // Not running and not in line: it ended, and its result is on its way.
+      const state = stateOf(id) ?? (drivingTasks.has(runKey(agent, t.thread)) ? 'waiting for a run slot' : undefined)
+      if (state) out.push({ thread: t.thread, task: true, state, since: t.startedAt })
+    }
+    for (const [key, id] of activeRuns) {
+      if (!key.startsWith(`${agent}/`)) continue
+      const thread = key.slice(agent.length + 1)
+      const r = runs.get(id)
+      if (seen.has(thread) || !r || id.startsWith('wakeup:')) continue
+      out.push({ thread, task: false, state: stateOf(id)!, since: r.startedAt })
+    }
+    return out
+  }
+
+  const agentLink = (): AgentLink => ({ task: startTask, running: runningWork })
 
   const agentSchema = { type: 'string', description: 'The agent: its name, handle or DID, from list_agents.' }
   const waitSchema = { type: 'integer', minimum: 0, maximum: MCP_MAX_WAIT_MS, description: `How long to wait for the reply, in milliseconds (default 20000, at most ${MCP_MAX_WAIT_MS}). Running out never cancels the send.` }
@@ -6709,7 +6815,8 @@ export function createService(opts: ServeOptions) {
         ops.event({ level: 'info', kind: 'boot', message: `started${process.env.FLY_MACHINE_ID ? ` on ${process.env.FLY_MACHINE_ID}` : ''}` })
         void ops.flush()
       }
-      void pickUpCutOff()
+      // Tasks after the runs picked up, so a task already going again isn't started twice.
+      void pickUpCutOff().then(() => resumeTasks())
       if (!opts.state) void privatizeFormerlyPublic().catch((e) => log(`privatizing old public records failed: ${e?.message ?? e}`))
       if (opts.ops && opts.telemetry !== false) void followFeedbackDestination().catch((e) => log(`moving shared error reports to the feedback destination failed: ${e?.message ?? e}`))
       resolve(server)
@@ -6719,6 +6826,7 @@ export function createService(opts: ServeOptions) {
      * an error report for each one still going, saying why. Waits at most `ms` for the writes.
      */
     interruptRuns: async (reason: string, ms = 4000) => {
+      shuttingDown = true
       const going = [...runs.values()].filter((r) => r.status === 'running')
       // Note the chat runs so the next boot picks them up (wakeup runs resume from their own records).
       const pickups = going.flatMap((r) => {

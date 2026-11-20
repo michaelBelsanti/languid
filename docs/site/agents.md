@@ -66,11 +66,11 @@ In pi, `/compact` summarizes the thread now. You can tune when summaries happen 
 
 When a long conversation goes quiet, your agent summarizes it so picking it back up costs less. After about four minutes without a new message, a thread past 100,000 tokens is summarized while the provider still has it cached, so the summary reads the thread at the cached price. This is on by default for models that run on Languid's credit and off for models on your own connection. Turn it on or off, or change the minutes, under **Long threads** as well.
 
-## Helpers
+## Tasks
 
-Your agent can hand a long or separate job to a helper: itself, in a thread of its own, working while the main conversation waits. It can start as many helpers as the job needs, and each one works until it's done. When your runs are all busy, helpers wait their turn. Helpers start with the same permissions as the conversation that started them and cost the same as any message. The chat links each helper's thread from the call that started it.
+Your agent can start a task for a long or separate job: your agent, in a thread of their own, working in the background while your conversation carries on. When the task ends, its result comes back to your conversation and your agent picks it up from there, even if Languid restarts in between. Your agent can start as many tasks as the job needs, and each one works until it's done. When your runs are all busy, tasks wait their turn. Tasks start with the same permissions as the conversation that started them and cost the same as any message. Open thread, on the call that started a task or on its result, shows the task's work. To stop a task, open its thread and press Stop.
 
-Helper threads stay out of the thread list, and your agent can still read them. To clear them out, use **Task threads** on the Threads tab of the agent's settings.
+Task threads stay out of the thread list, and your agent can still read them. To clear them out, use **Task threads** on the Threads tab of the agent's settings.
 
 ## Machines
 

@@ -58,7 +58,7 @@ All under `ai.languid.*`. Shapes are TypeScript in `src/records.ts` for now; pub
 | `ai.languid.agent.link` | agent DID | owner's public repo | the agent, confirming the owner side |
 | `ai.languid.agent.config` | `self` | space | model, system prompt, compaction settings, script policy |
 | `ai.languid.memory.block` | label | space | label, description, value, limit, read-only, pinned, subject |
-| `ai.languid.conversation.thread` | tid | space | title; `parent` (main thread and `task` call) for a helper's thread ([agents.md](agents.md)) |
+| `ai.languid.conversation.thread` | tid | space | title; `parent` (starting thread, `task` call, `wake`) for a task's thread ([agents.md](agents.md)) |
 | `ai.languid.conversation.message` | tid | space | thread, role, author DID, client, content |
 | `ai.languid.conversation.summary` | tid | space | thread, first message kept, summary |
 | `ai.languid.tool.definition` | tool name | space | schema, description |

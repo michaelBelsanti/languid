@@ -223,10 +223,11 @@ export interface Thread {
   /** false: the owner turned idle compaction off for this thread. */
   idleCompaction?: boolean
   /**
-   * A delegated task's thread (a helper, docs/agents.md): the thread and tool.call rkey of the
-   * `task` call that started it. An ordinary thread otherwise, kept like any other; lists leave it out.
+   * A task's thread (docs/agents.md): the thread and tool.call rkey of the `task` call that started
+   * it. `wake`: the task runs on its own and its result wakes that thread as a message (tasks before
+   * v210 blocked the call instead). An ordinary thread otherwise, kept like any other; lists leave it out.
    */
-  parent?: { thread: string; call: string }
+  parent?: { thread: string; call: string; wake?: boolean }
 }
 
 export type MessagePart =
@@ -322,6 +323,8 @@ export interface Machine {
 
 export interface Message {
   /** The automated input this response completes. Absent for interactive messages. */
+  /** A task's result, woken into the thread that started it: the task's thread rkey (docs/agents.md). */
+  task?: string
   wakeup?: StrongRef
   thread: string // thread rkey
   role: 'user' | 'assistant'

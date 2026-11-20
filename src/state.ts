@@ -106,11 +106,32 @@ export interface PendingPickup {
   queued?: { text: string; images?: { data: string; mimeType: string }[]; from?: { did: string; via: string } }[]
 }
 
+/**
+ * A task (docs/agents.md) whose result hasn't woken the thread that started it yet. The thread
+ * records are the truth (a delivered result is a message with `task`); this is the service's to-do
+ * list, so a restart finishes and delivers every task it had.
+ */
+export interface PendingTask {
+  agent: string
+  owner: string
+  /** The task's own thread. */
+  thread: string
+  /** The thread that started it, woken with its result. */
+  parent: string
+  /** The starting run's approval mode, which the task and the wake run use. */
+  approval: 'deny' | 'allow' | 'ask' | 'auto'
+  /** The starting run's client label, for the wake run. */
+  via: string
+  startedAt: string
+}
+
 export interface State {
   /** On the service host: chat runs the last shutdown cut off, for the next boot to resume. */
   pickups?: PendingPickup[]
   /** On the service host: balanced and flex inference calls on Sail (sail.ts) by id, without their content. */
   completions?: Record<string, import('./sail.ts').Completion>
+  /** On the service host: tasks still to finish or deliver. */
+  tasks?: PendingTask[]
   pds: string
   /** The languid service clients talk to (written by `languid serve`). */
   server?: { url: string; token: string }

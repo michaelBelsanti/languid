@@ -613,6 +613,10 @@ const STYLE = [
   '.msg{white-space:pre-wrap;overflow-wrap:anywhere}',
   '.msg.user{align-self:flex-end;max-width:85%;padding:.75rem 1rem;border-radius:14px 14px 4px 14px;background:var(--tint)}',
   '.msg.user .who{display:none}',
+  // A task's result (taskResultHtml): a call-like line with its thread, opening to its reply.
+  'details.task-result>summary .task-open{margin-left:.35rem;font-size:.85rem;color:var(--muted)}details.task-result>summary .task-open:hover{color:var(--fg)}',
+  'details.task-result .why{margin:0;font-size:.9rem;color:var(--muted)}details.task-result .msg.assistant{font-size:.95rem}',
+  '.task-link{margin:.5rem 0 0;font-size:.85rem}',
   '.msg.assistant{font-size:1.03rem;line-height:1.65}',
   '#log>.feedback{margin-top:-.15rem;display:flex;flex-wrap:wrap;gap:.25rem;align-items:center}',
   '.feedback>button{width:1.9rem;height:1.9rem;display:inline-grid;place-items:center;border:0;border-radius:6px;background:none;color:var(--muted);cursor:pointer;padding:0}',
@@ -1682,7 +1686,16 @@ export interface ChatCall {
 
 /** A thread as the chat page shows it: user turns, and assistant turns with their tool calls. */
 export type ChatItem =
-  | { role: 'user'; text: string; at: string; from?: string; /** URLs of the images sent with it. */ images?: string[] }
+  | {
+      role: 'user'
+      text: string
+      at: string
+      from?: string
+      /** URLs of the images sent with it. */
+      images?: string[]
+      /** A task's result, woken into the thread that started it (docs/agents.md). */
+      task?: { thread: string; title: string; outcome: 'finished' | 'stopped' | 'failed'; reply: string; why?: string }
+    }
   | { role: 'assistant'; text: string; at: string; error?: string; calls: ChatCall[]; rkey?: string }
 
 export interface ChatView {
@@ -1717,6 +1730,8 @@ export interface ChatView {
   /** A run on this thread that is still going: the page picks it up from event `since`. */
   /** The thread's last run was cut off by a restart, with calls that never finished: chat.js can pick it up. 'pending': the service is about to resume it on its own. */
   interrupted?: boolean | 'pending'
+  /** Tasks started in this thread whose results haven't come back yet: the page waits for them. */
+  tasks?: number
   run?: { id: string; since: number; approvals: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string } }[] }
   /** Another run of this agent's, on another thread. */
   budget?: { budgetUsd: number; spentUsd: number }
@@ -1957,15 +1972,15 @@ export function argsHtml(tool: string, args: string, cls?: string): string {
 const callState = (c: ChatCall) => (c.output === undefined ? '' : c.isError ? ' err' : ' ok')
 const callStateLabel = (c: ChatCall) => (c.output === undefined ? 'no result' : c.isError ? 'failed' : 'done')
 
-/** A `task` call's helper thread, from its result (docs/agents.md). chat.js finds it the same way. */
-export const helperThread = (tool: string, output?: string) => (tool === 'task' ? /(?:^|\n)Helper thread: ([a-z0-9]+)\s*$/.exec(output ?? '')?.[1] : undefined)
+/** A `task` call's thread, from its result (docs/agents.md; "Helper thread" before v210). chat.js finds it the same way. */
+export const taskThread = (tool: string, output?: string) => (tool === 'task' ? /(?:^|\n)(?:Task|Helper) thread: ([a-z0-9]+)\s*$/.exec(output ?? '')?.[1] : undefined)
 
 function callHtml(c: ChatCall): string {
-  const helper = helperThread(c.tool, c.output)
+  const task = taskThread(c.tool, c.output)
   return (
     `<details class="tool${callState(c)}" data-id="${esc(c.id)}"><summary>${callLabel(c.tool, c.arguments, c.computer, callStateLabel(c))}</summary>` +
     `<div class="io">${argsHtml(c.tool, c.arguments, 'args')}<pre class="out">${c.output === undefined ? '' : esc(clip(c.output))}</pre>` +
-    (helper ? `<p class="helper"><a href="?thread=${esc(helper)}">Open the helper's thread</a></p>` : '') +
+    (task ? `<p class="task-link"><a href="?thread=${esc(task)}">Open thread</a></p>` : '') +
     `</div></details>`
   )
 }
@@ -2034,6 +2049,22 @@ export function feedbackHtml(rkey: string): string {
   )
 }
 
+/**
+ * A task's result as it woke this thread: one line saying how it ended, with its thread, opening to
+ * its reply. The agent answers it in its next message. chat.js shows nothing of its own: the page
+ * reloads when a result comes in.
+ */
+export function taskResultHtml(t: { thread: string; title: string; outcome: 'finished' | 'stopped' | 'failed'; reply: string; why?: string }): string {
+  const state = t.outcome === 'finished' ? 'ok' : 'err'
+  const said = t.outcome === 'finished' ? 'Task finished' : t.outcome === 'stopped' ? 'Task stopped' : 'Task failed'
+  const label = t.outcome === 'finished' ? 'done' : 'failed'
+  return (
+    `<details class="tool task-result ${state}" data-task="${esc(t.thread)}"><summary><span class="dot" role="img" aria-label="${label}"></span>` +
+    `<span class="what">${said}: ${esc(t.title)}</span> <a class="task-open" href="?thread=${esc(t.thread)}">Open thread</a></summary>` +
+    `<div class="io">${t.why ? `<p class="why">${esc(t.why)}</p>` : ''}${t.reply ? `<div class="msg assistant">${esc(t.reply)}</div>` : '<p class="why">No reply.</p>'}</div></details>`
+  )
+}
+
 /** A transcript: its turns in order, with each run of calls in a row, across turns, folded together. */
 function itemsHtml(items: ChatItem[]): string {
   let html = ''
@@ -2043,6 +2074,11 @@ function itemsHtml(items: ChatItem[]): string {
     run = []
   }
   for (const item of items) {
+    if (item.role === 'user' && item.task) {
+      flush()
+      html += taskResultHtml(item.task)
+      continue
+    }
     if (item.role === 'user') {
       flush()
       if (item.images?.length) html += `<div class="pics">${item.images.map((src) => `<img src="${esc(src)}" alt="Image sent with the message" loading="lazy">`).join('')}</div>`
@@ -2287,6 +2323,7 @@ export function chatPage(v: ChatView): Page {
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
       `<div id="chat" data-agent="${esc(v.agent)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
+      (v.tasks ? ` data-tasks="${v.tasks}"` : '') +
       `><div id="log">${log}</div><div id="queued" aria-label="Queued messages" hidden></div>` +
       `<form class="composer" id="composer"><div class="activity"><span class="pip" aria-hidden="true"></span><span id="status" role="status"></span></div>` +
       `<div class="wrap">` +
@@ -2331,6 +2368,9 @@ export const CHAT_JS = String.raw`(() => {
   let thread = root.dataset.thread || ''
   let run = root.dataset.run || ''
   let since = Number(root.dataset.since || 0)
+  // Tasks started here whose results haven't come back: while idle, the page asks every few seconds,
+  // and reloads (or follows the run, if a message is being written) when a result wakes the thread.
+  let tasksPending = Number(root.dataset.tasks || 0)
   let live = null
   let failures = 0
 
@@ -3566,11 +3606,12 @@ export const CHAT_JS = String.raw`(() => {
       const d = byId('details.tool', e.id) || addCall(callNode({ id: e.id, tool: e.tool, arguments: '' }))
       const out = e.output.length > 4000 ? e.output.slice(0, 4000) + '\n… (' + (e.output.length - 4000) + ' more characters)' : e.output
       d.querySelector('.out').textContent = out
-      const helper = e.tool === 'task' ? /(?:^|\n)Helper thread: ([a-z0-9]+)\s*$/.exec(e.output || '') : null
-      if (helper && !d.querySelector('.helper')) {
-        const a = el('a', null, "Open the helper's thread")
-        a.href = '?thread=' + encodeURIComponent(helper[1])
-        d.querySelector('.io').appendChild(el('p', 'helper')).appendChild(a)
+      const task = e.tool === 'task' ? /(?:^|\n)(?:Task|Helper) thread: ([a-z0-9]+)\s*$/.exec(e.output || '') : null
+      if (task && !d.querySelector('.task-link')) {
+        const a = el('a', null, 'Open thread')
+        a.href = '?thread=' + encodeURIComponent(task[1])
+        d.querySelector('.io').appendChild(el('p', 'task-link')).appendChild(a)
+        tasksPending++
       }
       d.classList.remove('live')
       d.classList.add(e.isError ? 'err' : 'ok')
@@ -3671,6 +3712,36 @@ export const CHAT_JS = String.raw`(() => {
     for (const box of log.querySelectorAll('.approval .buttons')) box.remove()
     if (st.status === 'error') add(el('p', 'error', upper(st.error || 'the run failed.')))
     input.focus()
+    watchTasks()
+  }
+
+  // While tasks started here are out, ask now and then whether one came back. A result wakes the
+  // thread with a run: reload to show it, unless something is being written, then follow the run.
+  let watching = false
+  async function watchTasks() {
+    if (watching || !thread) return
+    watching = true
+    while (tasksPending > 0) {
+      await new Promise((r) => setTimeout(r, 4000))
+      if (run || document.hidden) continue
+      let st
+      try {
+        st = await api('/tasks?thread=' + encodeURIComponent(thread))
+      } catch (err) {
+        continue
+      }
+      if (run) continue
+      const quiet = !input.value.trim() && !pending.length
+      if (st.run) {
+        if (quiet) return location.reload()
+        run = st.run
+        since = 0
+        setBusy(true, agentName + ' is working')
+        poll()
+      } else if (st.pending < tasksPending && quiet) return location.reload()
+      tasksPending = st.pending
+    }
+    watching = false
   }
 
   // The service no longer has the run (it restarted): say so on any open question, and pick the
@@ -4179,6 +4250,7 @@ export const CHAT_JS = String.raw`(() => {
     poll()
   } else {
     window.scrollTo(0, document.body.scrollHeight)
+    watchTasks()
   }
 })()
 `

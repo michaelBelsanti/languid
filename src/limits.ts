@@ -113,7 +113,7 @@ export class RateLimiter {
   }
 
   /**
-   * Wait for a model stream for `owner`, first come first served: helpers (`task`) queue here
+   * Wait for a model stream for `owner`, first come first served: tasks and their wakeups queue here
    * instead of being refused. A freed stream goes straight to the longest waiter, so a new chat
    * can't take it first. Resolves false if `signal` aborts first.
    */

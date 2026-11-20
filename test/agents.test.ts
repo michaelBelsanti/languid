@@ -1,6 +1,7 @@
-// Helpers (docs/agents.md): `task` runs the same agent on a child thread and returns its reply once
-// it finishes. Helper threads are kept, left out of lists, and deleted from settings only when the
-// owner asks. The agent and its records are real, on the dev stack; the model is scripted.
+// Tasks (docs/agents.md): `task` starts the same agent on a child thread and returns at once; when
+// the task ends, its result wakes the thread that started it, even across a restart. Task threads
+// are kept, left out of lists, and deleted from settings only when the owner asks. The agent and its
+// records are real, on the dev stack; the model is scripted.
 
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
@@ -39,12 +40,34 @@ const toolNames = (ctx: any) => {
   }
   return [...names]
 }
+/** The system prompt a context was sent with. */
+const system = (ctx: any) => {
+  const m = ctx.messages.find((x: any) => x.role === 'system')
+  return typeof m?.content === 'string' ? m.content : JSON.stringify(m?.content ?? '')
+}
+/** The text of a context's last message. */
+const lastText = (ctx: any) => {
+  const m = ctx.messages.at(-1)
+  return typeof m?.content === 'string' ? m.content : (m?.content ?? []).map((c: any) => c.text ?? '').join('\n')
+}
 const lastToolResult = (ctx: any) => {
   const r = [...ctx.messages].reverse().find((m: any) => m.role === 'toolResult')
   return r ? r.content.map((c: any) => c.text ?? '').join('\n') : ''
 }
 
-test('helpers run on child threads, as many as asked, and their threads are kept until deleted', { skip: skipWithoutStack(up) }, async (t) => {
+const oauth = { metadata: () => ({ client_id: 'fake' }), authorize: async () => new URL('https://pds.invalid/'), callback: async () => { throw new Error('not used') }, act: async () => { throw new Error('not used') }, forget: async () => {} }
+
+/** Poll until `check` gives something truthy. */
+async function eventually<T>(what: string, check: () => Promise<T | undefined | false>, tries = 400): Promise<T> {
+  for (let i = 0; i < tries; i++) {
+    const v = await check()
+    if (v) return v
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  throw new Error(`timed out waiting for ${what}`)
+}
+
+test('tasks return at once, run on child threads, wake their thread with the result, and are kept until deleted', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-agents-'))
   const { loadState, saveState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, deleteAccount, agentSession } = await import('../src/manager.ts')
@@ -52,20 +75,18 @@ test('helpers run on child threads, as many as asked, and their threads are kept
   const { LanguidClient } = await import('../src/client.ts')
   const { Harness } = await import('../src/harness.ts')
   const { hashToken } = await import('../src/hub.ts')
-  const { NSID } = await import('../src/records.ts')
 
   const sfx = crypto.randomBytes(3).toString('hex')
   const state = loadState()
   await ensureOwner(state, `ag${sfx}.test`)
   const scout = await createAgent(state, `s${sfx}`)
-  
+
   const faux = fauxProvider({ tokensPerSecond: 1000 })
   const models = createModels()
   models.setProvider(faux.provider)
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
   const token = crypto.randomBytes(16).toString('hex')
-  const oauth = { metadata: () => ({ client_id: 'fake' }), authorize: async () => new URL('https://pds.invalid/'), callback: async () => { throw new Error('not used') }, act: async () => { throw new Error('not used') }, forget: async () => {} }
   const svc = createService({ host: '127.0.0.1', port, token, url, oauth, models: async () => models, discord: false } as any)
   await svc.listen()
   t.after(async () => {
@@ -73,79 +94,88 @@ test('helpers run on child threads, as many as asked, and their threads are kept
     for (const did of [scout.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
-  for (const e of [scout]) await new LanguidClient(url, token, e.name).setModel(faux.provider.id, faux.getModel().id)
-
-
   const client = new LanguidClient(url, token, scout.name)
-  async function until(run: string, done: (st: any) => boolean = (st) => st.status !== 'running') {
-    for (let i = 0; i < 400; i++) {
+  await client.setModel(faux.provider.id, faux.getModel().id)
+  async function until(run: string) {
+    return eventually('the run', async () => {
       const st = (await client.getRun(run, 0)) as any
-      if (done(st)) return st
-      await new Promise((r) => setTimeout(r, 50))
-    }
-    const st = (await client.getRun(run, 0)) as any
-    throw new Error(`timed out waiting for the run: ${JSON.stringify(st.events.map((e: any) => [e.type, e.tool ?? '', (e.output ?? e.text ?? '').slice(0, 80)]))}`)
+      return st.status !== 'running' && st
+    })
   }
-  async function fresh(entry: typeof scout) {
-    const h = new Harness(loadState(), loadState().agents[entry.name], await agentSession(loadState(), entry), models)
+  async function fresh() {
+    const h = new Harness(loadState(), loadState().agents[scout.name], await agentSession(loadState(), scout), models)
     await h.load()
     return h
   }
   const results = (st: any) => st.events.filter((e: any) => e.type === 'tool_result')
+  const replies = (h: Awaited<ReturnType<typeof fresh>>, thread: string) =>
+    h.messages.filter((m) => m.value.thread === thread && m.value.role === 'assistant').map((m) => m.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join(''))
 
-  // ---- task: a helper on a child thread, with fewer tools, whose reply comes back ----
-  let helperTools: string[] = []
-  let helperSaw = ''
-  faux.setResponses([
-    fauxAssistantMessage([fauxToolCall('task', { call_intention: 'Look it up', prompt: 'Find the answer to the question.', title: 'Find the answer' })], { stopReason: 'toolUse' }),
-    (ctx) => {
-      helperTools = toolNames(ctx)
-      helperSaw = said(ctx)
-      return fauxAssistantMessage([fauxText('The answer is 42.')])
-    },
-    (ctx) => fauxAssistantMessage([fauxText(lastToolResult(ctx).includes('The answer is 42.') ? 'It is 42.' : 'no reply came back')]),
-  ])
+  // The scripted agent: a task does its job; the thread that started it says it started, then
+  // answers the result when it comes back.
+  let taskTools: string[] = []
+  let taskSaw = ''
+  const brain = (ctx: any) => {
+    const all = said(ctx)
+    if (all.includes('You are working on a task')) {
+      taskTools = toolNames(ctx)
+      taskSaw = all
+      const job = /Do job (\d)/.exec(all)?.[1]
+      return fauxAssistantMessage([fauxText(job ? `Did ${job}.` : 'The answer is 42.')])
+    }
+    const last = lastText(ctx)
+    if (ctx.messages.at(-1)?.role === 'toolResult') return fauxAssistantMessage([fauxText(/Task [a-z0-9]+ started/.test(last) ? 'Started.' : 'no task started')])
+    if (/Task [a-z0-9]+ \("[^"]*"\) finished/.test(last)) return fauxAssistantMessage([fauxText(/The answer is 42/.test(last) ? 'It is 42.' : `Noted ${/Did (\d)/.exec(last)?.[1]}.`)])
+    if (all.includes('do six jobs')) return fauxAssistantMessage([1, 2, 3, 4, 5, 6].map((i) => fauxToolCall('task', { call_intention: `Job ${i}`, prompt: `Do job ${i}.` })), { stopReason: 'toolUse' })
+    return fauxAssistantMessage([fauxToolCall('task', { call_intention: 'Look it up', prompt: 'Find the answer to the question.', title: 'Find the answer' })], { stopReason: 'toolUse' })
+  }
+  faux.setResponses(Array(200).fill(brain))
+
+  // ---- task returns at once; the result wakes the thread, which answers it ----
   const run1 = await client.run('what is the answer?', {})
   const done1 = await until(run1.run)
   assert.equal(done1.status, 'done', done1.error)
   const [taskResult] = results(done1)
   assert.equal(taskResult.tool, 'task')
   assert.equal(taskResult.isError, false, taskResult.output)
-  assert.match(taskResult.output, /The answer is 42\./)
-  const child = /Helper thread: ([a-z0-9]+)/.exec(taskResult.output)?.[1]
-  assert.ok(child, 'the result names the helper thread')
-  assert.ok(done1.events.some((e: any) => e.type === 'text' && e.text === 'It is 42.'), 'the main thread got the reply')
-  assert.match(helperSaw, /You are a helper working for your main thread/)
-  assert.match(helperSaw, /Find the answer to the question\./)
-  for (const name of ['task', 'send_message', 'dismiss', 'discord_channels']) assert.ok(!helperTools.includes(name), `a helper has no ${name}`)
-  assert.ok(helperTools.includes('block_append'), 'a helper keeps its other tools: ' + helperTools.join(','))
-  const h1 = await fresh(scout)
+  assert.match(taskResult.output, /Task [a-z0-9]+ started\. .*wakes this thread/s)
+  const child = /Task thread: ([a-z0-9]+)/.exec(taskResult.output)?.[1]
+  assert.ok(child, 'the result names the task thread')
+  assert.ok(done1.events.some((e: any) => e.type === 'text' && e.text === 'Started.'), 'the starting run went on without waiting')
+  const h1 = await eventually('the wakeup', async () => {
+    const h = await fresh()
+    return replies(h, run1.thread).includes('It is 42.') && h
+  })
+  const woke = h1.messages.filter((m) => m.value.thread === run1.thread && m.value.task === child)
+  assert.equal(woke.length, 1, 'the result is delivered once')
+  assert.equal(woke[0].value.via, 'task')
+  assert.equal(woke[0].value.author, scout.agent.did)
+  assert.equal(loadState().tasks, undefined, 'nothing is left to deliver')
+  assert.match(taskSaw, /You are working on a task for your thread/)
+  assert.match(taskSaw, /Find the answer to the question\./)
+  for (const name of ['task', 'send_message', 'dismiss', 'discord_channels']) assert.ok(!taskTools.includes(name), `a task has no ${name}`)
+  assert.ok(taskTools.includes('block_append'), 'a task keeps its other tools: ' + taskTools.join(','))
   const childRec = h1.threads.find((x) => x.rkey === child)!
-  assert.deepEqual(childRec.value.parent?.thread, run1.thread)
+  assert.equal(childRec.value.parent?.thread, run1.thread)
+  assert.equal(childRec.value.parent?.wake, true)
   assert.ok(childRec.value.parent?.call, 'the parent call is recorded')
-  assert.ok(!(await client.listThreads()).some((x: any) => x.rkey === child), 'helper threads are hidden from the thread list')
-  const page = await (await fetch(`${url}/agents/${scout.name}?thread=${run1.thread}`, { headers: { authorization: `Bearer ${token}` } })).text().catch(() => '')
-  if (page.includes('class="tool')) assert.ok(page.includes(`?thread=${child}`), 'the chat links the helper thread')
+  assert.equal(childRec.value.title, 'Find the answer')
+  assert.equal(childRec.value.ephemeral, undefined, 'kept like any thread')
+  assert.ok(!(await client.listThreads()).some((x: any) => x.rkey === child), 'task threads are hidden from the thread list')
 
-  // A helper's thread is kept like any other: no ephemeral flag, only `parent`.
-  assert.equal(childRec.value.ephemeral, undefined)
-
-  // ---- no cap: several helpers in one turn all run, and each runs to completion ----
-  faux.setResponses([
-    fauxAssistantMessage(
-      [1, 2, 3, 4, 5, 6].map((i) => fauxToolCall('task', { call_intention: `Job ${i}`, prompt: `Do job ${i}.` })),
-      { stopReason: 'toolUse' },
-    ),
-    ...[1, 2, 3, 4, 5, 6].map(() => (ctx: any) => fauxAssistantMessage([fauxText(`Did ${/Do job (\d)/.exec(said(ctx))?.[1]}.`)])),
-    fauxAssistantMessage([fauxText('All done.')]),
-  ])
+  // ---- no cap: six tasks in one turn all run, and each result wakes the thread ----
   const run2 = await client.run('do six jobs', {})
   const done2 = await until(run2.run)
   assert.equal(done2.status, 'done', done2.error)
   const six = results(done2)
   assert.equal(six.length, 6)
   for (const r of six) assert.equal(r.isError, false, r.output)
-  assert.deepEqual(six.map((r: any) => /Did (\d)\./.exec(r.output)?.[1]).sort(), ['1', '2', '3', '4', '5', '6'])
+  const h2 = await eventually('six results', async () => {
+    const h = await fresh()
+    return h.messages.filter((m) => m.value.thread === run2.thread && m.value.task).length === 6 && !loadState().tasks && h
+  })
+  const delivered = h2.messages.filter((m) => m.value.thread === run2.thread && m.value.task).map((m) => /Did (\d)\./.exec(m.value.parts.map((p: any) => p.text ?? '').join(''))?.[1])
+  assert.deepEqual(delivered.sort(), ['1', '2', '3', '4', '5', '6'])
 
   // ---- the settings page counts task threads and deletes them, behind a confirm ----
   const ownerWeb = `lgs_${crypto.randomBytes(32).toString('base64url')}`
@@ -155,34 +185,40 @@ test('helpers run on child threads, as many as asked, and their threads are kept
     saveState(s)
   }
   const cookie = `languid_session=${ownerWeb}`
+  // The chat shows the result as a task line, linked to its thread.
+  const chat = await (await fetch(`${url}/agents/${scout.name}?thread=${run1.thread}`, { headers: { cookie } })).text()
+  assert.match(chat, /Task finished: Find the answer/)
+  assert.ok(chat.includes(`?thread=${child}`), 'the chat links the task thread')
   const settings = `${url}/agents/${scout.name}/settings`
   const tab = await (await fetch(`${settings}?tab=threads`, { headers: { cookie } })).text()
   assert.match(tab, /You have 7 task threads/)
   const post = (body: Record<string, string>) =>
     fetch(settings, { method: 'POST', redirect: 'manual', headers: { cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) })
   assert.match((await post({ action: 'delete-tasks' })).headers.get('location')!, /error=/, 'nothing is deleted without the confirm')
-  assert.equal((await fresh(scout)).threads.filter((x) => x.value.parent).length, 7)
+  assert.equal((await fresh()).threads.filter((x) => x.value.parent).length, 7)
   assert.match(decodeURIComponent((await post({ action: 'delete-tasks', confirm: 'yes' })).headers.get('location')!.replace(/\+/g, ' ')), /Deleted 7 task threads/)
-  const after = await fresh(scout)
+  const after = await fresh()
   assert.equal(after.threads.filter((x) => x.value.parent).length, 0)
   assert.equal(after.messages.filter((m) => m.value.thread === child).length, 0, 'their messages go too')
   assert.ok(after.threads.some((x) => x.rkey === run1.thread), 'ordinary threads stay')
   assert.doesNotMatch(await (await fetch(`${settings}?tab=threads`, { headers: { cookie } })).text(), /task thread/, 'the card goes when there are none')
 })
 
-test('a task call links its helper thread', async () => {
-  const { helperThread } = await import('../src/web.ts')
-  assert.equal(helperThread('task', 'The answer is 42.\n\nHelper thread: 3mabc123'), '3mabc123')
-  assert.equal(helperThread('task', 'The helper didn\'t start: no credit'), undefined)
-  assert.equal(helperThread('bash', 'Helper thread: 3mabc123'), undefined, 'only task results')
+test('a task call links its thread', async () => {
+  const { taskThread } = await import('../src/web.ts')
+  assert.equal(taskThread('task', 'Task 3mabc123 started.\n\nTask thread: 3mabc123'), '3mabc123')
+  assert.equal(taskThread('task', 'The answer is 42.\n\nHelper thread: 3mabc123'), '3mabc123', 'results from before v210')
+  assert.equal(taskThread('task', "The task didn't start: no credit"), undefined)
+  assert.equal(taskThread('bash', 'Task thread: 3mabc123'), undefined, 'only task results')
 })
 
-test('with one run slot, helpers wait in line and the main run gets its slot back', { skip: skipWithoutStack(up) }, async (t) => {
+test('with one run slot, tasks wait in line, show in <running>, and every result comes back', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-agents-queue-'))
   const { loadState } = await import('../src/state.ts')
-  const { createAgent, ensureOwner, deleteAccount } = await import('../src/manager.ts')
+  const { createAgent, ensureOwner, deleteAccount, agentSession } = await import('../src/manager.ts')
   const { createService } = await import('../src/server.ts')
   const { LanguidClient } = await import('../src/client.ts')
+  const { Harness } = await import('../src/harness.ts')
 
   const sfx = crypto.randomBytes(3).toString('hex')
   const state = loadState()
@@ -194,8 +230,7 @@ test('with one run slot, helpers wait in line and the main run gets its slot bac
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
   const token = crypto.randomBytes(16).toString('hex')
-  const oauth = { metadata: () => ({ client_id: 'fake' }), authorize: async () => new URL('https://pds.invalid/'), callback: async () => { throw new Error('not used') }, act: async () => { throw new Error('not used') }, forget: async () => {} }
-  // One run at a time for the owner: a main run that kept its slot while it waits would never see its helpers start.
+  // One run at a time for the owner: tasks and their wakeups take turns.
   const svc = createService({ host: '127.0.0.1', port, token, url, oauth, models: async () => models, discord: false, limits: { modelStreams: 1 } } as any)
   await svc.listen()
   t.after(async () => {
@@ -206,26 +241,93 @@ test('with one run slot, helpers wait in line and the main run gets its slot bac
   const client = new LanguidClient(url, token, scout.name)
   await client.setModel(faux.provider.id, faux.getModel().id)
 
-  faux.setResponses([
-    fauxAssistantMessage([1, 2, 3].map((i) => fauxToolCall('task', { call_intention: `Job ${i}`, prompt: `Do job ${i}.` })), { stopReason: 'toolUse' }),
-    ...[1, 2, 3].map(() => (ctx: any) => fauxAssistantMessage([fauxText(`Did ${/Do job (\d)/.exec(said(ctx))?.[1]}.`)])),
-    fauxAssistantMessage([fauxText('All done.')]),
-  ])
-  const run = await client.run('do three jobs', {})
-  let st: any
-  for (let i = 0; i < 400; i++) {
-    st = await client.getRun(run.run, 0)
-    if (st.status !== 'running') break
-    await new Promise((r) => setTimeout(r, 50))
+  let running = ''
+  const brain = (ctx: any) => {
+    const all = said(ctx)
+    const job = /Do job (\d)/.exec(all)?.[1]
+    if (all.includes('You are working on a task')) return fauxAssistantMessage([fauxText(`Did ${job}.`)])
+    if (ctx.messages.at(-1)?.role === 'toolResult') {
+      running = /<running>[\s\S]*?<\/running>/.exec(system(ctx))?.[0] ?? ''
+      return fauxAssistantMessage([fauxText('Started three.')])
+    }
+    if (/Task [a-z0-9]+ \("[^"]*"\) finished/.test(lastText(ctx))) return fauxAssistantMessage([fauxText('Noted.')])
+    return fauxAssistantMessage([1, 2, 3].map((i) => fauxToolCall('task', { call_intention: `Job ${i}`, prompt: `Do job ${i}.` })), { stopReason: 'toolUse' })
   }
-  assert.equal(st.status, 'done', st.error ?? 'the run never finished')
+  faux.setResponses(Array(100).fill(brain))
+
+  const run = await client.run('do three jobs', {})
+  const st: any = await eventually('the run', async () => {
+    const s = (await client.getRun(run.run, 0)) as any
+    return s.status !== 'running' && s
+  })
+  assert.equal(st.status, 'done', st.error)
   const got = st.events.filter((e: any) => e.type === 'tool_result')
   assert.equal(got.length, 3)
   for (const r of got) assert.equal(r.isError, false, r.output)
-  assert.deepEqual(got.map((r: any) => /Did (\d)\./.exec(r.output)?.[1]).sort(), ['1', '2', '3'])
-  assert.ok(st.events.some((e: any) => e.type === 'text' && e.text === 'All done.'), 'the main run went on after its helpers')
+  // The starting run held the only slot, so its tasks were still in line when it went on.
+  assert.equal((running.match(/^- task [a-z0-9]+ "Do job \d\.", started here \[waiting for a run slot, started \d+m ago\]$/gm) ?? []).length, 3, running)
+  const h = await eventually('three results', async () => {
+    const h = new Harness(loadState(), loadState().agents[scout.name], await agentSession(loadState(), scout), models)
+    await h.load()
+    return h.messages.filter((m) => m.value.thread === run.thread && m.value.task).length === 3 && !loadState().tasks && h
+  })
+  assert.ok(h.messages.some((m) => m.value.thread === run.thread && m.value.role === 'assistant' && m.value.parts.some((p: any) => p.text === 'Noted.')), 'the thread answered the results')
   // Everything was given back: a new run starts.
   faux.setResponses([fauxAssistantMessage([fauxText('Hi.')])])
-  const next = await client.run('hello', {})
+  const next = await eventually('a new run', async () => client.run('hello', {}).catch(() => undefined))
   assert.ok(next.run)
+})
+
+test('a task the last process left behind is finished and delivered after a restart', { skip: skipWithoutStack(up) }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-agents-restart-'))
+  const { loadState, saveState } = await import('../src/state.ts')
+  const { createAgent, ensureOwner, deleteAccount, agentSession } = await import('../src/manager.ts')
+  const { createService } = await import('../src/server.ts')
+  const { Harness } = await import('../src/harness.ts')
+
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  await ensureOwner(state, `ar${sfx}.test`)
+  const scout = await createAgent(state, `r${sfx}`)
+  const faux = fauxProvider({ tokensPerSecond: 1000 })
+  const models = createModels()
+  models.setProvider(faux.provider)
+  const token = crypto.randomBytes(16).toString('hex')
+  t.after(async () => {
+    for (const did of [scout.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+  const fresh = async () => {
+    const h = new Harness(loadState(), loadState().agents[scout.name], await agentSession(loadState(), scout), models)
+    await h.load()
+    return h
+  }
+
+  // What a process that stopped right after `task` returned leaves: a thread with the job in it, and
+  // the task in state.tasks.
+  const h0 = await fresh()
+  await h0.setModel(faux.provider.id, faux.getModel().id)
+  const parent = await h0.newThread('main')
+  await h0.persistUser(parent.rkey, { role: 'user', content: 'find it', timestamp: Date.now() }, { did: state.owner!.did, via: 'web' })
+  const child = await h0.newThread('Find it', { named: true, parent: { thread: parent.rkey, call: 'call1', wake: true } })
+  await h0.persistUser(child.rkey, { role: 'user', content: 'You are working on a task for your thread "main".\n\nFind it.', timestamp: Date.now() }, { did: scout.agent.did, via: 'agent' })
+  const s = loadState()
+  s.tasks = [{ agent: scout.name, owner: state.owner!.did, thread: child.rkey, parent: parent.rkey, approval: 'deny', via: 'web', startedAt: child.value.createdAt }]
+  saveState(s)
+
+  faux.setResponses(
+    Array(10).fill((ctx: any) => fauxAssistantMessage([fauxText(said(ctx).includes('You are working on a task') ? 'Found it.' : /Found it\./.test(lastText(ctx)) ? 'Great, found.' : '?')])),
+  )
+  const port = await freePort()
+  const url = `http://127.0.0.1:${port}`
+  const svc = createService({ host: '127.0.0.1', port, token, url, oauth, models: async () => models, discord: false } as any)
+  await svc.listen()
+  t.after(() => svc.close())
+
+  const h = await eventually('the delivery', async () => {
+    const h = await fresh()
+    return h.messages.some((m) => m.value.thread === parent.rkey && m.value.role === 'assistant' && m.value.parts.some((p: any) => p.text === 'Great, found.')) && h
+  })
+  assert.equal(h.messages.filter((m) => m.value.task === child.rkey).length, 1)
+  assert.equal(loadState().tasks, undefined)
 })
