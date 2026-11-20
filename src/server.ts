@@ -26,6 +26,7 @@ import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { Actor } from './atproto/space.ts'
 import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
 import { createModels } from './models.ts'
+import { canInfer, chargeInference, inferenceRefusal, newCompletionId, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
 import { suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
@@ -193,6 +194,8 @@ export interface ServeOptions {
   state?: () => State
   /** Models for service-side runs. Defaults to pi's ModelRuntime (auth.json + env keys). */
   models?: () => Promise<Models>
+  /** Sail Research for balanced and flex inference (sail.ts); tests pass one with a fake fetch. */
+  sail?: Sail
   /** Owner-scoped subscription storage/login; injectable for offline tests. */
   chatgpt?: ChatGPTConnections
   claude?: ClaudeConnections
@@ -2189,17 +2192,70 @@ export function createService(opts: ServeOptions) {
   }
   procedures['ai.languid.voice.transcribe'] = (input, caller) => transcribeFor(ownAgent(input?.agent, caller), caller, input)
 
-  // Inference for outside clients, on Together through the service's own models at Together's list
-  // price plus 5%. A slower, cheaper lane (batch, or another provider) can be added later.
+  // Inference for outside clients, billed at the provider's list price plus 5%. asap runs on Together
+  // through the service's own models and answers in the call; balanced and flex run on Sail Research
+  // in the background (sail.ts) and return an id to poll with ai.languid.model.getCompletion.
+  const sail = opts.sail ?? new Sail()
+  const sailFailed = (e: any): never => {
+    if (e instanceof XrpcHttpError) throw e
+    if (e instanceof SailError && e.status === 501) throw new XrpcHttpError(501, 'NotConfigured', e.message)
+    if (e instanceof SailError && (e.status === 429 || e.status === 503)) throw new XrpcHttpError(503, 'ProviderBusy', 'the model is busy; try again shortly, or use a slower speed')
+    if (e instanceof SailError && e.status >= 400 && e.status < 500) throw invalid(e.message)
+    log(`inference failed: ${e?.message ?? e}`)
+    throw new XrpcHttpError(502, 'InferenceFailed', 'the model call failed; try again')
+  }
+  /** Bill a finished Sail call once, and answer with what the client sees. */
+  const sailFinished = (id: string, job: SailCompletion, r: Awaited<ReturnType<Sail['get']>>) => {
+    const done = r.status === 'completed' || r.status === 'incomplete' || r.status === 'failed' || r.status === 'cancelled'
+    let costUsd: number | undefined
+    if (done) {
+      const state = readState()
+      const stored = state.completions?.[id]
+      if (stored && !stored.billed) {
+        if (r.usage) costUsd = chargeInference(state, job.owner, job.agent, job.model, job.speed, r.usage)
+        stored.billed = true
+        saveState(state)
+      }
+    }
+    return {
+      id,
+      status: r.status,
+      model: `sail/${job.model}`,
+      speed: job.speed,
+      ...(done ? { text: r.text } : {}),
+      ...(done && r.usage ? { usage: r.usage } : {}),
+      ...(costUsd !== undefined ? { chargedUsd: costUsd } : {}),
+      ...(r.status === 'failed' || r.status === 'incomplete' ? { error: r.error ?? r.status } : {}),
+    }
+  }
   procedures['ai.languid.model.complete'] = async (input, caller) => {
     const agent = ownAgent(input?.agent, caller)
     const { system, messages, maxTokens } = input ?? {}
-    if (typeof input?.model !== 'string' || !input.model.trim()) throw invalid('model is a Together model id, e.g. deepseek-ai/DeepSeek-V4.1-Flash')
-    const id = input.model.trim().replace(/^together\//, '')
+    const speed = input?.speed ?? 'asap'
+    if (!SPEEDS.includes(speed)) throw invalid('speed is asap, balanced or flex')
     if (system !== undefined && typeof system !== 'string') throw invalid('system is text')
     if (!Array.isArray(messages) || !messages.length || messages.length > 1000) throw invalid('messages is a list of 1 to 1000 {role, content}')
     for (const m of messages) if (!m || (m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string') throw invalid('each message is {role: "user" or "assistant", content: text}')
     if (maxTokens !== undefined && (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > 1_000_000)) throw invalid('maxTokens is a whole number of tokens')
+    if (speed !== 'asap') {
+      const model = typeof input?.model === 'string' ? input.model.trim().replace(/^sail\//, '') : undefined
+      const sailModels = Object.keys(SAIL_MODELS).filter((m) => SAIL_MODELS[m][speed as SailSpeed])
+      if (!model || !SAIL_MODELS[model]?.[speed as SailSpeed]) throw invalid(`at ${speed}, model is one of ${sailModels.join(', ')}`)
+      if (!canInfer() && !opts.sail) throw new XrpcHttpError(501, 'NotConfigured', `${speed} isn't set up on this service`)
+      const refusal = inferenceRefusal(readState(), caller.did)
+      if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
+      const job = { owner: caller.did, agent, model, speed: speed as SailSpeed }
+      const r = await sail.create({ ...job, system, maxTokens, messages: messages.map((m: any) => ({ role: m.role, content: m.content })) }).catch(sailFailed)
+      const id = newCompletionId()
+      const state = readState()
+      pruneCompletions(state)
+      ;(state.completions ??= {})[id] = { ...job, sail: r.id, at: new Date().toISOString() }
+      saveState(state)
+      log(`ai.languid.model.complete ${agent} sail/${model} ${speed} queued`)
+      return sailFinished(id, state.completions[id], r)
+    }
+    if (typeof input?.model !== 'string' || !input.model.trim()) throw invalid('model is a Together model id, e.g. deepseek-ai/DeepSeek-V4.1-Flash')
+    const id = input.model.trim().replace(/^together\//, '')
     const models = await getModels()
     const model = models.getModel('together', id)
     if (!model) throw invalid(`${id} isn't a Together model this service knows`)
@@ -2245,10 +2301,22 @@ export function createService(opts: ServeOptions) {
     return {
       text: r.content.filter((c) => c.type === 'text').map((c: any) => c.text).join(''),
       model: `together/${id}`,
+      speed: 'asap',
       stopReason: r.stopReason,
       usage: { inputTokens: u?.input ?? 0, cachedTokens: u?.cacheRead ?? 0, outputTokens: u?.output ?? 0 },
       chargedUsd: charged,
     }
+  }
+
+  queries['ai.languid.model.getCompletion'] = async ({ id }, caller) => {
+    const completions = readState().completions ?? {}
+    const job = typeof id === 'string' && Object.hasOwn(completions, id) ? completions[id] : undefined
+    if (!job || job.owner !== caller.did) throw new XrpcHttpError(404, 'CompletionNotFound', 'no such call of yours, or it has expired')
+    const r = await sail.get(job.sail).catch((e) => {
+      if (e instanceof SailError && e.status === 404) throw new XrpcHttpError(404, 'CompletionNotFound', 'its answer has expired at the provider (answers last 10 minutes after the first read)')
+      return sailFailed(e)
+    })
+    return sailFinished(id, job, r)
   }
 
   // The computer methods' old names, still answered for runners and CLIs installed before the

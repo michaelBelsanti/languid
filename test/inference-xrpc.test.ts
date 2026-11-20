@@ -1,5 +1,7 @@
-// ai.languid.model.complete: outside clients run a model on Together through Languid, billed at
-// Together's list price plus 5%. Offline: a fake state and pi's faux provider standing in for Together.
+// ai.languid.model.complete and getCompletion: outside clients run a model through Languid, billed
+// at the provider's list price plus 5%. asap runs on Together; balanced and flex on Sail Research,
+// polled with getCompletion. Offline: a fake state, pi's faux provider standing in for Together,
+// and a fake Sail fetch.
 
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -113,6 +115,7 @@ test('ai.languid.model.complete', async (t) => {
   assert.equal(r.body.text, 'Gary.')
   assert.equal(r.body.model, `together/${id}`)
   assert.equal(r.body.stopReason, 'stop')
+  assert.equal(r.body.speed, 'asap')
   assert.deepEqual(r.body.usage, { inputTokens: 2_000_000, cachedTokens: 0, outputTokens: 1_000_000 })
   const cost = 2 * 0.2 + 1 * 0.8
   assert.ok(Math.abs(r.body.chargedUsd - cost * 1.05) < 1e-12)
@@ -135,6 +138,133 @@ test('ai.languid.model.complete', async (t) => {
   assert.ok(!JSON.stringify(failed.body).includes('secret'))
 
   // Out of credit.
+  state.owners[me].spentUsd = 5
+  const broke = await call(ok)
+  assert.deepEqual([broke.status, broke.body.error], [402, 'BudgetExhausted'])
+})
+
+test('parseResponse reads text and usage from a Sail Responses object', async () => {
+  const { parseResponse, sailCost } = await import('../src/sail.ts')
+  const r = parseResponse({
+    id: 'resp_1',
+    status: 'completed',
+    output: [{ type: 'reasoning' }, { type: 'message', content: [{ type: 'output_text', text: 'hi ' }, { type: 'output_text', text: 'there' }] }],
+    usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 400 }, output_tokens: 100 },
+  })
+  assert.deepEqual(r, { status: 'completed', text: 'hi there', usage: { inputTokens: 1000, cachedTokens: 400, outputTokens: 100 } })
+  // GLM-5.3 Flash at flex: $0.05 in, $0.01 cached, $0.18 out per million.
+  assert.ok(Math.abs(sailCost('zai-org/GLM-5.3-Flash', 'flex', r.usage!) - (600 * 0.05 + 400 * 0.01 + 100 * 0.18) / 1e6) < 1e-15)
+})
+
+test('ai.languid.model.complete at balanced and flex runs on Sail', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-infer-sail-'))
+  process.env.LANGUID_HOME = home
+  const { createService } = await import('../src/server.ts')
+  const { Sail } = await import('../src/sail.ts')
+  const me = 'did:plc:owner'
+  const state: any = {
+    owner: { did: me, handle: 'owner.test' },
+    agents: {
+      scout: { name: 'scout', owner: me, agent: { did: 'did:plc:scout', handle: 'scout.test' } },
+      theirs: { name: 'theirs', owner: 'did:plc:someone', agent: { did: 'did:plc:theirs', handle: 'theirs.test' } },
+    },
+    runners: {},
+    owners: { [me]: { handle: 'owner.test', createdAt: '', budgetUsd: 5, spentUsd: 0 } },
+  }
+  const usage = { input_tokens: 2_000_000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 1_000_000 }
+  const sent: { url: string; body: any; headers: any }[] = []
+  let status = 'queued'
+  let busy = false
+  const fake = (async (url: string, init: RequestInit) => {
+    const body = init.body ? JSON.parse(String(init.body)) : undefined
+    sent.push({ url, body, headers: init.headers })
+    if (busy) return new Response(JSON.stringify({ error: { message: 'model_capacity_unavailable' } }), { status: 503 })
+    if (init.method === 'POST') return new Response(JSON.stringify({ id: 'resp_bg', status: 'queued' }), { status: 202 })
+    if (url.endsWith('/responses/resp_bg')) return new Response(JSON.stringify(status === 'completed' ? { id: 'resp_bg', status, output_text: 'slow answer', usage } : { id: 'resp_bg', status }), { status: 200 })
+    return new Response('{}', { status: 404 })
+  }) as unknown as typeof fetch
+  const env: NodeJS.ProcessEnv = { SAIL_API_KEY: 'k' }
+  const token = 'tok'
+  const svc = createService({ host: '127.0.0.1', port: 0, token, state: () => state, discord: false, wakeups: false, telemetry: false, sail: new Sail(env, fake) })
+  const url = `http://127.0.0.1:${((await svc.listen()).address() as any).port}`
+  t.after(async () => {
+    await svc.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  })
+  const call = async (body: unknown, auth = token) => {
+    const r = await fetch(`${url}/xrpc/ai.languid.model.complete`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(auth ? { authorization: `Bearer ${auth}` } : {}) },
+      body: JSON.stringify(body),
+    })
+    return { status: r.status, body: (await r.json()) as any }
+  }
+  const poll = async (id: string) => {
+    const r = await fetch(`${url}/xrpc/ai.languid.model.getCompletion?id=${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${token}` } })
+    return { status: r.status, body: (await r.json()) as any }
+  }
+  const model = 'zai-org/GLM-5.3-Flash'
+  const ok = { agent: 'scout', model, speed: 'flex', system: 'Be brief.', messages: [{ role: 'user', content: 'hi' }] }
+
+  assert.equal((await call(ok, '')).status, 401)
+  const bad = async (body: unknown) => {
+    const r = await call(body)
+    assert.equal(r.status, 400, JSON.stringify(r.body))
+  }
+  await bad({ ...ok, model: 'gpt-9' })
+  await bad({ ...ok, speed: 'warp' })
+  await bad({ ...ok, speed: 'balanced', model: 'Qwen/Qwen3.6-35B-A3B' }) // flex only
+  await bad({ ...ok, messages: [] })
+  await bad({ ...ok, maxTokens: 0 })
+  assert.equal((await call({ ...ok, agent: 'theirs' })).status, 404)
+  assert.equal(sent.length, 0)
+
+  // flex: queued with an id; billed once, when it finishes.
+  const slow = await call(ok)
+  assert.equal(slow.status, 200, JSON.stringify(slow.body))
+  assert.deepEqual([slow.body.status, slow.body.speed, slow.body.model], ['queued', 'flex', `sail/${model}`])
+  assert.equal(sent.at(-1)!.url, 'https://api.sailresearch.com/v1/responses')
+  assert.equal(sent.at(-1)!.body.instructions, 'Be brief.')
+  assert.equal(sent.at(-1)!.body.background, true)
+  assert.equal(sent.at(-1)!.body.metadata.completion_window, 'flex')
+  const id = slow.body.id
+  assert.ok(id && id !== 'resp_bg', "Sail's id stays on the host")
+  assert.equal(state.completions[id].sail, 'resp_bg')
+  assert.equal((await poll(id)).body.status, 'queued')
+  assert.equal(state.owners[me].spentUsd, 0)
+  status = 'completed'
+  const done = await poll(id)
+  assert.deepEqual([done.body.status, done.body.text], ['completed', 'slow answer'])
+  const flexCost = 2 * 0.05 + 0.18
+  assert.ok(Math.abs(done.body.chargedUsd - flexCost * 1.05) < 1e-12)
+  assert.ok(Math.abs(state.owners[me].spentUsd - flexCost * 1.05) < 1e-12)
+  assert.equal(state.usage[me].recent[0].model, `sail/${model}`)
+  assert.equal(state.usage[me].recent[0].agent, 'scout')
+  const again = await poll(id)
+  assert.equal(again.body.text, 'slow answer')
+  assert.ok(Math.abs(state.owners[me].spentUsd - flexCost * 1.05) < 1e-12, 'billed once')
+
+  // balanced goes to Sail too.
+  status = 'queued'
+  const mid = await call({ ...ok, speed: 'balanced' })
+  assert.equal(mid.body.status, 'queued')
+  assert.equal(sent.at(-1)!.body.metadata.completion_window, 'balanced')
+
+  // Someone else's id, or a made-up one.
+  state.completions.x = { ...state.completions[id], owner: 'did:plc:someone' }
+  assert.equal((await poll('x')).status, 404)
+  assert.equal((await poll('nope')).status, 404)
+
+  busy = true
+  const b = await call(ok)
+  assert.deepEqual([b.status, b.body.error], [503, 'ProviderBusy'])
+  busy = false
+
+  env.SAIL_API_KEY = ''
+  const off = await call(ok)
+  assert.deepEqual([off.status, off.body.error], [501, 'NotConfigured'])
+  env.SAIL_API_KEY = 'k'
+
   state.owners[me].spentUsd = 5
   const broke = await call(ok)
   assert.deepEqual([broke.status, broke.body.error], [402, 'BudgetExhausted'])

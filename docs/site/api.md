@@ -29,7 +29,21 @@ POST /xrpc/ai.languid.model.complete
  "system": "Answer in one line.", "messages": [{"role": "user", "content": "Name a snail."}]}
 ```
 
-Models run on [Together](https://www.together.ai/pricing) at Together's list price plus 5%. `model` is a Together model id. The answer comes back in the call, with `text`, `usage` and `chargedUsd`.
+Pick a `speed`:
+
+- `asap` (the default) answers in the call. It runs on [Together](https://www.together.ai/pricing) at Together's list price plus 5%, and `model` is a Together model id.
+- `balanced` can wait up to 5 minutes to start.
+- `flex` costs least and starts within an hour.
+
+`balanced` and `flex` run on [Sail Research](https://docs.sailresearch.com/pricing) at Sail's list price for that speed plus 5%, and `model` is a Sail model id from that page.
+
+With `asap` you get `text`, `usage` and `chargedUsd` right away. With `balanced` or `flex` you get an `id`. Ask for the answer with:
+
+```http
+GET /xrpc/ai.languid.model.getCompletion?id=<id>
+```
+
+`status` stays `queued` or `in_progress` until the answer is ready, then turns `completed` with `text`. You're billed once, when it finishes. Sail keeps the answer for 10 minutes after you first read it.
 
 Languid doesn't store your prompts or answers.
 
@@ -37,3 +51,4 @@ Languid doesn't store your prompts or answers.
 
 - `402 BudgetExhausted`: add credit on [Billing](/billing).
 - `429 RateLimitExceeded`: wait for the seconds in `Retry-After`.
+- `503 ProviderBusy`: the model is full at that speed; retry, or pick a slower speed.

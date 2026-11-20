@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "One model call on Together, billed to the owner's credit at Together's list price plus 5% (chargedUsd in the output, US dollars) and shown in usage under the agent. The answer comes back in the call. Prompts and answers aren't stored on the service. Owner only.",
+      "description": "One model call, billed to the owner's credit at the provider's list price plus 5% (chargedUsd in the output, US dollars, when billed) and shown in usage under the agent. asap runs on Together and answers in the call. balanced and flex run on Sail Research, cost less, and return an id to poll with ai.languid.model.getCompletion. Prompts and answers aren't stored on the service. Owner only.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -21,7 +21,17 @@
             },
             "model": {
               "type": "string",
-              "description": "A Together model id, e.g. deepseek-ai/DeepSeek-V4.1-Flash (a together/ prefix is accepted)."
+              "description": "At asap, a Together model id, e.g. deepseek-ai/DeepSeek-V4.1-Flash. At balanced or flex, a Sail model id, e.g. zai-org/GLM-5.3-Flash."
+            },
+            "speed": {
+              "type": "string",
+              "knownValues": [
+                "asap",
+                "balanced",
+                "flex"
+              ],
+              "default": "asap",
+              "description": "asap: answers now, on Together. balanced: on Sail, may wait up to 5 minutes to start. flex: on Sail, cheapest, starts within an hour."
             },
             "system": {
               "type": "string"
@@ -60,7 +70,11 @@
         },
         {
           "name": "NotConfigured",
-          "description": "501: the service has no Together credentials set up."
+          "description": "501: the service has no provider set up for that speed."
+        },
+        {
+          "name": "ProviderBusy",
+          "description": "503: the model has no room at this speed now; retry, or use a slower speed."
         },
         {
           "name": "InferenceFailed",
@@ -90,22 +104,45 @@
     "completion": {
       "type": "object",
       "required": [
-        "text",
         "model",
-        "stopReason",
-        "usage"
+        "speed"
       ],
       "properties": {
-        "text": {
+        "id": {
           "type": "string",
-          "description": "The answer."
+          "description": "With balanced and flex: poll ai.languid.model.getCompletion with it."
+        },
+        "status": {
+          "type": "string",
+          "description": "With balanced and flex.",
+          "knownValues": [
+            "queued",
+            "in_progress",
+            "completed",
+            "incomplete",
+            "failed",
+            "cancelled"
+          ]
         },
         "model": {
           "type": "string",
-          "description": "together/<model id>."
+          "description": "together/<model id> or sail/<model id>."
+        },
+        "speed": {
+          "type": "string",
+          "knownValues": [
+            "asap",
+            "balanced",
+            "flex"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "description": "The answer, once the call has ended."
         },
         "stopReason": {
           "type": "string",
+          "description": "With asap.",
           "knownValues": [
             "stop",
             "length"
@@ -114,6 +151,9 @@
         "usage": {
           "type": "ref",
           "ref": "#usage"
+        },
+        "error": {
+          "type": "string"
         }
       }
     },

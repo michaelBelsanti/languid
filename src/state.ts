@@ -109,6 +109,8 @@ export interface PendingPickup {
 export interface State {
   /** On the service host: chat runs the last shutdown cut off, for the next boot to resume. */
   pickups?: PendingPickup[]
+  /** On the service host: balanced and flex inference calls on Sail (sail.ts) by id, without their content. */
+  completions?: Record<string, import('./sail.ts').Completion>
   pds: string
   /** The languid service clients talk to (written by `languid serve`). */
   server?: { url: string; token: string }
