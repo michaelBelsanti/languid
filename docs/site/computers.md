@@ -54,7 +54,7 @@ Install it from PowerShell:
 @INSTALL_WINDOWS@
 ```
 
-It needs [Node](https://nodejs.org) 22.18 or newer, and [Git for Windows](https://git-scm.com/download/win), whose bash runs your agents' commands. `languid computer setup` puts the snail in the notification area, with the same menu as Languid.app, and runs the runners from there. Windows support is new, so tell us what breaks.
+It needs [Node](https://nodejs.org) 22.18 or newer, and [Git for Windows](https://git-scm.com/download/win), whose bash runs your agents' commands. `languid computer setup` puts the snail in the notification area, with the same menu as Languid.app, and runs the runners from there. Windows support is new. [Windows](windows.md) walks through the whole setup.
 
 ## Add another computer
 

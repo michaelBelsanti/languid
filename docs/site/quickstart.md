@@ -14,7 +14,7 @@ Open your invite link and pick a handle and a password. The link works once. Sav
 @INSTALL@
 ```
 
-On Windows, run this in PowerShell instead:
+On Windows, run this in PowerShell instead, and see [Windows](windows.md) for the rest:
 
 ```powershell
 @INSTALL_WINDOWS@
