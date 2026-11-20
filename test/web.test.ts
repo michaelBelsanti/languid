@@ -205,9 +205,11 @@ test('landing page and web sign-in', async (t) => {
   assert.equal(mine.status, 200)
   const mineHtml = await mine.text()
   assert.ok(mineHtml.includes('alice.test'), 'the sidebar says who is signed in')
-  // Each agent is a card: its name, then a Chat button and its settings.
-  assert.match(mineHtml, /<a class="nm" href="\/agents\/scout\.test" title="[^"]+">scout<\/a>.*?<a class="btn" href="\/agents\/scout\.test\?new">Chat<\/a><a class="set" href="\/agents\/scout\.test\/settings">Settings<\/a>/)
-  assert.match(mineHtml, /<form class="ag new" id="new-agent" method="post" action="\/agents\/new">/)
+  // Home leads with setup (a computer first), then a composer, and names each agent at the foot with New agent.
+  assert.match(mineHtml, /<section class="setup" aria-label="Set up Languid">.*?<details class="step" open><summary><span class="ck"><\/span><span class="t">Connect this computer<\/span>/s)
+  assert.match(mineHtml, /<form class="ask" method="post" action="\/home">/)
+  assert.match(mineHtml, /<a href="\/agents\/scout\.test">scout<\/a>/)
+  assert.match(mineHtml, /<form class="new" id="new-agent" method="post" action="\/agents\/new">/)
   // New agent: only from this service's own page, and a name that's taken comes back as a line under the form.
   const make = (name: string, origin?: string) =>
     fetch(`${url}/agents/new`, { method: 'POST', redirect: 'manual', headers: { cookie: session, ...(origin ? { origin } : {}), 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ name }) })
@@ -225,7 +227,6 @@ test('landing page and web sign-in', async (t) => {
   assert.doesNotMatch(spoofed, /FakeAgent/)
   // The sidebar's switcher lists their agents, and it signs them out.
   assert.match(mineHtml, /<aside class="app-nav"[^>]*>.*?<a class="acct agent [a-z]+" href="\/agents\/scout\.test"/)
-  assert.ok(mineHtml.includes(`languid login --url ${url}\n`))
   assert.match(mineHtml, /action="\/oauth\/web\/logout"/)
   // A browser session is never an XRPC bearer token.
   assert.equal((await fetch(`${url}/xrpc/ai.languid.session.get`, { headers: { authorization: `Bearer ${token}` } })).status, 401)

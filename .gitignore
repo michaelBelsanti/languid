@@ -6,3 +6,4 @@ dev/plc/node_modules/
 .env
 .env.*
 .letta/
+.claude/

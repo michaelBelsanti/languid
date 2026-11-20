@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 20, date: '2026-11-22', title: 'Home shows what to do next', body: 'Home now leads with setup: connect this computer, connect Claude, ChatGPT, Discord or your model plans, and give an agent a job. Below that, answer what’s waiting, start a thread with any agent, and pick up where you left off, with your agents’ jobs and today’s activity.', href: '/home' },
   { n: 19, date: '2026-11-20', title: 'Notifications from your agents', body: 'Your agents can notify you on Discord, by email or in your browser when something needs you, from a chat or a Machine. Choose where on Notifications, in the menu under your name.', href: '/settings/notifications' },
   { n: 18, date: '2026-11-20', title: 'Report a problem from your computer', body: 'Run languid report to tell Languid what went wrong, with your computer’s Languid logs if you say yes. When the Windows installer or computer setup fails, Languid gets the error, and you can send more.', href: '/docs/windows#if-it-doesnt-work' },
   { n: 17, date: '2026-11-20', title: 'Languid on Windows', body: 'A new guide walks you through Languid on Windows: make your account, install the CLI and tray from PowerShell, connect your PC to your agents, and reach them over MCP.', href: '/docs/windows' },

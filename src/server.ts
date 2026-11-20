@@ -42,7 +42,8 @@ import { computersPage, type ComputerRow } from './computers.ts'
 import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
 import { correctionPrompt, MEMORY_JS, memoryPage } from './memory-page.ts'
 import { UNITS, validZone, zonedToIso } from './schedules-page.ts'
-import { machinePage, machinesPage } from './machines-page.ts'
+import { firesWhen, machinePage, machinesPage } from './machines-page.ts'
+import { osOf, type HomeThread, type HomeView } from './home-page.ts'
 import { ACTIVITY_PAGE_SIZE, activityPage, matches, parseFilter } from './activity-page.ts'
 import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, refTarget, repoOf, repoPage, uriHref, type Listing, type Members, type RecordRow, type RepoRef, type Where } from './records-page.ts'
 import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
@@ -73,7 +74,7 @@ import { addPushDevice, CHANNELS, comailConfig, deliver, emailOf, emailVerified,
 import { NOTIFY_JS, notifyPage, SW_JS } from './notify-page.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, suggestedAgentBase, toPds, type ChatItem } from './web.ts'
+import { aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, suggestedAgentBase, toPds, type ChatItem, installCommandWindows } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { AgentStore, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions } from './store.ts'
@@ -3747,6 +3748,146 @@ export function createService(opts: ServeOptions) {
     }))
   }
 
+  /** The calls an owner's agents wait on their yes for, newest first: the Inbox, and the top of Home. */
+  async function ownerApprovals(did: string): Promise<PendingApproval[]> {
+    const state = readState()
+    const items: PendingApproval[] = []
+    for (const name of agentsOf(state, did)) {
+      try {
+        const h = await store(name, did)
+        for (const r of pendingRequests(h)) {
+          items.push({
+            uri: r.uri,
+            agent: name,
+            agentName: displayNameOf(state.agents[name]),
+            thread: r.value.thread,
+            threadTitle: h.threads.find((t) => t.rkey === r.value.thread)?.value.title,
+            ...(r.value.machine ? { machine: { rkey: r.value.machine.uri.slice(r.value.machine.uri.lastIndexOf('/') + 1), name: h.recordsOf<Machine>(NSID.machine).find((m) => m.uri === r.value.machine!.uri)?.value.name } } : {}),
+            tool: r.value.method ?? r.value.tool,
+            arguments: r.value.arguments,
+            ...(r.value.computer ? { computer: r.value.computer } : {}),
+            createdAt: r.value.createdAt,
+          })
+        }
+      } catch (e: any) {
+        log(`approvals: ${name}'s not read: ${e?.message ?? e}`)
+      }
+    }
+    return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  }
+
+  const SETUP_HIDDEN_COOKIE = 'languid_setup_hidden'
+
+  /** Home's next actions for an owner with agents (src/home-page.ts). Agents come back most recently active first. */
+  async function homeView(req: http.IncomingMessage, did: string, names: string[], origin: string): Promise<{ view: HomeView; order: string[] }> {
+    const state = readState()
+    const now = Date.now()
+    const dayAgo = new Date(now - 86_400_000).toISOString()
+    const hourAgo = now - 3600_000
+    const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
+    let zone = 'UTC'
+    try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) zone = decodeURIComponent(cookieZone) } catch {}
+    // Each thread's state: live runs (waiting when one asks), else how a run ended in the last hour.
+    const threadState = new Map<string, AgentState>()
+    for (const r of runs.values()) {
+      if (r.status === 'running' || !r.finishedAt || Date.parse(r.finishedAt) < hourAgo) continue
+      threadState.set(`${r.agent}/${r.thread}`, r.status === 'error' && !r.stopped ? 'failed' : r.status === 'done' ? 'done' : 'idle')
+    }
+    for (const [key, id] of activeRuns) threadState.set(key, (runControls.get(id)?.approvals.size ?? 0) > 0 ? 'waiting' : 'running')
+    const threads: HomeThread[] = []
+    const jobs: HomeView['jobs'] = []
+    const today: HomeView['today'] = []
+    const latest = new Map<string, string>()
+    let ownJob = false
+    for (const name of names) {
+      try {
+        const h = await store(name, did)
+        const list = h.threadList()
+        if (list[0]) latest.set(name, list[0].updatedAt)
+        for (const t of list.slice(0, 6)) {
+          const st = threadState.get(`${name}/${t.rkey}`)
+          threads.push({ agent: name, rkey: t.rkey, name: t.name, preview: t.preview, updatedAt: t.updatedAt, ...(st && st !== 'idle' ? { state: st } : {}) })
+        }
+        for (const m of h.recordsOf<Machine>(NSID.machine)) {
+          const rkey = m.uri.slice(m.uri.lastIndexOf('/') + 1)
+          if (m.value.name !== MEMORY_KEEPER.name) ownJob = true
+          jobs.push({ agent: name, rkey, name: m.value.name, when: firesWhen(m.value.trigger, zone), enabled: m.value.enabled === true })
+        }
+        const recent = h.runRecords().filter((r) => r.value.startedAt >= dayAgo)
+        today.push({ agent: name, runs: recent.length, toolCalls: recent.reduce((k, r) => k + (r.value.toolCalls ?? 0), 0), failed: recent.filter((r) => r.value.status === 'error').length })
+      } catch (e: any) {
+        log(`home: ${name} not read: ${e?.message ?? e}`)
+      }
+    }
+    // Live and waiting threads first, then the newest.
+    const rank = (t: HomeThread) => (t.state === 'waiting' || t.state === 'running' ? 1 : 0)
+    threads.sort((a, b) => rank(b) - rank(a) || b.updatedAt.localeCompare(a.updatedAt))
+    jobs.sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name))
+    const computers = Object.entries(state.runners)
+      .filter(([key]) => runnerOwner(state, key) === did)
+      .map(([key, r]) => ({ name: r.name, online: hub.online(key) }))
+      .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name))
+    const models = [chatgpt.has(did, CODEX) ? 'ChatGPT plan' : '', chatgpt.has(did, XAI) ? 'Grok plan' : '', claude.has(did) ? 'Claude' : '', openrouter.has(did) ? 'OpenRouter' : ''].filter(Boolean)
+    const mcp = Object.values(state.sessions ?? {}).some((x) => x.did === did && (x.kind === 'mcp' || x.kind === 'mcp-refresh'))
+    const order = [...names].sort((a, b) => (latest.get(b) ?? '').localeCompare(latest.get(a) ?? ''))
+    return {
+      order,
+      view: {
+        os: osOf(req.headers['user-agent']),
+        install: { sh: installCommand(origin), ps1: installCommandWindows(origin) },
+        mcpUrl: `${origin}/mcp`,
+        computers,
+        tools: { mcp, discord: discord.list(did).length > 0, models },
+        ownJob,
+        jobs,
+        approvals: await ownerApprovals(did),
+        threads: threads.slice(0, 6),
+        today: order.map((a) => today.find((d) => d.agent === a)).filter((d): d is HomeView['today'][number] => !!d),
+        setupHidden: cookie(req.headers.cookie, SETUP_HIDDEN_COOKIE) !== undefined,
+        now,
+      },
+    }
+  }
+
+  /** POST `/home`: Home's composer (a new thread with a message, then its chat) and hiding the setup card. */
+  async function homePost(req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    const go = (location: string, extra: Record<string, string> = {}) => {
+      res.writeHead(303, { location, 'cache-control': 'no-store', ...extra })
+      res.end()
+    }
+    if (!who) return go('/')
+    if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+    if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
+    const form = new URLSearchParams(await readText(req, 64 * 1024))
+    if (form.get('action') === 'hide-setup') {
+      const secure = 'origin' in signIn && signIn.origin.startsWith('https:')
+      return go('/', { 'set-cookie': `${SETUP_HIDDEN_COOKIE}=1; Path=/; Max-Age=${365 * 86400}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}` })
+    }
+    if (form.get('action') !== 'send') return go('/')
+    const fail = (text: string) => {
+      issueNotice(who.did, '/home', 'error', text)
+      go(`/?senderror=${encodeURIComponent(text)}`)
+    }
+    const agent = form.get('agent') ?? ''
+    const known = Object.hasOwn(readState().agents, agent) ? readState().agents[agent] : undefined
+    if (!known || known.owner !== who.did) return fail('No such agent.')
+    const text = (form.get('text') ?? '').trim()
+    if (!text) return fail('Write a message first.')
+    const modelRetry = limit('model', who.did)
+    if (modelRetry) return tooMany(res, modelRetry)
+    try {
+      const started = await startRun({ did: who.did, handle: who.handle, via: 'session' }, { agent, prompt: text, via: 'web' }, 'ask')
+      log(`home: ${who.handle} -> ${agent} (run ${started.run})`)
+      return go(`${agentBase(agent)}?thread=${encodeURIComponent(started.thread)}`)
+    } catch (e: any) {
+      if (!(e instanceof XrpcHttpError)) log(`home send to ${agent} failed: ${e?.stack ?? e}`)
+      return fail(sentence(e?.message ?? 'That failed. Try again.'))
+    }
+  }
+
   /** `/`: the landing page, or the signed-in page for a browser with a session. */
   async function frontPage(req: http.IncomingMessage, res: http.ServerResponse) {
     // Sign-in is tied to one origin (the OAuth client and the Origin checks). A browser on another
@@ -3829,9 +3970,12 @@ export function createService(opts: ServeOptions) {
         funnelStep('onboarding-step', who.did, { detail: step, when: until('onboarded') })
       }
       if (req.method === 'GET' && !step && !names.length) funnelStep('first-agent-form-opened', who.did, { when: until('first-agent') })
+      const sendError = takeNotice(who.did, '/home', 'error', query.get('senderror')?.slice(0, 200), consume)
+      const home = names.length ? await homeView(req, who.did, names, signIn.origin) : undefined
       return writePage(req, res, accountPage({
+        ...(home ? { home: home.view, showSetup: query.get('setup') === 'show', ...(sendError ? { sendError } : {}) } : {}),
         ...(step ? { about: aboutYouCard({ step, next: '/', current: profile ?? undefined, firstAgent: !names.length }) } : {}),
-        handle: who.handle, did: who.did, agents: names, origin: signIn.origin, budget,
+        handle: who.handle, did: who.did, agents: home?.order ?? names, origin: signIn.origin, budget,
         ...(deleted ? { notice: `Deleted ${deleted}. Its account can be restored for ${DELETE_GRACE_DAYS} days; ask the Languid maintainer.` } : {}),
         ...(failed ? { error: failed } : {}),
         handles: Object.fromEntries(names.map((n) => [n, state.agents[n].agent.handle])),
@@ -6289,29 +6433,7 @@ export function createService(opts: ServeOptions) {
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the buttons on the page.</p>'))
     const state = readState()
-    const items: PendingApproval[] = []
-    for (const name of agentsOf(state, who.did)) {
-      try {
-        const h = await store(name, who.did)
-        for (const r of pendingRequests(h)) {
-          items.push({
-            uri: r.uri,
-            agent: name,
-            agentName: displayNameOf(state.agents[name]),
-            thread: r.value.thread,
-            threadTitle: h.threads.find((t) => t.rkey === r.value.thread)?.value.title,
-            ...(r.value.machine ? { machine: { rkey: r.value.machine.uri.slice(r.value.machine.uri.lastIndexOf('/') + 1), name: h.recordsOf<Machine>(NSID.machine).find((m) => m.uri === r.value.machine!.uri)?.value.name } } : {}),
-            tool: r.value.method ?? r.value.tool,
-            arguments: r.value.arguments,
-            ...(r.value.computer ? { computer: r.value.computer } : {}),
-            createdAt: r.value.createdAt,
-          })
-        }
-      } catch (e: any) {
-        log(`inbox: ${name}'s approvals not read: ${e?.message ?? e}`)
-      }
-    }
-    items.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    const items = await ownerApprovals(who.did)
     const messages = state.ops ? await opsMessages.for(who.did, state.owners?.[who.did]?.createdAt) : []
     const consume = req.method === 'GET'
     const done = takeNotice(who.did, '/inbox', 'done', url.searchParams.get('done'), consume)
@@ -7544,6 +7666,8 @@ export function createService(opts: ServeOptions) {
       const suggestion = freeHandleNear(state, h)
       return json(200, suggestion ? { available: false, suggestion } : { available: false })
     }
+    if (url.pathname === '/home' && req.method === 'POST') return homePost(req, res, ip)
+    if (url.pathname === '/home' && (req.method === 'GET' || req.method === 'HEAD')) { res.writeHead(302, { location: '/', 'cache-control': 'no-store' }); return res.end() }
     if (url.pathname === '/' && (req.method === 'GET' || req.method === 'HEAD')) {
       const retry = pageLimit(ip, logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined)
       if (retry) return writePage(req, res, withRetry(simplePage(429, 'Slow down', `<p>Too many requests from this address. Try again in ${retry} seconds.</p>`), retry))

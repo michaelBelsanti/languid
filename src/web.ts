@@ -5,6 +5,7 @@
 // The look follows the first languid.ai (2024): lowercase, `# headings`, dashed rules, green on
 // hover, and the snail. The text is Inter, served from src/fonts; code stays monospace.
 
+import { homeMain, type HomeView } from './home-page.ts'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { publishedClientRelease, renderClientInstaller } from './client-release.ts'
@@ -1300,6 +1301,12 @@ export function accountPage(who: {
   week?: { charged: number; calls: number }
   /** The onboarding step asking what they use Languid for (aboutYouCard), until they answer or skip it. */
   about?: string
+  /** Home's next actions (src/home-page.ts), for an owner with agents. */
+  home?: HomeView
+  /** Show the setup card even though they hid it (`/?setup=show`). */
+  showSetup?: boolean
+  /** Why Home's composer didn't start a thread. */
+  sendError?: string
 }): Page {
   const nameOf = (a: string) => who.displayNames?.[a] ?? a
   const stateOf = (a: string) => who.states?.[a]?.state ?? 'idle'
@@ -1362,6 +1369,21 @@ export function accountPage(who: {
     who.week ? (who.week.charged > 0 ? `<b>$${who.week.charged.toFixed(2)}</b> spent this week` : `${who.week.calls} model ${who.week.calls === 1 ? 'call' : 'calls'} this week`) : '',
   ].filter(Boolean)
   const moneyLine = money.length ? `<p class="money">${money.join(' · ')} · <a href="/usage">Usage</a>${who.budget ? ' · <a href="/billing">Add credit</a>' : ''}</p>` : ''
+  if (who.agents.length && who.home) {
+    const moneyText = money.length ? `${money.join(' · ')} · <a href="/usage">Usage</a>${who.budget ? ' · <a href="/billing">Add credit</a>' : ''}` : ''
+    const newForm =
+      `<details${who.error ? ' open' : ''}><summary>New agent</summary><form class="new" id="new-agent" method="post" action="/agents/new">` +
+      `<input id="new-name" name="name" placeholder="name" aria-label="New agent's name" autocomplete="off" spellcheck="false" required><button>Make</button></form>` +
+      (who.error ? `<p class="error" role="alert">${esc(who.error)}</p>` : '') +
+      `</details>`
+    return page(
+      200,
+      'Home · Languid',
+      homeMain(who.home, { agents: who.agents, names: Object.fromEntries(who.agents.map((a) => [a, nameOf(a)])), lede, notice: who.notice, money: moneyText, newAgent: newForm, showSetup: who.showSetup, error: who.sendError }) +
+        `<script src="${DOCS_JS_HREF}" defer></script>`,
+      { app: true, script: 'only' },
+    )
+  }
   // The terminal commands stay folded until they have an agent (and fold back once a computer is connected).
   const anyComputer = who.agents.some((a) => (who.cards?.[a]?.computers ?? 0) > 0)
   const terminal =
