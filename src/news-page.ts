@@ -1,0 +1,54 @@
+// What's new (`/whats-new`): the changes an owner would notice, newest first. Add an entry at the top
+// of NEWS with the next `n`; the sidebar shows a dot until the owner opens the page again. What they've
+// seen lives in a cookie in their own browser, so nothing about it is shared or stored on the host.
+
+import { esc, page, type Page } from './web.ts'
+
+export interface NewsEntry {
+  /** Raises by one with each entry: the sidebar's dot shows while the owner's last seen `n` is lower. */
+  n: number
+  /** The day it shipped, YYYY-MM-DD. */
+  date: string
+  title: string
+  body: string
+}
+
+export const NEWS: NewsEntry[] = [
+  { n: 7, date: '2026-11-19', title: 'Auto approval', body: 'Choose Auto under Permissions and a small model approves the steps you asked for that can be undone. Anything else waits for you in the Inbox. Each check is billed to your credit at cost plus 5%.' },
+  { n: 6, date: '2026-11-19', title: 'Machines', body: 'Give your agent work to do in the background, on a schedule or when a job ends. Start with Memory keeper, which reads finished conversations and keeps your agent’s memory up to date. Open Machines in the sidebar under your agent.' },
+  { n: 5, date: '2026-11-19', title: 'One Inbox for every request', body: 'The Inbox lists everything your agents are waiting on you for, from every thread, with Allow and Deny. The sidebar counts what’s waiting.' },
+  { n: 4, date: '2026-11-19', title: 'Cheaper long threads', body: 'When a long thread goes quiet, Languid summarizes it while the model still has it cached, so your next message costs less. This is on for Languid’s hosted models.' },
+  { n: 3, date: '2026-11-19', title: 'Copy a reply', body: 'Copy any reply with the button beside 👍 and 👎.' },
+  { n: 2, date: '2026-11-18', title: 'Speak a message', body: 'Tap the mic in the composer and talk. Your words appear as text you can edit before you send.' },
+  { n: 1, date: '2026-11-18', title: 'Images in the chat', body: 'Paste or drop images into the chat to show your agent what you mean.' },
+]
+
+export const LATEST_NEWS = Math.max(...NEWS.map((e) => e.n))
+export const NEWS_COOKIE = 'languid_news'
+export const NEWS_PATH = '/whats-new'
+
+/** Whether the sidebar's dot shows: something new since the `n` in the owner's cookie. */
+export function newsUnread(seen: string | undefined): boolean {
+  const n = Number(seen)
+  return !(Number.isInteger(n) && n >= LATEST_NEWS)
+}
+
+const day = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+
+const CSS =
+  '<style>' +
+  '.news{list-style:none;margin:var(--s-5) 0 0;padding:0;display:flex;flex-direction:column;gap:var(--s-5)}' +
+  '.news time{display:block;font-size:var(--t-xs);color:var(--muted);margin:0 0 .3rem}' +
+  '.app-body>main .news h2{margin:0 0 .35rem;font-size:1.15rem}.news p{margin:0}' +
+  '</style>'
+
+export function newsPage(): Page {
+  return page(
+    200,
+    'What’s new · Languid',
+    CSS +
+      `<h1>What’s new</h1>` +
+      `<ol class="news">${NEWS.map((e) => `<li><time datetime="${esc(e.date)}">${esc(day(e.date))}</time><h2>${esc(e.title)}</h2><p>${esc(e.body)}</p></li>`).join('')}</ol>`,
+    { path: NEWS_PATH, app: true },
+  )
+}

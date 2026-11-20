@@ -53,6 +53,7 @@ import { discordBotPage, discordPage } from './discord/page.ts'
 import { adminFeedbackPage, adminLogsPage, adminPage, inviteQr, type AdminView } from './admin.ts'
 import { usagePage, USAGE_RANGES } from './usage-page.ts'
 import { inboxPage, type PendingApproval } from './inbox-page.ts'
+import { LATEST_NEWS, NEWS_COOKIE, NEWS_PATH, newsPage, newsUnread } from './news-page.ts'
 import { summarizeUsage } from './usage.ts'
 import { applyStripeEvent, COMP, CREDIT_MAX, CREDIT_MIN, createCreditCheckout, creditAmount, createPortalSession, createSubscriptionCheckout, customerOf, isComp, grantCredit, grantsOf, isActive, isPlan, PLANS, setCancelAtPeriodEnd, stripeConfig, subscriptionEventOwner, verifyStripeSignature, type BillingEntry } from './billing.ts'
 import { billingPage } from './billing-page.ts'
@@ -2514,7 +2515,10 @@ export function createService(opts: ServeOptions) {
         for (const [key, id] of activeRuns) if (names.includes(key.slice(0, key.indexOf('/')))) inbox += runControls.get(id)?.approvals.size ?? 0
         // And Machine runs parked on a question, which wait in records with no run.
         for (const name of names) inbox += loadedStores.get(name)?.approvalRequests().filter((r) => r.value.machine && r.value.n === undefined && loadedStores.get(name)!.requestOpen(r)).length ?? 0
-        nav = appNav({ handle: who.handle, agents, path: new URL(req.url ?? '/', 'http://x').pathname, admin, nest, creditUsd, accounts, inbox })
+        const path = new URL(req.url ?? '/', 'http://x').pathname
+        // What's new shows a dot until the owner opens it; what they've seen is a cookie in their browser.
+        const news = path !== NEWS_PATH && newsUnread(cookie(req.headers.cookie, NEWS_COOKIE))
+        nav = appNav({ handle: who.handle, agents, path, admin, nest, creditUsd, accounts, inbox, news })
       }
       body = body.replace(APP_NAV, () => nav)
     }
@@ -5932,6 +5936,18 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/billing') return billingRequest(url, req, res, ip)
     if (url.pathname === '/usage') return usageRequest(url, req, res, ip)
     if (url.pathname === '/inbox') return inboxRequest(url, req, res, ip)
+    if (url.pathname === NEWS_PATH) {
+      const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
+      const retry = pageLimit(ip, who)
+      if (retry) return tooMany(res, retry)
+      if (!who) {
+        res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+        return res.end()
+      }
+      const p = newsPage()
+      p.headers = { ...p.headers, 'set-cookie': `${NEWS_COOKIE}=${LATEST_NEWS}; Path=/; Max-Age=${365 * 86400}; HttpOnly; SameSite=Lax${isHttps ? '; Secure' : ''}` }
+      return writePage(req, res, p)
+    }
     if (url.pathname === '/stripe/webhook') return stripeWebhook(req, res, ip)
     if (url.pathname === '/errors') return sharedErrorsRequest(url, req, res, ip)
     const settingsOf = /^\/agents\/([^/]+)\/settings$/.exec(url.pathname)?.[1]

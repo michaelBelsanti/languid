@@ -229,6 +229,7 @@ const FOOT_AND_SHELL = [
   // The question before a call: no card, the shell with its head up, small pill buttons, ⌘↵ and esc.
   '.approval{border:0;border-radius:0;padding:0;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}',
   '.approval .need{display:flex;align-items:center;gap:.45rem;margin:0 0 .45rem;font-size:.85rem}.approval .need svg{width:22px;height:22px;flex:none;margin:-2px -2px -2px -4px}',
+  '.app-nav a.item .dot{margin-left:auto;width:7px;height:7px;border-radius:50%;background:var(--fg);flex:none}',
   '.app-nav .state.count{margin-left:auto;display:inline-flex;align-items:center;gap:.2rem;font-size:.72rem}.app-nav .state.count svg{width:17px;height:17px;color:var(--fg)}',
   '.needs svg{width:24px;height:24px;flex:none;margin-left:-4px}',
   '.app-nav a.item svg:not(.shell){width:17px;height:17px;color:var(--ink2)}',
@@ -948,6 +949,8 @@ const NAV_DOCS = ICON_NAV('<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0
 const NAV_CARD = ICON_NAV('<rect x="3.5" y="6" width="17" height="12" rx="1.5"/><path d="M3.5 10h17M7 14.5h3"/>')
 /** Usage: three bars on a baseline. */
 const NAV_USAGE = ICON_NAV('<path d="M4.5 19.5h15M7.5 16.5v-4M12 16.5v-9M16.5 16.5v-6"/>')
+/** What's new: a small flag. */
+const NAV_NEWS = ICON_NAV('<path d="M6.5 20V4.5M6.5 5.5h10l-2.5 3.5 2.5 3.5h-10"/>')
 const NAV_FOLD = ICON_NAV('<path d="M7 10l5 5 5-5"/>')
 const NAV_GEAR = ICON_NAV('<path d="M4.5 8h9M17.5 8h2M4.5 16h2M10.5 16h9"/><circle cx="15.5" cy="8" r="2"/><circle cx="8.5" cy="16" r="2"/>')
 /** Leaving the app: an arrow out of a box, after a link that opens in a new tab. Drawn heavier since it sits smaller. */
@@ -972,7 +975,7 @@ export function shellGlyph(state: AgentState): string {
 }
 
 /** The sidebar of an app page: home, the owner's agents (chat, and settings beside each), the places to manage them, and who's signed in. */
-export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; admin?: boolean; nest?: string; creditUsd?: number; accounts?: { did: string; handle: string }[]; inbox?: number }): string {
+export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; admin?: boolean; nest?: string; creditUsd?: number; accounts?: { did: string; handle: string }[]; inbox?: number; news?: boolean }): string {
   const current = (href: string, exact = false) => (exact ? v.path === href : v.path === href || v.path.startsWith(href + '/')) ? ' aria-current="page"' : ''
   const waiting = v.inbox ?? 0
   const item = (href: string, icon: string, label: string, exact = false) => `<a class="item" href="${esc(href)}"${current(href, exact)}>${icon}${esc(label)}</a>`
@@ -1002,6 +1005,7 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
     item('/settings/models', NAV_MODEL, 'Models') +
     item('/usage', NAV_USAGE, 'Usage') +
     item('/billing', NAV_CARD, 'Billing') +
+    item('/whats-new', NAV_NEWS, 'What’s new').replace('</a>', v.news ? '<span class="dot" title="Something new since you last looked"></span></a>' : '</a>') +
     item('/docs', NAV_DOCS, 'Docs').replace('href="/docs"', 'href="/docs"' + NEW_TAB).replace('</a>', ICON_EXTERNAL + '</a>') +
     (v.admin ? item('/admin', NAV_KEY, 'Admin') : '') +
     // What's left of their model credit and who's signed in, pinned to the bottom while the rest scrolls.
