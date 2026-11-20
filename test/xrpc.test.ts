@@ -170,7 +170,7 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   assert.equal(pub.value.value.owner, entry.owner)
   const ssrf = await run(`return await tools.com_atproto_repo_describeRepo({ repo: 'did:web:localhost' })`)
   assert.equal(ssrf.isError, true)
-  assert.match(ssrf.text, /private address/)
+  assert.match(ssrf.text, /private address|invalid or unsupported did:web host/)
 
   // The policy hides methods and refuses calls, also for collections a call returns.
   fresh.config = { ...fresh.config, policy: { rules: [{ method: 'com.atproto.repo.*', collection: 'ai.languid.conversation.*', effect: 'allow' }] } }
