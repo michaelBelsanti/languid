@@ -74,6 +74,33 @@ test('concurrent model streams are capped per owner', () => {
   l.close()
 })
 
+test('helpers wait in line for a stream, first come first served', async () => {
+  const l = new RateLimiter({ modelStreams: 1 })
+  const first = l.startStream('o')
+  assert.ok(first)
+  const order: string[] = []
+  const a = l.waitStream('o').then((end) => (order.push('a'), end))
+  const gone = new AbortController()
+  const b = l.waitStream('o', gone.signal)
+  const c = l.waitStream('o').then((end) => (order.push('c'), end))
+  assert.equal(l.waiting('o'), 3)
+  assert.equal(l.startStream('o'), false, 'a chat can\'t jump the line')
+  gone.abort()
+  assert.equal(await b, false, 'a stopped waiter gives up')
+  assert.equal(l.waiting('o'), 2)
+  ;(first as () => void)()
+  const endA = await a
+  assert.ok(endA, 'the freed stream goes to the longest waiter')
+  assert.equal(l.startStream('o'), false, 'and stays taken')
+  ;(endA as () => void)()
+  ;((await c) as () => void)()
+  assert.deepEqual(order, ['a', 'c'])
+  assert.equal(l.waiting('o'), 0)
+  const again = l.startStream('o')
+  assert.ok(again, 'all given back')
+  ;(again as () => void)()
+})
+
 test('the service applies the limits', async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-limits-'))
   const { saveState } = await import('../src/state.ts')

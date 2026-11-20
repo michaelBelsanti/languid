@@ -59,6 +59,8 @@ export class RateLimiter {
   private buckets: Record<LimitName, Bucket>
   private state = new Map<string, { tokens: number; at: number }>()
   private streams = new Map<string, number>()
+  /** Who waits for a stream, per owner, oldest first (waitStream). */
+  private waiters = new Map<string, ((end: (() => void) | false) => void)[]>()
   private sweeper: NodeJS.Timeout
   readonly modelStreams: number
   private clientIpHeader?: string
@@ -102,15 +104,58 @@ export class RateLimiter {
     return tokens < 1 ? Math.max(1, Math.ceil(((1 - tokens) * 60) / b.perMinute)) : 0
   }
 
-  /** Start a model stream for `owner`; false if it already has the maximum running. Call the result to end it. */
+  /** Start a model stream for `owner`; false if it already has the maximum running, or others wait for one. Call the result to end it. */
   startStream(owner: string): (() => void) | false {
     const n = this.streams.get(owner) ?? 0
-    if (n >= this.modelStreams) return false
+    if (n >= this.modelStreams || this.waiters.get(owner)?.length) return false
     this.streams.set(owner, n + 1)
+    return this.ender(owner)
+  }
+
+  /**
+   * Wait for a model stream for `owner`, first come first served: helpers (`task`) queue here
+   * instead of being refused. A freed stream goes straight to the longest waiter, so a new chat
+   * can't take it first. Resolves false if `signal` aborts first.
+   */
+  waitStream(owner: string, signal?: AbortSignal): Promise<(() => void) | false> {
+    const now = this.startStream(owner)
+    if (now) return Promise.resolve(now)
+    if (signal?.aborted) return Promise.resolve(false)
+    return new Promise((resolve) => {
+      const queue = this.waiters.get(owner) ?? []
+      const waiter = (end: (() => void) | false) => {
+        signal?.removeEventListener('abort', onAbort)
+        resolve(end)
+      }
+      const onAbort = () => {
+        const q = this.waiters.get(owner) ?? []
+        const i = q.indexOf(waiter)
+        if (i >= 0) q.splice(i, 1)
+        if (!q.length) this.waiters.delete(owner)
+        waiter(false)
+      }
+      signal?.addEventListener('abort', onAbort, { once: true })
+      queue.push(waiter)
+      this.waiters.set(owner, queue)
+    })
+  }
+
+  /** How many wait for a stream of `owner`'s. */
+  waiting(owner: string): number {
+    return this.waiters.get(owner)?.length ?? 0
+  }
+
+  /** The function that ends one of `owner`'s streams: it passes the stream to the next waiter, or gives it back. */
+  private ender(owner: string): () => void {
     let ended = false
     return () => {
       if (ended) return
       ended = true
+      const q = this.waiters.get(owner)
+      const next = q?.shift()
+      if (q && !q.length) this.waiters.delete(owner)
+      // Handed over: the count stays the same.
+      if (next) return next(this.ender(owner))
       const left = (this.streams.get(owner) ?? 1) - 1
       if (left > 0) this.streams.set(owner, left)
       else this.streams.delete(owner)

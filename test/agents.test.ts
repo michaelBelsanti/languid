@@ -83,7 +83,8 @@ test('helpers run on child threads, as many as asked, and their threads are kept
       if (done(st)) return st
       await new Promise((r) => setTimeout(r, 50))
     }
-    throw new Error('timed out waiting for the run')
+    const st = (await client.getRun(run, 0)) as any
+    throw new Error(`timed out waiting for the run: ${JSON.stringify(st.events.map((e: any) => [e.type, e.tool ?? '', (e.output ?? e.text ?? '').slice(0, 80)]))}`)
   }
   async function fresh(entry: typeof scout) {
     const h = new Harness(loadState(), loadState().agents[entry.name], await agentSession(loadState(), entry), models)
@@ -174,4 +175,57 @@ test('a task call links its helper thread', async () => {
   assert.equal(helperThread('task', 'The answer is 42.\n\nHelper thread: 3mabc123'), '3mabc123')
   assert.equal(helperThread('task', 'The helper didn\'t start: no credit'), undefined)
   assert.equal(helperThread('bash', 'Helper thread: 3mabc123'), undefined, 'only task results')
+})
+
+test('with one run slot, helpers wait in line and the main run gets its slot back', { skip: skipWithoutStack(up) }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-agents-queue-'))
+  const { loadState } = await import('../src/state.ts')
+  const { createAgent, ensureOwner, deleteAccount } = await import('../src/manager.ts')
+  const { createService } = await import('../src/server.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  await ensureOwner(state, `aq${sfx}.test`)
+  const scout = await createAgent(state, `q${sfx}`)
+  const faux = fauxProvider({ tokensPerSecond: 1000 })
+  const models = createModels()
+  models.setProvider(faux.provider)
+  const port = await freePort()
+  const url = `http://127.0.0.1:${port}`
+  const token = crypto.randomBytes(16).toString('hex')
+  const oauth = { metadata: () => ({ client_id: 'fake' }), authorize: async () => new URL('https://pds.invalid/'), callback: async () => { throw new Error('not used') }, act: async () => { throw new Error('not used') }, forget: async () => {} }
+  // One run at a time for the owner: a main run that kept its slot while it waits would never see its helpers start.
+  const svc = createService({ host: '127.0.0.1', port, token, url, oauth, models: async () => models, discord: false, limits: { modelStreams: 1 } } as any)
+  await svc.listen()
+  t.after(async () => {
+    await svc.close()
+    for (const did of [scout.agent.did, state.owner!.did]) await deleteAccount(pds, did).catch(() => {})
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+  const client = new LanguidClient(url, token, scout.name)
+  await client.setModel(faux.provider.id, faux.getModel().id)
+
+  faux.setResponses([
+    fauxAssistantMessage([1, 2, 3].map((i) => fauxToolCall('task', { call_intention: `Job ${i}`, prompt: `Do job ${i}.` })), { stopReason: 'toolUse' }),
+    ...[1, 2, 3].map(() => (ctx: any) => fauxAssistantMessage([fauxText(`Did ${/Do job (\d)/.exec(said(ctx))?.[1]}.`)])),
+    fauxAssistantMessage([fauxText('All done.')]),
+  ])
+  const run = await client.run('do three jobs', {})
+  let st: any
+  for (let i = 0; i < 400; i++) {
+    st = await client.getRun(run.run, 0)
+    if (st.status !== 'running') break
+    await new Promise((r) => setTimeout(r, 50))
+  }
+  assert.equal(st.status, 'done', st.error ?? 'the run never finished')
+  const got = st.events.filter((e: any) => e.type === 'tool_result')
+  assert.equal(got.length, 3)
+  for (const r of got) assert.equal(r.isError, false, r.output)
+  assert.deepEqual(got.map((r: any) => /Did (\d)\./.exec(r.output)?.[1]).sort(), ['1', '2', '3'])
+  assert.ok(st.events.some((e: any) => e.type === 'text' && e.text === 'All done.'), 'the main run went on after its helpers')
+  // Everything was given back: a new run starts.
+  faux.setResponses([fauxAssistantMessage([fauxText('Hi.')])])
+  const next = await client.run('hello', {})
+  assert.ok(next.run)
 })

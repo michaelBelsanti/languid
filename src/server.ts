@@ -465,6 +465,15 @@ export function createService(opts: ServeOptions) {
       mode?: () => ApprovalMode
       /** Its helpers' runs (`task`), stopped with it. */
       helpers?: Set<string>
+      /** Aborts when the run is stopped: its helpers waiting for a stream give up. */
+      stopped?: AbortSignal
+      /**
+       * While a `task` call waits on its helper, the run gives its model stream back, so helpers can
+       * have it (a run waiting on a helper uses no model). `release` once per waiting call; `reclaim`
+       * after it, which waits in line for a stream once the last waiting call is done.
+       */
+      release?: () => void
+      reclaim?: () => Promise<void>
     }
   >()
   /** Run id -> settles when that run ends (helpers wait on it). */
@@ -884,7 +893,7 @@ export function createService(opts: ServeOptions) {
 
   async function startRun(
     caller: Caller,
-    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string; reasoning?: string }; from?: Sender },
+    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string; reasoning?: string }; from?: Sender; stream?: () => void },
     approval: ApprovalMode,
   ): Promise<{ run: string; thread: string; accepted: 'started' | 'queued' | 'duplicate'; since: number; message: string }> {
     const { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images = [], model: picked } = input
@@ -929,7 +938,9 @@ export function createService(opts: ServeOptions) {
     // A new run holds one of the owner's model streams for as long as it goes. Reserved before the
     // message is written, so a refusal leaves nothing behind.
     let end: (() => void) | false | undefined
-    if (!th || !activeRuns.has(runKey(name, th))) {
+    // A helper brings the stream it waited in line for (runHelper).
+    if (input.stream) end = input.stream
+    else if (!th || !activeRuns.has(runKey(name, th))) {
       end = limiter ? limiter.startStream(caller.did) : () => {}
       if (!end) throw new XrpcHttpError(429, 'TooManyRuns', 'too many runs going at once for this owner; wait for one to finish')
     }
@@ -1008,7 +1019,11 @@ export function createService(opts: ServeOptions) {
     th: string,
     o: { model: ReturnType<Harness['model']>; auth: { source?: string }; approval: ApprovalMode; via: unknown; runSession: SessionOptions; release: () => void; resume?: boolean; run?: Run; title?: Promise<void>; computer?: unknown },
   ): Run {
-    const { model, auth, via, runSession, release } = o
+    const { model, auth, via, runSession } = o
+    /** The run's model stream, given back while it waits on helpers (release/reclaim below). */
+    let stream: (() => void) | undefined = o.release
+    let waitingOnHelpers = 0
+    const stopping = new AbortController()
     let approval = o.approval
     const name = h.entry.name
     const key = runKey(name, th)
@@ -1031,9 +1046,24 @@ export function createService(opts: ServeOptions) {
       approvals,
       helpers,
       mode: () => approval,
+      stopped: stopping.signal,
+      release: () => {
+        if (waitingOnHelpers++ === 0 && stream) {
+          stream()
+          stream = undefined
+        }
+      },
+      reclaim: async () => {
+        if (--waitingOnHelpers > 0 || stream || stopped) return
+        const end = limiter ? await limiter.waitStream(caller.did, stopping.signal) : () => {}
+        // Stopped while in line: nothing to hold.
+        if (end && (stopped || waitingOnHelpers > 0)) end()
+        else if (end) stream = end
+      },
       stop: () => {
         stopped = true
         run.stopped = true
+        stopping.abort()
         for (const answer of [...approvals.values()]) answer(false, 'the run was stopped')
         for (const id of [...helpers]) runControls.get(id)?.stop()
         turn.abort()
@@ -1166,7 +1196,8 @@ export function createService(opts: ServeOptions) {
         }
       } finally {
         activeRuns.delete(key)
-        release()
+        stream?.()
+        stream = undefined
         run.finishedAt = new Date().toISOString()
         run.partial = undefined
         runControls.delete(run.id)
@@ -5505,32 +5536,53 @@ export function createService(opts: ServeOptions) {
     const parentTitle = h.threads.find((t) => t.rkey === from.thread)?.value.title ?? 'main thread'
     const title = (args.title || args.prompt).replace(/\s+/g, ' ').trim().slice(0, 80)
     const child = await withLock(agent, () => h.newThread(`Helper: ${title}`, { named: true, parent: from }))
-    let started
+    // The main run gives its stream back while it waits (so 8 runs each waiting on a helper can't
+    // hold every stream), and the helper waits in line for one instead of being refused.
+    ctl?.release?.()
     try {
-      started = await startRun(
-        { did: owner, via: 'token' },
-        { agent, prompt: helperPrompt(args.prompt, parentTitle), thread: child.rkey, via: 'agent', from: { did: h.entry.agent.did, via: 'agent' }, model },
-        approval,
-      )
-    } catch (e: any) {
-      await withLock(agent, () => h.deleteThread(child.rkey)).catch(() => {})
-      return { text: `The helper didn't start: ${e?.message ?? e}`, isError: true }
-    }
-    ctl?.helpers?.add(started.run)
-    log(`${agent}: helper ${started.run} on ${child.rkey} for call ${from.call} (writes: ${approval})`)
-    try {
-      const ended = await waitForRun(started.run, signal)
-      if (!ended) {
-        runControls.get(started.run)?.stop()
-        await waitForRun(started.run)
+      const gone = AbortSignal.any([signal, ctl?.stopped].filter((x): x is AbortSignal => !!x))
+      const queued = limiter?.waiting(owner) ?? 0
+      if (queued) log(`${agent}: helper for call ${from.call} waits for a run slot (${queued} ahead)`)
+      const stream = limiter ? await limiter.waitStream(owner, gone) : () => {}
+      if (!stream) {
+        await withLock(agent, () => h.deleteThread(child.rkey)).catch(() => {})
+        return { text: 'The helper was stopped before it started.', isError: true }
       }
-      const r = runs.get(started.run)
-      const reply = lastReply(h, child.rkey)
+      let started
+      try {
+        started = await startRun(
+          { did: owner, via: 'token' },
+          { agent, prompt: helperPrompt(args.prompt, parentTitle), thread: child.rkey, via: 'agent', from: { did: h.entry.agent.did, via: 'agent' }, model, stream },
+          approval,
+        )
+      } catch (e: any) {
+        stream()
+        await withLock(agent, () => h.deleteThread(child.rkey)).catch(() => {})
+        return { text: `The helper didn't start: ${e?.message ?? e}`, isError: true }
+      }
+      return await followHelper(h, agent, child.rkey, started.run, from, approval, ctl, signal)
+    } finally {
+      await ctl?.reclaim?.()
+    }
+  }
+
+  /** Wait for a started helper to finish, and say what it said. */
+  async function followHelper(h: Harness, agent: string, child: string, runId: string, from: { thread: string; call: string }, approval: ApprovalMode, ctl: { helpers?: Set<string> } | undefined, signal?: AbortSignal) {
+    ctl?.helpers?.add(runId)
+    log(`${agent}: helper ${runId} on ${child} for call ${from.call} (writes: ${approval})`)
+    try {
+      const ended = await waitForRun(runId, signal)
+      if (!ended) {
+        runControls.get(runId)?.stop()
+        await waitForRun(runId)
+      }
+      const r = runs.get(runId)
+      const reply = lastReply(h, child)
       const why = !ended || r?.stopped ? 'The helper was stopped; this is what it said so far.' : r?.status === 'error' ? `The helper failed: ${r.error ?? 'unknown error'}.` : ''
-      const text = [why, reply || (why ? '' : 'The helper ended without a reply.'), `Helper thread: ${child.rkey}`].filter(Boolean).join('\n\n')
+      const text = [why, reply || (why ? '' : 'The helper ended without a reply.'), `Helper thread: ${child}`].filter(Boolean).join('\n\n')
       return { text, isError: !reply && (!!why || r?.status === 'error') }
     } finally {
-      ctl?.helpers?.delete(started.run)
+      ctl?.helpers?.delete(runId)
     }
   }
 

@@ -64,6 +64,6 @@ When a long conversation goes quiet, your agent summarizes it so picking it back
 
 ## Helpers
 
-Your agent can hand a long or separate job to a helper: itself, in a thread of its own, working while the main conversation waits. It can start as many helpers as the job needs, and each one works until it's done. Helpers start with the same permissions as the conversation that started them and cost the same as any message. The chat links each helper's thread from the call that started it.
+Your agent can hand a long or separate job to a helper: itself, in a thread of its own, working while the main conversation waits. It can start as many helpers as the job needs, and each one works until it's done. When your runs are all busy, helpers wait their turn. Helpers start with the same permissions as the conversation that started them and cost the same as any message. The chat links each helper's thread from the call that started it.
 
 Helper threads stay out of the thread list, and your agent can still read them. To clear them out, use **Task threads** on the Threads tab of the agent's settings.
