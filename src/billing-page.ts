@@ -31,16 +31,20 @@ const CSS =
   '.billing .balance{display:flex;align-items:baseline;gap:var(--s-3);flex-wrap:wrap}' +
   '.billing .balance b{font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-size:var(--d-lg);font-weight:400;line-height:1.1;font-variant-numeric:tabular-nums}' +
   '.billing .packs{display:flex;gap:var(--s-2);flex-wrap:wrap;align-items:center;margin-top:var(--s-4)}.billing form{margin:0}' +
-  '.billing .custom{display:flex;gap:var(--s-2);align-items:center}.billing .custom label{display:flex;align-items:center;gap:.25rem}' +
-  '.billing .plan{display:grid;grid-template-columns:1fr auto;gap:var(--s-2) var(--s-4);align-items:start;padding:var(--s-4) 0;border-top:var(--hairline) solid var(--hair)}' +
-  '.billing .plan:first-of-type{border-top:0;padding-top:0}' +
+  '.billing .custom{display:flex;gap:var(--s-2);align-items:center}.app-body>main .billing .custom label{display:flex;align-items:center;gap:var(--s-1);margin:0;font-size:var(--t-sm)}' +
+  '.billing .plan{display:grid;grid-template-columns:1fr auto;gap:var(--s-3) var(--s-4);align-items:baseline}' +
+  '.billing .plan+.plan{margin-top:var(--s-5);padding-top:var(--s-5);border-top:var(--hairline) solid var(--hair)}' +
   '.billing .plan h3{margin:0;font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-size:var(--t-lg);font-weight:400}' +
   '.billing .plan .price{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}.billing .plan .price b{font-weight:var(--w-medium)}' +
   '.billing .plan p{margin:var(--s-1) 0 0;font-size:var(--t-sm)}' +
-  '.billing .plan .act{grid-column:1/-1;display:flex;align-items:center;gap:var(--s-3);flex-wrap:wrap;margin-top:var(--s-2)}' +
-  '.billing .tag{display:inline-flex;align-items:center;height:1.375rem;padding:0 var(--s-2);font-size:var(--t-xs);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);color:var(--muted)}' +
-  '.billing .tag.on{border-color:var(--fg);color:var(--fg)}' +
-  '.billing .meter{height:3px;background:var(--hair);border-radius:2px;overflow:hidden;max-width:16rem;margin-top:var(--s-2)}.billing .meter i{display:block;height:100%;background:var(--fg)}' +
+  '.billing .plan .act{grid-column:1/-1;display:flex;align-items:center;gap:var(--s-2) var(--s-3);flex-wrap:wrap;font-size:var(--t-sm)}' +
+  // One control: buttons, tags and the amount field share a height, pill, type size and padding.
+  '.app-body>main .billing :is(button,.tag,input){box-sizing:border-box;height:var(--control);padding:0 var(--s-4);font-size:var(--t-sm);line-height:1;border-radius:var(--r-pill);margin:0;vertical-align:middle}' +
+  '.app-body>main .billing input{padding:0 var(--s-3)}' +
+  // Tags are filled and buttons outlined, so a state never reads as something to click.
+  '.billing .tag{display:inline-flex;align-items:center;white-space:nowrap;border:var(--hairline) solid transparent;background:var(--hair);color:var(--muted);cursor:default}' +
+  '.billing .tag.on{color:var(--fg)}' +
+  '.billing .meter{height:3px;background:var(--hair);border-radius:2px;overflow:hidden;margin-top:var(--s-2)}.billing .usage{display:inline-flex;flex-direction:column;max-width:100%}.billing .meter i{display:block;height:100%;background:var(--fg)}' +
   '.billing button.quiet{background:transparent;color:var(--muted);border:var(--hairline) solid var(--line)}.billing button.quiet:hover{color:var(--fg);border-color:var(--fg)}' +
   '.billing table{width:100%;border-collapse:collapse;font-size:var(--t-sm)}.billing td{padding:var(--s-2) var(--s-3) var(--s-2) 0;border-top:var(--hairline) solid var(--hair)}' +
   '.billing td.num{text-align:right;font-variant-numeric:tabular-nums;padding-right:0}' +
@@ -62,13 +66,15 @@ function status(s: Subscription): string {
 
 /** Item titles under the Cloud sandbox heading, so the heading doesn't repeat. */
 const TITLES: Record<Plan, string> = { sandbox: 'Computer', volume: 'Volume' }
+/** Each item's section in the docs. */
+const DOCS: Record<Plan, string> = { sandbox: '/docs/computers#computer', volume: '/docs/computers#volume' }
 
 function plan(v: BillingView, which: Plan, details: string, live: (Subscription & object) | undefined, blocked?: string): string {
   const p = PLANS[which]
-  const head = `<div><h3>${TITLES[which]}</h3><p class="muted">${esc(p.description)}.</p>${details}</div><div class="price"><b>$${p.usd}</b> <span class="muted">/ month</span></div>`
+  const head = `<div><h3>${TITLES[which]}</h3><p class="muted">${esc(p.description)}. <a href="${DOCS[which]}">Docs</a></p>${details}</div><div class="price"><b>$${p.usd}</b> <span class="muted">/ month</span></div>`
   let act: string
   if (live && isComp(live) && isActive(live)) act = '<span class="tag on">Active</span> <span class="muted">Given by Languid</span>'
-  else if (live && isActive(live)) act = status(live) + form({ action: live.cancelAtPeriodEnd ? 'resume' : 'cancel', plan: which }, live.cancelAtPeriodEnd ? 'Keep it' : 'Cancel', 'quiet small')
+  else if (live && isActive(live)) act = status(live) + form({ action: live.cancelAtPeriodEnd ? 'resume' : 'cancel', plan: which }, live.cancelAtPeriodEnd ? 'Keep it' : 'Cancel', 'quiet')
   else if (blocked) act = `<span class="muted">${esc(blocked)}</span>`
   else if (!v.stripe) act = `<span class="muted">Not on sale yet.</span>`
   else act = form({ action: 'subscribe', plan: which }, `Subscribe · $${p.usd}/month`) + `<span class="muted">Paid monthly by card${v.tax ? ', plus any sales tax' : ''}. Cancel any time.</span>`
@@ -93,7 +99,7 @@ export function billingPage(v: BillingView): Page {
   else {
     const s = v.sandbox
     const used = s && isActive(s)
-      ? `<p><b>languid-cloud</b> · ${s.state === 'running' ? 'Running' : s.state === 'starting' ? 'Starting' : 'Asleep'} · ${s.hoursUsed.toFixed(1)} of ${s.hoursIncluded} hours this month</p><div class="meter"><i style="width:${Math.min(100, (s.hoursUsed / s.hoursIncluded) * 100).toFixed(1)}%"></i></div>`
+      ? `<div class="usage"><p><b>languid-cloud</b> · ${s.state === 'running' ? 'Running' : s.state === 'starting' ? 'Starting' : 'Asleep'} · ${s.hoursUsed.toFixed(1)} of ${s.hoursIncluded} hours this month</p><div class="meter"><i style="width:${Math.min(100, (s.hoursUsed / s.hoursIncluded) * 100).toFixed(1)}%"></i></div></div>`
       : `<p>${100} hours a month. Sleeps after 5 idle minutes.</p>`
     plans += plan(v, 'sandbox', used, s)
     const vol = v.volume && isActive(v.volume) ? '' : '<p>Without one, files go when the sandbox sleeps.</p>'

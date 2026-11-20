@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 14, date: '2026-11-20', title: 'Cloud sandbox docs', body: 'The docs cover the cloud sandbox computer and its volume: what each costs, how the 100 hours work, and what happens when you cancel. Billing links to them.', href: '/docs/computers#a-cloud-sandbox' },
   { n: 13, date: '2026-11-20', title: 'Tasks run in the background', body: 'When your agent starts a task, they keep working with you while it runs in a thread of its own. When the task ends, its result comes back to your conversation and your agent picks it up, even after a restart. Open thread shows the task’s work.', href: '/docs/agents#tasks' },
   { n: 12, date: '2026-11-20', title: 'Your agent can set up Machines', body: 'Ask your agent for background work, like a morning summary, and your agent sets up the Machine after you approve it. A Machine can do only what your agent may do.', href: '/docs/machines#asking-your-agent-to-set-one-up' },
   { n: 11, date: '2026-11-20', title: 'Send while your agent works', body: 'Messages you send while your agent is working wait under the chat until their next step, and you can edit or remove them until then. Stop ends the run and puts anything still waiting back in the box.', href: '/docs/agents#threads' },

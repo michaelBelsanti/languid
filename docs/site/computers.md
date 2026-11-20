@@ -68,11 +68,31 @@ Each computer gets a name, which is its hostname unless you pass `--name`. Names
 
 ## A cloud sandbox
 
-A cloud sandbox is a Linux computer for your agents, run by Languid. It shows up as a computer named `languid-cloud`. It starts when an agent sends it a call, and sleeps after 5 minutes with nothing to do. It has Node, Python, git, ripgrep and the usual build tools.
+A cloud sandbox is a Linux computer that Languid runs for your agents. Subscribe to one on [Billing](/billing). Billing lists it as two items: the computer and an optional volume.
 
-Subscribe on [Billing](/billing) for $10 a month, which includes 100 hours of running time. Billing shows how many hours you've used this month. Once they're used up, calls to the sandbox fail until the next month.
+### Computer
 
-A sandbox starts empty each time it wakes. To keep files between runs, add a volume for $3 a month: 10 GB at `/workspace`, which is also where the agent starts.
+$10 a month. The computer shows up as `languid-cloud` on your Computers page. It starts when your agent sends it a call and sleeps after 5 idle minutes. It has Node, Python, git, ripgrep and the usual build tools.
+
+Each time the computer wakes, it starts empty. Add a volume to keep files.
+
+### Volume
+
+$3 a month for 10 GB at `/workspace`, which is also where your agent starts. Files there stay between runs, and Languid saves them every minute while the computer runs and again when it sleeps. Without a volume, files go when the computer sleeps.
+
+A volume needs an active computer subscription.
+
+### Hours
+
+The computer includes 100 hours of running time each calendar month, counted in UTC. Only running time counts; sleeping is free. Billing shows the hours used this month.
+
+Once the 100 hours are used, `languid-cloud` won't start again until the next month, and calls to it fail. Files on your volume stay.
+
+### Canceling
+
+Cancel either item on Billing. It stays active until the end of the period you've paid for, and Billing shows the end date. Until then, Keep it undoes the cancel.
+
+When the computer subscription ends, `languid-cloud` stops. When the volume subscription ends, Languid keeps its files for 14 days, then deletes them. Subscribe again within 14 days to get them back.
 
 ## Choose where an agent works
 
