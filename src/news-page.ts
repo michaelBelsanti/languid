@@ -11,20 +11,22 @@ export interface NewsEntry {
   date: string
   title: string
   body: string
+  /** Where to read more or try it: a docs page (opens in a new tab) or a page in the app. */
+  href: string
 }
 
 export const NEWS: NewsEntry[] = [
-  { n: 11, date: '2026-11-20', title: 'Send while your agent works', body: 'Messages you send while your agent is working wait under the chat until their next step, and you can edit or remove them until then. Stop ends the run and puts anything still waiting back in the box.' },
-  { n: 10, date: '2026-11-20', title: 'Speech and models from your own code', body: 'Turn speech into text and run models from your own scripts, billed to your credit at cost plus 5%. Pick flex to pay least when you can wait. See Speech and models API in the docs.' },
-  { n: 9, date: '2026-11-20', title: 'Switch agents from the sidebar', body: 'The sidebar shows one agent at a time. Click its name to switch to another agent or make a new one. Languid remembers the last agent you opened.' },
-  { n: 8, date: '2026-11-20', title: 'Work carries on after updates', body: 'When Languid restarts for an update, your agent picks up where they left off.' },
-  { n: 7, date: '2026-11-19', title: 'Auto approval', body: 'Choose Auto under Permissions and a small model approves the steps you asked for that can be undone. Anything else waits for you in the Inbox. Each check is billed to your credit at cost plus 5%.' },
-  { n: 6, date: '2026-11-19', title: 'Machines', body: 'Give your agent work to do in the background, on a schedule or when a job ends. Start with Memory keeper, which reads finished conversations and keeps your agent’s memory up to date. Open Machines in the sidebar under your agent.' },
-  { n: 5, date: '2026-11-19', title: 'One Inbox for every request', body: 'The Inbox lists everything your agents are waiting on you for, from every thread, with Allow and Deny. The sidebar counts what’s waiting.' },
-  { n: 4, date: '2026-11-19', title: 'Cheaper long threads', body: 'When a long thread goes quiet, Languid summarizes it while the model still has it cached, so your next message costs less. This is on for Languid’s hosted models.' },
-  { n: 3, date: '2026-11-19', title: 'Copy a reply', body: 'Copy any reply with the button beside 👍 and 👎.' },
-  { n: 2, date: '2026-11-18', title: 'Speak a message', body: 'Tap the mic in the composer and talk. Your words appear as text you can edit before you send.' },
-  { n: 1, date: '2026-11-18', title: 'Images in the chat', body: 'Paste or drop images into the chat to show your agent what you mean.' },
+  { n: 11, date: '2026-11-20', title: 'Send while your agent works', body: 'Messages you send while your agent is working wait under the chat until their next step, and you can edit or remove them until then. Stop ends the run and puts anything still waiting back in the box.', href: '/docs/agents#threads' },
+  { n: 10, date: '2026-11-20', title: 'Speech and models from your own code', body: 'Turn speech into text and run models from your own scripts, billed to your credit at cost plus 5%. Pick flex to pay least when you can wait.', href: '/docs/api' },
+  { n: 9, date: '2026-11-20', title: 'Switch agents from the sidebar', body: 'The sidebar shows one agent at a time. Click its name to switch to another agent or make a new one. Languid remembers the last agent you opened.', href: '/docs/agents#make-an-agent' },
+  { n: 8, date: '2026-11-20', title: 'Work carries on after updates', body: 'When Languid restarts for an update, your agent picks up where they left off.', href: '/docs/turn#where-each-thing-lives' },
+  { n: 7, date: '2026-11-19', title: 'Auto approval', body: 'Choose Auto under Permissions and a small model approves the steps you asked for that can be undone. Anything else waits for you in the Inbox. Each check is billed to your credit at cost plus 5%.', href: '/docs/computers#auto' },
+  { n: 6, date: '2026-11-19', title: 'Machines', body: 'Give your agent work to do in the background, on a schedule or when a job ends. Start with Memory keeper, which reads finished conversations and keeps your agent’s memory up to date. Open Machines in the sidebar under your agent.', href: '/docs/agents#machines' },
+  { n: 5, date: '2026-11-19', title: 'One Inbox for every request', body: 'The Inbox lists everything your agents are waiting on you for, from every thread, with Allow and Deny. The sidebar counts what’s waiting.', href: '/inbox' },
+  { n: 4, date: '2026-11-19', title: 'Cheaper long threads', body: 'When a long thread goes quiet, Languid summarizes it while the model still has it cached, so your next message costs less. This is on for Languid’s hosted models.', href: '/docs/agents#long-threads' },
+  { n: 3, date: '2026-11-19', title: 'Copy a reply', body: 'Copy any reply with the button beside 👍 and 👎.', href: '/docs/agents#the-chat' },
+  { n: 2, date: '2026-11-18', title: 'Speak a message', body: 'Tap the mic in the composer and talk. Your words appear as text you can edit before you send.', href: '/docs/agents#the-chat' },
+  { n: 1, date: '2026-11-18', title: 'Images in the chat', body: 'Paste or drop images into the chat to show your agent what you mean.', href: '/docs/agents#images' },
 ]
 
 export const LATEST_NEWS = Math.max(...NEWS.map((e) => e.n))
@@ -43,7 +45,8 @@ const CSS =
   '<style>' +
   '.news{list-style:none;margin:var(--s-5) 0 0;padding:0;display:flex;flex-direction:column;gap:var(--s-5)}' +
   '.news time{display:block;font-size:var(--t-xs);color:var(--muted);margin:0 0 .3rem}' +
-  '.app-body>main .news h2{margin:0 0 .35rem;font-size:1.15rem}.news p{margin:0}' +
+  '.news>li{padding:0;text-indent:0}.news>li::before{content:none}' +
+  '.app-body>main .news h2{margin:0 0 .35rem;font-size:1.15rem}.news h2 a{color:inherit}.news p{margin:0}' +
   '</style>'
 
 export function newsPage(): Page {
@@ -52,7 +55,7 @@ export function newsPage(): Page {
     'What’s new · Languid',
     CSS +
       `<h1>What’s new</h1>` +
-      `<ol class="news">${NEWS.map((e) => `<li><time datetime="${esc(e.date)}">${esc(day(e.date))}</time><h2>${esc(e.title)}</h2><p>${esc(e.body)}</p></li>`).join('')}</ol>`,
+      `<ol class="news">${NEWS.map((e) => `<li><time datetime="${esc(e.date)}">${esc(day(e.date))}</time><h2><a href="${esc(e.href)}"${e.href.startsWith('/docs') ? ' target="_blank" rel="noopener"' : ''}>${esc(e.title)}</a></h2><p>${esc(e.body)}</p></li>`).join('')}</ol>`,
     { path: NEWS_PATH, app: true },
   )
 }

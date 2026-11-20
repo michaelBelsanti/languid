@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { LATEST_NEWS, NEWS, newsPage, newsUnread } from '../src/news-page.ts'
 import { appNav } from '../src/web.ts'
+import fs from 'node:fs'
+import { docAt, renderDoc } from '../src/docs.ts'
 
 test('entries are newest first with unique, rising numbers', () => {
   const ns = NEWS.map((e) => e.n)
@@ -26,4 +28,18 @@ test('the dot shows until the latest entry is seen', () => {
 test('the page lists every entry', () => {
   const body = newsPage().body
   for (const e of NEWS) assert.ok(body.includes(e.title.replace(/'/g, '&#39;')), e.title)
+})
+
+test('every entry links to a docs section that exists, or a page in the app', () => {
+  for (const e of NEWS) {
+    if (!e.href.startsWith('/docs')) {
+      assert.match(e.href, /^\/[a-z]/, e.title)
+      continue
+    }
+    const [path, id] = e.href.split('#')
+    const doc = docAt(path)?.doc
+    assert.ok(doc, `${e.title}: no docs page at ${path}`)
+    if (id) assert.ok(renderDoc(fs.readFileSync(doc!.file, 'utf8')).html.includes(`id="${id}"`), `${e.title}: no #${id} on ${path}`)
+  }
+  assert.match(newsPage().body, /<h2><a href="\/docs\/agents#images" target="_blank"/)
 })

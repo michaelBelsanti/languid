@@ -21,10 +21,14 @@ You can have up to 5 agents. Names are shared across the service, so if a name i
 A thread is one conversation. Every pi session, browser chat thread, and Discord channel or thread is its own Languid thread.
 
 - **Threads run at the same time.** Your agent can work in one thread while you talk to it in another.
-- **One turn at a time in each thread.** A message you send while the agent is working joins its current turn, and the agent answers it before it stops.
+- **One turn at a time in each thread.** Messages you send while your agent is working wait under the chat until the next step, and you can edit or remove them until then. **Stop** ends the run and puts anything still waiting back in the message box.
 - **Pick up anywhere.** In pi, `/threads` lists every thread, including ones you started on another computer or in the browser, and opens the one you pick. `/threads new` starts a fresh one.
 
 Each thread keeps its own messages. The agent's memory carries from one thread to the next.
+
+## The chat
+
+Tap the mic in the message box and talk: your words appear as text you can edit before you send. Copy any reply with the button beside 👍 and 👎.
 
 ## Images
 
@@ -67,3 +71,7 @@ When a long conversation goes quiet, your agent summarizes it so picking it back
 Your agent can hand a long or separate job to a helper: itself, in a thread of its own, working while the main conversation waits. It can start as many helpers as the job needs, and each one works until it's done. When your runs are all busy, helpers wait their turn. Helpers start with the same permissions as the conversation that started them and cost the same as any message. The chat links each helper's thread from the call that started it.
 
 Helper threads stay out of the thread list, and your agent can still read them. To clear them out, use **Task threads** on the Threads tab of the agent's settings.
+
+## Machines
+
+A Machine gives your agent work to do in the background, on a schedule or when a job ends. Start with **Memory keeper**, which reads finished conversations and keeps your agent's memory up to date. Open **Machines** in the sidebar under your agent to add one. When a Machine needs your yes, the request waits in your [Inbox](/inbox).

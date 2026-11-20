@@ -35,7 +35,7 @@ The service writes your message to the agent's space as an `ai.languid.conversat
 
 ### The page starts polling
 
-Twice a second the page asks for the run's new events (`GET runs/<id>?since=n`), along with the reply written so far. Runs live only in the service's memory: if the service restarts, the page says it lost the run, and everything already written stays in the thread.
+Twice a second the page asks for the run's new events (`GET runs/<id>?since=n`), along with the reply written so far. Runs live in the service's memory. If the service restarts, it notes the runs it cut off and resumes them when it starts again, and everything already written stays in the thread.
 
 ### Building the prompt
 
@@ -77,7 +77,7 @@ This time the model replies with text and no tool calls. The service writes that
 | --- | --- | --- |
 | Messages, blocks, tool calls, config | Records in the agent's space, on the PDS | Safe. They're on disk, and the service reads them again the next time it opens the agent. |
 | Agents, runner tokens, credit | `state.json`, on the service's disk | Safe. It's on disk. |
-| A run in progress | The service's memory: its events, the half-written reply, any approval it's waiting on | Lost. Whatever was already recorded stays in the thread. |
+| A run in progress | The service's memory: its events, the half-written reply, any approval it's waiting on | Resumed. The service notes the run before it stops and picks it up when it starts again. Whatever was already recorded stays in the thread. |
 | Calls waiting for a computer | The service's memory, with which runners are online | Lost. Waiting calls fail, so none runs twice, and runners reconnect on their own. |
 | The tool that's running | Your computer | If the runner restarts mid-call, the call fails and says it may or may not have run. |
 
