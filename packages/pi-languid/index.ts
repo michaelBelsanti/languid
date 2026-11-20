@@ -256,7 +256,7 @@ export default function languid(pi: ExtensionAPI) {
             rawKeyHint('/threads', 'conversations'),
             rawKeyHint('/model', 'models'),
             rawKeyHint('/approvals', 'permissions'),
-          ].join(theme.fg('muted', ' · '))
+          ].join('\n')
           const hints = expanded ? [
             keyHint('app.interrupt', 'interrupt'),
             keyHint('app.clear', 'clear; press twice to exit'),
