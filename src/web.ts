@@ -404,7 +404,7 @@ const SYSTEM = [
   '.app-nav .who .manage .bal{margin-left:auto;font-weight:500;font-variant-numeric:tabular-nums}',
   '.app-nav .nav-foot{margin-top:auto;padding-top:var(--s-1);border-top:1px solid var(--hair)}',
   // The agent switcher: the current agent's row opens a menu of every agent, a check by the current one, and New agent.
-  '.app-nav .switch{position:relative;margin:var(--s-4) 0 var(--s-1)}.app-nav .switch>summary>.shell:not(.waiting){width:17px;height:17px}',
+  '.app-nav .switch{position:relative;margin:var(--s-4) 0 var(--s-1)}',
   '.app-nav .switch>summary{list-style:none;display:flex;align-items:center;gap:.55rem;padding:.325rem .6rem;border-radius:var(--r-pill);cursor:pointer;color:var(--fg)}',
   '.app-nav .switch>summary::-webkit-details-marker{display:none}.app-nav .switch>summary:hover{background:var(--tint)}.app-nav .switch[open]>summary{background:var(--tint2)}',
   '.app-nav .switch>summary:focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
@@ -1013,13 +1013,13 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
   const shown = (a: { name: string; displayName?: string }) => esc(a.displayName ?? a.name)
   const needs = (a: { state?: AgentState }) => (a.state === 'waiting' ? '<span class="state">Needs you</span>' : '')
   const agents = cur
-    ? `<details class="switch" id="agent-switch"><summary class="agent ${cur.state ?? 'idle'}" title="Switch agent">${shellGlyph(cur.state ?? 'idle')}` +
+    ? `<details class="switch" id="agent-switch"><summary class="agent ${cur.state ?? 'idle'}" title="Switch agent">` +
       `<span class="name">${shown(cur)}</span>${needs(cur)}<span class="chev">${NAV_CHEVRON}</span></summary>` +
       `<div class="menu">` +
       v.agents
         .map((a) => {
           const on = a === cur
-          return `<a class="acct agent ${a.state ?? 'idle'}" href="${agentBase(a.name)}" title="${esc(a.handle)}"${on ? ' aria-current="true"' : ''}>${shellGlyph(a.state ?? 'idle')}<span class="name">${shown(a)}</span>${needs(a)}${on ? NAV_CHECK : ''}</a>`
+          return `<a class="acct agent ${a.state ?? 'idle'}" href="${agentBase(a.name)}" title="${esc(a.handle)}"${on ? ' aria-current="true"' : ''}><span class="name">${shown(a)}</span>${needs(a)}${on ? NAV_CHECK : ''}</a>`
         })
         .join('') +
       `<hr><a class="act" href="/#new-agent">${NAV_PLUS}New agent</a>` +

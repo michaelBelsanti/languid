@@ -120,9 +120,11 @@ test('threads are listed in a panel on the left, newest first, with how long ago
   const agents = [{ name: 'scout', handle: 'scout.test' }, { name: 'other', handle: 'other.test', state: 'waiting' as const }]
   const nav = appNav({ handle: 'me.test', agents, path: '/agents/scout', nest: 'NEST' })
   // One agent at a time: its row opens a switcher listing every agent (a check by the current one) and New agent; its menu sits under it.
-  assert.match(nav, /<details class="switch" id="agent-switch"><summary class="agent idle" title="Switch agent"><svg[^]*?<span class="name">scout<\/span><span class="chev"><svg/)
+  assert.match(nav, /<details class="switch" id="agent-switch"><summary class="agent idle" title="Switch agent"><span class="name">scout<\/span><span class="chev"><svg/)
   assert.match(nav, /<a class="acct agent idle" href="\/agents\/scout" title="scout.test" aria-current="true">[^]*?<path d="m5.5 12.5/)
-  assert.match(nav, /<a class="acct agent waiting" href="\/agents\/other" title="other.test"><svg[^]*?<span class="name">other<\/span><span class="state">Needs you<\/span><\/a>/)
+  assert.match(nav, /<a class="acct agent waiting" href="\/agents\/other" title="other.test"><span class="name">other<\/span><span class="state">Needs you<\/span><\/a>/)
+  // Names only, no swirl: the current agent's name lines up with its pages below.
+  assert.doesNotMatch(nav.slice(0, nav.indexOf('</details>')), /class="shell/)
   assert.match(nav, /<hr><a class="act" href="\/#new-agent">[^]*?New agent<\/a><\/div><\/details><div class="nest" id="nav-nest">NEST<\/div><script src="\/nav\.js\?v=[0-9a-f]{10}"><\/script>/)
   assert.equal((nav.match(/id="nav-nest"/g) ?? []).length, 1)
   // Elsewhere, the remembered agent's menu shows, with no thread marked; a page of another agent shows that one.
