@@ -260,6 +260,7 @@ test('Machines with tools may send feedback, the maintainer\'s may read the inbo
   assert.equal(toolEffect(memory, 'feedback_inbox', sink), 'deny')
   assert.equal(toolEffect(memory, 'feedback_inbox', maintainer), 'allow')
   assert.equal(toolEffect(memory, 'feedback_share', maintainer), 'deny')
+  assert.equal(toolEffect(memory, 'feedback_triage', maintainer), 'deny', 'private triage mutations are conversation-only')
   // Without feedback on the service, nothing changes; a Machine granted nothing stays tool-free.
   assert.equal(toolEffect(memory, 'feedback'), 'deny')
   assert.deepEqual(machineToolNames(machinePolicy(DEFAULT_POLICY, {}), maintainer), [])

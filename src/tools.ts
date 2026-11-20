@@ -281,10 +281,23 @@ export const TOOL_SPECS: Spec[] = [
     parameters: obj(
       {
         kind: { type: 'string', enum: ['bug', 'idea', 'other', 'errors'], description: 'Only this kind of feedback, or "errors" for error reports. Omit for all feedback.' },
+        status: { type: 'string', enum: ['open', 'resolved', 'all'], description: 'Filter feedback by triage state (default all; not applied to errors).' },
         limit: { type: 'number', description: 'How many to return, newest first (default 30, at most 200)' },
       },
       [],
     ),
+  },
+  {
+    name: 'feedback_triage',
+    executor: 'harness',
+    locks: false,
+    description: 'Maintainer only: resolve or reopen currently shared feedback using its full Reference URI from feedback_inbox. Notes and fix links are private maintainer triage, NEVER sent to the reporting agent. Direct agent inbox replies are not supported. Each change is retained in a private audit journal.',
+    parameters: obj({
+      feedback: str('Full feedback Reference URI from feedback_inbox'),
+      status: { type: 'string', enum: ['open', 'resolved'] },
+      note: str('Private note for this change, at most 4000 characters. Not a reply.'),
+      fix: str('Optional HTTPS fix or commit link, at most 1000 characters'),
+    }, ['feedback', 'status']),
   },
   {
     name: 'feedback_share',
@@ -336,7 +349,7 @@ export const DISCORD_TOOLS = new Set(['send_message', 'dismiss', 'discord_channe
 export const HELPER_EXCLUDED = new Set(['task', 'send_message', 'dismiss', 'discord_channels'])
 
 /** Tools only the Languid maintainer's own agents are offered (the harness has a feedback inbox). */
-export const MAINTAINER_TOOLS = new Set(['feedback_inbox'])
+export const MAINTAINER_TOOLS = new Set(['feedback_inbox', 'feedback_triage'])
 
 /**
  * The tools one thread's turns are offered. Without a Discord bot there are no Discord tools. In a

@@ -226,13 +226,18 @@ export class LanguidClient {
     return this.post<{ sharing: Sharing }>('ai.languid.telemetry.setSharing', { share })
   }
 
+  /** Private maintainer triage. Never sends a reply or changes the original report. */
+  triageFeedback(input: { feedback: string; status: 'open' | 'resolved'; note?: string; fix?: string }) {
+    return this.post<{ triage: import('./feedback-triage.ts').FeedbackTriage }>('ai.languid.telemetry.triageFeedback', input)
+  }
+
   /** Save the agent's feedback in its error-reports space (the feedback tool, run outside the service). */
   sendFeedback(feedback: { kind?: unknown; text?: unknown; provider?: string; model?: string }) {
     return this.post<{ saved: boolean; shared: boolean; recipient: string }>('ai.languid.telemetry.sendFeedback', feedback)
   }
 
   /** What agents shared with the maintainer, as text. The installation owner only. */
-  feedbackInbox(opts: { kind?: string; limit?: number } = {}) {
+  feedbackInbox(opts: { kind?: string; limit?: number; status?: string } = {}) {
     return xrpc<{ text: string }>(this.url, 'ai.languid.telemetry.feedbackInbox', { params: { ...opts }, headers: this.headers })
   }
 
@@ -242,7 +247,7 @@ export class LanguidClient {
 
   /** Error reports other owners shared with the signed-in account. */
   listSharedErrors(limit = 100) {
-    return xrpc<{ agents: { agent: string; handle: string; reports: (ErrorReport & { rkey: string })[]; feedback?: (Feedback & { rkey: string })[] }[] }>(this.url, 'ai.languid.telemetry.listShared', { params: { limit }, headers: this.headers })
+    return xrpc<{ agents: { agent: string; handle: string; reports: (ErrorReport & { rkey: string })[]; feedback?: (Feedback & { rkey: string; uri: string; cid: string })[] }[] }>(this.url, 'ai.languid.telemetry.listShared', { params: { limit }, headers: this.headers })
   }
 
   /** A client for the service configured in local state (`languid serve` writes it). */

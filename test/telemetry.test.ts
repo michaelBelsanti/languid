@@ -190,6 +190,40 @@ test('owners share error reports with the recipient, and stop', { skip: skipWith
   // The owner's own inbox doesn't include it: it's shared with the recipient, not them.
   assert.deepEqual((await owner.listSharedErrors()).agents, [])
 
+  // Make the test's recipient the ops account: the installation owner can now triage
+  // those shares, but neither the submitting agent's owner role nor recipient role
+  // grants any other caller the maintainer's mutation API.
+  const opsState = loadState()
+  opsState.ops = recipient
+  saveState(opsState)
+  const sharedFeedback = (await owner.listSharedErrors()).agents[0].feedback![0]
+  assert.ok(sharedFeedback.uri && sharedFeedback.cid, 'stable full URI and CID, not just rkey')
+  const original = await agentSession.call('com.atproto.space.getRecord', { params: { space: status.space, repo: entry.agent.did, collection: 'ai.languid.telemetry.feedback', rkey: sharedFeedback.rkey } })
+  await assert.rejects(asRecipient.triageFeedback({ feedback: sharedFeedback.uri, status: 'resolved' }), /Forbidden|installation owner/)
+  await assert.rejects(owner.triageFeedback({ feedback: sharedFeedback.uri + '-missing', status: 'resolved' }), /FeedbackNotFound|not currently shared/)
+  const unsupported = await fetch(`${url}/xrpc/ai.languid.telemetry.triageFeedback`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ feedback: sharedFeedback.uri, status: 'resolved', reply: 'do not fake delivery' }) })
+  assert.equal(unsupported.status, 400)
+  assert.match(await unsupported.text(), /agent inbox replies are not supported/)
+  const resolved = await owner.triageFeedback({ feedback: sharedFeedback.uri, status: 'resolved', note: 'private maintainer note', fix: 'https://example.org/commit/abc' })
+  assert.equal(resolved.triage.cid, sharedFeedback.cid)
+  assert.match((await owner.feedbackInbox({ status: 'resolved' })).text, /Status: resolved/)
+  assert.doesNotMatch((await owner.feedbackInbox({ status: 'open' })).text, /private maintainer note/)
+  const olderOpen = (await owner.feedbackInbox({ status: 'open', limit: 1 })).text
+  assert.match(olderOpen, /Reference: at:\/\//, 'filter before limiting: a newer resolved report must not hide older open feedback')
+  assert.ok(!olderOpen.includes(sharedFeedback.uri), 'the resolved reference is excluded')
+  await assert.rejects(owner.feedbackInbox({ status: 'delivered' }), /status must be open or resolved/)
+  assert.ok(!(await asRecipient.listSharedErrors()).agents[0].feedback!.some((f) => JSON.stringify(f).includes('private maintainer note')), 'shared reports never contain maintainer notes')
+  assert.deepEqual(await agentSession.call('com.atproto.space.getRecord', { params: { space: status.space, repo: entry.agent.did, collection: 'ai.languid.telemetry.feedback', rkey: sharedFeedback.rkey } }), original, 'original report and CID unchanged')
+  await owner.triageFeedback({ feedback: sharedFeedback.uri, status: 'open', note: 'reopened' })
+  assert.doesNotMatch((await owner.feedbackInbox({ status: 'resolved' })).text, /Reference:/)
+  assert.match((await owner.feedbackInbox({ status: 'open' })).text, /reopened/)
+
+  // A sharing decision without a current read grant is not authorization.
+  await agentSession.call('com.atproto.memberspace.removeMembers', { body: { space: status.space, dids: [recipient.did] } })
+  await assert.rejects(owner.triageFeedback({ feedback: sharedFeedback.uri, status: 'resolved' }), /FeedbackNotFound|not currently shared/)
+  assert.doesNotMatch((await owner.feedbackInbox()).text, /reopened/)
+  await agentSession.call('com.atproto.memberspace.putMembers', { body: { space: status.space, members: [{ did: recipient.did, read: true, write: false }] } })
+
   // Stop: membership goes, and so do the reports from the recipient's view.
   await owner.setErrorSharing(false)
   status = await owner.telemetryStatus()
@@ -198,6 +232,8 @@ test('owners share error reports with the recipient, and stop', { skip: skipWith
   const after = (await agentSession.call('com.atproto.memberspace.listMembers', { params: { space: status.space } })).members
   assert.ok(!after.some((m: any) => m.did === recipient.did))
   assert.deepEqual((await asRecipient.listSharedErrors()).agents, [])
+  await assert.rejects(owner.triageFeedback({ feedback: sharedFeedback.uri, status: 'resolved' }), /FeedbackNotFound|not currently shared/)
+  assert.doesNotMatch((await owner.feedbackInbox()).text, /reopened|private maintainer note/)
 
   // Clearing deletes the reports; the decision stays.
   assert.equal((await owner.clearErrors()).deleted, 5, 'two reports and three feedback')

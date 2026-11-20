@@ -81,7 +81,8 @@ export interface FeedbackSink {
   submit(agent: string, kind: unknown, text: unknown, model: { provider: string; model: string }): Promise<{ saved: boolean; shared: boolean; recipient: string }>
   share(agent: string): Promise<string>
   /** Everything shared with the maintainer, as text: only on the maintainer's own agents. */
-  inbox?(opts: { kind?: string; limit?: number }): Promise<string>
+  inbox?(opts: { kind?: string; limit?: number; status?: string }): Promise<string>
+  triage?(input: { feedback: string; status: string; note?: string; fix?: string }): Promise<string>
 }
 
 /**
@@ -894,12 +895,16 @@ export class AgentStore {
     }
     if (name === 'task') return this.runTask(toolCallId, params)
     if (name === 'dismiss') return { text: 'dismissed: no answer will be sent', isError: false }
-    if (name === 'feedback' || name === 'feedback_share' || name === 'feedback_inbox') {
+    if (name === 'feedback' || name === 'feedback_share' || name === 'feedback_inbox' || name === 'feedback_triage') {
       if (!this.feedback) return { text: 'Feedback is off on this service.', isError: true }
       try {
+        if (name === 'feedback_triage') {
+          if (!this.feedback.triage) return { text: 'Only the Languid maintainer can triage feedback.', isError: true }
+          return { text: await this.feedback.triage(params), isError: false }
+        }
         if (name === 'feedback_inbox') {
           if (!this.feedback.inbox) return { text: 'Only the Languid maintainer\'s agents can read the feedback inbox.', isError: true }
-          return { text: await this.feedback.inbox({ kind: typeof params?.kind === 'string' ? params.kind : undefined, limit: Number(params?.limit) || undefined }), isError: false }
+          return { text: await this.feedback.inbox({ kind: typeof params?.kind === 'string' ? params.kind : undefined, limit: Number(params?.limit) || undefined, status: params?.status }), isError: false }
         }
         if (name === 'feedback_share') return { text: await this.feedback.share(this.entry.name), isError: false }
         const r = await this.feedback.submit(this.entry.name, params?.kind, params?.text, { provider: this.config.provider, model: this.config.model })

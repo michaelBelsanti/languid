@@ -358,7 +358,13 @@ async function cliFeedback(state: ReturnType<typeof loadState>, agent: string): 
   }
   // Only the installation owner may list owners: the cheapest "is this the maintainer" there is.
   const owner = await Promise.race([client.listOwners().then(() => true, () => false), new Promise<boolean>((r) => setTimeout(() => r(false), 3000).unref())])
-  if (owner) sink.inbox = async (o) => (await client.feedbackInbox(o)).text
+  if (owner) {
+    sink.inbox = async (o) => (await client.feedbackInbox(o)).text
+    sink.triage = async (input) => {
+      await client.triageFeedback({ ...input, status: input.status as 'open' | 'resolved' })
+      return 'Triage saved. Internal notes were not sent; agent inbox replies are not supported.'
+    }
+  }
   return sink
 }
 

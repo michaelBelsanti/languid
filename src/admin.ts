@@ -215,23 +215,27 @@ export function adminLogsPage(v: AdminLogsView): Page {
 
 export interface AdminFeedbackView {
   /** Newest first, from every agent whose owner shares it. */
-  feedback: (Feedback & { handle: string })[]
+  feedback: (Feedback & { handle: string; uri?: string; cid?: string; triage?: import('./feedback-triage.ts').FeedbackTriage })[]
   /** Agents that share, and agents that don't (their feedback stays in their own space). */
   sharing: number
   notSharing: number
   /** The account it's shared with (ops.languid.ai). */
   destination: string
   kind?: string
+  status?: string
+  notice?: { text: string; error?: boolean }
 }
 
 /** `/admin/feedback`: what agents sent the maintainer with their feedback tool. */
 export function adminFeedbackPage(v: AdminFeedbackView): Page {
   const kinds = ['bug', 'idea', 'other']
-  const shown = v.feedback.filter((f) => !v.kind || f.kind === v.kind).slice(0, 500)
+  const shown = v.feedback.filter((f) => (!v.kind || f.kind === v.kind) && (!v.status || v.status === 'all' || (f.triage?.status ?? 'open') === v.status)).slice(0, 500)
+  const link = (kind?: string, status?: string) => '/admin/feedback?' + new URLSearchParams({ ...(kind ? { kind } : {}), ...(status ? { status } : {}) })
   const filter =
     `<p class="filters"><span class="muted">Kind</span> ` +
-    [undefined, ...kinds].map((x) => (x === v.kind ? `<b>${x ?? 'all'}</b>` : `<a href="/admin/feedback${x ? `?kind=${x}` : ''}">${x ?? 'all'}</a>`)).join(' ') +
-    '</p>'
+    [undefined, ...kinds].map((x) => (x === v.kind ? `<b>${x ?? 'all'}</b>` : `<a href="${esc(link(x, v.status))}">${x ?? 'all'}</a>`)).join(' ') +
+    '</p>' + '<p class="filters"><span class="muted">Status</span> ' +
+    [undefined, 'open', 'resolved'].map((x) => x === v.status ? `<b>${x ?? 'all'}</b>` : `<a href="${esc(link(v.kind, x))}">${x ?? 'all'}</a>`).join(' ') + '</p>'
   const rows = shown.length
     ? `<div class="owners-wrap"><table class="owners logs"><thead><tr><th>When (UTC)</th><th>Kind</th><th>Agent</th><th>Feedback</th></tr></thead><tbody>` +
       shown
@@ -239,6 +243,9 @@ export function adminFeedbackPage(v: AdminFeedbackView): Page {
           (f) =>
             `<tr><td><span class="num">${esc(f.createdAt.replace('T', ' ').slice(5, 16))}</span></td><td>${esc(f.kind)}</td><td>${esc(f.handle)}</td>` +
             `<td><div class="text">${esc(f.text)}</div>` +
+            (f.uri ? `<details><summary>${esc(f.triage?.status ?? 'open')} · Triage</summary><p>Reference: <code>${esc(f.uri)}</code></p><p>CID: <code>${esc(f.cid ?? '')}</code></p>` +
+              `<form method="post" action="${esc(link(v.kind, v.status))}"><input type="hidden" name="feedback" value="${esc(f.uri)}"><label>Status <select name="status"><option value="open"${f.triage?.status !== 'resolved' ? ' selected' : ''}>Open / reopen</option><option value="resolved"${f.triage?.status === 'resolved' ? ' selected' : ''}>Resolved</option></select></label>` +
+              `<label>Internal note (never sent)<textarea name="note" maxlength="4000">${esc(f.triage?.note ?? '')}</textarea></label><label>Fix link (HTTPS)<input name="fix" maxlength="1000" value="${esc(f.triage?.fix ?? '')}"></label><button>Save private triage</button></form></details>` : '') +
             `${f.model || f.version ? `<span class="muted">${[f.model ? `${f.provider}/${f.model}` : '', f.version ? f.version.slice(0, 7) : ''].filter(Boolean).map((x) => esc(x)).join(' · ')}</span>` : ''}</td></tr>`,
         )
         .join('') +
@@ -250,6 +257,8 @@ export function adminFeedbackPage(v: AdminFeedbackView): Page {
     CSS +
       '<style>.filters{margin:.25rem 0}.filters a,.filters b{margin-right:.5rem}.logs .text{white-space:pre-wrap;word-break:break-word}</style>' +
       `<h1>Feedback</h1>` +
+      (v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="status">${esc(v.notice.text)}</p>` : '') +
+      '<p class="muted">Triage notes are private to the maintainer. Direct replies to agent inboxes are not supported; resolving does not send a message.</p>' +
       `<p class="muted">From ${v.sharing} agent${v.sharing === 1 ? '' : 's'} whose owners share with ${esc(v.destination)}. ${v.notSharing} don't share yet. Error reports are on <a href="/errors">Error reports</a>.</p>` +
       filter +
       rows,
