@@ -71,6 +71,11 @@ logs which="host":
 remote +args:
     fly ssh console -a {{host_app}} -C "languid {{args}}"
 
+# Shared feedback for coding agents: unanswered items as JSON; extra flags pass through (--status, --kind, --limit). Reply with: languid feedback reply
+[positional-arguments]
+read-feedback *args:
+    @node src/cli.ts feedback --open --json "$@"
+
 # Hosted secrets from Bitwarden (hosted.env as fallback): pds|host|runner <app> [--dry-run], modal, check [app], import, run -- <cmd>, names
 [positional-arguments]
 secrets *args:

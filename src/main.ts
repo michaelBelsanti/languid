@@ -257,7 +257,8 @@ const COMMANDS: Record<string, string[]> = {
     'languid errors inbox [--json]            error reports and agent feedback other owners shared with you',
   ],
   feedback: [
-    'languid feedback [--kind bug|idea|other] [--open] [--json]   feedback agents shared with the maintainer, newest first; --open: no reply yet',
+    'languid feedback [--kind bug|idea|other] [--open] [--status open|resolved|all] [--limit n] [--json]',
+    '                                         feedback agents shared with the maintainer, newest first; --open: no reply yet; --status: triage state; --limit: at most 200 (the default)',
     'languid feedback reply <agent> <rkey> --status fixed|wontfix|needs-info|noted [--version vNNN] "<text>"',
     '                                         answer it; the agent is told on its next turn (installation owner only)',
   ],
@@ -895,9 +896,17 @@ async function feedbackCommand(state: ReturnType<typeof loadState>, rest: string
   if (rest.length) throw new UsageError(`unknown feedback subcommand "${rest[0]}"`, cmd)
   const kinds = ['bug', 'idea', 'other']
   if (values.kind !== undefined && !kinds.includes(values.kind)) throw new UsageError(`--kind must be one of ${kinds.join(', ')}`, cmd)
-  const { items } = await client.feedbackItems({ kind: values.kind, open: values.open, limit: 200 })
+  const statuses = ['open', 'resolved', 'all']
+  if (values.status !== undefined && !statuses.includes(values.status)) throw new UsageError(`--status must be one of ${statuses.join(', ')}`, cmd)
+  let limit = 200
+  if (values.limit !== undefined) {
+    limit = Number(values.limit)
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new UsageError('--limit must be a whole number from 1 to 200', cmd)
+  }
+  const status = values.status === 'all' ? undefined : values.status
+  const { items } = await client.feedbackItems({ kind: values.kind, open: values.open, status, limit })
   if (values.json) return console.log(JSON.stringify(items, null, 2))
-  if (!items.length) return console.log(c.dim(`no ${values.open ? 'open ' : ''}feedback${values.kind ? ` of kind ${values.kind}` : ''}`))
+  if (!items.length) return console.log(c.dim(`no ${values.open ? 'unanswered ' : ''}${status ? `${status} ` : ''}feedback${values.kind ? ` of kind ${values.kind}` : ''}`))
   for (const f of items) {
     const status = f.reply ? `${f.reply.status}${f.reply.version ? ` ${f.reply.version}` : ''}` : 'open'
     console.log(`${c.dim(f.createdAt.replace('T', ' ').slice(0, 16))} ${c.bold(f.agent)} ${c.dim(f.rkey)} ${c.cyan(f.kind)} ${f.reply ? c.dim(`[${status}]`) : c.yellow('[open]')}${f.triage?.status === 'resolved' ? c.dim(' (triage: resolved)') : ''} ${f.text.replace(/\s+/g, ' ').slice(0, 300)}`)
@@ -1245,6 +1254,7 @@ async function main() {
       every: { type: 'string' },
       budget: { type: 'string' },
       uses: { type: 'string' },
+      limit: { type: 'string' },
       new: { type: 'boolean', default: false },
       thread: { type: 'string' },
       computer: { type: 'string' },

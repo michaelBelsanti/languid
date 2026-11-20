@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
@@ -28,4 +29,54 @@ test('logged-out client help omits admin commands but explicit admin help remain
   assert.equal(admin.status, 0, admin.stderr)
   assert.match(admin.stdout, /languid admin owners/)
   assert.match(admin.stdout, /languid admin publish-lexicon/)
+})
+
+test('languid feedback passes --status and --limit to the service and checks them', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-feedback-cli-'))
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  const seen: URL[] = []
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1')
+    if (url.pathname !== '/xrpc/_health') seen.push(url)
+    res.writeHead(200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify({ items: [] }))
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const { port } = server.address() as { port: number }
+  const run = (...args: string[]) => new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+    const child = spawn(process.execPath, [cli, 'feedback', ...args], {
+      env: { ...process.env, LANGUID_HOME: home, LANGUID_SERVER: `http://127.0.0.1:${port}`, LANGUID_SERVER_TOKEN: 'test-token' },
+    })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', (chunk) => { stdout += chunk })
+    child.stderr.on('data', (chunk) => { stderr += chunk })
+    child.on('error', reject)
+    child.on('close', (status) => resolve({ status, stdout, stderr }))
+  })
+
+  const def = await run('--json')
+  assert.equal(def.status, 0, def.stderr)
+  assert.equal(seen[0].searchParams.get('limit'), '200')
+  assert.equal(seen[0].searchParams.get('status'), null)
+
+  const filtered = await run('--open', '--status', 'resolved', '--kind', 'bug', '--limit', '10', '--json')
+  assert.equal(filtered.status, 0, filtered.stderr)
+  assert.equal(seen[1].pathname, '/xrpc/ai.languid.telemetry.feedbackInbox')
+  assert.equal(seen[1].searchParams.get('status'), 'resolved')
+  assert.equal(seen[1].searchParams.get('kind'), 'bug')
+  assert.equal(seen[1].searchParams.get('limit'), '10')
+  assert.equal(seen[1].searchParams.get('open'), 'true')
+
+  const all = await run('--status', 'all')
+  assert.equal(all.status, 0, all.stderr)
+  assert.equal(seen[2].searchParams.get('status'), null)
+
+  const badStatus = await run('--status', 'nope')
+  assert.equal(badStatus.status, 2)
+  assert.match(badStatus.stderr, /--status must be one of open, resolved, all/)
+  const badLimit = await run('--limit', '0')
+  assert.equal(badLimit.status, 2)
+  assert.match(badLimit.stderr, /--limit must be a whole number from 1 to 200/)
 })

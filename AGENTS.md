@@ -16,6 +16,10 @@ Clean it up once your work is merged and pushed (`git worktree remove ../languid
 
 `just check` typechecks and runs the tests. The tests need the local dev stack running (`just dev-up`).
 
+## Shared feedback
+
+`just read-feedback` lists the feedback agents shared with the maintainer that has no reply yet, as JSON (add `--status`, `--kind` or `--limit` to filter). Answer an item with `languid feedback reply <agent> <rkey> --status fixed|wontfix|needs-info|noted "<text>"`; the agent hears it on its next turn.
+
 ## Deploying
 
 Production runs exactly what is on `origin/main`, and nothing else.
