@@ -836,6 +836,18 @@ export class AgentStore {
     return this.threads.findLast((t) => !automated.has(t.rkey) && !t.value.ephemeral && !t.value.parent)
   }
 
+  /** Recorded usage across retained threads, including every compaction, not a context estimate. */
+  usageTotals() {
+    const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 }
+    const add = (u: Message['usage']) => {
+      for (const key of ['input', 'output', 'cacheRead', 'cacheWrite'] as const) usage[key] += u?.[key] ?? 0
+    }
+    for (const m of this.messages) if (m.value.role === 'assistant') add(m.value.usage)
+    for (const s of this.summaries) add(s.value.usage)
+    usage.totalTokens = usage.input + usage.output + usage.cacheRead + usage.cacheWrite
+    return usage
+  }
+
   /** Every thread, most recently active first, with enough to tell them apart in a picker. */
   threadList() {
     const text = (m: Rec<Message>) =>

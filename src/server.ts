@@ -1844,6 +1844,7 @@ export function createService(opts: ServeOptions) {
         space: s.entry.space,
         model: { provider: s.config.provider, id: s.config.model },
         blocks: [...s.blocks.values()].map((b) => b.value),
+        usage: s.usageTotals(),
         computers: [...s.computers.keys()],
         machines: [...s.computers.keys()], // for clients from before the rename
         threads: s.threads.map((t) => ({ rkey: t.rkey, title: t.value.title })),

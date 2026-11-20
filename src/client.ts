@@ -51,6 +51,8 @@ export interface AgentInfo {
   space: string
   model: { provider: string; id: string }
   blocks: Block[]
+  /** Recorded assistant and compaction usage across retained threads; absent on older services. */
+  usage?: { input: number; output: number; cacheRead: number; cacheWrite: number; totalTokens: number }
   computers: string[]
   threads: { rkey: string; title: string }[]
 }

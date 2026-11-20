@@ -90,6 +90,7 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   assert.deepEqual((await client.listComputers()).map((m) => [m.name, m.online]), [['box', true]])
   const info = await client.describe()
   assert.deepEqual(info.computers, ['box'])
+  assert.deepEqual(info.usage, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 })
   const thread = await client.createThread('svc')
 
   // A user turn, then an assistant turn with a read-only computer call, a write call, and two block edits.
@@ -108,6 +109,7 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
       { type: 'toolCall', id: 'c6', name: 'bash', arguments: { command: `touch ${marker}` } },
     ]),
   )
+  assert.deepEqual((await client.describe()).usage, { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2 })
   const byId = Object.fromEntries((rec.calls ?? []).map((c) => [c.callId, c]))
   assert.equal(byId.c1.computer, 'box')
   assert.equal(byId.c1.needsApproval, false)
