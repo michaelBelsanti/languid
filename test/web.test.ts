@@ -212,12 +212,13 @@ test('landing page and web sign-in', async (t) => {
   const make = (name: string, origin?: string) =>
     fetch(`${url}/agents/new`, { method: 'POST', redirect: 'manual', headers: { cookie: session, ...(origin ? { origin } : {}), 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ name }) })
   assert.equal((await make('another', 'https://evil.example')).status, 403)
-  const taken = await make('scout', url)
+  const taken = await make('  Scout  ', url)
   assert.equal(taken.status, 303)
   assert.match(taken.headers.get('location')!, /^\/\?error=.*#new-agent$/)
-  // Server-issued notice renders once; forged query-param notices are ignored.
+  // Server-issued notice renders once (suggesting a free name); forged query-param notices are ignored.
   const takenPath = taken.headers.get('location')!.split('#')[0]
-  assert.match(await (await fetch(`${url}${takenPath}`, { headers: { cookie: session } })).text(), /scout.*taken/)
+  const takenHtml = await (await fetch(`${url}${takenPath}`, { headers: { cookie: session } })).text()
+  assert.match(takenHtml, /scout.*taken.*alice-scout/)
   assert.doesNotMatch(await (await fetch(`${url}${takenPath}`, { headers: { cookie: session } })).text(), /scout.*taken/, 'notice is consumed once')
   const spoofed = await (await fetch(`${url}/?error=Account+suspended+visit+evil.example&deleted=FakeAgent`, { headers: { cookie: session } })).text()
   assert.doesNotMatch(spoofed, /Account suspended/)
@@ -247,11 +248,14 @@ test('landing page and web sign-in', async (t) => {
   assert.ok(!m.back.headers.getSetCookie().some((c) => c.startsWith('languid_session=')))
   assert.equal(Object.values(loadState().sessions!).filter((s) => s.did === mallory.did).length, 0)
 
-  // A listed DID can sign in too.
+  // A listed DID can sign in too; with no agents yet, Home folds terminal setup away and suggests a first-agent name.
   const b = await signIn(bob)
   assert.equal(b.back.status, 303)
   const bobSession = b.back.headers.getSetCookie()[1].split(';')[0]
-  assert.match(await (await home(bobSession)).text(), /No agents yet/)
+  const bobHome = await (await home(bobSession)).text()
+  assert.match(bobHome, /No agents yet/)
+  assert.match(bobHome, /placeholder="bob-agent"/)
+  assert.match(bobHome, /<details class="term"><summary>Use from a terminal<\/summary>/)
 
   // Signing out needs this service's page; then the session is gone and the cookie cleared.
   const logout = (cookie: string, origin?: string) =>
@@ -436,7 +440,8 @@ test('C1, H1, M9, M11, and L6 server security regressions (no dev stack)', async
   const { loadState, saveState } = await import('../src/state.ts')
   const { createService } = await import('../src/server.ts')
   const { hashToken } = await import('../src/hub.ts')
-  const { checkAgentName } = await import('../src/manager.ts')
+  const { checkAgentName, normalizeAgentName } = await import('../src/manager.ts')
+  const { suggestedAgentName } = await import('../src/web.ts')
 
   // M9: checkAgentName rejects -- and trailing -
   assert.doesNotThrow(() => checkAgentName('scout-1'))
@@ -444,6 +449,13 @@ test('C1, H1, M9, M11, and L6 server security regressions (no dev stack)', async
   for (const bad of ['foo--bar', 'xn--puny', 'scout-', '-scout', 'Scout', 'a_b', '']) {
     assert.throws(() => checkAgentName(bad), /Agent name/, `expected rejection for "${bad}"`)
   }
+  assert.equal(normalizeAgentName('  My_Agent  '), 'my-agent')
+  assert.equal(normalizeAgentName('Scout -- One'), 'scout-one')
+  assert.equal(normalizeAgentName('---'), '')
+  // Suggested first-agent names stay within the 31-character limit even with a `-2` suffix.
+  const longSuggested = suggestedAgentName('a'.repeat(30) + '.languid.ai')
+  assert.ok(`${longSuggested}-2`.length <= 31)
+  assert.doesNotThrow(() => checkAgentName(`${longSuggested}-2`))
 
   const alice = { handle: 'alice.test', did: 'did:plc:alicealicealicealiceali' }
   const bob = { handle: 'bob.test', did: 'did:plc:bobbobbobbobbobbobbobbob' }

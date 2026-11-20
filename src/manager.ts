@@ -260,6 +260,16 @@ function initialBlocks(name: string, agentDid: string, ownerDid: string, ownerAb
   ]
 }
 
+/** Clean up what someone typed into a web form ("My Agent" -> "my-agent") before checkAgentName. */
+export function normalizeAgentName(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
 export function checkAgentName(name: string) {
   if (!/^[a-z][a-z0-9-]{0,30}$/.test(name) || name.endsWith('-') || name.includes('--')) {
     throw new Error('Agent name: lowercase letters, digits, single dashes (cannot end with a dash)')

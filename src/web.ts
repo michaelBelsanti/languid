@@ -197,6 +197,7 @@ const FOOT_AND_SHELL = [
   '.ag .set{font-size:var(--t-xs);color:var(--muted);text-decoration:none}.ag .set:hover{color:var(--fg)}',
   '.ag.new{border-style:dashed;justify-content:center}.ag.new label{font-family:inherit;font-size:var(--t-sm);color:var(--muted);margin:0}',
   '.ag.new .row{display:flex;gap:var(--s-2);margin-top:var(--s-1)}.ag.new input{flex:1 1 auto;min-width:0;height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}.ag.new button{height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}',
+  '.cards-ag:has(>.ag.new:only-child) .ag.new button{background:var(--fg);color:var(--bg);border-color:var(--fg)}.cards-ag:has(>.ag.new:only-child) .ag.new button:hover{opacity:.86}',
   '.ag.new .error{margin:var(--s-2) 0 0;font-size:var(--t-xs)}',
   // About you: Home's onboarding step, and its page.
   '.app-body>main .about{margin:var(--s-5) 0 0;padding:var(--s-4);border:1px solid var(--hair);border-radius:var(--r-block);max-width:40rem}',
@@ -1116,8 +1117,8 @@ export function page(
 }
 
 /** A page with the title as its heading: the sign-in steps and errors. */
-export function simplePage(status: number, title: string, body: string, extra: Record<string, string | string[]> = {}): Page {
-  return page(status, 'Languid', `<h2>${esc(title)}</h2>${body}`, { headers: extra })
+export function simplePage(status: number, title: string, body: string, extra: Record<string, string | string[]> = {}, opts: { formAction?: string } = {}): Page {
+  return page(status, 'Languid', `<h2>${esc(title)}</h2>${body}`, { headers: extra, ...(opts.formAction ? { formAction: opts.formAction } : {}) })
 }
 
 /**
@@ -1259,6 +1260,14 @@ export const riskNotice = () =>
 /** How a terminal signs in to this service: plain `languid login` for the hosted one. */
 export const loginCommand = (origin: string) => (origin === DEFAULT_SERVICE ? 'languid login' : `languid login --url ${origin}`)
 
+/** Base for an owner's default first-agent name (`<base>-agent`, `<base>-agent-2` up to 31 chars). */
+export function suggestedAgentBase(handle: string): string {
+  const label = handle.split('.')[0].toLowerCase().replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-')
+  return (/^[a-z]/.test(label) ? label : `a${label}`).slice(0, 23).replace(/-+$/, '')
+}
+
+export const suggestedAgentName = (handle: string) => `${suggestedAgentBase(handle)}-agent`
+
 /** The page a signed-in owner sees at `/`: what needs them, then each agent with its shell. */
 export function accountPage(who: {
   handle: string
@@ -1288,7 +1297,9 @@ export function accountPage(who: {
   const running = who.agents.filter((a) => stateOf(a) === 'running')
   const list = (agents: string[]) => { const names = agents.map(nameOf); return names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` }
   const lede = !who.agents.length
-    ? 'No agents yet. Name your first one below.'
+    ? who.about
+      ? 'No agents yet. Pick below to start one, or name your own.'
+      : 'No agents yet. Name your first one below.'
     : [
         waiting.length ? `${esc(list(waiting))} ${waiting.length === 1 ? 'needs' : 'need'} you.` : '',
         running.length ? `${esc(list(running))} ${running.length === 1 ? 'is' : 'are'} working.` : '',
@@ -1325,10 +1336,12 @@ export function accountPage(who: {
       `</article>`
     )
   }
+  const newLabel = !who.agents.length && who.about ? 'Or name one' : 'New agent'
+  const newPlaceholder = !who.agents.length ? suggestedAgentName(who.handle) : 'name'
   const newAgent =
     `<form class="ag new" id="new-agent" method="post" action="/agents/new">` +
-    `<label for="new-name">New agent</label>` +
-    `<div class="row"><input id="new-name" name="name" placeholder="name" autocomplete="off" spellcheck="false" required><button>Make</button></div>` +
+    `<label for="new-name">${newLabel}</label>` +
+    `<div class="row"><input id="new-name" name="name" placeholder="${esc(newPlaceholder)}" autocomplete="off" spellcheck="false" required><button>Make</button></div>` +
     (who.error ? `<p class="error" role="alert">${esc(who.error)}</p>` : '') +
     `</form>`
   const agents = `<h2>Agents</h2><div class="cards-ag">${who.agents.map(card).join('')}${newAgent}</div>`
@@ -1338,7 +1351,7 @@ export function accountPage(who: {
     who.week ? (who.week.charged > 0 ? `<b>$${who.week.charged.toFixed(2)}</b> spent this week` : `${who.week.calls} model ${who.week.calls === 1 ? 'call' : 'calls'} this week`) : '',
   ].filter(Boolean)
   const moneyLine = money.length ? `<p class="money">${money.join(' · ')} · <a href="/usage">Usage</a>${who.budget ? ' · <a href="/billing">Add credit</a>' : ''}</p>` : ''
-  // The terminal commands matter until there's a computer; after that they fold away.
+  // The terminal commands stay folded until they have an agent (and fold back once a computer is connected).
   const anyComputer = who.agents.some((a) => (who.cards?.[a]?.computers ?? 0) > 0)
   const terminal =
     riskNotice() +
@@ -1352,12 +1365,15 @@ export function accountPage(who: {
       (who.about ?? '') +
       needs +
       agents +
-      (anyComputer
+      (anyComputer || !who.agents.length
         ? `<details class="term"><summary>Use from a terminal</summary>${terminal}</details>`
         : `<h2>From a terminal</h2>${terminal}`),
     { app: true },
   )
 }
+
+/** Forms that go on to the owner's PDS, which can be any HTTPS origin (or http on a loopback dev stack). */
+export const toPds = (origin: string) => (origin.startsWith('http:') ? "'self' https: http:" : "'self' https:")
 
 /**
  * What they use Languid for, in a couple of taps: personal or work, then (for work) what kind. Home
@@ -1371,6 +1387,8 @@ export function aboutYouCard(v: {
   error?: string
   /** Their sign-in predates the permission to save this: offer to sign in again, as `handle`. */
   signInAgain?: string
+  /** True on Home when they have no agents yet: answering or skipping starts their first agent. */
+  firstAgent?: boolean
 }): string {
   const on = (yes: boolean) => (yes ? ' class="on" aria-pressed="true"' : '')
   const c = v.current
@@ -1380,11 +1398,14 @@ export function aboutYouCard(v: {
     : v.error
       ? `<p class="error" role="alert">${esc(v.error)}</p>`
       : ''
-  const skip = v.next === '/' ? `<button name="use" value="skip">Skip for now</button>` : ''
+  const skip = v.next === '/' ? `<button name="use" value="skip">${v.firstAgent ? 'Skip and make an agent' : 'Skip for now'}</button>` : ''
   if (v.step === 'use') {
+    const note = v.firstAgent
+      ? 'Pick one to make your first agent; it starts out knowing this.'
+      : 'Languid will give this information to your agents so they can work with you better.'
     return (
       `<section class="about" id="about" aria-label="About you"><h2>What brings you to Languid?</h2>` +
-      `<p>Languid will give this information to your agents so they can work with you better.</p>${again}` +
+      `<p>${note}</p>${again}` +
       `<form method="post" action="/profile">${hidden}<div class="choices">` +
       `<button name="use" value="personal"${on(c?.use === 'personal')}>Personal</button>` +
       `<button name="use" value="work"${on(c?.use === 'work')}>Work</button></div>` +
@@ -1393,9 +1414,10 @@ export function aboutYouCard(v: {
     )
   }
   const kinds = (Object.keys(OWNER_WORK) as (keyof typeof OWNER_WORK)[]).filter((k) => k !== 'other')
+  const workNote = v.firstAgent ? 'Pick the closest to start your first agent.' : 'Pick the closest.'
   return (
     `<section class="about" id="about" aria-label="About you"><h2>What kind of work?</h2>` +
-    `<p>Pick the closest.</p>${again}` +
+    `<p>${workNote}</p>${again}` +
     `<form method="post" action="/profile">${hidden}<input type="hidden" name="use" value="work"><div class="choices">` +
     kinds.map((k) => `<button name="work" value="${k}"${on(c?.work === k)}>${esc(OWNER_WORK[k])}</button>`).join('') +
     `</div></form>` +
@@ -1407,7 +1429,7 @@ export function aboutYouCard(v: {
 }
 
 /** About you: what they told Languid they use it for, and a way to change it. */
-export function aboutYouPage(v: { card: string; current?: OwnerProfile; notice?: string; sharing?: boolean }): Page {
+export function aboutYouPage(v: { card: string; current?: OwnerProfile; notice?: string; sharing?: boolean; origin?: string }): Page {
   const saved = v.current
     ? `<p class="lede">You said: <b>${esc(ownerProfileSummary(v.current))}</b>. Agents you make from now on start out knowing this; agents you already have don't.</p>`
     : `<p class="lede">You haven't said yet.</p>`
@@ -1419,11 +1441,11 @@ export function aboutYouPage(v: { card: string; current?: OwnerProfile; notice?:
   const style =
     '<style>.sharing{margin:2.75rem 0}.sharing .choice{display:flex;gap:.6rem;align-items:flex-start;margin:.5rem 0;cursor:pointer}' +
     '.sharing .choice input{flex:none;width:auto;margin:.3rem 0 0;accent-color:var(--green)}.sharing .choice small{display:block;color:var(--muted);font-size:.85rem;margin-top:.2rem}</style>'
-  return page(200, 'About you · Languid', `${style}<h1>About you</h1>${v.notice ? `<p class="notice" role="status">${esc(v.notice)}</p>` : ''}${saved}${v.card}${sharing}`, { app: true })
+  return page(200, 'About you · Languid', `${style}<h1>About you</h1>${v.notice ? `<p class="notice" role="status">${esc(v.notice)}</p>` : ''}${saved}${v.card}${sharing}`, {
+    app: true,
+    ...(v.origin ? { formAction: toPds(v.origin) } : {}),
+  })
 }
-
-/** Forms that go on to the owner's PDS, which can be any HTTPS origin (or http on a loopback dev stack). */
-const toPds = (origin: string) => (origin.startsWith('http:') ? "'self' https: http:" : "'self' https:")
 
 /** The handle form for a terminal's sign-in, posting to `/oauth/login/handle`. */
 function terminalHandleForm(flow: string, handle = '', label = 'Continue') {
@@ -1475,25 +1497,25 @@ export function terminalConfirmPage(
   )
 }
 
-/** The sign-up form an owner invite links to. */
-export function signupPage(code: string, domain: string, attempt: { error?: string; handle?: string; status?: number } = {}): Page {
+/** The sign-up form an owner invite links to. POST /signup redirects straight to the PDS to sign in, so form-action must allow it. */
+export function signupPage(code: string, domain: string, origin: string, attempt: { error?: string; handle?: string; status?: number } = {}): Page {
   return page(
     attempt.status ?? 200,
     'Languid',
     `<h2>You're invited</h2>` +
-      `<p>Pick a handle and a password.</p>` +
+      `<p>Pick a handle and a password. You'll enter the password once more to sign in.</p>` +
       `<section class="box"><div class="box-title">Sign up</div>` +
       (attempt.error ? `<p class="error" role="alert">${esc(attempt.error)}</p>` : '') +
       `<form class="signup" method="post" action="/signup">` +
       `<input type="hidden" name="code" value="${esc(code)}">` +
       `<label>Handle<span class="handle"><input name="handle" aria-label="Handle" placeholder="you" value="${esc(attempt.handle ?? '')}" ` +
-      `autocomplete="username" autocapitalize="none" spellcheck="false" pattern="[a-z0-9][a-z0-9-]{1,18}[a-z0-9]" required>` +
+      `autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" required>` +
       `<span class="muted">${esc(domain)}</span></span></label>` +
       `<label>Password<input type="password" name="password" aria-label="Password" autocomplete="new-password" minlength="10" required></label>` +
       `<button>Make my account</button></form>` +
-      `<p class="muted">3–20 characters: a–z, 0–9 and inner hyphens. There's no email reset yet, so save the password.</p>` +
+      `<p class="muted">3–20 characters: a–z, 0–9 and inner hyphens. Password at least 10 characters; there's no email reset yet, so save it.</p>` +
       `</section>`,
-    { path: '/signup' },
+    { formAction: toPds(origin), path: '/signup' },
   )
 }
 
@@ -1509,7 +1531,7 @@ export function signupDonePage(handle: string, origin: string): Page {
       `<input name="handle" aria-label="Your atproto handle" value="${esc(handle)}" autocomplete="username" readonly>` +
       `<button>Sign in</button></form></section>` +
       `<p>Then <a href="/docs">set up a terminal</a>.</p>`,
-    { formAction: origin.startsWith('http:') ? "'self' https: http:" : "'self' https:", path: '/signup' },
+    { formAction: toPds(origin), path: '/signup' },
   )
 }
 

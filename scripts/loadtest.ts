@@ -95,11 +95,13 @@ async function user(browser: Browser, i: number): Promise<Result> {
     await time('signup', async () => {
       await p.fill('form.signup input[name=handle]', handle)
       await p.fill('form.signup input[name=password]', password)
-      await Promise.all([p.waitForNavigation(), p.click('form.signup button')])
-      await expect((await p.locator('form.signin').count()) === 1)
+      await Promise.all([p.waitForURL(/\/oauth\/authorize|\/signup/, { waitUntil: 'commit' }).catch(() => {}), p.click('form.signup button')])
+      await expect(/\/oauth\/authorize/.test(p.url()) || (await p.locator('form.signin').count()) === 1)
     })
     await time('signIn', async () => {
-      await Promise.all([p.waitForURL(/\/oauth\/authorize/, { waitUntil: 'commit' }).catch(() => {}), p.click('form.signin button')])
+      if (!/\/oauth\/authorize/.test(p.url())) {
+        await Promise.all([p.waitForURL(/\/oauth\/authorize/, { waitUntil: 'commit' }).catch(() => {}), p.click('form.signin button')])
+      }
       await expect(/\/oauth\/authorize/.test(p.url()))
       await p.locator('input[type=password]').waitFor()
     })

@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { Lexicons } from '@atproto/lexicon'
 import { decide, DEFAULT_POLICY, parsePolicy } from '../src/policy.ts'
 import { ownerProfileMemory, ownerProfileSummary, parseOwnerProfile } from '../src/records.ts'
-import { aboutYouCard } from '../src/web.ts'
+import { aboutYouCard, aboutYouPage, signupPage } from '../src/web.ts'
 
 const t = '2026-11-18T21:00:00.000Z'
 
@@ -49,6 +49,15 @@ test('the step is a couple of taps, skippable on Home', () => {
   assert.match(second, /name="work" value="product"/)
   assert.match(second, /value="design" class="on"/)
   assert.match(second, /name="workOther"/)
+  // With no agent yet, the card makes clear that picking or skipping opens the first agent.
+  const intro = aboutYouCard({ step: 'use', next: '/', firstAgent: true })
+  assert.match(intro, /make your first agent/)
+  assert.match(intro, /Skip and make an agent/)
+  // Pages that can redirect a form POST to the PDS must widen form-action in CSP.
+  const reauth = aboutYouPage({ card: aboutYouCard({ step: 'use', next: '/profile', signInAgain: 'a.languid.ai' }), origin: 'https://languid.ai' })
+  assert.match(String(reauth.headers['content-security-policy']), /form-action 'self' https:/)
+  const signup = signupPage('code', '.languid.ai', 'https://languid.ai')
+  assert.match(String(signup.headers['content-security-policy']), /form-action 'self' https:/)
 })
 
 test("agents can't write it, whatever their policy says", () => {

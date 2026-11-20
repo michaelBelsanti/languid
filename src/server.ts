@@ -21,7 +21,7 @@ import http from 'node:http'
 import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
 import { DEFAULT_REASONING, Harness } from './harness.ts'
 import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
-import { agentSession, checkHandle, createAccount, createAgent, DELETE_GRACE_DAYS, deactivateAgent, handleDomain, installationAuthority, knownAccounts, moveHandle, opsAuthority, purgeDeletedAgents, resolveHandle } from './manager.ts'
+import { agentSession, checkHandle, createAccount, createAgent, DELETE_GRACE_DAYS, deactivateAgent, handleDomain, installationAuthority, knownAccounts, moveHandle, normalizeAgentName, opsAuthority, purgeDeletedAgents, resolveHandle } from './manager.ts'
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { Actor } from './atproto/space.ts'
 import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
@@ -67,7 +67,7 @@ import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { aboutYouCard, aboutYouPage, accountPage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
+import { aboutYouCard, aboutYouPage, accountPage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, suggestedAgentBase, toPds, type ChatItem } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { AgentStore, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions } from './store.ts'
@@ -3276,11 +3276,12 @@ export function createService(opts: ServeOptions) {
       res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
       return res.end()
     }
+    const origin = 'origin' in signIn ? signIn.origin : undefined
     const step = url.searchParams.get('about') === 'work' ? 'work' : 'use'
     if (req.method === 'GET' || req.method === 'HEAD') {
       const current = (await ownerProfileOf(who.did)) ?? undefined
       const saved = url.searchParams.has('saved')
-      return writePage(req, res, aboutYouPage({ card: aboutYouCard({ step, next: '/profile', current }), current, sharing: sharesUsage(who.did), ...(saved ? { notice: 'Saved.' } : {}) }))
+      return writePage(req, res, aboutYouPage({ card: aboutYouCard({ step, next: '/profile', current }), current, sharing: sharesUsage(who.did), ...(saved ? { notice: 'Saved.' } : {}), origin }))
     }
     if (req.method !== 'POST') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the form on this page.</p>'))
     if (!logins.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
@@ -3309,8 +3310,12 @@ export function createService(opts: ServeOptions) {
     const workRaw = form.get('work') ?? undefined
     const work = workRaw && Object.hasOwn(OWNER_WORK, workRaw) ? (workRaw as OwnerWork) : undefined
     const workOther = work === 'other' ? (form.get('workOther') ?? '').trim().slice(0, 100) : undefined
-    const back = (card: string) => (next === '/profile' ? writePage(req, res, aboutYouPage({ card, current: ownerProfiles.get(who.did) ?? undefined })) : writePage(req, res, simplePage(400, 'About you', card)))
-    if (work === 'other' && !workOther) return back(aboutYouCard({ step: 'work', next, current: ownerProfiles.get(who.did) ?? undefined, error: 'Say what kind of work, or pick one of the others.' }))
+    const firstAgent = next === '/' && agentsOf(readState(), who.did).length === 0
+    const back = (card: string) =>
+      next === '/profile'
+        ? writePage(req, res, aboutYouPage({ card, current: ownerProfiles.get(who.did) ?? undefined, sharing: sharesUsage(who.did), origin }))
+        : writePage(req, res, simplePage(400, 'About you', card, {}, origin ? { formAction: toPds(origin) } : {}))
+    if (work === 'other' && !workOther) return back(aboutYouCard({ step: 'work', next, current: ownerProfiles.get(who.did) ?? undefined, error: 'Say what kind of work, or pick one of the others.', firstAgent }))
     try {
       const saved = await saveOwnerProfile(who.did, { use, ...(work ? { work } : {}), ...(workOther ? { workOther } : {}) })
       // Work without a kind yet: on to the second tap.
@@ -3321,10 +3326,42 @@ export function createService(opts: ServeOptions) {
       return res.end()
     } catch (e: any) {
       const current = ownerProfiles.get(who.did) ?? undefined
-      if (e instanceof LoginError) return back(aboutYouCard({ step: use === 'work' && work ? 'work' : 'use', next, current, signInAgain: who.handle }))
+      if (e instanceof LoginError) return back(aboutYouCard({ step: use === 'work' && work ? 'work' : 'use', next, current, signInAgain: who.handle, firstAgent }))
       log(`owner profile save for ${who.did} failed: ${e?.message ?? e}`)
-      return back(aboutYouCard({ step: 'use', next, current, error: "Your PDS didn't save that. Try again in a minute." }))
+      return back(aboutYouCard({ step: 'use', next, current, error: "Your PDS didn't save that. Try again in a minute.", firstAgent }))
     }
+  }
+
+  /** Deduplicates double-clicks on Home's onboarding buttons while the first agent is being created. */
+  const firstChatInFlight = new Map<string, Promise<string>>()
+
+  /** Web-friendly error message when makeAgent fails from a browser form. */
+  function webAgentCreateError(e: unknown, ownerHandle: string, name?: string): string {
+    if (e instanceof XrpcHttpError && e.error === 'OwnerSignInRequired') {
+      return 'Your sign-in has lapsed. Sign out and sign in again.'
+    }
+    const raw = String((e as any)?.message ?? e ?? 'Could not make agent.')
+    if (name && e instanceof XrpcHttpError && (e.error === 'AgentNameTaken' || /already registered|already has a space/.test(e.message))) {
+      const state = readState()
+      const base = suggestedAgentBase(ownerHandle)
+      const candidates = [
+        `${base}-${name}`.slice(0, 31).replace(/-+$/, ''),
+        `${name}-2`.slice(0, 31).replace(/-+$/, ''),
+        `${base}-agent`,
+      ]
+      const alt = candidates.find(
+        (c) =>
+          c &&
+          c !== name &&
+          /^[a-z][a-z0-9-]{0,30}$/.test(c) &&
+          !c.endsWith('-') &&
+          !c.includes('--') &&
+          !Object.hasOwn(state.agents, c) &&
+          !(state.deletedAgents && Object.hasOwn(state.deletedAgents, c)),
+      )
+      if (alt) return `${raw}; try "${alt}".`
+    }
+    return raw
   }
 
   /**
@@ -3332,29 +3369,36 @@ export function createService(opts: ServeOptions) {
    * its chat, so the first thing they see is their agent rather than an empty Home. Anyone with an
    * agent, or when making one fails, goes Home (with the reason, by the New agent form).
    */
-  async function firstChat(who: { did: string; handle: string }): Promise<string> {
-    if (agentsOf(readState(), who.did).length) return '/'
-    const label = who.handle.split('.')[0].toLowerCase().replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-')
-    const base = (/^[a-z]/.test(label) ? label : `a${label}`).slice(0, 24).replace(/-+$/, '')
-    let last: unknown
-    for (const name of [`${base}-agent`, ...[2, 3, 4].map((n) => `${base}-agent-${n}`)]) {
-      const state = readState()
-      if (Object.hasOwn(state.agents, name) || (state.deletedAgents && Object.hasOwn(state.deletedAgents, name))) continue
-      try {
-        await makeAgent(who, name)
-        return agentBase(name)
-      } catch (e: any) {
-        last = e
-        // A name someone else's account holds: try the next one. Anything else won't be fixed by another name.
-        if (!(e instanceof XrpcHttpError && (e.error === 'AgentNameTaken' || /already registered|already has a space/.test(e.message)))) break
+  function firstChat(who: { did: string; handle: string }): Promise<string> {
+    const running = firstChatInFlight.get(who.did)
+    if (running) return running
+    const task = (async () => {
+      if (agentsOf(readState(), who.did).length) return '/'
+      const base = suggestedAgentBase(who.handle)
+      let last: unknown
+      for (const name of [`${base}-agent`, ...[2, 3, 4].map((n) => `${base}-agent-${n}`)]) {
+        const state = readState()
+        if (Object.hasOwn(state.agents, name) || (state.deletedAgents && Object.hasOwn(state.deletedAgents, name))) continue
+        try {
+          await makeAgent(who, name)
+          return agentBase(name)
+        } catch (e: any) {
+          last = e
+          // A name someone else's account holds: try the next one. Anything else won't be fixed by another name.
+          if (!(e instanceof XrpcHttpError && (e.error === 'AgentNameTaken' || /already registered|already has a space/.test(e.message)))) break
+        }
       }
-    }
-    const message = String((last as any)?.message ?? last ?? 'Make your first agent below.')
-    log(`first agent for ${who.handle} wasn't made: ${message}`)
-    funnelStep('first-agent-failed', who.did, { detail: `automatic: ${failureText(last ?? message)}`, when: until('first-agent') })
-    const shown = message.slice(0, 200)
-    issueNotice(who.did, '/', 'error', shown)
-    return `/?error=${encodeURIComponent(shown)}#new-agent`
+      const message = last ? webAgentCreateError(last, who.handle) : 'Make your first agent below.'
+      log(`first agent for ${who.handle} wasn't made: ${message}`)
+      funnelStep('first-agent-failed', who.did, { detail: `automatic: ${failureText(last ?? message)}`, when: until('first-agent') })
+      const shown = message.slice(0, 200)
+      issueNotice(who.did, '/', 'error', shown)
+      return `/?error=${encodeURIComponent(shown)}#new-agent`
+    })().finally(() => {
+      if (firstChatInFlight.get(who.did) === task) firstChatInFlight.delete(who.did)
+    })
+    firstChatInFlight.set(who.did, task)
+    return task
   }
 
   /** Make an agent for an owner: its account on this PDS, its space under the owner's own DID. The CLI and the Home page both come here. */
@@ -3469,7 +3513,7 @@ export function createService(opts: ServeOptions) {
       }
       if (req.method === 'GET' && !step && !names.length) funnelStep('first-agent-form-opened', who.did, { when: until('first-agent') })
       return writePage(req, res, accountPage({
-        ...(step ? { about: aboutYouCard({ step, next: '/', current: profile ?? undefined }) } : {}),
+        ...(step ? { about: aboutYouCard({ step, next: '/', current: profile ?? undefined, firstAgent: !names.length }) } : {}),
         handle: who.handle, did: who.did, agents: names, origin: signIn.origin, budget,
         ...(deleted ? { notice: `Deleted ${deleted}. Its account can be restored for ${DELETE_GRACE_DAYS} days; ask the Languid maintainer.` } : {}),
         ...(failed ? { error: failed } : {}),
@@ -5937,6 +5981,16 @@ export function createService(opts: ServeOptions) {
   let domainCache: string | undefined
   /** The handle suffix new owners get: the PDS's first handle domain. */
   const ownerDomain = async () => (domainCache ??= await handleDomain(readState().pds))
+  /** Expand a bare handle label ("hila") to this PDS's domain ("hila.languid.ai"); leave full handles and DIDs as typed. */
+  async function expandHandle(raw: string): Promise<string> {
+    const h = raw.trim().replace(/^@/, '')
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9-]{0,62}$/.test(h)) return raw
+    try {
+      return `${h.toLowerCase()}${await ownerDomain()}`
+    } catch {
+      return raw
+    }
+  }
 
   /**
    * Sign-up with an owner invite: GET shows the form, POST makes the account on this service's PDS
@@ -5950,22 +6004,23 @@ export function createService(opts: ServeOptions) {
       if (retry) return tooMany(res, retry)
       const code = url.searchParams.get('code') ?? ''
       if (!findOwnerInvite(readState(), code)) return page(signupGonePage())
-      return page(signupPage(code, await ownerDomain()))
+      return page(signupPage(code, await ownerDomain(), signIn.origin))
     }
     if (req.method !== 'POST') return page(notFoundPage(url.pathname))
     const retry = limit('signIn', ip)
     if (retry) return page(withRetry(simplePage(429, 'Slow down', `<p>Too many sign-up attempts from this address. Try again in ${retry} seconds.</p>`), retry))
     const form = new URLSearchParams(await readText(req, MAX_BODY.register))
     const code = form.get('code') ?? ''
-    const label = (form.get('handle') ?? '').trim().toLowerCase().replace(/^@/, '')
     const password = form.get('password') ?? ''
     if (!logins.sameOrigin(req.headers.origin)) return page(simplePage(403, 'Not from here', `<p>This sign-up didn't come from this service's own page.</p>`))
     const domain = await ownerDomain()
+    const typed = (form.get('handle') ?? '').trim().toLowerCase().replace(/^@/, '')
+    const label = typed.endsWith(domain) ? typed.slice(0, -domain.length) : typed
     const again = (error: string, status = 400) => {
       // No account, so no DID: the invite stands in for the owner (src/funnel.ts).
       const invite = findOwnerInvite(readState(), code)
       if (invite && readState().owner) void funnel.record('sign-up-failed', signupOwner(invite.key), { handle: label.slice(0, 40), detail: scrub(error, 300) })
-      return page(signupPage(code, domain, { error, handle: label, status }))
+      return page(signupPage(code, domain, signIn.origin, { error, handle: label, status }))
     }
     if (!findOwnerInvite(readState(), code)) return page(signupGonePage())
     if (!HANDLE_LABEL.test(label) || label.includes('--')) return again('Handles are 3 to 20 characters: a–z, 0–9, and hyphens in the middle.')
@@ -6727,12 +6782,13 @@ export function createService(opts: ServeOptions) {
     try {
       if (req.method === 'POST' && url.pathname === '/oauth/web/start') {
         const form = new URLSearchParams(await readText(req, MAX_BODY.register))
-        const handle = form.get('handle') ?? ''
+        const typed = form.get('handle') ?? ''
+        const handle = await expandHandle(typed)
         try {
           return page(await logins.startWeb(handle, req.headers.origin, form.get('next') ?? undefined))
         } catch (e) {
           // Back to the form, with the reason and what was typed.
-          if (e instanceof LoginError) return page(landingPage(signIn, { error: e.message, handle, status: e.status }))
+          if (e instanceof LoginError) return page(landingPage(signIn, { error: e.message, handle: typed, status: e.status }))
           throw e
         }
       }
@@ -6783,7 +6839,10 @@ export function createService(opts: ServeOptions) {
         return page(await logins.browse(url.searchParams.get('flow'), session && { did: session.did, handle: session.handle }))
       }
       if (req.method === 'POST' && url.pathname === '/oauth/login/handle') {
-        return page(await logins.chooseHandle(new URLSearchParams(await readText(req, MAX_BODY.register)), req.headers.cookie, req.headers.origin))
+        const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+        const typed = form.get('handle')
+        if (typed) form.set('handle', await expandHandle(typed))
+        return page(await logins.chooseHandle(form, req.headers.cookie, req.headers.origin))
       }
       if (req.method === 'GET' && url.pathname === '/oauth/callback') return page(await logins.callback(url.searchParams, req.headers.cookie))
       if (req.method === 'POST' && url.pathname === '/oauth/login/decide') {
@@ -6888,14 +6947,15 @@ export function createService(opts: ServeOptions) {
       }
       if (!logins.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       const form = new URLSearchParams(await readText(req, MAX_BODY.register))
-      const name = (form.get('name') ?? '').trim()
-      let location = agentBase(name)
+      const name = normalizeAgentName(form.get('name') ?? '')
+      let location = '/'
       try {
         if (!name) throw new Error('Give it a name.')
         await makeAgent(who, name)
+        location = agentBase(name)
       } catch (e: any) {
         if (e instanceof XrpcHttpError && e.status === 429) return tooMany(res, (e as any).retryAfter ?? 60, e.message)
-        const shown = String(e?.message ?? e).slice(0, 200)
+        const shown = webAgentCreateError(e, who.handle, name || undefined).slice(0, 200)
         funnelStep('first-agent-failed', who.did, { detail: failureText(e), when: until('first-agent') })
         issueNotice(who.did, '/', 'error', shown)
         location = `/?error=${encodeURIComponent(shown)}#new-agent`

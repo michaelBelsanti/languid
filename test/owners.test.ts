@@ -119,6 +119,8 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.equal((await fetch(`${url}/signup?code=nope`, { headers: html })).status, 410)
   const form = await fetch(inv.url!, { headers: html })
   assert.equal(form.status, 200)
+  // POST /signup redirects straight to the PDS: Chrome and Safari check form-action on form redirects.
+  assert.match(form.headers.get('content-security-policy') ?? '', /form-action 'self' https: http:/)
   const formHtml = await form.text()
   assert.match(formHtml, /<form class="signup" method="post" action="\/signup">/)
   assert.match(formHtml, /\.languid\.test/)
@@ -136,6 +138,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.equal((await signup(good, 'https://evil.example')).status, 403)
   const badHandle = await signup({ ...good, handle: '<b>x' })
   assert.equal(badHandle.status, 400)
+  assert.match(badHandle.headers.get('content-security-policy') ?? '', /form-action 'self' https: http:/)
   const badHtml = await badHandle.text()
   assert.match(badHtml, /Handles are 3 to 20 characters/)
   assert.doesNotMatch(badHtml, /<b>x/)
@@ -206,7 +209,17 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.equal(taken.status, 409)
   assert.equal((await fetch(inv2.url!, { headers: html })).status, 200, 'the invite is still good')
 
-  // The new owner can sign in on the web (they're on the allow list now), and sees their budget.
+  // The new owner can sign in on the web (they're on the allow list now), including with a bare handle label, and sees their budget.
+  const bareStart = await fetch(`${url}/oauth/web/start`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url },
+    body: new URLSearchParams({ handle: 'Robin' }),
+  })
+  assert.equal(bareStart.status, 303)
+  const bareSt = new URL(bareStart.headers.get('location')!).searchParams.get('state')!
+  assert.equal(handles.get(bareSt), 'robin.languid.test', 'bare handle expands to the PDS handle domain')
+
   const started = await fetch(`${url}/oauth/web/start`, {
     method: 'POST',
     redirect: 'manual',
@@ -290,7 +303,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.match(roomHtml, /href="data:image\/svg\+xml;base64,[^"]+" download="languid-invite\.svg"/)
   const room = new URL(/<code>([^<]*\/signup\?code=[A-Za-z0-9_-]{24})<\/code>/.exec(roomHtml)![1]).searchParams.get('code')!
   assert.match((await adminPost(aliceCookie, { action: 'invite', uses: '0' })).headers.get('location')!, /error=/)
-  for (const handle of ['room-a', 'room-b']) assert.equal((await signup({ ...good, code: room, handle })).status, 303)
+  for (const handle of ['Room-A.languid.test', 'room-b']) assert.equal((await signup({ ...good, code: room, handle })).status, 303)
   assert.match(roomHtml, /<h2[^>]*>Funnel<\/h2>/)
   assert.equal((await signup({ ...good, code: room, handle: 'room-c' })).status, 410)
   const roomOwners = Object.values(loadState().owners!).filter((o) => o.handle.startsWith('room-'))
