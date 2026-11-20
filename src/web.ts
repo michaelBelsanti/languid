@@ -8,6 +8,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { diffLines, diffWordsWithSpace } from 'diff'
+import { checkPrice } from './auto-approve.ts'
 import { DEFAULT_SERVICE } from './state.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
 import { CONNECTION_SHOWN, CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
@@ -1676,6 +1677,8 @@ export interface ChatView {
   houseModels?: string[]
   /** The service can transcribe speech, so the composer shows its mic. */
   voice?: boolean
+  /** Auto approvals (src/auto-approve.ts): on, or off because the owner is out of credit. */
+  autoApproval?: 'on' | 'no_credit'
   /** Models this owner picked lately, newest first. Values are provider/model IDs. */
   recentModels?: string[]
   /** Tools that run on a computer without asking: its ai.languid.computer.permissions records. */
@@ -2215,6 +2218,12 @@ export function chatPage(v: ChatView): Page {
       `<div class="menu-head"><b>Permissions</b><span>for bash, edit and write</span></div>` +
       option('ask', 'Ask first', true, '', 'you allow each one') +
       option('allow', 'Allow all', false, '', 'they run without asking') +
+      option('auto', 'Auto', false, '', v.autoApproval === 'no_credit' ? 'needs credit' : 'a classifier checks each') +
+      `<p class="menu-note">${
+        v.autoApproval === 'no_credit'
+          ? 'Auto needs credit. Add credit on Billing and Auto checks each request; until then, they come to your Inbox.'
+          : `Auto: A classifier model reviews each request and approves the ones that are reversible and match what you asked for. Spending money, posting, deleting and sending messages always come to your Inbox. Each check costs a small amount of credit, ${esc(checkPrice())}.`
+      }</p>` +
       `<div class="rules" data-rules${rules.length ? '' : ' hidden'}><div class="menu-label">Always allowed</div>${rules.map(ruleRow).join('')}</div>` +
       `</div>`
     : ''

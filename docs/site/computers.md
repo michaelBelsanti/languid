@@ -112,6 +112,22 @@ Never beats always, and anything no rule covers asks.
 
 **Allow all** in the browser chat, or `--yes` on `languid run`, skips the questions for that chat or run. Commands you've listed as never allowed are still refused.
 
+## Auto
+
+**Auto**, under **Permissions** in the browser chat, lets a classifier model answer the questions you'd otherwise answer yourself. It approves a call only when the call is reversible and matches what you asked for. Everything else comes to you, in the chat and in your Inbox, as it does with **Ask first**.
+
+These always come to you, and the classifier never sees them:
+
+- spending money, posting, deleting, and sending messages to anyone (email, DMs, Discord, Bluesky)
+- pushes, deploys, and anything that touches secrets, keys or credentials
+- record writes from your agent's scripts, sharing error reports, and any tool Auto doesn't recognise
+
+For the rest, Languid sends the classifier the tool's name, its arguments (the first 2,000 characters) and your latest message in the thread. Nothing else from the conversation goes, and no tool output. The classifier is Tev1 4B on Together. If it answers anything but two clear yeses, takes longer than 5 seconds, or fails, the call comes to you.
+
+Your rules still decide first: a call they allow runs, and a call they deny is refused.
+
+Each check costs a small amount of credit, about $0.008 per 1,000 checks: what Together charges plus Languid's 5%. It comes out of your Languid credit even when your agent runs on your own API key. With no credit left, Auto checks nothing and every call comes to you.
+
 ## Long-running commands
 
 A command that takes longer than 10 seconds keeps running in the background. The agent gets the output so far, and sees the result on its next turn. A background job survives the runner restarting.

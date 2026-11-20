@@ -54,6 +54,7 @@ The response is `{ run, thread, accepted, since, message }`. With `accepted: "qu
 |---|---|
 | `"ask"` | wait for your answer |
 | `"allow"` | run without asking (not sharing error reports, which always asks) |
+| `"auto"` | are approved when a classifier model finds them reversible and covered by the owner's latest message, and wait for your answer otherwise (see [Auto](computers.md#auto)) |
 | `"deny"` | are refused with "no one was asked: this run was started with changes denied" |
 
 Without `approval`, `approveWrites: true` means `"allow"`, and anything else means `"deny"`. If you send both, `approval` wins. A message sent into a thread that already has a run goes by that run's mode.
@@ -74,7 +75,7 @@ This returns `{ run, thread, status, events, next, … }`. `status` is `running`
 ```
 
 - **`approval`:** a call is waiting. Answer it with its `request`. `arguments` is a JSON string, and its `call_intention` is the agent's own words for what the call is for. For a script's write, `tool` is the XRPC method (such as `com.atproto.repo.putRecord`) and the event has no `computer` or `always`.
-- **`decision`:** the call was answered. `reason` is present when the answer didn't come from a person: `"no answer in time"`, `"the run was stopped"`, or the rule an "Always allow" saved.
+- **`decision`:** the call was answered. `reason` is present when the answer didn't come from a person: `"no answer in time"`, `"the run was stopped"`, `"approved by Auto"` (with no `approval` event before it), or the rule an "Always allow" saved.
 
 ## List what's waiting
 

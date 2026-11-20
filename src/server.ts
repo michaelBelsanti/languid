@@ -58,6 +58,7 @@ import { applyStripeEvent, COMP, CREDIT_MAX, CREDIT_MIN, createCreditCheckout, c
 import { billingPage } from './billing-page.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
+import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { aboutYouCard, aboutYouPage, accountPage, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
@@ -245,9 +246,11 @@ interface Run {
 
 /**
  * What a run does with computer tool calls that change things (bash, edit, write): deny them, allow
- * them, or ask the owner and wait (the web chat, where someone is watching).
+ * them, ask the owner and wait (the web chat, where someone is watching), or let a classifier model
+ * approve the reversible ones the owner asked for and ask about the rest (src/auto-approve.ts).
  */
-export type ApprovalMode = 'deny' | 'allow' | 'ask'
+export type ApprovalMode = 'deny' | 'allow' | 'ask' | 'auto'
+const APPROVAL_MODES: readonly string[] = ['deny', 'allow', 'ask', 'auto']
 
 /** A rule "Always allow" saves: a bash command by its leading words, or (no command) the tool. */
 export interface AlwaysRule {
@@ -1034,6 +1037,36 @@ export function createService(opts: ServeOptions) {
           })
       })
 
+    /**
+     * Auto mode (src/auto-approve.ts): true when the classifier approved the call, false when the
+     * owner should be asked. Bills the check to the owner and logs the verdict to ops.
+     */
+    const autoReview = async (call: { callId: string; tool: string; argumentsJson: string }): Promise<boolean> => {
+      const owner = run.owner
+      let v: AutoVerdict
+      if (autoRefusal(readState(), owner)) v = { decision: 'inbox', reason: 'no_credit', latencyMs: 0 }
+      else {
+        const latest = h.messages.findLast((m) => m.value.thread === th && m.value.role === 'user' && m.value.author === owner)
+        const request = latest ? latest.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n') : ''
+        v = await autoApprove({ tool: call.tool, argumentsJson: call.argumentsJson, request })
+      }
+      let charged = 0
+      if (v.usage && (v.usage.input || v.usage.output)) {
+        try {
+          const state = readState()
+          charged = chargeCheck(state, owner, name, v.usage).charged
+          saveState(state)
+        } catch (e: any) {
+          log(`run ${run.id}: auto check not billed: ${e?.message ?? e}`)
+        }
+      }
+      ops.event({ level: v.reason === 'error' ? 'warn' : 'info', kind: 'auto_approval', subject: h.entry.agent.did, message: autoOpsMessage(call.tool, v, charged) })
+      log(`run ${run.id}: auto ${v.decision} ${call.tool} (${v.reason}${v.rule ? `:${v.rule}` : ''}${v.error ? `: ${v.error}` : ''}, ${v.latencyMs}ms)`)
+      if (v.decision !== 'approved') return false
+      push({ type: 'decision', id: call.callId, approved: true, reason: 'approved by Auto' })
+      return true
+    }
+
     turn.hooks = {
       onTextDelta: (d: string) => (run.partial = (run.partial ?? '') + d),
       onAssistantDone: () => {
@@ -1051,10 +1084,11 @@ export function createService(opts: ServeOptions) {
       // mode: asked about, all allowed (the chat's "allow all"), or denied.
       approve: async (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }) => {
         // Sharing is only ever the owner's own yes to this question: never "allow all" or a rule.
-        if (call.tool === 'feedback_share') return approval === 'ask' ? ask(call) : 'only your owner can agree to share, and no one is here to ask; they can share from your settings page'
+        if (call.tool === 'feedback_share') return approval === 'ask' || approval === 'auto' ? ask(call) : 'only your owner can agree to share, and no one is here to ask; they can share from your settings page'
         const rule = h.decideCall(call)
         if (rule.effect === 'deny') return `not allowed: ${rule.reason} (the owner's rules)`
         if (rule.effect === 'allow' || approval === 'allow') return true
+        if (approval === 'auto') return (await autoReview(call)) ? true : ask(call)
         // Nobody said no: the client started the run with nobody to ask. Say so, rather than "the owner denied it".
         return approval === 'ask' ? ask(call) : NO_ONE_ASKED
       },
@@ -1848,7 +1882,7 @@ export function createService(opts: ServeOptions) {
     // change things do: "ask" waits for ai.languid.approval.answer, "allow" runs them, "deny" (the
     // default) refuses them. Older clients pass approveWrites: true for "allow"; `approval` wins.
     'ai.languid.agent.run': async ({ agent, prompt, thread, continue: latest, approveWrites, approval, computer, cwd, via, clientMessageId }, caller) => {
-      if (approval !== undefined && approval !== 'ask' && approval !== 'allow' && approval !== 'deny') throw invalid('approval must be "ask", "allow" or "deny"')
+      if (approval !== undefined && !APPROVAL_MODES.includes(approval)) throw invalid('approval must be "ask", "allow", "auto" or "deny"')
       return startRun(caller, { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId }, approval ?? (approveWrites === true ? 'allow' : 'deny'))
     },
     // The owner answers a call waiting for their yes: writes their ai.languid.tool.approval and
@@ -2916,9 +2950,9 @@ export function createService(opts: ServeOptions) {
         const modelRetry = limit('model', caller.did)
         if (modelRetry) return tooMany(res, modelRetry)
         const { text, thread, computer, approval = 'ask', clientMessageId, images, model: pickedModel, reasoning: pickedReasoning } = await readJson(req, MAX_BODY.chat)
-        // The page's permissions pill: ask before each change (the default), or allow them all, as
-        // `languid run --yes` does.
-        if (approval !== 'ask' && approval !== 'allow') throw invalid('approval must be "ask" or "allow"')
+        // The page's permissions pill: ask before each change (the default), allow them all, as
+        // `languid run --yes` does, or Auto (src/auto-approve.ts).
+        if (approval !== 'ask' && approval !== 'allow' && approval !== 'auto') throw invalid('approval must be "ask", "allow" or "auto"')
         // The computer picked in the page: computer tools run there unless the agent names another.
         let model: { provider: string; id: string; reasoning?: string } | undefined
         if (pickedModel !== undefined && pickedModel !== '') {
@@ -2938,7 +2972,7 @@ export function createService(opts: ServeOptions) {
         const modelRetry = limit('model', caller.did)
         if (modelRetry) return tooMany(res, modelRetry)
         const { thread, computer, approval = 'ask' } = await readJson(req, MAX_BODY.chat)
-        if (approval !== 'ask' && approval !== 'allow') throw invalid('approval must be "ask" or "allow"')
+        if (approval !== 'ask' && approval !== 'allow' && approval !== 'auto') throw invalid('approval must be "ask", "allow" or "auto"')
         const started = await resumeRun(caller, name, thread, approval, 'web', computer || undefined)
         log(`chat: ${who.handle} picks up ${name}/${started.thread} (run ${started.run})`)
         return send(200, started)
@@ -3062,7 +3096,7 @@ export function createService(opts: ServeOptions) {
         // ones waiting now are answered yes (sharing excepted: that's only ever its own yes).
         if (req.method === 'POST' && rest.length === 3 && rest[2] === 'mode') {
           const { approval } = await readJson(req, MAX_BODY.register)
-          if (approval !== 'ask' && approval !== 'allow') throw invalid('approval is ask or allow')
+          if (approval !== 'ask' && approval !== 'allow' && approval !== 'auto') throw invalid('approval is ask, allow or auto')
           const control = runControls.get(r.id)
           control?.setMode?.(approval)
           let allowed = 0
@@ -4907,6 +4941,7 @@ export function createService(opts: ServeOptions) {
       recentModels: state.preferences?.[caller.did]?.recentModels ?? [],
       houseModels: houseModels(),
       voice: canTranscribe(),
+      autoApproval: autoRefusal(state, caller.did) ? 'no_credit' : 'on',
       alwaysAllowed: h.alwaysAllowed(),
       computers: [...h.computers.keys()].map((m) => ({ name: m, online: h.runners.online(m) })),
       threads,
