@@ -385,8 +385,6 @@ const SYSTEM = [
   '.app-nav .nest :is(a.sub,a.new) svg{width:15px;height:15px;flex:none}',
   '.app-nav .nest :is(a.sub,a.new):hover{background:var(--tint);color:var(--fg)}.app-nav .nest a.new.on{background:var(--tint2);color:var(--fg)}',
   '.app-nav .nest a.sub .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}',
-  '.app-nav .nest a.sub .meta{flex:none;display:inline-flex;align-items:center;gap:.35rem;font-size:var(--t-xs);color:var(--faint);font-variant-numeric:tabular-nums}',
-  '.app-nav .nest a.sub .dot{width:6px;height:6px;border-radius:50%;background:var(--faint)}.app-nav .nest a.sub .meta.on .dot{background:var(--green)}',
   '.app-nav .nest .threads a{padding-left:calc(.6rem + var(--icon-col))}',
   '.app-nav .nest .more-threads>summary{padding-left:calc(.6rem + var(--icon-col))}',
   // The open agent's Settings is a row of its menu, so its row drops the hover gear.
@@ -2079,22 +2077,15 @@ export function chatPage(v: ChatView): Page {
       .join('') +
     `</ul>`
   const now = Date.now()
-  const up = v.computers.filter((m) => m.online).length
-  // The agent's own pages, as rows of one menu with New thread and its threads. Settings carries how many
-  // of its computers are up, since that's where they're listed.
-  const computerMeta = v.computers.length
-    ? `<span class="meta${up ? ' on' : ''}" title="${esc(v.computers.map((m) => `${m.name}${m.online ? '' : ' (offline)'}`).join(', '))}"><span class="dot" aria-hidden="true"></span>${
-        v.computers.length === 1 ? (up ? 'online' : 'offline') : up === v.computers.length ? `${up} online` : `${up} of ${v.computers.length}`
-      }</span>`
-    : ''
-  const sub = (href: string, glyph: string, label: string, meta = '') => `<a class="sub" href="${href}">${glyph}<span class="t">${label}</span>${meta}</a>`
+  // The agent's own pages, as rows of one menu with New thread and its threads.
+  const sub = (href: string, glyph: string, label: string) => `<a class="sub" href="${href}">${glyph}<span class="t">${label}</span></a>`
   const agentMenu =
     `<div class="agent-menu">` +
     sub(`${base}/memory`, ICON_MEMORY, 'Memory') +
     sub(`${base}/records`, ICON_RECORDS, 'Records') +
     sub(`${base}/evals`, ICON_EVALS, 'Evals') +
     sub(`${base}/machines`, ICON_SCHEDULES, 'Machines') +
-    sub(`${base}/settings`, NAV_GEAR, 'Settings', computerMeta) +
+    sub(`${base}/settings`, NAV_GEAR, 'Settings') +
     `</div>`
   // The sidebar is the one every app page has (the server fills APP_NAV in); this agent's links and
   // threads ride along in NAV_NEST, and the server tucks them under the agent's row.
