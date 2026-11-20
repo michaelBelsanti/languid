@@ -23,6 +23,14 @@ const freePort = () =>
     })
   })
 
+test('parseAuthRequest ignores Object.prototype keys in clients', async () => {
+  const { parseAuthRequest } = await import('../src/mcp.ts')
+  for (const id of ['constructor', 'toString', '__proto__', 'valueOf']) {
+    const out = parseAuthRequest(new URLSearchParams({ client_id: id, response_type: 'code' }), {})
+    assert.ok('page' in out, `expected unregistered page for client_id=${id}`)
+  }
+})
+
 test('outside agents talk to an owner’s agents over MCP', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-mcp-'))
   const { loadState } = await import('../src/state.ts')

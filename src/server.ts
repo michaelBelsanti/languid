@@ -101,6 +101,7 @@ const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'm
 
 /** Where OpenRouter's sign-in sends the owner back, with a code. */
 const OPENROUTER_CALLBACK = '/settings/models/openrouter'
+const OPENROUTER_STATE_COOKIE = 'languid_openrouter_state'
 
 export class XrpcHttpError extends Error {
   status: number
@@ -142,7 +143,7 @@ async function readText(req: http.IncomingMessage, max: number): Promise<string>
 /** A 429 with Retry-After, as XRPC errors are shaped. */
 function tooMany(res: http.ServerResponse, retry: number, message = `too many requests; try again in ${retry}s`) {
   if (res.headersSent || res.destroyed) return
-  res.writeHead(429, { 'content-type': 'application/json', 'retry-after': String(retry) })
+  res.writeHead(429, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'retry-after': String(retry) })
   res.end(JSON.stringify({ error: 'RateLimitExceeded', message }))
 }
 
@@ -658,7 +659,11 @@ export function createService(opts: ServeOptions) {
   function withLock<T>(agent: string, fn: () => Promise<T>): Promise<T> {
     const prev = locks.get(agent) ?? Promise.resolve()
     const next = prev.then(fn, fn)
-    locks.set(agent, next.catch(() => {}))
+    const settled = next.catch(() => {})
+    locks.set(agent, settled)
+    void settled.finally(() => {
+      if (locks.get(agent) === settled) locks.delete(agent)
+    })
     return next
   }
 
@@ -690,7 +695,8 @@ export function createService(opts: ServeOptions) {
 
   function store(agent: unknown, owner: string | null): Promise<Harness> {
     if (typeof agent !== 'string' || !agent) throw invalid('agent is required')
-    const known = readState().agents[agent]
+    const agents = readState().agents
+    const known = Object.hasOwn(agents, agent) ? agents[agent] : undefined
     if (owner !== null && (!known || known.owner !== owner)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
     let s = stores.get(agent)
     // The agent's space can move (admin migrate-authority): drop a store opened on the old one.
@@ -842,12 +848,7 @@ export function createService(opts: ServeOptions) {
    * twice (accepted: "duplicate"). `approval` says what happens to computer tool calls that change
    * things in a new run; a queued message goes by the run it joins. See ApprovalMode.
    */
-  async function startRun(
-    caller: Caller,
-    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string; reasoning?: string } },
-    approval: ApprovalMode,
-  ): Promise<{ run: string; thread: string; accepted: 'started' | 'queued' | 'duplicate'; since: number; message: string }> {
-    const { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images = [], model: picked } = input
+  function validateImages(images: unknown) {
     if (!Array.isArray(images)) throw invalid('images must be a list')
     if (images.length > MAX_IMAGES) throw invalid(`at most ${MAX_IMAGES} images a message`)
     for (const i of images) {
@@ -855,6 +856,15 @@ export function createService(opts: ServeOptions) {
       if (!IMAGE_TYPES.has(i.mimeType)) throw invalid(`images must be PNG, JPEG, GIF or WebP, not ${i.mimeType}`)
       if (Buffer.byteLength(i.data, 'base64') > MAX_IMAGE_BYTES) throw invalid(`an image is at most ${MAX_IMAGE_BYTES / 1024 / 1024} MB`)
     }
+  }
+
+  async function startRun(
+    caller: Caller,
+    input: { agent: unknown; prompt: unknown; thread?: unknown; continue?: unknown; computer?: unknown; cwd?: unknown; via?: unknown; clientMessageId?: unknown; images?: { data: string; mimeType: string }[]; model?: { provider: string; id: string; reasoning?: string } },
+    approval: ApprovalMode,
+  ): Promise<{ run: string; thread: string; accepted: 'started' | 'queued' | 'duplicate'; since: number; message: string }> {
+    const { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images = [], model: picked } = input
+    validateImages(images)
     const h = await store(agent, caller.did)
     const name = h.entry.name
     if (typeof prompt !== 'string' || (!prompt.trim() && !images.length)) throw invalid('prompt is required')
@@ -1781,7 +1791,7 @@ export function createService(opts: ServeOptions) {
     'ai.languid.agent.create': async ({ name, model }, caller) => {
       if (typeof name !== 'string' || !name) throw invalid('name is required')
       if (model !== undefined && (typeof model?.provider !== 'string' || typeof model?.model !== 'string')) throw invalid('model must be { provider, model }')
-      return makeAgent(caller, name, model)
+      return makeAgent(caller, name, model, { skipRateLimit: true })
     },
     // Machines (docs/machines.md): owner-only, like ai.languid.run.*. Agent scripts can't reach these.
     'ai.languid.machine.create': async ({ agent, ...input }, caller) => createMachine(await store(agent, caller.did), input, caller.did),
@@ -1826,8 +1836,13 @@ export function createService(opts: ServeOptions) {
       if (!message || typeof message !== 'object') throw invalid('message is required')
       const sender = senderOf(caller, via)
       return withLock(s.entry.name, async () => {
-        if (message.role === 'user') await s.persistUser(th, message as UserMessage, sender)
-        else if (message.role === 'toolResult') await s.persistToolResult(th, message as ToolResultMessage)
+        if (message.role === 'user') {
+          if (typeof message.content !== 'string' && !Array.isArray(message.content)) throw invalid('message.content must be a string or list')
+          if (Array.isArray(message.content)) {
+            validateImages(message.content.filter((c: any) => c?.type === 'image'))
+          }
+          await s.persistUser(th, message as UserMessage, sender)
+        } else if (message.role === 'toolResult') await s.persistToolResult(th, message as ToolResultMessage)
         else if (message.role === 'assistant') {
           await refreshRunners(s)
           await s.persistAssistant(th, message as AssistantMessage, sessionOf(s, { computer, cwd }))
@@ -1954,6 +1969,13 @@ export function createService(opts: ServeOptions) {
     'ai.languid.agent.setModel': async ({ agent, provider, model }, caller) => {
       const s = await store(agent, caller.did)
       if (typeof provider !== 'string' || typeof model !== 'string') throw invalid('provider and model are required')
+      if (!provider || !model || provider.length > 64 || model.length > 160 || !/^[A-Za-z0-9._-]+$/.test(provider) || !/^[A-Za-z0-9._:/@-]+$/.test(model)) {
+        throw invalid('invalid provider or model')
+      }
+      const available = await (await ownerModels(caller.did)).getAvailable()
+      if (!available.some((m) => m.provider === provider && m.id === model)) {
+        throw invalid(`this service can't call ${provider}/${model}`)
+      }
       return withLock(s.entry.name, async () => {
         await s.setModel(provider, model)
         return { model: { provider, id: model } }
@@ -2060,15 +2082,17 @@ export function createService(opts: ServeOptions) {
   async function registerComputer(input: any) {
     const { code, name: wanted, hostname, os: osName, capabilities } = input ?? {}
     const state = readState()
-    const invite = typeof code === 'string' ? state.invites?.[code] : undefined
-    if (!invite || Date.parse(invite.expiresAt) < Date.now()) throw new XrpcHttpError(403, 'InvalidInvite', 'invite code is unknown, used, or expired')
+    const invite = typeof code === 'string' && state.invites && Object.hasOwn(state.invites, code) ? state.invites[code] : undefined
+    if (!invite || typeof invite !== 'object' || !(Date.parse(invite.expiresAt) > Date.now()) || !Array.isArray(invite.agents)) {
+      throw new XrpcHttpError(403, 'InvalidInvite', 'invite code is unknown, used, or expired')
+    }
     const host = typeof hostname === 'string' ? hostname : ''
     const name = typeof wanted === 'string' && wanted ? wanted : host.toLowerCase().split('.')[0].replace(/[^a-z0-9-]/g, '-')
     if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) throw invalid('computer name: lowercase letters, digits, dashes (max 40)')
     const owner = invite.owner ?? installOwner(state)
     // Names are unique per owner. Another owner's computer by this name keeps its key, and this one
     // gets the name and a suffix from the owner's DID.
-    const key = runnerKey(state, owner, name) ?? (state.runners[name] ? `${name}~${hashToken(owner).slice(0, 12)}` : name)
+    const key = runnerKey(state, owner, name) ?? (Object.hasOwn(state.runners, name) ? `${name}~${hashToken(owner).slice(0, 12)}` : name)
     const token = crypto.randomBytes(32).toString('base64url')
 
     delete state.invites![code]
@@ -2145,7 +2169,7 @@ export function createService(opts: ServeOptions) {
     if (typeof report?.id !== 'string' || typeof agent !== 'string') return notFound
     const state = readState()
     const computer = state.runners[key]?.name
-    if (!computer || !state.agents[agent] || (state.agents[agent].owner ?? installOwner(state)) !== runnerOwner(state, key)) return notFound
+    if (!computer || !Object.hasOwn(state.agents, agent) || (state.agents[agent].owner ?? installOwner(state)) !== runnerOwner(state, key)) return notFound
     const s = await store(agent, null)
     const ok = await s.finishJob(computer, report)
     if (ok) log(`job ${report.id} on ${computer} ${report.status}`)
@@ -2302,6 +2326,8 @@ export function createService(opts: ServeOptions) {
 
   const signIn: { origin: string } | { reason: string } = logins && 'origin' in where ? { origin: where.origin } : { reason: 'reason' in where ? where.reason : 'it is off' }
 
+  const isHttps = ('origin' in signIn ? signIn.origin : opts.url ?? '').startsWith('https:')
+  type SandboxBilling = NonNullable<BillingEntry['sandbox']> & { startedAt?: string }
   // Cloud sandboxes (sandboxes.ts): offered when Modal is configured and the service has a public URL.
   // The computer is registered when its owner subscribes, and woken by the hub when a call is sent to it.
   const sandboxes: SandboxProvider | undefined =
@@ -2310,7 +2336,39 @@ export function createService(opts: ServeOptions) {
   const sandboxStarting = new Map<string, Promise<void>>()
   const sandboxRunning = new Set<string>()
   const thisMonth = () => new Date().toISOString().slice(0, 7)
-  const sandboxHours = (b?: BillingEntry) => (b?.sandbox?.usedMonth === thisMonth() ? (b.sandbox.usedSeconds ?? 0) / 3600 : 0)
+  const addSandboxSeconds = (sb: SandboxBilling, seconds: number) => {
+    const month = thisMonth()
+    if (sb.usedMonth !== month) {
+      sb.usedMonth = month
+      sb.usedSeconds = 0
+    }
+    sb.usedSeconds = (sb.usedSeconds ?? 0) + Math.max(0, Math.round(seconds))
+  }
+  const sandboxHours = (b?: BillingEntry) => {
+    const sb = b?.sandbox as SandboxBilling | undefined
+    if (!sb) return 0
+    const base = sb.usedMonth === thisMonth() ? (sb.usedSeconds ?? 0) : 0
+    const live = sb.startedAt ? Math.max(0, (Date.now() - Date.parse(sb.startedAt)) / 1000) : 0
+    return (base + (Number.isFinite(live) ? live : 0)) / 3600
+  }
+  /** Reconcile any sandboxes left marked running from before a service restart so billing isn't lost. */
+  const reconcileSandboxUsage = () => {
+    if (!sandboxes) return
+    const state = readState()
+    let changed = false
+    const nowMs = Date.now()
+    for (const [did, b] of Object.entries(state.billing ?? {})) {
+      const sb = b.sandbox as SandboxBilling | undefined
+      if (!sb?.startedAt || sandboxRunning.has(did)) continue
+      const startedMs = Date.parse(sb.startedAt)
+      if (Number.isFinite(startedMs) && startedMs <= nowMs) {
+        addSandboxSeconds(sb, (nowMs - startedMs) / 1000)
+      }
+      delete sb.startedAt
+      changed = true
+    }
+    if (changed) saveState(state)
+  }
   const sandboxOwnerOf = (state: State, key: string) => {
     const r = state.runners[key]
     return r?.name === SANDBOX_COMPUTER ? (r.owner ?? installOwner(state)) : undefined
@@ -2343,18 +2401,21 @@ export function createService(opts: ServeOptions) {
           hub.forget(key)
           const run = await sandboxes.start({ did, serviceUrl: (signIn as { origin: string }).origin, token, volume: isActive(fresh.billing?.[did]?.volume) })
           sandboxRunning.add(did)
+          const startedAtIso = new Date(run.startedAt).toISOString()
+          const startedState = readState()
+          const startedSb = startedState.billing?.[did]?.sandbox as SandboxBilling | undefined
+          if (startedSb) {
+            startedSb.startedAt = startedAtIso
+            saveState(startedState)
+          }
           log(`cloud sandbox for ${did} started`)
           void run.done.then(() => {
             sandboxRunning.delete(did)
             const after = readState()
-            const sb = after.billing?.[did]?.sandbox
+            const sb = after.billing?.[did]?.sandbox as SandboxBilling | undefined
             if (sb) {
-              const month = thisMonth()
-              if (sb.usedMonth !== month) {
-                sb.usedMonth = month
-                sb.usedSeconds = 0
-              }
-              sb.usedSeconds = (sb.usedSeconds ?? 0) + Math.max(0, Math.round((Date.now() - run.startedAt) / 1000))
+              addSandboxSeconds(sb, (Date.now() - run.startedAt) / 1000)
+              if (sb.startedAt === startedAtIso) delete sb.startedAt
               saveState(after)
             }
             log(`cloud sandbox for ${did} stopped`)
@@ -2457,8 +2518,45 @@ export function createService(opts: ServeOptions) {
       }
       body = body.replace(APP_NAV, () => nav)
     }
-    res.writeHead(p.status, p.headers)
+    const hdrs =
+      isHttps && !('strict-transport-security' in p.headers)
+        ? { ...p.headers, 'strict-transport-security': 'max-age=31536000; includeSubDomains' }
+        : p.headers
+    res.writeHead(p.status, hdrs)
     res.end(req.method === 'HEAD' ? undefined : body)
+  }
+
+  /**
+   * Server-issued redirect notices, keyed by owner DID + path + kind + text.
+   * Pages only display ?done=/?error=/?deleted= query params that were genuinely issued by this
+   * server for this owner within the last minute, preventing attacker-crafted URLs from injecting
+   * spoofed banners.
+   */
+  const NOTICE_TTL_MS = 60_000
+  const MAX_NOTICES = 2_000
+  const issuedNotices = new Map<string, number>()
+  const noticeKey = (did: string, path: string, kind: 'done' | 'error' | 'deleted', text: string) =>
+    `${did}\0${path}\0${kind}\0${text}`
+  function issueNotice(did: string, path: string, kind: 'done' | 'error' | 'deleted', text: string) {
+    const now = Date.now()
+    if (issuedNotices.size >= MAX_NOTICES) {
+      for (const [k, exp] of issuedNotices) if (exp <= now) issuedNotices.delete(k)
+      while (issuedNotices.size >= MAX_NOTICES) issuedNotices.delete(issuedNotices.keys().next().value!)
+    }
+    const key = noticeKey(did, path, kind, text)
+    issuedNotices.delete(key)
+    issuedNotices.set(key, now + NOTICE_TTL_MS)
+  }
+  function takeNotice(did: string, path: string, kind: 'done' | 'error' | 'deleted', text: string | null | undefined, consume = true): string | undefined {
+    if (!text) return undefined
+    const key = noticeKey(did, path, kind, text)
+    const exp = issuedNotices.get(key)
+    if (!exp || exp <= Date.now()) {
+      if (exp) issuedNotices.delete(key)
+      return undefined
+    }
+    if (consume) issuedNotices.delete(key)
+    return text
   }
 
   /** The browser session a request's cookie stands for (web sign-in only), and its state key. */
@@ -2648,7 +2746,7 @@ export function createService(opts: ServeOptions) {
     }
     if (use !== 'personal' && use !== 'work') return writePage(req, res, simplePage(400, 'Pick one', '<p>Pick personal or work. <a href="/profile">Back</a></p>'))
     const workRaw = form.get('work') ?? undefined
-    const work = workRaw && workRaw in OWNER_WORK ? (workRaw as OwnerWork) : undefined
+    const work = workRaw && Object.hasOwn(OWNER_WORK, workRaw) ? (workRaw as OwnerWork) : undefined
     const workOther = work === 'other' ? (form.get('workOther') ?? '').trim().slice(0, 100) : undefined
     const back = (card: string) => (next === '/profile' ? writePage(req, res, aboutYouPage({ card, current: ownerProfiles.get(who.did) ?? undefined })) : writePage(req, res, simplePage(400, 'About you', card)))
     if (work === 'other' && !workOther) return back(aboutYouCard({ step: 'work', next, current: ownerProfiles.get(who.did) ?? undefined, error: 'Say what kind of work, or pick one of the others.' }))
@@ -2675,12 +2773,12 @@ export function createService(opts: ServeOptions) {
    */
   async function firstChat(who: { did: string; handle: string }): Promise<string> {
     if (agentsOf(readState(), who.did).length) return '/'
-    const label = who.handle.split('.')[0].toLowerCase().replace(/[^a-z0-9-]/g, '')
+    const label = who.handle.split('.')[0].toLowerCase().replace(/[^a-z0-9-]/g, '').replace(/-+/g, '-')
     const base = (/^[a-z]/.test(label) ? label : `a${label}`).slice(0, 24).replace(/-+$/, '')
     let last: unknown
     for (const name of [`${base}-agent`, ...[2, 3, 4].map((n) => `${base}-agent-${n}`)]) {
       const state = readState()
-      if (state.agents[name] || state.deletedAgents?.[name]) continue
+      if (Object.hasOwn(state.agents, name) || (state.deletedAgents && Object.hasOwn(state.deletedAgents, name))) continue
       try {
         await makeAgent(who, name)
         return `/agents/${encodeURIComponent(name)}`
@@ -2692,20 +2790,33 @@ export function createService(opts: ServeOptions) {
     }
     const message = String((last as any)?.message ?? last ?? 'Make your first agent below.')
     log(`first agent for ${who.handle} wasn't made: ${message}`)
-    return `/?error=${encodeURIComponent(message.slice(0, 200))}#new-agent`
+    const shown = message.slice(0, 200)
+    issueNotice(who.did, '/', 'error', shown)
+    return `/?error=${encodeURIComponent(shown)}#new-agent`
   }
 
   /** Make an agent for an owner: its account on this PDS, its space under the owner's own DID. The CLI and the Home page both come here. */
-  function makeAgent(caller: { did: string; handle?: string }, name: string, model?: { provider: string; model: string }) {
+  function makeAgent(caller: { did: string; handle?: string }, name: string, model?: { provider: string; model: string }, makeOpts?: { skipRateLimit?: boolean }) {
+    if (!makeOpts?.skipRateLimit) {
+      const retry = limit('createAgent', caller.did)
+      if (retry) {
+        const err = new XrpcHttpError(429, 'RateLimitExceeded', `too many requests; try again in ${retry}s`) as XrpcHttpError & { retryAfter?: number }
+        err.retryAfter = retry
+        return Promise.reject(err)
+      }
+    }
     // One at a time per owner (their agent count) and per name; different owners' run side by side.
     // createAgent saves the new entry with updateState, so concurrent ones don't overwrite each other.
     return withLock(`agent.create:${caller.did}`, () => withLock(name, async () => {
       const state = readState()
       const own = caller.did === installOwner(state)
-      if (!own && agentsOf(state, caller.did).length >= MAX_AGENTS_PER_OWNER) {
+      const deletedCount = Object.values(state.deletedAgents ?? {}).filter((a) => a.owner === caller.did).length
+      if (!own && agentsOf(state, caller.did).length + deletedCount >= MAX_AGENTS_PER_OWNER) {
         throw new XrpcHttpError(403, 'AgentLimit', `you have ${MAX_AGENTS_PER_OWNER} agents, the most this service allows`)
       }
-      if (state.agents[name] || state.deletedAgents?.[name]) throw new XrpcHttpError(409, 'AgentNameTaken', `the agent name "${name}" is taken on this service`)
+      if (Object.hasOwn(state.agents, name) || (state.deletedAgents && Object.hasOwn(state.deletedAgents, name))) {
+        throw new XrpcHttpError(409, 'AgentNameTaken', `the agent name "${name}" is taken on this service`)
+      }
       let owner: { did: string; handle: string; call: PdsCall } | undefined
       if (!own) {
         if (!protocol) throw new XrpcHttpError(400, 'SignInOff', 'this service has sign-in off, so it cannot create a space as you')
@@ -2761,8 +2872,9 @@ export function createService(opts: ServeOptions) {
       const o = state.owners?.[who.did]
       const budget = o?.budgetUsd !== undefined ? { budgetUsd: o.budgetUsd, spentUsd: o.spentUsd ?? 0 } : undefined
       const query = new URL(req.url ?? '/', 'http://x').searchParams
-      const deleted = query.get('deleted')?.slice(0, 80)
-      const failed = query.get('error')?.slice(0, 200)
+      const consume = req.method === 'GET'
+      const deleted = takeNotice(who.did, '/', 'deleted', query.get('deleted')?.slice(0, 80), consume)
+      const failed = takeNotice(who.did, '/', 'error', query.get('error')?.slice(0, 200), consume)
       const names = agentsOf(state, who.did)
       // Each agent's card: its model, its latest thread and when it last moved, and whether it has a computer.
       const cards = Object.fromEntries(
@@ -3147,6 +3259,7 @@ export function createService(opts: ServeOptions) {
       return res.end()
     }
     const back = (notice?: { text: string; error?: boolean }) => {
+      if (notice) issueNotice(who.did, '/computers', notice.error ? 'error' : 'done', notice.text)
       const q = notice ? `?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}` : ''
       res.writeHead(303, { location: `/computers${q}`, 'cache-control': 'no-store' })
       res.end()
@@ -3208,8 +3321,9 @@ export function createService(opts: ServeOptions) {
         rows.set(m, row)
       }
     }
-    const done = url.searchParams.get('done')
-    const error = url.searchParams.get('error')
+    const consume = req.method === 'GET'
+    const done = takeNotice(who.did, '/computers', 'done', url.searchParams.get('done'), consume)
+    const error = takeNotice(who.did, '/computers', 'error', url.searchParams.get('error'), consume)
     const p = computersPage({
       computers: [...rows.values()].sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name)),
       agents,
@@ -3298,6 +3412,7 @@ export function createService(opts: ServeOptions) {
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
     const path = `/agents/${encodeURIComponent(name)}/settings`
     const back = (notice: { text: string; error?: boolean }, section: string) => {
+      issueNotice(who.did, path, notice.error ? 'error' : 'done', notice.text)
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
       res.writeHead(303, { location: `${path}?tab=${tabOf(section)}&${q}#${section}`, 'cache-control': 'no-store' })
       res.end()
@@ -3562,7 +3677,9 @@ export function createService(opts: ServeOptions) {
             return purgeAfter
           })
           log(`${who.handle} deleted ${name} (${h.entry.agent.did}) from settings; its account is deactivated until ${purgeAfter.toISOString()}`)
-          const q = new URLSearchParams({ deleted: displayNameOf(h.entry) })
+          const deletedName = displayNameOf(h.entry).slice(0, 80)
+          issueNotice(who.did, '/', 'deleted', deletedName)
+          const q = new URLSearchParams({ deleted: deletedName })
           res.writeHead(303, { location: `/?${q}`, 'cache-control': 'no-store' })
           return res.end()
         }
@@ -3586,8 +3703,9 @@ export function createService(opts: ServeOptions) {
       log(`${name}'s error reports unreadable: ${e?.message ?? e}`)
       return undefined
     })
-    const done = url.searchParams.get('done')
-    const error = url.searchParams.get('error')
+    const consume = req.method === 'GET'
+    const done = takeNotice(who.did, path, 'done', url.searchParams.get('done'), consume)
+    const error = takeNotice(who.did, path, 'error', url.searchParams.get('error'), consume)
     return writePage(
       req,
       res,
@@ -3732,6 +3850,7 @@ export function createService(opts: ServeOptions) {
     let zone = 'UTC'
     try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) zone = decodeURIComponent(cookieZone) } catch {}
     const back = (notice: { text: string; error?: boolean }, to = path, anchor?: string, headers: Record<string, string> = {}) => {
+      issueNotice(who.did, to, notice.error ? 'error' : 'done', notice.text)
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
       res.writeHead(303, { location: `${to}?${q}${anchor ? `#${anchor}` : ''}`, 'cache-control': 'no-store', ...headers })
       res.end()
@@ -3757,9 +3876,9 @@ export function createService(opts: ServeOptions) {
             const repeat = form.get('repeat') === 'every'
             const unit = form.get('unit') ?? ''
             const k = Number(form.get('every'))
-            if (repeat && (!(unit in UNITS) || !Number.isSafeInteger(k) || k < 1)) return back({ text: 'Repeat every whole number of minutes, hours, days or weeks.', error: true }, path, rkey ? 'edit' : 'new')
+            if (repeat && (!Object.hasOwn(UNITS, unit) || !Number.isSafeInteger(k) || k < 1)) return back({ text: 'Repeat every whole number of minutes, hours, days or weeks.', error: true }, path, rkey ? 'edit' : 'new')
             trigger = { type: 'schedule', startsAt, ...(repeat ? { intervalSeconds: k * UNITS[unit as keyof typeof UNITS] } : {}) }
-            tz = { 'set-cookie': `languid_tz=${encodeURIComponent(picked)}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly` }
+            tz = { 'set-cookie': `languid_tz=${encodeURIComponent(picked)}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly${isHttps ? '; Secure' : ''}` }
           } else return back({ text: 'Pick when it runs.', error: true }, path, rkey ? 'edit' : 'new')
           const model = form.get('model') ?? ''
           const slash = model.indexOf('/')
@@ -3778,12 +3897,12 @@ export function createService(opts: ServeOptions) {
           }
           const made = await createMachine(h, input, who.did)
           log(`${who.handle} added a Machine for ${name}`)
-          return back({ text: 'Added.' }, list, made.machine ? `m-${made.machine.rkey}` : 'list', tz)
+          return back({ text: 'Added.' }, list, made.machine ? `m-${encodeURIComponent(made.machine.rkey)}` : 'list', tz)
         }
         if ((action === 'on' || action === 'off') && rkey) {
           await updateMachine(h, rkey, { enabled: action === 'on' }, who.did)
           log(`${who.handle} turned ${action} ${name}'s Machine ${rkey}`)
-          return back({ text: action === 'on' ? 'On.' : 'Off.' }, form.get('back') === 'machine' ? path : list, form.get('back') === 'machine' ? undefined : `m-${rkey}`)
+          return back({ text: action === 'on' ? 'On.' : 'Off.' }, form.get('back') === 'machine' ? path : list, form.get('back') === 'machine' ? undefined : `m-${encodeURIComponent(rkey)}`)
         }
         if (action === 'delete' && rkey) {
           await deleteMachine(h, rkey)
@@ -3801,8 +3920,9 @@ export function createService(opts: ServeOptions) {
     const spent = machineUsage(readState(), who.did, name, 30)
     const summary = (m: (typeof machines)[number]) => ({ ...m, ...(spent.has(m.rkey) ? { charged: spent.get(m.rkey)!.charged } : {}) })
     const models = (await keepRunnable(h, who.did)).map((m) => ({ value: `${m.provider}/${m.id}`, label: m.name ?? `${m.provider}/${m.id}` }))
-    const done = url.searchParams.get('done')
-    const error = url.searchParams.get('error')
+    const consume = req.method === 'GET'
+    const done = takeNotice(who.did, url.pathname, 'done', url.searchParams.get('done'), consume)
+    const error = takeNotice(who.did, url.pathname, 'error', url.searchParams.get('error'), consume)
     const notice = error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}
     const common = { agent: name, handle: h.entry.agent.handle, agentModel: `${h.config.provider}/${h.config.model}`, models, zone, now: Date.now(), ...notice }
     if (rkey) {
@@ -3842,6 +3962,7 @@ export function createService(opts: ServeOptions) {
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
     const path = `/agents/${encodeURIComponent(name)}/memory`
     const back = (notice: { text: string; error?: boolean }, label?: string) => {
+      issueNotice(who.did, path, notice.error ? 'error' : 'done', notice.text)
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
       res.writeHead(303, { location: `${path}?${q}${label ? `#block-${encodeURIComponent(label)}` : ''}`, 'cache-control': 'no-store' })
       res.end()
@@ -3872,7 +3993,7 @@ export function createService(opts: ServeOptions) {
           const block = h.blocks.get(label)?.value
           const refuse = (text: string) => {
             if (!json) return back({ text, error: true }, label)
-            res.writeHead(400, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+            res.writeHead(400, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' })
             res.end(JSON.stringify({ error: 'InvalidRequest', message: text }))
           }
           if (!block) return refuse(`There's no block named ${label}.`)
@@ -3901,7 +4022,7 @@ export function createService(opts: ServeOptions) {
             return r
           })
           if (json) {
-            res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+            res.writeHead(200, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' })
             return res.end(JSON.stringify({ run: started.run, label }))
           }
           const r = await Promise.race([ended, new Promise<'waiting'>((ok) => setTimeout(() => ok('waiting'), 45_000))])
@@ -3916,8 +4037,9 @@ export function createService(opts: ServeOptions) {
       }
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
-    const done = url.searchParams.get('done')
-    const error = url.searchParams.get('error')
+    const consume = req.method === 'GET'
+    const done = takeNotice(who.did, path, 'done', url.searchParams.get('done'), consume)
+    const error = takeNotice(who.did, path, 'error', url.searchParams.get('error'), consume)
     return writePage(
       req,
       res,
@@ -4093,6 +4215,7 @@ export function createService(opts: ServeOptions) {
     const path = `/agents/${encodeURIComponent(name)}/evals`
     let backTo = path
     const back = (notice: { text: string; error?: boolean }, extra: Record<string, string> = {}) => {
+      issueNotice(who.did, backTo, notice.error ? 'error' : 'done', notice.text)
       const q = new URLSearchParams({ ...extra, ...(notice.error ? { error: notice.text } : { done: notice.text }) })
       res.writeHead(303, { location: `${backTo}?${q}`, 'cache-control': 'no-store' })
       res.end()
@@ -4197,8 +4320,9 @@ export function createService(opts: ServeOptions) {
           })),
       }
     }
-    const done = url.searchParams.get('done')
-    const error = url.searchParams.get('error')
+    const consume = req.method === 'GET'
+    const done = takeNotice(who.did, url.pathname, 'done', url.searchParams.get('done'), consume)
+    const error = takeNotice(who.did, url.pathname, 'error', url.searchParams.get('error'), consume)
     const runByUri = new Map(runRecs.map((r) => [r.uri, r]))
     // A case's trials, newest run first: results point at the case by URI, whatever its version.
     const trialsOf = (uri: string) =>
@@ -4320,6 +4444,7 @@ export function createService(opts: ServeOptions) {
     if (url.pathname !== '/discord' && !app) return writePage(req, res, notFoundPage(url.pathname))
     // After an action, back to the page it came from, saying what happened.
     const back = (notice: { text: string; error?: boolean }, to = app ? `/discord/${app}` : '/discord') => {
+      issueNotice(who.did, to, notice.error ? 'error' : 'done', notice.text)
       res.writeHead(303, { location: `${to}?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}`, 'cache-control': 'no-store' })
       res.end()
     }
@@ -4377,8 +4502,9 @@ export function createService(opts: ServeOptions) {
         return back({ text: e instanceof UserError ? e.message : 'That failed. Try again.', error: true })
       }
     } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
-    const done = url.searchParams.get('done')
-    const error = url.searchParams.get('error')
+    const consume = req.method === 'GET'
+    const done = takeNotice(who.did, url.pathname, 'done', url.searchParams.get('done'), consume)
+    const error = takeNotice(who.did, url.pathname, 'error', url.searchParams.get('error'), consume)
     const notice = error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}
     if (!app) return writePage(req, res, discordPage({ bots: discord.list(who.did), agents: agents(), ...notice }))
     const d = await discord.detail(who.did, app)
@@ -4490,6 +4616,7 @@ export function createService(opts: ServeOptions) {
       return adminPage({ owners, openInvites, sandboxes: !!sandboxes, ...(events ? { funnel: funnelRows(funnelOwners, events) } : {}), ...extra })
     }
     const back = (text: string, error = false) => {
+      issueNotice(who.did, '/admin', error ? 'error' : 'done', text)
       res.writeHead(303, { location: `/admin?${new URLSearchParams(error ? { error: text } : { done: text })}`, 'cache-control': 'no-store' })
       res.end()
     }
@@ -4554,8 +4681,9 @@ export function createService(opts: ServeOptions) {
       log(`${who.handle} set ${o.handle}'s budget to ${o.budgetUsd === undefined ? 'none' : `$${o.budgetUsd}`} from /admin`)
       return back(o.budgetUsd === undefined ? `${o.handle} is unlimited now.` : `${o.handle}'s budget is $${o.budgetUsd.toFixed(2)} now, with $${Math.max(0, o.budgetUsd - spent).toFixed(2)} left.`)
     } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
-    const done = url.searchParams.get('done')
-    const error = url.searchParams.get('error')
+    const consume = req.method === 'GET'
+    const done = takeNotice(who.did, '/admin', 'done', url.searchParams.get('done'), consume)
+    const error = takeNotice(who.did, '/admin', 'error', url.searchParams.get('error'), consume)
     return writePage(req, res, await view(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}))
   }
 
@@ -4574,6 +4702,7 @@ export function createService(opts: ServeOptions) {
     const stripe = stripeConfig()
     const origin = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
     const back = (text: string, error = false) => {
+      issueNotice(who.did, '/billing', error ? 'error' : 'done', text)
       res.writeHead(303, { location: `/billing?${new URLSearchParams(error ? { error: text } : { done: text })}`, 'cache-control': 'no-store' })
       res.end()
     }
@@ -4636,8 +4765,9 @@ export function createService(opts: ServeOptions) {
     const o = state.owners?.[who.did]
     const b = state.billing?.[who.did]
     const key = runnerKey(state, who.did, SANDBOX_COMPUTER)
-    const done = url.searchParams.get('done')
-    const error = url.searchParams.get('error')
+    const consume = req.method === 'GET'
+    const done = takeNotice(who.did, '/billing', 'done', url.searchParams.get('done'), consume)
+    const error = takeNotice(who.did, '/billing', 'error', url.searchParams.get('error'), consume)
     const subscribed = url.searchParams.get('subscribed')
     const notice = error
       ? { text: error, error: true }
@@ -4699,7 +4829,9 @@ export function createService(opts: ServeOptions) {
     }
     const back = (notice: { text: string; error?: boolean }, to?: string | null) => {
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
-      const path = to && to.startsWith('/') && !to.startsWith('//') ? to : '/inbox'
+      const path = to && to.startsWith('/') && !to.startsWith('//') && !/[\r\n]/.test(to) ? to : '/inbox'
+      const targetPath = new URL(path, 'http://x').pathname
+      issueNotice(who.did, targetPath, notice.error ? 'error' : 'done', notice.text)
       res.writeHead(303, { location: `${path}${path.includes('?') ? '&' : '?'}${q}`, 'cache-control': 'no-store' })
       res.end()
     }
@@ -4709,7 +4841,8 @@ export function createService(opts: ServeOptions) {
       const form = new URLSearchParams(await readText(req, 16 * 1024))
       const agent = form.get('agent') ?? ''
       const action = form.get('action')
-      const known = readState().agents[agent]
+      const agents = readState().agents
+      const known = Object.hasOwn(agents, agent) ? agents[agent] : undefined
       if (!known || known.owner !== who.did) return back({ text: 'No such agent.', error: true })
       if (action !== 'allow' && action !== 'deny') return back({ text: 'Pick Allow or Deny.', error: true })
       try {
@@ -4747,15 +4880,17 @@ export function createService(opts: ServeOptions) {
       }
     }
     items.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    const done = url.searchParams.get('done')
-    const error = url.searchParams.get('error')
+    const consume = req.method === 'GET'
+    const done = takeNotice(who.did, '/inbox', 'done', url.searchParams.get('done'), consume)
+    const error = takeNotice(who.did, '/inbox', 'error', url.searchParams.get('error'), consume)
     return writePage(req, res, inboxPage({ items, now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined }))
   }
 
   /** Stripe's webhook: verified by its signature over the raw body, then applied to the credit ledger. */
   async function stripeWebhook(req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const send = (status: number, body: unknown) => {
-      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+      if (res.headersSent || res.destroyed) return
+      res.writeHead(status, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' })
       res.end(JSON.stringify(body))
     }
     const retry = limit('oauth', ip)
@@ -4875,7 +5010,9 @@ export function createService(opts: ServeOptions) {
           if (retry) return tooMany(res, retry)
           const origin = 'origin' in signIn ? signIn.origin : opts.url
           if (!origin) throw new XrpcHttpError(503, 'Unavailable', 'This service has no public URL for OpenRouter to return to.')
-          res.writeHead(303, { location: openrouter.begin(who.did, origin + OPENROUTER_CALLBACK), 'cache-control': 'no-store' })
+          const started = openrouter.begin(who.did, origin + OPENROUTER_CALLBACK)
+          const stateCookie = `${OPENROUTER_STATE_COOKIE}=${started.state}; Path=${OPENROUTER_CALLBACK}; Max-Age=600; HttpOnly; SameSite=Lax${isHttps ? '; Secure' : ''}`
+          res.writeHead(303, { location: started.url, 'set-cookie': stateCookie, 'cache-control': 'no-store' })
           return res.end()
         } else if (action === 'openrouter-remove') await openrouter.remove(who.did, await chatgpt.runtime(who.did))
         else throw invalid('unknown action')
@@ -4884,16 +5021,19 @@ export function createService(opts: ServeOptions) {
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the connection form.</p>'))
       if (url.pathname === OPENROUTER_CALLBACK) {
-        // Back from OpenRouter. Only a code made for this owner's own verifier turns into a key.
+        // Back from OpenRouter. Only a code with a matching state nonce and cookie turns into a key.
         const code = url.searchParams.get('code')
+        const state = url.searchParams.get('state')
+        const cookieState = cookie(req.headers.cookie, OPENROUTER_STATE_COOKIE)
         if (!code || code.length > 512) return view(400, undefined, 'OpenRouter didn’t connect. Try again.')
         try {
-          await openrouter.finish(who.did, code, await chatgpt.runtime(who.did))
+          await openrouter.finish(who.did, code, await chatgpt.runtime(who.did), state, cookieState)
         } catch (e) {
           if (e instanceof KeyError) return view(400, undefined, e.message)
           throw e
         }
-        res.writeHead(303, { location: '/settings/models', 'cache-control': 'no-store' })
+        const clearState = `${OPENROUTER_STATE_COOKIE}=; Path=${OPENROUTER_CALLBACK}; Max-Age=0; HttpOnly; SameSite=Lax${isHttps ? '; Secure' : ''}`
+        res.writeHead(303, { location: '/settings/models', 'set-cookie': clearState, 'cache-control': 'no-store' })
         return res.end()
       }
       return await view()
@@ -5356,7 +5496,7 @@ export function createService(opts: ServeOptions) {
   async function mcpRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const json = (status: number, body: unknown, extra: Record<string, string> = {}) => {
       if (res.headersSent || res.destroyed) return
-      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...MCP_CORS, ...extra })
+      res.writeHead(status, { 'content-type': 'application/json', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', ...MCP_CORS, ...extra })
       res.end(JSON.stringify(body))
     }
     const origin = 'origin' in signIn ? signIn.origin : undefined
@@ -5438,8 +5578,9 @@ export function createService(opts: ServeOptions) {
         const form: Record<string, string> = (req.headers['content-type'] ?? '').includes('json') ? JSON.parse(raw || '{}') : Object.fromEntries(new URLSearchParams(raw))
         if (form.grant_type === 'authorization_code') {
           const got = mcpCodes.redeem(form.code, form.client_id, form.redirect_uri, form.code_verifier)
-          if (!readState().mcpClients?.[got.clientId]) throw new OAuthError(400, 'invalid_client', 'unknown client')
-          log(`mcp sign-in: ${got.handle} (${got.did}) for ${readState().mcpClients![got.clientId].name}`)
+          const mcpClients = readState().mcpClients
+          if (!mcpClients || !Object.hasOwn(mcpClients, got.clientId)) throw new OAuthError(400, 'invalid_client', 'unknown client')
+          log(`mcp sign-in: ${got.handle} (${got.did}) for ${mcpClients[got.clientId].name}`)
           return json(200, mintMcpTokens(got.did, got.handle, got.clientId))
         }
         if (form.grant_type === 'refresh_token') {
@@ -5544,6 +5685,10 @@ export function createService(opts: ServeOptions) {
           delete state.sessions?.[who.key]
           saveState(state)
           log(`sign-out (web): ${who.handle} (${who.did})`)
+          const now = Date.now()
+          if (!Object.values(state.sessions ?? {}).some((v) => v.did === who.did && Date.parse(v.expiresAt) > now)) {
+            await protocol?.forget(who.did)
+          }
         }
         // Signs out the account in use; the browser's next signed-in account (if any) takes its place.
         const [next, ...rest] = others
@@ -5625,13 +5770,7 @@ export function createService(opts: ServeOptions) {
   /** Model calls and runs spend the service's model credentials: a tighter limit, and a cap on concurrent streams. */
   const MODEL_METHODS = new Set(['ai.languid.model.stream', 'ai.languid.agent.run'])
 
-  const server = http.createServer(async (req, res) => {
-    const send = (status: number, body: unknown) => {
-      if (res.headersSent || res.destroyed) return
-      // After a refused body the rest of it is unread: close the connection rather than reuse it.
-      res.writeHead(status, { 'content-type': 'application/json', ...(status === 413 ? { connection: 'close' } : {}) })
-      res.end(JSON.stringify(body))
-    }
+  const dispatch = async (req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void) => {
     const url = new URL(req.url ?? '/', 'http://localhost')
     if (url.pathname === '/xrpc/_health') return send(200, { ok: true })
     const ip = limiter?.client(req) ?? ''
@@ -5650,7 +5789,7 @@ export function createService(opts: ServeOptions) {
       return res.end(req.method === 'HEAD' ? undefined : FAVICON)
     }
     // The page font. Its URL carries a hash of the file, so it can be cached for good.
-    const font = FONT_FILES[url.pathname]
+    const font = Object.hasOwn(FONT_FILES, url.pathname) ? FONT_FILES[url.pathname] : undefined
     if (font && (req.method === 'GET' || req.method === 'HEAD')) {
       res.writeHead(200, {
         'content-type': font.type,
@@ -5677,7 +5816,10 @@ export function createService(opts: ServeOptions) {
         if (!name) throw new Error('Give it a name.')
         await makeAgent(who, name)
       } catch (e: any) {
-        location = `/?error=${encodeURIComponent(String(e?.message ?? e).slice(0, 200))}#new-agent`
+        if (e instanceof XrpcHttpError && e.status === 429) return tooMany(res, (e as any).retryAfter ?? 60, e.message)
+        const shown = String(e?.message ?? e).slice(0, 200)
+        issueNotice(who.did, '/', 'error', shown)
+        location = `/?error=${encodeURIComponent(shown)}#new-agent`
       }
       res.writeHead(303, { location, 'cache-control': 'no-store' })
       return res.end()
@@ -5890,9 +6032,9 @@ export function createService(opts: ServeOptions) {
     let input: any
     try {
       let result: unknown
-      if (req.method === 'GET' && queries[nsid]) {
+      if (req.method === 'GET' && Object.hasOwn(queries, nsid)) {
         result = await queries[nsid]((input = Object.fromEntries(url.searchParams)), caller)
-      } else if (req.method === 'POST' && procedures[nsid]) {
+      } else if (req.method === 'POST' && Object.hasOwn(procedures, nsid)) {
         result = await procedures[nsid]((input = await readJson(req, MAX_BODY.owner)), caller)
       } else {
         return send(404, { error: 'MethodNotImplemented', message: `${req.method} ${nsid || url.pathname}` })
@@ -5903,9 +6045,41 @@ export function createService(opts: ServeOptions) {
       if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
       log(`${nsid} failed: ${e?.stack ?? e}`)
       // Only the caller's own agent gets the report; the ops log gets every unexpected failure.
-      if (typeof input?.agent === 'string' && readState().agents[input.agent]?.owner === caller.did) reportError(input.agent, 'service', e, { method: nsid })
+      const agents = readState().agents
+      if (typeof input?.agent === 'string' && Object.hasOwn(agents, input.agent) && agents[input.agent]?.owner === caller.did) reportError(input.agent, 'service', e, { method: nsid })
       else ops.event(errorEvent('error', 'bug', e, { method: nsid }))
       send(500, { error: 'InternalServerError', message: e?.message ?? String(e) })
+    }
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const send = (status: number, body: unknown) => {
+      if (res.headersSent || res.destroyed) return
+      // After a refused body the rest of it is unread: close the connection rather than reuse it.
+      res.writeHead(status, {
+        'content-type': 'application/json',
+        'x-content-type-options': 'nosniff',
+        ...(isHttps ? { 'strict-transport-security': 'max-age=31536000; includeSubDomains' } : {}),
+        ...(status === 413 ? { connection: 'close' } : {}),
+      })
+      res.end(JSON.stringify(body))
+    }
+    try {
+      await dispatch(req, res, send)
+    } catch (e: any) {
+      if (res.headersSent || res.destroyed) return
+      if (e?.code === 'ERR_INVALID_URL') {
+        return send(400, { error: 'InvalidRequest', message: 'invalid request URL' })
+      }
+      if (e instanceof XrpcHttpError) {
+        return send(e.status, { error: e.error, message: e.message })
+      }
+      log(`unhandled ${req.method} ${req.url}: ${e?.stack ?? e}`)
+      const wantsHtml = !(req.url ?? '').startsWith('/xrpc/') && req.url !== '/stripe/webhook' && (req.headers.accept ?? '').includes('text/html')
+      if (wantsHtml) {
+        return writePage(req, res, simplePage(500, 'Something broke', '<p>Something broke on the service. Try again shortly.</p>'))
+      }
+      return send(500, { error: 'InternalServerError', message: 'internal server error' })
     }
   })
 
@@ -5913,6 +6087,7 @@ export function createService(opts: ServeOptions) {
     server,
     tickWakeups,
     listen: () => new Promise<http.Server>((resolve) => server.listen(opts.port, opts.host, () => {
+      reconcileSandboxUsage()
       if (opts.wakeups !== false) {
         wakeupTimer = setInterval(() => { void tickWakeups() }, Math.max(1000, opts.wakeups?.intervalMs ?? 30000))
         wakeupTimer.unref()

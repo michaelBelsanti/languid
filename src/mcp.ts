@@ -214,7 +214,7 @@ export interface AuthRequest {
  */
 export function parseAuthRequest(params: URLSearchParams, clients: Record<string, McpClient> | undefined): { ok: AuthRequest } | { page: string } | { redirect: string } {
   const clientId = params.get('client_id') ?? ''
-  const client = clients?.[clientId]
+  const client = clients && Object.hasOwn(clients, clientId) ? clients[clientId] : undefined
   if (!client) return { page: "This app isn't registered with Languid. Add the connector again from the app." }
   const redirectUri = params.get('redirect_uri') ?? (client.redirectUris.length === 1 ? client.redirectUris[0] : '')
   if (!client.redirectUris.includes(redirectUri)) return { page: "The app asked to send you back to an address it didn't register." }

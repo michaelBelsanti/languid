@@ -261,7 +261,9 @@ function initialBlocks(name: string, agentDid: string, ownerDid: string, ownerAb
 }
 
 export function checkAgentName(name: string) {
-  if (!/^[a-z][a-z0-9-]{0,30}$/.test(name)) throw new Error('Agent name: lowercase letters, digits, dashes')
+  if (!/^[a-z][a-z0-9-]{0,30}$/.test(name) || name.endsWith('-') || name.includes('--')) {
+    throw new Error('Agent name: lowercase letters, digits, single dashes (cannot end with a dash)')
+  }
 }
 
 /** An agent's space: anchored on its owner's DID, keyed by the agent's name. */
@@ -372,7 +374,13 @@ export async function createAgent(
     if (e.error !== 'SpaceNotFound') throw new Error(`can't create a space as ${owner.handle}: ${e.message}. Their PDS has to support atproto Spaces.`)
   }
   const agent = await createAccount(state.pds, handle)
-  const space = await openAgentSpace(authority, name, [owner.did, agent.did])
+  let space: string
+  try {
+    space = await openAgentSpace(authority, name, [owner.did, agent.did])
+  } catch (e) {
+    await deleteAccount(state.pds, agent.did).catch(() => {})
+    throw e
+  }
 
   const entry: AgentEntry = { name, agent, owner: owner.did, space }
   updateState(state, (s) => {

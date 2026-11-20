@@ -848,7 +848,7 @@ const STYLE = [
  * redirects against it too, so the sign-in form, whose POST redirects to the owner's PDS, needs more
  * than 'self'.
  */
-function headers(formAction = "'self'", script: boolean | 'only' = false): Record<string, string> {
+function headers(formAction = "'self'", script: boolean | 'only' = false, microphone = false): Record<string, string> {
   // The chat page loads /chat.js and talks to the service with fetch; the docs load /docs.js. No other page runs scripts,
   // except the landing, which loads /docs.js for its copy button and gets nothing else ('only').
   const scripts = script === 'only' ? "; script-src 'self'" : script ? "; script-src 'self'; connect-src 'self'" : ''
@@ -860,6 +860,10 @@ function headers(formAction = "'self'", script: boolean | 'only' = false): Recor
     'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; img-src ${images}; font-src 'self'; form-action ${formAction}; base-uri 'none'; frame-ancestors 'none'${scripts}`,
     // Not no-referrer: that makes browsers send "Origin: null" on forms, and the service checks Origin.
     'referrer-policy': 'same-origin',
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+    'cross-origin-opener-policy': 'same-origin',
+    'permissions-policy': microphone ? 'microphone=(self)' : 'microphone=()',
   }
 }
 
@@ -1034,7 +1038,7 @@ export function page(
   status: number,
   title: string,
   main: string,
-  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean | 'only'; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean; style?: string } = {},
+  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean | 'only'; microphone?: boolean; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean; style?: string } = {},
 ): Page {
   const head =
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
@@ -1047,7 +1051,7 @@ export function page(
     const crumb = title.replace(/ · Languid$/, '') || 'Home'
     return {
       status,
-      headers: { ...headers(opts.formAction, opts.script), ...opts.headers },
+      headers: { ...headers(opts.formAction, opts.script, opts.microphone), ...opts.headers },
       body:
         head +
         `<body class="app"><aside class="app-nav" aria-label="Languid"><a class="mark" href="/">${LOGO}<b>Languid</b></a>${APP_NAV}</aside>` +
@@ -1057,7 +1061,7 @@ export function page(
   }
   return {
     status,
-    headers: { ...headers(opts.formAction, opts.script), ...opts.headers },
+    headers: { ...headers(opts.formAction, opts.script, opts.microphone), ...opts.headers },
     body:
       `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
       `<title>${esc(title)}</title><meta name="description" content="${esc(DESCRIPTION)}">` +
@@ -2257,7 +2261,7 @@ export function chatPage(v: ChatView): Page {
       `${modelMenu}${computerMenu}${approvalMenu}</div></form></div>` +
       `<noscript><p class="error">The chat needs JavaScript. <code>languid chat ${esc(v.agent)}</code> works from a terminal.</p></noscript>` +
       `<script src="${CHAT_JS_HREF}" defer></script>`,
-    { path: base, script: true, wide: true, footer: false },
+    { path: base, script: true, microphone: true, wide: true, footer: false },
   )
 }
 

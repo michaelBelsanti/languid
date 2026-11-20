@@ -79,3 +79,41 @@ test('LANGUID_GUEST_MODEL names new guests’ default model', () => {
   assert.equal(guestDefaultModel({}), undefined)
   assert.equal(guestDefaultModel({ LANGUID_GUEST_MODEL: 'nope' }), undefined)
 })
+
+test('OpenRouter OAuth binds a random state nonce so cross-site GETs cannot cancel an in-progress sign-in', async (t) => {
+  const before = process.env.LANGUID_SECRET_KEY
+  process.env.LANGUID_SECRET_KEY = Buffer.alloc(32, 7).toString('base64')
+  t.after(() => { if (before === undefined) delete process.env.LANGUID_SECRET_KEY; else process.env.LANGUID_SECRET_KEY = before })
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-or-state-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const exchanges: any[] = []
+  const fetcher = (async (_input: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body))
+    exchanges.push(body)
+    return body.code === 'good' ? Response.json({ key: KEY }) : new Response('{}', { status: 403 })
+  }) as unknown as typeof fetch
+  const or = new OpenRouterConnections({ dir: (did) => path.join(dir, did), check: async (k) => (k === KEY ? 'ok' : 'invalid'), fetcher })
+  const alice = fakeRuntime()
+
+  const started = or.begin('alice', 'https://languid.example/settings/models/openrouter')
+  assert.ok(started.state.length >= 24)
+  const authUrl = new URL(started.url)
+  const cbUrl = new URL(authUrl.searchParams.get('callback_url')!)
+  assert.equal(cbUrl.origin + cbUrl.pathname, 'https://languid.example/settings/models/openrouter')
+  assert.equal(cbUrl.searchParams.get('state'), started.state)
+
+  // Missing or wrong state (e.g. cross-site navigation) is refused WITHOUT cancelling the pending sign-in.
+  await assert.rejects(or.finish('alice', 'bad', alice.runtime, undefined, started.state), /sign-in check failed/)
+  await assert.rejects(or.finish('alice', 'bad', alice.runtime, 'wrong-state', started.state), /sign-in check failed/)
+  await assert.rejects(or.finish('alice', 'bad', alice.runtime, started.state, undefined), /sign-in check failed/)
+  await assert.rejects(or.finish('alice', 'bad', alice.runtime, started.state, 'wrong-cookie'), /sign-in check failed/)
+  assert.equal(exchanges.length, 0)
+
+  // The real callback with matching state + cookie still succeeds.
+  await or.finish('alice', 'good', alice.runtime, started.state, started.state)
+  assert.equal(exchanges.length, 1)
+  assert.equal(alice.keys.get(OPENROUTER), KEY)
+
+  // Replaying the consumed sign-in fails as expired.
+  await assert.rejects(or.finish('alice', 'good', alice.runtime, started.state, started.state), /expired/)
+})

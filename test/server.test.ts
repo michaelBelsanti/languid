@@ -216,6 +216,35 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   await client.recordMessage(thread, assistant([{ type: 'text', text: 'ok' }], 'stop'))
   await assert.rejects(client.run('x', { computer: 'nope' }), /UnknownComputer/)
 
+  // ---- L6: message.record enforces image limits and agent.setModel validates model allowlist ----
+  const tinyPng = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').toString('base64')
+  await assert.rejects(
+    client.recordMessage(thread, {
+      role: 'user',
+      content: [{ type: 'image', data: tinyPng, mimeType: 'image/svg+xml' }],
+      timestamp: Date.now(),
+    } as any),
+    /PNG, JPEG, GIF or WebP/,
+  )
+  await assert.rejects(
+    client.recordMessage(thread, {
+      role: 'user',
+      content: Array.from({ length: 5 }, () => ({ type: 'image', data: tinyPng, mimeType: 'image/png' })),
+      timestamp: Date.now(),
+    } as any),
+    /at most 4 images/,
+  )
+  await assert.rejects(
+    client.recordMessage(thread, {
+      role: 'user',
+      content: [{ type: 'image', data: Buffer.alloc(5 * 1024 * 1024 + 1).toString('base64'), mimeType: 'image/png' }],
+      timestamp: Date.now(),
+    } as any),
+    /at most 5 MB/,
+  )
+  await assert.rejects(client.setModel('evil', 'not-available'), /can't call/)
+  await assert.rejects(client.setModel('bad provider!', 'x'), /invalid provider or model/)
+
   // ---- service-side runs (ai.languid.agent.run) ----
   await client.setModel(faux.provider.id, faux.getModel().id)
   const marker2 = path.join(dir, 'made-by-run')

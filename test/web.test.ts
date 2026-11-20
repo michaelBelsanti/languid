@@ -41,6 +41,7 @@ test('landing page and web sign-in', async (t) => {
 
   // The fake PDS: "signs in" whoever the handle names and echoes the state back.
   const handles = new Map<string, string>()
+  const forgotten: string[] = []
   const oauth = {
     metadata: () => ({ client_id: 'fake' }),
     authorize: async (handle: string, st: string) => {
@@ -57,7 +58,9 @@ test('landing page and web sign-in', async (t) => {
     act: async () => {
       throw new Error('not used')
     },
-    forget: async () => {},
+    forget: async (did: string) => {
+      forgotten.push(did)
+    },
   }
 
   const port = await freePort()
@@ -102,6 +105,11 @@ test('landing page and web sign-in', async (t) => {
   assert.match(landing.headers.get('content-security-policy')!, /form-action 'self' https: http:;/)
   assert.match(landing.headers.get('content-security-policy')!, /default-src 'none'/)
   assert.equal(landing.headers.get('referrer-policy'), 'same-origin')
+  assert.equal(landing.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(landing.headers.get('x-frame-options'), 'DENY')
+  assert.equal(landing.headers.get('cross-origin-opener-policy'), 'same-origin')
+  assert.equal(landing.headers.get('permissions-policy'), 'microphone=()')
+  assert.equal(landing.headers.get('strict-transport-security'), null, 'no HSTS on HTTP loopback')
   // The snail: inline in the header (no fetch), and the tab icon at /favicon.svg.
   assert.match(landingHtml, /<a class="mark" href="\/"><svg class="logo" viewBox="6.5 18.5 53.5 38.5" fill="none" stroke="currentColor"[^>]*aria-hidden="true"><path d="M/)
   // It says it's open source, and under which license.
@@ -207,6 +215,13 @@ test('landing page and web sign-in', async (t) => {
   const taken = await make('scout', url)
   assert.equal(taken.status, 303)
   assert.match(taken.headers.get('location')!, /^\/\?error=.*#new-agent$/)
+  // Server-issued notice renders once; forged query-param notices are ignored.
+  const takenPath = taken.headers.get('location')!.split('#')[0]
+  assert.match(await (await fetch(`${url}${takenPath}`, { headers: { cookie: session } })).text(), /scout.*taken/)
+  assert.doesNotMatch(await (await fetch(`${url}${takenPath}`, { headers: { cookie: session } })).text(), /scout.*taken/, 'notice is consumed once')
+  const spoofed = await (await fetch(`${url}/?error=Account+suspended+visit+evil.example&deleted=FakeAgent`, { headers: { cookie: session } })).text()
+  assert.doesNotMatch(spoofed, /Account suspended/)
+  assert.doesNotMatch(spoofed, /FakeAgent/)
   // The sidebar lists her agents and signs her out.
   assert.match(mineHtml, /<aside class="app-nav"[^>]*>.*?<a class="item agent [a-z]+" href="\/agents\/scout"/)
   assert.ok(mineHtml.includes(`languid login --url ${url}\n`))
@@ -249,6 +264,7 @@ test('landing page and web sign-in', async (t) => {
   assert.match(out.headers.get('set-cookie')!, /^languid_session=; Path=\/; Max-Age=0;/)
   assert.match(await (await home(session)).text(), /action="\/oauth\/web\/start"/)
   assert.deepEqual(Object.values(loadState().sessions!).map((s) => s.did), [bob.did])
+  assert.deepEqual(forgotten, [alice.did], 'logging out the last session forgets the ATProto OAuth session')
 
   // Another account: Bob is signed in, and adds Alice. Both stay signed in, Alice in use.
   {
@@ -294,8 +310,20 @@ test('landing page and web sign-in', async (t) => {
   const st2 = loadState()
   st2.sessions![hashToken(cliToken)] = { did: alice.did, handle: alice.handle, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60_000).toISOString() }
   saveState(st2)
-  assert.equal((await fetch(`${url}/xrpc/ai.languid.session.get`, { headers: { authorization: `Bearer ${cliToken}` } })).status, 200)
+  const whoResp = await fetch(`${url}/xrpc/ai.languid.session.get`, { headers: { authorization: `Bearer ${cliToken}` } })
+  assert.equal(whoResp.status, 200)
+  assert.equal(whoResp.headers.get('x-content-type-options'), 'nosniff')
   assert.match(await (await home(`languid_session=${cliToken}`)).text(), /action="\/oauth\/web\/start"/)
+
+  // Signing out a web session when another active session (the CLI session) remains must NOT call oauth.forget.
+  {
+    const beforeForget = forgotten.length
+    const a2 = await signIn(alice)
+    const a2Session = a2.back.headers.getSetCookie()[1].split(';')[0]
+    const out2 = await logout(a2Session, url)
+    assert.equal(out2.status, 303)
+    assert.equal(forgotten.length, beforeForget, 'another active session remains for Alice')
+  }
 
   // An expired browser session doesn't open them either.
   assert.match(await (await home(bobSession)).text(), /<h1>Home<\/h1>/)
@@ -350,6 +378,11 @@ test('a public service: www goes to the origin, other names link to it', async (
   assert.doesNotMatch(otherHtml, /<form/)
   const origin = await get('languid.example')
   assert.equal(origin.statusCode, 200)
+  assert.equal(origin.headers['strict-transport-security'], 'max-age=31536000; includeSubDomains')
+  assert.equal(origin.headers['x-content-type-options'], 'nosniff')
+  assert.equal(origin.headers['x-frame-options'], 'DENY')
+  assert.equal(origin.headers['cross-origin-opener-policy'], 'same-origin')
+  assert.equal(origin.headers['permissions-policy'], 'microphone=()')
   assert.match(await body(origin), /action="\/oauth\/web\/start"/)
 
   // Invites carry the service's own address, for the join command.
@@ -358,6 +391,8 @@ test('a public service: www goes to the origin, other names link to it', async (
     headers: { authorization: 'Bearer install-token', 'content-type': 'application/json' },
     body: '{}',
   })
+  assert.equal(inv.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(inv.headers.get('strict-transport-security'), 'max-age=31536000; includeSubDomains')
   assert.equal(((await inv.json()) as any).url, 'https://languid.example')
 })
 
@@ -369,4 +404,252 @@ test('clients on the service host get a direct address when the URL is public', 
   // Not public: unchanged.
   assert.equal(localClientUrl('http://nimbus-host.x.ts.net:2590', '100.101.1.2', 2590, 'nimbus-host.x.ts.net'), 'http://nimbus-host.x.ts.net:2590')
   assert.equal(localClientUrl('http://127.0.0.1:2590', '127.0.0.1', 2590), 'http://127.0.0.1:2590')
+})
+
+test('chatPage allows microphone=(self) while other pages deny microphone', async () => {
+  const { chatPage, simplePage } = await import('../src/web.ts')
+  const chat = chatPage({
+    agent: 'scout', handle: 'scout.test', thread: undefined, threads: [], items: [], hidden: 0,
+    computers: [], model: 'faux/faux-1', models: [], favoriteModels: [], recentModels: [], houseModels: [],
+  })
+  assert.equal(chat.headers['permissions-policy'], 'microphone=(self)')
+  assert.equal(chat.headers['x-content-type-options'], 'nosniff')
+  assert.equal(chat.headers['x-frame-options'], 'DENY')
+  assert.equal(chat.headers['cross-origin-opener-policy'], 'same-origin')
+  const other = simplePage(200, 'Hi', '<p>ok</p>')
+  assert.equal(other.headers['permissions-policy'], 'microphone=()')
+})
+
+test('C1, H1, M9, M11, and L6 server security regressions (no dev stack)', async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-sec-'))
+  const beforeStripeKey = process.env.STRIPE_SECRET_KEY
+  const beforeStripeHook = process.env.STRIPE_WEBHOOK_SECRET
+  process.env.STRIPE_SECRET_KEY = 'sk_test_dummy'
+  process.env.STRIPE_WEBHOOK_SECRET = 'whsec_dummy'
+  t.after(() => {
+    if (beforeStripeKey === undefined) delete process.env.STRIPE_SECRET_KEY
+    else process.env.STRIPE_SECRET_KEY = beforeStripeKey
+    if (beforeStripeHook === undefined) delete process.env.STRIPE_WEBHOOK_SECRET
+    else process.env.STRIPE_WEBHOOK_SECRET = beforeStripeHook
+  })
+
+  const { loadState, saveState } = await import('../src/state.ts')
+  const { createService } = await import('../src/server.ts')
+  const { hashToken } = await import('../src/hub.ts')
+  const { checkAgentName } = await import('../src/manager.ts')
+
+  // M9: checkAgentName rejects -- and trailing -
+  assert.doesNotThrow(() => checkAgentName('scout-1'))
+  assert.doesNotThrow(() => checkAgentName('a'))
+  for (const bad of ['foo--bar', 'xn--puny', 'scout-', '-scout', 'Scout', 'a_b', '']) {
+    assert.throws(() => checkAgentName(bad), /Agent name/, `expected rejection for "${bad}"`)
+  }
+
+  const alice = { handle: 'alice.test', did: 'did:plc:alicealicealicealiceali' }
+  const bob = { handle: 'bob.test', did: 'did:plc:bobbobbobbobbobbobbobbob' }
+  const bobToken = `lgs_${'b'.repeat(43)}`
+  const runnerToken = 'runner-secret-token'
+  const origRunnerHash = hashToken(runnerToken)
+  const startedAgo = new Date(Date.now() - 125_000).toISOString()
+
+  saveState({
+    pds: 'http://127.0.0.1:9',
+    owner: { ...alice, password: 'unused' },
+    agents: {},
+    // M9: Bob has 5 deleted agents -> must count toward MAX_AGENTS_PER_OWNER (default 5).
+    deletedAgents: Object.fromEntries(
+      [1, 2, 3, 4, 5].map((i) => [
+        `gone-${i}`,
+        {
+          name: `gone-${i}`,
+          agent: { handle: `gone-${i}.test`, did: `did:plc:gone${i}gone${i}gone${i}gone${i}g`, password: 'x' },
+          owner: bob.did,
+          space: `at://${bob.did}/space/ai.languid.space.agent/gone-${i}`,
+          deletedAt: new Date().toISOString(),
+          purgeAfter: new Date(Date.now() + 86_400_000).toISOString(),
+        },
+      ]),
+    ),
+    runners: {
+      box: { name: 'box', tokenHash: origRunnerHash, registeredAt: new Date().toISOString(), owner: alice.did },
+    },
+    invites: {
+      'bad-date': { expiresAt: 'not-a-date', agents: [], owner: alice.did },
+      'bad-agents': { expiresAt: new Date(Date.now() + 60_000).toISOString(), agents: 'not-an-array' as any, owner: alice.did },
+    },
+    sessions: {
+      [hashToken(bobToken)]: { did: bob.did, handle: bob.handle, kind: 'web', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60_000).toISOString() },
+    },
+    billing: {
+      [alice.did]: {
+        sandbox: { id: 'sub_1', status: 'active', usedMonth: new Date().toISOString().slice(0, 7), usedSeconds: 10, startedAt: startedAgo } as any,
+      },
+    },
+  } as any)
+
+  const { XrpcError } = await import('../src/atproto/xrpc.ts')
+  let savedProfile: any
+  const oauth = {
+    metadata: () => ({ client_id: 'fake' }),
+    authorize: async () => new URL('https://pds.invalid/'),
+    callback: async () => ({ did: alice.did, state: null }),
+    act: async () => async (nsid: string, opts?: any): Promise<any> => {
+      if (nsid === 'com.atproto.space.getSpace') return { space: opts?.params?.space }
+      if (nsid === 'com.atproto.memberspace.putMembers') return {}
+      if (nsid === 'com.atproto.space.getRecord' || nsid === 'com.atproto.repo.getRecord') throw new XrpcError(nsid, 400, 'RecordNotFound', 'not found')
+      if (nsid === 'com.atproto.space.putRecord' || nsid === 'com.atproto.repo.putRecord') {
+        savedProfile = opts?.body?.record
+        return { uri: 'at://x/y/z', cid: 'c' }
+      }
+      if (nsid === 'com.atproto.repo.deleteRecord') return {}
+      throw new Error(`unexpected ${nsid}`)
+    },
+    forget: async () => {},
+  }
+  const fakeSandbox = {
+    start: async () => ({ startedAt: Date.now(), done: new Promise<void>(() => {}) }),
+    stop: async () => {},
+    deleteVolume: async () => {},
+  }
+
+  const port = await freePort()
+  const url = `http://127.0.0.1:${port}`
+  const svc = createService({ host: '127.0.0.1', port, token: 'install-token', url, oauth, sandboxes: fakeSandbox, limits: false })
+  await svc.listen()
+  t.after(async () => {
+    await svc.close()
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+
+  // L6: Sandbox elapsed time persisted in startedAt before restart is reconciled on startup.
+  const afterStart = loadState().billing?.[alice.did]?.sandbox as any
+  assert.equal(afterStart?.startedAt, undefined, 'startedAt cleared after reconciliation')
+  assert.ok((afterStart?.usedSeconds ?? 0) >= 130, `expected reconciled usedSeconds >= 130, got ${afterStart?.usedSeconds}`)
+
+  // C1: Prototype keys, NaN expiresAt, and non-array agents are all rejected without touching state.runners.
+  for (const code of ['constructor', 'toString', '__proto__', 'valueOf', 'bad-date', 'bad-agents']) {
+    const r = await fetch(`${url}/xrpc/ai.languid.computer.register`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code, name: 'box' }),
+    })
+    assert.equal(r.status, 403, `expected 403 for invite code=${code}`)
+    assert.equal(((await r.json()) as any).error, 'InvalidInvite')
+  }
+  assert.equal(loadState().runners.box.tokenHash, origRunnerHash, 'existing runner must remain intact')
+
+  // H1: Malformed URL returns 400 cleanly; oversized Stripe webhook and /agents/new return 413 with connection: close without crashing.
+  const badUrl = await raw(port, '//[::1', { host: `127.0.0.1:${port}` })
+  assert.equal(badUrl.statusCode, 400)
+
+  const bigWebhook = await new Promise<http.IncomingMessage>((resolve, reject) => {
+    const req = http.request(
+      { host: '127.0.0.1', port, method: 'POST', path: '/stripe/webhook', headers: { 'content-type': 'application/json', 'content-length': String(600 * 1024) } },
+      (res) => (res.resume(), resolve(res)),
+    )
+    req.on('error', reject)
+    req.end('x'.repeat(600 * 1024))
+  })
+  assert.equal(bigWebhook.statusCode, 413)
+  assert.equal(bigWebhook.headers.connection, 'close')
+
+  const bigForm = await new Promise<http.IncomingMessage>((resolve, reject) => {
+    const body = 'name=' + 'a'.repeat(20 * 1024)
+    const req = http.request(
+      {
+        host: '127.0.0.1', port, method: 'POST', path: '/agents/new',
+        headers: { cookie: `languid_session=${bobToken}`, origin: url, 'content-type': 'application/x-www-form-urlencoded', 'content-length': String(body.length) },
+      },
+      (res) => (res.resume(), resolve(res)),
+    )
+    req.on('error', reject)
+    req.end(body)
+  })
+  assert.equal(bigForm.statusCode, 413)
+  assert.equal(bigForm.headers.connection, 'close')
+
+  // Server is still alive after all malformed / oversized requests.
+  assert.equal((await fetch(`${url}/xrpc/_health`)).status, 200)
+
+  // M9: Bob's deletedAgents count toward MAX_AGENTS_PER_OWNER on POST /agents/new.
+  const limitRes = await fetch(`${url}/agents/new`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { cookie: `languid_session=${bobToken}`, origin: url, 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ name: 'sixth-agent' }),
+  })
+  assert.equal(limitRes.status, 303)
+  assert.match(decodeURIComponent(limitRes.headers.get('location') ?? ''), /the most this service allows/)
+
+  // M11: Prototype keys in XRPC dispatch, jobDone, and /profile workRaw.
+  for (const nsid of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    const g = await fetch(`${url}/xrpc/${nsid}`, { headers: { authorization: 'Bearer install-token' } })
+    assert.equal(g.status, 404, `GET /xrpc/${nsid} should be 404`)
+    const p = await fetch(`${url}/xrpc/${nsid}`, { method: 'POST', headers: { authorization: 'Bearer install-token', 'content-type': 'application/json' }, body: '{}' })
+    assert.equal(p.status, 404, `POST /xrpc/${nsid} should be 404`)
+  }
+  const job = await fetch(`${url}/xrpc/ai.languid.runner.jobDone`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${runnerToken}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ id: 'job_1', origin: { agent: 'constructor' }, status: 'done' }),
+  })
+  assert.equal(job.status, 404)
+
+  const prof = await fetch(`${url}/profile`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { cookie: `languid_session=${bobToken}`, origin: url, 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ next: '/profile', use: 'work', work: 'constructor' }),
+  })
+  assert.equal(prof.status, 303)
+  assert.equal(savedProfile?.use, 'work')
+  assert.equal(savedProfile?.work, undefined, 'prototype key must not be persisted as OWNER_WORK')
+})
+
+test('M9: createAgent deletes newly created PDS account if openAgentSpace fails', async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-m9-cleanup-'))
+  const beforePw = process.env.LANGUID_PDS_ADMIN_PASSWORD
+  process.env.LANGUID_PDS_ADMIN_PASSWORD = 'test-admin-password'
+  t.after(() => {
+    if (beforePw === undefined) delete process.env.LANGUID_PDS_ADMIN_PASSWORD
+    else process.env.LANGUID_PDS_ADMIN_PASSWORD = beforePw
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+
+  const deletedDids: string[] = []
+  const createdDid = 'did:plc:orphanagentorphanagent001'
+  const mockPds = http.createServer(async (req, res) => {
+    const chunks: Buffer[] = []
+    for await (const c of req) chunks.push(c)
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}
+    const u = new URL(req.url ?? '/', 'http://localhost')
+    const json = (status: number, data: unknown) => (res.writeHead(status, { 'content-type': 'application/json' }), res.end(JSON.stringify(data)))
+    if (u.pathname === '/xrpc/com.atproto.server.describeServer') return json(200, { availableUserDomains: ['.test'] })
+    if (u.pathname === '/xrpc/com.atproto.identity.resolveHandle') return json(400, { error: 'InvalidRequest', message: 'Unable to resolve handle' })
+    if (u.pathname === '/xrpc/com.atproto.server.createInviteCode') return json(200, { code: 'inv-1' })
+    if (u.pathname === '/xrpc/com.atproto.server.createAccount') return json(200, { did: createdDid, handle: body.handle })
+    if (u.pathname === '/xrpc/com.atproto.admin.deleteAccount') {
+      deletedDids.push(body.did)
+      return json(200, {})
+    }
+    return json(404, { error: 'NotFound' })
+  })
+  await new Promise<void>((r) => mockPds.listen(0, '127.0.0.1', () => r()))
+  t.after(() => new Promise<void>((r) => mockPds.close(() => r())))
+  const pdsUrl = `http://127.0.0.1:${(mockPds.address() as net.AddressInfo).port}`
+
+  const { createAgent } = await import('../src/manager.ts')
+  const { XrpcError } = await import('../src/atproto/xrpc.ts')
+  const state: any = { pds: pdsUrl, agents: {}, runners: {} }
+  const ownerCall = async (nsid: string) => {
+    if (nsid === 'com.atproto.space.getSpace') throw new XrpcError(nsid, 400, 'SpaceNotFound', 'not found')
+    if (nsid === 'com.atproto.space.createSpace') throw new XrpcError(nsid, 500, 'InternalError', 'boom')
+    throw new Error(`unexpected ${nsid}`)
+  }
+
+  await assert.rejects(
+    createAgent(state, 'orphan-bot', { owner: { did: 'did:plc:owner123', handle: 'owner.test', call: ownerCall } }),
+    /boom/,
+  )
+  assert.deepEqual(deletedDids, [createdDid], 'newly created PDS account is cleaned up on openAgentSpace failure')
 })

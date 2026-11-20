@@ -133,7 +133,17 @@ export class RateLimiter {
   /** The key for a request's client: its address, with IPv6 cut to its /64 (one host usually has a whole /64). */
   client(req: http.IncomingMessage): string {
     const header = this.clientIpHeader ? req.headers[this.clientIpHeader] : undefined
-    const raw = (Array.isArray(header) ? header[0] : header)?.split(',')[0].trim() || req.socket.remoteAddress || 'unknown'
+    const joined = Array.isArray(header) ? header.join(',') : header
+    let fromHeader: string | undefined
+    if (joined) {
+      const parts = joined
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+      const picked = this.clientIpHeader === 'x-forwarded-for' ? parts.at(-1) : parts[0]
+      if (picked && net.isIP(picked)) fromHeader = picked
+    }
+    const raw = fromHeader || req.socket.remoteAddress || 'unknown'
     const ip = raw.startsWith('::ffff:') && net.isIPv4(raw.slice(7)) ? raw.slice(7) : raw
     if (!net.isIPv6(ip)) return ip
     return expand6(ip).slice(0, 4).join(':') + '::/64'

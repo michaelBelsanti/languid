@@ -187,7 +187,8 @@ test('OpenRouter connects through its own sign-in (PKCE); the old page address r
   t.after(() => service.close())
   const base = `http://127.0.0.1:${(server.address() as any).port}`
   const cookie = `languid_session=${token}`
-  const get = (p: string) => fetch(base + p, { redirect: 'manual', headers: { cookie } })
+  const get = (p: string, extraCookie?: string) =>
+    fetch(base + p, { redirect: 'manual', headers: { cookie: extraCookie ? `${cookie}; ${extraCookie}` : cookie } })
   const connect = () => fetch(base + '/settings/models', {
     method: 'POST', redirect: 'manual', headers: { cookie, origin: 'http://127.0.0.1:2590', 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ action: 'openrouter-connect' }),
@@ -206,22 +207,37 @@ test('OpenRouter connects through its own sign-in (PKCE); the old page address r
 
   const started = await connect()
   assert.equal(started.status, 303)
+  const stateCookieHeader = started.headers.get('set-cookie') ?? ''
+  assert.match(stateCookieHeader, /^languid_openrouter_state=[A-Za-z0-9_-]+; Path=\/settings\/models\/openrouter; Max-Age=600; HttpOnly; SameSite=Lax$/)
+  const stateCookie = stateCookieHeader.split(';')[0]
   const auth = new URL(started.headers.get('location')!)
   assert.equal(auth.origin + auth.pathname, 'https://openrouter.ai/auth')
-  assert.equal(auth.searchParams.get('callback_url'), 'http://127.0.0.1:2590/settings/models/openrouter')
+  const cb = new URL(auth.searchParams.get('callback_url')!)
+  assert.equal(cb.origin + cb.pathname, 'http://127.0.0.1:2590/settings/models/openrouter')
+  const orState = cb.searchParams.get('state')!
+  assert.equal(stateCookie, `languid_openrouter_state=${orState}`)
   assert.equal(auth.searchParams.get('code_challenge_method'), 'S256')
   const challenge = auth.searchParams.get('code_challenge')!
 
-  // A refused code fails the sign-in, which must then be started again.
-  const refused = await get('/settings/models/openrouter?code=bad')
+  // A cross-site GET without the matching state does not cancel the in-progress sign-in.
+  assert.equal((await get('/settings/models/openrouter?code=bad', stateCookie)).status, 400)
+  assert.equal(exchanges.length, 0)
+  assert.equal((await get(`/settings/models/openrouter?code=bad&state=${orState}`)).status, 400)
+  assert.equal(exchanges.length, 0)
+
+  // A refused code with the matching state and cookie fails the sign-in, which must then be started again.
+  const refused = await get(`/settings/models/openrouter?code=bad&state=${orState}`, stateCookie)
   assert.equal(refused.status, 400)
   assert.match(await refused.text(), /didn’t finish connecting/)
   assert.equal(openrouter.has('alice'), false)
 
-  await connect()
-  const back = await get('/settings/models/openrouter?code=good')
+  const started2 = await connect()
+  const stateCookie2 = (started2.headers.get('set-cookie') ?? '').split(';')[0]
+  const orState2 = new URL(new URL(started2.headers.get('location')!).searchParams.get('callback_url')!).searchParams.get('state')!
+  const back = await get(`/settings/models/openrouter?code=good&state=${orState2}`, stateCookie2)
   assert.equal(back.status, 303)
   assert.equal(back.headers.get('location'), '/settings/models')
+  assert.match(back.headers.get('set-cookie') ?? '', /^languid_openrouter_state=; Path=\/settings\/models\/openrouter; Max-Age=0;/)
   const last = exchanges.at(-1)
   assert.equal(last.code_challenge_method, 'S256')
   assert.notEqual(last.code_verifier, challenge)

@@ -48,10 +48,14 @@ test('client keys: addresses, mapped IPv4, IPv6 by /64, and a proxy header only 
   l.close()
   const behind = new RateLimiter({ clientIpHeader: 'Fly-Client-IP' })
   assert.equal(behind.client(fakeReq('10.0.0.1', { 'fly-client-ip': '198.51.100.1' })), '198.51.100.1')
+  assert.equal(behind.client(fakeReq('10.0.0.1', { 'fly-client-ip': 'not-an-ip' })), '10.0.0.1')
   assert.equal(behind.client(fakeReq('10.0.0.1')), '10.0.0.1')
   behind.close()
   const xff = new RateLimiter({ clientIpHeader: 'x-forwarded-for' })
-  assert.equal(xff.client(fakeReq('10.0.0.1', { 'x-forwarded-for': '198.51.100.2, 10.0.0.9' })), '198.51.100.2')
+  // Rightmost entry is the proxy-appended client IP; a spoofed leftmost entry cannot bypass limits.
+  assert.equal(xff.client(fakeReq('10.0.0.1', { 'x-forwarded-for': '198.51.100.2, 10.0.0.9' })), '10.0.0.9')
+  assert.equal(xff.client(fakeReq('10.0.0.1', { 'x-forwarded-for': '1.2.3.4, 2001:db8:aa:bb::7' })), '2001:db8:aa:bb::/64')
+  assert.equal(xff.client(fakeReq('10.0.0.1', { 'x-forwarded-for': '198.51.100.2, bogus' })), '10.0.0.1')
   xff.close()
 })
 
@@ -161,12 +165,34 @@ test('the service applies the limits', async (t) => {
     assert.equal((await fetch(`${url}/xrpc/ai.languid.session.get`, { headers: auth })).status, 429)
   }
 
-  // Creating agents: each is a permanent account and DID.
+  // Creating agents: each is a permanent account and DID, via both XRPC and POST /agents/new.
   {
     const url = await service({ buckets: { createAgent: one } })
     const create = () => fetch(`${url}/xrpc/ai.languid.agent.create`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: '{}' })
     assert.equal((await create()).status, 400)
     assert.equal((await create()).status, 429)
+  }
+  {
+    const { hashToken } = await import('../src/hub.ts')
+    const { loadState } = await import('../src/state.ts')
+    const webToken = `lgs_${'w'.repeat(43)}`
+    const st = loadState()
+    st.sessions = { [hashToken(webToken)]: { did: alice.did, handle: alice.handle, kind: 'web', createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60_000).toISOString() } }
+    saveState(st)
+    const url = await service({ buckets: { createAgent: one } })
+    const postNew = (name: string) =>
+      fetch(`${url}/agents/new`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { cookie: `languid_session=${webToken}`, origin: url, 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ name }),
+      })
+    // First attempt consumes the single createAgent token (and fails inside createAgent/PDS).
+    assert.equal((await postNew('first-try')).status, 303)
+    // Second attempt is rate-limited inside makeAgent.
+    const limited = await postNew('second-try')
+    assert.equal(limited.status, 429)
+    assert.ok(Number(limited.headers.get('retry-after')) > 0)
   }
 
   // Computer registration.

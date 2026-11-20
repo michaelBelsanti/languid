@@ -107,9 +107,10 @@ export class KeyConnections {
     const stored: Stored = { key: seal(key), hint: key.slice(-4), addedAt: new Date().toISOString() }
     if (!isSealed(stored.key)) throw new KeyError('This Languid server has no encryption key set, so it won’t store API keys.')
     fs.mkdirSync(this.dir(did), { recursive: true, mode: 0o700 })
-    const tmp = this.file(did) + '.tmp'
+    const target = this.file(did)
+    const tmp = `${target}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
     fs.writeFileSync(tmp, JSON.stringify(stored), { mode: 0o600 })
-    fs.renameSync(tmp, this.file(did))
+    fs.renameSync(tmp, target)
     this.cache.set(did, stored)
     await runtime.setRuntimeApiKey(this.spec.provider, key)
     this.applied.add(runtime)
@@ -163,31 +164,46 @@ export async function exchangeOpenRouterCode(code: string, verifier: string, fet
   return body.key
 }
 
+function sameSecret(a: string, b: string): boolean {
+  const ab = Buffer.from(a)
+  const bb = Buffer.from(b)
+  return ab.length === bb.length && crypto.timingSafeEqual(ab, bb)
+}
+
 /** OpenRouter keys: an owner's key serves every `openrouter` model for them, billed to their OpenRouter account. */
 export class OpenRouterConnections extends KeyConnections {
-  private pending = new Map<string, { verifier: string; expires: number }>()
+  private pending = new Map<string, { verifier: string; state: string; expires: number }>()
   private fetcher: typeof fetch
   constructor(opts: { dir?: (did: string) => string; check?: (key: string) => Promise<KeyCheck>; fetcher?: typeof fetch } = {}) {
     super({ provider: OPENROUTER, vendor: 'OpenRouter', prefix: 'sk-or-', pattern: /^sk-or-[A-Za-z0-9_-]{20,250}$/, check: (k) => checkOpenRouterKey(k, opts.fetcher) }, opts)
     this.fetcher = opts.fetcher ?? fetch
   }
 
-  /** Where to send the owner to approve Languid; OpenRouter returns them to `callback` with a code. */
-  begin(did: string, callback: string): string {
+  /** Where to send the owner to approve Languid; OpenRouter returns them to `callback` with a code and our state. */
+  begin(did: string, callback: string): { url: string; state: string } {
     const { verifier, challenge } = pkcePair()
-    this.pending.set(did, { verifier, expires: Date.now() + SIGN_IN_TTL_MS })
+    const state = crypto.randomBytes(24).toString('base64url')
+    this.pending.set(did, { verifier, state, expires: Date.now() + SIGN_IN_TTL_MS })
+    const cb = new URL(callback)
+    cb.searchParams.set('state', state)
     const url = new URL(OPENROUTER_AUTH)
-    url.searchParams.set('callback_url', callback)
+    url.searchParams.set('callback_url', cb.toString())
     url.searchParams.set('code_challenge', challenge)
     url.searchParams.set('code_challenge_method', 'S256')
-    return url.toString()
+    return { url: url.toString(), state }
   }
 
-  /** The owner is back with a code: exchange it (only with this owner's own verifier), then store the key. */
-  async finish(did: string, code: string, runtime: ModelRuntime) {
+  /** The owner is back with a code: verify state against pending and cookie before consuming, then exchange and store the key. */
+  async finish(did: string, code: string, runtime: ModelRuntime, state: string | null | undefined, cookieState: string | null | undefined) {
     const p = this.pending.get(did)
+    if (!p || p.expires < Date.now()) {
+      this.pending.delete(did)
+      throw new KeyError('That OpenRouter sign-in expired. Connect again.')
+    }
+    if (!state || !cookieState || !sameSecret(state, p.state) || !sameSecret(cookieState, p.state)) {
+      throw new KeyError('OpenRouter sign-in check failed. Connect again from Languid.')
+    }
     this.pending.delete(did)
-    if (!p || p.expires < Date.now()) throw new KeyError('That OpenRouter sign-in expired. Connect again.')
     await this.save(did, await exchangeOpenRouterCode(code, p.verifier, this.fetcher), runtime)
   }
 }
