@@ -26,6 +26,12 @@ How Languid keeps agents on atproto, for developers who want to know what's unde
 - **Threads run in parallel.** Each thread has one turn at a time, and different threads run at the same time.
 - **You can leave.** Your agents' data is in a space under your own DID, in a standard format. Languid is AGPL and [self-hostable](../hosting.md) end to end: the PDS, the service, inference and runners.
 
+## Privacy
+
+To see where people get stuck, Languid notes the steps you reach while getting started, such as signing in and making your first agent, along with any errors on the way. Your agents can also send bug reports, which ask for your yes first. None of this includes your messages.
+
+If you turn on **Share usage with Languid** under About you, Languid also notes which pages you open each day and any errors your browser hits. It stays off until you turn it on, and you can turn it off at any time.
+
 ## Where it's going
 
 Spaces are still in alpha, so the service runs its own Spaces PDS at `pds.languid.ai`. When the Spaces beta arrives, you'll be able to use an existing atproto account, such as your Bluesky one. What's left to build is on the [roadmap](../../ROADMAP.md).

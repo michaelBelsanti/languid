@@ -1399,11 +1399,19 @@ export function aboutYouCard(v: {
 }
 
 /** About you: what they told Languid they use it for, and a way to change it. */
-export function aboutYouPage(v: { card: string; current?: OwnerProfile; notice?: string }): Page {
+export function aboutYouPage(v: { card: string; current?: OwnerProfile; notice?: string; sharing?: boolean }): Page {
   const saved = v.current
     ? `<p class="lede">You said: <b>${esc(ownerProfileSummary(v.current))}</b>. Agents you make from now on start out knowing this; agents you already have don't.</p>`
     : `<p class="lede">You haven't said yet.</p>`
-  return page(200, 'About you · Languid', `<h1>About you</h1>${v.notice ? `<p class="notice" role="status">${esc(v.notice)}</p>` : ''}${saved}${v.card}`, { app: true })
+  // Share usage with Languid (src/visits.ts, src/client-errors.ts): off until they turn it on.
+  const sharing =
+    `<section class="sharing" id="sharing"><h2>Sharing</h2><form method="post" action="/profile"><input type="hidden" name="action" value="telemetry">` +
+    `<label class="choice"><input type="checkbox" name="telemetry" value="on"${v.sharing ? ' checked' : ''}><span>Share usage with Languid<small>Shares which pages you open and any errors your browser hits, and never your messages.</small></span></label>` +
+    `<p><button class="small">Save</button></p></form></section>`
+  const style =
+    '<style>.sharing{margin:2.75rem 0}.sharing .choice{display:flex;gap:.6rem;align-items:flex-start;margin:.5rem 0;cursor:pointer}' +
+    '.sharing .choice input{flex:none;width:auto;margin:.3rem 0 0;accent-color:var(--green)}.sharing .choice small{display:block;color:var(--muted);font-size:.85rem;margin-top:.2rem}</style>'
+  return page(200, 'About you · Languid', `${style}<h1>About you</h1>${v.notice ? `<p class="notice" role="status">${esc(v.notice)}</p>` : ''}${saved}${v.card}${sharing}`, { app: true })
 }
 
 /** Forms that go on to the owner's PDS, which can be any HTTPS origin (or http on a loopback dev stack). */

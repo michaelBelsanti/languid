@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 16, date: '2026-11-20', title: 'Share usage with Languid', body: 'Turn on Share usage with Languid under About you to share which pages you open and any errors your browser hits, so we can fix what gets in your way. It never shares your messages, and it stays off until you turn it on.', href: '/profile#sharing' },
   { n: 15, date: '2026-11-20', title: 'See what your agent has done', body: 'Activity, in the sidebar under your agent, lists every run: what started it, the model, how long it took, what it cost, and whether it asked you or failed.', href: '/docs/agents#activity' },
   { n: 14, date: '2026-11-20', title: 'Cloud sandbox docs', body: 'The docs cover the cloud sandbox computer and its volume: what each costs, how the 100 hours work, and what happens when you cancel. Billing links to them.', href: '/docs/computers#a-cloud-sandbox' },
   { n: 13, date: '2026-11-20', title: 'Tasks run in the background', body: 'When your agent starts a task, they keep working with you while it runs in a thread of its own. When the task ends, its result comes back to your conversation and your agent picks it up, even after a restart. Open thread shows the task’s work.', href: '/docs/agents#tasks' },

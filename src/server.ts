@@ -99,6 +99,8 @@ import { blockChanges, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, mayOf, migrateLegacy
 import { machineUsage } from './usage.ts'
 import { chatKind, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { tid } from './atproto/tid.ts'
+import { CLIENT_ERRORS_JS, CLIENT_ERRORS_PATH, clientErrorEvent } from './client-errors.ts'
+import { routeTemplate, Visits, type Visit } from './visits.ts'
 import { failedSignups, firstSessionOf, Funnel, funnelRows, signupOwner, type FunnelEvent, type FunnelStep } from './funnel.ts'
 import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, OpsSpace } from './ops.ts'
 import { FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
@@ -181,6 +183,8 @@ type Handler = (input: any, caller: Caller) => Promise<unknown>
 const SESSION_TTL_MS = 30 * 24 * 60 * 60_000
 /** How often an owner's lastSeenAt is written, at most. */
 const LAST_SEEN_EVERY_MS = 5 * 60_000
+/** Browser error reports kept per session per minute, at most. */
+const CLIENT_ERRORS_PER_MINUTE = 10
 /** A run failing this soon after an owner's first message counts as their first chat failing. */
 const FIRST_CHAT_WINDOW_MS = 30 * 60_000
 /** How many other accounts a browser keeps signed in beside the one in use. */
@@ -943,6 +947,14 @@ export function createService(opts: ServeOptions) {
       if (first) await funnel.record('signed-in', did, { handle: o.handle, detail: 'backfill', at: first })
     }
   }
+
+  /** Owners who turned on Share usage with Languid: their visits and browser errors are kept. Off unless they do. */
+  const sharesUsage = (did: string) => readState().preferences?.[did]?.telemetry === true
+  /** Daily visits (src/visits.ts), written with the ops events. */
+  const visits = new Visits(log)
+  ops.alsoFlush((repo) => visits.flush(repo))
+  /** Browser error reports per session in the last minute, for the limit of ten. */
+  const clientErrorTimes = new Map<string, number[]>()
 
   /** When an owner last used the service: written to state at most every five minutes each. */
   const lastSeenWritten = new Map<string, number>()
@@ -2961,6 +2973,13 @@ export function createService(opts: ServeOptions) {
   function writePage(req: http.IncomingMessage, res: http.ServerResponse, p: Page) {
     let body = p.body
     let headers = p.headers
+    // A page that runs scripts, for an owner who shares usage: report its errors (src/client-errors.ts).
+    const csp = String(headers['content-security-policy'] ?? '')
+    if (logins && csp.includes("script-src 'self'") && csp.includes("connect-src 'self'")) {
+      const who = webSession(req.headers.cookie)
+      const route = who && sharesUsage(who.did) ? routeTemplate('GET', new URL(req.url ?? '/', 'http://x').pathname, 'text/html') : undefined
+      if (route) body = body.replace('<meta charset="utf-8">', () => `<meta charset="utf-8"><script src="/errors.js" data-route="${esc(route)}"></script>`)
+    }
     // An app page's sidebar lists the signed-in owner's agents; filled here so each page needn't look them up.
     if (body.includes(APP_NAV)) {
       const who = webSession(req.headers.cookie)
@@ -3206,6 +3225,32 @@ export function createService(opts: ServeOptions) {
     }
   }
 
+  /**
+   * A browser's error report (src/client-errors.ts): an ops event of kind `client`, from a signed-in
+   * owner who shares usage, at most ten a minute per session. Anything else is dropped the same way,
+   * with 204, so the page learns nothing from the answer.
+   */
+  async function clientErrorsRequest(req: http.IncomingMessage, res: http.ServerResponse) {
+    const done = () => (res.writeHead(204, { 'cache-control': 'no-store' }), res.end())
+    const who = webSession(req.headers.cookie)
+    if (!who || !logins!.sameOrigin(req.headers.origin) || !sharesUsage(who.did)) return done()
+    const t = Date.now()
+    const recent = (clientErrorTimes.get(who.key) ?? []).filter((x) => t - x < 60_000)
+    if (recent.length >= CLIENT_ERRORS_PER_MINUTE) return done()
+    recent.push(t)
+    clientErrorTimes.set(who.key, recent)
+    if (clientErrorTimes.size > 10_000) for (const [k, v] of clientErrorTimes) if (!v.some((x) => t - x < 60_000)) clientErrorTimes.delete(k)
+    let body: unknown
+    try {
+      body = await readJson(req, 8 * 1024)
+    } catch {
+      return done()
+    }
+    const ev = clientErrorEvent(body, who.did)
+    if (ev) ops.event(ev)
+    return done()
+  }
+
   /** Home's and About you's form: save the choice, or (Home only) skip it, then go back. */
   async function profileRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
@@ -3219,11 +3264,23 @@ export function createService(opts: ServeOptions) {
     if (req.method === 'GET' || req.method === 'HEAD') {
       const current = (await ownerProfileOf(who.did)) ?? undefined
       const saved = url.searchParams.has('saved')
-      return writePage(req, res, aboutYouPage({ card: aboutYouCard({ step, next: '/profile', current }), current, ...(saved ? { notice: 'Saved.' } : {}) }))
+      return writePage(req, res, aboutYouPage({ card: aboutYouCard({ step, next: '/profile', current }), current, sharing: sharesUsage(who.did), ...(saved ? { notice: 'Saved.' } : {}) }))
     }
     if (req.method !== 'POST') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the form on this page.</p>'))
     if (!logins.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
     const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+    // Share usage with Languid: off unless they turn it on.
+    if (form.get('action') === 'telemetry') {
+      const on = form.get('telemetry') === 'on'
+      const state = readState()
+      const prefs = ((state.preferences ??= {})[who.did] ??= {})
+      if (on) prefs.telemetry = true
+      else delete prefs.telemetry
+      saveState(state)
+      log(`${who.handle} turned usage sharing ${on ? 'on' : 'off'}`)
+      res.writeHead(303, { location: '/profile?saved#sharing', 'cache-control': 'no-store' })
+      return res.end()
+    }
     const next = form.get('next') === '/profile' ? '/profile' : '/'
     const use = form.get('use')
     if (use === 'skip') {
@@ -5188,7 +5245,11 @@ export function createService(opts: ServeOptions) {
     if (!did || !o) return writePage(req, res, notFoundPage(url.pathname))
     const agents = agentsOf(state, did)
     const subjects = new Set([did, ...agents, ...agents.map((n) => state.agents[n].agent.did)])
-    const [steps, { events, fromMemory }] = await Promise.all([funnel.list().catch(() => [] as FunnelEvent[]), ops.list()])
+    const [steps, { events, fromMemory }, days] = await Promise.all([
+      funnel.list().catch(() => [] as FunnelEvent[]),
+      ops.list(),
+      opsSpace.open().then((repo) => visits.list(repo)).catch((e: any) => (log(`visits: couldn't read: ${e?.message ?? e}`), undefined)),
+    ])
     const summary = ownerSummary(did, o)
     return writePage(req, res, adminOwnerPage({
       did, handle: o.handle, createdAt: o.createdAt, agents,
@@ -5202,6 +5263,8 @@ export function createService(opts: ServeOptions) {
       sessions: Object.values(state.sessions ?? {}).filter((x) => x.did === did).map((x) => ({ kind: x.kind ?? 'cli', createdAt: x.createdAt })).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
       usage: summarizeUsage(state, did, 30),
       grants: Object.values(state.creditGrants ?? {}).filter((g) => g.did === did).sort((a, b) => b.at.localeCompare(a.at)),
+      sharing: sharesUsage(did),
+      ...(days ? { visits: days.filter((d: Visit) => d.owner === did).slice(0, 90) } : {}),
     }))
   }
 
@@ -6728,6 +6791,12 @@ export function createService(opts: ServeOptions) {
     }
     if (url.pathname === '/xrpc/_health') return send(200, { ok: true })
     const ip = limiter?.client(req) ?? ''
+    // A page an owner who shares usage opened: counted by its route template (src/visits.ts).
+    const route = logins ? routeTemplate(req.method ?? '', url.pathname, req.headers.accept ?? '') : undefined
+    if (route) {
+      const who = webSession(req.headers.cookie)
+      if (who && sharesUsage(who.did)) visits.note(who.did, who.handle, route)
+    }
     // An address that keeps presenting wrong tokens gets nothing until its bucket refills.
     const cooling = limiter?.wait('authFailures', ip) ?? 0
     if (cooling) return tooMany(res, cooling, `too many requests with a wrong token from this address; try again in ${cooling}s`)
@@ -6853,6 +6922,15 @@ export function createService(opts: ServeOptions) {
       })
       return res.end(req.method === 'HEAD' ? undefined : CHAT_JS)
     }
+    if (url.pathname === '/errors.js' && (req.method === 'GET' || req.method === 'HEAD')) {
+      res.writeHead(200, {
+        'content-type': 'text/javascript; charset=utf-8',
+        'cache-control': 'public, max-age=86400',
+        'x-content-type-options': 'nosniff',
+      })
+      return res.end(req.method === 'HEAD' ? undefined : CLIENT_ERRORS_JS)
+    }
+    if (url.pathname === CLIENT_ERRORS_PATH && req.method === 'POST' && logins) return clientErrorsRequest(req, res)
     if (url.pathname === '/nav.js' && (req.method === 'GET' || req.method === 'HEAD')) {
       res.writeHead(200, {
         'content-type': 'text/javascript; charset=utf-8',

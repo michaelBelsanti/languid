@@ -12,6 +12,7 @@ import { KINDS, LEVELS, RETENTION_DAYS, type OpsEvent } from './ops.ts'
 import type { CreditGrant } from './billing.ts'
 import type { Feedback } from './telemetry.ts'
 import type { UsageSummary } from './usage.ts'
+import type { Visit } from './visits.ts'
 import { esc, page, type Page } from './web.ts'
 
 /** A QR code of `url`: SVG markup to show on the page, and a 1024px PNG as a data URL to download. */
@@ -243,6 +244,10 @@ export interface AdminOwnerView {
   /** Model spend over the last 30 days. */
   usage: UsageSummary
   grants: CreditGrant[]
+  /** They share usage (Share usage with Languid); visits and browser errors are kept only then. */
+  sharing: boolean
+  /** Their daily visits, newest day first; undefined when they couldn't be read. */
+  visits?: Visit[]
 }
 
 /** Ops events as /admin/logs shows them. */
@@ -293,7 +298,25 @@ export function adminOwnerPage(v: AdminOwnerView): Page {
   const grants = v.grants.length
     ? `<ul class="plain">${v.grants.map((g) => `<li>${short(g.at)} <span class="num">${money(g.usd)}</span> <span class="muted">${esc(g.source)}</span></li>`).join('')}</ul>`
     : `<p class="muted">None.</p>`
-  const events = v.events.length ? eventRows(v.events.slice(0, 200)) : `<p class="muted">No ops events about them or their agents.</p>`
+  const client = v.events.filter((e) => e.kind === 'client')
+  const others = v.events.filter((e) => e.kind !== 'client')
+  const events = others.length ? eventRows(others.slice(0, 200)) : `<p class="muted">No ops events about them or their agents.</p>`
+  const off = v.sharing ? '' : `<p class="muted">They don't share usage, so nothing new is kept here.</p>`
+  const visits =
+    v.visits === undefined
+      ? `<p class="muted">Visits couldn't be read just now.</p>`
+      : v.visits.length
+        ? `<div class="owners-wrap"><table class="owners"><thead><tr><th>Day (UTC)</th><th>Pages</th><th>First – last</th><th>Top pages</th></tr></thead><tbody>` +
+          v.visits
+            .map(
+              (d) =>
+                `<tr><td class="num">${esc(d.day)}</td><td class="num">${d.count}</td><td class="num">${esc(d.firstAt.slice(11, 16))} – ${esc(d.lastAt.slice(11, 16))}</td>` +
+                `<td>${Object.entries(d.routes).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([r, n]) => `<code>${esc(r)}</code> ${n}`).join(', ')}</td></tr>`,
+            )
+            .join('') +
+          `</tbody></table></div>`
+        : `<p class="muted">No visits recorded.</p>`
+  const errors = client.length ? eventRows(client.slice(0, 100)) : `<p class="muted">No browser errors.</p>`
   return page(
     200,
     `${v.handle} · Admin · Languid`,
@@ -308,6 +331,8 @@ export function adminOwnerPage(v: AdminOwnerView): Page {
       `<h2>Funnel</h2>${funnel}` +
       // Daily run counts go here once the ops space has them (the run-history work): read them in
       // adminOwnerRequest and add a section; counts only, never what the runs said.
+      `<h2>Visits</h2>${off}${visits}` +
+      `<h2>Browser errors</h2>${errors}` +
       `<h2>Runs</h2><p class="muted">Daily run counts aren't in the ops space yet.</p>` +
       `<h2>Model spend</h2>${usage}` +
       `<h2>Credit</h2>${grants}` +

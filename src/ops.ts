@@ -3,8 +3,9 @@
 //
 // at://<ops DID>/space/ai.languid.space.ops/self. The ops account writes; the installation owner is a
 // read-only member, and /admin and /admin/logs read it. It holds what the operator needs to run the
-// service and nothing of anyone's agents: the sign-up funnel (src/funnel.ts) and ops events, which
-// carry DIDs, methods and scrubbed errors, never prompts, messages or tool arguments.
+// service and nothing of anyone's agents: the sign-up funnel (src/funnel.ts), ops events, which
+// carry DIDs, methods and scrubbed errors, never prompts, messages or tool arguments, and, for owners
+// who share usage, daily visits (src/visits.ts).
 //
 // Events are buffered and written every 30 seconds; the same event repeating within five minutes
 // is one record with a count. Writing is best effort: an event that can't be written stays in stdout
@@ -29,7 +30,7 @@ export const LEVELS = ['error', 'warn', 'info'] as const
 export type Level = (typeof LEVELS)[number]
 
 /** What happened, broadly: a filter on /admin/logs. */
-export const KINDS = ['boot', 'crash', 'bug', 'pds', 'purge', 'computer', 'auto_approval', 'compaction', 'other'] as const
+export const KINDS = ['boot', 'crash', 'bug', 'pds', 'purge', 'computer', 'auto_approval', 'compaction', 'client', 'other'] as const
 export type Kind = (typeof KINDS)[number]
 
 /** ai.languid.ops.event: one thing the service did or hit. */
@@ -176,6 +177,8 @@ export class OpsLog {
   private timer?: ReturnType<typeof setInterval>
   private flushing: Promise<void> = Promise.resolve()
   private lastPrune = 0
+  /** Others written with each batch (daily visits, src/visits.ts). */
+  private also: ((repo: SpaceRepo) => Promise<void>)[] = []
 
   private space: () => Promise<SpaceRepo>
   private log: (line: string) => void
@@ -200,6 +203,11 @@ export class OpsLog {
   stop() {
     if (this.timer) clearInterval(this.timer)
     this.timer = undefined
+  }
+
+  /** Write `fn` with every batch, every 30 seconds and on shutdown, when the space can be reached. */
+  alsoFlush(fn: (repo: SpaceRepo) => Promise<void>) {
+    this.also.push(fn)
   }
 
   /** Note an event. Never throws. */
@@ -232,12 +240,12 @@ export class OpsLog {
   flush(): Promise<void> {
     const run = this.flushing.then(async () => {
       const batch = this.pending.splice(0)
-      if (!batch.length) return this.maybePrune()
+      if (!batch.length && !this.also.length) return this.maybePrune()
       let repo: SpaceRepo
       try {
         repo = await this.space()
       } catch (e: any) {
-        this.log(`ops: ${batch.length} event(s) not written, space unavailable: ${e?.message ?? e}`)
+        if (batch.length) this.log(`ops: ${batch.length} event(s) not written, space unavailable: ${e?.message ?? e}`)
         return
       }
       for (const ev of batch) {
@@ -250,6 +258,7 @@ export class OpsLog {
           this.log(`ops: event not written: ${e?.message ?? e}`)
         }
       }
+      for (const fn of this.also) await fn(repo).catch((e: any) => this.log(`ops: ${e?.message ?? e}`))
       await this.maybePrune(repo)
     })
     this.flushing = run.catch(() => {})
