@@ -26,7 +26,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { getAgentDir, keyHint, keyText, rawKeyHint, truncateToVisualLines, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent'
+import { getAgentDir, keyHint, rawKeyHint, truncateToVisualLines, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent'
 import { moveRules } from '../../src/approvals.ts'
 import { SNAIL_BRAILLE } from '../../src/banner.ts'
 import { LanguidClient, type RecordedCall, type ThreadInfo } from '../../src/client.ts'
@@ -253,10 +253,12 @@ export default function languid(pi: ExtensionAPI) {
           const sessionName = pi.getSessionName()
           ctx.ui.setTitle(['languid', name, sessionName, path.basename(ctx.cwd)].filter(Boolean).join(' - '))
           const commands = [
-            rawKeyHint('/threads', 'conversations'),
-            rawKeyHint('/model', 'models'),
-            rawKeyHint('/approvals', 'permissions'),
-          ].join('\n')
+            ['/threads', 'conversations'],
+            ['/model', 'models'],
+            ['/approvals', 'permissions'],
+          ].map(([command, description]) =>
+            theme.fg('text', command.padEnd(12)) + theme.fg('muted', description),
+          ).join('\n')
           const hints = expanded ? [
             keyHint('app.interrupt', 'interrupt'),
             keyHint('app.clear', 'clear; press twice to exit'),
@@ -268,20 +270,20 @@ export default function languid(pi: ExtensionAPI) {
             rawKeyHint('!', 'run a shell command'),
           ].join('\n') : [
             keyHint('app.interrupt', 'interrupt'),
-            rawKeyHint(`${keyText('app.clear')}/${keyText('app.exit')}`, 'clear/exit'),
-            keyHint('app.tools.expand', 'more'),
+            keyHint('app.tools.expand', 'help'),
           ].join(theme.fg('muted', ' · '))
           const brand = theme.bold(theme.fg('accent', 'Languid'))
           const site = theme.fg('dim', 'languid.ai')
-          // The snail, with the name, site and greeting beside it, centred on its six rows.
-          const beside = ['', brand, site, '', "What's up?", '']
+          // Keep the name and site beside the snail; the composer is the invitation to type.
+          const beside = ['', '', brand, site, '', '']
           const top = width < 40
-            ? [`${brand}  ${site}`, "What's up?"]
+            ? [`${brand}  ${site}`]
             : ['', ...SNAIL_BRAILLE.map((row, i) => `${theme.fg('accent', row)}   ${beside[i]}`.trimEnd())]
           const text = [
             ...top,
             '',
             commands,
+            '',
             hints,
           ].join('\n')
           return truncateToVisualLines(text, Number.MAX_SAFE_INTEGER, width, 1).visualLines
