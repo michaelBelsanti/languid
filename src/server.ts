@@ -50,7 +50,8 @@ import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looks
 import { DEFAULT_POLICY, isWriteRule, parsePolicy, writeRule } from './policy.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
-import { adminFeedbackPage, adminLogsPage, adminPage, inviteQr, type AdminView } from './admin.ts'
+import { adminFeedbackPage, adminLogsPage, adminMessagesPage, adminPage, inviteQr, type AdminView } from './admin.ts'
+import { OpsMessages } from './messages.ts'
 import { usagePage, USAGE_RANGES } from './usage-page.ts'
 import { inboxPage, type PendingApproval } from './inbox-page.ts'
 import { LATEST_NEWS, NEWS_COOKIE, NEWS_PATH, newsPage, newsUnread } from './news-page.ts'
@@ -316,6 +317,8 @@ export function createService(opts: ServeOptions) {
     log,
   })
   const ops = new OpsLog(() => opsSpace.open(), log)
+  /** Messages from Languid in owners' Inboxes (src/messages.ts), kept in the ops space. */
+  const opsMessages = new OpsMessages(() => opsSpace.open(), log)
   const approvalTimeout = opts.approvalTimeoutMs ?? APPROVAL_TIMEOUT_MS
   const getModels = opts.models ?? createModels
   const chatgpt = opts.chatgpt ?? new ChatGPTConnections()
@@ -2515,6 +2518,8 @@ export function createService(opts: ServeOptions) {
         for (const [key, id] of activeRuns) if (names.includes(key.slice(0, key.indexOf('/')))) inbox += runControls.get(id)?.approvals.size ?? 0
         // And Machine runs parked on a question, which wait in records with no run.
         for (const name of names) inbox += loadedStores.get(name)?.approvalRequests().filter((r) => r.value.machine && r.value.n === undefined && loadedStores.get(name)!.requestOpen(r)).length ?? 0
+        // And messages from Languid they haven't dismissed (only once the ops account exists).
+        if (state.ops) inbox += opsMessages.count(who.did, state.owners?.[who.did]?.createdAt)
         const path = new URL(req.url ?? '/', 'http://x').pathname
         // What's new shows a dot until the owner opens it; what they've seen is a cookie in their browser.
         const news = path !== NEWS_PATH && newsUnread(cookie(req.headers.cookie, NEWS_COOKIE))
@@ -4596,6 +4601,52 @@ export function createService(opts: ServeOptions) {
     return writePage(req, res, adminFeedbackPage({ feedback, sharing: agents.length, notSharing, destination: TELEMETRY_RECIPIENT(), ...(kind ? { kind } : {}) }))
   }
 
+  /** `/admin/messages`: send a message to owners' Inboxes from the ops account, or delete one. Installation owner only. */
+  async function adminMessagesRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins ? webSession(req.headers.cookie) : undefined
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    const install = installOwner(readState())
+    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
+    const view = async (notice?: { text: string; error?: boolean }) => {
+      const state = readState()
+      const owners = Object.entries(state.owners ?? {}).map(([did, o]) => ({ did, handle: o.handle }))
+      if (state.owner && !owners.some((o) => o.did === state.owner!.did)) owners.push({ did: state.owner.did, handle: state.owner.handle })
+      owners.sort((a, b) => a.handle.localeCompare(b.handle))
+      const messages = await opsMessages.all()
+      return adminMessagesPage({ messages, dismissed: opsMessages.dismissals(), owners, from: readState().ops?.handle, ...(notice ? { notice } : {}) })
+    }
+    if (req.method === 'POST') {
+      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
+      const form = new URLSearchParams(await readText(req, 64 * 1024))
+      const action = form.get('action')
+      try {
+        if (action === 'send') {
+          const to = form.get('to') || undefined
+          const state = readState()
+          if (to && !state.owners?.[to] && state.owner?.did !== to) return writePage(req, res, await view({ text: 'Pick someone who has signed up.', error: true }))
+          const title = form.get('title') ?? '', body = form.get('body') ?? ''
+          if (!title.trim() || !body.trim()) return writePage(req, res, await view({ text: 'Write a title and a message.', error: true }))
+          if (!state.ops) await opsAuthority(readState)
+          const m = await opsMessages.send({ title, body, ...(to ? { to } : {}) })
+          log(`messages: sent ${m.rkey} to ${to ?? 'everyone'}`)
+          return writePage(req, res, await view({ text: to ? `Sent to ${state.owners?.[to]?.handle ?? state.owner?.handle ?? to}.` : 'Sent to everyone.' }))
+        }
+        if (action === 'delete') {
+          await opsMessages.remove(form.get('message') ?? '')
+          return writePage(req, res, await view({ text: 'Deleted.' }))
+        }
+      } catch (e: any) {
+        log(`messages: ${action} failed: ${e?.stack ?? e}`)
+        return writePage(req, res, await view({ text: sentence(e?.message ?? 'That failed. Try again.'), error: true }))
+      }
+      return writePage(req, res, await view({ text: 'Pick Send or Delete.', error: true }))
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the form on the page.</p>'))
+    return writePage(req, res, await view())
+  }
+
   async function adminRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
     const retry = pageLimit(ip, who)
@@ -4845,6 +4896,15 @@ export function createService(opts: ServeOptions) {
       const form = new URLSearchParams(await readText(req, 16 * 1024))
       const agent = form.get('agent') ?? ''
       const action = form.get('action')
+      if (action === 'dismiss') {
+        try {
+          if (!(await opsMessages.dismiss(who.did, form.get('message') ?? ''))) return back({ text: 'No such message.', error: true })
+          return back({ text: 'Dismissed.' })
+        } catch (e: any) {
+          log(`inbox: dismissing a message for ${who.handle} failed: ${e?.message ?? e}`)
+          return back({ text: 'That failed. Try again.', error: true })
+        }
+      }
       const agents = readState().agents
       const known = Object.hasOwn(agents, agent) ? agents[agent] : undefined
       if (!known || known.owner !== who.did) return back({ text: 'No such agent.', error: true })
@@ -4884,10 +4944,11 @@ export function createService(opts: ServeOptions) {
       }
     }
     items.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    const messages = state.ops ? await opsMessages.for(who.did, state.owners?.[who.did]?.createdAt) : []
     const consume = req.method === 'GET'
     const done = takeNotice(who.did, '/inbox', 'done', url.searchParams.get('done'), consume)
     const error = takeNotice(who.did, '/inbox', 'error', url.searchParams.get('error'), consume)
-    return writePage(req, res, inboxPage({ items, now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined }))
+    return writePage(req, res, inboxPage({ items, messages, now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined }))
   }
 
   /** Stripe's webhook: verified by its signature over the raw body, then applied to the credit ledger. */
@@ -5929,6 +5990,7 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/admin') return adminRequest(url, req, res, ip)
     if (url.pathname === '/admin/logs') return adminLogsRequest(url, req, res, ip)
     if (url.pathname === '/admin/feedback') return adminFeedbackRequest(url, req, res, ip)
+    if (url.pathname === '/admin/messages') return adminMessagesRequest(url, req, res, ip)
     if (url.pathname === '/settings/credits') {
       res.writeHead(303, { location: `/billing${url.search}`, 'cache-control': 'no-store' })
       return res.end()

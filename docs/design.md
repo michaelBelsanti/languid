@@ -74,6 +74,8 @@ All under `ai.languid.*`. Shapes are TypeScript in `src/records.ts` for now; pub
 | `ai.languid.telemetry.sharing` | `self` | telemetry space | the owner's answer to sharing error reports: yes or no, with whom, when |
 | `ai.languid.ops.event` | tid | ops space | one thing the service did or hit: level, kind (boot, crash, bug, pds, purge), scrubbed message and stack, agent or method, repeat count, languid commit; deleted after 90 days |
 | `ai.languid.ops.funnel` | tid | ops space | one invited owner reaching one sign-up step |
+| `ai.languid.ops.message` | tid | ops space | a message from Languid (title, body, optional `to` owner DID; none = every owner signed up by then), shown in Inboxes; written at `/admin/messages` |
+| `ai.languid.ops.messageRead` | owner DID | ops space | the messages one owner dismissed |
 
 Planned: `ai.languid.memory.passage` (archival text), calendar/cron schedules and general model/tool work dispatch. Wakeup record lexicon drafts are in `lexicons/`; they are not published yet. So are drafts for evals (`ai.languid.eval.*`, see [evals.md](evals.md)).
 

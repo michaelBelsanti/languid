@@ -6,6 +6,8 @@
 
 import QRCode from 'qrcode'
 import type { FunnelRow } from './funnel.ts'
+import { messageBody } from './inbox-page.ts'
+import { MESSAGE_LIMITS, type InboxMessage } from './messages.ts'
 import { KINDS, LEVELS, RETENTION_DAYS, type OpsEvent } from './ops.ts'
 import type { Feedback } from './telemetry.ts'
 import { esc, page, type Page } from './web.ts'
@@ -144,7 +146,7 @@ export function adminPage(v: AdminView): Page {
     'Admin · Languid',
     CSS +
       `<h1>Admin</h1>` +
-      `<p><a href="/admin/logs">Logs</a> · <a href="/admin/feedback">Feedback</a></p>` +
+      `<p><a href="/admin/logs">Logs</a> · <a href="/admin/feedback">Feedback</a> · <a href="/admin/messages">Messages</a></p>` +
       `<p class="muted">Invited owners and their spend on the service's model keys. Their own ChatGPT or Anthropic keys don't count.</p>` +
       notice +
       invite +
@@ -251,6 +253,55 @@ export function adminFeedbackPage(v: AdminFeedbackView): Page {
       `<p class="muted">From ${v.sharing} agent${v.sharing === 1 ? '' : 's'} whose owners share with ${esc(v.destination)}. ${v.notSharing} don't share yet. Error reports are on <a href="/errors">Error reports</a>.</p>` +
       filter +
       rows,
+    { path: '/admin', app: true },
+  )
+}
+
+export interface AdminMessagesView {
+  messages: InboxMessage[]
+  /** Owners who dismissed each message, by its key. */
+  dismissed: Map<string, number>
+  /** Owners to pick from for a message to one person. */
+  owners: { did: string; handle: string }[]
+  /** The ops account's handle, which the messages come from. */
+  from?: string
+  notice?: { text: string; error?: boolean }
+}
+
+/** `/admin/messages`: write a message to every owner's Inbox or to one owner's, and see what went out. */
+export function adminMessagesPage(v: AdminMessagesView): Page {
+  const handleOf = new Map(v.owners.map((o) => [o.did, o.handle]))
+  const notice = v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : ''
+  const options = [`<option value="">Everyone</option>`, ...v.owners.map((o) => `<option value="${esc(o.did)}">${esc(o.handle)}</option>`)].join('')
+  const sent = v.messages.length
+    ? `<ul class="sent">` +
+      v.messages
+        .map(
+          (m) =>
+            `<li><small>${esc(m.createdAt.replace('T', ' ').slice(0, 16))} UTC · to ${m.to ? esc(handleOf.get(m.to) ?? m.to) : 'everyone'} · ${v.dismissed.get(m.rkey) ?? 0} dismissed</small>` +
+            `<h3>${esc(m.title)}</h3>${messageBody(m.body)}` +
+            `<form method="post" action="/admin/messages">${hidden('action', 'delete')}${hidden('message', m.rkey)}<button class="small">Delete</button></form></li>`,
+        )
+        .join('') +
+      `</ul>`
+    : `<p class="muted">Nothing sent yet.</p>`
+  return page(
+    200,
+    'Messages · Admin · Languid',
+    CSS +
+      '<style>.compose label{display:block;margin:.75rem 0 .25rem}.compose :is(input[type=text],select,textarea){width:100%;max-width:40rem;box-sizing:border-box}.compose textarea{min-height:10rem;font:inherit}' +
+      '.sent{list-style:none;padding:0}.sent li{padding:.75rem 0;border-bottom:1px solid var(--line)}.sent li::before{content:none}.sent small{color:var(--muted)}.sent h3{margin:.25rem 0}.sent p{margin:0 0 .5rem;overflow-wrap:anywhere}.sent form{margin:0}</style>' +
+      `<h1>Messages</h1>` +
+      `<p><a href="/admin">Admin</a></p>` +
+      `<p class="muted">Messages show in owners’ Inbox${v.from ? ` from ${esc(v.from)}` : ''} until they dismiss them. A message to everyone reaches the owners who have signed up by the time you send it. Blank lines start paragraphs, and web addresses become links.</p>` +
+      notice +
+      `<form method="post" action="/admin/messages" class="compose">${hidden('action', 'send')}` +
+      `<label for="msg-to">To</label><select id="msg-to" name="to">${options}</select>` +
+      `<label for="msg-title">Title</label><input id="msg-title" type="text" name="title" maxlength="${MESSAGE_LIMITS.title}" required>` +
+      `<label for="msg-body">Message</label><textarea id="msg-body" name="body" maxlength="${MESSAGE_LIMITS.body}" required></textarea>` +
+      `<p><button>Send</button></p></form>` +
+      `<h2>Sent</h2>` +
+      sent,
     { path: '/admin', app: true },
   )
 }

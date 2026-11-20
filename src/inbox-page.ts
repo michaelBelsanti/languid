@@ -1,7 +1,9 @@
 // The Inbox (`/inbox`): every call the owner's agents wait on their yes for, from every thread,
 // newest first, with Allow and Deny on each. Plain forms, no script, like the schedules page.
 // `approvalsList` draws the list alone, so other pages (an agent's settings, a computer) can embed it.
+// Below them, messages from Languid (src/messages.ts), each with Dismiss.
 
+import type { InboxMessage } from './messages.ts'
 import { argsHtml, callIntention, esc, ICON_NEEDS_YOU, lowerFirst, page, type Page } from './web.ts'
 
 /** One waiting call, as the Inbox shows it. */
@@ -29,6 +31,10 @@ const CSS =
   '.inbox .approval .where{margin:0 0 .45rem;font-size:var(--t-xs);color:var(--muted)}.inbox .approval .where a{color:inherit}' +
   '.inbox .approval .buttons form{margin:0}' +
   '.inbox-none{color:var(--muted)}' +
+  '.messages{list-style:none;margin:var(--s-4) 0 0;padding:0;display:flex;flex-direction:column;gap:var(--s-5)}' +
+  '.messages time{display:block;font-size:var(--t-xs);color:var(--muted);margin:0 0 .3rem}' +
+  '.app-body>main .messages h3{margin:0 0 .35rem;font-size:1.1rem}.messages p{margin:0 0 .6rem;overflow-wrap:anywhere}' +
+  '.messages form{margin:0}' +
   '</style>'
 
 const ago = (iso: string, now: number) => {
@@ -69,14 +75,35 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
   return CSS + `<ul class="inbox">${items.map(row).join('')}</ul>`
 }
 
-export function inboxPage(v: { items: PendingApproval[]; now: number; notice?: Notice }): Page {
+/** A message's body: paragraphs at blank lines, line breaks kept, web addresses linked. */
+export function messageBody(text: string): string {
+  const link = (t: string) =>
+    esc(t).replace(/https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`)
+  return text
+    .split(/\n\s*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => `<p>${p.split('\n').map(link).join('<br>')}</p>`)
+    .join('')
+}
+
+function messagesList(messages: InboxMessage[], now: number): string {
+  if (!messages.length) return ''
+  const row = (m: InboxMessage) =>
+    `<li><time datetime="${esc(m.createdAt)}">${esc(ago(m.createdAt, now))}</time><h3>${esc(m.title)}</h3>${messageBody(m.body)}` +
+    `<form method="post" action="/inbox"><input type="hidden" name="action" value="dismiss"><input type="hidden" name="message" value="${esc(m.rkey)}"><button class="small">Dismiss</button></form></li>`
+  return `<h2>From Languid</h2><ul class="messages">${messages.map(row).join('')}</ul>`
+}
+
+export function inboxPage(v: { items: PendingApproval[]; messages?: InboxMessage[]; now: number; notice?: Notice }): Page {
   return page(
     200,
     'Inbox · Languid',
     `<h1>Inbox</h1>` +
       `<p class="lede">Allow or deny what your agents ask to do.</p>` +
       (v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : '') +
-      approvalsList(v.items, { action: '/inbox', now: v.now }),
+      approvalsList(v.items, { action: '/inbox', now: v.now }) +
+      messagesList(v.messages ?? [], v.now),
     { path: '/inbox', app: true },
   )
 }
