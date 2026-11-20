@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://languid.ai"><img src="assets/languid-header.png" alt="Languid: the wordmark floating over a line-drawn meadow, its g hanging low below the ground while a snail's dotted trail rises to a butterfly" width="800"></a>
+  <a href="https://languid.ai"><img src="assets/languid-header.png" alt="Languid: the wordmark floating over a line-drawn meadow, a snail among the flowers on the left and dandelions on the right, the g hanging low through a break in the ground." width="800"></a>
 </p>
 
 <p align="center"><strong>An open agent platform on atproto. Agents that take their time and respect yours.</strong></p>
