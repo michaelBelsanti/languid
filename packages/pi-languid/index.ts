@@ -33,6 +33,7 @@ import { LanguidClient, type RecordedCall, type ThreadInfo } from '../../src/cli
 import { loadState, savedLogins, type State } from '../../src/state.ts'
 import { callIntention, PI_TOOLS, TOOL_SPECS, withoutIntention, type PiToolName } from '../../src/tools.ts'
 import { footerLine, statusLine } from './status.ts'
+import { agentSummary, type AgentSummary } from './agent-summary.ts'
 import { registerToolIntentStatus } from './working-message.ts'
 
 const THREAD_ENTRY = 'languid-thread'
@@ -107,6 +108,7 @@ export default function languid(pi: ExtensionAPI) {
   let client: LanguidClient | undefined
   registerToolIntentStatus(pi, () => !!client)
   let agent: string | undefined
+  let selectedAgent: AgentSummary | undefined
   /** The languid thread; undefined until the first message, so a session nobody types in leaves no empty thread. */
   let thread: string | undefined
   let creatingThread: Promise<string> | undefined
@@ -222,6 +224,7 @@ export default function languid(pi: ExtensionAPI) {
     if (client) pi.unregisterProvider('languid')
     client = undefined
     agent = undefined
+    selectedAgent = undefined
     thread = undefined
     creatingThread = undefined
     computer = undefined
@@ -279,9 +282,16 @@ export default function languid(pi: ExtensionAPI) {
           const top = width < 40
             ? [`${brand}  ${site}`]
             : ['', ...SNAIL_BRAILLE.map((row, i) => `${theme.fg('accent', row)}   ${beside[i]}`.trimEnd())]
+          const summary = selectedAgent ? agentSummary(selectedAgent) : undefined
+          const identity = summary ? [
+            `${theme.bold(theme.fg('text', summary.name))}  ${theme.fg('muted', summary.handle)}`,
+            theme.fg('muted', summary.details),
+            '',
+          ] : []
           const text = [
             ...top,
             '',
+            ...identity,
             commands,
             '',
             hints,
@@ -370,6 +380,7 @@ export default function languid(pi: ExtensionAPI) {
     }
     client = c
     agent = name
+    selectedAgent = info
     await importLocalApprovals(c, name, ctx)
     thread = t && info.threads.some((th) => th.rkey === t) ? t : undefined
     computer = typeof wanted === 'string' && wanted ? wanted : undefined
