@@ -2,6 +2,16 @@
 
 Notes for coding agents, and people, working in this repo. The design is in [docs/design.md](docs/design.md), and why things are the way they are is in [docs/decisions.md](docs/decisions.md).
 
+## Worktrees
+
+**Never use the main worktree.** Always create and use a separate git worktree for every task — never edit files, switch branches, commit, or run commands that modify the primary checkout:
+
+```sh
+git fetch origin && git worktree add ../languid-<task> -b <branch> origin/main
+```
+
+Clean it up once your work is merged and pushed (`git worktree remove ../languid-<task>`).
+
 ## Checks
 
 `just check` typechecks and runs the tests. The tests need the local dev stack running (`just dev-up`).
@@ -15,7 +25,7 @@ Production runs exactly what is on `origin/main`, and nothing else.
 - **One deploy at a time.** The recipes hold a lock on this computer (`~/.cache/languid/deploy.lock`) and refuse while another deploy runs; parallel `fly deploy`s to one app fail. When refused, wait, pull and deploy again. They also refuse code that doesn't typecheck or whose service won't load.
 - **Pull before deploying.** If `origin/main` has moved on, deploying your older commit rolls back whatever someone else shipped.
 - **Don't get around the gate.** If it refuses, push, pull or rebase until it passes. Don't edit the check or run `fly deploy` by hand.
-- **When several agents or people share a checkout, deploy from a fresh worktree** of `origin/main`, so nobody's uncommitted work goes along:
+- **Deploy from a fresh worktree** of `origin/main`, so nobody's uncommitted work goes along:
 
   ```sh
   git fetch origin && git worktree add ../languid-deploy origin/main --detach
