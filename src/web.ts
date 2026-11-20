@@ -1517,8 +1517,8 @@ const WELCOME_STYLE = [
   // The card: the agent as it takes shape.
   '.wl-card{border:1px solid var(--line);border-radius:var(--r-panel);padding:1.75rem;width:100%;max-width:23rem;justify-self:center}',
   '.wl-card .hd{display:flex;align-items:center;justify-content:space-between;gap:1rem}.wl-card .hd .logo{width:2.3rem;height:auto;top:0}.wl-card .st{color:var(--muted);font-size:.85rem}',
-  `.wl-card .nm{display:block;font-family:${DISPLAY};font-size:2.3rem;line-height:1.2;margin:.6rem 0 .9rem;overflow-wrap:anywhere}`,
-  '.wl-card input.nm{width:100%;color:var(--fg);border:0;border-bottom:1.5px solid var(--fg);border-radius:0;padding:0 0 .1rem;background:none;text-transform:capitalize}',
+  `.wl-card .nm{display:block;font-family:${DISPLAY};font-size:2.3rem;line-height:1.3;margin:1rem 0 .9rem;overflow-wrap:anywhere}`,
+  '.wl-card input.nm{display:block;width:100%;height:auto;line-height:1.5;padding:.1em 0 .12em;overflow:visible;color:var(--fg);border:0;border-bottom:1.5px solid var(--fg);border-radius:0;background:none;text-transform:capitalize}',
   '.wl-card input.nm:focus{outline:none;border-bottom-style:dashed}',
   '.wl-card dl{margin:0;display:grid}.wl-card dl div{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;border-top:1px solid var(--hair);padding:.65rem 0 0;margin-top:.65rem}',
   '.wl-card dt{color:var(--muted);font-size:.92rem;flex:none}.wl-card dd{margin:0;text-align:right;font-size:.92rem;min-width:0;overflow-wrap:anywhere}.wl-card dd.none{color:var(--faint)}',
