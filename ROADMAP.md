@@ -1,5 +1,7 @@
 # languid roadmap
 
+For the December 1 release gates, use [the release-readiness task board](docs/release-readiness.md). The feature checklist below is older and is not evidence that a release gate has passed.
+
 What's left to build, measured against the [design](docs/design.md). Last updated 2026-11-14.
 
 ## Where things stand

@@ -10,6 +10,7 @@
 | [connectors.md](connectors.md) | proposal: a work queue per thread, tool results as approvals, computers that declare their tools, app passwords, an SDK, and a Discord bot on it |
 | [decisions.md](decisions.md) | why things are the way they are, dated |
 | [economics.md](economics.md) | what a hosted languid can charge for without making self-hosting worse |
+| [release-readiness.md](release-readiness.md) | December 1 release gates: six tracked tasks, acceptance criteria and approval boundaries |
 | [../ROADMAP.md](../ROADMAP.md) | what's left to build |
 
 Keep these current: when a change alters setup, deployment, the design or a decision, update the doc in the same commit.
