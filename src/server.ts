@@ -2311,9 +2311,9 @@ export function createService(opts: ServeOptions) {
     // tools, records) while the caller polls agent.getRun. `approval` says what computer tool calls that
     // change things do: "ask" waits for ai.languid.approval.answer, "allow" runs them, "deny" (the
     // default) refuses them. Older clients pass approveWrites: true for "allow"; `approval` wins.
-    'ai.languid.agent.run': async ({ agent, prompt, thread, continue: latest, approveWrites, approval, computer, cwd, via, clientMessageId }, caller) => {
+    'ai.languid.agent.run': async ({ agent, prompt, thread, continue: latest, approveWrites, approval, computer, cwd, via, clientMessageId, images }, caller) => {
       if (approval !== undefined && !APPROVAL_MODES.includes(approval)) throw invalid('approval must be "ask", "allow", "auto" or "deny"')
-      return startRun(caller, { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId }, approval ?? (approveWrites === true ? 'allow' : 'deny'))
+      return startRun(caller, { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images }, approval ?? (approveWrites === true ? 'allow' : 'deny'))
     },
     // The owner answers a call waiting for their yes: writes their ai.languid.tool.approval and
     // wakes the run. 409 NotWaiting when it was answered, expired, or nothing waits on it.

@@ -408,7 +408,7 @@ export class LanguidClient {
    * has one (accepted: "queued"; follow that run's events from `since`). With a clientMessageId,
    * sending the same message again returns the first one (accepted: "duplicate"). Poll getRun.
    */
-  run(prompt: string, opts: Session & { thread?: string; continue?: boolean; approveWrites?: boolean; approval?: 'ask' | 'allow' | 'auto' | 'deny'; clientMessageId?: string } = {}) {
+  run(prompt: string, opts: Session & { thread?: string; continue?: boolean; approveWrites?: boolean; approval?: 'ask' | 'allow' | 'auto' | 'deny'; clientMessageId?: string; images?: { data: string; mimeType: string }[] } = {}) {
     return this.post<RunStarted>('ai.languid.agent.run', { prompt, via: this.via, ...opts })
   }
 

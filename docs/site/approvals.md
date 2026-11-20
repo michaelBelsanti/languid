@@ -61,6 +61,8 @@ Without `approval`, `approveWrites: true` means `"allow"`, and anything else mea
 
 The other fields are optional: `thread` (or `continue: true` for the latest thread; leave both out for a new thread), `computer`, `via` (your app's name), and `clientMessageId` (send it again and the message isn't recorded twice).
 
+Attach images with `images: [{ data, mimeType }]`, where `data` is base64 (without a data-URL prefix). Send up to four PNG, JPEG, GIF or WebP images, each at most 5 MB. `prompt` may be empty for an image-only message. Images are saved as private blobs; authenticated `agent.getContext` returns hydrated image parts for history, including after a service restart.
+
 ## Follow the run
 
 ```http

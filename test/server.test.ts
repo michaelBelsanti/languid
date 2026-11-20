@@ -432,6 +432,42 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
     assert.equal((await fetch(`${pds}/xrpc/com.atproto.sync.getBlob?did=${did}&cid=${imagePart.image.ref.$link}`)).status, 400, 'tool images never enter public sync')
   }
 
+  // cameron.stream sends images to agent.run (not message.record or the built-in web route).
+  // The public procedure must forward them into validation and durable storage.
+  const runWithImages = async (images: unknown, prompt = '') => fetch(`${url}/xrpc/ai.languid.agent.run`, {
+    method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ agent: entry.name, prompt, images, via: 'cameron.stream' }),
+  })
+  for (const images of [
+    [{ data: png, mimeType: 'image/svg+xml' }],
+    Array.from({ length: 5 }, () => ({ data: png, mimeType: 'image/png' })),
+  ]) assert.equal((await runWithImages(images, 'invalid attachment')).status, 400)
+  for (const prompt of ['', 'sent with an image']) {
+    faux.setResponses([(context) => {
+      const user = context.messages.find((m) => m.role === 'user')!
+      assert.ok(Array.isArray(user.content) && user.content.some((p) => p.type === 'image' && p.data === png), 'the model sees the sent image')
+      return fauxAssistantMessage('Image received')
+    }])
+    const sent = await runWithImages([{ data: png, mimeType: 'image/png' }], prompt)
+    assert.equal(sent.status, 200, await sent.clone().text())
+    const run = await sent.json() as { run: string; thread: string }
+    let status = await client.getRun(run.run)
+    while (status.status === 'running') {
+      await new Promise((r) => setTimeout(r, 50))
+      status = await client.getRun(run.run)
+    }
+    assert.equal(status.status, 'done', status.error ?? '')
+    // A completely new service has no optimistic state or warm image cache.
+    const coldSvc = createService({ host: '127.0.0.1', port: 0, token, models: async () => fauxModels })
+    try {
+      const port = ((await coldSvc.listen()).address() as any).port
+      const fresh = new LanguidClient(`http://127.0.0.1:${port}`, token, entry.name)
+      const history = await fresh.getContext(run.thread)
+      const user = history.find((m) => m.role === 'user')!
+      assert.ok(Array.isArray(user.content) && user.content.some((p) => p.type === 'image' && p.data === png), 'fresh history hydrates the private blob after restart')
+    } finally { await coldSvc.close() }
+  }
+
   // ---- removing a computer revokes its runner ----
   assert.deepEqual(await client.removeComputer('box'), { removedFrom: 1, hadRunner: true })
   await assert.rejects(runnerDone, /no longer accepts this runner/)
