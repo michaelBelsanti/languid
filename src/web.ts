@@ -1506,12 +1506,13 @@ export function terminalConfirmPage(
 }
 
 /** The sign-up form an owner invite links to. POST /signup redirects straight to the PDS to sign in, so form-action must allow it. */
-export function signupPage(code: string, domain: string, origin: string, attempt: { error?: string; handle?: string; status?: number } = {}): Page {
+export function signupPage(code: string, domain: string, origin: string, attempt: { error?: string; handle?: string; status?: number; test?: boolean; password?: string } = {}): Page {
   return page(
     attempt.status ?? 200,
     'Languid',
     `<h2>You're invited</h2>` +
       `<p>Pick a handle and a password. You'll enter the password once more to sign in.</p>` +
+      (attempt.test ? `<p class="notice" role="status">Test account. Copy the password for the sign-in step. Delete test accounts from Admin.</p>` : '') +
       `<section class="box"><div class="box-title">Sign up</div>` +
       (attempt.error ? `<p class="error" role="alert">${esc(attempt.error)}</p>` : '') +
       `<form class="signup" method="post" action="/signup">` +
@@ -1519,7 +1520,7 @@ export function signupPage(code: string, domain: string, origin: string, attempt
       `<label>Handle<span class="handle"><input name="handle" aria-label="Handle" placeholder="you" value="${esc(attempt.handle ?? '')}" ` +
       `autocomplete="username" autocapitalize="none" spellcheck="false" minlength="3" required>` +
       `<span class="muted">${esc(domain)}</span></span></label>` +
-      `<label>Password<input type="password" name="password" aria-label="Password" autocomplete="new-password" minlength="10" required></label>` +
+      `<label>Password<input type="${attempt.test ? 'text' : 'password'}" name="password" aria-label="Password" autocomplete="new-password" minlength="10"${attempt.password ? ` value="${esc(attempt.password)}"` : ''} required></label>` +
       `<button>Make my account</button></form>` +
       `<p class="muted">3–20 characters: a–z, 0–9 and inner hyphens. Password at least 10 characters; there's no email reset yet, so save it.</p>` +
       `</section>`,

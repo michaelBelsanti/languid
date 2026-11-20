@@ -79,6 +79,8 @@ export interface OwnerEntry {
   stripeCustomer?: string
   /** When they last used the service (a page or an XRPC call), written at most every five minutes. */
   lastSeenAt?: string
+  /** A throwaway account from /admin's Test onboarding: left out of the funnel and the owner list, and deleted from there. */
+  test?: boolean
 }
 
 export interface SessionEntry {
@@ -169,7 +171,7 @@ export interface State {
   /** Owners who signed up with an invite (`languid admin invite-owner`), by DID. They may sign in. */
   owners?: Record<string, OwnerEntry>
   /** One-time owner invites, by sha256 of the code. */
-  ownerInvites?: Record<string, { expiresAt: string; budgetUsd?: number; model?: { provider: string; model: string }; uses?: number }>
+  ownerInvites?: Record<string, { expiresAt: string; budgetUsd?: number; model?: { provider: string; model: string }; uses?: number; test?: boolean }>
   /** Account-scoped UI preferences on this service, keyed by owner DID (including external owners). */
   preferences?: Record<string, { favoriteModels?: string[]; recentModels?: string[]; /** false: new chats keep their first message as their name. Absent: on. */ autoTitle?: boolean; /** true: they share which pages they open and their browser's errors with the operator (src/visits.ts, src/client-errors.ts). Absent: off. */ telemetry?: boolean }>
   /** On a client that signed in: who it is signed in as (the current account; `server` holds its session). */

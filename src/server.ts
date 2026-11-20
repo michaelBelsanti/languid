@@ -21,7 +21,7 @@ import http from 'node:http'
 import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
 import { DEFAULT_REASONING, Harness } from './harness.ts'
 import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
-import { agentSession, checkHandle, createAccount, createAgent, DELETE_GRACE_DAYS, deactivateAgent, handleDomain, installationAuthority, knownAccounts, moveHandle, normalizeAgentName, opsAuthority, purgeDeletedAgents, resolveHandle } from './manager.ts'
+import { agentSession, checkHandle, createAccount, createAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, handleDomain, installationAuthority, knownAccounts, moveHandle, normalizeAgentName, opsAuthority, purgeDeletedAgents, resolveHandle } from './manager.ts'
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { Actor } from './atproto/space.ts'
 import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
@@ -960,7 +960,7 @@ export function createService(opts: ServeOptions) {
   function funnelStep(step: FunnelStep, did: string | undefined, extra: { detail?: string; at?: string; when?: (mine: FunnelEvent[]) => boolean } = {}) {
     const state = readState()
     const o = did ? state.owners?.[did] : undefined
-    if (!o || !state.owner) return
+    if (!o || o.test || !state.owner) return
     void funnel.record(step, did!, { handle: o.handle, ...extra, ...(extra.detail ? { detail: scrub(extra.detail, 300) } : {}) })
   }
   /** A failure's reason for the funnel: its error code and message, scrubbed and short. */
@@ -5509,19 +5509,73 @@ export function createService(opts: ServeOptions) {
     return writePage(req, res, await view())
   }
 
+  /**
+   * Delete every test owner (/admin's Test onboarding) for good: their agents' accounts and their
+   * own account on this PDS, then everything state keeps by their DID. Only owners marked `test`.
+   */
+  async function deleteTestOwners() {
+    let deleted = 0
+    const failed: string[] = []
+    const gone = async (did: string) => {
+      try {
+        await deleteAccount(readState().pds, did)
+      } catch (e) {
+        // Already gone is done.
+        if (!(e instanceof XrpcError && e.status === 400)) throw e
+      }
+    }
+    for (const [did, o] of Object.entries(readState().owners ?? {})) {
+      if (!o.test) continue
+      try {
+        for (const name of agentsOf(readState(), did)) {
+          await withLock(name, async () => {
+            for (const r of runs.values()) if (r.agent === name && r.status === 'running') runControls.get(r.id)?.stop()
+            const entry = readState().agents[name]
+            if (!entry || !readState().owners?.[entry.owner]?.test) return
+            for (const a of [entry.agent, entry.authority]) if (a) await gone(a.did)
+            discord.forgetAgent(name)
+            stores.delete(name)
+            storeSpaces.delete(name)
+            telemetries.delete(name)
+            wakeupRetry.delete(name)
+            const s = readState()
+            delete s.agents[name]
+            if (s.defaultAgent === name) delete s.defaultAgent
+            saveState(s)
+          })
+        }
+        await gone(did)
+        const s = readState()
+        delete s.owners![did]
+        for (const [k, v] of Object.entries(s.sessions ?? {})) if (v.did === did) delete s.sessions![k]
+        for (const [k, g] of Object.entries(s.creditGrants ?? {})) if (g.did === did) delete s.creditGrants![k]
+        delete s.preferences?.[did]
+        delete s.billing?.[did]
+        delete s.usage?.[did]
+        saveState(s)
+        deleted++
+      } catch (e: any) {
+        log(`deleting test owner ${o.handle} failed: ${e?.stack ?? e}`)
+        failed.push(o.handle)
+      }
+    }
+    return { deleted, failed }
+  }
+
   async function adminRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     const install = installOwner(readState())
     if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
-    const view = async (extra: { notice?: { text: string; error?: boolean }; invite?: AdminView["invite"] } = {}) => {
+    const view = async (extra: { notice?: { text: string; error?: boolean }; invite?: AdminView["invite"]; testLink?: string } = {}) => {
       const events = await funnel.list().catch((e: any) => {
         log(`funnel: couldn't read: ${e?.message ?? e}`)
         return undefined
       })
       const state = readState()
       const owners = Object.entries(state.owners ?? {})
+        .filter(([, o]) => !o.test)
         .map(([did, o]) => {
           const b = state.billing?.[did]
           const kind = (sub?: { id: string; status: string }) => (!sub || !isActive(sub) ? undefined : isComp(sub) ? ('given' as const) : ('paid' as const))
@@ -5529,13 +5583,14 @@ export function createService(opts: ServeOptions) {
         })
         .sort((a, b) => a.handle.localeCompare(b.handle))
       const openInvites = openInviteUses(state)
-      const funnelOwners = Object.entries(state.owners ?? {}).map(([did, o]) => {
+      const funnelOwners = Object.entries(state.owners ?? {}).filter(([, o]) => !o.test).map(([did, o]) => {
         const firstSession = firstSessionOf(state, did)
         return { did, handle: o.handle, createdAt: o.createdAt, agents: agentsOf(state, did).length > 0, ...(firstSession ? { firstSession } : {}), ...(o.lastSeenAt ? { lastSeenAt: o.lastSeenAt } : {}) }
       })
       const cohort = url.searchParams.get('cohort') ?? ''
       return adminPage({
         owners, openInvites, sandboxes: !!sandboxes,
+        tests: Object.values(state.owners ?? {}).filter((o) => o.test).length,
         ...(events ? { funnel: funnelRows(funnelOwners, events), failedSignups: failedSignups(events) } : {}),
         ...(COHORTS.some((c) => c.key === cohort) ? { cohort } : {}),
         ...extra,
@@ -5551,6 +5606,19 @@ export function createService(opts: ServeOptions) {
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
       const form = new URLSearchParams(await readText(req, MAX_BODY.register))
       const action = form.get('action')
+      if (action === 'test-signup') {
+        const state = readState()
+        const { code } = newOwnerInvite(state, { ttlDays: 1, budgetUsd: 5, test: true })
+        saveState(state)
+        log('test sign-up link made from /admin')
+        const p = await view({ testLink: `${'origin' in signIn ? signIn.origin : (opts.url ?? '')}/signup?code=${code}` })
+        return writePage(req, res, { ...p, headers: { ...p.headers, 'cache-control': 'no-store' } })
+      }
+      if (action === 'delete-tests') {
+        const { deleted, failed } = await deleteTestOwners()
+        log(`${who.handle} deleted ${deleted} test account(s) from /admin${failed.length ? `; failed: ${failed.join(', ')}` : ''}`)
+        return back(failed.length ? `Deleted ${deleted}. Couldn't delete ${failed.join(', ')}; see the logs.` : `Deleted ${deleted} test account${deleted === 1 ? '' : 's'}.`, failed.length > 0)
+      }
       if (action === 'invite') {
         const typed = (form.get('usd') ?? '').trim()
         const budgetUsd = typed ? parseDollars(typed) : undefined
@@ -6064,8 +6132,11 @@ export function createService(opts: ServeOptions) {
       const retry = limit('pages', ip)
       if (retry) return tooMany(res, retry)
       const code = url.searchParams.get('code') ?? ''
-      if (!findOwnerInvite(readState(), code)) return page(signupGonePage())
-      return page(signupPage(code, await ownerDomain(), signIn.origin))
+      const invite = findOwnerInvite(readState(), code)
+      if (!invite) return page(signupGonePage())
+      // A test sign-up comes filled in: a fresh handle and a password to copy for the sign-in step.
+      const test = invite.invite.test ? { test: true, handle: `test-${crypto.randomBytes(4).toString('hex').slice(0, 6)}`, password: crypto.randomBytes(9).toString('base64url') } : {}
+      return page(signupPage(code, await ownerDomain(), signIn.origin, test))
     }
     if (req.method !== 'POST') return page(notFoundPage(url.pathname))
     const retry = limit('signIn', ip)
@@ -6080,8 +6151,8 @@ export function createService(opts: ServeOptions) {
     const again = (error: string, status = 400) => {
       // No account, so no DID: the invite stands in for the owner (src/funnel.ts).
       const invite = findOwnerInvite(readState(), code)
-      if (invite && readState().owner) void funnel.record('sign-up-failed', signupOwner(invite.key), { handle: label.slice(0, 40), detail: scrub(error, 300) })
-      return page(signupPage(code, domain, signIn.origin, { error, handle: label, status }))
+      if (invite && !invite.invite.test && readState().owner) void funnel.record('sign-up-failed', signupOwner(invite.key), { handle: label.slice(0, 40), detail: scrub(error, 300) })
+      return page(signupPage(code, domain, signIn.origin, { error, handle: label, status, test: invite?.invite.test }))
     }
     if (!findOwnerInvite(readState(), code)) return page(signupGonePage())
     if (!HANDLE_LABEL.test(label) || label.includes('--')) return again('Handles are 3 to 20 characters: a–z, 0–9, and hyphens in the middle.')
@@ -6123,11 +6194,12 @@ export function createService(opts: ServeOptions) {
           createdAt: new Date().toISOString(),
           ...(found.invite.budgetUsd !== undefined ? { budgetUsd: found.invite.budgetUsd, spentUsd: 0 } : {}),
           ...(found.invite.model ? { model: found.invite.model } : {}),
+          ...(found.invite.test ? { test: true } : {}),
         },
       }
       if (found.invite.budgetUsd !== undefined) after.creditGrants = { ...after.creditGrants, [`invite:${did}`]: { did, usd: found.invite.budgetUsd, source: 'invite', at: new Date().toISOString() } }
       saveState(after)
-      log(`sign-up: ${handle} (${did})${found.invite.budgetUsd !== undefined ? `, budget $${found.invite.budgetUsd}` : ''}`)
+      log(`sign-up: ${handle} (${did})${found.invite.test ? ' (test)' : ''}${found.invite.budgetUsd !== undefined ? `, budget $${found.invite.budgetUsd}` : ''}`)
       funnelStep('signed-up', did)
       // Straight on to signing in at the PDS, rather than a page with one more button to press.
       try {

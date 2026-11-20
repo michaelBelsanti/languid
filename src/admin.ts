@@ -44,6 +44,10 @@ export interface AdminView {
   notice?: { text: string; error?: boolean }
   /** A new invite's sign-up link, shown once, right after it's made. */
   invite?: { url: string; expiresAt: string; budgetUsd?: number; uses?: number; qr?: { svg: string; png: string } }
+  /** A new Test onboarding link, shown once. */
+  testLink?: string
+  /** How many test owners there are (left out of `owners` and the funnel). */
+  tests?: number
   /** How far each owner got, newest sign-up first. Undefined when the funnel couldn't be read. */
   funnel?: FunnelRow[]
   /** Sign-ups that failed before an account was made, newest first. */
@@ -210,6 +214,9 @@ export function adminPage(v: AdminView): Page {
       `<p class="muted">Invited owners and their spend on the service's model keys. Their own ChatGPT or Anthropic keys don't count.</p>` +
       notice +
       invite +
+      (v.testLink
+        ? `<section class="notice" role="status"><p><b>Test sign-up link</b>, works once for a day. Open it in a private window so you stay signed in here:</p><p class="link"><code>${esc(v.testLink)}</code></p></section>`
+        : '') +
       table +
       (v.funnel ? funnelSection(v.funnel, v.cohort, v.failedSignups) : `<h2>Funnel</h2><p class="muted">The funnel couldn't be read from the PDS just now.</p>`) +
       `<h2>Invite someone</h2>` +
@@ -218,7 +225,13 @@ export function adminPage(v: AdminView): Page {
       `<label for="invite-uses">People it signs up</label><input id="invite-uses" type="text" name="uses" inputmode="numeric" value="1">` +
       `<label for="invite-days">Link good for (days)</label><input id="invite-days" type="text" name="days" inputmode="numeric" value="7">` +
       `<p><button>Make invite link</button></p></form>` +
-      `<p class="muted">${v.openInvites} sign-up${v.openInvites === 1 ? '' : 's'} left on open invites.</p>`,
+      `<p class="muted">${v.openInvites} sign-up${v.openInvites === 1 ? '' : 's'} left on open invites.</p>` +
+      `<h2>Test onboarding</h2>` +
+      `<p class="muted">Sign up as a brand-new person with a throwaway account. Test accounts have a $5 budget and stay out of the owner list and the funnel.</p>` +
+      `<form method="post" action="/admin">${hidden('action', 'test-signup')}<button>New test sign-up</button></form>` +
+      (v.tests
+        ? `<form method="post" action="/admin">${hidden('action', 'delete-tests')}<p><button class="small">Delete ${v.tests} test account${v.tests === 1 ? '' : 's'}</button> <span class="muted">with their agents, for good</span></p></form>`
+        : ''),
     { path: '/admin', app: true },
   )
 }
