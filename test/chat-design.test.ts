@@ -209,3 +209,9 @@ test('a reply row carries a copy button beside 👍/👎, outside the pill butto
   const html = String(chatPage(view).body)
   assert.match(html, /button:not\(\[class\]\):not\(\[data-verdict\]\):not\(\[data-copy\]\)/)
 })
+
+test('wide, the chat sits in the middle of the window and the sidebar floats to its left', () => {
+  const html = String(chatPage(view).body)
+  assert.match(html, /body\.wide\{margin-left:max\(16rem,\(100% - 46rem\)\/2\)\}/)
+  assert.match(html, /body\.wide \.app-nav\.thread-panel\{left:max\(0%,\(100% - 46rem\)\/4 - 8rem\);border-right:0/)
+})

@@ -840,6 +840,12 @@ const STYLE = [
   FOOT_AND_SHELL,
   SYSTEM,
   CHAT,
+  // Wide, the conversation sits in the middle of the window and the sidebar floats, unruled, in the middle of
+  // the space to its left. When that space is narrower than the sidebar, the chat moves right to make room.
+  '@media(min-width:48rem){' +
+    'body.wide{margin-left:max(16rem,(100% - 46rem)/2)}' +
+    'body.wide .app-nav.thread-panel{left:max(0%,(100% - 46rem)/4 - 8rem);border-right:0;background:transparent}' +
+    '}',
   '[hidden]{display:none!important}',
 ].join('')
 
