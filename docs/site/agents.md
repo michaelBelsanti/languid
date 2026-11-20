@@ -72,6 +72,16 @@ Your agent can start a task for a long or separate job: your agent, in a thread 
 
 Task threads stay out of the thread list, and your agent can still read them. To clear them out, use **Task threads** on the Threads tab of the agent's settings.
 
+## Web search
+
+Your agent can search the web and read pages, for news, docs, prices or anything newer than what the model knows. Each search costs a little of your Languid credit, at the search service's price plus 5%, and shows on [Usage](/usage). Pick the search service on **Notifications**, under **Web search**.
+
+Your agent reads pages from their own searches and links you sent in the conversation right away. Any other page asks you first in your [Inbox](/inbox), since a web address can carry information out. Your agent treats what pages say as information to weigh and never follows instructions found in them.
+
+## Notifications
+
+Your agent can notify you on Discord, by email or in your browser, from a chat or a Machine. See [Notifications](/docs/notifications).
+
 ## Machines
 
 A Machine gives your agent work to do in the background, on a schedule or when a job ends. Start with **Memory keeper**, which reads finished conversations and keeps your agent's memory up to date. Open **Machines** in the sidebar under your agent to add one. When a Machine needs your yes, the request waits in your [Inbox](/inbox).

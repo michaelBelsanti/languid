@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 19, date: '2026-11-20', title: 'Notifications from your agents', body: 'Your agents can notify you on Discord, by email or in your browser when something needs you, from a chat or a Machine. Choose where on Notifications, in the menu under your name.', href: '/settings/notifications' },
   { n: 18, date: '2026-11-20', title: 'Report a problem from your computer', body: 'Run languid report to tell Languid what went wrong, with your computer’s Languid logs if you say yes. When the Windows installer or computer setup fails, Languid gets the error, and you can send more.', href: '/docs/windows#if-it-doesnt-work' },
   { n: 17, date: '2026-11-20', title: 'Languid on Windows', body: 'A new guide walks you through Languid on Windows: make your account, install the CLI and tray from PowerShell, connect your PC to your agents, and reach them over MCP.', href: '/docs/windows' },
   { n: 16, date: '2026-11-20', title: 'Share usage with Languid', body: 'Turn on Share usage with Languid under About you to share which pages you open and any errors your browser hits, so we can fix what gets in your way. It never shares your messages, and it stays off until you turn it on.', href: '/profile#sharing' },

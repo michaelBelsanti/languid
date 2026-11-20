@@ -212,7 +212,7 @@ test("permissions only narrow the agent's policy, and agent scripts can't make M
   const keeper = { permissions: permissionsFrom({ editMemory: true, readRecords: true }) }
   const p = machinePolicy(DEFAULT_POLICY, keeper)
   assert.deepEqual(machineToolNames(p), ['block_append', 'block_replace', 'block_rewrite', 'block_create', 'block_pin', 'block_read', 'xrpc'])
-  assert.deepEqual(mayOf(keeper), { editMemory: true, askMemory: false, readRecords: true, other: false })
+  assert.deepEqual(mayOf(keeper), { editMemory: true, askMemory: false, readRecords: true, searchWeb: false, notify: false, other: false })
   // Nothing granted: no tools at all, as schedules had.
   assert.deepEqual(machineToolNames(machinePolicy(DEFAULT_POLICY, {})), [])
   // Edit memory only: block mutation tools, no block_read or scripts.

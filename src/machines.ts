@@ -15,7 +15,7 @@ import { renderXrpcContext, runScript, visibleMethods } from './codemode.ts'
 import { SPACE_COLLECTIONS } from './methods.ts'
 import { decide, narrow, parsePolicy, visible, type Effect, type Policy, type PolicyRule } from './policy.ts'
 import { NSID, now, type AgentConfig, type Machine, type MachineTrigger, type Message, type Schedule, type StrongRef, type ToolCall, type Wakeup } from './records.ts'
-import { intentionProblem, piTools } from './tools.ts'
+import { intentionProblem, METHOD_TOOLS, piTools } from './tools.ts'
 
 export const DEFAULT_DAILY_RUNS = 50
 export const DEFAULT_QUIET_MINUTES = 30
@@ -35,11 +35,18 @@ export const EDIT_MEMORY = 'ai.languid.memory.*Block'
 /** "Read records": reads of the agent's space and the network. */
 export const READ_RECORDS = ['com.atproto.repo.getRecord', 'com.atproto.repo.listRecords', 'com.atproto.repo.describeRepo', 'ai.languid.memory.searchRecords']
 
+/** "Search the web": search, and reading pages its searches found (others would ask, which a run can't). */
+export const SEARCH_WEB = 'ai.languid.web.*'
+/** "Notify me": the owner's notification channels. */
+export const NOTIFY = 'ai.languid.notify.send'
+
 /** What the form's "May" checkboxes mean, as rules. */
-export function permissionsFrom(may: { editMemory?: boolean; askMemory?: boolean; readRecords?: boolean }): Machine['permissions'] {
+export function permissionsFrom(may: { editMemory?: boolean; askMemory?: boolean; readRecords?: boolean; searchWeb?: boolean; notify?: boolean }): Machine['permissions'] {
   const rules: PolicyRule[] = []
   if (may.editMemory) rules.push({ method: EDIT_MEMORY, effect: may.askMemory ? 'approve' : 'allow' })
   if (may.readRecords) for (const method of READ_RECORDS) rules.push({ method, effect: 'allow' })
+  if (may.searchWeb) rules.push({ method: SEARCH_WEB, effect: 'allow' })
+  if (may.notify) rules.push({ method: NOTIFY, effect: 'allow' })
   return rules.length ? { rules } : undefined
 }
 
@@ -48,8 +55,11 @@ export function mayOf(m: Pick<Machine, 'permissions'>) {
   const rules = m.permissions?.rules ?? []
   const memory = rules.find((r) => r.method === EDIT_MEMORY && !r.collection && !r.rkey && !r.repo)
   const reads = READ_RECORDS.every((method) => rules.some((r) => r.method === method && r.effect === 'allow' && !r.collection && !r.rkey && !r.repo))
-  const known = (r: PolicyRule) => r === memory || (reads && READ_RECORDS.includes(r.method) && r.effect === 'allow' && !r.collection && !r.rkey && !r.repo)
-  return { editMemory: !!memory && memory.effect !== 'deny', askMemory: memory?.effect === 'approve', readRecords: reads, other: rules.some((r) => !known(r)) }
+  const plain = (r: PolicyRule, method: string) => r.method === method && r.effect === 'allow' && !r.collection && !r.rkey && !r.repo
+  const web = rules.find((r) => plain(r, SEARCH_WEB))
+  const notify = rules.find((r) => plain(r, NOTIFY))
+  const known = (r: PolicyRule) => r === memory || r === web || r === notify || (reads && READ_RECORDS.includes(r.method) && r.effect === 'allow' && !r.collection && !r.rkey && !r.repo)
+  return { editMemory: !!memory && memory.effect !== 'deny', askMemory: memory?.effect === 'approve', readRecords: reads, searchWeb: !!web, notify: !!notify, other: rules.some((r) => !known(r)) }
 }
 
 /** The policy a Machine's run works under: its rules within the agent's policy (they only narrow it). */
@@ -75,7 +85,7 @@ export type MachineFeedback = { inbox?: unknown } | undefined
 /**
  * The tools a run may see under `policy`: block tools whose method it allows (or asks about),
  * block_read when getRecord on blocks is allowed, and xrpc when it allows some method that isn't a
- * block edit. Never computers, messages or Discord.
+ * block edit, and web_search, web_fetch and notify when it allows their method. Never computers, messages or Discord.
  * A run with tools also gets feedback when the agent has it (it only saves to the agent's own
  * space), and feedback_inbox on the maintainer's agents; a Machine granted nothing stays tool-free.
  * Never feedback_share: that needs the owner in conversation.
@@ -85,6 +95,7 @@ export function machineToolNames(policy: Policy, feedback?: MachineFeedback): st
   if (decide(policy, blockReadRequest).effect !== 'deny') out.push('block_read')
   const blockMethods = new Set(Object.values(BLOCK_TOOLS))
   if (visibleMethods(policy).some((m) => !blockMethods.has(m.nsid))) out.push('xrpc')
+  for (const [tool, nsid] of Object.entries(METHOD_TOOLS)) if (visible(policy, nsid, { collection: false, repos: ['network'] })) out.push(tool)
   if (out.length && feedback) out.push('feedback')
   if (out.length && feedback?.inbox) out.push('feedback_inbox')
   return out
@@ -99,6 +110,7 @@ export function machineTools(policy: Policy, feedback?: MachineFeedback): Tool[]
 export function toolEffect(policy: Policy, tool: string, feedback?: MachineFeedback): Effect {
   if (tool === 'block_read') return decide(policy, blockReadRequest).effect
   if (tool === 'xrpc') return machineToolNames(policy).includes('xrpc') ? 'allow' : 'deny'
+  if (METHOD_TOOLS[tool]) return machineToolNames(policy).includes(tool) ? 'allow' : 'deny'
   if (tool === 'feedback' || tool === 'feedback_inbox') return machineToolNames(policy, feedback).includes(tool) ? 'allow' : 'deny'
   const method = BLOCK_TOOLS[tool]
   return method ? decide(policy, blockRequest(method)).effect : 'deny'
@@ -394,7 +406,7 @@ export interface MachineHost {
   liveMessages(thread: string): SpaceRecord<Message>[]
   persistAssistant(thread: string, msg: any, session?: any, extra?: { wakeup?: StrongRef; contextEnd?: string }): Promise<unknown>
   persistToolResult(thread: string, msg: any): Promise<unknown>
-  executeTool(name: string, toolCallId: string, params: any, signal?: AbortSignal): Promise<{ text: string; isError: boolean }>
+  executeTool(name: string, toolCallId: string, params: any, signal?: AbortSignal, policy?: Policy): Promise<{ text: string; isError: boolean }>
   requestFor(callRkey: string, n?: number): SpaceRecord<{ machine?: StrongRef }> | undefined
   approvalOf(requestRkey: string): SpaceRecord<{ approved: boolean }> | undefined
   writeApprovalRequest(value: any): Promise<unknown>
@@ -506,7 +518,7 @@ export async function performMachine(h: MachineHost, wakeup: SpaceRecord<Wakeup>
         const r =
           c.value.tool === 'xrpc'
             ? await runScript(h as any, args?.code, abort, h.turnRecords(c.value.callId), c.value.callId, policy)
-            : await h.executeTool(c.value.tool, c.value.callId, args, abort)
+            : await h.executeTool(c.value.tool, c.value.callId, args, abort, policy)
         await result(r.text, r.isError)
       } catch (e: any) {
         abort.throwIfAborted()

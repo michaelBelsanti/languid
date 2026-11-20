@@ -1,0 +1,50 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.notify.send",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "An agent's notification to its owner, sent to the channels the owner attached on Languid (Discord, email, browser). Agents call it from their tools; at most 10 an hour per agent.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "title",
+            "text"
+          ],
+          "properties": {
+            "title": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 2000
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "sent"
+          ],
+          "properties": {
+            "sent": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "note": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

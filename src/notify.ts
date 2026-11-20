@@ -1,0 +1,366 @@
+// Notifications: an agent tells its owner something through whichever channels the owner attached
+// on /settings/notifications: their agent's Discord bot (a DM), email (sent through comail, to an
+// address the owner verified), and web push to browsers they turned it on in. More channels slot in
+// as entries of CHANNELS.
+//
+// Everything here is private to the owner: it lives in the service's state, never in a public repo,
+// and the email address and push subscriptions are sealed with LANGUID_SECRET_KEY (secrets.ts).
+// Web pushes carry no payload, so the push service sees nothing: the browser's service worker asks
+// the service for the text (GET /notifications/pending, with the owner's session) and shows it.
+
+import crypto from 'node:crypto'
+import { isSealed, seal, unseal } from './secrets.ts'
+import type { State } from './state.ts'
+
+export type ChannelId = 'discord' | 'email' | 'push'
+
+export interface PushDevice {
+  id: string
+  /** The browser's PushSubscription as JSON, sealed. */
+  subscription: string
+  /** What the owner's browser called itself, for the list. */
+  label: string
+  createdAt: string
+}
+
+export interface NotifySettings {
+  /** Channels the owner turned off; absent means on. */
+  off?: ChannelId[]
+  email?: {
+    /** Sealed. */
+    address: string
+    verifiedAt?: string
+    /** sha256 of the code we sent, until it's entered. */
+    codeHash?: string
+    codeExpiresAt?: string
+    codeSentAt?: string
+    tries?: number
+  }
+  push?: PushDevice[]
+}
+
+export interface Notice {
+  id: string
+  agent: string
+  /** The agent's display name or handle, for the title. */
+  from: string
+  title: string
+  text: string
+  /** Where clicking it goes: the thread on the service. */
+  url: string
+  at: number
+}
+
+export const MAX_TITLE = 120
+export const MAX_TEXT = 2000
+/** Per agent: at most this many notifications an hour, and this many a day. */
+export const HOURLY_LIMIT = 10
+export const DAILY_LIMIT = 40
+
+const reveal = (v: string) => (isSealed(v) ? unseal(v) : v)
+export const settingsOf = (state: State, did: string): NotifySettings | undefined => state.notify?.[did]
+export function editSettings(state: State, did: string): NotifySettings {
+  state.notify ??= {}
+  return (state.notify[did] ??= {})
+}
+
+export const emailOf = (s?: NotifySettings): string | undefined => (s?.email?.address ? reveal(s.email.address) : undefined)
+export const isOn = (s: NotifySettings | undefined, ch: ChannelId) => !s?.off?.includes(ch)
+
+export function setOn(state: State, did: string, ch: ChannelId, on: boolean) {
+  const s = editSettings(state, did)
+  const off = new Set(s.off ?? [])
+  if (on) off.delete(ch)
+  else off.add(ch)
+  s.off = [...off]
+  if (!s.off.length) delete s.off
+}
+
+// ---- email --------------------------------------------------------------------------------------
+
+const EMAIL = /^[^\s@<>()",;:]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/
+export const validEmail = (s: string) => s.length <= 254 && EMAIL.test(s)
+const hash = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
+
+export interface ComailConfig {
+  key: string
+  did: string
+  from: string
+}
+
+/** comail's settings, if the service has them. */
+export function comailConfig(env: NodeJS.ProcessEnv = process.env): ComailConfig | undefined {
+  const key = env.COMAIL_API_KEY?.trim()
+  const did = (env.COMAIL_DID || env.LANGUID_BRAND_DID)?.trim()
+  const from = (env.COMAIL_FROM || 'notifications@languid.ai').trim()
+  return key && did && from ? { key, did, from } : undefined
+}
+
+export class SendError extends Error {
+  retryable: boolean
+  constructor(message: string, retryable = false) {
+    super(message)
+    this.retryable = retryable
+  }
+}
+
+/** One email through comail (docs.comail.at/docs/send-api). */
+export async function sendEmail(cfg: ComailConfig, msg: { to: string; subject: string; text: string; category?: string }, f: typeof fetch = fetch): Promise<void> {
+  const subject = msg.subject.replace(/[\r\n]+/g, ' ').slice(0, 200)
+  const r = await f('https://smtp.atmos.email/v1/send', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-atmos-did': cfg.did, authorization: `Bearer ${cfg.key}` },
+    body: JSON.stringify({ from: cfg.from, to: msg.to, subject, text: msg.text, ...(msg.category ? { category: msg.category } : {}) }),
+    signal: AbortSignal.timeout(20_000),
+  })
+  const j: any = await r.json().catch(() => ({}))
+  if (!r.ok) throw new SendError(`email not sent (${r.status}${j?.code ? ` ${j.code}` : ''})`, r.status === 429 || r.status >= 500)
+  if (Array.isArray(j?.rejected) && j.rejected.length && !(j?.accepted ?? []).length) throw new SendError('email not sent: the address was rejected')
+}
+
+/** Start verifying `address`: store it sealed with a fresh code, and return the code to send. */
+export function startEmailVerification(state: State, did: string, address: string, now = Date.now()): string {
+  const s = editSettings(state, did)
+  const prev = s.email
+  if (prev?.codeSentAt && now - Date.parse(prev.codeSentAt) < 60_000 && emailOf(s) === address) throw new SendError('A code went out under a minute ago. Check your inbox, or try again shortly.')
+  const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
+  s.email = { address: seal(address), codeHash: hash(`${did}:${code}`), codeExpiresAt: new Date(now + 15 * 60_000).toISOString(), codeSentAt: new Date(now).toISOString(), tries: 0 }
+  return code
+}
+
+/** Check a code the owner entered. Returns an error sentence, or undefined when it verified. */
+export function finishEmailVerification(state: State, did: string, code: string, now = Date.now()): string | undefined {
+  const e = state.notify?.[did]?.email
+  if (!e?.codeHash) return 'Add your email address first.'
+  if (!e.codeExpiresAt || Date.parse(e.codeExpiresAt) < now) return 'That code has expired. Send a new one.'
+  if ((e.tries ?? 0) >= 5) return 'Too many wrong codes. Send a new one.'
+  const a = Buffer.from(hash(`${did}:${code.trim()}`))
+  const b = Buffer.from(e.codeHash)
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    e.tries = (e.tries ?? 0) + 1
+    return "That code doesn't match."
+  }
+  e.verifiedAt = new Date(now).toISOString()
+  delete e.codeHash
+  delete e.codeExpiresAt
+  delete e.tries
+  return undefined
+}
+
+export const emailVerified = (s?: NotifySettings) => !!s?.email?.verifiedAt
+
+export function removeEmail(state: State, did: string) {
+  const s = state.notify?.[did]
+  if (s) delete s.email
+}
+
+// ---- web push -----------------------------------------------------------------------------------
+
+/** Push services browsers use. Subscriptions elsewhere are refused, so the service never posts to an address an owner made up. */
+const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /^([a-z0-9-]+\.)*push\.apple\.com$/, /^([a-z0-9-]+\.)*notify\.windows\.com$/, /^([a-z0-9-]+\.)*push\.services\.mozilla\.com$/]
+
+export function parseSubscription(raw: unknown): { endpoint: string; keys?: unknown } {
+  const sub: any = typeof raw === 'string' ? JSON.parse(raw) : raw
+  const endpoint = typeof sub?.endpoint === 'string' ? sub.endpoint : ''
+  let u: URL
+  try {
+    u = new URL(endpoint)
+  } catch {
+    throw new Error('not a push subscription')
+  }
+  if (u.protocol !== 'https:' || !PUSH_HOSTS.some((re) => re.test(u.hostname))) throw new Error("that browser's push service isn't supported")
+  if (endpoint.length > 1000) throw new Error('not a push subscription')
+  return { endpoint, keys: sub.keys }
+}
+
+export function addPushDevice(state: State, did: string, subscription: unknown, label: string, now = new Date()): PushDevice {
+  const sub = parseSubscription(subscription)
+  const s = editSettings(state, did)
+  s.push ??= []
+  // The same browser subscribing again replaces its old entry.
+  s.push = s.push.filter((d) => parseSubscription(reveal(d.subscription)).endpoint !== sub.endpoint)
+  if (s.push.length >= 10) s.push.shift()
+  const device = { id: crypto.randomBytes(6).toString('hex'), subscription: seal(JSON.stringify(sub)), label: label.replace(/[\r\n]+/g, ' ').slice(0, 80) || 'A browser', createdAt: now.toISOString() }
+  s.push.push(device)
+  return device
+}
+
+export function removePushDevice(state: State, did: string, id: string): boolean {
+  const s = state.notify?.[did]
+  if (!s?.push) return false
+  const before = s.push.length
+  s.push = s.push.filter((d) => d.id !== id)
+  if (!s.push.length) delete s.push
+  return before !== (s.push?.length ?? 0)
+}
+
+export const pushEndpoints = (s?: NotifySettings) => (s?.push ?? []).map((d) => ({ id: d.id, endpoint: parseSubscription(reveal(d.subscription)).endpoint }))
+
+export interface VapidKeys {
+  publicKey: string
+  privateKey: string
+  subject: string
+}
+
+const b64url = (b: Buffer) => b.toString('base64url')
+
+/** The service's VAPID keys, if set. */
+export function vapidKeys(env: NodeJS.ProcessEnv = process.env): VapidKeys | undefined {
+  const publicKey = env.LANGUID_VAPID_PUBLIC_KEY?.trim()
+  const privateKey = env.LANGUID_VAPID_PRIVATE_KEY?.trim()
+  if (!publicKey || !privateKey) return undefined
+  return { publicKey, privateKey, subject: env.LANGUID_VAPID_SUBJECT?.trim() || 'https://languid.ai' }
+}
+
+/** A fresh VAPID key pair, base64url: the uncompressed public point and the private scalar. */
+export function generateVapidKeys(): { publicKey: string; privateKey: string } {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  const jwk: any = privateKey.export({ format: 'jwk' })
+  const pub = Buffer.concat([Buffer.from([4]), Buffer.from((publicKey.export({ format: 'jwk' }) as any).x, 'base64url'), Buffer.from((publicKey.export({ format: 'jwk' }) as any).y, 'base64url')])
+  return { publicKey: b64url(pub), privateKey: jwk.d }
+}
+
+/** The Authorization header for a push to `endpoint` (RFC 8292). */
+export function vapidAuthorization(keys: VapidKeys, endpoint: string, now = Date.now()): string {
+  const pub = Buffer.from(keys.publicKey, 'base64url')
+  const key = crypto.createPrivateKey({ key: { kty: 'EC', crv: 'P-256', d: keys.privateKey, x: b64url(pub.subarray(1, 33)), y: b64url(pub.subarray(33, 65)) }, format: 'jwk' })
+  const header = b64url(Buffer.from(JSON.stringify({ typ: 'JWT', alg: 'ES256' })))
+  const claims = b64url(Buffer.from(JSON.stringify({ aud: new URL(endpoint).origin, exp: Math.floor(now / 1000) + 12 * 3600, sub: keys.subject })))
+  const sig = crypto.sign('sha256', Buffer.from(`${header}.${claims}`), { key, dsaEncoding: 'ieee-p1363' })
+  return `vapid t=${header}.${claims}.${b64url(sig)}, k=${keys.publicKey}`
+}
+
+/** Wake a browser: an empty push. Returns 'gone' when the subscription has expired. */
+export async function sendPush(keys: VapidKeys, endpoint: string, f: typeof fetch = fetch): Promise<'ok' | 'gone'> {
+  parseSubscription({ endpoint })
+  const r = await f(endpoint, {
+    method: 'POST',
+    headers: { authorization: vapidAuthorization(keys, endpoint), ttl: '86400', urgency: 'normal', 'content-length': '0' },
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (r.status === 404 || r.status === 410) return 'gone'
+  if (!r.ok) throw new SendError(`push failed (${r.status})`, r.status === 429 || r.status >= 500)
+  return 'ok'
+}
+
+/** Notifications waiting for an owner's browsers to show, in memory: a day at most, 50 per owner. */
+export class PendingNotices {
+  private byOwner = new Map<string, Notice[]>()
+  add(did: string, n: Notice) {
+    const list = this.fresh(did)
+    list.push(n)
+    if (list.length > 50) list.splice(0, list.length - 50)
+    this.byOwner.set(did, list)
+  }
+  /** Those newer than `since` (ms), newest last. */
+  since(did: string, since = 0): Notice[] {
+    return this.fresh(did).filter((n) => n.at > since)
+  }
+  private fresh(did: string) {
+    const cut = Date.now() - 24 * 3600_000
+    return (this.byOwner.get(did) ?? []).filter((n) => n.at > cut)
+  }
+}
+
+// ---- rate limit ---------------------------------------------------------------------------------
+
+/** Notifications sent per agent, by time, to keep an agent from spamming its owner. */
+export class NotifyLimiter {
+  private sent = new Map<string, number[]>()
+  /** Why `agent` can't notify now, or undefined (and the send is counted). */
+  take(agent: string, now = Date.now()): string | undefined {
+    const times = (this.sent.get(agent) ?? []).filter((t) => t > now - 24 * 3600_000)
+    if (times.filter((t) => t > now - 3600_000).length >= HOURLY_LIMIT) return `you've sent ${HOURLY_LIMIT} notifications in the last hour; wait, or put several things in one`
+    if (times.length >= DAILY_LIMIT) return `you've sent ${DAILY_LIMIT} notifications today; save the rest for when your owner is next here`
+    times.push(now)
+    this.sent.set(agent, times)
+    return undefined
+  }
+}
+
+// ---- channels -----------------------------------------------------------------------------------
+
+export interface ChannelDeps {
+  state: State
+  did: string
+  agent: string
+  thread?: string
+  env: NodeJS.ProcessEnv
+  /** The agent's Discord bot, when it has one: sends a DM to its owner. */
+  discordDm?: (text: string) => Promise<string>
+  hasDiscord: boolean
+  pending: PendingNotices
+  fetch: typeof fetch
+  /** Save state after removing an expired push subscription. */
+  dropDevice: (id: string) => void
+}
+
+export interface Channel {
+  id: ChannelId
+  name: string
+  /** Attached: the owner set it up (and the service can send through it). */
+  attached(d: ChannelDeps): boolean
+  send(d: ChannelDeps, n: Notice): Promise<void>
+}
+
+export const CHANNELS: Channel[] = [
+  {
+    id: 'discord',
+    name: 'Discord',
+    attached: (d) => d.hasDiscord && !!d.discordDm,
+    async send(d, n) {
+      await d.discordDm!(`**${n.title}**\n${n.text}`)
+    },
+  },
+  {
+    id: 'email',
+    name: 'Email',
+    attached: (d) => !!comailConfig(d.env) && emailVerified(settingsOf(d.state, d.did)),
+    async send(d, n) {
+      const to = emailOf(settingsOf(d.state, d.did))!
+      const base = new URL(n.url).origin
+      await sendEmail(comailConfig(d.env)!, { to, subject: `${n.from}: ${n.title}`, text: `${n.text}\n\nOpen the conversation: ${n.url}\n\nYou get these because you turned on email notifications. Turn them off: ${base}/settings/notifications` }, d.fetch)
+    },
+  },
+  {
+    id: 'push',
+    name: 'Browser',
+    attached: (d) => !!vapidKeys(d.env) && pushEndpoints(settingsOf(d.state, d.did)).length > 0,
+    async send(d, n) {
+      d.pending.add(d.did, n)
+      const keys = vapidKeys(d.env)!
+      const results = await Promise.allSettled(
+        pushEndpoints(settingsOf(d.state, d.did)).map(async (p) => {
+          if ((await sendPush(keys, p.endpoint, d.fetch)) === 'gone') d.dropDevice(p.id)
+        }),
+      )
+      if (results.every((r) => r.status === 'rejected')) throw (results[0] as PromiseRejectedResult).reason
+    },
+  },
+]
+
+export interface Delivery {
+  sent: string[]
+  failed: { channel: string; error: string }[]
+}
+
+/** Send `n` through every attached channel the owner left on. */
+export async function deliver(d: ChannelDeps, n: Notice): Promise<Delivery> {
+  const s = settingsOf(d.state, d.did)
+  const out: Delivery = { sent: [], failed: [] }
+  await Promise.all(
+    CHANNELS.filter((c) => isOn(s, c.id) && c.attached(d)).map(async (c) => {
+      try {
+        await c.send(d, n)
+        out.sent.push(c.name)
+      } catch (e: any) {
+        out.failed.push({ channel: c.name, error: String(e?.message ?? e).slice(0, 200) })
+      }
+    }),
+  )
+  return out
+}
+
+export function notice(agent: string, from: string, title: string, text: string, url: string, now = Date.now()): Notice {
+  return { id: crypto.randomBytes(8).toString('hex'), agent, from, title: title.replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE), text: text.trim().slice(0, MAX_TEXT), url, at: now }
+}

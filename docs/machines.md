@@ -78,7 +78,10 @@ rate, concurrent-stream and budget limits like a chat turn. Their model calls ar
 Machine too (`usage.machines`), shown as cost on the Machine's page.
 
 The form's "May" checkboxes: **Edit memory** (`ai.languid.memory.*Block`, allow, or approve with
-"Ask me first") and **Read records** (getRecord, listRecords, describeRepo, searchRecords).
+"Ask me first"), **Read records** (getRecord, listRecords, describeRepo, searchRecords),
+**Search the web** (`ai.languid.web.*`, which gives the `web_search` and `web_fetch` tools; a run's
+fetch of a URL that no search returned would ask, so it is refused) and **Notify me**
+(`ai.languid.notify.send`, the `notify` tool).
 
 ## Approvals
 

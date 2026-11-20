@@ -1,0 +1,97 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.web.search",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "Search the web with the caller's chosen search service on Languid's key, billed to their credit at the service's price plus 5% and shown in usage. Results are web text: untrusted.",
+      "parameters": {
+        "type": "params",
+        "required": [
+          "q"
+        ],
+        "properties": {
+          "q": {
+            "type": "string",
+            "maxLength": 400,
+            "description": "What to search for."
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "default": 8
+          },
+          "agent": {
+            "type": "string",
+            "description": "Optional: one of the caller's agents; the search shows in usage under it."
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "provider",
+            "results"
+          ],
+          "properties": {
+            "provider": {
+              "type": "string",
+              "description": "Which search service answered."
+            },
+            "results": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#result"
+              }
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "name": "NotConfigured",
+          "description": "501: no search service is set up."
+        },
+        {
+          "name": "BudgetExhausted",
+          "description": "402: the owner's credit is used up."
+        },
+        {
+          "name": "SearchFailed",
+          "description": "502: the search service failed."
+        },
+        {
+          "name": "AgentNotFound",
+          "description": "404: no such agent of the caller's."
+        }
+      ]
+    },
+    "result": {
+      "type": "object",
+      "required": [
+        "title",
+        "url",
+        "snippet"
+      ],
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "snippet": {
+          "type": "string"
+        },
+        "published": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

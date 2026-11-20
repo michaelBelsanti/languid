@@ -1,0 +1,53 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.web.listProviders",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "The search services this Languid offers, with what a search costs the caller (price plus 5%), and which one they use.",
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "providers"
+          ],
+          "properties": {
+            "providers": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "name",
+                  "priceUsd",
+                  "selected"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "knownValues": [
+                      "brave",
+                      "exa",
+                      "tavily"
+                    ]
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "priceUsd": {
+                    "type": "string",
+                    "description": "US dollars per search, as a decimal string."
+                  },
+                  "selected": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

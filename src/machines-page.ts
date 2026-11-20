@@ -212,6 +212,8 @@ function machineForm(v: { agent: string; agentModel: string; models: ModelOption
     `<label>${box('editMemory', may.editMemory)}Edit memory</label>` +
     `<div class="sub"><label style="display:inline-flex;gap:.4rem;align-items:center;color:var(--fg)">${box('askMemory', may.askMemory)}Ask me first</label></div>` +
     `<label>${box('readRecords', may.readRecords)}Read records</label>` +
+    `<label>${box('searchWeb', may.searchWeb)}Search the web</label>` +
+    `<label>${box('notify', may.notify)}Notify me</label>` +
     (may.other ? `<p class="hint">It also has rules set over XRPC; saving here replaces them.</p>` : '') +
     `</fieldset>` +
     `<label>Daily limit<span class="inline"><input type="number" name="dailyRuns" min="1" max="1000" value="${m.dailyRuns ?? DEFAULT_DAILY_RUNS}"> runs a day</span></label>` +

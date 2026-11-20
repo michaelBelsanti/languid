@@ -369,6 +369,17 @@ export class DiscordBots {
     throw new Error(`no Discord channel or thread "${to}" that your bot can reach; see discord_channels`)
   }
 
+  /** A DM to the owner from the agent's bot, leaving which thread replies reach as it was (notifications). */
+  async dmOwner(agent: string, text: string): Promise<string> {
+    const b = Object.values(this.entries()).find((x) => x.agent === agent)
+    if (!b) throw new Error('your agent has no Discord bot')
+    const place = await this.resolve(b, 'dm')
+    if (!place) throw new Error("couldn't open a DM")
+    await this.post(b, place.id, text)
+    this.note(b.appId, 'sent a notification')
+    return 'sent'
+  }
+
   async destinations(agent: string): Promise<string> {
     const bots = Object.values(this.entries()).filter((b) => b.agent === agent)
     if (!bots.length) return 'You have no Discord bot.'

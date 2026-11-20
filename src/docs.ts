@@ -28,6 +28,7 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'agents', title: 'Agents and memory', section: 'Using Languid', file: 'docs/site/agents.md', description: 'What an agent is: threads, memory blocks, pinning, and its instructions.' },
   { slug: 'discord', title: 'Discord', section: 'Using Languid', file: 'docs/site/discord.md', description: 'Give an agent a Discord bot and talk to it there.' },
   { slug: 'mcp', title: 'Languid MCP', section: 'Using Languid', file: 'docs/site/mcp.md', description: "Use your agents from any MCP client, such as Claude, ChatGPT, Claude Code or your own scripts." },
+  { slug: 'notifications', title: 'Notifications', section: 'Using Languid', file: 'docs/site/notifications.md', description: 'Let your agents reach you on Discord, by email or in your browser, from a chat or a Machine.' },
   { slug: 'machines', title: 'Machines', section: 'Using Languid', file: 'docs/site/machines.md', description: 'Background work your agent does on a schedule or after a conversation, and asking your agent to set one up.' },
   { slug: 'sites', title: 'Sites', section: 'Using Languid', file: 'docs/site/sites.md', description: 'Let an agent publish a small static website to its own atproto repo.' },
   { slug: 'approvals', title: 'Approvals for apps', section: 'Using Languid', file: 'docs/site/approvals.md', description: "Run your agents from your own app, and answer the calls they ask you about." },

@@ -53,6 +53,15 @@ export interface Decision {
 export const WRITE_METHOD = 'com.atproto.repo.*Record'
 
 /**
+ * Rules every policy gets at its end, unless one of its own rules already covers the method: an
+ * agent whose owner edited its policy before these methods existed still searches and notifies.
+ */
+export const BUILTIN_RULES: PolicyRule[] = [
+  { method: 'ai.languid.web.*', effect: 'allow' },
+  { method: 'ai.languid.notify.send', effect: 'allow' },
+]
+
+/**
  * Default policy: read repos, edit own blocks, rename own conversation threads, run evals on itself,
  * write records for other atproto apps (actor.rpg, app.bsky.*, ...) to its own space or public
  * repo, asking the owner before each write, upload the blobs those records reference, publish
@@ -76,7 +85,15 @@ export const DEFAULT_POLICY: Policy = {
     // Machines (src/machines.ts): listing is a read; setting one up, changing or deleting it asks.
     { method: 'ai.languid.machine.listMachines', effect: 'allow' },
     { method: 'ai.languid.machine.*', repo: 'self', collection: 'ai.languid.machine', effect: 'approve' },
+    // The web (src/web-search.ts): searching is allowed; web.fetch asks first for URLs that didn't come
+    // from a search or the owner. Notifying the owner on their own channels is allowed (rate limited).
+    ...BUILTIN_RULES,
   ],
+}
+
+export function withBuiltins(policy: Policy): Policy {
+  const missing = BUILTIN_RULES.filter((b) => !policy.rules.some((r) => glob(r.method, b.method.replace('*', 'search')) || glob(b.method, r.method)))
+  return missing.length ? { ...policy, rules: [...policy.rules, ...missing] } : policy
 }
 
 /**

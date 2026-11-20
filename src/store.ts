@@ -60,13 +60,24 @@ import type { JobReport } from './jobs.ts'
 import { machineInput, machinePolicy, machineToolNames } from './machines.ts'
 import type { ToolContent } from './runner.ts'
 import type { AgentEntry, State } from './state.ts'
-import { renderXrpcContext, runScript } from './codemode.ts'
+import { sameUrlKey, untrusted, type FetchedPage, type SearchResult } from './web-search.ts'
+import { callMethod, renderXrpcContext, runScript } from './codemode.ts'
 import { SPACE_COLLECTIONS } from './methods.ts'
-import { DEFAULT_POLICY, parsePolicy, type Policy } from './policy.ts'
+import { DEFAULT_POLICY, parsePolicy, withBuiltins, type Policy } from './policy.ts'
 import { decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
-import { HELPER_EXCLUDED, intentionProblem, piTools, PROMPT_MIGRATIONS, specByName, takesLock, withoutIntention } from './tools.ts'
+import { HELPER_EXCLUDED, intentionProblem, METHOD_TOOLS, piTools, PROMPT_MIGRATIONS, specByName, takesLock, withoutIntention } from './tools.ts'
 
 /** How send_message reaches people outside the thread's own client (the Discord bots). */
+export interface WebHost {
+  search(agent: string, query: string, count: number, signal?: AbortSignal): Promise<{ provider: string; results: SearchResult[] }>
+  fetch(agent: string, url: string, maxChars: number, signal?: AbortSignal): Promise<FetchedPage>
+}
+
+export interface NotifyHost {
+  /** Notify the agent's owner; `thread` is where the call was made, for the link. */
+  send(agent: string, title: string, text: string, thread?: string): Promise<{ sent: string[]; note: string }>
+}
+
 export interface Messenger {
   /** Deliver a message from `thread`; `to` names somewhere else to send it. Returns what happened, for the agent. */
   send(agent: string, thread: string, text: string, to?: string): Promise<string>
@@ -282,6 +293,25 @@ export class AgentStore {
   evalHost?: EvalHost
   /** The agent's own Machines (MachineHost). Set by the service; absent elsewhere, so scripts there can't make them. */
   machineHost?: MachineHost
+  /** Web search and fetch through the service (src/web-search.ts). Absent outside the service. */
+  webHost?: WebHost
+  /** Notifications to the owner's channels (src/notify.ts). Absent outside the service. */
+  notifyHost?: NotifyHost
+  /** URLs this agent's searches returned lately (sameUrlKey form): web_fetch opens these without asking. */
+  searchedUrls = new Set<string>()
+  /** Remember URLs a search returned, keeping the newest 2000. */
+  noteSearched(urls: string[]) {
+    for (const u of urls) {
+      const k = sameUrlKey(u)
+      this.searchedUrls.delete(k)
+      this.searchedUrls.add(k)
+    }
+    while (this.searchedUrls.size > 2000) this.searchedUrls.delete(this.searchedUrls.values().next().value!)
+  }
+  /** The thread a recorded tool call belongs to. */
+  threadOfCall(toolCallId: string): string | undefined {
+    return this.callsById.get(toolCallId)?.value.thread
+  }
 
   config!: AgentConfig
   blocks = new Map<string, Rec<Block>>()
@@ -466,7 +496,7 @@ export class AgentStore {
   policy(): Policy {
     if (this.config.policy === undefined) return DEFAULT_POLICY
     try {
-      return parsePolicy(this.config.policy)
+      return withBuiltins(parsePolicy(this.config.policy))
     } catch {
       return { rules: [] }
     }
@@ -903,18 +933,19 @@ export class AgentStore {
   // ---- tool execution ------------------------------------------------------
 
   /** Run a languid tool. Throws on harness-tool failure; computer-tool failures come back as isError. */
-  async executeTool(name: string, toolCallId: string, params: any, signal?: AbortSignal): Promise<ToolOutcome> {
+  async executeTool(name: string, toolCallId: string, params: any, signal?: AbortSignal, policy?: Policy): Promise<ToolOutcome> {
     const spec = specByName.get(name)
     if (!spec) throw new Error(`unknown tool ${name}`)
     const missing = intentionProblem(name, params)
     if (missing) return { text: missing, isError: true }
     params = withoutIntention(params)
     if (name === 'xrpc') {
-      const r = await runScript(this, params?.code, signal, this.turnRecords(toolCallId), toolCallId)
+      const r = await runScript(this, params?.code, signal, this.turnRecords(toolCallId), toolCallId, policy ?? this.policy())
       if (r.calls.length) this.nestedCalls.set(toolCallId, r.calls)
       return { text: r.text, isError: r.isError }
     }
     if (name === 'job_stop') return this.stopJob(String(params?.job ?? ''))
+    if (METHOD_TOOLS[name]) return this.runMethodTool(name, toolCallId, params, signal, policy)
     {
       const thread = this.callsById.get(toolCallId)?.value.thread
       if (thread && this.excludedTools(thread)?.has(name)) return { text: `${name} isn't available in this thread.`, isError: true }
@@ -976,6 +1007,25 @@ export class AgentStore {
     const job = (res.details as any)?.job
     if (name === 'bash' && job?.id) await this.recordJob(call, computer, job)
     return { text: res.output, isError: res.isError, computer, content: res.content, details: res.details }
+  }
+
+  /** web_search, web_fetch and notify: their method, under the policy (a Machine's, in a run). Web text comes back marked untrusted. */
+  private async runMethodTool(name: string, toolCallId: string, params: any, signal?: AbortSignal, policy: Policy = this.policy()): Promise<ToolOutcome> {
+    const nsid = METHOD_TOOLS[name]
+    const args = name === 'notify' ? { title: params?.title, text: params?.text } : name === 'web_search' ? { query: params?.query, count: params?.count } : { url: params?.url, maxChars: params?.maxChars }
+    const r = await callMethod(this, nsid, args, toolCallId, policy, signal)
+    if (r.calls.length) this.nestedCalls.set(toolCallId, r.calls)
+    if (r.error !== undefined) return { text: r.error.replace(/^denied: /, 'Not allowed: '), isError: true }
+    const v: any = r.value
+    if (name === 'web_search') {
+      const lines = (v?.results ?? []).map((x: any, i: number) => `${i + 1}. ${x.title}\n   ${x.url}${x.published ? ` (${x.published})` : ''}\n   ${x.snippet}`)
+      return { text: untrusted(`search: ${String(args.query).slice(0, 200)}`, lines.length ? lines.join('\n') : 'No results.'), isError: false }
+    }
+    if (name === 'web_fetch') {
+      const head = `${v.title ? `# ${v.title}\n` : ''}URL: ${v.url}${v.status && v.status >= 400 ? `\nStatus: ${v.status}` : ''}\n\n`
+      return { text: untrusted(v.url, head + v.text + (v.truncated ? '\n\n[cut short]' : '')), isError: false }
+    }
+    return { text: v?.note ?? 'sent', isError: false }
   }
 
   /** task, through the service (AgentLink). */

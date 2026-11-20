@@ -78,11 +78,20 @@ function sandboxTool(m: Method, store: AgentStore, policy: Policy, calls: Nested
         finish('denied', d.reason)
         throw new Error(`denied: ${d.reason}`)
       }
-      if (d.effect === 'approve') {
+      let reason = d.reason
+      let effect = d.effect
+      if (effect === 'allow') {
+        const why = m.ask?.(args ?? {}, store, callId)
+        if (why) {
+          effect = 'approve'
+          reason = `${m.nsid}: ${why}`
+        }
+      }
+      if (effect === 'approve') {
         const shown = m.approval?.(args ?? {}, store) ?? { intention: describeCall(req), args }
         const ok = await store.approveScriptCall(callId, ++asked.n, m.nsid, shown.intention, shown.args)
         if (ok !== true) {
-          const why = `${d.reason}; not approved: ${ok}`
+          const why = `${reason}; not approved: ${ok}`
           finish('denied', why)
           throw new Error(`denied: ${why}`)
         }
@@ -96,6 +105,22 @@ function sandboxTool(m: Method, store: AgentStore, policy: Policy, calls: Nested
         throw e
       }
     },
+  }
+}
+
+/**
+ * One method call outside a script, for the tools that wrap a method (web_search, web_fetch,
+ * notify): the same policy check, approval and recording as a script's call.
+ */
+export async function callMethod(store: AgentStore, nsid: string, args: unknown, callId: string, policy: Policy = store.policy(), signal?: AbortSignal): Promise<{ value?: unknown; error?: string; calls: NestedCall[] }> {
+  const m = METHODS.find((x) => x.nsid === nsid)
+  if (!m) return { error: `no method ${nsid}`, calls: [] }
+  const calls: NestedCall[] = []
+  const tool = sandboxTool(m, store, policy, calls, undefined, signal, callId, { n: 0 })
+  try {
+    return { value: await tool.execute(args as any, { signal: signal ?? new AbortController().signal } as any), calls }
+  } catch (e: any) {
+    return { error: String(e?.message ?? e), calls }
   }
 }
 

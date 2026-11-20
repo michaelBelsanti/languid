@@ -65,6 +65,9 @@ import { billingPage } from './billing-page.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
+import { chargeSearch, FETCH_MAX_CHARS, FetchError, providerById, SearchError, searchProviderFor, searchProviders, searchRefusal, webFetch, webSearch, type SearchResult } from './web-search.ts'
+import { addPushDevice, CHANNELS, comailConfig, deliver, emailOf, emailVerified, finishEmailVerification, isOn, notice, NotifyLimiter, PendingNotices, pushEndpoints, removeEmail, removePushDevice, sendEmail, setOn, settingsOf, startEmailVerification, validEmail, vapidKeys, type ChannelDeps, type ChannelId } from './notify.ts'
+import { NOTIFY_JS, notifyPage, SW_JS } from './notify-page.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
 import { aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, suggestedAgentBase, toPds, type ChatItem } from './web.ts'
@@ -232,6 +235,11 @@ export interface ServeOptions {
   approvalTimeoutMs?: number
   /** Speech to text (default transcribe.ts, Whisper on Together); tests pass a fake. */
   transcribe?: (audio: Buffer, mimeType: string) => Promise<{ text: string; seconds: number }>
+  /** Web search and fetch (default web-search.ts); tests pass fakes. */
+  webSearch?: typeof webSearch
+  webFetch?: typeof webFetch
+  /** fetch for notification channels (comail, push services); tests pass a fake. */
+  notifyFetch?: typeof fetch
 }
 
 export type RunEvent =
@@ -850,6 +858,15 @@ export function createService(opts: ServeOptions) {
           log(`${entry.name}: ${message}`)
           ops.event({ level: 'info', kind: 'compaction', subject: entry.name, message })
         }
+        st.webHost = {
+          search: async (agent, query, count, signal) => {
+            const r = await searchFor(entry.owner ?? installOwner(readState()), agent, query, count, signal)
+            st.noteSearched(r.results.map((x) => x.url))
+            return r
+          },
+          fetch: (_agent, url, maxChars, signal) => fetchFor(url, maxChars, signal),
+        }
+        st.notifyHost = { send: (agent, title, text) => notifyOwner(agent, title, text) }
         st.messenger = {
           send: (agent, thread, text, to) => discord.deliver(agent, thread, text, to),
           destinations: (agent) => discord.destinations(agent),
@@ -1967,6 +1984,82 @@ export function createService(opts: ServeOptions) {
     saveState(state)
     return { text }
   }
+  // ---- web search and fetch (src/web-search.ts) ----------------------------------------------------
+  // Agents search through st.webHost; outside clients through ai.languid.web.search and
+  // ai.languid.web.fetch. Both bill the owner's credit at the provider's price plus 5%.
+  async function searchFor(owner: string, agent: string, query: string, count: number, signal?: AbortSignal): Promise<{ provider: string; results: SearchResult[] }> {
+    const provider = searchProviderFor(readState(), owner)
+    if (!provider) throw new XrpcHttpError(501, 'NotConfigured', 'web search is not set up on this service')
+    const refusal = searchRefusal(readState(), owner)
+    if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
+    const results = await (opts.webSearch ?? webSearch)(provider, query, count, process.env, fetch, signal).catch((e: any) => {
+      if (e instanceof SearchError && e.status === 400) throw invalid(e.message)
+      log(`search for ${agent} on ${provider.id} failed: ${e?.message ?? e}`)
+      throw new XrpcHttpError(502, 'SearchFailed', 'the search failed; try again')
+    })
+    const state = readState()
+    chargeSearch(state, owner, agent, provider)
+    saveState(state)
+    return { provider: provider.name, results }
+  }
+  async function fetchFor(url: string, maxChars: number, signal?: AbortSignal) {
+    try {
+      return await (opts.webFetch ?? webFetch)(url, maxChars, signal)
+    } catch (e: any) {
+      if (e instanceof FetchError) throw invalid(e.message)
+      throw new XrpcHttpError(502, 'FetchFailed', `couldn't read that page: ${e?.message ?? e}`)
+    }
+  }
+  queries['ai.languid.web.search'] = async ({ q, query, count, agent }, caller) => {
+    const name = agent ? ownAgent(agent, caller) : '(api)'
+    const text = typeof (q ?? query) === 'string' ? String(q ?? query) : ''
+    if (!text.trim()) throw invalid('q is required')
+    return searchFor(caller.did, name, text, Number(count) || 8)
+  }
+  queries['ai.languid.web.fetch'] = async ({ url, maxChars }) => fetchFor(String(url ?? ''), Number(maxChars) || FETCH_MAX_CHARS)
+  queries['ai.languid.web.listProviders'] = async (_input, caller) => {
+    const chosen = searchProviderFor(readState(), caller.did)
+    return { providers: searchProviders().map((p) => ({ id: p.id, name: p.name, priceUsd: managedPrice(p.priceUsd).toFixed(6), selected: p.id === chosen?.id })) }
+  }
+
+  // ---- notifications (src/notify.ts) ----------------------------------------------------------------
+  const notifyLimiter = new NotifyLimiter()
+  const pendingNotices = new PendingNotices()
+  const serviceOrigin = () => ('origin' in signIn ? signIn.origin : opts.url ?? DEFAULT_SERVICE)
+  /** The channels deps for one owner (and agent, for Discord). */
+  const channelDeps = (did: string, agent: string): ChannelDeps => ({
+    state: readState(),
+    did,
+    agent,
+    env: process.env,
+    hasDiscord: !!agent && discord.reach(agent, '').bot,
+    discordDm: agent ? (text) => discord.dmOwner(agent, text) : undefined,
+    pending: pendingNotices,
+    fetch: opts.notifyFetch ?? fetch,
+    dropDevice: (id) => {
+      const st = readState()
+      if (removePushDevice(st, did, id)) saveState(st)
+    },
+  })
+  async function notifyOwner(agent: string, title: string, text: string): Promise<{ sent: string[]; note: string }> {
+    const entry = readState().agents[agent]
+    if (!entry) throw new Error('no such agent')
+    const owner = entry.owner ?? installOwner(readState())
+    if (!title.trim() || !text.trim()) throw new Error('title and text are required')
+    const deps = channelDeps(owner, agent)
+    const s = settingsOf(deps.state, owner)
+    if (!CHANNELS.some((c) => isOn(s, c.id) && c.attached(deps))) {
+      return { sent: [], note: 'Not sent: your owner has no notification channels set up. They can add Discord, email or their browser on Settings, Notifications. Tell them in conversation instead.' }
+    }
+    const limited = notifyLimiter.take(agent)
+    if (limited) return { sent: [], note: `Not sent: ${limited}.` }
+    const n = notice(agent, displayNameOf(entry), title, text, `${serviceOrigin()}${agentBase(agent)}`)
+    const r = await deliver(deps, n)
+    log(`${agent} notified its owner: ${r.sent.join(', ') || 'nowhere'}${r.failed.length ? `; failed: ${r.failed.map((f) => `${f.channel} (${f.error})`).join(', ')}` : ''}`)
+    if (!r.sent.length) return { sent: [], note: `Not sent: ${r.failed.map((f) => `${f.channel}: ${f.error}`).join('; ')}` }
+    return { sent: r.sent, note: `Sent to ${r.sent.join(', ')}.${r.failed.length ? ` Not sent to ${r.failed.map((f) => f.channel).join(', ')}.` : ''}` }
+  }
+
   queries['ai.languid.telemetry.getStatus'] = async ({ agent }, caller) => (await telemetryOf(ownAgent(agent, caller))).status()
   /** The installation owner also reads what's shared with the ops account, the feedback destination. */
   const readsAs = (did: string) => (did === installOwner(readState()) ? maintainerDids() : [did])
@@ -4777,7 +4870,7 @@ export function createService(opts: ServeOptions) {
             goal: form.get('goal') ?? '',
             trigger,
             model: model && slash > 0 ? { provider: model.slice(0, slash), id: model.slice(slash + 1) } : null,
-            permissions: permissionsFrom({ editMemory: form.has('editMemory'), askMemory: form.has('askMemory'), readRecords: form.has('readRecords') }) ?? null,
+            permissions: permissionsFrom({ editMemory: form.has('editMemory'), askMemory: form.has('askMemory'), readRecords: form.has('readRecords'), searchWeb: form.has('searchWeb'), notify: form.has('notify') }) ?? null,
             dailyRuns: Number(form.get('dailyRuns') || DEFAULT_DAILY_RUNS),
           }
           if (rkey) {
@@ -5404,6 +5497,139 @@ export function createService(opts: ServeOptions) {
     return writePage(req, res, discordBotPage({ ...d, agents: agents(), computers: await agentComputers(who.did, d.bot.agent), ...notice }))
   }
 
+
+  /** /settings/notifications: where the owner's agents notify them, and which web search they use. */
+  async function notifyRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const sendJson = (r: http.ServerResponse, status: number, body: unknown) => {
+      r.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+      r.end(JSON.stringify(body))
+    }
+    const who = logins ? webSession(req.headers.cookie) : undefined
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    const json = url.pathname !== '/settings/notifications'
+    if (!who) {
+      if (json) return sendJson(res, 401, { error: 'AuthRequired', message: 'Sign in first.' })
+      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+      return res.end()
+    }
+    // The service worker asks what to show when a push arrives.
+    if (url.pathname === '/notifications/pending') {
+      if (req.method !== 'GET') return sendJson(res, 405, { error: 'MethodNotAllowed' })
+      const since = Number(url.searchParams.get('since')) || 0
+      const list = pendingNotices.since(who.did, Math.max(since, Date.now() - 10 * 60_000))
+      return sendJson(res, 200, { notifications: list.map(({ id, from, title, text, url, at }) => ({ id, from, title, text, url, at })) })
+    }
+    if (url.pathname === '/settings/notifications/push') {
+      if (req.method !== 'POST') return sendJson(res, 405, { error: 'MethodNotAllowed' })
+      if (!logins!.sameOrigin(req.headers.origin)) return sendJson(res, 403, { error: 'Forbidden', message: "This request didn't come from this service's own page." })
+      if (!vapidKeys()) return sendJson(res, 501, { error: 'NotConfigured', message: "Browser notifications aren't available on this service yet." })
+      const body = await readJson(req, MAX_BODY.register).catch(() => undefined)
+      const state = readState()
+      try {
+        const d = addPushDevice(state, who.did, body?.subscription, typeof body?.label === 'string' ? body.label : '')
+        setOn(state, who.did, 'push', true)
+        saveState(state)
+        log(`${who.handle} turned on browser notifications (${d.label})`)
+        return sendJson(res, 200, { notice: `Turned on for ${d.label}.` })
+      } catch (e: any) {
+        return sendJson(res, 400, { error: 'InvalidRequest', message: `Couldn't turn it on: ${e?.message ?? e}` })
+      }
+    }
+    const back = (notice: { text: string; error?: boolean }) => {
+      issueNotice(who.did, url.pathname, notice.error ? 'error' : 'done', notice.text)
+      res.writeHead(303, { location: `${url.pathname}?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}`, 'cache-control': 'no-store' })
+      res.end()
+    }
+    const bots = () => discord.list(who.did).map((b) => ({ agent: handleOf(b.agent), name: b.name, key: b.agent }))
+    if (req.method === 'POST') {
+      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
+      const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+      const action = form.get('action')
+      const state = readState()
+      try {
+        if (action === 'toggle') {
+          const ch = form.get('channel') as ChannelId
+          if (!['discord', 'email', 'push'].includes(ch)) return back({ text: 'Unknown channel.', error: true })
+          const on = form.get('on') === 'on'
+          setOn(state, who.did, ch, on)
+          saveState(state)
+          const name = ch === 'push' ? 'Browser' : ch === 'email' ? 'Email' : 'Discord'
+          return back({ text: `${name} notifications ${on ? 'on' : 'off'}.` })
+        }
+        if (action === 'email-add') {
+          const cfg = comailConfig()
+          if (!cfg) return back({ text: "Email isn't available on this service yet.", error: true })
+          const address = (form.get('email') ?? '').trim()
+          if (!validEmail(address)) return back({ text: "That doesn't look like an email address.", error: true })
+          const code = startEmailVerification(state, who.did, address)
+          await sendEmail(cfg, { to: address, subject: `Your Languid code: ${code}`, text: `Your code is ${code}. Enter it on ${serviceOrigin()}/settings/notifications to get your agents' notifications by email. It expires in 15 minutes.\n\nIf you didn't ask for this, ignore this email.`, category: 'verification' }, opts.notifyFetch ?? fetch)
+          saveState(state)
+          return back({ text: `Sent a code to ${address}.` })
+        }
+        if (action === 'email-verify') {
+          const err = finishEmailVerification(state, who.did, form.get('code') ?? '')
+          saveState(state)
+          if (err) return back({ text: err, error: true })
+          setOn(state, who.did, 'email', true)
+          saveState(state)
+          log(`${who.handle} verified an email address for notifications`)
+          return back({ text: 'Verified. Your agents can email you now.' })
+        }
+        if (action === 'email-remove') {
+          removeEmail(state, who.did)
+          saveState(state)
+          return back({ text: 'Removed your email address.' })
+        }
+        if (action === 'push-remove') {
+          const removed = removePushDevice(state, who.did, form.get('device') ?? '')
+          saveState(state)
+          return back(removed ? { text: 'Removed that browser.' } : { text: 'That browser was already gone.', error: true })
+        }
+        if (action === 'search-provider') {
+          const p = providerById(form.get('provider'))
+          if (!p || !searchProviders().includes(p)) return back({ text: 'Pick a search service.', error: true })
+          state.preferences ??= {}
+          state.preferences[who.did] = { ...state.preferences[who.did], searchProvider: p.id }
+          saveState(state)
+          return back({ text: `Your agents search with ${p.name} now.` })
+        }
+        if (action === 'test') {
+          const ch = form.get('channel') as ChannelId
+          const channel = CHANNELS.find((c) => c.id === ch)
+          if (!channel) return back({ text: 'Unknown channel.', error: true })
+          const agent = ch === 'discord' ? bots()[0]?.key ?? '' : agentsOf(state, who.did)[0] ?? ''
+          const deps = channelDeps(who.did, agent)
+          if (!channel.attached(deps)) return back({ text: `Set up ${channel.name} first.`, error: true })
+          await channel.send(deps, notice(agent, 'Languid', 'Test notification', 'Notifications reach you here.', `${serviceOrigin()}/settings/notifications`))
+          return back({ text: `Sent a test to ${channel.name}.` })
+        }
+        return back({ text: 'Unknown action.', error: true })
+      } catch (e: any) {
+        log(`${who.handle} /settings/notifications ${action} failed: ${e?.message ?? e}`)
+        return back({ text: String(e?.message ?? e), error: true })
+      }
+    } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
+    const consume = req.method === 'GET'
+    const done = takeNotice(who.did, url.pathname, 'done', url.searchParams.get('done'), consume)
+    const error = takeNotice(who.did, url.pathname, 'error', url.searchParams.get('error'), consume)
+    const state = readState()
+    const settings = settingsOf(state, who.did)
+    const vk = vapidKeys()
+    const chosen = searchProviderFor(state, who.did)
+    return writePage(
+      req,
+      res,
+      notifyPage({
+        discord: { bots: bots(), on: isOn(settings, 'discord') },
+        email: { configured: !!comailConfig(), address: emailOf(settings), verified: emailVerified(settings), pending: !!settings?.email?.codeHash, on: isOn(settings, 'email') },
+        push: { configured: !!vk, publicKey: vk?.publicKey, devices: (settings?.push ?? []).map((d) => ({ id: d.id, label: d.label, createdAt: d.createdAt })), on: isOn(settings, 'push') },
+        search: { providers: searchProviders().map((p) => ({ id: p.id, name: p.name, blurb: p.blurb, priceUsd: managedPrice(p.priceUsd) })), selected: chosen?.id },
+        ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
+      }),
+    )
+  }
 
   /**
    * `/admin`: owners' model budgets and new invites, for the installation owner only. Anyone else,
@@ -7145,7 +7371,7 @@ export function createService(opts: ServeOptions) {
   }
 
   /** Model calls and runs spend the service's model credentials: a tighter limit, and a cap on concurrent streams. */
-  const MODEL_METHODS = new Set(['ai.languid.model.stream', 'ai.languid.agent.run', 'ai.languid.voice.transcribe', 'ai.languid.model.complete'])
+  const MODEL_METHODS = new Set(['ai.languid.model.stream', 'ai.languid.agent.run', 'ai.languid.voice.transcribe', 'ai.languid.model.complete', 'ai.languid.web.search', 'ai.languid.web.fetch'])
 
   const dispatch = async (req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void) => {
     const url = new URL(req.url ?? '/', 'http://localhost')
@@ -7379,6 +7605,16 @@ export function createService(opts: ServeOptions) {
       // The page's old address, from when it was only ChatGPT.
       res.writeHead(301, { location: '/settings/models' + url.search })
       return res.end()
+    }
+    if (url.pathname === '/settings/notifications' || url.pathname === '/settings/notifications/push' || url.pathname === '/notifications/pending') return notifyRequest(url, req, res, ip)
+    if ((url.pathname === '/notify.js' || url.pathname === '/sw.js') && (req.method === 'GET' || req.method === 'HEAD')) {
+      res.writeHead(200, {
+        'content-type': 'text/javascript; charset=utf-8',
+        'cache-control': url.pathname === '/sw.js' ? 'no-cache' : 'public, max-age=3600',
+        'x-content-type-options': 'nosniff',
+        ...(url.pathname === '/sw.js' ? { 'service-worker-allowed': '/' } : {}),
+      })
+      return res.end(req.method === 'HEAD' ? undefined : url.pathname === '/sw.js' ? SW_JS : NOTIFY_JS)
     }
     if (url.pathname === '/computers') return computersRequest(url, req, res, ip)
     if (url.pathname === '/discord' || url.pathname.startsWith('/discord/')) return discordRequest(url, req, res, ip)

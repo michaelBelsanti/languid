@@ -1,4 +1,4 @@
-# Speech and models API
+# Speech, models and search API
 
 Call Languid from your own scripts and servers to turn speech into text and to run models. Each call is billed to your credit and shows on Usage under the agent you name.
 
@@ -46,6 +46,22 @@ GET /xrpc/ai.languid.model.getCompletion?id=<id>
 `status` stays `queued` or `in_progress` until the answer is ready, then turns `completed` with `text`. You're billed once, when it finishes. Sail keeps the answer for 10 minutes after you first read it.
 
 Languid doesn't store your prompts or answers.
+
+## Search the web
+
+```http
+GET /xrpc/ai.languid.web.search?q=garden+snails&count=8
+```
+
+You get `{"provider": "Brave Search", "results": [{"title", "url", "snippet", "published"}]}`. A search costs what your search service charges plus 5%: Brave Search is $0.00525. Pick the service on [Notifications](/settings/notifications), or list the ones on offer with `GET /xrpc/ai.languid.web.listProviders`. Add `agent` to show the search on [Usage](/usage) under that agent.
+
+## Read a page
+
+```http
+GET /xrpc/ai.languid.web.fetch?url=https://example.org/
+```
+
+You get the page as text, with `url` (after redirects), `status`, `title`, `contentType`, `text` and `truncated`. Reading pages is free. Languid refuses private and local addresses, checks every redirect, stops after 20 seconds or 3 MB, and returns at most 40,000 characters (`maxChars` for fewer).
 
 ## Errors
 

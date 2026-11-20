@@ -34,7 +34,8 @@ import { NSID, now, type Summary } from './records.ts'
 import type { AgentEntry, State } from './state.ts'
 import { AgentStore, type SessionOptions, type StoreHooks } from './store.ts'
 import { strictModels } from './strict-tools.ts'
-import { HELPER_EXCLUDED, MAINTAINER_TOOLS, takesLock, threadToolSpecs, TOOL_SPECS } from './tools.ts'
+import { visible } from './policy.ts'
+import { HELPER_EXCLUDED, MAINTAINER_TOOLS, METHOD_TOOLS, takesLock, threadToolSpecs, TOOL_SPECS } from './tools.ts'
 
 export type HarnessHooks = StoreHooks & {
   onTextDelta?: (delta: string) => void
@@ -191,6 +192,13 @@ export class Harness extends AgentStore {
     // Helpers get fewer tools (docs/agents.md).
     const excluded = thread === undefined ? undefined : this.excludedTools(thread)
     if (excluded) specs = specs.filter((s) => !excluded.has(s.name))
+    // web_search, web_fetch and notify only where the service provides them and the policy shows their method.
+    specs = specs.filter((s) => {
+      const nsid = METHOD_TOOLS[s.name]
+      if (!nsid) return true
+      if (!(s.name === 'notify' ? this.notifyHost : this.webHost)) return false
+      return visible(this.policy(), nsid, { collection: false, repos: ['network'] })
+    })
     return specs.map((spec) => ({
       name: spec.name,
       label: spec.name,

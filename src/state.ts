@@ -173,7 +173,7 @@ export interface State {
   /** One-time owner invites, by sha256 of the code. */
   ownerInvites?: Record<string, { expiresAt: string; budgetUsd?: number; model?: { provider: string; model: string }; uses?: number; test?: boolean }>
   /** Account-scoped UI preferences on this service, keyed by owner DID (including external owners). */
-  preferences?: Record<string, { favoriteModels?: string[]; recentModels?: string[]; /** false: new chats keep their first message as their name. Absent: on. */ autoTitle?: boolean; /** true: they share which pages they open and their browser's errors with the operator (src/visits.ts, src/client-errors.ts). Absent: off. */ telemetry?: boolean }>
+  preferences?: Record<string, { favoriteModels?: string[]; recentModels?: string[]; /** false: new chats keep their first message as their name. Absent: on. */ autoTitle?: boolean; /** true: they share which pages they open and their browser's errors with the operator (src/visits.ts, src/client-errors.ts). Absent: off. */ telemetry?: boolean; /** Which web search provider their agents use (src/web-search.ts). Absent: the default. */ searchProvider?: import('./web-search.ts').SearchProviderId }>
   /** On a client that signed in: who it is signed in as (the current account; `server` holds its session). */
   login?: { did: string; handle: string }
   /** On a client: every account signed in here, the current one included (`languid account`). */
@@ -195,6 +195,8 @@ export interface State {
   usage?: Record<string, import('./usage.ts').OwnerUsage>
   /** On the service host: each owner's subscriptions (cloud sandbox, volume) and Stripe Customer, by DID. See billing.ts. */
   billing?: Record<string, import('./billing.ts').BillingEntry>
+  /** On the service host: where each owner gets their agents' notifications (src/notify.ts), by DID. Private; addresses sealed. */
+  notify?: Record<string, import('./notify.ts').NotifySettings>
 }
 
 /** A sign-in kept on a client, so `languid account use` can switch back to it without a browser. */

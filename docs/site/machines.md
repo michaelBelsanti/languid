@@ -18,6 +18,6 @@ Ask in the chat, for example: "Every morning at 8, summarize what changed in my 
 
 ## What a Machine may do
 
-A Machine can do only what your agent may do, and only what you allow it on top of that: edit memory (with or without asking you first) and read. With nothing allowed, a run just thinks and writes a note. Runs never use your computers, post on Discord or start helpers. When a run needs your OK, it waits in your Inbox.
+A Machine can do only what your agent may do, and only what you allow it on top of that: edit memory (with or without asking you first), read, search the web and notify you. With nothing allowed, a run just thinks and writes a note. A run reads only the pages its own searches found, since nobody is there to approve others. **Notify me** sends to the places you chose on [Notifications](/docs/notifications). Runs never use your computers, chat on Discord or start helpers. When a run needs your OK, it waits in your Inbox.
 
 A Machine uses your agent's model unless you pick another. Languid credit covers Languid's hosted models; any other model needs your own key.
