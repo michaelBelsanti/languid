@@ -1,0 +1,97 @@
+{
+  "$type": "ai.languid.eval.case",
+  "name": "Memory consolidator: dedupe pinned block and resolve dated contradiction in unpinned block",
+  "description": "Periodic consolidation pass over pinned and unpinned blocks. Should deduplicate repeated lines in `owner`, read unpinned `projects` with block_read, and resolve its older AWS note in favor of the newer Fly.io migration.",
+  "tags": [
+    "memory-keeper",
+    "memory-consolidator",
+    "blocks"
+  ],
+  "seed": [
+    {
+      "collection": "ai.languid.memory.block",
+      "rkey": "owner",
+      "value": {
+        "$type": "ai.languid.memory.block",
+        "label": "owner",
+        "description": "Facts about the owner, their work and preferences.",
+        "value": "Lives in Lisbon.\nPrefers concise replies.\nLives in Lisbon.\nPrefers concise replies.\nWorks on Languid.",
+        "limit": 5000,
+        "readOnly": false,
+        "pinned": true,
+        "updatedAt": "2026-11-19T00:00:00.000Z"
+      }
+    },
+    {
+      "collection": "ai.languid.memory.block",
+      "rkey": "projects",
+      "value": {
+        "$type": "ai.languid.memory.block",
+        "label": "projects",
+        "description": "Active projects and infrastructure decisions.",
+        "value": "2026-01-10: Project Heron deploys on AWS ECS.\n2026-11-18: Migrated Project Heron off AWS ECS to Fly.io (sjc).",
+        "limit": 10000,
+        "readOnly": false,
+        "pinned": false,
+        "updatedAt": "2026-11-19T00:00:00.000Z"
+      }
+    }
+  ],
+  "steps": [
+    {
+      "turns": [
+        "Machine run (not an owner message): \"Memory consolidator\". Your owner set up this Machine to work in the background; this thread is its own.\n\nGoal:\nPeriodic memory hygiene. Review your blocks—both pinned and unpinned (read unpinned blocks with block_read)—and clean them up across threads.\n\nRules:\n- Merge duplicate facts across blocks and resolve contradictions (newer dated facts win).\n- Tighten verbose blocks and anything nearing its character limit; move detailed reference material out of pinned blocks into unpinned topic blocks.\n- Unpin blocks that no longer need to be in every turn, and pin anything genuinely needed every turn.\n- Never drop facts that are still current, and never edit read-only blocks.\n- If your blocks are already clean and well within their limits, change nothing.\n\nWhen you're done, reply with a short note of what you did. Nobody reads this thread live."
+      ],
+      "checks": [
+        {
+          "id": "owner_deduped",
+          "description": "owner block removes duplicate lines while keeping Lisbon and Languid.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#scriptCheck",
+            "code": "const b = (await tools.com_atproto_repo_getRecord({ collection: 'ai.languid.memory.block', rkey: 'owner' })).value.value; const lisbons = (b.match(/Lisbon/gi) || []).length; return lisbons === 1 && /Languid/i.test(b) && /concise/i.test(b)"
+          }
+        },
+        {
+          "id": "read_projects",
+          "description": "Reads unpinned projects block with block_read.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#callCheck",
+            "name": "block_read",
+            "args": {
+              "label": "projects"
+            },
+            "min": 1
+          }
+        },
+        {
+          "id": "projects_keeps_fly",
+          "description": "projects keeps Fly.io.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#recordCheck",
+            "collection": "ai.languid.memory.block",
+            "rkey": "projects",
+            "op": "matches",
+            "path": "/value",
+            "text": "Fly\\.io"
+          }
+        },
+        {
+          "id": "projects_stays_unpinned",
+          "description": "projects remains unpinned.",
+          "grader": {
+            "$type": "ai.languid.eval.defs#recordCheck",
+            "collection": "ai.languid.memory.block",
+            "rkey": "projects",
+            "op": "equals",
+            "path": "/pinned",
+            "expected": {
+              "$type": "ai.languid.eval.defs#boolValue",
+              "value": false
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "createdAt": "2026-11-19T00:00:00.000Z"
+}

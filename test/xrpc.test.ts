@@ -147,6 +147,13 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   assert.match(await harnessTool('block_pin', { label: 'notes', pinned: true }), /already pinned; nothing changed/)
   assert.match(await harnessTool('block_pin', { label: 'notes', pinned: false }), /unpinned notes: listed by label only/)
   assert.equal(fresh.blocks.get('notes')!.value.pinned, false)
+  // block_read reads unpinned (and pinned) blocks directly without changing pin state.
+  const readOut = await harnessTool('block_read', { label: 'notes' })
+  assert.match(readOut, /^notes \(unpinned, /)
+  assert.match(readOut, /zebra crossing/)
+  assert.equal(fresh.blocks.get('notes')!.value.pinned, false)
+  await assert.rejects(harnessTool('block_read', { label: 'nope' }), /no block "nope"/)
+  await assert.rejects(harnessTool('block_read', {}), /label is required/)
   await assert.rejects(harnessTool('block_pin', { label: 'nope', pinned: true }), /no block "nope"/)
   await assert.rejects(harnessTool('block_pin', { label: 'notes' }), /pinned is required/)
   // Pinning is about what the agent sees, so read-only blocks can be pinned and unpinned.

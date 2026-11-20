@@ -53,6 +53,12 @@ export async function reconcileWakeups(h: Harness, time = Date.now()) {
   // run an occurrence again, and a Machine made from a schedule doesn't repeat the schedule's.
   const seen = new Set(wakeups.map((w) => `${w.value.source.uri}|${w.value.scheduledFor}`))
   const ranFrom = new Set(wakeups.map((w) => w.value.source.uri))
+  // A Machine already working (or parked on approval) on a thread finishes before reviewing that thread again.
+  const openSourceThreads = new Set(
+    pendingWakeups(wakeups, messages)
+      .filter((w) => w.value.sourceThread)
+      .map((w) => `${w.value.source.uri}|${w.value.sourceThread}`),
+  )
   const materialize = async (key: string, source: SpaceRecord, kind: Wakeup['kind'], scheduledFor: string, prompt: string, extra: { sourceThread?: string; subject?: StrongRef; title?: string; model?: Thread['model'] } = {}) => {
     if (known.has(key)) return false
     const thread = tid()
@@ -70,6 +76,7 @@ export async function reconcileWakeups(h: Harness, time = Date.now()) {
     known.add(key)
     seen.add(`${w.value.source.uri}|${scheduledFor}`)
     ranFrom.add(w.value.source.uri)
+    if (extra.sourceThread) openSourceThreads.add(`${w.value.source.uri}|${extra.sourceThread}`)
     return true
   }
   // Leftover schedules (none after migration) still fire as before.
@@ -101,6 +108,7 @@ export async function reconcileWakeups(h: Harness, time = Date.now()) {
       const quiet = trigger.quietMinutes ?? 30
       for (const { message, settledAt } of settledConversations(messages.filter((x) => !automated.has(x.value.thread)), automated, quiet, m.value.createdAt, time)) {
         if (left <= 0) break
+        if (openSourceThreads.has(`${m.uri}|${message.value.thread}`)) continue
         if (await materialize(settledKey(m.uri, message.uri), m, 'machine', settledAt, goal, { ...extra, subject: ref(message), sourceThread: message.value.thread })) left--
       }
     } else if (trigger.type === 'jobEnd') {

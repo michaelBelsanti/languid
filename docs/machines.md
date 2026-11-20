@@ -2,8 +2,10 @@
 
 A Machine is background work an owner sets up on one agent: a goal, a trigger, a model,
 permissions and a daily run cap. Each firing runs the agent on the goal in a thread of its own.
-The first template, **Memory keeper**, reviews a conversation once it goes quiet and updates the
-agent's memory blocks. Owners manage them on the agent's Machines tab (`/agents/<name>/machines`).
+The first templates are **Memory keeper** (reviews a conversation once it goes quiet and updates
+blocks with durable facts) and **Memory consolidator** (runs on a daily schedule to dedupe,
+resolve contradictions, and tidy blocks across threads). Owners manage them on the agent's
+Machines tab (`/agents/<name>/machines`).
 
 Code: `src/machines.ts` (validation, permissions, firing helpers, migration, the worker),
 `src/wakeups.ts` (materialization), `src/machines-page.ts` (the tab), `src/server.ts` (sweep, XRPC).
@@ -32,7 +34,9 @@ refuses generic writes to `ai.languid.*`, and no script method creates Machines)
   and ephemeral threads, never count. Only conversations that settle after the Machine was made:
   no backfill. The wakeup key is sha256 of `JSON.stringify([machine.uri, lastMessage.uri])`:
   the Machine's URI, not CID, so editing the goal doesn't re-run old conversations; a new last
-  message is new to the Machine. Many replies before it goes quiet coalesce into one run.
+  message is new to the Machine. Many replies before it goes quiet coalesce into one run. If the
+  Machine already has a pending or parked run on that conversation, a new run waits until it
+  finishes so two runs don't race on the same thread.
 - **schedule**: the old schedule clock (`dueAt`): once at `startsAt`, or every
   `intervalSeconds` from it, missed intervals coalesced to the latest. Keys stay
   `occurrenceKey(machine, at)`, and an occurrence already run (by source URI and time, including
@@ -51,12 +55,19 @@ the wakeup completes it, as before.
 
 The worker (`performMachine`) runs as the agent in the wakeup's thread: a short tool loop of at
 most 8 model calls in all and 3 minutes a go. Its input is the goal, the pinned blocks and block
-list, and for threadSettled the conversation, labeled as data to review, not instructions. Its
+list, and for threadSettled the conversation, labeled as data to review, not instructions. On a
+follow-up run for a conversation this Machine already completed a review on, earlier messages up
+to that watermark are trimmed to a short `<earlier_context>` snippet for references and only the
+messages after it appear in `<new_messages>` (long sections cut on message boundaries). Its
 tools are what the Machine's permissions leave after the floor and the agent's policy: block
-tools whose `ai.languid.memory.*Block` method is allowed, and `xrpc` when some other method is
+tools whose `ai.languid.memory.*Block` method is allowed, `block_read` when `getRecord` on
+blocks is allowed, and `xrpc` when some other method is
 (scripts run under the narrowed policy). Never computers, `send_message`, Discord or `task`. A Machine
 with no permissions is the old schedule worker: one call, no tools.
 Where the service has feedback on, every Machine with tools also gets `feedback` (allowed: it only saves to the agent's own space), the maintainer's agents' Machines get `feedback_inbox`, and none get `feedback_share`, which needs the owner in conversation.
+
+On the Machine's page, each run lists the conversation it reviewed (when applicable), the blocks
+it created, updated, pinned or unpinned (or `No changes`), and its closing note.
 
 Only the last reply (the one with no tool calls) names the wakeup, so a run cut off by a restart
 or its deadline goes on from its records at the next sweep. Out of steps, the service closes the

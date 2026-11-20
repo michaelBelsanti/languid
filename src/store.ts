@@ -146,6 +146,27 @@ export function transcriptKey(m: { rkey: string; value: Message }): string {
   return m.rkey
 }
 
+/** Keep the newest formatted messages that fit within `maxChars`, cutting on message boundaries. */
+export function fitConversationLines(items: string[], maxChars: number): string {
+  if (!items.length) return ''
+  const kept: string[] = []
+  let total = 0
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]
+    const added = kept.length ? item.length + 2 : item.length
+    if (total + added > maxChars) break
+    kept.push(item)
+    total += added
+  }
+  if (!kept.length) {
+    const tail = items.at(-1)!
+    return `[earlier messages cut]\n${tail.slice(Math.max(0, tail.length - maxChars))}`
+  }
+  kept.reverse()
+  const text = kept.join('\n\n')
+  return kept.length < items.length ? `[earlier messages cut]\n${text}` : text
+}
+
 /** Escape a value for a double-quoted XML attribute. */
 const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 
@@ -443,17 +464,23 @@ export class AgentStore {
   }
 
   /** The conversation a Machine reviews: the thread's messages up to `subject`, as text for the model. */
-  conversationText(subject: StrongRef, maxChars = 60_000): { thread: string; title?: string; text: string } | undefined {
+  conversationText(
+    subject: StrongRef,
+    opts: { after?: StrongRef; maxChars?: number; priorChars?: number } = {},
+  ): { thread: string; title?: string; text: string; prior?: string } | undefined {
+    const maxChars = opts.maxChars ?? 60_000
+    const priorChars = opts.priorChars ?? 4_000
     const rkey = subject.uri.slice(subject.uri.lastIndexOf('/') + 1)
     const last = this.messages.find((m) => m.rkey === rkey)
     if (!last) return undefined
     const thread = last.value.thread
-    const lines: string[] = []
     // The whole conversation, compacted or not, in transcript order, up to the message it settled on.
     const ordered = this.messages
       .filter((m) => m.value.thread === thread && m.value.stopReason !== 'error' && m.value.stopReason !== 'aborted')
       .sort((a, b) => (transcriptKey(a) < transcriptKey(b) ? -1 : 1))
-    for (const m of ordered.slice(0, ordered.indexOf(last) + 1)) {
+    const lastIdx = ordered.indexOf(last)
+    if (lastIdx < 0) return undefined
+    const render = (m: Rec<Message>) => {
       const body = m.value.parts.filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text').map((p) => p.text).join('\n').trim()
       const calls = m.value.role === 'assistant' ? this.calls.filter((c) => c.value.message === m.rkey).map((c) => {
         let why = ''
@@ -461,11 +488,54 @@ export class AgentStore {
         return `[called ${c.value.tool}${why ? `: ${why}` : ''}]`
       }) : []
       const who = m.value.role === 'user' ? (this.handles.get(m.value.author) ?? m.value.author) : 'you'
-      if (body || calls.length) lines.push(`${who} (${m.value.createdAt}):\n${[body, ...calls].filter(Boolean).join('\n')}`)
+      return body || calls.length ? `${who} (${m.value.createdAt}):\n${[body, ...calls].filter(Boolean).join('\n')}` : undefined
     }
-    let text = lines.join('\n\n')
-    if (text.length > maxChars) text = `[earlier messages cut]\n${text.slice(text.length - maxChars)}`
-    return { thread, title: this.threads.find((t) => t.rkey === thread)?.value.title, text }
+    const format = (slice: Rec<Message>[]) => slice.map(render).filter((x): x is string => !!x)
+    const title = this.threads.find((t) => t.rkey === thread)?.value.title
+    const afterRkey = opts.after?.uri.slice(opts.after.uri.lastIndexOf('/') + 1)
+    const afterIdx = afterRkey ? ordered.findIndex((m) => m.rkey === afterRkey) : -1
+    if (afterIdx >= 0 && afterIdx < lastIdx) {
+      const priorItems = format(ordered.slice(Math.max(0, afterIdx - 3), afterIdx + 1))
+      const newItems = format(ordered.slice(afterIdx + 1, lastIdx + 1))
+      return { thread, title, prior: fitConversationLines(priorItems, priorChars), text: fitConversationLines(newItems, maxChars) }
+    }
+    const allItems = format(ordered.slice(0, lastIdx + 1))
+    return { thread, title, text: fitConversationLines(allItems, maxChars) }
+  }
+
+  /** The newest message in the same thread that this Machine already completed a review on before `wakeup`. */
+  previousReviewedSubject(wakeup: Rec<Wakeup>): StrongRef | undefined {
+    const subject = wakeup.value.subject
+    if (!subject?.uri.includes(`/${NSID.message}/`)) return undefined
+    const rkey = subject.uri.slice(subject.uri.lastIndexOf('/') + 1)
+    const last = this.messages.find((m) => m.rkey === rkey)
+    if (!last) return undefined
+    const thread = last.value.thread
+    const ordered = this.messages
+      .filter((m) => m.value.thread === thread && m.value.stopReason !== 'error' && m.value.stopReason !== 'aborted')
+      .sort((a, b) => (transcriptKey(a) < transcriptKey(b) ? -1 : 1))
+    const lastIdx = ordered.indexOf(last)
+    if (lastIdx <= 0) return undefined
+    const indexByRkey = new Map(ordered.map((m, i) => [m.rkey, i]))
+    const completed = new Set(
+      this.messages
+        .filter((m) => m.value.role === 'assistant' && !['error', 'aborted'].includes(m.value.stopReason ?? '') && m.value.wakeup)
+        .map((m) => JSON.stringify([m.value.wakeup!.uri, m.value.wakeup!.cid])),
+    )
+    let bestIdx = -1
+    let best: StrongRef | undefined
+    for (const prev of this.recordsOf<Wakeup>(NSID.wakeup)) {
+      if (prev.uri === wakeup.uri || prev.value.kind !== 'machine' || prev.value.source.uri !== wakeup.value.source.uri) continue
+      if (!completed.has(JSON.stringify([prev.uri, prev.cid]))) continue
+      const ps = prev.value.subject
+      if (!ps?.uri.includes(`/${NSID.message}/`)) continue
+      const idx = indexByRkey.get(ps.uri.slice(ps.uri.lastIndexOf('/') + 1))
+      if (idx !== undefined && idx < lastIdx && idx > bestIdx) {
+        bestIdx = idx
+        best = ps
+      }
+    }
+    return best
   }
 
   /** Drop a record the service deleted from the PDS. */
@@ -1441,7 +1511,8 @@ export class AgentStore {
         // User role is a model API transport detail, not an assertion of owner authorship.
         if (w.kind === 'machine') {
           const machine = this.recordsOf<Machine>(NSID.machine).find((m) => m.uri === w.source.uri)
-          const conversation = w.subject?.uri.includes(`/${NSID.message}/`) ? this.conversationText(w.subject) : undefined
+          const after = this.previousReviewedSubject(r as Rec<Wakeup>)
+          const conversation = w.subject?.uri.includes(`/${NSID.message}/`) ? this.conversationText(w.subject, { after }) : undefined
           const tools = !!machine && machineToolNames(machinePolicy(this.policy(), machine.value), this.feedback).length > 0
           out.push({ role: 'user', content: machineInput(w, { name: machine?.value.name, tools, ...(conversation ? { conversation } : {}) }), timestamp: Date.parse(w.createdAt) })
           continue
@@ -1587,6 +1658,14 @@ export class AgentStore {
   protected async runHarnessTool(tool: string, args: any): Promise<string> {
     const size = (b: Block) => `${b.value.length}/${b.limit} chars`
     switch (tool) {
+      case 'block_read': {
+        if (typeof args?.label !== 'string' || !args.label) throw new Error('label is required')
+        const rec = this.blocks.get(args.label)
+        if (!rec) throw new Error(`no block "${args.label}"; existing: ${[...this.blocks.keys()].join(', ')}`)
+        const b = rec.value
+        const about = b.subject ? `, about ${this.handles.get(b.subject) ?? b.subject} (${this.relationOf(b.subject)})` : ''
+        return `${b.label} (${b.pinned ? 'pinned' : 'unpinned'}, ${size(b)}${b.readOnly ? ', read-only' : ''}${about})\ndescription: ${b.description}\n\n${b.value}`
+      }
       case 'block_append': {
         const b = await this.appendBlock(args.label, args.text)
         return `appended to ${b.label} (${size(b)})`
@@ -1606,7 +1685,7 @@ export class AgentStore {
       case 'block_pin': {
         const changed = await this.pinBlock(args.label, args.pinned)
         const b = this.blocks.get(args.label)!.value
-        const what = b.pinned ? `pinned ${b.label}: shown in full every turn from your next turn (${size(b)})` : `unpinned ${b.label}: listed by label only; read it with getRecord`
+        const what = b.pinned ? `pinned ${b.label}: shown in full every turn from your next turn (${size(b)})` : `unpinned ${b.label}: listed by label only; read it with block_read`
         return changed ? what : `${b.label} was already ${b.pinned ? 'pinned' : 'unpinned'}; nothing changed`
       }
     }

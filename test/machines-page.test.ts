@@ -11,6 +11,8 @@ import { test } from 'node:test'
 import { skipWithoutStack } from './stack.ts'
 import { createModels, fauxProvider, fauxAssistantMessage, fauxText } from '@earendil-works/pi-ai'
 import { cadence, nextRun, zonedToIso } from '../src/schedules-page.ts'
+import { machinePage, machinesPage, type MachineRun, type MachineSummary } from '../src/machines-page.ts'
+import { MEMORY_KEEPER, validateMachine } from '../src/machines.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -30,6 +32,48 @@ test('form times read in the picked zone, cadences read plainly, next runs follo
   assert.equal(nextRun(s, false, t), 'due')
   assert.equal(nextRun(s, true, t), undefined)
   assert.equal(nextRun({ ...s, enabled: false }, false, 0), undefined)
+})
+
+test('Machines pages render source thread, changed blocks, No changes, and closing note', () => {
+  const mVal = validateMachine(MEMORY_KEEPER, 'did:plc:owner')
+  const runEdited: MachineRun = {
+    wakeup: { rkey: 'w1', uri: 'at://space/w/w1', value: { source: { uri: 'at://space/m/mk', cid: 'c' }, kind: 'machine', scheduledFor: '2026-11-19T10:30:00.000Z', prompt: 'Keep.', thread: 'wt1', sourceThread: 'chat1', createdAt: '2026-11-19T10:30:00.000Z' } },
+    status: 'done',
+    sourceThread: { rkey: 'chat1', title: 'SQLite decision' },
+    changes: [
+      { label: 'projects', action: 'created' },
+      { label: 'owner', action: 'updated' },
+    ],
+    tracksMemory: true,
+    note: 'Recorded the SQLite decision in projects.',
+  }
+  const runNoop: MachineRun = {
+    wakeup: { rkey: 'w2', uri: 'at://space/w/w2', value: { source: { uri: 'at://space/m/mk', cid: 'c' }, kind: 'machine', scheduledFor: '2026-11-19T11:30:00.000Z', prompt: 'Keep.', thread: 'wt2', sourceThread: 'chat2', createdAt: '2026-11-19T11:30:00.000Z' } },
+    status: 'done',
+    sourceThread: { rkey: 'chat2', title: 'Quick thanks' },
+    tracksMemory: true,
+    note: 'Nothing worth keeping.',
+  }
+  const machine: MachineSummary = { rkey: 'mk', uri: 'at://space/m/mk', value: mVal, runsToday: 2, last: runEdited }
+  const common = { agent: 'scout', handle: 'scout.languid.ai', agentModel: 'faux/m', models: [], zone: 'UTC', now: Date.parse('2026-11-19T12:00:00Z') }
+
+  const listHtml = machinesPage({ ...common, machines: [machine] }).body
+  assert.match(listHtml, /Created projects · Updated owner/)
+  assert.match(listHtml, /Memory consolidator/)
+
+  const consolidatorHtml = machinesPage({ ...common, machines: [], start: 'consolidator' }).body
+  assert.match(consolidatorHtml, /name="name" required maxlength="200" value="Memory consolidator"/)
+  assert.match(consolidatorHtml, /name="when" value="schedule" checked/)
+  assert.match(consolidatorHtml, /name="editMemory" checked/)
+  assert.match(consolidatorHtml, /name="readRecords" checked/)
+
+  const detailHtml = machinePage({ ...common, machine, runs: [runNoop, runEdited] }).body
+  assert.ok(detailHtml.includes('Reviewed <a href="/agents/scout?thread=chat1">SQLite decision</a>'), detailHtml)
+  assert.ok(detailHtml.includes('Created <a href="/agents/scout/memory#block-projects">projects</a>'), detailHtml)
+  assert.ok(detailHtml.includes('Updated <a href="/agents/scout/memory#block-owner">owner</a>'), detailHtml)
+  assert.match(detailHtml, /Recorded the SQLite decision in projects\./)
+  assert.ok(detailHtml.includes('Reviewed <a href="/agents/scout?thread=chat2">Quick thanks</a>'), detailHtml)
+  assert.match(detailHtml, /<span>No changes<\/span>/)
 })
 
 test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) }, async (t) => {

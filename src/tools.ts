@@ -101,7 +101,7 @@ export const takesLock = (spec: Spec) => spec.executor === 'harness' && spec.loc
 export const BLOCKS_INTRO =
   'Your pinned blocks appear below in <pinned_blocks>, in full. They are recompiled every turn, so they always show the current value, including edits you made earlier in this conversation. Keep them current: record what you learn about your owner, yourself, and ongoing work using the block tools.'
 export const BLOCK_READ_HINT =
-  "Blocks listed under <unpinned_blocks> are shown by label only. To read one, use the xrpc tool: `return await tools.com_atproto_repo_getRecord({ collection: 'ai.languid.memory.block', rkey: '<label>' })`. Pin a block with block_pin only if you need it every turn; reading it once doesn't need pinning. Everything else in your space (threads, messages, tool results) can be looked up the same way; see <xrpc>."
+  "Blocks listed under <unpinned_blocks> are shown by label only. To read one, call block_read (or xrpc getRecord). Pin a block with block_pin only if you need it every turn; reading it once doesn't need pinning. Everything else in your space (threads, messages, tool results) can be looked up with xrpc; see <xrpc>."
 /** The system prompt's sentence about computer tools. */
 export const COMPUTERS_INTRO = "You can act on your owner's computers (listed in <computers>) with the computer tools."
 /** Earlier versions of those sentences, and what replaces each. */
@@ -109,6 +109,10 @@ export const PROMPT_MIGRATIONS: [string, string][] = [
   ['Blocks listed under <available_blocks> are not loaded; use block_load to read one.', BLOCK_READ_HINT],
   [
     "Blocks listed under <available_blocks> are not loaded; read one with the xrpc tool: `return await tools.com_atproto_repo_getRecord({ collection: 'ai.languid.memory.block', rkey: '<label>' })`. Everything else in your space (threads, messages, tool results) can be looked up the same way; see <xrpc>.",
+    BLOCK_READ_HINT,
+  ],
+  [
+    "Blocks listed under <unpinned_blocks> are shown by label only. To read one, use the xrpc tool: `return await tools.com_atproto_repo_getRecord({ collection: 'ai.languid.memory.block', rkey: '<label>' })`. Pin a block with block_pin only if you need it every turn; reading it once doesn't need pinning. Everything else in your space (threads, messages, tool results) can be looked up the same way; see <xrpc>.",
     BLOCK_READ_HINT,
   ],
   [
@@ -158,6 +162,13 @@ function computerSpecs(): Spec[] {
 
 export const TOOL_SPECS: Spec[] = [
   {
+    name: 'block_read',
+    executor: 'harness',
+    locks: false,
+    description: 'Read a block by label (including unpinned blocks), returning its description, value, pin state and character usage.',
+    parameters: obj({ label: str('Block label') }, ['label']),
+  },
+  {
     name: 'block_append',
     executor: 'harness',
     description: 'Append text to the end of a block (a newline is inserted).',
@@ -197,7 +208,7 @@ export const TOOL_SPECS: Spec[] = [
     name: 'block_pin',
     executor: 'harness',
     description:
-      'Pin a block, so it is shown in full every turn (pinned: true), or unpin it, so it is listed by label only (pinned: false). Changes nothing else in the block. To look at an unpinned block once, read it with getRecord instead.',
+      'Pin a block, so it is shown in full every turn (pinned: true), or unpin it, so it is listed by label only (pinned: false). Changes nothing else in the block. To look at an unpinned block once, call block_read instead.',
     parameters: obj({ label: str('Block label'), pinned: bool('true to pin, false to unpin') }, ['label', 'pinned']),
   },
   {

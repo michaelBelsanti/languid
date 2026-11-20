@@ -32,7 +32,7 @@ export const STRICT = { type: 'json_schema', strict: 'prefer' } as const
 export const CLAUDE_STRICT_LIMITS = { tools: 20, unions: 16 }
 
 /** Which tools get strict first when not all of them can: the ones called most. */
-const PRIORITY = ['bash', 'read', 'edit', 'write', 'xrpc', 'ls', 'grep', 'find', 'block_replace', 'block_append', 'send_message']
+const PRIORITY = ['bash', 'read', 'edit', 'write', 'xrpc', 'ls', 'grep', 'find', 'block_read', 'block_replace', 'block_append', 'send_message']
 
 /** APIs that send Claude's strict tools, with its limits. */
 const CLAUDE_APIS = new Set(['anthropic-messages', 'bedrock-converse-stream'])

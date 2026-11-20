@@ -3,7 +3,7 @@
 // blank). A Machine's own page (`/agents/<name>/machines/<rkey>`) edits it and lists its recent
 // runs, each linking to its thread. Plain forms, no script, like the schedules page before it.
 
-import { DEFAULT_DAILY_RUNS, DEFAULT_QUIET_MINUTES, mayOf, MEMORY_KEEPER } from './machines.ts'
+import { DEFAULT_DAILY_RUNS, DEFAULT_QUIET_MINUTES, mayOf, MEMORY_KEEPER, memoryConsolidator, type BlockChange } from './machines.ts'
 import type { Machine, MachineTrigger, Wakeup } from './records.ts'
 import { cadence, UNITS, when, zones } from './schedules-page.ts'
 import { esc, page, type Page } from './web.ts'
@@ -15,6 +15,14 @@ export interface MachineRun {
   wakeup: Row<Wakeup>
   /** done: replied; waiting: asked the owner; pending: not finished yet. */
   status: 'done' | 'waiting' | 'pending'
+  /** The conversation this run reviewed, when it came from one. */
+  sourceThread?: { rkey: string; title: string }
+  /** Memory blocks this run successfully created, updated, pinned or unpinned. */
+  changes?: BlockChange[]
+  /** Whether the Machine can edit memory (so empty `changes` reads as "No changes"). */
+  tracksMemory?: boolean
+  /** Short snippet of the run's closing reply. */
+  note?: string
 }
 
 export interface MachineSummary extends Row<Machine> {
@@ -38,7 +46,9 @@ export interface MachinesView {
   models: ModelOption[]
   zone: string
   now: number
-  /** The new-Machine form starts blank instead of from Memory keeper. */
+  /** Which template the new-Machine form starts from. Defaults to 'keeper'. */
+  start?: 'keeper' | 'consolidator' | 'blank'
+  /** Legacy alias for start: 'blank'. */
   blank?: boolean
   notice?: Notice
 }
@@ -94,8 +104,12 @@ const CSS =
   '.starts a[aria-current]{border-color:var(--fg);color:var(--fg)}' +
   '.none{color:var(--muted);font-size:.92rem;margin:.25rem 0 0}' +
   '.wk{margin:0;padding:0;list-style:none;max-width:46rem}' +
-  '.wk li{display:flex;gap:.25rem 1rem;flex-wrap:wrap;align-items:baseline;padding:.6rem 0;border-top:1px solid var(--hair);font-size:.9rem;text-indent:0}.wk li::before{content:none}' +
+  '.wk li{display:grid;gap:.25rem;padding:.75rem 0;border-top:1px solid var(--hair);font-size:.9rem;text-indent:0}.wk li::before{content:none}' +
+  '.wk-head{display:flex;gap:.25rem 1rem;flex-wrap:wrap;align-items:baseline}' +
   '.wk time{font-variant-numeric:tabular-nums;color:var(--fg);white-space:nowrap;flex:1 1 auto}' +
+  '.wk-meta{display:flex;gap:.25rem .9rem;flex-wrap:wrap;font-size:.82rem;color:var(--muted)}' +
+  '.wk-meta a{color:var(--fg)}' +
+  '.wk-note{margin:0;font-size:.84rem;color:var(--ink2);line-height:1.45}' +
   '.goal{margin:.5rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.95rem;line-height:1.55;color:var(--ink2);max-width:46rem}' +
   '</style>'
 
@@ -112,9 +126,31 @@ export function firesWhen(t: MachineTrigger, zone: string): string {
 
 const runStatus = (r: MachineRun) => (r.status === 'done' ? 'Done' : r.status === 'waiting' ? 'Waiting on you' : 'Running')
 
+const CHANGE_VERB: Record<BlockChange['action'], string> = { created: 'Created', updated: 'Updated', pinned: 'Pinned', unpinned: 'Unpinned' }
+const CHANGE_ORDER: BlockChange['action'][] = ['created', 'updated', 'pinned', 'unpinned']
+
+function renderChanges(r: MachineRun, agent?: string): string {
+  const changes = r.changes ?? []
+  if (changes.length) {
+    const groups: string[] = []
+    for (const action of CHANGE_ORDER) {
+      const labels = changes.filter((c) => c.action === action).map((c) => c.label)
+      if (!labels.length) continue
+      const items = labels.map((l) => (agent ? `<a href="${base(agent)}/memory#block-${encodeURIComponent(l)}">${esc(l)}</a>` : esc(l))).join(', ')
+      groups.push(`${CHANGE_VERB[action]} ${items}`)
+    }
+    return groups.join(' · ')
+  }
+  return r.status === 'done' && r.tracksMemory ? 'No changes' : ''
+}
+
 function lastRun(m: MachineSummary, zone: string, agent: string): string {
   if (!m.last) return '<span>No runs yet</span>'
-  return `<span>Last run <a href="${base(agent)}?thread=${encodeURIComponent(m.last.wakeup.value.thread)}">${esc(when(m.last.wakeup.value.createdAt, zone))}</a></span>` + (m.last.status === 'done' ? '' : `<span class="tag">${runStatus(m.last)}</span>`)
+  const changes = m.last.status === 'done' ? renderChanges(m.last) : ''
+  return (
+    `<span>Last run <a href="${base(agent)}?thread=${encodeURIComponent(m.last.wakeup.value.thread)}">${esc(when(m.last.wakeup.value.createdAt, zone))}</a></span>` +
+    (m.last.status === 'done' ? (changes ? `<span>${changes}</span>` : '') : `<span class="tag">${runStatus(m.last)}</span>`)
+  )
 }
 
 function onOff(agent: string, m: Row<Machine>, back: string): string {
@@ -195,7 +231,13 @@ export function machinesPage(v: MachinesView): Page {
     `<p class="name"><a href="${b}/machines/${encodeURIComponent(m.rkey)}">${esc(m.value.name)}</a></p>` +
     `<p class="meta"><span>${esc(firesWhen(m.value.trigger, v.zone))}</span>${lastRun(m, v.zone, v.agent)}<span>${n(m.runsToday)} of ${n(m.value.dailyRuns)} today</span></p>` +
     `</div>${onOff(v.agent, m, 'list')}</li>`
-  const template: Partial<Machine> = v.blank ? { trigger: MEMORY_KEEPER.trigger, dailyRuns: DEFAULT_DAILY_RUNS } : { ...MEMORY_KEEPER, dailyRuns: DEFAULT_DAILY_RUNS }
+  const start = v.start ?? (v.blank ? 'blank' : 'keeper')
+  const template: Partial<Machine> =
+    start === 'blank'
+      ? { trigger: MEMORY_KEEPER.trigger, dailyRuns: DEFAULT_DAILY_RUNS }
+      : start === 'consolidator'
+        ? memoryConsolidator(v.now)
+        : { ...MEMORY_KEEPER, dailyRuns: DEFAULT_DAILY_RUNS }
   return page(
     200,
     `Machines · ${v.handle} · Languid`,
@@ -208,7 +250,11 @@ export function machinesPage(v: MachinesView): Page {
       (sorted.length ? `<ul class="rows">${sorted.map(row).join('')}</ul>` : `<p class="none">None yet.</p>`) +
       `</section>` +
       `<section class="mc" id="new"><h2>New Machine</h2>` +
-      `<p class="starts"><a href="${b}/machines#new"${v.blank ? '' : ' aria-current="true"'}>Memory keeper</a><a href="${b}/machines?start=blank#new"${v.blank ? ' aria-current="true"' : ''}>Blank</a></p>` +
+      `<p class="starts">` +
+      `<a href="${b}/machines#new"${start === 'keeper' ? ' aria-current="true"' : ''}>Memory keeper</a>` +
+      `<a href="${b}/machines?start=consolidator#new"${start === 'consolidator' ? ' aria-current="true"' : ''}>Memory consolidator</a>` +
+      `<a href="${b}/machines?start=blank#new"${start === 'blank' ? ' aria-current="true"' : ''}>Blank</a>` +
+      `</p>` +
       machineForm(v, `${b}/machines`, template, 'Add Machine') +
       `</section>` +
       footer(v.agent),
@@ -220,10 +266,20 @@ export function machinePage(v: MachineView): Page {
   const b = base(v.agent)
   const m = v.machine
   const at = `${b}/machines/${encodeURIComponent(m.rkey)}`
-  const run = (r: MachineRun) =>
-    `<li><time datetime="${esc(r.wakeup.value.createdAt)}">${esc(when(r.wakeup.value.createdAt, v.zone))}</time>` +
-    (r.status === 'done' ? '' : `<span class="tag">${runStatus(r)}</span>`) +
-    `<a href="${b}?thread=${encodeURIComponent(r.wakeup.value.thread)}">Open</a></li>`
+  const run = (r: MachineRun) => {
+    const meta: string[] = []
+    if (r.sourceThread) meta.push(`<span>Reviewed <a href="${b}?thread=${encodeURIComponent(r.sourceThread.rkey)}">${esc(r.sourceThread.title)}</a></span>`)
+    const changes = renderChanges(r, v.agent)
+    if (changes) meta.push(`<span>${changes}</span>`)
+    return (
+      `<li><div class="wk-head"><time datetime="${esc(r.wakeup.value.createdAt)}">${esc(when(r.wakeup.value.createdAt, v.zone))}</time>` +
+      (r.status === 'done' ? '' : `<span class="tag">${runStatus(r)}</span>`) +
+      `<a href="${b}?thread=${encodeURIComponent(r.wakeup.value.thread)}">Open</a></div>` +
+      (meta.length ? `<div class="wk-meta">${meta.join('')}</div>` : '') +
+      (r.note ? `<p class="wk-note">${esc(r.note)}</p>` : '') +
+      `</li>`
+    )
+  }
   return page(
     200,
     `${m.value.name} · Machines · ${v.handle} · Languid`,

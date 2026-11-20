@@ -4,17 +4,22 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  blockChanges,
+  machineInput,
   machinePolicy,
   machineToolNames,
   machineTools,
   mayOf,
   MAX_STEPS,
+  MEMORY_CONSOLIDATOR,
   MEMORY_KEEPER,
+  memoryConsolidator,
   migrateLegacy,
   NEVER_EXPIRES,
   parked,
   performMachine,
   permissionsFrom,
+  runNote,
   settledKey,
   toolEffect,
   validateMachine,
@@ -22,6 +27,7 @@ import {
 import { METHODS } from '../src/methods.ts'
 import { decide, DEFAULT_POLICY, narrow } from '../src/policy.ts'
 import { NSID } from '../src/records.ts'
+import { AgentStore, fitConversationLines } from '../src/store.ts'
 import { reconcileWakeups } from '../src/wakeups.ts'
 
 const OWNER = 'did:plc:owner'
@@ -205,18 +211,21 @@ test('validation: goal bytes, triggers, permissions parse strictly', () => {
 test("permissions only narrow the agent's policy, and agent scripts can't make Machines", () => {
   const keeper = { permissions: permissionsFrom({ editMemory: true, readRecords: true }) }
   const p = machinePolicy(DEFAULT_POLICY, keeper)
-  assert.deepEqual(machineToolNames(p), ['block_append', 'block_replace', 'block_rewrite', 'block_create', 'block_pin', 'xrpc'])
+  assert.deepEqual(machineToolNames(p), ['block_append', 'block_replace', 'block_rewrite', 'block_create', 'block_pin', 'block_read', 'xrpc'])
   assert.deepEqual(mayOf(keeper), { editMemory: true, askMemory: false, readRecords: true, other: false })
   // Nothing granted: no tools at all, as schedules had.
   assert.deepEqual(machineToolNames(machinePolicy(DEFAULT_POLICY, {})), [])
-  // Edit memory only: block tools, no scripts.
+  // Edit memory only: block mutation tools, no block_read or scripts.
   assert.deepEqual(machineToolNames(machinePolicy(DEFAULT_POLICY, { permissions: permissionsFrom({ editMemory: true }) })), ['block_append', 'block_replace', 'block_rewrite', 'block_create', 'block_pin'])
   // A Machine can't grant what the agent's policy doesn't: here the agent may not edit memory.
   const strict = { rules: [{ method: 'com.atproto.repo.getRecord', effect: 'allow' as const }] }
-  assert.deepEqual(machineToolNames(machinePolicy(strict, keeper)), ['xrpc'])
+  assert.deepEqual(machineToolNames(machinePolicy(strict, keeper)), ['block_read', 'xrpc'])
   assert.equal(toolEffect(machinePolicy(strict, keeper), 'block_append'), 'deny')
-  // Asking wins over allowing, from either side; generic writes stay refused by the floor.
-  assert.equal(toolEffect(machinePolicy(DEFAULT_POLICY, { permissions: permissionsFrom({ editMemory: true, askMemory: true }) }), 'block_append'), 'approve')
+  assert.equal(toolEffect(machinePolicy(strict, keeper), 'block_read'), 'allow')
+  // Asking wins over allowing, from either side; block_read stays allowed when readRecords is on; generic writes stay refused by the floor.
+  const askKeeper = machinePolicy(DEFAULT_POLICY, { permissions: permissionsFrom({ editMemory: true, askMemory: true, readRecords: true }) })
+  assert.equal(toolEffect(askKeeper, 'block_append'), 'approve')
+  assert.equal(toolEffect(askKeeper, 'block_read'), 'allow')
   const asksAgent = { rules: [{ method: 'ai.languid.memory.*', effect: 'approve' as const }] }
   assert.equal(toolEffect(machinePolicy(asksAgent, keeper), 'block_rewrite'), 'approve')
   const wide = narrow(DEFAULT_POLICY, [{ method: '*', effect: 'allow' }])
@@ -224,6 +233,18 @@ test("permissions only narrow the agent's policy, and agent scripts can't make M
   assert.equal(decide(wide, { method: 'com.atproto.repo.putRecord', repo: 'self', collection: NSID.machine, write: true }).effect, 'deny')
   for (const tool of ['bash', 'send_message', 'discord_channels', 'feedback', 'job_stop']) assert.equal(toolEffect(wide, tool), 'deny', tool)
   assert.ok(!METHODS.some((m) => m.nsid.startsWith('ai.languid.machine')), 'no script method reaches Machines')
+})
+
+test('memoryConsolidator produces a valid daily schedule Machine with memory read/write tools', () => {
+  const c = memoryConsolidator(T0)
+  const valid = validateMachine(c, OWNER)
+  assert.equal(valid.name, MEMORY_CONSOLIDATOR.name)
+  assert.equal(valid.trigger.type, 'schedule')
+  assert.equal((valid.trigger as any).intervalSeconds, 86_400)
+  assert.equal(valid.dailyRuns, 5)
+  const p = machinePolicy(DEFAULT_POLICY, valid)
+  assert.ok(machineToolNames(p).includes('block_read'))
+  assert.ok(machineToolNames(p).includes('block_replace'))
 })
 
 test('Machines with tools may send feedback, the maintainer\'s may read the inbox, and none may share', () => {
@@ -339,4 +360,155 @@ test('a run stops after MAX_STEPS model calls, across goes', async () => {
   assert.equal(x.modelCalls(), MAX_STEPS)
   assert.equal(x.ran.length, MAX_STEPS)
   assert.match(JSON.stringify(x.messages.at(-1).value), /wakeup/)
+})
+
+test('an open run on a thread blocks a second run for the same Machine until it finishes', async () => {
+  const s = space()
+  const m1 = s.put(NSID.machine, 'mk1', machine())
+  const m2 = s.put(NSID.machine, 'mk2', machine({ name: 'Second keeper' }))
+  s.put(NSID.message, '0001', ask('chat', T0 + 60_000))
+  s.put(NSID.message, '0002', reply('chat', T0 + 120_000))
+  const q1 = T0 + 120_000 + 30 * 60_000
+  await reconcileWakeups(s.harness(), q1)
+  const w1 = s.all(NSID.wakeup).find((w) => w.value.source.uri === m1.uri)!
+  assert.ok(w1)
+  assert.equal(s.all(NSID.wakeup).length, 2, 'both Machines fire independently')
+
+  // Conversation continues and settles again while m1's run is still open (pending/parked),
+  // while m2 already finished its first run.
+  const w2 = s.all(NSID.wakeup).find((w) => w.value.source.uri === m2.uri)!
+  s.put(NSID.message, '0003', reply(w2.value.thread, q1 + 1000, { wakeup: { uri: w2.uri, cid: w2.cid } }))
+  s.put(NSID.message, '0004', ask('chat', q1 + 60_000))
+  s.put(NSID.message, '0005', reply('chat', q1 + 120_000))
+  // A different thread still fires for m1 even while `chat` is open.
+  s.put(NSID.message, '0006', reply('other', q1 + 120_000))
+  const q2 = q1 + 120_000 + 30 * 60_000
+  await reconcileWakeups(s.harness(), q2)
+  assert.equal(s.all(NSID.wakeup).filter((w) => w.value.source.uri === m1.uri && w.value.sourceThread === 'chat').length, 1, 'm1 waits for its open chat run')
+  assert.equal(s.all(NSID.wakeup).filter((w) => w.value.source.uri === m1.uri && w.value.sourceThread === 'other').length, 1, 'm1 still runs other threads')
+  assert.equal(s.all(NSID.wakeup).filter((w) => w.value.source.uri === m2.uri && w.value.sourceThread === 'chat').length, 2, 'm2 is not blocked by m1')
+
+  // Once m1's first run finishes, the follow-up materializes on the next sweep.
+  s.put(NSID.message, '0007', reply(w1.value.thread, q2 + 1000, { wakeup: { uri: w1.uri, cid: w1.cid } }))
+  await reconcileWakeups(s.harness(), q2 + 60_000)
+  const m1Chat = s.all(NSID.wakeup).filter((w) => w.value.source.uri === m1.uri && w.value.sourceThread === 'chat')
+  assert.equal(m1Chat.length, 2)
+  assert.equal(m1Chat.at(-1)!.value.subject?.uri, `at://space/${NSID.message}/0005`)
+})
+
+test('incremental conversation watermark splits earlier context from new messages and cuts on message boundaries', () => {
+  const h = Object.create(AgentStore.prototype) as any
+  h.handles = new Map([[OWNER, 'cameron.test']])
+  h.threads = [{ rkey: 'chat', value: { title: 'Planning', createdAt: iso(T0) } }]
+  h.calls = []
+  const msg = (rkey: string, role: 'user' | 'assistant', text: string, at: number, extra: any = {}) => ({
+    uri: `at://space/${NSID.message}/${rkey}`,
+    cid: `cid-${rkey}`,
+    collection: NSID.message,
+    rkey,
+    value: { thread: 'chat', role, author: role === 'user' ? OWNER : 'did:plc:agent', parts: [{ type: 'text', text }], ...(role === 'assistant' ? { stopReason: 'stop' } : {}), createdAt: iso(at), ...extra },
+  })
+  const m1 = msg('0001', 'user', 'First topic: cats', T0)
+  const m2 = msg('0002', 'assistant', 'Noted cats', T0 + 1000)
+  const m3 = msg('0003', 'user', 'Should we use Postgres or SQLite?', T0 + 2000)
+  const m4 = msg('0004', 'assistant', 'Either works—which do you prefer?', T0 + 3000)
+  const m5 = msg('0005', 'user', 'SQLite.', T0 + 4000)
+  const m6 = msg('0006', 'assistant', 'Great, going with SQLite.', T0 + 5000)
+  const w1 = { uri: `at://space/${NSID.wakeup}/w1`, cid: 'cid-w1', rkey: 'w1', collection: NSID.wakeup, value: { source: { uri: 'at://space/ai.languid.machine/mk', cid: 'cm' }, kind: 'machine', scheduledFor: iso(T0 + 3000), prompt: 'Keep.', thread: 'wt1', sourceThread: 'chat', subject: { uri: m4.uri, cid: m4.cid }, createdAt: iso(T0 + 3000) } }
+  const wOther = { uri: `at://space/${NSID.wakeup}/wo`, cid: 'cid-wo', rkey: 'wo', collection: NSID.wakeup, value: { source: { uri: 'at://space/ai.languid.machine/other', cid: 'co' }, kind: 'machine', scheduledFor: iso(T0 + 5000), prompt: 'Other.', thread: 'wto', sourceThread: 'chat', subject: { uri: m5.uri, cid: m5.cid }, createdAt: iso(T0 + 5000) } }
+  const w2 = { uri: `at://space/${NSID.wakeup}/w2`, cid: 'cid-w2', rkey: 'w2', collection: NSID.wakeup, value: { source: { uri: 'at://space/ai.languid.machine/mk', cid: 'cm' }, kind: 'machine', scheduledFor: iso(T0 + 5000), prompt: 'Keep.', thread: 'wt2', sourceThread: 'chat', subject: { uri: m6.uri, cid: m6.cid }, createdAt: iso(T0 + 5000) } }
+  const w1Done = { ...msg('0007', 'assistant', 'Updated.', T0 + 3500, { wakeup: { uri: w1.uri, cid: w1.cid } }), value: { ...msg('0007', 'assistant', 'Updated.', T0 + 3500, { wakeup: { uri: w1.uri, cid: w1.cid } }).value, thread: 'wt1' } }
+  const wOtherDone = { ...msg('0008', 'assistant', 'Other.', T0 + 5500, { wakeup: { uri: wOther.uri, cid: wOther.cid } }), value: { ...msg('0008', 'assistant', 'Other.', T0 + 5500, { wakeup: { uri: wOther.uri, cid: wOther.cid } }).value, thread: 'wto' } }
+  h.messages = [m1, m2, m3, m4, m5, m6, wOtherDone]
+  h.otherRecords = new Map([[NSID.wakeup, [w1, wOther, w2]]])
+
+  // Before w1 completes, neither w1 nor another Machine's completed wakeup sets mk's watermark.
+  assert.equal(h.previousReviewedSubject(w2), undefined)
+
+  // Once w1 completes, w2's watermark is m4.
+  h.messages.push(w1Done)
+  assert.deepEqual(h.previousReviewedSubject(w2), { uri: m4.uri, cid: m4.cid })
+  assert.equal(h.previousReviewedSubject(w1), undefined, 'first run has no earlier watermark')
+
+  const conv = h.conversationText(w2.value.subject, { after: h.previousReviewedSubject(w2) })!
+  assert.match(conv.prior!, /Postgres or SQLite/)
+  assert.doesNotMatch(conv.prior!, /going with SQLite/)
+  assert.match(conv.text, /SQLite\./)
+  assert.doesNotMatch(conv.text, /First topic: cats/)
+
+  const rendered = machineInput(w2.value as any, { name: 'Memory keeper', tools: true, conversation: conv })
+  assert.match(rendered, /<earlier_context>/)
+  assert.match(rendered, /<new_messages>/)
+  assert.match(rendered, /do not re-add facts from it/)
+
+  // Long histories cut on message boundaries rather than slicing mid-message.
+  const cut = fitConversationLines(['msg-one-aaaa', 'msg-two-bbbb', 'msg-three-cc'], 28)
+  assert.equal(cut, '[earlier messages cut]\nmsg-two-bbbb\n\nmsg-three-cc')
+})
+
+test('blockChanges and runNote summarize successful block edits and closing replies', () => {
+  const call = (rkey: string, tool: string, args: any, thread = 'wt') => ({
+    uri: `at://space/c/${rkey}`,
+    cid: 'c',
+    rkey,
+    collection: NSID.toolCall,
+    value: { thread, message: 'm1', callId: rkey, index: 0, tool, argumentsJson: JSON.stringify(args) },
+  })
+  const calls = [
+    call('c1', 'block_create', { label: 'projects', value: 'x' }),
+    call('c2', 'block_append', { label: 'projects', text: 'y' }),
+    call('c3', 'block_replace', { label: 'owner', old: 'a', new: 'b' }),
+    call('c4', 'block_pin', { label: 'owner', pinned: true }),
+    call('c5', 'block_pin', { label: 'scratch', pinned: false }),
+    call('c6', 'block_rewrite', { label: 'failed', value: 'z' }),
+    call('c7', 'xrpc', { code: '1' }),
+    call('c8', 'block_append', { label: 'other_thread', text: 'x' }, 'other'),
+  ]
+  const results = [
+    { value: { call: 'c1', isError: false } },
+    { value: { call: 'c2', isError: false } },
+    { value: { call: 'c3', isError: false } },
+    { value: { call: 'c4', isError: false } },
+    { value: { call: 'c5', isError: false } },
+    { value: { call: 'c6', isError: true } },
+    { value: { call: 'c7', isError: false } },
+    { value: { call: 'c8', isError: false } },
+  ]
+  assert.deepEqual(blockChanges(calls as any, results, 'wt'), [
+    { label: 'projects', action: 'created' },
+    { label: 'owner', action: 'updated' },
+    { label: 'scratch', action: 'unpinned' },
+  ])
+
+  const w = { uri: 'at://space/w/1', cid: 'cid1' }
+  const msgs = [
+    { rkey: 'm1', uri: 'u1', cid: 'c1', collection: NSID.message, value: { thread: 'wt', role: 'assistant', author: 'a', parts: [{ type: 'text', text: 'Updated   owner\nand projects.' }], stopReason: 'stop', wakeup: w, createdAt: iso(T0) } },
+  ]
+  assert.equal(runNote(msgs as any, w), 'Updated owner and projects.')
+  assert.equal(runNote(msgs as any, w, 15), 'Updated owner…')
+})
+
+test('block_read returns metadata and value for unpinned blocks without mutating pin state', async () => {
+  const h = Object.create(AgentStore.prototype) as any
+  h.handles = new Map([[OWNER, 'cameron.test']])
+  h.entry = { owner: OWNER, agent: { did: 'did:plc:agent' } }
+  h.blocks = new Map([
+    [
+      'projects',
+      {
+        uri: 'at://space/ai.languid.memory.block/projects',
+        cid: 'c1',
+        rkey: 'projects',
+        collection: NSID.block,
+        value: { label: 'projects', description: 'Active projects', value: 'Heron on Fly.io', limit: 10000, readOnly: false, pinned: false, subject: OWNER, updatedAt: iso(T0) },
+      },
+    ],
+  ])
+  const out = await h.runHarnessTool('block_read', { label: 'projects' })
+  assert.match(out, /^projects \(unpinned, 15\/10000 chars, about cameron\.test \(owner\)\)/)
+  assert.match(out, /description: Active projects/)
+  assert.match(out, /Heron on Fly\.io/)
+  assert.equal(h.blocks.get('projects').value.pinned, false)
+  await assert.rejects(() => h.runHarnessTool('block_read', { label: 'missing' }), /no block "missing"/)
+  await assert.rejects(() => h.runHarnessTool('block_read', {}), /label is required/)
 })

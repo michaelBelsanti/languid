@@ -92,7 +92,7 @@ import {
 } from './mcp.ts'
 import { specByName, takesLock } from './tools.ts'
 import { pendingWakeups, performWakeup, reconcileWakeups, ref } from './wakeups.ts'
-import { DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, migrateLegacy, parked, performMachine, permissionsFrom, runsToday, validateMachine } from './machines.ts'
+import { blockChanges, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, mayOf, migrateLegacy, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine } from './machines.ts'
 import { machineUsage, usageTag } from './usage.ts'
 import { tid } from './atproto/tid.ts'
 import { Funnel, funnelRows, type FunnelStep } from './funnel.ts'
@@ -4115,13 +4115,27 @@ export function createService(opts: ServeOptions) {
     const [wakeups, messages] = await Promise.all([h.repo.list<Wakeup>(NSID.wakeup), h.repo.list<Message>(NSID.message)])
     h.remember([...wakeups])
     const pending = new Set(pendingWakeups(wakeups, messages).map((w) => w.uri))
-    const runOf = (w: SpaceRecord<Wakeup>) => ({ wakeup: w, status: (!pending.has(w.uri) ? 'done' : parked(h, w.value.thread) ? 'waiting' : 'pending') as 'done' | 'waiting' | 'pending' })
+    const threadNames = new Map(h.threadList().map((t) => [t.rkey, t.name]))
+    const runOf = (m: SpaceRecord<Machine>, w: SpaceRecord<Wakeup>) => {
+      const status = (!pending.has(w.uri) ? 'done' : parked(h, w.value.thread) ? 'waiting' : 'pending') as 'done' | 'waiting' | 'pending'
+      const sourceTitle = w.value.sourceThread ? threadNames.get(w.value.sourceThread) : undefined
+      const changes = blockChanges(h.calls, h.results, w.value.thread)
+      const note = status === 'done' ? runNote(messages, w) : undefined
+      return {
+        wakeup: w,
+        status,
+        ...(w.value.sourceThread && sourceTitle !== undefined ? { sourceThread: { rkey: w.value.sourceThread, title: sourceTitle || w.value.sourceThread } } : {}),
+        ...(changes.length ? { changes } : {}),
+        ...(mayOf(m.value).editMemory ? { tracksMemory: true } : {}),
+        ...(note ? { note } : {}),
+      }
+    }
     const time = Date.now()
     const runs = (m: SpaceRecord<Machine>) =>
       wakeups.filter((w) => w.value.source.uri === m.uri || (m.value.migratedFrom && w.value.source.uri === m.value.migratedFrom.uri)).sort((a, b) => b.value.createdAt.localeCompare(a.value.createdAt) || b.rkey.localeCompare(a.rkey))
     return machines.map((m) => {
       const mine = runs(m)
-      return { ...m, runsToday: runsToday(m, wakeups, time), ...(mine[0] ? { last: runOf(mine[0]) } : {}), runs: mine.slice(0, 20).map(runOf) }
+      return { ...m, runsToday: runsToday(m, wakeups, time), ...(mine[0] ? { last: runOf(m, mine[0]) } : {}), runs: mine.slice(0, 20).map((w) => runOf(m, w)) }
     })
   }
   /** A Machine as an old schedule record, for ai.languid.run.list. */
@@ -4240,7 +4254,9 @@ export function createService(opts: ServeOptions) {
       if (!m) return writePage(req, res, notFoundPage(url.pathname))
       return writePage(req, res, machinePage({ ...common, machine: summary(m), runs: m.runs, ...(url.searchParams.get('delete') ? { confirm: true } : {}) }))
     }
-    return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), ...(url.searchParams.get('start') === 'blank' ? { blank: true } : {}) }))
+    const rawStart = url.searchParams.get('start')
+    const start = rawStart === 'blank' || rawStart === 'consolidator' ? rawStart : 'keeper'
+    return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), start }))
   }
 
   /** Resolves with the run once it has ended (or is gone), checking once a second. */
