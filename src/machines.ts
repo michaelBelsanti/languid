@@ -209,6 +209,52 @@ export function validateMachine(input: any, owner: string, existing?: Machine): 
   return { ...base, authorizedBy: owner, createdAt: existing?.createdAt ?? t, ...(existing ? { updatedAt: t } : {}) }
 }
 
+/** When a Machine fires, in words (UTC), for an approval question. The Machines tab says it in the owner's zone. */
+export function triggerWords(t: MachineTrigger): string {
+  if (t.type === 'threadSettled') return `after a conversation goes quiet for ${t.quietMinutes} minute${t.quietMinutes === 1 ? '' : 's'}`
+  if (t.type === 'jobEnd') return 'when a background job finishes'
+  if (t.intervalSeconds === undefined) return `once, at ${t.startsAt}`
+  const s = t.intervalSeconds
+  const [k, unit] = s % 86400 === 0 ? [s / 86400, 'day'] : s % 3600 === 0 ? [s / 3600, 'hour'] : s % 60 === 0 ? [s / 60, 'minute'] : [s, 'second']
+  return `every ${k === 1 ? unit : `${k} ${unit}s`} from ${t.startsAt}`
+}
+
+/** A Machine's permissions, in words: what the form's checkboxes call them, and any other rules as they are. */
+export function permissionWords(p: Machine['permissions']): { may: string; rules?: unknown[] } {
+  if (!p?.rules.length) return { may: 'nothing: no tools' }
+  const may = mayOf({ permissions: p })
+  const words = [...(may.editMemory ? [`edit memory${may.askMemory ? ' (asks you first)' : ''}`] : []), ...(may.readRecords ? ['read records'] : [])]
+  return { may: words.join(', ') || 'only the rules below', ...(may.other ? { rules: p.rules } : {}) }
+}
+
+/**
+ * What an agent asks its owner when it sets up or changes a Machine: the fields it sets, in words.
+ * Input the service would refuse is shown as it came; the call fails after the owner's answer.
+ */
+export function machineQuestion(input: any): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  if (typeof input?.name === 'string') out.name = input.name.slice(0, 200)
+  if (typeof input?.goal === 'string') out.goal = input.goal.length > 4000 ? `${input.goal.slice(0, 4000)}…` : input.goal
+  if (input?.trigger !== undefined) {
+    try {
+      out.runs = triggerWords(validateTrigger(input.trigger))
+    } catch {
+      out.trigger = input.trigger
+    }
+  }
+  if (input?.model !== undefined) out.model = input.model === null ? "the agent's own model" : `${input.model?.provider}/${input.model?.id}`
+  if (input?.permissions !== undefined) {
+    try {
+      Object.assign(out, permissionWords(input.permissions === null ? undefined : parsePolicy(input.permissions)))
+    } catch {
+      out.permissions = input.permissions
+    }
+  }
+  if (input?.dailyRuns !== undefined) out.dailyRuns = input.dailyRuns
+  if (input?.enabled !== undefined) out.enabled = input.enabled
+  return out
+}
+
 // ---- firing -----------------------------------------------------------------------------------
 
 /** A threadSettled run's wakeup key: by the Machine's URI (not CID: editing the goal doesn't re-run old conversations) and the message it saw last. */

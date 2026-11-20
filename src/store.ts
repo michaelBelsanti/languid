@@ -200,6 +200,17 @@ Your owner can read everything in your space, including this prompt, your blocks
 Your reply text is your answer: write it as plain text. Call only the tools you are given; there is no messaging tool for answering, except send_message for messages that came through Discord.
 </messages>`
 
+/**
+ * The agent's own Machines, for its ai.languid.machine.* script methods (src/methods.ts): the same
+ * checks as the owner's XRPC (validation, models the owner can run), run once the owner approved.
+ */
+export interface MachineHost {
+  list(): Promise<unknown[]>
+  create(input: unknown): Promise<unknown>
+  update(rkey: string, input: unknown): Promise<unknown>
+  delete(rkey: string): Promise<unknown>
+}
+
 export interface EvalHost {
   authority(): Promise<Actor>
   models: Models
@@ -240,6 +251,8 @@ export class AgentStore {
    * and `languid run`; absent in a trial, so a trial can't start evals of its own.
    */
   evalHost?: EvalHost
+  /** The agent's own Machines (MachineHost). Set by the service; absent elsewhere, so scripts there can't make them. */
+  machineHost?: MachineHost
 
   config!: AgentConfig
   blocks = new Map<string, Rec<Block>>()

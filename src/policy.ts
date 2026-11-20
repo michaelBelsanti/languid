@@ -55,8 +55,9 @@ export const WRITE_METHOD = 'com.atproto.repo.*Record'
 /**
  * Default policy: read repos, edit own blocks, rename own conversation threads, run evals on itself,
  * write records for other atproto apps (actor.rpg, app.bsky.*, ...) to its own space or public
- * repo, asking the owner before each write, upload the blobs those records reference, and publish
- * static sites, asking once per publish. The floor still refuses ai.languid.* and foreign repos.
+ * repo, asking the owner before each write, upload the blobs those records reference, publish
+ * static sites, asking once per publish, and set up its own Machines, asking once per change. The
+ * floor still refuses generic writes to ai.languid.* and foreign repos.
  */
 export const DEFAULT_POLICY: Policy = {
   rules: [
@@ -72,6 +73,9 @@ export const DEFAULT_POLICY: Policy = {
     // Static sites (src/sites.ts): listing is a read; publishing or taking one down asks, once per call.
     { method: 'ai.languid.site.list', effect: 'allow' },
     { method: 'ai.languid.site.*', collection: 'place.wisp.fs', effect: 'approve' },
+    // Machines (src/machines.ts): listing is a read; setting one up, changing or deleting it asks.
+    { method: 'ai.languid.machine.listMachines', effect: 'allow' },
+    { method: 'ai.languid.machine.*', repo: 'self', collection: 'ai.languid.machine', effect: 'approve' },
   ],
 }
 

@@ -807,6 +807,14 @@ export function createService(opts: ServeOptions) {
           models,
           background: (task) => void task().catch((e) => log(`eval run for ${agent} failed: ${e?.message ?? e}`)),
         }
+        // The agent's own Machines (ai.languid.machine.* in scripts): the owner's checks, once they approved.
+        const machineOwner = () => readState().agents[agent]?.owner ?? entry.owner ?? installOwner(readState())
+        st.machineHost = {
+          list: async () => (await machinesOf(st)).map(({ runs: _r, last, ...m }) => ({ uri: m.uri, rkey: m.rkey, value: m.value, runsToday: m.runsToday, ...(last ? { lastRun: { thread: last.wakeup.value.thread, createdAt: last.wakeup.value.createdAt, status: last.status } } : {}) })),
+          create: (input) => createMachine(st, input, machineOwner(), 'agent'),
+          update: (rkey, input) => updateMachine(st, rkey, input, machineOwner()),
+          delete: (rkey) => deleteMachine(st, rkey),
+        }
         await st.load()
         await importSavedRules(st)
         return st
@@ -2001,7 +2009,7 @@ export function createService(opts: ServeOptions) {
       if (model !== undefined && (typeof model?.provider !== 'string' || typeof model?.model !== 'string')) throw invalid('model must be { provider, model }')
       return makeAgent(caller, name, model, { skipRateLimit: true })
     },
-    // Machines (docs/machines.md): owner-only, like ai.languid.run.*. Agent scripts can't reach these.
+    // Machines (docs/machines.md), for the owner. Agents have their own script methods of the same names (src/methods.ts), which ask the owner first.
     'ai.languid.machine.create': async ({ agent, ...input }, caller) => createMachine(await store(agent, caller.did), input, caller.did),
     'ai.languid.machine.update': async ({ agent, rkey, ...input }, caller) => updateMachine(await store(agent, caller.did), rkey, input, caller.did),
     'ai.languid.machine.delete': async ({ agent, rkey }, caller) => deleteMachine(await store(agent, caller.did), rkey),
@@ -4142,9 +4150,9 @@ export function createService(opts: ServeOptions) {
     const available = await (await ownerModels(owner)).getAvailable()
     if (!available.some((m) => m.provider === model.provider && m.id === model.id)) throw invalid(`${model.provider}/${model.id} isn't a model you can run here`)
   }
-  async function createMachine(h: Store, input: any, owner: string) {
+  async function createMachine(h: Store, input: any, owner: string, madeBy?: 'agent') {
     let value: Machine
-    try { value = validateMachine(input, owner) } catch (e: any) { throw invalid(e.message) }
+    try { value = { ...validateMachine(input, owner), ...(madeBy ? { madeBy } : {}) } } catch (e: any) { throw invalid(e.message) }
     await checkMachineModel(owner, value.model)
     return withLock(h.entry.name, async () => {
       const key = tid()

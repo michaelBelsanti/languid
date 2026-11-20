@@ -296,9 +296,9 @@ export type MachineTrigger =
   | { $type?: 'ai.languid.machine#jobEnd'; type: 'jobEnd' }
 
 /**
- * An owner-made background worker on one agent: each firing runs the agent on `goal` in a thread of
- * its own, with tools its `permissions` leave (they only narrow the agent's policy). Written only by
- * the service, for the owner.
+ * A background worker on one agent: each firing runs the agent on `goal` in a thread of its own,
+ * with tools its `permissions` leave (they only narrow the agent's policy). Written only by the
+ * service: for the owner, or for the agent's ai.languid.machine.* script methods once the owner approves.
  */
 export interface Machine {
   name: string
@@ -312,6 +312,8 @@ export interface Machine {
   dailyRuns: number
   enabled: boolean
   authorizedBy: string
+  /** "agent": the agent set it up (its owner approved). Absent: the owner did. */
+  madeBy?: 'agent'
   /** What it was made from: an old schedule, or the agent config's wakeOnJobEnd. Keeps their history. */
   migratedFrom?: StrongRef
   createdAt: string

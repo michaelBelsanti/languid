@@ -13,8 +13,9 @@ Code: `src/machines.ts` (validation, permissions, firing helpers, migration, the
 ## Record
 
 `ai.languid.machine` (lexicon in `lexicons/`), in the agent's space, TID key, no per-agent
-count limit. Only the service writes it, for the owner; agent scripts can't (the policy floor
-refuses generic writes to `ai.languid.*`, and no script method creates Machines).
+count limit. Only the service writes it: for the owner, or for the agent through its own script
+methods once the owner approves (see [Agents setting up Machines](#agents-setting-up-machines)).
+The policy floor still refuses generic record writes to `ai.languid.*`.
 
 | field | |
 | --- | --- |
@@ -25,6 +26,7 @@ refuses generic writes to `ai.languid.*`, and no script method creates Machines)
 | `permissions` | `{ rules }`, policy rules as in the agent config. They only **narrow** the agent's policy. Absent: no tools |
 | `dailyRuns` | runs it may start per UTC day, default 50 |
 | `enabled`, `authorizedBy`, `createdAt`, `updatedAt` | |
+| `madeBy` | `agent` when the agent set it up (the tab says "Set up by <agent>"); absent, the owner did |
 | `migratedFrom` | the old schedule or config it replaced; their occurrences count as its own |
 
 ## Triggers
@@ -110,3 +112,31 @@ Owner bearer token; every agent lookup is owner-scoped.
 Not `ai.languid.machine.list`: that's still the old name of `ai.languid.computer.list`.
 `ai.languid.run.createSchedule`, `setScheduleEnabled`, `deleteSchedule`, `setJobWakeups` and
 `run.list` are shortcuts over Machines.
+
+## Agents setting up Machines
+
+Agents have script methods of the same names (`src/methods.ts`, `MACHINE_METHODS`), reached with
+the xrpc tool and decided by the agent's policy like any other method. The default policy allows
+`ai.languid.machine.listMachines` and says `approve` for `ai.languid.machine.*` on the agent's own
+`ai.languid.machine` collection; agents with their own policy need those rules added.
+
+| method | |
+| --- | --- |
+| `ai.languid.machine.listMachines` | the agent's Machines with `runsToday` and `lastRun` |
+| `ai.languid.machine.create` | name, goal, trigger, model?, permissions?, dailyRuns?, enabled?; sets `madeBy: agent` |
+| `ai.languid.machine.update` | rkey and the fields to change, as the owner's |
+| `ai.languid.machine.delete` | rkey |
+
+Each change is one standard approval request (the thread's approval mode applies, as for any call)
+showing the Machine in words (`machineQuestion`: name, goal, when it runs in UTC, model, and what it
+may do as the form's checkboxes, with raw rules only when the form can't show them). Once allowed,
+the store's `machineHost` (set by the service) runs the owner's own code path: `validateMachine`,
+the model check against what the owner can run (so hosted credit pays only for Languid's picks),
+and the agent lock. Outside the service (trials, `languid run` without it) there's no host and the
+methods fail.
+
+An agent can't give a Machine more than it has: a Machine's rules only narrow the agent's policy at
+run time (`machinePolicy`), whatever they say, and runs never get computers, Discord, messages or
+helpers. A Machine run can't set up Machines either: its rules don't name these methods unless the
+owner adds them, and even then the agent's `approve` stands and runs can't ask, so the call is
+refused. No cap on how many an agent makes; each one's `dailyRuns` still applies.

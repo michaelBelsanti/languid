@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 12, date: '2026-11-20', title: 'Your agent can set up Machines', body: 'Ask your agent for background work, like a morning summary, and your agent sets up the Machine after you approve it. A Machine can do only what your agent may do.', href: '/docs/machines#asking-your-agent-to-set-one-up' },
   { n: 11, date: '2026-11-20', title: 'Send while your agent works', body: 'Messages you send while your agent is working wait under the chat until their next step, and you can edit or remove them until then. Stop ends the run and puts anything still waiting back in the box.', href: '/docs/agents#threads' },
   { n: 10, date: '2026-11-20', title: 'Speech and models from your own code', body: 'Turn speech into text and run models from your own scripts, billed to your credit at cost plus 5%. Pick flex to pay least when you can wait.', href: '/docs/api' },
   { n: 9, date: '2026-11-20', title: 'Switch agents from the sidebar', body: 'The sidebar shows one agent at a time. Click its name to switch to another agent or make a new one. Languid remembers the last agent you opened.', href: '/docs/agents#make-an-agent' },

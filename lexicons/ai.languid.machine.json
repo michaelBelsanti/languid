@@ -5,7 +5,7 @@
     "main": {
       "type": "record",
       "key": "tid",
-      "description": "An owner-made background worker on one agent. Each firing materializes an ai.languid.run.wakeup (kind machine) and runs the agent on the goal in that wakeup's thread, with only the tools its permissions leave after the agent's own policy. Written only by the service, for the owner; agent scripts can't write it.",
+      "description": "A background worker on one agent, set up by its owner or by the agent with the owner's approval. Each firing materializes an ai.languid.run.wakeup (kind machine) and runs the agent on the goal in that wakeup's thread, with only the tools its permissions leave after the agent's own policy. Written only by the service: for the owner, or for the agent through its ai.languid.machine.* script methods once the owner approves.",
       "record": {
         "type": "object",
         "required": ["name", "goal", "trigger", "dailyRuns", "enabled", "authorizedBy", "createdAt"],
@@ -18,6 +18,7 @@
           "dailyRuns": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 50, "description": "Runs it may start per UTC day." },
           "enabled": { "type": "boolean" },
           "authorizedBy": { "type": "string", "format": "did" },
+          "madeBy": { "type": "string", "knownValues": ["agent"], "description": "agent: the agent set it up with ai.languid.machine.create from a script, and its owner approved. Absent: the owner did." },
           "migratedFrom": { "type": "ref", "ref": "#strongRef", "description": "The old ai.languid.run.schedule, or agent config, it replaced; their occurrences count as its own." },
           "createdAt": { "type": "string", "format": "datetime" },
           "updatedAt": { "type": "string", "format": "datetime" }

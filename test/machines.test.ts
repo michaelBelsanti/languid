@@ -232,7 +232,8 @@ test("permissions only narrow the agent's policy, and agent scripts can't make M
   assert.equal(decide(wide, { method: 'com.atproto.repo.createRecord', repo: 'self', collection: 'app.bsky.feed.post', write: true }).effect, 'approve', 'the agent asks first, so the Machine does too')
   assert.equal(decide(wide, { method: 'com.atproto.repo.putRecord', repo: 'self', collection: NSID.machine, write: true }).effect, 'deny')
   for (const tool of ['bash', 'send_message', 'discord_channels', 'feedback', 'job_stop']) assert.equal(toolEffect(wide, tool), 'deny', tool)
-  assert.ok(!METHODS.some((m) => m.nsid.startsWith('ai.languid.machine')), 'no script method reaches Machines')
+  const create = METHODS.find((m) => m.nsid === 'ai.languid.machine.create')!
+  assert.equal(decide(wide, { method: create.nsid, ...create.target({ name: 'x' }, { did: 'did:plc:a', handle: 'a' }) }).effect, 'approve', 'a Machine can only ask to set up Machines, and its runs never ask')
 })
 
 test('memoryConsolidator produces a valid daily schedule Machine with memory read/write tools', () => {

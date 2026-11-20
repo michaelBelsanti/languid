@@ -124,6 +124,9 @@ export function firesWhen(t: MachineTrigger, zone: string): string {
   return t.intervalSeconds === undefined ? `Once, ${when(t.startsAt, zone)}` : `${cadence(t.intervalSeconds)} from ${when(t.startsAt, zone)}`
 }
 
+/** Who set a Machine up, when it wasn't the owner. */
+const madeBy = (m: Machine, agent: string) => (m.madeBy === 'agent' ? `<span>Set up by ${esc(agent)}</span>` : '')
+
 const runStatus = (r: MachineRun) => (r.status === 'done' ? 'Done' : r.status === 'waiting' ? 'Waiting on you' : 'Running')
 
 const CHANGE_VERB: Record<BlockChange['action'], string> = { created: 'Created', updated: 'Updated', pinned: 'Pinned', unpinned: 'Unpinned' }
@@ -229,7 +232,7 @@ export function machinesPage(v: MachinesView): Page {
   const row = (m: MachineSummary) =>
     `<li id="m-${esc(m.rkey)}"${m.value.enabled === true ? '' : ' class="off"'}><div class="body">` +
     `<p class="name"><a href="${b}/machines/${encodeURIComponent(m.rkey)}">${esc(m.value.name)}</a></p>` +
-    `<p class="meta"><span>${esc(firesWhen(m.value.trigger, v.zone))}</span>${lastRun(m, v.zone, v.agent)}<span>${n(m.runsToday)} of ${n(m.value.dailyRuns)} today</span></p>` +
+    `<p class="meta"><span>${esc(firesWhen(m.value.trigger, v.zone))}</span>${lastRun(m, v.zone, v.agent)}<span>${n(m.runsToday)} of ${n(m.value.dailyRuns)} today</span>${madeBy(m.value, v.agent)}</p>` +
     `</div>${onOff(v.agent, m, 'list')}</li>`
   const start = v.start ?? (v.blank ? 'blank' : 'keeper')
   const template: Partial<Machine> =
@@ -244,7 +247,7 @@ export function machinesPage(v: MachinesView): Page {
     CSS +
       `<p class="crumbs"><a href="${b}">${esc(v.handle)}</a> /</p>` +
       `<h1>Machines</h1>` +
-      `<p class="lede">Background work ${esc(v.agent)} does on its own, each run in its own thread.</p>` +
+      `<p class="lede">Background work ${esc(v.agent)} does on its own, each run in its own thread. ${esc(v.agent)} can set one up too when you ask, after you approve.</p>` +
       noticeHtml(v.notice) +
       `<section class="mc" id="list">` +
       (sorted.length ? `<ul class="rows">${sorted.map(row).join('')}</ul>` : `<p class="none">None yet.</p>`) +
@@ -286,7 +289,7 @@ export function machinePage(v: MachineView): Page {
     CSS +
       `<p class="crumbs"><a href="${b}">${esc(v.handle)}</a> / <a href="${b}/machines">Machines</a> /</p>` +
       `<h1>${esc(m.value.name)}</h1>` +
-      `<p class="meta"><span>${esc(firesWhen(m.value.trigger, v.zone))}</span><span>${n(m.runsToday)} of ${n(m.value.dailyRuns)} today</span>` +
+      `<p class="meta"><span>${esc(firesWhen(m.value.trigger, v.zone))}</span><span>${n(m.runsToday)} of ${n(m.value.dailyRuns)} today</span>${madeBy(m.value, v.agent)}` +
       (m.charged !== undefined ? `<span>$${m.charged.toFixed(2)} in 30 days</span>` : '') +
       `${onOff(v.agent, m, 'machine')}</p>` +
       noticeHtml(v.notice) +

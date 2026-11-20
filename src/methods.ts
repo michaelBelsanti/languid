@@ -11,7 +11,9 @@
 import { guardedFetch, PLC_URL, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import type { SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
-import { NSID } from './records.ts'
+import { NSID, type Machine } from './records.ts'
+// Used only inside calls: machines.ts imports this file, so nothing of it is read at load.
+import { machineQuestion } from './machines.ts'
 import { buildRoot, filesOf, gzip, MAX_SITE_FILES, siteChanged, siteNameOf, siteUrl, SITE_NSID, type BlobRef, type SiteRecord } from './sites.ts'
 import type { MethodShape, PolicyRequest } from './policy.ts'
 import type { AgentStore } from './store.ts'
@@ -52,7 +54,7 @@ export interface Method {
    * What an approval question shows the owner, when not the call's arguments as they are: a
    * sentence, and arguments short enough for the request record (a site's file list, not its bytes).
    */
-  approval?(args: any): { intention: string; args: unknown }
+  approval?(args: any, store: AgentStore): { intention: string; args: unknown }
   run(args: any, ctx: MethodContext): Promise<unknown>
 }
 
@@ -68,7 +70,7 @@ export const SPACE_COLLECTIONS: Record<string, string> = {
   [NSID.toolDefinition]: 'definitions of your tools',
   [NSID.computer]: 'computers that run your computer tools',
   [NSID.toolJob]: 'background jobs and their outcomes',
-  [NSID.machine]: 'Machines: background work your owner set up for you; each run has its own thread',
+  [NSID.machine]: 'Machines: background work set up on you, by your owner or by you (ai.languid.machine.create); each run has its own thread',
   [NSID.wakeup]: 'automated inputs; assistant messages link back with wakeup URI and CID',
   [NSID.approvalRequest]: 'calls that asked your owner first; `call` is the tool.call',
   [NSID.toolApproval]: "your owner's answers to them, under the request's rkey",
@@ -749,5 +751,119 @@ const getRun: Method = {
 
 export const EVAL_METHODS: Method[] = [listCases, putCase, startRun, getRun]
 
-export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, uploadBlob, searchRecords, ...blockMethods, renameThread, ...SITE_METHODS, ...EVAL_METHODS]
+// ---- Machines (docs/machines.md) --------------------------------------------
+// The agent can set up background work on itself, as its owner can on the Machines tab. Each change
+// asks the owner once (the default policy), and a Machine's permissions only narrow the agent's own
+// policy, so nothing the agent sets up can do more than the agent itself.
+
+const machineHost = (ctx: MethodContext) => {
+  const host = ctx.store.machineHost
+  if (!host) throw new Error("Machines can't be set up from here (only in the service)")
+  return host
+}
+const machineTarget = (args: any) => ({ repo: 'self' as const, collection: NSID.machine, rkey: typeof args?.rkey === 'string' && args.rkey ? args.rkey : undefined, write: true })
+const machineShape: MethodShape = { collection: true, repos: ['self'] }
+const machineName = (store: AgentStore, rkey: unknown) => {
+  const m = typeof rkey === 'string' ? store.recordsOf<Machine>(NSID.machine).find((r) => r.rkey === rkey) : undefined
+  return m ? `"${m.value.name.slice(0, 200)}"` : JSON.stringify(String(rkey).slice(0, 100))
+}
+
+const triggerSchema: Schema = {
+  type: 'object',
+  description:
+    'When it runs. { type: "threadSettled", quietMinutes } after a conversation of yours goes quiet (default 30 minutes); ' +
+    '{ type: "schedule", startsAt, intervalSeconds? } once at startsAt (ISO time with a timezone), or every intervalSeconds (60 or more) from it; ' +
+    '{ type: "jobEnd" } when one of your background jobs finishes.',
+  properties: {
+    type: { type: 'string', enum: ['threadSettled', 'schedule', 'jobEnd'] },
+    quietMinutes: int('threadSettled: minutes of quiet', 1, 10080, 30),
+    startsAt: str('schedule: first run, ISO time with a timezone'),
+    intervalSeconds: int('schedule: seconds between runs; omit to run once', 60, 31622400),
+  },
+  required: ['type'],
+}
+const machineFields: Record<string, Schema> = {
+  name: str('A short name, 1-200 characters, shown to your owner'),
+  goal: str('What each run does, written to yourself: you get it as the run\'s instructions, with no other context (and, for threadSettled, the conversation that went quiet). Up to 8000 bytes.'),
+  trigger: triggerSchema,
+  model: { type: ['object', 'null'], description: 'The model runs use, { provider, id }, one your owner can run in the chat. Omit for your own model. Your owner\'s Languid credit pays only for the models it covers; others need their own key.', properties: { provider: { type: 'string' }, id: { type: 'string' } }, required: ['provider', 'id'] },
+  permissions: {
+    type: ['object', 'null'],
+    description:
+      `What runs may call, as policy rules like yours: { rules: [{ method, collection?, repo?, effect }] }, first match wins. They only narrow your own policy: a call runs only if both allow it, and asks your owner if either says approve. ` +
+      `Omit for a run with no tools (it just thinks and replies). Edit memory: { method: "ai.languid.memory.*Block", effect: "allow" } (or "approve" to ask first). Read records: allow com.atproto.repo.getRecord, com.atproto.repo.listRecords and ai.languid.memory.searchRecords. ` +
+      'Runs never get computers, Discord, messages or helpers, and a script in a run that needs approval is refused, since nobody watches runs live.',
+    properties: { rules: { type: 'array', items: { type: 'object' } } },
+    required: ['rules'],
+  },
+  dailyRuns: int('Most runs it may start per UTC day', 1, 1000, 50),
+  enabled: { type: 'boolean', description: 'Off: it keeps its settings and doesn\'t run. Default on.' },
+}
+const machineOut: Schema = obj({ machine: obj({ uri: str('Machine URI'), rkey: str('Its record key'), value: { type: 'object', description: 'The ai.languid.machine record' } }) }, ['machine'])
+
+const listMachines: Method = {
+  nsid: 'ai.languid.machine.listMachines',
+  kind: 'query',
+  description: 'List your Machines (background work set up on you, by your owner or by you), each with its settings, runs started today and latest run.',
+  input: obj({}),
+  output: obj({ machines: { type: 'array', items: { type: 'object' } } }, ['machines']),
+  target: () => ({ repo: 'self', collection: NSID.machine, write: false }),
+  shape: machineShape,
+  async run(_args, ctx) {
+    return { machines: await machineHost(ctx).list() }
+  },
+}
+
+const createMachine: Method = {
+  nsid: 'ai.languid.machine.create',
+  kind: 'procedure',
+  description:
+    'Set up a Machine: background work you do on your own, on a trigger, each run in a thread of its own. Your owner is asked first and sees it on your Machines tab. ' +
+    'Use one for work that should keep happening without your owner asking: a daily digest, tidying memory after conversations, checking on jobs. ' +
+    'Runs cost what a conversation of yours would.',
+  input: obj(machineFields, ['name', 'goal', 'trigger']),
+  output: machineOut,
+  target: machineTarget,
+  shape: machineShape,
+  approval: (args) => ({ intention: `set up the Machine "${String(args?.name ?? '').slice(0, 200)}"`, args: machineQuestion(args) }),
+  async run(args, ctx) {
+    return machineHost(ctx).create(args)
+  },
+}
+
+const updateMachine: Method = {
+  nsid: 'ai.languid.machine.update',
+  kind: 'procedure',
+  description: 'Change one of your Machines: give its rkey and only the fields to change. model: null goes back to your own model; permissions: null takes its tools away; enabled: false turns it off. Your owner is asked first.',
+  input: obj({ rkey: str('The Machine\'s record key, from listMachines'), ...machineFields }, ['rkey']),
+  output: machineOut,
+  target: machineTarget,
+  shape: machineShape,
+  approval: (args, store) => {
+    const { rkey: _r, ...rest } = args ?? {}
+    return { intention: `change the Machine ${machineName(store, args?.rkey)}`, args: machineQuestion(rest) }
+  },
+  async run(args, ctx) {
+    const { rkey: _r, ...input } = args ?? {}
+    return machineHost(ctx).update(need(args, 'rkey'), input)
+  },
+}
+
+const deleteMachine: Method = {
+  nsid: 'ai.languid.machine.delete',
+  kind: 'procedure',
+  description: 'Delete one of your Machines for good. Runs it already made stay. To pause one instead, update it with enabled: false. Your owner is asked first.',
+  input: obj({ rkey: str('The Machine\'s record key, from listMachines') }, ['rkey']),
+  output: obj({}),
+  target: machineTarget,
+  shape: machineShape,
+  approval: (args, store) => ({ intention: `delete the Machine ${machineName(store, args?.rkey)}`, args: { rkey: args?.rkey } }),
+  async run(args, ctx) {
+    return machineHost(ctx).delete(need(args, 'rkey'))
+  },
+}
+
+export const MACHINE_METHODS: Method[] = [listMachines, createMachine, updateMachine, deleteMachine]
+
+export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, uploadBlob, searchRecords, ...blockMethods, renameThread, ...SITE_METHODS, ...MACHINE_METHODS, ...EVAL_METHODS]
 export const methodByNsid = new Map(METHODS.map((m) => [m.nsid, m]))
