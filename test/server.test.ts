@@ -188,7 +188,7 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   // ---- --computer: a session picks the computer its tools run on ----
   const onBox = await client.getContext(thread, { computer: 'box', cwd: dir })
   assert.match(String((onBox[0] as any).content), new RegExp(`<computer>[\\s\\S]*working on box, in ${dir}`))
-  assert.doesNotMatch(String((ctx[0] as any).content), /<computer>/)
+  assert.doesNotMatch(String((ctx[0] as any).content), /<computer>\nYou are working on/, 'no session computer (skills still name theirs)')
   await assert.rejects(client.getContext(thread, { computer: 'nope' }), /UnknownComputer/)
   // The session's cwd applies to calls on its computer: relative paths resolve there.
   const pinned = await client.recordMessage(
