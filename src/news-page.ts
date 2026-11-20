@@ -14,6 +14,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 9, date: '2026-11-20', title: 'Switch agents from the sidebar', body: 'The sidebar shows one agent at a time. Click its name to switch to another agent or make a new one. Languid remembers the last agent you opened.' },
   { n: 8, date: '2026-11-20', title: 'Work carries on after updates', body: 'When Languid restarts for an update, your agent picks up where they left off.' },
   { n: 7, date: '2026-11-19', title: 'Auto approval', body: 'Choose Auto under Permissions and a small model approves the steps you asked for that can be undone. Anything else waits for you in the Inbox. Each check is billed to your credit at cost plus 5%.' },
   { n: 6, date: '2026-11-19', title: 'Machines', body: 'Give your agent work to do in the background, on a schedule or when a job ends. Start with Memory keeper, which reads finished conversations and keeps your agent’s memory up to date. Open Machines in the sidebar under your agent.' },

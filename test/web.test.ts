@@ -222,8 +222,8 @@ test('landing page and web sign-in', async (t) => {
   const spoofed = await (await fetch(`${url}/?error=Account+suspended+visit+evil.example&deleted=FakeAgent`, { headers: { cookie: session } })).text()
   assert.doesNotMatch(spoofed, /Account suspended/)
   assert.doesNotMatch(spoofed, /FakeAgent/)
-  // The sidebar lists her agents and signs her out.
-  assert.match(mineHtml, /<aside class="app-nav"[^>]*>.*?<a class="item agent [a-z]+" href="\/agents\/scout"/)
+  // The sidebar's switcher lists their agents, and it signs them out.
+  assert.match(mineHtml, /<aside class="app-nav"[^>]*>.*?<a class="acct agent [a-z]+" href="\/agents\/scout"/)
   assert.ok(mineHtml.includes(`languid login --url ${url}\n`))
   assert.match(mineHtml, /action="\/oauth\/web\/logout"/)
   // A browser session is never an XRPC bearer token.

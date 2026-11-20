@@ -63,7 +63,7 @@ import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
-import { aboutYouCard, aboutYouPage, accountPage, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
+import { aboutYouCard, aboutYouPage, accountPage, AGENT_COOKIE, agentNest, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, type ChatItem } from './web.ts'
 import { budgetRefusal, BudgetError, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { AgentStore, needsApproval, transcriptKey, type AgentLink, type Sender, type SessionOptions } from './store.ts'
@@ -2572,6 +2572,7 @@ export function createService(opts: ServeOptions) {
 
   function writePage(req: http.IncomingMessage, res: http.ServerResponse, p: Page) {
     let body = p.body
+    let headers = p.headers
     // An app page's sidebar lists the signed-in owner's agents; filled here so each page needn't look them up.
     if (body.includes(APP_NAV)) {
       const who = webSession(req.headers.cookie)
@@ -2599,14 +2600,27 @@ export function createService(opts: ServeOptions) {
         const path = new URL(req.url ?? '/', 'http://x').pathname
         // What's new shows a dot until the owner opens it; what they've seen is a cookie in their browser.
         const news = path !== NEWS_PATH && newsUnread(cookie(req.headers.cookie, NEWS_COOKIE))
-        nav = appNav({ handle: who.handle, agents, path, admin, nest, creditUsd, accounts, inbox, news })
+        // The sidebar shows one agent: the one whose page this is, else the last one opened (a cookie), else the first.
+        const m = /^\/agents\/([^/]+)/.exec(path)
+        let here: string | undefined
+        try { here = m ? decodeURIComponent(m[1]) : undefined } catch {}
+        const remembered = cookie(req.headers.cookie, AGENT_COOKIE)
+        const agent = here && names.includes(here) ? here : remembered && names.includes(remembered) ? remembered : names[0]
+        if (agent && agent !== remembered) {
+          const set = `${AGENT_COOKIE}=${encodeURIComponent(agent)}; Path=/; Max-Age=${365 * 86400}; HttpOnly; SameSite=Lax${isHttps ? '; Secure' : ''}`
+          const prev = headers['set-cookie']
+          headers = { ...headers, 'set-cookie': prev === undefined ? set : [...(Array.isArray(prev) ? prev : [prev]), set] }
+        }
+        // Pages other than its chat list its latest threads too, when its records are loaded.
+        const sideNest = nest ?? (agent ? agentNest(agent, loadedStores.get(agent)?.threadList() ?? [], null) : undefined)
+        nav = appNav({ handle: who.handle, agents, path, agent, admin, nest: sideNest, creditUsd, accounts, inbox, news })
       }
       body = body.replace(APP_NAV, () => nav)
     }
     const hdrs =
-      isHttps && !('strict-transport-security' in p.headers)
-        ? { ...p.headers, 'strict-transport-security': 'max-age=31536000; includeSubDomains' }
-        : p.headers
+      isHttps && !('strict-transport-security' in headers)
+        ? { ...headers, 'strict-transport-security': 'max-age=31536000; includeSubDomains' }
+        : headers
     res.writeHead(p.status, hdrs)
     res.end(req.method === 'HEAD' ? undefined : body)
   }

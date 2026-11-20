@@ -378,7 +378,6 @@ const SYSTEM = [
   // The open agent's chat: its links, New thread and its threads, tucked under its row in the sidebar.
   // A long thread list scrolls the whole sidebar; nothing in it squeezes to fit.
   '.app-nav.thread-panel{overflow-y:auto}.app-nav>*{flex:none}',
-  '.app-nav .row:has(+.nest:not([hidden])) a.agent[aria-current]{background:none}',
   '.app-nav .nest{display:flex;flex-direction:column;margin:0 0 var(--s-3);padding-left:1.6rem}',
   // One menu: every row the same size and shape, an icon column, and the threads' names lined up with the labels.
   '.app-nav .nest{--icon-col:calc(15px + .55rem)}',
@@ -389,11 +388,21 @@ const SYSTEM = [
   '.app-nav .nest a.sub .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}',
   '.app-nav .nest .threads a{padding-left:calc(.6rem + var(--icon-col))}',
   '.app-nav .nest .more-threads>summary{padding-left:calc(.6rem + var(--icon-col))}',
-  // The open agent's Settings is a row of its menu, so its row drops the hover gear.
-  '.app-nav .row:has(+.nest) .gear{display:none}',
-  // In the gear's place, a chevron: down while its menu shows, right while it's folded away. It turns at once, like every hover.
-  '.app-nav .chev{position:absolute;right:.25rem;top:50%;transform:translateY(-50%);width:1.75rem;height:1.75rem;display:grid;place-items:center;color:var(--muted)}',
-  '.app-nav a.agent[aria-expanded=false] .chev svg{transform:rotate(-90deg)}.app-nav a.agent:hover .chev{color:var(--fg)}',
+  // The agent switcher: the current agent's row opens a menu of every agent, a check by the current one, and New agent.
+  '.app-nav .switch{position:relative;margin:0 0 var(--s-1)}',
+  '.app-nav .switch>summary{list-style:none;display:flex;align-items:center;gap:.55rem;padding:.42rem .6rem;border-radius:var(--r-pill);cursor:pointer;color:var(--fg)}',
+  '.app-nav .switch>summary::-webkit-details-marker{display:none}.app-nav .switch>summary:hover{background:var(--tint)}.app-nav .switch[open]>summary{background:var(--tint2)}',
+  '.app-nav .switch>summary:focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
+  `.app-nav .switch .name{flex:0 1 auto;min-width:0;font-family:${DISPLAY};font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`,
+  '.app-nav .switch .state{margin-left:auto;font-size:.72rem;color:var(--fg);white-space:nowrap}',
+  '.app-nav .switch .chev{margin-left:auto;display:grid;place-items:center;color:var(--muted)}.app-nav .switch .state+.chev{margin-left:0}',
+  '.app-nav .switch .chev svg{width:15px;height:15px}.app-nav .switch>summary:hover .chev{color:var(--fg)}',
+  '.app-nav .switch .menu{position:absolute;left:0;right:0;top:calc(100% + .25rem);z-index:6;max-height:min(24rem,70vh);overflow-y:auto;padding:.3rem;border:1px solid var(--fg);border-radius:14px;background:var(--bg)}',
+  '.app-nav .switch .menu hr{margin:.3rem .4rem;border:0;border-top:1px solid var(--hair)}',
+  '.app-nav .switch :is(.acct,.act){box-sizing:border-box;width:100%;display:flex;align-items:center;gap:.55rem;padding:.42rem .55rem;border-radius:10px;font-size:.84rem;color:var(--fg);text-decoration:none}',
+  '.app-nav .switch :is(.acct,.act):hover{background:var(--tint2);color:var(--fg)}.app-nav .switch :is(.acct,.act):focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
+  '.app-nav .switch .acct .name{font-size:.95rem}.app-nav .switch .acct>svg:not(.shell){width:15px;height:15px;flex:none;margin-left:auto;color:var(--fg)}.app-nav .switch .acct .state+svg{margin-left:0}',
+  '.app-nav .switch .act svg{width:15px;height:15px;flex:none;color:var(--muted)}.app-nav .switch .acct[aria-current]{font-weight:500}',
   '.app-nav .nest .threads{flex:none;overflow:visible;margin:0;padding:0}',
   '.app-nav .nest li.group{display:none}',
   '.app-nav .more-threads>summary{list-style:none;cursor:pointer;padding:.32rem .6rem;border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted)}.app-nav .more-threads>summary::-webkit-details-marker{display:none}',
@@ -501,7 +510,8 @@ const STYLE = [
   // Narrow, the sidebar folds into a row of links over the page.
   '@media(max-width:48rem){body.app{display:block}' +
     '.app-nav{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:.1rem .25rem;padding:.5rem .75rem;border-right:0;border-bottom:1px solid var(--hr)}' +
-    '.app-nav>.mark{height:auto;margin:0 .75rem 0 0;padding:.35rem .25rem;border:0}.app-nav h2,.app-nav .empty-note,.app-nav .gear,.app-nav .chev{display:none}' +
+    '.app-nav>.mark{height:auto;margin:0 .75rem 0 0;padding:.35rem .25rem;border:0}.app-nav h2,.app-nav .empty-note,.app-nav .gear,.app-nav .switch .chev,.app-nav>div.nest{display:none}' +
+    '.app-nav .switch{margin:0}.app-nav .switch>summary{padding:.3rem .55rem}.app-nav .switch .menu{right:auto;width:min(16rem,calc(100vw - 1.5rem))}' +
     '.app-nav a.item{padding:.35rem .55rem}.app-nav .row a.item{padding-right:.55rem}.app-nav a.item svg{display:none}' +
     '.app-nav .who{margin:0 0 0 auto;padding:0}.app-nav .who summary{padding:.3rem .45rem}.app-nav .who summary .handle,.app-nav .who summary svg{display:none}' +
     '.app-nav .nav-foot{display:contents}.app-nav{overflow:visible}.app-nav .who .menu{left:auto;right:0;bottom:auto;top:calc(100% + .25rem);width:min(16rem,calc(100vw - 1.5rem))}' +
@@ -891,34 +901,14 @@ export const APP_NAV = '<!--languid:app-nav-->'
 export const NAV_NEST = ['<!--languid:nest-->', '<!--/languid:nest-->'] as const
 
 /**
- * The sidebar's one script, loaded right after the open agent's menu, before anything below it is drawn: clicking that agent's
- * name folds the menu away and back, and a folded menu stays folded when the page reloads. Arriving from anywhere else opens it.
- * Narrow, where the sidebar is a row of links and the menu isn't shown, the name stays a link.
+ * The sidebar's one script: the agent switcher closes on a click anywhere else, or on Escape. Without scripts it still opens and
+ * closes from its own row (a details element).
  */
 export const NAV_JS = String.raw`(() => {
-  const nest = document.getElementById('nav-nest')
-  const link = nest && nest.previousElementSibling && nest.previousElementSibling.querySelector('a.agent')
-  if (!link) return
-  const base = link.getAttribute('href')
-  const key = 'languid:nav-folded:' + base
-  const nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0]
-  let from = ''
-  try { from = document.referrer ? new URL(document.referrer).pathname : '' } catch {}
-  // A reload, back or forward, or a step within this agent's own chat keeps it as it was; any other way in opens it.
-  const keep = (nav && (nav.type === 'reload' || nav.type === 'back_forward')) || from === base
-  const store = (folded) => { try { folded ? localStorage.setItem(key, '1') : localStorage.removeItem(key) } catch {} }
-  const show = (folded) => { nest.hidden = folded; link.setAttribute('aria-expanded', String(!folded)) }
-  let folded = false
-  if (keep) { try { folded = localStorage.getItem(key) === '1' } catch {} } else store(false)
-  show(folded)
-  link.addEventListener('click', (e) => {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-    if (matchMedia('(max-width:48rem)').matches) return
-    e.preventDefault()
-    folded = !folded
-    show(folded)
-    store(folded)
-  })
+  const sw = document.getElementById('agent-switch')
+  if (!sw) return
+  document.addEventListener('click', (e) => { if (sw.open && !sw.contains(e.target)) sw.open = false })
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sw.open) { sw.open = false; sw.querySelector('summary').focus() } })
 })()`
 export const NAV_JS_HREF = `/nav.js?v=${crypto.createHash('sha256').update(NAV_JS).digest('hex').slice(0, 10)}`
 
@@ -953,7 +943,6 @@ const NAV_CARD = ICON_NAV('<rect x="3.5" y="6" width="17" height="12" rx="1.5"/>
 const NAV_USAGE = ICON_NAV('<path d="M4.5 19.5h15M7.5 16.5v-4M12 16.5v-9M16.5 16.5v-6"/>')
 /** What's new: a small flag. */
 const NAV_NEWS = ICON_NAV('<path d="M6.5 20V4.5M6.5 5.5h10l-2.5 3.5 2.5 3.5h-10"/>')
-const NAV_FOLD = ICON_NAV('<path d="M7 10l5 5 5-5"/>')
 const NAV_GEAR = ICON_NAV('<path d="M4.5 8h9M17.5 8h2M4.5 16h2M10.5 16h9"/><circle cx="15.5" cy="8" r="2"/><circle cx="8.5" cy="16" r="2"/>')
 /** Leaving the app: an arrow out of a box, after a link that opens in a new tab. Drawn heavier since it sits smaller. */
 const ICON_EXTERNAL = ICON_NAV('<path d="M13.5 5.5h5v5M18.5 5.5 11 13"/><path d="M16.5 13.5V18a.5.5 0 0 1-.5.5H6a.5.5 0 0 1-.5-.5V8a.5.5 0 0 1 .5-.5h4.5"/>').replace('<svg ', '<svg class="ext" ')
@@ -976,31 +965,40 @@ export function shellGlyph(state: AgentState): string {
   return svg('8 19 31 37', spiral)
 }
 
-/** The sidebar of an app page: home, the owner's agents (chat, and settings beside each), the places to manage them, and who's signed in. */
-export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; admin?: boolean; nest?: string; creditUsd?: number; accounts?: { did: string; handle: string }[]; inbox?: number; news?: boolean }): string {
+/** The cookie that remembers which agent the sidebar shows (the last one opened). */
+export const AGENT_COOKIE = 'languid_agent'
+
+/**
+ * The sidebar of an app page: home, the current agent (a switcher to pick another, or make one) with its menu and threads
+ * under it, the places to manage things, and who's signed in. The current agent is the one whose page this is, or the last
+ * one opened (agent), or the first.
+ */
+export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; agent?: string; admin?: boolean; nest?: string; creditUsd?: number; accounts?: { did: string; handle: string }[]; inbox?: number; news?: boolean }): string {
   const current = (href: string, exact = false) => (exact ? v.path === href : v.path === href || v.path.startsWith(href + '/')) ? ' aria-current="page"' : ''
   const waiting = v.inbox ?? 0
   const item = (href: string, icon: string, label: string, exact = false) => `<a class="item" href="${esc(href)}"${current(href, exact)}>${icon}${esc(label)}</a>`
-  const agents = v.agents.length
-    ? v.agents
+  const cur = v.agents.find((a) => v.path === `/agents/${encodeURIComponent(a.name)}` || v.path.startsWith(`/agents/${encodeURIComponent(a.name)}/`)) ?? v.agents.find((a) => a.name === v.agent) ?? v.agents[0]
+  const shown = (a: { name: string; displayName?: string }) => esc(a.displayName ?? a.name)
+  const needs = (a: { state?: AgentState }) => (a.state === 'waiting' ? '<span class="state">Needs you</span>' : '')
+  const agents = cur
+    ? `<details class="switch" id="agent-switch"><summary class="agent ${cur.state ?? 'idle'}" title="Switch agent">${shellGlyph(cur.state ?? 'idle')}` +
+      `<span class="name">${shown(cur)}</span>${needs(cur)}<span class="chev">${NAV_CHEVRON}</span></summary>` +
+      `<div class="menu">` +
+      v.agents
         .map((a) => {
-          const base = `/agents/${encodeURIComponent(a.name)}`
-          // The open agent's name folds its menu away and back (nav.js); without scripts it's a link to its chat, as for any other agent.
-          const open = !!v.nest && v.path === base
-          return (
-            `<div class="row"><a class="item agent ${a.state ?? 'idle'}" href="${base}" title="${esc(a.handle)}"${v.path === base ? ' aria-current="page"' : ''}${open ? ' aria-expanded="true" aria-controls="nav-nest"' : ''}>${shellGlyph(a.state ?? 'idle')}` +
-            `<span class="name">${esc(a.displayName ?? a.name)}</span>${a.state === 'waiting' ? '<span class="state">Needs you</span>' : ''}${open ? `<span class="chev">${NAV_FOLD}</span>` : ''}</a>` +
-            `<a class="gear" href="${base}/settings" aria-label="Settings for ${esc(a.displayName ?? a.name)}" title="Settings"${current(base + '/settings')}>${NAV_GEAR}</a></div>` +
-            // The open agent's chat keeps this sidebar and lists its threads here, under the agent.
-            (open ? `<div class="nest" id="nav-nest">${v.nest}</div><script src="${NAV_JS_HREF}"></script>` : '')
-          )
+          const on = a === cur
+          return `<a class="acct agent ${a.state ?? 'idle'}" href="/agents/${encodeURIComponent(a.name)}" title="${esc(a.handle)}"${on ? ' aria-current="true"' : ''}>${shellGlyph(a.state ?? 'idle')}<span class="name">${shown(a)}</span>${needs(a)}${on ? NAV_CHECK : ''}</a>`
         })
-        .join('')
-    : `<p class="empty-note">No agents yet.</p>`
+        .join('') +
+      `<hr><a class="act" href="/#new-agent">${NAV_PLUS}New agent</a>` +
+      `</div></details>` +
+      // The current agent's menu and threads: the chat page sends its own (with the thread it shows marked); other pages get the server's.
+      `<div class="nest" id="nav-nest">${v.nest ?? agentNest(cur.name, [], null)}</div><script src="${NAV_JS_HREF}"></script>`
+    : `<p class="empty-note">No agents yet.</p><a class="item" href="/#new-agent">${NAV_PLUS}New agent</a>`
   return (
     item('/', NAV_HOME, 'Home', true) +
     item('/inbox', NAV_INBOX, 'Inbox').replace('</a>', waiting ? `<span class="state count" title="${waiting} waiting on you">${ICON_NEEDS_YOU}${waiting}</span></a>` : '</a>') +
-    `<h2>Agents</h2>${agents}` +
+    `<h2>Agent</h2>${agents}` +
     `<h2>Manage</h2>` +
     item('/computers', NAV_COMPUTER, 'Computers') +
     item('/discord', NAV_DISCORD, 'Discord') +
@@ -2090,6 +2088,41 @@ export function ago(iso: string, now = Date.now()): string {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }), timeZone: 'UTC' })
 }
 
+/**
+ * The current agent's part of the sidebar: its pages, as rows of one menu, then New thread and its latest threads, the rest behind
+ * a toggle. thread is the one shown, on the chat page; undefined there means a new one, and null means no thread is open (another page).
+ */
+export function agentNest(agent: string, threads: { rkey: string; name: string; updatedAt: string }[], thread?: string | null, now = Date.now()): string {
+  const base = `/agents/${encodeURIComponent(agent)}`
+  const threadHref = (rkey: string) => `${base}?thread=${encodeURIComponent(rkey)}`
+  const on = (rkey: string) => (rkey === thread ? ' class="on"' : '')
+  const renameButton = (t: { rkey: string; name: string }) =>
+    `<button type="button" class="rename" data-thread="${esc(t.rkey)}" data-name="${esc(t.name)}" aria-label="Rename thread: ${esc(t.name)}" title="Rename">${ICON_RENAME}</button>`
+  const sub = (href: string, glyph: string, label: string) => `<a class="sub" href="${href}">${glyph}<span class="t">${label}</span></a>`
+  const threadItem = (t: { rkey: string; name: string; updatedAt: string }) =>
+    `<li${on(t.rkey)}><a href="${threadHref(t.rkey)}"${t.rkey === thread ? ' aria-current="page"' : ''} title="${esc(t.name)}">` +
+    `<span class="t">${esc(t.name)}</span><time datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time></a>${renameButton(t)}</li>`
+  const fresh = thread === undefined
+  return (
+    `<div class="agent-menu">` +
+    sub(`${base}/memory`, ICON_MEMORY, 'Memory') +
+    sub(`${base}/records`, ICON_RECORDS, 'Records') +
+    sub(`${base}/evals`, ICON_EVALS, 'Evals') +
+    sub(`${base}/machines`, ICON_SCHEDULES, 'Machines') +
+    sub(`${base}/settings`, NAV_GEAR, 'Settings') +
+    `</div>` +
+    `<a class="new${fresh ? ' on' : ''}" href="${base}?new"${fresh ? ' aria-current="page"' : ''}>${ICON_PLUS}New thread</a>` +
+    `<ul class="threads">${threads.slice(0, NEST_THREADS).map(threadItem).join('')}</ul>` +
+    // The rest wait behind a toggle, so the sidebar below this agent stays where it was.
+    (threads.length > NEST_THREADS
+      ? `<details class="more-threads"${threads.slice(NEST_THREADS, PANEL_THREADS).some((t) => t.rkey === thread) ? ' open' : ''}>` +
+        `<summary>${Math.min(threads.length, PANEL_THREADS) - NEST_THREADS} more</summary>` +
+        `<ul class="threads rest">${threads.slice(NEST_THREADS, PANEL_THREADS).map(threadItem).join('')}</ul></details>`
+      : '') +
+    (threads.length > PANEL_THREADS ? `<p class="more">${threads.length - PANEL_THREADS} older threads aren't listed.</p>` : '')
+  )
+}
+
 /** The chat page: an agent's threads, the one being shown, and a box to talk in. */
 export function chatPage(v: ChatView): Page {
   const shown = v.displayName || v.agent
@@ -2109,35 +2142,9 @@ export function chatPage(v: ChatView): Page {
       .join('') +
     `</ul>`
   const now = Date.now()
-  // The agent's own pages, as rows of one menu with New thread and its threads.
-  const sub = (href: string, glyph: string, label: string) => `<a class="sub" href="${href}">${glyph}<span class="t">${label}</span></a>`
-  const agentMenu =
-    `<div class="agent-menu">` +
-    sub(`${base}/memory`, ICON_MEMORY, 'Memory') +
-    sub(`${base}/records`, ICON_RECORDS, 'Records') +
-    sub(`${base}/evals`, ICON_EVALS, 'Evals') +
-    sub(`${base}/machines`, ICON_SCHEDULES, 'Machines') +
-    sub(`${base}/settings`, NAV_GEAR, 'Settings') +
-    `</div>`
-  // The sidebar is the one every app page has (the server fills APP_NAV in); this agent's links and
-  // threads ride along in NAV_NEST, and the server tucks them under the agent's row.
-  const threadItem = (t: ChatView['threads'][number]) =>
-    `<li${on(t.rkey)}><a href="${threadHref(t.rkey)}"${t.rkey === v.thread ? ' aria-current="page"' : ''} title="${esc(t.name)}">` +
-    `<span class="t">${esc(t.name)}</span><time datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time></a>${renameButton(t)}</li>`
   const panel =
     `<aside class="app-nav thread-panel" aria-label="Languid"><a class="mark" href="/">${LOGO}<b>Languid</b></a>${APP_NAV}</aside>` +
-    NAV_NEST[0] +
-    agentMenu +
-    `<a class="new${v.thread ? '' : ' on'}" href="${base}?new"${v.thread ? '' : ' aria-current="page"'}>${ICON_PLUS}New thread</a>` +
-    `<ul class="threads">${v.threads.slice(0, NEST_THREADS).map(threadItem).join('')}</ul>` +
-    // The rest wait behind a toggle, so the sidebar below this agent stays where it was.
-    (v.threads.length > NEST_THREADS
-      ? `<details class="more-threads"${v.threads.slice(NEST_THREADS, PANEL_THREADS).some((t) => t.rkey === v.thread) ? ' open' : ''}>` +
-        `<summary>${Math.min(v.threads.length, PANEL_THREADS) - NEST_THREADS} more</summary>` +
-        `<ul class="threads rest">${v.threads.slice(NEST_THREADS, PANEL_THREADS).map(threadItem).join('')}</ul></details>`
-      : '') +
-    (v.threads.length > PANEL_THREADS ? `<p class="more">${v.threads.length - PANEL_THREADS} older threads aren't listed.</p>` : '') +
-    NAV_NEST[1]
+    NAV_NEST[0] + agentNest(v.agent, v.threads, v.thread, now) + NAV_NEST[1]
   const threadName = v.threads.find((t) => t.rkey === v.thread)?.name ?? (v.thread ? 'Thread' : 'New thread')
   const budget = v.budget ? ` · $${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent` : ''
   // A thread with nothing in it yet opens on a greeting that says who it is and what it can reach,
