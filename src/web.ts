@@ -1442,35 +1442,41 @@ export function aboutYouCard(v: {
  * message, sent for them, so the chat opens with the reply already arriving.
  */
 export const FIRST_JOBS = {
+  day: {
+    title: 'Start my day',
+    line: "A short note each morning with what's ahead.",
+    icon: '<path d="M3.5 17.5h17M7.5 17.5a4.5 4.5 0 0 1 9 0"/><path d="M12 6v2.5M5.8 10.3l1.7 1.7M18.2 10.3l-1.7 1.7M6.5 20.5h11"/>',
+    prompt: "Send me a short note every morning with what's on my plate and anything I asked you to remember. Ask me when I usually start my day and what a normal day looks like, then set it up.",
+  },
   plan: {
     title: 'Plan my week',
-    line: 'Lay out the days ahead together.',
+    line: 'Lay out the week, then plan the next one together each Sunday.',
     icon: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4M7.5 13.5h3M7.5 16.5h6"/>',
-    prompt: "Help me plan my week. Ask me what's coming up, then lay out a simple plan.",
+    prompt: "Help me plan my week. Ask me what's coming up, lay out a simple plan, then check in every Sunday evening to plan the next one.",
   },
-  write: {
-    title: 'Help me write',
-    line: 'Draft emails, posts and notes.',
-    icon: '<path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 3L8 18.5 4 20z"/><path d="M13.5 7l3 3"/>',
-    prompt: "Help me write something. Ask me what it is and who it's for, then draft it.",
+  remind: {
+    title: 'Remind me',
+    line: 'Say it once and get a nudge at the right time.',
+    icon: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+    prompt: 'Help me remember things. Ask me what I need to remember and when, then message me at the right time.',
   },
-  think: {
-    title: 'Think something through',
-    line: 'Weigh a decision or an idea.',
-    icon: '<path d="M12 3.5a6 6 0 0 0-3.5 10.9V17h7v-2.6A6 6 0 0 0 12 3.5z"/><path d="M9.5 20.5h5"/>',
-    prompt: "I'd like to think something through. Ask me what's on my mind, then help me weigh it.",
+  habit: {
+    title: 'Build a habit',
+    line: 'Daily check-ins and a short weekly summary.',
+    icon: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.2l2.4 2.4 4.6-4.9"/>',
+    prompt: 'Help me keep up a habit. Ask me what it is and when to check in, then check in with me each day and send me a short summary every week.',
   },
   learn: {
-    title: 'Teach me something',
-    line: 'Learn a topic at your own pace.',
+    title: 'Learn something',
+    line: 'Short lessons that build on what you already know.',
     icon: '<path d="M3.5 6.5c3-1.5 5.5-1.5 8.5.5v12c-3-2-5.5-2-8.5-.5zM20.5 6.5c-3-1.5-5.5-1.5-8.5.5v12c3-2 5.5-2 8.5-.5z"/>',
-    prompt: "Teach me something new. Ask me what I'm curious about and what I already know, then start.",
+    prompt: "Teach me something new, a little at a time. Ask me what I'm curious about and what I already know, start the first lesson, then send me a short review every few days.",
   },
-  track: {
-    title: 'Keep track of things',
-    line: 'Your agent remembers what you say.',
-    icon: '<path d="M6 3.5h9l3.5 3.5v13.5H6z"/><path d="M9 10.5h6.5M9 14h6.5M9 17.5h4"/>',
-    prompt: 'Keep track of things for me. Ask me what you should remember, and save it to your memory.',
+  computer: {
+    title: 'Work on my computer',
+    line: "Sort files, free up space, fix what's broken.",
+    icon: '<rect x="3.5" y="4.5" width="17" height="11.5" rx="2"/><path d="M9 20h6M12 16v4"/>',
+    prompt: "Help me with my computer. Walk me through connecting it, then ask what needs doing, like tidying files, freeing up space or fixing something that's broken.",
   },
 } as const
 export type FirstJob = keyof typeof FIRST_JOBS | 'other'

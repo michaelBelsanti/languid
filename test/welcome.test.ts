@@ -34,7 +34,7 @@ test('a job becomes the first message', () => {
   assert.equal(firstJobPrompt('plan'), FIRST_JOBS.plan.prompt)
   assert.equal(firstJobPrompt('other', '  Find me a recipe  '), 'Find me a recipe')
   assert.equal(firstJobPrompt('other', ' '), undefined)
-  assert.ok(isFirstJob('write') && isFirstJob('other') && !isFirstJob('toString') && !isFirstJob(undefined))
+  assert.ok(isFirstJob('habit') && !isFirstJob('write') && isFirstJob('other') && !isFirstJob('toString') && !isFirstJob(undefined))
 })
 
 test('the waking page names the agent and moves on without a script', () => {
