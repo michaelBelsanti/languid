@@ -172,7 +172,10 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   assert.deepEqual(ctx.map((m) => m.role), ['system', 'user', 'assistant', 'toolResult', 'toolResult', 'toolResult', 'toolResult', 'toolResult', 'toolResult', 'assistant'])
   const system = ctx[0] as any
   assert.match(String(system.content), /<computers>[\s\S]*box/)
-  assert.equal(system.toolsAdded.length, 20)
+  assert.equal(system.toolsAdded.length, 17)
+  for (const name of ['send_message', 'dismiss', 'discord_channels']) {
+    assert.ok(!system.toolsAdded.some((t: any) => t.name === name), `${name} is not offered without a bot`)
+  }
   const toolCallIds = (ctx[2] as AssistantMessage).content.filter((x) => x.type === 'toolCall').map((x: any) => x.id)
   assert.deepEqual(toolCallIds, ['c1', 'c2', 'c3', 'c4', 'c5', 'c6'])
   // The service recorded which methods the script called, not the client.

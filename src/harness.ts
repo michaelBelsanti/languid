@@ -14,7 +14,7 @@
 // pi-agent-core's in-memory transcript is only scratch.
 
 import { Agent, type AgentEvent, type AgentTool, type ThinkingLevel } from '@earendil-works/pi-agent-core'
-import { clampThinkingLevel, createInitialSystemMessage, normalizeContext, PI_ATTRIBUTION, type AssistantMessage, type Model, type Models } from '@earendil-works/pi-ai'
+import { clampThinkingLevel, createInitialSystemMessage, normalizeContext, PI_ATTRIBUTION, type AssistantMessage, type Model, type Models, type Tool } from '@earendil-works/pi-ai'
 import type { Session } from './atproto/xrpc.ts'
 import {
   cachedSummaryPrompt,
@@ -140,6 +140,12 @@ export class Harness extends AgentStore {
     if (!this.models.getModel(provider as any, model)) throw new Error(`Unknown model ${provider}/${model}`)
     await super.setModel(provider, model)
     // Running turns pick the new model up at their next step.
+  }
+
+  /** Use the same thread-specific tool catalog for the model prompt and runtime validation. */
+  override compileTranscript(thread: string, tools: Tool[] = this.agentTools(thread), session: SessionOptions = {}) {
+    // AgentTool also carries execute callbacks: only the serializable definition belongs in context.
+    return super.compileTranscript(thread, tools.map(({ name, description, parameters }) => ({ name, description, parameters })), session)
   }
 
   /** The tools a turn in `thread` is offered; without a thread, every tool. Discord tools only where they apply (threadToolSpecs). */
@@ -482,7 +488,7 @@ export class ThreadTurn {
         await h.compactIfNeeded(this.thread, signal, this.options.contextWindow)
         const live = h.liveMessages(this.thread)
         this.contextEnd = live.reduce<string | undefined>((max, m) => (max === undefined || m.rkey > max ? m.rkey : max), undefined)
-        return { context: { ...context, messages: h.compileTranscript(this.thread, undefined, this.options) } }
+        return { context: { ...context, messages: h.compileTranscript(this.thread, this.agent.state.tools, this.options) } }
       },
       beforeToolCall: async ({ toolCall }) => {
         const reason = await h.checkToolCall(toolCall.id, toolCall.name)

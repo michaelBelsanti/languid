@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { splitMessage } from '../src/discord/gateway.ts'
+import { threadToolSpecs } from '../src/tools.ts'
 import { DiscordBots, type DiscordBotEntry } from '../src/discord/bots.ts'
 import type { State } from '../src/state.ts'
 
@@ -45,15 +46,21 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
   const bot: DiscordBotEntry = { appId: 'app1', token: 't'.repeat(60), owner: 'did:plc:owner', agent: 'scout', name: 'scout', botUserId: 'bot1', discordOwner: 'u1', addedAt: new Date().toISOString() }
   const state: State = { pds: '', agents: {}, runners: {}, discordBots: { app1: bot } }
   const sends: any[] = []
+  const reaches: { bot: boolean; discordThread: boolean }[] = []
   const runs = new Map<string, { status: 'running' | 'done'; events: any[] }>()
+  t.after(() => runs.clear())
   const bots = new DiscordBots({
     load: () => structuredClone(state),
     update: (change) => change(state),
-    send: async (_b, input) => {
+    send: async (_b, input, beforeRun) => {
       sends.push(input)
+      const thread = input.thread ?? `th${sends.length}`
+      beforeRun?.(thread)
+      // Capture the same reach the harness sees as it creates the execution tools.
+      reaches.push(bots.reach('scout', thread))
       const id = `r${sends.length}`
       runs.set(id, { status: 'running', events: [] })
-      return { run: id, thread: input.thread ?? `th${sends.length}`, accepted: 'started', since: 0 }
+      return { run: id, thread, accepted: 'started', since: 0 }
     },
     run: (id) => runs.get(id),
     answer: async () => false,
@@ -73,6 +80,9 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
 
   await onMessage({ id: '11', type: 0, channel_id: 'dm1', author: { id: 'u1' }, content: 'hello scout' })
   assert.deepEqual(sends[0], { thread: undefined, title: 'Discord DM', text: 'hello scout', clientMessageId: 'discord:11' })
+  assert.equal(reaches[0].discordThread, true, 'route registered before run/tool creation')
+  const send = threadToolSpecs(reaches[0]).find((s) => s.name === 'send_message')!
+  assert.ok(!(send.parameters.required as string[]).includes('to'), 'default reply is allowed on the first run')
   assert.equal(state.discordBots!.app1.routes!.dm1, 'th1', 'the DM is routed to its thread')
   await answer('r1', 'th1', 'hi Cameron')
   await settle()
@@ -90,6 +100,7 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
   await onMessage({ id: '20', type: 0, guild_id: 'g1', channel_id: 'c1', author: { id: 'u1' }, mentions: [{ id: 'bot1' }], content: '<@bot1> fix the login page\nplease' })
   assert.equal(posted.find((p) => p.path === '/channels/c1/messages/20/threads')?.body.name, 'fix the login page')
   assert.deepEqual(sends[2], { thread: undefined, title: 'fix the login page', text: 'fix the login page\nplease', clientMessageId: 'discord:20' })
+  assert.equal(reaches.at(-1)!.discordThread, true, 'new Discord task thread is routed before its run')
   assert.equal(state.discordBots!.app1.routes!.dthread1, 'th3', 'the Discord thread is routed, not the channel')
   await answer('r3', 'th3', 'Fixed it. The form now checks the handle.')
   await settle()

@@ -37,8 +37,8 @@ export interface DiscordBotEntry {
 export interface BotHost {
   load(): State
   update(change: (s: State) => void): void
-  /** Send a message into the agent's thread (a new one titled `title` if none), and start or join its run. */
-  send(bot: DiscordBotEntry, input: { thread?: string; title: string; text: string; clientMessageId: string; images?: { data: string; mimeType: string }[] }): Promise<{ run: string; thread: string; accepted: string; since: number }>
+  /** Resolve/create the thread, call beforeRun with it, then start or join its run. */
+  send(bot: DiscordBotEntry, input: { thread?: string; title: string; text: string; clientMessageId: string; images?: { data: string; mimeType: string }[] }, beforeRun?: (thread: string) => void): Promise<{ run: string; thread: string; accepted: string; since: number }>
   /** A run's state, by id. */
   run(id: string): { status: 'running' | 'done' | 'error'; error?: string; events: any[]; stopped?: boolean } | undefined
   /** Answer a call waiting in a run; false if it isn't waiting. */
@@ -477,19 +477,19 @@ export class DiscordBots {
     let sent
     try {
       const prompt = overheard ? `${text}\n\n${OVERHEARD_NOTE}` : text
-      sent = await this.host.send(e, { thread: route, title, text: prompt, clientMessageId: `discord:${m.id}`, ...(images.length ? { images } : {}) })
+      sent = await this.host.send(e, { thread: route, title, text: prompt, clientMessageId: `discord:${m.id}`, ...(images.length ? { images } : {}) }, (thread) => {
+        // Tool selection and default reply delivery need this route before the run starts.
+        this.host.update((s) => {
+          const b = s.discordBots?.[appId]
+          if (b) b.routes = { ...(b.routes ?? {}), [channel]: thread }
+        })
+      })
     } catch (err: any) {
       this.note(appId, `couldn't send a message from ${where} to the agent: ${err?.message ?? err}`, true)
       await this.post(e, channel, `⚠️ ${err?.message ?? err}`, replyTo).catch(() => {})
       return
     }
     this.note(appId, `${overheard ? 'overheard' : 'got'} a message in ${parent ? `#${parent.name}` : where}`)
-    if (sent.thread !== route) {
-      this.host.update((s) => {
-        const b = s.discordBots?.[appId]
-        if (b) b.routes = { ...(b.routes ?? {}), [channel]: sent.thread }
-      })
-    }
     if (sent.run && sent.accepted !== 'duplicate' && !this.following.has(sent.run)) void this.follow(appId, sent.run, channel, sent.since, { replyTo, parent, quiet: overheard, thread: sent.thread, title, about: text })
   }
 

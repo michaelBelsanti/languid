@@ -3239,13 +3239,14 @@ export function createService(opts: ServeOptions) {
       change(s)
       saveState(s)
     },
-    send: async (bot, input) => {
+    send: async (bot, input, beforeRun) => {
       const caller: Caller = { did: bot.owner, via: 'session' }
       const retry = limit('model', bot.owner)
       if (retry) throw new Error(`Too many messages; try again in ${retry}s.`)
       const h = await store(bot.agent, bot.owner)
       let thread = input.thread && h.threads.some((t) => t.rkey === input.thread) ? input.thread : undefined
       thread ??= await withLock(bot.agent, async () => (await h.newThread(input.title)).rkey)
+      beforeRun?.(thread)
       const started = await startRun(caller, { agent: bot.agent, prompt: input.text, thread, via: 'discord', clientMessageId: input.clientMessageId, images: input.images }, 'ask')
       log(`discord: ${bot.name} -> ${bot.agent} (run ${started.run || 'none'}, ${started.accepted})`)
       return started
