@@ -13,13 +13,17 @@ function Fail($msg) { Write-Host "languid install: $msg" -ForegroundColor Red; t
 
 $Service = if ($env:LANGUID_SERVER) { $env:LANGUID_SERVER } else { '@SERVICE@' }
 $Tarball = if ($env:LANGUID_TARBALL) { $env:LANGUID_TARBALL } else { '@TARBALL@' }
+$ReleaseVersion = if ($env:LANGUID_RELEASE_VERSION) { $env:LANGUID_RELEASE_VERSION } else { '@VERSION@' }
+$ReleaseRevision = if ($env:LANGUID_RELEASE_REVISION) { $env:LANGUID_RELEASE_REVISION } else { '@REVISION@' }
+$ReleaseSha256 = if ($env:LANGUID_RELEASE_SHA256) { $env:LANGUID_RELEASE_SHA256 } else { '@SHA256@' }
+if ($ReleaseVersion -cnotmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$' -or $ReleaseRevision -cnotmatch '^[a-f0-9]{40}$' -or $ReleaseSha256 -cnotmatch '^[a-f0-9]{64}$') { Fail 'missing or invalid versioned release metadata' }
 $App = if ($env:LANGUID_APP_DIR) { $env:LANGUID_APP_DIR } else { Join-Path $HOME '.languid\app' }
 $Bin = if ($env:LANGUID_BIN_DIR) { $env:LANGUID_BIN_DIR } else { Join-Path $HOME '.local\bin' }
 
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Fail 'needs Node 22.18 or newer: https://nodejs.org' }
 if (-not (Get-Command npx -ErrorAction SilentlyContinue)) { Fail 'needs npx, which comes with Node: https://nodejs.org' }
 if (-not (Get-Command tar -ErrorAction SilentlyContinue)) { Fail 'needs tar, which comes with Windows 10 and later' }
-& node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 18) ? 0 : 1)'
+& node -e "const [a, b] = process.versions.node.split('.').map(Number); process.exit(a > 22 || (a === 22 && b >= 18) ? 0 : 1)"
 if ($LASTEXITCODE -ne 0) { Fail "needs Node 22.18 or newer (this is $(node --version)): https://nodejs.org" }
 $gitBash = @("$env:ProgramFiles\Git\bin\bash.exe", "${env:ProgramFiles(x86)}\Git\bin\bash.exe") | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 if (-not $gitBash) { Write-Host 'Your agents run commands in bash, which comes with Git for Windows: https://git-scm.com/download/win' -ForegroundColor Yellow }
@@ -28,9 +32,14 @@ New-Item -ItemType Directory -Force -Path (Split-Path $App), $Bin | Out-Null
 $New = "$App.new.$PID"
 $Old = "$App.old.$PID"
 $Tgz = "$New.tgz"
+$Committed = $false
+$Swapped = $false
+$LockPath = "$App.install.lock"
+try { $Lock = [IO.File]::Open($LockPath, 'CreateNew', 'Write', 'None') } catch { Fail "another installer is running (lock: $LockPath)" }
 try {
   Write-Host 'downloading languid…'
   try { Invoke-WebRequest -Uri $Tarball -OutFile $Tgz -UseBasicParsing } catch { Fail "could not download $Tarball" }
+  if ((Get-FileHash -Path $Tgz -Algorithm SHA256).Hash.ToLowerInvariant() -cne $ReleaseSha256) { Fail 'release checksum mismatch; nothing changed' }
   New-Item -ItemType Directory -Force -Path $New | Out-Null
   & tar -xzf $Tgz -C $New --strip-components=1
   if ($LASTEXITCODE -ne 0) { Fail "could not unpack $Tarball" }
@@ -42,30 +51,41 @@ try {
 
   # Swap it in before installing: pnpm writes absolute paths into node_modules\.bin.
   $first = -not (Test-Path $App)
-  if (-not $first) { Move-Item $App $Old }
+  if (-not $first) { Move-Item $App $Old; $Swapped = $true }
   Move-Item $New $App
+  $Swapped = $true
   Write-Host 'installing its dependencies…'
-  $pnpm = (& node -p "require('$($App.Replace('\','/'))/package.json').packageManager.split('@')[1]")
   Push-Location $App
-  $env:NPM_CONFIG_UPDATE_NOTIFIER = 'false'
-  & npx --yes "pnpm@$pnpm" install --frozen-lockfile --reporter=silent
-  $ok = $LASTEXITCODE -eq 0
-  Pop-Location
+  try {
+    $pnpm = (& node -p "require('./package.json').packageManager.split('@')[1]")
+    if ($LASTEXITCODE -ne 0) { Fail 'could not read the pinned package manager' }
+    $env:NPM_CONFIG_UPDATE_NOTIFIER = 'false'
+    & npx --yes "pnpm@$pnpm" install --frozen-lockfile --reporter=silent
+    $ok = $LASTEXITCODE -eq 0
+  } finally { Pop-Location }
   if (-not $ok) {
-    Remove-Item -Recurse -Force $App -ErrorAction SilentlyContinue
-    if (Test-Path $Old) { Move-Item $Old $App }
-    Fail 'installing dependencies failed; nothing changed'
+    Fail 'installing dependencies failed; restoring the previous installation'
   }
+  @{ version=$ReleaseVersion; revision=$ReleaseRevision; sha256=$ReleaseSha256; service=$Service; binDir=[IO.Path]::GetFullPath($Bin) } | ConvertTo-Json | Set-Content -Path (Join-Path $App 'client-install.json') -Encoding UTF8
+  $Wrapper = Join-Path $Bin ".languid.new.$PID.cmd"
+  Set-Content -Path $Wrapper -Encoding ASCII -Value "@echo off`r`nnode `"$App\src\cli.ts`" %*"
+  Move-Item -Force $Wrapper (Join-Path $Bin 'languid.cmd')
+  Copy-Item -Force (Join-Path $Bin 'languid.cmd') (Join-Path $Bin 'marshell.cmd')
+  $Committed = $true
   if (Test-Path $Old) { Remove-Item -Recurse -Force $Old -ErrorAction SilentlyContinue }
 } finally {
+  if ($Swapped -and -not $Committed) {
+    Remove-Item -Recurse -Force $App -ErrorAction SilentlyContinue
+    if (Test-Path $Old) { Move-Item $Old $App }
+    if ($tray) { Start-Process -WindowStyle Hidden -FilePath powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$App\windows\Languid.ps1`"") }
+  }
+  $Lock.Dispose()
+  Remove-Item -Force $LockPath -ErrorAction SilentlyContinue
   Remove-Item -Force $Tgz -ErrorAction SilentlyContinue
   if (Test-Path $New) { Remove-Item -Recurse -Force $New -ErrorAction SilentlyContinue }
 }
 
-Set-Content -Path (Join-Path $Bin 'languid.cmd') -Encoding ASCII -Value "@echo off`r`nnode `"$App\src\cli.ts`" %*"
-# marshell: the same command, by another name.
-Copy-Item -Force (Join-Path $Bin 'languid.cmd') (Join-Path $Bin 'marshell.cmd')
-Write-Host "installed: $Bin\languid.cmd (and $Bin\marshell.cmd)"
+Write-Host "installed languid ${ReleaseVersion}: $Bin\languid.cmd (and $Bin\marshell.cmd)"
 
 # A computer set up from this install keeps running the old code until the tray restarts it.
 if ($tray) {

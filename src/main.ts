@@ -27,6 +27,7 @@ import { createService, localClientUrl } from './server.ts'
 import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient } from './client.ts'
 import { languidVersion } from './telemetry.ts'
+import { clientUpdateNotice } from './client-update.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
 import { reportComputerError, scriptError } from './computer-report.ts'
 import { autostartEntry, autostartFile, linuxLogDir, runTray, TRAY_NAME } from './tray.ts'
@@ -192,6 +193,7 @@ const c = {
 }
 
 const COMMANDS: Record<string, string[]> = {
+  update: ['languid update [--check]                       explicitly install the latest stable client (or only check)', 'languid --version                             show this installation’s client release'],
   chat: [
     'languid [chat] [agent] [pi options…]          talk to an agent in pi, from any directory (default: the last agent used)',
     '    tools run on this computer when it is set up (languid computer setup); --computer <name> picks another',
@@ -640,6 +642,10 @@ async function chatCommand(args: string[]) {
     childEnv.LANGUID_AS = asLogin.did
     childEnv.LANGUID_SERVER = asLogin.url
     delete childEnv.LANGUID_SERVER_TOKEN
+  }
+  if (process.stdin.isTTY && process.stderr.isTTY) {
+    const notice = await clientUpdateNotice(home())
+    if (notice) console.error(c.yellow(notice))
   }
   const child = spawn(pi, ['-e', pkg, '--languid', agent, ...piArgs], { stdio: 'inherit', env: childEnv })
   for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => {})

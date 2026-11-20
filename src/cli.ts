@@ -9,7 +9,14 @@ import path from 'node:path'
 const ROOT = path.resolve(import.meta.dirname, '..')
 
 try {
-  await import('./main.ts')
+  const args = process.argv.slice(2)
+  if (args[0] === 'update') {
+    const { clientUpdateCommand } = await import('./client-update.ts')
+    process.exitCode = await clientUpdateCommand(args.slice(1))
+  } else if (args.length === 1 && (args[0] === '--version' || args[0] === '-v')) {
+    const { clientVersion } = await import('./client-update.ts')
+    console.log(`languid ${clientVersion()}`)
+  } else await import('./main.ts')
 } catch (e: any) {
   const missing = e?.code === 'ERR_MODULE_NOT_FOUND' && /Cannot find package '([^']+)'/.exec(e.message)?.[1]
   if (!missing || !declared(missing)) throw e

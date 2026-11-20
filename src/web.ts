@@ -7,6 +7,7 @@
 
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import { publishedClientRelease, renderClientInstaller } from './client-release.ts'
 import { diffLines, diffWordsWithSpace } from 'diff'
 import { checkPrice } from './auto-approve.ts'
 import { DEFAULT_SERVICE } from './state.ts'
@@ -1504,8 +1505,8 @@ export const INVITES_FROM: string | undefined = 'cameron.stream'
 
 const bluesky = (handle: string) => `<a href="https://bsky.app/profile/${esc(handle)}">${esc(handle)}</a>`
 
-/** The code the install script fetches: a tarball of main, which Tangled serves at /archive/<ref>. */
-const SOURCE_TARBALL: string | undefined = process.env.LANGUID_SOURCE_TARBALL ?? (SOURCE_URL ? `${SOURCE_URL}/archive/main` : undefined)
+/** Installers fetch the published, checksummed commit archive, never a moving branch. */
+const SOURCE_TARBALL = publishedClientRelease()?.tarball
 
 /** How to install the CLI: this service's own install script, when there's code to fetch. */
 export const installCommand = (origin: string): string | undefined => (SOURCE_TARBALL ? `curl -fsSL ${origin}/install | sh` : undefined)
@@ -1515,10 +1516,10 @@ export const installCommand = (origin: string): string | undefined => (SOURCE_TA
  * Undefined when there's no code to point it at, or the values wouldn't be safe in a shell string.
  */
 export function installScript(origin: string, kind: 'sh' | 'ps1' = 'sh'): string | undefined {
-  const safe = (s: string) => /^https?:\/\/[^\s"'`$\\]+$/.test(s)
-  if (!SOURCE_TARBALL || !safe(SOURCE_TARBALL) || !safe(origin)) return undefined
+  const release = publishedClientRelease()
+  if (!release) return undefined
   const template = (installTemplates[kind] ??= fs.readFileSync(new URL(`../scripts/install.${kind}`, import.meta.url), 'utf8'))
-  return template.replaceAll('@SERVICE@', origin).replaceAll('@TARBALL@', SOURCE_TARBALL)
+  try { return renderClientInstaller(template, origin, release) } catch { return undefined }
 }
 const installTemplates: { sh?: string; ps1?: string } = {}
 

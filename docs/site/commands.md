@@ -2,6 +2,16 @@
 
 Every `languid` command an owner uses. `languid --help` prints the full list, including the commands for running your own service.
 
+## Updates
+
+| command | what it does |
+|---|---|
+| `languid --version` | Show this installation's client release |
+| `languid update --check` | Check the latest stable release without changing anything |
+| `languid update` | Explicitly install a newer stable release and restart this install's runners |
+
+Terminal chats show an update notice at most once daily, but never install automatically. Reopen an existing chat after updating. Set `LANGUID_NO_UPDATE_CHECK=1` to disable notices. Older installations need the installer run once to adopt versioned updates; developer Git checkouts are never overwritten. The web client updates when the service is deployed and you reload it.
+
 ## Chat
 
 | command | what it does |

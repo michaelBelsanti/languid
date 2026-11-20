@@ -19,6 +19,7 @@
 
 import { execFileSync } from 'node:child_process'
 import os from 'node:os'
+import { installedClient } from './client-update.ts'
 import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import { XrpcError, type Session } from './atproto/xrpc.ts'
@@ -120,11 +121,13 @@ export function scrub(text: string, limit: number): string {
 }
 
 let commit: string | undefined | null = null
-/** The languid commit this process runs: the deployed image's label, or the checkout's HEAD. */
+/** The deployed image, managed client release, or development checkout this process runs. */
 export function languidVersion(): string | undefined {
   if (commit !== null) return commit
   const label = process.env.LANGUID_COMMIT || /:git-([0-9a-f]{7,40})$/.exec(process.env.FLY_IMAGE_REF ?? '')?.[1]
   if (label) return (commit = label)
+  const installed = installedClient()
+  if (installed) return (commit = `client-${installed.version}+${installed.revision.slice(0, 12)}`)
   try {
     commit = execFileSync('git', ['rev-parse', '--short=12', 'HEAD'], { cwd: new URL('.', import.meta.url), stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000 }).toString().trim() || undefined
   } catch {

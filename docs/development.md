@@ -72,7 +72,30 @@ Local credentials (account passwords, runner tokens) are kept in `~/.languid/sta
 curl -fsSL https://languid.ai/install | sh
 ```
 
-The service serves its own install script at `/install` ([scripts/install.sh](../scripts/install.sh), with the service's URL and where the code is filled in). It needs Node 22.18 or newer, `curl` and `tar`, and nothing else: it downloads a tarball of `main` (Tangled serves one at `/archive/main`; another service sets `LANGUID_SOURCE_TARBALL`), unpacks it into `~/.languid/app`, installs its dependencies with the pnpm pinned in `package.json` (through `npx`, so pnpm needn't be installed; Node 25 dropped corepack), and writes a `languid` command into `~/.local/bin`, adding that directory to `PATH` in your shell's rc file if it isn't on it. A failed install leaves the previous one in place. On a first install from a terminal it then runs `languid login` against that service (`LANGUID_NO_LOGIN=1` skips it). Running it again updates the code, and restarts this computer's runner when it runs from that install. `LANGUID_APP_DIR`, `LANGUID_BIN_DIR` and `LANGUID_TARBALL` change where it puts things and what it fetches.
+The service serves its own install script at `/install` ([scripts/install.sh](../scripts/install.sh), with the service's URL and where the code is filled in). It needs Node 22.18 or newer, `curl` and `tar`, and nothing else: it downloads the commit archive pinned by `client-release.json` and checks its SHA-256 before unpacking (another source repository sets `LANGUID_SOURCE_URL`; an archive override must match the published checksum), unpacks it into `~/.languid/app`, installs its dependencies with the pnpm pinned in `package.json` (through `npx`, so pnpm needn't be installed; Node 25 dropped corepack), and writes a `languid` command into `~/.local/bin`, adding that directory to `PATH` in your shell's rc file if it isn't on it. A failed install leaves the previous one in place. On a first install from a terminal it then runs `languid login` against that service (`LANGUID_NO_LOGIN=1` skips it). Running it again updates the code, and restarts this computer's runner when it runs from that install. `LANGUID_APP_DIR`, `LANGUID_BIN_DIR` and `LANGUID_TARBALL` change where it puts things and what it fetches.
+
+## Client releases and updates
+
+The CLI, its bundled Pi extension, and runner code share one **stable client release**. `client-release.json` pins a semantic version, full Git revision, and archive SHA-256. The public `GET /client-release.json` response adds the archive URL. Installing does not track `main`: a later server deployment only changes the announced client version when this manifest changes. A checksum detects archive corruption; the service's HTTPS connection is the trust boundary, not an independent signing key.
+
+```sh
+languid --version
+languid update --check        # report installed/latest versions; no changes
+languid update                # explicitly install the newer stable client
+```
+
+A managed installation records its version, source service and install paths in `client-install.json`. Existing installations need to rerun the installer **once** after the updated service is deployed to adopt this format. Git checkouts and unmarked installations are never overwritten by `languid update`; update developer checkouts with Git instead. Updates preserve saved sign-ins and refuse downgrades or rewritten versions. The installer verifies the archive before changing files, locks out concurrent installers, and restores the old app if installing dependencies fails. It restarts only runners/trays belonging to that installation; reopen existing terminal chats afterward. Native macOS app-wrapper changes still require `languid computer setup` to rebuild the wrapper.
+
+Before an interactive terminal chat, a managed client checks at most once daily, with an 800 ms timeout, and prints an update-available notice. It **never installs automatically**. Failures do not prevent chatting. `LANGUID_NO_UPDATE_CHECK=1` disables the check. Background runners and noninteractive commands do not check. The web client remains server-delivered: deploy the service and reload the page; this updater does not replace browsers or independently installed Pi versions.
+
+To publish a client release:
+
+1. Validate and push the client code to `origin/main` first.
+2. Fetch `origin` and run `node scripts/release-client.ts 1.1.0 <pushed-commit>` with a strictly newer version. This verifies the commit is on `origin/main`, fetches its immutable archive and writes the manifest with its checksum. It does not push, tag, deploy or update a client.
+3. Review, commit and push `client-release.json`. Never change an existing version's revision/checksum: publish a newer version, including for rollbacks.
+4. Deploy the service through the normal clean-main `just` gate. This announces the release and serves its filled-in installers. A source change alone does not update anyone's installed code. Older services without the discovery endpoint cannot announce updates.
+
+The archive commit precedes the manifest commit intentionally, so it can be checksummed without a self-referential commit hash. Self-hosted services can cut their own manifest with `LANGUID_SOURCE_URL`. Overrides of `LANGUID_TARBALL` need matching `LANGUID_RELEASE_VERSION`, `LANGUID_RELEASE_REVISION` and `LANGUID_RELEASE_SHA256`; they are explicit developer escape hatches, not release channels. Windows installer tests cover rendering and checksum/rollback structure; runtime validation requires Windows.
 
 ## Signing in
 

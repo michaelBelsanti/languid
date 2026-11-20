@@ -11,6 +11,9 @@ set -eu
 
 SERVICE="${LANGUID_SERVER:-@SERVICE@}"
 TARBALL="${LANGUID_TARBALL:-@TARBALL@}"
+RELEASE_VERSION="${LANGUID_RELEASE_VERSION:-@VERSION@}"
+RELEASE_REVISION="${LANGUID_RELEASE_REVISION:-@REVISION@}"
+RELEASE_SHA256="${LANGUID_RELEASE_SHA256:-@SHA256@}"
 APP="${LANGUID_APP_DIR:-$HOME/.languid/app}"
 BIN="${LANGUID_BIN_DIR:-$HOME/.local/bin}"
 
@@ -51,35 +54,56 @@ command -v npx >/dev/null 2>&1 || fail "needs npx, which comes with Node: https:
 node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 18) ? 0 : 1)' ||
   fail "needs Node 22.18 or newer (this is $(node --version)): https://nodejs.org"
 
+node -e 'const [v,r,s]=process.argv.slice(1);if(!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(v)||!/^[a-f0-9]{40}$/.test(r)||!/^[a-f0-9]{64}$/.test(s))process.exit(1)' "$RELEASE_VERSION" "$RELEASE_REVISION" "$RELEASE_SHA256" || fail "missing or invalid versioned release metadata"
 mkdir -p "$(dirname "$APP")" "$BIN" && chmod 700 "$(dirname "$APP")"
+LOCK="$APP.install.lock"
+mkdir "$LOCK" 2>/dev/null || fail "another installer is running (lock: $LOCK)"
 NEW="$APP.new.$$"
 OLD="$APP.old.$$"
-trap 'rm -rf "$NEW" "$NEW.tgz"' EXIT INT TERM
+SWAPPED=
+COMMITTED=
+cleanup() {
+  result=$?
+  trap - EXIT INT TERM
+  if [ -n "$SWAPPED" ] && [ -z "$COMMITTED" ]; then
+    rm -rf "$APP"
+    if [ -d "$OLD" ]; then mv "$OLD" "$APP"; fi
+  fi
+  rm -rf "$NEW" "$NEW.tgz" "$BIN/.languid.new.$$"
+  rmdir "$LOCK" 2>/dev/null || true
+  exit "$result"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 say "downloading languid…"
 curl -fsSL "$TARBALL" -o "$NEW.tgz" || fail "could not download $TARBALL"
+node -e 'const fs=require("node:fs"),c=require("node:crypto");const [f,expected]=process.argv.slice(1);if(c.createHash("sha256").update(fs.readFileSync(f)).digest("hex")!==expected)process.exit(1)' "$NEW.tgz" "$RELEASE_SHA256" || fail "release checksum mismatch; nothing changed"
 mkdir "$NEW"
 tar -xzf "$NEW.tgz" -C "$NEW" --strip-components=1 || fail "could not unpack $TARBALL"
 [ -f "$NEW/src/cli.ts" ] || fail "$TARBALL doesn't look like languid"
 
 # Swap it in before installing: pnpm writes absolute paths into node_modules/.bin.
 first=yes
-if [ -d "$APP" ]; then first=; mv "$APP" "$OLD"; fi
+if [ -d "$APP" ]; then first=; mv "$APP" "$OLD"; SWAPPED=yes; fi
 mv "$NEW" "$APP"
+SWAPPED=yes
 say "installing its dependencies…"
 if ! (cd "$APP" && NPM_CONFIG_UPDATE_NOTIFIER=false npx --yes "pnpm@$(node -p 'require("./package.json").packageManager.split("@")[1]')" install --frozen-lockfile --reporter=silent); then
-  rm -rf "$APP"
-  [ -d "$OLD" ] && mv "$OLD" "$APP"
-  fail "installing dependencies failed; nothing changed"
+  fail "installing dependencies failed; restoring the previous installation"
 fi
-rm -rf "$OLD"
+node -e 'const fs=require("node:fs"),path=require("node:path");const [app,version,revision,sha256,service,binDir]=process.argv.slice(1);fs.writeFileSync(path.join(app,"client-install.json"),JSON.stringify({version,revision,sha256,service,binDir:path.resolve(binDir)})+"\n",{mode:0o600})' "$APP" "$RELEASE_VERSION" "$RELEASE_REVISION" "$RELEASE_SHA256" "$SERVICE" "$BIN"
 
 CLI_Q=$(sh_quote "$APP/src/cli.ts")
-printf '#!/bin/sh\nexec node %s "$@"\n' "$CLI_Q" > "$BIN/languid"
-chmod +x "$BIN/languid"
+printf '#!/bin/sh\nexec node %s "$@"\n' "$CLI_Q" > "$BIN/.languid.new.$$"
+chmod +x "$BIN/.languid.new.$$"
+mv "$BIN/.languid.new.$$" "$BIN/languid"
 # marshell: the same command, by another name.
 ln -sf languid "$BIN/marshell"
-say "installed: $BIN/languid (and $BIN/marshell)"
+COMMITTED=yes
+rm -rf "$OLD"
+say "installed languid $RELEASE_VERSION: $BIN/languid (and $BIN/marshell)"
 
 # A computer set up from this install keeps running the old code until its runner restarts.
 if [ -z "$first" ]; then

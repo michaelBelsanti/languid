@@ -172,8 +172,14 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.match(install.headers.get('content-type')!, /^text\/plain/)
   const script = await install.text()
   assert.ok(script.includes(`SERVICE="\${LANGUID_SERVER:-${url}}"`))
-  assert.ok(script.includes('TARBALL="${LANGUID_TARBALL:-https://tangled.org/cameron.stream/languid/archive/main}"'))
-  assert.doesNotMatch(script, /@SERVICE@|@TARBALL@/)
+  const releaseResponse = await fetch(`${url}/client-release.json`)
+  assert.equal(releaseResponse.status, 200)
+  const release = await releaseResponse.json() as { version: string; revision: string; sha256: string; tarball: string }
+  assert.match(release.revision, /^[a-f0-9]{40}$/)
+  assert.match(release.sha256, /^[a-f0-9]{64}$/)
+  assert.ok(script.includes(`TARBALL="\${LANGUID_TARBALL:-${release.tarball}}"`))
+  assert.doesNotMatch(release.tarball, /\/archive\/main$/)
+  assert.doesNotMatch(script, /@(SERVICE|TARBALL|VERSION|REVISION|SHA256)@/)
   assert.equal(spawnSync('sh', ['-n'], { input: script }).status, 0)
   // The rest of the docs site: a page per file, each also as Markdown, and llms.txt listing them.
   const commands = await (await fetch(`${url}/docs/commands`)).text()
