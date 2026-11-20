@@ -60,9 +60,12 @@ function status(s: Subscription): string {
   return `<span class="tag on">Active</span>${s.periodEnd ? ` <span class="muted">Renews ${date(s.periodEnd)}</span>` : ''}`
 }
 
+/** Item titles under the Cloud sandbox heading, so the heading doesn't repeat. */
+const TITLES: Record<Plan, string> = { sandbox: 'Computer', volume: 'Volume' }
+
 function plan(v: BillingView, which: Plan, details: string, live: (Subscription & object) | undefined, blocked?: string): string {
   const p = PLANS[which]
-  const head = `<div><h3>${esc(p.name.replace(/^Languid /, '').replace(/^./, (c) => c.toUpperCase()))}</h3><p class="muted">${esc(p.description)}.</p>${details}</div><div class="price"><b>$${p.usd}</b> <span class="muted">/ month</span></div>`
+  const head = `<div><h3>${TITLES[which]}</h3><p class="muted">${esc(p.description)}.</p>${details}</div><div class="price"><b>$${p.usd}</b> <span class="muted">/ month</span></div>`
   let act: string
   if (live && isComp(live) && isActive(live)) act = '<span class="tag on">Active</span> <span class="muted">Given by Languid</span>'
   else if (live && isActive(live)) act = status(live) + form({ action: live.cancelAtPeriodEnd ? 'resume' : 'cancel', plan: which }, live.cancelAtPeriodEnd ? 'Keep it' : 'Cancel', 'quiet small')
@@ -90,10 +93,10 @@ export function billingPage(v: BillingView): Page {
   else {
     const s = v.sandbox
     const used = s && isActive(s)
-      ? `<p>Computer <b>languid-cloud</b> · ${s.state === 'running' ? 'Running' : s.state === 'starting' ? 'Starting' : 'Asleep'} · ${s.hoursUsed.toFixed(1)} of ${s.hoursIncluded} hours this month</p><div class="meter"><i style="width:${Math.min(100, (s.hoursUsed / s.hoursIncluded) * 100).toFixed(1)}%"></i></div>`
+      ? `<p><b>languid-cloud</b> · ${s.state === 'running' ? 'Running' : s.state === 'starting' ? 'Starting' : 'Asleep'} · ${s.hoursUsed.toFixed(1)} of ${s.hoursIncluded} hours this month</p><div class="meter"><i style="width:${Math.min(100, (s.hoursUsed / s.hoursIncluded) * 100).toFixed(1)}%"></i></div>`
       : `<p>${100} hours a month. Sleeps after 5 idle minutes.</p>`
     plans += plan(v, 'sandbox', used, s)
-    const vol = v.volume && isActive(v.volume) ? '<p>Mounted at <code>/workspace</code> on languid-cloud.</p>' : '<p>Without one, files go when the sandbox sleeps.</p>'
+    const vol = v.volume && isActive(v.volume) ? '' : '<p>Without one, files go when the sandbox sleeps.</p>'
     plans += plan(v, 'volume', vol, v.volume, s && isActive(s) ? undefined : 'Needs a cloud sandbox.')
   }
 

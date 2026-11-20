@@ -328,7 +328,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
     const cloud = Object.values(loadState().runners).find((r) => r.name === 'languid-cloud')
     assert.equal(cloud?.owner, made.did, 'the computer is registered for its owner')
     const billingHtml = await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text()
-    assert.match(billingHtml, /Computer <b>languid-cloud<\/b> · Asleep · 0\.0 of 100 hours/)
+    assert.match(billingHtml, /<b>languid-cloud<\/b> · Asleep · 0\.0 of 100 hours/)
     assert.match(billingHtml, />Cancel<\/button>/)
     assert.match(billingHtml, /Subscribe · \$3\/month/, 'a volume can be added now')
     assert.equal((await signed(sub('canceled'))).status, 200)
