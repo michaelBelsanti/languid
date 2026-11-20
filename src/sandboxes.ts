@@ -58,15 +58,32 @@ export interface SandboxProvider {
   deleteVolume(did: string): Promise<void>
 }
 
+/** Validate that a service URL is a clean http(s):// URL with no shell metacharacters. */
+function safeServiceUrl(serviceUrl: string): string {
+  if (typeof serviceUrl !== 'string' || !serviceUrl || /[\s'"`$\\;|&<>()!*?{}[\]\x00-\x1f\x7f]/.test(serviceUrl)) {
+    throw new Error(`invalid sandbox serviceUrl: ${JSON.stringify(serviceUrl)}`)
+  }
+  let u: URL
+  try {
+    u = new URL(serviceUrl)
+  } catch {
+    throw new Error(`invalid sandbox serviceUrl: ${JSON.stringify(serviceUrl)}`)
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error(`sandbox serviceUrl must be http(s): ${serviceUrl}`)
+  if (u.username || u.password || u.search || u.hash) throw new Error(`sandbox serviceUrl must not contain credentials, query or fragment: ${serviceUrl}`)
+  return serviceUrl.replace(/\/+$/, '')
+}
+
 /**
  * The image: Node, the tools agents reach for, and languid installed from this service's own
  * /install. `rev` changes when the service is redeployed, so the next sandbox gets the new code.
  */
-function imageCommands(serviceUrl: string, rev: string) {
+export function imageCommands(serviceUrl: string, rev: string) {
+  const url = safeServiceUrl(serviceUrl)
   return [
     'RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git ripgrep fd-find python3 python3-pip build-essential && rm -rf /var/lib/apt/lists/*',
     `ENV LANGUID_REV=${rev.replace(/[^A-Za-z0-9._:/-]/g, '')}`,
-    `RUN curl -fsSL ${serviceUrl}/install | LANGUID_NO_LOGIN=1 LANGUID_SERVER=${serviceUrl} sh`,
+    `RUN curl -fsSL '${url}/install' | LANGUID_NO_LOGIN=1 LANGUID_SERVER='${url}' sh`,
     'ENV PATH=/root/.local/bin:$PATH',
   ]
 }

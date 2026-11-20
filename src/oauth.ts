@@ -142,8 +142,16 @@ function fileStore<T>(file: string, ttlMs?: number) {
   }
   const save = () => {
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
-    fs.writeFileSync(file + '.tmp', seal(JSON.stringify(cache)), { mode: 0o600 })
-    fs.renameSync(file + '.tmp', file)
+    const tmp = `${file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
+    try {
+      fs.writeFileSync(tmp, seal(JSON.stringify(cache)), { mode: 0o600 })
+      fs.renameSync(tmp, file)
+    } catch (e) {
+      try {
+        fs.rmSync(tmp, { force: true })
+      } catch {}
+      throw e
+    }
   }
   // Read it now, so a store written before there was a key is sealed when the service starts.
   load()
@@ -347,11 +355,16 @@ export class Logins {
   /** Keep the sign-ins in progress on disk; best effort, since losing them only means starting again. */
   private save() {
     if (!this.file) return
+    const tmp = `${this.file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 })
-      fs.writeFileSync(this.file + '.tmp', seal(JSON.stringify([...this.pending.values()])), { mode: 0o600 })
-      fs.renameSync(this.file + '.tmp', this.file)
-    } catch {}
+      fs.writeFileSync(tmp, seal(JSON.stringify([...this.pending.values()])), { mode: 0o600 })
+      fs.renameSync(tmp, this.file)
+    } catch {
+      try {
+        fs.rmSync(tmp, { force: true })
+      } catch {}
+    }
   }
 
   private emit(e: LoginEvent) {

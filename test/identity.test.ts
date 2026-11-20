@@ -37,3 +37,68 @@ test('a private PLC that lacks a DID falls back to plc.directory', { skip: !onli
   await assert.rejects(resolveRepo('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa', local), /plc\.directory cannot resolve/)
   await assert.rejects(resolveRepo('did:plc:../../etc', local), /not a handle or DID|malformed/)
 })
+
+test('isPrivateAddress and guardedFetch block IPv4-mapped IPv6 hex forms and reserved IPv6 ranges', async () => {
+  const { guardedFetch, isPrivateAddress } = await import('../src/atproto/identity.ts')
+
+  const blocked = [
+    // IPv4-mapped IPv6 in dotted-quad and hex forms (compressed, expanded, uppercase)
+    '::ffff:127.0.0.1',
+    '::ffff:7f00:1',
+    '::ffff:7f00:0001',
+    '::FFFF:7F00:1',
+    '0:0:0:0:0:ffff:7f00:1',
+    '0000:0000:0000:0000:0000:ffff:127.0.0.1',
+    '::ffff:a00:1', // 10.0.0.1
+    '::ffff:a9fe:a9fe', // 169.254.169.254
+    '::ffff:6440:1', // 100.64.0.1 (tailnet/CGNAT)
+    '::ffff:c0a8:101', // 192.168.1.1
+    '::ffff:0:0', // 0.0.0.0
+    // Additional reserved/translation IPv6 prefixes
+    '::127.0.0.1', // ::/96 IPv4-compatible
+    '::7f00:1', // ::/96
+    '::ffff:0:0:1', // ::ffff:0:0:0/96 IPv4-translated
+    'fec0::1', // fec0::/10 deprecated site-local
+    '64:ff9b:1::7f00:1', // 64:ff9b:1::/48 local-use NAT64
+    '2002:7f00:0001::1', // 2002::/16 6to4
+  ]
+  for (const addr of blocked) assert.equal(isPrivateAddress(addr), true, `expected ${addr} to be blocked`)
+
+  const allowed = ['8.8.8.8', '1.1.1.1', '2606:4700::1111', '::ffff:1.1.1.1', '::ffff:101:101']
+  for (const addr of allowed) assert.equal(isPrivateAddress(addr), false, `expected ${addr} to be allowed`)
+
+  for (const url of [
+    'https://[::ffff:127.0.0.1]/x',
+    'https://[::ffff:7f00:1]/x',
+    'https://[::ffff:169.254.169.254]/latest/meta-data/',
+    'https://[::127.0.0.1]/x',
+    'https://[fec0::1]/x',
+    'https://[64:ff9b:1::1]/x',
+    'https://[2002:7f00:1::1]/x',
+  ]) {
+    await assert.rejects(guardedFetch(url, []), /private address/, url)
+  }
+})
+
+test('did:web rejects hosts with delimiters, ports, paths, whitespace, or invalid percent-encoding', async () => {
+  const { resolveRepo } = await import('../src/atproto/identity.ts')
+  // Local PDS is unreachable so resolveRepo falls through to didDocument().
+  const local = 'http://127.0.0.1:1'
+
+  const badDids = [
+    'did:web:example.com%3Ffoo', // ?
+    'did:web:example.com%23frag', // #
+    'did:web:attacker.com%40victim.com', // @
+    'did:web:example.com%5Cpath', // \
+    'did:web:example.com%20extra', // whitespace
+    'did:web:example.com%3A8080', // encoded port
+    'did:web:example.com%2Fpath', // encoded path
+    'did:web:example.com:user:alice', // path segments
+    'did:web:localhost', // no dot / not a HANDLE
+    'did:web:127.0.0.1', // IP literal, not a HANDLE
+    'did:web:example.com%ZZ', // malformed percent-encoding
+  ]
+  for (const did of badDids) {
+    await assert.rejects(resolveRepo(did, local), /invalid or unsupported did:web host|malformed did:web/, did)
+  }
+})

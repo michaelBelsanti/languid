@@ -146,3 +146,34 @@ test("scripts can't write approval requests or answers, whatever the policy says
     assert.throws(() => writeRule(collection, '', 'self', 'allow'), /can't be written by scripts/)
   }
 })
+
+test('ai.languid.* floor, writeRule, store guards, and NSID authority validation are case-safe', async () => {
+  const { writeRule } = await import('../src/policy.ts')
+  const { methodByNsid } = await import('../src/methods.ts')
+  const { AgentStore } = await import('../src/store.ts')
+
+  const all: Policy = { rules: [{ method: '*', effect: 'allow' }] }
+  for (const collection of ['Ai.languid.agent.config', 'AI.LANGUID.memory.block', 'ai.Languid.approval.request']) {
+    for (const method of ['com.atproto.repo.createRecord', 'com.atproto.repo.putRecord', 'com.atproto.repo.deleteRecord']) {
+      assert.equal(decide(all, { method, repo: 'self', collection, write: true }).effect, 'deny', `${method} ${collection}`)
+      assert.equal(decide(all, { method, repo: 'network', collection, write: true }).effect, 'deny', `${method} ${collection} (network)`)
+    }
+    assert.throws(() => writeRule(collection, '', 'self', 'allow'), /can't be written by scripts/)
+  }
+  assert.throws(() => writeRule('AI.LANGUID.*', '', 'self', 'allow'), /can't be written by scripts/)
+  assert.equal(
+    visible({ rules: [{ method: 'com.atproto.repo.putRecord', collection: 'Ai.languid.*', effect: 'allow' }] }, 'com.atproto.repo.putRecord', { collection: true, write: true, repos: ['self'] }),
+    false,
+  )
+
+  // NSID_RE rejects uppercase authority segments on record writes while keeping camelCase name segments valid.
+  const put = methodByNsid.get('com.atproto.repo.putRecord')!
+  const fakeCtx = { store: { putOtherRecord: async () => ({ uri: 'u', cid: 'c' }) } } as any
+  await assert.rejects(put.run({ collection: 'Ai.languid.agent.config', rkey: 'self', record: {} }, fakeCtx), /collection must be an NSID/)
+  await assert.rejects(put.run({ collection: 'App.bsky.feed.post', rkey: 'self', record: {} }, fakeCtx), /collection must be an NSID/)
+  await assert.doesNotReject(put.run({ collection: 'app.bsky.feed.myCustomPost', rkey: 'self', record: {} }, fakeCtx))
+
+  // Store-level guards also refuse mixed-case ai.languid.* writes/deletes.
+  await assert.rejects(AgentStore.prototype.putOtherRecord.call({} as any, 'Ai.languid.agent.config', 'self', {}, false), /written only by languid/)
+  await assert.rejects(AgentStore.prototype.deleteOtherRecord.call({} as any, 'AI.LANGUID.memory.block', 'notes'), /written only by languid/)
+})

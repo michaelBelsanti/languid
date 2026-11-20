@@ -1,6 +1,7 @@
 // Local operator state: PDS location and account credentials.
 // Secrets live here (mode 0600), never in records.
 
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -189,6 +190,10 @@ function mapSecrets(state: State, f: (v: string) => string): State {
     account(e.agent)
     account(e.authority)
   }
+  for (const e of Object.values(s.deletedAgents ?? {})) {
+    account(e.agent)
+    account(e.authority)
+  }
   for (const a of Object.values(s.authorities ?? {})) account(a)
   for (const b of Object.values(s.discordBots ?? {})) if (b.token) b.token = f(b.token)
   if (s.serviceToken) s.serviceToken = f(s.serviceToken)
@@ -216,9 +221,18 @@ export function loadState(): State {
 
 export function saveState(state: State) {
   fs.mkdirSync(home(), { recursive: true, mode: 0o700 })
-  const tmp = file() + '.tmp'
-  fs.writeFileSync(tmp, JSON.stringify(mapSecrets(state, seal), null, 2), { mode: 0o600 })
-  fs.renameSync(tmp, file())
+  fs.chmodSync(home(), 0o700)
+  const target = file()
+  const tmp = `${target}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(mapSecrets(state, seal), null, 2), { mode: 0o600 })
+    fs.renameSync(tmp, target)
+  } catch (e) {
+    try {
+      fs.rmSync(tmp, { force: true })
+    } catch {}
+    throw e
+  }
 }
 
 /**

@@ -344,7 +344,7 @@ const renameThread: Method = {
 
 /** Largest record a script may write, as JSON. */
 export const MAX_RECORD_BYTES = 64 * 1024
-const NSID_RE = /^[a-zA-Z][a-zA-Z0-9-]*(\.[a-zA-Z0-9][a-zA-Z0-9-]*)+\.[a-zA-Z][a-zA-Z0-9]*$/
+const NSID_RE = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+\.[a-zA-Z][a-zA-Z0-9]*$/
 const RKEY_RE = /^[A-Za-z0-9._:~-]{1,512}$/
 
 const writeRepoParam = str('Omit, or "self", to write in your own private space. Your own DID or handle writes to your public repo, which anyone can read. No other repo can be written.')

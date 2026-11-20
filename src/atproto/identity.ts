@@ -34,23 +34,57 @@ for (const [addr, bits] of [
   blocked.addSubnet(addr, bits, 'ipv4')
 }
 for (const [addr, bits] of [
-  ['::', 128],
-  ['::1', 128],
+  ['::', 96], // unspecified (::/128), loopback (::1/128), and deprecated IPv4-compatible (::/96)
+  ['::ffff:0:0:0', 96], // IPv4-translated (RFC 2765)
+  ['100::', 64], // discard-only (RFC 6666)
+  ['2002::', 16], // 6to4
   ['fc00::', 7],
   ['fe80::', 10],
+  ['fec0::', 10], // deprecated site-local
   ['ff00::', 8],
   ['64:ff9b::', 96],
+  ['64:ff9b:1::', 48], // local-use IPv4/IPv6 translation (RFC 8215)
 ] as const) {
   blocked.addSubnet(addr, bits, 'ipv6')
 }
 
+/** Parse a valid IPv6 literal into its eight 16-bit groups. */
+function parseIPv6(address: string): number[] | undefined {
+  let addr = address.toLowerCase()
+  const lastColon = addr.lastIndexOf(':')
+  if (lastColon !== -1 && addr.slice(lastColon + 1).includes('.')) {
+    const parts = addr.slice(lastColon + 1).split('.').map(Number)
+    if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return undefined
+    const hi = ((parts[0] << 8) | parts[1]).toString(16)
+    const lo = ((parts[2] << 8) | parts[3]).toString(16)
+    addr = `${addr.slice(0, lastColon + 1)}${hi}:${lo}`
+  }
+  const halves = addr.split('::')
+  if (halves.length > 2) return undefined
+  const left = halves[0] ? halves[0].split(':') : []
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : []
+  const missing = halves.length === 2 ? 8 - (left.length + right.length) : 0
+  if (missing < 0 || (halves.length === 1 && left.length !== 8)) return undefined
+  const groups = [...left, ...Array<string>(missing).fill('0'), ...right]
+  if (groups.length !== 8) return undefined
+  const nums = groups.map((g) => Number.parseInt(g, 16))
+  if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 0xffff)) return undefined
+  return nums
+}
+
 /** Whether an IP address is one an agent must not reach. */
 export function isPrivateAddress(address: string): boolean {
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)
-  if (mapped) return isPrivateAddress(mapped[1])
   const family = net.isIP(address)
   if (family === 4) return blocked.check(address, 'ipv4')
-  if (family === 6) return blocked.check(address, 'ipv6')
+  if (family === 6) {
+    const groups = parseIPv6(address)
+    if (!groups) return true
+    if (groups[0] === 0 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0 && groups[4] === 0 && groups[5] === 0xffff) {
+      const ipv4 = `${groups[6] >> 8}.${groups[6] & 0xff}.${groups[7] >> 8}.${groups[7] & 0xff}`
+      return blocked.check(ipv4, 'ipv4')
+    }
+    return blocked.check(address, 'ipv6')
+  }
   return true
 }
 
@@ -230,8 +264,13 @@ async function didDocument(did: string, trusted: string[], signal?: AbortSignal)
     }
   }
   if (did.startsWith('did:web:')) {
-    const host = decodeURIComponent(did.slice('did:web:'.length))
-    if (host.includes(':') || host.includes('/')) throw new IdentityError(`did:web with a port or path is not supported: ${did}`)
+    let host: string
+    try {
+      host = decodeURIComponent(did.slice('did:web:'.length))
+    } catch {
+      throw new IdentityError(`malformed did:web: ${did}`)
+    }
+    if (host.length > 253 || !HANDLE.test(host)) throw new IdentityError(`invalid or unsupported did:web host: ${did}`)
     return guardedFetch(`https://${host}/.well-known/did.json`, trusted, signal)
   }
   throw new IdentityError(`unsupported DID method: ${did}`)

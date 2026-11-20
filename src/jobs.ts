@@ -27,6 +27,9 @@ export const KEEP_MS = 7 * 86_400_000
 /** Lines and bytes of output kept in a completion report. */
 const TAIL_LINES = 50
 const TAIL_BYTES = 8_000
+/** Most bytes readFrom() allocates in a single call, so huge logs cannot OOM the runner. */
+export const MAX_READ_BYTES = 1024 * 1024
+const MAX_DRAIN_CHUNKS = 8
 
 export type JobStatus = 'running' | 'exited' | 'killed' | 'timeout' | 'lost'
 
@@ -118,8 +121,16 @@ export class JobManager {
 
   private save(meta: JobMeta) {
     const p = this.metaPath(meta.id)
-    fs.writeFileSync(p + '.tmp', JSON.stringify(meta, null, 2), { mode: 0o600 })
-    fs.renameSync(p + '.tmp', p)
+    const tmp = `${p}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(meta, null, 2), { mode: 0o600 })
+      fs.renameSync(tmp, p)
+    } catch (e) {
+      try {
+        fs.rmSync(tmp, { force: true })
+      } catch {}
+      throw e
+    }
   }
 
   update(id: string, patch: Partial<JobMeta>) {
@@ -236,16 +247,19 @@ export class JobManager {
     }
   }
 
-  /** Read new output from `offset` on. */
-  readFrom(id: string, offset: number): { data: Buffer; offset: number } {
+  /** Read new output from `offset` on, capped at `maxBytes` per call. */
+  readFrom(id: string, offset: number, maxBytes = MAX_READ_BYTES): { data: Buffer; offset: number } {
+    if (!/^job_[0-9a-f]+$/.test(id)) return { data: Buffer.alloc(0), offset }
     let fd: number | undefined
     try {
       fd = fs.openSync(this.logPath(id), 'r')
       const size = fs.fstatSync(fd).size
       if (size <= offset) return { data: Buffer.alloc(0), offset }
-      const data = Buffer.alloc(size - offset)
-      fs.readSync(fd, data, 0, data.length, offset)
-      return { data, offset: size }
+      const cap = Math.max(1, Math.min(maxBytes, MAX_READ_BYTES))
+      const len = Math.min(size - offset, cap)
+      const data = Buffer.alloc(len)
+      const n = fs.readSync(fd, data, 0, len, offset)
+      return { data: n === len ? data : data.subarray(0, n), offset: offset + n }
     } catch {
       return { data: Buffer.alloc(0), offset }
     } finally {
@@ -334,11 +348,13 @@ export function jobBashOperations(jobs: JobManager, opts: { origin?: Record<stri
         let offset = 0
         let seen = ''
         const drain = () => {
-          const r = jobs.readFrom(job.id, offset)
-          offset = r.offset
-          if (r.data.length) {
+          for (let i = 0; i < MAX_DRAIN_CHUNKS; i++) {
+            const r = jobs.readFrom(job.id, offset)
+            offset = r.offset
+            if (!r.data.length) break
             seen = (seen + r.data.toString('utf8')).slice(-64_000)
             o.onData(r.data)
+            if (r.data.length < MAX_READ_BYTES) break
           }
         }
         const done = () => {

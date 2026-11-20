@@ -83,8 +83,17 @@ const slugify = (s: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
 
+function safeHref(raw: string | null | undefined): string | undefined {
+  if (!raw) return undefined
+  const trimmed = raw.trim()
+  if (/^(?:https?:|mailto:)/i.test(trimmed)) return trimmed
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//') && !trimmed.startsWith('/\\')) return trimmed
+  if (trimmed.startsWith('#')) return trimmed
+  return undefined
+}
+
 /** The Markdown as HTML for the docs shell: ids on headings, copy buttons on one-line commands. */
-function render(md: string): { html: string; title: string; headings: { id: string; text: string }[] } {
+export function renderDoc(md: string): { html: string; title: string; headings: { id: string; text: string }[] } {
   let title = ''
   const headings: { id: string; text: string }[] = []
   const marked = new Marked({
@@ -115,20 +124,37 @@ function render(md: string): { html: string; title: string; headings: { id: stri
       blockquote({ tokens }: Tokens.Blockquote) {
         return `<div class="note">${this.parser.parse(tokens)}</div>`
       },
+      html({ text }: Tokens.HTML | Tokens.Tag) {
+        // Pictures drawn in code, where the Markdown marks them; all other raw HTML is escaped.
+        if (text.trim() === '<!-- turn-map -->') return TURN_MAP_HTML
+        return esc(text)
+      },
+      link({ href, title, tokens }: Tokens.Link) {
+        const label = this.parser.parseInline(tokens)
+        const safe = safeHref(href)
+        if (!safe) return label
+        const titleAttr = title ? ` title="${esc(title)}"` : ''
+        return `<a href="${esc(safe)}"${titleAttr}>${label}</a>`
+      },
+      image({ href, title, text }: Tokens.Image) {
+        const safe = safeHref(href)
+        if (!safe) return esc(text)
+        const titleAttr = title ? ` title="${esc(title)}"` : ''
+        return `<img src="${esc(safe)}" alt="${esc(text)}"${titleAttr}>`
+      },
     },
   })
-  // Pictures drawn in code, where the Markdown marks them (the Markdown itself keeps only the comment).
-  const html = (marked.parse(md, { async: false }) as string).replace(/<!-- turn-map -->\n?/g, TURN_MAP_HTML)
+  const html = marked.parse(md, { async: false }) as string
   return { html, title, headings }
 }
 
-const rendered = new Map<string, ReturnType<typeof render>>()
+const rendered = new Map<string, ReturnType<typeof renderDoc>>()
 
 /** A docs page: the site's pages down the left (this one's sections under it), the page beside them. */
 export function docsPage(doc: DocPage, origin: string): Page {
   const key = `${doc.slug}\n${origin}`
   let r = rendered.get(key)
-  if (!r) rendered.set(key, (r = render(docMarkdown(doc, origin))))
+  if (!r) rendered.set(key, (r = renderDoc(docMarkdown(doc, origin))))
   const sections = [...new Set(DOC_PAGES.map((p) => p.section))]
   const list = (current: boolean) =>
     sections

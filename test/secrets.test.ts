@@ -16,6 +16,17 @@ test('state.json seals secrets with LANGUID_SECRET_KEY and opens them again', as
     serviceToken: 'install-token',
     owner: { handle: 'o', did: 'did:plc:o', password: 'owner-pw' },
     agents: { scout: { name: 'scout', owner: 'did:plc:o', space: 'at://x', agent: { handle: 's', did: 'did:plc:s', password: 'agent-pw' } } },
+    deletedAgents: {
+      old: {
+        name: 'old',
+        owner: 'did:plc:o',
+        space: 'at://y',
+        agent: { handle: 'old', did: 'did:plc:old', password: 'deleted-agent-pw' },
+        authority: { handle: 'auth', did: 'did:plc:auth', password: 'deleted-auth-pw' },
+        deletedAt: '2026-11-01T00:00:00Z',
+        purgeAfter: '2026-12-01T00:00:00Z',
+      },
+    },
     runners: {},
     discordBots: { app: { appId: 'app', token: 'bot-token', owner: 'did:plc:o', agent: 'scout', name: 'scout', botUserId: 'b', discordOwner: 'u', addedAt: '' } },
   } as any
@@ -24,13 +35,18 @@ test('state.json seals secrets with LANGUID_SECRET_KEY and opens them again', as
   saveState(plain)
   const file = path.join(process.env.LANGUID_HOME, 'state.json')
   assert.match(fs.readFileSync(file, 'utf8'), /agent-pw/, 'no key: kept as it was')
+  assert.match(fs.readFileSync(file, 'utf8'), /deleted-agent-pw/, 'no key: deleted agent password kept plain')
 
   process.env.LANGUID_SECRET_KEY = crypto.randomBytes(32).toString('base64')
   saveState(loadState())
   const disk = fs.readFileSync(file, 'utf8')
-  for (const secret of ['install-token', 'owner-pw', 'agent-pw', 'bot-token']) assert.ok(!disk.includes(secret), `${secret} is sealed`)
+  for (const secret of ['install-token', 'owner-pw', 'agent-pw', 'deleted-agent-pw', 'deleted-auth-pw', 'bot-token']) {
+    assert.ok(!disk.includes(secret), `${secret} is sealed`)
+  }
   const back = loadState()
   assert.equal(back.agents.scout.agent.password, 'agent-pw')
+  assert.equal(back.deletedAgents!.old.agent.password, 'deleted-agent-pw')
+  assert.equal(back.deletedAgents!.old.authority!.password, 'deleted-auth-pw')
   assert.equal(back.owner!.password, 'owner-pw')
   assert.equal(back.discordBots!.app.token, 'bot-token')
   assert.equal(back.serviceToken, 'install-token')
@@ -42,4 +58,17 @@ test('state.json seals secrets with LANGUID_SECRET_KEY and opens them again', as
   process.env.LANGUID_SECRET_KEY = 'short'
   assert.throws(() => loadState(), /32 bytes/)
   delete process.env.LANGUID_SECRET_KEY
+})
+
+test('saveState enforces 0700 on LANGUID_HOME and leaves no temp files behind', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-home-mode-'))
+  fs.chmodSync(dir, 0o755)
+  process.env.LANGUID_HOME = dir
+  delete process.env.LANGUID_SECRET_KEY
+  const { saveState } = await import('../src/state.ts')
+  saveState({ pds: 'http://pds', agents: {}, runners: {} })
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700)
+  assert.equal(fs.statSync(path.join(dir, 'state.json')).mode & 0o777, 0o600)
+  assert.deepEqual(fs.readdirSync(dir), ['state.json'])
+  fs.rmSync(dir, { recursive: true, force: true })
 })

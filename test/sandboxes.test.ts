@@ -11,7 +11,7 @@ import path from 'node:path'
 import { JobManager } from '../src/jobs.ts'
 import { connect } from '../src/runner.ts'
 import { applyStripeEvent, applySubscription, createSubscriptionCheckout, isActive } from '../src/billing.ts'
-import { sandboxName, volumeName } from '../src/sandboxes.ts'
+import { imageCommands, sandboxName, volumeName } from '../src/sandboxes.ts'
 
 test('an asleep computer wakes for a call, runs it, and stops when idle', async () => {
   const runners: Record<string, any> = { 'languid-cloud': { name: 'languid-cloud', tokenHash: hashToken('old'), registeredAt: '', owner: 'did:x' } }
@@ -108,4 +108,29 @@ test('Modal names come from the DID without showing it', () => {
   assert.match(sandboxName('did:plc:abc'), /^owner-[0-9a-f]{20}$/)
   assert.match(volumeName('did:plc:abc'), /^languid-vol-[0-9a-f]{20}$/)
   assert.notEqual(volumeName('did:plc:abc'), volumeName('did:plc:abd'))
+})
+
+test('imageCommands validates serviceUrl and single-quotes it in RUN', () => {
+  const cmds = imageCommands('https://languid.ai/', 'git-abc123')
+  const run = cmds.find((c) => c.includes('/install'))!
+  assert.equal(run, "RUN curl -fsSL 'https://languid.ai/install' | LANGUID_NO_LOGIN=1 LANGUID_SERVER='https://languid.ai' sh")
+
+  const local = imageCommands('http://127.0.0.1:4321', 'dev').find((c) => c.includes('/install'))!
+  assert.equal(local, "RUN curl -fsSL 'http://127.0.0.1:4321/install' | LANGUID_NO_LOGIN=1 LANGUID_SERVER='http://127.0.0.1:4321' sh")
+
+  for (const bad of [
+    'https://languid.ai; id',
+    "https://languid.ai'$(id)'",
+    'https://languid.ai/$(whoami)',
+    'https://languid.ai/`id`',
+    'https://languid.ai\nRUN id',
+    'https://user:pass@languid.ai',
+    'https://languid.ai?foo=bar',
+    'https://languid.ai#frag',
+    'file:///etc/passwd',
+    'javascript:alert(1)',
+    '',
+  ]) {
+    assert.throws(() => imageCommands(bad, 'rev'), /invalid sandbox serviceUrl|must be http|must not contain/, bad)
+  }
 })

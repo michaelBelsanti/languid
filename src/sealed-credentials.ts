@@ -3,6 +3,7 @@
 // auth.json, so a login saved before sealing still reads, and is sealed the first time it's opened.
 // Without a key (dev stacks) tokens stay as they are, like the rest of state.json's secrets.
 
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Credential, CredentialInfo, CredentialStore } from '@earendil-works/pi-ai'
@@ -39,9 +40,16 @@ export class SealedCredentialStore implements CredentialStore {
   private save(data: Data) {
     const sealed = Object.fromEntries(Object.entries(data).map(([k, c]) => [k, mapSecrets(c, seal)]))
     fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 })
-    const tmp = this.file + '.tmp'
-    fs.writeFileSync(tmp, JSON.stringify(sealed), { mode: 0o600 })
-    fs.renameSync(tmp, this.file)
+    const tmp = `${this.file}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(sealed), { mode: 0o600 })
+      fs.renameSync(tmp, this.file)
+    } catch (e) {
+      try {
+        fs.rmSync(tmp, { force: true })
+      } catch {}
+      throw e
+    }
   }
 
   /** One write at a time, so a token refresh and a logout can't interleave. */

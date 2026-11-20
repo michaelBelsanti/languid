@@ -74,6 +74,7 @@ export async function reconcileWakeups(h: Harness, time = Date.now()) {
   }
   // Leftover schedules (none after migration) still fire as before.
   for (const s of await h.repo.list<Schedule>(NSID.schedule)) {
+    if (s.value.authorizedBy !== h.entry.owner) continue
     const at = dueAt(s.value, time)
     if (at) await materialize(occurrenceKey(ref(s), at), s, 'schedule', at, s.value.prompt)
   }
@@ -82,6 +83,7 @@ export async function reconcileWakeups(h: Harness, time = Date.now()) {
   let jobs: SpaceRecord<ToolJob>[] | undefined
   for (const m of [...(await h.repo.list<Machine>(NSID.machine))].sort((a, b) => a.rkey.localeCompare(b.rkey))) {
     if (m.value.enabled !== true) continue
+    if (m.value.authorizedBy !== h.entry.owner) continue
     let left = (m.value.dailyRuns ?? 50) - runsToday(m, wakeups, time)
     if (left <= 0) continue
     const goal = m.value.goal

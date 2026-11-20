@@ -32,6 +32,11 @@ test('a stored record is read defensively', () => {
   assert.equal(parseOwnerProfile({ use: 'hobby' }), undefined)
   assert.deepEqual(parseOwnerProfile({ use: 'personal', work: 'design', createdAt: t, updatedAt: t }), { use: 'personal', createdAt: t, updatedAt: t })
   assert.equal(parseOwnerProfile({ use: 'work', work: 'astrology', createdAt: t, updatedAt: t })?.work, undefined)
+  for (const protoKey of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    assert.equal(parseOwnerProfile({ use: 'work', work: protoKey, createdAt: t, updatedAt: t })?.work, undefined, protoKey)
+    assert.equal(ownerProfileSummary({ use: 'work', work: protoKey as any, createdAt: t, updatedAt: t }), 'Work', protoKey)
+    assert.match(ownerProfileMemory({ use: 'work', work: protoKey as any, createdAt: t, updatedAt: t }), /mainly for work\./, protoKey)
+  }
 })
 
 test('the step is a couple of taps, skippable on Home', () => {

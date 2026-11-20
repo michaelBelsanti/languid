@@ -38,6 +38,14 @@ test('record checks read the end state, and unchanged compares with before the s
   assert.equal(g('equals', { path: 'pinned', expected: { value: true } }).verdict, 'unscored')
   assert.deepEqual(g('equals', { path: '/pinned', expected: { value: true } }).evidence, [{ collection: 'ai.languid.memory.block', rkey: 'notes', cid: 'bafy', excerpt: 'true' }])
   assert.equal(pointer({ 'a/b': { '~': 1 } }, '/a~1b/~0'), 1)
+  // Prototype properties are not traversed by pointer().
+  for (const p of ['/constructor', '/toString', '/__proto__', '/valueOf', '/hasOwnProperty']) {
+    assert.equal(pointer({ a: 1 }, p), undefined, p)
+  }
+  assert.equal(pointer([10, 20], '/0'), 10)
+  assert.equal(pointer([10, 20], '/push'), undefined)
+  assert.equal(g('exists', { path: '/constructor' }).verdict, 'fail')
+  assert.equal(g('absent', { path: '/constructor' }).verdict, 'pass')
 })
 
 test('call checks count matching calls, by tool name or method NSID', () => {

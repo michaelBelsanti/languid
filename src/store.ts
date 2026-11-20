@@ -178,6 +178,12 @@ export interface EvalHost {
 
 /** How much image data (base64 characters) an agent keeps in memory. */
 const IMAGE_CACHE_CHARS = 48 * 1024 * 1024
+const JOB_ID_RE = /^job_[0-9a-f]+$/
+const MAX_EARLY_ENDS = 200
+const EARLY_END_TTL_MS = 10 * 60_000
+const MAX_JOB_COMMAND_CHARS = 4_000
+const MAX_JOB_LOG_PATH_CHARS = 1_024
+const MAX_JOB_TAIL_CHARS = 8_000
 
 export class AgentStore {
   state: State
@@ -215,7 +221,7 @@ export class AgentStore {
   /** Background jobs, by job id. */
   jobs = new Map<string, Rec<ToolJob>>()
   /** Job ends reported before the call that started the job had returned. */
-  private earlyEnds = new Map<string, JobReport>()
+  private earlyEnds = new Map<string, { report: JobReport; at: number }>()
 
   /** Verified handles by DID, for message envelopes and the environment. Only handles that resolve back to their DID. */
   handles = new Map<string, string>()
@@ -462,7 +468,7 @@ export class AgentStore {
    * script's generic write). languid's own ai.languid.* records are never written this way.
    */
   async putOtherRecord(collection: string, rkey: string, value: Record<string, unknown>, create: boolean): Promise<Rec<unknown>> {
-    if (collection.startsWith('ai.languid.')) throw new Error(`${collection} records are written only by languid`)
+    if (collection.toLowerCase().startsWith('ai.languid.')) throw new Error(`${collection} records are written only by languid`)
     return this.exclusive(async () => {
       const list = this.otherRecords.get(collection) ?? []
       if (create && list.some((r) => r.rkey === rkey)) throw new Error(`RecordAlreadyExists: ${collection}/${rkey} is already in your space; use putRecord to replace it`)
@@ -476,7 +482,7 @@ export class AgentStore {
 
   /** Delete such a record. False if there was none. */
   async deleteOtherRecord(collection: string, rkey: string): Promise<boolean> {
-    if (collection.startsWith('ai.languid.')) throw new Error(`${collection} records are written only by languid`)
+    if (collection.toLowerCase().startsWith('ai.languid.')) throw new Error(`${collection} records are written only by languid`)
     return this.exclusive(async () => {
       const list = this.otherRecords.get(collection) ?? []
       const i = list.findIndex((r) => r.rkey === rkey)
@@ -819,16 +825,16 @@ export class AgentStore {
 
   /** A bash call left its command running: record the job. */
   private async recordJob(call: Rec<ToolCall>, computer: string, job: { id: string; command: string; logPath: string; startedAt: string }) {
-    if (!/^job_[0-9a-f]+$/.test(String(job.id))) return
+    if (!JOB_ID_RE.test(String(job.id))) return
     const value: ToolJob = {
       thread: call.value.thread,
       call: call.rkey,
       callId: call.value.callId,
       computer,
-      command: String(job.command),
-      logPath: String(job.logPath),
+      command: String(job.command ?? '').slice(0, MAX_JOB_COMMAND_CHARS),
+      logPath: String(job.logPath ?? '').slice(0, MAX_JOB_LOG_PATH_CHARS),
       status: 'running',
-      startedAt: String(job.startedAt),
+      startedAt: String(job.startedAt ?? now()).slice(0, 64),
     }
     await this.exclusive(async () => {
       await this.repo.put(NSID.toolJob, job.id, value as unknown as Record<string, unknown>)
@@ -837,7 +843,7 @@ export class AgentStore {
     const early = this.earlyEnds.get(job.id)
     if (early) {
       this.earlyEnds.delete(job.id)
-      await this.finishJob(computer, early)
+      if (Date.now() - early.at <= EARLY_END_TTL_MS) await this.finishJob(computer, early.report)
     }
   }
 
@@ -846,12 +852,34 @@ export class AgentStore {
    * on that computer. A report that beats the call's own return is held until the job is recorded.
    */
   async finishJob(computer: string, report: JobReport): Promise<boolean> {
+    if (!report || typeof report.id !== 'string' || !JOB_ID_RE.test(report.id)) return false
     const rec = this.jobs.get(report.id)
     if (!rec) {
       if (report.origin?.agent !== this.entry.name) return false
       const call = this.calls.find((c) => c.rkey === report.origin?.call)
       if (!call || call.value.assignedComputer !== computer) return false
-      this.earlyEnds.set(report.id, report)
+      const nowMs = Date.now()
+      for (const [id, entry] of this.earlyEnds) {
+        if (nowMs - entry.at > EARLY_END_TTL_MS) this.earlyEnds.delete(id)
+      }
+      const status = (['exited', 'killed', 'timeout', 'lost'] as const).find((s) => s === report.status) ?? 'lost'
+      const sanitized: JobReport = {
+        id: report.id,
+        status,
+        ...(typeof report.exitCode === 'number' && Number.isFinite(report.exitCode) ? { exitCode: Math.trunc(report.exitCode) } : {}),
+        startedAt: String(report.startedAt ?? '').slice(0, 64),
+        finishedAt: String(report.finishedAt ?? now()).slice(0, 64),
+        tail: String(report.tail ?? '').slice(-MAX_JOB_TAIL_CHARS),
+        logPath: String(report.logPath ?? '').slice(0, MAX_JOB_LOG_PATH_CHARS),
+        ...(report.origin ? { origin: { agent: String(report.origin.agent).slice(0, 256), call: String(report.origin.call).slice(0, 256) } } : {}),
+      }
+      this.earlyEnds.delete(report.id)
+      while (this.earlyEnds.size >= MAX_EARLY_ENDS) {
+        const oldest = this.earlyEnds.keys().next().value
+        if (oldest === undefined) break
+        this.earlyEnds.delete(oldest)
+      }
+      this.earlyEnds.set(report.id, { report: sanitized, at: nowMs })
       return true
     }
     if (rec.value.computer !== computer) return false
@@ -860,9 +888,9 @@ export class AgentStore {
     const value: ToolJob = {
       ...rec.value,
       status,
-      ...(typeof report.exitCode === 'number' ? { exitCode: report.exitCode } : {}),
-      tail: String(report.tail ?? '').slice(-8_000),
-      finishedAt: String(report.finishedAt ?? now()),
+      ...(typeof report.exitCode === 'number' && Number.isFinite(report.exitCode) ? { exitCode: Math.trunc(report.exitCode) } : {}),
+      tail: String(report.tail ?? '').slice(-MAX_JOB_TAIL_CHARS),
+      finishedAt: String(report.finishedAt ?? now()).slice(0, 64),
     }
     await this.exclusive(async () => {
       const ref = await this.repo.put(NSID.toolJob, rec.rkey, value as unknown as Record<string, unknown>)

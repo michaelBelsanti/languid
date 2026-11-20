@@ -84,8 +84,8 @@ const FLOOR_METHODS = [
   'com.atproto.temp.*',
   'tools.ozone.*',
 ]
-/** Collections only the service writes; generic record writes to them are refused. */
-const SERVICE_COLLECTIONS = 'ai.languid.*'
+/** Collections only the service writes; generic record writes to them are refused (case-insensitively). */
+const isServiceCollection = (collection: string) => collection.toLowerCase().startsWith('ai.languid.')
 
 export function glob(pattern: string, value: string): boolean {
   const re = new RegExp(`^${pattern.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`)
@@ -93,7 +93,8 @@ export function glob(pattern: string, value: string): boolean {
 }
 
 function floorMethod(method: string) {
-  return FLOOR_METHODS.find((p) => glob(p, method))
+  const lower = method.toLowerCase()
+  return FLOOR_METHODS.find((p) => glob(p, lower))
 }
 
 /** Why the floor refuses a request, if it does. */
@@ -103,7 +104,7 @@ export function floor(req: PolicyRequest): string | undefined {
   if (req.write && req.foreign) return `${req.method}: an agent writes only to its own space and its own public repo`
   // uploadBlob names no collection: its bytes only last if a record (checked here) references them.
   const unnamedOk = req.method === 'com.atproto.repo.uploadBlob' && req.collection === undefined
-  if (req.write && req.method.startsWith('com.atproto.repo.') && !unnamedOk && (req.collection === undefined || glob(SERVICE_COLLECTIONS, req.collection))) {
+  if (req.write && req.method.toLowerCase().startsWith('com.atproto.repo.') && !unnamedOk && (req.collection === undefined || isServiceCollection(req.collection))) {
     return `generic record writes to ${req.collection ?? 'unnamed collections'} are never allowed; use the ai.languid.* methods`
   }
   return undefined
@@ -159,7 +160,7 @@ export function visible(policy: Policy, method: string, shape: MethodShape = ANY
     if ((rule.collection !== undefined || rule.rkey !== undefined) && !shape.collection) continue
     if (rule.repo && !shape.repos.includes(rule.repo)) continue
     // A rule for languid's own collections can't make a generic write possible: the floor refuses those.
-    if (shape.write && rule.collection?.startsWith('ai.languid.')) continue
+    if (shape.write && rule.collection !== undefined && isServiceCollection(rule.collection)) continue
     const all = rule.collection === undefined && rule.rkey === undefined && (rule.repo === undefined || shape.repos.every((r) => r === rule.repo))
     if (all) return rule.effect !== 'deny'
     if (rule.effect !== 'deny') return true
@@ -207,7 +208,7 @@ export function writeRule(collection: string, rkey: string, where: string, effec
   rkey = rkey.trim()
   if (!collection) throw new Error('Name a collection, like app.bsky.feed.post')
   if (!COLLECTION_GLOB.test(collection) || !collection.includes('.') && collection !== '*') throw new Error(`${collection} isn't a collection NSID (app.bsky.feed.post, or app.bsky.feed.* for several)`)
-  if (collection.startsWith('ai.languid')) throw new Error("languid's own ai.languid.* records can't be written by scripts")
+  if (collection.toLowerCase().startsWith('ai.languid')) throw new Error("languid's own ai.languid.* records can't be written by scripts")
   if (rkey && !RKEY_GLOB.test(rkey)) throw new Error(`${rkey} isn't a record key`)
   if (where !== 'self' && where !== 'network' && where !== 'both') throw new Error('Pick where it may write')
   if (effect !== 'allow' && effect !== 'approve') throw new Error('Pick whether it asks first')

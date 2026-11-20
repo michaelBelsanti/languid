@@ -89,7 +89,7 @@ export interface OwnerProfile {
 /** The profile as the owner would say it, for the settings page: "Work: Product management". */
 export function ownerProfileSummary(p: OwnerProfile): string {
   if (p.use === 'personal') return 'Personal use'
-  const kind = p.work === 'other' ? p.workOther?.trim() || undefined : p.work ? OWNER_WORK[p.work] : undefined
+  const kind = p.work === 'other' ? p.workOther?.trim() || undefined : p.work && Object.hasOwn(OWNER_WORK, p.work) ? OWNER_WORK[p.work] : undefined
   return kind ? `Work: ${kind}` : 'Work'
 }
 
@@ -100,7 +100,7 @@ export function ownerProfileMemory(p: OwnerProfile): string {
     return `${said} they use Languid mainly for personal things, not work. I use plain, everyday words and don't assume a technical background; when a technical term is unavoidable, I explain it.`
   }
   if (p.work === 'engineering') return `${said} they use Languid mainly for work, as a software engineer. Technical language is fine with them.`
-  const kind = p.work === 'other' ? p.workOther?.trim() : p.work ? OWNER_WORK[p.work].toLowerCase() : undefined
+  const kind = p.work === 'other' ? p.workOther?.trim() : p.work && Object.hasOwn(OWNER_WORK, p.work) ? OWNER_WORK[p.work].toLowerCase() : undefined
   return (
     `${said} they use Languid mainly for work${kind ? `, in ${kind}` : ''}. ` +
     `I use the language of their work, not software engineering: words like sandbox, repo or deploy get a plain explanation, or a plain word instead, unless they use them first.`
@@ -142,7 +142,7 @@ export function onboardingMemory(v: { origin: string; install?: string; sandboxe
 /** A profile from a stored record, or undefined if it isn't one. */
 export function parseOwnerProfile(v: any): OwnerProfile | undefined {
   if (!v || (v.use !== 'personal' && v.use !== 'work')) return undefined
-  const work = typeof v.work === 'string' && v.work in OWNER_WORK ? (v.work as OwnerWork) : undefined
+  const work = typeof v.work === 'string' && Object.hasOwn(OWNER_WORK, v.work) ? (v.work as OwnerWork) : undefined
   const workOther = typeof v.workOther === 'string' ? v.workOther.slice(0, 100) : undefined
   return {
     use: v.use,

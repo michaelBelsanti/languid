@@ -129,7 +129,7 @@ export function pointer(value: unknown, path = ''): unknown {
   let v: any = value
   for (const raw of path.slice(1).split('/')) {
     const k = raw.replace(/~1/g, '/').replace(/~0/g, '~')
-    if (v === null || typeof v !== 'object' || !(k in v)) return undefined
+    if (v === null || typeof v !== 'object' || !Object.hasOwn(v, k)) return undefined
     v = v[k]
   }
   return v

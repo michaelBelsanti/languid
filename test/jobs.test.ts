@@ -7,8 +7,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { JobManager } from '../src/jobs.ts'
+import { JobManager, MAX_READ_BYTES } from '../src/jobs.ts'
 import { execute } from '../src/runner.ts'
+import { AgentStore } from '../src/store.ts'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const until = async (fn: () => boolean, ms = 10_000) => {
@@ -143,4 +144,84 @@ test('background jobs', async (t) => {
     assert.equal(jobs.get(id)?.status, 'lost')
     jobs.update(id, { reported: true })
   })
+
+  await t.test('readFrom caps single-call buffer size and chunks large logs safely', () => {
+    const id = 'job_aabbccdd01'
+    fs.mkdirSync(path.join(dir, id), { recursive: true })
+    const total = MAX_READ_BYTES + 1234
+    const payload = Buffer.alloc(total, 'x')
+    fs.writeFileSync(jobs.logPath(id), payload)
+
+    const first = jobs.readFrom(id, 0)
+    assert.equal(first.data.length, MAX_READ_BYTES)
+    assert.equal(first.offset, MAX_READ_BYTES)
+
+    const second = jobs.readFrom(id, first.offset)
+    assert.equal(second.data.length, 1234)
+    assert.equal(second.offset, total)
+
+    const eof = jobs.readFrom(id, second.offset)
+    assert.equal(eof.data.length, 0)
+    assert.equal(eof.offset, total)
+
+    // Invalid job id is rejected.
+    assert.equal(jobs.readFrom('../etc', 0).data.length, 0)
+  })
+})
+
+test('AgentStore.finishJob validates report.id, bounds earlyEnds, and caps string fields', async () => {
+  const entry = {
+    name: 'scout',
+    owner: 'did:plc:owner',
+    space: 'at://did:plc:owner/space/ai.languid.space.agent/scout',
+    agent: { handle: 'scout.test', did: 'did:plc:agent', password: 'pw' },
+  }
+  const store = new AgentStore({ pds: 'http://127.0.0.1:1', agents: { scout: entry }, runners: {} }, entry, { did: 'did:plc:agent' } as any)
+  store.calls.push({
+    uri: 'at://x/call/c1',
+    cid: 'cid',
+    collection: 'ai.languid.tool.call',
+    rkey: 'c1',
+    value: { thread: 't1', message: 'm1', callId: 'tc1', index: 0, tool: 'bash', argumentsJson: '{}', assignedComputer: 'laptop', createdAt: '' },
+  })
+
+  // Reject invalid job IDs.
+  for (const badId of ['', '../escape', 'not-a-job', 'job_XYZ']) {
+    assert.equal(
+      await store.finishJob('laptop', {
+        id: badId,
+        status: 'exited',
+        startedAt: '',
+        finishedAt: '',
+        tail: 'hi',
+        logPath: '/tmp/x',
+        origin: { agent: 'scout', call: 'c1' },
+      }),
+      false,
+      badId,
+    )
+  }
+
+  // Flood > 200 early end reports with huge tail/logPath; verify cap and truncation.
+  for (let i = 0; i < 250; i++) {
+    const id = `job_${i.toString(16).padStart(6, '0')}`
+    const ok = await store.finishJob('laptop', {
+      id,
+      status: 'exited',
+      exitCode: 0,
+      startedAt: '2026-11-19T00:00:00Z',
+      finishedAt: '2026-11-19T00:01:00Z',
+      tail: 'a'.repeat(20_000) + `END-${i}`,
+      logPath: '/'.repeat(5_000),
+      origin: { agent: 'scout', call: 'c1' },
+    })
+    assert.equal(ok, true)
+  }
+  const early = (store as any).earlyEnds as Map<string, { report: any; at: number }>
+  assert.equal(early.size, 200)
+  assert.equal(early.has('job_000000'), false, 'oldest entries evicted')
+  const newest = early.get(`job_${(249).toString(16).padStart(6, '0')}`)!
+  assert.ok(newest.report.tail.length <= 8_000)
+  assert.ok(newest.report.tail.endsWith('END-249'))
+  assert.ok(newest.report.logPath.length <= 1_024)
 })

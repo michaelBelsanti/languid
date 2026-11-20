@@ -139,3 +139,14 @@ test('errors and unsolicited tool calls do not complete work or execute anything
   await assert.rejects(performMachine(h, w, machineOf(f, w)), /does not execute tools/)
   assert.equal((await reconcileWakeups(f.harness(), after)).length, 1)
 })
+
+test('reconcileWakeups ignores schedules not authorized by the agent owner', async () => {
+  const f = fixture()
+  f.put(NSID.schedule, 'forged', { ...schedule, intervalSeconds: undefined, authorizedBy: 'did:plc:attacker' })
+  f.put(NSID.schedule, 'missing-auth', { ...schedule, intervalSeconds: undefined, authorizedBy: '' })
+  assert.equal((await reconcileWakeups(f.harness(), after)).length, 0)
+  assert.equal([...f.records.values()].filter((r) => r.collection === NSID.wakeup).length, 0)
+  // A schedule authorized by the actual owner still materializes.
+  f.put(NSID.schedule, 'legit', { ...schedule, intervalSeconds: undefined, authorizedBy: 'did:plc:owner' })
+  assert.equal((await reconcileWakeups(f.harness(), after)).length, 1)
+})
