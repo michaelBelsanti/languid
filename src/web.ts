@@ -624,6 +624,9 @@ const STYLE = [
   'details.task-result .why{margin:0;font-size:.9rem;color:var(--muted)}details.task-result .msg.assistant{font-size:.95rem}',
   '.task-link{margin:.5rem 0 0;font-size:.85rem}',
   '.msg.assistant{font-size:1.03rem;line-height:1.65}',
+  // While a run works, one quiet line holds the place the reply will land: a breathing dot and what the agent is doing. Never partial tokens.
+  '.msg.working{display:flex;align-items:center;gap:.55rem;color:var(--muted);font-size:.92rem}',
+  '.msg.working .pip{width:7px;height:7px;border-radius:50%;background:var(--green);animation:breathe 2.8s ease-in-out infinite}',
   '#log>.feedback{margin-top:-.15rem;display:flex;flex-wrap:wrap;gap:.25rem;align-items:center}',
   '.feedback>button{width:1.9rem;height:1.9rem;display:inline-grid;place-items:center;border:0;border-radius:6px;background:none;color:var(--muted);cursor:pointer;padding:0}',
   '.feedback>button:hover,.feedback>button:focus-visible{background:var(--tint);color:var(--fg)}',
@@ -811,7 +814,7 @@ const STYLE = [
   'form.composer .mdot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--faint)}',
   'form.composer .mdot.on{background:var(--green)}',
   // Motion is ambient, never needed: with reduced motion the states are the same, just still.
-  '@media (prefers-reduced-motion:reduce){#log>*,details[open].tool .io,details[open].calls>.list,form.composer .menu,:is(details.tool,details.calls).live>summary .dot,details.calls>summary .count::after,form.composer.working .pip{animation:none}form.composer *{transition:none}}',
+  '@media (prefers-reduced-motion:reduce){#log>*,details[open].tool .io,details[open].calls>.list,form.composer .menu,:is(details.tool,details.calls).live>summary .dot,details.calls>summary .count::after,form.composer.working .pip,.msg.working .pip{animation:none}form.composer *{transition:none}}',
   // The docs: the chat's palette and panel. A fixed panel down the left on a wide window, with the
   // sections in it; the page itself is a wide column of commands with copy buttons.
   'body.docs{max-width:none;padding:0;background:var(--bg)}',
@@ -2413,7 +2416,7 @@ export const CHAT_JS = String.raw`(() => {
   // Tasks started here whose results haven't come back: while idle, the page asks every few seconds,
   // and reloads (or follows the run, if a message is being written) when a result wakes the thread.
   let tasksPending = Number(root.dataset.tasks || 0)
-  let live = null
+  let working = null
   let failures = 0
 
   // Errors from the service are written for the CLI and may start lowercase.
@@ -2643,7 +2646,7 @@ export const CHAT_JS = String.raw`(() => {
   const add = (node) => {
     const stick = atBottom()
     log.querySelector('.empty')?.remove()
-    if (live && live.parentNode === log) log.insertBefore(node, live)
+    if (working && working.parentNode === log) log.insertBefore(node, working)
     else log.appendChild(node)
     if (stick) window.scrollTo(0, document.body.scrollHeight)
     return node
@@ -3524,7 +3527,7 @@ export const CHAT_JS = String.raw`(() => {
     for (const c of ['live', 'ok', 'err']) g.classList.toggle(c, last.classList.contains(c))
   }
   function addCall(d) {
-    const prev = live && live.parentNode === log ? live.previousElementSibling : log.lastElementChild
+    const prev = working && working.parentNode === log ? working.previousElementSibling : log.lastElementChild
     if (!prev || !(prev.matches('details.calls') || prev.matches('details.tool'))) return add(d)
     const stick = atBottom()
     let g = prev
@@ -3599,7 +3602,9 @@ export const CHAT_JS = String.raw`(() => {
     if (!run) return
     const waiting = pendingApproval()
     mood(waiting ? 'waiting' : 'working')
-    status.textContent = waiting ? 'Waiting for you' : text || agentName + ' is working'
+    const said = waiting ? 'Waiting for you' : text || agentName + ' is working'
+    status.textContent = said
+    setPendingText(said)
   }
 
   function handle(e) {
@@ -3627,17 +3632,10 @@ export const CHAT_JS = String.raw`(() => {
       return
     }
     if (e.type === 'text') {
-      // The reply streamed so far becomes the reply: the last words fade in where they are.
-      if (live && live.parentNode === log) {
-        const shown = Number(live.dataset.shown || 0)
-        render(live, e.text)
-        fadeIn(live, shown)
-        live.classList.remove('live')
-        delete live.dataset.shown
-        live = null
-      } else fadeIn(add(render(el('div', 'msg assistant'), e.text)), 0)
+      clearPending()
+      fadeIn(add(render(el('div', 'msg assistant'), e.text)), 0)
     } else if (e.type === 'saved') {
-      const replies = log.querySelectorAll('.msg.assistant:not(.live)')
+      const replies = log.querySelectorAll('.msg.assistant:not(.working)')
       const last = replies[replies.length - 1]
       if (last && !(last.nextElementSibling && last.nextElementSibling.classList.contains('feedback'))) last.after(feedbackNode(e.message))
     } else if (e.type === 'tool_call') {
@@ -3671,27 +3669,29 @@ export const CHAT_JS = String.raw`(() => {
     }
   }
 
-  function showPartial(text) {
-    if (!text) {
-      live?.remove()
-      live = null
-      return
-    }
-    if (!live) {
-      settle(agentName + ' is writing')
-      live = el('div', 'msg assistant live')
-      const stick = atBottom()
-      log.appendChild(live)
-      if (stick) window.scrollTo(0, document.body.scrollHeight)
-    }
-    const shown = Number(live.dataset.shown || 0)
-    render(live, text)
-    live.dataset.shown = String(live.textContent.length)
-    fadeIn(live, shown)
+  // The reply is not streamed into view: while the run works, one quiet line holds the place
+  // the reply will land, saying what the agent is doing (same words as the status line).
+  // Tool-call and approval cards still appear live; only the prose waits for the end.
+  function ensurePending() {
+    if (working && working.parentNode === log) return working
+    working = el('div', 'msg assistant working')
+    working.appendChild(el('span', 'pip'))
+    working.appendChild(el('span', 'work-text', agentName + ' is working'))
+    const stick = atBottom()
+    log.appendChild(working)
+    if (stick) window.scrollTo(0, document.body.scrollHeight)
+    return working
+  }
+  function setPendingText(text) {
+    if (working && working.parentNode === log) working.querySelector('.work-text').textContent = text
+  }
+  function clearPending() {
+    working?.remove()
+    working = null
   }
 
-  // Streamed text fades in: after each render, the text past what was already on screen is wrapped
-  // in spans that fade (chat.css .fresh). The next render replaces them with plain text.
+  // A freshly-arrived reply fades in as one block: after the render, its text is wrapped in
+  // spans that fade (chat.css .fresh). No token-by-token reveal; Languid does not type.
   function fadeIn(node, shown) {
     const walk = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
     const fresh = []
@@ -3731,13 +3731,13 @@ export const CHAT_JS = String.raw`(() => {
     if (st.title && st.thread) renamed(st.thread, st.title)
     since = st.next
     if (st.status === 'running') {
-      showPartial(st.partial)
+      ensurePending()
       setTimeout(poll, 500)
     } else finish(st)
   }
 
   function finish(st) {
-    showPartial('')
+    clearPending()
     run = ''
     // Queued messages the run didn't take go back in the box, with their images, to send or change.
     const unsent = (st.unsent || []).filter((u) => queuedPics.has(u.id) || u.text)
