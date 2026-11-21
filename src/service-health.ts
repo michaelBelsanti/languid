@@ -1,0 +1,48 @@
+import { setTimeout as sleep } from 'node:timers/promises'
+
+const TIMEOUT_MS = 3000
+const RETRY_DELAY_MS = 250
+
+type HealthResult = { ok: true } | { ok: false; detail: string; retryable: boolean }
+
+async function probe(endpoint: URL): Promise<HealthResult> {
+  try {
+    const response = await fetch(endpoint, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+    void response.body?.cancel().catch(() => {})
+    if (response.ok) return { ok: true }
+    const { status } = response
+    return { ok: false, detail: `HTTP ${status}`, retryable: status === 408 || status === 429 || (status >= 500 && status <= 599) }
+  } catch (error) {
+    if (error instanceof Error && error.name === 'TimeoutError') {
+      return { ok: false, detail: `health check timed out after ${TIMEOUT_MS / 1000}s`, retryable: true }
+    }
+    const cause = error instanceof Error ? error.cause : undefined
+    const code = cause && typeof cause === 'object' && 'code' in cause ? cause.code : undefined
+    const detail = typeof code === 'string' && /^[A-Z0-9_]+$/.test(code) ? `connection failed: ${code}` : 'connection failed'
+    return { ok: false, detail, retryable: true }
+  }
+}
+
+/** Probe before opening chat. Retry only the unauthenticated GET, not chat or login. */
+export async function requireChatService(url: string): Promise<void> {
+  let endpoint: URL
+  try {
+    endpoint = new URL('/xrpc/_health', url)
+  } catch {
+    throw new Error('invalid languid service URL')
+  }
+  if (endpoint.protocol !== 'http:' && endpoint.protocol !== 'https:') throw new Error('languid service URL must use HTTP or HTTPS')
+  if (endpoint.username || endpoint.password) throw new Error('languid service URL must not contain credentials')
+
+  let result = await probe(endpoint)
+  if (result.ok) return
+  let attempts = 1
+  if (result.retryable) {
+    await sleep(RETRY_DELAY_MS)
+    attempts++
+    result = await probe(endpoint)
+    if (result.ok) return
+  }
+  const retried = attempts > 1 ? ` after ${attempts} attempts` : ''
+  throw new Error(`the languid service at ${endpoint.origin} is not answering${retried} (${result.detail})`)
+}

@@ -26,6 +26,7 @@ import { JobManager } from './jobs.ts'
 import { createService, localClientUrl } from './server.ts'
 import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient } from './client.ts'
+import { requireChatService } from './service-health.ts'
 import { languidVersion, scrub } from './telemetry.ts'
 import { clientUpdateNotice, installedClient } from './client-update.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
@@ -619,10 +620,9 @@ async function accountCommand(state: ReturnType<typeof loadState>, rest: string[
  */
 async function chatCommand(args: string[]) {
   const state = loadState()
-  if (!(await serviceUp(state))) {
-    const { url } = activeServer(state)
-    throw new Error(url ? `the languid service at ${url} is not answering` : `no languid service configured in ${home()}/state.json; start one with: languid serve`)
-  }
+  const { url } = activeServer(state)
+  if (!url) throw new Error(`no languid service configured in ${home()}/state.json; start one with: languid serve`)
+  await requireChatService(url)
   const named = args[0] && !args[0].startsWith('-') ? args[0] : undefined
   const rest = named ? args.slice(1) : args
   const local = Object.keys(state.agents)
