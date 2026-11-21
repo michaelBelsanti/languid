@@ -1,6 +1,7 @@
 // Web search and fetch for agents and outside clients. Search goes to a provider the owner picks
 // (Brave first; Exa and Tavily when their keys are set) on Languid's key, billed to the owner's
-// credit at the provider's price plus 5%, like transcription. Fetch runs on the service host: it
+// credit at the provider's price plus 5%, like transcription, or on the owner's own key for that
+// provider (sealed in state, free on Languid's side). Fetch runs on the service host: it
 // refuses private, loopback, link-local, tailnet and Fly 6PN addresses (checked as the socket
 // connects, so a DNS answer can't change in between), checks every redirect hop the same way, caps
 // time and size, and turns HTML into plain text with links. What comes back is web text: untrusted.
@@ -12,6 +13,7 @@ import net from 'node:net'
 import zlib from 'node:zlib'
 import { isPrivateAddress } from './atproto/identity.ts'
 import { budgetLeft, managedPrice } from './owners.ts'
+import { canSeal, isSealed, seal, unseal } from './secrets.ts'
 import type { State } from './state.ts'
 import { recordUsage } from './usage.ts'
 
@@ -33,6 +35,11 @@ interface SearchProvider {
   /** What one query costs at the provider, in US dollars. */
   priceUsd: number
   blurb: string
+  /**
+   * Whether its terms let us pass results on to outside parties (apps calling
+   * ai.languid.web.search). Agents' own searches on our host may use any provider.
+   */
+  resale: boolean
   search(key: string, query: string, count: number, f: typeof fetch, signal: AbortSignal): Promise<SearchResult[]>
 }
 
@@ -59,6 +66,8 @@ export const SEARCH_PROVIDERS: SearchProvider[] = [
     env: 'BRAVE_SEARCH_API_KEY',
     priceUsd: 0.005,
     blurb: 'An independent index. Fast and cheap.',
+    // Brave Search API terms 3(b)(xii): no redistributing or reselling results.
+    resale: false,
     async search(key, query, count, f, signal) {
       const u = new URL('https://api.search.brave.com/res/v1/web/search')
       u.searchParams.set('q', query)
@@ -73,6 +82,8 @@ export const SEARCH_PROVIDERS: SearchProvider[] = [
     env: 'EXA_API_KEY',
     priceUsd: 0.005,
     blurb: 'Neural search: good at finding pages like a description.',
+    // Exa terms 4.2(e): no reselling the service without written consent.
+    resale: false,
     async search(key, query, count, f, signal) {
       const r = await f('https://api.exa.ai/search', {
         method: 'POST',
@@ -90,6 +101,8 @@ export const SEARCH_PROVIDERS: SearchProvider[] = [
     env: 'TAVILY_API_KEY',
     priceUsd: 0.008,
     blurb: 'Search tuned for agents, with longer snippets.',
+    // Tavily terms 2 and 3.2: use limited to internal business purposes.
+    resale: false,
     async search(key, query, count, f, signal) {
       const r = await f('https://api.tavily.com/search', {
         method: 'POST',
@@ -111,9 +124,76 @@ export const searchProviders = (env: NodeJS.ProcessEnv = process.env) => SEARCH_
 
 export const providerById = (id: unknown) => SEARCH_PROVIDERS.find((p) => p.id === id)
 
-/** The provider `did` searches with: their pick if the service has its key, else the first one it has. */
-export function searchProviderFor(state: State, did: string, env: NodeJS.ProcessEnv = process.env): SearchProvider | undefined {
-  const have = searchProviders(env)
+// ---- owners' own keys -------------------------------------------------------------------------
+
+/** An owner's own key for a provider: sealed, with the last four characters to show. */
+export interface OwnSearchKey {
+  key: string
+  hint: string
+  addedAt: string
+}
+
+export class SearchKeyError extends Error {}
+
+/** `did`'s own key for `id`, unsealed, if they have one. */
+export function ownSearchKey(state: State, did: string, id: SearchProviderId): string | undefined {
+  const k = state.searchKeys?.[did]?.[id]
+  if (!k) return undefined
+  try {
+    return unseal(k.key)
+  } catch {
+    return undefined
+  }
+}
+
+/** Which providers `did` has their own key for, with hints. */
+export const ownSearchKeys = (state: State, did: string) =>
+  Object.fromEntries(Object.entries(state.searchKeys?.[did] ?? {}).map(([id, k]) => [id, { hint: k!.hint, addedAt: k!.addedAt }])) as Partial<Record<SearchProviderId, { hint: string; addedAt: string }>>
+
+/** Ask the provider whether `key` works with a one-result search: 'ok', 'invalid' or 'unreachable'. */
+export async function checkSearchKey(provider: SearchProvider, key: string, f: typeof fetch = fetch): Promise<'ok' | 'invalid' | 'unreachable'> {
+  try {
+    await provider.search(key, 'languid', 1, f, AbortSignal.timeout(15_000))
+    return 'ok'
+  } catch (e) {
+    return e instanceof SearchError && e.status >= 400 && e.status < 500 && e.status !== 429 ? 'invalid' : 'unreachable'
+  }
+}
+
+/** Check a pasted key with its provider, then store it sealed for `did`. */
+export async function saveSearchKey(state: State, did: string, provider: SearchProvider, pasted: string, f: typeof fetch = fetch, now = new Date()) {
+  const key = pasted.trim()
+  if (!key || key.length > 500 || /\s/.test(key)) throw new SearchKeyError(`That doesn't look like a ${provider.name} API key.`)
+  if (!canSeal()) throw new SearchKeyError("This Languid server has no encryption key set, so it won't store API keys.")
+  const sealed = seal(key)
+  if (!isSealed(sealed)) throw new SearchKeyError("This Languid server has no encryption key set, so it won't store API keys.")
+  const check = await checkSearchKey(provider, key, f)
+  if (check === 'invalid') throw new SearchKeyError(`${provider.name} didn't accept that key. Check that it is active and try again.`)
+  if (check === 'unreachable') throw new SearchKeyError(`Couldn't reach ${provider.name} to check that key. Try again in a minute.`)
+  ;((state.searchKeys ??= {})[did] ??= {})[provider.id] = { key: sealed, hint: key.slice(-4), addedAt: now.toISOString() }
+}
+
+/** Forget `did`'s own key for `id`. Returns whether there was one. */
+export function removeSearchKey(state: State, did: string, id: SearchProviderId): boolean {
+  const mine = state.searchKeys?.[did]
+  if (!mine?.[id]) return false
+  delete mine[id]
+  if (!Object.keys(mine).length) delete state.searchKeys![did]
+  return true
+}
+
+/** The providers `did` can search with: those this service has a key for, or they do. */
+export const providersFor = (state: State, did: string, env: NodeJS.ProcessEnv = process.env) =>
+  SEARCH_PROVIDERS.filter((p) => !!env[p.env]?.trim() || !!state.searchKeys?.[did]?.[p.id])
+
+/**
+ * The provider `did` searches with: their pick if the service or they have its key, else the
+ * default, else the first available. `outside` (an app calling ai.languid.web.search, not an agent
+ * on this host) limits it to providers whose terms allow passing results on, or that the owner has
+ * their own key for (then they are the provider's customer).
+ */
+export function searchProviderFor(state: State, did: string, env: NodeJS.ProcessEnv = process.env, outside = false): SearchProvider | undefined {
+  const have = providersFor(state, did, env).filter((p) => !outside || p.resale || !!state.searchKeys?.[did]?.[p.id])
   const pick = state.preferences?.[did]?.searchProvider
   return have.find((p) => p.id === pick) ?? have.find((p) => p.id === DEFAULT_SEARCH_PROVIDER) ?? have[0]
 }
@@ -125,8 +205,8 @@ export function searchRefusal(state: State, did: string): string | undefined {
 }
 
 /** Search the web with `provider`. */
-export async function webSearch(provider: SearchProvider, query: string, count = 8, env: NodeJS.ProcessEnv = process.env, f: typeof fetch = fetch, signal?: AbortSignal): Promise<SearchResult[]> {
-  const key = env[provider.env]?.trim()
+export async function webSearch(provider: SearchProvider, query: string, count = 8, env: NodeJS.ProcessEnv = process.env, f: typeof fetch = fetch, signal?: AbortSignal, ownKey?: string): Promise<SearchResult[]> {
+  const key = ownKey?.trim() || env[provider.env]?.trim()
   if (!key) throw new SearchError(501, `${provider.name} is not set up on this service`)
   const q = query.trim()
   if (!q) throw new SearchError(400, 'query is empty')
@@ -137,11 +217,15 @@ export async function webSearch(provider: SearchProvider, query: string, count =
   return results.filter((r) => /^https?:\/\//i.test(r.url)).slice(0, n)
 }
 
-/** Charge `did` for one query with `provider` and add it to their usage. Returns what they were charged. */
-export function chargeSearch(state: State, did: string, agent: string, provider: SearchProvider, now = new Date()): number {
+/** Charge `did` for one query with `provider` and add it to their usage. Returns what they were charged: nothing on their own key. */
+export function chargeSearch(state: State, did: string, agent: string, provider: SearchProvider, now = new Date(), ownKey = false): number {
   const cost = provider.priceUsd
   const o = state.owners?.[did]
-  const charged = o ? managedPrice(cost) : 0
+  const charged = o && !ownKey ? managedPrice(cost) : 0
+  if (ownKey) {
+    recordUsage(state, did, { at: now.toISOString(), agent, model: `search/${provider.id}`, input: 0, output: 0, cached: 0, cost, charged: 0, ownKey: true })
+    return 0
+  }
   if (o) {
     o.spentUsd = (o.spentUsd ?? 0) + charged
     o.providerCostUsd = (o.providerCostUsd ?? 0) + cost

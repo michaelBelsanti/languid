@@ -8,7 +8,9 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { decodeEntities, fetchableUrl, FetchError, guardedWebGet, htmlToText, sameUrlKey, untrusted, urlsIn, webFetch } from '../src/web-search.ts'
+import { decodeEntities, fetchableUrl, FetchError, guardedWebGet, htmlToText, ownSearchKey, ownSearchKeys, providersFor, removeSearchKey, sameUrlKey, saveSearchKey, SEARCH_PROVIDERS, searchProviderFor, untrusted, urlsIn, webFetch } from '../src/web-search.ts'
+import { isSealed } from '../src/secrets.ts'
+import { notifyPage } from '../src/notify-page.ts'
 import {
   addPushDevice,
   deliver,
@@ -209,6 +211,20 @@ test('ai.languid.web.search bills the owner at cost plus 5%', async (t) => {
     const r = await fetch(`${url}/xrpc/ai.languid.web.search?${q}`, { headers: { authorization: 'Bearer tok' } })
     return { status: r.status, body: (await r.json()) as any }
   }
+  // Brave's terms don't allow passing results on, so outside callers get no search.
+  const refused = await get('q=snails&agent=scout')
+  assert.equal(refused.status, 403)
+  assert.deepEqual(refused.body, { error: 'SearchUnavailable', message: "Web search isn't available to outside apps yet. Add your own search key on Notifications to use it here." })
+  assert.deepEqual(asked, [])
+  assert.equal(state.owners[me].spentUsd, 0)
+  const providers = await (await fetch(`${url}/xrpc/ai.languid.web.listProviders`, { headers: { authorization: 'Bearer tok' } })).json()
+  assert.deepEqual((providers as any).providers.map((p: any) => [p.id, p.selected, p.resale]), [['brave', true, false]])
+  // A provider that allows it answers outside callers, billed at cost plus 5%.
+  const brave = SEARCH_PROVIDERS.find((p) => p.id === 'brave')!
+  brave.resale = true
+  t.after(() => {
+    brave.resale = false
+  })
   const r = await get('q=snails&agent=scout')
   assert.equal(r.status, 200, JSON.stringify(r.body))
   assert.deepEqual(r.body, { provider: 'Brave Search', results: [{ title: 'Snails', url: 'https://snails.test/', snippet: 'Slow.' }] })
@@ -216,8 +232,96 @@ test('ai.languid.web.search bills the owner at cost plus 5%', async (t) => {
   assert.ok(Math.abs(state.owners[me].spentUsd - 0.005 * 1.05) < 1e-12)
   assert.equal(state.usage[me].recent[0].model, 'search/brave')
   assert.equal((await get('q=')).status, 400)
-  const providers = await (await fetch(`${url}/xrpc/ai.languid.web.listProviders`, { headers: { authorization: 'Bearer tok' } })).json()
-  assert.deepEqual((providers as any).providers.map((p: any) => [p.id, p.selected]), [['brave', true]])
   state.owners[me].spentUsd = 5
   assert.equal((await get('q=snails')).status, 402)
+})
+
+test('agents search with any provider; outside callers only with resale ones', () => {
+  assert.deepEqual(SEARCH_PROVIDERS.map((p) => [p.id, p.resale]), [['brave', false], ['exa', false], ['tavily', false]])
+  const env = { BRAVE_SEARCH_API_KEY: 'k', EXA_API_KEY: 'k' }
+  const state: any = { preferences: { 'did:a': { searchProvider: 'exa' } } }
+  assert.equal(searchProviderFor(state, 'did:a', env)?.id, 'exa')
+  assert.equal(searchProviderFor(state, 'did:b', env)?.id, 'brave')
+  assert.equal(searchProviderFor(state, 'did:a', env, true), undefined)
+  assert.equal(searchProviderFor(state, 'did:b', env, true), undefined)
+})
+
+test('own search keys: sealed, checked, free, and open to outside callers', async (t) => {
+  const before = process.env.LANGUID_SECRET_KEY
+  process.env.LANGUID_SECRET_KEY = Buffer.alloc(32, 9).toString('base64')
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-ownkey-'))
+  process.env.LANGUID_HOME = home
+  const prevBrave = process.env.BRAVE_SEARCH_API_KEY
+  delete process.env.BRAVE_SEARCH_API_KEY
+  const me = 'did:plc:owner'
+  const state: any = {
+    owner: { did: me, handle: 'owner.test' },
+    agents: { scout: { name: 'scout', owner: me, agent: { did: 'did:plc:scout', handle: 'scout.test' } } },
+    runners: {},
+    owners: { [me]: { handle: 'owner.test', createdAt: '', budgetUsd: 5, spentUsd: 5 } },
+  }
+  const exa = SEARCH_PROVIDERS.find((p) => p.id === 'exa')!
+  // The provider refuses a bad key, so it isn't stored.
+  const refuse = (async () => new Response(JSON.stringify({ message: 'bad key' }), { status: 401 })) as typeof fetch
+  await assert.rejects(saveSearchKey(state, me, exa, 'nope', refuse), /didn't accept/)
+  assert.equal(state.searchKeys, undefined)
+  const accept = (async () => new Response(JSON.stringify({ results: [] }), { status: 200 })) as typeof fetch
+  await saveSearchKey(state, me, exa, ' exa-secret-1234 ', accept)
+  assert.ok(isSealed(state.searchKeys[me].exa.key))
+  assert.doesNotMatch(JSON.stringify(state), /exa-secret/)
+  assert.equal(state.searchKeys[me].exa.hint, '1234')
+  assert.equal(ownSearchKey(state, me, 'exa'), 'exa-secret-1234')
+  assert.deepEqual(providersFor(state, me, {}).map((p) => p.id), ['exa'])
+  assert.equal(searchProviderFor(state, me, {}, true)?.id, 'exa')
+
+  const asked: string[] = []
+  const { createService } = await import('../src/server.ts')
+  const svc = createService({
+    host: '127.0.0.1',
+    port: 0,
+    token: 'tok',
+    state: () => state,
+    discord: false,
+    wakeups: false,
+    telemetry: false,
+    webSearch: async (p, q, _n, _env, _f, _s, key) => {
+      asked.push(`${p.id}:${q}:${key}`)
+      return [{ title: 'Snails', url: 'https://snails.test/', snippet: 'Slow.' }]
+    },
+  })
+  const url = `http://127.0.0.1:${((await svc.listen()).address() as any).port}`
+  t.after(async () => {
+    await svc.close()
+    if (before === undefined) delete process.env.LANGUID_SECRET_KEY
+    else process.env.LANGUID_SECRET_KEY = before
+    if (prevBrave !== undefined) process.env.BRAVE_SEARCH_API_KEY = prevBrave
+    fs.rmSync(home, { recursive: true, force: true })
+  })
+  // Out of credit, but searches on their own key cost none, even from an outside caller.
+  const r = await fetch(`${url}/xrpc/ai.languid.web.search?q=snails`, { headers: { authorization: 'Bearer tok' } })
+  assert.equal(r.status, 200, await r.clone().text())
+  assert.deepEqual(asked, ['exa:snails:exa-secret-1234'])
+  assert.equal(state.owners[me].spentUsd, 5)
+  assert.equal(state.usage[me].recent[0].model, 'search/exa')
+  assert.equal(state.usage[me].recent[0].ownKey, true)
+  assert.equal(state.usage[me].recent[0].charged, 0)
+  const list: any = await (await fetch(`${url}/xrpc/ai.languid.web.listProviders`, { headers: { authorization: 'Bearer tok' } })).json()
+  assert.deepEqual(list.providers.map((p: any) => [p.id, p.selected, p.ownKey, p.priceUsd]), [['exa', true, true, '0.000000']])
+  assert.doesNotMatch(JSON.stringify(list), /secret|1234/)
+
+  // The settings page shows the key's hint, never the key.
+  const html = notifyPage({
+    discord: { bots: [], on: false },
+    email: { configured: false, verified: false, pending: false, on: false },
+    push: { configured: false, devices: [], on: false },
+    search: { providers: [{ id: 'exa', name: 'Exa', blurb: '', priceUsd: 0.005 }], selected: 'exa', all: SEARCH_PROVIDERS.map((p) => ({ id: p.id, name: p.name, hosted: false })), own: ownSearchKeys(state, me) },
+  }).body
+  assert.match(html, /ends 1234/)
+  assert.doesNotMatch(html, /exa-secret/)
+  assert.match(html, /search-key-add/)
+
+  assert.equal(removeSearchKey(state, me, 'exa'), true)
+  assert.equal(state.searchKeys[me], undefined)
+  const gone = await fetch(`${url}/xrpc/ai.languid.web.search?q=snails`, { headers: { authorization: 'Bearer tok' } })
+  assert.equal(gone.status, 501)
 })

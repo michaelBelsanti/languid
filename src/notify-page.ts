@@ -11,7 +11,14 @@ export interface NotifyView {
   discord: { bots: { agent: string; name: string }[]; on: boolean }
   email: { configured: boolean; address?: string; verified: boolean; pending: boolean; on: boolean }
   push: { configured: boolean; publicKey?: string; devices: { id: string; label: string; createdAt: string }[]; on: boolean }
-  search: { providers: { id: string; name: string; blurb: string; priceUsd: number }[]; selected?: string }
+  search: {
+    providers: { id: string; name: string; blurb: string; priceUsd: number }[]
+    selected?: string
+    /** Every provider, and whether this service has its key. */
+    all: { id: string; name: string; hosted: boolean }[]
+    /** The owner's own keys, by provider. */
+    own: Partial<Record<string, { hint: string; addedAt: string }>>
+  }
   notice?: Notice
 }
 
@@ -22,7 +29,7 @@ const CSS =
   '.card p{margin:.4rem 0}' +
   '.muted{color:var(--muted)}' +
   '.field{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.5rem 0}' +
-  '.field input[type=email],.field input[inputmode=numeric]{flex:1;min-width:12rem;width:auto}' +
+  '.field input[type=email],.field input[type=password],.field select,.field input[inputmode=numeric]{flex:1;min-width:12rem;width:auto}' +
   'button.small{padding:.25rem .75rem;font-size:.88rem}' +
   'button.danger:hover{background:#dc2626;color:#fff}' +
   '.toggle{display:inline-flex;gap:.4rem;align-items:center;font-size:.88rem;font-weight:400;cursor:pointer}' +
@@ -91,6 +98,33 @@ export function notifyPage(v: NotifyView): Page {
   const pushCard = `<section class="card"><h2>Browser${p.devices.length ? toggle('push', p.on) : ''}</h2>${pushBody}</section>`
 
   const s = v.search
+  const price = (x: { id: string; priceUsd: number }) =>
+    s.own[x.id] ? 'your key' : `$${(x.priceUsd * 1000).toFixed(2)} per 1,000 searches`
+  const ownList = s.all.filter((x) => s.own[x.id])
+  const addable = s.all.filter((x) => !s.own[x.id])
+  const inline = (html: string) => html.replace('class=""', 'style="display:inline"')
+  const keysBody =
+    `<h3 id="search-keys">Your own keys</h3>` +
+    `<p class="muted">Searches on your own key cost no Languid credit, and apps you sign in to can search with it too.</p>` +
+    (ownList.length
+      ? `<ul class="devices">${ownList
+          .map(
+            (x) =>
+              `<li><span>${esc(x.name)} <span class="muted">· ends ${esc(s.own[x.id]!.hint)} · added ${esc(s.own[x.id]!.addedAt.slice(0, 10))}</span></span><span>` +
+              inline(form('search-key-test', `${hidden('provider', x.id)}<button class="small">Test</button>`, '')) +
+              ' ' +
+              inline(form('search-key-remove', `${hidden('provider', x.id)}<button class="small danger">Remove</button>`, '')) +
+              `</span></li>`,
+          )
+          .join('')}</ul>`
+      : '') +
+    (addable.length
+      ? form(
+          'search-key-add',
+          `<select name="provider" aria-label="Search service">${addable.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select>` +
+            `<input type="password" name="key" autocomplete="off" required maxlength="500" aria-label="API key" placeholder="API key"><button class="small">Add key</button>`,
+        )
+      : '')
   const searchCard =
     `<section class="card" id="search"><h2>Web search</h2>` +
     (s.providers.length
@@ -99,13 +133,14 @@ export function notifyPage(v: NotifyView): Page {
           `<div>${s.providers
             .map(
               (x) =>
-                `<label class="choice"><input type="radio" name="provider" value="${esc(x.id)}"${x.id === s.selected ? ' checked' : ''}><span>${esc(x.name)} <span class="muted">· $${(x.priceUsd * 1000).toFixed(2)} per 1,000 searches</span><small>${esc(x.blurb)}</small></span></label>`,
+                `<label class="choice"><input type="radio" name="provider" value="${esc(x.id)}"${x.id === s.selected ? ' checked' : ''}><span>${esc(x.name)} <span class="muted">· ${price(x)}</span><small>${esc(x.blurb)}</small></span></label>`,
             )
             .join('')}<p><button class="small">Save</button></p></div>`,
           '',
-        )
-      : `<p class="muted">Web search isn't available on this service yet.</p>`) +
-    `<p class="muted">Your agents search with this and pay from your Languid credit.</p></section>`
+        ) + `<p class="muted">Your agents search with this. Searches on Languid's key are paid from your Languid credit.</p>`
+      : `<p class="muted">Add a key below to turn on web search.</p>`) +
+    keysBody +
+    `</section>`
 
   return page(
     200,

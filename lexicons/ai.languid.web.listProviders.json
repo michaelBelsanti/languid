@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "The search services this Languid offers, with what a search costs the caller (price plus 5%), and which one they use.",
+      "description": "The search services the caller can use (this Languid's keys and their own), with what a search costs them (price plus 5%, or nothing on their own key), and which one they use.",
       "output": {
         "encoding": "application/json",
         "schema": {
@@ -41,6 +41,14 @@
                   },
                   "selected": {
                     "type": "boolean"
+                  },
+                  "resale": {
+                    "type": "boolean",
+                    "description": "Whether ai.languid.web.search can use it on Languid's key. Agents' own searches can use any of them."
+                  },
+                  "ownKey": {
+                    "type": "boolean",
+                    "description": "The caller added their own key for it: searches use that key, cost no credit, and work from ai.languid.web.search."
                   }
                 }
               }

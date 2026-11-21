@@ -197,6 +197,8 @@ export interface State {
   billing?: Record<string, import('./billing.ts').BillingEntry>
   /** On the service host: where each owner gets their agents' notifications (src/notify.ts), by DID. Private; addresses sealed. */
   notify?: Record<string, import('./notify.ts').NotifySettings>
+  /** Owners' own search API keys, by owner DID and provider, sealed (src/web-search.ts). Never public. */
+  searchKeys?: Record<string, Partial<Record<import('./web-search.ts').SearchProviderId, import('./web-search.ts').OwnSearchKey>>>
 }
 
 /** A sign-in kept on a client, so `languid account use` can switch back to it without a browser. */

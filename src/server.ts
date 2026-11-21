@@ -65,7 +65,7 @@ import { billingPage } from './billing-page.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
-import { chargeSearch, FETCH_MAX_CHARS, FetchError, providerById, SearchError, searchProviderFor, searchProviders, searchRefusal, webFetch, webSearch, type SearchResult } from './web-search.ts'
+import { chargeSearch, checkSearchKey, SEARCH_PROVIDERS, FETCH_MAX_CHARS, FetchError, ownSearchKey, ownSearchKeys, providerById, providersFor, removeSearchKey, saveSearchKey, SearchError, SearchKeyError, searchProviderFor, searchRefusal, webFetch, webSearch, type SearchResult } from './web-search.ts'
 import { addPushDevice, CHANNELS, comailConfig, deliver, emailOf, emailVerified, finishEmailVerification, isOn, notice, NotifyLimiter, PendingNotices, pushEndpoints, removeEmail, removePushDevice, sendEmail, setOn, settingsOf, startEmailVerification, validEmail, vapidKeys, type ChannelDeps, type ChannelId } from './notify.ts'
 import { NOTIFY_JS, notifyPage, SW_JS } from './notify-page.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
@@ -237,6 +237,8 @@ export interface ServeOptions {
   transcribe?: (audio: Buffer, mimeType: string) => Promise<{ text: string; seconds: number }>
   /** Web search and fetch (default web-search.ts); tests pass fakes. */
   webSearch?: typeof webSearch
+  /** Checks owners' own search keys with the provider (tests stub it). */
+  searchKeyFetch?: typeof fetch
   webFetch?: typeof webFetch
   /** fetch for notification channels (comail, push services); tests pass a fake. */
   notifyFetch?: typeof fetch
@@ -1986,19 +1988,23 @@ export function createService(opts: ServeOptions) {
   }
   // ---- web search and fetch (src/web-search.ts) ----------------------------------------------------
   // Agents search through st.webHost; outside clients through ai.languid.web.search and
-  // ai.languid.web.fetch. Both bill the owner's credit at the provider's price plus 5%.
-  async function searchFor(owner: string, agent: string, query: string, count: number, signal?: AbortSignal): Promise<{ provider: string; results: SearchResult[] }> {
-    const provider = searchProviderFor(readState(), owner)
+  // ai.languid.web.fetch. Both bill the owner's credit at the provider's price plus 5%, or nothing on
+  // the owner's own key. Outside callers search only with providers whose `resale` is true, or on
+  // the owner's own key.
+  async function searchFor(owner: string, agent: string, query: string, count: number, signal?: AbortSignal, outside = false): Promise<{ provider: string; results: SearchResult[] }> {
+    const provider = searchProviderFor(readState(), owner, process.env, outside)
+    if (!provider && outside && providersFor(readState(), owner).length) throw new XrpcHttpError(403, 'SearchUnavailable', "Web search isn't available to outside apps yet. Add your own search key on Notifications to use it here.")
     if (!provider) throw new XrpcHttpError(501, 'NotConfigured', 'web search is not set up on this service')
-    const refusal = searchRefusal(readState(), owner)
+    const own = ownSearchKey(readState(), owner, provider.id)
+    const refusal = own ? undefined : searchRefusal(readState(), owner)
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
-    const results = await (opts.webSearch ?? webSearch)(provider, query, count, process.env, fetch, signal).catch((e: any) => {
+    const results = await (opts.webSearch ?? webSearch)(provider, query, count, process.env, fetch, signal, own).catch((e: any) => {
       if (e instanceof SearchError && e.status === 400) throw invalid(e.message)
-      log(`search for ${agent} on ${provider.id} failed: ${e?.message ?? e}`)
-      throw new XrpcHttpError(502, 'SearchFailed', 'the search failed; try again')
+      log(`search for ${agent} on ${provider.id}${own ? ' (own key)' : ''} failed: ${e?.message ?? e}`)
+      throw new XrpcHttpError(502, 'SearchFailed', own && e instanceof SearchError && (e.status === 401 || e.status === 403) ? `${provider.name} refused your own key; check it on Notifications` : 'the search failed; try again')
     })
     const state = readState()
-    chargeSearch(state, owner, agent, provider)
+    chargeSearch(state, owner, agent, provider, new Date(), !!own)
     saveState(state)
     return { provider: provider.name, results }
   }
@@ -2014,12 +2020,18 @@ export function createService(opts: ServeOptions) {
     const name = agent ? ownAgent(agent, caller) : '(api)'
     const text = typeof (q ?? query) === 'string' ? String(q ?? query) : ''
     if (!text.trim()) throw invalid('q is required')
-    return searchFor(caller.did, name, text, Number(count) || 8)
+    return searchFor(caller.did, name, text, Number(count) || 8, undefined, true)
   }
   queries['ai.languid.web.fetch'] = async ({ url, maxChars }) => fetchFor(String(url ?? ''), Number(maxChars) || FETCH_MAX_CHARS)
   queries['ai.languid.web.listProviders'] = async (_input, caller) => {
-    const chosen = searchProviderFor(readState(), caller.did)
-    return { providers: searchProviders().map((p) => ({ id: p.id, name: p.name, priceUsd: managedPrice(p.priceUsd).toFixed(6), selected: p.id === chosen?.id })) }
+    const state = readState()
+    const chosen = searchProviderFor(state, caller.did)
+    const own = ownSearchKeys(state, caller.did)
+    // resale: whether ai.languid.web.search can use it on Languid's key; agents' own searches can
+    // use any. ownKey: the caller's own key, which works everywhere and costs no credit.
+    return {
+      providers: providersFor(state, caller.did).map((p) => ({ id: p.id, name: p.name, priceUsd: own[p.id] ? '0.000000' : managedPrice(p.priceUsd).toFixed(6), selected: p.id === chosen?.id, resale: p.resale, ownKey: !!own[p.id] })),
+    }
   }
 
   // ---- notifications (src/notify.ts) ----------------------------------------------------------------
@@ -5536,9 +5548,9 @@ export function createService(opts: ServeOptions) {
         return sendJson(res, 400, { error: 'InvalidRequest', message: `Couldn't turn it on: ${e?.message ?? e}` })
       }
     }
-    const back = (notice: { text: string; error?: boolean }) => {
+    const back = (notice: { text: string; error?: boolean }, anchor?: string) => {
       issueNotice(who.did, url.pathname, notice.error ? 'error' : 'done', notice.text)
-      res.writeHead(303, { location: `${url.pathname}?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}`, 'cache-control': 'no-store' })
+      res.writeHead(303, { location: `${url.pathname}?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}${anchor ? `#${anchor}` : ''}`, 'cache-control': 'no-store' })
       res.end()
     }
     const bots = () => discord.list(who.did).map((b) => ({ agent: handleOf(b.agent), name: b.name, key: b.agent }))
@@ -5589,11 +5601,38 @@ export function createService(opts: ServeOptions) {
         }
         if (action === 'search-provider') {
           const p = providerById(form.get('provider'))
-          if (!p || !searchProviders().includes(p)) return back({ text: 'Pick a search service.', error: true })
+          if (!p || !providersFor(state, who.did).includes(p)) return back({ text: 'Pick a search service.', error: true })
           state.preferences ??= {}
           state.preferences[who.did] = { ...state.preferences[who.did], searchProvider: p.id }
           saveState(state)
           return back({ text: `Your agents search with ${p.name} now.` })
+        }
+        if (action === 'search-key-add' || action === 'search-key-test' || action === 'search-key-remove') {
+          const p = providerById(form.get('provider'))
+          if (!p) return back({ text: 'Pick a search service.', error: true })
+          if (action === 'search-key-remove') {
+            const had = removeSearchKey(state, who.did, p.id)
+            saveState(state)
+            if (had) log(`${who.handle} removed their own ${p.id} search key`)
+            return back(had ? { text: `Removed your ${p.name} key.` } : { text: `You have no ${p.name} key here.`, error: true }, 'search')
+          }
+          if (action === 'search-key-test') {
+            const key = ownSearchKey(state, who.did, p.id)
+            if (!key) return back({ text: `You have no ${p.name} key here.`, error: true }, 'search')
+            const r = await checkSearchKey(p, key, opts.searchKeyFetch ?? fetch)
+            return back(r === 'ok' ? { text: `Your ${p.name} key works.` } : { text: r === 'invalid' ? `${p.name} didn't accept your key.` : `Couldn't reach ${p.name}. Try again in a minute.`, error: true }, 'search')
+          }
+          try {
+            await saveSearchKey(state, who.did, p, form.get('key') ?? '', opts.searchKeyFetch ?? fetch)
+          } catch (e) {
+            if (e instanceof SearchKeyError) return back({ text: e.message, error: true }, 'search')
+            throw e
+          }
+          state.preferences ??= {}
+          state.preferences[who.did] = { ...state.preferences[who.did], searchProvider: p.id }
+          saveState(state)
+          log(`${who.handle} added their own ${p.id} search key`)
+          return back({ text: `Saved your ${p.name} key. Your agents search with it now, at no cost to your credit.` }, 'search')
         }
         if (action === 'test') {
           const ch = form.get('channel') as ChannelId
@@ -5625,7 +5664,12 @@ export function createService(opts: ServeOptions) {
         discord: { bots: bots(), on: isOn(settings, 'discord') },
         email: { configured: !!comailConfig(), address: emailOf(settings), verified: emailVerified(settings), pending: !!settings?.email?.codeHash, on: isOn(settings, 'email') },
         push: { configured: !!vk, publicKey: vk?.publicKey, devices: (settings?.push ?? []).map((d) => ({ id: d.id, label: d.label, createdAt: d.createdAt })), on: isOn(settings, 'push') },
-        search: { providers: searchProviders().map((p) => ({ id: p.id, name: p.name, blurb: p.blurb, priceUsd: managedPrice(p.priceUsd) })), selected: chosen?.id },
+        search: {
+          providers: providersFor(state, who.did).map((p) => ({ id: p.id, name: p.name, blurb: p.blurb, priceUsd: managedPrice(p.priceUsd) })),
+          selected: chosen?.id,
+          all: SEARCH_PROVIDERS.map((p) => ({ id: p.id, name: p.name, hosted: !!process.env[p.env]?.trim() })),
+          own: ownSearchKeys(state, who.did),
+        },
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
     )
