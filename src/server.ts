@@ -21,6 +21,7 @@ import http from 'node:http'
 import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
 import { DEFAULT_REASONING, Harness } from './harness.ts'
 import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
+import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
 import { agentSession, checkHandle, createAccount, createAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, handleDomain, installationAuthority, knownAccounts, moveHandle, normalizeAgentName, opsAuthority, purgeDeletedAgents, resolveHandle } from './manager.ts'
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { Actor } from './atproto/space.ts'
@@ -1989,6 +1990,48 @@ export function createService(opts: ServeOptions) {
     if (readState().agents[agent]?.owner !== caller.did) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
     return agent
   }
+  async function agentAppPasswordOperation(agent: unknown, caller: Caller, operation: AppPasswordOperation, input?: unknown) {
+    const state = readState()
+    const entry = typeof agent === 'string' ? Object.values(state.agents).find((a) => a.name === agent || a.agent.handle === agent || a.agent.did === agent) : undefined
+    if (!entry || !caller.did || caller.via === 'app' || (entry.owner ?? installOwner(state)) !== caller.did) {
+      throw new XrpcHttpError(404, 'AgentNotFound', 'No agent found.')
+    }
+    const name = operation === 'list' ? undefined : appPasswordName(input)
+    if (operation !== 'list' && !name) throw invalid(APP_PASSWORD_NAME_HELP)
+    try {
+      const session = await agentSession(state, entry)
+      return await manageAppPasswords(session.call.bind(session), operation, name)
+    } catch {
+      // PDS failures can include arbitrary response text. Never log or return the original error.
+      throw new XrpcHttpError(502, 'AppPasswordFailed', `Could not ${operation} ${operation === 'list' ? 'app passwords' : 'the app password'}. Check the name and try again.`)
+    }
+  }
+  queries[APP_PASSWORD_NSIDS.list] = (input, caller) => agentAppPasswordOperation(input?.agent, caller, 'list')
+
+  async function appPasswordsRequest(segment: string, req: http.IncomingMessage, res: http.ServerResponse, ip: string, send: (status: number, body: unknown) => void) {
+    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
+    res.setHeader('cache-control', 'no-store')
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    if (!who) return send(401, { error: 'AuthRequired', message: 'Sign in first.' })
+    const method = req.method ?? ''
+    if (!Object.hasOwn(APP_PASSWORD_OPERATIONS, method)) return send(405, { error: 'MethodNotAllowed' })
+    const operation = APP_PASSWORD_OPERATIONS[method as keyof typeof APP_PASSWORD_OPERATIONS]
+    try {
+      let input
+      if (operation !== 'list') {
+        if (!logins!.sameOrigin(req.headers.origin)) throw new XrpcHttpError(403, 'Forbidden', 'Send this request from Languid.')
+        if (!/^application\/json(;|$)/i.test(req.headers['content-type'] ?? '')) throw invalid('Send JSON.')
+        input = await readJson(req, 2048)
+      }
+      let agent = ''
+      try { agent = decodeURIComponent(segment) } catch {}
+      send(200, await agentAppPasswordOperation(agent, { did: who.did, via: 'session' }, operation, input?.name))
+    } catch (e) {
+      if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
+      return send(500, { error: 'InternalServerError', message: 'Could not manage app passwords.' })
+    }
+  }
   /**
    * A recording in, its text out, billed to the owner's credit under `agent` (an agent of theirs).
    * Shared by the chat's POST /agents/<name>/transcribe and ai.languid.voice.transcribe; both callers
@@ -2531,6 +2574,8 @@ export function createService(opts: ServeOptions) {
       })
     },
   }
+  procedures[APP_PASSWORD_NSIDS.create] = (input, caller) => agentAppPasswordOperation(input?.agent, caller, 'create', input?.name)
+  procedures[APP_PASSWORD_NSIDS.revoke] = (input, caller) => agentAppPasswordOperation(input?.agent, caller, 'revoke', input?.name)
   procedures['ai.languid.voice.transcribe'] = (input, caller) => transcribeFor(ownAgent(input?.agent, caller), caller, input)
 
   // Inference for outside clients, billed at the provider's list price plus 5%. asap runs on Together
@@ -7879,6 +7924,8 @@ export function createService(opts: ServeOptions) {
       }
       if (entry && seg !== name) url.pathname = `/agents/${encodeURIComponent(entry.name)}${agentSeg[2] ?? ''}`
     }
+    const appPasswordsOf = /^\/api\/agents\/([^/]+)\/app-passwords$/.exec(url.pathname)?.[1]
+    if (appPasswordsOf) return appPasswordsRequest(appPasswordsOf, req, res, ip, send)
     const settingsOf = /^\/agents\/([^/]+)\/settings$/.exec(url.pathname)?.[1]
     if (settingsOf) {
       let name = ''
@@ -7976,6 +8023,7 @@ export function createService(opts: ServeOptions) {
       (MODEL_METHODS.has(nsid) ? limit('model', caller.did) : 0) ||
       (nsid === 'ai.languid.agent.create' ? limit('createAgent', caller.did) : 0)
     if (retry) return tooMany(res, retry)
+    if (nsid === APP_PASSWORD_NSIDS.create || nsid === APP_PASSWORD_NSIDS.list || nsid === APP_PASSWORD_NSIDS.revoke) res.setHeader('cache-control', 'no-store')
     noteClientRetry(req, nsid, caller.did)
     const started = Date.now()
     if (nsid === 'ai.languid.model.stream' && req.method === 'POST') {

@@ -214,6 +214,8 @@ const COMMANDS: Record<string, string[]> = {
   agent: [
     'languid agent create <name> [--model provider/id]',
     'languid agent model <name> [provider/id]     show or change the model',
+    'languid agent app-password list <agent>',
+    'languid agent app-password create|revoke <agent> <name>',
     'languid agent list',
   ],
   run: [
@@ -1318,6 +1320,22 @@ async function main() {
     }
 
     case 'agent': {
+      if (rest[0] === 'app-password') {
+        const [, action, agent, name, extra] = rest
+        if (!agent || extra || (action === 'list' ? name !== undefined : !name || (action !== 'create' && action !== 'revoke'))) {
+          throw new UsageError('use app-password list <agent> or app-password create|revoke <agent> <name>', 'agent')
+        }
+        const client = clientFromState(state, agent)
+        if (action === 'list') {
+          for (const item of (await client.listAppPasswords()).passwords) console.log(`${item.name}\t${item.createdAt}`)
+        } else if (action === 'create') {
+          console.log((await client.createAppPassword(name!)).password)
+        } else {
+          await client.revokeAppPassword(name!)
+          console.log('App password revoked.')
+        }
+        return
+      }
       if (rest[0] === 'create') {
         const name = rest[1]
         if (!name) throw new UsageError('missing <name> argument', 'agent')

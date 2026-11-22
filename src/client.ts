@@ -1,3 +1,4 @@
+import { APP_PASSWORD_NSIDS, type AppPasswordInfo, type CreatedAppPassword } from './app-passwords.ts'
 // Client for the languid service (src/server.ts). Holds no agent credentials:
 // only the service URL and the owner's bearer token.
 
@@ -524,6 +525,18 @@ export class LanguidClient {
 
   removeComputer(name: string) {
     return this.post<{ removedFrom: number; hadRunner: boolean }>('ai.languid.computer.remove', { name })
+  }
+
+  listAppPasswords() {
+    return this.get<{ passwords: AppPasswordInfo[] }>(APP_PASSWORD_NSIDS.list)
+  }
+
+  createAppPassword(name: string) {
+    return this.post<CreatedAppPassword>(APP_PASSWORD_NSIDS.create, { name })
+  }
+
+  revokeAppPassword(name: string) {
+    return this.post<{ ok: true }>(APP_PASSWORD_NSIDS.revoke, { name })
   }
 
   setModel(provider: string, model: string) {
