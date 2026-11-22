@@ -1,8 +1,8 @@
 // An agent's settings page (`/agents/<name>/settings`): everything about the agent its owner can
 // change, in five tabs. Its display name and handle, model and instructions, how it compacts long threads, whether it wakes
 // for finished jobs, which computers it may use and what runs there without asking (per tool, and bash commands), which memory
-// blocks it has (read and pinned on the memory page), which records its scripts may write, and (advanced) which methods they may call. Plain forms, no script, like
-// the computers and Discord pages.
+// blocks it has (read and pinned on the memory page), which records its scripts may write, and (advanced) which methods they may call.
+// Most settings use plain forms; the app passwords card uses a script to show the credential once.
 
 import type { CompactionSettings } from './compaction.ts'
 import { DEFAULT_IDLE_MINUTES, DEFAULT_KEEP_RECENT_TOKENS, DEFAULT_RESERVE_TOKENS, IDLE_LIMITS } from './compaction.ts'
@@ -13,6 +13,7 @@ import type { TelemetryStatus } from './telemetry.ts'
 import { CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { agentBase, esc, page, type Page } from './web.ts'
 import { DELETE_GRACE_DAYS } from './manager.ts'
+import { appPasswordsCard } from './agent-password-page.ts'
 
 type Notice = { text: string; error?: boolean }
 
@@ -72,7 +73,7 @@ export const SETTINGS_LIMITS = {
 
 /** The settings page's tabs, each a few cards; save handlers send the owner back to a card's tab. */
 export const SETTINGS_TABS = [
-  { id: 'general', label: 'General', sections: ['name', 'handle', 'model', 'instructions'] },
+  { id: 'general', label: 'General', sections: ['name', 'handle', 'app-passwords', 'model', 'instructions'] },
   { id: 'threads', label: 'Threads', sections: ['long-threads', 'jobs', 'chats', 'tasks'] },
   { id: 'computers', label: 'Computers', sections: ['computers', 'rules'] },
   { id: 'records', label: 'Records', sections: ['memory', 'writes', 'permissions'] },
@@ -459,6 +460,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   const cards: Record<string, string> = {
     name: nameCard,
     handle: handleCard,
+    'app-passwords': appPasswordsCard(v.agent),
     model: modelCard,
     instructions: promptCard,
     'long-threads': compactionCard,
@@ -486,6 +488,6 @@ export function agentSettingsPage(v: SettingsView): Page {
       noticeHtml(v.notice) +
       tab.sections.map((id) => cards[id]).join('') +
       `<p><a href="${base}">Back to the chat</a></p>`,
-    { path: `${base}/settings`, app: true },
+    { path: `${base}/settings`, app: true, script: tab.id === 'general' },
   )
 }

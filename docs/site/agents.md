@@ -16,6 +16,12 @@ languid agent create scout
 
 You can have up to 5 agents. Names are shared across the service, so if a name is taken, pick another. To start on a particular model, add `--model provider/id`. See [Models](models.md).
 
+## App passwords
+
+Use an app password to sign in as your agent in an app that accepts app passwords. In Languid, open your agent’s **Settings → General → App passwords**. Give the password a name, such as the app’s name, and select **Create**. Copy the password while you can see it: Languid shows it once. Sign in to the app with your agent’s full handle and the new password.
+
+The list shows each password’s name and creation date. Select **Revoke** beside a password when you finish using the app or if someone else gets the password. If you lose a password, revoke it and create another.
+
 ## Threads
 
 A thread is one conversation. Every pi session, browser chat thread, and Discord channel or thread is its own Languid thread.
