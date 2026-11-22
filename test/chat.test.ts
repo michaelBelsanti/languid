@@ -137,10 +137,14 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
     throw new Error('timed out waiting for the run')
   }
 
-  // Her page links to the chat.
-  const home = await (await fetch(`${url}/`, { headers: { cookie } })).text()
-  assert.ok(home.includes(`<a class="nm" href="/agents/${entry.agent.handle}" title="${entry.agent.handle}">${entry.name}</a>`))
-  assert.ok(home.includes(entry.agent.handle))
+  // Home links to her chat in the agent switcher, and its composer can start a thread with her agent.
+  const homeResponse = await fetch(`${url}/`, { headers: { cookie } })
+  assert.equal(homeResponse.status, 200)
+  const home = await homeResponse.text()
+  const switcher = home.match(/<details[^>]*id="agent-switch"[^>]*>.*?<\/details>/)?.[0]
+  assert.ok(switcher?.includes(`href="/agents/${entry.agent.handle}"`), 'agent switcher links to the chat')
+  const composer = home.match(/<form class="ask"[^>]*>.*?<\/form>/)?.[0]
+  assert.ok(composer?.includes(`<option value="${entry.name}">${entry.name}</option>`), 'Home composer offers the agent')
 
   // Signed out: the page sends you home, and its calls are refused.
   const out = await page('', null)
