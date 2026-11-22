@@ -31,8 +31,12 @@ export interface ControlInput {
   live: {
     activeRuns: number
     approvalsWaiting: number
+    /** Owners' own computers (cloud sandboxes aren't counted: they sleep between uses by design). */
     computersOnline: number
     computers: number
+    /** Cloud sandboxes registered, and how many are running right now. */
+    cloud?: number
+    cloudAwake?: number
     /** Tasks still to finish or deliver, and runs a restart cut off waiting to resume. */
     tasks: number
     pickups: number
@@ -316,6 +320,7 @@ export function controlRoomPage(v: ControlView): Page {
     stat(String(L.activeRuns), 'runs in progress') +
     stat(String(L.approvalsWaiting), 'approvals waiting', '/inbox') +
     stat(`${L.computersOnline}<span class="muted"> / ${L.computers}</span>`, 'computers online') +
+    (L.cloud ? stat(`${L.cloudAwake ?? 0}<span class="muted"> / ${L.cloud}</span>`, 'cloud sandboxes awake') : '') +
     stat(String(L.tasks + L.pickups), 'tasks and pickups queued') +
     stat(pct(hitRate(today.total)), 'cache hit today') +
     stat(usd(today.total.cost), 'provider cost today') +

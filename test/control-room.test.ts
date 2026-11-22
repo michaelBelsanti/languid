@@ -56,10 +56,10 @@ test('the page shows the panels and no message text', () => {
     usage: state.usage,
     events: [],
     runs: [],
-    live: { activeRuns: 2, approvalsWaiting: 1, computersOnline: 1, computers: 3, tasks: 0, pickups: 0, version: 'abcdef123456', bootedAt: now.getTime() - 3_600_000 },
+    live: { activeRuns: 2, approvalsWaiting: 1, computersOnline: 1, computers: 3, cloud: 2, cloudAwake: 0, tasks: 0, pickups: 0, version: 'abcdef123456', bootedAt: now.getTime() - 3_600_000 },
     now,
     window: 1,
   })
   assert.equal(p.status, 200)
-  for (const s of ['Control room', 'Models and cache', 'Compaction', 'Runs', 'Ops events', '90%', 'abcdef1', '<svg']) assert.ok(p.body.includes(s), s)
+  for (const s of ['Control room', 'Models and cache', 'Compaction', 'Runs', 'Ops events', '90%', 'abcdef1', '<svg', 'cloud sandboxes awake']) assert.ok(p.body.includes(s), s)
 })

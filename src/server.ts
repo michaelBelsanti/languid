@@ -5826,7 +5826,9 @@ export function createService(opts: ServeOptions) {
     if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows numbers.</p>'))
     const { events, fromMemory } = await ops.list()
-    const keys = Object.keys(state.runners ?? {}).filter((k) => state.runners[k]?.tokenHash)
+    const registered = Object.keys(state.runners ?? {}).filter((k) => state.runners[k]?.tokenHash)
+    const cloudKeys = registered.filter((k) => state.runners[k]?.name === SANDBOX_COMPUTER)
+    const keys = registered.filter((k) => !cloudKeys.includes(k))
     let approvalsWaiting = 0
     for (const id of activeRuns.values()) approvalsWaiting += runControls.get(id)?.approvals.size ?? 0
     return writePage(
@@ -5842,6 +5844,8 @@ export function createService(opts: ServeOptions) {
           approvalsWaiting,
           computersOnline: keys.filter((k) => hub.online(k)).length,
           computers: keys.length,
+          cloud: cloudKeys.length,
+          cloudAwake: cloudKeys.filter((k) => hub.online(k)).length,
           tasks: state.tasks?.length ?? 0,
           pickups: state.pickups?.length ?? 0,
           version: languidVersion(),
