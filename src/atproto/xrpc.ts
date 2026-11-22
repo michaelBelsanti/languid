@@ -1,6 +1,8 @@
 // Minimal fetch-based XRPC client. No generated lexicon types: the Spaces
 // alpha endpoints are not in a published @atproto/api yet.
 
+import { tracked, type RetryLedger } from '../client-retry.ts'
+
 export class XrpcError extends Error {
   status: number
   error?: string
@@ -19,20 +21,24 @@ export type PdsCall = <T = any>(nsid: string, opts?: { params?: Record<string, u
 export async function xrpc<T = any>(
   service: string,
   nsid: string,
-  opts: { params?: Record<string, unknown>; body?: unknown; headers?: Headers; method?: 'GET' | 'POST' } = {},
+  opts: { params?: Record<string, unknown>; body?: unknown; headers?: Headers; method?: 'GET' | 'POST'; ledger?: RetryLedger } = {},
 ): Promise<T> {
   const url = new URL(`/xrpc/${nsid}`, service)
   for (const [k, v] of Object.entries(opts.params ?? {})) {
     if (v !== undefined && v !== null) url.searchParams.set(k, String(v))
   }
   const method = opts.method ?? (opts.body !== undefined ? 'POST' : 'GET')
-  const headers: Headers = { ...opts.headers }
-  if (opts.body !== undefined) headers['content-type'] = 'application/json'
-  const res = await fetch(url, {
-    method,
-    headers,
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-  })
+  // Calls to the languid service count the tries it didn't answer (src/client-retry.ts); PDS calls pass no ledger.
+  const res = await tracked(
+    opts.ledger,
+    nsid,
+    (retry) => {
+      const headers: Headers = { ...opts.headers, ...retry }
+      if (opts.body !== undefined) headers['content-type'] = 'application/json'
+      return fetch(url, { method, headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined })
+    },
+    (r) => r.status,
+  )
   const text = await res.text()
   let data: any = {}
   if (text) {

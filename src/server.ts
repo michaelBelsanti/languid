@@ -54,6 +54,9 @@ import { SITE_HEADERS, SiteHost, sitesHostname } from './sites.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
 import { controlRoomPage } from './control-room.ts'
+import { Health } from './health.ts'
+import { observeRest } from './discord/gateway.ts'
+import { CLIENT_HEADER, parseClient, parseRetried, RETRIED_HEADER } from './client-retry.ts'
 import { adminFeedbackPage, adminLogsPage, adminMessagesPage, adminOwnerPage, adminPage, COHORTS, inviteQr, type AdminView } from './admin.ts'
 import { OpsMessages } from './messages.ts'
 import { usagePage, USAGE_RANGES } from './usage-page.ts'
@@ -370,6 +373,15 @@ export function createService(opts: ServeOptions) {
   const ops = new OpsLog(() => opsSpace.open(), log)
   /** Messages from Languid in owners' Inboxes (src/messages.ts), kept in the ops space. */
   const opsMessages = new OpsMessages(() => opsSpace.open(), log)
+  // Stall signals (src/health.ts): ops events, and a note in the installation owner's Inbox at most hourly.
+  const health = new Health({
+    event: (ev) => ops.event(ev),
+    alert: (text) => {
+      const to = installOwner(readState())
+      if (!to || !readState().ops) return
+      void opsMessages.send({ title: 'The service stalled', body: `${text}\n\nThe numbers are on the control room (/admin/control); every stall is in /admin/logs?kind=stall.`, to }).catch((e) => log(`stall alert not sent: ${e?.message ?? e}`))
+    },
+  })
   const feedbackTriage = new FeedbackTriageJournal(() => opsSpace.open())
   const approvalTimeout = opts.approvalTimeoutMs ?? APPROVAL_TIMEOUT_MS
   const getModels = opts.models ?? createModels
@@ -785,10 +797,24 @@ export function createService(opts: ServeOptions) {
    */
   const pageLimit = (ip: string, who: { did: string } | undefined) => (who ? limit('owner', who.did) : limit('pages', ip))
 
+  /** A client that got through after tries the service didn't answer (src/client-retry.ts): counted, never its content. */
+  function noteClientRetry(req: http.IncomingMessage, nsid: string, did: string) {
+    const retried = parseRetried(req.headers[RETRIED_HEADER])
+    if (!retried || retried.attempts < 2) return
+    const c = parseClient(req.headers[CLIENT_HEADER])
+    const client = c ? `${c.kind}${c.platform ? ` (${c.platform})` : ''}${c.version ? ` ${c.version}` : ''}` : 'unknown client'
+    health.clientRetry({ client, method: nsid, attempts: retried.attempts, waitMs: retried.waitMs, ...(retried.route ? { route: retried.route } : {}), subject: did })
+  }
+
   /** Run fn with exclusive write access to one agent. */
   function withLock<T>(agent: string, fn: () => Promise<T>): Promise<T> {
     const prev = locks.get(agent) ?? Promise.resolve()
-    const next = prev.then(fn, fn)
+    const asked = Date.now()
+    const run = () => {
+      health.lockWait(agent, Date.now() - asked)
+      return fn()
+    }
+    const next = prev.then(run, run)
     const settled = next.catch(() => {})
     locks.set(agent, settled)
     void settled.finally(() => {
@@ -4302,7 +4328,9 @@ export function createService(opts: ServeOptions) {
       }
     },
     log,
+    replied: (bot, firstMs, runStartMs, lagMs) => health.discordReply(bot, firstMs, runStartMs, lagMs),
   })
+  observeRest((kind, what) => health.discordApi(kind, what))
 
   /** The owner's computers (joined, or named by one of their agents), and whether `agent` may use each. */
   async function agentComputers(owner: string, agent: string) {
@@ -5820,6 +5848,7 @@ export function createService(opts: ServeOptions) {
           bootedAt,
         },
         window: Number(url.searchParams.get('days')) || 7,
+        health: { minutes: health.minutes(), current: health.current(), recent: health.recent(), thresholds: health.t },
       }),
     )
   }
@@ -7812,6 +7841,7 @@ export function createService(opts: ServeOptions) {
       (MODEL_METHODS.has(nsid) ? limit('model', caller.did) : 0) ||
       (nsid === 'ai.languid.agent.create' ? limit('createAgent', caller.did) : 0)
     if (retry) return tooMany(res, retry)
+    noteClientRetry(req, nsid, caller.did)
     const started = Date.now()
     if (nsid === 'ai.languid.model.stream' && req.method === 'POST') {
       const end = limiter ? limiter.startStream(caller.did) : () => {}
@@ -7833,6 +7863,7 @@ export function createService(opts: ServeOptions) {
         return send(404, { error: 'MethodNotImplemented', message: `${req.method} ${nsid || url.pathname}` })
       }
       log(`${nsid} ${Date.now() - started}ms`)
+      health.request(nsid, Date.now() - started)
       send(200, result ?? {})
     } catch (e: any) {
       if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
@@ -7881,6 +7912,7 @@ export function createService(opts: ServeOptions) {
     tickWakeups,
     listen: () => new Promise<http.Server>((resolve) => server.listen(opts.port, opts.host, () => {
       reconcileSandboxUsage()
+      health.start()
       if (opts.wakeups !== false) {
         wakeupTimer = setInterval(() => { void tickWakeups() }, Math.max(1000, opts.wakeups?.intervalMs ?? 30000))
         wakeupTimer.unref()
@@ -7937,6 +7969,7 @@ export function createService(opts: ServeOptions) {
     ops,
     close: async () => {
       ops.stop()
+      health.stop()
       siteHost.close()
       if (wakeupTimer) clearInterval(wakeupTimer)
       wakeupAbort.abort()

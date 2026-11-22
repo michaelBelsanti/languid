@@ -17,6 +17,7 @@ import {
   type UserMessage,
 } from '@earendil-works/pi-ai'
 import { xrpc } from './atproto/xrpc.ts'
+import { cliLedger, tracked, type RetryLedger } from './client-retry.ts'
 import type { Block, Via, Schedule, Wakeup, StrongRef, Machine, MachineTrigger } from './records.ts'
 import type { SpaceRecord } from './atproto/space.ts'
 import type { ToolContent } from './runner.ts'
@@ -164,6 +165,8 @@ export class LanguidClient {
   /** The client label recorded on user turns this client sends (see VIA in records.ts). */
   via: Via = 'api'
   private headers: Record<string, string>
+  /** Counts tries the service didn't answer and reports them on the next call (src/client-retry.ts). */
+  ledger: RetryLedger | undefined = cliLedger()
 
   constructor(url: string, token: string, agent: string) {
     this.url = url
@@ -240,7 +243,7 @@ export class LanguidClient {
 
   /** What agents shared with the maintainer, as text. The installation owner only. */
   feedbackInbox(opts: { kind?: string; limit?: number; status?: string; open?: boolean } = {}) {
-    return xrpc<{ text: string }>(this.url, 'ai.languid.telemetry.feedbackInbox', { params: { ...opts, open: opts.open ? 'true' : undefined }, headers: this.headers })
+    return xrpc<{ text: string }>(this.url, 'ai.languid.telemetry.feedbackInbox', { params: { ...opts, open: opts.open ? 'true' : undefined }, headers: this.headers, ledger: this.ledger })
   }
 
   /**
@@ -249,12 +252,12 @@ export class LanguidClient {
    */
   feedbackItems(opts: { kind?: string; open?: boolean; status?: string; limit?: number } = {}) {
     const params: Record<string, unknown> = { format: 'json', ...(opts.kind ? { kind: opts.kind } : {}), ...(opts.open ? { open: 'true' } : {}), ...(opts.status ? { status: opts.status } : {}), ...(opts.limit ? { limit: opts.limit } : {}) }
-    return xrpc<{ items: (FeedbackItem & { uri: string; cid: string; agent: string; handle: string; replyStatus: string; triage?: import('./feedback-triage.ts').FeedbackTriage })[] }>(this.url, 'ai.languid.telemetry.feedbackInbox', { params, headers: this.headers })
+    return xrpc<{ items: (FeedbackItem & { uri: string; cid: string; agent: string; handle: string; replyStatus: string; triage?: import('./feedback-triage.ts').FeedbackTriage })[] }>(this.url, 'ai.languid.telemetry.feedbackInbox', { params, headers: this.headers, ledger: this.ledger })
   }
 
   /** Answer one agent's feedback; the agent is told on its next turn. The installation owner only. */
   replyFeedback(reply: { agent: string; rkey: string; status: ReplyStatus; text: string; version?: string }) {
-    return xrpc<{ rkey: string; reply: FeedbackReply }>(this.url, 'ai.languid.telemetry.replyFeedback', { body: reply, headers: this.headers })
+    return xrpc<{ rkey: string; reply: FeedbackReply }>(this.url, 'ai.languid.telemetry.replyFeedback', { body: reply, headers: this.headers, ledger: this.ledger })
   }
 
   /** The maintainer's replies this agent hasn't been told of yet, as notes; marked told (a local run's next turn). */
@@ -268,7 +271,7 @@ export class LanguidClient {
 
   /** Error reports other owners shared with the signed-in account. */
   listSharedErrors(limit = 100) {
-    return xrpc<{ agents: { agent: string; handle: string; reports: (ErrorReport & { rkey: string })[]; feedback?: (FeedbackItem & { uri: string; cid: string })[] }[] }>(this.url, 'ai.languid.telemetry.listShared', { params: { limit }, headers: this.headers })
+    return xrpc<{ agents: { agent: string; handle: string; reports: (ErrorReport & { rkey: string })[]; feedback?: (FeedbackItem & { uri: string; cid: string })[] }[] }>(this.url, 'ai.languid.telemetry.listShared', { params: { limit }, headers: this.headers, ledger: this.ledger })
   }
 
   /** A client for the service configured in local state (`languid serve` writes it). */
@@ -280,10 +283,10 @@ export class LanguidClient {
   }
 
   private get<T>(nsid: string, params: Record<string, unknown> = {}) {
-    return xrpc<T>(this.url, nsid, { params: { agent: this.agent, ...params }, headers: this.headers })
+    return xrpc<T>(this.url, nsid, { params: { agent: this.agent, ...params }, headers: this.headers, ledger: this.ledger })
   }
   private post<T>(nsid: string, body: Record<string, unknown> = {}) {
-    return xrpc<T>(this.url, nsid, { body: { agent: this.agent, ...body }, headers: this.headers })
+    return xrpc<T>(this.url, nsid, { body: { agent: this.agent, ...body }, headers: this.headers, ledger: this.ledger })
   }
 
   describe() {
@@ -292,7 +295,7 @@ export class LanguidClient {
 
   /** Create an agent for the signed-in owner. Its space is created under the owner's own DID. */
   createAgent(name: string, model?: { provider: string; model: string }) {
-    return xrpc<{ name: string; did: string; handle: string; space: string }>(this.url, 'ai.languid.agent.create', { body: { name, model }, headers: this.headers })
+    return xrpc<{ name: string; did: string; handle: string; space: string }>(this.url, 'ai.languid.agent.create', { body: { name, model }, headers: this.headers, ledger: this.ledger })
   }
 
   /** Models the service can call for its agents. */
@@ -324,12 +327,18 @@ export class LanguidClient {
     ;(async () => {
       let res: Response
       try {
-        res = await fetch(new URL('/xrpc/ai.languid.model.stream', this.url), {
-          method: 'POST',
-          headers: { ...this.headers, 'content-type': 'application/json' },
-          body: JSON.stringify({ agent: this.agent, thread, computer: opts.computer, cwd: opts.cwd, reasoning: opts.reasoning, identity: opts.identity }),
-          signal: opts.signal,
-        })
+        res = await tracked(
+          this.ledger,
+          'ai.languid.model.stream',
+          (retry) =>
+            fetch(new URL('/xrpc/ai.languid.model.stream', this.url), {
+              method: 'POST',
+              headers: { ...this.headers, ...retry, 'content-type': 'application/json' },
+              body: JSON.stringify({ agent: this.agent, thread, computer: opts.computer, cwd: opts.cwd, reasoning: opts.reasoning, identity: opts.identity }),
+              signal: opts.signal,
+            }),
+          (r) => r.status,
+        )
       } catch (e: any) {
         return fail(opts.signal?.aborted ? 'aborted' : `languid service unreachable: ${e.message}`, opts.signal?.aborted ? 'aborted' : 'error')
       }
@@ -493,12 +502,12 @@ export class LanguidClient {
 
   /** Invited owners, what they've spent, and how many invites are still open (installation owner only). */
   listOwners() {
-    return xrpc<{ owners: OwnerSummary[]; openInvites: number }>(this.url, 'ai.languid.admin.listOwners', { headers: this.headers })
+    return xrpc<{ owners: OwnerSummary[]; openInvites: number }>(this.url, 'ai.languid.admin.listOwners', { headers: this.headers, ledger: this.ledger })
   }
 
   /** Set (or with undefined, remove) an invited owner's model budget, in US dollars (installation owner only). */
   setBudget(owner: string, budgetUsd: number | undefined) {
-    return xrpc<OwnerSummary>(this.url, 'ai.languid.admin.setBudget', { body: { owner, budgetUsd }, headers: this.headers })
+    return xrpc<OwnerSummary>(this.url, 'ai.languid.admin.setBudget', { body: { owner, budgetUsd }, headers: this.headers, ledger: this.ledger })
   }
 
   inviteComputer(agents?: string[], ttlMinutes?: number) {

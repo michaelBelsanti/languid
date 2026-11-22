@@ -1218,6 +1218,11 @@ function printPermissions(name: string, p: Awaited<ReturnType<LanguidClient['get
 
 async function main() {
   const argv = takeAs(process.argv.slice(2))
+  // Requests to the service report tries it didn't answer (src/client-retry.ts); `serve` is the service.
+  if (argv[0] !== 'serve') {
+    process.env.LANGUID_CLIENT_KIND ??= argv[0] === 'chat' ? 'chat' : argv[0] === 'runner' ? 'runner' : 'cli'
+    process.env.LANGUID_CLIENT_VERSION ??= languidVersion() ?? ''
+  }
   // chat passes its options through to pi, so it is handled before languid's own option parsing.
   if (argv[0] === 'chat' && !['-h', '--help'].includes(argv[1])) return chatCommand(argv.slice(1))
   // Bare `languid` in a terminal: sign in, set up and make an agent as needed, then chat.

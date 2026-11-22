@@ -45,6 +45,8 @@ export interface BotHost {
   /** Answer a waiting call; `always` also saves the rule its approval offers. False if it isn't waiting. */
   answer(run: string, callId: string, approved: boolean, always?: boolean): Promise<boolean>
   log(line: string): void
+  /** A message's first sign of an answer (typing or a reply), from when it arrived; its run's start. Numbers only (src/health.ts). */
+  replied?(bot: string, firstMs: number, runStartMs: number, lagMs?: number): void
 }
 
 export interface BotRow {
@@ -418,6 +420,7 @@ export class DiscordBots {
   }
 
   private async onMessage(appId: string, m: any) {
+    const receivedAt = Date.now()
     const e = this.entry(appId)
     if (!e || m.author?.bot) return
     let where = m.guild_id ? `channel ${m.channel_id}` : 'a DM'
@@ -501,7 +504,10 @@ export class DiscordBots {
       return
     }
     this.note(appId, `${overheard ? 'overheard' : 'got'} a message in ${parent ? `#${parent.name}` : where}`)
-    if (sent.run && sent.accepted !== 'duplicate' && !this.following.has(sent.run)) void this.follow(appId, sent.run, channel, sent.since, { replyTo, parent, quiet: overheard, thread: sent.thread, title, about: text })
+    // How long the person waits: from arrival to the run, then to typing or a reply (follow).
+    const lag = Date.parse(m.timestamp ?? '')
+    const timing = { receivedAt, runStartMs: Date.now() - receivedAt, ...(Number.isFinite(lag) ? { lagMs: Math.max(0, receivedAt - lag) } : {}) }
+    if (sent.run && sent.accepted !== 'duplicate' && !this.following.has(sent.run)) void this.follow(appId, sent.run, channel, sent.since, { replyTo, parent, quiet: overheard, thread: sent.thread, title, about: text, timing })
   }
 
   private async post(e: DiscordBotEntry, channel: string, text: string, replyTo?: string, components?: unknown[]) {
@@ -533,6 +539,8 @@ export class DiscordBots {
       about: string
       /** This run is the reminder. */
       reminded?: boolean
+      /** When the message arrived and its run started, until its first typing or reply is timed. */
+      timing?: { receivedAt: number; runStartMs: number; lagMs?: number }
     },
   ) {
     const { parent } = o
@@ -543,6 +551,12 @@ export class DiscordBots {
     let replied = false
     let lastText = ''
     const addressed = !quiet
+    let timing = o.timing
+    const answering = () => {
+      if (!timing) return
+      this.host.replied?.(this.entry(appId)?.name ?? appId, Date.now() - timing.receivedAt, timing.runStartMs, timing.lagMs)
+      timing = undefined
+    }
     try {
       for (;;) {
         const e = this.entry(appId)
@@ -558,6 +572,7 @@ export class DiscordBots {
               replied = true
               quiet = false
               lastText = text
+              answering()
             }
           } else if (ev.type === 'tool_call' && ev.tool === 'dismiss') {
             replied = true
@@ -581,7 +596,7 @@ export class DiscordBots {
               if (reminder?.run && !this.following.has(reminder.run)) {
                 this.note(appId, 'the agent ended its turn without answering or dismissing; reminded it once')
                 this.following.delete(runId)
-                return void this.follow(appId, reminder.run, channel, reminder.since, { ...o, reminded: true })
+                return void this.follow(appId, reminder.run, channel, reminder.since, { ...o, reminded: true, timing })
               }
             } else this.note(appId, 'the agent neither answered nor dismissed, even after a reminder', true)
           } else if (!replied && !addressed) this.note(appId, 'stayed quiet')
@@ -600,7 +615,7 @@ export class DiscordBots {
         const waiting = [...this.buttons.values()].some((b) => b.run === runId)
         if (!waiting && !quiet && Date.now() - lastTyping > 8000) {
           lastTyping = Date.now()
-          void rest(e.token, 'POST', `/channels/${channel}/typing`).catch(() => {})
+          void rest(e.token, 'POST', `/channels/${channel}/typing`).then(answering, () => {})
         }
         await new Promise((res) => setTimeout(res, 700))
       }

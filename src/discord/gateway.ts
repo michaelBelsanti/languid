@@ -21,18 +21,36 @@ export class DiscordError extends Error {
 }
 
 /** One call to Discord's REST API as the bot, waiting out a rate limit once. */
+/** Told when Discord's API makes the service wait or fails (src/health.ts). A route, never content. */
+let restObserver: ((kind: 'retry' | 'failure', what: string) => void) | undefined
+export function observeRest(fn: typeof restObserver) {
+  restObserver = fn
+}
+const REST_TIMEOUT_MS = 20_000
+/** A route without its ids: /channels/:id/messages. */
+export const routeOf = (method: string, path: string) => `${method} ${path.replace(/\/\d{5,}/g, '/:id').replace(/\/interactions\/:id\/[^/]+/, '/interactions/:id/:token')}`
+
 export async function rest(token: string, method: string, path: string, body?: unknown): Promise<any> {
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(API + path, {
-      method,
-      headers: { authorization: `Bot ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }), 'user-agent': 'DiscordBot (https://languid.ai, 1)' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
+    let res: Response
+    try {
+      res = await fetch(API + path, {
+        method,
+        headers: { authorization: `Bot ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }), 'user-agent': 'DiscordBot (https://languid.ai, 1)' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(REST_TIMEOUT_MS),
+      })
+    } catch (e: any) {
+      restObserver?.('failure', `${routeOf(method, path)} ${e?.name === 'TimeoutError' ? `timed out after ${REST_TIMEOUT_MS / 1000}s` : 'failed to connect'}`)
+      throw e
+    }
     if (res.status === 429 && attempt < 3) {
+      restObserver?.('retry', routeOf(method, path))
       const data: any = await res.json().catch(() => ({}))
       await new Promise((r) => setTimeout(r, Math.min(10_000, (Number(data.retry_after) || 1) * 1000)))
       continue
     }
+    if (res.status >= 500) restObserver?.('failure', `${routeOf(method, path)} answered ${res.status}`)
     if (res.status === 204) return undefined
     const text = await res.text()
     const data = text ? JSON.parse(text) : undefined

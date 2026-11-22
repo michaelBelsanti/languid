@@ -11,6 +11,7 @@ import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { xrpc } from './atproto/xrpc.ts'
+import { clientLabel, RetryLedger, tracked } from './client-retry.ts'
 import { discoverSkills, type InstalledSkill } from './skills.ts'
 import { JobManager, JobYielded, jobBashOperations, type JobReport } from './jobs.ts'
 import { PI_TOOLS, type PiToolName } from './tools.ts'
@@ -162,13 +163,21 @@ export async function connect(opts: ConnectOptions): Promise<void> {
   const session = crypto.randomUUID()
   const running = new Map<string, AbortController>()
   const jobs = opts.jobs ?? jobManager()
+  // Tries the service didn't answer are reported on the next one that gets through (src/client-retry.ts).
+  const ledger = new RetryLedger(clientLabel('runner', process.env.LANGUID_CLIENT_VERSION || undefined))
   const post = (nsid: string, body: unknown, timeoutMs: number) =>
-    fetch(new URL(`/xrpc/${nsid}`, opts.serviceUrl), {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-      signal: opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
-    })
+    tracked(
+      ledger,
+      nsid,
+      (retry) =>
+        fetch(new URL(`/xrpc/${nsid}`, opts.serviceUrl), {
+          method: 'POST',
+          headers: { ...headers, ...retry },
+          body: JSON.stringify(body),
+          signal: opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
+        }),
+      (r) => r.status,
+    )
 
   let lastActive = Date.now()
   const background = jobs

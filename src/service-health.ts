@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises'
+import { cliLedger } from './client-retry.ts'
 
 const TIMEOUT_MS = 3000
 const RETRY_DELAY_MS = 250
@@ -34,14 +35,18 @@ export async function requireChatService(url: string): Promise<void> {
   if (endpoint.protocol !== 'http:' && endpoint.protocol !== 'https:') throw new Error('languid service URL must use HTTP or HTTPS')
   if (endpoint.username || endpoint.password) throw new Error('languid service URL must not contain credentials')
 
+  // A probe the service didn't answer is reported with chat's first request (src/client-retry.ts).
+  const ledger = cliLedger()
   let result = await probe(endpoint)
   if (result.ok) return
+  if (result.retryable) ledger?.failed('_health')
   let attempts = 1
   if (result.retryable) {
     await sleep(RETRY_DELAY_MS)
     attempts++
     result = await probe(endpoint)
     if (result.ok) return
+    if (result.retryable) ledger?.failed('_health')
   }
   const retried = attempts > 1 ? ` after ${attempts} attempts` : ''
   throw new Error(`the languid service at ${endpoint.origin} is not answering${retried} (${result.detail})`)

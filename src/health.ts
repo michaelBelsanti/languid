@@ -1,0 +1,308 @@
+// The service watching itself for stalls (docs/decisions.md, 2026-11-22).
+//
+// Once a minute it takes a few cheap numbers: event-loop delay (perf_hooks), the longest wait for an
+// agent's lock, requests slower than 5s, CPU busy and steal from /proc/stat (Linux only), Discord
+// reply latency and Discord API trouble, and clients that had to retry (src/client-retry.ts). When
+// one crosses its threshold it writes one ops event of kind "stall", at most once per signal per five
+// minutes, and tells the installation owner at most once an hour. Numbers, methods and DIDs only:
+// never prompts, messages or arguments.
+
+import fs from 'node:fs'
+import { monitorEventLoopDelay } from 'node:perf_hooks'
+
+export const THRESHOLDS = {
+  /** The event loop was blocked this long at least once in a minute. */
+  loopMaxMs: 1000,
+  /** A request waited this long for an agent's lock. */
+  lockWaitMs: 5000,
+  /** An XRPC call (not a long-poll or a remote command) took this long. */
+  slowRequestMs: 5000,
+  /** The host took this share of the CPU away over a minute. */
+  stealPct: 30,
+  /** Average busy CPU over cpuWindowMin, near shared-cpu-1x's 6.25% baseline. */
+  cpuAvgPct: 5,
+  cpuWindowMin: 15,
+  /** A Discord message waited this long for typing or a reply. */
+  discordFirstMs: 10_000,
+}
+
+export const SIGNAL_GAP_MS = 5 * 60_000
+export const ALERT_GAP_MS = 60 * 60_000
+const CLIENT_GAP_MS = 5 * 60_000
+const CLIENT_EVENTS_PER_HOUR = 20
+const MINUTES = 60
+const RECENT = 50
+
+/** Calls that are slow by design: long-polls, remote commands, model and outside calls. */
+export function slowByDesign(method: string): boolean {
+  return /(^|\.)(model|web|voice)\./.test(method) || /\.(poll|stream|wait|execute|transcribe)$/.test(method) || method === 'ai.languid.runner.result'
+}
+
+export type Signal = 'loop' | 'lock' | 'request' | 'steal' | 'cpu' | 'discord' | 'discord-api'
+
+export interface HealthMinute {
+  at: string
+  loopP99Ms?: number
+  loopMaxMs?: number
+  lockWaitMaxMs: number
+  lockWaitAgent?: string
+  slowRequests: number
+  slowestMs: number
+  slowestMethod?: string
+  userSysPct?: number
+  stealPct?: number
+  discordReplies: number
+  discordFirstMaxMs: number
+  discordApiRetries: number
+  discordApiFailures: number
+  clientRetries: number
+}
+
+export interface HealthEvent {
+  level: 'warn' | 'info'
+  kind: 'stall' | 'client-retry'
+  message: string
+  subject?: string
+  method?: string
+  createdAt?: string
+}
+
+/** The first line of /proc/stat as busy, steal and total jiffies. */
+export function parseProcStat(text: string): { busy: number; steal: number; total: number } | undefined {
+  const line = text.split('\n', 1)[0]
+  if (!line?.startsWith('cpu ')) return undefined
+  const [user, nice, system, idle, iowait = 0, irq = 0, softirq = 0, steal = 0] = line.trim().split(/\s+/).slice(1).map(Number)
+  if (![user, nice, system, idle].every(Number.isFinite)) return undefined
+  const busy = user + nice + system + irq + softirq
+  return { busy, steal, total: busy + idle + iowait + steal }
+}
+
+/** Busy and steal as shares of the time between two samples. */
+export function cpuShare(a: { busy: number; steal: number; total: number }, b: { busy: number; steal: number; total: number }) {
+  const d = b.total - a.total
+  if (!(d > 0)) return undefined
+  return { userSysPct: (100 * (b.busy - a.busy)) / d, stealPct: (100 * (b.steal - a.steal)) / d }
+}
+
+/** At most one pass per key per gap. */
+export class Gate {
+  private last = new Map<string, number>()
+  private gapMs: number
+  private clock: () => number
+  constructor(gapMs: number, clock: () => number = Date.now) {
+    this.gapMs = gapMs
+    this.clock = clock
+  }
+  allow(key: string): boolean {
+    const now = this.clock()
+    const t = this.last.get(key)
+    if (t !== undefined && now - t < this.gapMs) return false
+    this.last.set(key, now)
+    if (this.last.size > 1000) for (const [k, v] of this.last) if (now - v >= this.gapMs) this.last.delete(k)
+    return true
+  }
+}
+
+interface ClientAgg {
+  client: string
+  route: string
+  subject?: string
+  count: number
+  attemptsMax: number
+  waitMaxMs: number
+}
+
+const secs = (ms: number) => `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)}s`
+const blank = (at: number): HealthMinute => ({ at: new Date(at).toISOString(), lockWaitMaxMs: 0, slowRequests: 0, slowestMs: 0, discordReplies: 0, discordFirstMaxMs: 0, discordApiRetries: 0, discordApiFailures: 0, clientRetries: 0 })
+
+export interface HealthOptions {
+  event: (ev: HealthEvent) => void
+  /** Tell the installation owner (at most once an hour). */
+  alert?: (text: string) => void
+  clock?: () => number
+  /** /proc/stat's text; undefined off Linux. */
+  readStat?: () => string | undefined
+  thresholds?: Partial<typeof THRESHOLDS>
+}
+
+export class Health {
+  readonly t: typeof THRESHOLDS
+  private opts: HealthOptions
+  private clock: () => number
+  private cur: HealthMinute
+  private done: HealthMinute[] = []
+  private recentEvents: HealthEvent[] = []
+  private loop?: ReturnType<typeof monitorEventLoopDelay>
+  private timer?: ReturnType<typeof setInterval>
+  private lastStat?: { busy: number; steal: number; total: number }
+  private signals: Gate
+  private alerts: Gate
+  private suppressed = new Map<Signal, number>()
+  private clients = new Map<string, ClientAgg>()
+  private clientGate: Gate
+  private clientHour: number[] = []
+
+  constructor(opts: HealthOptions) {
+    this.opts = opts
+    this.clock = opts.clock ?? Date.now
+    this.t = { ...THRESHOLDS, ...opts.thresholds }
+    this.cur = blank(this.clock())
+    this.signals = new Gate(SIGNAL_GAP_MS, this.clock)
+    this.alerts = new Gate(ALERT_GAP_MS, this.clock)
+    this.clientGate = new Gate(CLIENT_GAP_MS, this.clock)
+  }
+
+  /** Sample every minute (the service calls this; tests call tick by hand). */
+  start() {
+    if (this.timer) return
+    try {
+      this.loop = monitorEventLoopDelay({ resolution: 20 })
+      this.loop.enable()
+    } catch {}
+    this.lastStat = this.stat()
+    this.timer = setInterval(() => this.tick(), 60_000)
+    this.timer.unref?.()
+  }
+
+  stop() {
+    if (this.timer) clearInterval(this.timer)
+    this.timer = undefined
+    this.loop?.disable()
+  }
+
+  /** A request waited `ms` for an agent's lock. */
+  lockWait(agent: string, ms: number) {
+    if (ms > this.cur.lockWaitMaxMs) {
+      this.cur.lockWaitMaxMs = ms
+      this.cur.lockWaitAgent = agent
+    }
+    if (ms > this.t.lockWaitMs) this.stall('lock', `a request waited ${secs(ms)} for agent ${agent}'s lock`, { subject: agent })
+  }
+
+  /** An XRPC call took `ms`. */
+  request(method: string, ms: number) {
+    if (slowByDesign(method) || ms <= this.t.slowRequestMs) return
+    this.cur.slowRequests++
+    if (ms > this.cur.slowestMs) {
+      this.cur.slowestMs = ms
+      this.cur.slowestMethod = method
+    }
+    this.stall('request', `${method} took ${secs(ms)}`, { method })
+  }
+
+  /** A Discord message got its first typing or reply `firstMs` after it arrived; its run started at `runStartMs`. */
+  discordReply(bot: string, firstMs: number, runStartMs?: number, lagMs?: number) {
+    this.cur.discordReplies++
+    this.cur.discordFirstMaxMs = Math.max(this.cur.discordFirstMaxMs, firstMs)
+    if (firstMs > this.t.discordFirstMs) {
+      const parts = [runStartMs !== undefined ? `run started at ${secs(runStartMs)}` : '', lagMs !== undefined && lagMs > 1000 ? `Discord delivered it ${secs(lagMs)} late` : ''].filter(Boolean)
+      this.stall('discord', `bot ${bot} took ${secs(firstMs)} to start answering${parts.length ? ` (${parts.join(', ')})` : ''}`, { subject: bot })
+    }
+  }
+
+  /** Discord's API made the service wait (a 429) or failed (a timeout, a network error, a 5xx). */
+  discordApi(kind: 'retry' | 'failure', what: string) {
+    if (kind === 'retry') this.cur.discordApiRetries++
+    else {
+      this.cur.discordApiFailures++
+      this.stall('discord-api', `Discord API: ${what}`)
+    }
+  }
+
+  /** A client got through after `attempts` tries over `waitMs` (src/client-retry.ts). */
+  clientRetry(r: { client: string; method: string; attempts: number; waitMs: number; route?: string; subject?: string }) {
+    if (r.attempts < 2) return
+    this.cur.clientRetries++
+    const route = r.route ?? r.method
+    const key = `${r.subject ?? ''}|${r.client}|${route}`
+    const agg = this.clients.get(key) ?? { client: r.client, route, ...(r.subject ? { subject: r.subject } : {}), count: 0, attemptsMax: 0, waitMaxMs: 0 }
+    agg.count++
+    agg.attemptsMax = Math.max(agg.attemptsMax, r.attempts)
+    agg.waitMaxMs = Math.max(agg.waitMaxMs, r.waitMs)
+    this.clients.set(key, agg)
+    this.flushClient(key)
+  }
+
+  private flushClient(key: string) {
+    const agg = this.clients.get(key)
+    if (!agg) return
+    const now = this.clock()
+    this.clientHour = this.clientHour.filter((t) => now - t < 3600_000)
+    if (this.clientHour.length >= CLIENT_EVENTS_PER_HOUR || !this.clientGate.allow(key)) return
+    this.clientHour.push(now)
+    this.clients.delete(key)
+    const times = agg.count > 1 ? ` (${agg.count} times; the most ${agg.attemptsMax} tries, ${secs(agg.waitMaxMs)})` : ` after ${agg.attemptsMax} tries over ${secs(agg.waitMaxMs)}`
+    this.emit({ level: 'warn', kind: 'client-retry', message: `${agg.client} got through to ${agg.route}${times}`, method: agg.route, ...(agg.subject ? { subject: agg.subject } : {}) })
+  }
+
+  /** Close the minute: loop delay, CPU, the CPU average, waiting client reports. */
+  tick() {
+    const m = this.cur
+    if (this.loop) {
+      m.loopP99Ms = Math.round(this.loop.percentile(99) / 1e6)
+      m.loopMaxMs = Math.round(this.loop.max / 1e6)
+      this.loop.reset()
+    }
+    const s = this.stat()
+    const share = s && this.lastStat ? cpuShare(this.lastStat, s) : undefined
+    if (s) this.lastStat = s
+    if (share) {
+      m.userSysPct = Math.round(share.userSysPct * 10) / 10
+      m.stealPct = Math.round(share.stealPct * 10) / 10
+    }
+    this.done.push(m)
+    if (this.done.length > MINUTES) this.done.shift()
+    this.cur = blank(this.clock())
+    if (m.loopMaxMs !== undefined && m.loopMaxMs > this.t.loopMaxMs) this.stall('loop', `the event loop was blocked for ${secs(m.loopMaxMs)} (p99 ${m.loopP99Ms}ms)`)
+    if (m.stealPct !== undefined && m.stealPct > this.t.stealPct) this.stall('steal', `the host took ${m.stealPct}% of the CPU over a minute (busy ${m.userSysPct}%)`)
+    const window = this.done.slice(-this.t.cpuWindowMin).map((x) => x.userSysPct)
+    if (window.length === this.t.cpuWindowMin && window.every((x) => x !== undefined)) {
+      const avg = window.reduce((a, b) => a + b!, 0) / window.length
+      if (avg > this.t.cpuAvgPct) this.stall('cpu', `CPU averaged ${avg.toFixed(1)}% busy over ${this.t.cpuWindowMin} minutes, near the shared-CPU baseline (6.25%)`)
+    }
+    for (const key of [...this.clients.keys()]) this.flushClient(key)
+  }
+
+  /** Finished minutes, oldest first, and the one in progress. */
+  minutes(): HealthMinute[] {
+    return [...this.done]
+  }
+  current(): HealthMinute {
+    return { ...this.cur }
+  }
+  /** Stall and client-retry events this process wrote, newest first. */
+  recent(): HealthEvent[] {
+    return [...this.recentEvents].reverse()
+  }
+
+  private stall(signal: Signal, message: string, extra: { subject?: string; method?: string } = {}) {
+    if (!this.signals.allow(signal)) {
+      this.suppressed.set(signal, (this.suppressed.get(signal) ?? 0) + 1)
+      return
+    }
+    const more = this.suppressed.get(signal)
+    this.suppressed.delete(signal)
+    const text = `${message}${more ? ` (and ${more} more since the last report)` : ''}`
+    this.emit({ level: 'warn', kind: 'stall', message: `${signal}: ${text}`, ...extra })
+    // The CPU average is a budget warning, not a stall anyone felt: logged, not sent.
+    if (signal !== 'cpu' && this.opts.alert && this.alerts.allow('alert')) this.opts.alert(text)
+  }
+
+  private emit(ev: HealthEvent) {
+    const e = { ...ev, createdAt: new Date(this.clock()).toISOString() }
+    this.recentEvents.push(e)
+    if (this.recentEvents.length > RECENT) this.recentEvents.shift()
+    try {
+      this.opts.event(ev)
+    } catch {}
+  }
+
+  private stat() {
+    try {
+      const text = this.opts.readStat ? this.opts.readStat() : process.platform === 'linux' ? fs.readFileSync('/proc/stat', 'utf8') : undefined
+      return text ? parseProcStat(text) : undefined
+    } catch {
+      return undefined
+    }
+  }
+}
