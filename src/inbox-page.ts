@@ -32,7 +32,8 @@ const CSS =
   '.inbox .approval .buttons form{margin:0}' +
   '.inbox-none{color:var(--muted)}' +
   '.messages{list-style:none;margin:var(--s-4) 0 0;padding:0;display:flex;flex-direction:column;gap:var(--s-5)}' +
-  '.messages time{display:block;font-size:var(--t-xs);color:var(--muted);margin:0 0 .3rem}' +
+  '.inbox li,.messages li{padding:0;text-indent:0}.inbox li::before,.messages li::before{content:none}' +
+  '.messages .from{margin:0 0 .3rem;font-size:var(--t-xs);color:var(--muted)}' +
   '.app-body>main .messages h3{margin:0 0 .35rem;font-size:1.1rem}.messages p{margin:0 0 .6rem;overflow-wrap:anywhere}' +
   '.messages form{margin:0}' +
   '</style>'
@@ -87,15 +88,16 @@ export function messageBody(text: string): string {
     .join('')
 }
 
-function messagesList(messages: InboxMessage[], now: number): string {
+/** The messages, each under the handle of the account that sent it (the ops account, `from`). */
+function messagesList(messages: InboxMessage[], now: number, from?: string): string {
   if (!messages.length) return ''
   const row = (m: InboxMessage) =>
-    `<li><time datetime="${esc(m.createdAt)}">${esc(ago(m.createdAt, now))}</time><h3>${esc(m.title)}</h3>${messageBody(m.body)}` +
+    `<li><p class="from">${from ? `${esc(from)} · ` : ''}<time datetime="${esc(m.createdAt)}">${esc(ago(m.createdAt, now))}</time></p><h3>${esc(m.title)}</h3>${messageBody(m.body)}` +
     `<form method="post" action="/inbox"><input type="hidden" name="action" value="dismiss"><input type="hidden" name="message" value="${esc(m.rkey)}"><button class="small">Dismiss</button></form></li>`
-  return `<h2>From Languid</h2><ul class="messages">${messages.map(row).join('')}</ul>`
+  return `<h2>Messages</h2><ul class="messages">${messages.map(row).join('')}</ul>`
 }
 
-export function inboxPage(v: { items: PendingApproval[]; messages?: InboxMessage[]; now: number; notice?: Notice }): Page {
+export function inboxPage(v: { items: PendingApproval[]; messages?: InboxMessage[]; from?: string; now: number; notice?: Notice }): Page {
   return page(
     200,
     'Inbox · Languid',
@@ -103,7 +105,7 @@ export function inboxPage(v: { items: PendingApproval[]; messages?: InboxMessage
       `<p class="lede">Allow or deny what your agents ask to do.</p>` +
       (v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : '') +
       approvalsList(v.items, { action: '/inbox', now: v.now }) +
-      messagesList(v.messages ?? [], v.now),
+      messagesList(v.messages ?? [], v.now, v.from),
     { path: '/inbox', app: true },
   )
 }

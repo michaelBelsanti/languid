@@ -6316,7 +6316,7 @@ export function createService(opts: ServeOptions) {
     const consume = req.method === 'GET'
     const done = takeNotice(who.did, '/inbox', 'done', url.searchParams.get('done'), consume)
     const error = takeNotice(who.did, '/inbox', 'error', url.searchParams.get('error'), consume)
-    return writePage(req, res, inboxPage({ items, messages, now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined }))
+    return writePage(req, res, inboxPage({ items, messages, from: state.ops?.handle, now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined }))
   }
 
   /** Stripe's webhook: verified by its signature over the raw body, then applied to the credit ledger. */
