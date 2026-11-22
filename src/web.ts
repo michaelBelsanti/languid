@@ -554,7 +554,8 @@ const STYLE = [
   '.chat-meta p{position:absolute;right:0;top:calc(100% + .6rem);width:18rem;margin:0;padding:.75rem .9rem;background:var(--glass);border:1px solid var(--hair);border-radius:12px;box-shadow:var(--shadow);line-height:1.55}',
   // With the sidebar showing, it has the agent's pages and Docs, so the bar keeps to the thread.
   '@media(min-width:48rem){.chat-meta{display:none}}',
-  '@media(max-width:540px){.thread-bar{margin:0 -1rem;padding:.5rem 1rem}.tb-main{flex-direction:column;align-items:flex-start;gap:0}.thread-bar~.thread-nav{padding-top:.75rem}.tb-sub{font-size:.74rem}}',
+  // In the mobile column, the heading no longer shrinks along the flex axis. Bound it so the title button can ellipsize.
+  '@media(max-width:540px){.thread-bar{margin:0 -1rem;padding:.5rem 1rem}.tb-main{flex-direction:column;align-items:flex-start;gap:0}.thread-bar h1{max-width:100%}.thread-bar~.thread-nav{padding-top:.75rem}.tb-sub{font-size:.74rem}}',
   '.thread-nav{border-bottom:1px solid var(--hair);padding-bottom:1rem;margin-bottom:.5rem;font-size:.82rem;color:var(--muted)}',
   '.thread-nav>summary{cursor:pointer;width:fit-content}.threads{margin:.75rem 0 0;display:grid;gap:.25rem}',
   '.threads li{padding:0;text-indent:0;position:relative}.threads li::before{content:none}.threads a{display:block;padding:.4rem 2.1rem .4rem .65rem;border-radius:6px;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
