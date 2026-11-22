@@ -37,16 +37,71 @@ export function pendingWakeups(wakeups: SpaceRecord<Wakeup>[], messages: SpaceRe
     .sort((a, b) => a.value.createdAt.localeCompare(b.value.createdAt) || a.rkey.localeCompare(b.rkey))
 }
 
+/** The records reconcileWakeups reads, listed before the agent lock (listWakeupInputs). */
+export interface WakeupListing {
+  schedules: SpaceRecord<Schedule>[]
+  machines: SpaceRecord<Machine>[]
+  wakeups: SpaceRecord<Wakeup>[]
+  messages?: SpaceRecord<Message>[]
+  threads?: SpaceRecord<Thread>[]
+  /** The harness's `removed` count when the listing started: a record deleted since makes it stale. */
+  removed: number
+}
+
+/** How often the service re-reads a whole history to repair a harness's cache after writes whose response was lost. */
+export const FULL_LIST_MS = 10 * 60_000
+const fullListedAt = new WeakMap<object, number>()
+
+/**
+ * Read what reconcileWakeups needs, without the agent lock (network only). The small collections are
+ * read every time. Messages and threads, an agent's whole history, only on a harness's first call and
+ * then every FULL_LIST_MS (or with `full`): the harness loaded them and keeps them up to date itself.
+ */
+export async function listWakeupInputs(h: Harness, full?: boolean): Promise<WakeupListing> {
+  const whole = full ?? Date.now() - (fullListedAt.get(h) ?? 0) >= FULL_LIST_MS
+  const removed = (h as { removed?: number }).removed ?? 0
+  const [schedules, machines, wakeups, messages, threads] = await Promise.all([
+    h.repo.list<Schedule>(NSID.schedule), h.repo.list<Machine>(NSID.machine), h.repo.list<Wakeup>(NSID.wakeup),
+    whole ? h.repo.list<Message>(NSID.message) : undefined, whole ? h.repo.list<Thread>(NSID.thread) : undefined,
+  ])
+  if (whole) fullListedAt.set(h, Date.now())
+  return { schedules, machines, wakeups, ...(messages && threads ? { messages, threads } : {}), removed }
+}
+
+/** What the harness holds, merged with a listing taken before the lock (see reconcileWakeups). */
+function merged(h: Harness, l: WakeupListing) {
+  // The harness loaded every record and keeps its own writes; a listing only adds what it is missing
+  // (a write whose response was lost). Never replace: a listing is older than an edit made since.
+  // Records deleted since it was taken would come back: skip it then, and repair on a later scan.
+  if (l.removed === h.removed) h.remember([...l.machines, ...l.wakeups, ...(l.messages ?? []), ...(l.threads ?? [])], { missingOnly: true })
+  return {
+    machines: [...h.recordsOf<Machine>(NSID.machine)],
+    wakeups: [...h.recordsOf<Wakeup>(NSID.wakeup)],
+    messages: h.messages as SpaceRecord<Message>[],
+    threads: h.threads as SpaceRecord<Thread>[],
+  }
+}
+
 /**
  * Called only while holding the service's per-agent lock. Also repairs caches after ambiguous writes.
+ * With a listing from listWakeupInputs (taken before the lock, so slow reads don't hold up chat), it
+ * works from the harness's records; without one, it reads everything now.
  * Old schedules and `wakeOnJobEnd` become Machines first (src/machines.ts migrateLegacy); then each
  * enabled Machine's due firings become wakeups, within its daily cap.
  */
-export async function reconcileWakeups(h: Harness, time = Date.now()) {
-  const [schedules, machines, wakeups, messages, threads] = await Promise.all([
-    h.repo.list<Schedule>(NSID.schedule), h.repo.list<Machine>(NSID.machine), h.repo.list<Wakeup>(NSID.wakeup), h.repo.list<Message>(NSID.message), h.repo.list<Thread>(NSID.thread),
-  ])
-  h.remember([...machines, ...wakeups, ...messages, ...threads])
+export async function reconcileWakeups(h: Harness, time = Date.now(), listing?: WakeupListing) {
+  let schedules: SpaceRecord<Schedule>[], machines: SpaceRecord<Machine>[], wakeups: SpaceRecord<Wakeup>[], messages: SpaceRecord<Message>[], threads: SpaceRecord<Thread>[]
+  if (listing) {
+    ;({ machines, wakeups, messages, threads } = merged(h, listing))
+    // Old schedules are rare; read them again under the lock before migrating any.
+    schedules = listing.schedules.length ? await h.repo.list<Schedule>(NSID.schedule) : []
+  } else {
+    const l = await listWakeupInputs(h, true)
+    ;({ schedules, machines, wakeups } = l)
+    messages = l.messages!
+    threads = l.threads!
+    h.remember([...machines, ...wakeups, ...messages, ...threads])
+  }
   if (schedules.length || h.config.wakeOnJobEnd !== undefined) await migrateLegacy(h as any, schedules, machines)
   const known = new Set(wakeups.map((w) => w.rkey))
   // A source's occurrence already run, by source URI and time: editing a Machine (a new CID) doesn't
@@ -80,7 +135,7 @@ export async function reconcileWakeups(h: Harness, time = Date.now()) {
     return true
   }
   // Leftover schedules (none after migration) still fire as before.
-  for (const s of await h.repo.list<Schedule>(NSID.schedule)) {
+  for (const s of schedules.length ? await h.repo.list<Schedule>(NSID.schedule) : []) {
     if (s.value.authorizedBy !== h.entry.owner) continue
     const at = dueAt(s.value, time)
     if (at) await materialize(occurrenceKey(ref(s), at), s, 'schedule', at, s.value.prompt)
@@ -88,7 +143,8 @@ export async function reconcileWakeups(h: Harness, time = Date.now()) {
   const automated = new Set(wakeups.map((w) => w.value.thread))
   for (const t of threads) if ((t.value as Thread).ephemeral || (t.value as Thread).parent) automated.add(t.rkey)
   let jobs: SpaceRecord<ToolJob>[] | undefined
-  for (const m of [...(await h.repo.list<Machine>(NSID.machine))].sort((a, b) => a.rkey.localeCompare(b.rkey))) {
+  // migrateLegacy adds the Machines it makes to `machines`.
+  for (const m of [...machines].sort((a, b) => a.rkey.localeCompare(b.rkey))) {
     if (m.value.enabled !== true) continue
     if (m.value.authorizedBy !== h.entry.owner) continue
     let left = (m.value.dailyRuns ?? 50) - runsToday(m, wakeups, time)

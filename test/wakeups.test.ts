@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { dueAt, occurrenceKey, validateSchedule, reconcileWakeups, pendingWakeups } from '../src/wakeups.ts'
+import { dueAt, occurrenceKey, validateSchedule, reconcileWakeups, pendingWakeups, listWakeupInputs } from '../src/wakeups.ts'
+import { AgentStore } from '../src/store.ts'
 import { performMachine } from '../src/machines.ts'
 import { NSID, type Schedule } from '../src/records.ts'
 
@@ -149,4 +150,52 @@ test('reconcileWakeups ignores schedules not authorized by the agent owner', asy
   // A schedule authorized by the actual owner still materializes.
   f.put(NSID.schedule, 'legit', { ...schedule, intervalSeconds: undefined, authorizedBy: 'did:plc:owner' })
   assert.equal((await reconcileWakeups(f.harness(), after)).length, 1)
+})
+
+test("the service's scan reads an agent's history only now and then, and uses the harness's copy between", async () => {
+  const f = fixture()
+  f.put(NSID.schedule, 'morning', { ...schedule, intervalSeconds: undefined })
+  const listed: string[] = []
+  const h = f.harness()
+  const list = h.repo.list
+  h.repo = { ...h.repo, list: (c: string) => (listed.push(c), list(c)) }
+  // A harness that keeps its records, like AgentStore.
+  Object.assign(h, { messages: [], threads: [], removed: 0, otherRecords: new Map(), remember: (rs: any[], o?: any) => AgentStore.prototype.remember.call(h, rs, o), recordsOf: (c: string) => AgentStore.prototype.recordsOf.call(h, c) })
+  const [w] = await reconcileWakeups(h, after, await listWakeupInputs(h))
+  assert.ok(listed.includes(NSID.message), 'the first scan reads the whole history')
+  assert.equal(h.threads.length, 1, 'the wakeup thread is remembered')
+  listed.length = 0
+  const quick = await listWakeupInputs(h)
+  assert.equal(quick.messages, undefined)
+  assert.ok(!listed.includes(NSID.message) && !listed.includes(NSID.thread), 'later scans skip messages and threads')
+  // The harness wrote the response itself: the scan sees it in memory.
+  h.messages.push({ uri: 'at://private/m/done', cid: 'c', collection: NSID.message, rkey: 'done', value: { thread: w.value.thread, role: 'assistant', wakeup: { uri: w.uri, cid: w.cid } } })
+  assert.equal((await reconcileWakeups(h, after, quick)).length, 0)
+  // A listing only adds what the harness lacks: an edit made since it was taken stands.
+  const thread = w.value.thread
+  const edited = await listWakeupInputs(h, true)
+  h.threads[0] = { ...h.threads[0], value: { ...h.threads[0].value, title: 'Renamed since' } }
+  await reconcileWakeups(h, after, edited)
+  assert.equal(h.threads.find((t: any) => t.rkey === thread).value.title, 'Renamed since')
+  // A full listing taken before a deletion doesn't bring records back.
+  f.put(NSID.message, 'ghost', { thread: 'deleted', role: 'user' })
+  const stale = await listWakeupInputs(h, true)
+  assert.ok(stale.messages?.some((m) => m.rkey === 'ghost'))
+  h.removed++
+  assert.equal((await reconcileWakeups(h, after, stale)).length, 0)
+  assert.ok(!h.messages.some((m: any) => m.rkey === 'ghost'))
+})
+
+test('remember merges a batch by rkey and keeps each list sorted', () => {
+  const s: any = Object.create(AgentStore.prototype)
+  Object.assign(s, { messages: [], threads: [], otherRecords: new Map() })
+  s.remember([{ uri: 'u', cid: 'old', collection: NSID.message, rkey: 'b', value: { v: 0 } }])
+  s.remember([{ uri: 'u', cid: 'new', collection: NSID.message, rkey: 'b', value: { v: 9 } }], { missingOnly: true })
+  assert.equal(s.messages[0].cid, 'old', 'missingOnly keeps the copy held')
+  const r = (collection: string, rkey: string, v = 1) => ({ uri: `at://x/${collection}/${rkey}`, cid: String(v), collection, rkey, value: { v } })
+  s.remember([r(NSID.message, 'b'), r(NSID.message, 'a'), r(NSID.wakeup, 'z'), r(NSID.message, 'b', 2), r(NSID.thread, 't')])
+  assert.deepEqual(s.messages.map((m: any) => [m.rkey, m.value.v]), [['a', 1], ['b', 2]])
+  assert.deepEqual(s.threads.map((m: any) => m.rkey), ['t'])
+  s.remember([r(NSID.wakeup, 'a')])
+  assert.deepEqual(s.recordsOf(NSID.wakeup).map((m: any) => m.rkey), ['a', 'z'])
 })

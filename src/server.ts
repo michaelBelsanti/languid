@@ -98,7 +98,7 @@ import {
   type McpTool,
 } from './mcp.ts'
 import { specByName, takesLock } from './tools.ts'
-import { pendingWakeups, performWakeup, reconcileWakeups, ref } from './wakeups.ts'
+import { listWakeupInputs, pendingWakeups, performWakeup, reconcileWakeups, ref } from './wakeups.ts'
 import { blockChanges, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, MEMORY_KEEPER, mayOf, migrateLegacy, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine } from './machines.ts'
 import { machineUsage } from './usage.ts'
 import { chatKind, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
@@ -586,11 +586,14 @@ export function createService(opts: ServeOptions) {
         await idleCompaction(name)
         if ((wakeupRetry.get(name)?.after ?? 0) > Date.now()) continue
         try {
+          // Reading the space is slow; do it before taking the lock chat turns wait on.
+          const before = await store(name, null)
+          const listing = await listWakeupInputs(before)
           const claimed = await withLock(name, async () => {
             const h = await store(name, null)
             // After a restart, calls still waiting on the owner's answer get a run that waits with them.
             adoptAllParked(h)
-            const pending = await reconcileWakeups(h)
+            const pending = await reconcileWakeups(h, Date.now(), h === before ? listing : undefined)
             // The first one that can go: not running already, and not waiting on the owner's answer.
             const w = pending.find((p) => !activeRuns.has(runKey(name, p.value.thread)) && !(p.value.kind === 'machine' && parked(h, p.value.thread)))
             // Reserve only a real step, with no await between the check and the reservation.

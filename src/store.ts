@@ -336,6 +336,8 @@ export class AgentStore {
   private configRef?: { uri: string; cid: string }
   /** Records in collections the store doesn't otherwise track, by collection. */
   private otherRecords = new Map<string, Rec<unknown>[]>()
+  /** Deletions so far (threads, forgotten records): a listing of the space taken before one is stale (src/wakeups.ts). */
+  removed = 0
   /** Methods called by xrpc scripts, by tool call id, until the call's result is recorded. */
   private nestedCalls = new Map<string, NestedCall[]>()
 
@@ -522,15 +524,32 @@ export class AgentStore {
     return [...this.recordsOf<RunRecord>(NSID.run)].sort((a, b) => (a.rkey < b.rkey ? 1 : a.rkey > b.rkey ? -1 : 0))
   }
 
-  /** Remember records written by the wakeup reconciler without reloading a live harness. */
-  remember(records: Rec<any>[]) {
+  /**
+   * Remember records written by the wakeup reconciler without reloading a live harness. With
+   * `missingOnly`, keep the copies already held and add only records the harness doesn't have.
+   */
+  remember(records: Rec<any>[], opts: { missingOnly?: boolean } = {}) {
+    // A whole history can come through here: index each list once and sort it once, not per record.
+    const touched = new Map<string, { list: Rec<any>[]; at: Map<string, number>; changed: boolean }>()
     for (const r of records) {
-      const list = r.collection === NSID.thread ? this.threads : r.collection === NSID.message ? this.messages : this.otherRecords.get(r.collection) ?? []
-      const i = list.findIndex((x) => x.rkey === r.rkey)
-      if (i < 0) list.push(r)
-      else list[i] = r
-      list.sort((a, b) => a.rkey.localeCompare(b.rkey))
-      if (r.collection !== NSID.thread && r.collection !== NSID.message) this.otherRecords.set(r.collection, list)
+      let t = touched.get(r.collection)
+      if (!t) {
+        const list: Rec<any>[] = r.collection === NSID.thread ? this.threads : r.collection === NSID.message ? this.messages : this.otherRecords.get(r.collection) ?? []
+        touched.set(r.collection, (t = { list, at: new Map(list.map((x, i) => [x.rkey, i])), changed: false }))
+      }
+      const i = t.at.get(r.rkey)
+      if (i === undefined) {
+        t.at.set(r.rkey, t.list.push(r) - 1)
+        t.changed = true
+      } else if (!opts.missingOnly) {
+        t.list[i] = r
+        t.changed = true
+      }
+    }
+    for (const [collection, { list, changed }] of touched) {
+      if (!changed) continue
+      list.sort((a, b) => (a.rkey < b.rkey ? -1 : a.rkey > b.rkey ? 1 : 0))
+      if (collection !== NSID.thread && collection !== NSID.message) this.otherRecords.set(collection, list)
     }
   }
 
@@ -626,6 +645,7 @@ export class AgentStore {
 
   /** Drop a record the service deleted from the PDS. */
   forget(collection: string, rkey: string) {
+    this.removed++
     const list = this.otherRecords.get(collection)
     const i = list?.findIndex((x) => x.rkey === rkey) ?? -1
     if (i >= 0) list!.splice(i, 1)
@@ -802,6 +822,7 @@ export class AgentStore {
 
   /** Delete a thread and every record in it: messages, tool calls and results, summaries, jobs. */
   async deleteThread(rkey: string) {
+    this.removed++
     const inThread = <T extends { thread: string }>(xs: Rec<T>[]) => xs.filter((r) => r.value.thread === rkey)
     const doomed: Rec<any>[] = [...inThread(this.messages), ...inThread(this.calls), ...inThread(this.results), ...inThread(this.summaries), ...inThread([...this.jobs.values()])]
     for (const r of doomed) await this.repo.delete(r.collection, r.rkey)
@@ -816,6 +837,8 @@ export class AgentStore {
     for (const [id, j] of this.jobs) if (gone.has(j.uri)) this.jobs.delete(id)
     for (const [id, c] of this.callsById) if (gone.has(c.uri)) this.callsById.delete(id)
     this.threads = this.threads.filter((t) => t.rkey !== rkey)
+    // Again at the end: a listing that overlapped the deletion is stale too.
+    this.removed++
   }
 
   /** Retitle a thread, keeping its rkey, createdAt and every message in it. */
