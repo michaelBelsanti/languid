@@ -107,8 +107,8 @@ test('long threads are compacted into summary records', { skip: skipWithoutStack
   const { Harness } = await import('../src/harness.ts')
   const { NSID } = await import('../src/records.ts')
 
-  const faux = fauxProvider({ models: [{ id: 'tiny', contextWindow: 100_000 }] })
-  const model = faux.getModel()
+  const faux = fauxProvider({ models: [{ id: 'tiny', contextWindow: 100_000 }, { id: 'wide', contextWindow: 400_000 }] })
+  const model = faux.getModel('tiny')!
   const models = createModels()
   models.setProvider(faux.provider)
   const sfx = crypto.randomBytes(3).toString('hex')
@@ -191,6 +191,12 @@ test('long threads are compacted into summary records', { skip: skipWithoutStack
   assert.match(String(after[1].content), /essay 12/)
   // And again: nothing older than the latest turn is left.
   assert.equal((await fresh.compact(thread, { force: true })).compacted, false)
+
+  // A thread on its own model compacts at that model's threshold, not the agent's.
+  const other = (await fresh.newThread('wide')).rkey
+  await fresh.setThreadModel(other, { provider: model.provider, id: 'wide' })
+  assert.equal(fresh.compactionSettings(undefined, other)!.contextWindow, 400_000)
+  assert.equal(fresh.compactionSettings(undefined, thread)!.contextWindow, model.contextWindow)
 })
 
 test('the summary request repeats the turn\'s own request, then asks for the summary', { skip: skipWithoutStack(up) }, async (t) => {

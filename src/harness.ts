@@ -214,9 +214,10 @@ export class Harness extends AgentStore {
     }))
   }
 
-  override compactionSettings(contextWindow?: number): CompactionSettings | undefined {
+  /** Limits for the model the thread runs on (its own, else the agent's): a thread can have its own model. */
+  override compactionSettings(contextWindow?: number, thread?: string): CompactionSettings | undefined {
     try {
-      return compactionSettings(this.config, this.model(), contextWindow)
+      return compactionSettings(this.config, this.model(thread), contextWindow)
     } catch {
       return undefined // unknown model: no limits to enforce
     }
@@ -242,7 +243,7 @@ export class Harness extends AgentStore {
 
   /** Compact the thread if its next request would be over the threshold. */
   async compactIfNeeded(thread: string, signal?: AbortSignal, contextWindow?: number): Promise<CompactResult | undefined> {
-    const limits = this.compactionSettings(contextWindow)
+    const limits = this.compactionSettings(contextWindow, thread)
     if (!limits || this.contextTokens(thread) <= limits.threshold) return undefined
     return this.compact(thread, { trigger: 'threshold', signal, contextWindow })
   }

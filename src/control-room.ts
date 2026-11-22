@@ -123,10 +123,11 @@ export function compactions(events: OpsEvent[], hours: number, now = new Date())
   const c: Compactions = { runs: 0, byTrigger: {}, byPath: { cached: 0, fallback: 0 }, tokensBefore: 0, tokensAfter: 0, prompt: 0, cacheRead: 0 }
   for (const e of events) {
     if (e.kind !== 'compaction' || (e.lastAt ?? e.createdAt) < since) continue
+    // Only finished compactions: a failure is a warn event of the same kind, with no numbers.
     const m = COMPACTION.exec(e.message)
+    if (!m) continue
     const n = e.count ?? 1
     c.runs += n
-    if (!m) continue
     c.byTrigger[m[1]] = (c.byTrigger[m[1]] ?? 0) + n
     if (m[2] === 'cached request') c.byPath.cached += n
     else c.byPath.fallback += n

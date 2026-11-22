@@ -27,6 +27,7 @@ test('compactions parse from their ops lines; events count by kind over 24 h; ru
   const events: any[] = [
     { level: 'info', kind: 'compaction', message: line('idle', 'cached request', 99000), createdAt: '2026-11-20T09:00:00Z' },
     { level: 'info', kind: 'compaction', message: line('manual', 'transcript fallback', 0), createdAt: '2026-11-20T08:00:00Z' },
+    { level: 'warn', kind: 'compaction', message: 'idle compaction failed', createdAt: '2026-11-20T08:30:00Z' },
     { level: 'error', kind: 'pds', message: 'down', count: 3, createdAt: '2026-11-20T07:00:00Z' },
     { level: 'error', kind: 'bug', message: 'old', createdAt: '2026-11-18T07:00:00Z' },
   ]

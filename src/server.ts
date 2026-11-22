@@ -708,7 +708,6 @@ export function createService(opts: ServeOptions) {
     try {
       found = await withLock(name, async () => {
         const h = await store(name, null)
-        const limits = h.compactionSettings()
         // Each thread's latest message, in one pass (liveMessages per thread would sort them all each time).
         const lastOf = new Map<string, (typeof h.messages)[number]>()
         for (const m of h.messages) {
@@ -724,7 +723,7 @@ export function createService(opts: ServeOptions) {
           } catch {
             continue
           }
-          const settings = idleSettings(h.config, hostedModel(h.entry.owner, model), limits?.threshold)
+          const settings = idleSettings(h.config, hostedModel(h.entry.owner, model), h.compactionSettings(undefined, thread)?.threshold)
           if (!settings.enabled) continue
           const last = lastOf.get(thread)
           const candidate = {

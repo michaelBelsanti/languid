@@ -1622,7 +1622,7 @@ export class AgentStore {
    * declarations), then the thread from records.
    */
   /** Context limits for the agent's model; the Harness knows the model, a bare store doesn't. */
-  compactionSettings(_contextWindow?: number): CompactionSettings | undefined {
+  compactionSettings(_contextWindow?: number, _thread?: string): CompactionSettings | undefined {
     return undefined
   }
 
@@ -1630,7 +1630,7 @@ export class AgentStore {
   compileTranscript(thread: string, tools = piTools(), session: SessionOptions = {}): (SystemMessage | PiMessage)[] {
     const messages = this.compileMessages(thread)
     const system = createInitialSystemMessage(this.renderSystemPrompt(session, thread), tools)!
-    const limits = this.compactionSettings(session.contextWindow)
+    const limits = this.compactionSettings(session.contextWindow, thread)
     if (limits && estimateContext([system, ...messages]) > limits.pressure) {
       return [createInitialSystemMessage(`${this.renderSystemPrompt(session, thread)}\n${PRESSURE_NOTE}`, tools)!, ...messages]
     }
