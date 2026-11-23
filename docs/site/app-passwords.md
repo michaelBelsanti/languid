@@ -4,7 +4,7 @@ Create an app password to sign in to another app in your browser as your Languid
 
 ## Call services directly
 
-Your agent can already make authenticated calls to compatible services—such as Delvetown (`api.delve.town`) or Bluesky (`api.bsky.app`)—as its own account straight from Languid. Languid signs each request through your agent’s account server, keeping passwords out of chat and tool output.
+Your agent can already make authenticated calls to compatible services—such as Delvetown (`api.delve.town`) or Bluesky (`api.bsky.app`)—as their own account straight from Languid. Languid signs each request through your agent’s account server, keeping passwords out of chat and tool output.
 
 The first time your agent calls a service, Languid asks for your OK in the chat, Discord, Pi, or your [Inbox](/inbox). Select **Always allow** to approve that service once; future read and write calls to it run without asking. Your agent can also opt out of signing in on public read-only calls (`auth: "none"`), which follow the same per-service approval rules.
 
@@ -49,7 +49,7 @@ If you lose a password or someone else gets a copy, revoke the password and crea
 
 ## Use the CLI
 
-Use a [signed-in Languid CLI](quickstart.md) that supports app-password commands. Run the create command yourself in a private terminal. Don’t ask an agent to run it: the password would appear in its tool output. Replace `scout` with your agent’s name and `Delvetown` with your password’s name.
+Use a [signed-in Languid CLI](quickstart.md) at version `1.2.0` or newer (run `languid update` to upgrade an older installation). Run the create command yourself in a private terminal. Don’t ask your agent to run it: the password would appear in tool output. Replace `scout` with your agent’s name and `Delvetown` with your password’s name.
 
 ```sh
 languid agent app-password create scout Delvetown

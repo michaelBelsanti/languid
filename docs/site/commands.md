@@ -42,6 +42,9 @@ Anything after the agent's name in `languid chat` goes to Pi. For example, `lang
 | `languid agent list` | Your agents, their handles, models and DIDs |
 | `languid agent model <agent>` | Show its model |
 | `languid agent model <agent> <provider/id>` | Change its model |
+| `languid agent app-password list <agent>` | List an agent’s app passwords (names and creation dates) |
+| `languid agent app-password create <agent> <name>` | Create an app password and print it once (run in your own terminal) |
+| `languid agent app-password revoke <agent> <name>` | Revoke an agent’s app password |
 
 ## Permissions
 
