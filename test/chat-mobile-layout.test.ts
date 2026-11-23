@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
+import { HOME_STYLE, homeMain } from '../src/home-page.ts'
 import { machinesPage } from '../src/machines-page.ts'
-import { APP_NAV, CHAT_JS, FONT_FILES, NAV_NEST, chatPage, type ChatView } from '../src/web.ts'
+import { APP_NAV, CHAT_JS, FONT_FILES, NAV_JS, NAV_NEST, agentNest, appNav, chatPage, page as renderPage, type ChatView } from '../src/web.ts'
 
 // Run with CHROME=/path/to/chromium node --test test/chat-mobile-layout.test.ts.
 test('a long thread title truncates without widening the mobile chat', { skip: !process.env.CHROME }, async (t) => {
@@ -228,4 +229,139 @@ test('mobile chat gives each run state one place and keeps local notices by the 
   assert.equal(await stop.isVisible(), false)
   assert.equal(await work.count(), 0)
   assert.deepEqual(pageErrors, [])
+})
+
+test('mobile app shell uses a single-row bar and slide-over drawer across Home and chat', { skip: !process.env.CHROME }, async (t) => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME })
+  t.after(() => browser.close())
+  const now = Date.parse('2026-11-22T23:00:00Z')
+  const iso = new Date(now - 5 * 60_000).toISOString()
+  const agents = [
+    { name: 'scout', handle: 'scout.test', state: 'waiting' as const },
+    { name: 'blip', handle: 'blip.test', state: 'idle' as const },
+  ]
+  const threads = [{ rkey: 't1', title: 'Clean up old checkpoints in ~/runs', name: 'Clean up old checkpoints in ~/runs', preview: 'Check ~/runs', updatedAt: iso }]
+  const inject = (raw: string, p: string, agent: string) => {
+    let body = raw
+    let nest: string | undefined
+    const s = body.indexOf(NAV_NEST[0]), e = body.indexOf(NAV_NEST[1])
+    if (s >= 0 && e > s) {
+      nest = body.slice(s + NAV_NEST[0].length, e)
+      body = body.slice(0, s) + body.slice(e + NAV_NEST[1].length)
+    }
+    const nav = appNav({ handle: 'cameron.test', agents, path: p, agent, nest: nest ?? agentNest(agent, threads, null, now), inbox: 2 })
+    return body.replace(APP_NAV, () => nav)
+  }
+
+  const homeHtml = inject(
+    String(
+      renderPage(
+        200,
+        'Languid',
+        HOME_STYLE +
+          homeMain(
+            {
+              os: 'mac', install: {}, mcpUrl: 'https://languid.test/mcp',
+              computers: [{ name: 'clipper', online: true }], tools: { mcp: true, discord: false, models: [] }, ownJob: true,
+              jobs: [{ agent: 'scout', rkey: 'j1', name: 'Morning digest', when: 'Every day', enabled: true }],
+              approvals: [{ uri: 'at://x/ai.languid.approval.request/a1', agent: 'scout', agentName: 'scout', thread: 't1', threadTitle: 'Clean up old checkpoints in ~/runs', tool: 'bash', arguments: '{"command":"ls"}', computer: 'clipper', createdAt: iso }],
+              threads: [{ agent: 'scout', rkey: 't1', name: 'Clean up old checkpoints in ~/runs', preview: 'Check ~/runs', updatedAt: iso, state: 'waiting' }],
+              today: [], setupHidden: true, now,
+            },
+            { agents: ['scout', 'blip'], names: { scout: 'scout', blip: 'blip' }, lede: '', money: '$10 left', newAgent: '' },
+          ),
+        { app: true },
+      ).body,
+    ),
+    '/',
+    'scout',
+  )
+
+  const chatHtml = inject(
+    String(
+      chatPage({
+        agent: 'scout', handle: 'scout.test', model: 'test/model', models: [], computers: [{ name: 'clipper', online: true }],
+        thread: 't1', threads,
+        items: [{ role: 'user', text: 'Check ~/runs', at: iso }],
+        run: { id: 'r1', since: 0, approvals: [{ id: 'a1', tool: 'bash', arguments: '{"command":"ls"}', computer: 'clipper' }] },
+        hidden: 0,
+      }).body,
+    ),
+    '/agents/scout.test',
+    'scout',
+  )
+
+  const page = await browser.newPage({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' })
+  await page.route('http://mobile.test/**', async (route) => {
+    const pathname = new URL(route.request().url()).pathname
+    if (pathname === '/') return route.fulfill({ contentType: 'text/html', body: homeHtml })
+    if (pathname === '/agents/scout.test') return route.fulfill({ contentType: 'text/html', body: chatHtml })
+    if (pathname === '/nav.js') return route.fulfill({ contentType: 'text/javascript', body: NAV_JS })
+    if (pathname === '/chat.js') return route.fulfill({ contentType: 'text/javascript', body: CHAT_JS })
+    if (pathname.includes('/runs/')) return route.fulfill({ json: { events: [], next: 0, status: 'running' } })
+    const font = FONT_FILES[pathname]
+    if (font) return route.fulfill({ contentType: font.type, body: font.data })
+    return route.fulfill({ status: 404 })
+  })
+
+  // Home: single-row bar with Inbox pill, slide-over drawer with agent pages, no stray dash bullets, no double border.
+  await page.goto('http://mobile.test/')
+  await page.evaluate(() => document.fonts.ready)
+  for (const width of [393, 320]) {
+    await page.setViewportSize({ width, height: 852 })
+    const homeState = await page.evaluate(() => {
+      const top = document.querySelector<HTMLElement>('.app-top')!.getBoundingClientRect()
+      const inbox = document.querySelector<HTMLElement>('.app-top .m-inbox')!
+      const needs = document.querySelector<HTMLElement>('.needs-you')!
+      const li = document.querySelector<HTMLElement>('.list li')!
+      return {
+        docWidth: document.documentElement.scrollWidth,
+        topHeight: top.height,
+        inboxVisible: !inbox.hidden && inbox.textContent?.trim() === '2',
+        needsBorder: getComputedStyle(needs).borderTopWidth,
+        liBullet: getComputedStyle(li, '::before').content,
+      }
+    })
+    assert.ok(homeState.docWidth <= width, `Home overflowed at ${width}px: ${homeState.docWidth}`)
+    assert.ok(homeState.topHeight <= 60, `Home top bar wrapped to ${homeState.topHeight}px at ${width}px`)
+    assert.equal(homeState.inboxVisible, true, 'Home mobile top bar shows Inbox count pill')
+    assert.equal(homeState.needsBorder, '0px', 'Needs you section does not double-wrap the approval card')
+    assert.equal(homeState.liBullet, 'none', 'Continue list rows have no stray dash bullet')
+  }
+
+  // Drawer opens on tap, shows agent pages & threads, and closes on Escape.
+  await page.locator('.app-top .nav-toggle').tap()
+  assert.equal(await page.locator('.app-nav a[href="/agents/scout/memory"]').isVisible(), true)
+  assert.equal(await page.locator('.app-nav a[href="/agents/scout/settings"]').isVisible(), true)
+  await page.keyboard.press('Escape')
+  assert.equal(await page.locator('#nav-open').isChecked(), false)
+
+  // Chat: single sticky thread-bar replaces legacy header + thread-nav, drawer opens, keyboard hints hidden on touch.
+  await page.goto('http://mobile.test/agents/scout.test')
+  await page.evaluate(() => document.fonts.ready)
+  for (const width of [393, 320]) {
+    await page.setViewportSize({ width, height: 852 })
+    const chatState = await page.evaluate(() => {
+      const bar = document.querySelector<HTMLElement>('.thread-bar')!.getBoundingClientRect()
+      const legacyHeader = document.querySelector<HTMLElement>('body.wide > header')!
+      const threadNav = document.querySelector<HTMLElement>('.thread-nav')!
+      const yes = document.querySelector<HTMLElement>('.approval .buttons .yes')!
+      return {
+        docWidth: document.documentElement.scrollWidth,
+        barHeight: bar.height,
+        legacyHidden: getComputedStyle(legacyHeader).display === 'none',
+        threadNavHidden: getComputedStyle(threadNav).display === 'none',
+        shortcutHidden: getComputedStyle(yes, '::after').display === 'none',
+      }
+    })
+    assert.ok(chatState.docWidth <= width, `Chat overflowed at ${width}px: ${chatState.docWidth}`)
+    assert.ok(chatState.barHeight <= 60, `Chat top bar too tall: ${chatState.barHeight}px`)
+    assert.equal(chatState.legacyHidden, true, 'Legacy Languid/Docs header is hidden on mobile chat')
+    assert.equal(chatState.threadNavHidden, true, 'Inline Threads drawer is hidden when sidebar drawer is present')
+    assert.equal(chatState.shortcutHidden, true, 'Desktop keyboard shortcuts are hidden on mobile approval buttons')
+  }
+  await page.locator('.thread-bar .nav-toggle').tap()
+  assert.equal(await page.locator('.app-nav .threads a[href="/agents/scout?thread=t1"]').isVisible(), true)
+  await page.locator('.app-nav .nav-close').tap()
+  assert.equal(await page.locator('#nav-open').isChecked(), false)
 })

@@ -518,16 +518,9 @@ const STYLE = [
   '.tile .links{margin-top:.6rem;font-size:.85rem}.tile .links a{color:var(--muted)}',
   '.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(18rem,1fr));gap:1rem;margin:1rem 0 2rem}',
   '.cards section{padding:1rem 1.1rem;border:1px solid var(--hr);border-radius:12px}.cards h2{margin:0 0 .35rem;font-size:.95rem}.cards p{margin:.3rem 0;font-size:.92rem}',
-  // Narrow, the sidebar folds into a row of links over the page.
-  '@media(max-width:48rem){body.app{display:block}' +
-    '.app-nav{position:static;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;gap:.1rem .25rem;padding:.5rem .75rem;border-right:0;border-bottom:1px solid var(--hr)}' +
-    '.app-nav>.mark{height:auto;margin:0 .75rem 0 0;padding:.35rem .25rem;border:0}.app-nav h2,.app-nav .empty-note,.app-nav .gear,.app-nav .switch .chev,.app-nav>div.nest{display:none}' +
-    '.app-nav .switch{margin:0}.app-nav .switch>summary{padding:.3rem .55rem}.app-nav .switch .menu{right:auto;width:min(16rem,calc(100vw - 1.5rem))}' +
-    '.app-nav a.item{padding:.35rem .55rem}.app-nav .row a.item{padding-right:.55rem}.app-nav a.item svg{display:none}' +
-    '.app-nav .who{margin:0 0 0 auto;padding:0}.app-nav .who summary{padding:.3rem .45rem}.app-nav .who summary .handle,.app-nav .who summary svg{display:none}' +
-    '.app-nav .nav-foot{display:contents}.app-nav{overflow:visible}.app-nav .who .menu{left:auto;right:0;bottom:auto;top:calc(100% + .25rem);width:min(16rem,calc(100vw - 1.5rem))}' +
-    '.app-nav .who summary .bal{display:none}' +
-    '.app-top{display:none}.app-body>main{padding:1.25rem 1rem 3rem}}',
+  // Mobile navigation controls stay hidden on desktop; the MOBILE block at the end of STYLE reveals them below 48rem.
+  '.nav-state,.nav-toggle,.nav-close,.nav-scrim,.app-top .app-mark,.app-top .m-inbox,.thread-bar .tb-new,.thread-bar .m-inbox{display:none}' +
+  '.app-top .app-crumb{color:var(--fg);font-weight:500;font-size:var(--t-sm)}',
   // Chat is correspondence, not a dashboard: quiet surfaces, generous rhythm, and green
   // reserved for actions and actual activity. Computer and model details stay close to the composer.
   // The chat fills the window and ends at the composer: the log takes the spare height, so the composer
@@ -554,7 +547,7 @@ const STYLE = [
   // With the sidebar showing, it has the agent's pages and Docs, so the bar keeps to the thread.
   '@media(min-width:48rem){.chat-meta{display:none}}',
   // In the mobile column, the heading no longer shrinks along the flex axis. Bound it so the title button can ellipsize.
-  '@media(max-width:540px){.thread-bar{margin:0 -1rem;padding:.5rem 1rem}.tb-main{flex-direction:column;align-items:flex-start;gap:0}.thread-bar h1{max-width:100%}.thread-bar~.thread-nav{padding-top:.75rem}.tb-sub{font-size:.74rem}}',
+  '@media(max-width:540px){.thread-bar~.thread-nav{padding-top:.75rem}}',
   '.thread-nav{border-bottom:1px solid var(--hair);padding-bottom:1rem;margin-bottom:.5rem;font-size:.82rem;color:var(--muted)}',
   '.thread-nav>summary{cursor:pointer;width:fit-content}.threads{margin:.75rem 0 0;display:grid;gap:.25rem}',
   '.thread-nav .threads{grid-template-columns:minmax(0,1fr)}',
@@ -617,7 +610,7 @@ const STYLE = [
   '.empty .facts li{padding:0;text-indent:0}.empty .facts li::before{content:none}',
   '.empty .facts a{color:inherit}.empty .facts code{padding:0;background:none;font-size:.95em;color:var(--muted)}',
   '.empty .facts .dot{display:inline-block;width:6px;height:6px;margin:0 .45rem .1em 0;border-radius:50%;vertical-align:middle;background:var(--faint)}.empty .facts .on .dot{background:var(--green)}',
-  '@media(max-width:540px){body.wide{padding:1rem 1rem 0}#log{gap:.85rem}.empty h2{font-size:2.1rem}}',
+  '@media(max-width:540px){body.wide:not(:has(.app-nav a.item)){padding:1rem 1rem 0}.empty h2{font-size:2.1rem}}',
   '#log>*{margin:0}',
   // An agent's words and its calls read as one turn; the gap opens where the speaker changes.
   '#log>.msg.user,#log>.msg.user+*{margin-top:.75rem}',
@@ -881,6 +874,67 @@ const STYLE = [
   // When the space beside it is narrower than the sidebar, the chat moves right to make room.
   '@media(min-width:48rem){body.wide{margin-left:max(16rem,(100% - 46rem)/2)}}',
   '[hidden]{display:none!important}',
+  // Mobile app view (<=48rem): unified slide-over drawer (works with pure CSS via #nav-open, enhanced by /nav.js),
+  // single-row sticky header on Home/app pages and Chat, touch-sized controls, safe-area insets and visualViewport alignment.
+  '@media(max-width:48rem){body.app{display:block}' +
+    'body:has(#nav-open:checked){overflow:hidden}' +
+    '.nav-scrim{position:fixed;inset:0;z-index:39;background:rgb(28 26 23/.28);cursor:pointer}' +
+    'body:has(#nav-open:checked) .nav-scrim{display:block}' +
+    ':is(body.app,body.wide) .app-nav{position:fixed;top:0;left:0;bottom:0;z-index:40;width:min(19rem,86vw);height:100vh;height:100dvh;display:flex;flex-direction:column;overflow-y:auto;' +
+      'padding:env(safe-area-inset-top) .75rem max(1rem,env(safe-area-inset-bottom));border-right:1px solid var(--hair);background:var(--bg);' +
+      'transform:translateX(-100%);visibility:hidden;transition:transform var(--fast) ease-out,visibility var(--fast)}' +
+    'body:has(#nav-open:checked) :is(body.app,body.wide) .app-nav,body:has(#nav-open:checked) .app-nav{transform:translateX(0);visibility:visible}' +
+    '.app-nav .nav-close{display:inline-grid;place-items:center;position:absolute;top:calc(.55rem + env(safe-area-inset-top));right:.5rem;z-index:2;width:2.5rem;height:2.5rem;margin:0;padding:0;border:0;border-radius:var(--r-pill);background:transparent;color:var(--muted);cursor:pointer}' +
+    '.app-nav .nav-close:hover{background:var(--tint2);color:var(--fg)}.app-nav .nav-close svg{width:18px;height:18px}' +
+    '.app-nav>.mark{padding-right:3rem}' +
+    '.app-nav a.item{min-height:2.5rem}.app-nav .agent-menu a.item.sub{min-height:2.25rem;height:auto}.app-nav .nest .threads a{min-height:2.25rem;align-items:center}' +
+    '.app-nav .nav-foot{position:sticky;bottom:calc(max(1rem,env(safe-area-inset-bottom)) * -1);margin:auto -.75rem calc(max(1rem,env(safe-area-inset-bottom)) * -1);padding:var(--s-2) .75rem max(1rem,env(safe-area-inset-bottom))}' +
+    '.app-nav .who .menu{max-height:min(24rem,60dvh)}' +
+    '.nav-toggle{display:inline-grid;place-items:center;position:relative;flex:none;width:2.5rem;height:2.5rem;margin:0;padding:0;border:0;border-radius:var(--r-pill);background:transparent;color:var(--fg);cursor:pointer}' +
+    '.nav-toggle:hover{background:var(--tint2);color:var(--fg)}.nav-toggle svg{width:20px;height:20px}' +
+    'body.wide:has(.app-nav a[href="/inbox"] .state.count) .thread-bar .nav-toggle::after{content:"";position:absolute;top:6px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--fg);box-shadow:0 0 0 2px var(--bg)}' +
+    '.app-top .m-inbox{display:inline-flex;align-items:center;gap:.25rem;flex:none;margin-left:auto;height:2rem;padding:0 .65rem;border:1px solid var(--fg);border-radius:var(--r-pill);font-size:var(--t-xs);font-weight:var(--w-medium);color:var(--fg);text-decoration:none;white-space:nowrap}' +
+    '.app-top .m-inbox:hover{background:var(--tint2)}.app-top .m-inbox svg{width:15px;height:15px;flex:none}' +
+    '.app-top{position:sticky;top:0;z-index:20;height:auto;min-height:calc(3.25rem + env(safe-area-inset-top));display:flex;align-items:center;justify-content:flex-start;gap:var(--s-2);' +
+      'padding:env(safe-area-inset-top) max(var(--s-3),env(safe-area-inset-right)) 0 max(var(--s-2),env(safe-area-inset-left));border-bottom:1px solid var(--hair);background:var(--bg)}' +
+    '.app-top nav{display:none}' +
+    '.app-top:has(.app-crumb.is-home) .app-mark{display:inline-flex}.app-top:has(.app-crumb.is-home) .app-crumb{display:none}' +
+    `.app-top .app-crumb{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:${DISPLAY};font-size:var(--d-sm);font-weight:var(--w-regular);color:var(--fg)}` +
+    '.app-body>main{padding:var(--s-4) max(var(--s-4),env(safe-area-inset-right)) calc(var(--s-6) + env(safe-area-inset-bottom)) max(var(--s-4),env(safe-area-inset-left))}' +
+    // Mobile chat: one sticky top bar (drawer toggle, thread/agent, inbox badge, new thread, About) replaces the three stacked bars.
+    'body.wide:has(.app-nav a.item){padding:0 max(var(--s-4),env(safe-area-inset-right)) 0 max(var(--s-4),env(safe-area-inset-left))}' +
+    'body.wide:has(.app-nav a.item)>header,body.wide:has(.app-nav a.item)>hr,body.wide:has(.app-nav a.item) .thread-nav{display:none}' +
+    'body.wide:has(.app-nav a.item) .thread-bar[hidden]{display:flex!important}' +
+    'body.wide:not(:has(.app-nav a.item)) .thread-bar .nav-toggle{display:none}' +
+    '.thread-bar{z-index:20;min-height:calc(3.25rem + env(safe-area-inset-top));margin:0 calc(max(var(--s-4),env(safe-area-inset-left)) * -1);' +
+      'padding:env(safe-area-inset-top) max(var(--s-2),env(safe-area-inset-right)) 0 max(var(--s-2),env(safe-area-inset-left));gap:var(--s-2)}' +
+    '.thread-bar .nav-toggle{order:-1}' +
+    '.thread-bar .tb-main{flex-direction:column;align-items:flex-start;gap:0;padding:.25rem 0}' +
+    '.thread-bar h1{max-width:100%;margin:0;font-size:1rem;line-height:1.25}' +
+    '.thread-bar .title-edit{padding:0}.thread-bar .tb-sub{font-size:var(--t-xs);line-height:1.2}' +
+    '.thread-bar .tb-new{display:inline-grid;place-items:center;flex:none;width:2.25rem;height:2.25rem;border-radius:var(--r-pill);color:var(--fg);text-decoration:none}' +
+    '.thread-bar .tb-new:hover{background:var(--tint2)}.thread-bar .tb-new svg{width:18px;height:18px}' +
+    '.thread-bar[hidden] .tb-new{display:none}' +
+    '.thread-bar .m-inbox{margin-left:0}' +
+    '.chat-meta summary{padding:.35rem .5rem;border-radius:var(--r-pill)}.chat-meta summary:hover{background:var(--tint)}' +
+    '.chat-meta p{background:var(--bg);border:1px solid var(--fg);border-radius:var(--r-panel);box-shadow:none;width:min(19rem,calc(100vw - 2rem))}' +
+    // Mobile reading, composer and touch ergonomics (including Android PWA visualViewport sizing).
+    'body.wide{min-height:var(--vvh,100dvh)}' +
+    '#log{margin:var(--s-4) 0 var(--s-4);gap:var(--s-3);padding-bottom:var(--s-3)}' +
+    'form.composer{margin:0 calc(max(var(--s-4),env(safe-area-inset-left)) * -1);padding:.5rem max(var(--s-3),env(safe-area-inset-right)) calc(.75rem + env(safe-area-inset-bottom)) max(var(--s-3),env(safe-area-inset-left));background:var(--bg)}' +
+    'form.composer .plus,form.composer :is(.send,.mic){width:2.5rem;height:2.5rem}' +
+    'form.composer textarea{min-height:2.5rem;height:2.5rem;padding:.5rem .25rem .5rem .35rem;font-size:1rem}' +
+    'form.composer .menu,form.composer .plus-menu{left:0;right:0;width:auto;max-height:min(26rem,55dvh)}' +
+    'form.composer :is(.row,.opt){min-height:2.75rem}' +
+    'form.composer .menu-search{font-size:1rem;height:2.5rem}' +
+    'body .approval .buttons{gap:var(--s-2)}body .approval .buttons button{height:2.25rem;padding:0 var(--s-4);font-size:var(--t-sm)}' +
+    '.approval .buttons .yes::after,.approval .buttons [data-approve=no]::after{display:none}' +
+    '.feedback>button{width:2.25rem;height:2.25rem}' +
+    'body :is(input:is([type=text],[type=number],[type=url],[type=password],[type=search],:not([type])),select,textarea){font-size:1rem}' +
+    '}',
+  '@media(prefers-color-scheme:dark) and (max-width:48rem){.nav-scrim{background:rgb(0 0 0/.55)}}',
+  '@media(prefers-reduced-motion:reduce){:is(body.app,body.wide) .app-nav{transition:none}}',
+  '@media(hover:none){.approval .buttons .yes::after,.approval .buttons [data-approve=no]::after{display:none}}',
 ].join('')
 
 /**
@@ -927,9 +981,48 @@ export const NAV_NEST = ['<!--languid:nest-->', '<!--/languid:nest-->'] as const
  */
 export const NAV_JS = String.raw`(() => {
   const sw = document.getElementById('agent-switch')
-  if (!sw) return
-  document.addEventListener('click', (e) => { if (sw.open && !sw.contains(e.target)) sw.open = false })
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sw.open) { sw.open = false; sw.querySelector('summary').focus() } })
+  const navOpen = () => document.getElementById('nav-open')
+  const toggles = () => [...document.querySelectorAll('.nav-toggle')]
+  const syncAria = () => {
+    const open = !!navOpen()?.checked
+    for (const b of toggles()) b.setAttribute('aria-expanded', open ? 'true' : 'false')
+  }
+  const setOpen = (open) => {
+    const box = navOpen()
+    if (!box) return
+    box.checked = open
+    syncAria()
+    if (open) document.querySelector('.app-nav .nav-close')?.focus()
+  }
+  const syncInbox = () => {
+    const count = document.querySelector('.app-nav a[href="/inbox"] .state.count')
+    const onInbox = location.pathname === '/inbox'
+    for (const b of toggles()) b.classList.toggle('has-needs', !!count)
+    for (const link of document.querySelectorAll('.m-inbox')) {
+      if (!count || onInbox) { link.hidden = true; continue }
+      link.replaceChildren(...[...count.childNodes].map((n) => n.cloneNode(true)))
+      link.setAttribute('aria-label', count.title || 'Inbox')
+      link.hidden = false
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { syncInbox(); syncAria() }, { once: true })
+  else { syncInbox(); syncAria() }
+  document.addEventListener('change', (e) => { if (e.target === navOpen()) syncAria() })
+  document.addEventListener('click', (e) => {
+    const t = e.target
+    if (navOpen()?.checked && t.closest?.('.app-nav a[href]')) setOpen(false)
+    if (sw && sw.open && !sw.contains(t)) sw.open = false
+  })
+  document.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('label.nav-toggle,label.nav-close')) {
+      e.preventDefault()
+      setOpen(!navOpen()?.checked)
+      return
+    }
+    if (e.key !== 'Escape') return
+    if (sw && sw.open) { sw.open = false; sw.querySelector('summary')?.focus(); return }
+    if (navOpen()?.checked) { setOpen(false); toggles()[0]?.focus() }
+  })
 })()`
 export const NAV_JS_HREF = `/nav.js?v=${crypto.createHash('sha256').update(NAV_JS).digest('hex').slice(0, 10)}`
 
@@ -1026,6 +1119,7 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
       `<div class="nest" id="nav-nest">${markSub(v.nest ?? agentNest(cur.name, [], null), v.path)}</div><script src="${NAV_JS_HREF}"></script>`
     : `<p class="empty-note">No agents yet.</p><a class="item" href="/#new-agent">${NAV_PLUS}New agent</a>`
   return (
+    `<label for="nav-open" class="nav-close" role="button" tabindex="0" aria-label="Close menu">${NAV_CLOSE}</label>` +
     item('/', NAV_HOME, 'Home', true) +
     item('/inbox', NAV_INBOX, 'Inbox').replace('</a>', waiting ? `<span class="state count" title="${waiting} waiting on you">${ICON_NEEDS_YOU}${waiting}</span></a>` : '</a>') +
     agents +
@@ -1057,6 +1151,8 @@ function markSub(nest: string, path: string): string {
 const NAV_CHEVRON = ICON_NAV('<path d="m8 10 4-4 4 4M8 14l4 4 4-4"/>')
 const NAV_CHECK = ICON_NAV('<path d="m5.5 12.5 4 4 9-9"/>')
 const NAV_PLUS = ICON_NAV('<path d="M12 5.5v13M5.5 12h13"/>')
+const NAV_MENU = ICON_NAV('<path d="M4.5 7.5h15M4.5 12h15M4.5 16.5h15"/>')
+const NAV_CLOSE = ICON_NAV('<path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/>')
 const NAV_PERSON = ICON_NAV('<circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c.8-3.4 3.6-5.5 7-5.5s6.2 2.1 7 5.5"/>')
 const NAV_OUT = ICON_NAV('<path d="M14 4.5H6a.5.5 0 0 0-.5.5v14a.5.5 0 0 0 .5.5h8M10.5 12h9M16.5 8.5 20 12l-3.5 3.5"/>')
 
@@ -1091,7 +1187,9 @@ export function page(
   opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean | 'only'; microphone?: boolean; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean; style?: string } = {},
 ): Page {
   const head =
-    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">` +
+    `<meta name="theme-color" content="#faf9f6" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#131210" media="(prefers-color-scheme:dark)">` +
+    `<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">` +
     `<title>${esc(title)}</title><meta name="description" content="${esc(DESCRIPTION)}">` +
     `<meta property="og:title" content="Languid"><meta property="og:description" content="${esc(DESCRIPTION)}">` +
     `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml">` +
@@ -1099,13 +1197,19 @@ export function page(
   if (opts.app) {
     // The sidebar's agents and account are the signed-in owner's: the server fills APP_NAV in as it sends the page.
     const crumb = title.replace(/ · Languid$/, '') || 'Home'
+    const isHome = crumb === 'Languid' || crumb === 'Home'
     return {
       status,
-      headers: { ...headers(opts.formAction, opts.script, opts.microphone), ...opts.headers },
+      headers: { ...headers(opts.formAction, opts.script ?? 'only', opts.microphone), ...opts.headers },
       body:
         head +
-        `<body class="app"><aside class="app-nav" aria-label="Languid"><a class="mark" href="/">${LOGO}<b>Languid</b></a>${APP_NAV}</aside>` +
-        `<div class="app-body"><header class="app-top"><b>${esc(crumb === 'Languid' ? 'Home' : crumb)}</b><nav>${opts.nav ?? NAV}</nav></header>` +
+        `<body class="app"><input type="checkbox" id="nav-open" class="nav-state" aria-hidden="true">` +
+        `<aside class="app-nav" aria-label="Languid"><a class="mark" href="/">${LOGO}<b>Languid</b></a>${APP_NAV}</aside>` +
+        `<label for="nav-open" class="nav-scrim" aria-hidden="true"></label>` +
+        `<div class="app-body"><header class="app-top"><label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
+        `<a class="mark app-mark" href="/">${LOGO}<b>Languid</b></a>` +
+        `<b class="app-crumb${isHome ? ' is-home' : ''}">${esc(isHome ? 'Home' : crumb)}</b>` +
+        `<a class="m-inbox" href="/inbox" hidden aria-label="Inbox"></a><nav>${opts.nav ?? NAV}</nav></header>` +
         `<main>${main}</main></div></html>`,
     }
   }
@@ -1113,7 +1217,9 @@ export function page(
     status,
     headers: { ...headers(opts.formAction, opts.script, opts.microphone), ...opts.headers },
     body:
-      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">` +
+      `<meta name="theme-color" content="#faf9f6" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#131210" media="(prefers-color-scheme:dark)">` +
+      `<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">` +
       `<title>${esc(title)}</title><meta name="description" content="${esc(DESCRIPTION)}">` +
       `<meta property="og:title" content="Languid"><meta property="og:description" content="${esc(DESCRIPTION)}">` +
       `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml">` +
@@ -2683,13 +2789,17 @@ export function chatPage(v: ChatView): Page {
   return page(
     200,
     `${shown} · Languid`,
-    panel +
+    `<input type="checkbox" id="nav-open" class="nav-state" aria-hidden="true">` +
+      panel +
+      `<label for="nav-open" class="nav-scrim" aria-hidden="true"></label>` +
       // The thread's name, which opens to rename it, and who it's with. A fresh thread gets it, filled in,
       // when its first message starts it.
       `<header class="thread-bar"${fresh ? ' hidden' : ''}><div class="tb-main">` +
       `<h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
       `<span class="tb-sub" title="${esc(v.handle)}">${esc(shown)}</span></div>` +
-      `<details class="chat-meta"><summary>About</summary><p>${budget ? budget.slice(3) + '<br>' : ''}Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/records">Records</a> · <a href="${base}/evals">Evals</a> · <a href="${base}/machines">Machines</a></p></details>` +
+      `<label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
+      `<details class="chat-meta"><summary>About</summary><p>${budget ? budget.slice(3) + '<br>' : ''}Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/records">Records</a> · <a href="${base}/evals">Evals</a> · <a href="${base}/machines">Machines</a> · <a href="${base}/activity">Activity</a></p></details>` +
+      `<a class="tb-new" href="${base}?new" aria-label="New thread" title="New thread">${NAV_PLUS}</a>` +
       `</header>` +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
       `<div id="chat" data-agent="${esc(v.agent)}" data-base="${esc(base)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +
@@ -4623,9 +4733,26 @@ export const CHAT_JS = String.raw`(() => {
     canSend()
   })
   canSend()
-  // The pill squares up once it is taller than one row (2.25rem buttons and .3rem padding, about 43px).
+  // The pill squares up once it is taller than one row (2.25-2.5rem buttons and .3rem padding).
   const card = document.getElementById('card')
-  if (window.ResizeObserver) new ResizeObserver(() => card.classList.toggle('tall', card.offsetHeight > 52)).observe(card)
+  if (window.ResizeObserver) new ResizeObserver(() => card.classList.toggle('tall', card.offsetHeight > 56)).observe(card)
+  // Keep mobile/PWA composer aligned to the visual viewport when the virtual keyboard opens and closes.
+  if (window.visualViewport) {
+    const vv = window.visualViewport
+    let prevH = vv.height
+    const syncVv = () => {
+      const h = Math.round(vv.height)
+      if (Math.abs(h - window.innerHeight) < 8) document.documentElement.style.removeProperty('--vvh')
+      else document.documentElement.style.setProperty('--vvh', h + 'px')
+      if (h > prevH + 80) {
+        const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight)
+        if (window.scrollY > maxY) window.scrollTo(0, maxY)
+      }
+      prevH = h
+    }
+    vv.addEventListener('resize', syncVv)
+    syncVv()
+  }
   // The whole box is the place to type: a click on its padding focuses the text.
   card.addEventListener('click', (ev) => {
     if (!ev.target.closest('button, .menu')) input.focus()

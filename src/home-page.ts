@@ -97,8 +97,8 @@ export const HOME_STYLE =
   '.tool p{margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
   '.chips{display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-2) 0 0}' +
   '.chips a{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-3);border:1px solid var(--line);border-radius:999px;font-size:var(--t-sm);text-decoration:none;color:var(--ink2);background:var(--bg)}.chips a:hover{border-color:var(--fg);color:var(--fg)}' +
-  // Needs you.
-  '.needs-you{border:1px solid var(--fg);border-radius:var(--r-block);padding:var(--s-3) var(--s-4)}.needs-you .inbox{margin-top:var(--s-2)}' +
+  // Needs you: no outer box around the approval card (Foot and shell: no double frames).
+  '.needs-you{padding:0}.needs-you .inbox{margin-top:var(--s-2)}' +
   // Composer.
   '.ask{display:flex;flex-direction:column;gap:var(--s-2);border:1px solid var(--line);border-radius:18px;padding:var(--s-3) var(--s-3) var(--s-2) var(--s-4)}' +
   '.ask:focus-within{border-color:var(--fg)}' +
@@ -108,7 +108,7 @@ export const HOME_STYLE =
   '.ask button{margin-left:auto;height:var(--control-sm);padding:0 var(--s-4);border-radius:999px;background:var(--fg);color:var(--bg);border-color:var(--fg);font-size:var(--t-sm)}.ask button:hover{opacity:.86}' +
   // Lists.
   '.list{list-style:none;margin:0;padding:0}' +
-  '.list li{display:flex;align-items:center;gap:var(--s-3);padding:var(--s-2) 0;border-top:1px solid var(--hair);min-width:0}.list li:first-child{border-top:0}' +
+  '.list li{display:flex;align-items:center;gap:var(--s-3);padding:var(--s-2) 0;text-indent:0;border-top:1px solid var(--hair);min-width:0}.list li::before{content:none}.list li:first-child{border-top:0}' +
   `.list .who{flex:none;width:4.5rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-size:var(--t-sm);color:var(--muted)}` +
   '.list .what{flex:1;min-width:0;display:flex;flex-direction:column;text-decoration:none}.list a.what:hover .tn{text-decoration:underline}' +
   '.list .tn,.list .tp{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.list .tp{font-size:var(--t-xs);color:var(--muted)}' +
@@ -116,7 +116,7 @@ export const HOME_STYLE =
   '.list .when{flex:none;font-size:var(--t-xs);color:var(--faint);white-space:nowrap}' +
   '.list li.off .tn{color:var(--muted)}' +
   '.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:var(--s-6)}' +
-  '.feed{list-style:none;margin:0;padding:0;display:grid;gap:var(--s-1);font-size:var(--t-sm);color:var(--ink2)}.feed .faint{color:var(--muted)}' +
+  '.feed{list-style:none;margin:0;padding:0;display:grid;gap:var(--s-1);font-size:var(--t-sm);color:var(--ink2)}.feed li{padding:0;text-indent:0}.feed li::before{content:none}.feed .faint{color:var(--muted)}' +
   '.empty-line{margin:0;font-size:var(--t-sm);color:var(--muted)}' +
   // Footer: the agents, setup status, money.
   '.home .foot{display:flex;flex-direction:column;gap:var(--s-2);padding-top:var(--s-4);border-top:1px solid var(--hair);font-size:var(--t-sm);color:var(--muted)}' +
@@ -125,7 +125,13 @@ export const HOME_STYLE =
   '.home .foot details{display:inline}.home .foot summary{display:inline;cursor:pointer;list-style:none}.home .foot summary::-webkit-details-marker{display:none}.home .foot summary:hover{color:var(--fg)}' +
   '.home .foot form.new{display:flex;gap:var(--s-2);margin:var(--s-2) 0 0;max-width:24rem}.home .foot form.new input{flex:1;min-width:0;height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}.home .foot form.new button{height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}' +
   '.home .foot .error{color:var(--fg)}' +
-  '@media (max-width:40rem){.step .body{padding-left:var(--s-4)}.list .who{width:3.5rem}}' +
+  '@media (max-width:40rem){' +
+    '.setup>header{flex-wrap:wrap;gap:var(--s-2)}.step .body{padding-left:var(--s-4)}' +
+    '.ask select,.ask button{height:2.25rem}' +
+    '.list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.15rem var(--s-2);padding:var(--s-3) 0;align-items:baseline}' +
+    '.list .what{grid-column:1;grid-row:1}.list .when{grid-column:2;grid-row:1;justify-self:end}' +
+    '.list .who{grid-column:1;grid-row:2;width:auto;font-size:var(--t-xs)}.list .st{grid-column:2;grid-row:2;justify-self:end}' +
+  '}' +
   '</style>'
 
 /** The three setup steps, and whether each is done. */
