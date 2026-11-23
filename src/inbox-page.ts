@@ -32,7 +32,6 @@ const CSS =
   '.inbox{list-style:none;margin:var(--s-4) 0 0;padding:0;display:flex;flex-direction:column;gap:var(--s-4)}' +
   '.inbox .approval .where{margin:0 0 .45rem;font-size:var(--t-xs);color:var(--muted)}.inbox .approval .where a{color:inherit}' +
   '.inbox .approval .buttons form{margin:0}' +
-  '.inbox-none{color:var(--muted)}' +
   '.messages{list-style:none;margin:var(--s-4) 0 0;padding:0;display:flex;flex-direction:column;gap:var(--s-5)}' +
   '.inbox li,.messages li{padding:0;text-indent:0}.inbox li::before,.messages li::before{content:none}' +
   '.messages .from{margin:0 0 .3rem;font-size:var(--t-xs);color:var(--muted)}' +
@@ -54,7 +53,7 @@ const ago = (iso: string, now: number) => {
  * which post `request` and `action` (allow or deny) to `action`.
  */
 export function approvalsList(items: PendingApproval[], o: { action: string; now: number; back?: string }): string {
-  if (!items.length) return CSS + '<p class="inbox-none">Nothing waits on you.</p>'
+  if (!items.length) return CSS
   const hidden = (n: string, v: string) => `<input type="hidden" name="${n}" value="${esc(v)}">`
   const form = (a: PendingApproval, act: 'allow' | 'always' | 'deny', inner: string, cls = '') =>
     `<form method="post" action="${esc(o.action)}">${hidden('request', a.uri)}${hidden('agent', a.agent)}${hidden('action', act)}${o.back ? hidden('back', o.back) : ''}` +

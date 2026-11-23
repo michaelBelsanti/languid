@@ -174,7 +174,9 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   assert.equal(fs.existsSync(denied), false)
   assert.equal((await fresh()).approvalOf(asked2.request.split('/').pop())!.value.approved, false)
   assert.equal((await fresh()).approvalOf(asked2.request.split('/').pop())!.value.via, 'web')
-  assert.match(await (await fetch(`${url}/inbox`, { headers: { cookie } })).text(), /Nothing waits on you\./)
+  const emptyInbox = await (await fetch(`${url}/inbox`, { headers: { cookie } })).text()
+  assert.match(emptyInbox, /<h1>Inbox<\/h1>/)
+  assert.doesNotMatch(emptyInbox, /Nothing waits on you|<ul class="inbox">/)
 
   // ---- a script's record write the policy asks about: "allow" runs it, "deny" says no one was asked ----
   const script = (rkey: string) =>
