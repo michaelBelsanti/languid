@@ -52,22 +52,15 @@ Read 2026-11-17 from its docs; treat as a snapshot.
 
 - **Usage stays prepaid and metered here**, not with Stripe Billing meters. Meters bill in arrears, so a stranger could run up a bill and never pay it, and they can't stop a call when the money runs out. The service already meters every call against the owner's credit in real time. Stripe meters (`billing/meter_events`, one event per owner per hour) are worth adding only for a postpaid plan for people Cameron trusts, or for sandbox compute on a subscription.
 - **Tax:** set up Stripe Tax in the dashboard first (origin address, registrations), then add `STRIPE_TAX=on` to the host's env. Prices are tax-exclusive, the tax code is `txcd_10000000` (electronically supplied services), and Checkout collects a billing address.
-- **Invoicing:** `invoice_creation` on each Checkout Session. Stripe charges for invoices on one-off payments (Invoicing pricing); turn it off in `createCreditCheckout` if the receipt email is enough.
+- **Invoicing:** off on one-off credit checkouts (`invoice_creation` omitted so Stripe's 0.4% invoicing fee isn't charged; Stripe's free payment receipt emails handle receipts). Monthly subscriptions still generate Stripe invoices.
 
 ### Turning it on
 
-Both secrets must be set, or the credit page says buying isn't open and the webhook answers 404. Like every Fly secret, they live in `~/.config/languid/hosted.env`.
+Both secrets must be set, or `/billing` says buying isn't open and the webhook answers 404. Like every Fly secret, they live in `~/.config/languid/hosted.env`.
 
-1. In the Stripe dashboard, Developers → API keys: make a **restricted key** with Checkout Sessions: Write and Webhook Endpoints: Write. Test mode first. Add it yourself: `echo 'STRIPE_SECRET_KEY=rk_test_…' >> ~/.config/languid/hosted.env`.
-2. Make the webhook endpoint with that key, writing its secret straight into the file, never to the screen:
-   ```sh
-   set -a; . ~/.config/languid/hosted.env; set +a
-   stripe webhook_endpoints create --api-key "$STRIPE_SECRET_KEY" --url https://languid.ai/stripe/webhook \
-     -d 'enabled_events[]=checkout.session.completed' -d 'enabled_events[]=checkout.session.async_payment_succeeded' \
-     -d 'enabled_events[]=charge.refunded' -d 'enabled_events[]=charge.dispute.created' \
-     | jq -r '"STRIPE_WEBHOOK_SECRET=" + .secret' >> ~/.config/languid/hosted.env
-   ```
-3. Push only the Stripe keys to the host: `grep -E '^STRIPE_' ~/.config/languid/hosted.env | fly secrets import -a languid-nimbus`. This restarts the app. (`just secrets host` would also push everything else in the file.)
+1. In the Stripe dashboard, Developers → API keys: make a **restricted key** with `Checkout Sessions: Write`, `Subscriptions: Write`, `Customer Portal: Write` (and `Webhook Endpoints: Write` if creating the webhook via CLI). Test mode first, then live mode. Set `STRIPE_SECRET_KEY=rk_…` in `~/.config/languid/hosted.env` (replace any prior line, don't append duplicates).
+2. Make the webhook endpoint for `https://languid.ai/stripe/webhook` with all 7 events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded`, `charge.dispute.created`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`), and set `STRIPE_WEBHOOK_SECRET=whsec_…` in `~/.config/languid/hosted.env`.
+3. Push only the Stripe keys to the host: `grep -E '^STRIPE_' ~/.config/languid/hosted.env | fly secrets import -a languid-nimbus`. This restarts the app. (`just secrets host languid-nimbus` stages every host key for the next deploy.)
 4. Buy a $10 pack on /settings/credits with card `4242 4242 4242 4242`, and check the grant appears. Then repeat with live-mode values.
 
 ## The credit system

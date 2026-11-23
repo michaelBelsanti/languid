@@ -8,10 +8,10 @@
 // twice. A refund (`charge.refunded`) is a negative grant against the payment it refunds.
 //
 // Each owner is one Stripe Customer, made by their first checkout and remembered on their owner entry,
-// so their payments, invoices and tax address stay together. Every purchase gets a paid invoice (a
-// receipt PDF Stripe emails), and with STRIPE_TAX=on, Stripe Tax adds sales tax from the billing
-// address (turn it on only after Tax is set up in the dashboard, or checkouts fail). A dispute takes the
-// credit back like a refund.
+// so their payments, receipts and tax address stay together. Stripe emails a receipt for every
+// purchase (no paid one-off invoice), and with STRIPE_TAX=on, Stripe Tax adds sales tax from the
+// billing address (turn it on only after Tax is set up in the dashboard, or checkouts fail). A
+// dispute takes the credit back like a refund.
 //
 // Stripe is off unless STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET are both set. No Stripe SDK: a few
 // form-encoded API calls and one HMAC.
@@ -141,7 +141,6 @@ export async function createCreditCheckout(
     metadata: { kind: 'credits', did: opts.did, usd: opts.usd },
     // Their Stripe Customer if they have one; otherwise this checkout makes it, and the webhook keeps its id.
     ...(opts.customer ? { customer: opts.customer, ...(cfg.tax ? { customer_update: { address: 'auto', name: 'auto' } } : {}) } : { customer_creation: 'always' }),
-    invoice_creation: { enabled: true, invoice_data: { description: `Languid model credit for ${opts.handle}`, metadata: { did: opts.did } } },
     ...(cfg.tax ? { automatic_tax: { enabled: true }, billing_address_collection: 'required' } : {}),
     payment_intent_data: { metadata: { kind: 'credits', did: opts.did, usd: opts.usd } },
     success_url: `${opts.origin}/billing?paid=1`,

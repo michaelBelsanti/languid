@@ -91,7 +91,7 @@ test('a checkout session is one pack, paid in dollars, for the owner', async () 
   await assert.rejects(createCreditCheckout({ secretKey: 'bad', webhookSecret: 'w' }, { did: 'd', handle: 'h', usd: 10, origin: 'o' }, failing), /Invalid API Key/)
 })
 
-test('a checkout reuses the owner\'s Customer, always makes an invoice, and adds tax only when Tax is on', async () => {
+test('a checkout reuses the owner\'s Customer, skips one-off invoicing, and adds tax only when Tax is on', async () => {
   const bodies: URLSearchParams[] = []
   const fake = (async (_url: string, init: any) => (bodies.push(init.body), new Response(JSON.stringify({ id: 'cs', url: 'https://checkout.stripe.com/x' })))) as typeof fetch
   const base = { did: 'did:x', handle: 'x', usd: 10, origin: 'https://languid.ai' }
@@ -99,7 +99,7 @@ test('a checkout reuses the owner\'s Customer, always makes an invoice, and adds
   await createCreditCheckout({ secretKey: 'k', webhookSecret: 'w', tax: true }, { ...base, customer: 'cus_1' }, fake)
   const [first, taxed] = bodies
   assert.equal(first.get('customer_creation'), 'always')
-  assert.equal(first.get('invoice_creation[enabled]'), 'true')
+  assert.equal(first.get('invoice_creation[enabled]'), null)
   assert.equal(first.get('automatic_tax[enabled]'), null)
   assert.equal(taxed.get('customer'), 'cus_1')
   assert.equal(taxed.get('customer_creation'), null)
