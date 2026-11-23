@@ -2441,15 +2441,18 @@ export function createService(opts: ServeOptions) {
           await s.persistAssistant(th, message as AssistantMessage, sessionOf(s, { computer, cwd }))
           const calls = (message as AssistantMessage).content.filter((b) => b.type === 'toolCall')
           return {
-            calls: calls.map((tc) => ({
-              callId: tc.id,
-              tool: tc.name,
-              computer: s.getCall(tc.id)?.value.assignedComputer,
-              machine: s.getCall(tc.id)?.value.assignedComputer, // for clients from before the rename
-              // A call the owner's rules allow doesn't need pi to ask; one they deny is blocked.
-              needsApproval: needsApproval(tc.name) && ruleForCall(s, tc.id).effect === 'ask',
-              blocked: s.callProblem(tc.id, tc.name) ?? (needsApproval(tc.name) && ruleForCall(s, tc.id).effect === 'deny' ? `not allowed: ${ruleForCall(s, tc.id).reason} (the owner's rules)` : undefined),
-            })),
+            calls: calls.map((tc) => {
+              const rule = needsApproval(tc.name) ? ruleForCall(s, tc.id) : undefined
+              const blocked = s.callProblem(tc.id, tc.name) ?? (rule?.effect === 'deny' ? `not allowed: ${rule.reason} (the owner's rules)` : undefined)
+              return {
+                callId: tc.id,
+                tool: tc.name,
+                computer: s.getCall(tc.id)?.value.assignedComputer,
+                machine: s.getCall(tc.id)?.value.assignedComputer, // for clients from before the rename
+                needsApproval: !blocked && rule?.effect === 'ask',
+                blocked,
+              }
+            }),
           }
         } else throw invalid(`unsupported message role ${message.role}`)
         return {}

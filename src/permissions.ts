@@ -83,6 +83,17 @@ export function bashCommand(argumentsJson: string): string | undefined {
   }
 }
 
+/** A pre-approval guard for a literal sensitive CLI invocation, not a shell sandbox. */
+export function agentShellProblem(tool: string, command: unknown): string | undefined {
+  if (tool !== 'bash' || typeof command !== 'string') return undefined
+  // Match the subcommand rather than the executable spelling: the checkout CLI and wrappers
+  // accept the same arguments. Normalize literal quote/escape spellings and continuations.
+  const literal = command.replace(/\\\r?\n/g, '').replace(/["'\\]/g, '')
+  if (/(?:^|[\s;|&(`])agent[ \t]+app-password[ \t]+create(?=$|[\s;|&)(`<>])/.test(literal)) {
+    return 'Agent shell calls that create app passwords are temporarily blocked for security: the password could appear in tool output. Your owner can run the command in their own terminal. If you need an agent to create a password, use Languid’s feedback tool and tell us what you’re trying to do. Don’t include passwords or invite codes.'
+  }
+}
+
 /** What the rules say about one call: allow it, deny it, or ask the owner. */
 export function decideCall(rules: ComputerRules, tool: string, argumentsJson: string, computer = 'this computer'): CallDecision {
   const command = tool === 'bash' ? bashCommand(argumentsJson) : undefined

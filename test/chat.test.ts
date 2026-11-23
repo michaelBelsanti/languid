@@ -504,6 +504,21 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   assert.equal(fs.readFileSync(path.join(dir, 'pi-note'), 'utf8'), 'hi')
   const refusedBash = await client.executeTool('pi-bash-1', 'bash', { call_intention: 'Test the tool', command: 'true' })
   assert.match(refusedBash.output, /did not approve/)
+  await client.allowTool('box', 'bash')
+  const mintArgs = { call_intention: 'Create a password', command: 'languid agent app-password create scout Delvetown' }
+  const mint = await client.recordMessage(piThread, {
+    role: 'assistant', content: [{ type: 'toolCall', id: 'pi-mint-1', name: 'bash', arguments: mintArgs }],
+    api: 'faux', provider: 'faux', model: 'faux-1', stopReason: 'toolUse', timestamp: Date.now(),
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+  } as any, { computer: 'box' })
+  assert.equal(mint.calls![0].needsApproval, false)
+  assert.match(mint.calls![0].blocked ?? '', /temporarily blocked for security/)
+  for (const id of ['pi-mint-1', 'pi-bash-1']) {
+    const result = await client.executeTool(id, 'bash', mintArgs, true)
+    assert.equal(result.isError, true)
+    assert.match(result.output, /tell us what you’re trying to do/)
+  }
+  await client.revokeTool('box', 'bash')
   // The web chat lists what pi saved.
   assert.match(await (await page()).text(), /<div class="rule" data-computer="box" data-tool="write">/)
   assert.deepEqual(await client.revokeTool('box', 'write'), [])

@@ -64,7 +64,7 @@ import { sameUrlKey, untrusted, type FetchedPage, type SearchResult } from './we
 import { callMethod, renderXrpcContext, runScript } from './codemode.ts'
 import { SPACE_COLLECTIONS } from './methods.ts'
 import { DEFAULT_POLICY, parsePolicy, withBuiltins, type Policy } from './policy.ts'
-import { decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
+import { agentShellProblem, decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
 import { HELPER_EXCLUDED, intentionProblem, METHOD_TOOLS, piTools, PROMPT_MIGRATIONS, specByName, takesLock, withoutIntention } from './tools.ts'
 
 /** How send_message reaches people outside the thread's own client (the Discord bots). */
@@ -965,8 +965,8 @@ export class AgentStore {
   async executeTool(name: string, toolCallId: string, params: any, signal?: AbortSignal, policy?: Policy): Promise<ToolOutcome> {
     const spec = specByName.get(name)
     if (!spec) throw new Error(`unknown tool ${name}`)
-    const missing = intentionProblem(name, params)
-    if (missing) return { text: missing, isError: true }
+    const blocked = agentShellProblem(name, params?.command) ?? intentionProblem(name, params)
+    if (blocked) return { text: blocked, isError: true }
     params = withoutIntention(params)
     if (name === 'xrpc') {
       const r = await runScript(this, params?.code, signal, this.turnRecords(toolCallId), toolCallId, policy ?? this.policy())
@@ -1244,7 +1244,7 @@ export class AgentStore {
     return ok === true ? true : typeof ok === 'string' ? ok : 'the owner denied it'
   }
 
-  /** Why a recorded call can't run, if it can't: it states no intention, or (computer tools) can't be placed. */
+  /** Why a recorded call can't run before approval: safety, intention, or placement. */
   callProblem(toolCallId: string, toolName: string): string | undefined {
     const rec = this.callsById.get(toolCallId)
     if (rec) {
@@ -1252,8 +1252,8 @@ export class AgentStore {
       try {
         args = JSON.parse(rec.value.argumentsJson)
       } catch {}
-      const missing = intentionProblem(toolName, args)
-      if (missing) return missing
+      const blocked = agentShellProblem(toolName, (args as { command?: unknown } | undefined)?.command) ?? intentionProblem(toolName, args)
+      if (blocked) return blocked
     }
     return this.placementProblem(toolCallId, toolName)
   }
