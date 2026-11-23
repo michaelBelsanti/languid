@@ -30,7 +30,7 @@ languid run scout -c <<< "and what about the tests?"
 
 `languid run` has no one to ask, so it refuses `bash`, `edit` and `write` unless you add `--yes`. That flag does not approve XRPC methods that require your approval.
 
-In an interactive `languid chat`, Pi asks before each XRPC method call that requires your approval. Review the method and its arguments, then choose **Allow once** or **Deny**. You can also answer in the web **Inbox** while Pi is waiting. Closing Pi cancels the pending request.
+In an interactive `languid chat`, Pi asks before each XRPC method call that requires your approval. Review the method and its arguments, then choose **Allow once**, **Always allow** (for an external service), or **Deny**. You can also answer in the web **Inbox** while Pi is waiting. Closing Pi cancels the pending request.
 
 Anything after the agent's name in `languid chat` goes to Pi. For example, `languid chat scout -c` continues the last Pi session in this folder.
 
@@ -42,6 +42,17 @@ Anything after the agent's name in `languid chat` goes to Pi. For example, `lang
 | `languid agent list` | Your agents, their handles, models and DIDs |
 | `languid agent model <agent>` | Show its model |
 | `languid agent model <agent> <provider/id>` | Change its model |
+
+## Permissions
+
+| command | what it does |
+|---|---|
+| `languid permissions <agent>` | Show computer rules, approved services, record writes and script rules |
+| `languid permissions service <agent> <service>` | Approve an external service (such as `api.delve.town`) for authenticated calls; add `--ask` or `--remove` |
+| `languid permissions write <agent> <collection>` | Allow record writes in a collection; add `--rkey`, `--repo`, `--ask` or `--remove` |
+| `languid permissions tool <agent> <computer> bash\|edit\|write ask\|allow\|deny` | Set whether a computer tool asks first, runs automatically, or is denied |
+| `languid permissions command <agent> <computer> allow\|deny\|remove <command…>` | Allow or deny a bash command by its leading words |
+| `languid permissions policy <agent> [file\|-] [--default]` | Print, replace or reset the full script policy JSON |
 
 ## Computers
 

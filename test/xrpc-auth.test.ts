@@ -264,7 +264,75 @@ test('resolveService and callAuthenticatedXrpc support PDS atproto-proxy, direct
     /redirect, which is not followed/,
   )
 
-  // 4. SSRF, self-origin, unknown fragment, and ambiguous fragment checks.
+  // 4. auth: 'none' sends an unauthenticated GET directly (no Authorization header, no PDS call) and rejects POST/pds/self/redirects.
+  const beforeNone = received.length
+  const r3: any = await callAuthenticatedXrpc({
+    session,
+    localPds: pdsOrigin,
+    nsid: 'app.bsky.feed.getPostThread',
+    target: parseServiceTarget(serviceDid),
+    method: 'GET',
+    params: { uri: 'at://did:plc:abc/app.bsky.feed.post/123' },
+    auth: 'none',
+    trusted,
+  })
+  assert.equal(r3.via, 'direct')
+  assert.equal(r3.gotAuth, undefined)
+  assert.equal(received.length, beforeNone + 1, 'no PDS hop for auth: none')
+  assert.equal(received[beforeNone].where, 'appview')
+  assert.equal(received[beforeNone].auth, undefined)
+  await assert.rejects(
+    callAuthenticatedXrpc({
+      session,
+      localPds: pdsOrigin,
+      nsid: 'town.delve.notification.updateSeen',
+      target: parseServiceTarget(serviceDid),
+      method: 'POST',
+      body: { seenAt: '2026-11-23T00:00:00Z' },
+      auth: 'none',
+      trusted,
+    }),
+    /only supports GET queries/,
+  )
+  await assert.rejects(
+    callAuthenticatedXrpc({
+      session,
+      localPds: pdsOrigin,
+      nsid: 'com.atproto.sync.getRepoStatus',
+      target: parseServiceTarget('pds'),
+      method: 'GET',
+      auth: 'none',
+      trusted,
+    }),
+    /applies only to remote services/,
+  )
+  await assert.rejects(
+    callAuthenticatedXrpc({
+      session,
+      localPds: pdsOrigin,
+      nsid: 'app.bsky.actor.getProfile',
+      target: parseServiceTarget('languid.ai'),
+      method: 'GET',
+      auth: 'none',
+      selfOrigins: ['https://languid.ai'],
+      trusted,
+    }),
+    /cannot call Languid itself/,
+  )
+  await assert.rejects(
+    callAuthenticatedXrpc({
+      session,
+      localPds: pdsOrigin,
+      nsid: 'town.delve.redirect.me',
+      target: parseServiceTarget(serviceDid),
+      method: 'GET',
+      auth: 'none',
+      trusted,
+    }),
+    /redirect, which is not followed/,
+  )
+
+  // 5. SSRF, self-origin, unknown fragment, and ambiguous fragment checks.
   await assert.rejects(resolveService(parseServiceTarget(privateDid) as any, pdsOrigin, { trusted: [pdsOrigin, plcOrigin] }), /private address/)
   await assert.rejects(resolveService(parseServiceTarget(selfDid) as any, pdsOrigin, { trusted, selfOrigins: [appviewOrigin] }), /cannot proxy calls to Languid itself/)
   await assert.rejects(resolveService(parseServiceTarget(`${serviceDid}#wrong`) as any, pdsOrigin, { trusted }), /available: #bsky_appview/)

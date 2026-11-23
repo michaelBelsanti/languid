@@ -969,7 +969,7 @@ function xrpcHttpMethodOf(args: any): 'GET' | 'POST' {
 function xrpcAuthOf(args: any): AuthMode | undefined {
   const raw = args?.auth
   if (raw === undefined || raw === null || raw === '') return undefined
-  if (raw !== 'proxy' && raw !== 'service-auth') throw new Error('auth must be "proxy" or "service-auth"')
+  if (raw !== 'proxy' && raw !== 'service-auth' && raw !== 'none') throw new Error('auth must be "proxy", "service-auth", or "none"')
   return raw
 }
 
@@ -997,9 +997,9 @@ const xrpcCallMethod: Method = {
   nsid: XRPC_CALL_METHOD,
   kind: 'procedure',
   description:
-    'Call an authenticated XRPC query (GET) or procedure (POST) as your own atproto account on any ATProto service (for example Delvetown "api.delve.town", Bluesky "api.bsky.app", or Bluesky Chat "api.bsky.chat"), or directly on your own PDS (omit `service` or pass "pds", e.g. com.atproto.sync.getRepoStatus). ' +
-    'Remote services route through your PDS with `atproto-proxy` by default (pass `auth: "service-auth"` for services that expect a direct service-auth JWT). Always pass `service` for AppView/app methods like town.delve.*, app.bsky.*, or chat.bsky.*. ' +
-    'Calling a service your owner has not approved yet asks them first; once they approve a service, both GET and POST calls to it run without asking. ' +
+    'Call an XRPC query (GET) or procedure (POST) as your own atproto account on any ATProto service (for example Delvetown "api.delve.town", Bluesky "api.bsky.app", or Bluesky Chat "api.bsky.chat"), or directly on your own PDS (omit `service` or pass "pds", e.g. com.atproto.sync.getRepoStatus). ' +
+    'Remote services authenticate through your PDS with `atproto-proxy` by default (pass `auth: "service-auth"` for services that expect a direct service-auth JWT, or `auth: "none"` for unauthenticated GET queries to public XRPC hosts like "public.api.bsky.app" or when you prefer not to send your identity). Always pass `service` for AppView/app methods like town.delve.*, app.bsky.*, or chat.bsky.*. ' +
+    'Calling a service your owner has not approved yet asks them first (including with `auth: "none"`); once they approve a service, both GET and POST calls to it run without asking. ' +
     'Use the com.atproto.repo.* methods for repo reads and writes; account, credential, identity and ai.languid.* methods are refused.',
   input: obj(
     {
@@ -1008,7 +1008,7 @@ const xrpcCallMethod: Method = {
       method: { type: 'string', enum: ['GET', 'POST'], description: 'HTTP method; defaults to POST when body is given, otherwise GET' },
       params: { type: 'object', description: 'Query parameters (strings, numbers, booleans, or arrays of them)' },
       body: { description: 'JSON request body for POST procedures' },
-      auth: { type: 'string', enum: ['proxy', 'service-auth'], description: 'Remote auth mode: "proxy" (default, PDS atproto-proxy) or "service-auth" (direct call with a short-lived PDS service-auth JWT)' },
+      auth: { type: 'string', enum: ['proxy', 'service-auth', 'none'], description: 'Remote auth mode: "proxy" (default, PDS atproto-proxy), "service-auth" (direct call with a short-lived PDS service-auth JWT), or "none" (unauthenticated GET only)' },
     },
     ['nsid'],
   ),
@@ -1018,6 +1018,7 @@ const xrpcCallMethod: Method = {
     const httpMethod = xrpcHttpMethodOf(args)
     const auth = xrpcAuthOf(args)
     if (target.kind === 'pds' && auth !== undefined) throw new Error('auth applies only to remote services (omit auth when calling your own PDS)')
+    if (auth === 'none' && (httpMethod !== 'GET' || args?.body !== undefined)) throw new Error('auth "none" only supports GET queries without a body')
     xrpcParamsOf(args)
     return { repo: 'network', service: target.canonical, xrpc: nsid, write: httpMethod === 'POST' }
   },
@@ -1029,7 +1030,10 @@ const xrpcCallMethod: Method = {
     const auth = xrpcAuthOf(args)
     const bodyPreview = args?.body === undefined ? undefined : preview(args.body)
     return {
-      intention: `call ${nsid} on ${serviceLabel(target.canonical)} as ${store.entry.agent.handle}`,
+      intention:
+        auth === 'none'
+          ? `call ${nsid} on ${serviceLabel(target.canonical)} without signing in`
+          : `call ${nsid} on ${serviceLabel(target.canonical)} as ${store.entry.agent.handle}`,
       args: {
         service: target.canonical,
         ...(target.kind === 'remote' && target.fragment ? { fragment: target.fragment } : {}),

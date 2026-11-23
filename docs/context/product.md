@@ -41,6 +41,7 @@ Cameron's decisions (2026-11-19/20):
 
 - Modes: Ask first, Allow all, and **Auto** (v201). Auto sends hard cases (delete, push/deploy, sending, money, secrets, sudo, shell pipes/eval, sharing, unknown tools) to the Inbox, and asks a small classifier (Tev1 on Together, given only tool name, args and the owner's latest message, never tool output) about the rest. Billed to credit at cost + 5% and disclosed in the UI and docs.
 - One-off approvals expire after 5 minutes in chat; Machine approvals don't expire.
+- **Authenticated services** (v256): `ai.languid.xrpc.call` lets agents call external ATProto services (such as `api.delve.town`, `api.bsky.app`, `api.bsky.chat`) as their own account via PDS `atproto-proxy` or `service-auth`, with no app passwords exposed. Agents may opt out of auth on GET queries with `auth: "none"` (for public-only XRPC hosts like `public.api.bsky.app` or when avoiding identity disclosure). Every unapproved service asks the owner first (including `auth: "none"`, to prevent query-string exfiltration); approving a service once allows both GET and POST calls to it. Manageable via Always allow in chat/Discord/Inbox/Pi, Settings → Records → Authenticated services, and `languid permissions service`. Docs: /docs/app-passwords#call-services-directly.
 
 ## Web search, fetch and notifications (v239)
 

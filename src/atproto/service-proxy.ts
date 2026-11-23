@@ -179,8 +179,8 @@ function guardedLookup(hostname: string, options: dns.LookupOptions, cb: (err: N
 }
 
 /**
- * Direct XRPC call with a bearer token (service-auth JWT), without following redirects and with
- * socket-level SSRF checks unless the origin is explicitly trusted (dev/test).
+ * Direct XRPC call (with an optional bearer token for service-auth JWTs), without following
+ * redirects and with socket-level SSRF checks unless the origin is explicitly trusted (dev/test).
  */
 async function directServiceCall(
   endpoint: string,
@@ -189,7 +189,7 @@ async function directServiceCall(
     method: 'GET' | 'POST'
     params?: Record<string, unknown>
     body?: string
-    token: string
+    token?: string
     trusted: string[]
     signal?: AbortSignal
   },
@@ -212,7 +212,7 @@ async function directServiceCall(
     const mod = url.protocol === 'https:' ? https : http
     const headers: Record<string, string> = {
       accept: 'application/json',
-      authorization: `Bearer ${opts.token}`,
+      ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}),
     }
     if (opts.body !== undefined) {
       headers['content-type'] = 'application/json'
@@ -264,7 +264,7 @@ async function directServiceCall(
   return data
 }
 
-export type AuthMode = 'proxy' | 'service-auth'
+export type AuthMode = 'proxy' | 'service-auth' | 'none'
 
 export interface AuthenticatedXrpcOptions {
   session: Session
@@ -281,10 +281,11 @@ export interface AuthenticatedXrpcOptions {
 }
 
 /**
- * Execute an authenticated XRPC call as the agent's own account:
+ * Execute an XRPC call:
  * - target.kind === 'pds': directly against the agent's PDS session.
  * - auth === 'proxy' (default): through the agent's PDS with `atproto-proxy: <did>#<fragment>`.
  * - auth === 'service-auth': mints a short-lived service-auth JWT on the PDS and calls the resolved endpoint directly.
+ * - auth === 'none': unauthenticated GET directly to the remote service endpoint (no PDS hop or identity proof).
  */
 export async function callAuthenticatedXrpc(opts: AuthenticatedXrpcOptions): Promise<unknown> {
   const bodyJson = opts.body !== undefined ? JSON.stringify(opts.body) : undefined
@@ -305,6 +306,33 @@ export async function callAuthenticatedXrpc(opts: AuthenticatedXrpcOptions): Pro
   }
 
   const trusted = opts.trusted ?? [new URL(opts.localPds).origin, new URL(PLC_URL()).origin]
+
+  if (opts.auth === 'none') {
+    if (opts.method !== 'GET' || opts.body !== undefined) {
+      throw new Error('auth "none" only supports GET queries without a body')
+    }
+    let endpoint: string
+    if (opts.target.did.startsWith('did:web:') && !opts.target.fragment) {
+      const origin = `https://${opts.target.did.slice('did:web:'.length)}`
+      const selfOrigins = (opts.selfOrigins ?? []).map((u) => {
+        try { return new URL(u).origin } catch { return '' }
+      }).filter(Boolean)
+      if (selfOrigins.includes(origin)) {
+        throw new IdentityError(`refusing ${opts.target.did}: agents cannot call Languid itself`)
+      }
+      endpoint = origin
+    } else {
+      const resolved = await resolveService(opts.target, opts.localPds, { signal, trusted, selfOrigins: opts.selfOrigins })
+      endpoint = resolved.endpoint
+    }
+    return directServiceCall(endpoint, opts.nsid, {
+      method: 'GET',
+      params: opts.params,
+      trusted,
+      signal,
+    })
+  }
+
   const resolved = await resolveService(opts.target, opts.localPds, { signal, trusted, selfOrigins: opts.selfOrigins })
 
   if (opts.auth === 'service-auth') {
