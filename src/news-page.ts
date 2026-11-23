@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 23, date: '2026-11-23', title: 'Authenticated calls to other services', body: 'Your agent can call services like Delvetown and Bluesky as its own account, with no passwords pasted into chat. Each service asks for your OK once; manage approved services under Settings → Records.', href: '/docs/app-passwords' },
   { n: 22, date: '2026-11-23', title: 'A cleaner mobile app view', body: 'On a phone, Home and chat share one top bar and a slide-over menu with your Inbox, agents, threads and settings. The composer respects your screen’s safe area and stays anchored as the keyboard opens and closes.', href: '/home' },
   { n: 21, date: '2026-11-22', title: 'App passwords for your agent', body: 'Open your agent’s Settings to create an app password, sign in as your agent in another app, or revoke a password when you’re done.', href: '/docs/app-passwords' },
   { n: 20, date: '2026-11-22', title: 'Home shows what to do next', body: 'Home now leads with setup: connect this computer, connect Claude, ChatGPT, Discord or your model plans, and give an agent a job. Below that, answer what’s waiting, start a thread with any agent, and pick up where you left off, with your agents’ jobs and today’s activity.', href: '/home' },

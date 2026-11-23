@@ -9,13 +9,14 @@
 // public repo (its DID or handle). The policy floor refuses any other repo, and ai.languid.*.
 
 import { guardedFetch, PLC_URL, resolveRepo, xrpcUrl } from './atproto/identity.ts'
+import { callAuthenticatedXrpc, parseServiceTarget, serviceLabel, type AuthMode } from './atproto/service-proxy.ts'
 import type { SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import { NSID, type Machine } from './records.ts'
 // Used only inside calls: machines.ts imports this file, so nothing of it is read at load.
 import { machineQuestion } from './machines.ts'
 import { buildRoot, filesOf, gzip, MAX_SITE_FILES, siteChanged, siteNameOf, siteUrl, SITE_NSID, type BlobRef, type SiteRecord } from './sites.ts'
-import type { MethodShape, PolicyRequest } from './policy.ts'
+import { XRPC_CALL_METHOD, type MethodShape, type PolicyRequest } from './policy.ts'
 import { HOURLY_LIMIT, MAX_TEXT, MAX_TITLE } from './notify.ts'
 import { sameUrlKey, urlsIn } from './web-search.ts'
 import type { AgentStore } from './store.ts'
@@ -943,7 +944,125 @@ const notifyMethod: Method = {
   },
 }
 
-export const OUTSIDE_METHODS: Method[] = [webSearchMethod, webFetchMethod, notifyMethod]
+// ---- authenticated XRPC calls (src/atproto/service-proxy.ts) -------------------------------------
+// Call any ATProto service as the agent's own account: via PDS atproto-proxy (the default for
+// AppViews like Delvetown and Bluesky), directly against the agent's own PDS (service omitted or
+// "pds", e.g. app.bsky.actor.getPreferences), or with direct PDS-minted service auth
+// (auth: "service-auth"). No credentials or JWTs ever enter the sandbox.
+
+function xrpcNsidOf(args: any): string {
+  const nsid = need(args, 'nsid')
+  if (!NSID_RE.test(nsid)) throw new Error(`nsid must be a valid NSID, like town.delve.notification.listNotifications (got ${JSON.stringify(nsid)})`)
+  return nsid
+}
+
+function xrpcHttpMethodOf(args: any): 'GET' | 'POST' {
+  const raw = args?.method
+  if (raw === undefined || raw === null || raw === '') return args?.body !== undefined ? 'POST' : 'GET'
+  if (typeof raw !== 'string') throw new Error('method must be "GET" or "POST"')
+  const m = raw.toUpperCase()
+  if (m !== 'GET' && m !== 'POST') throw new Error('method must be "GET" or "POST"')
+  if (m === 'GET' && args?.body !== undefined) throw new Error('GET requests cannot have a body; use method "POST"')
+  return m
+}
+
+function xrpcAuthOf(args: any): AuthMode | undefined {
+  const raw = args?.auth
+  if (raw === undefined || raw === null || raw === '') return undefined
+  if (raw !== 'proxy' && raw !== 'service-auth') throw new Error('auth must be "proxy" or "service-auth"')
+  return raw
+}
+
+function xrpcParamsOf(args: any): Record<string, unknown> | undefined {
+  const p = args?.params
+  if (p === undefined || p === null) return undefined
+  if (typeof p !== 'object' || Array.isArray(p)) throw new Error('params must be an object')
+  const entries = Object.entries(p)
+  if (entries.length > 100) throw new Error('params has too many keys (at most 100)')
+  const isScalar = (v: unknown) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
+  for (const [k, v] of entries) {
+    if (v === undefined || v === null) continue
+    if (Array.isArray(v)) {
+      if (v.length > 100 || !v.every((item) => item === undefined || item === null || isScalar(item))) {
+        throw new Error(`params.${k} array must hold at most 100 strings, numbers or booleans`)
+      }
+    } else if (!isScalar(v)) {
+      throw new Error(`params.${k} must be a string, number, boolean, or array of them`)
+    }
+  }
+  return p as Record<string, unknown>
+}
+
+const xrpcCallMethod: Method = {
+  nsid: XRPC_CALL_METHOD,
+  kind: 'procedure',
+  description:
+    'Call an authenticated XRPC query (GET) or procedure (POST) as your own atproto account on any ATProto service (for example Delvetown "api.delve.town", Bluesky "api.bsky.app", or Bluesky Chat "api.bsky.chat"), or directly on your own PDS (omit `service` or pass "pds", e.g. com.atproto.sync.getRepoStatus). ' +
+    'Remote services route through your PDS with `atproto-proxy` by default (pass `auth: "service-auth"` for services that expect a direct service-auth JWT). Always pass `service` for AppView/app methods like town.delve.*, app.bsky.*, or chat.bsky.*. ' +
+    'Calling a service your owner has not approved yet asks them first; once they approve a service, both GET and POST calls to it run without asking. ' +
+    'Use the com.atproto.repo.* methods for repo reads and writes; account, credential, identity and ai.languid.* methods are refused.',
+  input: obj(
+    {
+      nsid: str('XRPC method NSID, e.g. "town.delve.notification.listNotifications" or "app.bsky.feed.getTimeline"'),
+      service: str('Target service: a hostname ("api.delve.town"), DID ("did:web:api.delve.town"), full proxy ref ("did:web:api.delve.town#bsky_appview"), or omit / "pds" for your own PDS'),
+      method: { type: 'string', enum: ['GET', 'POST'], description: 'HTTP method; defaults to POST when body is given, otherwise GET' },
+      params: { type: 'object', description: 'Query parameters (strings, numbers, booleans, or arrays of them)' },
+      body: { description: 'JSON request body for POST procedures' },
+      auth: { type: 'string', enum: ['proxy', 'service-auth'], description: 'Remote auth mode: "proxy" (default, PDS atproto-proxy) or "service-auth" (direct call with a short-lived PDS service-auth JWT)' },
+    },
+    ['nsid'],
+  ),
+  target(args) {
+    const nsid = xrpcNsidOf(args)
+    const target = parseServiceTarget(args?.service)
+    const httpMethod = xrpcHttpMethodOf(args)
+    const auth = xrpcAuthOf(args)
+    if (target.kind === 'pds' && auth !== undefined) throw new Error('auth applies only to remote services (omit auth when calling your own PDS)')
+    xrpcParamsOf(args)
+    return { repo: 'network', service: target.canonical, xrpc: nsid, write: httpMethod === 'POST' }
+  },
+  shape: { collection: false, service: true, repos: ['network'] },
+  approval(args, store) {
+    const nsid = xrpcNsidOf(args)
+    const target = parseServiceTarget(args?.service)
+    const httpMethod = xrpcHttpMethodOf(args)
+    const auth = xrpcAuthOf(args)
+    const bodyPreview = args?.body === undefined ? undefined : preview(args.body)
+    return {
+      intention: `call ${nsid} on ${serviceLabel(target.canonical)} as ${store.entry.agent.handle}`,
+      args: {
+        service: target.canonical,
+        ...(target.kind === 'remote' && target.fragment ? { fragment: target.fragment } : {}),
+        nsid,
+        method: httpMethod,
+        ...(auth ? { auth } : {}),
+        ...(args?.params !== undefined ? { params: args.params } : {}),
+        ...(bodyPreview !== undefined ? { body: bodyPreview } : {}),
+      },
+    }
+  },
+  async run(args, ctx) {
+    const nsid = xrpcNsidOf(args)
+    const target = parseServiceTarget(args?.service)
+    const httpMethod = xrpcHttpMethodOf(args)
+    const auth = xrpcAuthOf(args)
+    const params = xrpcParamsOf(args)
+    return callAuthenticatedXrpc({
+      session: ctx.store.session,
+      localPds: ctx.store.state.pds,
+      nsid,
+      target,
+      method: httpMethod,
+      params,
+      body: args?.body,
+      auth,
+      selfOrigins: ctx.store.state.server?.url ? [ctx.store.state.server.url] : [],
+      signal: ctx.signal,
+    })
+  },
+}
+
+export const OUTSIDE_METHODS: Method[] = [webSearchMethod, webFetchMethod, notifyMethod, xrpcCallMethod]
 
 export const METHODS: Method[] = [describeRepo, listRecords, getRecord, createRecord, putRecord, deleteRecord, uploadBlob, searchRecords, ...blockMethods, renameThread, ...SITE_METHODS, ...MACHINE_METHODS, ...EVAL_METHODS, ...OUTSIDE_METHODS]
 export const methodByNsid = new Map(METHODS.map((m) => [m.nsid, m]))

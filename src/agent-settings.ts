@@ -6,6 +6,7 @@
 
 import type { CompactionSettings } from './compaction.ts'
 import { DEFAULT_IDLE_MINUTES, DEFAULT_KEEP_RECENT_TOKENS, DEFAULT_RESERVE_TOKENS, IDLE_LIMITS } from './compaction.ts'
+import { serviceLabel } from './atproto/service-proxy.ts'
 import { RULE_TOOLS, toolMode, type ComputerRules } from './permissions.ts'
 import type { PolicyRule } from './policy.ts'
 import type { Block } from './records.ts'
@@ -54,6 +55,8 @@ export interface SettingsView {
   defaultPolicy: string
   /** The record-write rules in its policy (see isWriteRule), in order. */
   writeRules: PolicyRule[]
+  /** The authenticated-service rules in its policy (see isServiceRule), in order. */
+  serviceRules?: PolicyRule[]
   /** How many task threads it has: tasks' and one-off ones, which thread lists leave out. */
   taskThreads?: number
   /** Its error reports and whether they're shared; undefined if they couldn't be read. */
@@ -76,7 +79,7 @@ export const SETTINGS_TABS = [
   { id: 'general', label: 'General', sections: ['name', 'handle', 'app-passwords', 'model', 'instructions'] },
   { id: 'threads', label: 'Threads', sections: ['long-threads', 'jobs', 'chats', 'tasks'] },
   { id: 'computers', label: 'Computers', sections: ['computers', 'rules'] },
-  { id: 'records', label: 'Records', sections: ['memory', 'writes', 'permissions'] },
+  { id: 'records', label: 'Records', sections: ['memory', 'services', 'writes', 'permissions'] },
   { id: 'advanced', label: 'Advanced', sections: ['errors', 'about', 'delete'] },
 ] as const
 
@@ -335,6 +338,34 @@ export function agentSettingsPage(v: SettingsView): Page {
     `<p>${v.blocks.length ? `${n(v.blocks.length)} block${v.blocks.length === 1 ? '' : 's'}, ${n(pinnedCount)} pinned.` : 'No blocks yet.'} <a href="${base}/memory">Open memory</a></p>` +
     `</section>`
 
+  // ---- authenticated services (ai.languid.xrpc.call)
+  const serviceRules = v.serviceRules ?? []
+  const serviceList = serviceRules.length
+    ? `<ul class="rows">` +
+      serviceRules
+        .map(
+          (r) =>
+            `<li><span class="what"><code>${esc(serviceLabel(r.service!))}</code>${r.effect === 'approve' ? '<span class="tag">asks first</span>' : '<span class="tag on">allowed</span>'}` +
+            `<small>${r.service === 'pds' ? 'Authenticated XRPC calls to its own PDS' : `Authenticated XRPC calls as ${esc(v.handle)} (${esc(r.service!)})`}</small></span>` +
+            form('service-remove', hidden('rule', JSON.stringify(r)) + `<button class="small">Remove</button>`) +
+            `</li>`,
+        )
+        .join('') +
+      `</ul>`
+    : `<p class="muted">None yet. Any other ATProto service asks you first.</p>`
+  const servicesCard =
+    `<section class="card" id="services"><h2>Authenticated services</h2>` +
+    `<p class="muted">Services your agent can sign in to as <b>${esc(v.handle)}</b> without sharing passwords. Approving a service allows both read and write calls to it.</p>` +
+    serviceList +
+    form(
+      'service-add',
+      `<div class="num"><label for="service-host">Service</label><input id="service-host" name="service" placeholder="api.delve.town" spellcheck="false" autocapitalize="off" required>` +
+        `<small>A service host or DID (e.g. <code>api.delve.town</code>, <code>api.bsky.app</code>, <code>did:web:api.bsky.chat</code>), or <code>pds</code> for its own PDS.</small></div>` +
+        `<div class="field"><select name="effect" aria-label="Approval"><option value="allow">Without asking</option><option value="approve">Ask me first</option></select>` +
+        `<button class="small">Allow service</button></div>`,
+    ) +
+    `</section>`
+
   // ---- record writes
   const whereLabel = (r: PolicyRule) => (r.repo === 'self' ? 'in its own space' : r.repo === 'network' ? 'in its public repo' : 'in its own space and its public repo')
   const writeList = v.writeRules.length
@@ -374,7 +405,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     form(
       'policy',
       `<textarea class="code" name="policy" rows="12" spellcheck="false" aria-label="Script permission rules, as JSON">${esc(v.policy ?? v.defaultPolicy)}</textarea>` +
-        `<p class="muted" style="font-size:.85rem">Each rule: <code>{"method": "...", "effect": "allow"}</code>, optionally with <code>"collection"</code>, <code>"rkey"</code> and <code>"repo"</code> (<code>self</code> or <code>network</code>). At most ${SETTINGS_LIMITS.policyRules}.</p>` +
+        `<p class="muted" style="font-size:.85rem">Each rule: <code>{"method": "...", "effect": "allow"}</code>, optionally with <code>"collection"</code>, <code>"rkey"</code>, <code>"repo"</code> (<code>self</code> or <code>network</code>), <code>"service"</code> and <code>"xrpc"</code>. At most ${SETTINGS_LIMITS.policyRules}.</p>` +
         `<p><button class="small">Save rules</button></p>`,
     ) +
     (v.policy === undefined ? '' : form('policy-default', `<button class="small" title="Forget its own rules and use the default">Use the default rules</button>`)) +
@@ -470,6 +501,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     computers: computersCard,
     rules: rulesCard,
     memory: blocksCard,
+    services: servicesCard,
     writes: writesCard,
     permissions: policyCard,
     errors: reportsCard,

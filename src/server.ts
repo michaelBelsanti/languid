@@ -52,8 +52,9 @@ import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, ref
 import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
 import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwnerProfile, writeOwnerProfile } from './owner-space.ts'
 import { atprotoSigningKey, guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
+import { parseServiceTarget, serviceLabel } from './atproto/service-proxy.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
-import { DEFAULT_POLICY, isWriteRule, parsePolicy, writeRule } from './policy.ts'
+import { decide, DEFAULT_POLICY, isServiceRule, isWriteRule, parsePolicy, serviceRule, writeRule, XRPC_CALL_METHOD } from './policy.ts'
 import { SITE_HEADERS, SiteHost, sitesHostname } from './sites.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
@@ -313,13 +314,22 @@ const APPROVAL_MODES: readonly string[] = ['deny', 'allow', 'ask', 'auto']
 /** How long a fresh boot waits before resuming cut-off runs, so computers can reconnect first. */
 const PICKUP_DELAY_MS = Number(process.env.LANGUID_PICKUP_DELAY_MS ?? 8000)
 
-/** A rule "Always allow" saves: a bash command by its leading words, or (no command) the tool. */
+/** A rule "Always allow" saves: a bash command by its leading words, a computer tool, or an ATProto service. */
 export interface AlwaysRule {
   command?: string
+  service?: string
 }
 
-/** The rule an "Always allow" on this call would save, if any: bash gets a narrow command rule or none. */
+/** The rule an "Always allow" on this call would save, if any: bash gets a narrow command rule, xrpc.call gets its service. */
 export function alwaysRuleFor(tool: string, argumentsJson: string, computer?: string): AlwaysRule | undefined {
+  if (tool === XRPC_CALL_METHOD) {
+    try {
+      const parsed = JSON.parse(argumentsJson)
+      return { service: parseServiceTarget(parsed?.service).canonical }
+    } catch {
+      return undefined
+    }
+  }
   if (!computer) return undefined
   if (tool !== 'bash') return {}
   const command = suggestCommand(bashCommand(argumentsJson) ?? '')
@@ -1638,12 +1648,19 @@ export function createService(opts: ServeOptions) {
     }
     const externalWake = externalApprovalWaiters.get(requestUri)
     if (externalWake) {
-      if (o.always) throw invalid("there's no rule to save for this call")
+      if (o.always && !approved) throw invalid('always goes with approved: true')
+      if (o.always && !req.value.always?.service) throw invalid("there's no rule to save for this call")
       answering.add(requestUri)
       try {
-        await h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, by: o.by, via: o.via, createdAt: now() })
+        await h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(o.always ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() })
       } finally {
         answering.delete(requestUri)
+      }
+      if (o.always && req.value.always?.service) {
+        const service = req.value.always.service
+        await allowService(h, service)
+        externalWake(approved)
+        return { rule: { tool: req.value.method ?? req.value.tool, service } }
       }
       externalWake(approved)
       return {}
@@ -1653,7 +1670,7 @@ export function createService(opts: ServeOptions) {
     const wake = waiter && runControls.get(waiter.run)?.approvals.get(waiter.callId)
     if (!waiter || !r || !wake) throw notWaiting('nothing waits on it any more (its run ended, or a restart stopped the script that asked)')
     if (o.always && !approved) throw invalid('always goes with approved: true')
-    if (o.always && !(req.value.computer && req.value.always)) throw invalid("there's no rule to save for this call")
+    if (o.always && !(req.value.always && (req.value.computer || req.value.always.service))) throw invalid("there's no rule to save for this call")
     answering.add(requestUri)
     try {
       await h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(o.always ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() })
@@ -1830,18 +1847,56 @@ export function createService(opts: ServeOptions) {
     return { ...rest, run: r.id, events: events.slice(from), next: events.length, ...(waiting.length ? { queued: waiting } : {}) }
   }
 
+  /** Approve an ATProto service in the agent's policy so future GET and POST calls to it run without asking. */
+  async function allowService(h: Harness, service: string) {
+    const rule = serviceRule(service, 'allow')
+    await withLock(h.entry.name, async () => {
+      const rules = [...h.policy().rules]
+      const same = rules.findIndex((r) => isServiceRule(r) && r.service === rule.service)
+      if (same >= 0) rules.splice(same, 1)
+      rules.unshift(rule)
+      if (rules.length > SETTINGS_LIMITS.policyRules) throw invalid(`at most ${SETTINGS_LIMITS.policyRules} script rules`)
+      const matchesDefault = JSON.stringify({ rules }) === JSON.stringify(parsePolicy(DEFAULT_POLICY))
+      await h.updateConfig({ policy: matchesDefault ? undefined : { rules } })
+    })
+  }
+
   /**
    * Save the rule an approval's "Always allow" offers, then allow that call and every other call in
    * the run waiting on something the rules now allow. Returns the rule saved.
    */
-  async function saveAlways(h: Harness, r: Run, id: string, by: { by: string; via: string }): Promise<{ computer: string; tool: string; command?: string }> {
+  async function saveAlways(h: Harness, r: Run, id: string, by: { by: string; via: string }): Promise<{ computer?: string; tool: string; command?: string; service?: string }> {
     const asked = r.events.find((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
-    if (!asked?.computer || !asked.always) throw invalid("there's no rule to save for this call")
-    const rule = { computer: asked.computer, tool: asked.tool, ...(asked.always.command ? { command: asked.always.command } : {}) }
+    if (!asked?.always || (!asked.computer && !asked.always.service)) throw invalid("there's no rule to save for this call")
+    const waiting = runControls.get(r.id)?.approvals
+    if (asked.always.service) {
+      const service = asked.always.service
+      await allowService(h, service)
+      const reason = `from now on, authenticated XRPC calls to ${serviceLabel(service)} run without asking`
+      waiting?.get(id)?.(true, reason)
+      const policy = h.policy()
+      for (const e of [...r.events]) {
+        if (e.type !== 'approval' || !waiting?.has(e.id) || e.tool !== XRPC_CALL_METHOD) continue
+        let allowedNow = false
+        try {
+          const parsed = JSON.parse(e.arguments)
+          const target = parseServiceTarget(parsed?.service)
+          const xrpc = typeof parsed?.nsid === 'string' ? parsed.nsid : undefined
+          allowedNow = decide(policy, { method: XRPC_CALL_METHOD, repo: 'network', service: target.canonical, xrpc, write: parsed?.method === 'POST' || parsed?.body !== undefined }).effect === 'allow'
+        } catch {}
+        if (!allowedNow) continue
+        const req = e.request ? h.approvalRequest(e.request.slice(e.request.lastIndexOf('/') + 1)) : undefined
+        if (req && h.requestOpen(req) && !answering.has(req.uri)) {
+          await h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: true, by: by.by, via: by.via, createdAt: now() }).catch((err: any) => log(`approval for ${req.uri} not written: ${err?.message ?? err}`))
+        }
+        waiting.get(e.id)?.(true, reason)
+      }
+      return { tool: asked.tool, service }
+    }
+    const rule = { computer: asked.computer!, tool: asked.tool, ...(asked.always.command ? { command: asked.always.command } : {}) }
     if (rule.command) await h.allowCommand(rule.computer, rule.command)
     else await h.allowAlways(rule.computer, rule.tool)
     const reason = rule.command ? `from now on, \`${rule.command}\` runs on ${rule.computer} without asking` : `from now on, ${rule.tool} runs on ${rule.computer} without asking`
-    const waiting = runControls.get(r.id)?.approvals
     waiting?.get(id)?.(true, reason)
     for (const e of [...r.events]) {
       if (e.type !== 'approval' || !waiting?.has(e.id)) continue
@@ -2957,7 +3012,8 @@ export function createService(opts: ServeOptions) {
       if (Buffer.byteLength(argumentsJson) > 100_000) return 'the arguments are too large to save for approval'
       if (signal.aborted || !current()) return 'the execution stopped'
       const expires = Date.now() + approvalTimeout
-      const rec = await writeCallRequest(h, call, { tool, argumentsJson }, undefined, expires, n).catch((e: any) => {
+      const always = alwaysRuleFor(tool, argumentsJson)
+      const rec = await writeCallRequest(h, call, { tool, argumentsJson }, always, expires, n).catch((e: any) => {
         log(`${h.entry.name}: could not write tool approval request: ${e?.message ?? e}`)
         return undefined
       })
@@ -2980,7 +3036,7 @@ export function createService(opts: ServeOptions) {
           if (signal.aborted || !current()) return stop()
           finish(Date.now() >= expires ? NO_ANSWER : approved ? true : 'the owner denied it')
         })
-        push({ type: 'approval', request: rec.uri, tool, arguments: argumentsJson, expiresAt: rec.value.expiresAt })
+        push({ type: 'approval', request: rec.uri, tool, arguments: argumentsJson, ...(always ? { always } : {}), expiresAt: rec.value.expiresAt })
       })
     }
     // Keep the stream open through HTTP intermediaries while the owner decides.
@@ -3916,6 +3972,7 @@ export function createService(opts: ServeOptions) {
             tool: r.value.method ?? r.value.tool,
             arguments: r.value.arguments,
             ...(r.value.computer ? { computer: r.value.computer } : {}),
+            ...(r.value.always ? { always: r.value.always } : {}),
             createdAt: r.value.createdAt,
           })
         }
@@ -4440,7 +4497,7 @@ export function createService(opts: ServeOptions) {
           const { id, approved, always } = await readJson(req, MAX_BODY.register)
           const { rule } = await answerCall(await store(name, caller.did), r, id, approved === true, always === true, { by: caller.did, via: 'web' })
           if (rule) {
-            log(`chat: ${who.handle} always allowed ${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer} for ${name} (run ${r.id})`)
+            log(`chat: ${who.handle} always allowed ${rule.service ? serviceLabel(rule.service) : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${name} (run ${r.id})`)
             return send(200, { rule })
           }
           log(`chat: ${who.handle} ${approved === true ? 'approved' : 'denied'} ${id} in run ${r.id}`)
@@ -4613,7 +4670,7 @@ export function createService(opts: ServeOptions) {
       if (!r || !runControls.get(run)?.approvals.has(callId)) return false
       try {
         const { rule } = await answerCall(await store(r.agent, r.owner), r, callId, approved, !!always && approved, { by: r.owner, via: 'discord' })
-        if (rule) log(`discord: always allowed ${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer} for ${r.agent} (run ${r.id})`)
+        if (rule) log(`discord: always allowed ${rule.service ? serviceLabel(rule.service) : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${r.agent} (run ${r.id})`)
         return true
       } catch (e: any) {
         if (e instanceof XrpcHttpError && e.status === 409) return false
@@ -4866,6 +4923,42 @@ export function createService(opts: ServeOptions) {
           log(`${who.handle} set ${name}'s script policy (${policy.rules.length} rules) from settings`)
           return back({ text: same ? 'Script permissions saved: they match the default.' : `Script permissions saved: ${policy.rules.length} rules.` }, 'permissions')
         }
+        if (action === 'service-add' || action === 'service-remove') {
+          const sameRule = (r: object, json: string | null) => {
+            try {
+              const o = JSON.parse(json ?? '')
+              const keys = (x: any) => Object.keys(x).sort()
+              return JSON.stringify(keys(r)) === JSON.stringify(keys(o)) && keys(r).every((k) => (r as any)[k] === o[k])
+            } catch {
+              return false
+            }
+          }
+          let message = ''
+          try {
+            await withLock(h.entry.name, async () => {
+              const rules = [...h.policy().rules]
+              if (action === 'service-add') {
+                const rule = serviceRule(form.get('service') ?? '', form.get('effect') ?? 'allow')
+                const same = rules.findIndex((r) => isServiceRule(r) && r.service === rule.service)
+                if (same >= 0) rules.splice(same, 1)
+                rules.unshift(rule)
+                if (rules.length > L.policyRules) throw new Error(`at most ${L.policyRules} rules`)
+                message = `Saved: its scripts may call ${serviceLabel(rule.service!)}${rule.effect === 'approve' ? ', asking you first' : ''}.`
+              } else {
+                const i = rules.findIndex((r) => isServiceRule(r) && sameRule(r, form.get('rule')))
+                if (i < 0) throw new Error('that rule is already gone')
+                const [gone] = rules.splice(i, 1)
+                message = `Removed: calling ${serviceLabel(gone.service!)} will ask you first again.`
+              }
+              const same = JSON.stringify({ rules }) === JSON.stringify(parsePolicy(DEFAULT_POLICY))
+              await h.updateConfig({ policy: same ? undefined : { rules } })
+            })
+          } catch (e: any) {
+            return back({ text: `Not saved: ${e.message.replace(/^./, (c: string) => c.toLowerCase())}.`, error: true }, 'services')
+          }
+          log(`${who.handle} changed ${name}'s authenticated services from settings: ${message}`)
+          return back({ text: message }, 'services')
+        }
         if (action === 'write-add' || action === 'write-remove') {
           /** Whether a rule is the one a Remove button names, as JSON, whatever its key order. */
           const sameRule = (r: object, json: string | null) => {
@@ -4998,6 +5091,7 @@ export function createService(opts: ServeOptions) {
         ...(h.config.policy === undefined ? {} : { policy: JSON.stringify(h.config.policy, null, 2) }),
         defaultPolicy: JSON.stringify(DEFAULT_POLICY, null, 2),
         writeRules: h.policy().rules.filter(isWriteRule),
+        serviceRules: h.policy().rules.filter(isServiceRule),
         taskThreads: h.taskThreads().length,
         ...(telemetry ? { telemetry } : {}),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
@@ -6570,11 +6664,12 @@ export function createService(opts: ServeOptions) {
       const agents = readState().agents
       const known = Object.hasOwn(agents, agent) ? agents[agent] : undefined
       if (!known || known.owner !== who.did) return back({ text: 'No such agent.', error: true })
-      if (action !== 'allow' && action !== 'deny') return back({ text: 'Pick Allow or Deny.', error: true })
+      if (action !== 'allow' && action !== 'always' && action !== 'deny') return back({ text: 'Pick Allow or Deny.', error: true })
       try {
-        await answerApproval(await store(agent, who.did), form.get('request'), action === 'allow', { by: who.did, via: 'web' })
-        log(`inbox: ${who.handle} ${action === 'allow' ? 'approved' : 'denied'} ${form.get('request')} for ${agent}`)
-        return back({ text: action === 'allow' ? 'Allowed.' : 'Denied.' }, form.get('back'))
+        const out = await answerApproval(await store(agent, who.did), form.get('request'), action !== 'deny', { ...(action === 'always' ? { always: true } : {}), by: who.did, via: 'web' })
+        log(`inbox: ${who.handle} ${action === 'deny' ? 'denied' : action === 'always' ? 'always allowed' : 'approved'} ${form.get('request')} for ${agent}`)
+        const saved = (out as any)?.rule?.service ? `Allowed, and ${serviceLabel((out as any).rule.service)} is now approved.` : action === 'deny' ? 'Denied.' : 'Allowed.'
+        return back({ text: saved }, form.get('back'))
       } catch (e: any) {
         if (e instanceof XrpcHttpError && e.error === 'NotWaiting') return back({ text: 'That one already has an answer, or its time ran out.', error: true }, form.get('back'))
         if (!(e instanceof XrpcHttpError)) log(`inbox ${action} for ${agent} failed: ${e?.stack ?? e}`)

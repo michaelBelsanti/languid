@@ -12,6 +12,7 @@ export interface MethodApprovalQuestion {
   request: string
   tool: string
   arguments: string
+  always?: { command?: string; service?: string }
   expiresAt: string
 }
 

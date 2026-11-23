@@ -47,7 +47,6 @@
               "type": "object",
               "description": "The rule saved, with always.",
               "required": [
-                "computer",
                 "tool"
               ],
               "properties": {
@@ -58,6 +57,9 @@
                   "type": "string"
                 },
                 "command": {
+                  "type": "string"
+                },
+                "service": {
                   "type": "string"
                 }
               }

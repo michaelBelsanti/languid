@@ -416,7 +416,7 @@ export class LanguidClient {
   }
 
   /** Run an already recorded tool call, asking about each method separately on the live stream. */
-  async streamTool(callId: string, ref: StrongRef, ask: (question: MethodApprovalQuestion, signal: AbortSignal) => Promise<boolean | undefined>, signal?: AbortSignal): Promise<ToolExecutionResult> {
+  async streamTool(callId: string, ref: StrongRef, ask: (question: MethodApprovalQuestion, signal: AbortSignal) => Promise<boolean | { approved: boolean; always?: boolean } | undefined>, signal?: AbortSignal): Promise<ToolExecutionResult> {
     const nsid = 'ai.languid.tool.stream'
     const stop = new AbortController()
     const running = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal
@@ -456,8 +456,12 @@ export class LanguidClient {
             // Keep reading while the dialog is open: the Inbox can answer, or the request can expire.
             void Promise.resolve().then(async () => {
               if (waiting.aborted) return
-              const approved = await ask(event, waiting)
-              if (approved !== undefined && !waiting.aborted) await this.answerApproval(event.request, approved, { via: this.via, signal: waiting })
+              const answer = await ask(event, waiting)
+              if (answer !== undefined && !waiting.aborted) {
+                const approved = typeof answer === 'boolean' ? answer : answer.approved
+                const always = typeof answer === 'object' ? answer.always : undefined
+                await this.answerApproval(event.request, approved, { ...(always ? { always: true } : {}), via: this.via, signal: waiting })
+              }
             }).catch((err: unknown) => {
               if (waiting.aborted || (err instanceof XrpcError && err.error === 'NotWaiting')) return
               askError = err

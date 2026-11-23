@@ -1,7 +1,8 @@
 // languid CLI. Run through src/cli.ts, which checks the install before loading this.
 
 import { RULE_TOOLS, toolMode } from './permissions.ts'
-import { isWriteRule, parsePolicy, writeRule } from './policy.ts'
+import { isServiceRule, isWriteRule, parsePolicy, serviceRule, writeRule } from './policy.ts'
+import { serviceLabel } from './atproto/service-proxy.ts'
 import { spawn, spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -249,6 +250,7 @@ const COMMANDS: Record<string, string[]> = {
     'languid permissions command <agent> <computer> allow|deny|remove <command…>   a bash command, by its first words, that runs without asking or never',
     'languid permissions reset <agent> <computer>          back to asking before every bash, edit and write there',
     'languid permissions write <agent> <collection> [--rkey k] [--repo self|network] [--ask] [--remove]   let scripts create, put and delete records there',
+    'languid permissions service <agent> <service> [--ask] [--remove]   let scripts make authenticated XRPC calls to an ATProto service (or "pds")',
     'languid permissions policy <agent> [file|-] [--default]   print the script rules as JSON, replace them from a file or stdin, or reset them',
     '    the same rules as the agent\'s settings page; needs the service',
   ],
@@ -1103,7 +1105,7 @@ function reportHint(id?: string) {
 
 async function permissionsCommand(state: ReturnType<typeof loadState>, rest: string[], values: Record<string, any>) {
   const cmd = 'permissions'
-  const subs = ['tool', 'command', 'reset', 'write', 'policy']
+  const subs = ['tool', 'command', 'reset', 'write', 'service', 'policy']
   const sub = subs.includes(rest[0]) ? rest[0] : undefined
   const args = sub ? rest.slice(1) : rest
   if (!args[0]) throw new UsageError('missing <agent> argument', cmd)
@@ -1181,6 +1183,29 @@ async function permissionsCommand(state: ReturnType<typeof loadState>, rest: str
     return console.log(values.remove ? `${name}: scripts may no longer write ${what}` : `${name}: scripts may write ${what}${values.ask ? ', asking you first' : ''}`)
   }
 
+  if (sub === 'service') {
+    const service = args[1]
+    if (!service) throw new UsageError('expected <agent> <service>', cmd)
+    let rule
+    try {
+      rule = serviceRule(service, values.ask ? 'approve' : 'allow')
+    } catch (e: any) {
+      throw new UsageError(e.message, cmd)
+    }
+    const rules = [...perms.policy.rules]
+    const same = rules.findIndex((r) => isServiceRule(r) && r.service === rule.service)
+    const label = `${serviceLabel(rule.service!)}${rule.service === 'pds' ? '' : ` (${rule.service})`}`
+    if (values.remove) {
+      if (same < 0) throw new Error(`there's no service rule for ${label}`)
+      rules.splice(same, 1)
+    } else {
+      if (same >= 0) rules.splice(same, 1)
+      rules.unshift(rule)
+    }
+    await client.setPolicy({ rules })
+    return console.log(values.remove ? `${name}: calling ${label} will ask you first again` : `${name}: scripts may call ${label}${values.ask ? ', asking you first' : ''}`)
+  }
+
   // policy
   if (values.default) {
     await client.setPolicy(null)
@@ -1209,13 +1234,17 @@ function printPermissions(name: string, p: Awaited<ReturnType<LanguidClient['get
     if (rules.allowCommands.length) console.log(`    commands that run without asking: ${rules.allowCommands.join(', ')}`)
     if (rules.denyCommands.length) console.log(`    commands it may never run: ${rules.denyCommands.join(', ')}`)
   }
+  const services = p.policy.rules.filter(isServiceRule)
+  console.log(c.bold('authenticated services from scripts'))
+  if (!services.length) console.log(c.dim('  none (any service asks first)'))
+  for (const r of services) console.log(`  ${serviceLabel(r.service!)} (${r.service})${r.effect === 'approve' ? ', asking first' : ''}`)
   const writes = p.policy.rules.filter(isWriteRule)
   console.log(c.bold('record writes from scripts'))
   if (!writes.length) console.log(c.dim('  none'))
   for (const r of writes) console.log(`  ${r.collection}${r.rkey ? `/${r.rkey}` : ''}${r.repo ? ` (${r.repo === 'self' ? 'its space' : 'its public repo'})` : ''}${r.effect === 'approve' ? ', asking first' : ''}`)
   console.log(c.bold(`script rules${p.defaultPolicy ? ' (the default)' : ''}`))
-  for (const r of p.policy.rules) console.log(`  ${r.effect.padEnd(7)} ${r.method}${r.collection ? ` ${r.collection}` : ''}${r.rkey ? `/${r.rkey}` : ''}${r.repo ? ` (${r.repo})` : ''}`)
-  console.log(c.dim('change them with languid permissions tool|command|write|policy, or on the settings page'))
+  for (const r of p.policy.rules) console.log(`  ${r.effect.padEnd(7)} ${r.method}${r.service ? ` ${r.service}` : ''}${r.xrpc ? ` ${r.xrpc}` : ''}${r.collection ? ` ${r.collection}` : ''}${r.rkey ? `/${r.rkey}` : ''}${r.repo ? ` (${r.repo})` : ''}`)
+  console.log(c.dim('change them with languid permissions tool|command|service|write|policy, or on the settings page'))
 }
 
 async function main() {

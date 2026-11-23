@@ -2479,15 +2479,22 @@ function callsHtml(calls: ChatCall[]): string {
 }
 
 /** The question about one call: the agent's intention in its own words, where it runs, and the exact command. chat.js renders the same markup. */
-/** "Always allow": this call, and from now on the rule it offers (a bash command by its leading words, or the tool) on that computer. */
-const alwaysButton = (agent: string, tool: string, computer: string, command?: string) =>
-  `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} run ${command ? `“${command}”` : tool} on ${computer} without asking`)}">${command ? `Always allow <code>${esc(command)}</code>` : 'Always allow'}</button>`
+/** "Always allow": this call, and from now on the rule it offers (a bash command, tool on a computer, or ATProto service). */
+const serviceDisplay = (s: string) => (s === 'pds' ? 'its PDS' : s.startsWith('did:web:') ? s.slice('did:web:'.length) : s)
+const alwaysButton = (agent: string, tool: string, computer: string | undefined, always: { command?: string; service?: string }) => {
+  if (always.service) {
+    const label = serviceDisplay(always.service)
+    return `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} make authenticated XRPC calls to ${label} without asking`)}">Always allow <code>${esc(label)}</code></button>`
+  }
+  const command = always.command
+  return `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} run ${command ? `“${command}”` : tool} on ${computer} without asking`)}">${command ? `Always allow <code>${esc(command)}</code>` : 'Always allow'}</button>`
+}
 
 /** "Allow all": this call, every other waiting, and the rest of the run without asking; the composer's Permissions turns to Allow all. Never for sharing. */
 const allowAllButton = (tool: string) =>
   tool === 'feedback_share' ? '' : `<button type="button" data-approve="all" title="Allow this and every other call for the rest of this run, and set Permissions to Allow all">Allow all</button>`
 
-function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string } }): string {
+function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string; service?: string } }): string {
   const intention = callIntention(a.arguments)
   return (
     `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
@@ -2495,7 +2502,7 @@ function approvalHtml(run: string, agent: string, a: { id: string; tool: string;
     `<p class="sub">${esc(a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}</p>` +
     argsHtml(a.tool, a.arguments) +
     `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button>` +
-    (a.computer && a.always ? alwaysButton(agent, a.tool, a.computer, a.always.command) : '') +
+    (a.always && (a.computer || a.always.service) ? alwaysButton(agent, a.tool, a.computer, a.always) : '') +
     allowAllButton(a.tool) +
     `<button type="button" data-approve="no">Deny</button></div></div>`
   )
@@ -4003,16 +4010,23 @@ export const CHAT_JS = String.raw`(() => {
     no.dataset.approve = 'no'
     buttons.append(yes)
     // As alwaysButton in web.ts.
-    if (e.computer && e.always) {
-      const command = e.always.command
+    if (e.always && (e.computer || e.always.service)) {
       const always = el('button', null, 'Always allow')
-      if (command) {
+      if (e.always.service) {
+        const label = e.always.service === 'pds' ? 'its PDS' : e.always.service.startsWith('did:web:') ? e.always.service.slice(8) : e.always.service
         always.textContent = 'Always allow '
-        always.appendChild(el('code', null, command))
+        always.appendChild(el('code', null, label))
+        always.title = 'Allow, and from now on let ' + agentName + ' make authenticated XRPC calls to ' + label + ' without asking'
+      } else {
+        const command = e.always.command
+        if (command) {
+          always.textContent = 'Always allow '
+          always.appendChild(el('code', null, command))
+        }
+        always.title = 'Allow, and from now on let ' + agentName + ' run ' + (command ? '“' + command + '”' : e.tool) + ' on ' + e.computer + ' without asking'
       }
       always.type = 'button'
       always.dataset.approve = 'always'
-      always.title = 'Allow, and from now on let ' + agentName + ' run ' + (command ? '“' + command + '”' : e.tool) + ' on ' + e.computer + ' without asking'
       buttons.append(always)
     }
     // As allowAllButton in web.ts.

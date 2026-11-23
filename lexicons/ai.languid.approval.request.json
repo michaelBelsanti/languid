@@ -78,11 +78,15 @@
     },
     "alwaysRule": {
       "type": "object",
-      "description": "The rule \"Always allow\" saves: a bash command by its leading words, or (no command) the whole tool on that computer.",
+      "description": "The rule \"Always allow\" saves: a bash command by its leading words, an ATProto service DID (or \"pds\"), or (neither) the whole tool on that computer.",
       "properties": {
         "command": {
           "type": "string",
           "maxLength": 200
+        },
+        "service": {
+          "type": "string",
+          "maxLength": 300
         }
       }
     },

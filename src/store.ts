@@ -972,7 +972,7 @@ export class AgentStore {
     if (blocked) return { text: blocked, isError: true }
     params = withoutIntention(params)
     if (name === 'xrpc') {
-      const r = await runScript(this, params?.code, signal, this.turnRecords(toolCallId), toolCallId, policy ?? this.policy(), approve)
+      const r = await runScript(this, params?.code, signal, this.turnRecords(toolCallId), toolCallId, policy, approve)
       if (r.calls.length) this.nestedCalls.set(toolCallId, r.calls)
       return { text: r.text, isError: r.isError }
     }

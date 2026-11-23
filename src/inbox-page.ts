@@ -18,6 +18,8 @@ export interface PendingApproval {
   tool: string
   arguments: string
   computer?: string
+  /** The rule "Always allow" would save, when one fits (e.g. approving an ATProto service once). */
+  always?: { command?: string; service?: string }
   /** A Machine's ask: the Machine (its record key and name) whose run waits on it, with no time limit. */
   machine?: { rkey: string; name?: string }
   createdAt: string
@@ -54,9 +56,10 @@ const ago = (iso: string, now: number) => {
 export function approvalsList(items: PendingApproval[], o: { action: string; now: number; back?: string }): string {
   if (!items.length) return CSS + '<p class="inbox-none">Nothing waits on you.</p>'
   const hidden = (n: string, v: string) => `<input type="hidden" name="${n}" value="${esc(v)}">`
-  const form = (a: PendingApproval, act: 'allow' | 'deny', inner: string, cls = '') =>
+  const form = (a: PendingApproval, act: 'allow' | 'always' | 'deny', inner: string, cls = '') =>
     `<form method="post" action="${esc(o.action)}">${hidden('request', a.uri)}${hidden('agent', a.agent)}${hidden('action', act)}${o.back ? hidden('back', o.back) : ''}` +
     `<button${cls ? ` class="${cls}"` : ''}>${inner}</button></form>`
+  const serviceDisplay = (s: string) => (s === 'pds' ? 'its PDS' : s.startsWith('did:web:') ? s.slice('did:web:'.length) : s)
   const row = (a: PendingApproval) => {
     const intention = callIntention(a.arguments)
     const base = agentBase(a.agent)
@@ -64,13 +67,14 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
     const where = a.machine
       ? `${esc(a.agentName)} · <a href="${esc(`${base}/machines/${encodeURIComponent(a.machine.rkey)}`)}">${esc(a.machine.name || 'Machine')}</a> · <a href="${esc(thread)}">Open the run</a>`
       : `<a href="${esc(thread)}">${esc(a.agentName)} · ${esc(a.threadTitle || 'Untitled thread')}</a>`
+    const always = a.always?.service ? form(a, 'always', `Always allow <code>${esc(serviceDisplay(a.always.service))}</code>`) : ''
     return (
       `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
       `<p class="where">${where} · <time datetime="${esc(a.createdAt)}">${esc(ago(a.createdAt, o.now))}</time></p>` +
       `<p class="q">${esc(a.agentName)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +
       `<p class="sub">${esc(a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}</p>` +
       argsHtml(a.tool, a.arguments) +
-      `<div class="buttons">${form(a, 'allow', 'Allow', 'yes')}${form(a, 'deny', 'Deny')}</div></div></li>`
+      `<div class="buttons">${form(a, 'allow', 'Allow', 'yes')}${always}${form(a, 'deny', 'Deny')}</div></div></li>`
     )
   }
   return CSS + `<ul class="inbox">${items.map(row).join('')}</ul>`

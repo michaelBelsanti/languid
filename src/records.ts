@@ -189,7 +189,7 @@ export interface AgentConfig {
     idle?: { enabled?: boolean; minutes?: number; minTokens?: number }
   }
   /** Which XRPC methods the agent's scripts may call (src/policy.ts). Absent: DEFAULT_POLICY. */
-  policy?: { rules: { method: string; collection?: string; rkey?: string; repo?: 'self' | 'network'; effect: 'allow' | 'approve' | 'deny' }[] }
+  policy?: { rules: { method: string; collection?: string; rkey?: string; repo?: 'self' | 'network'; service?: string; xrpc?: string; effect: 'allow' | 'approve' | 'deny' }[] }
   /** No longer set: a `jobEnd` Machine replaces it (src/machines.ts migrates and clears it). */
   wakeOnJobEnd?: boolean
   /** Evals (docs/evals.md): the judge model for judgeChecks, as provider/model, and how many trials a day the agent may start itself (default 50). */
@@ -501,7 +501,7 @@ export interface ApprovalRequest {
   intention?: string
   computer?: string
   /** The rule "Always allow" would save, when one fits. */
-  always?: { command?: string }
+  always?: { command?: string; service?: string }
   /** A Machine run's ask: the Machine. Such requests wait until answered (expiresAt is far off). */
   machine?: StrongRef
   expiresAt: string

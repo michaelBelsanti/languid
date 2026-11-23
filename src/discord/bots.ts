@@ -641,7 +641,7 @@ export class DiscordBots {
     }
   }
 
-  private async ask(e: DiscordBotEntry, run: string, channel: string, ev: { id: string; tool: string; arguments: string; machine?: string; always?: { command?: string } }) {
+  private async ask(e: DiscordBotEntry, run: string, channel: string, ev: { id: string; tool: string; arguments: string; machine?: string; always?: { command?: string; service?: string } }) {
     const key = crypto.randomBytes(6).toString('base64url')
     const intention = callIntention(ev.arguments)
     const detail = callDetail(ev.tool, ev.arguments)
@@ -657,7 +657,7 @@ export class DiscordBots {
         components: [
           { type: 2, style: 3, label: 'Allow', custom_id: `languid:${key}:y` },
           // Saves a rule (see the agent's settings page), so it says exactly what it will allow.
-          ...(ev.always && ev.machine ? [{ type: 2, style: 2, label: alwaysLabel(ev.tool, ev.machine, ev.always.command), custom_id: `languid:${key}:a` }] : []),
+          ...(ev.always && (ev.machine || ev.always.service) ? [{ type: 2, style: 2, label: alwaysLabel(ev.tool, ev.machine, ev.always.command, ev.always.service), custom_id: `languid:${key}:a` }] : []),
           { type: 2, style: 4, label: 'Deny', custom_id: `languid:${key}:n` },
         ],
       },
@@ -710,7 +710,11 @@ export class DiscordBots {
 }
 
 /** The "Always allow" button's label: what it will let run without asking. Discord caps labels at 80 characters. */
-export function alwaysLabel(tool: string, computer: string, command?: string): string {
+export function alwaysLabel(tool: string, computer?: string, command?: string, service?: string): string {
+  if (service) {
+    const label = service === 'pds' ? 'its PDS' : service.startsWith('did:web:') ? service.slice('did:web:'.length) : service
+    return `Always allow ${label}`.slice(0, 80)
+  }
   const what = command ? (command.length > 40 ? `${command.slice(0, 39)}…` : command) : tool
   return `Always allow ${what} on ${computer}`.slice(0, 80)
 }

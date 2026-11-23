@@ -25,7 +25,11 @@ export async function xrpc<T = any>(
 ): Promise<T> {
   const url = new URL(`/xrpc/${nsid}`, service)
   for (const [k, v] of Object.entries(opts.params ?? {})) {
-    if (v !== undefined && v !== null) url.searchParams.set(k, String(v))
+    if (Array.isArray(v)) {
+      for (const item of v) if (item !== undefined && item !== null) url.searchParams.append(k, String(item))
+    } else if (v !== undefined && v !== null) {
+      url.searchParams.set(k, String(v))
+    }
   }
   const method = opts.method ?? (opts.body !== undefined ? 'POST' : 'GET')
   // Calls to the languid service count the tries it didn't answer (src/client-retry.ts); PDS calls pass no ledger.
@@ -126,9 +130,9 @@ export class Session {
     })
   }
 
-  async call<T = any>(nsid: string, opts: { params?: Record<string, unknown>; body?: unknown; method?: 'GET' | 'POST' } = {}): Promise<T> {
+  async call<T = any>(nsid: string, opts: { params?: Record<string, unknown>; body?: unknown; method?: 'GET' | 'POST'; headers?: Headers; signal?: AbortSignal } = {}): Promise<T> {
     const run = () =>
-      xrpc<T>(this.service, nsid, { ...opts, headers: { authorization: `Bearer ${this.data.accessJwt}` } })
+      xrpc<T>(this.service, nsid, { ...opts, headers: { ...opts.headers, authorization: `Bearer ${this.data.accessJwt}` } })
     try {
       return await run()
     } catch (e) {

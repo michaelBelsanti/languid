@@ -5,6 +5,8 @@
 // can lift it; then the agent's rules apply in order, the first match deciding. Nothing matched
 // means denied.
 
+import { parseServiceTarget } from './atproto/service-proxy.ts'
+
 export type Effect = 'allow' | 'approve' | 'deny'
 
 export interface PolicyRule {
@@ -16,6 +18,10 @@ export interface PolicyRule {
   rkey?: string
   /** Omit to match both. */
   repo?: 'self' | 'network'
+  /** Target ATProto service DID glob (or "pds"), for ai.languid.xrpc.call. */
+  service?: string
+  /** Inner XRPC method NSID glob, for ai.languid.xrpc.call. */
+  xrpc?: string
   effect: Effect
 }
 
@@ -39,6 +45,10 @@ export interface PolicyRequest {
   collection?: string
   /** The record key, when the request names one. */
   rkey?: string
+  /** Target ATProto service DID (or "pds"), for ai.languid.xrpc.call. */
+  service?: string
+  /** Inner XRPC method NSID, for ai.languid.xrpc.call. */
+  xrpc?: string
   write: boolean
   /** A write aimed at a repo that isn't the agent's own (its space or its public repo). */
   foreign?: boolean
@@ -52,13 +62,18 @@ export interface Decision {
 /** The method glob of a record-write rule: createRecord, putRecord and deleteRecord (and getRecord). */
 export const WRITE_METHOD = 'com.atproto.repo.*Record'
 
+/** Authenticated external (and PDS-native) XRPC calls as the agent's own account. */
+export const XRPC_CALL_METHOD = 'ai.languid.xrpc.call'
+
 /**
  * Rules every policy gets at its end, unless one of its own rules already covers the method: an
- * agent whose owner edited its policy before these methods existed still searches and notifies.
+ * agent whose owner edited its policy before these methods existed still searches, notifies, and
+ * can ask to call authenticated ATProto services.
  */
 export const BUILTIN_RULES: PolicyRule[] = [
   { method: 'ai.languid.web.*', effect: 'allow' },
   { method: 'ai.languid.notify.send', effect: 'allow' },
+  { method: XRPC_CALL_METHOD, effect: 'approve' },
 ]
 
 /**
@@ -126,6 +141,17 @@ function floorMethod(method: string) {
 export function floor(req: PolicyRequest): string | undefined {
   const m = floorMethod(req.method)
   if (m) return `${req.method} is never allowed (${m})`
+  if (req.method === XRPC_CALL_METHOD) {
+    if (!req.xrpc) return `${XRPC_CALL_METHOD}: an XRPC method NSID is required`
+    const inner = floorMethod(req.xrpc)
+    if (inner) return `${req.xrpc} is never allowed (${inner})`
+    if (req.xrpc.toLowerCase().startsWith('com.atproto.repo.')) {
+      return `${req.xrpc} cannot be called through ${XRPC_CALL_METHOD}; use the com.atproto.repo.* methods directly`
+    }
+    if (isServiceCollection(req.xrpc)) {
+      return `${req.xrpc} cannot be called through ${XRPC_CALL_METHOD}`
+    }
+  }
   if (req.write && req.foreign) return `${req.method}: an agent writes only to its own space and its own public repo`
   // uploadBlob names no collection: its bytes only last if a record (checked here) references them.
   const unnamedOk = req.method === 'com.atproto.repo.uploadBlob' && req.collection === undefined
@@ -140,6 +166,8 @@ function matches(rule: PolicyRule, req: PolicyRequest): boolean {
   if (rule.repo && rule.repo !== req.repo) return false
   if (rule.collection !== undefined && (req.collection === undefined || !glob(rule.collection, req.collection))) return false
   if (rule.rkey !== undefined && (req.rkey === undefined || !glob(rule.rkey, req.rkey))) return false
+  if (rule.service !== undefined && (req.service === undefined || !glob(rule.service, req.service))) return false
+  if (rule.xrpc !== undefined && (req.xrpc === undefined || !glob(rule.xrpc, req.xrpc))) return false
   return true
 }
 
@@ -153,7 +181,9 @@ export function decide(policy: Policy, req: PolicyRequest): Decision {
 function decideRules(policy: Policy, req: PolicyRequest): Decision {
   const refused = floor(req)
   if (refused) return { effect: 'deny', reason: refused }
-  const where = `${req.repo === 'self' ? 'your space' : 'the network'}${req.collection ? `, ${req.collection}` : ''}${req.rkey ? `/${req.rkey}` : ''}`
+  const where = req.service
+    ? `${req.xrpc ? `${req.xrpc} on ` : ''}${req.service}`
+    : `${req.repo === 'self' ? 'your space' : 'the network'}${req.collection ? `, ${req.collection}` : ''}${req.rkey ? `/${req.rkey}` : ''}`
   for (const rule of policy.rules) {
     if (!matches(rule, req)) continue
     return { effect: rule.effect, reason: `${req.method} on ${where}: ${rule.effect} (rule ${JSON.stringify(rule)})` }
@@ -161,11 +191,13 @@ function decideRules(policy: Policy, req: PolicyRequest): Decision {
   return { effect: 'deny', reason: `${req.method} on ${where}: no policy rule allows it` }
 }
 
-/** What a method's requests can carry: whether they name a collection, and which repos they reach. */
+/** What a method's requests can carry: whether they name a collection or remote service, and which repos they reach. */
 export interface MethodShape {
   collection: boolean
   /** A generic record write, which the floor refuses on languid's own collections. */
   write?: boolean
+  /** Targets an ATProto service and inner XRPC method (ai.languid.xrpc.call). */
+  service?: boolean
   repos: ('self' | 'network')[]
 }
 
@@ -183,10 +215,18 @@ export function visible(policy: Policy, method: string, shape: MethodShape = ANY
   for (const rule of policy.rules) {
     if (!glob(rule.method, method)) continue
     if ((rule.collection !== undefined || rule.rkey !== undefined) && !shape.collection) continue
+    if ((rule.service !== undefined || rule.xrpc !== undefined) && !shape.service) continue
     if (rule.repo && !shape.repos.includes(rule.repo)) continue
     // A rule for languid's own collections can't make a generic write possible: the floor refuses those.
     if (shape.write && rule.collection !== undefined && isServiceCollection(rule.collection)) continue
-    const all = rule.collection === undefined && rule.rkey === undefined && (rule.repo === undefined || shape.repos.every((r) => r === rule.repo))
+    // A rule naming only floor-refused inner XRPC methods can't make ai.languid.xrpc.call possible.
+    if (shape.service && rule.xrpc !== undefined && (floorMethod(rule.xrpc) || rule.xrpc.toLowerCase().startsWith('com.atproto.repo.') || isServiceCollection(rule.xrpc))) continue
+    const all =
+      rule.collection === undefined &&
+      rule.rkey === undefined &&
+      rule.service === undefined &&
+      rule.xrpc === undefined &&
+      (rule.repo === undefined || shape.repos.every((r) => r === rule.repo))
     if (all) return rule.effect !== 'deny'
     if (rule.effect !== 'deny') return true
   }
@@ -207,17 +247,21 @@ export function parsePolicy(value: unknown): Policy {
       if (r.collection !== undefined && (typeof r.collection !== 'string' || !r.collection)) throw new Error(`${at}.collection must be a non-empty string`)
       if (r.rkey !== undefined && (typeof r.rkey !== 'string' || !r.rkey)) throw new Error(`${at}.rkey must be a non-empty string`)
       if (r.repo !== undefined && r.repo !== 'self' && r.repo !== 'network') throw new Error(`${at}.repo must be "self" or "network"`)
+      if (r.service !== undefined && (typeof r.service !== 'string' || !r.service)) throw new Error(`${at}.service must be a non-empty string`)
+      if (r.xrpc !== undefined && (typeof r.xrpc !== 'string' || !r.xrpc)) throw new Error(`${at}.xrpc must be a non-empty string`)
       if (!EFFECTS.has(r.effect)) throw new Error(`${at}.effect must be allow, approve or deny`)
       const rule: PolicyRule = { method: r.method, effect: r.effect }
       if (r.collection !== undefined) rule.collection = r.collection
       if (r.rkey !== undefined) rule.rkey = r.rkey
       if (r.repo !== undefined) rule.repo = r.repo
+      if (r.service !== undefined) rule.service = r.service
+      if (r.xrpc !== undefined) rule.xrpc = r.xrpc
       return rule
     }),
   }
 }
 
-// ---- record writes, as the settings page manages them
+// ---- record writes and authenticated services, as the settings page manages them
 
 /** A rule the settings page's "Record writes" card made and lists: a collection, maybe a key and a repo. */
 export function isWriteRule(r: PolicyRule): boolean {
@@ -238,4 +282,18 @@ export function writeRule(collection: string, rkey: string, where: string, effec
   if (where !== 'self' && where !== 'network' && where !== 'both') throw new Error('Pick where it may write')
   if (effect !== 'allow' && effect !== 'approve') throw new Error('Pick whether it asks first')
   return { method: WRITE_METHOD, collection, ...(rkey ? { rkey } : {}), ...(where === 'both' ? {} : { repo: where }), effect }
+}
+
+/** A rule the settings page's "Authenticated services" card made and lists: one service DID (or "pds"). */
+export function isServiceRule(r: PolicyRule): boolean {
+  return r.method === XRPC_CALL_METHOD && r.service !== undefined && r.xrpc === undefined && r.effect !== 'deny'
+}
+
+/** An authenticated-service rule from the card's or CLI's input. Throws, with a sentence for the owner, on anything off. */
+export function serviceRule(service: string, effect: string): PolicyRule {
+  const raw = service.trim()
+  if (!raw) throw new Error('Name a service, like api.delve.town, api.bsky.app, or pds')
+  const target = parseServiceTarget(raw)
+  if (effect !== 'allow' && effect !== 'approve') throw new Error('Pick whether it asks first')
+  return { method: XRPC_CALL_METHOD, service: target.canonical, effect }
 }

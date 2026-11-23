@@ -89,7 +89,7 @@ export function isPrivateAddress(address: string): boolean {
 }
 
 /** Refuse hosts an agent must not reach, unless the operator configured them (`trusted` origins). */
-async function checkHost(u: URL, trusted: string[]) {
+export async function checkHost(u: URL, trusted: string[]) {
   if (trusted.includes(u.origin)) return
   if (u.protocol !== 'https:') throw new IdentityError(`refusing ${u.origin}: only https hosts can be read`)
   const host = u.hostname.replace(/^\[|\]$/g, '')
@@ -249,7 +249,7 @@ async function resolveHandle(handle: string, localPds: string, trusted: string[]
   throw new IdentityError(`cannot resolve handle ${handle}`)
 }
 
-async function didDocument(did: string, trusted: string[], signal?: AbortSignal): Promise<any> {
+export async function didDocument(did: string, trusted: string[], signal?: AbortSignal): Promise<any> {
   if (did.startsWith('did:plc:')) {
     if (!/^did:plc:[a-z2-7]{24}$/.test(did)) throw new IdentityError(`malformed did:plc: ${did}`)
     // A dev stack's private PLC (LANGUID_PLC) knows only its own DIDs; everything else is on the public one.

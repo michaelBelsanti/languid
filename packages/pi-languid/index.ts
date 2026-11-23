@@ -225,7 +225,12 @@ export default function languid(pi: ExtensionAPI) {
                   ctx.ui.notify(`languid: ${question.tool} has long arguments. Review and answer in ${new URL('/inbox', c.url)}.`, 'info')
                   return undefined
                 }
-                const picked = await ctx.ui.select(`Allow ${question.tool} once?\n${args}`, ['Deny', 'Allow once'], { signal: waiting, timeout })
+                const service = question.always?.service
+                const serviceName = service ? (service === 'pds' ? 'its PDS' : service.startsWith('did:web:') ? service.slice('did:web:'.length) : service) : undefined
+                const alwaysChoice = serviceName ? `Always allow ${serviceName}` : undefined
+                const choices = alwaysChoice ? ['Deny', 'Allow once', alwaysChoice] : ['Deny', 'Allow once']
+                const picked = await ctx.ui.select(`Allow ${question.tool} once?\n${args}`, choices, { signal: waiting, timeout })
+                if (alwaysChoice && picked === alwaysChoice) return { approved: true, always: true }
                 return picked === 'Allow once'
               })
               asking = turn.catch(() => {})
