@@ -78,7 +78,11 @@ export const managedPrice = (costUsd: number) => costUsd * (1 + MANAGED_MARKUP)
 export function budgetLeft(state: State, did: string): number | undefined {
   const o = state.owners?.[did]
   if (o?.budgetUsd === undefined) return undefined
-  return o.budgetUsd - (o.spentUsd ?? 0)
+  let reserved = 0
+  for (const c of Object.values(state.completions ?? {})) {
+    if (c.owner === did && !c.billed && c.reservedUsd) reserved += c.reservedUsd
+  }
+  return o.budgetUsd - (o.spentUsd ?? 0) - reserved
 }
 
 export class BudgetError extends Error {}

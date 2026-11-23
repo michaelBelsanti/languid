@@ -344,10 +344,10 @@ export const TOOL_SPECS: Spec[] = [
     executor: 'harness',
     locks: false,
     description:
-      'Start a task: you, in a new thread of your own, with your memory and tools, working on a job in the background. ' +
+      'Start a background subagent task: spawns a separate turn of yourself in a new child thread, with your memory and tools, working asynchronously on a job. ' +
       'task returns at once with the task\'s id; carry on with other work or end your turn. When the task ends, its result wakes this thread as a new message, however long that takes. ' +
       'The task sees only the prompt, never this conversation, so write the whole job into it: the goal, what you already know, where to look, and what to bring back. ' +
-      'Call task several times to run tasks at the same time; <running> lists the ones still going. ' +
+      'Call task several times to run parallel subagent tasks at the same time; <running> lists the ones still going (tasks themselves cannot spawn nested tasks). ' +
       'Each task costs what a conversation of yours would, so use one for work that is long, separate, or worth doing in parallel.',
     parameters: obj(
       {

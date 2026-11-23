@@ -171,9 +171,18 @@ export async function review(call: { tool: string; argumentsJson: string; reques
   const key = (deps.env ?? process.env).TOGETHER_API_KEY?.trim()
   if (!key) return { decision: 'inbox', reason: 'error', error: 'no classifier key on this service', latencyMs: took() }
   const q = questions(call.tool, call.argumentsJson, call.request)
-  const signal = AbortSignal.timeout(deps.timeoutMs ?? TIMEOUT_MS)
+  // Ref'd timer instead of AbortSignal.timeout(): Node 22 can otherwise exit the event loop as
+  // resolved while fetch is pending against an unref'd signal timer.
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), deps.timeoutMs ?? TIMEOUT_MS)
   const f = deps.fetch ?? fetch
-  const [rev, cov] = await Promise.allSettled([ask(key, q.reversible, signal, f), ask(key, q.covered, signal, f)])
+  let rev: PromiseSettledResult<{ answer: Answer; input: number; output: number }>
+  let cov: PromiseSettledResult<{ answer: Answer; input: number; output: number }>
+  try {
+    ;[rev, cov] = await Promise.allSettled([ask(key, q.reversible, ctrl.signal, f), ask(key, q.covered, ctrl.signal, f)])
+  } finally {
+    clearTimeout(timer)
+  }
   const usage = {
     input: (rev.status === 'fulfilled' ? rev.value.input : 0) + (cov.status === 'fulfilled' ? cov.value.input : 0),
     output: (rev.status === 'fulfilled' ? rev.value.output : 0) + (cov.status === 'fulfilled' ? cov.value.output : 0),

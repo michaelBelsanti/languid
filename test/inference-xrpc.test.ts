@@ -269,3 +269,99 @@ test('ai.languid.model.complete at balanced and flex runs on Sail', async (t) =>
   const broke = await call(ok)
   assert.deepEqual([broke.status, broke.body.error], [402, 'BudgetExhausted'])
 })
+
+test('deferred Sail jobs reserve credit, cap pending queue, survive TTL while unsettled, and reconcile in the background', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-infer-sail-reconcile-'))
+  process.env.LANGUID_HOME = home
+  const { createService } = await import('../src/server.ts')
+  const { COMPLETION_TTL_MS, MAX_PENDING_COMPLETIONS, pruneCompletions, Sail } = await import('../src/sail.ts')
+  const me = 'did:plc:owner'
+  const state: any = {
+    owner: { did: me, handle: 'owner.test' },
+    agents: { scout: { name: 'scout', owner: me, agent: { did: 'did:plc:scout', handle: 'scout.test' } } },
+    runners: {},
+    owners: { [me]: { handle: 'owner.test', createdAt: '', budgetUsd: 0.01, spentUsd: 0 } },
+  }
+  let nextId = 1
+  const statuses = new Map<string, { status: string; usage?: any; http?: number }>()
+  const fake = (async (url: string, init: RequestInit) => {
+    if (init.method === 'POST') {
+      const id = `resp_${nextId++}`
+      statuses.set(id, { status: 'queued' })
+      return new Response(JSON.stringify({ id, status: 'queued' }), { status: 202 })
+    }
+    const id = url.slice(url.lastIndexOf('/') + 1)
+    const entry = statuses.get(id)
+    if (!entry || entry.http === 404) return new Response(JSON.stringify({ error: { message: 'not found' } }), { status: 404 })
+    return new Response(JSON.stringify({ id, status: entry.status, output_text: 'done', ...(entry.usage ? { usage: entry.usage } : {}) }), { status: 200 })
+  }) as unknown as typeof fetch
+  const token = 'tok'
+  const svc = createService({
+    host: '127.0.0.1',
+    port: 0,
+    token,
+    state: () => state,
+    discord: false,
+    wakeups: false,
+    telemetry: false,
+    sailReconcileMs: false,
+    sail: new Sail({ SAIL_API_KEY: 'k' }, fake),
+  })
+  const url = `http://127.0.0.1:${((await svc.listen()).address() as any).port}`
+  t.after(async () => {
+    await svc.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  })
+  const submit = async (extra: Record<string, unknown> = {}) => {
+    const r = await fetch(`${url}/xrpc/ai.languid.model.complete`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ agent: 'scout', model: 'zai-org/GLM-5.3-Flash', speed: 'flex', messages: [{ role: 'user', content: 'hi' }], ...extra }),
+    })
+    return { status: r.status, body: (await r.json()) as any }
+  }
+
+  // With $0.01 budget, jobs reserving more than remaining credit are refused even while spentUsd is 0.
+  const first = await submit({ maxTokens: 30_000 }) // reserves ~0.0057
+  assert.equal(first.status, 200, JSON.stringify(first.body))
+  const second = await submit({ maxTokens: 30_000 }) // would push reserved over $0.01
+  assert.deepEqual([second.status, second.body.error], [402, 'BudgetExhausted'])
+  assert.equal(state.owners[me].spentUsd, 0)
+
+  // Unsettled jobs survive pruneCompletions past COMPLETION_TTL_MS; settled ones are pruned.
+  const future = Date.parse(state.completions[first.body.id].at) + COMPLETION_TTL_MS + 60_000
+  pruneCompletions(state, future)
+  assert.ok(state.completions[first.body.id], 'unsettled job kept past TTL')
+
+  // Background reconciliation settles completed Sail jobs without client polling and frees reservation.
+  statuses.set(state.completions[first.body.id].sail, {
+    status: 'completed',
+    usage: { input_tokens: 1000, input_tokens_details: { cached_tokens: 0 }, output_tokens: 500 },
+  })
+  await svc.reconcileCompletions()
+  assert.equal(state.completions[first.body.id].billed, true)
+  assert.equal(state.completions[first.body.id].settled, 'billed')
+  assert.equal(state.completions[first.body.id].reservedUsd, undefined)
+  assert.ok(state.owners[me].spentUsd > 0)
+  pruneCompletions(state, future)
+  assert.equal(state.completions[first.body.id], undefined, 'settled job pruned past TTL')
+
+  // Pending job cap stops unbounded queuing regardless of budget, and 404 expiry settles cleanly.
+  state.owners[me].budgetUsd = 100
+  const queuedIds: string[] = []
+  for (let i = 0; i < MAX_PENDING_COMPLETIONS; i++) {
+    const r = await submit({ maxTokens: 100 })
+    assert.equal(r.status, 200, JSON.stringify(r.body))
+    queuedIds.push(r.body.id)
+  }
+  const capped = await submit({ maxTokens: 100 })
+  assert.deepEqual([capped.status, capped.body.error], [429, 'RateLimitExceeded'])
+
+  // Mark one queued job expired (404 at Sail) and verify reconciliation marks it expired and drops the cap count.
+  statuses.set(state.completions[queuedIds[0]].sail, { status: 'queued', http: 404 })
+  await svc.reconcileCompletions()
+  assert.equal(state.completions[queuedIds[0]].settled, 'expired')
+  assert.equal(state.completions[queuedIds[0]].billed, true)
+  const afterExpire = await submit({ maxTokens: 100 })
+  assert.equal(afterExpire.status, 200, JSON.stringify(afterExpire.body))
+})

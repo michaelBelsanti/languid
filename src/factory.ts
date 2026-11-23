@@ -92,10 +92,22 @@ export function readSpecs(paths: string[]): LoadedSpec[] {
 
 export type Isolation = 'sandbox-exec' | 'bwrap'
 
-/** The isolation this computer has, or undefined. */
+let cachedIsolation: Isolation | null | undefined
+
+/** The isolation this computer has (verified to actually confine a process), or undefined. */
 export function isolation(): Isolation | undefined {
-  if (process.platform === 'darwin' && fs.existsSync('/usr/bin/sandbox-exec')) return 'sandbox-exec'
-  if (process.platform === 'linux' && spawnSync('bwrap', ['--version']).status === 0) return 'bwrap'
+  if (cachedIsolation !== undefined) return cachedIsolation ?? undefined
+  if (process.platform === 'darwin' && fs.existsSync('/usr/bin/sandbox-exec')) {
+    const ok = spawnSync('/usr/bin/sandbox-exec', ['-p', '(version 1)(allow default)', '/usr/bin/true']).status === 0
+    cachedIsolation = ok ? 'sandbox-exec' : null
+    return cachedIsolation ?? undefined
+  }
+  if (process.platform === 'linux') {
+    const ok = spawnSync('bwrap', ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--unshare-all', '--', '/bin/true']).status === 0
+    cachedIsolation = ok ? 'bwrap' : null
+    return cachedIsolation ?? undefined
+  }
+  cachedIsolation = null
   return undefined
 }
 

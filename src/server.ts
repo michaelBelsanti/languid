@@ -28,7 +28,7 @@ import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
 import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
 import { createModels } from './models.ts'
-import { canInfer, chargeInference, inferenceRefusal, newCompletionId, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
+import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
 import { suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
@@ -242,6 +242,8 @@ export interface ServeOptions {
   sandboxes?: SandboxProvider
   /** How long a run waits for the owner's answer (default APPROVAL_TIMEOUT_MS; tests shorten it). */
   approvalTimeoutMs?: number
+  /** Sail deferred-completion reconciliation interval in ms; false disables automatic polling. */
+  sailReconcileMs?: number | false
   /** Speech to text (default transcribe.ts, Whisper on Together); tests pass a fake. */
   transcribe?: (audio: Buffer, mimeType: string) => Promise<{ text: string; seconds: number }>
   /** Web search and fetch (default web-search.ts); tests pass fakes. */
@@ -2875,6 +2877,9 @@ export function createService(opts: ServeOptions) {
       if (stored && !stored.billed) {
         if (r.usage) costUsd = chargeInference(state, job.owner, job.agent, job.model, job.speed, r.usage)
         stored.billed = true
+        stored.settled = 'billed'
+        delete stored.reservedUsd
+        pruneCompletions(state)
         saveState(state)
       }
     }
@@ -2888,6 +2893,51 @@ export function createService(opts: ServeOptions) {
       ...(costUsd !== undefined ? { chargedUsd: costUsd } : {}),
       ...(r.status === 'failed' || r.status === 'incomplete' ? { error: r.error ?? r.status } : {}),
     }
+  }
+  let sailTimer: ReturnType<typeof setInterval> | undefined
+  let sailReconciling: Promise<void> | undefined
+  /** Poll Sail for unsettled deferred completions so billing never depends on clients calling getCompletion. */
+  const reconcileCompletions = () => {
+    if (sailReconciling) return sailReconciling
+    sailReconciling = (async () => {
+      const pending = Object.entries(readState().completions ?? {}).filter(([, c]) => !c.billed)
+      if (!pending.length) return
+      let expiredChanged = false
+      for (const [id, job] of pending) {
+        try {
+          const r = await sail.get(job.sail)
+          sailFinished(id, job, r)
+        } catch (e: any) {
+          if (e instanceof SailError && e.status === 404) {
+            const state = readState()
+            const stored = state.completions?.[id]
+            if (stored && !stored.billed) {
+              const reserved = stored.reservedUsd ?? 0
+              stored.billed = true
+              stored.settled = 'expired'
+              delete stored.reservedUsd
+              pruneCompletions(state)
+              saveState(state)
+              expiredChanged = true
+              const msg = `deferred completion ${id} (sail/${job.model}, reserved $${reserved.toFixed(4)}) expired at Sail before billing`
+              log(msg)
+              ops.event({ level: 'warn', kind: 'other', subject: job.owner, method: 'ai.languid.model.complete', message: msg })
+            }
+          } else {
+            log(`sail reconcile ${id} failed: ${e?.message ?? e}`)
+          }
+        }
+      }
+      if (!expiredChanged) {
+        const state = readState()
+        const before = Object.keys(state.completions ?? {}).length
+        pruneCompletions(state)
+        if (Object.keys(state.completions ?? {}).length !== before) saveState(state)
+      }
+    })().finally(() => {
+      sailReconciling = undefined
+    })
+    return sailReconciling
   }
   procedures['ai.languid.model.complete'] = async (input, caller) => {
     const agent = ownAgent(input?.agent, caller)
@@ -2903,14 +2953,20 @@ export function createService(opts: ServeOptions) {
       const sailModels = Object.keys(SAIL_MODELS).filter((m) => SAIL_MODELS[m][speed as SailSpeed])
       if (!model || !SAIL_MODELS[model]?.[speed as SailSpeed]) throw invalid(`at ${speed}, model is one of ${sailModels.join(', ')}`)
       if (!canInfer() && !opts.sail) throw new XrpcHttpError(501, 'NotConfigured', `${speed} isn't set up on this service`)
-      const refusal = inferenceRefusal(readState(), caller.did)
+      const current = readState()
+      if (pendingCompletions(current, caller.did).length >= MAX_PENDING_COMPLETIONS) {
+        throw new XrpcHttpError(429, 'RateLimitExceeded', 'too many deferred model calls waiting; wait for one to finish')
+      }
+      const effectiveMaxTokens = maxTokens ?? DEFAULT_MAX_OUTPUT_TOKENS
+      const reservedUsd = estimateReservationUsd(model, speed as SailSpeed, { system, messages, maxTokens: effectiveMaxTokens })
+      const refusal = inferenceRefusal(current, caller.did, reservedUsd)
       if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
       const job = { owner: caller.did, agent, model, speed: speed as SailSpeed }
-      const r = await sail.create({ ...job, system, maxTokens, messages: messages.map((m: any) => ({ role: m.role, content: m.content })) }).catch(sailFailed)
+      const r = await sail.create({ ...job, system, maxTokens: effectiveMaxTokens, messages: messages.map((m: any) => ({ role: m.role, content: m.content })) }).catch(sailFailed)
       const id = newCompletionId()
       const state = readState()
       pruneCompletions(state)
-      ;(state.completions ??= {})[id] = { ...job, sail: r.id, at: new Date().toISOString() }
+      ;(state.completions ??= {})[id] = { ...job, sail: r.id, at: new Date().toISOString(), reservedUsd }
       saveState(state)
       log(`ai.languid.model.complete ${agent} sail/${model} ${speed} queued`)
       return sailFinished(id, state.completions[id], r)
@@ -3287,8 +3343,24 @@ export function createService(opts: ServeOptions) {
       } catch (e: any) {
         log(`compaction of ${s.entry.name} thread ${thread} failed: ${e?.message ?? e}`)
       }
+      // Tools added to the server after client 1.1.0; omitted when an older client does not send input.tools.
+      const POST_1_1_0_TOOLS = new Set(['web_search', 'web_fetch', 'notify', 'feedback_triage'])
+      const offered = s.agentTools(thread)
+      let tools = offered
+      if (input.tools !== undefined) {
+        if (!Array.isArray(input.tools) || input.tools.length > 200 || !input.tools.every((x: unknown) => typeof x === 'string' && x.length > 0 && x.length <= 128)) {
+          throw invalid('tools must be a list of tool names')
+        }
+        const supported = new Set<string>(input.tools)
+        tools = offered.filter((t) => supported.has(t.name))
+        if (offered.length > 0 && tools.length === 0) {
+          throw new XrpcHttpError(400, 'IncompatibleClient', 'this client does not support any tools offered by the service; run `languid update` and restart pi')
+        }
+      } else {
+        tools = offered.filter((t) => !POST_1_1_0_TOOLS.has(t.name))
+      }
       const notices = await s.turnNotices(thread)
-      messages = s.compileTranscript(thread, undefined, { ...sessionOf(s, input), ...(notices.length ? { notices } : {}) })
+      messages = s.compileTranscript(thread, tools, { ...sessionOf(s, input), ...(notices.length ? { notices } : {}) })
       stream = s.models.streamSimple(model, { messages } as any, {
         signal: abort.signal,
         reasoning: typeof input.reasoning === 'string' ? input.reasoning : undefined,
@@ -8505,9 +8577,15 @@ export function createService(opts: ServeOptions) {
   return {
     server,
     tickWakeups,
+    reconcileCompletions,
     listen: () => new Promise<http.Server>((resolve) => server.listen(opts.port, opts.host, () => {
       reconcileSandboxUsage()
       health.start()
+      if (opts.sailReconcileMs !== false && (canInfer() || opts.sail)) {
+        sailTimer = setInterval(() => { void reconcileCompletions() }, Math.max(1000, opts.sailReconcileMs ?? 60_000))
+        sailTimer.unref()
+        void reconcileCompletions()
+      }
       if (opts.wakeups !== false) {
         wakeupTimer = setInterval(() => { void tickWakeups() }, Math.max(1000, opts.wakeups?.intervalMs ?? 30000))
         wakeupTimer.unref()
@@ -8570,9 +8648,11 @@ export function createService(opts: ServeOptions) {
       health.stop()
       siteHost.close()
       if (wakeupTimer) clearInterval(wakeupTimer)
+      if (sailTimer) clearInterval(sailTimer)
       wakeupAbort.abort()
       discord.stopAll()
       await ticking
+      await sailReconciling
       // Machine runs stop at the abort; their records say where to go on after a restart.
       await Promise.all([...machineRuns])
       await chatgpt.close()

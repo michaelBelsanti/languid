@@ -30,6 +30,7 @@ import { getAgentDir, keyHint, rawKeyHint, truncateToVisualLines, type Extension
 import { moveRules } from '../../src/approvals.ts'
 import { SNAIL_BRAILLE } from '../../src/banner.ts'
 import { LanguidClient, type RecordedCall, type ThreadInfo } from '../../src/client.ts'
+import { formatApprovalPrompt, formatStreamToolApprovalPrompt } from '../../src/pi-approval.ts'
 import { loadState, savedLogins, type State } from '../../src/state.ts'
 import { callIntention, PI_TOOLS, TOOL_SPECS, withoutIntention, type PiToolName } from '../../src/tools.ts'
 import { footerLine, statusLine } from './status.ts'
@@ -211,6 +212,7 @@ export default function languid(pi: ExtensionAPI) {
           return local.execute(toolCallId, args, signal, onUpdate, ctx)
         }
         const c = client
+        const who = agent
         const recorded = calls.get(toolCallId)?.ref
         const r = await (ctx.mode === 'tui' && recorded
           ? c.streamTool(toolCallId, recorded, (question, waiting) => {
@@ -229,7 +231,7 @@ export default function languid(pi: ExtensionAPI) {
                 const serviceName = service ? (service === 'pds' ? 'its PDS' : service.startsWith('did:web:') ? service.slice('did:web:'.length) : service) : undefined
                 const alwaysChoice = serviceName ? `Always allow ${serviceName}` : undefined
                 const choices = alwaysChoice ? ['Deny', 'Allow once', alwaysChoice] : ['Deny', 'Allow once']
-                const picked = await ctx.ui.select(`Allow ${question.tool} once?\n${args}`, choices, { signal: waiting, timeout })
+                const picked = await ctx.ui.select(formatStreamToolApprovalPrompt({ agent: who, tool: question.tool, args }), choices, { signal: waiting, timeout })
                 if (alwaysChoice && picked === alwaysChoice) return { approved: true, always: true }
                 return picked === 'Allow once'
               })
@@ -423,7 +425,7 @@ export default function languid(pi: ExtensionAPI) {
       api: 'languid' as any,
       streamSimple: (model, _context, options) => {
         if (!client || !thread) throw new Error('not attached to a languid agent')
-        return client.streamModel(model, thread, { ...session(), reasoning: options?.reasoning, identity: options?.identity, signal: options?.signal })
+        return client.streamModel(model, thread, { ...session(), tools: LANGUID_TOOLS, reasoning: options?.reasoning, identity: options?.identity, signal: options?.signal })
       },
       models: models.map((m) => ({
         id: `${m.provider}/${m.id}`,
@@ -574,22 +576,33 @@ export default function languid(pi: ExtensionAPI) {
     const call = calls.get(event.toolCallId)
     if (!call) return { block: true, reason: 'this tool call was not recorded by the languid service' }
     if (call.blocked) return { block: true, reason: call.blocked }
-    if (!call.needsApproval || pi.getFlag('languid-yes')) {
+    if (!call.needsApproval || (pi.getFlag('languid-yes') && event.toolName !== 'feedback_share')) {
+      approved.add(event.toolCallId)
+      return
+    }
+    const tool = event.toolName
+    const input = event.input as any
+    // The intention is the agent's own words: shown as the question's heading, never instead of the command.
+    const intention = callIntention(input)
+    if (tool === 'feedback_share') {
+      if (!ctx.hasUI) return { block: true, reason: 'only your owner can agree to share' }
+      const turn = asking.then(async () => {
+        const picked = await ctx.ui.select(formatApprovalPrompt({ agent, tool, intention }), ['Yes', 'No'])
+        return picked === 'Yes'
+      })
+      asking = turn.catch(() => {})
+      if (!(await turn)) return { block: true, reason: 'the owner did not agree to share' }
       approved.add(event.toolCallId)
       return
     }
     const computer = call.computer ?? '?'
-    const tool = event.toolName
     const allowed = () => sessionAllowed.has(pairKey(computer, tool)) || alwaysHere.has(pairKey(computer, tool))
     if (allowed()) {
       approved.add(event.toolCallId)
       return
     }
     if (!ctx.hasUI) return { block: true, reason: 'needs approval; rerun with --languid-yes, or allow it in an interactive session' }
-    const input = event.input as any
     const what = String(tool === 'bash' ? input.command : input.path)
-    // The intention is the agent's own words: shown as the question's heading, never instead of the command.
-    const intention = callIntention(input)
     const turn = asking.then(async () => {
       if (allowed()) return true // an earlier answer covered this call
       const ONCE = 'Yes'
@@ -598,7 +611,7 @@ export default function languid(pi: ExtensionAPI) {
       const NO = 'No'
       // A call with no computer has nothing to save a rule for.
       const options = call.computer ? [ONCE, SESSION, ALWAYS, NO] : [ONCE, SESSION, NO]
-      const picked = await ctx.ui.select(`${intention ? `${intention}\n` : ''}Allow ${tool} on ${computer}?\n${what}`, options)
+      const picked = await ctx.ui.select(formatApprovalPrompt({ agent, tool, computer, intention, what }), options)
       if (picked === SESSION) sessionAllowed.add(pairKey(computer, tool))
       if (picked === ALWAYS && client) {
         try {

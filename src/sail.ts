@@ -41,12 +41,19 @@ export interface Completion {
   /** Sail's response id. */
   sail: string
   at: string
-  /** Billed already (it finished). */
+  /** Credit reserved against the owner's budget while this job is unsettled. */
+  reservedUsd?: number
+  /** Billed already (it finished, or expired without billing). */
   billed?: boolean
+  settled?: 'billed' | 'expired'
 }
 
-/** Background calls are forgotten after this long. */
+/** Background calls are forgotten after this long once settled. */
 export const COMPLETION_TTL_MS = 2 * 86_400_000
+/** Default max output tokens for Sail jobs when the caller omits maxTokens, so credit reservation is bounded. */
+export const DEFAULT_MAX_OUTPUT_TOKENS = 4096
+/** Maximum unsettled deferred completions per owner at once. */
+export const MAX_PENDING_COMPLETIONS = 8
 
 export interface Usage {
   inputTokens: number
@@ -79,10 +86,27 @@ export function sailCost(model: string, speed: Speed, u: Usage): number {
   return ((u.inputTokens - cached) * p[0] + cached * p[1] + u.outputTokens * p[2]) / 1_000_000
 }
 
+/** Unsettled Sail completions belonging to `did`. */
+export function pendingCompletions(state: State, did: string): [string, Completion][] {
+  return Object.entries(state.completions ?? {}).filter(([, c]) => c.owner === did && !c.billed)
+}
+
+/** Total credit reserved across `did`'s unsettled Sail completions. */
+export function pendingReservedUsd(state: State, did: string): number {
+  return pendingCompletions(state, did).reduce((sum, [, c]) => sum + (c.reservedUsd ?? 0), 0)
+}
+
+/** Conservative worst-case charge (with Languid markup) for a deferred Sail job before submission. */
+export function estimateReservationUsd(model: string, speed: Speed, req: { system?: string; messages: { content: string }[]; maxTokens: number }): number {
+  const chars = (req.system?.length ?? 0) + req.messages.reduce((n, m) => n + m.content.length, 0)
+  const inputTokens = Math.ceil(chars / 2) + req.messages.length * 16 + 256
+  return managedPrice(sailCost(model, speed, { inputTokens, cachedTokens: 0, outputTokens: req.maxTokens }))
+}
+
 /** Why `did` may not start a call now, or undefined if they may. */
-export function inferenceRefusal(state: State, did: string): string | undefined {
+export function inferenceRefusal(state: State, did: string, additionalUsd = 0): string | undefined {
   const left = budgetLeft(state, did)
-  return left !== undefined && left <= 0 ? "you've used your credit on this service; add more on Billing (/billing)" : undefined
+  return left !== undefined && (left <= 0 || left < additionalUsd) ? "you've used your credit on this service; add more on Billing (/billing)" : undefined
 }
 
 /** Charge `did` for a finished call and add it to their usage under `agent`. Returns what they were charged. */
@@ -100,9 +124,11 @@ export function chargeInference(state: State, did: string, agent: string, model:
 
 export const newCompletionId = () => crypto.randomBytes(12).toString('base64url')
 
-/** Drop background calls past COMPLETION_TTL_MS. */
+/** Drop settled background calls past COMPLETION_TTL_MS; unsettled jobs stay until reconciled. */
 export function pruneCompletions(state: State, now = Date.now()) {
-  for (const [id, c] of Object.entries(state.completions ?? {})) if (now - Date.parse(c.at) > COMPLETION_TTL_MS) delete state.completions![id]
+  for (const [id, c] of Object.entries(state.completions ?? {})) {
+    if (c.billed && now - Date.parse(c.at) > COMPLETION_TTL_MS) delete state.completions![id]
+  }
 }
 
 /** Sail's response as status, text and usage. */

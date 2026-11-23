@@ -311,7 +311,7 @@ export class LanguidClient {
    * the agent's configured model with its own credentials. Returns pi-ai's event stream, so it can be a
    * pi provider's streamSimple. `model` only labels errors; the service decides which model answers.
    */
-  streamModel(model: Model<any>, thread: string, opts: Session & { reasoning?: string; identity?: ClientIdentity; signal?: AbortSignal } = {}): AssistantMessageEventStream {
+  streamModel(model: Model<any>, thread: string, opts: Session & { reasoning?: string; identity?: ClientIdentity; signal?: AbortSignal; tools?: string[] } = {}): AssistantMessageEventStream {
     const stream = createAssistantMessageEventStream()
     const fail = (message: string, reason: 'error' | 'aborted' = 'error') => {
       const error: AssistantMessage = {
@@ -337,7 +337,15 @@ export class LanguidClient {
             fetch(new URL('/xrpc/ai.languid.model.stream', this.url), {
               method: 'POST',
               headers: { ...this.headers, ...retry, 'content-type': 'application/json' },
-              body: JSON.stringify({ agent: this.agent, thread, computer: opts.computer, cwd: opts.cwd, reasoning: opts.reasoning, identity: opts.identity }),
+              body: JSON.stringify({
+                agent: this.agent,
+                thread,
+                computer: opts.computer,
+                cwd: opts.cwd,
+                reasoning: opts.reasoning,
+                identity: opts.identity,
+                ...(opts.tools ? { tools: opts.tools } : {}),
+              }),
               signal: opts.signal,
             }),
           (r) => r.status,

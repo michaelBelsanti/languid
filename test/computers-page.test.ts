@@ -105,7 +105,7 @@ test('owners see, assign and remove their computers in the browser', { skip: ski
   assert.equal(r.status, 303)
   assert.match(r.headers.get('location')!, /done=/)
   assert.deepEqual(await agentMachines(), [])
-  assert.doesNotMatch(await view(), /checked/)
+  assert.doesNotMatch(await view(), /<input[^>]+name="agent"[^>]+checked/)
   r = await post({ action: 'assign', name: 'box', agent: entry.name })
   assert.equal(r.status, 303)
   assert.deepEqual(await agentMachines(), ['box'])
