@@ -71,7 +71,10 @@ test('a bot answers its owner in a thread of the agent and ignores others', asyn
   /** The run a message started answers with send_message, as the harness tool would deliver it. */
   const answer = async (run: string, thread: string, text: string) => {
     await bots.deliver('scout', thread, text)
-    runs.get(run)!.events.push({ seq: 0, type: 'tool_call', id: 'c', tool: 'send_message', arguments: JSON.stringify({ text }) })
+    runs.get(run)!.events.push(
+      { seq: 0, type: 'tool_call', id: 'c', tool: 'send_message', arguments: JSON.stringify({ text }) },
+      { seq: 1, type: 'tool_result', id: 'c', tool: 'send_message', isError: false },
+    )
     runs.get(run)!.status = 'done'
   }
 
@@ -174,9 +177,17 @@ test('images are kept by hash, sealed with the key, and read back', async () => 
 
 test('send_message posts where the thread talks, or to a place the bot can reach; plain text stays private', async (t) => {
   const posted: { path: string; body: any }[] = []
+  const multipart: { path: string; form: FormData }[] = []
+  let refuseFiles = false
   const realFetch = globalThis.fetch
   globalThis.fetch = (async (url: string, init: any) => {
     const path = String(url).replace('https://discord.com/api/v10', '')
+    if (init.body instanceof FormData) {
+      assert.equal(new Headers(init.headers).has('content-type'), false, 'fetch sets the multipart boundary')
+      multipart.push({ path, form: init.body })
+      if (refuseFiles) return Response.json({ message: 'Missing Permissions' }, { status: 403 })
+      return Response.json({ id: 'image-message' })
+    }
     const body = init?.body ? JSON.parse(init.body) : undefined
     posted.push({ path, body })
     if (path === '/users/@me/channels') return new Response(JSON.stringify({ id: 'dmchan' }), { status: 200 })
@@ -189,10 +200,17 @@ test('send_message posts where the thread talks, or to a place the bot can reach
   const bot: DiscordBotEntry = { appId: 'app1', token: 't'.repeat(60), owner: 'did:plc:owner', agent: 'scout', name: 'scout', botUserId: 'bot1', discordOwner: 'u1', addedAt: '', routes: { dm1: 'th1' } }
   const state: State = { pds: '', agents: {}, runners: {}, discordBots: { app1: bot } }
   const run = { status: 'running' as 'running' | 'done', events: [] as any[] }
+  let reminders = 0
   const bots = new DiscordBots({
     load: () => structuredClone(state),
     update: (change) => change(state),
-    send: async (_b, input) => ({ run: 'r1', thread: input.thread ?? 'th1', accepted: 'started', since: 0 }),
+    send: async (_b, input) => {
+      if (input.clientMessageId.startsWith('discord:remind:')) {
+        reminders++
+        return { run: '', thread: 'th1', accepted: 'duplicate', since: 0 }
+      }
+      return { run: 'r1', thread: input.thread ?? 'th1', accepted: 'started', since: 0 }
+    },
     run: () => run,
     answer: async () => false,
     log: () => {},
@@ -207,12 +225,44 @@ test('send_message posts where the thread talks, or to a place the bot can reach
   assert.equal(state.discordBots!.app1.routes!.dmchan, 'th2', 'replies there come back to the sending thread')
   await assert.rejects(bots.deliver('scout', 'th1', 'x', '#nowhere'), /no Discord channel/)
 
-  // In a run: plain text isn't posted once the agent has called send_message.
+  const bytes = new Uint8Array([137, 80, 78, 71])
+  const files = [{ filename: 'mockup.png', mimeType: 'image/png', bytes }]
+  await assert.rejects(bots.deliver('scout', 'web-thread', '', undefined, files), /no Discord destination/)
+  assert.equal(multipart.length, 0, 'no upload without a destination')
+  const caption = 'x'.repeat(2100)
+  await bots.deliver('scout', 'th2', caption, 'dm', files)
+  assert.equal(multipart.length, 1, 'a split caption uploads each attachment once')
+  assert.equal(multipart[0].path, '/channels/dmchan/messages')
+  assert.equal(JSON.parse(String(multipart[0].form.get('payload_json'))).content, caption.slice(0, 1990))
+  assert.equal(posted.at(-1)!.body.content, caption.slice(1990))
+
+  // A receipt, including one without a caption, counts as a reply. Plain text stays private.
   posted.length = 0
-  await (bots as any).onMessage('app1', { id: '50', type: 0, channel_id: 'dm1', author: { id: 'u1' }, content: 'hi' })
-  run.events.push({ seq: 0, type: 'tool_call', id: 'c1', tool: 'send_message', arguments: JSON.stringify({ text: 'hi back' }) })
-  run.events.push({ seq: 1, type: 'text', text: 'private notes' })
+  await (bots as any).onMessage('app1', { id: '50', type: 0, channel_id: 'dm1', author: { id: 'u1' }, content: 'send a mockup' })
+  await bots.deliver('scout', 'th1', '', undefined, files)
+  const sent = multipart.at(-1)!
+  assert.equal(sent.path, '/channels/dm1/messages')
+  assert.deepEqual(JSON.parse(String(sent.form.get('payload_json'))), { allowed_mentions: { parse: [] }, attachments: [{ id: 0, filename: 'mockup.png' }] })
+  const file = sent.form.get('files[0]') as File
+  assert.equal(file.name, 'mockup.png')
+  assert.equal(file.type, 'image/png')
+  assert.deepEqual(new Uint8Array(await file.arrayBuffer()), bytes)
+  const args = { seq: 0, type: 'tool_call', id: 'c1', tool: 'send_message', arguments: JSON.stringify({ text: '', attachments: [{ ref: 'unused-by-connector' }] }) }
+  const receipt = { seq: 1, type: 'tool_result', id: 'c1', tool: 'send_message', isError: false }
+  run.events.push(args, receipt, { seq: 2, type: 'text', text: 'private notes' })
   run.status = 'done'
-  await new Promise((r) => setTimeout(r, 900))
+  const settle = () => new Promise((r) => setTimeout(r, 900))
+  await settle()
+  assert.equal(reminders, 0, 'an attachment-only reply needs no reminder')
   assert.ok(!posted.some((p) => p.body?.content === 'private notes'), 'plain text stays private')
+
+  run.status = 'running'
+  run.events = []
+  await (bots as any).onMessage('app1', { id: '51', type: 0, channel_id: 'dm1', author: { id: 'u1' }, content: 'send another' })
+  refuseFiles = true
+  await assert.rejects(bots.deliver('scout', 'th1', 'caption', undefined, files), /403 Missing Permissions/)
+  run.events.push({ ...args, arguments: JSON.stringify({ text: 'caption' }) }, { ...receipt, isError: true })
+  run.status = 'done'
+  await settle()
+  assert.equal(reminders, 1, 'a failed send with a caption does not silence the reminder')
 })

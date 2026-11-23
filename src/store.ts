@@ -78,9 +78,15 @@ export interface NotifyHost {
   send(agent: string, title: string, text: string, thread?: string): Promise<{ sent: string[]; note: string }>
 }
 
+export interface MessageAttachment {
+  filename: string
+  mimeType: string
+  bytes: Uint8Array<ArrayBuffer>
+}
+
 export interface Messenger {
   /** Deliver a message from `thread`; `to` names somewhere else to send it. Returns what happened, for the agent. */
-  send(agent: string, thread: string, text: string, to?: string): Promise<string>
+  send(agent: string, thread: string, text: string, to?: string, attachments?: MessageAttachment[]): Promise<string>
   /** The places the agent can send to, for the agent. */
   destinations(agent: string): Promise<string>
   /** Whether the agent has a Discord bot, and whether `thread` talks on Discord (its plain text isn't shown there). */
@@ -1003,13 +1009,14 @@ export class AgentStore {
     if (name === 'send_message' || name === 'discord_channels') {
       if (name === 'discord_channels') return { text: this.messenger ? await this.messenger.destinations(this.entry.name) : 'You have no Discord bot.', isError: false }
       const text = typeof params?.text === 'string' ? params.text : ''
-      if (!text.trim()) return { text: 'text is required. Nothing was sent.', isError: true }
       const to = typeof params?.to === 'string' && params.to.trim() ? params.to.trim() : undefined
       const thread = this.callsById.get(toolCallId)?.value.thread ?? ''
       try {
-        // Without a messenger, or for a conversation that isn't on Discord, the message is the call
-        // itself: the web chat and terminal show it.
-        const done = this.messenger ? await this.messenger.send(this.entry.name, thread, text, to) : to ? 'there is nowhere else to send messages from here' : 'sent'
+        const attachments = await this.messageAttachments(thread, params?.attachments)
+        if (!text.trim() && !attachments.length) return { text: 'Give text or an image attachment. Nothing was sent.', isError: true }
+        if (attachments.length && !this.messenger) throw new Error('there is no Discord connector to send attachments from here')
+        // Without a messenger, or for an unrouted conversation, plain text is just the call shown by its client.
+        const done = this.messenger ? await this.messenger.send(this.entry.name, thread, text, to, attachments) : to ? 'there is nowhere else to send messages from here' : 'sent'
         return { text: done, isError: false }
       } catch (e: any) {
         return { text: `not sent: ${e?.message ?? e}`, isError: true }
@@ -1030,6 +1037,34 @@ export class AgentStore {
     const job = (res.details as any)?.job
     if (name === 'bash' && job?.id) await this.recordJob(call, computer, job)
     return { text: res.output, isError: res.isError, computer, content: res.content, details: res.details }
+  }
+
+  /** Only attach images already returned by read in this thread. Never grant a new file read here. */
+  private async messageAttachments(thread: string, input: unknown): Promise<MessageAttachment[]> {
+    if (input == null) return []
+    if (!Array.isArray(input) || input.length > MAX_IMAGES) throw new Error(`give at most ${MAX_IMAGES} image references in attachments`)
+    const files: MessageAttachment[] = []
+    const maxTotalBytes = 8 * 1024 * 1024
+    let totalBytes = 0
+    for (const file of input) {
+      const match = typeof file?.ref === 'string' ? /^image:([a-z0-9]{13}):([1-4])$/.exec(file.ref) : null
+      const r = match && thread ? this.results.find((r) => r.rkey === match[1] && r.value.thread === thread && r.value.tool === 'read' && !r.value.isError) : undefined
+      const image = r?.value.content?.filter((part) => part.type === 'image')[Number(match?.[2]) - 1]
+      if (!image?.image) throw new Error('image reference not found; use the reference from a successful read in this thread')
+      if (totalBytes + image.size > maxTotalBytes) throw new Error('attached images must total at most 8 MiB')
+      const ext = image.mimeType === 'image/jpeg' ? 'jpg' : image.mimeType.slice('image/'.length)
+      const filename = file.filename ?? `image-${files.length + 1}.${ext}`
+      if (typeof filename !== 'string' || !/^[a-z0-9][a-z0-9 ._()-]{0,99}$/i.test(filename) || !(filename.toLowerCase().endsWith(`.${ext}`) || (ext === 'jpg' && filename.toLowerCase().endsWith('.jpeg')))) {
+        throw new Error(`use a simple filename without folders ending in .${ext}`)
+      }
+      const data = await this.imageData(image)
+      if (!data) throw new Error('the image is no longer available; read it again before attaching it')
+      const bytes = Buffer.from(data, 'base64')
+      if (bytes.length !== image.size) throw new Error('the stored image size does not match its reference')
+      totalBytes += bytes.length
+      files.push({ filename, mimeType: image.mimeType, bytes: Uint8Array.from(bytes) })
+    }
+    return files
   }
 
   /** web_search, web_fetch and notify: their method, under the policy (a Machine's, in a run). Web text comes back marked untrusted. */
@@ -1628,7 +1663,7 @@ export class AgentStore {
 
   /** The full transcript for the next model request. Near the compaction threshold, the agent is warned to save to its blocks. */
   compileTranscript(thread: string, tools = piTools(), session: SessionOptions = {}): (SystemMessage | PiMessage)[] {
-    const messages = this.compileMessages(thread)
+    const messages = this.compileMessages(thread, tools.some((tool) => tool.name === 'send_message'))
     const system = createInitialSystemMessage(this.renderSystemPrompt(session, thread), tools)!
     const limits = this.compactionSettings(session.contextWindow, thread)
     if (limits && estimateContext([system, ...messages]) > limits.pressure) {
@@ -1716,7 +1751,7 @@ export class AgentStore {
   }
 
   /** The thread as model messages: its latest summary (if any), then the messages after it. */
-  compileMessages(thread: string): PiMessage[] {
+  compileMessages(thread: string, attachmentRefs = false): PiMessage[] {
     const summary = this.latestSummary(thread)
     const out: PiMessage[] = summary ? [summaryMessage(summary.value.summary, summary.value.messageCount, summary.value.createdAt)] : []
     if (!summary) {
@@ -1735,12 +1770,12 @@ export class AgentStore {
         out.push({ role: 'user', content: `Automated wakeup (not an owner message). No tools or new permissions are granted.\n${JSON.stringify({ kind: w.kind, source: w.source, scheduledFor: w.scheduledFor, prompt: w.prompt })}`, timestamp: Date.parse(w.createdAt) })
       }
     }
-    for (const m of this.liveMessages(thread)) out.push(...this.compileRecord(m))
+    for (const m of this.liveMessages(thread)) out.push(...this.compileRecord(m, attachmentRefs))
     return out
   }
 
   /** One message record as model messages: a user message, or an assistant message followed by its tool results. */
-  compileRecord(m: Rec<Message>): PiMessage[] {
+  compileRecord(m: Rec<Message>, attachmentRefs = false): PiMessage[] {
     const ts = Date.parse(m.value.createdAt)
     const text = m.value.parts
       .filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text')
@@ -1793,16 +1828,22 @@ export class AgentStore {
     } as AssistantMessage)
     for (const c of calls) {
       const r = this.results.find((r) => r.value.call === c.rkey)
+      let imageIndex = 0
+      const resultContent: ToolResultMessage['content'] = r?.value.content?.length ? r.value.content.flatMap((p): ToolResultMessage['content'] => {
+        if (p.type === 'text') return [{ type: 'text', text: p.text }]
+        const index = ++imageIndex
+        const data = this.cachedImage(p)
+        if (!data) return [{ type: 'text', text: '[an image returned by this tool is no longer available]' }]
+        const image = { type: 'image' as const, data, mimeType: p.mimeType }
+        return attachmentRefs && r.value.tool === 'read' && !r.value.isError && p.image
+          ? [{ type: 'text', text: `Discord attachment reference for the following image: image:${r.rkey}:${index}` }, image]
+          : [image]
+      }) : [{ type: 'text', text: r ? r.value.output : 'No result was recorded for this call (interrupted).' }]
       out.push({
         role: 'toolResult',
         toolCallId: c.value.callId,
         toolName: c.value.tool,
-        content: r?.value.content?.length ? r.value.content.map((p) => {
-          if (p.type === 'text') return { type: 'text' as const, text: p.text }
-          const data = this.cachedImage(p)
-          return data ? { type: 'image' as const, data, mimeType: p.mimeType }
-            : { type: 'text' as const, text: '[an image returned by this tool is no longer available]' }
-        }) : [{ type: 'text', text: r ? r.value.output : 'No result was recorded for this call (interrupted).' }],
+        content: resultContent,
         isError: r ? r.value.isError : true,
         timestamp: r ? Date.parse(r.value.finishedAt) : ts,
       })

@@ -31,13 +31,14 @@ const REST_TIMEOUT_MS = 20_000
 export const routeOf = (method: string, path: string) => `${method} ${path.replace(/\/\d{5,}/g, '/:id').replace(/\/interactions\/:id\/[^/]+/, '/interactions/:id/:token')}`
 
 export async function rest(token: string, method: string, path: string, body?: unknown): Promise<any> {
+  const multipart = body instanceof FormData
   for (let attempt = 0; ; attempt++) {
     let res: Response
     try {
       res = await fetch(API + path, {
         method,
-        headers: { authorization: `Bot ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }), 'user-agent': 'DiscordBot (https://languid.ai, 1)' },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: { authorization: `Bot ${token}`, ...(body === undefined || multipart ? {} : { 'content-type': 'application/json' }), 'user-agent': 'DiscordBot (https://languid.ai, 1)' },
+        body: multipart ? body : body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(REST_TIMEOUT_MS),
       })
     } catch (e: any) {

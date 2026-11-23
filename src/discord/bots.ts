@@ -6,6 +6,7 @@
 
 import crypto from 'node:crypto'
 import type { State } from '../state.ts'
+import type { MessageAttachment } from '../store.ts'
 import { callDetail, callIntention } from '../web.ts'
 import { DiscordError, Gateway, INTENTS, rest, splitMessage } from './gateway.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from '../images.ts'
@@ -342,23 +343,24 @@ export class DiscordBots {
    * Discord, if anywhere; with `to`, to that place, whose replies then come back to the thread (unless
    * it already talks to another). Only places the bot is already in, and its owner's DMs.
    */
-  async deliver(agent: string, thread: string, text: string, to?: string): Promise<string> {
+  async deliver(agent: string, thread: string, text: string, to?: string, attachments: MessageAttachment[] = []): Promise<string> {
     const bots = Object.values(this.entries()).filter((b) => b.agent === agent)
     if (!to) {
       for (const b of bots) {
         const channel = Object.entries(b.routes ?? {}).find(([, t]) => t === thread)?.[0]
         if (!channel) continue
-        await this.post(b, channel, text)
+        await this.post(b, channel, text, undefined, undefined, attachments)
         this.note(b.appId, 'sent a message')
         return 'sent'
       }
-      return 'sent' // not a Discord conversation: the call itself is shown where the thread is open
+      if (attachments.length) throw new Error('this thread has no Discord destination; specify where to send the images')
+      return 'sent' // not a Discord conversation: the text call itself is shown where the thread is open
     }
     if (!bots.length) throw new Error('you have no Discord bot to send with')
     for (const b of bots) {
       const place = await this.resolve(b, to)
       if (!place) continue
-      await this.post(b, place.id, text)
+      await this.post(b, place.id, text, undefined, undefined, attachments)
       if (!b.routes?.[place.id]) {
         this.host.update((s) => {
           const x = s.discordBots?.[b.appId]
@@ -510,14 +512,23 @@ export class DiscordBots {
     if (sent.run && sent.accepted !== 'duplicate' && !this.following.has(sent.run)) void this.follow(appId, sent.run, channel, sent.since, { replyTo, parent, quiet: overheard, thread: sent.thread, title, about: text, timing })
   }
 
-  private async post(e: DiscordBotEntry, channel: string, text: string, replyTo?: string, components?: unknown[]) {
+  private async post(e: DiscordBotEntry, channel: string, text: string, replyTo?: string, components?: unknown[], attachments: MessageAttachment[] = []) {
     const parts = splitMessage(text)
+    if (!parts.length && attachments.length) parts.push('')
     let last: any
     for (const [i, part] of parts.entries()) {
-      const body: any = { content: part, allowed_mentions: { parse: [] } }
+      const body: Record<string, unknown> = { ...(part ? { content: part } : {}), allowed_mentions: { parse: [] } }
       if (i === 0 && replyTo) body.message_reference = { message_id: replyTo, fail_if_not_exists: false }
       if (components && i === parts.length - 1) body.components = components
-      last = await rest(e.token, 'POST', `/channels/${channel}/messages`, body)
+      let payload: Record<string, unknown> | FormData = body
+      if (i === 0 && attachments.length) {
+        const form = new FormData()
+        body.attachments = attachments.map(({ filename }, id) => ({ id, filename }))
+        form.set('payload_json', JSON.stringify(body))
+        attachments.forEach(({ filename, mimeType, bytes }, id) => form.set(`files[${id}]`, new Blob([bytes], { type: mimeType }), filename))
+        payload = form
+      }
+      last = await rest(e.token, 'POST', `/channels/${channel}/messages`, payload)
     }
     return last
   }
@@ -550,6 +561,7 @@ export class DiscordBots {
     let lastTyping = 0
     let replied = false
     let lastText = ''
+    const pendingReplies = new Map<string, string>()
     const addressed = !quiet
     let timing = o.timing
     const answering = () => {
@@ -567,11 +579,14 @@ export class DiscordBots {
         for (const ev of r.events.slice(seen)) {
           seen++
           if (ev.type === 'tool_call' && ev.tool === 'send_message') {
-            const text = parseText(ev.arguments)
-            if (text) {
+            pendingReplies.set(ev.id, parseText(ev.arguments) ?? '')
+          } else if (ev.type === 'tool_result' && ev.tool === 'send_message' && pendingReplies.has(ev.id)) {
+            const caption = pendingReplies.get(ev.id)!
+            pendingReplies.delete(ev.id)
+            if (!ev.isError) {
               replied = true
               quiet = false
-              lastText = text
+              lastText = caption || 'sent an attachment'
               answering()
             }
           } else if (ev.type === 'tool_call' && ev.tool === 'dismiss') {

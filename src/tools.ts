@@ -217,10 +217,14 @@ export const TOOL_SPECS: Spec[] = [
     locks: false,
     description:
       'Post a message on Discord. Messages that came through Discord (via="discord") only ever see what you send with this tool: your plain text there is private notes. Answer every message addressed to you there with send_message, or call dismiss if no answer is needed. Each call is posted as it happens, so you can send several. ' +
-      'In the web chat and the terminal, never use it to answer: your plain text is the answer.',
+      'You can attach images returned by read in this thread. In the web chat and the terminal, never use it to answer: your plain text is the answer.',
     parameters: obj(
       {
-        text: str('The message, in Markdown'),
+        text: str('The message, in Markdown. Use an empty string to send only images.'),
+        attachments: {
+          type: 'array', description: 'Up to four images already returned by read in this thread.',
+          items: obj({ ref: str('The image attachment reference shown by read'), filename: str('Optional display filename, such as mockup.png') }, ['ref']),
+        },
         to: str(
           'Where to send it. Omit to answer in this conversation. On Discord: a channel or thread you can reach, as #name or its id, or "dm" for a direct message to your owner; discord_channels lists them. Replies there come back to this thread.',
         ),
@@ -401,7 +405,7 @@ export function threadToolSpecs(reach: { bot: boolean; discordThread: boolean })
           ...s,
           description:
             'Post a message somewhere on Discord: a channel or thread your bot is in, or a DM to your owner. Replies there come back to this thread. ' +
-            'Not for answering here: in this conversation your plain text is the answer.',
+            'You can attach images returned by read in this thread. Not for answering here: in this conversation your plain text is the answer.',
           parameters: { ...(s.parameters as any), required: [CALL_INTENTION, 'text', 'to'] },
         },
   )

@@ -41,6 +41,38 @@ function fixture(blobs = new Map<string, Buffer>()) {
   return { store, result, blobs, downloads: () => downloads, uploads: () => uploads }
 }
 
+test('Discord sends a previously read image by private result reference, only from the same thread', async () => {
+  const warm = fixture()
+  await warm.store.persistToolResult('thread', { role: 'toolResult', toolCallId: 'read1', toolName: 'read', content: [{ type: 'image', mimeType: 'image/png', data: png }], isError: false, timestamp: 0 })
+  const cold = fixture(warm.blobs)
+  cold.store.results = structuredClone(warm.store.results)
+  const attachment = `image:${cold.store.results[0].rkey}:1`
+  const calls = (cold.store as any).callsById as Map<string, any>
+  calls.set('post', { value: { thread: 'thread' } })
+  calls.set('other', { value: { thread: 'other-thread' } })
+  const sent: unknown[][] = []
+  cold.store.messenger = { send: async (...args) => (sent.push(args), 'sent'), destinations: async () => '' }
+  const send = (id: string, attachments: unknown, text = '') => cold.store.executeTool('send_message', id, { call_intention: 'Send a screenshot', text, attachments })
+  assert.match((await send('other', [{ ref: attachment }])).text, /not found/)
+  assert.match((await send('post', [{ ref: '/tmp/screenshot.png' }])).text, /not found/)
+  assert.match((await send('post', [{ ref: attachment, filename: '../wrong.png' }])).text, /without folders/)
+  assert.match((await send('post', [{ ref: attachment, filename: 'mockup.jpg' }])).text, /ending in \.png/)
+  assert.match((await send('post', Array(5).fill({ ref: attachment }))).text, /at most 4/)
+  assert.match((await send('post', [])).text, /Give text or an image/)
+  assert.equal(cold.downloads(), 0, 'invalid sends do not fetch bytes')
+  assert.equal(sent.length, 0, 'invalid sends never reach the connector')
+  assert.deepEqual(await send('post', [{ ref: attachment }]), { text: 'sent', isError: false })
+  assert.deepEqual(sent[0], ['blip', 'thread', '', undefined, [{ filename: 'image-1.png', mimeType: 'image/png', bytes: Uint8Array.from(Buffer.from(png, 'base64')) }]])
+  assert.equal(cold.downloads(), 1, 'a cold send reads the private blob')
+  const toolResult = cold.store.compileMessages('thread', true).find((m) => m.role === 'toolResult')!
+  assert.deepEqual(toolResult.content, [
+    { type: 'text', text: `Discord attachment reference for the following image: ${attachment}` },
+    { type: 'image', mimeType: 'image/png', data: png },
+  ])
+  const withoutDiscord = cold.store.compileMessages('thread').find((m) => m.role === 'toolResult')!
+  assert.deepEqual(withoutDiscord.content, [{ type: 'image', mimeType: 'image/png', data: png }])
+})
+
 test('runner PNG output survives persistence and Pi server-context reload, warm and cold', async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'languid-tool-image-'))
   t.after(() => fs.rm(dir, { recursive: true, force: true }))

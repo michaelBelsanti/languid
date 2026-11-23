@@ -19,7 +19,9 @@ Every DM, channel and Discord thread is its own Languid thread, so you can open 
 
 The agent decides when to post. Its replies on Discord are messages it chooses to send, and anything else it thinks stays private. It can also decide a message needs no reply. **Recent activity** on the bot's page shows what it did with each one.
 
-Images you post reach the agent. Questions about running a command or editing a file come to you as **Allow**, **Always allow** and **Deny** buttons. See [what runs without asking](computers.md#what-runs-without-asking).
+Images you post reach the agent. You can also ask it to send a screenshot or other image it has read in this conversation. It posts the image as a Discord attachment, not a link. Everyone who can see the channel can see the image.
+
+Questions about running a command or editing a file come to you as **Allow**, **Always allow** and **Deny** buttons. See [what runs without asking](computers.md#what-runs-without-asking).
 
 ## Settings
 
@@ -37,4 +39,5 @@ The bot's page has a **Health** list that shows what's wrong. The usual causes a
 - **It only hears DMs and mentions.** Message Content Intent is off. Turn it on in the developer portal, then paste the token again on the bot's page.
 - **It doesn't answer in a private channel.** Add the bot to the channel in the channel's settings, under **Permissions**.
 - **It can't open threads.** It needs the Create Public Threads permission. Use **Add to a server** again to grant it.
+- **It can send text but not images.** Check that the bot has the **Attach Files** permission in that channel.
 - **It shows as disconnected.** If you reset the token in the developer portal, paste the new one on the bot's page.

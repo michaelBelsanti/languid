@@ -899,7 +899,7 @@ export function createService(opts: ServeOptions) {
         }
         st.notifyHost = { send: (agent, title, text) => notifyOwner(agent, title, text) }
         st.messenger = {
-          send: (agent, thread, text, to) => discord.deliver(agent, thread, text, to),
+          send: (agent, thread, text, to, attachments) => discord.deliver(agent, thread, text, to, attachments),
           destinations: (agent) => discord.destinations(agent),
           reach: (agent, thread) => discord.reach(agent, thread),
         }
