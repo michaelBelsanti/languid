@@ -51,6 +51,7 @@ import {
   type Wakeup,
   type Machine,
   type StrongRef,
+  type ChatIntent,
 } from './records.ts'
 import { resolveRepo, verifiedHandle } from './atproto/identity.ts'
 import { estimateContext, PRESSURE_NOTE, summaryMessage, type CompactionSettings } from './compaction.ts'
@@ -166,6 +167,8 @@ export interface SessionOptions {
   machine?: { policy: Policy }
   /** Notes for this turn only, told once (the maintainer's replies to the agent's feedback). */
   notices?: string[]
+  /** Commit a recoverable chat reply and its entire tool batch together. */
+  durableChat?: boolean
 }
 
 /** The sender of a user turn: an authenticated DID, and the client it came through. */
@@ -1310,10 +1313,11 @@ export class AgentStore {
   }
 
   /** Calls the thread's latest reply made that have no result yet. */
-  private unfinishedCalls(thread: string): Rec<ToolCall>[] {
-    const last = this.liveMessages(thread).at(-1)
-    if (!last || last.value.role !== 'assistant') return []
-    return this.calls.filter((c) => c.value.message === last.rkey && !this.results.some((r) => r.value.call === c.rkey))
+  private unfinishedCalls(thread: string, message?: string): Rec<ToolCall>[] {
+    const last = message === undefined ? this.liveMessages(thread).at(-1) : undefined
+    const key = message ?? (last?.value.role === 'assistant' ? last.rkey : undefined)
+    if (!key) return []
+    return this.calls.filter((c) => c.value.message === key && !this.results.some((r) => r.value.call === c.rkey))
   }
 
   // ---- approvals (ai.languid.approval.request, ai.languid.tool.approval) ----
@@ -1361,8 +1365,8 @@ export class AgentStore {
    * result yet: they outlive a restart (a tool call's own ask; a script's asks don't, since the
    * script itself stopped).
    */
-  parkedCalls(thread: string, at = Date.now()): Rec<ToolCall>[] {
-    return this.unfinishedCalls(thread).filter((c) => {
+  parkedCalls(thread: string, at = Date.now(), message?: string): Rec<ToolCall>[] {
+    return this.unfinishedCalls(thread, message).filter((c) => {
       const r = this.requestFor(c.rkey)
       return !!r && this.requestOpen(r, at)
     })
@@ -1398,9 +1402,55 @@ export class AgentStore {
     return calls.length
   }
 
+  /** Missing results after a crash are not a license to execute the old call. */
+  async closeUnknownChatCalls(thread: string, message: string) {
+    const parked = new Set(this.parkedCalls(thread, Date.now(), message).map((c) => c.rkey))
+    for (const c of this.unfinishedCalls(thread, message)) {
+      if (parked.has(c.rkey)) continue
+      const request = this.requestFor(c.rkey)
+      const answer = request && this.approvalOf(request.rkey)
+      const text = answer?.value.approved === false ? 'Not run: the owner denied this call.'
+        : request && !answer ? 'Not run: the owner was asked, and there was no answer in time.'
+        : 'Interrupted: the outcome is unknown. Verify what happened before considering another attempt; repeating this call could duplicate its effects.'
+      await this.persistToolResult(thread, {
+        role: 'toolResult', toolCallId: c.value.callId, toolName: c.value.tool,
+        content: [{ type: 'text', text }], isError: true, timestamp: Date.now(),
+      })
+    }
+  }
+
   // ---- persistence ---------------------------------------------------------
 
-  async persistUser(thread: string, msg: UserMessage, from: Sender = { did: this.entry.owner, via: 'cli' }, clientMessageId?: string, extra: { task?: string } = {}) {
+  chatIntent(thread: string): Rec<ChatIntent> | undefined {
+    return this.recordsOf<ChatIntent>(NSID.chatIntent).find((r) => r.rkey === thread)
+  }
+
+  async setChatApproval(thread: string, approval: ChatIntent['approval']) {
+    const rec = this.chatIntent(thread)
+    if (!rec) return
+    const value = { ...rec.value, approval }
+    const { uri, cid } = await this.repo.put(NSID.chatIntent, thread, value as unknown as Record<string, unknown>)
+    this.remember([{ ...rec, uri, cid, value }])
+  }
+
+  async retireChatIntent(thread: string) {
+    if (!this.chatIntent(thread)) return
+    await this.repo.delete(NSID.chatIntent, thread)
+    this.forget(NSID.chatIntent, thread)
+  }
+
+  /** Only inspect a transcript after finding a service-owned intent. */
+  chatCheckpoint(intent: Rec<ChatIntent>) {
+    const thread = intent.rkey
+    if (!this.threads.some((t) => t.rkey === thread) || !this.messages.some((m) => m.rkey === intent.value.message && m.value.thread === thread && m.value.role === 'user')) return
+    const live = this.liveMessages(thread)
+    const last = live.at(-1)
+    if (!last || transcriptKey(last) < intent.value.message) return
+    const reply = live.findLast((m) => m.value.role === 'assistant' && transcriptKey(m) > intent.value.message)
+    return { pending: last.value.role === 'user', toolReply: reply?.value.stopReason === 'toolUse' ? reply.rkey : undefined }
+  }
+
+  async persistUser(thread: string, msg: UserMessage, from: Sender = { did: this.entry.owner, via: 'cli' }, clientMessageId?: string, extra: { task?: string; chat?: Omit<ChatIntent, 'message'> } = {}) {
     const text =
       typeof msg.content === 'string'
         ? msg.content
@@ -1414,7 +1464,7 @@ export class AgentStore {
       this.cacheImage(blob.ref.$link, c.data)
       images.push({ type: 'image', mimeType: blob.mimeType || c.mimeType, size: blob.size ?? bytes.length, image: blob })
     }
-    const rec = await this.create<Message>(NSID.message, {
+    const value: Message = {
       thread,
       role: 'user',
       author: from.did,
@@ -1423,7 +1473,19 @@ export class AgentStore {
       ...(extra.task ? { task: extra.task } : {}),
       parts: [{ type: 'text', text }, ...images],
       createdAt: now(),
-    })
+    }
+    let rec: Rec<Message>
+    if (extra.chat) {
+      const rkey = tid()
+      await this.repo.applyWrites([
+        { op: 'create', collection: NSID.message, rkey, value: { $type: NSID.message, ...value } },
+        { op: 'create', collection: NSID.chatIntent, rkey: thread, value: { $type: NSID.chatIntent, ...extra.chat, message: rkey } },
+      ])
+      const [message, intent] = await Promise.all([this.repo.get<Message>(NSID.message, rkey), this.repo.get<ChatIntent>(NSID.chatIntent, thread)])
+      if (!message || intent?.value.message !== rkey) throw new Error('chat acceptance transaction was not readable')
+      this.remember([intent])
+      rec = message
+    } else rec = await this.create<Message>(NSID.message, value)
     this.messages.push(rec)
     await this.learnHandle(from.did)
     return rec
@@ -1458,22 +1520,12 @@ export class AgentStore {
     if (extra.contextEnd) message.contextEnd = extra.contextEnd
     if (this.blocks.size) message.blocks = [...this.blocks.values()].map((b) => ({ label: b.rkey, cid: b.cid })).sort((a, b) => (a.label < b.label ? -1 : 1))
     if (msg.errorMessage) message.errorMessage = msg.errorMessage
-    const msgRec = await this.create<Message>(NSID.message, message)
-    this.messages.push(msgRec)
-    hooks.onAssistantSaved?.(msgRec.rkey, parts.some((p) => p.type === 'text'))
-
-    // An errored or aborted turn's tool calls never run; don't record them.
-    if (msg.stopReason === 'error' || msg.stopReason === 'aborted') return
-    const toolCalls = msg.content.filter((b): b is PiToolCall => b.type === 'toolCall')
-    for (const [index, tc] of toolCalls.entries()) {
+    const toolCalls = msg.stopReason === 'error' || msg.stopReason === 'aborted' ? [] : msg.content.filter((b): b is PiToolCall => b.type === 'toolCall')
+    const messageKey = session.durableChat && toolCalls.length ? tid() : undefined
+    const callValues = (key: string) => toolCalls.map((tc, index): ToolCall => {
       const call: ToolCall = {
-        thread,
-        message: msgRec.rkey,
-        callId: tc.id,
-        index,
-        tool: tc.name,
-        argumentsJson: JSON.stringify(tc.arguments ?? {}),
-        createdAt: now(),
+        thread, message: key, callId: tc.id, index, tool: tc.name,
+        argumentsJson: JSON.stringify(tc.arguments ?? {}), createdAt: now(),
       }
       if (specByName.get(tc.name)?.executor === 'computer') {
         call.placement = this.placementFor(tc.arguments?.computer ?? tc.arguments?.machine, session.computer)
@@ -1481,10 +1533,28 @@ export class AgentStore {
         if (assigned) call.assignedComputer = assigned
         if (assigned && assigned === session.computer && session.cwd) call.cwd = session.cwd
       }
-      const rec = await this.create<ToolCall>(NSID.toolCall, call)
+      return call
+    })
+    let msgRec: Rec<Message>
+    let calls: Rec<ToolCall>[]
+    if (messageKey) {
+      const batch = callValues(messageKey).map((value) => ({ op: 'create' as const, collection: NSID.toolCall, rkey: tid(), value: { $type: NSID.toolCall, ...value } }))
+      await this.repo.applyWrites([{ op: 'create', collection: NSID.message, rkey: messageKey, value: { $type: NSID.message, ...message } }, ...batch])
+      const [saved, ...savedCalls] = await Promise.all([this.repo.get<Message>(NSID.message, messageKey), ...batch.map((c) => this.repo.get<ToolCall>(NSID.toolCall, c.rkey))])
+      if (!saved || !savedCalls.every((r) => r !== null)) throw new Error('chat tool batch was not readable')
+      msgRec = saved
+      calls = savedCalls
+    } else {
+      msgRec = await this.create<Message>(NSID.message, message)
+      calls = []
+      for (const call of callValues(msgRec.rkey)) calls.push(await this.create<ToolCall>(NSID.toolCall, call))
+    }
+    this.messages.push(msgRec)
+    hooks.onAssistantSaved?.(msgRec.rkey, parts.some((p) => p.type === 'text'))
+    for (const rec of calls) {
       this.calls.push(rec)
-      this.callsById.set(tc.id, rec)
-      hooks.onToolCall?.(call, rec.rkey)
+      this.callsById.set(rec.value.callId, rec)
+      hooks.onToolCall?.(rec.value, rec.rkey)
     }
   }
 

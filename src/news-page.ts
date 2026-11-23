@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 26, date: '2026-11-23', title: 'Chat picks up after a restart', body: 'Languid resumes accepted chat messages after a restart, even if the service stopped suddenly. Your agent sees results already saved and can check the outcome of interrupted steps before trying them again.', href: '/docs/turn#where-each-thing-lives' },
   { n: 25, date: '2026-11-23', title: 'Developer API guide', body: 'Use the Developer API guide to send messages, follow runs, and answer approvals from your own code.', href: '/docs/developer-api' },
   { n: 24, date: '2026-11-23', title: 'A simpler bar in mobile chat', body: 'Tap the menu to go Home, switch threads, or start a new one. Tap the gear for your agent’s settings and details.', href: '/home' },
   { n: 23, date: '2026-11-23', title: 'Authenticated calls to other services', body: 'Your agent can call services like Delvetown and Bluesky as its own account, with no passwords pasted into chat. Each service asks for your OK once; manage approved services under Settings → Records.', href: '/docs/app-passwords' },

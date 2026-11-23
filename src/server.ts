@@ -34,7 +34,7 @@ import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT, XAI } from './chatgpt.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
-import { isVia, now, NSID, onboardingMemory, ownerProfileMemory, parseOwnerProfile, OWNER_WORK, type OwnerProfile, type OwnerWork, type ApprovalRequest, type ComputerNode, type Message, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
+import { isVia, now, NSID, onboardingMemory, ownerProfileMemory, parseOwnerProfile, OWNER_WORK, type OwnerProfile, type OwnerWork, type ApprovalRequest, type ChatIntent, type ComputerNode, type Message, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, saveState, type PendingPickup, type PendingTask, type State } from './state.ts'
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
@@ -550,6 +550,9 @@ export function createService(opts: ServeOptions) {
   const bootedAt = Date.now()
   /** runKey(agent, thread) -> id of the thread's active run. One run per thread; an agent's threads run at the same time. */
   const activeRuns = new Map<string, string>()
+  const pickingUp = new Set<string>()
+  let chatRecoveryTimer: ReturnType<typeof setTimeout> | undefined
+  let closingChatRecovery = false
   /** Messages queued on a thread with a run (runKey -> oldest first). See Queued. */
   const queues = new Map<string, Queued[]>()
   const MAX_QUEUED = 20
@@ -561,8 +564,8 @@ export function createService(opts: ServeOptions) {
     string,
     {
       approvals: Map<string, (approved: boolean, reason?: string) => void>
-      stop: () => void
-      setMode?: (m: ApprovalMode) => void
+      stop: (lockHeld?: boolean) => void | Promise<void>
+      setMode?: (m: ApprovalMode) => void | Promise<void>
       /** The run's approval mode now, which its tasks start with (docs/agents.md). */
       mode?: () => ApprovalMode
     }
@@ -1010,9 +1013,8 @@ export function createService(opts: ServeOptions) {
   }
   const busyThread = (s: Harness, thread: string) => {
     const id = activeRuns.get(runKey(s.entry.name, thread))
-    if (id) {
-      throw new XrpcHttpError(409, 'ThreadBusy', `a service-side run (${id}) is active on thread ${thread}`)
-    }
+    if (id) throw new XrpcHttpError(409, 'ThreadBusy', `a service-side run (${id}) is active on thread ${thread}`)
+    if (s.chatIntent(thread)) throw recoveringThread(thread)
   }
 
   /** The OAuth client, when sign-in is on. Also how the service acts as a signed-in owner (creating their agents' spaces). */
@@ -1145,16 +1147,18 @@ export function createService(opts: ServeOptions) {
 
     // The same message again (a retry, a redelivered event): point at it rather than record it twice.
     const keyed = clientMessageId ? `${name}\u0000${caller.did}\u0000${clientMessageId}` : undefined
-    if (keyed) {
+    const duplicate = () => {
+      if (!keyed) return
       const seen = h.findClientMessage(caller.did, clientMessageId as string)
       if (seen) {
         const same = seen.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n') === text && (th === undefined || seen.value.thread === th)
         if (!same) throw new XrpcHttpError(409, 'ClientMessageConflict', `clientMessageId ${clientMessageId} was already used for a different message`)
         const active = runs.get(activeRuns.get(runKey(name, seen.value.thread)) ?? '')
-        return { run: active?.id ?? '', thread: seen.value.thread, accepted: 'duplicate', since: active?.events.length ?? 0, message: seen.uri }
+        return { run: active?.id ?? '', thread: seen.value.thread, accepted: 'duplicate' as const, since: active?.events.length ?? 0, message: seen.uri }
       }
-      if (sending.has(keyed)) throw new XrpcHttpError(409, 'ClientMessageConflict', `a message with clientMessageId ${clientMessageId} is being sent`)
     }
+    const seen = duplicate()
+    if (seen) return seen
 
     let model
     try {
@@ -1167,72 +1171,57 @@ export function createService(opts: ServeOptions) {
     const refusal = budgetRefusal(readState(), caller.did, model, ownerFunded(caller.did, model))
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
 
-    // `queue` (the web chat): a message for a thread with a run waits for the run's next model request,
-    // editable until then, rather than being written now. No await between the check and the push,
-    // so the run either takes it or is still going.
-    if (input.queue && th) {
-      const key = runKey(name, th)
-      const active = runs.get(activeRuns.get(key) ?? '')
-      if (active) {
-        const q = queues.get(key) ?? []
-        if (q.length >= MAX_QUEUED) throw new XrpcHttpError(429, 'QueueFull', `at most ${MAX_QUEUED} queued messages a thread`)
-        const id = crypto.randomUUID()
-        q.push({ id, text, images, from: runSession.from })
-        queues.set(key, q)
-        log(`run ${active.id} on ${name}/${th}: message queued (${q.length} waiting)`)
-        return { run: active.id, thread: th, accepted: 'queued', since: active.events.length, message: '', queued: id }
-      }
-    }
-
-    // A new run holds one of the owner's model streams for as long as it goes. Reserved before the
-    // message is written, so a refusal leaves nothing behind.
-    let end: (() => void) | false | undefined
-    // A task's wakeup brings the stream it waited in line for (deliverTask).
-    if (input.stream) end = input.stream
-    else if (!th || !activeRuns.has(runKey(name, th))) {
-      end = limiter ? limiter.startStream(caller.did) : () => {}
-      if (!end) throw new XrpcHttpError(429, 'TooManyRuns', 'too many runs going at once for this owner; wait for one to finish')
-    }
-    let sent
+    if (keyed && sending.has(keyed)) throw new XrpcHttpError(409, 'ClientMessageConflict', `a message with clientMessageId ${clientMessageId} is being sent`)
     if (keyed) sending.add(keyed)
     try {
-      th ??= await withLock(name, async () => (await h.newThread(`${via === 'web' ? 'chat' : 'run'} ${new Date().toISOString().slice(0, 16)}`)).rkey)
-      // A model picked for this thread in the chat before (or while) sending.
-      const had = h.threads.find((t) => t.rkey === th)?.value.model
-      if (picked && (had?.id !== picked.id || had?.provider !== picked.provider || had?.reasoning !== picked.reasoning)) {
-        await withLock(name, () => h.setThreadModel(th!, picked))
-      }
-      const content = images.length ? [{ type: 'text' as const, text }, ...images.map((i) => ({ type: 'image' as const, data: i.data, mimeType: i.mimeType }))] : text
-      sent = await h.persistUser(th, { role: 'user', content, timestamp: Date.now() }, runSession.from, clientMessageId as string | undefined, input.task ? { task: input.task } : {})
-    } catch (e) {
-      if (end) end()
-      throw e
+      return await withLock(name, async () => {
+        const seen = duplicate()
+        if (seen) return seen
+        if (shuttingDown || closingChatRecovery) throw new XrpcHttpError(503, 'ShuttingDown', 'the service is restarting')
+        if (th) requireThread(h, th)
+        const key = th ? runKey(name, th) : undefined
+        const active = key ? runs.get(activeRuns.get(key) ?? '') : undefined
+        if (th && ((!active && h.chatIntent(th)) || active?.stopped)) throw recoveringThread(th)
+        if (th && key && input.queue && active) {
+          const q = queues.get(key) ?? []
+          if (q.length >= MAX_QUEUED) throw new XrpcHttpError(429, 'QueueFull', `at most ${MAX_QUEUED} queued messages a thread`)
+          const id = crypto.randomUUID()
+          q.push({ id, text, images, from: runSession.from })
+          queues.set(key, q)
+          return { run: active.id, thread: th, accepted: 'queued', since: active.events.length, message: '', queued: id }
+        }
+
+        // Reserve before writing. An existing run cannot give up the thread mid-acceptance:
+        // the final check and intent retirement also hold this lock.
+        const end = input.stream ?? (active ? undefined : limiter ? limiter.startStream(caller.did) : () => {})
+        if (end === false) throw new XrpcHttpError(429, 'TooManyRuns', 'too many runs going at once for this owner; wait for one to finish')
+        try {
+          th ??= (await h.newThread(`${via === 'web' ? 'chat' : 'run'} ${new Date().toISOString().slice(0, 16)}`)).rkey
+          const thread = h.threads.find((t) => t.rkey === th)!.value
+          const had = thread.model
+          if (picked && (had?.id !== picked.id || had?.provider !== picked.provider || had?.reasoning !== picked.reasoning)) await h.setThreadModel(th, picked)
+          const content = images.length ? [{ type: 'text' as const, text }, ...images.map((i) => ({ type: 'image' as const, data: i.data, mimeType: i.mimeType }))] : text
+          const chat = !active && !input.task && !thread.parent && !thread.ephemeral && !h.wakeupOf(th)
+            ? { approval, from: runSession.from, ...(runSession.computer ? { computer: runSession.computer } : {}), ...(runSession.cwd ? { cwd: runSession.cwd } : {}) }
+            : undefined
+          const sent = await h.persistUser(th, { role: 'user', content, timestamp: Date.now() }, runSession.from, clientMessageId as string | undefined, { task: input.task, chat })
+          if (active) {
+            end?.()
+            if (!input.from) funnelStep('first-chat', caller.did, { detail: typeof via === 'string' ? via : 'cli' })
+            return { run: active.id, thread: th, accepted: 'queued', since: active.events.length, message: sent.uri }
+          }
+          const title = autoTitle(h, caller.did, th, text)
+          const run = launchRun(h, caller, th, { model, auth, approval, via, runSession, release: end!, computer, durable: !!chat, ...(title ? { title } : {}) })
+          if (!input.from) funnelStep('first-chat', caller.did, { detail: typeof via === 'string' ? via : 'cli' })
+          return { run: run.id, thread: th, accepted: 'started', since: 0, message: sent.uri }
+        } catch (e) {
+          end?.()
+          throw e
+        }
+      })
     } finally {
       if (keyed) sending.delete(keyed)
     }
-
-    // From here to activeRuns.set there's no await, so a run that's finishing either sees this
-    // message (it checks for one, then gives up the thread, in the same step) or has already gone.
-    const key = runKey(name, th)
-    const joined = runs.get(activeRuns.get(key) ?? '')
-    if (joined) {
-      if (end) end()
-      log(`run ${joined.id} on ${name}/${th} takes a queued message`)
-      if (!input.from) funnelStep('first-chat', caller.did, { detail: typeof via === 'string' ? via : 'cli' })
-      return { run: joined.id, thread: th, accepted: 'queued', since: joined.events.length, message: sent.uri }
-    }
-    if (!end) {
-      // The run we saw ended while the message was written: start one after all.
-      end = limiter ? limiter.startStream(caller.did) : () => {}
-      if (!end) {
-        log(`message ${sent.uri} waits: owner at the concurrent run limit`)
-        throw new XrpcHttpError(429, 'TooManyRuns', 'too many runs going at once for this owner; the message is saved and will be answered by the next run on its thread')
-      }
-    }
-    const title = autoTitle(h, caller.did, th, text)
-    const run = launchRun(h, caller, th, { model, auth, approval, via, runSession, release: end, computer, ...(title ? { title } : {}) })
-    if (!input.from) funnelStep('first-chat', caller.did, { detail: typeof via === 'string' ? via : 'cli' })
-    return { run: run.id, thread: th, accepted: 'started', since: 0, message: sent.uri }
   }
 
   /**
@@ -1271,7 +1260,7 @@ export function createService(opts: ServeOptions) {
     h: Harness,
     caller: Caller,
     th: string,
-    o: { model: ReturnType<Harness['model']>; auth: { source?: string }; approval: ApprovalMode; via: unknown; runSession: SessionOptions; release: () => void; resume?: boolean; run?: Run; title?: Promise<void>; computer?: unknown },
+    o: { model: ReturnType<Harness['model']>; auth: { source?: string }; approval: ApprovalMode; via: unknown; runSession: SessionOptions; release: () => void; resume?: boolean; run?: Run; title?: Promise<void>; computer?: unknown; durable?: boolean },
   ): Run {
     const { model, auth, via, runSession } = o
     /** The run's model stream, given back when it ends. */
@@ -1283,7 +1272,8 @@ export function createService(opts: ServeOptions) {
     const run: Run = o.run ?? { id: crypto.randomUUID(), agent: name, owner: caller.did, thread: th, status: 'running', events: [], startedAt: new Date().toISOString() }
     run.status = 'running'
     if (o.resume) run.resumed = true
-    run.pickup = { agent: name, owner: caller.did, thread: th, approval, via: typeof via === 'string' && via ? via : 'api', ...(typeof o.computer === 'string' && o.computer ? { computer: o.computer } : {}) }
+    if (o.durable) run.pickup = undefined
+    else if (!taskEntry(name, th) && !h.wakeupOf(th)) run.pickup = { agent: name, owner: caller.did, thread: th, approval, via: typeof via === 'string' && via ? via : 'api', ...(typeof o.computer === 'string' && o.computer ? { computer: o.computer } : {}) }
     activeRuns.set(key, run.id)
     runs.set(run.id, run)
     for (const old of [...runs.keys()].slice(0, Math.max(0, runs.size - MAX_RUNS_KEPT))) runs.delete(old)
@@ -1300,18 +1290,21 @@ export function createService(opts: ServeOptions) {
     runControls.set(run.id, {
       approvals,
       mode: () => approval,
-      stop: () => {
+      stop: async (lockHeld) => {
         stopped = true
         run.stopped = true
         tally.note('stopped')
         for (const answer of [...approvals.values()]) answer(false, 'the run was stopped')
         turn.abort()
+        if (o.durable) await (lockHeld ? h.retireChatIntent(th) : withLock(name, () => h.retireChatIntent(th)))
       },
       // The chat's permission control, changed while the run goes: the calls still to come follow it.
-      setMode: (m: ApprovalMode) => {
+      setMode: (m: ApprovalMode) => withLock(name, async () => {
+        if (activeRuns.get(key) !== run.id || stopped) return
+        if (o.durable) await h.setChatApproval(th, m)
         approval = m
         if (run.pickup) run.pickup.approval = m
-      },
+      }),
     })
     /**
      * Ask the owner about one call, and wait for their answer (or the timeout). The question is an
@@ -1386,18 +1379,20 @@ export function createService(opts: ServeOptions) {
 
     /** Write the thread's queued messages, oldest first, unless the run was stopped. One that fails stays queued (with those after it), and the run fails. */
     const deliverQueued = async () => {
-      const q = queues.get(key)
       // Stopped: what's queued goes back to the owner (run.unsent), not into the thread.
-      while (q?.length && !stopped) {
-        const m = q[0]
-        const content = m.images.length ? [{ type: 'text' as const, text: m.text }, ...m.images.map((i) => ({ type: 'image' as const, data: i.data, mimeType: i.mimeType }))] : m.text
-        const sent = await h.persistUser(th, { role: 'user', content, timestamp: Date.now() }, m.from)
-        // Edited while it was written: the record has the text it had, which is what the run sees.
-        if (q[0] === m) q.shift()
-        else q.splice(q.indexOf(m), 1)
-        push({ type: 'queued_sent', id: m.id, text: m.text, images: m.images.length, message: sent.rkey })
-      }
-      if (q && !q.length) queues.delete(key)
+      await withLock(name, async () => {
+        const q = queues.get(key)
+        while (q?.length && !stopped) {
+          const m = q[0]
+          const content = m.images.length ? [{ type: 'text' as const, text: m.text }, ...m.images.map((i) => ({ type: 'image' as const, data: i.data, mimeType: i.mimeType }))] : m.text
+          const sent = await h.persistUser(th, { role: 'user', content, timestamp: Date.now() }, m.from)
+          // Edited while it was written: the record has the text it had, which is what the run sees.
+          if (q[0] === m) q.shift()
+          else q.splice(q.indexOf(m), 1)
+          push({ type: 'queued_sent', id: m.id, text: m.text, images: m.images.length, message: sent.rkey })
+        }
+        if (q && !q.length) queues.delete(key)
+      })
     }
 
     turn.hooks = {
@@ -1433,47 +1428,52 @@ export function createService(opts: ServeOptions) {
         return approval === 'ask' ? ask(call) : NO_ONE_ASKED
       },
     }
+    const releaseThread = () => {
+      activeRuns.delete(key)
+      const left = queues.get(key)
+      if (left?.length) run.unsent = left.map((m) => ({ id: m.id, text: m.text }))
+      queues.delete(key)
+      turn.hooks = {}
+    }
     log(`run ${run.id} started for ${name} on thread ${th} (${model.provider}/${model.id}, ${auth.source}, writes: ${approval})`)
     withRunTally(tally, () => void (async () => {
       try {
-        // turn.run answers the thread until it's no longer pending. A message can still land as it
-        // returns, so check once more; the check and giving up the thread happen in one step.
         let resume = !!o.resume
         let title = o.title
         for (;;) {
-          const answered = await turn.run(runSession, { resume })
+          const answered = await turn.run({ ...runSession, durableChat: o.durable }, { resume })
           resume = false
-          if (stopped || !answered) break
-          // The check and giving up the thread are one step, so a message queued after it starts a new run.
-          if (h.pending(th) || queues.get(key)?.length) continue
-          // A new thread's name, being written alongside: give it up to 5 s, so the run's last
-          // status carries it. Then look for a message once more, as above.
-          if (!title) break
-          await Promise.race([title, new Promise((r) => setTimeout(r, TITLE_WAIT_MS).unref?.())])
-          title = undefined
-          if (!h.pending(th) && !queues.get(key)?.length) break
+          if (answered && !stopped && title && !h.pending(th) && !queues.get(key)?.length) {
+            await Promise.race([title, new Promise((r) => setTimeout(r, TITLE_WAIT_MS).unref?.())])
+            title = undefined
+          }
+          const finished = await withLock(name, async () => {
+            if (answered && !stopped && (h.pending(th) || queues.get(key)?.length)) return false
+            if (o.durable && !shuttingDown && !closingChatRecovery) await h.retireChatIntent(th)
+            releaseThread()
+            run.status = 'done'
+            return true
+          })
+          if (finished) break
         }
-        run.status = 'done'
       } catch (e: any) {
-        run.status = stopped ? 'done' : 'error'
+        await withLock(name, async () => {
+          // A terminal run error is visible to the caller. A shutdown is not a terminal outcome.
+          if (o.durable && !shuttingDown && !closingChatRecovery) await h.retireChatIntent(th).catch((err) => log(`run ${run.id}: could not retire chat intent: ${err?.message ?? err}`))
+          releaseThread()
+          run.status = stopped ? 'done' : 'error'
+        })
         if (!stopped) {
           run.error = e?.message ?? String(e)
           reportError(name, 'run', e, { method: 'ai.languid.agent.run', provider: model.provider, model: model.id })
-          // The first conversation's run failing (no credit, a model that won't answer) stops people as surely as a send that fails.
           funnelStep('first-chat-failed', caller.did, { detail: `run: ${failureText(e)}`, when: (mine) => mine.some((m) => m.step === 'first-chat' && Date.now() - Date.parse(m.createdAt) < FIRST_CHAT_WINDOW_MS) })
         }
       } finally {
-        activeRuns.delete(key)
         stream?.()
         stream = undefined
-        // Queued messages the run didn't take (Stop, a failure, the step limit) go back to the owner.
-        const left = queues.get(key)
-        if (left?.length) run.unsent = left.map((m) => ({ id: m.id, text: m.text }))
-        queues.delete(key)
         run.finishedAt = new Date().toISOString()
         run.partial = undefined
         runControls.delete(run.id)
-        turn.hooks = {}
         log(`run ${run.id} ${stopped ? 'stopped' : run.status}${run.error ? `: ${run.error}` : ''}`)
         const outcome: RunOutcome = stopped ? 'stopped' : run.status === 'error' ? 'error' : tally.unanswered ? 'waiting' : 'done'
         writeRunRecord(h, runRecord(tally, { kind: chatKind(via), ...(typeof via === 'string' && via ? { via } : {}), thread: th, model: `${model.provider}/${model.id}`, status: outcome, error: run.error, startedAt, finishedAt: run.finishedAt }))
@@ -1492,31 +1492,46 @@ export function createService(opts: ServeOptions) {
    * again, for a call that needs the owner's yes). Refused while the thread has a run, or when it
    * has nothing to pick up.
    */
-  async function resumeRun(caller: Caller, agent: unknown, thread: unknown, approval: ApprovalMode, via: string, computer?: unknown) {
+  async function resumeRun(caller: Caller, agent: unknown, thread: unknown, approval: ApprovalMode, via: string, computer?: unknown, legacy = false) {
     const h = await store(agent, caller.did)
     const name = h.entry.name
     const th = requireThread(h, thread)
     const key = runKey(name, th)
     const active = runs.get(activeRuns.get(key) ?? '')
     if (active) return { run: active.id, thread: th, accepted: 'queued' as const, since: active.events.length }
-    if (!h.interruptedCalls(th, bootedAt).length) throw new XrpcHttpError(409, 'NothingToResume', 'this thread has nothing to pick up')
+    const intent = h.chatIntent(th)
+    if (intent) {
+      if (legacy) throw recoveringThread(th)
+      const recovered = await recoverChat(h, intent)
+      const live = recovered ?? runs.get(activeRuns.get(key) ?? '')
+      if (!live) {
+        if (!h.chatIntent(th)) throw new XrpcHttpError(409, 'NothingToResume', 'this thread has nothing to pick up')
+        throw new XrpcHttpError(503, 'RecoveryPending', 'the previous run is still waiting to resume')
+      }
+      return { run: live.id, thread: th, accepted: 'started' as const, since: 0 }
+    }
+    if (h.wakeupOf(th) || taskEntry(name, th) || h.threads.find((t) => t.rkey === th)?.value.parent) throw recoveringThread(th)
+    const resumable = () => h.interruptedCalls(th, bootedAt).length || (legacy && (h.canContinue(th) || h.pending(th)))
+    if (!resumable()) throw new XrpcHttpError(409, 'NothingToResume', 'this thread has nothing to pick up')
     const { model, auth, end } = await reserveModel(caller, h, th)
+    const release = once(end)
+    let launched = false
     try {
-      const closed = await withLock(name, () => h.closeInterrupted(th, bootedAt))
-      if (closed) log(`${name}/${th}: ${closed} interrupted call(s) closed to pick the thread up`)
-    } catch (e) {
-      end()
-      throw e
+      return await withLock(name, async () => {
+        const raced = runs.get(activeRuns.get(key) ?? '')
+        if (raced) return { run: raced.id, thread: th, accepted: 'queued' as const, since: raced.events.length }
+        if (h.chatIntent(th)) throw recoveringThread(th)
+        if (!resumable()) throw new XrpcHttpError(409, 'NothingToResume', 'this thread has nothing to pick up')
+        const runSession = { ...sessionOf(h, { computer }), from: senderOf(caller, via) }
+        const closed = await h.closeInterrupted(th, bootedAt)
+        if (closed) log(`${name}/${th}: ${closed} interrupted call(s) closed to pick the thread up`)
+        const run = launchRun(h, caller, th, { model, auth, approval, via, runSession, release, resume: true, computer })
+        launched = true
+        return { run: run.id, thread: th, accepted: 'started' as const, since: 0 }
+      })
+    } finally {
+      if (!launched) release()
     }
-    // Another resume (a second tab) may have started while the calls were closed.
-    const raced = runs.get(activeRuns.get(key) ?? '')
-    if (raced) {
-      end()
-      return { run: raced.id, thread: th, accepted: 'queued' as const, since: raced.events.length }
-    }
-    const runSession = { ...sessionOf(h, { computer }), from: senderOf(caller, via) }
-    const run = launchRun(h, caller, th, { model, auth, approval, via, runSession, release: end, resume: true, computer })
-    return { run: run.id, thread: th, accepted: 'started' as const, since: 0 }
   }
 
   /**
@@ -1524,7 +1539,6 @@ export function createService(opts: ServeOptions) {
    * to. Waits a moment first, for computers to reconnect. A thread that can't be picked up (no
    * credit, nothing left to do) stays as it is, and the chat offers to continue it.
    */
-  const pickingUp = new Set<string>()
   async function pickUpCutOff(delayMs = PICKUP_DELAY_MS) {
     let pending: PendingPickup[] = []
     try {
@@ -1540,7 +1554,9 @@ export function createService(opts: ServeOptions) {
     await new Promise((r) => setTimeout(r, delayMs).unref?.())
     for (const p of pending) {
       try {
-        const r = await resumeRun({ did: p.owner, via: 'session' }, p.agent, p.thread, p.approval, p.via, p.computer)
+        const h = await store(p.agent, p.owner)
+        if (h.chatIntent(p.thread) || h.wakeupOf(p.thread) || taskEntry(p.agent, p.thread) || h.threads.find((t) => t.rkey === p.thread)?.value.parent) continue
+        const r = await resumeRun({ did: p.owner, via: 'session' }, p.agent, p.thread, p.approval, p.via, p.computer, true)
         log(`picked up ${p.agent}/${p.thread} after the restart (run ${r.run})`)
       } catch (e: any) {
         log(`could not pick up ${p.agent}/${p.thread} after the restart: ${e?.message ?? e}`)
@@ -1562,6 +1578,94 @@ export function createService(opts: ServeOptions) {
           }
         }
       }
+    }
+  }
+
+  const recoveringThread = (thread: string) => new XrpcHttpError(409, 'ThreadBusy', `a previous run is waiting to resume on thread ${thread}`)
+
+  /** Startup discovery reads only the private intent collection; only affected agents load history. */
+  async function discoverChats() {
+    const undiscovered = new Map(Object.values(readState().agents).map((e) => [e.name, e.space]))
+    const affected = new Map<string, Harness>()
+    const sweep = async () => {
+      for (const [name, space] of undiscovered) {
+        if (closingChatRecovery || shuttingDown) return
+        const state = readState()
+        const entry = state.agents[name]
+        if (!entry || entry.space !== space) {
+          undiscovered.delete(name)
+          continue
+        }
+        try {
+          // If something else already opened the agent, its store is already current.
+          const existing = stores.get(name)
+          if (existing) {
+            const h = await existing
+            if (h.recordsOf(NSID.chatIntent).length) affected.set(name, h)
+          } else {
+            const repo = new SpaceRepo(await agentSession(state, entry), entry.space)
+            if ((await repo.list(NSID.chatIntent)).length) affected.set(name, await store(name, entry.owner))
+          }
+          undiscovered.delete(name)
+        } catch (e: any) {
+          log(`${name}: listing chat intents after restart failed: ${e?.message ?? e}`)
+        }
+      }
+      for (const [name, h] of affected) {
+        if (closingChatRecovery || shuttingDown) return
+        const intents = [...h.recordsOf<ChatIntent>(NSID.chatIntent)]
+        if (!intents.length || readState().agents[name]?.space !== h.entry.space) {
+          affected.delete(name)
+          continue
+        }
+        // Do not wait on one owner's stream limit before trying another thread/owner.
+        for (const intent of intents) void recoverChat(h, intent).catch((e: any) => {
+          log(`${name}/${intent.rkey}: chat recovery deferred: ${e?.message ?? e}`)
+        })
+      }
+      if (!closingChatRecovery && !shuttingDown && (undiscovered.size || affected.size)) chatRecoveryTimer = setTimeout(() => void sweep(), 30_000).unref()
+    }
+    await sweep()
+  }
+
+  async function recoverChat(h: Harness, intent: SpaceRecord<ChatIntent>) {
+    const name = h.entry.name
+    const th = intent.rkey
+    const key = runKey(name, th)
+    if (activeRuns.has(key) || pickingUp.has(key) || shuttingDown || closingChatRecovery) return
+    pickingUp.add(key)
+    let release: (() => void) | undefined
+    try {
+      const checkpoint = h.chatCheckpoint(intent)
+      if (!checkpoint || (!checkpoint.pending && !checkpoint.toolReply)) {
+        await withLock(name, () => h.retireChatIntent(th))
+        return
+      }
+      if (checkpoint.toolReply) {
+        if (h.parkedCalls(th, Date.now(), checkpoint.toolReply).some((c) => c.value.assignedComputer)) await refreshRunners(h)
+        if (closingChatRecovery || shuttingDown) return
+        const parked = adoptParked(h, th, intent, checkpoint.toolReply)
+        if (parked) return parked
+      }
+      const caller: Caller = { did: h.entry.owner, via: 'session' }
+      const value = h.chatIntent(th)!.value
+      const { model, auth, end } = await reserveModel(caller, h, th)
+      release = end
+      const runSession = { ...sessionOf(h, value), from: value.from }
+      return await withLock(name, async () => {
+        if (closingChatRecovery || shuttingDown || activeRuns.has(key) || !h.chatIntent(th)) return
+        const current = h.chatCheckpoint(intent)
+        if (!current) { await h.retireChatIntent(th); return }
+        if (current.toolReply) await h.closeUnknownChatCalls(th, current.toolReply)
+        if (!h.pending(th) && !h.canContinue(th)) throw new Error('chat tool checkpoint is incomplete')
+        const run = launchRun(h, caller, th, { model, auth, approval: value.approval, via: value.from.via, runSession, release: end, resume: !h.pending(th), durable: true })
+        release = undefined
+        log(`picked up ${name}/${th} after the restart (run ${run.id})`)
+        return run
+      })
+    } finally {
+      release?.()
+      pickingUp.delete(key)
     }
   }
 
@@ -1704,7 +1808,14 @@ export function createService(opts: ServeOptions) {
   function adoptAllParked(h: Harness) {
     // A Machine run's asks aren't a chat run's: its worker picks the thread up once they're answered.
     const threads = new Set(h.approvalRequests().filter((r) => r.value.n === undefined && !r.value.machine && h.requestOpen(r)).map((r) => r.value.thread))
-    for (const th of threads) adoptParked(h, th)
+    for (const th of threads) {
+      if (activeRuns.has(runKey(h.entry.name, th)) || pickingUp.has(runKey(h.entry.name, th))) continue
+      const intent = h.chatIntent(th)
+      if (intent && !closingChatRecovery && !shuttingDown) {
+        const checkpoint = h.chatCheckpoint(intent)
+        if (checkpoint?.toolReply) adoptParked(h, th, intent, checkpoint.toolReply)
+      } else if (!intent && !h.wakeupOf(th) && !taskEntry(h.entry.name, th) && !h.threads.find((t) => t.rkey === th)?.value.parent) adoptParked(h, th)
+    }
   }
 
   /**
@@ -1713,11 +1824,11 @@ export function createService(opts: ServeOptions) {
    * ai.languid.approval.answer can answer them. Once every one is answered (or expires), the
    * allowed calls run, the rest get their denial, and the run goes on from there.
    */
-  function adoptParked(h: Harness, th: string): Run | undefined {
+  function adoptParked(h: Harness, th: string, intent?: SpaceRecord<ChatIntent>, toolReply?: string): Run | undefined {
     const name = h.entry.name
     const key = runKey(name, th)
     if (activeRuns.has(key)) return undefined
-    const parked = h.parkedCalls(th)
+    const parked = h.parkedCalls(th, Date.now(), toolReply)
     if (!parked.length) return undefined
     const run: Run = { id: crypto.randomUUID(), agent: name, owner: h.entry.owner, thread: th, status: 'running', events: [], startedAt: new Date().toISOString() }
     activeRuns.set(key, run.id)
@@ -1737,7 +1848,7 @@ export function createService(opts: ServeOptions) {
         outcomes.set(callId, approved ? true : reason === 'no answer in time' ? NO_ANSWER : reason === 'the run was stopped' ? reason : 'the owner denied this tool call')
         if (approvals.size) return
         for (const t of timers) clearTimeout(t)
-        void continueParked(h, run, outcomes, stopped)
+        void continueParked(h, run, outcomes, stopped, toolReply)
       })
       approvalWaiters.set(req.uri, { run: run.id, callId })
       const timer = setTimeout(() => approvals.get(callId)?.(false, 'no answer in time'), Math.max(0, Date.parse(req.value.expiresAt) - Date.now()))
@@ -1748,18 +1859,22 @@ export function createService(opts: ServeOptions) {
     }
     runControls.set(run.id, {
       approvals,
-      stop: () => {
+      stop: async (lockHeld) => {
+        if (intent) await (lockHeld ? h.retireChatIntent(th) : withLock(name, () => h.retireChatIntent(th)))
         stopped = true
         run.stopped = true
         for (const answer of [...approvals.values()]) answer(false, 'the run was stopped')
       },
+      ...(intent ? { setMode: (approval: ApprovalMode) => withLock(name, async () => {
+        if (activeRuns.get(key) === run.id && !run.stopped) await h.setChatApproval(th, approval)
+      }) } : {}),
     })
     log(`run ${run.id}: ${name}/${th} waits on the owner for ${parked.length} call(s) asked before a restart`)
     return run
   }
 
   /** Settle a parked run's calls by the owner's answers, then go on as the same run (unless stopped). */
-  async function continueParked(h: Harness, run: Run, outcomes: Map<string, true | string>, stopped: boolean) {
+  async function continueParked(h: Harness, run: Run, outcomes: Map<string, true | string>, stopped: boolean, toolReply?: string) {
     const name = h.entry.name
     const th = run.thread
     const key = runKey(name, th)
@@ -1767,13 +1882,15 @@ export function createService(opts: ServeOptions) {
     let launched = false
     try {
       for (const [callId, outcome] of outcomes) {
+        if (toolReply && (shuttingDown || closingChatRecovery)) return
         const call = h.getCall(callId)
-        if (!call) continue
+        if (!call || h.results.some((r) => r.value.call === call.rkey)) continue
         let output: string
         let content: ToolResultMessage['content'] | undefined
         let isError = true
         const rule = outcome === true && call.value.tool !== 'feedback_share' ? h.decideCall(call.value) : undefined
         if (outcome !== true) output = outcome
+        else if (run.stopped) output = 'the run was stopped'
         else if (rule?.effect === 'deny') output = `not allowed: ${rule.reason} (the owner's rules)`
         else {
           try {
@@ -1792,20 +1909,25 @@ export function createService(opts: ServeOptions) {
         push({ type: 'tool_result', id: callId, tool: call.value.tool, output, isError })
         await withLock(name, () => h.persistToolResult(th, { role: 'toolResult', toolCallId: callId, toolName: call.value.tool, content: content ?? [{ type: 'text', text: output }], isError, timestamp: Date.now() }))
       }
-      if (stopped) return
+      if (stopped || run.stopped || shuttingDown || closingChatRecovery) return
       const caller: Caller = { did: run.owner, via: 'session' }
+      const intent = toolReply ? h.chatIntent(th)?.value : undefined
+      const runSession = intent ? { ...sessionOf(h, intent), from: intent.from } : { ...sessionOf(h, {}), from: senderOf(caller, 'web') }
       const { model, auth, end } = await reserveModel(caller, h, th)
       try {
         // Its other calls (none, usually: a reply's calls run side by side) were cut off by the restart.
-        await withLock(name, () => h.closeInterrupted(th))
+        await withLock(name, async () => {
+          if (toolReply) await h.closeUnknownChatCalls(th, toolReply)
+          else await h.closeInterrupted(th)
+        })
       } catch (e) {
         end()
         throw e
       }
+      if (run.stopped || shuttingDown || closingChatRecovery) { end(); return }
       activeRuns.delete(key)
       runControls.delete(run.id)
-      const runSession = { ...sessionOf(h, {}), from: senderOf(caller, 'web') }
-      launchRun(h, caller, th, { model, auth, approval: 'ask', via: 'web', runSession, release: end, resume: true, run })
+      launchRun(h, caller, th, { model, auth, approval: h.chatIntent(th)?.value.approval ?? 'ask', via: intent?.from.via ?? 'web', runSession, release: end, resume: true, run, durable: !!intent })
       launched = true
     } catch (e: any) {
       run.status = 'error'
@@ -2506,6 +2628,7 @@ export function createService(opts: ServeOptions) {
       if (!message || typeof message !== 'object') throw invalid('message is required')
       const sender = senderOf(caller, via)
       return withLock(s.entry.name, async () => {
+        busyThread(s, th)
         if (message.role === 'user') {
           if (typeof message.content !== 'string' && !Array.isArray(message.content)) throw invalid('message.content must be a string or list')
           if (Array.isArray(message.content)) {
@@ -4509,7 +4632,7 @@ export function createService(opts: ServeOptions) {
           const { approval } = await readJson(req, MAX_BODY.register)
           if (approval !== 'ask' && approval !== 'allow' && approval !== 'auto') throw invalid('approval is ask, allow or auto')
           const control = runControls.get(r.id)
-          control?.setMode?.(approval)
+          await control?.setMode?.(approval)
           let allowed = 0
           if (approval === 'allow' && control) {
             const h = await store(name, caller.did)
@@ -4528,7 +4651,7 @@ export function createService(opts: ServeOptions) {
           return send(200, { allowed })
         }
         if (req.method === 'POST' && rest.length === 3 && rest[2] === 'stop') {
-          runControls.get(r.id)?.stop()
+          await runControls.get(r.id)?.stop()
           return send(200, {})
         }
       }
@@ -4860,7 +4983,11 @@ export function createService(opts: ServeOptions) {
           for (const t of h.taskThreads()) {
             // A task still working, or not yet delivered, keeps its thread.
             if (activeRuns.has(runKey(name, t.rkey)) || taskEntry(name, t.rkey)) continue
-            await withLock(name, () => h.deleteThread(t.rkey))
+            await withLock(name, async () => {
+              if (activeRuns.has(runKey(name, t.rkey)) || pickingUp.has(runKey(name, t.rkey))) throw recoveringThread(t.rkey)
+              await h.deleteThread(t.rkey)
+              await h.retireChatIntent(t.rkey)
+            })
             deleted++
           }
           log(`${who.handle} deleted ${deleted} task thread(s) of ${name} from settings`)
@@ -5019,7 +5146,7 @@ export function createService(opts: ServeOptions) {
           if (typed !== handle.toLowerCase()) return back({ text: `Not deleted: type ${handle} to confirm.`, error: true }, 'delete')
           const purgeAfter = await withLock(name, async () => {
             // Stop its runs first, so nothing writes while its account goes.
-            for (const r of runs.values()) if (r.agent === name && r.status === 'running') runControls.get(r.id)?.stop()
+            for (const r of runs.values()) if (r.agent === name && r.status === 'running') await runControls.get(r.id)?.stop(true)
             const { purgeAfter } = await deactivateAgent(readState(), name)
             discord.forgetAgent(name)
             stores.delete(name)
@@ -6346,7 +6473,7 @@ export function createService(opts: ServeOptions) {
       try {
         for (const name of agentsOf(readState(), did)) {
           await withLock(name, async () => {
-            for (const r of runs.values()) if (r.agent === name && r.status === 'running') runControls.get(r.id)?.stop()
+            for (const r of runs.values()) if (r.agent === name && r.status === 'running') await runControls.get(r.id)?.stop(true)
             const entry = readState().agents[name]
             if (!entry || !readState().owners?.[entry.owner]?.test) return
             for (const a of [entry.agent, entry.authority]) if (a) await gone(a.did)
@@ -6896,7 +7023,7 @@ export function createService(opts: ServeOptions) {
       thread,
       ...(thread ? chatItems(h, thread, caller.did) : { items: [], hidden: 0 }),
       tasks: thread ? (state.tasks ?? []).filter((t) => t.agent === h.entry.name && t.parent === thread).length : 0,
-      ...(thread && !live && h.interruptedCalls(thread, bootedAt).length ? { interrupted: pickingUp.has(runKey(h.entry.name, thread)) ? 'pending' : true } : {}),
+      ...(thread && !live && (h.chatIntent(thread) || h.interruptedCalls(thread, bootedAt).length) ? { interrupted: pickingUp.has(runKey(h.entry.name, thread)) ? 'pending' : true } : {}),
       ...(live
         ? {
             run: {
@@ -7276,8 +7403,10 @@ export function createService(opts: ServeOptions) {
         stream = undefined
         log(`${agent}: task ${child} delivered to ${t.parent}`)
       } catch (e: any) {
-        // No run (no credit, no credentials): the result is still kept in the thread, for its next run.
-        if (!h.messages.some((m) => m.value.task === child)) await h.persistUser(t.parent, { role: 'user', content: text, timestamp: Date.now() }, from, undefined, { task: child })
+        // Keep the result in the parent transcript, serialized against chat recovery and completion.
+        await withLock(agent, async () => {
+          if (!h.messages.some((m) => m.value.task === child)) await h.persistUser(t.parent, { role: 'user', content: text, timestamp: Date.now() }, from, undefined, { task: child })
+        })
         log(`${agent}: task ${child} delivered to ${t.parent} without a run: ${e?.message ?? e}`)
       }
       dropTask(agent, child)
@@ -8328,6 +8457,7 @@ export function createService(opts: ServeOptions) {
         if (readState().owner) void backfillSignIns().catch((e) => log(`funnel: sign-in backfill failed: ${e?.message ?? e}`))
       }
       // Tasks after the runs picked up, so a task already going again isn't started twice.
+      void discoverChats().catch((e: any) => log(`chat recovery discovery failed: ${e?.message ?? e}`))
       void pickUpCutOff().then(() => resumeTasks())
       if (!opts.state) void privatizeFormerlyPublic().catch((e) => log(`privatizing old public records failed: ${e?.message ?? e}`))
       if (opts.ops && opts.telemetry !== false) void followFeedbackDestination().catch((e) => log(`moving shared error reports to the feedback destination failed: ${e?.message ?? e}`))
@@ -8368,6 +8498,8 @@ export function createService(opts: ServeOptions) {
     /** The ops log (src/ops.ts), for the process's own crash handlers. */
     ops,
     close: async () => {
+      closingChatRecovery = true
+      if (chatRecoveryTimer) clearTimeout(chatRecoveryTimer)
       ops.stop()
       health.stop()
       siteHost.close()

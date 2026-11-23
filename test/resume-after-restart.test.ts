@@ -4,6 +4,8 @@
 
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -66,4 +68,141 @@ test('a thread cut off mid-call is picked up after a restart', { skip: skipWitho
   const last = after.liveMessages(thread).at(-1)!
   assert.equal((last.value.parts[0] as any).text, 'picked up')
   assert.equal(after.canContinue(thread), false)
+})
+
+
+test('SIGKILL: boot resumes accepted chat only, without repeating tool effects', { skip: skipWithoutStack(up), timeout: 45_000 }, async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-sigkill-'))
+  process.env.LANGUID_HOME = home
+  const { loadState, saveState } = await import('../src/state.ts')
+  const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')
+  const { AgentStore } = await import('../src/store.ts')
+  const { NSID } = await import('../src/records.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+  const faux = fauxProvider()
+  const model = faux.getModel()
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  const owner = await ensureOwner(state, `kill${sfx}.test`)
+  const entry = await createAgent(state, `a${sfx}`, { model: { provider: model.provider, model: model.id } })
+  const configured = loadState()
+  configured.preferences = { ...configured.preferences, [owner.did]: { autoTitle: false } }
+  saveState(configured)
+  const token = crypto.randomBytes(16).toString('hex')
+  const children: ReturnType<typeof spawn>[] = []
+  t.after(async () => {
+    await Promise.all(children.map(async (child) => {
+      if (child.exitCode !== null || child.signalCode !== null) return
+      const exited = once(child, 'exit')
+      child.kill('SIGKILL')
+      await exited
+    }))
+    for (const did of [entry.agent.did, ...Object.values(loadState().authorities ?? {}).map((a) => a.did), owner.did]) await deleteAccount(pds, did)
+    fs.rmSync(home, { recursive: true, force: true })
+  })
+
+  const fresh = async () => {
+    const h = new AgentStore(loadState(), entry, await agentSession(loadState(), entry))
+    await h.load()
+    return h
+  }
+  const until = async <T>(fn: () => Promise<T | undefined>, why: string): Promise<T> => {
+    for (let i = 0; i < 200; i++) {
+      const result = await fn()
+      if (result !== undefined) return result
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    throw new Error(`timed out: ${why}`)
+  }
+  async function service(phase: 'before' | 'after') {
+    const child = spawn(process.execPath, ['--input-type=module', '--eval', `
+      import { createService } from './src/server.ts'
+      import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from '@earendil-works/pi-ai'
+      const faux = fauxProvider({ tokensPerSecond: 10000 })
+      const models = createModels()
+      models.setProvider(faux.provider)
+      const block = (label, text) => fauxAssistantMessage([fauxToolCall('block_append', { call_intention: 'Save recovery test marker', label, text })], { stopReason: 'toolUse' })
+      const pause = (name) => () => { process.send(name); return new Promise(() => {}) }
+      const response = (context) => {
+        const transcript = JSON.stringify(context.messages)
+        if (transcript.includes('recorded-effect-input') && transcript.includes('toolResult')) return fauxAssistantMessage('resumed recorded effect')
+        if (transcript.includes('accepted-before-input')) return fauxAssistantMessage('resumed accepted input')
+        if (transcript.includes('unknown-effect-input') && transcript.includes('the outcome is unknown')) return fauxAssistantMessage('resumed with an unknown outcome')
+        throw new Error('unexpected model request after restart')
+      }
+      faux.setResponses(${JSON.stringify(phase)} === 'before'
+        ? [pause('before-first-reply'), block('notes', 'recorded effect exactly once'), pause('after-tool-result')]
+        : Array.from({ length: 10 }, () => response))
+      const svc = createService({ host: '127.0.0.1', port: 0, token: process.env.RECOVERY_TEST_TOKEN, models: async () => models, discord: false, wakeups: false, telemetry: false, limits: false })
+      process.send((await svc.listen()).address().port)
+    `], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'], env: { ...process.env, RECOVERY_TEST_TOKEN: token } })
+    children.push(child)
+    const signals = new Set<unknown>()
+    let stderr = ''
+    child.stderr!.on('data', (b) => { stderr += b })
+    child.on('message', (m) => signals.add(m))
+    const port = await until(async () => {
+      if (child.exitCode !== null) throw new Error(stderr)
+      return [...signals].find((m) => typeof m === 'number')
+    }, `${phase} service listening`)
+    return { child, signals, client: new LanguidClient(`http://127.0.0.1:${port}`, token, entry.name) }
+  }
+
+  const before = await service('before')
+  const pending = await before.client.run('accepted-before-input', { clientMessageId: 'before', approval: 'deny' })
+  await until(async () => before.signals.has('before-first-reply') || undefined, 'first response blocked')
+  const recorded = await before.client.run('recorded-effect-input', { clientMessageId: 'recorded', approval: 'deny' })
+  await until(async () => before.signals.has('after-tool-result') || undefined, 'second model request blocked after a tool result')
+  const exited = once(before.child, 'exit')
+  before.child.kill('SIGKILL')
+  assert.deepEqual(await exited, [null, 'SIGKILL'])
+  assert.equal(loadState().pickups, undefined, 'no graceful shutdown state was written')
+
+  const h = await fresh()
+  assert.equal(h.chatIntent(pending.thread)?.value.message, pending.message.split('/').at(-1))
+  assert.equal(h.liveMessages(pending.thread).length, 1, 'input committed before a first reply')
+  assert.equal(h.canContinue(recorded.thread), true, 'a recorded batch is a restart checkpoint with no missing tool result')
+  assert.equal(h.interruptedCalls(recorded.thread).length, 0)
+  const recordedResults = h.results.filter((r) => r.value.thread === recorded.thread).map((r) => r.cid)
+  assert.equal(recordedResults.length, 1)
+  const originalNotes = h.blocks.get('notes')!.value.value
+  assert.match(originalNotes, /recorded effect exactly once/)
+
+  // Other crash boundaries: the final reply committed before intent retirement, and an effect
+  // happened before its result committed. Seed just these two precise storage states.
+  const from = { did: owner.did, via: 'api' }
+  const seed = async (text: string) => {
+    const thread = (await h.newThread(text)).rkey
+    await h.persistUser(thread, { role: 'user', content: text, timestamp: Date.now() }, from, undefined, { chat: { approval: 'deny', from } })
+    return thread
+  }
+  const unknown = await seed('unknown-effect-input')
+  await h.persistAssistant(unknown, fauxAssistantMessage([fauxToolCall('block_append', { label: 'notes', text: 'unknown effect exactly once' })], { stopReason: 'toolUse' }), { durableChat: true })
+  await h.appendBlock('notes', 'unknown effect exactly once')
+  const finished = await seed('completed-input')
+  await h.persistAssistant(finished, fauxAssistantMessage('already answered'))
+  const pi = (await h.newThread('Pi-owned')).rkey
+  await h.persistUser(pi, { role: 'user', content: 'Pi owns this unanswered message', timestamp: Date.now() }, { ...from, via: 'pi' })
+
+  const after = await service('after')
+  const final = await until(async () => {
+    const current = await fresh()
+    return current.recordsOf(NSID.chatIntent).length === 0 ? current : undefined
+  }, 'automatic replies and intent retirement without opening chat')
+  const text = (thread: string) => final.liveMessages(thread).at(-1)?.value.parts[0]
+  assert.deepEqual(text(pending.thread), { type: 'text', text: 'resumed accepted input' })
+  assert.deepEqual(text(recorded.thread), { type: 'text', text: 'resumed recorded effect' })
+  assert.deepEqual(text(unknown), { type: 'text', text: 'resumed with an unknown outcome' })
+  assert.deepEqual(text(finished), { type: 'text', text: 'already answered' })
+  assert.equal(final.liveMessages(finished).length, 2, 'the final reply was not repeated')
+  assert.equal(final.pending(pi), true, 'Pi input was not picked up by the chat sweeper')
+  assert.deepEqual(final.results.filter((r) => r.value.thread === recorded.thread).map((r) => r.cid), recordedResults)
+  const interrupted = final.results.find((r) => r.value.thread === unknown)!
+  assert.equal(interrupted.value.isError, true)
+  assert.match(interrupted.value.output, /outcome is unknown/)
+  const notes = final.blocks.get('notes')!.value.value
+  for (const effect of ['recorded', 'unknown']) assert.equal(notes.split(`${effect} effect exactly once`).length, 2)
+  const duplicate = await after.client.run('accepted-before-input', { clientMessageId: 'before' })
+  assert.equal(duplicate.accepted, 'duplicate')
+  assert.equal(duplicate.message, pending.message)
 })

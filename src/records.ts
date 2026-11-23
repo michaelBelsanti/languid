@@ -33,6 +33,8 @@ export const NSID = {
   /** Old schedules: each becomes a `machine` with a schedule trigger at startup (src/machines.ts), then is deleted. */
   schedule: 'ai.languid.run.schedule',
   wakeup: 'ai.languid.run.wakeup',
+  /** Pending server-owned chat work, one per thread. Never written by Pi, Tasks or Machines. */
+  chatIntent: 'ai.languid.run.chatIntent',
   /** One run the agent made, and how it went (src/runs.ts). Only the service writes it. */
   run: 'ai.languid.run',
   /** An owner-made background worker on the agent (docs/machines.md). Only the service writes it. */
@@ -322,6 +324,15 @@ export interface Machine {
   migratedFrom?: StrongRef
   createdAt: string
   updatedAt?: string
+}
+
+export interface ChatIntent {
+  /** The first accepted user message, committed in the same PDS transaction. */
+  message: string
+  approval: 'deny' | 'allow' | 'ask' | 'auto'
+  from: { did: string; via: Via }
+  computer?: string
+  cwd?: string
 }
 
 export interface Message {
