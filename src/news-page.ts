@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 25, date: '2026-11-23', title: 'Developer API guide', body: 'Use the Developer API guide to send messages, follow runs, and answer approvals from your own code.', href: '/docs/developer-api' },
   { n: 24, date: '2026-11-23', title: 'A simpler bar in mobile chat', body: 'Tap the menu to go Home, switch threads, or start a new one. Tap the gear for your agent’s settings and details.', href: '/home' },
   { n: 23, date: '2026-11-23', title: 'Authenticated calls to other services', body: 'Your agent can call services like Delvetown and Bluesky as its own account, with no passwords pasted into chat. Each service asks for your OK once; manage approved services under Settings → Records.', href: '/docs/app-passwords' },
   { n: 22, date: '2026-11-23', title: 'A cleaner mobile app view', body: 'On a phone, Home and chat share one top bar and a slide-over menu with your Inbox, agents, threads and settings. The composer respects your screen’s safe area and stays anchored as the keyboard opens and closes.', href: '/home' },

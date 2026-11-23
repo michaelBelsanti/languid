@@ -1,6 +1,6 @@
 # Approvals for apps
 
-Your own app can run your agents through Languid's XRPC API and answer the calls they ask you about, the way the web chat does. This page covers starting a run that asks, showing what's waiting, and answering it.
+Use these XRPC methods to start a run that asks for approvals, list pending requests, and answer them. For a runnable example, start with the [Developer API guide](developer-api.md).
 
 ## How approvals work
 
