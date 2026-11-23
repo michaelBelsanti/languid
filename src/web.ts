@@ -557,6 +557,7 @@ const STYLE = [
   '@media(max-width:540px){.thread-bar{margin:0 -1rem;padding:.5rem 1rem}.tb-main{flex-direction:column;align-items:flex-start;gap:0}.thread-bar h1{max-width:100%}.thread-bar~.thread-nav{padding-top:.75rem}.tb-sub{font-size:.74rem}}',
   '.thread-nav{border-bottom:1px solid var(--hair);padding-bottom:1rem;margin-bottom:.5rem;font-size:.82rem;color:var(--muted)}',
   '.thread-nav>summary{cursor:pointer;width:fit-content}.threads{margin:.75rem 0 0;display:grid;gap:.25rem}',
+  '.thread-nav .threads{grid-template-columns:minmax(0,1fr)}',
   '.threads li{padding:0;text-indent:0;position:relative}.threads li::before{content:none}.threads a{display:block;padding:.4rem 2.1rem .4rem .65rem;border-radius:6px;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
   '.threads a:hover{background:var(--tint);color:var(--fg)}.threads li.on a{color:var(--fg);background:var(--tint)}',
   '.threads .rename{position:absolute;right:.2rem;top:50%;transform:translateY(-50%);width:1.75rem;height:1.75rem;display:grid;place-items:center;padding:0;border:0;border-radius:6px;background:none;color:var(--muted);cursor:pointer;opacity:0;transition:opacity .12s}',

@@ -100,7 +100,7 @@ const CSS =
   '.form .sub{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;padding-left:1.4rem}' +
   '.form .sub>select,.form .sub>input{width:auto;flex:none}' +
   '.form .hint{font-size:.82rem;color:var(--muted);margin:0}' +
-  '.starts{display:flex;gap:.5rem;font-size:.9rem;margin:.25rem 0 0}.starts a{text-decoration:none;padding:.2rem .7rem;border:1px solid var(--line);border-radius:999px;color:var(--muted)}' +
+  '.starts{display:flex;flex-wrap:wrap;gap:.5rem;font-size:.9rem;margin:.25rem 0 0}.starts a{text-decoration:none;padding:.2rem .7rem;border:1px solid var(--line);border-radius:999px;color:var(--muted)}' +
   '.starts a[aria-current]{border-color:var(--fg);color:var(--fg)}' +
   '.none{color:var(--muted);font-size:.92rem;margin:.25rem 0 0}' +
   '.wk{margin:0;padding:0;list-style:none;max-width:46rem}' +

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { chromium } from 'playwright-core'
+import { machinesPage } from '../src/machines-page.ts'
 import { APP_NAV, CHAT_JS, FONT_FILES, NAV_NEST, chatPage, type ChatView } from '../src/web.ts'
 
 // Run with CHROME=/path/to/chromium node --test test/chat-mobile-layout.test.ts.
@@ -12,7 +13,10 @@ test('a long thread title truncates without widening the mobile chat', { skip: !
   const now = '2026-11-22T00:00:00Z'
   const view = chatPage({
     agent: 'scout', handle: 'scout.test', model: 'test/model', models: [], computers: [],
-    thread: 't', threads: [{ rkey: 't', title: 'Thread', name: preview, preview, updatedAt: now }],
+    thread: 't', threads: [
+      { rkey: 't', title: 'Thread', name: preview, preview, updatedAt: now },
+      { rkey: 'other', title: 'Another thread', name: opening, preview: opening, updatedAt: now },
+    ],
     items: [{ role: 'user', text: opening, at: now }], hidden: 0,
   })
   // The server moves the navigation fragment into the desktop sidebar. Omit it in this mobile fixture.
@@ -49,12 +53,62 @@ test('a long thread title truncates without widening the mobile chat', { skip: !
     assert.ok(layout.truncated, 'title is visibly truncated')
     assert.ok(layout.titleRight <= layout.aboutLeft && layout.aboutRight <= width, 'About stays beside the title and on screen')
     assert.ok(layout.composerWidth > width * 0.85, 'composer still uses the phone width')
+
+    const drawer = page.locator('.thread-nav > summary')
+    await drawer.tap()
+    const row = await page.locator('.thread-nav .rename[data-thread=other]').evaluate((button) => {
+      const link = button.parentElement!.querySelector('a')!
+      return {
+        docWidth: document.documentElement.scrollWidth,
+        scale: window.visualViewport?.scale,
+        renameRight: button.getBoundingClientRect().right,
+        truncated: link.scrollWidth > link.clientWidth && getComputedStyle(link).textOverflow === 'ellipsis',
+      }
+    })
+    assert.ok(row.docWidth <= width, `open Threads widened the page to ${row.docWidth}px at ${width}px`)
+    assert.equal(row.scale, 1, 'opening Threads does not zoom out')
+    assert.ok(row.renameRight <= width, 'rename stays on screen')
+    assert.ok(row.truncated, 'the long row title truncates instead of widening the drawer')
+    await drawer.tap()
   }
   await page.locator('.title-edit').click()
   assert.equal(await page.getByRole('textbox', { name: 'Thread name' }).inputValue(), preview, 'renaming still sees the full displayed name')
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= 320), 'rename field fits too')
 })
 
+
+test('Machine template choices wrap as whole chips on a phone', { skip: !process.env.CHROME }, async (t) => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROME })
+  t.after(() => browser.close())
+  const html = String(machinesPage({
+    agent: 'scout', handle: 'scout.test', agentModel: 'test/model', models: [], machines: [],
+    zone: 'UTC', now: Date.parse('2026-11-22T00:00:00Z'), start: 'blank',
+  }).body).replace(APP_NAV, '')
+  const page = await browser.newPage({ viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true })
+  await page.route('http://chat.test/**', async (route) => {
+    const path = new URL(route.request().url()).pathname
+    const font = FONT_FILES[path]
+    if (font) return route.fulfill({ contentType: font.type, body: font.data })
+    if (path === '/agents/scout/machines') return route.fulfill({ contentType: 'text/html', body: html })
+    return route.fulfill({ status: 404 })
+  })
+  await page.goto('http://chat.test/agents/scout/machines')
+  await page.evaluate(() => document.fonts.ready.then(() => undefined))
+  for (const width of [393, 320]) {
+    await page.setViewportSize({ width, height: 852 })
+    const chips = await page.locator('.starts a').evaluateAll((links) => links.map((link) => {
+      const text = document.createRange()
+      text.selectNodeContents(link)
+      return { label: link.textContent, right: link.getBoundingClientRect().right, lines: text.getClientRects().length }
+    }))
+    assert.equal(chips.length, 3)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    for (const chip of chips) {
+      assert.equal(chip.lines, 1, `${chip.label} should not break across lines at ${width}px`)
+      assert.ok(chip.right <= width, `${chip.label} stays on screen at ${width}px`)
+    }
+  }
+})
 
 test('mobile chat gives each run state one place and keeps local notices by the input', { skip: !process.env.CHROME }, async (t) => {
   const browser = await chromium.launch({ executablePath: process.env.CHROME })
