@@ -34,7 +34,6 @@ import { reportComputerError, scriptError, sendProblemReport } from './computer-
 import { autostartEntry, autostartFile, linuxLogDir, runTray, TRAY_NAME } from './tray.ts'
 import { SNAIL_ROWS } from './banner.ts'
 import { Bus } from './dbus.ts'
-import { APP_PASSWORD_CREATE_DISABLED } from './app-passwords.ts'
 import { computerName, currentLogin, DEFAULT_SERVICE, findLogin, forgetLogin, getAgent, home, loadState, registrations, savedLogins, saveState, setRunner, updateState, useLogin, type SavedLogin } from './state.ts'
 import { callIntention, callSummary } from './web.ts'
 
@@ -216,7 +215,7 @@ const COMMANDS: Record<string, string[]> = {
     'languid agent create <name> [--model provider/id]',
     'languid agent model <name> [provider/id]     show or change the model',
     'languid agent app-password list <agent>',
-    'languid agent app-password revoke <agent> <name>',
+    'languid agent app-password create|revoke <agent> <name>',
     'languid agent list',
   ],
   run: [
@@ -1324,12 +1323,13 @@ async function main() {
       if (rest[0] === 'app-password') {
         const [, action, agent, name, extra] = rest
         if (!agent || extra || (action === 'list' ? name !== undefined : !name || (action !== 'create' && action !== 'revoke'))) {
-          throw new UsageError('use app-password list <agent> or app-password revoke <agent> <name>', 'agent')
+          throw new UsageError('use app-password list <agent> or app-password create|revoke <agent> <name>', 'agent')
         }
-        if (action === 'create') throw new Error(APP_PASSWORD_CREATE_DISABLED)
         const client = clientFromState(state, agent)
         if (action === 'list') {
           for (const item of (await client.listAppPasswords()).passwords) console.log(`${item.name}\t${item.createdAt}`)
+        } else if (action === 'create') {
+          console.log((await client.createAppPassword(name!)).password)
         } else {
           await client.revokeAppPassword(name!)
           console.log('App password revoked.')

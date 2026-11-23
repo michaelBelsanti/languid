@@ -38,8 +38,6 @@ export async function manageAppPasswords(call: PdsCall, operation: AppPasswordOp
   return { ok: true }
 }
 
-export const APP_PASSWORD_CREATE_DISABLED = 'CLI app password creation is temporarily disabled for security: an agent could see the password in tool output. Create it in your agent’s web Settings → General → App passwords. If you need CLI or agent-driven creation, leave Languid feedback and tell us what you’re trying to do. Do not include passwords or invite codes.'
-
 export const APP_PASSWORD_NSIDS = {
   list: 'ai.languid.agent.listAppPasswords',
   create: 'ai.languid.agent.createAppPassword',
