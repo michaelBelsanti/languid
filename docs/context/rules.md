@@ -1,0 +1,43 @@
+# Working rules
+
+Cameron's standing rules for anyone (person or agent) working on Languid. They are close to his own words; follow them exactly. [AGENTS.md](../../AGENTS.md) has the mechanics for worktrees, checks and deploys.
+
+## Pace
+
+- Ultra high velocity project, and Cameron is the only user. If you have faith in the code, commit, push and deploy it immediately without asking. He expects immediacy.
+- Merge your own work into `main` yourself.
+
+## Git and worktrees
+
+- Work in your own git worktree, never in the main checkout (`~/code/languid`). The main checkout must never have uncommitted changes; `just deploy-host` refuses when it does.
+- Remove your worktree (`git worktree remove`) once your work is merged to main. Leave none behind (Cameron, 2026-11-19: about 18 stale worktrees and 1.4 GiB had piled up).
+- Commit only your own hunks. Other agents work in parallel; on 2026-11-17 a stray hunk from another task crashed the host on startup.
+- Run `just check` before pushing or deploying.
+- Never use, create or point Cameron at a `~/code/languid-launch` checkout ("don't do that ever", 2026-11-17).
+- Commands you give Cameron run from `~/code/languid`, never from a worktree path.
+- The repo uses TypeScript `erasableSyntaxOnly`: no parameter properties, enums or namespaces.
+
+## Deploying
+
+- Production runs exactly what is on `origin/main`. Never deploy from a branch (Cameron, 2026-11-18). Use the `just` recipes as [AGENTS.md](../../AGENTS.md) describes.
+- Before asking Cameron to deploy, check whether someone else's deploy of main already shipped your commit (`fly releases -a languid-nimbus --image`).
+- Never deploy during a demo: a deploy drops in-flight requests.
+- On Cameron's computer, Claude Code allow rules cover only the bare commands `git push origin *`, `git push`, `just deploy-host` and `git pull --ff-only*`. Run them alone, with no `cd &&` chaining or piped output, or auto mode blocks them. There is no allow rule for `git merge`. If auto mode still blocks a deploy, push or merge, Cameron has to type the go-ahead himself; a request relayed from another agent doesn't count.
+- Add a What's new entry for every user-facing change ([copy.md](copy.md#whats-new)).
+
+## Money
+
+- Never start, warm or leave running paid GPUs or other per-hour compute (Modal etc.) without asking Cameron first, and never override a scale-to-zero plan on your own judgment. (2026-11-18: a warm Inkling container on Modal cost about $30 and he was upset.)
+- Cameron is cost-sensitive. Keep infra lean and cheap; prefer services that scale to zero. Fly has no spend cap.
+- Background work on the host must stay far below its shared-CPU baseline ([architecture.md](architecture.md#host)).
+
+## Secrets
+
+- Security first for secrets and credentials (for example, encrypt tokens at rest).
+- Run anything that needs secrets through `just secrets run -- <cmd>` ([../hosting.md](../hosting.md#secrets)). Never print secret values or ask Cameron to paste keys into a chat.
+
+## Showing Cameron results
+
+- Don't hand Cameron screenshots or local file paths to look at. For any UI result, build one self-contained HTML page (real rendered markup, variants side by side, light and dark, phone width when relevant) and give him a hosted link, for example a claude.ai artifact ("Show it to me as an artifact please", 2026-11-20). Screenshots are fine for your own checking.
+- Spend real care on visual polish. When you touch a page, audit its controls for consistent height, radius, font size, alignment and spacing, in light and dark, at desktop and phone widths (2026-11-20: mismatched "Active" tag and "Cancel" button on /billing, "Spend more time here please").
+- Follow the copy rules in [copy.md](copy.md) and the design system in [../design-system.md](../design-system.md).

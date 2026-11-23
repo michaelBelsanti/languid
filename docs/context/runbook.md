@@ -1,0 +1,27 @@
+# Runbook
+
+## Where things run
+
+- Cameron's machine is a Mac; the repo lives at `~/code/languid`. Checks, deploys and load tests run there. Linux arm64 sandboxes can't run the native `tsc` 7 binary, so run `just check` on the Mac.
+- Worktree tests need `.dev/pds.env` (gitignored) symlinked from the main checkout. Remove the symlink before `just deploy-host`.
+- If `just check` fails about 27 PDS tests with 401, the local dev stack was started from another checkout with a different PDS admin password. Run the check against that checkout's `.dev/pds.env`, or restart the stack from `~/code/languid` once nobody else is using it.
+- `git worktree repair` with no arguments can crash; pass it the worktree path. Worktrees created from another machine or sandbox need a repair before use.
+- If `node_modules` lags the lockfile, run `pnpm install --frozen-lockfile` before deploying.
+- Check what's live: `fly releases -a languid-nimbus --image`.
+
+## Secrets
+
+Hosted secrets are managed with `just secrets` ([../hosting.md](../hosting.md#secrets)). Sync them to Fly with `just secrets host languid-nimbus`. Run commands that need them with `just secrets run -- <cmd>`. Never print values.
+
+## Load testing
+
+`just loadtest --code <invite> --users N [--spread s]` drives Playwright users through invite → sign-up → OAuth → new agent → first reply from one IP. Delete the test owners, agents, PDS accounts and invite afterwards. On 2026-11-18, after fixes, 50 of 50 users got a reply (p50 46 s end to end). The PDS slows under a wave of agent creation.
+
+## Modal
+
+- Self-hosted Inkling 2 Small on Modal (vLLM on B300:4) exists for demos only and is **off**. Runbook: `infra/modal/README.md`, control: `infra/modal/demo.sh on|off|status`. It costs tens of dollars an hour and cold start takes about 34 minutes. **Never turn it on without Cameron's OK.** Unset `LANGUID_INKLING_BASE_URL` means Inkling goes through Together.
+- Needs Blackwell GPUs (H200 won't work); B300 scheduled where multi-GPU B200 didn't.
+
+## DNS
+
+Cameron wants agents to manage DNS and dislikes Namecheap; moving DNS to Cloudflare was recommended. **Not decided.**

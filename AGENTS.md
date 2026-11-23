@@ -2,6 +2,16 @@
 
 Notes for coding agents, and people, working in this repo. The design is in [docs/design.md](docs/design.md), and why things are the way they are is in [docs/decisions.md](docs/decisions.md). Before changing anything a person sees (pages, controls, icons, UI or docs copy), read [docs/design-system.md](docs/design-system.md).
 
+## Project context
+
+**Read [docs/context/README.md](docs/context/README.md) and [docs/context/rules.md](docs/context/rules.md) before starting any task.** They hold the maintainer's standing rules, product and architecture decisions, and open questions, so you don't re-ask settled things or undo decisions. Keep them current when something changes. The short version:
+
+- Ship fast: if you have faith in the code, commit, push and deploy without asking.
+- Never deploy anything but `origin/main`, and remove your worktree once merged.
+- Never start paid GPUs or per-hour compute without asking first.
+- The PDS is the source of truth; everything except agent/owner links and agent identity stays private.
+- Show visual results as a hosted HTML page, never screenshots or local paths.
+
 ## Worktrees
 
 **Never use the main worktree.** Always create and use a separate git worktree for every task — never edit files, switch branches, commit, or run commands that modify the primary checkout:

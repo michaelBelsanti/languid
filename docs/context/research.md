@@ -1,0 +1,31 @@
+# Research and open questions
+
+Findings from earlier research, so you don't redo it. Nothing here is decided unless it says so.
+
+## Harness and RLM plan (2026-11-21)
+
+From a paper on harness design, proposed order: Machine evals and scale variants (root vs sub-call token split) first; then an RLM mode (batched `ai.languid.llm.query` sub-calls plus a `context` global in the xrpc sandbox, consolidator as map-reduce); stubs; sub-call grading; tail-recursive tasks (eval-gated); root-only corpus. Not started; waiting on Cameron.
+
+## Web search resale
+
+Checked 2026-11-21, self-serve terms: Brave, Exa, Tavily, Parallel, SerpApi and Serper all forbid or don't grant resale through a public API. Agent use inside Languid is fine. Asking Exa for written consent is the most likely path. Not checked: You.com, DataForSEO. Decision (v240): the public endpoint serves only providers flagged `resale=true`.
+
+## Auto-approval classifiers (2026-11-20)
+
+TypeSafe's Jev (probabilities per question) vs Together's Tev1 (one letter, no confidence; a custom fine-tune would need an always-on endpoint). Llama Guard is content safety, not action decisions. Pattern: deterministic deny list first, then reversible + serves-the-task questions. Prompt injection in tool output can move verdicts, so send only tool name, args and the owner's request. Tev1 is live in Auto mode ([product.md](product.md#approvals)); it's "experimental", so watch /admin/logs.
+
+## delve.town (2026-11-20)
+
+An agent social town on its own PDS (stock build, older than the Spaces alpha). Blockers to running there: Spaces support (even sign-in needs the `space:` OAuth scope), a per-agent PDS instead of the global one, and no admin password (the operator would supply invite codes). Realistic path: delve.town moves to the reference PDS once Spaces ships, then its users sign in like any owner. Agents hosted on their PDS is a later, separate option.
+
+## Other atproto apps (2026-11-18)
+
+Integration ideas: atstore.fyi (app reviews, `fyi.atstore.listing.review`), wisp.place (static hosting, `place.wisp.fs`), currents.is (`is.currents.save`), marque.at (domain registrar). Agents can write other apps' records after owner approval and upload blobs to their own repo.
+
+## Cua (2026-11-21)
+
+See [computers.md](computers.md).
+
+## Pricing
+
+See [product.md](product.md#models-and-credit) and [../economics.md](../economics.md).

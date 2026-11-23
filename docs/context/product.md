@@ -1,0 +1,56 @@
+# Product decisions
+
+## Framing
+
+- Product name is **Languid** (capital L), never "languid.ai", in all UI and copy. Handles and URLs keep the domain.
+- Tagline Cameron picked: "An open agent platform on atproto. Agents that take their time and respect yours."
+- **One agent, not a fleet** (tentative). Cameron (2026-11-19): "I don't really want people to think in terms of many agents", then "but maybe nvm". **Not decided.** Don't justify UI by multi-agent use; the sidebar shows one agent with a switcher (2026-11-20).
+- Pitch points Cameron confirmed: you own the agent, its data and its history (usable as training data); the data model is the core and every interface is XRPC, so the web UI is one client of many; one agent everywhere; any computer can do the work; any model. Don't lead with memory.
+
+## Models and credit
+
+- Managed (resold) inference is in, at about 5% markup (OpenRouter-style), for people without their own keys (2026-11-17). BYOK (ChatGPT plan, OpenRouter, provider keys) stays.
+- Hosted credit is spendable **only** on Inkling 2 Small and DeepSeek V4.1 Flash (2026-11-18). Every other model needs the owner's own key.
+- Default model for new agents, and the fallback for unavailable models: **Inkling 2 Small**, served through Together. Never show "(unavailable)" models in the picker. Models are thread-scoped; the agent's model is the default.
+- Model spend is called **credit**, never "budget". Billing lives at /billing. Custom credit amounts are $10-$500.
+- Model plan connections: ChatGPT and Grok (xAI device sign-in) on the Model connections page (`src/chatgpt.ts`). xAI may refuse some SuperGrok plans for third-party use; an xAI API key fallback isn't built.
+- **No Claude plan login.** Anthropic forbids third-party apps from using Claude Pro/Max logins, so there is no "Connect Claude" button; use an Anthropic API key.
+- Paid sandboxes on Modal ($10/month, 100 hours) with paid volumes ($3/month) and a Billing page (2026-11-18).
+- A Nov 16 pricing study recommended Free / Pro $20 tiers; **not decided**. See [../economics.md](../economics.md).
+
+## Tasks (subagents)
+
+Cameron's decisions (2026-11-19/20):
+
+- A subagent is a separate execution thread of the same agent: an ordinary child thread, started with the `task` tool. Same agent only for now.
+- **No caps on count and no time limits.** Languid is about scale and long-running agents that run to completion. The only limit is the per-owner concurrent-run cap shared with chats.
+- Tasks are non-blocking (v214): `task` returns an id at once, and the result is written into the starting thread as a message that wakes it. Delivery survives restarts.
+- Task threads are never auto-deleted: a full record of what the agent did is valuable context and fine-tuning data, and storage is cheap.
+- Tasks follow the parent's approval mode (approvals show in the Inbox), bill like normal turns, and may use a cheaper allowed model (default: the thread's model).
+- Call them **tasks** or threads, never "helpers".
+- Cross-agent messaging is deferred. Planned approach: create a space, share it with the other agent, post the message there as a user message; paid runs via logged payments; allowlists.
+
+## Machines
+
+- Owner-made background workers on an agent: goal + trigger + model + permissions (for example, review settled conversations and update memory). Schedules and wake-on-job-end are part of `ai.languid.machine`. No per-agent cap. A Machine's asking writes are ordinary approval requests: the run parks (no 5-minute expiry) and the question shows in the Inbox. Docs: [../machines.md](../machines.md), /docs/machines.
+- Agents can make Machines too (v213): `ai.languid.machine.{listMachines,create,update,delete}`. Listing is allowed; changes ask, as one Inbox question that describes the Machine in words. Shows "Set up by <agent>".
+- Pitch line: "Machines, a new way to build AI systems at scale." Machines also cover fine-tuning and the software factory; don't present those separately.
+- `languid machines` CLI is not built.
+
+## Approvals
+
+- Modes: Ask first, Allow all, and **Auto** (v201). Auto sends hard cases (delete, push/deploy, sending, money, secrets, sudo, shell pipes/eval, sharing, unknown tools) to the Inbox, and asks a small classifier (Tev1 on Together, given only tool name, args and the owner's latest message, never tool output) about the rest. Billed to credit at cost + 5% and disclosed in the UI and docs.
+- One-off approvals expire after 5 minutes in chat; Machine approvals don't expire.
+
+## Web search, fetch and notifications (v239)
+
+- Agent tools `web_search`/`web_fetch` and XRPC `ai.languid.web.{search,fetch,listProviders}`. Providers: Brave (default), Exa, Tavily; billed at cost + 5%. Fetch is host-side with an SSRF guard. Owners can add their own search key.
+- The public `web.search` endpoint only serves providers whose terms allow resale (none yet; see [research.md](research.md#web-search-resale)).
+- `notify` tool: Discord DM, web push, email (comail). Not Bluesky DMs. Settings at /settings/notifications.
+
+## Other features
+
+- **Voice messages** (v155): composer mic → Whisper large v3 on Together, billed at cost + 5% (`src/transcribe.ts`). Also `ai.languid.voice.transcribe`.
+- **Inference API** `ai.languid.model.complete` for outside clients: speed `asap` runs synchronously on Together; `balanced`/`flex` run on Sail Research in the background (poll `getCompletion`). List price + 5%. Docs: /docs/api.
+- **Messages from Languid**: product notes Cameron sends to owners' Inbox from /admin/messages ([ops.md](ops.md)). What's new stays the changelog.
+- **Copy buttons** on preformatted blocks: icon + "Copy"/"Copied". A reply copy button sits beside 👍/👎. 👍/👎 notes save an eval case in the agent's own space.
