@@ -294,5 +294,5 @@ test('an agent publishes a site with one approval, and the host serves it from t
 
   // With no one to ask, it's refused.
   delete h.hooks.approve
-  assert.match((await runScript(h, `return await tools.ai_languid_site_publish({ site: 'x', files: [{ path: 'a', data: 'x' }] })`)).text, /no one is here to ask/)
+  assert.match((await runScript(h, `return await tools.ai_languid_site_publish({ site: 'x', files: [{ path: 'a', data: 'x' }] })`)).text, /needs owner approval, which is not available in this session/)
 })

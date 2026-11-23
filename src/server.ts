@@ -1414,7 +1414,7 @@ export function createService(opts: ServeOptions) {
       // mode: asked about, all allowed (the chat's "allow all"), or denied.
       approve: async (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }) => {
         // Sharing is only ever the owner's own yes to this question: never "allow all" or a rule.
-        if (call.tool === 'feedback_share') return approval === 'ask' || approval === 'auto' ? ask(call) : 'only your owner can agree to share, and no one is here to ask; they can share from your settings page'
+        if (call.tool === 'feedback_share') return approval === 'ask' || approval === 'auto' ? ask(call) : 'only your owner can agree to share, and this run cannot prompt for approval; they can share from your settings page'
         const rule = h.decideCall(call)
         if (rule.effect === 'deny') return `not allowed: ${rule.reason} (the owner's rules)`
         if (rule.effect === 'allow' || approval === 'allow') return true

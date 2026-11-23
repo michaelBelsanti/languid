@@ -18,7 +18,7 @@ function fakeStore(answer: true | string | null = true) {
     policy: () => DEFAULT_POLICY,
     recordsOf: (c: string) => (c === NSID.machine ? [{ rkey: 'm1', uri: 'at://x/ai.languid.machine/m1', value: { name: 'Morning digest' } }] : []),
     approveScriptCall: async (_id: string | undefined, _n: number, method: string, intention: string, args: unknown) => {
-      if (answer === null) return "it needs the owner's approval, and no one is here to ask"
+      if (answer === null) return 'needs owner approval, which is not available in this session'
       asked.push({ method, intention, args })
       return answer
     },

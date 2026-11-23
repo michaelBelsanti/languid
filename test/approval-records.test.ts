@@ -233,7 +233,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
         // Recording another call while this stream is waiting also exercises lock isolation.
         const headless = await record(other, `return await ${write('headless')}`)
         const legacy = await client.executeTool(headless.callId, 'xrpc', headless.args, true)
-        assert.match(legacy.output, /no one is here to ask/)
+        assert.match(legacy.output, /needs owner approval, which is not available in this session/)
         assert.equal(legacy.isError, true)
         assert.deepEqual(await client.listApprovals(other), [])
         await absent('headless')

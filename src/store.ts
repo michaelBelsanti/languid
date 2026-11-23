@@ -1238,7 +1238,7 @@ export class AgentStore {
    * computer tools are asked about. `n` tells a script's calls apart. True if allowed, else why not.
    */
   async approveScriptCall(toolCallId: string | undefined, n: number, method: string, intention: string, args: unknown, signal: AbortSignal, scoped?: ScriptApproval | null): Promise<true | string> {
-    const unavailable = "it needs the owner's approval, and no one is here to ask"
+    const unavailable = 'needs owner approval, which is not available in this session'
     const argumentsJson = JSON.stringify({ ...(args && typeof args === 'object' ? args : {}), call_intention: intention })
     if (scoped !== undefined) return scoped ? scoped(n, method, argumentsJson, signal) : unavailable
     const rec = toolCallId ? this.callsById.get(toolCallId) : undefined

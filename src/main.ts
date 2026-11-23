@@ -384,7 +384,7 @@ async function cliFeedback(state: ReturnType<typeof loadState>, agent: string): 
 /** Whether the owner, at this terminal, agrees to share the agent's error reports and feedback. */
 async function askShare(agent: string): Promise<true | string> {
   const later = `share them yourself with: languid errors share ${agent}`
-  if (!process.stdin.isTTY || !process.stderr.isTTY) return `only your owner can agree to share, and no one is here to ask; they can ${later}`
+  if (!process.stdin.isTTY || !process.stderr.isTTY) return `only your owner can agree to share, and this terminal is non-interactive; they can ${later}`
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr })
   try {
     const answer = (await rl.question(`${agent} asks to share its error reports and feedback with the Languid maintainer (never memory or messages). Share? [y/N] `)).trim().toLowerCase()
@@ -1447,7 +1447,7 @@ async function main() {
         approve: async (call) => {
           if (call.tool === 'feedback_share') return askShare(entry.name)
           // An xrpc script's method that asks (tool is its NSID) has no one to ask, --yes or not.
-          return values.yes && !call.tool.includes('.') ? true : values.yes ? 'it needs the owner\'s approval, and no one is here to ask' : false
+          return values.yes && !call.tool.includes('.') ? true : values.yes ? 'needs interactive owner approval (not available in headless languid run)' : false
         },
       })
       harness.feedback = await cliFeedback(state, entry.name)

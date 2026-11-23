@@ -272,7 +272,7 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   // "approve" asks the owner through the run's approval hook, one question per write.
   const ask = (code: string) => runScript(fresh, code, undefined, undefined, xrpcCall.value.callId)
   const xrpcCall = fresh.calls.find((c) => c.value.tool === 'xrpc')!
-  assert.match((await runScript(fresh, `return await tools.com_atproto_repo_createRecord({ collection: 'com.example.ask', record: {} })`)).text, /no one is here to ask/)
+  assert.match((await runScript(fresh, `return await tools.com_atproto_repo_createRecord({ collection: 'com.example.ask', record: {} })`)).text, /needs owner approval, which is not available in this session/)
   const asked: any[] = []
   fresh.hooks.approve = async (call) => (asked.push(call), asked.length === 1 ? true : 'not this one')
   const approved = await ask(`
