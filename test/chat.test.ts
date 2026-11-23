@@ -240,6 +240,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   // A reload while it waits shows the question, and picks the run up where the page is.
   const reloaded = await (await page(`?thread=${thread}`)).text()
   assert.match(reloaded, new RegExp(`data-run="${run}" data-since="${waiting.next}"`))
+  assert.match(reloaded, new RegExp(`<details class="tool awaiting" data-id="${ask.id}"><summary><span class="dot" role="img" aria-label="needs approval"`))
   // The agent's intention heads the question, escaped; the command is still shown in full.
   assert.match(
     reloaded,

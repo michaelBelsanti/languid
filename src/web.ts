@@ -256,7 +256,6 @@ const FOOT_AND_SHELL = [
   '@keyframes grow{from{opacity:0;transform:scale(.94)}}',
   '@media(prefers-reduced-motion:reduce){form.composer .menu[data-side]{animation:none}}',
   'form.composer .opt svg{color:var(--fg)}form.composer .model-favorite[aria-pressed=true]{color:var(--fg)}',
-  'form.composer.waiting .card{border-color:var(--muted)}',
   // Pasted or dropped images wait above the text as thumbnails; hovering one shows its ×.
   'form.composer .tray{display:flex;flex-wrap:wrap;gap:.5rem;margin:0 0 .85rem}form.composer .tray[hidden]{display:none}',
   'form.composer .thumb{position:relative;width:64px;height:64px;flex:none;border:1px solid var(--hair);border-radius:12px;overflow:hidden;background:var(--tint)}',
@@ -279,7 +278,7 @@ const FOOT_AND_SHELL = [
   'a,button,.app-nav a.item,.app-nav .gear,form.composer .pill,form.composer .send,form.composer .opt,.feedback,.feedback>button,.threads .rename,.tile{transition:none!important}',
   'button:hover,button:active{border-width:1px}',
   '#log>*,details[open].tool .io,details[open].calls>.list{animation:none}',
-  ':is(details.tool,details.calls)>summary .dot,form.composer .activity,form.composer .pip,.approval{transition-duration:.12s}',
+  ':is(details.tool,details.calls)>summary .dot,.approval{transition-duration:.12s}',
   '@media (prefers-reduced-motion:reduce){.shell.running path{animation:none;stroke-dashoffset:0}}',
 ].join('')
 
@@ -669,6 +668,7 @@ const STYLE = [
   'details.tool>summary::-webkit-details-marker,details.calls>summary::-webkit-details-marker{display:none}',
   ':is(details.tool,details.calls)>summary .dot{position:absolute;left:0;top:.55em;width:7px;height:7px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint);transition:background .6s ease,box-shadow .6s ease}',
   ':is(details.tool,details.calls).live>summary .dot{animation:breathe 2.8s ease-in-out infinite}',
+  ':is(details.tool,details.calls):not(.live)>summary .call-running{display:none}',
   ':is(details.tool,details.calls).ok>summary .dot{background:var(--muted);box-shadow:none;animation:none}',
   ':is(details.tool,details.calls).err>summary .dot{background:var(--red);box-shadow:none;animation:none}',
   // Two lines: what the call is for, then the tool and where it ran, quieter and all in one face.
@@ -726,16 +726,11 @@ const STYLE = [
   '.resume button{height:auto;min-height:0;margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;color:var(--fg);font-size:inherit;text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:.2em}',
   '.resume button:hover{background:none;color:var(--fg);text-decoration-color:currentColor}.resume button:disabled{color:var(--muted)}',
   '.approval:has(.answer){border-color:var(--hair);box-shadow:inset 0 1px 0 var(--hi)}',
-  // A paper-like composer. The status dot is the only ambient motion; focus never lights up the page.
+  // A paper-like composer, with space for local notices only when needed.
   'form.composer{position:sticky;bottom:0;z-index:2;margin:0 -1rem;padding:1rem 1rem 1rem;background:linear-gradient(to bottom,transparent,var(--bg) 1rem)}',
-  'form.composer .activity{display:flex;align-items:center;gap:.55rem;height:1.4rem;margin:0 .4rem .6rem;font-size:.85rem;color:var(--muted);white-space:nowrap;overflow:hidden;transition:color .6s ease,height .6s ease,margin .6s ease}',
-  // With nothing to say, the status line folds away, so the box sits right under the thread.
-  'form.composer:not(.working):not(.waiting) .activity:has(#status:empty){height:0;margin-bottom:0}',
-  'form.composer #status{overflow:hidden;text-overflow:ellipsis}',
-  'form.composer .pip{width:6px;height:6px;border-radius:50%;flex:none;background:var(--green);opacity:0;transition:opacity .6s ease,background .6s ease}',
-  'form.composer.working .pip{opacity:1;animation:breathe 2.8s ease-in-out infinite}',
-  'form.composer.waiting .pip{opacity:1;background:var(--amber)}',
-  'form.composer.waiting .activity{color:var(--fg)}',
+  'form.composer .activity{margin:0 .4rem .6rem;font-size:.85rem;color:var(--muted);overflow-wrap:anywhere}',
+  'form.composer .activity:has(#status:empty){display:none}',
+  'form.composer .activity button{padding:0;border:0;background:none;color:var(--fg);font:inherit;text-decoration:underline;cursor:pointer}',
   '@keyframes breathe{0%,100%{opacity:.35}50%{opacity:1}}',
   'form.composer .wrap{position:relative}',
 
@@ -745,7 +740,6 @@ const STYLE = [
   // The card is the text box, so typing rings the card, not the textarea inside it.
   'form.composer .card:has(textarea:focus-visible){outline:2px solid var(--green);outline-offset:-1px}',
   'body.wide form.composer textarea:focus-visible{outline:0}',
-  'form.composer.waiting .card{border-color:rgb(var(--amber-rgb)/.3)}',
 
   'form.composer textarea{display:block;width:100%;font:inherit;font-size:1.03rem;line-height:1.5;height:1.5em;max-height:14rem;overflow-y:hidden;resize:none;padding:0 .4rem 0 0;border:0;outline:0;background:transparent;color:var(--fg);caret-color:var(--green)}',
   // The caret sits at the start of the line; the placeholder starts a hair after it, so the two never overlap.
@@ -820,7 +814,7 @@ const STYLE = [
   'form.composer .mdot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--faint)}',
   'form.composer .mdot.on{background:var(--green)}',
   // Motion is ambient, never needed: with reduced motion the states are the same, just still.
-  '@media (prefers-reduced-motion:reduce){#log>*,details[open].tool .io,details[open].calls>.list,form.composer .menu,:is(details.tool,details.calls).live>summary .dot,details.calls>summary .count::after,form.composer.working .pip,.msg.working .pip{animation:none}form.composer *{transition:none}}',
+  '@media (prefers-reduced-motion:reduce){#log>*,details[open].tool .io,details[open].calls>.list,form.composer .menu,:is(details.tool,details.calls).live>summary .dot,details.calls>summary .count::after,.msg.working .pip{animation:none}form.composer *{transition:none}}',
   // The docs: the chat's palette and panel. A fixed panel down the left on a wide window, with the
   // sections in it; the page itself is a wide column of commands with copy buttons.
   'body.docs{max-width:none;padding:0;background:var(--bg)}',
@@ -2056,6 +2050,7 @@ export interface ChatCall {
   computer?: string
   output?: string
   isError?: boolean
+  activity?: 'running' | 'awaiting'
 }
 
 /** A thread as the chat page shows it: user turns, and assistant turns with their tool calls. */
@@ -2101,12 +2096,12 @@ export interface ChatView {
   items: ChatItem[]
   /** Items left out from the start of a long thread. */
   hidden: number
-  /** A run on this thread that is still going: the page picks it up from event `since`. */
   /** The thread's last run was cut off by a restart, with calls that never finished: chat.js can pick it up. 'pending': the service is about to resume it on its own. */
   interrupted?: boolean | 'pending'
   /** Tasks started in this thread whose results haven't come back yet: the page waits for them. */
   tasks?: number
-  run?: { id: string; since: number; approvals: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string } }[] }
+  /** A run still going on this thread: render its calls and approvals, then poll from `since`. */
+  run?: { id: string; since: number; calls?: ChatCall[]; approvals: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string } }[] }
   /** Another run of this agent's, on another thread. */
   budget?: { budgetUsd: number; spentUsd: number }
 }
@@ -2333,7 +2328,7 @@ function callLabel(tool: string, args: string, computer?: string, state = 'runni
   return (
     `<span class="dot" role="img" aria-label="${state}"></span>` +
     (intention ? `<span class="what">${esc(intention)}</span>` : `<span class="what"><code>${esc(callSummary(tool, args))}</code></span>`) +
-    ` <span class="tool-name"><code>${esc(tool)}</code>${where}</span>`
+    ` <span class="tool-name"><code>${esc(tool)}</code>${where}${(state === 'running' || state === 'needs approval') ? '<span class="call-running" aria-hidden="true"> · Running</span>' : ''}</span>`
   )
 }
 
@@ -2343,8 +2338,8 @@ export function argsHtml(tool: string, args: string, cls?: string): string {
   return change ? changeHtml(change) : `<pre${cls ? ` class="${cls}"` : ''}>${esc(callDetail(tool, args))}</pre>`
 }
 
-const callState = (c: ChatCall) => (c.output === undefined ? '' : c.isError ? ' err' : ' ok')
-const callStateLabel = (c: ChatCall) => (c.output === undefined ? 'no result' : c.isError ? 'failed' : 'done')
+const callState = (c: ChatCall) => (c.activity === 'awaiting' ? ' awaiting' : c.activity === 'running' ? ' live' : c.output === undefined ? '' : c.isError ? ' err' : ' ok')
+const callStateLabel = (c: ChatCall) => (c.activity === 'awaiting' ? 'needs approval' : c.activity === 'running' ? 'running' : c.output === undefined ? 'no result' : c.isError ? 'failed' : 'done')
 
 /** A `task` call's thread, from its result (docs/agents.md; "Helper thread" before v210). chat.js finds it the same way. */
 export const taskThread = (tool: string, output?: string) => (tool === 'task' ? /(?:^|\n)(?:Task|Helper) thread: ([a-z0-9]+)\s*$/.exec(output ?? '')?.[1] : undefined)
@@ -2361,7 +2356,7 @@ function callHtml(c: ChatCall): string {
 
 /**
  * Calls made one after another, with nothing said between them: one call stands alone; more fold
- * into one line showing the latest, which opens to list them all. chat.js groups the same way.
+ * into one line showing the latest running call, or the last call if none are running.
  */
 const failed = (calls: ChatCall[]) => {
   const n = calls.filter((c) => c.isError).length
@@ -2370,7 +2365,7 @@ const failed = (calls: ChatCall[]) => {
 
 function callsHtml(calls: ChatCall[]): string {
   if (calls.length === 1) return callHtml(calls[0])
-  const last = calls[calls.length - 1]
+  const last = calls.findLast((c) => c.activity === 'running') ?? calls[calls.length - 1]
   return (
     `<details class="calls${callState(last)}"><summary><span class="latest">${callLabel(last.tool, last.arguments, last.computer, callStateLabel(last))}</span>` +
     `<span class="count">${calls.length} calls${failed(calls)}</span></summary><div class="list">${calls.map(callHtml).join('')}</div></details>`
@@ -2440,7 +2435,8 @@ export function taskResultHtml(t: { thread: string; title: string; outcome: 'fin
 }
 
 /** A transcript: its turns in order, with each run of calls in a row, across turns, folded together. */
-function itemsHtml(items: ChatItem[]): string {
+function itemsHtml(items: ChatItem[], live: ChatCall[] = []): string {
+  const running = new Map(live.map((c) => [c.id, c]))
   let html = ''
   let run: ChatCall[] = []
   const flush = () => {
@@ -2462,8 +2458,13 @@ function itemsHtml(items: ChatItem[]): string {
     if (item.text || item.error) flush()
     if (item.text) html += `<div class="msg assistant">${esc(item.text)}</div>` + (item.rkey ? feedbackHtml(item.rkey) : '')
     if (item.error) html += `<p class="error">${esc(item.error)}</p>`
-    run.push(...item.calls)
+    for (const call of item.calls) {
+      run.push(running.get(call.id) ?? call)
+      running.delete(call.id)
+    }
   }
+  // The active run is authoritative. A running call may be outside the saved transcript window.
+  run.push(...running.values())
   flush()
   return html
 }
@@ -2570,7 +2571,7 @@ export function chatPage(v: ChatView): Page {
   const welcome = `<section class="empty" aria-label="New thread"><h2>${esc(shown)}</h2><p class="handle">${esc(v.handle)}</p></section>`
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
-    (fresh ? welcome : itemsHtml(v.items)) +
+    (fresh ? welcome : itemsHtml(v.items, v.run?.calls)) +
     (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, shown, a)).join('') : '') +
     (v.interrupted ? resumeHtml(shown, v.interrupted === 'pending') : '')
   // The agent's model. The menu opens short: Languid's picks, recent choices and favorites, then the
@@ -2695,7 +2696,7 @@ export function chatPage(v: ChatView): Page {
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
       (v.tasks ? ` data-tasks="${v.tasks}"` : '') +
       `><div id="log">${log}</div><div id="queued" aria-label="Queued messages" hidden></div>` +
-      `<form class="composer" id="composer"><div class="activity"><span class="pip" aria-hidden="true"></span><span id="status" role="status"></span></div>` +
+      `<form class="composer" id="composer"><div class="activity"><span id="status" role="status"></span></div>` +
       `<div class="wrap">` +
       `<div class="card" id="card"><div class="tray" id="tray" hidden></div>` +
       `<button type="button" class="plus" id="plus" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu" aria-label="Add an image, or choose the model${v.computers.length ? ', computer and permissions' : ''}" title="${PLUS_TITLE}">${ICON_PLUS}</button><input type="file" id="attach-file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>` +
@@ -3534,7 +3535,7 @@ export const CHAT_JS = String.raw`(() => {
     // While a run goes, Stop stays; Send joins it once there's something to queue.
     sendButton.hidden = showMic || (busyNow && empty)
     sendButton.disabled = empty || sending
-    stopButton.hidden = !busyNow
+    stopButton.hidden = !run
   }
   // The mic: click to speak, click again (or wait out 5 minutes) and the words land in the box to edit.
   if (mic && navigator.mediaDevices?.getUserMedia && window.MediaRecorder) {
@@ -3616,18 +3617,18 @@ export const CHAT_JS = String.raw`(() => {
     })
   }
 
-  // The composer's state: working (the light moves), waiting (on you), or at rest.
-  const mood = (m) => {
-    form.classList.toggle('working', m === 'working')
-    form.classList.toggle('waiting', m === 'waiting')
-  }
-  const setBusy = (busy, text) => {
-    mood(busy ? (pendingApproval() ? 'waiting' : 'working') : '')
+  const setBusy = (busy) => {
     busyNow = busy
     canSend()
     for (const m of menus) m.close(false)
     if (picker) picker.disabled = busy
-    status.textContent = text || ''
+  }
+
+  function sendFailed(err) {
+    const retry = el('button', '', 'Retry')
+    retry.type = 'button'
+    retry.addEventListener('click', () => form.requestSubmit())
+    status.replaceChildren('Couldn’t send. ' + upper(err.message) + ' ', retry)
   }
 
   async function api(path, body) {
@@ -3825,6 +3826,8 @@ export const CHAT_JS = String.raw`(() => {
     const name = s.appendChild(el('span', 'tool-name'))
     name.appendChild(el('code', null, e.tool))
     if (e.computer) name.appendChild(document.createTextNode(' · ' + e.computer))
+    const running = name.appendChild(el('span', 'call-running', ' · Running'))
+    running.setAttribute('aria-hidden', 'true')
     const io = el('div', 'io')
     io.append(argsNode(e, 'args'), el('pre', 'out'))
     d.append(s, io)
@@ -3841,15 +3844,15 @@ export const CHAT_JS = String.raw`(() => {
     return g
   }
   function refreshGroup(g) {
-    const calls = g.querySelectorAll(':scope>.list>details.tool')
-    const last = calls[calls.length - 1]
+    const calls = [...g.querySelectorAll(':scope>.list>details.tool')]
+    const last = calls.findLast((c) => c.classList.contains('live')) || calls[calls.length - 1]
     if (!last) return
     g.querySelector(':scope>summary>.latest').replaceChildren(...[...last.querySelector(':scope>summary').childNodes].map((n) => n.cloneNode(true)))
     const count = g.querySelector(':scope>summary>.count')
     count.textContent = calls.length + ' calls'
-    const fails = [...calls].filter((c) => c.classList.contains('err')).length
+    const fails = calls.filter((c) => c.classList.contains('err')).length
     if (fails) count.append(' · ', el('span', 'fails', fails + ' failed'))
-    for (const c of ['live', 'ok', 'err']) g.classList.toggle(c, last.classList.contains(c))
+    for (const c of ['live', 'awaiting', 'ok', 'err']) g.classList.toggle(c, last.classList.contains(c))
   }
   function addCall(d) {
     const prev = working && working.parentNode === log ? working.previousElementSibling : log.lastElementChild
@@ -3921,15 +3924,19 @@ export const CHAT_JS = String.raw`(() => {
     buttons.replaceWith(el('div', 'answer', (approved ? 'Allowed' : 'Denied') + (reason ? ': ' + reason : '')))
   }
 
-  // What the composer says while a run goes: the call running now, in the agent's words, or that it's working.
-  const pendingApproval = () => !!log.querySelector('.approval .buttons')
-  function settle(text) {
-    if (!run) return
-    const waiting = pendingApproval()
-    mood(waiting ? 'waiting' : 'working')
-    const said = waiting ? 'Waiting for you' : text || agentName + ' is working'
-    status.textContent = said
-    setPendingText(said)
+  function endCall(call, state) {
+    call.classList.remove('live', 'awaiting')
+    if (state !== 'no result') call.classList.add(state === 'failed' ? 'err' : 'ok')
+    call.querySelector('.dot').setAttribute('aria-label', state)
+    call.querySelector('.call-running')?.remove()
+    const group = call.closest('details.calls')
+    if (group) refreshGroup(group)
+  }
+
+  function clearRunActivity() {
+    clearPending()
+    for (const call of log.querySelectorAll('details.tool:is(.live,.awaiting)')) endCall(call, 'no result')
+    for (const box of log.querySelectorAll('.approval .buttons')) box.remove()
   }
 
   function handle(e) {
@@ -3965,8 +3972,6 @@ export const CHAT_JS = String.raw`(() => {
       if (last && !(last.nextElementSibling && last.nextElementSibling.classList.contains('feedback'))) last.after(feedbackNode(e.message))
     } else if (e.type === 'tool_call') {
       if (!byId('details.tool', e.id)) addCall(callNode(e))
-      const said = intention(e.arguments)
-      settle(said ? said + '…' : '')
     } else if (e.type === 'tool_result') {
       const d = byId('details.tool', e.id) || addCall(callNode({ id: e.id, tool: e.tool, arguments: '' }))
       const out = e.output.length > 4000 ? e.output.slice(0, 4000) + '\n… (' + (e.output.length - 4000) + ' more characters)' : e.output
@@ -3978,38 +3983,41 @@ export const CHAT_JS = String.raw`(() => {
         d.querySelector('.io').appendChild(el('p', 'task-link')).appendChild(a)
         tasksPending++
       }
-      d.classList.remove('live')
-      d.classList.add(e.isError ? 'err' : 'ok')
-      d.querySelector('.dot').setAttribute('aria-label', e.isError ? 'failed' : 'done')
-      const g = d.closest('details.calls')
-      if (g) refreshGroup(g)
-      settle('')
+      endCall(d, e.isError ? 'failed' : 'done')
     } else if (e.type === 'approval') {
       if (!byId('.approval', e.id)) add(approvalNode(e))
-      settle('')
     } else if (e.type === 'decision') {
       const box = byId('.approval', e.id)
       if (box) answered(box, e.approved, e.reason)
-      settle('')
     }
   }
 
-  // The reply is not streamed into view: while the run works, one quiet line holds the place
-  // the reply will land, saying what the agent is doing (same words as the status line).
-  // Tool-call and approval cards still appear live; only the prose waits for the end.
-  function ensurePending() {
-    if (working && working.parentNode === log) return working
+  // Between steps, hold the place where the next reply will land. A live call or approval
+  // already says what is happening. Update once after each batch so the line never flashes between events.
+  function syncRunActivity() {
+    if (!run) return clearPending()
+    const approvals = new Set([...log.querySelectorAll('.approval:has(.buttons)')].map((box) => box.dataset.id))
+    const calls = log.querySelectorAll('details.tool:is(.live,.awaiting)')
+    const groups = new Set()
+    for (const call of calls) {
+      const awaiting = approvals.has(call.dataset.id)
+      if (awaiting === call.classList.contains('awaiting')) continue
+      call.classList.toggle('awaiting', awaiting)
+      call.classList.toggle('live', !awaiting)
+      call.querySelector('.dot').setAttribute('aria-label', awaiting ? 'needs approval' : 'running')
+      const group = call.closest('details.calls')
+      if (group) groups.add(group)
+    }
+    for (const group of groups) refreshGroup(group)
+    if (calls.length || approvals.size) return clearPending()
+    if (working?.parentNode === log) return
     working = el('div', 'msg assistant working')
-    working.appendChild(el('span', 'pip'))
-    working.appendChild(el('span', 'work-text', agentName + ' is working'))
-    const stick = atBottom()
-    log.appendChild(working)
-    if (stick) window.scrollTo(0, document.body.scrollHeight)
-    return working
+    working.setAttribute('role', 'status')
+    working.appendChild(el('span', 'pip')).setAttribute('aria-hidden', 'true')
+    working.appendChild(el('span', null, agentName + ' is working'))
+    add(working)
   }
-  function setPendingText(text) {
-    if (working && working.parentNode === log) working.querySelector('.work-text').textContent = text
-  }
+
   function clearPending() {
     working?.remove()
     working = null
@@ -4038,31 +4046,40 @@ export const CHAT_JS = String.raw`(() => {
   async function poll() {
     if (!run) return
     const mine = run
+    const nextPoll = () => { if (run === mine) poll() }
     let st
     try {
       st = await api('/runs/' + encodeURIComponent(run) + '?since=' + since)
-      failures = 0
       // A message sent as the run ended started another: this poll's run is over.
       if (run !== mine) return
+      failures = 0
+      if (status.textContent === 'Reconnecting') status.textContent = ''
     } catch (err) {
       if (run !== mine) return
       if (err.status === 404) return lost()
       failures++
-      status.textContent = 'Reconnecting'
-      return setTimeout(poll, Math.min(10000, 1000 * failures))
+      if (!status.textContent) status.textContent = 'Reconnecting'
+      return setTimeout(nextPoll, Math.min(10000, 1000 * failures))
     }
     for (const e of st.events) handle(e)
     if (st.status === 'running') showQueued(st.queued || [])
     if (st.title && st.thread) renamed(st.thread, st.title)
     since = st.next
     if (st.status === 'running') {
-      ensurePending()
-      setTimeout(poll, 500)
+      syncRunActivity()
+      setTimeout(nextPoll, 500)
     } else finish(st)
   }
 
+  function followRun() {
+    failures = 0
+    setBusy(true)
+    syncRunActivity()
+    poll()
+  }
+
   function finish(st) {
-    clearPending()
+    clearRunActivity()
     run = ''
     // Queued messages the run didn't take go back in the box, with their images, to send or change.
     const unsent = (st.unsent || []).filter((u) => queuedPics.has(u.id) || u.text)
@@ -4075,8 +4092,9 @@ export const CHAT_JS = String.raw`(() => {
     queuedBox.replaceChildren()
     queuedBox.hidden = true
     queuedPics.clear()
-    setBusy(false, (st.stopped ? 'Stopped' : '') + (unsent.length ? (st.stopped ? '. ' : '') + 'Your queued ' + (unsent.length === 1 ? 'message is' : 'messages are') + ' back in the box' : ''))
-    for (const box of log.querySelectorAll('.approval .buttons')) box.remove()
+    setBusy(false)
+    if (status.textContent === 'Reconnecting') status.textContent = ''
+    if (st.stopped || unsent.length) status.textContent = (st.stopped ? 'Stopped' : '') + (unsent.length ? (st.stopped ? '. ' : '') + 'Your queued ' + (unsent.length === 1 ? 'message is' : 'messages are') + ' back in the box' : '')
     if (st.status === 'error') add(el('p', 'error', upper(st.error || 'the run failed.')))
     input.focus()
     watchTasks()
@@ -4103,8 +4121,7 @@ export const CHAT_JS = String.raw`(() => {
         if (quiet) return location.reload()
         run = st.run
         since = 0
-        setBusy(true, agentName + ' is working')
-        poll()
+        followRun()
       } else if (st.pending < tasksPending && quiet) return location.reload()
       tasksPending = st.pending
     }
@@ -4146,8 +4163,7 @@ export const CHAT_JS = String.raw`(() => {
       if (b) box.remove()
       run = r.run
       since = r.since || 0
-      setBusy(true, agentName + ' is working')
-      poll()
+      followRun()
     } catch (err) {
       // Nothing left to pick up (another tab did): show the thread as it is now.
       if (err.status === 409) return location.reload()
@@ -4329,6 +4345,7 @@ export const CHAT_JS = String.raw`(() => {
   async function queueMessage(text) {
     const going = pending.slice()
     sending = true
+    status.textContent = ''
     canSend()
     try {
       await Promise.all(going.map((p) => p.ready))
@@ -4351,6 +4368,7 @@ export const CHAT_JS = String.raw`(() => {
         return
       }
       // The run ended as the message went: it started a new one, which this page follows now.
+      clearRunActivity()
       if (sent.length) {
         const row = el('div', 'pics')
         for (const p of sent) {
@@ -4368,10 +4386,9 @@ export const CHAT_JS = String.raw`(() => {
       }
       run = r.run
       since = r.since || 0
-      setBusy(true, agentName + ' is working')
-      poll()
+      followRun()
     } catch (err) {
-      status.textContent = upper(err.message)
+      sendFailed(err)
     } finally {
       sending = false
       canSend()
@@ -4384,11 +4401,15 @@ export const CHAT_JS = String.raw`(() => {
     if ((!text && !pending.length) || sending) return
     if (run) return queueMessage(text)
     sending = true
-    setBusy(true, 'Sending')
+    setBusy(true)
+    status.textContent = 'Sending'
     try {
       await Promise.all(pending.map((p) => p.ready))
       const sent = pending.filter((p) => p.data)
-      if (!text && !sent.length) return setBusy(false, '')
+      if (!text && !sent.length) {
+        status.textContent = ''
+        return setBusy(false)
+      }
       const body = { text }
       if (sent.length) body.images = sent.map((p) => ({ data: p.data, mimeType: p.mimeType }))
       if (thread) body.thread = thread
@@ -4429,11 +4450,11 @@ export const CHAT_JS = String.raw`(() => {
         history.replaceState(null, '', base + '?thread=' + encodeURIComponent(thread))
         listThread(thread, text || 'Image')
       }
-      setBusy(true, agentName + ' is working')
-      poll()
+      status.textContent = ''
+      followRun()
     } catch (err) {
-      setBusy(false, '')
-      add(el('p', 'error', upper(err.message)))
+      setBusy(false)
+      sendFailed(err)
     } finally {
       sending = false
       canSend()
@@ -4613,8 +4634,7 @@ export const CHAT_JS = String.raw`(() => {
   for (const m of log.querySelectorAll('.msg.assistant')) render(m, m.textContent)
 
   if (run) {
-    setBusy(true, pendingApproval() ? 'Waiting for you' : agentName + ' is working')
-    poll()
+    followRun()
   } else {
     window.scrollTo(0, document.body.scrollHeight)
     watchTasks()

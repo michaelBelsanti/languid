@@ -74,7 +74,7 @@ import { addPushDevice, CHANNELS, comailConfig, deliver, emailOf, emailVerified,
 import { NOTIFY_JS, notifyPage, SW_JS } from './notify-page.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, suggestedAgentBase, toPds, type ChatItem, installCommandWindows } from './web.ts'
+import { aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, suggestedAgentBase, toPds, type ChatCall, type ChatItem, installCommandWindows } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { AgentStore, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions } from './store.ts'
@@ -6610,7 +6610,14 @@ export function createService(opts: ServeOptions) {
     const thread = url.searchParams.has('new') ? undefined : wanted ? requireThread(h, wanted) : threads[0]?.rkey
     const r = thread ? runs.get(activeRuns.get(runKey(name, thread)) ?? '') : undefined
     const live = r && r.status === 'running' ? r : undefined
-    const decided = new Set(live?.events.flatMap((e) => (e.type === 'decision' ? [e.id] : [])))
+    const approvals = new Map<string, Extract<RunEvent, { type: 'approval' }>>()
+    const calls = new Map<string, ChatCall>()
+    for (const e of live?.events ?? []) {
+      if (e.type === 'approval') approvals.set(e.id, e)
+      else if (e.type === 'decision') approvals.delete(e.id)
+      else if (e.type === 'tool_call') calls.set(e.id, { id: e.id, tool: e.tool, arguments: e.arguments, computer: e.computer, activity: 'running' })
+      else if (e.type === 'tool_result') calls.delete(e.id)
+    }
     const state = readState()
     const o = state.owners?.[caller.did]
     return chatPage({
@@ -6650,7 +6657,8 @@ export function createService(opts: ServeOptions) {
             run: {
               id: live.id,
               since: live.events.length,
-              approvals: live.events.flatMap((e) => (e.type === 'approval' && !decided.has(e.id) ? [{ id: e.id, tool: e.tool, arguments: e.arguments, computer: e.computer, ...(e.always ? { always: e.always } : {}) }] : [])),
+              calls: [...calls.values()].map((call) => approvals.has(call.id) ? { ...call, activity: 'awaiting' } : call),
+              approvals: [...approvals.values()],
             },
           }
         : {}),
