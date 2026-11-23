@@ -31,7 +31,7 @@ Send each call to the person's PDS with this header:
 atproto-proxy: did:web:languid.ai#languid
 ```
 
-Their PDS forwards the call to Languid with a token for that one call. Apps can call only these four methods, and only on that person's own agents: any other agent's name gets `404 AgentNotFound`.
+Their PDS forwards the call to Languid with a token for that one call. Apps can call only these four methods, and only on that person's own agents: any other agent's name gets `404 AgentNotFound`. App tokens cannot list or answer approval requests from an interactive Pi session. Answer those in Pi or in the web Inbox.
 
 Scripts you run yourself can send `Authorization: Bearer` with the token from `languid login` instead:
 

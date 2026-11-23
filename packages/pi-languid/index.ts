@@ -19,7 +19,7 @@
 //     find, ls) with one extra argument, `computer`. The service records each call
 //     and a runner on that computer executes it with pi's implementation. Without
 //     --languid, the built-ins run locally as usual.
-//   - approval: pi asks before computer tools that change things.
+//   - approval: pi asks before computer changes and individual XRPC methods that require approval.
 //   - compaction: the service compacts the thread (summary records) before model
 //     calls that would overflow. pi's own compaction (/compact, its threshold and
 //     overflow recovery) is routed to the service, so pi never summarizes its cache.
@@ -210,9 +210,31 @@ export default function languid(pi: ExtensionAPI) {
           const local: any = PI_TOOLS[spec.name as PiToolName].create(ctx.cwd)
           return local.execute(toolCallId, args, signal, onUpdate, ctx)
         }
-        const r = await client.executeTool(toolCallId, spec.name, params, approved.has(toolCallId))
-        calls.delete(toolCallId)
-        approved.delete(toolCallId)
+        const c = client
+        const recorded = calls.get(toolCallId)?.ref
+        const r = await (ctx.mode === 'tui' && recorded
+          ? c.streamTool(toolCallId, recorded, (question, waiting) => {
+              const turn = asking.then(async () => {
+                if (waiting.aborted || c !== client) return false
+                const timeout = Date.parse(question.expiresAt) - Date.now()
+                if (timeout <= 0) return undefined
+                // JSON escapes terminal control characters except some Unicode formatting controls.
+                // Escape those too, so model-supplied arguments cannot disguise the question.
+                const args = question.arguments.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (ch) => `\\u{${ch.codePointAt(0)!.toString(16)}}`)
+                if (args.length > 900) {
+                  ctx.ui.notify(`languid: ${question.tool} has long arguments. Review and answer in ${new URL('/inbox', c.url)}.`, 'info')
+                  return undefined
+                }
+                const picked = await ctx.ui.select(`Allow ${question.tool} once?\n${args}`, ['Deny', 'Allow once'], { signal: waiting, timeout })
+                return picked === 'Allow once'
+              })
+              asking = turn.catch(() => {})
+              return turn
+            }, signal)
+          : c.executeTool(toolCallId, spec.name, params, approved.has(toolCallId))).finally(() => {
+            calls.delete(toolCallId)
+            approved.delete(toolCallId)
+          })
         const content = r.content?.length ? r.content : [{ type: 'text', text: r.output }]
         const details = r.details && typeof r.details === 'object' ? { ...r.details, computer: r.computer } : { computer: r.computer }
         return { content: content as any, details, isError: r.isError }

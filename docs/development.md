@@ -266,13 +266,14 @@ Anything no rule covers asks you first, in the web chat or on Discord. See `src/
   | `ai.languid.agent.describe` | query | name, DID, space, model, blocks, computers, threads |
   | `ai.languid.thread.create` | procedure | new thread |
   | `ai.languid.thread.list` | query | the agent's threads, most recently active first, with message counts and a preview |
-  | `ai.languid.message.record` | procedure | record a user/assistant/toolResult message; for assistant messages, returns each tool call's computer and whether it needs approval |
-  | `ai.languid.tool.execute` | procedure | run a recorded call (block edits in the service, computer tools on runners); writes need `approved: true` |
+  | `ai.languid.message.record` | procedure | record a user/assistant/toolResult message; for assistant messages, returns the computer and whether it needs approval, plus a tool-call `ref` for tools that can ask about individual XRPC methods |
+  | `ai.languid.tool.execute` | procedure | run a recorded call (block edits in the service, computer tools on runners); `approved: true` can allow a computer write but does not approve XRPC methods |
+  | `ai.languid.tool.stream` | streaming procedure | execute the recorded arguments of a method tool (`callId`, `ref`); Pi reads NDJSON `approval`, `decision` and `result` events. Each request is answered through `approval.answer` or the web Inbox. Requires an owner login or installation token; disconnecting cancels pending requests. |
   | `ai.languid.agent.setModel` | procedure | change the agent's model |
   | `ai.languid.agent.run` | procedure | start a run inside the service (`prompt`, optional `thread` or `continue`, `approval`: `"ask"`, `"allow"` or `"deny"`; older clients pass `approveWrites`); returns `{run, thread}` right away |
   | `ai.languid.agent.getRun` | query | a run's status and its events (text, tool calls, results, and `approval` events with the `request` URI to answer) from `since` on |
   | `ai.languid.approval.list` | query | calls waiting for the owner's yes (`thread` optional): each open `ai.languid.approval.request` with its URI, tool, arguments, intention, computer, always-allow rule, expiry and the run waiting on it |
-  | `ai.languid.approval.answer` | procedure | answer one (`request` URI, `approved`, optional `always` and `via`): writes the owner's `ai.languid.tool.approval` and wakes the run; `NotWaiting` (409) once it's answered, expired or nothing waits on it |
+  | `ai.languid.approval.answer` | procedure | answer one (`request` URI, `approved`, optional `always` and `via`): writes the owner's `ai.languid.tool.approval` and wakes the run or tool; `NotWaiting` (409) once it's answered, expired or nothing waits on it. Pi method requests allow only a one-time answer from the owner, not an app token. |
   | `ai.languid.model.list` | query | models the service has credentials for |
   | `ai.languid.model.stream` | procedure | one model call for an agent's thread, streamed as NDJSON pi-ai events; context from records, model from the config record, the service's keys |
   | `ai.languid.thread.compact` | procedure | summarize the thread's older messages now (pi's `/compact`); `force: false` only if over the threshold |

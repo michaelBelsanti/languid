@@ -24,6 +24,7 @@ import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
 import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
 import { agentSession, checkHandle, createAccount, createAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, handleDomain, installationAuthority, knownAccounts, moveHandle, normalizeAgentName, opsAuthority, purgeDeletedAgents, resolveHandle } from './manager.ts'
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
+import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
 import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
 import { createModels } from './models.ts'
@@ -33,7 +34,7 @@ import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT, XAI } from './chatgpt.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
-import { isVia, now, NSID, onboardingMemory, ownerProfileMemory, parseOwnerProfile, OWNER_WORK, type OwnerProfile, type OwnerWork, type ApprovalRequest, type ComputerNode, type Message, type MessagePart, type Schedule, type Wakeup, type Machine } from './records.ts'
+import { isVia, now, NSID, onboardingMemory, ownerProfileMemory, parseOwnerProfile, OWNER_WORK, type OwnerProfile, type OwnerWork, type ApprovalRequest, type ComputerNode, type Message, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, saveState, type PendingPickup, type PendingTask, type State } from './state.ts'
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
@@ -79,7 +80,7 @@ import { publishedClientRelease } from './client-release.ts'
 import { aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, suggestedAgentBase, toPds, type ChatCall, type ChatItem, installCommandWindows } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
-import { AgentStore, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions } from './store.ts'
+import { AgentStore, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions, type ScriptApproval } from './store.ts'
 import {
   ACCESS_TTL_MS,
   answerRpc,
@@ -103,7 +104,7 @@ import {
   str,
   type McpTool,
 } from './mcp.ts'
-import { specByName, takesLock } from './tools.ts'
+import { asksForMethods, specByName, takesLock } from './tools.ts'
 import { listWakeupInputs, pendingWakeups, performWakeup, reconcileWakeups, ref } from './wakeups.ts'
 import { blockChanges, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, MEMORY_KEEPER, mayOf, migrateLegacy, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine } from './machines.ts'
 import { machineUsage } from './usage.ts'
@@ -566,6 +567,9 @@ export function createService(opts: ServeOptions) {
   let shuttingDown = false
   /** Approval request URI -> the run and call waiting on it. The records are the truth; this wakes the waiter. */
   const approvalWaiters = new Map<string, { run: string; callId: string }>()
+  /** Only wakes the specific method invocation on its live external tool stream. */
+  const externalApprovalWaiters = new Map<string, (approved: boolean) => void>()
+  const externalToolCalls = new Set<string>()
   /** Requests being answered right now, so two answers can't both be written. */
   const answering = new Set<string>()
   const hub = new RunnerHub(() => readState().runners)
@@ -1322,7 +1326,7 @@ export function createService(opts: ServeOptions) {
         approvals.set(call.callId, answer)
         tally.note('asked', call.tool)
         const always = alwaysRuleFor(call.tool, call.argumentsJson, call.assignedComputer)
-        void writeRequest(h, th, call, always, Date.now() + approvalTimeout)
+        void writeRequest(h, call, always, Date.now() + approvalTimeout)
           .catch((e: any) => {
             log(`run ${run.id}: approval request for ${call.callId} not written: ${e?.message ?? e}`)
             return undefined
@@ -1573,7 +1577,7 @@ export function createService(opts: ServeOptions) {
    * Write the ai.languid.approval.request for a call that asks. A script's method call comes as
    * `<callId>.<n>`: its request points at the script's own tool.call, with `n` and `method`.
    */
-  async function writeRequest(h: Harness, thread: string, call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }, always: AlwaysRule | undefined, expires: number) {
+  async function writeRequest(h: Harness, call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }, always: AlwaysRule | undefined, expires: number) {
     let rec = h.getCall(call.callId)
     let n: number | undefined
     const dot = call.callId.lastIndexOf('.')
@@ -1582,12 +1586,16 @@ export function createService(opts: ServeOptions) {
       n = Number(call.callId.slice(dot + 1))
     }
     if (!rec) return undefined
+    return writeCallRequest(h, rec, call, always, expires, n)
+  }
+
+  function writeCallRequest(h: Harness, rec: SpaceRecord<ToolCall>, call: { tool: string; argumentsJson: string; assignedComputer?: string }, always: AlwaysRule | undefined, expires: number, n?: number) {
     let intention: unknown
     try {
       intention = JSON.parse(call.argumentsJson)?.call_intention
     } catch {}
     const value: ApprovalRequest = {
-      thread,
+      thread: rec.value.thread,
       call: { uri: rec.uri, cid: rec.cid },
       ...(n !== undefined && Number.isInteger(n) ? { n, method: call.tool } : {}),
       tool: call.tool,
@@ -1626,6 +1634,18 @@ export function createService(opts: ServeOptions) {
       }
       wakeupRetry.delete(h.entry.name)
       setTimeout(() => void tickWakeups(), 0).unref?.()
+      return {}
+    }
+    const externalWake = externalApprovalWaiters.get(requestUri)
+    if (externalWake) {
+      if (o.always) throw invalid("there's no rule to save for this call")
+      answering.add(requestUri)
+      try {
+        await h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, by: o.by, via: o.via, createdAt: now() })
+      } finally {
+        answering.delete(requestUri)
+      }
+      externalWake(approved)
       return {}
     }
     const waiter = approvalWaiters.get(requestUri)
@@ -1790,7 +1810,7 @@ export function createService(opts: ServeOptions) {
     return h
       .approvalRequests()
       // A Machine's asks wait with no run: its thread is the run, parked until they're answered.
-      .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && (approvalWaiters.has(r.uri) || !!r.value.machine))
+      .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && (approvalWaiters.has(r.uri) || externalApprovalWaiters.has(r.uri) || !!r.value.machine))
       .reverse()
   }
 
@@ -1937,7 +1957,9 @@ export function createService(opts: ServeOptions) {
     'ai.languid.approval.list': async ({ agent, thread }, caller) => {
       const h = await store(agent, caller.did)
       if (thread !== undefined && typeof thread !== 'string') throw invalid('thread must be a thread record key')
-      const approvals = pendingRequests(h, thread as string | undefined).map((r) => ({
+      const approvals = pendingRequests(h, thread as string | undefined)
+        .filter((r) => caller.via !== 'app' || !externalApprovalWaiters.has(r.uri))
+        .map((r) => ({
           uri: r.uri,
           cid: r.cid,
           thread: r.value.thread,
@@ -2442,13 +2464,15 @@ export function createService(opts: ServeOptions) {
           const calls = (message as AssistantMessage).content.filter((b) => b.type === 'toolCall')
           return {
             calls: calls.map((tc) => {
+              const recorded = s.getCall(tc.id)
               const rule = needsApproval(tc.name) ? ruleForCall(s, tc.id) : undefined
               const blocked = s.callProblem(tc.id, tc.name) ?? (rule?.effect === 'deny' ? `not allowed: ${rule.reason} (the owner's rules)` : undefined)
               return {
                 callId: tc.id,
                 tool: tc.name,
-                computer: s.getCall(tc.id)?.value.assignedComputer,
-                machine: s.getCall(tc.id)?.value.assignedComputer, // for clients from before the rename
+                ...(recorded && asksForMethods(tc.name) ? { ref: ref(recorded) } : {}),
+                computer: recorded?.value.assignedComputer,
+                machine: recorded?.value.assignedComputer, // for clients from before the rename
                 needsApproval: !blocked && rule?.effect === 'ask',
                 blocked,
               }
@@ -2476,7 +2500,7 @@ export function createService(opts: ServeOptions) {
       }
       const run = async () => {
         try {
-          const r = await s.executeTool(tool, callId, args ?? {})
+          const r = await s.executeTool(tool, callId, args ?? {}, undefined, undefined, null)
           return { output: r.text, isError: r.isError, computer: r.computer, machine: r.computer, content: r.content, details: r.details }
         } catch (e: any) {
           return { output: e.message, isError: true }
@@ -2503,6 +2527,9 @@ export function createService(opts: ServeOptions) {
       if (typeof approved !== 'boolean') throw invalid('approved must be true or false')
       if (always !== undefined && typeof always !== 'boolean') throw invalid('always must be true or false')
       if (via !== undefined && (typeof via !== 'string' || !via || via.length > 64)) throw invalid('via must be a string of 1 to 64 characters')
+      if (caller.via === 'app' && typeof request === 'string' && externalApprovalWaiters.has(request)) {
+        throw new XrpcHttpError(403, 'OwnerSessionRequired', 'answer this request in Pi or sign in to the web Inbox')
+      }
       const out = await answerApproval(h, request, approved, { always: always === true, by: caller.did, via: (via as string | undefined) ?? 'xrpc' })
       log(`${h.entry.name}: ${approved ? 'approved' : 'denied'} ${request}${out.rule ? ' (always)' : ''} via ${via ?? 'xrpc'}`)
       return out.rule ? { rule: out.rule } : {}
@@ -2900,6 +2927,80 @@ export function createService(opts: ServeOptions) {
     const ok = await s.finishJob(computer, report)
     if (ok) log(`job ${report.id} on ${computer} ${report.status}`)
     return ok ? [200, {}] : notFound
+  }
+
+  /** A Pi tool execution that can ask about individual methods. Disconnecting never grants permission. */
+  async function streamTool(req: http.IncomingMessage, res: http.ServerResponse, caller: Caller) {
+    if (caller.via !== 'session' && caller.via !== 'token') throw new XrpcHttpError(403, 'OwnerSessionRequired', 'sign in with languid login')
+    const abort = new AbortController()
+    res.once('close', () => abort.abort())
+    const { agent, callId, ref: recorded } = await readJson(req, 16 * 1024) ?? {}
+    if (typeof callId !== 'string') throw invalid('callId is required')
+    const h = await store(agent, caller.did)
+    const call = h.getCall(callId)
+    if (!call || call.uri !== recorded?.uri || call.cid !== recorded?.cid || !asksForMethods(call.value.tool)) {
+      throw invalid('record a method tool call before starting its interactive execution')
+    }
+    const current = () => !shuttingDown && h.getCall(callId) === call && h.liveMessages(call.value.thread).at(-1)?.rkey === call.value.message
+      && !h.results.some((r) => r.value.call === call.rkey) && !activeRuns.has(runKey(h.entry.name, call.value.thread))
+    if (!current()) throw new XrpcHttpError(409, 'ToolNotCurrent', 'this recorded tool call is no longer current')
+    const blocked = h.callProblem(callId, call.value.tool)
+    if (blocked) throw invalid(blocked)
+    if (externalToolCalls.has(call.uri)) throw new XrpcHttpError(409, 'ToolBusy', 'this recorded call is already executing')
+    if (abort.signal.aborted) return
+    externalToolCalls.add(call.uri)
+    const push = (event: ToolStreamEvent) => {
+      if (!res.destroyed) res.write(JSON.stringify(event) + '\n')
+    }
+    const approve: ScriptApproval = async (n, tool, argumentsJson, signal) => {
+      if (n > 32) return 'too many approval requests in one tool execution'
+      if (Buffer.byteLength(argumentsJson) > 100_000) return 'the arguments are too large to save for approval'
+      if (signal.aborted || !current()) return 'the execution stopped'
+      const expires = Date.now() + approvalTimeout
+      const rec = await writeCallRequest(h, call, { tool, argumentsJson }, undefined, expires, n).catch((e: any) => {
+        log(`${h.entry.name}: could not write tool approval request: ${e?.message ?? e}`)
+        return undefined
+      })
+      if (!rec) return 'the approval request could not be saved'
+      if (signal.aborted || !current()) return 'the execution stopped'
+      if (Date.now() >= expires) return NO_ANSWER
+      return new Promise<true | string>((resolve) => {
+        const finish = (approved: true | string) => {
+          if (!externalApprovalWaiters.delete(rec.uri)) return
+          clearTimeout(timer)
+          signal.removeEventListener('abort', stop)
+          push({ type: 'decision', request: rec.uri })
+          resolve(approved)
+        }
+        const stop = () => finish('the execution stopped')
+        const timer = setTimeout(() => finish(NO_ANSWER), expires - Date.now())
+        timer.unref?.()
+        signal.addEventListener('abort', stop, { once: true })
+        externalApprovalWaiters.set(rec.uri, (approved) => {
+          if (signal.aborted || !current()) return stop()
+          finish(Date.now() >= expires ? NO_ANSWER : approved ? true : 'the owner denied it')
+        })
+        push({ type: 'approval', request: rec.uri, tool, arguments: argumentsJson, expiresAt: rec.value.expiresAt })
+      })
+    }
+    // Keep the stream open through HTTP intermediaries while the owner decides.
+    const heartbeat = setInterval(() => { if (!res.destroyed) res.write('\n') }, 15_000)
+    heartbeat.unref?.()
+    try {
+      res.writeHead(200, { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+      res.flushHeaders()
+      // Run the recorded arguments, not new client input. Policy and the method's own checks still
+      // apply, and any write takes its own lock only after the owner answers.
+      const r = await h.executeTool(call.value.tool, callId, JSON.parse(call.value.argumentsJson), abort.signal, undefined, approve)
+      push({ type: 'result', result: { output: r.text, isError: r.isError, content: r.content, details: r.details, computer: r.computer } })
+    } catch (e: any) {
+      push({ type: 'result', result: { output: e?.message ?? String(e), isError: true } })
+    } finally {
+      abort.abort()
+      clearInterval(heartbeat)
+      externalToolCalls.delete(call.uri)
+      res.end()
+    }
   }
 
   /**
@@ -8038,6 +8139,15 @@ export function createService(opts: ServeOptions) {
     if (nsid === APP_PASSWORD_NSIDS.create || nsid === APP_PASSWORD_NSIDS.list || nsid === APP_PASSWORD_NSIDS.revoke) res.setHeader('cache-control', 'no-store')
     noteClientRetry(req, nsid, caller.did)
     const started = Date.now()
+    if (nsid === 'ai.languid.tool.stream' && req.method === 'POST') {
+      const end = limiter ? limiter.startStream(caller.did) : () => {}
+      if (!end) return tooMany(res, 5, `too many concurrent streams; wait for one to finish`)
+      try {
+        return await streamTool(req, res, caller)
+      } finally {
+        end()
+      }
+    }
     if (nsid === 'ai.languid.model.stream' && req.method === 'POST') {
       const end = limiter ? limiter.startStream(caller.did) : () => {}
       if (!end) return tooMany(res, 5, `too many model calls at once (at most ${limiter!.modelStreams}); try again shortly`)

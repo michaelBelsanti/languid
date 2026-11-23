@@ -190,6 +190,112 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   assert.match(refusedResult.output, /no one was asked: this run was started with changes denied/)
   assert.doesNotMatch(refusedResult.output, /owner denied/)
 
+  await t.test('Pi asks per recorded method invocation and headless tool execution still fails closed', async () => {
+    client.via = 'pi'
+    const thread = await client.createThread('Pi approval')
+    const other = await client.createThread('Headless tool')
+    const collection = 'com.example.piapproval'
+    const method = 'com.atproto.repo.putRecord'
+    const write = (key: string) => `tools.com_atproto_repo_putRecord({ repo: '${entry.agent.did}', collection: '${collection}', rkey: '${key}', record: { text: '${key}' } })`
+    const record = async (th: string, code: string) => {
+      const args = { call_intention: 'Write test records', code }
+      const message = fauxAssistantMessage([fauxToolCall('xrpc', args)], { stopReason: 'toolUse' })
+      const [call] = (await client.recordMessage(th, message)).calls!
+      return { ...call, args, ref: call.ref! }
+    }
+    const agent = await agentSession(loadState(), entry)
+    const get = (rkey: string) => agent.call<{ value: { text: string } }>('com.atproto.repo.getRecord', { params: { repo: entry.agent.did, collection, rkey } })
+    const absent = (rkey: string) => assert.rejects(get(rkey), /RecordNotFound/)
+    const script = await record(thread, `await ${write('allowed')}; return await ${write('denied')}`)
+    await assert.rejects(client.streamTool(script.callId, { ...script.ref, cid: 'wrong' }, async () => true), /record a method tool call/)
+    assert.equal(await status(bob.streamTool(script.callId, script.ref, async () => true)), 404)
+    assert.equal(await status(new LanguidClient(url, 'not-a-session', entry.name).streamTool(script.callId, script.ref, async () => true)), 401)
+
+    const seen: string[] = []
+    const result = await client.streamTool(script.callId, script.ref, async (q) => {
+      const n = seen.push(q.request)
+      const [open] = await client.listApprovals(thread)
+      assert.equal(open.uri, q.request)
+      assert.equal(open.method, method)
+      assert.equal(open.n, n)
+      assert.equal(open.run, undefined)
+      assert.deepEqual(open.call, script.ref)
+      assert.equal(q.arguments, open.arguments)
+      assert.equal(await status(client.answerApproval(q.request, true, { always: true })), 400)
+      assert.equal(await status(bob.answerApproval(q.request, true)), 404)
+      if (n === 1) {
+        const args = JSON.parse(q.arguments)
+        assert.equal(args.repo, entry.agent.did)
+        assert.equal(args.rkey, 'allowed')
+        assert.deepEqual(args.record, { text: 'allowed' })
+        await absent('allowed')
+        // Even approved:true (like an older client or --languid-yes) isn't a method approval.
+        // Recording another call while this stream is waiting also exercises lock isolation.
+        const headless = await record(other, `return await ${write('headless')}`)
+        const legacy = await client.executeTool(headless.callId, 'xrpc', headless.args, true)
+        assert.match(legacy.output, /no one is here to ask/)
+        assert.equal(legacy.isError, true)
+        assert.deepEqual(await client.listApprovals(other), [])
+        await absent('headless')
+        return true
+      }
+      assert.equal(JSON.parse(q.arguments).rkey, 'denied')
+      assert.equal((await get('allowed')).value.text, 'allowed')
+      await absent('denied')
+      return false
+    }, AbortSignal.timeout(10_000))
+    assert.equal(seen.length, 2)
+    assert.equal(new Set(seen).size, 2)
+    assert.equal(result.isError, true)
+    assert.match(result.output, /the owner denied it/)
+    await absent('denied')
+    assert.deepEqual(await client.listApprovals(thread), [])
+    assert.equal(await status(client.answerApproval(seen[0], true)), 409)
+    const copy = await fresh()
+    for (const [i, uri] of seen.entries()) {
+      const rkey = uri.split('/').at(-1)!
+      const request = copy.approvalRequest(rkey)!
+      const answer = copy.approvalOf(rkey)!
+      assert.deepEqual(answer.value.request, { uri, cid: request.cid })
+      assert.deepEqual(answer.value.call, script.ref)
+      assert.equal(answer.value.approved, i === 0)
+      assert.equal(answer.value.by, state.owner!.did)
+      assert.equal(answer.value.via, 'pi')
+    }
+
+    const inboxCall = await record(thread, `return await ${write('from-inbox')}`)
+    const inboxResult = await client.streamTool(inboxCall.callId, inboxCall.ref, async (q) => {
+      const html = await (await fetch(`${url}/inbox`, { headers: { cookie } })).text()
+      assert.ok(html.includes(q.request))
+      assert.ok(html.includes('from-inbox'))
+      await absent('from-inbox')
+      const answer = await form({ agent: entry.name, request: q.request, action: 'allow' })
+      assert.equal(answer.status, 303)
+      assert.match(answer.headers.get('location')!, /^\/inbox\?done=Allowed/)
+      return undefined
+    }, AbortSignal.timeout(10_000))
+    assert.equal(inboxResult.isError, false)
+    assert.equal((await get('from-inbox')).value.text, 'from-inbox')
+
+    const interrupted = await record(thread, `return await ${write('aborted')}`)
+    const stop = new AbortController()
+    let cancelledRequest = ''
+    await assert.rejects(client.streamTool(interrupted.callId, interrupted.ref, async (q) => {
+      cancelledRequest = q.request
+      stop.abort()
+      return true
+    }, AbortSignal.any([stop.signal, AbortSignal.timeout(10_000)])), { name: 'AbortError' })
+    assert.ok(cancelledRequest)
+    for (let i = 0; i < 100; i++) {
+      if (!(await client.listApprovals(thread)).length) break
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    assert.deepEqual(await client.listApprovals(thread), [])
+    assert.equal(await status(client.answerApproval(cancelledRequest, true)), 409)
+    await absent('aborted')
+    client.via = 'api'
+  })
+
   // ---- a restart while it waits: the question is picked up, and the answer lets the agent go on ----
   const parked = path.join(dir, 'parked')
   faux.setResponses([touch(parked, 'Make a file across a restart')])

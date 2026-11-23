@@ -59,6 +59,7 @@ test('refuses wrong audience, method, expiry, lifetime, issuer and reuse', async
   await refused(a.verify(sign(k, claims({ lxm: 'ai.languid.agent.getRun' })), 'ai.languid.agent.run'), 'BadJwtLexiconMethod')
   await refused(a.verify(sign(k, claims({ lxm: undefined })), 'ai.languid.agent.run'), 'BadJwtLexiconMethod')
   await refused(a.verify(sign(k, claims({ lxm: 'ai.languid.agent.delete' })), 'ai.languid.agent.delete'), 'MethodNotAllowed')
+  await refused(a.verify(sign(k, claims({ lxm: 'ai.languid.tool.stream' })), 'ai.languid.tool.stream'), 'MethodNotAllowed')
   await refused(a.verify(sign(k, claims({ exp: Math.floor(Date.now() / 1000) - 120 })), 'ai.languid.agent.run'), 'JwtExpired')
   await refused(a.verify(sign(k, claims({ exp: Math.floor(Date.now() / 1000) + 3600 })), 'ai.languid.agent.run'), 'BadJwt')
   await refused(a.verify(sign(k, claims({ jti: undefined })), 'ai.languid.agent.run'), 'BadJwt')

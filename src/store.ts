@@ -139,6 +139,9 @@ export interface StoreHooks {
   onJobEnd?: (job: ToolJob, id: string) => void
 }
 
+/** A method approval callback for this execution only. Null explicitly disables thread hooks. */
+export type ScriptApproval = (n: number, method: string, argumentsJson: string, signal: AbortSignal) => Promise<true | string>
+
 type Rec<T> = SpaceRecord<T>
 
 /** Computer tools that change things need the owner's approval; read-only ones don't. */
@@ -962,19 +965,19 @@ export class AgentStore {
   // ---- tool execution ------------------------------------------------------
 
   /** Run a languid tool. Throws on harness-tool failure; computer-tool failures come back as isError. */
-  async executeTool(name: string, toolCallId: string, params: any, signal?: AbortSignal, policy?: Policy): Promise<ToolOutcome> {
+  async executeTool(name: string, toolCallId: string, params: any, signal?: AbortSignal, policy?: Policy, approve?: ScriptApproval | null): Promise<ToolOutcome> {
     const spec = specByName.get(name)
     if (!spec) throw new Error(`unknown tool ${name}`)
     const blocked = agentShellProblem(name, params?.command) ?? intentionProblem(name, params)
     if (blocked) return { text: blocked, isError: true }
     params = withoutIntention(params)
     if (name === 'xrpc') {
-      const r = await runScript(this, params?.code, signal, this.turnRecords(toolCallId), toolCallId, policy ?? this.policy())
+      const r = await runScript(this, params?.code, signal, this.turnRecords(toolCallId), toolCallId, policy ?? this.policy(), approve)
       if (r.calls.length) this.nestedCalls.set(toolCallId, r.calls)
       return { text: r.text, isError: r.isError }
     }
     if (name === 'job_stop') return this.stopJob(String(params?.job ?? ''))
-    if (METHOD_TOOLS[name]) return this.runMethodTool(name, toolCallId, params, signal, policy)
+    if (METHOD_TOOLS[name]) return this.runMethodTool(name, toolCallId, params, signal, policy, approve)
     {
       const thread = this.callsById.get(toolCallId)?.value.thread
       if (thread && this.excludedTools(thread)?.has(name)) return { text: `${name} isn't available in this thread.`, isError: true }
@@ -1068,10 +1071,10 @@ export class AgentStore {
   }
 
   /** web_search, web_fetch and notify: their method, under the policy (a Machine's, in a run). Web text comes back marked untrusted. */
-  private async runMethodTool(name: string, toolCallId: string, params: any, signal?: AbortSignal, policy: Policy = this.policy()): Promise<ToolOutcome> {
+  private async runMethodTool(name: string, toolCallId: string, params: any, signal?: AbortSignal, policy: Policy = this.policy(), approve?: ScriptApproval | null): Promise<ToolOutcome> {
     const nsid = METHOD_TOOLS[name]
     const args = name === 'notify' ? { title: params?.title, text: params?.text } : name === 'web_search' ? { query: params?.query, count: params?.count } : { url: params?.url, maxChars: params?.maxChars }
-    const r = await callMethod(this, nsid, args, toolCallId, policy, signal)
+    const r = await callMethod(this, nsid, args, toolCallId, policy, signal, approve)
     if (r.calls.length) this.nestedCalls.set(toolCallId, r.calls)
     if (r.error !== undefined) return { text: r.error.replace(/^denied: /, 'Not allowed: '), isError: true }
     const v: any = r.value
@@ -1234,12 +1237,14 @@ export class AgentStore {
    * Ask the owner about one method call of an xrpc script whose policy says "approve", the way
    * computer tools are asked about. `n` tells a script's calls apart. True if allowed, else why not.
    */
-  async approveScriptCall(toolCallId: string | undefined, n: number, method: string, intention: string, args: unknown): Promise<true | string> {
+  async approveScriptCall(toolCallId: string | undefined, n: number, method: string, intention: string, args: unknown, signal: AbortSignal, scoped?: ScriptApproval | null): Promise<true | string> {
+    const unavailable = "it needs the owner's approval, and no one is here to ask"
+    const argumentsJson = JSON.stringify({ ...(args && typeof args === 'object' ? args : {}), call_intention: intention })
+    if (scoped !== undefined) return scoped ? scoped(n, method, argumentsJson, signal) : unavailable
     const rec = toolCallId ? this.callsById.get(toolCallId) : undefined
     const approve = rec && this.hooksFor(rec.value.thread).approve
-    if (!rec || !approve) return 'it needs the owner\'s approval, and no one is here to ask'
+    if (!rec || !approve) return unavailable
     const { placement: _p, assignedComputer: _c, cwd: _w, ...call } = rec.value
-    const argumentsJson = JSON.stringify({ call_intention: intention, ...(args && typeof args === 'object' ? args : {}) })
     const ok = await approve({ ...call, callId: `${rec.value.callId}.${n}`, tool: method, argumentsJson })
     return ok === true ? true : typeof ok === 'string' ? ok : 'the owner denied it'
   }

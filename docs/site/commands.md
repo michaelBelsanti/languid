@@ -28,7 +28,11 @@ Terminal chats show an update notice at most once daily, but never install autom
 languid run scout -c <<< "and what about the tests?"
 ```
 
-`languid run` has no one to ask, so it refuses `bash`, `edit` and `write` unless you add `--yes`. Anything after the agent's name in `languid chat` goes to pi. For example, `languid chat scout -c` continues the last pi session in this folder.
+`languid run` has no one to ask, so it refuses `bash`, `edit` and `write` unless you add `--yes`. That flag does not approve XRPC methods that require your approval.
+
+In an interactive `languid chat`, Pi asks before each XRPC method call that requires your approval. Review the method and its arguments, then choose **Allow once** or **Deny**. You can also answer in the web **Inbox** while Pi is waiting. Closing Pi cancels the pending request.
+
+Anything after the agent's name in `languid chat` goes to Pi. For example, `languid chat scout -c` continues the last Pi session in this folder.
 
 ## Agents
 

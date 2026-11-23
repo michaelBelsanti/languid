@@ -381,6 +381,9 @@ export const METHOD_TOOLS: Record<string, string> = {
   notify: 'ai.languid.notify.send',
 }
 
+/** Tools whose individual methods can ask for owner approval while they execute. */
+export const asksForMethods = (tool: string) => tool === 'xrpc' || Object.hasOwn(METHOD_TOOLS, tool)
+
 /** Tools that only make sense with a Discord bot. */
 export const DISCORD_TOOLS = new Set(['send_message', 'dismiss', 'discord_channels'])
 

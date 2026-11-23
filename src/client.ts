@@ -17,11 +17,11 @@ import {
   type ToolResultMessage,
   type UserMessage,
 } from '@earendil-works/pi-ai'
-import { xrpc } from './atproto/xrpc.ts'
+import { XrpcError, xrpc } from './atproto/xrpc.ts'
 import { cliLedger, tracked, type RetryLedger } from './client-retry.ts'
 import type { Block, Via, Schedule, Wakeup, StrongRef, Machine, MachineTrigger } from './records.ts'
 import type { SpaceRecord } from './atproto/space.ts'
-import type { ToolContent } from './runner.ts'
+import type { MethodApprovalQuestion, ToolExecutionResult, ToolStreamEvent } from './tool-stream.ts'
 import type { State } from './state.ts'
 import type { ErrorReport, FeedbackItem, FeedbackReply, ReplyStatus, Sharing, TelemetryStatus } from './telemetry.ts'
 
@@ -42,7 +42,7 @@ export interface ApprovalRequestView {
   machine?: { uri: string; cid: string }
   expiresAt: string
   createdAt: string
-  /** Absent for a Machine's ask. */
+  /** Absent for a Machine or an external tool execution. */
   run?: string
 }
 
@@ -152,6 +152,8 @@ export interface PermissionRule {
 
 export interface RecordedCall {
   callId: string
+  /** Present for tools supporting interactive method approval. */
+  ref?: StrongRef
   tool: string
   computer?: string
   needsApproval: boolean
@@ -286,8 +288,8 @@ export class LanguidClient {
   private get<T>(nsid: string, params: Record<string, unknown> = {}) {
     return xrpc<T>(this.url, nsid, { params: { agent: this.agent, ...params }, headers: this.headers, ledger: this.ledger })
   }
-  private post<T>(nsid: string, body: Record<string, unknown> = {}) {
-    return xrpc<T>(this.url, nsid, { body: { agent: this.agent, ...body }, headers: this.headers, ledger: this.ledger })
+  private post<T>(nsid: string, body: Record<string, unknown> = {}, signal?: AbortSignal) {
+    return xrpc<T>(this.url, nsid, { body: { agent: this.agent, ...body }, headers: this.headers, ledger: this.ledger, signal })
   }
 
   describe() {
@@ -405,12 +407,71 @@ export class LanguidClient {
   }
 
   executeTool(callId: string, tool: string, args: unknown, approved = false) {
-    return this.post<{ output: string; isError: boolean; computer?: string; content?: ToolContent[]; details?: unknown }>('ai.languid.tool.execute', {
+    return this.post<ToolExecutionResult>('ai.languid.tool.execute', {
       callId,
       tool,
       args,
       approved,
     })
+  }
+
+  /** Run an already recorded tool call, asking about each method separately on the live stream. */
+  async streamTool(callId: string, ref: StrongRef, ask: (question: MethodApprovalQuestion, signal: AbortSignal) => Promise<boolean | undefined>, signal?: AbortSignal): Promise<ToolExecutionResult> {
+    const nsid = 'ai.languid.tool.stream'
+    const stop = new AbortController()
+    const running = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal
+    const pending = new Map<string, AbortController>()
+    let askError: unknown
+    try {
+      const res = await tracked(this.ledger, nsid, (retry) => fetch(new URL(`/xrpc/${nsid}`, this.url), {
+        method: 'POST',
+        headers: { ...this.headers, ...retry, 'content-type': 'application/json' },
+        body: JSON.stringify({ agent: this.agent, callId, ref }),
+        signal: running,
+      }), (r) => r.status)
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        throw new XrpcError(nsid, res.status, body.error, body.message)
+      }
+      if (!res.body || res.headers.get('content-type')?.split(';')[0] !== 'application/x-ndjson') {
+        throw new Error('languid service returned no tool stream')
+      }
+      let buffer = ''
+      for await (const chunk of res.body.pipeThrough(new TextDecoderStream()) as unknown as AsyncIterable<string>) {
+        buffer += chunk
+        let nl: number
+        while ((nl = buffer.indexOf('\n')) >= 0) {
+          const line = buffer.slice(0, nl)
+          buffer = buffer.slice(nl + 1)
+          if (!line) continue // heartbeat
+          const event: ToolStreamEvent = JSON.parse(line)
+          if (event.type === 'result') return event.result
+          if (event.type === 'decision') {
+            pending.get(event.request)?.abort()
+            pending.delete(event.request)
+          } else if (event.type === 'approval') {
+            const prompt = new AbortController()
+            pending.set(event.request, prompt)
+            const waiting = AbortSignal.any([running, prompt.signal])
+            // Keep reading while the dialog is open: the Inbox can answer, or the request can expire.
+            void Promise.resolve().then(async () => {
+              if (waiting.aborted) return
+              const approved = await ask(event, waiting)
+              if (approved !== undefined && !waiting.aborted) await this.answerApproval(event.request, approved, { via: this.via, signal: waiting })
+            }).catch((err: unknown) => {
+              if (waiting.aborted || (err instanceof XrpcError && err.error === 'NotWaiting')) return
+              askError = err
+              stop.abort()
+            })
+          }
+        }
+      }
+      throw new Error('languid service closed the tool stream early')
+    } catch (err) {
+      throw askError ?? err
+    } finally {
+      stop.abort()
+    }
   }
 
   /**
@@ -428,8 +489,9 @@ export class LanguidClient {
   }
 
   /** Answer one: records the owner's ai.languid.tool.approval and wakes the run. `always` also saves its always-allow rule. */
-  answerApproval(request: string, approved: boolean, opts: { always?: boolean; via?: string } = {}) {
-    return this.post<{ rule?: { computer: string; tool: string; command?: string } }>('ai.languid.approval.answer', { request, approved, ...opts })
+  answerApproval(request: string, approved: boolean, opts: { always?: boolean; via?: string; signal?: AbortSignal } = {}) {
+    const { signal, ...body } = opts
+    return this.post<{ rule?: { computer: string; tool: string; command?: string } }>('ai.languid.approval.answer', { request, approved, ...body }, signal)
   }
 
   /** The agent's always-allow rules: which tools run on which of its computers without asking. */

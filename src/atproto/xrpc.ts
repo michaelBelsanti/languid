@@ -21,7 +21,7 @@ export type PdsCall = <T = any>(nsid: string, opts?: { params?: Record<string, u
 export async function xrpc<T = any>(
   service: string,
   nsid: string,
-  opts: { params?: Record<string, unknown>; body?: unknown; headers?: Headers; method?: 'GET' | 'POST'; ledger?: RetryLedger } = {},
+  opts: { params?: Record<string, unknown>; body?: unknown; headers?: Headers; method?: 'GET' | 'POST'; ledger?: RetryLedger; signal?: AbortSignal } = {},
 ): Promise<T> {
   const url = new URL(`/xrpc/${nsid}`, service)
   for (const [k, v] of Object.entries(opts.params ?? {})) {
@@ -35,7 +35,7 @@ export async function xrpc<T = any>(
     (retry) => {
       const headers: Headers = { ...opts.headers, ...retry }
       if (opts.body !== undefined) headers['content-type'] = 'application/json'
-      return fetch(url, { method, headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined })
+      return fetch(url, { method, headers, signal: opts.signal, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined })
     },
     (r) => r.status,
   )
