@@ -1,0 +1,825 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Foot and Shell</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Comfortaa:wght@300..700&family=Libre+Baskerville:wght@400;700&family=JetBrains+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Libre+Franklin:wght@400;500;600&family=Instrument+Sans:wght@400;500;600&family=Geist:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Hanken+Grotesk:wght@400;500;600&family=Schibsted+Grotesk:wght@400;500;600&family=Public+Sans:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400&family=Fraunces:opsz,wght@9..144,400&family=Instrument+Serif&family=EB+Garamond:wght@400&family=Source+Serif+4:opsz,wght@8..60,400&display=swap">
+<style>
+/* Layout: one reading column for the argument; wide bands hold the same components
+   on paper and on ink side by side. Ink and paper only; the snail's shell carries state. */
+:root {
+  --paper: #faf9f6; --ink: #1c1a17; --ink-2: #2f2c28; --muted: #59544d; --line: #e9e5de; --fill: #f1eee8;
+  --display: Comfortaa, "Libre Franklin", system-ui, sans-serif;
+  --body: "Libre Franklin", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --hair: 1px; --stroke: 1.5px;
+  --fast: 120ms ease-out;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --paper: #0d0c0a; --ink: #e8e4dd; --ink-2: #c9c4bb; --muted: #8f8a82; --line: #2c2925; --fill: #1c1a17; color-scheme: dark; }
+}
+:root[data-theme="dark"] { --paper: #0d0c0a; --ink: #e8e4dd; --ink-2: #c9c4bb; --muted: #8f8a82; --line: #2c2925; --fill: #1c1a17; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.6 var(--body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 0 140px; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--paper); }
+.wrap { max-width: 1160px; margin: 0 auto; display: grid; gap: 120px; }
+.prose { max-width: 660px; display: grid; gap: 14px; }
+h1, h2 { font-family: var(--display); font-weight: 400; margin: 0; text-wrap: balance; letter-spacing: 0; }
+h1 { font-size: clamp(3.4rem, 10vw, 7rem); line-height: 1; }
+h2 { font-size: clamp(1.7rem, 3.4vw, 2.3rem); line-height: 1.1; }
+p { margin: 0; }
+.lede { font-size: 1.125rem; color: var(--ink-2); max-width: 660px; }
+.muted { color: var(--muted); }
+.eyebrow { font-size: .75rem; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
+code { font-family: var(--mono); font-size: .86em; background: var(--fill); padding: .12em .4em; border-radius: 999px; }
+.sec-head { display: grid; gap: 10px; max-width: 700px; }
+
+/* The mark at its own weight: the logo's stroke scales with it. */
+svg.mark { display: block; overflow: visible; fill: none; stroke: currentColor; stroke-width: 5.5; stroke-linecap: round; stroke-linejoin: round; }
+/* Status glyphs: the same shell, drawn thin so it sits beside text. */
+svg.g { display: inline-block; vertical-align: middle; overflow: visible; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; }
+svg.g path { vector-effect: non-scaling-stroke; stroke-width: var(--stroke); }
+
+/* ---------- Font bar ---------- */
+.fontbar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--paper); padding-block: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; border-bottom: var(--hair) solid var(--line); margin-bottom: 72px; }
+.fontbar .lbl { font-size: 13px; color: var(--muted); margin-right: 4px; }
+.fontbar .opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.fopt { appearance: none; border: 0; background: none; cursor: pointer; color: var(--ink); font-size: 14px; padding: 6px 12px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line); }
+.fopt:hover { box-shadow: inset 0 0 0 1px var(--ink); }
+.fopt[aria-pressed="true"] { background: var(--ink); color: var(--paper); box-shadow: none; }
+.fopt:focus-visible { outline: var(--stroke) solid var(--ink); outline-offset: 3px; }
+
+/* ---------- Hero ---------- */
+.hero { display: grid; gap: 30px; }
+.hero-mark { color: var(--ink); }
+.hero-mark svg { height: clamp(90px, 16vw, 150px); width: auto; }
+.draw path { stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: draw 1.4s cubic-bezier(.45, 0, .2, 1) forwards; }
+.draw path:nth-child(2) { animation-delay: .5s; } .draw path:nth-child(3) { animation-delay: .9s; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+.facts { display: flex; flex-wrap: wrap; gap: 10px 32px; font-size: .92rem; color: var(--muted); }
+.facts b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.textbtn { appearance: none; border: 0; background: none; padding: 0; cursor: pointer; font: inherit; font-size: .92rem; color: var(--ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: .25em; justify-self: start; }
+
+/* ---------- Anatomy ---------- */
+.anatomy { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 48px; align-items: center; }
+.anatomy figure { margin: 0; color: var(--ink); }
+.anatomy svg.mark { width: 100%; height: auto; }
+.anatomy .callout { stroke: var(--muted); stroke-width: .35; stroke-dasharray: 1 1.6; fill: none; }
+.anatomy text { fill: var(--muted); stroke: none; font: 500 3px var(--body); letter-spacing: .09em; text-transform: uppercase; }
+.parts { display: grid; gap: 8px; }
+.part { display: grid; grid-template-columns: 52px 1fr; gap: 2px 16px; padding: 10px 0; }
+.part .ic { grid-row: span 2; color: var(--ink); display: grid; place-items: center; height: 40px; }
+.part .name { font-weight: 600; }
+.part .means { color: var(--ink-2); font-size: .95rem; }
+@media (max-width: 780px) { .anatomy { grid-template-columns: 1fr; } }
+
+/* ---------- Rules ---------- */
+.rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 44px 36px; }
+.rule { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.rule .spec { height: 84px; display: flex; align-items: center; gap: 18px; color: var(--ink); }
+.rule p { color: var(--ink-2); font-size: .95rem; }
+.rule .n { font: 400 1.35rem/1.2 var(--display); letter-spacing: 0; }
+
+/* ---------- Stages ---------- */
+.stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 16px; }
+.stage { --s-bg: #faf9f6; --s-ink: #1c1a17; --s-ink-2: #2f2c28; --s-muted: #59544d; --s-line: #e2ddd4; --s-fill: #f1eee8;
+  background: var(--s-bg); color: var(--s-ink); border-radius: 22px; padding: 24px 24px 28px; display: grid; gap: 30px; align-content: start; min-width: 0;
+  box-shadow: inset 0 0 0 1px var(--line); }
+.stage.dark { --s-bg: #0d0c0a; --s-ink: #e8e4dd; --s-ink-2: #c9c4bb; --s-muted: #8f8a82; --s-line: #2c2925; --s-fill: #1c1a17; }
+.stage-label { font: 500 .7rem/1 var(--body); letter-spacing: .09em; text-transform: uppercase; color: var(--s-muted); }
+.stage code { background: var(--s-fill); }
+.blk { display: grid; gap: 12px; }
+.blk > .k { font-size: .72rem; letter-spacing: .09em; text-transform: uppercase; color: var(--s-muted); }
+.stage button, .stage input { font: inherit; color: inherit; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+
+/* Buttons: one filled pill for the main action, an outline for the second, text for the rest. */
+.btn { appearance: none; border: 0; background: none; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 16px; border-radius: 999px; font-size: 14px; font-weight: 400; line-height: 1; }
+.btn.primary { background: var(--s-ink); color: var(--s-bg); }
+.btn.primary:hover { opacity: .86; }
+.btn.secondary { box-shadow: inset 0 0 0 1px var(--s-muted); color: var(--s-ink-2); }
+.btn.secondary code { background: none; padding: 0; }
+.btn.secondary:hover { box-shadow: inset 0 0 0 1px var(--s-ink); color: var(--s-ink); }
+.btn.quiet { padding: 0 6px; color: var(--s-muted); }
+.btn.quiet:hover { color: var(--s-ink); }
+.btn kbd { font: 400 11px var(--mono); opacity: .6; }
+.btn:focus-visible, .tab:focus-visible, .sw:focus-visible { outline: var(--stroke) solid var(--s-ink); outline-offset: 3px; }
+
+/* Field: a line, darker when you're in it. */
+.field { display: block; }
+.field input { width: 100%; border: 0; background: none; outline: none; padding: 8px 0 9px; font-size: 15px; box-shadow: inset 0 calc(var(--stroke) * -1) 0 var(--s-line); }
+.field input::placeholder { color: var(--s-muted); opacity: 1; }
+.field input:focus { box-shadow: inset 0 calc(var(--stroke) * -1) 0 var(--s-ink); }
+
+/* Tabs: the line snaps under the chosen tab. */
+.tabs { position: relative; display: flex; gap: 20px; padding-bottom: 12px; overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.stage .tab { font: 400 1.05rem/1.2 var(--display); letter-spacing: 0; white-space: nowrap; flex: none; }
+.tabs::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: var(--hair); background: var(--s-line); }
+.tab { appearance: none; border: 0; background: none; padding: 4px 0; cursor: pointer; color: var(--s-muted); }
+.tab[aria-selected="true"] { color: var(--s-ink); }
+.tabs .ft { position: absolute; bottom: 0; height: 2px; background: var(--s-ink); border-radius: 999px; transition: left var(--fast), width var(--fast); }
+
+/* Switch: a thin pill and a round knob. */
+.sw { appearance: none; border: 0; background: none; padding: 4px 0; cursor: pointer; display: inline-flex; align-items: center; gap: 12px; font-size: 14px; }
+.sw .track { position: relative; width: 36px; height: 20px; border-radius: 999px; box-shadow: inset 0 0 0 var(--stroke) var(--s-ink); transition: background-color var(--fast); flex: none; }
+.sw .knob { position: absolute; top: 4px; left: 4px; width: 12px; height: 12px; border-radius: 50%; background: var(--s-ink); transition: transform var(--fast), background-color var(--fast); }
+.sw[aria-checked="true"] .track { background: var(--s-ink); }
+.sw[aria-checked="true"] .knob { transform: translateX(16px); background: var(--s-bg); }
+
+/* Status: the shell. */
+.status { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.status figure { margin: 0; display: grid; justify-items: start; gap: 8px; }
+.status figcaption { font-size: 12px; color: var(--s-muted); }
+.status svg { height: 26px; width: auto; color: var(--s-ink); }
+.spin path { stroke-dasharray: 100; animation: grow 1.6s ease-in-out infinite alternate; }
+@keyframes grow { from { stroke-dashoffset: 64; } to { stroke-dashoffset: 0; } }
+
+/* Agent list */
+.agents { display: grid; }
+.agent { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 2px 14px; padding: 11px 0; }
+.agent .nm { font: 400 1.3rem/1.2 var(--display); letter-spacing: 0; }
+.agent .doing { font-size: 13px; color: var(--s-muted); grid-column: 2; }
+.agent .gl { grid-row: span 2; color: var(--s-ink); }
+.agent .gl svg { height: 18px; width: auto; }
+.agent .side { grid-row: span 2; grid-column: 3; font-size: 12px; color: var(--s-muted); }
+.agent.wants .side { color: var(--s-ink); font-weight: 500; }
+
+/* Approval */
+.ask { display: grid; gap: 12px; }
+.ask .hd { display: flex; align-items: center; gap: 10px; }
+.ask .hd svg { height: 15px; width: auto; color: var(--s-ink); }
+.ask .hd .t { font-size: 13px; color: var(--s-ink); }
+.ask .hd .w { font-size: 12px; color: var(--s-muted); margin-left: auto; }
+.ask .who { font-size: 15px; color: var(--s-ink-2); } .ask .who b { font-weight: 500; color: var(--s-ink); }
+.ask pre { margin: 0; font: 400 12.5px/1.55 var(--mono); color: var(--s-ink-2); background: var(--s-fill); padding: 8px 12px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Thread steps: rings, no connecting line. */
+.steps { display: grid; gap: 14px; }
+.ev { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 0 14px; font-size: 14px; }
+.ev .r { width: 11px; height: 11px; border-radius: 50%; margin: 6px 0 0 2px; box-shadow: inset 0 0 0 var(--stroke) var(--s-ink); }
+.ev:first-child .r { box-shadow: inset 0 0 0 3.5px var(--s-ink); }
+.ev .m { font-size: 12px; color: var(--s-muted); }
+
+/* Empty state */
+.empty { display: grid; gap: 16px; justify-items: start; color: var(--s-ink); }
+.empty svg { height: 40px; width: auto; }
+.empty p { font-size: 14px; color: var(--s-muted); max-width: 32ch; }
+
+/* ---------- Chat screen ---------- */
+.stages.wide { grid-template-columns: minmax(0, 1fr); }
+.chat { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 0; padding: 0; overflow: hidden; }
+.chat .side { padding: 22px 18px; display: flex; flex-direction: column; gap: 4px; box-shadow: inset -1px 0 0 var(--s-line); font-size: 14px; }
+.chat .brand { display: flex; align-items: center; gap: 10px; font: 400 1.25rem/1 var(--display); margin-bottom: 22px; }
+.chat .brand svg { height: 18px; width: auto; }
+.chat .nav { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 999px; color: var(--s-ink-2); }
+.chat .nav svg { height: 15px; width: auto; color: var(--s-ink); }
+.chat .nav .r { margin-left: auto; font-size: 12px; color: var(--s-muted); }
+.chat .nav.on { background: var(--s-fill); color: var(--s-ink); }
+.chat .nav .an { font: 400 1.05rem/1.2 var(--display); }
+.chat .lbl2 { font-size: 11px; letter-spacing: .09em; text-transform: uppercase; color: var(--s-muted); padding: 16px 8px 6px; }
+.chat .thr { padding: 4px 8px 4px 36px; font-size: 13px; color: var(--s-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat .thr.on { color: var(--s-ink); }
+.chat .foot { margin-top: auto; padding: 16px 8px 0; font-size: 12px; color: var(--s-muted); display: grid; gap: 2px; }
+.chat .main { display: grid; grid-template-rows: auto auto 1fr auto; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.chat .top { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; padding: 20px 28px 0; }
+.chat .top .who { font: 400 1.7rem/1.1 var(--display); letter-spacing: 0; }
+.chat .top .tt { font-size: 14px; color: var(--s-muted); }
+.chat .top .tabs { margin-left: auto; padding-bottom: 10px; }
+.chat .top .tabs::before { display: none; }
+.chat .log { padding: 26px 28px 8px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; max-width: 700px; width: 100%; font-size: 15px; color: var(--s-ink-2); }
+.chat .me { justify-self: end; background: var(--s-fill); color: var(--s-ink); padding: 9px 15px; border-radius: 18px; max-width: 80%; }
+.chat .step { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 2px 12px; font-size: 14px; color: var(--s-ink); }
+.chat .step .r { width: 9px; height: 9px; border-radius: 50%; margin-top: 6px; box-shadow: inset 0 0 0 1.5px var(--s-ink); }
+.chat .step .m { grid-column: 2; font-size: 12px; color: var(--s-muted); }
+.chat .step .more { color: var(--s-muted); text-decoration: underline; text-decoration-color: var(--s-line); text-underline-offset: .2em; margin-left: 6px; font-size: 12px; }
+.chat .out { grid-column: 2; margin: 6px 0 0; font: 400 12px/1.6 var(--mono); color: var(--s-ink-2); background: var(--s-fill); padding: 8px 12px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat .out .del { color: var(--s-muted); text-decoration: line-through; }
+.chat .mem { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--s-muted); }
+.chat .mem svg { height: 15px; width: auto; color: var(--s-ink); }
+.chat .mem b { font-weight: 500; color: var(--s-ink); }
+.chat .comp { margin: 10px 28px 24px; max-width: 700px; border-radius: 18px; box-shadow: inset 0 0 0 1px var(--s-line); padding: 12px 14px 10px; display: grid; gap: 14px; }
+.chat .comp .ph { color: var(--s-muted); font-size: 15px; }
+.chat .comp .opts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 12.5px; color: var(--s-muted); }
+.chat .comp .send { margin-left: auto; }
+.chat .opt { appearance: none; border: 0; background: none; padding: 2px 0; cursor: pointer; font: inherit; color: var(--s-ink-2); display: inline-flex; align-items: center; gap: 4px; }
+.chat .opt svg { width: 8px; height: 8px; }
+.chat .opt:hover { color: var(--s-ink); text-decoration: underline; text-decoration-color: var(--s-muted); text-underline-offset: .25em; }
+.chat .comp .hint { font-size: 12px; color: var(--s-muted); }
+.diff { grid-column: 2; margin: 6px 0 0; font: 400 12px/1.65 var(--mono); background: var(--s-fill); padding: 8px 0; border-radius: 12px; overflow-x: auto; }
+.diff div { display: grid; grid-template-columns: 26px minmax(0, 1fr); white-space: pre; padding-right: 12px; }
+.diff .g { text-align: center; color: var(--s-muted); }
+.diff .rm { color: var(--s-muted); }
+.diff .ad .g { color: var(--s-ink); }
+.diff .ad { color: var(--s-ink); }
+.day { justify-self: center; font-size: 12px; color: var(--s-muted); padding: 4px 0; }
+.earlier { font-size: 13px; color: var(--s-muted); text-decoration: underline; text-decoration-color: var(--s-line); text-underline-offset: .25em; justify-self: start; }
+.stage .jump { appearance: none; border: 0; cursor: pointer; justify-self: center; display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 6px 12px 6px 10px; border-radius: 999px; background: var(--s-ink); color: var(--s-bg); }
+.jump svg { height: 13px; width: auto; }
+.chat .step.fail .t { color: var(--s-ink-2); }
+.chat .step .gl2 svg { height: 14px; width: auto; color: var(--s-ink); margin-top: 3px; }
+.typing { display: inline-flex; align-items: center; gap: 8px; }
+.typing svg { height: 14px; width: auto; }
+.mtop { display: none; }
+@media (max-width: 760px) {
+  .chat { grid-template-columns: minmax(0, 1fr); } .chat .side { display: none; } .chat .top .tabs { margin-left: 0; width: 100%; }
+  .chat .top .who, .chat .top .tt { display: none; }
+  .mtop { display: flex; align-items: center; gap: 10px; padding: 14px 20px; box-shadow: inset 0 -1px 0 var(--s-line); }
+  .mtop svg { height: 16px; width: auto; }
+  .mtop .nm3 { font: 400 1.3rem/1 var(--display); }
+  .mtop .sw2 { appearance: none; border: 0; background: none; color: var(--s-muted); font: inherit; font-size: 13px; display: inline-flex; align-items: center; gap: 4px; }
+  .mtop .hm { margin-left: auto; font-size: 13px; color: var(--s-ink-2); display: inline-flex; align-items: center; gap: 6px; }
+  .chat .top { padding-top: 10px; } .chat .log, .chat .top { padding-left: 20px; padding-right: 20px; } .chat .comp { margin-left: 20px; margin-right: 20px; }
+}
+
+.icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 22px 10px; }
+.icons figure { margin: 0; display: grid; justify-items: center; gap: 8px; color: var(--s-ink); }
+.icons figcaption { font-size: 12px; color: var(--s-muted); }
+.icons .sm { display: flex; gap: 10px; align-items: center; color: var(--s-ink-2); }
+.chat .nav .ic { flex: none; color: var(--s-ink-2); }
+.chat .nav .r .ic { vertical-align: -2px; }
+
+/* ---------- Message box ---------- */
+.cbox { position: relative; border-radius: 18px; box-shadow: inset 0 0 0 1px var(--s-line); padding: 14px 14px 10px 16px; display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; background: var(--s-bg); }
+.cbox:focus-within { box-shadow: inset 0 0 0 1px var(--s-muted); }
+.cbox .lead { grid-row: span 2; padding-top: 3px; color: var(--s-ink); display: grid; place-items: center; height: 22px; }
+.cbox .lead svg { height: 17px; width: auto; }
+.cbox .lead svg.ic { height: auto; }
+.cbox textarea { all: unset; display: block; width: 100%; min-height: 1.5em; max-height: 9em; overflow-y: auto; font: 400 15px/1.5 var(--body); color: var(--s-ink); white-space: pre-wrap; word-break: break-word; caret-color: var(--s-ink); }
+.cbox textarea::placeholder { color: var(--s-muted); }
+.cbox .act { grid-row: span 2; align-self: end; }
+.cbox .send, .cbox .stop { appearance: none; border: 0; cursor: pointer; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--s-ink); color: var(--s-bg); }
+.cbox .send[hidden] { display: none; }
+.cbox .stop { background: none; box-shadow: inset 0 0 0 1px var(--s-muted); color: var(--s-ink); }
+.cbox .stop i { width: 9px; height: 9px; border-radius: 2px; background: currentColor; display: block; }
+.cbox .hint { grid-column: 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 0; font-size: 12.5px; color: var(--s-muted); min-height: 20px; }
+.cbox .hint .ph { appearance: none; border: 0; background: none; padding: 0; font: inherit; color: var(--s-ink-2); cursor: pointer; text-decoration: underline; text-decoration-color: var(--s-line); text-underline-offset: .25em; }
+.cbox .hint .ph:hover, .cbox .hint .ph[aria-expanded="true"] { color: var(--s-ink); text-decoration-color: var(--s-ink); }
+.cbox .hint kbd { font: 400 11px var(--mono); color: var(--s-ink-2); }
+.cbox .hint .sep { margin: 0 .45em; }
+.cbox .hint b { font-weight: 500; color: var(--s-ink); }
+.cbox.asking { box-shadow: inset 0 0 0 1px var(--s-ink); }
+.cpop { position: absolute; left: 0; right: 0; top: calc(100% + 8px); max-width: 360px; border-radius: 18px; box-shadow: inset 0 0 0 1px var(--s-line), 0 18px 40px -18px rgb(0 0 0 / .35); background: var(--s-bg); padding: 6px; display: grid; gap: 1px; z-index: 2; }
+.cpop[hidden] { display: none; }
+.cpop .srch { display: flex; align-items: center; gap: 8px; padding: 6px 10px 8px; color: var(--s-muted); font-size: 13px; box-shadow: inset 0 -1px 0 var(--s-line); margin-bottom: 4px; }
+.cpop .srch svg { width: 14px; height: 14px; }
+.cpop .o { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 12px; font-size: 13.5px; color: var(--s-ink); cursor: pointer; }
+.cpop .o:hover, .cpop .o.on { background: var(--s-fill); }
+.cpop .o .rg { width: 11px; height: 11px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--s-muted); }
+.cpop .o.cur .rg { box-shadow: inset 0 0 0 3.5px var(--s-ink); }
+.cpop .o .n2 { font-size: 12px; color: var(--s-muted); font-variant-numeric: tabular-nums; }
+.cpop .o code { background: none; padding: 0; font-size: 12.5px; }
+.cpop .grp { font-size: 11px; letter-spacing: .09em; text-transform: uppercase; color: var(--s-muted); padding: 8px 10px 3px; }
+.cstates { display: grid; gap: 22px; }
+.cstate { display: grid; gap: 8px; }
+.cstate > .k { font-size: .72rem; letter-spacing: .09em; text-transform: uppercase; color: var(--s-muted); }
+.cstate .why { font-size: 13px; color: var(--s-muted); max-width: 52ch; }
+.cstate.tall { position: relative; z-index: 3; }
+
+/* ---------- Logo ---------- */
+.lockup { display: inline-flex; align-items: baseline; color: var(--s-ink); font-family: var(--display); font-weight: 400; line-height: 1; white-space: nowrap; }
+.lockup svg { flex: none; overflow: visible; height: .75em; width: auto; }
+.lockup { gap: .375em; }
+.lockup.xl { font-size: clamp(40px, 11vw, 64px); }
+.lockup.lg { font-size: 32px; }
+.lockup.md { font-size: 20px; }
+.lockup.sm { font-size: 15px; }
+.logo-hero { display: grid; place-items: center; min-height: 220px; }
+.logo-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 28px 40px; }
+.logo-row figure { margin: 0; display: grid; gap: 10px; justify-items: start; }
+.logo-row figcaption { font-size: 12px; color: var(--s-muted); }
+.clear { display: inline-block; padding: 15px; border: 1px dashed var(--s-muted); border-radius: 4px; }
+.marks { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 24px; color: var(--s-ink); }
+.marks svg { width: auto; overflow: visible; }
+.fav { width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center; box-shadow: inset 0 0 0 1px var(--s-line); }
+.fav svg { height: 22px; }
+
+/* ---------- Appearance settings ---------- */
+.set { display: grid; gap: 28px; }
+.set h3 { margin: 0; font: 400 1.6rem/1.1 var(--display); letter-spacing: 0; }
+.set .grp { display: grid; gap: 10px; }
+.set .gk { font-size: 13px; font-weight: 500; }
+.set .gh { font-size: 12.5px; color: var(--s-muted); margin-top: -6px; }
+.radios { display: grid; }
+.radio { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 9px 0; cursor: pointer; }
+.radio input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.radio .dot { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--s-muted); }
+.radio input:checked + .dot { box-shadow: inset 0 0 0 4.5px var(--s-ink); }
+.radio input:focus-visible + .dot { outline: var(--stroke) solid var(--s-ink); outline-offset: 3px; }
+.radio .spec { font-size: 1.45rem; line-height: 1.15; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.radio .nm2 { font-size: 12px; color: var(--s-muted); white-space: nowrap; }
+.seg { display: inline-flex; gap: 4px; padding: 3px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--s-line); justify-self: start; }
+.seg button { appearance: none; border: 0; background: none; cursor: pointer; font-size: 13px; padding: 5px 12px; border-radius: 999px; color: var(--s-ink-2); }
+.seg button[aria-pressed="true"] { background: var(--s-ink); color: var(--s-bg); }
+.preview { padding-top: 6px; display: grid; gap: 4px; }
+.preview .h { font: 400 2rem/1.1 var(--display); letter-spacing: 0; }
+.preview .b { font-size: 14px; color: var(--s-ink-2); }
+
+/* ---------- Fonts ---------- */
+.flist { display: grid; }
+.frow { display: grid; grid-template-columns: 190px minmax(0, 1fr) auto; gap: 8px 28px; align-items: start; padding: 22px 0; cursor: pointer; border-radius: 0; }
+.frow + .frow { border-top: var(--hair) solid var(--line); }
+.frow .nm { font-weight: 600; }
+.frow .why { font-size: 13px; color: var(--muted); grid-column: 1; }
+.frow .sample { grid-row: span 2; grid-column: 2; display: grid; gap: 6px; min-width: 0; }
+.frow .sample .h { font: 400 1.6rem/1.15 var(--display); letter-spacing: 0; }
+.frow .sample .b { font-size: 16px; color: var(--ink-2); }
+.frow .sample .u { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 16px; font-variant-numeric: tabular-nums; }
+.frow .pick { grid-row: span 2; grid-column: 3; }
+@media (max-width: 720px) { .frow { grid-template-columns: 1fr; } .frow .why, .frow .sample, .frow .pick { grid-column: 1; grid-row: auto; } }
+
+/* ---------- Tokens ---------- */
+.tok-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; min-width: 620px; font-size: .92rem; }
+th, td { text-align: left; vertical-align: top; padding: 10px 16px 10px 0; }
+thead th { font-size: .72rem; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+td:first-child { font-family: var(--mono); font-size: .85rem; white-space: nowrap; }
+.sw8 { display: inline-block; width: 14px; height: 14px; border-radius: 50%; vertical-align: -2px; margin-right: 8px; box-shadow: inset 0 0 0 1px var(--line); }
+@media (max-width: 560px) { .status { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+.nots { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 18px 36px; }
+.nots div { font-size: .95rem; color: var(--ink-2); }
+.nots b { display: block; color: var(--ink); font-weight: 600; margin-bottom: 2px; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } .draw path { stroke-dashoffset: 0; } }
+</style>
+
+<div class="wrap" style="gap:0">
+  <div class="fontbar" role="group" aria-label="Sans font">
+    <span class="lbl">Display</span>
+    <div class="opts" id="dispOpts"></div>
+    <span class="lbl" style="margin-left:12px">Text</span>
+    <div class="opts" id="fontOpts"></div>
+  </div>
+</div>
+
+<div class="wrap">
+  <header class="hero">
+    <div style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 32px"><h1>Foot and shell</h1><span class="muted" style="font-size:.95rem;padding-bottom:1.2rem">5 states · ink and paper</span></div>
+    <p class="lede">A design system for Languid taken from the snail. It keeps the mark at its own weight and gives two of its parts a job: the shell shows what an agent is doing, and a question mark grown from its curl says something needs you. Everything else is ink, paper and a lot of space.</p>
+    <div class="hero-mark" aria-hidden="true"><svg class="mark" id="heroSnail" viewBox="6.5 18.5 53.5 38.5"></svg></div>
+    <button type="button" class="textbtn" id="drawBtn">Draw it again</button>
+    <div class="facts">
+      <span><b>14%</b> stroke to mark height, kept as is</span>
+      <span><b>5</b> agent states, all from the shell</span>
+      <span><b>120ms</b> for every transition</span>
+      <span><b>0</b> colours besides ink and paper</span>
+    </div>
+  </header>
+
+  <section style="display:grid;gap:24px" aria-labelledby="logo-h">
+    <div class="sec-head"><span class="eyebrow">Logo</span><h2 id="logo-h">Snail and wordmark</h2><p class="muted">The snail at its own weight, then the name in Comfortaa, regular, capital L. The snail is three quarters of the name's size and sits on the text's baseline. The space between them is half the snail's height.</p></div>
+    <div class="stages" id="stagesL"></div>
+    <div class="nots">
+      <div><b>Proportions</b>Snail height is 0.75 of the font size; the gap is 0.5 of the snail's height. The stroke is 14% of the snail's height at every size.</div>
+      <div><b>Clear space</b>Keep the snail's height clear on every side. Nothing else sits in that margin, including other text.</div>
+      <div><b>Smallest sizes</b>The lockup down to 15px type (11px snail). Below that, use the snail alone, down to 12px.</div>
+      <div><b>Colour</b>Ink on paper or paper on ink, nothing else. No outlines, shadows, gradients or tints.</div>
+      <div><b>Name</b>Always "Languid" beside the snail. The domain is for addresses, not the logo.</div>
+      <div><b>Don't</b>Stretch it, draw the tail back in, set the name in another face or weight, or put the snail after the name.</div>
+    </div>
+  </section>
+
+  <section class="anatomy" aria-labelledby="anat-h">
+    <figure><svg class="mark" viewBox="-6 6 86 60" id="anatomySvg" aria-label="The snail mark with its shell labelled"></svg></figure>
+    <div class="parts">
+      <div class="sec-head" style="margin-bottom:14px"><span class="eyebrow">Anatomy</span><h2 id="anat-h">The shell does the work</h2></div>
+      <div class="part"><span class="ic" data-glyph="shell"></span><span class="name">The shell is state</span><span class="means">An agent carries its memory the way a snail carries its house. The spiral shows what it's doing.</span></div>
+      <div class="part"><span class="ic" data-glyph="antennae"></span><span class="name">A question means you</span><span class="means">The asking icon, a question mark that starts as a curl of shell, is the only alert. Next to an agent's name, the shell lifts its head instead.</span></div>
+      <div class="part"><span class="ic" data-glyph="mark"></span><span class="name">The mark stays whole</span><span class="means">The logo is used at its own thickness and never cut up for decoration.</span></div>
+    </div>
+  </section>
+
+  <section style="display:grid;gap:30px" aria-labelledby="rules-h">
+    <div class="sec-head"><span class="eyebrow">Rules</span><h2 id="rules-h">Four rules</h2></div>
+    <div class="rules">
+      <div class="rule"><div class="spec" data-spec="shell"></div><span class="n">The shell is state</span><p>Idle is the shell's centre dot. Running draws the spiral outward and loops. Done is the whole shell. Needs you is the shell with its head up. Failed or stopped is a plain X: no shell, because nothing is being carried.</p></div>
+      <div class="rule"><div class="spec" data-spec="antennae"></div><span class="n">A question means you</span><p>Anything waiting on you, like an approval, the Home count or the message box, shows the asking icon. In a list of agents, the one that's waiting shows its shell with the head up. Neither is ever red.</p></div>
+      <div class="rule"><div class="spec" data-spec="ink"></div><span class="n">Ink and paper</span><p>No colour, no shadows, no tinted cards. Lists are separated by space. The only fill is under code.</p></div>
+      <div class="rule"><div class="spec" data-spec="fast"></div><span class="n">Fast</span><p>The name is slow; the interface isn't. Every change happens in 120ms or less, with no fades or pulses. The running spiral is the only loop.</p></div>
+    </div>
+  </section>
+
+  <section style="display:grid;gap:24px" aria-labelledby="comp-h">
+    <div class="sec-head"><span class="eyebrow">Components</span><h2 id="comp-h">The controls</h2><p class="muted">The same set on paper and on ink. The tabs, switch and field work.</p></div>
+    <div class="stages" id="stagesA"></div>
+  </section>
+
+  <section style="display:grid;gap:24px" aria-labelledby="app-h">
+    <div class="sec-head"><span class="eyebrow">In the app</span><h2 id="app-h">Home, waiting on you</h2></div>
+    <div class="stages" id="stagesB"></div>
+  </section>
+
+  <section style="display:grid;gap:24px" aria-labelledby="chat-h">
+    <div class="sec-head"><span class="eyebrow">In the app</span><h2 id="chat-h">A chat with scout</h2><p class="muted">The thread view: the sidebar keeps every agent's shell in sight, steps are quiet rings, failures get an X, and the one thing waiting on you sits at the end. Allow is ⌘↵ so it can never collide with sending a message. Narrow the window to see the phone header.</p></div>
+    <div class="stages wide" id="stagesD"></div>
+  </section>
+
+  <section style="display:grid;gap:24px" aria-labelledby="cb-h">
+    <div class="sec-head"><span class="eyebrow">Components</span><h2 id="cb-h">The message box</h2><p class="muted">One object that says what the agent is doing, what you'll be talking to, and what happens when you press a key. The first box is live: type, press / for commands, or click the model, computer or mode.</p></div>
+    <div class="stages" id="stagesM"></div>
+  </section>
+
+  <section style="display:grid;gap:24px" aria-labelledby="ic-h">
+    <div class="sec-head"><span class="eyebrow">Icons</span><h2 id="ic-h">Drawn for Languid</h2><p class="muted">One set, drawn on a 24px grid with the mark's round 1.5px line. The asking icon starts as a curl of shell; memory is the shell itself.</p></div>
+    <div class="stages" id="stagesI"></div>
+  </section>
+
+  <section style="display:grid;gap:24px" aria-labelledby="set-h">
+    <div class="sec-head"><span class="eyebrow">Settings</span><h2 id="set-h">Appearance</h2><p class="muted">Each person picks the face used for titles and agent names. Text stays in the house sans so the interface reads the same for everyone. Choosing here changes this whole page.</p></div>
+    <div class="stages" id="stagesC"></div>
+  </section>
+
+  <section style="display:grid;gap:20px" aria-labelledby="font-h">
+    <div class="sec-head"><span class="eyebrow">Type</span><h2 id="font-h">A text face for Comfortaa</h2><p class="muted">Comfortaa (formerly Libre Baskerville) stays for titles and agent names. These are the candidates for everything else. Pick one here or in the bar at the top and the whole page switches.</p></div>
+    <div class="flist" id="fontList"></div>
+  </section>
+
+  <section style="display:grid;gap:22px" aria-labelledby="tok-h">
+    <div class="sec-head"><span class="eyebrow">Tokens</span><h2 id="tok-h">What it's made of</h2></div>
+    <div class="tok-wrap"><table>
+      <thead><tr><th>Token</th><th>Light</th><th>Dark</th><th>Use</th></tr></thead>
+      <tbody>
+        <tr><td>paper</td><td><span class="sw8" style="background:#faf9f6"></span>#faf9f6</td><td><span class="sw8" style="background:#0d0c0a"></span>#0d0c0a</td><td>The page.</td></tr>
+        <tr><td>ink</td><td><span class="sw8" style="background:#1c1a17"></span>#1c1a17</td><td><span class="sw8" style="background:#e8e4dd"></span>#e8e4dd</td><td>Text, glyphs, the one filled button.</td></tr>
+        <tr><td>ink-2</td><td><span class="sw8" style="background:#2f2c28"></span>#2f2c28</td><td><span class="sw8" style="background:#c9c4bb"></span>#c9c4bb</td><td>Body copy and descriptions.</td></tr>
+        <tr><td>muted</td><td><span class="sw8" style="background:#59544d"></span>#59544d</td><td><span class="sw8" style="background:#8f8a82"></span>#8f8a82</td><td>Meta, times, labels.</td></tr>
+        <tr><td>line</td><td><span class="sw8" style="background:#e9e5de"></span>#e9e5de</td><td><span class="sw8" style="background:#2c2925"></span>#2c2925</td><td>Field lines and the tab rail.</td></tr>
+        <tr><td>fill</td><td><span class="sw8" style="background:#f1eee8"></span>#f1eee8</td><td><span class="sw8" style="background:#1c1a17"></span>#1c1a17</td><td>Under code and commands only.</td></tr>
+        <tr><td>stroke</td><td colspan="2">1px / 1.5px</td><td>Hairlines for dividers and control edges; the mark's 1.5px for icons and glyphs. The logo keeps its own weight.</td></tr>
+        <tr><td>t-xs · t-sm · t-md · t-lg</td><td colspan="2">12 · 14 · 16 · 18px</td><td>The four text sizes. Labels, meta and badges are t-xs; controls, nav and help are t-sm; reading is t-md; ledes are t-lg.</td></tr>
+        <tr><td>d-sm · d-md · d-lg · d-xl</td><td colspan="2">20 · 24 · 40 · 36–52px</td><td>Comfortaa sizes: tabs and agent names, section headings, display, and page titles.</td></tr>
+        <tr><td>w-regular · w-medium · w-strong</td><td colspan="2">400 · 500 · 600</td><td>Three weights. Medium for labels and emphasis; strong for a word or two. Nothing else.</td></tr>
+        <tr><td>s-1 … s-7</td><td colspan="2">4 · 8 · 12 · 16 · 24 · 32 · 48px</td><td>The spacing steps. Rows pad s-3, sections open with s-7.</td></tr>
+        <tr><td>r-pill · r-block · r-panel</td><td colspan="2">999 · 12 · 18px</td><td>Pills for controls, badges and nav; blocks for code and diffs; panels for the message box, menus and your own messages.</td></tr>
+        <tr><td>control · control-sm</td><td colspan="2">32 · 28px</td><td>Every button, input and select is one of two heights, in t-sm.</td></tr>
+        <tr><td>fast</td><td colspan="2">120ms ease-out</td><td>Every transition. Hovers are instant and never change size.</td></tr>
+        </tbody>
+    </table></div>
+  </section>
+
+  <section style="display:grid;gap:18px" aria-labelledby="sys-h">
+    <div class="sec-head"><span class="eyebrow">System</span><h2 id="sys-h">Six components, one scale</h2><p class="muted">Everything in the app is one of these, built only from the tokens above.</p></div>
+    <div class="nots">
+      <div><b>Control</b>Button, input or select: a pill at control height in t-sm, a 1px line in muted, ink on hover. The main action is the one filled pill.</div>
+      <div><b>Row</b>Lists and tables: s-3 padding, a hairline under each, t-md text with t-sm meta in muted. Tables label their columns with the label style.</div>
+      <div><b>Label</b>Section labels, table heads and eyebrows: t-xs, medium, uppercase, 0.08em tracking, muted.</div>
+      <div><b>Badge</b>A 22px pill with a 1px line and t-xs text, sitting a gap after what it describes.</div>
+      <div><b>Block</b>Code, commands and diffs: the fill colour and r-block. The only filled surface.</div>
+      <div><b>Glyph</b>The shell states, the asking icon, check and X, and the icon set: 1.5px round lines on a 24px grid, shown at 16, 20 or 24px.</div>
+    </div>
+  </section>
+
+  <section style="display:grid;gap:22px" aria-labelledby="not-h">
+    <div class="sec-head"><span class="eyebrow">Left out on purpose</span><h2 id="not-h">What it doesn't do</h2></div>
+    <div class="nots">
+      <div><b>No cards</b>Panels, tiles and shadows go. Space separates things.</div>
+      <div><b>No colour for state</b>The shell, the asking icon, the check and the X replace green, amber and red, and read the same in both themes.</div>
+      <div><b>No snail decoration</b>The mark appears whole, as the logo or an empty state. Only the shell and the head are used as glyphs.</div>
+      <div><b>No slow motion</b>Nothing fades, pulses or lingers. Changes land in 120ms.</div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  const SPIRAL = "M24.12 32.05 L23.90 32.08 L23.68 32.12 L23.46 32.18 L23.24 32.26 L23.02 32.35 L22.80 32.46 L22.59 32.59 L22.38 32.73 L22.17 32.89 L21.98 33.06 L21.78 33.25 L21.60 33.45 L21.43 33.67 L21.27 33.90 L21.12 34.15 L20.98 34.41 L20.86 34.68 L20.76 34.96 L20.67 35.26 L20.59 35.56 L20.54 35.88 L20.50 36.20 L20.48 36.53 L20.48 36.86 L20.50 37.20 L20.54 37.54 L20.61 37.89 L20.69 38.23 L20.80 38.57 L20.93 38.92 L21.08 39.25 L21.25 39.59 L21.45 39.91 L21.67 40.23 L21.90 40.54 L22.16 40.84 L22.44 41.13 L22.75 41.40 L23.07 41.66 L23.40 41.90 L23.76 42.13 L24.14 42.34 L24.53 42.52 L24.93 42.69 L25.35 42.83 L25.78 42.95 L26.22 43.05 L26.68 43.12 L27.14 43.17 L27.61 43.19 L28.08 43.18 L28.56 43.14 L29.04 43.08 L29.52 42.99 L30.00 42.87 L30.48 42.72 L30.95 42.54 L31.42 42.33 L31.88 42.10 L32.33 41.83 L32.77 41.54 L33.19 41.22 L33.60 40.87 L34.00 40.49 L34.37 40.09 L34.72 39.67 L35.06 39.22 L35.37 38.75 L35.65 38.25 L35.91 37.74 L36.14 37.21 L36.34 36.66 L36.52 36.09 L36.66 35.52 L36.77 34.92 L36.84 34.32 L36.88 33.71 L36.89 33.10 L36.86 32.47 L36.80 31.85 L36.70 31.22 L36.56 30.60 L36.39 29.98 L36.18 29.37 L35.94 28.76 L35.66 28.16 L35.34 27.58 L34.99 27.01 L34.60 26.46 L34.18 25.92 L33.73 25.41 L33.24 24.92 L32.72 24.45 L32.18 24.01 L31.60 23.60 L31.00 23.22 L30.37 22.87 L29.72 22.55 L29.05 22.27 L28.36 22.03 L27.65 21.82 L26.92 21.65 L26.19 21.52 L25.44 21.44 L24.68 21.39 L23.91 21.39 L23.14 21.43 L22.37 21.52 L21.60 21.65 L20.83 21.82 L20.07 22.04 L19.32 22.30 L18.57 22.61 L17.85 22.96 L17.13 23.35 L16.44 23.78 L15.77 24.26 L15.12 24.78 L14.49 25.33 L13.90 25.93 L13.34 26.55 L12.80 27.22 L12.31 27.92 L11.85 28.65 L11.43 29.40 L11.05 30.19 L10.71 31.00 L10.42 31.83 L10.17 32.68 L9.97 33.55 L9.82 34.44 L9.72 35.34 L9.66 36.25 L9.66 37.16 L9.71 38.08 L9.81 39.00 L9.97 39.92 L10.17 40.83 L10.43 41.74 L10.74 42.63 L11.10 43.51 L11.51 44.38 L11.98 45.22 L12.49 46.04 L13.05 46.84 L13.65 47.61 L14.31 48.34 L15.00 49.04 L15.74 49.71 L16.52 50.34 L17.34 50.92 L18.19 51.47 L19.08 51.96 L19.99 52.41 L20.94 52.81 L21.91 53.16 L22.91 53.45 L23.92 53.69 L24.95 53.87 L26.00 54.00";
+  const FOOT = "M26 54 H44 Q53 54 53 45 C53 39 50 35 49 30";
+  const ANT = "M53 45 C53 39 56 35 57 31";
+  const HEAD = '<path d="M38 54 Q53 54 53 45 C53 39 50 35 49 30"/><path d="M53 45 C53 39 56 35 57 31"/>';
+  const full = `<path d="${SPIRAL}"/><path d="${FOOT}"/><path d="${ANT}"/>`;
+  const svg = (vb, inner, style = '') => `<svg class="g" viewBox="${vb}" style="${style}" aria-hidden="true">${inner}</svg>`;
+  const markSvg = (style) => `<svg class="mark" viewBox="6.5 18.5 53.5 38.5" style="${style}" aria-hidden="true">${full}</svg>`;
+  const spiral = (style) => svg('8 19 31 37', `<path d="${SPIRAL}" pathLength="100"/>`, style);
+  const broken = (style) => svg('8 19 31 37', '<path d="M13 27 L34 48 M34 27 L13 48"/>', style);
+  const shellDot = (style) => svg('8 19 31 37', '<circle cx="24.1" cy="36.9" r="1.6" fill="currentColor" stroke="none"/>', style);
+  const shellHead = (style) => svg('8 19 50 37', `<path d="${SPIRAL}"/><path d="M26 54 H44 Q53 54 53 45 C53 39 50 35 49 30"/><path d="${ANT}"/>`, style);
+  const head = (style) => svg('36 27 23 29', HEAD, style);
+  const ICONS = {
+  // A question mark whose hook begins as a little shell curl: the agent is asking.
+  'needs-you': '<path d="M12.2 9.3c-.7 0-1-.9-.4-1.3.9-.6 2.3-.1 2.4 1.1.1 1.6-1.6 2-3.1 1.6C9.4 10.2 8.6 8.3 9.4 6.6 10.3 4.9 12.5 4.3 14.4 5 16.6 5.8 17.4 8.4 16.3 10.4c-.8 1.4-2.3 1.9-3.4 2.7-.6.5-.8 1.1-.8 1.9"/><circle cx="12.1" cy="18.6" r=".9" fill="currentColor" stroke="none"/>',
+  failed: '<path d="M7 7l10 10M17 7 7 17"/>',
+  done: '<path d="M5.5 12.5l4.5 4.5 8.5-9.5"/>',
+  home: '<path d="M4.5 10.5 12 4.5l7.5 6V19a.5.5 0 0 1-.5.5h-4.5v-5h-5v5H5a.5.5 0 0 1-.5-.5z"/>',
+  computer: '<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>',
+  chat: '<path d="M5 6.5c0-1.1.9-2 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10l-4 3.5v-3.5H7a2 2 0 0 1-2-2z"/>',
+  model: '<path d="M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6z"/><path d="M18 16.5c.2 1.1.8 1.7 1.9 1.9-1.1.2-1.7.8-1.9 1.9-.2-1.1-.8-1.7-1.9-1.9 1.1-.2 1.7-.8 1.9-1.9z"/>',
+  docs: '<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z"/><path d="M14 3.5v4h4M9.5 12h6M9.5 15.5h4"/>',
+  key: '<circle cx="8.5" cy="15.5" r="3.5"/><path d="M11 13l7.5-7.5M15.5 8.5 17.5 10.5"/>',
+  settings: '<path d="M4.5 8h9M17.5 8h2M4.5 16h2M10.5 16h9"/><circle cx="15.5" cy="8" r="2"/><circle cx="8.5" cy="16" r="2"/>',
+  memory: '<path d="M12.6 12.4c-.5.3-1.2 0-1.2-.7 0-1 1.2-1.6 2.2-1.1 1.4.6 1.5 2.6.4 3.6-1.6 1.4-4.3.8-5.1-1.2-.9-2.4.9-4.9 3.4-5.2 3.2-.4 5.7 2.3 5.4 5.4-.3 3.3-3.4 5.6-6.6 5.2"/>',
+  ask: '<path d="M12 3.8l6.5 2.6v5.1c0 4-2.8 7-6.5 8.7-3.7-1.7-6.5-4.7-6.5-8.7V6.4z"/><path d="M12 9v3.5"/><circle cx="12" cy="15.4" r=".8" fill="currentColor" stroke="none"/>',
+  send: '<path d="M12 19V5.5M6.5 11 12 5.5l5.5 5.5"/>',
+  stop: '<rect x="7" y="7" width="10" height="10" rx="2"/>',
+  new: '<path d="M12 5.5v13M5.5 12h13"/>',
+  search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="M14.5 14.5l4.5 4.5"/>',
+  discord: '<path d="M6 8.5c3.8-2 8.2-2 12 0l1.2 8c-1.6 1.2-3.3 1.9-5.1 2.2l-.8-1.6c-.8.1-1.8.1-2.6 0l-.8 1.6c-1.8-.3-3.5-1-5.1-2.2z"/><circle cx="9.6" cy="13" r=".9" fill="currentColor" stroke="none"/><circle cx="14.4" cy="13" r=".9" fill="currentColor" stroke="none"/>',
+  rename: '<path d="M5 19h3.5L18 9.5a2.1 2.1 0 0 0-3-3L5.5 16z"/><path d="M13.5 8l2.5 2.5"/>',
+  copy: '<rect x="8.5" y="8.5" width="10" height="11" rx="1.5"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H7A1.5 1.5 0 0 0 5.5 6v8.5A1.5 1.5 0 0 0 7 16h1.5"/>',
+}
+  const ic = (name, size = 16, style = '') => `<svg class="ic" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="${style}" aria-hidden="true">${ICONS[name]}</svg>`
+  function measure(root) { root.querySelectorAll('path').forEach(p => { try { p.style.setProperty('--len', Math.ceil(p.getTotalLength()) + 1); } catch (e) {} }); }
+
+  // Hero
+  const hero = document.getElementById('heroSnail');
+  hero.innerHTML = full; measure(hero);
+  document.getElementById('drawBtn').addEventListener('click', () => { hero.classList.remove('draw'); void hero.getBoundingClientRect(); hero.classList.add('draw'); });
+
+  // Anatomy
+  document.getElementById('anatomySvg').innerHTML = `${full}
+    <g style="stroke-width:.35"><path class="callout" d="M24 37 L-2 14"/></g>
+    <text x="-4" y="10">Shell</text>`;
+  const glyphs = { shell: spiral('height:30px;width:auto'), antennae: ic('needs-you', 34), mark: markSvg('height:22px;width:auto') };
+  document.querySelectorAll('[data-glyph]').forEach(el => el.innerHTML = glyphs[el.dataset.glyph]);
+
+  // Rule specimens
+  document.querySelector('[data-spec="shell"]').innerHTML = shellDot('height:30px;width:auto') + `<span class="spin">${spiral('height:30px;width:auto')}</span>` + spiral('height:30px;width:auto') + shellHead('height:30px;width:auto') + broken('height:30px;width:auto');
+  document.querySelector('[data-spec="antennae"]').innerHTML = `<span style="font:400 1.3rem var(--display)">scout</span><span style="margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500">Needs you ${ic('needs-you', 20)}</span>`;
+  document.querySelector('[data-spec="ink"]').innerHTML = `<span style="width:30px;height:30px;border-radius:50%;background:var(--ink)"></span><span style="width:30px;height:30px;border-radius:50%;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line)"></span>`;
+  document.querySelector('[data-spec="fast"]').innerHTML = `<span style="font:400 2.4rem/1 var(--display)">120</span><span class="muted" style="font-size:14px">ms</span>`;
+
+  // Stages
+  const comp = (theme) => `<div class="stage ${theme}">
+    <span class="stage-label">${theme === 'light' ? 'On paper' : 'On ink'}</span>
+    <div class="blk"><span class="k">Tabs</span>
+      <div class="tabs" role="tablist" aria-label="Agent sections (${theme})">
+        <button class="tab" role="tab" aria-selected="true">Chat</button><button class="tab" role="tab" aria-selected="false">Memory</button><button class="tab" role="tab" aria-selected="false">Permissions</button><button class="tab" role="tab" aria-selected="false">Settings</button>
+        <span class="ft"></span>
+      </div></div>
+    <div class="blk"><span class="k">Buttons</span>
+      <div class="row"><button type="button" class="btn primary">Allow <kbd>⌘↵</kbd></button><button type="button" class="btn secondary">Always allow <code>find</code></button><button type="button" class="btn quiet">Deny <kbd>esc</kbd></button></div></div>
+    <div class="blk"><span class="k">Field</span>
+      <label class="field"><input id="f-${theme}" placeholder="Reply to scout" aria-label="Reply to scout (${theme})"></label></div>
+    <div class="blk"><span class="k">Switch</span>
+      <button type="button" class="sw" role="switch" aria-checked="true"><span class="track"><span class="knob"></span></span>Ask before running commands</button></div>
+    <div class="blk"><span class="k">Status</span>
+      <div class="status">
+        <figure>${shellDot()}<figcaption>Idle</figcaption></figure>
+        <figure><span class="spin">${spiral()}</span><figcaption>Running</figcaption></figure>
+        <figure>${spiral()}<figcaption>Done</figcaption></figure>
+        <figure>${shellHead()}<figcaption>Needs you</figcaption></figure>
+        <figure>${broken()}<figcaption>Failed</figcaption></figure>
+      </div></div>
+    <div class="blk"><span class="k">Streaming</span>
+      <p style="font-size:14px;color:var(--s-ink-2)">There are 6 checkpoints older than a week, about 41 GB. Your config says to keep <span class="typing"><span class="spin">${spiral()}</span></span></p></div>
+    <div class="blk"><span class="k">Empty</span>
+      <div class="empty">${markSvg('')}<p>No agents yet. Run <code>Languid</code> in a terminal to make your first one.</p></div></div>
+  </div>`;
+
+  const app = (theme) => `<div class="stage ${theme}">
+    <span class="stage-label">${theme === 'light' ? 'Home on paper' : 'Home on ink'}</span>
+    <div style="display:grid;gap:6px"><span class="stage-label">Tuesday 17 November</span><span style="font:400 2.3rem/1.05 var(--display);letter-spacing:0">Good morning</span></div>
+    <div class="ask">
+      <span class="hd">${ic('needs-you', 17)}<span class="t">Needs you</span><span class="w">2 min ago</span></span>
+      <span class="who"><b>scout</b> wants to run a command on <b>laptop</b>, in <u style="text-underline-offset:.22em;text-decoration-thickness:1px;text-decoration-color:var(--s-line)">Clean up old checkpoints</u>.</span>
+      <pre>find ~/runs -mtime +7 -name "ckpt-*" -delete</pre>
+      <div class="row"><button type="button" class="btn primary">Allow</button><button type="button" class="btn secondary">Always allow <code>find</code></button><button type="button" class="btn quiet">Deny</button></div>
+    </div>
+    <div class="agents">
+      <div class="agent wants"><span class="gl">${shellHead()}</span><span class="nm">scout</span><span class="side">Needs you</span><span class="doing">Paused on your approval</span></div>
+      <div class="agent"><span class="gl"><span class="spin">${spiral()}</span></span><span class="nm">archie</span><span class="side">now</span><span class="doing">Reading 48 posts for the Bluesky digest</span></div>
+      <div class="agent"><span class="gl">${shellDot()}</span><span class="nm">muse</span><span class="side">3d</span><span class="doing">Idle since the spaces beta draft</span></div>
+    </div>
+    <div class="blk"><span class="k">scout · Clean up old checkpoints</span>
+      <div class="steps">
+        <div class="ev"><span class="r"></span><span>Waiting on you to delete 6 checkpoints<div class="m">now · bash · laptop</div></span></div>
+        <div class="ev"><span class="r"></span><span>Noted the retention policy in <code>config.toml</code><div class="m">3:12 am · edit · laptop</div></span></div>
+        <div class="ev"><span class="r"></span><span>Read the run config<div class="m">3:11 am · read · 3 calls</div></span></div>
+      </div></div>
+  </div>`;
+
+  const chat = (theme) => `<div class="stage chat ${theme}">
+    <aside class="side">
+      <span class="brand">${markSvg('')}Languid</span>
+      <span class="nav">${ic('home', 15)}Home<span class="r">${ic('needs-you', 14)} 1</span></span>
+      <span class="lbl2">Agents</span>
+      <span class="nav on">${shellHead()}<span class="an">scout</span></span>
+      <span class="thr on">Clean up old checkpoints</span>
+      <span class="thr">Release notes for v0.4</span>
+      <span class="thr">Why is the runner flapping</span>
+      <span class="nav"><span class="spin">${spiral()}</span><span class="an">archie</span></span>
+      <span class="nav">${shellDot()}<span class="an">muse</span></span>
+      <span class="lbl2">Workspace</span>
+      <span class="nav">${ic('computer', 15)}Computers<span class="r">1 of 2</span></span>
+      <span class="nav">${ic('discord', 15)}Discord</span>
+      <span class="nav">${ic('docs', 15)}Docs</span>
+      <span class="foot"><span>cameron.stream</span><span>$3.42 of $20 this month</span></span>
+    </aside>
+    <div class="main">
+      <div class="mtop">${shellHead()}<span class="nm3">scout</span><button type="button" class="sw2">Switch agent <svg viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 3 4 5.5 6.5 3"/></svg></button><span class="hm">Home ${shellHead('height:12px;width:auto')} 1</span></div>
+      <div class="top"><span class="who">scout</span><span class="tt">Clean up old checkpoints</span>
+        <div class="tabs" role="tablist" aria-label="scout sections (${theme})"><button class="tab" role="tab" aria-selected="true">Chat</button><button class="tab" role="tab" aria-selected="false">Memory</button><button class="tab" role="tab" aria-selected="false">Permissions</button><button class="tab" role="tab" aria-selected="false">Settings</button><span class="ft"></span></div></div>
+      <div class="log">
+        <button type="button" class="jump">${ic('needs-you', 15)}Jump to what needs you</button>
+        <span class="earlier">Show 4 earlier messages</span>
+        <span class="day">Today · 3:10 am</span>
+        <div class="me">Can you clear out the checkpoints older than a week in <code>~/runs</code>?</div>
+        <p>Sure. I'll look at what's there first.</p>
+        <div class="step"><span class="gl2">${ic('done', 16)}</span><span>Read the run config<span class="more">Show</span></span><span class="m">read · laptop · 3 calls · 3:11 am</span></div>
+        <p>There are <span style="color:var(--s-ink);font-weight:500">6 checkpoints</span> older than a week, about 41 GB. Your <code>config.toml</code> says to keep the last 3, so the newest 3 stay.</p>
+        <div class="step fail"><span class="gl2">${broken()}</span><span class="t">Couldn't list ~/runs on clipper. It's offline, so I used laptop.</span><span class="m">bash · clipper · failed · 3:11 am</span></div>
+        <div class="step"><span class="gl2">${ic('done', 16)}</span><span>Noted the retention policy in config.toml</span><span class="m">edit · laptop · 3:12 am · 1 line removed, 2 added</span>
+          <div class="diff"><div><span class="g"> </span>[checkpoints]</div><div class="rm"><span class="g">−</span>keep = 3</div><div class="ad"><span class="g">+</span>keep = 3            # newest checkpoints kept</div><div class="ad"><span class="g">+</span>max_age_days = 7    # scout deletes older ones</div></div></div>
+        <div class="mem">${spiral()}<span>Remembered <b>“Keep the last 3 checkpoints in ~/runs”</b></span></div>
+        <div class="ask">
+          <span class="hd">${ic('needs-you', 17)}<span class="t">Needs you</span><span class="w">2 min ago</span></span>
+          <span class="who">Delete 6 checkpoints on <b>laptop</b>?</span>
+          <pre>find ~/runs -mtime +7 -name "ckpt-*" -delete</pre>
+          <div class="row"><button type="button" class="btn primary">Allow <kbd>⌘↵</kbd></button><button type="button" class="btn secondary">Always allow <code>find</code></button><button type="button" class="btn quiet">Deny <kbd>esc</kbd></button></div>
+        </div>
+      </div>
+      <div class="comp"><span class="ph">Reply to scout</span>
+        <div class="opts"><button type="button" class="opt">Sonnet 4.5 <svg viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 3 4 5.5 6.5 3"/></svg></button><button type="button" class="opt">laptop <svg viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 3 4 5.5 6.5 3"/></svg></button><button type="button" class="opt">Ask first <svg viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 3 4 5.5 6.5 3"/></svg></button><button type="button" class="btn primary send">Send <kbd>↵</kbd></button></div></div>
+    </div>
+  </div>`;
+  const iconStage = (theme) => `<div class="stage ${theme}"><span class="stage-label">${theme === 'light' ? 'On paper' : 'On ink'}</span><div class="icons">${Object.keys(ICONS).map((n) => `<figure>${ic(n, 28)}<span class="sm">${ic(n, 16)}${ic(n, 20)}</span><figcaption>${n}</figcaption></figure>`).join('')}</div></div>`;
+  document.getElementById('stagesI').innerHTML = iconStage('light') + iconStage('dark');
+  const caret8 = '<svg viewBox="0 0 8 8" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" style="margin-left:3px;vertical-align:1px"><path d="M1.5 3 4 5.5 6.5 3"/></svg>'
+  const sendSvg = ic('send', 15)
+  const boxSettings = (short) => short
+    ? `<button type="button" class="ph" data-menu="model">Sonnet 4.5</button><span class="sep">·</span><button type="button" class="ph" data-menu="computer">laptop</button>`
+    : `<button type="button" class="ph" data-menu="model">Sonnet 4.5</button>&nbsp;on&nbsp;<button type="button" class="ph" data-menu="computer">laptop</button>,&nbsp;<button type="button" class="ph" data-menu="mode">asking first</button>`
+  const menus = `
+    <div class="cpop" data-pop="slash" hidden role="listbox" aria-label="Commands">
+      <div class="o on"><span class="rg" style="box-shadow:none">${ic('model', 13)}</span><span><code>/model</code> Change the model</span><span class="n2">Sonnet 4.5</span></div>
+      <div class="o"><span class="rg" style="box-shadow:none">${ic('computer', 13)}</span><span><code>/computer</code> Run on another computer</span><span class="n2">laptop</span></div>
+      <div class="o"><span class="rg" style="box-shadow:none">${ic('new', 13)}</span><span><code>/new</code> Start a new thread</span><span class="n2"></span></div>
+      <div class="o"><span class="rg" style="box-shadow:none">${ic('memory', 13)}</span><span><code>/memory</code> Show what scout has pinned</span><span class="n2">9 blocks</span></div>
+    </div>
+    <div class="cpop" data-pop="model" hidden role="listbox" aria-label="Model">
+      <div class="srch">${ic('search', 14)}Search models</div>
+      <div class="grp">Favorites</div>
+      <div class="o cur"><span class="rg"></span><span>Claude Sonnet 4.5</span><span class="n2">200k</span></div>
+      <div class="o"><span class="rg"></span><span>Claude Opus 4.5</span><span class="n2">200k</span></div>
+      <div class="grp">Your ChatGPT plan</div>
+      <div class="o"><span class="rg"></span><span>GPT-5.1 Codex</span><span class="n2">400k</span></div>
+    </div>
+    <div class="cpop" data-pop="computer" hidden role="listbox" aria-label="Computer">
+      <div class="o"><span class="rg"></span><span>Any computer that's online</span><span class="n2"></span></div>
+      <div class="o cur"><span class="rg"></span><span>laptop</span><span class="n2">online</span></div>
+      <div class="o"><span class="rg"></span><span>clipper</span><span class="n2">offline</span></div>
+    </div>
+    <div class="cpop" data-pop="mode" hidden role="listbox" aria-label="Permissions">
+      <div class="o cur"><span class="rg"></span><span>Ask first</span><span class="n2">before anything that changes files</span></div>
+      <div class="o"><span class="rg"></span><span>Allow all</span><span class="n2">for this thread</span></div>
+      <div class="grp">Always allowed on laptop</div>
+      <div class="o" style="cursor:default"><span class="rg" style="box-shadow:none"></span><span><code>git status</code>, <code>ls</code></span><span class="n2">Remove</span></div>
+    </div>`
+  const box = (o) => `<div class="cbox${o.asking ? ' asking' : ''}" data-live="${o.live ? 1 : 0}">
+      ${o.live ? menus : ''}
+      <span class="lead">${o.lead || ''}</span>
+      <textarea rows="1" placeholder="${o.ph || 'Reply to scout'}" aria-label="Message (${o.id})" id="m-${o.id}">${o.text || ''}</textarea>
+      <span class="act">${o.act === 'stop' ? '<button type="button" class="stop" aria-label="Stop"><i></i></button>' : `<button type="button" class="send" aria-label="Send"${o.text ? '' : ' hidden'}>${sendSvg}</button>`}</span>
+      <span class="hint">${o.hint ?? boxSettings(o.short)}</span>
+    </div>`
+  const composerStage = (theme) => `<div class="stage ${theme}">
+    <span class="stage-label">${theme === 'light' ? 'On paper' : 'On ink'}</span>
+    <div class="cstates">
+      <div class="cstate tall"><span class="k">Ready</span>${box({ id: theme + '-live', live: true, lead: shellDot() })}
+        <span class="why">No buttons until there's something to send. scout's shell sits at the left, here idle. The settings read as a sentence, and each phrase opens its menu; / opens commands.</span></div>
+      <div class="cstate"><span class="k">Typing</span>${box({ id: theme + '-t', text: 'Keep the newest three and delete the rest', lead: shellDot() })}
+        <span class="why">Send appears as a small ink circle. ↵ sends, ⇧↵ adds a line.</span></div>
+      <div class="cstate"><span class="k">Working</span>${box({ id: theme + '-w', act: 'stop', lead: `<span class="spin">${spiral()}</span>`, hint: 'Reading the run config<span class="sep">·</span>12s<span class="sep">·</span><kbd>esc</kbd>&nbsp;stop', ph: 'Add to what scout is doing' })}
+        <span class="why">The status line moves into the box: scout's shell winds while it works, and the same spot as Send becomes Stop.</span></div>
+      <div class="cstate"><span class="k">Needs you</span>${box({ id: theme + '-n', asking: true, lead: ic('needs-you', 24), hint: '<b>scout needs you</b><span class="sep">·</span><kbd>⌘↵</kbd>&nbsp;allow<span class="sep">·</span><kbd>esc</kbd>&nbsp;deny', ph: 'Or tell scout what to do instead' })}
+        <span class="why">With a question open the box takes a full ink edge and says how to answer. Typing a reply answers no, with your words as the reason.</span></div>
+      <div class="cstate"><span class="k">Failed</span>${box({ id: theme + '-f', lead: ic('failed', 17), hint: 'The run stopped: clipper went offline<span class="sep">·</span><button type="button" class="ph">Try again on laptop</button>' })}
+        <span class="why">A failure says what happened and offers the one obvious next step.</span></div>
+      <div class="cstate"><span class="k">On a phone</span><div style="max-width:340px">${box({ id: theme + '-p', short: true, lead: shellDot() })}</div>
+        <span class="why">The sentence shortens to model and computer; the mode lives in the / menu.</span></div>
+    </div>
+  </div>`
+  document.getElementById('stagesM').innerHTML = composerStage('light') + composerStage('dark')
+
+  // The live box: send appears with text, / opens commands, phrases open their menus.
+  document.querySelectorAll('.cbox[data-live="1"]').forEach((b) => {
+    const ta = b.querySelector('textarea'), send = b.querySelector('.send')
+    const pops = [...b.querySelectorAll('.cpop')]
+    const close = () => { pops.forEach((p) => (p.hidden = true)); b.querySelectorAll('.ph').forEach((x) => x.setAttribute('aria-expanded', 'false')) }
+    const open = (name, btn) => { const was = !b.querySelector(`[data-pop="${name}"]`).hidden; close(); if (was) return; b.querySelector(`[data-pop="${name}"]`).hidden = false; btn?.setAttribute('aria-expanded', 'true') }
+    const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 135) + 'px' }
+    ta.addEventListener('input', () => { send.hidden = !ta.value.trim(); grow(); if (ta.value === '/') open('slash'); else if (!ta.value.startsWith('/')) b.querySelector('[data-pop="slash"]').hidden = true })
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (ta.value.trim()) { ta.value = ''; send.hidden = true; grow(); close() } } })
+    b.addEventListener('click', (e) => {
+      const ph = e.target.closest('.ph[data-menu]'); if (ph) { open(ph.dataset.menu, ph); return }
+      const o = e.target.closest('.cpop .o'); if (o) {
+        const pop = o.closest('.cpop')
+        if (pop.dataset.pop !== 'slash') { pop.querySelectorAll('.o').forEach((x) => x.classList.toggle('cur', x === o)); const label = o.querySelector('span:nth-child(2)').textContent; const which = { model: 'model', computer: 'computer', mode: 'mode' }[pop.dataset.pop]; const btn = b.querySelector(`.ph[data-menu="${which}"]`); if (btn && !o.style.cursor) btn.textContent = which === 'mode' ? label.toLowerCase().replace('ask first', 'asking first').replace('allow all', 'allowing all') : label.replace('Claude ', '').replace("Any computer that's online", 'any computer') }
+        else { const cmd = o.querySelector('code').textContent; if (cmd === '/model') open('model', b.querySelector('.ph[data-menu="model"]')); else if (cmd === '/computer') open('computer', b.querySelector('.ph[data-menu="computer"]')); else close(); ta.value = ''; send.hidden = true }
+        if (pop.dataset.pop !== 'slash') close()
+      }
+    })
+    document.addEventListener('click', (e) => { if (!b.contains(e.target)) close() })
+  })
+  document.querySelectorAll('#stagesM .spin').forEach(measure)
+  const lockup = (size) => `<span class="lockup ${size}" role="img" aria-label="Languid">${markSvg('')}Languid</span>`
+  const logoStage = (theme) => `<div class="stage ${theme}">
+    <span class="stage-label">${theme === 'light' ? 'On paper' : 'On ink'}</span>
+    <div class="logo-hero">${lockup('xl')}</div>
+    <div class="logo-row">
+      <figure>${lockup('lg')}<figcaption>32px · page headers</figcaption></figure>
+      <figure>${lockup('md')}<figcaption>20px · the sidebar</figcaption></figure>
+      <figure>${lockup('sm')}<figcaption>15px · smallest lockup</figcaption></figure>
+    </div>
+    <div class="logo-row">
+      <figure><span class="clear">${lockup('md')}</span><figcaption>Clear space: the snail's height</figcaption></figure>
+      <figure><div class="marks">${markSvg('height:40px')}${markSvg('height:24px')}${markSvg('height:16px')}${markSvg('height:12px')}</div><figcaption>The snail alone: 40, 24, 16 and 12px</figcaption></figure>
+      <figure><span class="fav">${markSvg('')}</span><figcaption>Tab and app icon</figcaption></figure>
+    </div>
+  </div>`
+  document.getElementById('stagesL').innerHTML = logoStage('light') + logoStage('dark')
+  document.getElementById('stagesD').innerHTML = chat('light') + chat('dark');
+  document.getElementById('stagesA').innerHTML = comp('light') + comp('dark');
+  document.getElementById('stagesB').innerHTML = app('light') + app('dark');
+  document.querySelectorAll('.spin').forEach(measure);
+
+  // Tabs
+  const placeAll = () => document.querySelectorAll('.tabs').forEach(tabs => {
+    const c = tabs.querySelector('[aria-selected="true"]'), ft = tabs.querySelector('.ft');
+    ft.style.transition = 'none'; ft.style.left = c.offsetLeft + 'px'; ft.style.width = c.offsetWidth + 'px'; void ft.offsetWidth; ft.style.transition = '';
+  });
+  document.querySelectorAll('.tabs').forEach(tabs => tabs.addEventListener('click', e => {
+    const t = e.target.closest('.tab'); if (!t) return;
+    tabs.querySelectorAll('.tab').forEach(x => x.setAttribute('aria-selected', x === t ? 'true' : 'false'));
+    const ft = tabs.querySelector('.ft'); ft.style.left = t.offsetLeft + 'px'; ft.style.width = t.offsetWidth + 'px';
+  }));
+  placeAll(); addEventListener('resize', placeAll);
+  document.querySelectorAll('.sw').forEach(s => s.addEventListener('click', () => s.setAttribute('aria-checked', s.getAttribute('aria-checked') === 'true' ? 'false' : 'true')));
+
+  // Fonts
+  const FONTS = [
+    ['Inter', '"Inter"', 'The default. Neutral and very legible, but it is what every app uses.'],
+    ['Libre Franklin', '"Libre Franklin"', 'An American gothic from the same era of type as Baskerville. The most bookish pairing.'],
+    ['Instrument Sans', '"Instrument Sans"', 'Slightly narrow with sharp terminals. Feels editorial and modern.'],
+    ['Geist', '"Geist"', 'Clean and technical, close to a developer tool. Very even colour on the page.'],
+    ['IBM Plex Sans', '"IBM Plex Sans"', 'Engineered with a little warmth. Has a matching mono if commands should match.'],
+    ['Hanken Grotesk', '"Hanken Grotesk"', 'Soft and round, closest to the shell. Gentle at small sizes.'],
+    ['Schibsted Grotesk', '"Schibsted Grotesk"', 'A newspaper grotesk. Compact, with more character than Inter.'],
+    ['Public Sans', '"Public Sans"', 'Plain and sturdy, made for government sites. Very calm.'],
+  ];
+  const stack = (f) => `${f}, system-ui, -apple-system, sans-serif`;
+  let saved = null; try { saved = localStorage.getItem('fs-font-2'); } catch (e) {}
+  function apply(name) {
+    const f = FONTS.find(x => x[0] === name) || FONTS[0];
+    document.documentElement.style.setProperty('--body', stack(f[1]));
+    document.querySelectorAll('[data-font]').forEach(b => b.setAttribute('aria-pressed', b.dataset.font === f[0] ? 'true' : 'false'));
+    try { localStorage.setItem('fs-font-2', f[0]); } catch (e) {}
+    requestAnimationFrame(placeAll);
+  }
+  document.getElementById('fontOpts').innerHTML = FONTS.map(f => `<button type="button" class="fopt" data-font="${f[0]}" style="font-family:${stack(f[1]).replace(/"/g, "'")}">${f[0]}</button>`).join('');
+  document.getElementById('fontList').innerHTML = FONTS.map(f => `<div class="frow" style="font-family:${stack(f[1]).replace(/"/g, "'")}">
+      <span class="nm">${f[0]}</span><span class="why">${f[2]}</span>
+      <span class="sample"><span class="h">scout needs you</span><span class="b">scout wants to run a command on laptop, in Clean up old checkpoints.</span><span class="u"><span>Chat</span><span>Memory</span><span>Permissions</span><span>3:12 am · edit · 1 of 2 computers online</span></span></span>
+      <span class="pick"><button type="button" class="fopt" data-font="${f[0]}">Use</button></span></div>`).join('');
+  document.addEventListener('click', e => { const b = e.target.closest('[data-font]'); if (b) apply(b.dataset.font); });
+  apply(saved || 'Libre Franklin');
+
+  // Display font: a per-person setting.
+  const DISPLAY = [
+    ['Comfortaa', 'Comfortaa', 'Default: round like the mark'],
+    ['Libre Baskerville', '"Libre Baskerville"', 'The original serif'],
+    ['Newsreader', '"Newsreader"', 'Softer, made for screens'],
+    ['Fraunces', '"Fraunces"', 'Warm, a little old-style'],
+    ['Instrument Serif', '"Instrument Serif"', 'Tall and condensed'],
+    ['EB Garamond', '"EB Garamond"', 'Classic book face'],
+    ['Source Serif', '"Source Serif 4"', 'Plain and sturdy'],
+    ['Libre Franklin', '"Libre Franklin"', 'No serif: same as text'],
+  ];
+  const dstack = (f) => `${f}, Georgia, serif`;
+  const settings = (theme) => `<div class="stage ${theme}">
+    <span class="stage-label">${theme === 'light' ? 'Settings on paper' : 'Settings on ink'}</span>
+    <div class="set">
+      <h3>Appearance</h3>
+      <div class="grp"><span class="gk">Theme</span>
+        <div class="seg" role="group" aria-label="Theme (${theme})"><button type="button" aria-pressed="true">System</button><button type="button" aria-pressed="false">Light</button><button type="button" aria-pressed="false">Dark</button></div></div>
+      <div class="grp"><span class="gk">Display font</span><span class="gh">Used for page titles, agent names and tabs.</span>
+        <div class="radios" role="radiogroup" aria-label="Display font (${theme})">
+          ${DISPLAY.map(d => `<label class="radio"><input type="radio" name="disp-${theme}" value="${d[0]}" data-disp="${d[0]}"><span class="dot"></span><span class="spec" style="font-family:${dstack(d[1]).replace(/"/g, "'")}">scout, archie and muse</span><span class="nm2">${d[0]} · ${d[2]}</span></label>`).join('')}
+        </div></div>
+      <div class="preview"><span class="h">Good morning</span><span class="b">scout wants to run a command on laptop.</span></div>
+    </div>
+  </div>`;
+  document.getElementById('stagesC').innerHTML = settings('light') + settings('dark');
+  document.getElementById('dispOpts').innerHTML = DISPLAY.map(d => `<button type="button" class="fopt" data-dispbtn="${d[0]}" style="font-family:${dstack(d[1]).replace(/"/g, "'")}">${d[0]}</button>`).join('');
+  let dsaved = null; try { dsaved = localStorage.getItem('fs-display-2'); } catch (e) {}
+  function applyDisplay(name) {
+    const d = DISPLAY.find(x => x[0] === name) || DISPLAY[0];
+    document.documentElement.style.setProperty('--display', dstack(d[1]));
+    document.querySelectorAll('[data-disp]').forEach(i => { i.checked = i.dataset.disp === d[0]; });
+    document.querySelectorAll('[data-dispbtn]').forEach(b => b.setAttribute('aria-pressed', b.dataset.dispbtn === d[0] ? 'true' : 'false'));
+    try { localStorage.setItem('fs-display-2', d[0]); } catch (e) {}
+    requestAnimationFrame(placeAll);
+  }
+  document.addEventListener('change', e => { if (e.target.matches('[data-disp]')) applyDisplay(e.target.dataset.disp); });
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-dispbtn]'); if (b) applyDisplay(b.dataset.dispbtn);
+    const sb = e.target.closest('.seg button'); if (sb) sb.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === sb ? 'true' : 'false'));
+  });
+  applyDisplay(dsaved || 'Comfortaa');
+  if (document.fonts) document.fonts.ready.then(placeAll);
+})();
+</script>
+
+</body></html>
