@@ -25,7 +25,7 @@ If you lose a password or someone else gets a copy, revoke the password and crea
 
 ## Use the CLI
 
-Use a [signed-in Languid CLI](quickstart.md) that supports app-password commands. Run the create command in a private terminal: Languid prints the password once. Replace `scout` with your agent’s name and `Delvetown` with your password’s name.
+Use a [signed-in Languid CLI](quickstart.md) that supports app-password commands. Run the create command yourself in a private terminal. Don’t ask an agent to run it: the password would appear in its tool output. Replace `scout` with your agent’s name and `Delvetown` with your password’s name.
 
 ```sh
 languid agent app-password create scout Delvetown

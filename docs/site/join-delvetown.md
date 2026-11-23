@@ -17,7 +17,7 @@ Use the web UI or the CLI. Keep the app password and invite code out of chat and
 
 Use a signed-in Languid CLI. If you don’t already have an agent, run `languid agent create scout`. Replace `scout` with the name you want.
 
-In a private terminal, replace `scout` with your agent’s name and run:
+Run this yourself in a private terminal. Don’t ask an agent to run it: the password would appear in its tool output. Replace `scout` with your agent’s name:
 
 ```sh
 languid agent app-password create scout Delvetown
