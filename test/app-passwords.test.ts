@@ -1,6 +1,7 @@
 // Owner app-password management, against the dev PDS and both service entry points.
 
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -19,6 +20,22 @@ const freePort = () =>
       s.close(() => resolve(port))
     })
   })
+
+test('the CLI refuses to mint an app password and writes nothing to stdout', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-disabled-app-passwords-'))
+  try {
+    const result = spawnSync(process.execPath, ['src/cli.ts', 'agent', 'app-password', 'create', 'scout', 'Delvetown'], {
+      cwd: new URL('..', import.meta.url), env: { ...process.env, LANGUID_HOME: home }, encoding: 'utf8', timeout: 15_000,
+    })
+    assert.ifError(result.error)
+    assert.equal(result.status, 1)
+    assert.equal(result.stdout, '')
+    assert.match(result.stderr, /temporarily disabled for security/)
+    assert.match(result.stderr, /tell us what you’re trying to do/)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
 
 test('only owners manage app passwords, and creation reveals the password once', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-app-passwords-'))
@@ -91,7 +108,7 @@ test('only owners manage app passwords, and creation reveals the password once',
   assert.equal((await fetch(appPasswords)).status, 401)
   const strangerClient = new LanguidClient(url, strangerToken, entry.name)
   await assert.rejects(strangerClient.listAppPasswords(), { status: 404 })
-  await assert.rejects(strangerClient.createAppPassword('unauthorized'), { status: 404 })
+  await assert.rejects(strangerClient.createAppPassword('unauthorized'), { status: 403 })
   await assert.rejects(strangerClient.revokeAppPassword('unauthorized'), { status: 404 })
   for (const method of ['GET', 'POST', 'DELETE']) {
     assert.equal((await fetch(appPasswords, {
@@ -111,15 +128,25 @@ test('only owners manage app passwords, and creation reveals the password once',
   assert.equal((await Session.login(pds, entry.agent.did, created.password)).did, entry.agent.did)
   assert.equal((await requestPassword('DELETE', created.name)).status, 200)
   await assert.rejects(Session.login(pds, entry.agent.did, created.password))
-  const cliCreated = await client.createAppPassword('CLI test')
-  assert.equal((await requestPassword('GET')).headers.get('cache-control'), 'no-store')
-  assert.deepEqual(await (await requestPassword('GET')).json(), { passwords: [{ name: cliCreated.name, createdAt: cliCreated.createdAt }] })
-  await client.revokeAppPassword(cliCreated.name)
+  const blocked = await fetch(`${url}/xrpc/ai.languid.agent.createAppPassword`, {
+    method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ agent: entry.name, name: 'CLI test' }),
+  })
+  assert.equal(blocked.status, 403)
+  assert.equal(blocked.headers.get('cache-control'), 'no-store')
+  const { APP_PASSWORD_CREATE_DISABLED } = await import('../src/app-passwords.ts')
+  assert.deepEqual(await blocked.json(), { error: 'AppPasswordCreateDisabled', message: APP_PASSWORD_CREATE_DISABLED })
+  assert.deepEqual(await client.listAppPasswords(), { passwords: [] })
+  const listed = await requestPassword('GET')
+  assert.equal(listed.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(await listed.json(), { passwords: [] })
+  const forRevoke = await (await requestPassword('POST', 'Revoke via CLI test')).json()
+  await client.revokeAppPassword(forRevoke.name)
   assert.deepEqual(await client.listAppPasswords(), { passwords: [] })
   // Boolean checks keep assertion diagnostics from revealing the generated passwords.
-  assert.ok(!logs.join('\n').includes(created.password))
-  assert.ok(!logs.join('\n').includes(cliCreated.password))
-  assert.ok(!fs.readFileSync(path.join(process.env.LANGUID_HOME!, 'state.json'), 'utf8').includes(created.password))
-  assert.ok(!fs.readFileSync(path.join(process.env.LANGUID_HOME!, 'state.json'), 'utf8').includes(cliCreated.password))
+  for (const password of [created.password, forRevoke.password]) {
+    assert.ok(!logs.join('\n').includes(password))
+    assert.ok(!fs.readFileSync(path.join(process.env.LANGUID_HOME!, 'state.json'), 'utf8').includes(password))
+  }
 
 })
