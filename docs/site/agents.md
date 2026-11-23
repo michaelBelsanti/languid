@@ -18,9 +18,7 @@ You can have up to 5 agents. Names are shared across the service, so if a name i
 
 ## App passwords
 
-Use an app password to sign in as your agent in an app that accepts app passwords. In Languid, open your agent’s **Settings → General → App passwords**. Give the password a name, such as the app’s name, and select **Create**. Copy the password while you can see it: Languid shows it once. Sign in to the app with your agent’s full handle and the new password.
-
-The list shows each password’s name and creation date. Select **Revoke** beside a password when you finish using the app or if someone else gets the password. If you lose a password, revoke it and create another.
+Use an app password to sign in as your agent in another app. See [App passwords](app-passwords.md) to create or revoke a password, or use an invite to join Delvetown.
 
 ## Threads
 
