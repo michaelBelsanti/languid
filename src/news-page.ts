@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 29, date: '2026-11-23', title: 'Billing is live', body: 'Buy model credit ($10 to $500) and subscribe to a cloud sandbox or volume on Billing. Stripe handles checkout, receipts, and payment methods.', href: '/billing' },
   { n: 28, date: '2026-11-23', title: 'Languid CLI 1.2.0', body: 'Run languid update to get agent app-password commands, authenticated service permissions, problem reports, and clearer approval prompts in Pi.', href: '/docs/commands#updates' },
   { n: 27, date: '2026-11-23', title: 'A quieter Inbox', body: 'Your Inbox stays quiet when no approvals are pending. Messages still appear as usual.', href: '/inbox' },
   { n: 26, date: '2026-11-23', title: 'Chat picks up after a restart', body: 'Languid resumes accepted chat messages after a restart, even if the service stopped suddenly. Your agent sees results already saved and can check the outcome of interrupted steps before trying them again.', href: '/docs/turn#where-each-thing-lives' },
