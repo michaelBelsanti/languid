@@ -10,6 +10,7 @@
 // so concurrent writers to the same block would silently overwrite each other.
 
 import type { RunRecord } from './runs.ts'
+import { validChatProof, type ChatProof } from './chat-proof.ts'
 import os from 'node:os'
 import { skillsContext } from './skills.ts'
 import {
@@ -516,8 +517,24 @@ export class AgentStore {
     }
   }
 
-  protected async create<T extends object>(collection: string, value: T): Promise<Rec<T>> {
+  chatProof?: ChatProof
+  chatAdmission?: (thread: string, intent: Pick<ChatIntent, 'message' | 'approval'>, op: 'check' | 'admit' | 'retire') => boolean
+  chatApprovalMode?: (thread: string, message: string) => ChatIntent['approval'] | undefined
+  chatApprovalReleased?: (thread: string, call: string, op: 'check' | 'release') => boolean
+  chatBatches?: (thread: string, batch?: { reply: string; calls: string[] }) => { reply: string; calls: string[] }[]
+
+  private attest<T extends object>(collection: string, rkey: string, value: T): T {
+    if (!this.chatProof) throw new Error('chat recovery authority is not configured')
+    return { ...value, serviceProof: this.chatProof(collection, rkey, value) }
+  }
+
+  authenticChatRecord(rec: Rec<{ serviceProof?: string }>): boolean {
+    return validChatProof(this.chatProof, rec.collection, rec.rkey, rec.value)
+  }
+
+  protected async create<T extends object>(collection: string, value: T, attest = false): Promise<Rec<T>> {
     const rkey = tid()
+    if (attest) value = this.attest(collection, rkey, value)
     const { uri, cid } = await this.repo.create(collection, { ...value } as Record<string, unknown>, rkey)
     return { uri, cid, collection, rkey, value }
   }
@@ -1345,8 +1362,8 @@ export class AgentStore {
     return this.approvalRequests().findLast((r) => r.value.call.uri.endsWith(`/${callRkey}`) && r.value.n === n)
   }
 
-  async writeApprovalRequest(value: ApprovalRequest): Promise<Rec<ApprovalRequest>> {
-    const rec = await this.create<ApprovalRequest>(NSID.approvalRequest, value)
+  async writeApprovalRequest(value: ApprovalRequest, attest = false): Promise<Rec<ApprovalRequest>> {
+    const rec = await this.create<ApprovalRequest>(NSID.approvalRequest, value, attest)
     this.remember([rec])
     return rec
   }
@@ -1354,6 +1371,7 @@ export class AgentStore {
   /** Record the owner's answer under the request's key. Fails if the request already has one. */
   async writeApproval(request: Rec<ApprovalRequest>, value: ToolApproval): Promise<Rec<ToolApproval>> {
     if (this.approvalOf(request.rkey)) throw new Error('that request was already answered')
+    if (this.authenticChatRecord(request)) value = this.attest(NSID.toolApproval, request.rkey, value)
     const { uri, cid } = await this.repo.create(NSID.toolApproval, { ...value } as Record<string, unknown>, request.rkey)
     const rec = { uri, cid, collection: NSID.toolApproval, rkey: request.rkey, value }
     this.remember([rec])
@@ -1402,15 +1420,29 @@ export class AgentStore {
     return calls.length
   }
 
+  /** A parked direct approval must be one the service really asked for this exact call. */
+  chatRequestFor(call: Rec<ToolCall>): Rec<ApprovalRequest> | undefined {
+    return this.approvalRequests().findLast((r) => r.value.n === undefined && !r.value.machine
+      && r.value.thread === call.value.thread && r.value.call?.uri === call.uri && r.value.call?.cid === call.cid
+      && this.authenticChatRecord(r))
+  }
+
+  chatParkedCalls(thread: string, message?: string): Rec<ToolCall>[] {
+    return this.unfinishedCalls(thread, message).filter((c) => {
+      const r = this.chatRequestFor(c)
+      return !!r && this.requestOpen(r) && !this.chatApprovalReleased?.(thread, c.rkey, 'check')
+    })
+  }
+
   /** Missing results after a crash are not a license to execute the old call. */
   async closeUnknownChatCalls(thread: string, message: string) {
-    const parked = new Set(this.parkedCalls(thread, Date.now(), message).map((c) => c.rkey))
+    const parked = new Set(this.chatParkedCalls(thread, message).map((c) => c.rkey))
     for (const c of this.unfinishedCalls(thread, message)) {
       if (parked.has(c.rkey)) continue
-      const request = this.requestFor(c.rkey)
+      const request = this.chatRequestFor(c)
       const answer = request && this.approvalOf(request.rkey)
-      const text = answer?.value.approved === false ? 'Not run: the owner denied this call.'
-        : request && !answer ? 'Not run: the owner was asked, and there was no answer in time.'
+      const text = answer && this.authenticChatRecord(answer) && answer.value.approved === false ? 'Not run: the owner denied this call.'
+        : request && !answer && !this.chatApprovalReleased?.(thread, c.rkey, 'check') ? 'Not run: the owner was asked, and there was no answer in time.'
         : 'Interrupted: the outcome is unknown. Verify what happened before considering another attempt; repeating this call could duplicate its effects.'
       await this.persistToolResult(thread, {
         role: 'toolResult', toolCallId: c.value.callId, toolName: c.value.tool,
@@ -1422,19 +1454,30 @@ export class AgentStore {
   // ---- persistence ---------------------------------------------------------
 
   chatIntent(thread: string): Rec<ChatIntent> | undefined {
-    return this.recordsOf<ChatIntent>(NSID.chatIntent).find((r) => r.rkey === thread)
+    return this.recordsOf<ChatIntent>(NSID.chatIntent).find((r) => r.rkey === thread && this.isChatAdmitted(r))
   }
 
-  async setChatApproval(thread: string, approval: ChatIntent['approval']) {
+  isChatAdmitted(r: Rec<ChatIntent>): boolean {
+    return this.authenticChatRecord(r) && this.chatAdmission?.(r.rkey, r.value, 'check') === true
+  }
+
+  recoveredChatApproval(thread: string): ChatIntent['approval'] | undefined {
+    const intent = this.chatIntent(thread)
+    return intent && this.chatApprovalMode?.(thread, intent.value.message)
+  }
+
+  setChatApproval(thread: string, approval: ChatIntent['approval']) {
     const rec = this.chatIntent(thread)
-    if (!rec) return
-    const value = { ...rec.value, approval }
-    const { uri, cid } = await this.repo.put(NSID.chatIntent, thread, value as unknown as Record<string, unknown>)
-    this.remember([{ ...rec, uri, cid, value }])
+    if (!rec || !this.chatAdmission?.(thread, { ...rec.value, approval }, 'admit')) {
+      throw new Error('chat recovery authority is unavailable')
+    }
   }
 
   async retireChatIntent(thread: string) {
-    if (!this.chatIntent(thread)) return
+    const intent = this.chatIntent(thread)
+    if (!intent) return
+    // Revoke first. Even a restored copy of an authentic PDS record is no longer authority.
+    this.chatAdmission!(thread, intent.value, 'retire')
     await this.repo.delete(NSID.chatIntent, thread)
     this.forget(NSID.chatIntent, thread)
   }
@@ -1442,15 +1485,31 @@ export class AgentStore {
   /** Only inspect a transcript after finding a service-owned intent. */
   chatCheckpoint(intent: Rec<ChatIntent>) {
     const thread = intent.rkey
-    if (!this.threads.some((t) => t.rkey === thread) || !this.messages.some((m) => m.rkey === intent.value.message && m.value.thread === thread && m.value.role === 'user')) return
+    const accepted = this.messages.find((m) => m.rkey === intent.value.message && m.value.thread === thread && m.value.role === 'user')
+    if (!this.threads.some((t) => t.rkey === thread) || !accepted || !this.authenticChatRecord(accepted)) return
+    // Validate the accepted suffix before reading it as a recovery checkpoint. History from
+    // earlier runs is ordinary model context, not authority to execute a saved call.
+    const batches = this.chatBatches?.(thread) ?? []
+    for (const batch of batches) {
+      const reply = this.messages.find((m) => m.rkey === batch.reply && m.value.thread === thread)
+      if (!reply || !this.authenticChatRecord(reply)) return
+      if (batch.calls.some((key) => !this.calls.some((c) => c.rkey === key && c.value.message === reply.rkey && this.authenticChatRecord(c)))) return
+    }
     const live = this.liveMessages(thread)
+    const suffix = live.filter((m) => transcriptKey(m) >= accepted.rkey)
+    if (suffix.some((m) => !this.authenticChatRecord(m))) return
+    const messages = new Set(suffix.map((m) => m.rkey))
+    const calls = this.calls.filter((c) => messages.has(c.value.message))
+    if (calls.some((c) => !this.authenticChatRecord(c) || this.getCall(c.value.callId) !== c)) return
+    const callKeys = new Set(calls.map((c) => c.rkey))
+    if (this.results.some((r) => callKeys.has(r.value.call) && !this.authenticChatRecord(r))) return
     const last = live.at(-1)
     if (!last || transcriptKey(last) < intent.value.message) return
     const reply = live.findLast((m) => m.value.role === 'assistant' && transcriptKey(m) > intent.value.message)
     return { pending: last.value.role === 'user', toolReply: reply?.value.stopReason === 'toolUse' ? reply.rkey : undefined }
   }
 
-  async persistUser(thread: string, msg: UserMessage, from: Sender = { did: this.entry.owner, via: 'cli' }, clientMessageId?: string, extra: { task?: string; chat?: Omit<ChatIntent, 'message'> } = {}) {
+  async persistUser(thread: string, msg: UserMessage, from: Sender = { did: this.entry.owner, via: 'cli' }, clientMessageId?: string, extra: { task?: string; chat?: Omit<ChatIntent, 'message' | 'serviceProof'> } = {}) {
     const text =
       typeof msg.content === 'string'
         ? msg.content
@@ -1477,15 +1536,16 @@ export class AgentStore {
     let rec: Rec<Message>
     if (extra.chat) {
       const rkey = tid()
+      if (!this.chatAdmission?.(thread, { message: rkey, approval: extra.chat.approval }, 'admit')) throw new Error('chat recovery authority is not configured')
       await this.repo.applyWrites([
-        { op: 'create', collection: NSID.message, rkey, value: { $type: NSID.message, ...value } },
-        { op: 'create', collection: NSID.chatIntent, rkey: thread, value: { $type: NSID.chatIntent, ...extra.chat, message: rkey } },
+        { op: 'create', collection: NSID.message, rkey, value: { $type: NSID.message, ...this.attest(NSID.message, rkey, value) } },
+        { op: this.recordsOf(NSID.chatIntent).some((r) => r.rkey === thread) ? 'update' : 'create', collection: NSID.chatIntent, rkey: thread, value: { $type: NSID.chatIntent, ...this.attest(NSID.chatIntent, thread, { ...extra.chat, message: rkey }) } },
       ])
       const [message, intent] = await Promise.all([this.repo.get<Message>(NSID.message, rkey), this.repo.get<ChatIntent>(NSID.chatIntent, thread)])
-      if (!message || intent?.value.message !== rkey) throw new Error('chat acceptance transaction was not readable')
+      if (!message || !intent || intent.value.message !== rkey || !this.authenticChatRecord(message) || !this.authenticChatRecord(intent)) throw new Error('chat acceptance transaction was not readable')
       this.remember([intent])
       rec = message
-    } else rec = await this.create<Message>(NSID.message, value)
+    } else rec = await this.create<Message>(NSID.message, value, !!this.chatIntent(thread))
     this.messages.push(rec)
     await this.learnHandle(from.did)
     return rec
@@ -1538,14 +1598,20 @@ export class AgentStore {
     let msgRec: Rec<Message>
     let calls: Rec<ToolCall>[]
     if (messageKey) {
-      const batch = callValues(messageKey).map((value) => ({ op: 'create' as const, collection: NSID.toolCall, rkey: tid(), value: { $type: NSID.toolCall, ...value } }))
-      await this.repo.applyWrites([{ op: 'create', collection: NSID.message, rkey: messageKey, value: { $type: NSID.message, ...message } }, ...batch])
+      const batch = callValues(messageKey).map((value) => {
+        const rkey = tid()
+        return { op: 'create' as const, collection: NSID.toolCall, rkey, value: { $type: NSID.toolCall, ...this.attest(NSID.toolCall, rkey, value) } }
+      })
+      await this.repo.applyWrites([{ op: 'create', collection: NSID.message, rkey: messageKey, value: { $type: NSID.message, ...this.attest(NSID.message, messageKey, message) } }, ...batch])
       const [saved, ...savedCalls] = await Promise.all([this.repo.get<Message>(NSID.message, messageKey), ...batch.map((c) => this.repo.get<ToolCall>(NSID.toolCall, c.rkey))])
-      if (!saved || !savedCalls.every((r) => r !== null)) throw new Error('chat tool batch was not readable')
+      if (!saved || !this.authenticChatRecord(saved) || !savedCalls.every((r): r is Rec<ToolCall> => r !== null && this.authenticChatRecord(r))) throw new Error('chat tool batch was not readable')
       msgRec = saved
       calls = savedCalls
+      // Remember the batch before exposing any call for execution. A deleted reply
+      // must not make a restart ask the model to plan the same work from scratch.
+      this.chatBatches?.(thread, { reply: messageKey, calls: batch.map((c) => c.rkey) })
     } else {
-      msgRec = await this.create<Message>(NSID.message, message)
+      msgRec = await this.create<Message>(NSID.message, message, !!session.durableChat)
       calls = []
       for (const call of callValues(msgRec.rkey)) calls.push(await this.create<ToolCall>(NSID.toolCall, call))
     }
@@ -1606,7 +1672,7 @@ export class AgentStore {
       result.nestedCalls = nested
       this.nestedCalls.delete(msg.toolCallId)
     }
-    const rec = await this.create<ToolResult>(NSID.toolResult, result)
+    const rec = await this.create<ToolResult>(NSID.toolResult, result, !!this.chatIntent(thread))
     this.results.push(rec)
     this.hooksFor(thread).onToolResult?.(result)
   }

@@ -327,6 +327,8 @@ export interface Machine {
 }
 
 export interface ChatIntent {
+  /** Host authentication for records used to resume a server run. */
+  serviceProof?: string
   /** The first accepted user message, committed in the same PDS transaction. */
   message: string
   approval: 'deny' | 'allow' | 'ask' | 'auto'
@@ -336,6 +338,8 @@ export interface ChatIntent {
 }
 
 export interface Message {
+  /** Host authentication for records used to resume a server run. */
+  serviceProof?: string
   /** The automated input this response completes. Absent for interactive messages. */
   /** A task's result, woken into the thread that started it: the task's thread rkey (docs/agents.md). */
   task?: string
@@ -375,6 +379,8 @@ export interface Placement {
 }
 
 export interface ToolCall {
+  /** Host authentication for records used to resume a server run. */
+  serviceProof?: string
   thread: string
   message: string // rkey of the assistant message that issued it
   callId: string // provider tool-call id
@@ -390,6 +396,8 @@ export interface ToolCall {
 }
 
 export interface ToolResult {
+  /** Host authentication for records used to resume a server run. */
+  serviceProof?: string
   thread: string
   call: string // rkey of the tool.call
   callId: string
@@ -499,6 +507,8 @@ export interface ToolDefinition {
  * or `expiresAt` passes.
  */
 export interface ApprovalRequest {
+  /** Host authentication for records used to resume a server run. */
+  serviceProof?: string
   thread: string
   call: StrongRef
   /** A script's nth method call that asks; absent for the tool call itself. */
@@ -524,6 +534,8 @@ export interface ApprovalRequest {
  * request's own record key, so a request has at most one answer.
  */
 export interface ToolApproval {
+  /** Host authentication for records used to resume a server run. */
+  serviceProof?: string
   request: StrongRef
   call: StrongRef
   approved: boolean

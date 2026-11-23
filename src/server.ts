@@ -81,6 +81,7 @@ import { publishedClientRelease } from './client-release.ts'
 import { aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, suggestedAgentBase, toPds, type ChatCall, type ChatItem, installCommandWindows } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
+import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
 import { AgentStore, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions, type ScriptApproval } from './store.ts'
 import {
   ACCESS_TTL_MS,
@@ -373,6 +374,7 @@ export function localClientUrl(url: string, host: string, port: number, tailnetN
 
 export function createService(opts: ServeOptions) {
   const readState = opts.state ?? loadState
+  const recoverySecret = chatProofSecret(opts.token)
   const log = opts.log ?? (() => {})
   /** The ops space (src/ops.ts): the service's own log and the sign-up funnel, on the ops account. */
   const opsSpace = new OpsSpace({
@@ -903,6 +905,40 @@ export function createService(opts: ServeOptions) {
         // Model calls are metered against the agent's owner (their budget, if they have one).
         const models = meteredModels(await ownerModels(entry.owner ?? installOwner(state)), entry.owner ?? installOwner(state), readState, saveState, log, (m) => ownerFunded(entry.owner ?? installOwner(state), m), entry.name)
         const st = new Harness(state, entry, await agentSession(state, entry), models)
+        st.chatProof = chatProof(recoverySecret, entry.space, entry.agent.did)
+        st.chatAdmission = (thread, { message, approval }, op) => {
+          const state = readState()
+          const key = chatAdmissionKey(entry.space, thread)
+          const prior = state.chatAdmissions?.[key]
+          if (op === 'check') return prior?.message === message
+          if (op === 'admit') (state.chatAdmissions ??= {})[key] = { ...(prior?.message === message ? prior : undefined), message, approval }
+          else if (prior?.message === message) delete state.chatAdmissions![key]
+          saveState(state)
+          return true
+        }
+        st.chatApprovalMode = (thread, message) => {
+          const admission = readState().chatAdmissions?.[chatAdmissionKey(entry.space, thread)]
+          return admission?.message === message ? admission.approval : undefined
+        }
+        st.chatApprovalReleased = (thread, call, op) => {
+          const state = readState()
+          const admission = state.chatAdmissions?.[chatAdmissionKey(entry.space, thread)]
+          if (op === 'check') return admission?.released?.includes(call) === true
+          if (!admission || admission.released?.includes(call)) return false
+          ;(admission.released ??= []).push(call)
+          saveState(state)
+          return true
+        }
+        st.chatBatches = (thread, batch) => {
+          const state = readState()
+          const admission = state.chatAdmissions?.[chatAdmissionKey(entry.space, thread)]
+          if (!batch) return admission?.batches ?? []
+          if (!admission) throw new Error('chat recovery admission is missing')
+          const batches = (admission.batches ??= [])
+          batches.push(batch)
+          saveState(state)
+          return batches
+        }
         st.onCompacted = (e) => {
           const message = `${e.trigger} compaction of thread ${e.thread} on ${e.provider}/${e.model} (${e.via === 'context' ? 'cached request' : 'transcript fallback'}): ${e.tokensBefore} -> ${e.tokensAfter} tokens, ${e.messages} messages summarized; input ${e.usage.input}, cache read ${e.usage.cacheRead}, cache write ${e.usage.cacheWrite}, output ${e.usage.output}`
           log(`${entry.name}: ${message}`)
@@ -1316,7 +1352,13 @@ export function createService(opts: ServeOptions) {
         if (stopped) return resolve(false)
         let request: string | undefined
         const answer = (approved: boolean, reason?: string) => {
-          if (!approvals.delete(call.callId)) return
+          if (!approvals.has(call.callId)) return
+          const recorded = approved && o.durable && h.getCall(call.callId)
+          if (recorded && !releaseChatApproval(h, th, recorded.rkey)) {
+            approved = false
+            reason = 'the approval could not be saved safely'
+          }
+          approvals.delete(call.callId)
           clearTimeout(timer)
           if (request) approvalWaiters.delete(request)
           tally.note(approved ? 'approved' : reason === 'no answer in time' ? 'no_answer' : 'denied', call.tool)
@@ -1585,7 +1627,9 @@ export function createService(opts: ServeOptions) {
 
   /** Startup discovery reads only the private intent collection; only affected agents load history. */
   async function discoverChats() {
-    const undiscovered = new Map(Object.values(readState().agents).map((e) => [e.name, e.space]))
+    const state = readState()
+    const activeSpaces = new Set(Object.keys(state.chatAdmissions ?? {}).map((key) => key.slice(0, key.lastIndexOf('/'))))
+    const undiscovered = new Map(Object.values(state.agents).filter((e) => activeSpaces.has(e.space)).map((e) => [e.name, e.space]))
     const affected = new Map<string, Harness>()
     const sweep = async () => {
       for (const [name, space] of undiscovered) {
@@ -1601,10 +1645,16 @@ export function createService(opts: ServeOptions) {
           const existing = stores.get(name)
           if (existing) {
             const h = await existing
-            if (h.recordsOf(NSID.chatIntent).length) affected.set(name, h)
+            if (h.recordsOf<ChatIntent>(NSID.chatIntent).some((r) => h.isChatAdmitted(r))) affected.set(name, h)
           } else {
             const repo = new SpaceRepo(await agentSession(state, entry), entry.space)
-            if ((await repo.list(NSID.chatIntent)).length) affected.set(name, await store(name, entry.owner))
+            const proof = chatProof(recoverySecret, entry.space, entry.agent.did)
+            if ((await repo.list<ChatIntent>(NSID.chatIntent)).some((r) => {
+              const adm = state.chatAdmissions?.[chatAdmissionKey(space, r.rkey)]
+              return !!adm && adm.message === r.value?.message && validChatProof(proof, r.collection, r.rkey, r.value)
+            })) {
+              affected.set(name, await store(name, entry.owner))
+            }
           }
           undiscovered.delete(name)
         } catch (e: any) {
@@ -1613,7 +1663,7 @@ export function createService(opts: ServeOptions) {
       }
       for (const [name, h] of affected) {
         if (closingChatRecovery || shuttingDown) return
-        const intents = [...h.recordsOf<ChatIntent>(NSID.chatIntent)]
+        const intents = h.recordsOf<ChatIntent>(NSID.chatIntent).filter((r) => h.isChatAdmitted(r))
         if (!intents.length || readState().agents[name]?.space !== h.entry.space) {
           affected.delete(name)
           continue
@@ -1642,7 +1692,7 @@ export function createService(opts: ServeOptions) {
         return
       }
       if (checkpoint.toolReply) {
-        if (h.parkedCalls(th, Date.now(), checkpoint.toolReply).some((c) => c.value.assignedComputer)) await refreshRunners(h)
+        if (h.chatParkedCalls(th, checkpoint.toolReply).some((c) => c.value.assignedComputer)) await refreshRunners(h)
         if (closingChatRecovery || shuttingDown) return
         const parked = adoptParked(h, th, intent, checkpoint.toolReply)
         if (parked) return parked
@@ -1658,7 +1708,7 @@ export function createService(opts: ServeOptions) {
         if (!current) { await h.retireChatIntent(th); return }
         if (current.toolReply) await h.closeUnknownChatCalls(th, current.toolReply)
         if (!h.pending(th) && !h.canContinue(th)) throw new Error('chat tool checkpoint is incomplete')
-        const run = launchRun(h, caller, th, { model, auth, approval: value.approval, via: value.from.via, runSession, release: end, resume: !h.pending(th), durable: true })
+        const run = launchRun(h, caller, th, { model, auth, approval: h.recoveredChatApproval(th) ?? 'deny', via: value.from.via, runSession, release: end, resume: !h.pending(th), durable: true })
         release = undefined
         log(`picked up ${name}/${th} after the restart (run ${run.id})`)
         return run
@@ -1700,10 +1750,10 @@ export function createService(opts: ServeOptions) {
       n = Number(call.callId.slice(dot + 1))
     }
     if (!rec) return undefined
-    return writeCallRequest(h, rec, call, always, expires, n)
+    return writeCallRequest(h, rec, call, always, expires, n, n === undefined && needsApproval(rec.value.tool))
   }
 
-  function writeCallRequest(h: Harness, rec: SpaceRecord<ToolCall>, call: { tool: string; argumentsJson: string; assignedComputer?: string }, always: AlwaysRule | undefined, expires: number, n?: number) {
+  function writeCallRequest(h: Harness, rec: SpaceRecord<ToolCall>, call: { tool: string; argumentsJson: string; assignedComputer?: string }, always: AlwaysRule | undefined, expires: number, n?: number, attest = false) {
     let intention: unknown
     try {
       intention = JSON.parse(call.argumentsJson)?.call_intention
@@ -1720,7 +1770,7 @@ export function createService(opts: ServeOptions) {
       expiresAt: new Date(expires).toISOString(),
       createdAt: now(),
     }
-    return h.writeApprovalRequest(value)
+    return h.writeApprovalRequest(value, attest)
   }
 
   /**
@@ -1804,6 +1854,16 @@ export function createService(opts: ServeOptions) {
     return {}
   }
 
+  /** Fence an approved dispatch before its effects can happen, even if its PDS records are rolled back. */
+  function releaseChatApproval(h: Harness, thread: string, call: string): boolean {
+    try {
+      return h.chatApprovalReleased?.(thread, call, 'release') === true
+    } catch (e: any) {
+      log(`${h.entry.name}/${thread}: approval dispatch could not be saved: ${e?.message ?? e}`)
+      return false
+    }
+  }
+
   /** Threads of the agent with calls parked on an open request and no run: give each a parked run. */
   function adoptAllParked(h: Harness) {
     // A Machine run's asks aren't a chat run's: its worker picks the thread up once they're answered.
@@ -1814,7 +1874,7 @@ export function createService(opts: ServeOptions) {
       if (intent && !closingChatRecovery && !shuttingDown) {
         const checkpoint = h.chatCheckpoint(intent)
         if (checkpoint?.toolReply) adoptParked(h, th, intent, checkpoint.toolReply)
-      } else if (!intent && !h.wakeupOf(th) && !taskEntry(h.entry.name, th) && !h.threads.find((t) => t.rkey === th)?.value.parent) adoptParked(h, th)
+      }
     }
   }
 
@@ -1828,7 +1888,7 @@ export function createService(opts: ServeOptions) {
     const name = h.entry.name
     const key = runKey(name, th)
     if (activeRuns.has(key)) return undefined
-    const parked = h.parkedCalls(th, Date.now(), toolReply)
+    const parked = h.chatParkedCalls(th, toolReply)
     if (!parked.length) return undefined
     const run: Run = { id: crypto.randomUUID(), agent: name, owner: h.entry.owner, thread: th, status: 'running', events: [], startedAt: new Date().toISOString() }
     activeRuns.set(key, run.id)
@@ -1836,19 +1896,25 @@ export function createService(opts: ServeOptions) {
     const push = (e: NewRunEvent) => run.events.push({ seq: run.events.length, ...e } as RunEvent)
     const approvals = new Map<string, (approved: boolean, reason?: string) => void>()
     const outcomes = new Map<string, true | string>()
+    const approvedCalls = new Map(parked.map((call) => [call.value.callId, call]))
     const timers: ReturnType<typeof setTimeout>[] = []
     let stopped = false
     for (const c of parked) {
-      const req = h.requestFor(c.rkey)!
+      const req = h.chatRequestFor(c)!
       const callId = c.value.callId
       approvals.set(callId, (approved, reason) => {
-        if (!approvals.delete(callId)) return
+        if (!approvals.has(callId)) return
+        if (approved && !releaseChatApproval(h, th, c.rkey)) {
+          approved = false
+          reason = 'the approval could not be saved safely'
+        }
+        approvals.delete(callId)
         approvalWaiters.delete(req.uri)
         push({ type: 'decision', id: callId, approved, ...(reason ? { reason } : {}) })
         outcomes.set(callId, approved ? true : reason === 'no answer in time' ? NO_ANSWER : reason === 'the run was stopped' ? reason : 'the owner denied this tool call')
         if (approvals.size) return
         for (const t of timers) clearTimeout(t)
-        void continueParked(h, run, outcomes, stopped, toolReply)
+        void continueParked(h, run, outcomes, approvedCalls, stopped, toolReply)
       })
       approvalWaiters.set(req.uri, { run: run.id, callId })
       const timer = setTimeout(() => approvals.get(callId)?.(false, 'no answer in time'), Math.max(0, Date.parse(req.value.expiresAt) - Date.now()))
@@ -1874,7 +1940,7 @@ export function createService(opts: ServeOptions) {
   }
 
   /** Settle a parked run's calls by the owner's answers, then go on as the same run (unless stopped). */
-  async function continueParked(h: Harness, run: Run, outcomes: Map<string, true | string>, stopped: boolean, toolReply?: string) {
+  async function continueParked(h: Harness, run: Run, outcomes: Map<string, true | string>, approvedCalls: Map<string, SpaceRecord<ToolCall>>, stopped: boolean, toolReply?: string) {
     const name = h.entry.name
     const th = run.thread
     const key = runKey(name, th)
@@ -1883,8 +1949,8 @@ export function createService(opts: ServeOptions) {
     try {
       for (const [callId, outcome] of outcomes) {
         if (toolReply && (shuttingDown || closingChatRecovery)) return
-        const call = h.getCall(callId)
-        if (!call || h.results.some((r) => r.value.call === call.rkey)) continue
+        const call = approvedCalls.get(callId)
+        if (!call || h.getCall(callId) !== call || h.results.some((r) => r.value.call === call.rkey)) continue
         let output: string
         let content: ToolResultMessage['content'] | undefined
         let isError = true
@@ -1927,7 +1993,7 @@ export function createService(opts: ServeOptions) {
       if (run.stopped || shuttingDown || closingChatRecovery) { end(); return }
       activeRuns.delete(key)
       runControls.delete(run.id)
-      launchRun(h, caller, th, { model, auth, approval: h.chatIntent(th)?.value.approval ?? 'ask', via: intent?.from.via ?? 'web', runSession, release: end, resume: true, run, durable: !!intent })
+      launchRun(h, caller, th, { model, auth, approval: intent ? (h.recoveredChatApproval(th) ?? 'deny') : 'ask', via: intent?.from.via ?? 'web', runSession, release: end, resume: true, run, durable: !!intent })
       launched = true
     } catch (e: any) {
       run.status = 'error'

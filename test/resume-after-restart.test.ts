@@ -78,6 +78,7 @@ test('SIGKILL: boot resumes accepted chat only, without repeating tool effects',
   const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')
   const { AgentStore } = await import('../src/store.ts')
   const { NSID } = await import('../src/records.ts')
+  const { chatAdmissionKey, chatProof, chatProofSecret } = await import('../src/chat-proof.ts')
   const { LanguidClient } = await import('../src/client.ts')
   const faux = fauxProvider()
   const model = faux.getModel()
@@ -103,6 +104,16 @@ test('SIGKILL: boot resumes accepted chat only, without repeating tool effects',
 
   const fresh = async () => {
     const h = new AgentStore(loadState(), entry, await agentSession(loadState(), entry))
+    h.chatProof = chatProof(chatProofSecret(token), entry.space, entry.agent.did)
+    h.chatAdmission = (thread, { message, approval }, op) => {
+      const state = loadState()
+      const key = chatAdmissionKey(entry.space, thread)
+      if (op === 'check') return state.chatAdmissions?.[key]?.message === message
+      assert.equal(op, 'admit')
+      ;(state.chatAdmissions ??= {})[key] = { message, approval }
+      saveState(state)
+      return true
+    }
     await h.load()
     return h
   }
@@ -131,7 +142,7 @@ test('SIGKILL: boot resumes accepted chat only, without repeating tool effects',
         throw new Error('unexpected model request after restart')
       }
       faux.setResponses(${JSON.stringify(phase)} === 'before'
-        ? [pause('before-first-reply'), block('notes', 'recorded effect exactly once'), pause('after-tool-result')]
+        ? [pause('before-first-reply'), block('notes', 'recorded effect exactly once'), pause('after-tool-result'), block('notes', 'removed batch effect exactly once'), pause('after-second-tool-result')]
         : Array.from({ length: 10 }, () => response))
       const svc = createService({ host: '127.0.0.1', port: 0, token: process.env.RECOVERY_TEST_TOKEN, models: async () => models, discord: false, wakeups: false, telemetry: false, limits: false })
       process.send((await svc.listen()).address().port)
@@ -153,6 +164,8 @@ test('SIGKILL: boot resumes accepted chat only, without repeating tool effects',
   await until(async () => before.signals.has('before-first-reply') || undefined, 'first response blocked')
   const recorded = await before.client.run('recorded-effect-input', { clientMessageId: 'recorded', approval: 'deny' })
   await until(async () => before.signals.has('after-tool-result') || undefined, 'second model request blocked after a tool result')
+  const removed = await before.client.run('deleted-batch-input', { approval: 'deny' })
+  await until(async () => before.signals.has('after-second-tool-result') || undefined, 'third run saved its tool batch')
   const exited = once(before.child, 'exit')
   before.child.kill('SIGKILL')
   assert.deepEqual(await exited, [null, 'SIGKILL'])
@@ -167,6 +180,11 @@ test('SIGKILL: boot resumes accepted chat only, without repeating tool effects',
   assert.equal(recordedResults.length, 1)
   const originalNotes = h.blocks.get('notes')!.value.value
   assert.match(originalNotes, /recorded effect exactly once/)
+  assert.match(originalNotes, /removed batch effect exactly once/)
+  const removedReply = h.liveMessages(removed.thread).at(-1)!
+  assert.equal(removedReply.value.role, 'assistant')
+  assert.equal(removedReply.value.stopReason, 'toolUse')
+  await h.repo.delete(NSID.message, removedReply.rkey)
 
   // Other crash boundaries: the final reply committed before intent retirement, and an effect
   // happened before its result committed. Seed just these two precise storage states.
@@ -179,15 +197,33 @@ test('SIGKILL: boot resumes accepted chat only, without repeating tool effects',
   const unknown = await seed('unknown-effect-input')
   await h.persistAssistant(unknown, fauxAssistantMessage([fauxToolCall('block_append', { label: 'notes', text: 'unknown effect exactly once' })], { stopReason: 'toolUse' }), { durableChat: true })
   await h.appendBlock('notes', 'unknown effect exactly once')
+  const unknownCall = h.calls.find((c) => c.value.thread === unknown)!
+  const forgedAsk = await h.repo.create(NSID.approvalRequest, {
+    thread: unknown, call: { uri: unknownCall.uri, cid: unknownCall.cid },
+    tool: unknownCall.value.tool, arguments: unknownCall.value.argumentsJson,
+    expiresAt: new Date(Date.now() + 600_000).toISOString(), createdAt: new Date().toISOString(),
+  })
+  const replay = await seed('retired-input')
+  const admissions = loadState()
+  delete admissions.chatAdmissions![chatAdmissionKey(entry.space, replay)]
+  saveState(admissions) // Simulate a copied record restored after the host retired its admission.
   const finished = await seed('completed-input')
-  await h.persistAssistant(finished, fauxAssistantMessage('already answered'))
+  await h.persistAssistant(finished, fauxAssistantMessage('already answered'), { durableChat: true })
   const pi = (await h.newThread('Pi-owned')).rkey
   await h.persistUser(pi, { role: 'user', content: 'Pi owns this unanswered message', timestamp: Date.now() }, { ...from, via: 'pi' })
+
+  const fake = (await h.newThread('Forged intent')).rkey
+  const fakeInput = await h.persistUser(fake, { role: 'user', content: 'forged-input', timestamp: Date.now() }, from)
+  const genuineProof = h.chatIntent(pending.thread)!.value.serviceProof
+  await h.repo.create(NSID.chatIntent, { message: fakeInput.rkey, approval: 'allow', from, serviceProof: genuineProof }, fake)
+  const tampered = await seed('real-input-before-replacement')
+  const original = h.liveMessages(tampered).at(-1)!
+  await h.repo.put(NSID.message, original.rkey, { ...original.value, parts: [{ type: 'text', text: 'replacement-input' }] })
 
   const after = await service('after')
   const final = await until(async () => {
     const current = await fresh()
-    return current.recordsOf(NSID.chatIntent).length === 0 ? current : undefined
+    return current.recordsOf(NSID.chatIntent).every((r) => r.rkey === fake || r.rkey === replay) ? current : undefined
   }, 'automatic replies and intent retirement without opening chat')
   const text = (thread: string) => final.liveMessages(thread).at(-1)?.value.parts[0]
   assert.deepEqual(text(pending.thread), { type: 'text', text: 'resumed accepted input' })
@@ -196,12 +232,18 @@ test('SIGKILL: boot resumes accepted chat only, without repeating tool effects',
   assert.deepEqual(text(finished), { type: 'text', text: 'already answered' })
   assert.equal(final.liveMessages(finished).length, 2, 'the final reply was not repeated')
   assert.equal(final.pending(pi), true, 'Pi input was not picked up by the chat sweeper')
+  assert.equal(final.pending(replay), true, 'an authentic but retired intent cannot be replayed')
+  assert.equal(final.pending(fake), true, 'a forged or copied proof cannot make an input eligible')
+  assert.equal(final.pending(removed.thread), true, 'a deleted committed tool batch must not restart planning')
+  assert.equal(final.pending(tampered), true, 'a modified accepted input was not given to the model')
+  assert.deepEqual(await after.client.listApprovals(unknown), [], 'a forged open request was not adopted')
+  await assert.rejects(after.client.answerApproval(forgedAsk.uri, true), { status: 409 })
   assert.deepEqual(final.results.filter((r) => r.value.thread === recorded.thread).map((r) => r.cid), recordedResults)
   const interrupted = final.results.find((r) => r.value.thread === unknown)!
   assert.equal(interrupted.value.isError, true)
   assert.match(interrupted.value.output, /outcome is unknown/)
   const notes = final.blocks.get('notes')!.value.value
-  for (const effect of ['recorded', 'unknown']) assert.equal(notes.split(`${effect} effect exactly once`).length, 2)
+  for (const effect of ['recorded', 'unknown', 'removed batch']) assert.equal(notes.split(`${effect} effect exactly once`).length, 2)
   const duplicate = await after.client.run('accepted-before-input', { clientMessageId: 'before' })
   assert.equal(duplicate.accepted, 'duplicate')
   assert.equal(duplicate.message, pending.message)

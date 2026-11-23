@@ -130,6 +130,8 @@ export interface PendingTask {
 }
 
 export interface State {
+  /** Host-only active chat admissions: keyed by space and thread. */
+  chatAdmissions?: Record<string, { message: string; approval: import('./records.ts').ChatIntent['approval']; released?: string[]; batches?: { reply: string; calls: string[] }[] }>
   /** On the service host: chat runs the last shutdown cut off, for the next boot to resume. */
   pickups?: PendingPickup[]
   /** On the service host: balanced and flex inference calls on Sail (sail.ts) by id, without their content. */

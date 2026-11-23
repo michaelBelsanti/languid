@@ -144,7 +144,9 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   assert.equal(req1.value.thread, started.thread)
   const answer1 = h1.approvalOf(req1.rkey)!
   assert.equal(answer1.uri, asked.request.replace(NSID.approvalRequest, NSID.toolApproval), 'the answer sits under the request\'s key')
-  assert.deepEqual({ ...answer1.value, $type: undefined, createdAt: '' }, { $type: undefined, request: { uri: req1.uri, cid: req1.cid }, call: req1.value.call, approved: true, by: state.owner!.did, via: 'test-app', createdAt: '' })
+  const { serviceProof, ...ownerAnswer } = answer1.value
+  assert.match(serviceProof!, /^[\w-]{43}$/)
+  assert.deepEqual({ ...ownerAnswer, $type: undefined, createdAt: '' }, { $type: undefined, request: { uri: req1.uri, cid: req1.cid }, call: req1.value.call, approved: true, by: state.owner!.did, via: 'test-app', createdAt: '' })
 
   // A denial is a record too, and the agent hears the owner said no.
   const denied = path.join(dir, 'denied')
