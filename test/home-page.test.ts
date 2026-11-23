@@ -19,7 +19,12 @@ const view = (over: Partial<HomeView> = {}): HomeView => ({
   now: Date.parse('2026-11-20T12:00:00Z'),
   ...over,
 })
-const opts = { agents: ['scout', 'blip'], names: { scout: 'Scout' }, lede: 'Nothing needs you right now.', money: '', newAgent: 'New agent' }
+const opts = { agents: ['scout', 'blip'], names: { scout: 'Scout' }, lede: '', money: '', newAgent: 'New agent' }
+
+test('idle Home has no status paragraph', () => {
+  assert.doesNotMatch(homeMain(view(), opts), /<p class="lede">/)
+  assert.match(homeMain(view(), { ...opts, lede: 'Scout is working.' }), /<p class="lede">Scout is working\.<\/p>/)
+})
 
 test('the OS comes from the browser, for the install command shown first', () => {
   assert.equal(osOf('Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)'), 'mac')

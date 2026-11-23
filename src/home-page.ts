@@ -193,7 +193,7 @@ export function homeMain(
   const first = o.agents[0]
   // Machine asks don't show in an agent's state, so the count comes from the approvals themselves.
   const k = v.approvals.length
-  const lede = k && o.lede.startsWith('Nothing') ? (k === 1 ? 'One thing needs you.' : `${k} things need you.`) : o.lede
+  const lede = k && !o.lede ? (k === 1 ? 'One thing needs you.' : `${k} things need you.`) : o.lede
   const steps = setupSteps(v)
   const doneCount = Number(steps.computer) + Number(steps.tools) + Number(steps.job)
   const showSetup = doneCount < 3 && (!v.setupHidden || o.showSetup)
@@ -269,7 +269,7 @@ export function homeMain(
 
   return (
     HOME_STYLE +
-    `<div class="home"><div><h1>Home</h1>${o.notice ? `<p class="notice" role="status">${esc(o.notice)}</p>` : ''}<p class="lede">${lede}</p></div>` +
+    `<div class="home"><div><h1>Home</h1>${o.notice ? `<p class="notice" role="status">${esc(o.notice)}</p>` : ''}${lede ? `<p class="lede">${lede}</p>` : ''}</div>` +
     setup +
     needs +
     ask +

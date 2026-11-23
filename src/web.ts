@@ -1317,7 +1317,6 @@ export function accountPage(who: {
     : [
         waiting.length ? `${esc(list(waiting))} ${waiting.length === 1 ? 'needs' : 'need'} you.` : '',
         running.length ? `${esc(list(running))} ${running.length === 1 ? 'is' : 'are'} working.` : '',
-        !waiting.length && !running.length ? 'Nothing needs you right now.' : '',
       ].filter(Boolean).join(' ')
   const needs = waiting.length
     ? `<h2>Needs you</h2><div class="needs">${waiting
@@ -1389,7 +1388,7 @@ export function accountPage(who: {
   return page(
     200,
     'Home · Languid',
-    `<h1>Home</h1>${who.notice ? `<p class="notice" role="status">${esc(who.notice)}</p>` : ''}<p class="lede">${lede}</p>` +
+    `<h1>Home</h1>${who.notice ? `<p class="notice" role="status">${esc(who.notice)}</p>` : ''}${lede ? `<p class="lede">${lede}</p>` : ''}` +
       moneyLine +
       (who.about ?? '') +
       needs +
