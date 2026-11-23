@@ -164,8 +164,11 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   const chat = await (await fetch(`${url}/agents/${entry.agent.handle}`, { headers: { cookie, accept: 'text/html' } })).text()
   // The sidebar's row for it carries the name, with the handle as its title.
   assert.match(chat, new RegExp(`title="${entry.agent.handle.replace(/\./g, '\\.')}"[^>]*>(?:(?!</a>).)*<span class="name">Scout the Second</span>`))
-  const home = await (await fetch(`${url}/`, { headers: { cookie } })).text()
-  assert.match(home, /<a class="nm" href="[^"]+"[^>]*>Scout the Second<\/a>/)
+  const homeResponse = await fetch(`${url}/`, { headers: { cookie } })
+  assert.equal(homeResponse.status, 200)
+  const home = await homeResponse.text()
+  const composer = home.match(/<form class="ask"[^>]*>.*?<\/form>/)?.[0]
+  assert.ok(composer?.includes('placeholder="Ask Scout the Second anything"'), 'Home composer addresses the renamed agent')
   assert.match(home, /<span class="name">Scout the Second<\/span>/)
   r = await post({ action: 'name', displayName: 'x'.repeat(65) })
   assert.match(r.headers.get('location')!, /error=/)
