@@ -1,6 +1,6 @@
 # Working on languid
 
-Notes for coding agents, and people, working in this repo. The design is in [docs/design.md](docs/design.md), and why things are the way they are is in [docs/decisions.md](docs/decisions.md).
+Notes for coding agents, and people, working in this repo. The design is in [docs/design.md](docs/design.md), and why things are the way they are is in [docs/decisions.md](docs/decisions.md). Before changing anything a person sees (pages, controls, icons, UI or docs copy), read [docs/design-system.md](docs/design-system.md).
 
 ## Worktrees
 

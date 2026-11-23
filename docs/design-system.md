@@ -1,0 +1,111 @@
+# Foot and shell
+
+The design system for Languid's interface and copy. Read it before you change anything a person sees: a page, a control, an icon, a sentence of UI or docs copy.
+
+The tokens live in `src/web.ts` (`SCALE`, `TOKENS_LIGHT`, `TOKENS_DARK`, `FOOT_AND_SHELL`). Every page shares them; use the variables, never raw values. The visual reference with live components is the [Foot and shell artifact](https://claude.ai/artifact/PtrhkQKbnw2vQnkG6AkrFd). Where it and the code differ, this page says which one wins.
+
+## Four rules
+
+1. **The shell is state.** An agent's state is drawn with the snail's shell, never with colour. Idle is the spiral, faint and still. Running draws the spiral outward and loops. Done is the whole shell. Needs you is the shell with its head up. Failed or stopped is a plain X.
+2. **A question means you.** Anything waiting on the owner (an approval, the Inbox count, the message box when the agent is asking) shows the asking icon, a question mark that starts as a curl of shell (`ICON_NEEDS_YOU`). In a list of agents, the one waiting shows its shell with the head up. Neither is ever red.
+3. **Ink and paper.** No colour, no shadows, no tinted cards, no gradients. Space separates things; hairlines divide rows. The only filled surface is the block under code, commands and diffs.
+4. **Fast.** The name is slow; the interface isn't. Every transition is 120ms ease-out or less. Hovers are instant and never change an element's size. Nothing fades, pulses or lingers. The running spiral is the only loop.
+
+## Colour
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--bg` | `#faf9f6` | `#131210` | Paper: the page. |
+| `--fg` | `#1c1a17` | `#d3cec5` | Ink: text, glyphs, the one filled button. |
+| `--ink2` | `#2f2c28` | `#b5afa5` | Body copy and descriptions. |
+| `--muted` | `#59544d` | `#8a847b` | Meta, times, labels, control outlines. |
+| `--faint` | `#7a746b` | `#706b64` | The idle shell. |
+| `--line` | `#d6d0c5` | `#3a3631` | Control and field edges. |
+| `--hair` | `#e9e5de` | `#2a2724` | Hairlines between rows, the tab rail. |
+| `--box` / `--code` | `#f1eee8` | `#1d1b18` | The fill under code and commands, only. |
+| `--tint` / `--tint2` | ink at 4% / 7% | ink at 5% / 9% | Hover and current-item backgrounds in nav. |
+| `--red` | `#8f2d1f` | `#d98b7a` | Errors only (a failed form, a broken payment). Never agent state. |
+
+The dark values in the code are softer than the artifact's (`#0d0c0a` / `#e8e4dd`); the code wins. `--green` and `--amber` are legacy names that now resolve to ink: don't use them in new code.
+
+## Type
+
+- **Comfortaa**, regular (400), for headings, page titles, tab labels, the wordmark and agent names (`DISPLAY`).
+- **Libre Franklin** for all other text (`SANS`). Both are served from `src/fonts`; Inter remains as a fallback.
+- **System monospace** for code (`MONO`).
+
+| Token | Size | Use |
+|---|---|---|
+| `--t-xs` | 12px | Labels, meta, badges. |
+| `--t-sm` | 14px | Controls, nav, help text. |
+| `--t-md` | 16px | Reading. |
+| `--t-lg` | 18px | Ledes. |
+| `--d-sm` · `--d-md` | 20 · 24px | Comfortaa: tabs and agent names; section headings. |
+| `--d-lg` · `--d-xl` | 40 · 36–52px | Comfortaa: display numbers; page titles. |
+
+Three weights: `--w-regular` 400, `--w-medium` 500 for labels and emphasis, `--w-strong` 600 for a word or two (500 in dark mode, where 600 glares).
+
+Section labels, table heads and eyebrows: `--t-xs`, medium, uppercase, 0.08em tracking, muted.
+
+## Space, shape, size
+
+- Spacing steps `--s-1` … `--s-7`: 4 · 8 · 12 · 16 · 24 · 32 · 48px. Rows pad `--s-3`; sections open with `--s-7`.
+- Radii: `--r-pill` (999px) for controls, badges and nav items; `--r-block` (12px) for code and diffs; `--r-panel` (18px) for the message box, menus and the owner's own messages.
+- Every button, input and select is `--control` (32px) or `--control-sm` (28px) tall, in `--t-sm`.
+- Strokes: `--hairline` (1px) for dividers and control edges; `--stroke` (1.5px) for icons, glyphs and focus rings.
+
+## Components
+
+Everything in the app is one of these.
+
+- **Control.** A pill at control height with a 1px `--muted` outline, ink on hover. The main action in a place is the one filled pill (ink background, paper text; hover drops opacity to .86). Secondary actions are outlines; the rest are text.
+- **Field.** A pill input with a `--muted` outline that turns ink on focus. Focus rings everywhere: 1.5px ink, 3px offset.
+- **Row.** Lists and tables: `--s-3` padding, a hairline under each, `--t-md` text with `--t-sm` meta in muted.
+- **Label.** The uppercase style above.
+- **Badge.** A 22px pill, 1px line, `--t-xs` text, a gap after what it describes.
+- **Block.** Code, commands and diffs: `--code` fill and `--r-block`. Preformatted blocks get a copy button: the copy icon plus the word "Copy", which becomes the check plus "Copied".
+- **Glyph.** Shell states, the asking icon, check, X and the icon set.
+
+Tabs are Comfortaa labels over a hairline rail; the chosen tab gets a 2px ink underline. Switches are a thin pill with a round knob.
+
+## Icons
+
+Drawn for Languid on a 24px grid: monoline, 1.5px round strokes and joins, `currentColor`, no fills except dots (`ICON_NAV` and `icon()` in `src/web.ts`). Show them at 16, 20 or 24px. Draw new icons in the same hand; don't pull in an icon library. Memory is the shell itself; the asking icon starts as a curl of shell.
+
+## The logo
+
+- The snail is one line: a spiral shell, a foot and two stalks. It has **no tail**; never draw it back in.
+- Use the mark whole, at its own weight (stroke 14% of its height, `stroke-width="5.5"` on the 64 grid). Never cut it up for decoration; only the shell and the raised head are used as glyphs.
+- Lockup: snail, then "Languid" in Comfortaa regular. The snail is 0.75 of the font size, sits on the baseline, with a gap of half its height. Snail first, always.
+- Clear space: the snail's height on every side. Smallest lockup 15px type; below that, the snail alone, down to 12px.
+- Ink on paper or paper on ink. No outlines, shadows, gradients or tints.
+
+## Naming and chrome
+
+- The product is **Languid**, capital L, in all UI and copy; never "languid.ai" or "languid". Handles and URLs keep the domain.
+- No "@" before handles in UI chrome, and no leading "@" on agent name headings.
+- Agent names are set in Comfortaa.
+
+## Copy
+
+- Active voice, addressed to the reader ("you", "your agent").
+- Never call the agent "it" in public copy; say "your agent", use its name, or rephrase.
+- No contrastive constructions ("X, not Y", "Yours, not an app's").
+- Don't mention records, atproto, PDSes, DIDs, lexicons or other internals in user-facing copy. They are the backend; nobody came for them.
+- Cut every sentence the reader lacks the context to care about. No filler.
+- Product updates get an entry on the What's new page (`src/news-page.ts`).
+
+## Docs
+
+Every page has one intended reader and one purpose. Each piece of text answers only what that reader came for; link out for anything else.
+
+## Slides
+
+One thing per slide, in one sentence of plain text. No subtitles or secondary lines. Black background, paper for emphasis, set in Foot and shell.
+
+## Left out on purpose
+
+- **No cards.** Panels, tiles and shadows go; space separates things. (Some older settings pages still use bordered cards; replace them when you touch those pages.)
+- **No colour for state.** The shell, the asking icon, the check and the X replace green, amber and red, and read the same in both themes.
+- **No snail decoration.** The mark appears whole, as the logo or an empty state.
+- **No slow motion.** Changes land in 120ms.
