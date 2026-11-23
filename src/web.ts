@@ -447,9 +447,9 @@ const STYLE = [
   'a{color:inherit}',
   'a:hover{color:var(--green)}',
   'ul{list-style:none;padding:0;margin:.6rem 0}',
-  // A hanging dash: in a proportional font "- " isn't 2ch wide, so the dash gets a box of its own.
-  'li{padding-left:1em;text-indent:-1em}',
-  'li::before{content:"-";display:inline-block;width:1em;text-indent:0;color:var(--muted)}',
+  // Give unordered lists a hanging dash; ordered lists keep their native numbers.
+  'ul > li{padding-left:1em;text-indent:-1em}',
+  'ul > li::before{content:"-";display:inline-block;width:1em;text-indent:0;color:var(--muted)}',
   '.muted,.did{color:var(--muted)}',
   `.did{font-family:${MONO};font-size:.85rem;word-break:break-all}`,
   '.box{position:relative;border:2px solid var(--line);border-radius:12px;padding:1.4rem 1rem 1rem;margin:2.5rem 0 1.5rem}',
