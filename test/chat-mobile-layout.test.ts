@@ -52,7 +52,7 @@ test('a long thread title truncates without widening the mobile chat', { skip: !
     assert.ok(layout.docWidth <= width, `page widened to ${layout.docWidth}px at ${width}px`)
     assert.equal(layout.scale, 1, 'page does not zoom out to fit the title')
     assert.ok(layout.truncated, 'title is visibly truncated')
-    assert.ok(layout.titleRight <= layout.aboutLeft && layout.aboutRight <= width, 'About stays beside the title and on screen')
+    assert.ok(layout.titleRight <= layout.aboutLeft && layout.aboutRight <= width, 'gear stays beside the title and on screen')
     assert.ok(layout.composerWidth > width * 0.85, 'composer still uses the phone width')
 
     const drawer = page.locator('.thread-nav > summary')
@@ -346,9 +346,14 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
       const legacyHeader = document.querySelector<HTMLElement>('body.wide > header')!
       const threadNav = document.querySelector<HTMLElement>('.thread-nav')!
       const yes = document.querySelector<HTMLElement>('.approval .buttons .yes')!
+      const burger = document.querySelector('.thread-bar .nav-toggle')!.getBoundingClientRect()
+      const title = document.querySelector('.thread-bar .tb-main')!.getBoundingClientRect()
+      const gear = document.querySelector('.thread-bar .chat-meta summary')!.getBoundingClientRect()
       return {
         docWidth: document.documentElement.scrollWidth,
         barHeight: bar.height,
+        targets: [burger.width, burger.height, gear.width, gear.height],
+        ordered: burger.right <= title.left && title.right <= gear.left && gear.right <= innerWidth,
         legacyHidden: getComputedStyle(legacyHeader).display === 'none',
         threadNavHidden: getComputedStyle(threadNav).display === 'none',
         shortcutHidden: getComputedStyle(yes, '::after').display === 'none',
@@ -356,12 +361,25 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
     })
     assert.ok(chatState.docWidth <= width, `Chat overflowed at ${width}px: ${chatState.docWidth}`)
     assert.ok(chatState.barHeight <= 60, `Chat top bar too tall: ${chatState.barHeight}px`)
+    assert.ok(chatState.targets.every((size) => size >= 44), 'hamburger and gear have 44px touch targets')
+    assert.equal(chatState.ordered, true, 'hamburger, title and gear fit in that order')
+    const bar = page.locator('.thread-bar')
+    const settings = bar.getByRole('link', { name: 'Settings', exact: true })
+    const gear = bar.locator('summary[aria-label="Agent settings"]')
+    assert.equal(await settings.isVisible(), false, 'settings start collapsed')
+    await gear.tap()
+    assert.equal(await settings.isVisible(), true)
+    assert.equal(await settings.getAttribute('href'), '/agents/scout/settings')
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'open gear fits the screen')
+    await gear.tap()
+    assert.equal(await bar.getByRole('link', { name: 'New thread', exact: true }).count(), 0)
     assert.equal(chatState.legacyHidden, true, 'Legacy Languid/Docs header is hidden on mobile chat')
     assert.equal(chatState.threadNavHidden, true, 'Inline Threads drawer is hidden when sidebar drawer is present')
     assert.equal(chatState.shortcutHidden, true, 'Desktop keyboard shortcuts are hidden on mobile approval buttons')
   }
   await page.locator('.thread-bar .nav-toggle').tap()
   assert.equal(await page.locator('.app-nav .threads a[href="/agents/scout?thread=t1"]').isVisible(), true)
+  assert.equal(await page.locator('.app-nav').getByRole('link', { name: 'New thread', exact: true }).first().isVisible(), true)
   await page.locator('.app-nav .nav-close').tap()
   assert.equal(await page.locator('#nav-open').isChecked(), false)
 })

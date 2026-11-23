@@ -519,7 +519,7 @@ const STYLE = [
   '.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(18rem,1fr));gap:1rem;margin:1rem 0 2rem}',
   '.cards section{padding:1rem 1.1rem;border:1px solid var(--hr);border-radius:12px}.cards h2{margin:0 0 .35rem;font-size:.95rem}.cards p{margin:.3rem 0;font-size:.92rem}',
   // Mobile navigation controls stay hidden on desktop; the MOBILE block at the end of STYLE reveals them below 48rem.
-  '.nav-state,.nav-toggle,.nav-close,.nav-scrim,.app-top .app-mark,.app-top .m-inbox,.thread-bar .tb-new,.thread-bar .m-inbox{display:none}' +
+  '.nav-state,.nav-toggle,.nav-close,.nav-scrim,.app-top .app-mark,.app-top .m-inbox,.thread-bar .m-inbox{display:none}' +
   '.app-top .app-crumb{color:var(--fg);font-weight:500;font-size:var(--t-sm)}',
   // Chat is correspondence, not a dashboard: quiet surfaces, generous rhythm, and green
   // reserved for actions and actual activity. Computer and model details stay close to the composer.
@@ -901,23 +901,22 @@ const STYLE = [
     '.app-top:has(.app-crumb.is-home) .app-mark{display:inline-flex}.app-top:has(.app-crumb.is-home) .app-crumb{display:none}' +
     `.app-top .app-crumb{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:${DISPLAY};font-size:var(--d-sm);font-weight:var(--w-regular);color:var(--fg)}` +
     '.app-body>main{padding:var(--s-4) max(var(--s-4),env(safe-area-inset-right)) calc(var(--s-6) + env(safe-area-inset-bottom)) max(var(--s-4),env(safe-area-inset-left))}' +
-    // Mobile chat: one sticky top bar (drawer toggle, thread/agent, inbox badge, new thread, About) replaces the three stacked bars.
+    // Mobile chat: one sticky row for the drawer, thread title and agent settings.
     'body.wide:has(.app-nav a.item){padding:0 max(var(--s-4),env(safe-area-inset-right)) 0 max(var(--s-4),env(safe-area-inset-left))}' +
     'body.wide:has(.app-nav a.item)>header,body.wide:has(.app-nav a.item)>hr,body.wide:has(.app-nav a.item) .thread-nav{display:none}' +
     'body.wide:has(.app-nav a.item) .thread-bar[hidden]{display:flex!important}' +
-    'body.wide:not(:has(.app-nav a.item)) .thread-bar .nav-toggle{display:none}' +
     '.thread-bar{z-index:20;min-height:calc(3.25rem + env(safe-area-inset-top));margin:0 calc(max(var(--s-4),env(safe-area-inset-left)) * -1);' +
       'padding:env(safe-area-inset-top) max(var(--s-2),env(safe-area-inset-right)) 0 max(var(--s-2),env(safe-area-inset-left));gap:var(--s-2)}' +
-    '.thread-bar .nav-toggle{order:-1}' +
     '.thread-bar .tb-main{flex-direction:column;align-items:flex-start;gap:0;padding:.25rem 0}' +
     '.thread-bar h1{max-width:100%;margin:0;font-size:1rem;line-height:1.25}' +
     '.thread-bar .title-edit{padding:0}.thread-bar .tb-sub{font-size:var(--t-xs);line-height:1.2}' +
-    '.thread-bar .tb-new{display:inline-grid;place-items:center;flex:none;width:2.25rem;height:2.25rem;border-radius:var(--r-pill);color:var(--fg);text-decoration:none}' +
-    '.thread-bar .tb-new:hover{background:var(--tint2)}.thread-bar .tb-new svg{width:18px;height:18px}' +
-    '.thread-bar[hidden] .tb-new{display:none}' +
     '.thread-bar .m-inbox{margin-left:0}' +
-    '.chat-meta summary{padding:.35rem .5rem;border-radius:var(--r-pill)}.chat-meta summary:hover{background:var(--tint)}' +
-    '.chat-meta p{background:var(--bg);border:1px solid var(--fg);border-radius:var(--r-panel);box-shadow:none;width:min(19rem,calc(100vw - 2rem))}' +
+    '.thread-bar .nav-toggle,.chat-meta summary{display:inline-grid;place-items:center;width:calc(var(--control) + var(--s-3));height:calc(var(--control) + var(--s-3))}' +
+    'body.wide:not(:has(.app-nav a.item)) .thread-bar .nav-toggle{display:none}' +
+    '.chat-meta summary{padding:0;border-radius:var(--r-pill);color:var(--fg)}.chat-meta summary:hover,.chat-meta[open] summary{background:var(--tint)}' +
+    '.chat-meta summary svg{width:20px;height:20px}' +
+    '.chat-meta p{top:calc(100% + var(--s-1));background:var(--bg);border:var(--hairline) solid var(--fg);border-radius:var(--r-panel);box-shadow:none;width:min(19rem,calc(100vw - 2 * var(--s-4)))}' +
+    '.chat-meta p a{display:inline-flex;align-items:center;min-height:var(--control)}' +
     // Mobile reading, composer and touch ergonomics (including Android PWA visualViewport sizing).
     'body.wide{min-height:var(--vvh,100dvh)}' +
     '#log{margin:var(--s-4) 0 var(--s-4);gap:var(--s-3);padding-bottom:var(--s-3)}' +
@@ -1058,6 +1057,7 @@ const NAV_CARD = ICON_NAV('<rect x="3.5" y="6" width="17" height="12" rx="1.5"/>
 const NAV_USAGE = ICON_NAV('<path d="M4.5 19.5h15M7.5 16.5v-4M12 16.5v-9M16.5 16.5v-6"/>')
 /** What's new: a small flag. */
 const NAV_NEWS = ICON_NAV('<path d="M6.5 20V4.5M6.5 5.5h10l-2.5 3.5 2.5 3.5h-10"/>')
+const ICON_CHAT_SETTINGS = ICON_NAV('<path d="m10 3-.6 2.5-1.9 1.1L5 5.9 3 9.1l1.9 1.8v2.2L3 14.9l2 3.2 2.5-.7 1.9 1.1L10 21h4l.6-2.5 1.9-1.1 2.5.7 2-3.2-1.9-1.8v-2.2L21 9.1l-2-3.2-2.5.7-1.9-1.1L14 3z"/><circle cx="12" cy="12" r="3"/>')
 const NAV_GEAR = ICON_NAV('<path d="M4.5 8h9M17.5 8h2M4.5 16h2M10.5 16h9"/><circle cx="15.5" cy="8" r="2"/><circle cx="8.5" cy="16" r="2"/>')
 /** Leaving the app: an arrow out of a box, after a link that opens in a new tab. Drawn heavier since it sits smaller. */
 const ICON_EXTERNAL = ICON_NAV('<path d="M13.5 5.5h5v5M18.5 5.5 11 13"/><path d="M16.5 13.5V18a.5.5 0 0 1-.5.5H6a.5.5 0 0 1-.5-.5V8a.5.5 0 0 1 .5-.5h4.5"/>').replace('<svg ', '<svg class="ext" ')
@@ -2801,12 +2801,11 @@ export function chatPage(v: ChatView): Page {
       `<label for="nav-open" class="nav-scrim" aria-hidden="true"></label>` +
       // The thread's name, which opens to rename it, and who it's with. A fresh thread gets it, filled in,
       // when its first message starts it.
-      `<header class="thread-bar"${fresh ? ' hidden' : ''}><div class="tb-main">` +
-      `<h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
-      `<span class="tb-sub" title="${esc(v.handle)}">${esc(shown)}</span></div>` +
+      `<header class="thread-bar"${fresh ? ' hidden' : ''}>` +
       `<label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
-      `<details class="chat-meta"><summary>About</summary><p>${budget ? budget.slice(3) + '<br>' : ''}Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/records">Records</a> · <a href="${base}/evals">Evals</a> · <a href="${base}/machines">Machines</a> · <a href="${base}/activity">Activity</a></p></details>` +
-      `<a class="tb-new" href="${base}?new" aria-label="New thread" title="New thread">${NAV_PLUS}</a>` +
+      `<div class="tb-main"><h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
+      `<span class="tb-sub" title="${esc(v.handle)}">${esc(shown)}</span></div>` +
+      `<details class="chat-meta"><summary aria-label="Agent settings" title="Agent settings">${ICON_CHAT_SETTINGS}</summary><p>${budget ? budget.slice(3) + '<br>' : ''}Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/records">Records</a> · <a href="${base}/evals">Evals</a> · <a href="${base}/machines">Machines</a> · <a href="${base}/activity">Activity</a></p></details>` +
       `</header>` +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
       `<div id="chat" data-agent="${esc(v.agent)}" data-base="${esc(base)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +
