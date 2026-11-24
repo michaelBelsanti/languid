@@ -89,7 +89,7 @@ import { NOTIFY_JS, notifyPage, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS, webSearchSection } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, suggestedAgentBase, toPds, type ChatCall, type ChatItem, installCommandWindows } from './web.ts'
+import { aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, APP_MANIFEST, suggestedAgentBase, toPds, type ChatCall, type ChatItem, installCommandWindows } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -8782,6 +8782,15 @@ export function createService(opts: ServeOptions) {
         'x-content-type-options': 'nosniff',
       })
       return res.end(req.method === 'HEAD' ? undefined : FAVICON)
+    }
+    // Add to Home Screen: the app's name, colours and icon, so it opens on its own like an app.
+    if (url.pathname === '/manifest.webmanifest' && (req.method === 'GET' || req.method === 'HEAD')) {
+      res.writeHead(200, { 'content-type': 'application/manifest+json', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' })
+      return res.end(req.method === 'HEAD' ? undefined : APP_MANIFEST)
+    }
+    if (url.pathname === '/icon.png' && (req.method === 'GET' || req.method === 'HEAD')) {
+      res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' })
+      return res.end(req.method === 'HEAD' ? undefined : APP_ICON)
     }
     // The page font. Its URL carries a hash of the file, so it can be cached for good.
     const font = Object.hasOwn(FONT_FILES, url.pathname) ? FONT_FILES[url.pathname] : undefined

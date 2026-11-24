@@ -40,6 +40,14 @@ const SNAIL = '<path d="M24.12 32.05 L23.90 32.08 L23.68 32.12 L23.46 32.18 L23.
 export const FAVICON =
   `<svg xmlns="http://www.w3.org/2000/svg" ${SNAIL_ATTRS.replace('0 0 64 64', '6.5 11 53.5 53.5')}><style>svg{color:#111}@media (prefers-color-scheme:dark){svg{color:#f2f2f2}}</style>${SNAIL}</svg>`
 
+/** Add to Home Screen: the snail in ink on paper, and the manifest that names the app and its colours. */
+export const APP_ICON = fs.readFileSync(new URL('./icons/app-icon.png', import.meta.url))
+export const APP_MANIFEST = JSON.stringify({
+  name: 'Languid', short_name: 'Languid', start_url: '/', scope: '/', display: 'standalone',
+  background_color: '#faf9f6', theme_color: '#faf9f6',
+  icons: [{ src: '/icon.png', sizes: '512x512', type: 'image/png', purpose: 'any' }],
+})
+
 /** The favicon's address carries a hash of it, so browsers that cached an older icon fetch this one. */
 const FAVICON_HREF = `/favicon.svg?v=${crypto.createHash('sha256').update(FAVICON).digest('hex').slice(0, 10)}`
 
@@ -938,6 +946,16 @@ const STYLE = [
     '}',
   '@media(prefers-color-scheme:dark) and (max-width:47.99rem){.nav-scrim{background:rgb(0 0 0/.55)}}',
   '@media(prefers-reduced-motion:reduce){:is(body.app,body.wide) .app-nav{transition:none}}',
+  // Taps: no grey flash from the browser, and every control answers the instant it's pressed (opacity, so the size never changes).
+  'html{-webkit-tap-highlight-color:transparent}' +
+    ':is(button,summary,[role=button],input[type=submit]):active:not(:disabled){opacity:.7;transition:none}' +
+    ':is(.app-nav a,.threads a):active{background:var(--tint2);transition:none}' +
+    // A form that was sent waits visibly, so nobody taps twice (nav.js sets aria-busy).
+    'form[aria-busy=true] :is(button,input[type=submit]){opacity:.55;cursor:progress}',
+  // Moving between pages: a 120ms cross-fade, with the sidebar held still, in browsers that do it.
+  '@view-transition{navigation:auto}::view-transition-old(root),::view-transition-new(root){animation-duration:120ms;animation-timing-function:ease-out}' +
+    '@media(min-width:48rem){.app-nav{view-transition-name:sidebar}}' +
+    '@media(prefers-reduced-motion:reduce){@view-transition{navigation:none}}',
   // Touch screens: iOS zooms the page into any field under 16px, so fields are at least that; header links get a finger-sized height.
   '@media(pointer:coarse){input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=hidden]),select,textarea{font-size:max(1rem,1em)!important}' +
     ':is(body.landing,body.docs) header nav a{display:inline-flex;align-items:center;min-height:2.75rem}.docs-pages>summary{padding:.6rem 0;margin:-.6rem 0}}',
@@ -958,7 +976,7 @@ function headers(formAction = "'self'", script: boolean | 'only' = false, microp
   return {
     'content-type': 'text/html; charset=utf-8',
     'cache-control': 'no-store',
-    'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; img-src ${images}; font-src 'self'; form-action ${formAction}; base-uri 'none'; frame-ancestors 'none'${scripts}`,
+    'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; img-src ${images}; font-src 'self'; manifest-src 'self'; form-action ${formAction}; base-uri 'none'; frame-ancestors 'none'${scripts}`,
     // Not no-referrer: that makes browsers send "Origin: null" on forms, and the service checks Origin.
     'referrer-policy': 'same-origin',
     'x-content-type-options': 'nosniff',
@@ -1015,6 +1033,15 @@ export const NAV_JS = String.raw`(() => {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { syncInbox(); syncAria() }, { once: true })
   else { syncInbox(); syncAria() }
   document.addEventListener('change', (e) => { if (e.target === navOpen()) syncAria() })
+  // A plain form post: mark it busy and ignore a second tap until the next page loads. Script-driven forms (the chat) cancel the submit and are left alone.
+  document.addEventListener('submit', (e) => {
+    const form = e.target
+    if (e.defaultPrevented || form.target === '_blank') return
+    if (form.getAttribute('aria-busy') === 'true') { e.preventDefault(); return }
+    form.setAttribute('aria-busy', 'true')
+    setTimeout(() => form.removeAttribute('aria-busy'), 8000)
+  })
+  window.addEventListener('pageshow', () => { for (const f of document.querySelectorAll('form[aria-busy]')) f.removeAttribute('aria-busy') })
   document.addEventListener('click', (e) => {
     const t = e.target
     if (navOpen()?.checked && t.closest?.('.app-nav a[href]')) setOpen(false)
@@ -1207,7 +1234,7 @@ export function page(
     `<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">` +
     `<title>${esc(title)}</title><meta name="description" content="${esc(DESCRIPTION)}">` +
     `<meta property="og:title" content="Languid"><meta property="og:description" content="${esc(DESCRIPTION)}">` +
-    `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml">` +
+    `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.png"><link rel="manifest" href="/manifest.webmanifest">` +
     `${PRELOAD}<style>${STYLE}</style>`
   if (opts.app) {
     // The sidebar's agents and account are the signed-in owner's: the server fills APP_NAV in as it sends the page.
@@ -1237,7 +1264,7 @@ export function page(
       `<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">` +
       `<title>${esc(title)}</title><meta name="description" content="${esc(DESCRIPTION)}">` +
       `<meta property="og:title" content="Languid"><meta property="og:description" content="${esc(DESCRIPTION)}">` +
-      `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml">` +
+      `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml"><link rel="apple-touch-icon" href="/icon.png"><link rel="manifest" href="/manifest.webmanifest">` +
       `${PRELOAD}<style>${STYLE}${opts.style ?? ''}</style>${opts.wide || opts.bodyClass ? `<body class="${opts.wide ? 'wide' : esc(opts.bodyClass!)}">` : ''}` +
       `<header><a class="mark" href="/">${LOGO}` +
       `<span><b>Languid</b><span class="path">${esc(opts.path ?? '/')}</span></span></a><nav>${opts.nav ?? NAV}</nav></header><hr>` +

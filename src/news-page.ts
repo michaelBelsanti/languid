@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 42, date: '2026-11-24', title: 'Feels quicker on your phone', body: 'Buttons answer the moment you tap them, pages fade into each other, and a form you sent waits visibly so you never tap twice. Add Languid to your Home Screen and it opens like an app.', href: '/home' },
   { n: 41, date: '2026-11-24', title: 'Clearer notification settings', body: 'Settings, Notifications reads more plainly. Each place has a Notify me here switch, and a test message now says who it’s from and what it’s for.', href: '/docs/notifications' },
   { n: 40, date: '2026-11-24', title: 'Tools from MCP servers', body: 'Add an MCP server under Settings → Tools, sign in once, and pick which of its tools your agent may use and which ask you first. Servers on your own computer work too: add them with languid mcp add, or bring them over from Claude Desktop, Cursor and VS Code with languid mcp import.', href: '/docs/tools' },
   { n: 39, date: '2026-11-24', title: 'Talk to your agents on Telegram', body: 'Link your Telegram account to an agent and chat in DMs or groups, with images and Allow and Deny buttons for anything that needs your OK. Give an agent its own bot from BotFather for its own name, and get notifications on Telegram too.', href: '/docs/telegram' },

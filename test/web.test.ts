@@ -714,3 +714,15 @@ test('M9: createAgent deletes newly created PDS account if openAgentSpace fails'
   )
   assert.deepEqual(deletedDids, [createdDid], 'newly created PDS account is cleaned up on openAgentSpace failure')
 })
+
+test('pages link the home-screen manifest and icon, and the CSP lets the manifest load', async () => {
+  const { page, APP_MANIFEST, APP_ICON } = await import('../src/web.ts')
+  const p = page(200, 'Languid', '<p>x</p>', { app: true })
+  assert.match(String(p.body), /<link rel="manifest" href="\/manifest.webmanifest">/)
+  assert.match(String(p.body), /<link rel="apple-touch-icon" href="\/icon.png">/)
+  assert.match(String(p.headers['content-security-policy']), /manifest-src 'self'/)
+  const m = JSON.parse(APP_MANIFEST)
+  assert.equal(m.display, 'standalone')
+  assert.equal(m.icons[0].src, '/icon.png')
+  assert.equal(APP_ICON.subarray(1, 4).toString(), 'PNG')
+})
