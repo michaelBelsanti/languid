@@ -223,7 +223,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   assert.equal(homeResponse.status, 200)
   const home = await homeResponse.text()
   const composer = home.match(/<form class="ask"[^>]*>.*?<\/form>/)?.[0]
-  assert.ok(composer?.includes('placeholder="Ask Scout the Second anything"'), 'Home composer addresses the renamed agent')
+  assert.ok(composer?.includes('placeholder="What should Scout the Second work on?"'), 'Home composer addresses the renamed agent')
   assert.match(home, /<span class="name">Scout the Second<\/span>/)
   r = await post({ action: 'name', displayName: 'x'.repeat(65) })
   assert.match(r.headers.get('location')!, /error=/)
