@@ -22,12 +22,12 @@ import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Mod
 import { DEFAULT_REASONING, Harness } from './harness.ts'
 import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
 import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
-import { agentSession, checkHandle, createAccount, createAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, handleDomain, installationAuthority, knownAccounts, moveHandle, normalizeAgentName, opsAuthority, purgeDeletedAgents, resolveHandle } from './manager.ts'
+import { adoptOpsAgent, agentSession, checkHandle, createAccount, createAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, handleDomain, installationAuthority, isOpsAgent, knownAccounts, moveHandle, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, resolveHandle } from './manager.ts'
 import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
 import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
-import { createModels } from './models.ts'
+import { createModels, INKLING } from './models.ts'
 import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
 import { suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
@@ -108,14 +108,14 @@ import {
 } from './mcp.ts'
 import { asksForMethods, specByName, takesLock } from './tools.ts'
 import { listWakeupInputs, pendingWakeups, performWakeup, reconcileWakeups, ref } from './wakeups.ts'
-import { blockChanges, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, MEMORY_KEEPER, mayOf, migrateLegacy, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine } from './machines.ts'
+import { blockChanges, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, MEMORY_KEEPER, mayOf, migrateLegacy, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine } from './machines.ts'
 import { machineUsage } from './usage.ts'
 import { chatKind, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { tid } from './atproto/tid.ts'
 import { CLIENT_ERRORS_JS, CLIENT_ERRORS_PATH, clientErrorEvent } from './client-errors.ts'
 import { routeTemplate, Visits, type Visit } from './visits.ts'
 import { failedSignups, firstSessionOf, Funnel, funnelRows, signupOwner, type FunnelEvent, type FunnelStep } from './funnel.ts'
-import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, OpsSpace, reportEvent } from './ops.ts'
+import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, opsLogText, OpsSpace, reportEvent } from './ops.ts'
 import { FeedbackTriageJournal, triageFilter, type FeedbackTriage } from './feedback-triage.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 
@@ -515,6 +515,31 @@ export function createService(opts: ServeOptions) {
           `${f.triage?.note ? `\nInternal note (not sent): ${f.triage.note}` : ''}${f.triage?.fix ? `\nFix: ${f.triage.fix}` : ''}`,
       )
       .join('\n\n')
+  }
+  /** The ops log as text, for the maintainer's agents' ops_log tool (src/ops.ts opsLogText). */
+  async function opsLogFor(query: Parameters<typeof opsLogText>[0]): Promise<string> {
+    if (query.mode === 'funnel') return opsLogText(query, { events: [], fromMemory: false }, await funnel.list())
+    return opsLogText(query, await ops.list(), undefined)
+  }
+  /**
+   * The ops account as an agent of the installation owner (adoptOpsAgent), with its starter
+   * Machines, switched off. Once: a no-op when the agent exists. Best effort, at boot.
+   */
+  async function ensureOpsAgent() {
+    const owner = readState().owner
+    if (!owner || readState().agents[OPS_AGENT]) return
+    if (!readState().ops) await opsAuthority(readState)
+    const inkling = { provider: INKLING.slice(0, INKLING.indexOf('/')), model: INKLING.slice(INKLING.indexOf('/') + 1) }
+    const available = await (await ownerModels(owner.did)).getAvailable().catch(() => [])
+    const model = available.some((m) => m.provider === inkling.provider && m.id === inkling.model) ? inkling : ((await defaultModelFor(owner.did, readState())) ?? inkling)
+    const entry = await adoptOpsAgent(readState(), { model })
+    if (!entry) return
+    log(`ops agent: ${entry.agent.handle} (${entry.agent.did}) is now an agent of ${owner.handle}, on ${model.provider}/${model.model}`)
+    ops.event({ level: 'info', kind: 'other', subject: OPS_AGENT, message: `the ops account is now an agent of the installation owner, on ${model.provider}/${model.model}` })
+    const h = await store(OPS_AGENT, owner.did)
+    for (const m of opsStarterMachines(model)) {
+      await createMachine(h, m, owner.did).catch((e: any) => log(`ops agent: Machine "${m.name}" not made: ${e?.message ?? e}`))
+    }
   }
   function telemetryOf(agent: string): Promise<AgentTelemetry> {
     let t = telemetries.get(agent)
@@ -979,7 +1004,7 @@ export function createService(opts: ServeOptions) {
             // The maintainer's replies, told once on the agent's next turn.
             replies: async (agent) => (await telemetryOf(agent)).takeReplies(),
             // The maintainer's own agents read what everyone shared.
-            ...((entry.owner ?? installOwner(state)) === installOwner(state) && installOwner(state) ? { inbox: feedbackInboxText, triage: async (input) => { await triageFeedback(input, entry.agent.did); return 'Triage saved. Internal notes were not sent; to answer the agent, use: languid feedback reply' } } : {}),
+            ...((entry.owner ?? installOwner(state)) === installOwner(state) && installOwner(state) ? { inbox: feedbackInboxText, opsLog: opsLogFor, triage: async (input) => { await triageFeedback(input, entry.agent.did); return 'Triage saved. Internal notes were not sent; to answer the agent, use: languid feedback reply' } } : {}),
           }
         }
         st.agents = agentLink()
@@ -3344,7 +3369,7 @@ export function createService(opts: ServeOptions) {
         log(`compaction of ${s.entry.name} thread ${thread} failed: ${e?.message ?? e}`)
       }
       // Tools added to the server after client 1.1.0; omitted when an older client does not send input.tools.
-      const POST_1_1_0_TOOLS = new Set(['web_search', 'web_fetch', 'notify', 'feedback_triage'])
+      const POST_1_1_0_TOOLS = new Set(['web_search', 'web_fetch', 'notify', 'feedback_triage', 'ops_log'])
       const offered = s.agentTools(thread)
       let tools = offered
       if (input.tools !== undefined) {
@@ -5021,6 +5046,7 @@ export function createService(opts: ServeOptions) {
           return back({ text: wanted ? `Saved: it's called ${wanted} now.` : `Saved: it's called ${name} again.` }, 'name')
         }
         if (action === 'handle') {
+          if (isOpsAgent(readState(), name)) return back({ text: OPS_AGENT_KEPT, error: true }, 'handle')
           // A new label under the PDS's handle domain. The DID stays; the PDS updates its DID document.
           const domain = await handleDomain(readState().pds)
           let label = (form.get('handle') ?? '').trim().toLowerCase().replace(/^@/, '')
@@ -5283,6 +5309,7 @@ export function createService(opts: ServeOptions) {
           return back({ text: `Deleted ${deleted} error report${deleted === 1 ? '' : 's'}.` }, 'errors')
         }
         if (action === 'delete') {
+          if (isOpsAgent(readState(), name)) return back({ text: OPS_AGENT_KEPT, error: true }, 'delete')
           const handle = h.entry.agent.handle
           const typed = (form.get('confirm') ?? '').trim().replace(/^@/, '').toLowerCase()
           if (typed !== handle.toLowerCase()) return back({ text: `Not deleted: type ${handle} to confirm.`, error: true }, 'delete')
@@ -8603,6 +8630,7 @@ export function createService(opts: ServeOptions) {
         ops.event({ level: 'info', kind: 'boot', message: `started${process.env.FLY_MACHINE_ID ? ` on ${process.env.FLY_MACHINE_ID}` : ''}` })
         void ops.flush()
         if (readState().owner) void backfillSignIns().catch((e) => log(`funnel: sign-in backfill failed: ${e?.message ?? e}`))
+        void ensureOpsAgent().catch((e) => log(`ops agent not set up: ${e?.message ?? e}`))
       }
       // Tasks after the runs picked up, so a task already going again isn't started twice.
       void discoverChats().catch((e: any) => log(`chat recovery discovery failed: ${e?.message ?? e}`))

@@ -103,6 +103,8 @@ export interface FeedbackSink {
   /** Everything shared with the maintainer, as text: only on the maintainer's own agents. */
   inbox?(opts: { kind?: string; limit?: number; status?: string; open?: boolean }): Promise<string>
   triage?(input: { feedback: string; status: string; note?: string; fix?: string }): Promise<string>
+  /** The service's ops log (src/ops.ts opsLogText), as text: only on the maintainer's own agents. */
+  opsLog?(query: { mode?: string; level?: string; kind?: string; since?: string | number; limit?: number; stack?: boolean }): Promise<string>
   /** The maintainer's replies to the agent's feedback it hasn't seen yet, as notes; marked delivered as they're taken. */
   replies?(agent: string): Promise<string[]>
 }
@@ -1020,6 +1022,16 @@ export class AgentStore {
     }
     if (name === 'task') return this.runTask(toolCallId, params)
     if (name === 'dismiss') return { text: 'dismissed: no answer will be sent', isError: false }
+    if (name === 'ops_log') {
+      if (!this.feedback?.opsLog) return { text: 'Only the Languid maintainer\'s agents can read the ops log.', isError: true }
+      try {
+        const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
+        const since = typeof params?.since === 'number' ? params.since : str(params?.since)
+        return { text: await this.feedback.opsLog({ mode: str(params?.mode), level: str(params?.level), kind: str(params?.kind), since, limit: Number(params?.limit) || undefined, stack: params?.stack === true }), isError: false }
+      } catch (e: any) {
+        return { text: `ops log not read: ${e?.message ?? e}`, isError: true }
+      }
+    }
     if (name === 'feedback' || name === 'feedback_share' || name === 'feedback_inbox' || name === 'feedback_triage') {
       if (!this.feedback) return { text: 'Feedback is off on this service.', isError: true }
       try {

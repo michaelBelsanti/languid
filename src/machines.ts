@@ -79,15 +79,16 @@ const blockRequest = (method: string) => ({ method, repo: 'self' as const, colle
 const blockReadRequest = { method: 'com.atproto.repo.getRecord', repo: 'self' as const, collection: NSID.block, write: false }
 const BLOCK_SHAPE = { collection: true, repos: ['self' as const] }
 
-/** Whether the agent can send feedback, and read the maintainer's inbox (the harness's FeedbackSink, src/store.ts). */
-export type MachineFeedback = { inbox?: unknown } | undefined
+/** Whether the agent can send feedback, and read the maintainer's inbox and ops log (the harness's FeedbackSink, src/store.ts). */
+export type MachineFeedback = { inbox?: unknown; opsLog?: unknown } | undefined
 
 /**
  * The tools a run may see under `policy`: block tools whose method it allows (or asks about),
  * block_read when getRecord on blocks is allowed, and xrpc when it allows some method that isn't a
  * block edit, and web_search, web_fetch and notify when it allows their method. Never computers, messages or Discord.
  * A run with tools also gets feedback when the agent has it (it only saves to the agent's own
- * space), and feedback_inbox on the maintainer's agents; a Machine granted nothing stays tool-free.
+ * space), and feedback_inbox and ops_log (both read-only) on the maintainer's agents; a Machine
+ * granted nothing stays tool-free.
  * Never feedback_share: that needs the owner in conversation.
  */
 export function machineToolNames(policy: Policy, feedback?: MachineFeedback): string[] {
@@ -98,6 +99,7 @@ export function machineToolNames(policy: Policy, feedback?: MachineFeedback): st
   for (const [tool, nsid] of Object.entries(METHOD_TOOLS)) if (visible(policy, nsid, { collection: false, repos: ['network'] })) out.push(tool)
   if (out.length && feedback) out.push('feedback')
   if (out.length && feedback?.inbox) out.push('feedback_inbox')
+  if (out.length && feedback?.opsLog) out.push('ops_log')
   return out
 }
 
@@ -111,7 +113,7 @@ export function toolEffect(policy: Policy, tool: string, feedback?: MachineFeedb
   if (tool === 'block_read') return decide(policy, blockReadRequest).effect
   if (tool === 'xrpc') return machineToolNames(policy).includes('xrpc') ? 'allow' : 'deny'
   if (METHOD_TOOLS[tool]) return machineToolNames(policy).includes(tool) ? 'allow' : 'deny'
-  if (tool === 'feedback' || tool === 'feedback_inbox') return machineToolNames(policy, feedback).includes(tool) ? 'allow' : 'deny'
+  if (tool === 'feedback' || tool === 'feedback_inbox' || tool === 'ops_log') return machineToolNames(policy, feedback).includes(tool) ? 'allow' : 'deny'
   const method = BLOCK_TOOLS[tool]
   return method ? decide(policy, blockRequest(method)).effect : 'deny'
 }
@@ -158,6 +160,66 @@ export const memoryConsolidator = (nowMs = Date.now()) => ({
     intervalSeconds: 86_400,
   } as MachineTrigger,
 })
+
+/** The next `hourUtc`:00 UTC after `nowMs`, on `weekday` (0 Sunday) when given. */
+function nextUtc(nowMs: number, hourUtc: number, weekday?: number): string {
+  const d = new Date(nowMs)
+  d.setUTCMinutes(0, 0, 0)
+  d.setUTCHours(hourUtc)
+  while (d.getTime() <= nowMs || (weekday !== undefined && d.getUTCDay() !== weekday)) d.setUTCDate(d.getUTCDate() + 1)
+  return d.toISOString()
+}
+
+/**
+ * The ops agent's starter Machines (adoptOpsAgent, src/manager.ts): bug triage daily, a feedback
+ * digest weekly, a stall watch hourly. Made switched off, so nothing runs or costs anything until
+ * the owner turns them on. Each keeps what it has seen in a block, so it notifies only about new things.
+ */
+export function opsStarterMachines(model: { provider: string; model: string }, nowMs = Date.now()) {
+  const permissions = permissionsFrom({ editMemory: true, notify: true })
+  const m = { provider: model.provider, id: model.model }
+  const nextHour = new Date(nowMs + 3_600_000 - (nowMs % 3_600_000)).toISOString()
+  return [
+    {
+      name: 'Bug triage',
+      goal:
+        'Triage the last day of problems. Read ops_log with level "error" for the last 24 hours, and with kind "bug", "crash" and "report", and feedback_inbox with kind "bug" and open true.\n\n' +
+        '- Group duplicates: the same error from different agents, owners or methods is one item, with a count and the versions it was seen in.\n' +
+        '- Write a short triage note into the "ops-triage" block (create it if missing): date (YYYY-MM-DD), each item in a line with how serious it is, how often, since when and where. Replace the previous day\'s note; keep a one-line list of items already reported.\n' +
+        '- Notify your owner only if something is new (not in that list) and serious: a crash, an error many people hit, or anything losing data. Otherwise do not notify.\n' +
+        '- Never ask for or guess at the content of anyone\'s agents.',
+      trigger: { type: 'schedule', startsAt: nextUtc(nowMs, 15), intervalSeconds: 86_400 } as MachineTrigger,
+      model: m,
+      permissions,
+      dailyRuns: 2,
+      enabled: false,
+    },
+    {
+      name: 'Feedback digest',
+      goal:
+        'Summarize the last week of feedback. Read feedback_inbox (all kinds, and open true for what has no reply yet).\n\n' +
+        '- Write a digest into the "feedback-digest" block (create it if missing): the week (YYYY-MM-DD), bugs, ideas and other feedback grouped by theme, each with how many agents raised it, and which still have no reply.\n' +
+        '- Replace the previous digest. Do not notify unless there is an unanswered bug report more than a week old.',
+      trigger: { type: 'schedule', startsAt: nextUtc(nowMs, 15, 1), intervalSeconds: 7 * 86_400 } as MachineTrigger,
+      model: m,
+      permissions,
+      dailyRuns: 1,
+      enabled: false,
+    },
+    {
+      name: 'Stall watch',
+      goal:
+        'Check for new stalls and crashes. Read ops_log with kind "stall" and with kind "crash" for the last 2 hours, and the "stall-watch" block (create it if missing) for what was already seen.\n\n' +
+        '- If there is nothing new, change nothing and do not notify.\n' +
+        '- If there is a new stall or crash, notify your owner in one or two lines (what, when, how often, version), and add it to the "stall-watch" block with its time so it is not reported again. Keep that block to the last few days.',
+      trigger: { type: 'schedule', startsAt: nextHour, intervalSeconds: 3_600 } as MachineTrigger,
+      model: m,
+      permissions,
+      dailyRuns: 24,
+      enabled: false,
+    },
+  ]
+}
 
 const TRIGGER_TYPES = { threadSettled: 'ai.languid.machine#threadSettled', schedule: 'ai.languid.machine#schedule', jobEnd: 'ai.languid.machine#jobEnd' } as const
 

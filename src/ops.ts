@@ -330,3 +330,91 @@ export class OpsLog {
     }
   }
 }
+
+/** What the `ops_log` tool asks for (src/tools.ts): events by level, kind and age, or the funnel. */
+export interface OpsLogQuery {
+  mode?: 'events' | 'funnel' | 'reports'
+  level?: string
+  kind?: string
+  /** An ISO time, or a number of hours back. */
+  since?: string | number
+  limit?: number
+  stack?: boolean
+}
+
+/** One funnel step, as `ops_log` needs it (src/funnel.ts FunnelEvent). */
+export interface OpsFunnelStep {
+  step: string
+  owner: string
+  handle?: string
+  detail?: string
+  createdAt: string
+}
+
+/** The start of an `ops_log` window: an ISO time, or hours back from `now`; `fallbackHours` when absent. */
+export function opsSince(since: unknown, now: number, fallbackHours: number): string {
+  if (typeof since === 'string' && since.trim()) {
+    const s = since.trim()
+    if (/^\d+(\.\d+)?$/.test(s)) return new Date(now - Number(s) * 3600_000).toISOString()
+    const t = Date.parse(s)
+    if (!Number.isFinite(t)) throw new Error(`since must be an ISO time or a number of hours, not "${s.slice(0, 40)}"`)
+    return new Date(t).toISOString()
+  }
+  if (typeof since === 'number' && Number.isFinite(since) && since > 0) return new Date(now - since * 3600_000).toISOString()
+  return new Date(now - fallbackHours * 3600_000).toISOString()
+}
+
+const utc = (iso: string) => `${iso.replace('T', ' ').slice(0, 16)} UTC`
+
+/**
+ * The ops log as compact text for an agent (the `ops_log` tool): events newest first, filtered by
+ * level, kind and age, at most `limit` (default 50, at most 200); problem reports (kind `report`)
+ * with their detail; or a summary of the sign-up funnel's steps in the window. Read-only.
+ */
+export function opsLogText(q: OpsLogQuery, read: { events: OpsEvent[]; fromMemory: boolean }, funnel: OpsFunnelStep[] | undefined, now = Date.now()): string {
+  const mode = q.mode ?? 'events'
+  if (!['events', 'funnel', 'reports'].includes(mode)) throw new Error('mode must be events, funnel or reports')
+  if (q.level !== undefined && !(LEVELS as readonly string[]).includes(q.level)) throw new Error(`level must be one of ${LEVELS.join(', ')}`)
+  if (q.kind !== undefined && !(KINDS as readonly string[]).includes(q.kind)) throw new Error(`kind must be one of ${KINDS.join(', ')}`)
+  const limit = Math.min(200, Math.max(1, Math.floor(Number(q.limit) || 50)))
+  if (mode === 'funnel') {
+    const since = opsSince(q.since, now, 24 * 7)
+    const steps = (funnel ?? []).filter((e) => e.createdAt >= since)
+    if (!steps.length) return `No sign-up funnel steps since ${utc(since)}.`
+    const by = new Map<string, Set<string>>()
+    for (const e of steps) {
+      let owners = by.get(e.step)
+      if (!owners) by.set(e.step, (owners = new Set()))
+      owners.add(e.owner)
+    }
+    const failures = steps.filter((e) => e.step.endsWith('-failed')).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, limit)
+    return [
+      `Sign-up funnel since ${utc(since)}: ${steps.length} step(s) by ${new Set(steps.map((e) => e.owner)).size} owner(s).`,
+      ...[...by].map(([step, owners]) => `- ${step}: ${owners.size} owner(s)`),
+      ...(failures.length ? ['', 'Latest failures:', ...failures.map((e) => `- ${utc(e.createdAt)} ${e.step} ${e.handle ?? e.owner}${e.detail ? `: ${e.detail}` : ''}`)] : []),
+    ].join('\n')
+  }
+  const since = opsSince(q.since, now, mode === 'reports' ? 24 * 7 : 24)
+  const kind = mode === 'reports' ? 'report' : q.kind
+  const rows = read.events
+    .filter((e) => (e.lastAt ?? e.createdAt) >= since && (!q.level || e.level === q.level) && (!kind || e.kind === kind))
+    .sort((a, b) => (b.lastAt ?? b.createdAt).localeCompare(a.lastAt ?? a.createdAt))
+  const shown = rows.slice(0, limit)
+  const note = read.fromMemory ? ' (the ops space could not be read: only this process\'s recent events)' : ''
+  const what = [q.level, kind].filter(Boolean).join(' ')
+  if (!shown.length) return `No ${what ? `${what} ` : ''}events since ${utc(since)}${note}.`
+  const line = (e: OpsEvent) => {
+    const head = [
+      utc(e.createdAt),
+      e.level,
+      e.kind,
+      e.count && e.count > 1 ? `x${e.count}${e.lastAt ? ` (last ${utc(e.lastAt)})` : ''}` : '',
+    ].filter(Boolean).join(' ')
+    const meta = [e.subject && `subject ${e.subject}`, e.method && `in ${e.method}`, e.name, e.version && `@${e.version.slice(0, 7)}`].filter(Boolean).join(', ')
+    let out = `- ${head}: ${e.message}${meta ? ` [${meta}]` : ''}`
+    if (q.stack && e.stack) out += `\n  ${e.stack.split('\n').slice(0, 12).join('\n  ')}`
+    if (mode === 'reports' && e.detail) out += `\n  Detail: ${e.detail.slice(0, 2000).replace(/\n/g, '\n  ')}`
+    return out
+  }
+  return [`${rows.length} ${what ? `${what} ` : ''}event(s) since ${utc(since)}${rows.length > shown.length ? `, newest ${shown.length} shown` : ''}${note}:`, ...shown.map(line)].join('\n')
+}

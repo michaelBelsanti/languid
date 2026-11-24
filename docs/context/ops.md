@@ -8,6 +8,13 @@ Rule (Cameron, 2026-11-19): Languid bugs always go to the ops log. He wants tele
 - Records: `ai.languid.ops.event` (kinds include `computer`, `report`, `auto_approval`, `compaction`, `stall`, `client-retry`, `client`), `ai.languid.ops.funnel`, `ai.languid.ops.visit`, `ai.languid.ops.message`/`messageRead`.
 - Admin pages (installation owner only): /admin, /admin/logs, /admin/control, /admin/feedback, /admin/messages, /admin/owners/<handle>.
 
+## Ops agent
+
+- The ops account is also an agent, `ops`, of the installation owner (Cameron asked, 2026-11-24): same DID and credentials as `state.ops`, its agent space under the owner, on Inkling 2 Small. The service adopts it at boot when it isn't there yet (`adoptOpsAgent`, `src/manager.ts`); it is never created any other way.
+- It can't be deleted or moved to another handle (settings refuse; `deactivateAgent` throws): that would deactivate or rename the ops account and stop ops logging and messages from Languid. Its display name, model and instructions can change.
+- `ops_log` (maintainer tool, read-only) reads `ai.languid.ops.event` by level, kind and age, problem reports (mode `reports`) and a funnel summary (mode `funnel`). The installation owner's other agents get it too, like `feedback_inbox`; so do their Machines with tools.
+- Three starter Machines are made on adoption, all switched off: Bug triage (daily), Feedback digest (weekly), Stall watch (hourly). Each may edit memory and notify. Turn them on from the agent's Machines page; nothing runs or costs anything until then.
+
 ## Telemetry
 
 - **Always on**: funnel steps (sign-up, sign-in, onboarding, first agent, first chat, and their failures), last seen, the per-owner timeline, bug and problem reports.
@@ -21,7 +28,7 @@ Reads only host state, host memory and the ops space, never agent spaces. Panels
 
 ## Feedback from agents
 
-- The agent `feedback` tool writes into the agent's telemetry space; sharing that space (the owner approves) makes ops.languid.ai a reader. Cameron reads it at /admin/feedback. The installation owner's agents also get `feedback_inbox`.
+- The agent `feedback` tool writes into the agent's telemetry space; sharing that space (the owner approves) makes ops.languid.ai a reader. Cameron reads it at /admin/feedback. The installation owner's agents also get `feedback_inbox` and `ops_log`.
 - Coding agents read it with `just read-feedback` and answer with `languid feedback reply` ([AGENTS.md](../../AGENTS.md#shared-feedback)). The sender hears the reply once, on its next turn.
 
 ## Problem reports

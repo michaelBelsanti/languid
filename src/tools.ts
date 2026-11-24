@@ -21,6 +21,7 @@ import {
   createWriteToolDefinition,
 } from '@earendil-works/pi-coding-agent'
 import { now, type ToolDefinition } from './records.ts'
+import { KINDS } from './ops.ts'
 
 type Schema = Record<string, unknown>
 const str = (description: string): Schema => ({ type: 'string', description })
@@ -332,6 +333,26 @@ export const TOOL_SPECS: Spec[] = [
     }, ['feedback', 'status']),
   },
   {
+    name: 'ops_log',
+    executor: 'harness',
+    locks: false,
+    description:
+      "Read the Languid service's own ops log, newest first: errors, crashes, stalls, bugs, boots and problem reports, with time (UTC), level, kind, repeat count, message, subject (an agent name or owner DID), method and version. " +
+      'mode "reports" lists problem reports with their detail; mode "funnel" summarizes the sign-up funnel (how far new owners got). ' +
+      "It holds no content of anyone's agents, only metadata and scrubbed errors. Read-only. Only the Languid maintainer's own agents have this tool.",
+    parameters: obj(
+      {
+        mode: { type: 'string', enum: ['events', 'reports', 'funnel'], description: 'events (default), reports, or funnel' },
+        level: { type: 'string', enum: ['error', 'warn', 'info'], description: 'Only events of this level' },
+        kind: { type: 'string', enum: [...KINDS], description: 'Only events of this kind' },
+        since: str('Start of the window: an ISO time, or a number of hours back (default 24 hours; 7 days for reports and funnel)'),
+        limit: { type: 'number', description: 'How many events to return, newest first (default 50, at most 200)' },
+        stack: { type: 'boolean', description: 'Include stack frames' },
+      },
+      [],
+    ),
+  },
+  {
     name: 'feedback_share',
     executor: 'harness',
     locks: false,
@@ -391,7 +412,7 @@ export const DISCORD_TOOLS = new Set(['send_message', 'dismiss', 'discord_channe
 export const HELPER_EXCLUDED = new Set(['task', 'send_message', 'dismiss', 'discord_channels'])
 
 /** Tools only the Languid maintainer's own agents are offered (the harness has a feedback inbox). */
-export const MAINTAINER_TOOLS = new Set(['feedback_inbox', 'feedback_triage'])
+export const MAINTAINER_TOOLS = new Set(['feedback_inbox', 'feedback_triage', 'ops_log'])
 
 /**
  * The tools one thread's turns are offered. Without a Discord bot there are no Discord tools. In a

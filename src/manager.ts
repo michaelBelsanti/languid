@@ -92,6 +92,7 @@ export const DELETE_GRACE_DAYS = 30
 export async function deactivateAgent(state: State, name: string, at = new Date()) {
   const entry = state.agents[name]
   if (!entry) throw new Error(`no agent named "${name}"`)
+  if (isOpsAgent(state, name)) throw new Error(OPS_AGENT_KEPT)
   const purgeAfter = new Date(at.getTime() + DELETE_GRACE_DAYS * 86400000)
   const session = await Session.login(state.pds, entry.agent.did, entry.agent.password)
   await session.call('com.atproto.server.deactivateAccount', { body: { deleteAfter: purgeAfter.toISOString() } })
@@ -165,8 +166,12 @@ export async function moveHandle(pds: string, account: Account, handle: string) 
   account.handle = handle
 }
 
-/** Every account this installation made: the owner, space authorities (per owner, and old per-agent ones) and agents. */
+/**
+ * Every account this installation made: the owner, space authorities (per owner, and old per-agent
+ * ones) and agents. Once per DID: the ops agent's account is the ops account (adoptOpsAgent).
+ */
 export function knownAccounts(state: State): Account[] {
+  const seen = new Set<string>()
   return [
     state.owner,
     state.ops,
@@ -174,7 +179,7 @@ export function knownAccounts(state: State): Account[] {
     ...Object.values(state.agents).flatMap((a) => [a.agent, a.authority]),
     // Deleted agents' accounts are deactivated, not gone, until their grace period ends.
     ...Object.values(state.deletedAgents ?? {}).flatMap((a) => [a.agent, a.authority]),
-  ].filter((a): a is Account => !!a)
+  ].filter((a): a is Account => !!a && !seen.has(a.did) && !!seen.add(a.did))
 }
 
 /**
@@ -191,6 +196,10 @@ export async function rehandle(state: State, domain: string, apply: boolean) {
     moves.push({ did: account.did, from: account.handle, to })
     if (!apply) continue
     await moveHandle(state.pds, account, to)
+    // The ops agent holds the ops account too: keep both copies on the new handle.
+    const ops = state.agents[OPS_AGENT]
+    if (ops && ops.agent.did === account.did) ops.agent.handle = to
+    if (state.ops?.did === account.did) state.ops.handle = to
     saveState(state)
   }
   return moves
@@ -431,6 +440,69 @@ export async function createAgent(
   ]
   for (let i = 0; i < writes.length; i += 100) await repo.applyWrites(writes.slice(i, i + 100))
   return entry
+}
+
+/** The ops agent's name: the service's ops account, adopted as an agent of the installation owner. */
+export const OPS_AGENT = 'ops'
+
+/** Why the ops agent can't be deleted or moved to another handle. */
+export const OPS_AGENT_KEPT = "The ops agent is Languid's own ops account: it writes the service's ops log and sends messages from Languid, so it can't be deleted or moved to another handle."
+
+/** Whether `name` is the ops agent: the agent whose account is the service's ops account. */
+export function isOpsAgent(state: State, name: string): boolean {
+  const entry = state.agents[name]
+  return !!entry && !!state.ops && entry.agent.did === state.ops.did
+}
+
+const OPS_SYSTEM_PROMPT = `${DEFAULT_SYSTEM_PROMPT}
+
+You are also this Languid service's operations agent. Your account is the service's ops account: it keeps the ops log, the sign-up funnel and messages from Languid. Use ops_log to read errors, crashes, stalls, bugs and problem reports (mode "reports") and the sign-up funnel (mode "funnel"), and feedback_inbox to read the feedback and error reports agents share with the maintainer. Report what matters to your owner, who runs this service: what broke, how often, since when, and which version, grouped and deduplicated, with no padding. You never read, ask for or guess at the content of anyone's agents (their messages, memory or tool calls): the ops log holds metadata and scrubbed errors only, and that is all you work from. You change nothing outside your own memory.`
+
+const OPS_PERSONA = "I am ops, this Languid service's operations agent. I read the ops log, the sign-up funnel and the feedback agents share with the maintainer, and report what matters to my owner, who runs the service. I never look at the content of anyone's agents."
+
+/**
+ * Make the service's ops account (`state.ops`, src/ops.ts) an agent named "ops" of the installation
+ * owner, keeping its account: its space under the owner, the public owner link, its config, blocks
+ * and tool definitions, as createAgent writes them. Nothing happens without an ops account or an
+ * installation owner, or once `state.agents.ops` exists; returns the new entry only when it made one.
+ * Safe to re-run after a failure: the space is reopened and private records already there are kept.
+ */
+export async function adoptOpsAgent(state: State, opts: { model: { provider: string; model: string } }): Promise<AgentEntry | undefined> {
+  const ops = state.ops
+  const owner = state.owner
+  if (!ops || !owner || state.agents[OPS_AGENT]) return undefined
+  const authority = await installationAuthority(state)
+  const space = await openAgentSpace(authority, OPS_AGENT, [owner.did, ops.did])
+
+  const agentSession = await Session.login(state.pds, ops.did, ops.password)
+  const t = now()
+  const putPublic = (s: Session, collection: string, rkey: string, record: object) =>
+    s.call('com.atproto.repo.putRecord', { body: { repo: s.did, collection, rkey, record: { $type: collection, ...record } } })
+  await putPublic(agentSession, NSID.agentOwner, 'self', { owner: owner.did, space, createdAt: t })
+  const ownerSession = await Session.login(state.pds, owner.did, owner.password)
+  await putPublic(ownerSession, NSID.agentLink, ops.did, { agent: ops.did, createdAt: t })
+
+  const repo = new SpaceRepo(agentSession, space)
+  if (!(await repo.get(NSID.agentConfig, 'self'))) {
+    const config: AgentConfig = { ...opts.model, systemPrompt: OPS_SYSTEM_PROMPT, createdAt: t, updatedAt: t }
+    const blocks = initialBlocks(OPS_AGENT, ops.did, owner.did).map((b) => (b.label === 'persona' ? { ...b, value: OPS_PERSONA } : b))
+    const create = (collection: string, rkey: string, value: object) => ({ op: 'create' as const, collection, rkey, value: { $type: collection, ...value } })
+    const writes = [
+      create(NSID.agentConfig, 'self', config),
+      ...blocks.map((b) => create(NSID.block, b.label, b)),
+      ...toolDefinitionRecords().map((d) => create(NSID.toolDefinition, d.name, d)),
+    ]
+    for (let i = 0; i < writes.length; i += 100) await repo.applyWrites(writes.slice(i, i + 100))
+  }
+
+  // Its own copy of the ops account, so nothing that reads agents' accounts sees a difference.
+  const entry: AgentEntry = { name: OPS_AGENT, agent: { ...ops }, owner: owner.did, space }
+  let made = true
+  updateState(state, (s) => {
+    if (s.agents[OPS_AGENT]) made = false
+    else s.agents[OPS_AGENT] = structuredClone(entry)
+  })
+  return made ? entry : undefined
 }
 
 export async function agentSession(state: State, entry: AgentEntry) {

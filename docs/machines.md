@@ -66,7 +66,7 @@ tools whose `ai.languid.memory.*Block` method is allowed, `block_read` when `get
 blocks is allowed, and `xrpc` when some other method is
 (scripts run under the narrowed policy). Never computers, `send_message`, Discord or `task`. A Machine
 with no permissions is the old schedule worker: one call, no tools.
-Where the service has feedback on, every Machine with tools also gets `feedback` (allowed: it only saves to the agent's own space), the maintainer's agents' Machines get `feedback_inbox`, and none get `feedback_share`, which needs the owner in conversation.
+Where the service has feedback on, every Machine with tools also gets `feedback` (allowed: it only saves to the agent's own space), the maintainer's agents' Machines get `feedback_inbox` and `ops_log` (both read-only), and none get `feedback_share`, which needs the owner in conversation.
 
 On the Machine's page, each run lists the conversation it reviewed (when applicable), the blocks
 it created, updated, pinned or unpinned (or `No changes`), and its closing note.
