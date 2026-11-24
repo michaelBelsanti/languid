@@ -6267,7 +6267,8 @@ export function createService(opts: ServeOptions) {
     const path = rkey ? `${list}/${encodeURIComponent(rkey)}` : list
     const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
     let zone = 'UTC'
-    try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) zone = decodeURIComponent(cookieZone) } catch {}
+    let zoneKnown = false
+    try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) (zone = decodeURIComponent(cookieZone)), (zoneKnown = true) } catch {}
     const back = (notice: { text: string; error?: boolean }, to = path, anchor?: string, headers: Record<string, string> = {}) => {
       issueNotice(who.did, to, notice.error ? 'error' : 'done', notice.text)
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
@@ -6350,7 +6351,7 @@ export function createService(opts: ServeOptions) {
     try {
       agentModel = h.models.getModel(h.config.provider as any, h.config.model)?.name || agentModel
     } catch {}
-    const common = { agent: name, handle: h.entry.agent.handle, agentModel, models, zone, now: Date.now(), ...notice }
+    const common = { agent: name, handle: h.entry.agent.handle, agentModel, models, zone, zoneKnown, now: Date.now(), ...notice }
     if (rkey) {
       const m = machines.find((x) => x.rkey === rkey)
       if (!m) return writePage(req, res, notFoundPage(url.pathname))

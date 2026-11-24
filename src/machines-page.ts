@@ -48,6 +48,8 @@ export interface MachinesView {
   agentModel: string
   models: ModelOption[]
   zone: string
+  /** The zone came from the owner (a cookie), not the UTC fallback. */
+  zoneKnown?: boolean
   now: number
   /** Which template the new-Machine form starts from. Defaults to 'memory'. */
   start?: 'memory' | 'consolidator' | 'blank'
@@ -66,6 +68,7 @@ export interface MachineView {
   agentModel: string
   models: ModelOption[]
   zone: string
+  zoneKnown?: boolean
   now: number
   /** The delete waits for a second click. */
   confirm?: boolean
@@ -88,19 +91,28 @@ const CSS =
   '@media(max-width:47.99rem){.k-log>li{grid-template-columns:6rem minmax(0,1fr)}}' +
   '.m-note{margin:var(--s-1) 0 0;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}' +
   '.goal{margin:0;padding:var(--s-3) var(--s-2);border-top:var(--hairline) solid var(--hair);border-bottom:var(--hairline) solid var(--hair);white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--t-sm);line-height:1.55;max-width:46rem}' +
-  // Starting points for a new Machine: whole chips that wrap.
-  '.starts{display:flex;flex-wrap:wrap;gap:var(--s-2);margin:0 0 var(--s-3);font-size:var(--t-sm)}.starts a{text-decoration:none;padding:.2rem .7rem;border:var(--hairline) solid var(--line);border-radius:var(--r-pill);color:var(--muted);white-space:nowrap}' +
-  '.starts a[aria-current]{border-color:var(--fg);color:var(--fg)}' +
+  // Starting points for a new Machine: small option chips, the chosen one in ink.
+  '.m-new-head{margin:0 0 var(--s-3)}.app-body>main .m-new-head h2{margin:0;font-size:var(--d-sm)}.m-new-head p{margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
+  '.starts{display:flex;flex-wrap:wrap;gap:var(--s-2);margin:0 0 var(--s-4);font-size:var(--t-sm)}' +
+  '.starts a{display:inline-flex;align-items:center;gap:var(--s-1);height:var(--control-sm);padding:0 var(--s-3);text-decoration:none;border:var(--hairline) solid var(--line);border-radius:var(--r-pill);color:var(--muted);white-space:nowrap}.starts a:hover{border-color:var(--fg);color:var(--fg)}' +
+  '.starts a[aria-current]{border-color:var(--fg);color:var(--fg);background:var(--tint2)}.starts a[aria-current]::before{content:"";width:.4rem;height:.4rem;border-radius:50%;background:currentColor}' +
   // The form: label and value rows, a field to each.
-  '.m-form{max-width:46rem;margin:0}.m-form .k-kv>div{align-items:start}.m-form .k-kv dt{padding-top:.55rem}' +
-  '.m-form dd>input:not([type=radio]):not([type=checkbox]),.m-form dd>textarea,.m-form dd>select{flex:1 1 100%;width:100%;min-width:0}' +
-  '.m-form textarea{min-height:7rem;resize:vertical}' +
-  '.m-form .m-choices{display:grid;gap:var(--s-2);width:100%;padding:.35rem 0}' +
-  '.m-form .m-choices>label{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-1) var(--s-2);margin:0;font-size:var(--t-sm);color:var(--fg)}' +
-  '.m-form input[type=radio],.m-form input[type=checkbox]{flex:none;width:auto;margin:0}' +
-  '.m-form .inline{display:inline-flex;gap:var(--s-2);align-items:center;font-size:var(--t-sm)}.m-form input[type=number]{width:5rem}' +
-  '.m-form .sub{display:flex;gap:var(--s-2);flex-wrap:wrap;align-items:center;padding-left:1.5rem}.m-form .sub>select,.m-form .sub>input{width:auto;flex:none;max-width:100%}.m-form .sub>input[type=number]{width:5rem}' +
-  '.m-form .m-acts{margin:var(--s-4) 0 0}' +
+  '.m-form{max-width:46rem;margin:0}.m-form .k-kv>div{align-items:start}.m-form .k-kv dt{padding-top:.6rem}' +
+  '.m-form input#m-name{width:100%;max-width:28rem}.m-form select#m-model{width:auto;max-width:100%}' +
+  '.app-body>main .m-form textarea{width:100%;min-height:8rem;resize:vertical;border-radius:var(--r-block)}' +
+  '.m-form input[type=radio],.m-form input[type=checkbox]{flex:none;margin:0}' +
+  '.app-body>main .m-form input[type=number]{width:4.5rem;flex:none}' +
+  // When and Can: a list of options, each a row; sub-options and the chosen trigger's controls indent under it.
+  '.m-form .m-choices{display:grid;gap:var(--s-1);width:100%;padding:.4rem 0}' +
+  '.m-form .m-opt>label{display:flex;align-items:center;gap:var(--s-2);min-height:1.9rem;margin:0;font-size:var(--t-sm);color:var(--fg);cursor:pointer}' +
+  '.m-form .m-sub{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2);margin:var(--s-1) 0 var(--s-2);padding-left:1.5rem;font-size:var(--t-sm);color:var(--muted)}' +
+  '.m-form .m-sub>:is(select,input){flex:none;max-width:100%}.m-form .m-sub>label{display:flex;align-items:center;gap:var(--s-2);margin:0;color:var(--fg);cursor:pointer}' +
+  '.app-body>main .m-form .m-sub select{min-width:0}.app-body>main .m-form .m-sub select[name=repeat]{width:6.5rem}.app-body>main .m-form .m-sub select[name=unit]{width:7.5rem}.app-body>main .m-form .m-sub select[name=zone]{width:16rem;max-width:100%}' +
+  '.m-form .m-when .m-opt:not(:has(>label>input:checked))>.m-sub{display:none}' +
+  '.m-form .m-sub:has(select[name=repeat] option[value=once]:checked)>.m-every{display:none}' +
+  '.m-form .inline{display:inline-flex;gap:var(--s-2);align-items:center;font-size:var(--t-sm)}' +
+  '.m-form .m-acts{margin:var(--s-5) 0 0}' +
+  '@media(max-width:47.99rem){.m-form .m-sub{padding-left:1.5rem}.m-form .m-sub select[name=zone]{max-width:100%}.m-form input[type=datetime-local]{flex:1 1 12rem}}' +
   '.app-body>main a.k-quiet{color:var(--muted);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em;font-size:var(--t-sm)}.app-body>main a.k-quiet:hover{color:var(--red)}' +
   '.k-danger .m-ask{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-4);font-size:var(--t-sm)}.k-danger .m-ask button.k-quiet{color:var(--red)}' +
   '</style>'
@@ -161,8 +173,26 @@ function everyOf(seconds: number | undefined): { k: number; unit: string } {
 const fields = (rows: [string, string, string?][]) =>
   `<dl class="k-kv">${rows.map(([k, v, id]) => `<div><dt>${id ? `<label for="${id}">${esc(k)}</label>` : esc(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>`
 
+/** A zone's name for people: "Los Angeles (GMT-8)". The value stays the IANA name. */
+let zoneNames: { day: string; names: Map<string, string> } | undefined
+export function zoneName(z: string, now = Date.now()): string {
+  const day = new Date(now).toISOString().slice(0, 10)
+  if (zoneNames?.day !== day) zoneNames = { day, names: new Map() }
+  const had = zoneNames.names.get(z)
+  if (had) return had
+  let off = ''
+  try {
+    off = new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'shortOffset' }).formatToParts(now).find((p) => p.type === 'timeZoneName')?.value ?? ''
+  } catch {}
+  const parts = z.split('/').map((p) => p.replace(/_/g, ' '))
+  const place = parts[parts.length - 1]
+  const name = z === 'UTC' ? 'UTC' : off && off !== 'GMT' ? `${place} (${off})` : `${place} (GMT)`
+  zoneNames.names.set(z, name)
+  return name
+}
+
 /** The fields of a Machine, new or to edit, as label/value rows. Posts to `action`. */
-function machineForm(v: { agentModel: string; models: ModelOption[]; zone: string; now: number }, action: string, m: Partial<Machine>, submit: string): string {
+function machineForm(v: { agentModel: string; models: ModelOption[]; zone: string; zoneKnown?: boolean; now: number }, action: string, m: Partial<Machine>, submit: string): string {
   const own = m.trigger
   const t = own ?? MEMORY_MACHINE.trigger
   const keep = own?.type === 'recordWritten' ? own : undefined
@@ -174,32 +204,42 @@ function machineForm(v: { agentModel: string; models: ModelOption[]; zone: strin
     `<option value=""${model ? '' : ' selected'}>Your agent’s model (${esc(v.agentModel)})</option>` +
     (model && !known.has(model) ? `<option value="${esc(model)}" selected>${esc(m.model!.id)}</option>` : '') +
     v.models.map((o) => `<option value="${esc(o.value)}"${o.value === model ? ' selected' : ''}>${esc(o.label)}</option>`).join('')
-  const start = t.type === 'schedule' ? Date.parse(t.startsAt) : v.now + 3600000 - (v.now % 3600000)
-  const every = everyOf(t.type === 'schedule' ? t.intervalSeconds : undefined)
-  const repeats = t.type === 'schedule' && t.intervalSeconds !== undefined
-  const zoneOptions = zones().map((z) => `<option${z === v.zone ? ' selected' : ''}>${esc(z)}</option>`).join('')
+  const scheduled = t.type === 'schedule'
+  const start = scheduled ? Date.parse(t.startsAt) : v.now + 3600000 - (v.now % 3600000)
+  const every = everyOf(scheduled ? t.intervalSeconds : undefined)
+  const repeats = !scheduled || t.intervalSeconds !== undefined
+  // With no zone saved, the browser's own zone replaces UTC (forms.js), and an unsaved start moves to its next hour.
+  const guess = !v.zoneKnown && !(m.createdAt && scheduled)
+  const zoneOptions = zones().map((z) => `<option value="${esc(z)}"${z === v.zone ? ' selected' : ''}>${esc(zoneName(z, v.now))}</option>`).join('')
   const unitOptions = Object.keys(UNITS).map((u) => `<option${u === every.unit ? ' selected' : ''}>${u}</option>`).join('')
   const radio = (value: string, checked: boolean) => `<input type="radio" name="when" value="${value}"${checked ? ' checked' : ''}>`
   const box = (name: string, checked: boolean) => `<input type="checkbox" name="${name}"${checked ? ' checked' : ''}>`
+  const opt = (label: string, sub = '') => `<div class="m-opt"><label>${label}</label>${sub}</div>`
   const whenRows =
-    `<div class="m-choices" role="radiogroup" aria-label="When">` +
-    (keep ? `<label>${radio('keep', true)}${esc(watchedWords(keep))}</label>` : '') +
-    `<label>${radio('quiet', !none && !keep && t.type === 'threadSettled')}After a conversation goes quiet for <span class="inline"><input type="number" name="quiet" min="1" max="10080" value="${t.type === 'threadSettled' ? t.quietMinutes : DEFAULT_QUIET_MINUTES}" aria-label="Minutes"> minutes</span></label>` +
-    `<label>${radio('schedule', !none && t.type === 'schedule')}On a schedule</label>` +
-    `<div class="sub"><input type="datetime-local" name="at" value="${localValue(start, v.zone)}" aria-label="Starts">` +
-    `<select name="zone" aria-label="Time zone">${zoneOptions}</select>` +
-    `<select name="repeat" aria-label="Repeats"><option value="once"${repeats ? '' : ' selected'}>Once</option><option value="every"${repeats ? ' selected' : ''}>Every</option></select>` +
-    `<input type="number" name="every" min="1" value="${every.k}" aria-label="How many"><select name="unit" aria-label="Unit">${unitOptions}</select></div>` +
-    `<label>${radio('job', !none && t.type === 'jobEnd')}When a job finishes</label>` +
-    `<label>${radio('none', none)}${TEMPLATE_WHEN}</label>` +
+    `<div class="m-choices m-when" role="radiogroup" aria-label="When">` +
+    (keep ? opt(`${radio('keep', true)}${esc(watchedWords(keep))}`) : '') +
+    opt(
+      `${radio('quiet', !none && !keep && t.type === 'threadSettled')}After a conversation goes quiet`,
+      `<div class="m-sub">for <input type="number" name="quiet" min="1" max="10080" value="${t.type === 'threadSettled' ? t.quietMinutes : DEFAULT_QUIET_MINUTES}" aria-label="Minutes"> minutes</div>`,
+    ) +
+    opt(
+      `${radio('schedule', !none && scheduled)}On a schedule`,
+      `<div class="m-sub">` +
+        `<select name="repeat" aria-label="Repeats"><option value="every"${repeats ? ' selected' : ''}>Every</option><option value="once"${repeats ? '' : ' selected'}>Once</option></select>` +
+        `<input class="m-every" type="number" name="every" min="1" value="${every.k}" aria-label="How many"><select class="m-every" name="unit" aria-label="Unit">${unitOptions}</select>` +
+        `<span>starting</span><input type="datetime-local" name="at" value="${localValue(start, v.zone)}" aria-label="Starts"${guess ? ' data-next-hour' : ''}>` +
+        `<select name="zone" aria-label="Time zone"${guess ? ' data-zone-guess' : ''}>${zoneOptions}</select>` +
+        `</div>`,
+    ) +
+    opt(`${radio('job', !none && t.type === 'jobEnd')}When a job finishes`) +
+    opt(`${radio('none', none)}${TEMPLATE_WHEN}`) +
     `</div>`
-  const mayRows =
+  const canRows =
     `<div class="m-choices">` +
-    `<label>${box('editMemory', may.editMemory)}Edit memory</label>` +
-    `<div class="sub"><label class="inline">${box('askMemory', may.askMemory)}Ask me first</label></div>` +
-    `<label>${box('readRecords', may.readRecords)}Read what your agent can read</label>` +
-    `<label>${box('searchWeb', may.searchWeb)}Search the web</label>` +
-    `<label>${box('notify', may.notify)}Notify me</label>` +
+    opt(`${box('editMemory', may.editMemory)}Edit memory`, `<div class="m-sub"><label>${box('askMemory', may.askMemory)}Ask me first</label></div>`) +
+    opt(`${box('readRecords', may.readRecords)}Read what your agent can read`) +
+    opt(`${box('searchWeb', may.searchWeb)}Search the web`) +
+    opt(`${box('notify', may.notify)}Notify me`) +
     (may.other ? `<p class="k-note">This Machine also has rules set outside this page. Saving here replaces them.</p>` : '') +
     `</div>`
   return (
@@ -209,7 +249,7 @@ function machineForm(v: { agentModel: string; models: ModelOption[]; zone: strin
       ['Goal', `<textarea id="m-goal" name="goal" required maxlength="8000">${esc(m.goal ?? '')}</textarea>`, 'm-goal'],
       ['When', whenRows],
       ['Model', `<select id="m-model" name="model">${modelOptions}</select>`, 'm-model'],
-      ['May', mayRows],
+      ['Can', canRows],
       ['Daily limit', `<span class="inline"><input id="m-daily" type="number" name="dailyRuns" min="1" max="1000" value="${m.dailyRuns ?? DEFAULT_DAILY_RUNS}"> runs a day</span>`, 'm-daily'],
     ]) +
     `<p class="m-acts"><button class="k-primary">${esc(submit)}</button></p>` +
@@ -267,7 +307,7 @@ export function machinesPage(v: MachinesView): Page {
         ? memoryConsolidator(v.now)
         : { ...MEMORY_MACHINE, dailyRuns: DEFAULT_DAILY_RUNS })
   const starts =
-    `<p class="starts">` +
+    `<p class="starts" aria-label="Start from">` +
     `<a href="${b}/machines#new"${start === 'memory' ? ' aria-current="true"' : ''}>Memory</a>` +
     `<a href="${b}/machines?start=consolidator#new"${start === 'consolidator' ? ' aria-current="true"' : ''}>Memory consolidator</a>` +
     `<a href="${b}/machines?start=blank#new"${start === 'blank' ? ' aria-current="true"' : ''}>Blank</a>` +
@@ -286,9 +326,10 @@ export function machinesPage(v: MachinesView): Page {
           `<p class="k-tip">Each run works in a thread of its own while you’re away.</p>`,
         `<a href="#new">New Machine</a>`,
       ) +
-      `</div><div id="new">` +
-      section('New Machine', starts + machineForm(v, `${b}/machines`, template, 'Add Machine')) +
-      `</div>`,
+      `</div><section class="k-sec" id="new"><div class="k-head m-new-head"><div><h2>New Machine</h2><p>Start from a template, then change anything.</p></div></div>` +
+      starts +
+      machineForm(v, `${b}/machines`, template, 'Add Machine') +
+      `</section>`,
     { path: `${b}/machines`, app: true },
   )
 }

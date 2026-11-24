@@ -34,7 +34,7 @@ Your agent suggests at most one per thread, never mid-task, and never one you ha
 A Machine can inherit from another of your agent's Machines, the parent. For the child Machine:
 
 - **Goal:** the parent's first, then the child's.
-- **May and Daily limit:** only what both allow.
+- **Can and Daily limit:** only what both allow.
 - **Model:** the child's, or else the parent's.
 - **Changes** to the parent apply on each child's next run.
 - A chain goes at most four Machines up.
@@ -43,7 +43,7 @@ A Machine can inherit from another of your agent's Machines, the parent. For the
 
 ## What a Machine may do
 
-A Machine can do only what your agent may do, and only what you allow under **May**:
+A Machine can do only what your agent may do, and only what you allow under **Can**:
 
 - **Edit memory**, with or without **Ask me first**
 - **Read what your agent can read**

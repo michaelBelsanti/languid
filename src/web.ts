@@ -1193,6 +1193,21 @@ export const FORMS_JS = String.raw`(() => {
     setTimeout(() => reset(form), 20000)
   })
   addEventListener('pageshow', (e) => { if (e.persisted) for (const f of document.querySelectorAll('form[data-busy]')) reset(f) })
+  // The browser's time zone: remembered for pages that show times, and the start for a time zone
+  // field the server had no saved zone for (an unsaved start moves to the next hour there).
+  const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || '' } catch { return '' } })()
+  if (tz && !/(?:^|;\s*)languid_tz=/.test(document.cookie)) document.cookie = 'languid_tz=' + encodeURIComponent(tz) + '; Path=/; Max-Age=31536000; SameSite=Lax'
+  for (const sel of document.querySelectorAll('select[data-zone-guess]')) {
+    if (!tz || ![...sel.options].some((o) => o.value === tz)) continue
+    sel.value = tz
+    const at = sel.form && sel.form.querySelector('input[data-next-hour]')
+    if (at) {
+      const d = new Date(Date.now() + 3600000)
+      d.setMinutes(0, 0, 0)
+      const p = (n) => String(n).padStart(2, '0')
+      at.value = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':00'
+    }
+  }
 })()`
 export const FORMS_JS_HREF = `/forms.js?v=${crypto.createHash('sha256').update(FORMS_JS).digest('hex').slice(0, 10)}`
 
