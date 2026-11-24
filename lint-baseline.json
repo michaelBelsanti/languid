@@ -218,6 +218,12 @@
     "src/records.ts": {
       "suspicious/noExplicitAny": 1
     },
+    "src/routes/admin-ops.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "src/routes/admin.ts": {
+      "suspicious/noExplicitAny": 4
+    },
     "src/routes/billing.ts": {
       "suspicious/noExplicitAny": 1
     },
@@ -259,7 +265,7 @@
     "src/server.ts": {
       "correctness/noUnusedVariables": 1,
       "suspicious/noEmptyBlockStatements": 33,
-      "suspicious/noExplicitAny": 198
+      "suspicious/noExplicitAny": 192
     },
     "src/service-auth.ts": {
       "suspicious/noExplicitAny": 3
