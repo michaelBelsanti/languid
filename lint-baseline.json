@@ -3,7 +3,7 @@
     "correctness/noUnusedImports": 4,
     "correctness/noUnusedVariables": 18,
     "suspicious/noEmptyBlockStatements": 265,
-    "suspicious/noExplicitAny": 1515
+    "suspicious/noExplicitAny": 1514
   },
   "files": {
     "packages/pi-languid/index.ts": {
@@ -157,7 +157,7 @@
     "src/mcp-host.ts": {
       "correctness/noUnusedImports": 1,
       "suspicious/noEmptyBlockStatements": 2,
-      "suspicious/noExplicitAny": 6
+      "suspicious/noExplicitAny": 5
     },
     "src/mcp-local.ts": {
       "suspicious/noEmptyBlockStatements": 3,

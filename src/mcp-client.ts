@@ -5,7 +5,8 @@
 //     owner's local MCP servers (src/mcp-local.ts).
 //   - HttpMcpClient: one remote server over Streamable HTTP. It speaks MCP 2026-07-28 first (no
 //     initialize: each request carries the protocol version and client capabilities in
-//     params._meta, plus Mcp-Method and Mcp-Name headers) and falls back to the 2025 handshake
+//     params._meta, plus Mcp-Method and Mcp-Name headers), declaring the Tasks extension so a
+//     long tools/call can come back as a task to poll (startTool, getTask, cancelTask), and falls back to the 2025 handshake
 //     (initialize, notifications/initialized, Mcp-Session-Id kept in memory, initialize again on
 //     404) when the server refuses the new form. Response bodies may be JSON or an event stream.
 //     The legacy HTTP+SSE transport (2024-11-05) isn't spoken.
@@ -30,6 +31,10 @@ const CLIENT_INFO = { name: 'languid', version: '1' }
 const META_VERSION = 'io.modelcontextprotocol/protocolVersion'
 const META_CAPABILITIES = 'io.modelcontextprotocol/clientCapabilities'
 const META_CLIENT = 'io.modelcontextprotocol/clientInfo'
+/** The Tasks extension (2026-07-28): a tools/call may come back as a task to poll. */
+export const TASKS_EXT = 'io.modelcontextprotocol/tasks'
+/** What this client declares on every 2026 request. */
+const CLIENT_CAPABILITIES = { extensions: { [TASKS_EXT]: {} } }
 
 export interface McpContent {
   type: string
@@ -51,6 +56,41 @@ export interface McpTool {
   description?: string
   inputSchema?: Record<string, unknown>
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; title?: string }
+}
+
+/** A task a server is running for a tools/call (Tasks extension), as tasks/get reports it. */
+export interface McpTaskState {
+  taskId: string
+  status: 'working' | 'input_required' | 'completed' | 'failed' | 'cancelled'
+  statusMessage?: string
+  pollIntervalMs?: number
+  /** completed: what the tools/call would have returned. */
+  result?: McpResult
+  /** failed: the JSON-RPC error. */
+  error?: { code?: number; message: string }
+  /** input_required: what the server asks, by key. */
+  inputRequests?: Record<string, { method: string; params?: Record<string, unknown> }>
+}
+
+const TASK_STATUSES = new Set(['working', 'input_required', 'completed', 'failed', 'cancelled'])
+export const taskDone = (t: McpTaskState) => t.status === 'completed' || t.status === 'failed' || t.status === 'cancelled'
+
+/** A task from a server's answer (CreateTaskResult or tasks/get), checked field by field. */
+export function readTask(raw: unknown): McpTaskState {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as { taskId?: unknown; status?: unknown; statusMessage?: unknown; pollIntervalMs?: unknown; result?: unknown; error?: { code?: unknown; message?: unknown }; inputRequests?: unknown }
+  const taskId = r.taskId
+  if (typeof taskId !== 'string' || !taskId || taskId.length > 500 || typeof r.status !== 'string' || !TASK_STATUSES.has(r.status)) throw new McpError('protocol', 'the server answered with a task Languid could not read')
+  const poll = Number(r.pollIntervalMs)
+  const inputs = r.inputRequests && typeof r.inputRequests === 'object' && !Array.isArray(r.inputRequests) ? r.inputRequests : undefined
+  return {
+    taskId,
+    status: r.status as McpTaskState['status'],
+    ...(typeof r.statusMessage === 'string' ? { statusMessage: r.statusMessage.slice(0, 500) } : {}),
+    ...(Number.isFinite(poll) && poll > 0 ? { pollIntervalMs: poll } : {}),
+    ...(r.status === 'completed' && r.result && typeof r.result === 'object' ? { result: r.result as McpResult } : {}),
+    ...(r.status === 'failed' ? { error: { code: typeof r.error?.code === 'number' ? r.error.code : undefined, message: String(r.error?.message ?? r.statusMessage ?? 'the task failed').slice(0, 500) } } : {}),
+    ...(r.status === 'input_required' && inputs ? { inputRequests: inputs as McpTaskState['inputRequests'] } : {}),
+  }
 }
 
 /** Why a call failed, as a class ops can count. */
@@ -93,6 +133,7 @@ async function listAll(request: (method: string, params: unknown, signal?: Abort
 /** A tools/call result that says it isn't finished (2026: resultType other than complete). */
 function checkComplete(r: any): McpResult {
   const type = r?.resultType
+  if (type === 'task') throw new McpError('protocol', 'the server answered with a task where Languid did not ask for one')
   if (type !== undefined && type !== 'complete') {
     if (type === 'input_required' || type === 'inputRequired') throw new McpError('input_required', 'the server asked for more input from you before it could finish; Languid cannot pass that on yet, so the call stopped')
     throw new McpError('protocol', `the server answered with an unfinished result (${String(type).slice(0, 40)})`)
@@ -347,8 +388,62 @@ export class HttpMcpClient {
     return listAll((m, p, s) => this.request(m, p as Record<string, unknown>, s), signal)
   }
 
+  /**
+   * Call one tool. A server that runs it as a task (Tasks extension) is polled here until the task
+   * ends or `signal` aborts (which cancels the task); use startTool to poll it yourself.
+   */
   async callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<McpResult> {
-    return checkComplete(await this.request('tools/call', { name, arguments: args }, signal))
+    const r = await this.startTool(name, args, signal)
+    if ('result' in r) return r.result
+    const t = await this.waitTask(r.task, { signal })
+    return taskResult(t)
+  }
+
+  /** Call one tool: its result, or the task the server started for it. */
+  async startTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<{ result: McpResult } | { task: McpTaskState }> {
+    const r = await this.request('tools/call', { name, arguments: args }, signal)
+    if (r?.resultType === 'task' && this.mode === '2026') return { task: readTask(r) }
+    return { result: checkComplete(r) }
+  }
+
+  /** A task's state now (tasks/get). Throws McpError with code -32602 once the server forgot it. */
+  async getTask(taskId: string, signal?: AbortSignal): Promise<McpTaskState> {
+    return readTask(await this.send2026('tasks/get', { taskId }, signal))
+  }
+
+  /** Ask the server to stop a task (cooperative: getTask says what happened). */
+  async cancelTask(taskId: string, signal?: AbortSignal): Promise<void> {
+    await this.send2026('tasks/cancel', { taskId }, signal)
+  }
+
+  /** Answer a task's input requests (tasks/update), keyed as the server asked them. */
+  async updateTask(taskId: string, inputResponses: Record<string, unknown>, signal?: AbortSignal): Promise<void> {
+    await this.send2026('tasks/update', { taskId, inputResponses }, signal)
+  }
+
+  /**
+   * Poll a task until it ends, until `maxWaitMs` passes (returning it still going), or until
+   * `signal` aborts, which asks the server to cancel it and throws a cancelled McpError.
+   */
+  async waitTask(task: McpTaskState, o: { signal?: AbortSignal; maxWaitMs?: number } = {}): Promise<McpTaskState> {
+    const deadline = Date.now() + (o.maxWaitMs ?? Number.POSITIVE_INFINITY)
+    let t = task
+    while (!taskDone(t) && t.status !== 'input_required') {
+      const wait = Math.min(Math.max(t.pollIntervalMs ?? 2000, 500), 30_000, Math.max(0, deadline - Date.now()))
+      if (wait <= 0) return t
+      try {
+        await sleep(wait, o.signal)
+        const next = await this.getTask(t.taskId, o.signal)
+        t = next.pollIntervalMs || !t.pollIntervalMs ? next : { ...next, pollIntervalMs: t.pollIntervalMs }
+      } catch (e) {
+        if (o.signal?.aborted) {
+          await this.cancelTask(t.taskId, AbortSignal.timeout(10_000)).catch(() => undefined)
+          throw new McpError('cancelled', 'cancelled; Languid asked the server to stop the task')
+        }
+        throw e
+      }
+    }
+    return t
   }
 
   /** Forget the session (a sign-out, a new token). */
@@ -374,8 +469,10 @@ export class HttpMcpClient {
   }
 
   private send2026(method: string, params: Record<string, unknown>, signal?: AbortSignal) {
-    const meta = { ...((params._meta as object) ?? {}), [META_VERSION]: MCP_PROTOCOL, [META_CAPABILITIES]: {}, [META_CLIENT]: CLIENT_INFO }
-    const name = method === 'tools/call' && typeof params.name === 'string' ? params.name : undefined
+    const meta = { ...((params._meta as object) ?? {}), [META_VERSION]: MCP_PROTOCOL, [META_CAPABILITIES]: CLIENT_CAPABILITIES, [META_CLIENT]: CLIENT_INFO }
+    // Mcp-Name: the tool, the resource, or the task the request is about.
+    const named = method === 'tools/call' || method === 'prompts/get' ? params.name : method === 'resources/read' ? params.uri : method.startsWith('tasks/') ? params.taskId : undefined
+    const name = typeof named === 'string' ? mcpHeaderValue(named) : undefined
     return this.post(method, { ...params, _meta: meta }, { 'mcp-protocol-version': MCP_PROTOCOL, 'mcp-method': method, ...(name ? { 'mcp-name': name } : {}) }, signal)
   }
 
@@ -492,6 +589,34 @@ export class HttpMcpClient {
       await res.body?.cancel().catch(() => {})
     } catch {}
   }
+}
+
+/** A header value: plain ASCII as is, anything else in the =?base64?…?= form the 2026 transport defines. */
+function mcpHeaderValue(v: string): string {
+  return /^[\x20-\x7e]*$/.test(v) && v.trim() === v ? v : `=?base64?${Buffer.from(v, 'utf8').toString('base64')}?=`
+}
+
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) return reject(new McpError('cancelled', 'cancelled'))
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(new McpError('cancelled', 'cancelled'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+
+/** A finished task as the tool result it stands for. A task still going or asking for input is an McpError. */
+export function taskResult(t: McpTaskState): McpResult {
+  if (t.status === 'completed') return t.result ?? { content: [] }
+  if (t.status === 'failed') return { content: [{ type: 'text', text: `The task failed on the server: ${t.error?.message ?? t.statusMessage ?? 'no reason given'}` }], isError: true }
+  if (t.status === 'cancelled') return { content: [{ type: 'text', text: `The task was cancelled${t.statusMessage ? `: ${t.statusMessage}` : ''}.` }], isError: true }
+  if (t.status === 'input_required') throw new McpError('input_required', 'the server asked for more input from you before it could finish; Languid cannot pass that on yet, so the call stopped')
+  throw new McpError('timeout', 'the task is still running')
 }
 
 /** Whether a failed 2026 request reads as the server not speaking that protocol (so try 2025). */

@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 74, date: '2026-11-24', title: 'Slow MCP tools run in the background', body: 'When an MCP server runs a tool as a task, your agent carries on with other work. The result arrives in the same chat when the task ends, and your agent picks up from there.', href: '/docs/tools#long-running-tools' },
   { n: 73, date: '2026-11-24', title: 'Clear all notifications', body: 'Clear all on Notifications archives every notification at once. They stay under Archived, and approvals on Home stay as they are.', href: '/notifications' },
   { n: 72, date: '2026-11-24', title: 'Long replies as MCP tasks', body: 'MCP clients that support tasks, like Claude Code, get send_message back at once as a task, and check on your agent’s reply while doing other work. Cancelling the task stops the run.', href: '/docs/mcp#tasks' },
   { n: 71, date: '2026-11-24', title: 'A quicker Computers page', body: 'Computers leads with one command to copy, with join codes and reusable codes as rows under it. What gets saved is one line now, and More opens the full notice. Each computer shows an icon for its system.', href: '/computers' },

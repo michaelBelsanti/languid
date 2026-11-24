@@ -75,7 +75,7 @@ function agent(t: { after: (f: () => void) => void }, o: { remote?: McpTool[]; l
   host.tools = async () => o.remote ?? []
   host.call = async (_owner, _url, name, args) => {
     remoteCalls.push({ name, args })
-    return { content: [{ type: 'text', text: `did ${name}` }] }
+    return { result: { content: [{ type: 'text', text: `did ${name}` }] } }
   }
   let record: unknown
   const runners = {
@@ -109,6 +109,28 @@ test('only tools the owner turned on are offered, under their modes, with call_i
   // "Always allow" on a card saves Always for that one tool.
   assert.ok(await m.allowAlways('linear__create_issue'))
   assert.equal(m.decide('linear__create_issue', '{}')?.effect, 'allow')
+})
+
+test('a call whose task is still going parks: the model is told, and the watcher gets the task', async (t) => {
+  const tools = [tool('build', { annotations: { readOnlyHint: true } })]
+  const { m } = agent(t, { remote: tools })
+  const deps = (m as unknown as { d: { host: McpHost; park?: (from: unknown, p: unknown) => Promise<string> } }).d
+  deps.host.call = async (_o, _u, _n, _a, _s, _sub, waitMs) => {
+    assert.ok(Number.isFinite(waitMs), 'a call that can park waits a bounded time')
+    return { task: { taskId: 'tk', status: 'working' as const } }
+  }
+  const parked: { from: unknown; p: { task: { taskId: string }; where: string } }[] = []
+  deps.park = async (from, p) => {
+    parked.push({ from, p: p as (typeof parked)[number]['p'] })
+    return 'parked'
+  }
+  await m.save([{ slug: 'ci', url: 'https://ci.example/mcp', tools: { build: { mode: 'always', hash: toolHash(tools[0]) } } }])
+  await m.prepare()
+  const r = await m.call('ci__build', {}, undefined, { thread: 'th', call: 'c1' })
+  assert.equal(r.text, 'parked')
+  assert.deepEqual(parked[0].from, { thread: 'th', call: 'c1' })
+  assert.equal(parked[0].p.task.taskId, 'tk')
+  assert.equal(parked[0].p.where, 'ci.example')
 })
 
 test('a record someone else wrote turns every server off', async (t) => {

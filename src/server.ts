@@ -130,6 +130,7 @@ import { blockChanges, suggestedMachine, extendsProblem, maintainerMachines, res
 import { machineUsage, USAGE_DAYS } from './usage.ts'
 import { chatKind, runKey, Runs, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { ThreadState } from './thread-state.ts'
+import { McpTaskWatch, type ParkedMcpTask } from './mcp-tasks.ts'
 import { tid } from './atproto/tid.ts'
 import { CLIENT_ERRORS_JS, CLIENT_ERRORS_PATH, clientErrorEvent } from './client-errors.ts'
 import { routeTemplate, Visits } from './visits.ts'
@@ -696,6 +697,8 @@ export function createService(opts: ServeOptions) {
   const machineRuns = new Set<Promise<void>>()
   async function tickWakeups() {
     if (ticking) return ticking
+    // Parked MCP tasks are polled beside the sweep, never holding it up.
+    void mcpTaskWatch.tick()
     ticking = (async () => {
       if (Date.now() - lastPurge > 3600000) {
         lastPurge = Date.now()
@@ -1079,6 +1082,11 @@ export function createService(opts: ServeOptions) {
           write: (rec) => st.writeMcpRecord(rec as unknown as Record<string, unknown>),
           subject: entry.name,
           allowedComputer: (c) => st.computers.has(c),
+          park: (from, p) => {
+            const run = runs.activeFor(entry.name, from.thread)
+            const approval: ApprovalMode = (run ? runs.controls(run.id)?.mode?.() : undefined) ?? 'deny'
+            return mcpTaskWatch.park({ agent: entry.name, owner: entry.owner ?? installOwner(state), thread: from.thread, call: from.call, approval, via: run?.pickup?.via ?? 'agent' }, p)
+          },
         })
         st.messenger = {
           // Telegram when `to` names it or the thread talks there, else Discord (see telegram/bots.ts).
@@ -2596,6 +2604,36 @@ export function createService(opts: ServeOptions) {
   const serviceOrigin = () => ('origin' in signIn ? signIn.origin : opts.url ?? DEFAULT_SERVICE)
   /** Remote MCP servers (src/mcp-host.ts): sign-ins sealed under the service's home, every request SSRF-checked. */
   let mcpHostOnce: McpHost | undefined
+  /**
+   * MCP calls parked on a server's task (src/mcp-tasks.ts): polled on the wakeup tick, and each
+   * result delivered into its thread as a message that wakes the agent.
+   */
+  const mcpTaskWatch = new McpTaskWatch({
+    list: () => (reads.view().mcpTasks ?? []) as readonly ParkedMcpTask[],
+    update: (change) => {
+      const st = readState()
+      const next = change([...(st.mcpTasks ?? [])])
+      if (next.length) st.mcpTasks = next
+      else delete st.mcpTasks
+      saveState(st)
+    },
+    poll: (t, signal) => mcpHost().task(t.owner, t.url, t.taskId, signal),
+    cancel: (t, signal) => mcpHost().cancelTask(t.owner, t.url, t.taskId, signal),
+    threadExists: async (t) => !!reads.agent(t.agent) && (await store(t.agent, null)).threads.some((x) => x.rkey === t.thread),
+    deliver: async (t, text) => {
+      const h = await store(t.agent, null)
+      const from = { did: h.entry.agent.did, via: 'task' }
+      try {
+        await startRun({ did: t.owner, via: 'token' }, { agent: t.agent, prompt: text, thread: t.thread, via: t.via, from }, t.approval)
+      } catch (e) {
+        // No run (the owner is out of credit, say): the result still lands in the thread.
+        await withLock(t.agent, () => h.persistUser(t.thread, { role: 'user', content: text, timestamp: Date.now() }, from))
+        log(`${t.agent}: mcp task result delivered to ${t.thread} without a run: ${e instanceof Error ? e.message : String(e)}`)
+      }
+    },
+    log,
+  })
+
   function mcpHost(): McpHost {
     return (mcpHostOnce ??= new McpHost({
       creds: new McpCredentials(path.join(home(), 'mcp-auth')),

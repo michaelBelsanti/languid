@@ -1245,7 +1245,8 @@ export class AgentStore {
     if (!d || d.effect === 'deny') return { text: `Not allowed: ${d?.reason ?? 'unknown MCP tool'}. Nothing was called.`, isError: true }
     if (d.effect !== 'allow' && !approved) return { text: `${d.reason}, and your owner hasn't approved this call. Nothing was called.`, isError: true }
     try {
-      return await this.mcp!.call(name, args, signal)
+      const rec = this.callsById.get(toolCallId)
+      return await this.mcp!.call(name, args, signal, rec ? { thread: rec.value.thread, call: rec.rkey } : undefined)
     } catch (e: any) {
       return { text: `${name} failed: ${e?.message ?? e}`, isError: true }
     }

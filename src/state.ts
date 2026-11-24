@@ -148,6 +148,8 @@ export interface State {
   completions?: Record<string, import('./sail.ts').Completion>
   /** On the service host: tasks still to finish or deliver. */
   tasks?: PendingTask[]
+  /** On the service host: MCP calls parked on a server's task (src/mcp-tasks.ts), pointers only. */
+  mcpTasks?: import('./mcp-tasks.ts').ParkedMcpTask[]
   pds: string
   /** The languid service clients talk to (written by `languid serve`). */
   server?: { url: string; token: string }

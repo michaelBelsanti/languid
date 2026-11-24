@@ -12,7 +12,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { formatResult, HttpMcpClient, McpError, type McpFetch, type McpTool } from './mcp-client.ts'
+import { formatResult, type FormattedResult, HttpMcpClient, McpError, taskDone, taskResult, type McpFetch, type McpResult, type McpTaskState, type McpTool } from './mcp-client.ts'
 import {
   decideMcp,
   isMcpName,
@@ -248,16 +248,45 @@ export class McpHost {
     return hit && Date.now() - hit.at < this.ttlMs ? hit.tools : undefined
   }
 
-  async call(owner: string, url: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal, subject?: string) {
+  /**
+   * Call a tool. A server that answers with a task (Tasks extension) is polled for up to `waitMs`;
+   * a task still going after that comes back as `task`, for the caller to park on. Throws McpError.
+   */
+  async call(owner: string, url: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal, subject?: string, waitMs = TASK_INLINE_MS): Promise<{ result: McpResult } | { task: McpTaskState }> {
     const started = Date.now()
     try {
-      const r = await this.withAuth(owner, url, (c) => c.callTool(tool, args, signal))
-      this.event('info', url, 'call', started, `error=${r.isError ? 'tool' : 'none'}`, subject)
+      const r = await this.withAuth(owner, url, (c) => c.startTool(tool, args, signal))
+      if ('task' in r) {
+        const t = await this.withAuth(owner, url, (c) => c.waitTask(r.task, { signal, maxWaitMs: waitMs }))
+        if (!taskDone(t)) {
+          this.event('info', url, 'call', started, `task=${t.status}`, subject)
+          return { task: t }
+        }
+        const result = taskResult(t)
+        this.event('info', url, 'call', started, `task=${t.status} error=${result.isError ? 'tool' : 'none'}`, subject)
+        return { result }
+      }
+      this.event('info', url, 'call', started, `error=${r.result.isError ? 'tool' : 'none'}`, subject)
       return r
     } catch (e) {
       this.event('warn', url, 'call', started, `error=${e instanceof McpError ? e.kind : 'other'}`, subject)
       throw e
     }
+  }
+
+  /** A task's state now. Throws McpError (code -32602 once the server forgot the task). */
+  async task(owner: string, url: string, taskId: string, signal?: AbortSignal): Promise<McpTaskState> {
+    return this.withAuth(owner, url, (c) => c.getTask(taskId, signal))
+  }
+
+  /** Ask a server to stop a task. */
+  async cancelTask(owner: string, url: string, taskId: string, signal?: AbortSignal): Promise<void> {
+    await this.withAuth(owner, url, (c) => c.cancelTask(taskId, signal))
+  }
+
+  /** Answer a task's input requests. */
+  async updateTask(owner: string, url: string, taskId: string, inputResponses: Record<string, unknown>, signal?: AbortSignal): Promise<void> {
+    await this.withAuth(owner, url, (c) => c.updateTask(taskId, inputResponses, signal))
   }
 
   /** Try a server: its tools, or that it needs a sign-in, or what went wrong. */
@@ -362,6 +391,18 @@ export interface McpExposed {
   local: boolean
 }
 
+/** How long a call waits on a server's task before the agent's step parks on it. */
+export const TASK_INLINE_MS = 50_000
+
+/** A task a call parked on: the service watches it and wakes the thread with its result (src/mcp-tasks.ts). */
+export interface McpParkedTask {
+  slug: string
+  url: string
+  tool: string
+  where: string
+  task: McpTaskState
+}
+
 /** The model's tool for many MCP tools at once (more than MAX_DIRECT_TOOLS). */
 export const MCP_TOOLS_TOOL = 'mcp_tools'
 
@@ -371,7 +412,8 @@ export interface McpProvider {
   specs(): { name: string; description: string; parameters: Record<string, unknown> }[]
   has(name: string): boolean
   decide(name: string, argumentsJson: string): (McpDecision & { mcp?: McpCallInfo }) | undefined
-  call(name: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<{ text: string; isError: boolean; content?: any[] }>
+  /** `from` is the call's thread and record key, for a call that parks on a server's task. */
+  call(name: string, params: Record<string, unknown>, signal?: AbortSignal, from?: { thread: string; call: string }): Promise<{ text: string; isError: boolean; content?: FormattedResult['content'] }>
   prompt(): string
   /** Save Always for one tool ("Always allow" on an approval card). */
   allowAlways(name: string): Promise<boolean>
@@ -399,6 +441,11 @@ export interface AgentMcpDeps {
   subject?: string
   /** Whether the agent may use a computer now; a local server on one it may not use is off. */
   allowedComputer?: (name: string) => boolean
+  /**
+   * Park a call on a server's task that is still going: the service keeps watching it and wakes the
+   * thread with its result. Returns what the model is told now. Absent: the call waits it out.
+   */
+  park?: (from: { thread: string; call: string }, t: McpParkedTask) => Promise<string>
 }
 
 /** The agent's MCP tools: what's enabled and reachable, under the owner's modes. */
@@ -526,7 +573,7 @@ export class AgentMcp implements McpProvider {
     return { ...d, mcp: { server: x.t.slug, tool: x.t.tool, where: x.t.where, ...(x.t.local ? { local: true } : {}) } }
   }
 
-  async call(name: string, params: Record<string, unknown>, signal?: AbortSignal) {
+  async call(name: string, params: Record<string, unknown>, signal?: AbortSignal, from?: { thread: string; call: string }) {
     const x = this.target(name, JSON.stringify(params ?? {}))
     if (x.search) return { text: this.search(String((params as any)?.query ?? '')), isError: false }
     if (!x.t) return { text: x.problem ?? 'unknown MCP tool', isError: true }
@@ -544,7 +591,13 @@ export class AgentMcp implements McpProvider {
     if (!s) return { text: `${t.slug} is no longer one of your servers`, isError: true }
     if (s.url) {
       try {
-        const r = formatResult(t.slug, await this.d.host.call(this.d.owner, s.url, t.tool, args, signal, this.d.subject))
+        const park = this.d.park && from ? this.d.park : undefined
+        const out = await this.d.host.call(this.d.owner, s.url, t.tool, args, signal, this.d.subject, park ? TASK_INLINE_MS : Number.POSITIVE_INFINITY)
+        if ('task' in out) {
+          const text = await park!(from!, { slug: t.slug, url: s.url, tool: t.tool, where: t.where, task: out.task })
+          return { text, isError: false }
+        }
+        const r = formatResult(t.slug, out.result)
         return { text: r.text, isError: r.isError, content: r.content }
       } catch (e: any) {
         return { text: `${t.tool} on ${t.where} failed: ${e?.message ?? e}`, isError: true }

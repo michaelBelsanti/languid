@@ -72,3 +72,18 @@ Then press **Add** beside the server in [Settings → Tools → On your computer
 - Your agent never follows instructions in tool descriptions or results.
 - Images a tool returns stay private to you and your agent.
 - A server can't use your agent's model. A call stops if the server asks for more input.
+
+## Long-running tools
+
+Servers that support MCP [Tasks](https://modelcontextprotocol.io/extensions/tasks/overview) can run a slow tool in the background.
+
+1. Your agent waits up to 50 seconds for the result.
+2. If the task is still going, your agent hears it's running and carries on, or ends the turn.
+3. Languid checks on the task, at most every 15 seconds and at least every 5 minutes.
+4. When the task ends, its result arrives in the same chat and your agent picks up from there.
+
+- Stopping a run while your agent waits cancels the task on the server.
+- Deleting the chat cancels its tasks.
+- A task still going after 24 hours is cancelled.
+- You can have 20 tasks waiting at once.
+- Tasks work with servers you add by address. Servers on your computer don't run tasks yet.
