@@ -2,7 +2,7 @@
 // tallies while it goes, the record it leaves, and how a page of them reads.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { currentRun, RUN_EVENTS, RunTally, runRecord, runTotals, withRunTally, type RunRecord } from '../src/runs.ts'
+import { currentRun, RUN_EVENTS, runKey, Runs, RunTally, runRecord, runTotals, withRunTally, type RunRecord } from '../src/runs.ts'
 import { activityPage, costText, duration, matches, parseFilter, startedBy, tokens } from '../src/activity-page.ts'
 import { usageTag } from '../src/usage.ts'
 
@@ -73,4 +73,57 @@ test('the Activity tab reads each run in words', () => {
   assert.match(html, /Failed/)
   assert.match(html, /model &#60;overloaded&#62;/, 'errors are escaped')
   assert.match(html, /href="\/agents\/scout\/activity\?before=a">Older/)
+})
+
+test('live runs: one active run per thread, kept by id until pruned', () => {
+  const runs = new Runs<{ id: string; agent: string; thread: string; status: string }>()
+  const a = { id: 'a', agent: 'ann', thread: 't1', status: 'running' }
+  const b = { id: 'b', agent: 'ann', thread: 't2', status: 'running' }
+  const c = { id: 'c', agent: 'bob', thread: 't1', status: 'running' }
+  for (const r of [a, b, c]) runs.start(r)
+  assert.equal(runKey('ann', 't1'), 'ann/t1')
+  assert.equal(runs.activeFor('ann', 't1'), a)
+  assert.equal(runs.activeId('bob', 't1'), 'c')
+  assert.ok(runs.busy('ann', 't2') && !runs.busy('ann', 't3'))
+  assert.equal(runs.activeCount, 3)
+  assert.deepEqual(runs.active('ann').map((x) => x.thread), ['t1', 't2'])
+  assert.deepEqual(runs.active().map((x) => x.id), ['a', 'b', 'c'])
+
+  // A later run on the thread takes the claim; the earlier one is no longer current but stays kept.
+  const a2 = { id: 'a2', agent: 'ann', thread: 't1', status: 'running' }
+  runs.start(a2)
+  assert.ok(runs.isCurrent(a2) && !runs.isCurrent(a))
+  assert.equal(runs.get('a'), a)
+  assert.equal(runs.activeCount, 3)
+
+  runs.release('ann', 't1')
+  assert.equal(runs.activeFor('ann', 't1'), undefined)
+  assert.equal(runs.get('a2'), a2, 'releasing the thread keeps the run')
+
+  runs.prune(2)
+  assert.deepEqual(runs.list().map((x) => x.id), ['c', 'a2'], 'the oldest go first')
+  assert.equal(runs.activeId('ann', 't2'), 'b', 'a pruned run keeps its claim')
+  assert.equal(runs.activeFor('ann', 't2'), undefined)
+  runs.remove('c')
+  assert.deepEqual(runs.list().map((x) => x.id), ['a2'])
+})
+
+test('live runs: controls and the approvals waiting on the owner', async () => {
+  const runs = new Runs<{ id: string; agent: string; thread: string }, 'ask' | 'deny'>()
+  runs.start({ id: 'r', agent: 'ann', thread: 't' })
+  assert.equal(runs.approvalsWaiting('r'), 0)
+  const approvals = new Map<string, (approved: boolean) => void>()
+  let mode: 'ask' | 'deny' = 'ask'
+  let stopped = false
+  runs.setControls('r', { approvals, stop: () => { stopped = true }, mode: () => mode, setMode: (m) => { mode = m } })
+  approvals.set('call1', () => undefined)
+  approvals.set('call2', () => undefined)
+  assert.equal(runs.approvalsWaiting('r'), 2)
+  await runs.controls('r')?.setMode?.('deny')
+  assert.equal(runs.controls('r')?.mode?.(), 'deny')
+  await runs.controls('r')?.stop()
+  assert.ok(stopped)
+  runs.dropControls('r')
+  assert.equal(runs.controls('r'), undefined)
+  assert.equal(runs.approvalsWaiting('r'), 0)
 })

@@ -159,3 +159,122 @@ export function runTotals(runs: RunRecord[]) {
   }
   return { runs: runs.length, failed, chargedUsd: charged / 1_000_000, tokens }
 }
+
+// Live runs: the service's runs going on now and the last few that ended (src/server.ts). A thread
+// has at most one active run, its claim; each active run has controls (its open approvals, stopping
+// it, its approval mode) that are not part of what getRun returns. In memory only: a restart loses
+// them, and interruptRuns/pickUpRuns carry what has to go on.
+
+/** The key of an agent's thread: one active run per key. */
+export const runKey = (agent: string, thread: string) => `${agent}/${thread}`
+
+/** What Runs needs of a run. */
+export interface LiveRun {
+  id: string
+  agent: string
+  thread: string
+}
+
+/** A live run's controls. */
+export interface RunControls<Mode extends string = string> {
+  /** Open approvals by call id: answering one wakes the call waiting on it. */
+  approvals: Map<string, (approved: boolean, reason?: string) => void>
+  stop: (lockHeld?: boolean) => void | Promise<void>
+  setMode?: (m: Mode) => void | Promise<void>
+  /** The run's approval mode now, which its tasks start with (docs/agents.md). */
+  mode?: () => Mode
+}
+
+/** A thread's claim: the run active on it. */
+export interface RunClaim {
+  agent: string
+  thread: string
+  id: string
+}
+
+export class Runs<R extends LiveRun, Mode extends string = string> {
+  /** Runs by id, oldest first: the active ones and the last ones that ended. */
+  private readonly byId = new Map<string, R>()
+  /** runKey -> the thread's active run. */
+  private readonly claims = new Map<string, RunClaim>()
+  private readonly live = new Map<string, RunControls<Mode>>()
+
+  /** Keep a run and make it its thread's active run. */
+  start(run: R) {
+    this.claims.set(runKey(run.agent, run.thread), { agent: run.agent, thread: run.thread, id: run.id })
+    this.byId.set(run.id, run)
+  }
+
+  /** Forget the oldest runs past `keep` (active ones included, as they are the oldest only when stuck). */
+  prune(keep: number) {
+    for (const old of [...this.byId.keys()].slice(0, Math.max(0, this.byId.size - keep))) this.byId.delete(old)
+  }
+
+  get(id: string): R | undefined {
+    return this.byId.get(id)
+  }
+
+  /** Forget a run (its thread's claim stays until released). */
+  remove(id: string) {
+    this.byId.delete(id)
+  }
+
+  /** Every run kept, oldest first. */
+  list(): R[] {
+    return [...this.byId.values()]
+  }
+
+  /** The id of the run active on a thread, if any. */
+  activeId(agent: string, thread: string): string | undefined {
+    return this.claims.get(runKey(agent, thread))?.id
+  }
+
+  /** The run active on a thread, if it is still kept. */
+  activeFor(agent: string, thread: string): R | undefined {
+    const id = this.activeId(agent, thread)
+    return id === undefined ? undefined : this.byId.get(id)
+  }
+
+  /** Whether a thread has an active run. */
+  busy(agent: string, thread: string): boolean {
+    return this.claims.has(runKey(agent, thread))
+  }
+
+  /** Whether this run is still its thread's active run. */
+  isCurrent(run: LiveRun): boolean {
+    return this.claims.get(runKey(run.agent, run.thread))?.id === run.id
+  }
+
+  /** Free a thread for its next run. */
+  release(agent: string, thread: string) {
+    this.claims.delete(runKey(agent, thread))
+  }
+
+  /** The threads with an active run, all or one agent's. */
+  active(agent?: string): RunClaim[] {
+    const all = [...this.claims.values()]
+    return agent === undefined ? all : all.filter((c) => c.agent === agent)
+  }
+
+  /** How many threads have an active run. */
+  get activeCount(): number {
+    return this.claims.size
+  }
+
+  setControls(id: string, controls: RunControls<Mode>) {
+    this.live.set(id, controls)
+  }
+
+  controls(id: string): RunControls<Mode> | undefined {
+    return this.live.get(id)
+  }
+
+  dropControls(id: string) {
+    this.live.delete(id)
+  }
+
+  /** How many of a run's calls wait on the owner's answer now. */
+  approvalsWaiting(id: string): number {
+    return this.live.get(id)?.approvals.size ?? 0
+  }
+}

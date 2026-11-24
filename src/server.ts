@@ -123,7 +123,7 @@ import { issueAction } from './ops-issues.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
 import { blockChanges, suggestedMachine, extendsProblem, maintainerMachines, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, migrateLegacy, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { machineUsage, USAGE_DAYS } from './usage.ts'
-import { chatKind, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
+import { chatKind, runKey, Runs, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { tid } from './atproto/tid.ts'
 import { CLIENT_ERRORS_JS, CLIENT_ERRORS_PATH, clientErrorEvent } from './client-errors.ts'
 import { routeTemplate, Visits } from './visits.ts'
@@ -650,33 +650,18 @@ export function createService(opts: ServeOptions) {
   /** The space each store was opened on. */
   const storeSpaces = new Map<string, string>()
   const locks = new Map<string, Promise<unknown>>()
-  const runs = new Map<string, Run>()
+  /** Live runs: kept runs, each thread's active run, and their controls (src/runs.ts). */
+  const runs = new Runs<Run, ApprovalMode>()
   /** When this process started: a call made before then with no result was cut off by the restart. */
   const bootedAt = Date.now()
-  /** runKey(agent, thread) -> id of the thread's active run. One run per thread; an agent's threads run at the same time. */
-  const activeRuns = new Map<string, string>()
   const pickingUp = new Set<string>()
   let chatRecoveryTimer: ReturnType<typeof setTimeout> | undefined
   let closingChatRecovery = false
   /** Messages queued on a thread with a run (runKey -> oldest first). See Queued. */
   const queues = new Map<string, Queued[]>()
   const MAX_QUEUED = 20
-  const runKey = (agent: string, thread: string) => `${agent}/${thread}`
   /** Client message keys being written right now, so two sends of one key can't both start turns. */
   const sending = new Set<string>()
-  /** Live controls of active runs: their open approvals, and stopping them. Not part of what getRun returns. */
-  const runControls = new Map<
-    string,
-    {
-      approvals: Map<string, (approved: boolean, reason?: string) => void>
-      stop: (lockHeld?: boolean) => void | Promise<void>
-      setMode?: (m: ApprovalMode) => void | Promise<void>
-      /** The run's approval mode now, which its tasks start with (docs/agents.md). */
-      mode?: () => ApprovalMode
-    }
-  >()
-  /** Run id -> settles when that run ends. */
-  const runFinished = new Map<string, Promise<void>>()
   /** Tasks being started right now (waiting for a run slot), by runKey. */
   const drivingTasks = new Set<string>()
   /** Tasks whose result is being delivered right now, by runKey. */
@@ -737,12 +722,11 @@ export function createService(opts: ServeOptions) {
             const pending = await reconcileWakeups(h, Date.now(), h === before ? listing : undefined, opLog)
             indexAgent(workIndex, h)
             // The first one that can go: not running already, and not waiting on the owner's answer.
-            const w = pending.find((p) => !activeRuns.has(runKey(name, p.value.thread)) && !(p.value.kind === 'machine' && parked(h, p.value.thread)))
+            const w = pending.find((p) => !runs.busy(name, p.value.thread) && !(p.value.kind === 'machine' && parked(h, p.value.thread)))
             // Reserve only a real step, with no await between the check and the reservation.
             if (!w) return undefined
             const id = `wakeup:${crypto.randomUUID()}`
-            activeRuns.set(runKey(name, w.value.thread), id)
-            runs.set(id, { id, agent: name, owner: h.entry.owner, thread: w.value.thread, status: 'running', events: [], startedAt: new Date().toISOString() })
+            runs.start({ id, agent: name, owner: h.entry.owner, thread: w.value.thread, status: 'running', events: [], startedAt: new Date().toISOString() })
             return { h, w, id }
           })
           if (!claimed) continue
@@ -801,12 +785,12 @@ export function createService(opts: ServeOptions) {
             } catch (e: any) {
               failed(e)
             } finally {
-              runs.delete(id)
-              activeRuns.delete(runKey(name, w.value.thread))
+              runs.remove(id)
+              runs.release(name, w.value.thread)
             }
           }
           // A Machine run can take minutes: it goes on in the background, so other agents' wakeups
-          // don't wait for it. Its thread stays claimed (activeRuns) until it ends.
+          // don't wait for it. Its thread stays claimed (runs) until it ends.
           if (w.value.kind === 'machine') {
             const p = work()
             machineRuns.add(p)
@@ -864,7 +848,7 @@ export function createService(opts: ServeOptions) {
             ephemeral: t.value.ephemeral || !!t.value.parent,
             idleCompaction: t.value.idleCompaction,
             automated: !!h.wakeupOf(thread),
-            running: activeRuns.has(runKey(name, thread)) || h.turnRunning(thread),
+            running: runs.busy(name, thread) || h.turnRunning(thread),
             parked: h.parkedCalls(thread).length > 0,
             ...(last ? { last: { rkey: last.rkey, role: last.value.role, stopReason: last.value.stopReason, createdAt: last.value.createdAt } } : {}),
             requestAt: h.lastRequestAt(thread),
@@ -1219,7 +1203,7 @@ export function createService(opts: ServeOptions) {
     return { did: caller.did, via }
   }
   const busyThread = (s: Harness, thread: string) => {
-    const id = activeRuns.get(runKey(s.entry.name, thread))
+    const id = runs.activeId(s.entry.name, thread)
     if (id) throw new XrpcHttpError(409, 'ThreadBusy', `a service-side run (${id}) is active on thread ${thread}`)
     if (s.chatIntent(thread)) throw recoveringThread(thread)
   }
@@ -1360,7 +1344,7 @@ export function createService(opts: ServeOptions) {
       if (seen) {
         const same = seen.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n') === text && (th === undefined || seen.value.thread === th)
         if (!same) throw new XrpcHttpError(409, 'ClientMessageConflict', `clientMessageId ${clientMessageId} was already used for a different message`)
-        const active = runs.get(activeRuns.get(runKey(name, seen.value.thread)) ?? '')
+        const active = runs.activeFor(name, seen.value.thread)
         return { run: active?.id ?? '', thread: seen.value.thread, accepted: 'duplicate' as const, since: active?.events.length ?? 0, message: seen.uri }
       }
     }
@@ -1387,11 +1371,11 @@ export function createService(opts: ServeOptions) {
         if (shuttingDown || closingChatRecovery) throw new XrpcHttpError(503, 'ShuttingDown', 'the service is restarting')
         if (th) requireThread(h, th)
         const key = th ? runKey(name, th) : undefined
-        const active = key ? runs.get(activeRuns.get(key) ?? '') : undefined
+        const active = th ? runs.activeFor(name, th) : undefined
         if (th && ((!active && h.chatIntent(th)) || active?.stopped)) throw recoveringThread(th)
         // A message never joins a run that lets more run unasked than its sender may (an app's or an MCP
         // client's message into a chat on Allow all).
-        const activeMode = active ? runControls.get(active.id)?.mode?.() : undefined
+        const activeMode = active ? runs.controls(active.id)?.mode?.() : undefined
         if (activeMode && APPROVAL_RANK[activeMode] > APPROVAL_RANK[approval]) {
           throw new XrpcHttpError(409, 'ThreadBusy', 'this thread is running with more permissions than this request has; try again when it finishes')
         }
@@ -1524,9 +1508,8 @@ export function createService(opts: ServeOptions) {
     if (o.resume) run.resumed = true
     if (o.durable) run.pickup = undefined
     else if (!taskEntry(name, th) && !h.wakeupOf(th)) run.pickup = { agent: name, owner: caller.did, thread: th, approval, via: typeof via === 'string' && via ? via : 'api', ...(typeof o.computer === 'string' && o.computer ? { computer: o.computer } : {}) }
-    activeRuns.set(key, run.id)
-    runs.set(run.id, run)
-    for (const old of [...runs.keys()].slice(0, Math.max(0, runs.size - MAX_RUNS_KEPT))) runs.delete(old)
+    runs.start(run)
+    runs.prune(MAX_RUNS_KEPT)
     const push = (e: NewRunEvent) => run.events.push({ seq: run.events.length, ...e } as RunEvent)
     /** What this go of the run uses, for its ai.languid.run record (src/runs.ts). */
     const tally = new RunTally()
@@ -1535,9 +1518,7 @@ export function createService(opts: ServeOptions) {
     const turn = h.turn(th)
     const approvals = new Map<string, (approved: boolean, reason?: string) => void>()
     let stopped = false
-    let ended!: () => void
-    runFinished.set(run.id, new Promise<void>((r) => (ended = r)))
-    runControls.set(run.id, {
+    runs.setControls(run.id, {
       approvals,
       mode: () => approval,
       stop: async (lockHeld) => {
@@ -1550,7 +1531,7 @@ export function createService(opts: ServeOptions) {
       },
       // The chat's permission control, changed while the run goes: the calls still to come follow it.
       setMode: (m: ApprovalMode) => withLock(name, async () => {
-        if (activeRuns.get(key) !== run.id || stopped) return
+        if (!runs.isCurrent(run) || stopped) return
         if (o.durable) await h.setChatApproval(th, m)
         approval = m
         if (run.pickup) run.pickup.approval = m
@@ -1691,7 +1672,7 @@ export function createService(opts: ServeOptions) {
       },
     }
     const releaseThread = () => {
-      activeRuns.delete(key)
+      runs.release(name, th)
       const left = queues.get(key)
       if (left?.length) run.unsent = left.map((m) => ({ id: m.id, text: m.text }))
       queues.delete(key)
@@ -1735,12 +1716,10 @@ export function createService(opts: ServeOptions) {
         stream = undefined
         run.finishedAt = new Date().toISOString()
         run.partial = undefined
-        runControls.delete(run.id)
+        runs.dropControls(run.id)
         log(`run ${run.id} ${stopped ? 'stopped' : run.status}${run.error ? `: ${run.error}` : ''}`)
         const outcome: RunOutcome = stopped ? 'stopped' : run.status === 'error' ? 'error' : tally.unanswered ? 'waiting' : 'done'
         writeRunRecord(h, runRecord(tally, { kind: chatKind(via), ...(typeof via === 'string' && via ? { via } : {}), thread: th, model: `${model.provider}/${model.id}`, status: outcome, error: run.error, startedAt, finishedAt: run.finishedAt }))
-        ended()
-        runFinished.delete(run.id)
         // A task's run ended: its result wakes the thread that started it (deliverTask).
         if (taskEntry(name, th)) void deliverTask(name, th)
       }
@@ -1758,14 +1737,13 @@ export function createService(opts: ServeOptions) {
     const h = await store(agent, caller.did)
     const name = h.entry.name
     const th = requireThread(h, thread)
-    const key = runKey(name, th)
-    const active = runs.get(activeRuns.get(key) ?? '')
+    const active = runs.activeFor(name, th)
     if (active) return { run: active.id, thread: th, accepted: 'queued' as const, since: active.events.length }
     const intent = h.chatIntent(th)
     if (intent) {
       if (legacy) throw recoveringThread(th)
       const recovered = await recoverChat(h, intent)
-      const live = recovered ?? runs.get(activeRuns.get(key) ?? '')
+      const live = recovered ?? runs.activeFor(name, th)
       if (!live) {
         if (!h.chatIntent(th)) throw new XrpcHttpError(409, 'NothingToResume', 'this thread has nothing to pick up')
         throw new XrpcHttpError(503, 'RecoveryPending', 'the previous run is still waiting to resume')
@@ -1780,7 +1758,7 @@ export function createService(opts: ServeOptions) {
     let launched = false
     try {
       return await withLock(name, async () => {
-        const raced = runs.get(activeRuns.get(key) ?? '')
+        const raced = runs.activeFor(name, th)
         if (raced) return { run: raced.id, thread: th, accepted: 'queued' as const, since: raced.events.length }
         if (h.chatIntent(th)) throw recoveringThread(th)
         if (!resumable()) throw new XrpcHttpError(409, 'NothingToResume', 'this thread has nothing to pick up')
@@ -1902,7 +1880,7 @@ export function createService(opts: ServeOptions) {
     const name = h.entry.name
     const th = intent.rkey
     const key = runKey(name, th)
-    if (activeRuns.has(key) || pickingUp.has(key) || shuttingDown || closingChatRecovery) return
+    if (runs.busy(name, th) || pickingUp.has(key) || shuttingDown || closingChatRecovery) return
     pickingUp.add(key)
     let release: (() => void) | undefined
     try {
@@ -1923,7 +1901,7 @@ export function createService(opts: ServeOptions) {
       release = end
       const runSession = { ...sessionOf(h, value), from: value.from }
       return await withLock(name, async () => {
-        if (closingChatRecovery || shuttingDown || activeRuns.has(key) || !h.chatIntent(th)) return
+        if (closingChatRecovery || shuttingDown || runs.busy(name, th) || !h.chatIntent(th)) return
         const current = h.chatCheckpoint(intent)
         if (!current) { await h.retireChatIntent(th); return }
         if (current.toolReply) await h.closeUnknownChatCalls(th, current.toolReply)
@@ -2045,7 +2023,7 @@ export function createService(opts: ServeOptions) {
     }
     const waiter = approvalWaiters.get(requestUri)
     const r = waiter && runs.get(waiter.run)
-    const wake = waiter && runControls.get(waiter.run)?.approvals.get(waiter.callId)
+    const wake = waiter && runs.controls(waiter.run)?.approvals.get(waiter.callId)
     if (!waiter || !r || !wake) throw notWaiting('nothing waits on it any more (its run ended, or a restart stopped the script that asked)')
     if (o.always && !approved) throw invalid('always goes with approved: true')
     if (o.always && !(req.value.always && (req.value.computer || req.value.always.service || req.value.always.mcp))) throw invalid("there's no rule to save for this call")
@@ -2066,7 +2044,7 @@ export function createService(opts: ServeOptions) {
    * (answerApproval), or, for an ask whose request couldn't be written, in memory as before.
    */
   async function answerCall(h: Harness, r: Run, id: unknown, approved: boolean, always: boolean, by: { by: string; via: string }, card: { edits?: unknown; notNow?: boolean } = {}) {
-    const waiting = runControls.get(r.id)?.approvals
+    const waiting = runs.controls(r.id)?.approvals
     const wake = typeof id === 'string' ? waiting?.get(id) : undefined
     if (!wake) throw new XrpcHttpError(409, 'NotWaiting', 'that call is not waiting for an answer (it was answered, timed out, or the run ended)')
     const asked = r.events.findLast((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
@@ -2119,7 +2097,7 @@ export function createService(opts: ServeOptions) {
     // A Machine run's asks aren't a chat run's: its worker picks the thread up once they're answered.
     const threads = new Set(h.approvalRequests().filter((r) => r.value.n === undefined && !r.value.machine && h.requestOpen(r)).map((r) => r.value.thread))
     for (const th of threads) {
-      if (activeRuns.has(runKey(h.entry.name, th)) || pickingUp.has(runKey(h.entry.name, th))) continue
+      if (runs.busy(h.entry.name, th) || pickingUp.has(runKey(h.entry.name, th))) continue
       const intent = h.chatIntent(th)
       if (intent && !closingChatRecovery && !shuttingDown) {
         const checkpoint = h.chatCheckpoint(intent)
@@ -2136,13 +2114,11 @@ export function createService(opts: ServeOptions) {
    */
   function adoptParked(h: Harness, th: string, intent?: SpaceRecord<ChatIntent>, toolReply?: string): Run | undefined {
     const name = h.entry.name
-    const key = runKey(name, th)
-    if (activeRuns.has(key)) return undefined
+    if (runs.busy(name, th)) return undefined
     const parked = h.chatParkedCalls(th, toolReply)
     if (!parked.length) return undefined
     const run: Run = { id: crypto.randomUUID(), agent: name, owner: h.entry.owner, thread: th, status: 'running', events: [], startedAt: new Date().toISOString() }
-    activeRuns.set(key, run.id)
-    runs.set(run.id, run)
+    runs.start(run)
     const push = (e: NewRunEvent) => run.events.push({ seq: run.events.length, ...e } as RunEvent)
     const approvals = new Map<string, (approved: boolean, reason?: string) => void>()
     const outcomes = new Map<string, true | string>()
@@ -2173,7 +2149,7 @@ export function createService(opts: ServeOptions) {
       push({ type: 'tool_call', id: callId, tool: c.value.tool, arguments: c.value.argumentsJson, computer: c.value.assignedComputer, machine: c.value.assignedComputer })
       push({ type: 'approval', id: callId, tool: c.value.tool, arguments: c.value.argumentsJson, computer: c.value.assignedComputer, machine: c.value.assignedComputer, ...(req.value.always ? { always: req.value.always } : {}), request: req.uri })
     }
-    runControls.set(run.id, {
+    runs.setControls(run.id, {
       approvals,
       stop: async (lockHeld) => {
         if (intent) await (lockHeld ? h.retireChatIntent(th) : withLock(name, () => h.retireChatIntent(th)))
@@ -2182,7 +2158,7 @@ export function createService(opts: ServeOptions) {
         for (const answer of [...approvals.values()]) answer(false, 'the run was stopped')
       },
       ...(intent ? { setMode: (approval: ApprovalMode) => withLock(name, async () => {
-        if (activeRuns.get(key) === run.id && !run.stopped) await h.setChatApproval(th, approval)
+        if (runs.isCurrent(run) && !run.stopped) await h.setChatApproval(th, approval)
       }) } : {}),
     })
     log(`run ${run.id}: ${name}/${th} waits on the owner for ${parked.length} call(s) asked before a restart`)
@@ -2193,7 +2169,6 @@ export function createService(opts: ServeOptions) {
   async function continueParked(h: Harness, run: Run, outcomes: Map<string, true | string>, approvedCalls: Map<string, SpaceRecord<ToolCall>>, stopped: boolean, toolReply?: string) {
     const name = h.entry.name
     const th = run.thread
-    const key = runKey(name, th)
     const push = (e: NewRunEvent) => run.events.push({ seq: run.events.length, ...e } as RunEvent)
     let launched = false
     try {
@@ -2246,8 +2221,8 @@ export function createService(opts: ServeOptions) {
         throw e
       }
       if (run.stopped || shuttingDown || closingChatRecovery) { end(); return }
-      activeRuns.delete(key)
-      runControls.delete(run.id)
+      runs.release(name, th)
+      runs.dropControls(run.id)
       launchRun(h, caller, th, { model, auth, approval: intent ? (h.recoveredChatApproval(th) ?? 'deny') : 'ask', via: intent?.from.via ?? 'web', runSession, release: end, resume: true, run, durable: !!intent })
       launched = true
     } catch (e: any) {
@@ -2258,8 +2233,8 @@ export function createService(opts: ServeOptions) {
       if (!launched) {
         if (run.status === 'running') run.status = 'done'
         run.finishedAt = new Date().toISOString()
-        if (activeRuns.get(key) === run.id) activeRuns.delete(key)
-        runControls.delete(run.id)
+        if (runs.isCurrent(run)) runs.release(name, th)
+        runs.dropControls(run.id)
       }
     }
   }
@@ -2311,7 +2286,7 @@ export function createService(opts: ServeOptions) {
   async function saveAlways(h: Harness, r: Run, id: string, by: { by: string; via: string }): Promise<{ computer?: string; tool: string; command?: string; service?: string; mcp?: boolean }> {
     const asked = r.events.find((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
     if (!asked?.always || (!asked.computer && !asked.always.service && !asked.always.mcp)) throw invalid("there's no rule to save for this call")
-    const waiting = runControls.get(r.id)?.approvals
+    const waiting = runs.controls(r.id)?.approvals
     if (asked.always.mcp) {
       // Always for this one MCP tool, saved in the agent's signed record. The call runs either way: the owner said yes.
       const saved = await (h.mcp?.allowAlways(asked.tool) ?? Promise.resolve(false)).catch((e: any) => (log(`${h.entry.name}: MCP mode not saved: ${e?.message ?? e}`), false))
@@ -3613,7 +3588,7 @@ export function createService(opts: ServeOptions) {
       throw invalid('record a method tool call before starting its interactive execution')
     }
     const current = () => !shuttingDown && h.getCall(callId) === call && h.liveMessages(call.value.thread).at(-1)?.rkey === call.value.message
-      && !h.results.some((r) => r.value.call === call.rkey) && !activeRuns.has(runKey(h.entry.name, call.value.thread))
+      && !h.results.some((r) => r.value.call === call.rkey) && !runs.busy(h.entry.name, call.value.thread)
     if (!current()) throw new XrpcHttpError(409, 'ToolNotCurrent', 'this recorded tool call is no longer current')
     const blocked = h.callProblem(callId, call.value.tool)
     if (blocked) throw invalid(blocked)
@@ -3998,19 +3973,18 @@ export function createService(opts: ServeOptions) {
     for (const name of names) {
       let state: AgentState = 'idle'
       let thread: string | undefined
-      for (const [key, id] of activeRuns) {
-        if (!key.startsWith(name + '/')) continue
-        if ((runControls.get(id)?.approvals.size ?? 0) > 0) {
+      for (const c of runs.active(name)) {
+        if (runs.approvalsWaiting(c.id) > 0) {
           state = 'waiting'
-          thread = key.slice(name.length + 1)
+          thread = c.thread
           break
         }
         state = 'running'
-        thread ??= key.slice(name.length + 1)
+        thread ??= c.thread
       }
       if (state === 'idle') {
         let last: Run | undefined
-        for (const r of runs.values()) if (r.agent === name && (!last || r.startedAt > last.startedAt)) last = r
+        for (const r of runs.list()) if (r.agent === name && (!last || r.startedAt > last.startedAt)) last = r
         const ended = last?.finishedAt ? Date.parse(last.finishedAt) : NaN
         if (last && ended > hourAgo) state = last.status === 'error' && !last.stopped ? 'failed' : last.status === 'done' ? 'done' : 'idle'
       }
@@ -4048,7 +4022,7 @@ export function createService(opts: ServeOptions) {
         const accounts = otherAccounts(req.headers.cookie).map((s) => ({ did: s.did, handle: s.handle }))
         // The Inbox's count: calls of the owner's agents waiting on their yes right now.
         let inbox = 0
-        for (const [key, id] of activeRuns) if (names.includes(key.slice(0, key.indexOf('/')))) inbox += runControls.get(id)?.approvals.size ?? 0
+        for (const c of runs.active()) if (names.includes(c.agent)) inbox += runs.approvalsWaiting(c.id)
         // And Machine runs parked on a question, which wait in records with no run.
         for (const name of names) inbox += loadedStores.get(name)?.approvalRequests().filter((r) => r.value.machine && r.value.n === undefined && loadedStores.get(name)!.requestOpen(r)).length ?? 0
         // Messages from Languid they haven't opened count on the Notifications row (only once the ops account exists).
@@ -4974,7 +4948,7 @@ export function createService(opts: ServeOptions) {
         own()
         const th = url.searchParams.get('thread') ?? ''
         const pending = (reads.view().tasks ?? []).filter((t) => t.agent === name && t.parent === th).length
-        const live = runs.get(activeRuns.get(runKey(name, th)) ?? '')
+        const live = runs.activeFor(name, th)
         return send(200, { pending, run: live?.id ?? '' })
       }
       // An image sent in one of this agent's threads, by its blob CID (or an older image's sha256).
@@ -5190,7 +5164,7 @@ export function createService(opts: ServeOptions) {
         if (req.method === 'POST' && rest.length === 3 && rest[2] === 'mode') {
           const { approval } = await readJson(req, MAX_BODY.register)
           if (approval !== 'ask' && approval !== 'allow' && approval !== 'auto') throw invalid('approval is ask, allow or auto')
-          const control = runControls.get(r.id)
+          const control = runs.controls(r.id)
           await control?.setMode?.(approval)
           let allowed = 0
           if (approval === 'allow' && control) {
@@ -5210,7 +5184,7 @@ export function createService(opts: ServeOptions) {
           return send(200, { allowed })
         }
         if (req.method === 'POST' && rest.length === 3 && rest[2] === 'stop') {
-          await runControls.get(r.id)?.stop()
+          await runs.controls(r.id)?.stop()
           return send(200, {})
         }
       }
@@ -5388,7 +5362,7 @@ export function createService(opts: ServeOptions) {
     run: (id) => runs.get(id),
     answer: async (run, callId, approved, always) => {
       const r = runs.get(run)
-      if (!r || !runControls.get(run)?.approvals.has(callId)) return false
+      if (!r || !runs.controls(run)?.approvals.has(callId)) return false
       try {
         const { rule } = await answerCall(await store(r.agent, r.owner), r, callId, approved, !!always && approved, { by: r.owner, via: 'discord' })
         if (rule) log(`discord: always allowed ${rule.service ? serviceLabel(rule.service) : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${r.agent} (run ${r.id})`)
@@ -5431,7 +5405,7 @@ export function createService(opts: ServeOptions) {
     run: (id) => runs.get(id),
     answer: async (run, callId, approved, always) => {
       const r = runs.get(run)
-      if (!r || !runControls.get(run)?.approvals.has(callId)) return false
+      if (!r || !runs.controls(run)?.approvals.has(callId)) return false
       try {
         const { rule } = await answerCall(await store(r.agent, r.owner), r, callId, approved, !!always && approved, { by: r.owner, via: 'telegram' })
         if (rule) log(`telegram: always allowed ${rule.service ? serviceLabel(rule.service) : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${r.agent} (run ${r.id})`)
@@ -5444,7 +5418,7 @@ export function createService(opts: ServeOptions) {
     stop: async (run) => {
       const r = runs.get(run)
       if (!r || r.status !== 'running') return false
-      await runControls.get(run)?.stop()
+      await runs.controls(run)?.stop()
       return true
     },
     agents: (owner) => reads.agentNamesOf(owner).map((name) => ({ name, label: handleOf(name) })),
@@ -5814,9 +5788,9 @@ export function createService(opts: ServeOptions) {
           let deleted = 0
           for (const t of h.taskThreads()) {
             // A task still working, or not yet delivered, keeps its thread.
-            if (activeRuns.has(runKey(name, t.rkey)) || taskEntry(name, t.rkey)) continue
+            if (runs.busy(name, t.rkey) || taskEntry(name, t.rkey)) continue
             await withLock(name, async () => {
-              if (activeRuns.has(runKey(name, t.rkey)) || pickingUp.has(runKey(name, t.rkey))) throw recoveringThread(t.rkey)
+              if (runs.busy(name, t.rkey) || pickingUp.has(runKey(name, t.rkey))) throw recoveringThread(t.rkey)
               await h.deleteThread(t.rkey)
               await h.retireChatIntent(t.rkey)
             })
@@ -5978,7 +5952,7 @@ export function createService(opts: ServeOptions) {
           if (typed !== handle.toLowerCase()) return back({ text: `Not deleted: type ${handle} to confirm.`, error: true }, 'delete')
           const purgeAfter = await withLock(name, async () => {
             // Stop its runs first, so nothing writes while its account goes.
-            for (const r of runs.values()) if (r.agent === name && r.status === 'running') await runControls.get(r.id)?.stop(true)
+            for (const r of runs.list()) if (r.agent === name && r.status === 'running') await runs.controls(r.id)?.stop(true)
             const { purgeAfter } = await deactivateAgent(readState(), name)
             workIndex.purge(h.entry.space)
             discord.forgetAgent(name)
@@ -6998,7 +6972,7 @@ export function createService(opts: ServeOptions) {
     const cloudKeys = registered.filter((k) => state.runners[k]?.name === SANDBOX_COMPUTER)
     const keys = registered.filter((k) => !cloudKeys.includes(k))
     let approvalsWaiting = 0
-    for (const id of activeRuns.values()) approvalsWaiting += runControls.get(id)?.approvals.size ?? 0
+    for (const c of runs.active()) approvalsWaiting += runs.approvalsWaiting(c.id)
     return writePage(
       req,
       res,
@@ -7006,9 +6980,9 @@ export function createService(opts: ServeOptions) {
         usage: state.usage ?? {},
         events,
         eventsFromMemory: fromMemory,
-        runs: [...runs.values()].map((r) => ({ status: r.status, startedAt: r.startedAt, ...(r.finishedAt ? { finishedAt: r.finishedAt } : {}), ...(r.stopped ? { stopped: true } : {}), ...(r.resumed ? { resumed: true } : {}), ...(r.pickup?.via ? { via: r.pickup.via } : {}) })),
+        runs: runs.list().map((r) => ({ status: r.status, startedAt: r.startedAt, ...(r.finishedAt ? { finishedAt: r.finishedAt } : {}), ...(r.stopped ? { stopped: true } : {}), ...(r.resumed ? { resumed: true } : {}), ...(r.pickup?.via ? { via: r.pickup.via } : {}) })),
         live: {
-          activeRuns: activeRuns.size,
+          activeRuns: runs.activeCount,
           approvalsWaiting,
           computersOnline: keys.filter((k) => hub.online(k)).length,
           computers: keys.length,
@@ -7045,7 +7019,7 @@ export function createService(opts: ServeOptions) {
       try {
         for (const name of reads.agentNamesOf(did)) {
           await withLock(name, async () => {
-            for (const r of runs.values()) if (r.agent === name && r.status === 'running') await runControls.get(r.id)?.stop(true)
+            for (const r of runs.list()) if (r.agent === name && r.status === 'running') await runs.controls(r.id)?.stop(true)
             const entry = reads.agent(name)
             if (!entry || !reads.ownerEntry(entry.owner)?.test) return
             for (const a of [entry.agent, entry.authority]) if (a) await gone(a.did)
@@ -7387,7 +7361,7 @@ export function createService(opts: ServeOptions) {
     const threads = h.threadList()
     const wanted = url.searchParams.get('thread')
     const thread = url.searchParams.has('new') ? undefined : wanted ? requireThread(h, wanted) : threads[0]?.rkey
-    const r = thread ? runs.get(activeRuns.get(runKey(name, thread)) ?? '') : undefined
+    const r = thread ? runs.activeFor(name, thread) : undefined
     const live = r && r.status === 'running' ? r : undefined
     const approvals = new Map<string, Extract<RunEvent, { type: 'approval' }>>()
     const calls = new Map<string, ChatCall>()
@@ -7603,7 +7577,7 @@ export function createService(opts: ServeOptions) {
         break
       }
     }
-    const run = runs.get(activeRuns.get(runKey(name, thread)) ?? '')
+    const run = runs.activeFor(name, thread)
     let reply = steps.map(textOf).filter(Boolean).join('\n\n')
     let status: 'done' | 'working' | 'waiting' | 'error' | 'stopped' | 'no_reply'
     let error: string | undefined
@@ -7689,9 +7663,9 @@ export function createService(opts: ServeOptions) {
   async function startTask(agent: string, from: { thread: string; call: string }, args: { prompt: string; title?: string; model?: string }) {
     const h = await store(agent, null)
     const owner = reads.agent(agent)?.owner ?? h.entry.owner ?? reads.installOwner()
-    const parentRun = runs.get(activeRuns.get(runKey(agent, from.thread)) ?? '')
+    const parentRun = runs.activeFor(agent, from.thread)
     // A run with no controls (a local client's call) has no one to ask.
-    const approval: ApprovalMode = (parentRun ? runControls.get(parentRun.id)?.mode?.() : undefined) ?? 'deny'
+    const approval: ApprovalMode = (parentRun ? runs.controls(parentRun.id)?.mode?.() : undefined) ?? 'deny'
     let model: { provider: string; id: string; reasoning?: string } | undefined
     if (args.model) {
       const slash = args.model.indexOf('/')
@@ -7731,7 +7705,7 @@ export function createService(opts: ServeOptions) {
   async function driveTask(agent: string, child: string) {
     const key = runKey(agent, child)
     const t = taskEntry(agent, child)
-    if (!t || drivingTasks.has(key) || activeRuns.has(key) || pickingUp.has(key)) return
+    if (!t || drivingTasks.has(key) || runs.busy(agent, child) || pickingUp.has(key)) return
     drivingTasks.add(key)
     let stream: (() => void) | undefined
     try {
@@ -7741,7 +7715,7 @@ export function createService(opts: ServeOptions) {
       if (!end) return
       stream = once(end)
       const h = await store(agent, null)
-      if (activeRuns.has(key)) return
+      if (runs.busy(agent, child)) return
       if (!h.threads.some((x) => x.rkey === child)) {
         dropTask(agent, child)
         return
@@ -7792,7 +7766,7 @@ export function createService(opts: ServeOptions) {
     try {
       const h = await store(agent, null)
       if (h.messages.some((m) => m.value.task === child) || !h.threads.some((x) => x.rkey === t.parent)) return dropTask(agent, child)
-      const r = [...runs.values()].findLast((x) => x.agent === agent && x.thread === child)
+      const r = runs.list().findLast((x) => x.agent === agent && x.thread === child)
       const reply = lastReply(h, child)
       const title = h.threads.find((x) => x.rkey === child)?.value.title ?? child
       const head = failure
@@ -7833,7 +7807,7 @@ export function createService(opts: ServeOptions) {
     const tasks = reads.view().tasks ?? []
     if (tasks.length) log(`${tasks.length} task(s) to finish after the restart`)
     for (const t of tasks) {
-      if (activeRuns.has(runKey(t.agent, t.thread))) continue
+      if (runs.busy(t.agent, t.thread)) continue
       void driveTask(t.agent, t.thread).catch((e: any) => log(`task ${t.agent}/${t.thread} not resumed: ${e?.message ?? e}`))
     }
   }
@@ -7844,19 +7818,17 @@ export function createService(opts: ServeOptions) {
     const seen = new Set<string>()
     const stateOf = (id: string | undefined): RunningWork['state'] | undefined => {
       if (!id) return undefined
-      return (runControls.get(id)?.approvals.size ?? 0) > 0 ? 'waiting for approval' : 'running'
+      return runs.approvalsWaiting(id) > 0 ? 'waiting for approval' : 'running'
     }
     for (const t of reads.view().tasks ?? []) {
       if (t.agent !== agent) continue
-      const id = activeRuns.get(runKey(agent, t.thread))
+      const id = runs.activeId(agent, t.thread)
       seen.add(t.thread)
       // Not running and not in line: it ended, and its result is on its way.
       const state = stateOf(id) ?? (drivingTasks.has(runKey(agent, t.thread)) ? 'waiting for a run slot' : undefined)
       if (state) out.push({ thread: t.thread, task: true, state, since: t.startedAt })
     }
-    for (const [key, id] of activeRuns) {
-      if (!key.startsWith(`${agent}/`)) continue
-      const thread = key.slice(agent.length + 1)
+    for (const { thread, id } of runs.active(agent)) {
       const r = runs.get(id)
       if (seen.has(thread) || !r || id.startsWith('wakeup:')) continue
       out.push({ thread, task: false, state: stateOf(id)!, since: r.startedAt })
@@ -8975,7 +8947,7 @@ export function createService(opts: ServeOptions) {
      */
     interruptRuns: async (reason: string, ms = 4000) => {
       shuttingDown = true
-      const going = [...runs.values()].filter((r) => r.status === 'running')
+      const going = runs.list().filter((r) => r.status === 'running')
       // Note the chat runs so the next boot picks them up (wakeup runs resume from their own records).
       const pickups = going.flatMap((r) => {
         if (!r.pickup || r.id.startsWith('wakeup:')) return []
