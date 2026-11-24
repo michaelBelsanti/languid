@@ -64,7 +64,6 @@ import { decide, DEFAULT_POLICY, isServiceRule, isWriteRule, parsePolicy, servic
 import { SITE_HEADERS, SiteHost, sitesHostname } from './sites.ts'
 import { DiscordBots } from './discord/bots.ts'
 import { TelegramBots } from './telegram/bots.ts'
-import { controlRoomPage } from './control-room.ts'
 import { maybeProfileBoot } from './boot-profile.ts'
 import { alertFileStore, Health } from './health.ts'
 import { observeRest } from './discord/gateway.ts'
@@ -134,6 +133,7 @@ import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import type { PageCtx, Route } from './routes/ctx.ts'
 import { adminRoutes } from './routes/admin.ts'
 import { adminOpsRoutes } from './routes/admin-ops.ts'
+import { adminControlRoutes } from './routes/admin-control.ts'
 import { usageRoutes } from './routes/usage.ts'
 import { inboxRoutes } from './routes/inbox.ts'
 import { notificationsRoutes } from './routes/notifications.ts'
@@ -141,7 +141,7 @@ import { notifyRoutes } from './routes/notify.ts'
 import { billingRoutes } from './routes/billing.ts'
 import { discordRoutes } from './routes/discord.ts'
 import { telegramRoutes } from './routes/telegram.ts'
-import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
+import { AgentTelemetry, clientReport, errorReport, feedbackRecord, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
 const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
@@ -6958,47 +6958,6 @@ export function createService(opts: ServeOptions) {
     return writePage(req, res, page(200, 'Error reports · Languid', `${css}<h1>Error reports</h1>${intro}${feedbackRows}${feedback.length ? '<h2>Errors</h2>' : ''}${rows}`, { app: true, path: '/errors' }))
   }
 
-  /** `/admin/control`: the control room, aggregate numbers only (src/control-room.ts). Installation owner only. */
-  async function adminControlRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    const state = readState()
-    const install = installOwner(state)
-    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
-    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows numbers.</p>'))
-    const { events, fromMemory } = await ops.list()
-    const registered = Object.keys(state.runners ?? {}).filter((k) => state.runners[k]?.tokenHash)
-    const cloudKeys = registered.filter((k) => state.runners[k]?.name === SANDBOX_COMPUTER)
-    const keys = registered.filter((k) => !cloudKeys.includes(k))
-    let approvalsWaiting = 0
-    for (const c of runs.active()) approvalsWaiting += runs.approvalsWaiting(c.id)
-    return writePage(
-      req,
-      res,
-      controlRoomPage({
-        usage: state.usage ?? {},
-        events,
-        eventsFromMemory: fromMemory,
-        runs: runs.list().map((r) => ({ status: r.status, startedAt: r.startedAt, ...(r.finishedAt ? { finishedAt: r.finishedAt } : {}), ...(r.stopped ? { stopped: true } : {}), ...(r.resumed ? { resumed: true } : {}), ...(r.pickup?.via ? { via: r.pickup.via } : {}) })),
-        live: {
-          activeRuns: runs.activeCount,
-          approvalsWaiting,
-          computersOnline: keys.filter((k) => hub.online(k)).length,
-          computers: keys.length,
-          cloud: cloudKeys.length,
-          cloudAwake: cloudKeys.filter((k) => hub.online(k)).length,
-          tasks: state.tasks?.length ?? 0,
-          pickups: state.pickups?.length ?? 0,
-          version: languidVersion(),
-          bootedAt,
-        },
-        window: Number(url.searchParams.get('days')) || 7,
-        health: { minutes: health.minutes(), current: health.current(), recent: health.recent(), thresholds: health.t },
-      }),
-    )
-  }
-
   /**
    * Delete every test owner (/admin's Test onboarding) for good: their agents' accounts and their
    * own account on this PDS, then everything state keeps by their DID. Only owners marked `test`.
@@ -8370,6 +8329,7 @@ export function createService(opts: ServeOptions) {
     ...notificationsRoutes(pageCtx, { opsMessages }),
     ...inboxRoutes(pageCtx, { store, answerApproval, ownerApprovals }),
     ...usageRoutes(pageCtx, { agentsOf }),
+    ...adminControlRoutes(pageCtx, { runs, hub, health, ops, bootedAt }),
     ...adminOpsRoutes(pageCtx, { ops, opsMessages, feedbackItems, triageFeedback, maintainerDids, sharedWith }),
     ...adminRoutes(pageCtx, { agentsOf, afterBilling, deleteTestOwners, funnel, sandboxes, ops, opsSpace, ownerByHandle, sharesUsage, visits }),
   ]
@@ -8676,7 +8636,6 @@ export function createService(opts: ServeOptions) {
       return res.end(req.method === 'HEAD' ? undefined : url.pathname === '/sw.js' ? SW_JS : NOTIFY_JS)
     }
     if (url.pathname === '/computers' || url.pathname.startsWith('/computers/')) return computersRequest(url, req, res, ip)
-    if (url.pathname === '/admin/control') return adminControlRequest(url, req, res, ip)
     if (url.pathname === '/settings/credits') {
       return seeOther(res, `/billing${url.search}`)
     }
