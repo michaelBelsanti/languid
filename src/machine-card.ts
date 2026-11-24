@@ -5,7 +5,7 @@
 
 import type { MachineCardFields, MachineMay } from './machines.ts'
 import type { MachineTrigger } from './records.ts'
-import { TEMPLATE_WHEN, watchedWords } from './machines.ts'
+import { watchedWords } from './machines.ts'
 
 /** The methods whose approval is a Machine card. */
 export const MACHINE_CARD_TOOLS = new Set(['ai.languid.machine.create', 'ai.languid.machine.update'])
@@ -69,7 +69,7 @@ const clock = (p: Record<string, string>) => `${Number(p.hour)}:${p.minute}`
 
 /** When a Machine runs, in the owner's time: "Mondays at 9:00", "Every day at 8:00", "When a conversation goes quiet for 30 minutes". */
 export function machineWhen(t: MachineTrigger | undefined, zone: string): string {
-  if (!t) return TEMPLATE_WHEN
+  if (!t) return 'Only through the Machines that inherit from it'
   if (t.type === 'recordWritten') return watchedWords(t)
   if (t.type === 'threadSettled') return `When a conversation goes quiet for ${t.quietMinutes} minute${t.quietMinutes === 1 ? '' : 's'}`
   if (t.type === 'jobEnd') return 'When a background job finishes'

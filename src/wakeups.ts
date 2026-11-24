@@ -111,8 +111,7 @@ export async function listWakeupInputs(h: Harness, full?: boolean, opLog?: OpLog
   const whole = full ?? Date.now() - (fullListedAt.get(h) ?? 0) >= FULL_LIST_MS
   const removed = (h as { removed?: number }).removed ?? 0
   const [schedules, machines, wakeups, history] = await Promise.all([
-    // Only Machines the service wrote fire (store.ts trustSignedRecords).
-    h.repo.list<Schedule>(NSID.schedule), h.repo.list<Machine>(NSID.machine).then((ms) => ms.filter((m) => h.controlTrusted?.(m) ?? true)), h.repo.list<Wakeup>(NSID.wakeup),
+    h.repo.list<Schedule>(NSID.schedule), h.repo.list<Machine>(NSID.machine), h.repo.list<Wakeup>(NSID.wakeup),
     whole ? (async () => (full !== true && opLog ? await changedHistory(h, opLog) : undefined) ?? (await wholeHistory(h, opLog)))() : {},
   ])
   if (whole) fullListedAt.set(h, Date.now())

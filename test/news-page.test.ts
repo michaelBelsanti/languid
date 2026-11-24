@@ -21,7 +21,8 @@ test('the dot shows until the latest entry is seen', () => {
   assert.equal(newsUnread(String(LATEST_NEWS - 1)), true)
   assert.equal(newsUnread(String(LATEST_NEWS)), false)
   const nav = (news: boolean) => appNav({ handle: 'me.test', agents: [], path: '/', news })
-  assert.match(nav(true), /href="\/whats-new"[^>]*>.*?<span class="dot"/)
+  // The dot rides on the sidebar's Settings row, where What's new lives.
+  assert.match(nav(true), /href="\/settings"[^>]*>.*?Settings<span class="dot"/)
   assert.doesNotMatch(nav(false), /class="dot"/)
 })
 

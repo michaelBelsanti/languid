@@ -6,7 +6,7 @@
 
 import crypto from 'node:crypto'
 import type { Block } from './records.ts'
-import { agentBase, esc, page, type Page } from './web.ts'
+import { AGENT_HEAD, agentBase, esc, page, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
 
@@ -247,15 +247,13 @@ export function memoryPage(v: MemoryView): Page {
 
   return page(
     200,
-    `Memory · ${v.handle} · Languid`,
+    `Memory · Languid`,
     CSS +
-      `<p class="crumbs"><a href="${base}">${esc(v.handle)}</a> /</p>` +
-      `<h1>Memory</h1>` +
-      `<p class="lede">What ${esc(v.agent)} remembers across threads. ${esc(v.agent)} writes these blocks, and you choose which are pinned.</p>` +
+      AGENT_HEAD('memory') +
+      `<p class="lede">What your agent remembers across threads. Your agent writes these; you choose what's pinned.</p>` +
       tally +
       (v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : '') +
       body +
-      `<p style="margin-top:3rem"><a href="${base}">Back to the chat</a> · <a href="${base}/settings">Settings</a> · <a href="${base}/records">Records</a> · <a href="${base}/standards">Standards</a> · <a href="${base}/machines">Machines</a></p>` +
       `<template data-pen>${ICON_PEN}</template><script src="${MEMORY_JS_HREF}" defer></script>`,
     { path: `${base}/memory`, app: true, script: true },
   )

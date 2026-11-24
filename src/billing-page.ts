@@ -117,6 +117,7 @@ export function billingPage(v: BillingView): Page {
   return page(200, 'Billing · Languid', CSS + `<div class="billing"><h1>Billing</h1>${notice}${credit}${plans}${history}${v.stripe && v.portal ? `<h2>Payment<span>Card and invoices</span></h2>${form({ action: 'portal' }, 'Manage payment method', 'quiet')}<p class="hint">Opens Stripe. Change your card, see invoices, or cancel.</p>` : ''}<p class="hint">Stripe emails a receipt for every payment.</p></div>`, {
     path: '/billing',
     app: true,
+    settings: true,
     formAction: "'self' https://checkout.stripe.com https://billing.stripe.com",
   })
 }

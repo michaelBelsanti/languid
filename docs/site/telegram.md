@@ -25,11 +25,10 @@ Languid sets up the rest: group access, and threads as topics in your direct mes
 - **Direct messages:** each topic is its own Languid [thread](agents.md#threads), listed in a sidebar. Send **/new** for a new topic.
 - **Groups:** add the bot by username from the group's members. Each forum topic is a thread, and **/new** starts a new one. Mention the bot or reply to it to get an answer.
 - **Chats** on the bot's page lists your conversations, each linked to its thread on Languid.
-- **One thread instead:** turn off **Threads as topics** on the bot's page to keep your direct messages as one thread. Then **/new** starts a fresh thread in the same chat. On Languid's own bot, Telegram may still show the topic sidebar, but every topic goes to the same thread. Groups keep their topics either way.
 
 ## How your agent talks
 
-- **Replies:** your agent chooses what to post, or not to reply. Your agent's thinking stays private.
+- **Replies:** your agent chooses what to post, or not to reply. Its thinking stays private.
 - **Images:** images go both ways. Your agent can't read voice messages, videos or other files yet.
 - **Approvals:** requests to run a command or edit a file arrive as **Allow**, **Always allow** and **Deny** buttons. See [What runs without asking](computers.md#what-runs-without-asking).
 

@@ -16,12 +16,12 @@ const view = (over: Partial<HomeView> = {}): HomeView => ({
   now: Date.parse('2026-11-20T12:00:00Z'),
   ...over,
 })
-const opts = { agent: 'scout', name: 'Scout', newAgent: '<form class="new" id="new-agent"></form>' }
+const opts = { agent: 'scout', name: 'Scout' }
 
 test('Home has no big heading and no lede: the top bar says where you are', () => {
   const html = homeMain(view(), opts)
   assert.doesNotMatch(html, /<h1>|class="lede"/)
-  assert.match(html, /<section class="new-agent" aria-label="New agent"><form class="new" id="new-agent">/)
+  assert.doesNotMatch(html, /id="new-agent"/)
 })
 
 test('the OS comes from the browser, for the install command shown first', () => {

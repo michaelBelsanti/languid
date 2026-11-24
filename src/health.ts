@@ -6,10 +6,6 @@
 // one crosses its threshold it writes one ops event of kind "stall", at most once per signal per five
 // minutes, and tells the installation owner at most once an hour. Numbers, methods and DIDs only:
 // never prompts, messages or arguments.
-//
-// The hour between notes outlives a restart (HealthOptions.lastAlert), and a blocked loop in the
-// first minute after boot is logged but not sent: starting up always blocks for a few seconds on a
-// shared CPU, and with several deploys an hour each boot would otherwise send its own note.
 
 import fs from 'node:fs'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
@@ -32,8 +28,6 @@ export const THRESHOLDS = {
 
 export const SIGNAL_GAP_MS = 5 * 60_000
 export const ALERT_GAP_MS = 60 * 60_000
-/** Loop delay this soon after start() is boot work: an ops event, never a note to the owner. */
-export const BOOT_GRACE_MS = 60_000
 const CLIENT_GAP_MS = 5 * 60_000
 const CLIENT_EVENTS_PER_HOUR = 20
 const MINUTES = 60
@@ -109,21 +103,6 @@ export class Gate {
   }
 }
 
-/** HealthOptions.lastAlert in a small JSON file, e.g. the service home's health-alert.json. */
-export function alertFileStore(file: string): NonNullable<HealthOptions['lastAlert']> {
-  return {
-    read: () => {
-      try {
-        const at = JSON.parse(fs.readFileSync(file, 'utf8')).at
-        return typeof at === 'number' ? at : undefined
-      } catch {
-        return undefined
-      }
-    },
-    write: (at) => fs.writeFileSync(file, JSON.stringify({ at }), { mode: 0o600 }),
-  }
-}
-
 interface ClientAgg {
   client: string
   route: string
@@ -144,10 +123,6 @@ export interface HealthOptions {
   /** /proc/stat's text; undefined off Linux. */
   readStat?: () => string | undefined
   thresholds?: Partial<typeof THRESHOLDS>
-  /** When the owner last heard of a stall, kept across restarts (epoch ms). */
-  lastAlert?: { read: () => number | undefined; write: (at: number) => void }
-  /** Loop delay for the minute, instead of perf_hooks' histogram (tests). */
-  loopDelay?: () => { p99Ms: number; maxMs: number } | undefined
 }
 
 export class Health {
@@ -161,8 +136,7 @@ export class Health {
   private timer?: ReturnType<typeof setInterval>
   private lastStat?: { busy: number; steal: number; total: number }
   private signals: Gate
-  private lastAlertAt?: number
-  private startedAt: number
+  private alerts: Gate
   private suppressed = new Map<Signal, number>()
   private clients = new Map<string, ClientAgg>()
   private clientGate: Gate
@@ -174,18 +148,13 @@ export class Health {
     this.t = { ...THRESHOLDS, ...opts.thresholds }
     this.cur = blank(this.clock())
     this.signals = new Gate(SIGNAL_GAP_MS, this.clock)
-    this.startedAt = this.clock()
-    try {
-      this.lastAlertAt = opts.lastAlert?.read()
-    } catch {}
+    this.alerts = new Gate(ALERT_GAP_MS, this.clock)
     this.clientGate = new Gate(CLIENT_GAP_MS, this.clock)
   }
 
   /** Sample every minute (the service calls this; tests call tick by hand). */
   start() {
     if (this.timer) return
-    this.startedAt = this.clock()
-    this.cur = blank(this.startedAt)
     try {
       this.loop = monitorEventLoopDelay({ resolution: 20 })
       this.loop.enable()
@@ -269,11 +238,7 @@ export class Health {
   /** Close the minute: loop delay, CPU, the CPU average, waiting client reports. */
   tick() {
     const m = this.cur
-    const sample = this.opts.loopDelay?.()
-    if (sample) {
-      m.loopP99Ms = Math.round(sample.p99Ms)
-      m.loopMaxMs = Math.round(sample.maxMs)
-    } else if (this.loop) {
+    if (this.loop) {
       m.loopP99Ms = Math.round(this.loop.percentile(99) / 1e6)
       m.loopMaxMs = Math.round(this.loop.max / 1e6)
       this.loop.reset()
@@ -288,10 +253,7 @@ export class Health {
     this.done.push(m)
     if (this.done.length > MINUTES) this.done.shift()
     this.cur = blank(this.clock())
-    if (m.loopMaxMs !== undefined && m.loopMaxMs > this.t.loopMaxMs) {
-      const booting = Date.parse(m.at) < this.startedAt + BOOT_GRACE_MS
-      this.stall('loop', `the event loop was blocked for ${secs(m.loopMaxMs)} (p99 ${m.loopP99Ms}ms)${booting ? ' while the service was starting' : ''}`, {}, !booting)
-    }
+    if (m.loopMaxMs !== undefined && m.loopMaxMs > this.t.loopMaxMs) this.stall('loop', `the event loop was blocked for ${secs(m.loopMaxMs)} (p99 ${m.loopP99Ms}ms)`)
     if (m.stealPct !== undefined && m.stealPct > this.t.stealPct) this.stall('steal', `the host took ${m.stealPct}% of the CPU over a minute (busy ${m.userSysPct}%)`)
     const window = this.done.slice(-this.t.cpuWindowMin).map((x) => x.userSysPct)
     if (window.length === this.t.cpuWindowMin && window.every((x) => x !== undefined)) {
@@ -313,7 +275,7 @@ export class Health {
     return [...this.recentEvents].reverse()
   }
 
-  private stall(signal: Signal, message: string, extra: { subject?: string; method?: string } = {}, tell = true) {
+  private stall(signal: Signal, message: string, extra: { subject?: string; method?: string } = {}) {
     if (!this.signals.allow(signal)) {
       this.suppressed.set(signal, (this.suppressed.get(signal) ?? 0) + 1)
       return
@@ -323,18 +285,7 @@ export class Health {
     const text = `${message}${more ? ` (and ${more} more since the last report)` : ''}`
     this.emit({ level: 'warn', kind: 'stall', message: `${signal}: ${text}`, ...extra })
     // The CPU average is a budget warning, not a stall anyone felt: logged, not sent.
-    if (tell && signal !== 'cpu' && this.opts.alert && this.alertDue()) this.opts.alert(text)
-  }
-
-  /** At most one note an hour, counting notes sent before a restart. */
-  private alertDue(): boolean {
-    const now = this.clock()
-    if (this.lastAlertAt !== undefined && now - this.lastAlertAt < ALERT_GAP_MS && now >= this.lastAlertAt) return false
-    this.lastAlertAt = now
-    try {
-      this.opts.lastAlert?.write(now)
-    } catch {}
-    return true
+    if (signal !== 'cpu' && this.opts.alert && this.alerts.allow('alert')) this.opts.alert(text)
   }
 
   private emit(ev: HealthEvent) {

@@ -209,14 +209,16 @@ test('landing page and web sign-in', async (t) => {
   assert.match(mineHtml, /<form class="ask" method="post" action="\/home"><input type="hidden" name="action" value="send"><input type="hidden" name="agent" value="scout">/)
   assert.match(mineHtml, /<details class="setup"><summary aria-label="Set up Languid">.*?<details class="step" open><summary><span class="ck"><\/span><span class="t">Connect this computer<\/span>/s)
   assert.ok(mineHtml.indexOf('class="ask"') < mineHtml.indexOf('class="setup"'))
-  assert.match(mineHtml, /<form class="new" id="new-agent" method="post" action="\/agents\/new">/)
+  // New agent has its own page, from the switcher.
+  assert.match(mineHtml, /<a class="act" href="\/agents\/new">/)
+  assert.match(await (await fetch(`${url}/agents/new`, { headers: { cookie: session } })).text(), /<form class="new" id="new-agent" method="post" action="\/agents\/new"/)
   // New agent: only from this service's own page, and a name that's taken comes back as a line under the form.
   const make = (name: string, origin?: string) =>
     fetch(`${url}/agents/new`, { method: 'POST', redirect: 'manual', headers: { cookie: session, ...(origin ? { origin } : {}), 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ name }) })
   assert.equal((await make('another', 'https://evil.example')).status, 403)
   const taken = await make('  Scout  ', url)
   assert.equal(taken.status, 303)
-  assert.match(taken.headers.get('location')!, /^\/\?error=.*#new-agent$/)
+  assert.match(taken.headers.get('location')!, /^\/agents\/new\?error=/)
   // Server-issued notice renders once (suggesting a free name); forged query-param notices are ignored.
   const takenPath = taken.headers.get('location')!.split('#')[0]
   const takenHtml = await (await fetch(`${url}${takenPath}`, { headers: { cookie: session } })).text()

@@ -267,7 +267,7 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
               latest: { rkey: 't1', name: 'Clean up old checkpoints in ~/runs', last: 'Check ~/runs', updatedAt: iso, state: 'waiting' },
               setupHidden: true, now,
             },
-            { agent: 'scout', name: 'scout', newAgent: '' },
+            { agent: 'scout', name: 'scout' },
           ),
         { app: true },
       ).body,

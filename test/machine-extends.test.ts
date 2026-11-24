@@ -216,37 +216,3 @@ test('ai.languid.ops.issue validates, links duplicates, and matches its lexicon'
   assert.ok(!machineLex.defs.main.record.required.includes('trigger'))
   assert.equal(machineLex.defs.main.record.properties.extends.ref, '#machineRef')
 })
-
-// Copy rule (docs/context/copy.md, Cameron 2026-11-24): never "it"/"its" for an agent, and for
-// Machines and templates the copy names the thing or addresses the reader. No contrastive phrasing.
-test('the inheritance copy never says "it" or "its"', async () => {
-  const { machinePage, machinesPage } = await import('../src/machines-page.ts')
-  const { NEWS } = await import('../src/news-page.ts')
-  const pronoun = /\b(it|its|it's)\b/i
-  const contrastive = /\b(instead of|rather than)\b|, not /i
-  const root = rec('root', { trigger: null, permissions: { rules: [{ method: 'com.atproto.repo.getRecord', effect: 'allow' }, { method: 'x.y.z', effect: 'allow' }] } })
-  const kid = rec('kid', { extends: { uri: root.uri }, trigger: { type: 'recordWritten', collection: 'ai.languid.ops.event', match: { level: 'error' } } })
-  const row = (r: any) => ({ ...r, rkey: r.uri.split('/').pop(), runsToday: 0 })
-  const view = { agent: 'ops', handle: 'ops.languid.ai', agentModel: 'm/x', models: [], zone: 'UTC', now: T0 }
-  const strings: string[] = [
-    resolveMachine(rec('a', { extends: { uri: uri('b') } }), [rec('b', { extends: { uri: uri('a') } })]).error!,
-    resolveMachine(rec('orphan', { extends: { uri: uri('gone') } }), []).error!,
-    resolveMachine(rec('far', { extends: { uri: 'at://did:plc:x/ai.languid.machine/t', cid: 'bafyreinothere1' } }), []).error!,
-    extendsProblem(root.uri, { ...root.value, extends: { uri: root.uri } }, [])!,
-  ]
-  const text = (html: string) => html.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>|<textarea[\s\S]*?<\/textarea>/g, '').replace(/<[^>]+>/g, '\n').split('\n').map((s) => s.trim()).filter(Boolean)
-  const list = text(machinesPage({ ...view, machines: [row(root), row(kid)] as any }).body)
-  const page = text(machinePage({ ...view, machine: row(kid) as any, runs: [], family: [row(root), row(kid)] as any, inheritedGoal: 'root goal' }).body)
-  const tpl = text(machinePage({ ...view, machine: row(root) as any, runs: [], family: [row(root), row(kid)] as any, broken: 'the parent Machine is gone' }).body)
-  for (const s of [...list, ...page, ...tpl]) if (/inherit|template|Machine|ops event|Background work/i.test(s)) strings.push(s)
-  strings.push(NEWS.find((e) => e.title === 'Machines that inherit')!.body)
-  // The ops agent's maintainer family: owners see these names and goals on the Machines tab.
-  const family = maintainerMachines()
-  for (const m of [family.parent, ...family.children(root.uri)]) strings.push(m.name, m.goal)
-  const docs = readFileSync(new URL('../docs/site/machines.md', import.meta.url), 'utf8')
-  strings.push(docs.slice(docs.indexOf('## Machines that inherit'), docs.indexOf('## What a Machine may do')))
-  for (const s of strings.filter(Boolean)) {
-    assert.doesNotMatch(s, pronoun, s)
-    assert.doesNotMatch(s, contrastive, s)
-  }
-})

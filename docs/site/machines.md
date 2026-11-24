@@ -31,15 +31,15 @@ Your agent suggests at most one per thread, never mid-task, and never one you ha
 
 ## Machines that inherit
 
-A Machine can inherit from another of your agent's Machines, the parent. For the child Machine:
+A Machine can inherit from another of your agent's Machines:
 
-- **Goal:** the parent's first, then the child's.
+- **Goal:** the parent's first, then its own.
 - **May and Daily limit:** only what both allow.
-- **Model:** the child's, or else the parent's.
+- **Model:** its own, or else the parent's.
 - **Changes** to the parent apply on each child's next run.
 - A chain goes at most four Machines up.
 
-**Templates:** set a parent's **When** to **Only as a template for other Machines** and put the shared rules in the parent. Templates never run by themselves. [Machines](/agent/machines) shows each child under the parent.
+**Templates:** set a parent's **When** to **Only through the Machines that inherit from it** and put the shared rules in it. [Machines](/agent/machines) shows each Machine under its parent.
 
 ## What a Machine may do
 

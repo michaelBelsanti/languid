@@ -2,7 +2,7 @@
 // cases it's held to (the owner's, its own, and how many are held out), its recent runs with pass^k, one run trial by
 // trial, and its eval settings. Plain forms, no script, like the settings page.
 
-import { agentBase, esc, page, type Page } from './web.ts'
+import { AGENT_HEAD, agentBase, esc, page, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
 
@@ -74,6 +74,7 @@ export interface EvalsView {
 
 const CSS =
   '<style>' +
+  '.sub-crumbs{margin:0;font-size:var(--t-xs);color:var(--muted)}.sub-crumbs a{color:inherit}.app-body>main h2.sub-title{margin:var(--s-1) 0 var(--s-3);font-size:var(--d-sm)}' +
   '.card{border:2px solid var(--line);border-radius:12px;padding:.9rem 1rem;margin:1rem 0}' +
   '.card h2{margin:0 0 .4rem;font-size:1rem}' +
   '.muted{color:var(--muted)}' +
@@ -244,17 +245,15 @@ export function evalsPage(v: EvalsView): Page {
 
   return page(
     200,
-    `Standards · ${v.handle} · Languid`,
+    `Standards · Languid`,
     CSS +
-      `<p class="crumbs"><a href="${base}">${esc(v.handle)}</a> /</p>` +
-      `<h1>Standards</h1>` +
+      AGENT_HEAD('standards') +
       `<p class="lede">What you expect from ${esc(v.agent)}. Check them before you change ${esc(v.agent)}’s model or instructions.</p>` +
       noticeHtml(v.notice) +
       runCard +
       casesCard +
       runsCard +
-      settingsCard +
-      `<p><a href="${base}">Back to the chat</a> · <a href="${base}/settings">Settings</a></p>`,
+      settingsCard,
     { path: `${base}/standards`, app: true },
   )
 }
@@ -405,19 +404,18 @@ export function casePage(v: CaseView): Page {
 
   return page(
     200,
-    `${v.name} · Standards · ${v.handle} · Languid`,
+    `${v.name} · Languid`,
     CSS +
       CASE_CSS +
-      `<p class="crumbs"><a href="${base}">${esc(v.handle)}</a> / <a href="${evalsHref}">Standards</a> /</p>` +
-      `<h1>${esc(v.name)}</h1>` +
+      AGENT_HEAD('standards') +
+      `<p class="sub-crumbs"><a href="${evalsHref}">Standards</a> /</p><h2 class="sub-title">${esc(v.name)}</h2>` +
       noticeHtml(v.notice) +
       run +
       about +
       origin +
       setup +
       steps +
-      trials +
-      `<p><a href="${evalsHref}">All standards</a></p>`,
+      trials,
     { path: `${base}/standards/cases/${encodeURIComponent(v.rkey)}`, app: true },
   )
 }

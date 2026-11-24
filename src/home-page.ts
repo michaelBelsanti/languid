@@ -108,11 +108,6 @@ export const HOME_STYLE =
   '.tool p{margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
   '.chips{display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-2) 0 0}' +
   '.chips a{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-3);border:1px solid var(--line);border-radius:999px;font-size:var(--t-sm);text-decoration:none;color:var(--ink2);background:var(--bg)}.chips a:hover{border-color:var(--fg);color:var(--fg)}' +
-  // New agent: shown only when the switcher's New agent row (or a name that didn't work) points here.
-  '.home .new-agent{display:none}.home .new-agent:has(:target){display:block}' +
-  '.home .new-agent form.new{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2);margin:0}' +
-  '.home .new-agent label{flex-basis:100%;font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
-  '.home .new-agent input{flex:1;min-width:0;height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}.home .new-agent button{height:var(--control-sm);padding:0 var(--s-4);font-size:var(--t-sm)}' +
   '@media (max-width:40rem){' +
     '.home{padding-top:var(--s-2);gap:var(--s-5)}.home .last{padding:var(--s-4)}' +
     '.step .body{padding-left:var(--s-4)}' +
@@ -181,7 +176,7 @@ const STATE_LABEL: Partial<Record<AgentState, string>> = { running: 'Working', w
 export const HOME_WAITING = 3
 
 /** Home's main column, about `agent` (the one the sidebar shows), called `name`. */
-export function homeMain(v: HomeView, o: { agent: string; name: string; notice?: string; error?: string; sendError?: string; newAgent: string; showSetup?: boolean }): string {
+export function homeMain(v: HomeView, o: { agent: string; name: string; notice?: string; error?: string; sendError?: string; showSetup?: boolean }): string {
   // What needs their decision, three at most; the Inbox has the rest.
   const total = v.approvals.length
   const needs = total
@@ -235,8 +230,6 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
     needs +
     ask +
     setup +
-    // New agent (the switcher's last row links here): out of the way until asked for.
-    `<section class="new-agent" aria-label="New agent">${o.newAgent}</section>` +
     `</div>`
   )
 }

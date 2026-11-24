@@ -166,7 +166,7 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
 
   let { status, html } = await view()
   assert.equal(status, 200)
-  assert.match(html, /<h1>Machines<\/h1>/)
+  assert.match(html, /<a href="[^"]+\/machines" aria-current="page">Machines<\/a>/)
   assert.match(html, /None yet\./)
   // The form starts from Memory; Blank starts empty.
   assert.match(html, /name="name" required maxlength="200" value="Memory"/)
@@ -210,7 +210,7 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   assert.equal(run.value.kind, 'machine')
   const at = `${list}/${morning.rkey}`
   ;({ html } = await view(at))
-  assert.match(html, /<h1>Morning<\/h1>/)
+  assert.match(html, /<h2 class="sub-title">Morning<\/h2>/)
   assert.match(html, /1 of 5 today/)
   assert.ok(html.includes(`href="/agents/${entry.agent.handle}?thread=${run.value.thread}">Open</a>`), html)
 

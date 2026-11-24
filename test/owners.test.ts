@@ -163,7 +163,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.equal(owner?.budgetUsd, 10)
   assert.deepEqual(owner?.model, { provider: 'openrouter', model: 'deepseek/deepseek-v4-flash' })
   // The docs: linked from every page's header, with this service's own URL in the commands.
-  const docs = await fetch(`${url}/docs/quickstart`)
+  const docs = await fetch(`${url}/docs`)
   assert.equal(docs.status, 200)
   const docsHtml = await docs.text()
   // Another service than languid.ai: its URL, and no handle (the browser asks).
@@ -267,8 +267,9 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.equal((await fetch(`${url}/admin`)).status, 404)
   assert.equal((await fetch(`${url}/admin`, { headers: { cookie: bobCookie } })).status, 404)
   assert.equal((await adminPost(bobCookie, { action: 'set', owner: made.did, usd: '999' })).status, 404)
-  assert.doesNotMatch(await (await fetch(`${url}/`, { headers: { cookie: bobCookie } })).text(), /href="\/admin"/)
-  assert.match(await (await fetch(`${url}/`, { headers: { cookie: aliceCookie } })).text(), /href="\/admin"/)
+  // Admin is in Settings, for the installation owner only.
+  assert.doesNotMatch(await (await fetch(`${url}/settings/apps`, { headers: { cookie: bobCookie } })).text(), /href="\/admin"/)
+  assert.match(await (await fetch(`${url}/settings/apps`, { headers: { cookie: aliceCookie } })).text(), /href="\/admin"/)
   let adminHtml = await (await fetch(`${url}/admin`, { headers: { cookie: aliceCookie } })).text()
   assert.match(adminHtml, /robin\.languid\.test/)
   assert.match(adminHtml, /unlimited/)

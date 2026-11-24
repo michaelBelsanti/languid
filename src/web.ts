@@ -306,7 +306,8 @@ const CHAT = [
   '#log>:is(details.tool,details.calls)>summary .dot{left:0}',
   '#log>details.tool .io{margin-left:17px}',
   // Questions: an outlined card in full ink, with its label up top.
-  '.approval{padding:var(--s-4) var(--s-4) var(--s-3);border:1px solid var(--fg);border-radius:var(--r-panel);background:var(--bg)}',
+  // An approval is no card (Foot and shell): space and hairlines above and below.
+  '.approval{padding:var(--s-4) 0 var(--s-3);border:0;border-top:1px solid var(--hair);border-bottom:1px solid var(--hair);border-radius:0;background:none}',
   '.approval .need{font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase}',
   '.approval .q{color:var(--fg)}',
   '.approval:has(.answer){border-color:var(--line);box-shadow:none}.approval:has(.answer) .q{color:var(--ink2)}',
@@ -364,6 +365,11 @@ const SYSTEM = [
   // over the one above, whose bare-button selector carries three pseudo-classes.
   'body :is(button.small,.approval .buttons button,.feedback .row button):not([data-control]):not([data-control]){height:var(--control-sm);padding:0 var(--s-3)}',
   'body .approval .buttons button:not([data-control]):not([data-control]){padding:0 var(--s-4);font-size:var(--t-sm);border-radius:var(--r-pill)}',
+  // Allow and Deny lead on the first line; Always allow and Allow all follow quietly on a line of their own.
+  'body .approval .buttons{flex-wrap:wrap}body .approval .buttons:has([data-approve=always],[data-approve=all],input[value=always])::before{content:"";order:2;flex-basis:100%;height:0}',
+  'body .approval .buttons>:is([data-approve=always],[data-approve=all],form:has(input[value=always])){order:3}',
+  'body .approval .buttons :is([data-approve=always],[data-approve=all],form:has(input[value=always]) button):not([data-control]):not([data-control]):not([data-control]){height:auto;padding:var(--s-1) var(--s-2) var(--s-1) 0;border:0;background:none;font-size:var(--t-xs);color:var(--muted)}',
+  'body .approval .buttons :is([data-approve=always],[data-approve=all],form:has(input[value=always]) button):hover{color:var(--fg);background:none}',
   'body :is(select,input:is([type=text],[type=number],[type=url],[type=password],[type=search],[type=email],[type=tel],[type=date],[type=time],[type=datetime-local],:not([type]))){height:var(--control);padding-top:0;padding-bottom:0;font-size:var(--t-sm)}',
   'body textarea{border-radius:var(--r-panel);font-size:var(--t-sm)}',
   'form.composer .pill{height:var(--control-sm);font-size:var(--t-xs);border-radius:var(--r-pill)}',
@@ -406,30 +412,49 @@ const SYSTEM = [
   '.app-nav .nest .threads li:is(:hover,:focus-within) time{visibility:hidden}',
   '@media(hover:none){.app-nav .nest .threads a{padding-right:2.1rem}}',
   '.app-nav .nest .threads li.more{padding:.42rem .6rem;font-size:var(--t-xs);color:var(--faint)}',
-  // Manage: the account menu's first rows, the same shape as its others.
-  '.app-nav .who .manage{display:flex;flex-direction:column}',
-  '.app-nav .who .manage a.item{gap:.55rem;padding:.42rem .55rem;border-radius:10px;font-size:.84rem;font-weight:400}.app-nav .who .manage a.item:hover{background:var(--tint2)}',
-  '.app-nav .who .manage a.item svg{display:block;width:15px;height:15px}.app-nav .who .manage a.item>svg.ext{width:11px;height:11px;margin-left:.15rem}',
-  '.app-nav .who .manage .bal{margin-left:auto;font-weight:500;font-variant-numeric:tabular-nums}',
   '.app-nav .nav-foot{margin-top:auto;padding-top:var(--s-1);border-top:1px solid var(--hair)}',
+  // Settings sits at the foot over the avatar, a row like Home's; the dot says What's new has something.
+  '.app-nav .nav-foot>a.item{margin:0 0 .1rem}.app-nav .nav-foot>a.item .dot{margin-left:auto}',
+  // The account Settings page: a sub-nav in groups at the left, the section at the right; on phones the sub-nav scrolls sideways above it.
+  '.settings-shell{display:grid;grid-template-columns:11rem minmax(0,1fr);gap:var(--s-6);align-items:start}',
+  '.set-nav{position:sticky;top:calc(3.5rem + var(--s-4));display:flex;flex-direction:column;gap:1px;font-size:var(--t-sm)}',
+  '.app-body>main .set-nav h2{margin:var(--s-4) 0 var(--s-1) .6rem;font-family:inherit;font-size:var(--t-xs);font-weight:var(--w-medium);line-height:1.4;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}',
+  '.app-body>main .set-nav h2:first-child{margin-top:0}',
+  '.set-nav a{display:flex;align-items:center;gap:.4rem;padding:.3rem .6rem;border-radius:var(--r-pill);color:var(--ink2);text-decoration:none;white-space:nowrap}',
+  '.set-nav a:hover{background:var(--tint);color:var(--fg)}.set-nav a[aria-current]{background:var(--tint2);color:var(--fg)}',
+  '.set-nav a .dot{width:6px;height:6px;border-radius:50%;background:var(--fg);margin-left:auto}.set-nav a svg.ext{margin-left:.2rem}',
+  '.set-nav a.finish{margin:0 0 var(--s-2);border:1px solid var(--fg);justify-content:center;color:var(--fg)}',
+  '.set-pane{min-width:0}.app-body>main .set-pane>h1:first-child{margin-top:0;font-size:var(--d-lg)}',
+  '.set-nav a.finish{height:var(--control-sm);padding:0 var(--s-3)}',
+  // Page titles on a phone: about 32px, so a title doesn't take a sixth of the screen.
+  '@media(max-width:47.99rem){.app-body>main h1{font-size:2rem}}',
+  '@media(max-width:47.99rem){.settings-shell{display:block}.set-nav{position:static;flex-direction:row;align-items:center;gap:2px;margin:0 calc(var(--s-4) * -1) var(--s-4);padding:0 var(--s-4) var(--s-2);overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--hair)}.set-nav::-webkit-scrollbar{display:none}.app-body>main .set-nav h2{display:none}.set-nav a{flex:none}.set-nav a.finish{margin:0 var(--s-2) 0 0}.app-body>main .set-pane>h1:first-child{font-size:var(--d-md)}}',
+  // An agent's page: its name and handle, then the tab rail over its six pages (Foot and shell tabs: Comfortaa over a hairline, the current one underlined in ink).
+  '.agent-head{margin:0 0 var(--s-3)}.app-body>main .agent-head h1{margin:0;font-size:var(--d-md);line-height:1.2}',
+  '.agent-head .meta{margin:var(--s-1) 0 0;font-size:var(--t-xs);color:var(--muted)}',
+  '.tab-rail{display:flex;gap:var(--s-5);margin:0 0 var(--s-5);border-bottom:1px solid var(--hair);overflow-x:auto;scrollbar-width:none}.tab-rail::-webkit-scrollbar{display:none}',
+  `.tab-rail a{flex:none;padding:0 0 var(--s-2);margin-bottom:-1px;border-bottom:2px solid transparent;font-family:${DISPLAY};font-size:var(--t-md);color:var(--muted);text-decoration:none;white-space:nowrap}`,
+  '.tab-rail a:hover{color:var(--fg)}.tab-rail a[aria-current]{color:var(--fg);border-bottom-color:var(--fg)}.tab-rail a:focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}',
   // The agent switcher: the current agent's row opens a menu of every agent, a check by the current one, and New agent.
-  '.app-nav .switch{position:relative;margin:0 0 var(--s-1)}',
-  '.app-nav .switch>summary{list-style:none;display:flex;align-items:center;gap:.55rem;padding:.325rem .6rem;border-radius:var(--r-pill);cursor:pointer;color:var(--fg)}',
+  // The agent's row: its name opens its page, and the small button at the right opens the switcher (agents only). One row, two targets.
+  '.app-nav .agent-row{position:relative;display:flex;align-items:center;gap:2px;margin:0 0 var(--s-1)}',
+  '.app-nav .agent-name{flex:1;min-width:0;display:flex;align-items:center;gap:.55rem;height:2.1rem;padding:0 .6rem;border-radius:var(--r-pill);color:var(--fg);text-decoration:none}',
+  '.app-nav .agent-name:hover{background:var(--tint);color:var(--fg)}.app-nav .agent-name[aria-current]{background:var(--tint2)}.app-nav .agent-name:focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
+  `.app-nav .agent-name .name{flex:0 1 auto;min-width:0;font-family:${DISPLAY};font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`,
+  '.app-nav .agent-name .state{margin-left:auto;font-size:.72rem;color:var(--fg);white-space:nowrap}',
+  '.app-nav .switch{position:static}',
+  '.app-nav .switch>summary{list-style:none;display:grid;place-items:center;width:2.1rem;height:2.1rem;border-radius:var(--r-pill);cursor:pointer;color:var(--muted)}',
+  '.app-nav .switch>summary svg{width:15px;height:15px}.app-nav .switch>summary:hover{color:var(--fg)}',
   '.app-nav .switch>summary::-webkit-details-marker{display:none}.app-nav .switch>summary:hover{background:var(--tint)}.app-nav .switch[open]>summary{background:var(--tint2)}',
   '.app-nav .switch>summary:focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
   `.app-nav .switch .name{flex:0 1 auto;min-width:0;font-family:${DISPLAY};font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`,
   '.app-nav .switch .state{margin-left:auto;font-size:.72rem;color:var(--fg);white-space:nowrap}',
-  '.app-nav .switch .chev{margin-left:auto;display:grid;place-items:center;color:var(--muted)}.app-nav .switch .state+.chev{margin-left:0}',
-  '.app-nav .switch .chev svg{width:15px;height:15px}.app-nav .switch>summary:hover .chev{color:var(--fg)}',
   '.app-nav .switch .menu{position:absolute;left:0;right:0;top:calc(100% + .25rem);z-index:6;max-height:min(24rem,70vh);overflow-y:auto;padding:.3rem;border:1px solid var(--fg);border-radius:14px;background:var(--bg)}',
   '.app-nav .switch .menu hr{margin:.3rem .4rem;border:0;border-top:1px solid var(--hair)}',
   '.app-nav .switch :is(.acct,.act){box-sizing:border-box;width:100%;display:flex;align-items:center;gap:.55rem;padding:.42rem .55rem;border-radius:10px;font-size:.84rem;color:var(--fg);text-decoration:none}',
   '.app-nav .switch :is(.acct,.act):hover{background:var(--tint2);color:var(--fg)}.app-nav .switch :is(.acct,.act):focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
   '.app-nav .switch .acct .name{font-size:.95rem}.app-nav .switch .acct>svg:not(.shell){width:15px;height:15px;flex:none;margin-left:auto;color:var(--fg)}.app-nav .switch .acct .state+svg{margin-left:0}',
   '.app-nav .switch .act svg{width:15px;height:15px;flex:none;color:var(--muted)}.app-nav .switch .acct[aria-current]{font-weight:500}',
-  // The agent's pages, first in its menu: the one you're on filled in, and named quietly on the switcher's row.
-  '.app-nav .switch .pages{display:flex;flex-direction:column}.app-nav .switch .act.sub[aria-current]{background:var(--tint2);font-weight:500}.app-nav .switch .act.sub[aria-current] svg{color:var(--fg)}',
-  '.app-nav .switch>summary.here{background:var(--tint)}.app-nav .switch .page{flex:none;font-size:var(--t-xs);color:var(--muted);white-space:nowrap}',
   // A section after the wordmark, like /docs, is part of the lockup: same face and size, quieter.
   `.mark .path{font-family:${DISPLAY};font-size:var(--d-sm);font-weight:var(--w-regular);color:var(--faint);margin-left:.35rem}`,
   // Notices: one shape.
@@ -1026,7 +1051,7 @@ export const NAV_JS = String.raw`(() => {
   }
   const syncInbox = () => {
     const count = document.querySelector('.app-nav a[href="/"] .state.count')
-    const onInbox = location.pathname === '/' || location.pathname === '/inbox'
+    const onInbox = location.pathname === '/inbox'
     for (const b of toggles()) b.classList.toggle('has-needs', !!count)
     for (const link of document.querySelectorAll('.m-inbox')) {
       if (!count || onInbox) { link.hidden = true; continue }
@@ -1035,8 +1060,15 @@ export const NAV_JS = String.raw`(() => {
       link.hidden = false
     }
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { syncInbox(); syncAria() }, { once: true })
-  else { syncInbox(); syncAria() }
+  // On a phone, the Settings sub-nav and an agent's tab rail scroll sideways: bring the current one into view.
+  const showCurrent = () => {
+    for (const rail of document.querySelectorAll('.set-nav,.tab-rail')) {
+      const on = rail.querySelector('[aria-current]')
+      if (on && rail.scrollWidth > rail.clientWidth) rail.scrollLeft = Math.max(0, on.getBoundingClientRect().left - rail.getBoundingClientRect().left + rail.scrollLeft - (rail.clientWidth - on.offsetWidth) / 2)
+    }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { syncInbox(); syncAria(); showCurrent() }, { once: true })
+  else { syncInbox(); syncAria(); showCurrent() }
   document.addEventListener('change', (e) => { if (e.target === navOpen()) syncAria() })
   // A plain form post: mark it busy and ignore a second tap until the next page loads. Script-driven forms (the chat) cancel the submit and are left alone.
   document.addEventListener('submit', (e) => {
@@ -1148,8 +1180,8 @@ export const FORMS_JS = String.raw`(() => {
       const verb = VERBS[(label.split(/\s+/)[0] || '').toLowerCase()]
       b.style.minWidth = b.offsetWidth + 'px'
       b.setAttribute('aria-busy', 'true')
-      // Only buttons with words change; an icon button or a switch keeps its look and just says it's busy.
-      if (label && b.getAttribute('role') !== 'switch') {
+      // Only buttons with words change; an icon button keeps its icon and just says it's busy.
+      if (label) {
         b.dataset.label = b.innerHTML
         b.innerHTML = SPIRAL + (verb ? verb + '…' : b.innerHTML)
       }
@@ -1172,10 +1204,34 @@ export function setAgentHandles(of: (name: string) => string | undefined) {
 /** Where an agent's pages start: /agents/<its full handle>, e.g. /agents/scout.languid.ai. Its name when the handle isn't known. */
 export const agentBase = (name: string) => `/agents/${encodeURIComponent(agentHandle(name) ?? name)}`
 
+/** The account's Settings pages: one page with a sub-nav (settingsNav), each under its own address. */
+export const SETTINGS_PATHS = ['/settings', '/profile', '/computers', '/discord', '/telegram', '/usage', '/billing', '/whats-new']
+export const isSettingsPath = (path: string) => SETTINGS_PATHS.some((p) => path === p || path.startsWith(p + '/'))
+
+/** An agent's pages, the tabs of its page (agentHead), in order; the first is where its name leads. */
+export const AGENT_TABS = [
+  ['memory', 'Memory'],
+  ['machines', 'Machines'],
+  ['activity', 'Activity'],
+  ['standards', 'Standards'],
+  ['records', 'Records'],
+  ['settings', 'Settings'],
+] as const
+export type AgentTab = (typeof AGENT_TABS)[number][0]
+
+/** Which of an agent's pages a path is, if any. */
+export function agentTabOf(path: string, agent: string): AgentTab | undefined {
+  const base = agentBase(agent)
+  if (!path.startsWith(base + '/')) return undefined
+  const seg = path.slice(base.length + 1).split('/')[0]
+  return AGENT_TABS.find(([k]) => k === seg)?.[0]
+}
+
 /**
- * The sidebar of an app page: home, the current agent (a switcher to pick another, or make one) with its menu and threads
- * under it, the places to manage things, and who's signed in. The current agent is the one whose page this is, or the last
- * one opened (agent), or the first.
+ * The sidebar of an app page, sorted by whom things are about (Cameron, 2026-11-24, layout A): Home and Notifications, which
+ * are about the owner; then the agent (its name opens its page, a small button beside it switches agents), New thread and
+ * its threads; and at the foot, Settings for the account and the avatar for who's signed in. The current agent is the one
+ * whose page this is, or the last one opened (agent), or the first.
  */
 export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; agent?: string; admin?: boolean; nest?: string; creditUsd?: number; accounts?: { did: string; handle: string }[]; inbox?: number; notices?: number; news?: boolean }): string {
   const current = (href: string, exact = false) => (exact ? v.path === href : v.path === href || v.path.startsWith(href + '/')) ? ' aria-current="page"' : ''
@@ -1184,58 +1240,99 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
   const cur = v.agents.find((a) => v.path === agentBase(a.name) || v.path.startsWith(`${agentBase(a.name)}/`)) ?? v.agents.find((a) => a.name === v.agent) ?? v.agents[0]
   const shown = (a: { name: string; displayName?: string }) => esc(a.displayName ?? a.name)
   const needs = (a: { state?: AgentState }) => (a.state === 'waiting' ? '<span class="state">Needs you</span>' : '')
-  // The agent's pages (Memory, Settings and the rest) open from its switcher; on one of them, the switcher says which.
-  const pages = cur ? markSub(agentPages(cur.name), v.path) : ''
-  const here = /<a class="act sub" href="[^"]+" aria-current="page">[^]*?<span class="t">([^<]+)<\/span>/.exec(pages)?.[1]
   // The current agent's New thread and threads: the chat page sends its own (with the thread it shows marked); other pages get the server's.
   const [newRow, threads = ''] = (cur ? (v.nest ?? agentNest(cur.name, [], null)) : '').split(NEST_SPLIT)
-  const agents = cur
-    ? `<details class="switch" id="agent-switch"><summary class="agent ${cur.state ?? 'idle'}${here ? ' here' : ''}" title="Switch agent"${here ? ' aria-current="page"' : ''}>` +
-      `<span class="name">${shown(cur)}</span>${here ? `<span class="page">${here}</span>` : ''}${needs(cur)}<span class="chev">${NAV_CHEVRON}</span></summary>` +
+  const onPage = cur ? agentTabOf(v.path, cur.name) !== undefined : false
+  const agent = cur
+    ? `<h2>Agent</h2><div class="agent-row">` +
+      `<a class="agent-name ${cur.state ?? 'idle'}" href="${agentBase(cur.name)}/memory" title="${esc(cur.handle)}"${onPage ? ' aria-current="page"' : ''}><span class="name">${shown(cur)}</span>${needs(cur)}</a>` +
+      `<details class="switch" id="agent-switch"><summary title="Switch agent" aria-label="Switch agent">${NAV_CHEVRON}</summary>` +
       `<div class="menu">` +
-      `<nav class="pages" aria-label="Agent pages">${pages}</nav><hr>` +
       v.agents
         .map((a) => {
           const on = a === cur
           return `<a class="acct agent ${a.state ?? 'idle'}" href="${agentBase(a.name)}" title="${esc(a.handle)}"${on ? ' aria-current="true"' : ''}><span class="name">${shown(a)}</span>${needs(a)}${on ? NAV_CHECK : ''}</a>`
         })
         .join('') +
-      `<hr><a class="act" href="/#new-agent">${NAV_PLUS}New agent</a>` +
-      `</div></details>` +
-      `<div class="nest" id="nav-nest">${newRow}</div>`
-    : ''
-  // Under the switcher: New thread, Home (what needs a decision), Notifications (messages from Languid), then the agent's threads in the height that's left.
+      `<hr><a class="act" href="/agents/new">${NAV_PLUS}New agent</a>` +
+      `</div></details></div>` +
+      `<div class="nest" id="nav-nest">${newRow}</div>` +
+      `<div class="nest">${threads}</div>`
+    : `<h2>Agent</h2><p class="empty-note">No agents yet.</p><a class="item" href="/agents/new">${NAV_PLUS}New agent</a>`
+  const settings = `<a class="item" href="/settings"${isSettingsPath(v.path) ? ' aria-current="page"' : ''}>${NAV_GEAR}Settings${v.news ? '<span class="dot" title="Something new on What’s new"></span>' : ''}</a>`
   return (
     `<label for="nav-open" class="nav-close" role="button" tabindex="0" aria-label="Close menu">${NAV_CLOSE}</label>` +
-    agents +
     // Home lists what needs their decision (the Inbox has the full list), so its row carries that count.
     item('/', NAV_HOME, 'Home', true).replace('"/">', v.path === '/inbox' ? '"/" aria-current="page">' : '"/">').replace('</a>', waiting ? `<span class="state count" title="${waiting} waiting on you">${ICON_NEEDS_YOU}${waiting}</span></a>` : '</a>') +
     // Messages from Languid, with a quiet count of the unopened ones.
     item('/notifications', NAV_BELL, 'Notifications').replace('</a>', v.notices ? `<span class="n" title="${v.notices} unread">${v.notices}</span></a>` : '</a>') +
-    (cur ? `<div class="nest">${threads}</div><script src="${NAV_JS_HREF}"></script>` : `<p class="empty-note">No agents yet.</p><a class="item" href="/#new-agent">${NAV_PLUS}New agent</a>`) +
-    // Who's signed in, with what's left of their credit; the places to manage things are in its menu, so the threads keep the height.
-    `<div class="nav-foot">` +
-    accountMenu(v.handle, v.accounts ?? [], {
-      creditUsd: v.creditUsd,
-      news: v.news,
-      manage:
-        item('/usage', NAV_USAGE, 'Usage').replace('</a>', v.creditUsd === undefined ? '</a>' : `<b class="bal">$${v.creditUsd.toFixed(2)}</b></a>`) +
-        item('/billing', NAV_CARD, 'Billing') +
-        item('/settings/models', NAV_MODEL, 'Models') +
-        item('/computers', NAV_COMPUTER, 'Computers') +
-        item('/discord', NAV_DISCORD, 'Discord') +
-        item('/settings/notifications', NAV_BELL, 'Notification settings') +
-        item('/whats-new', NAV_NEWS, 'What’s new').replace('</a>', v.news ? '<span class="dot" title="Something new since you last looked"></span></a>' : '</a>') +
-        item('/docs', NAV_DOCS, 'Docs').replace('href="/docs"', 'href="/docs"' + NEW_TAB).replace('</a>', ICON_EXTERNAL + '</a>') +
-        (v.admin ? item('/admin', NAV_KEY, 'Admin') : ''),
-    }) +
-    `</div>`
+    agent +
+    `<div class="nav-foot">${settings}${accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd })}</div>` +
+    `<script src="${NAV_JS_HREF}"></script>`
   )
 }
 
-/** Marks the agent's page this is (Memory, Settings and the rest) in its menu. */
-function markSub(nest: string, path: string): string {
-  return nest.replace(/<a class="act sub" href="([^"]+)"/g, (m, href: string) => (path === href || path.startsWith(href + '/') ? `${m} aria-current="page"` : m))
+/** The account Settings sub-nav, in groups; the page this is marked. Admin only for admins; What's new with its dot; Finish setup while setup isn't done. */
+export function settingsNav(path: string, o: { admin?: boolean; news?: boolean; setup?: boolean } = {}): string {
+  const on = (href: string) => (path === href || path.startsWith(href + '/') ? ' aria-current="page"' : '')
+  const a = (href: string, label: string, extra = '') => `<a href="${href}"${on(href)}>${label}${extra}</a>`
+  return (
+    `<nav class="set-nav" aria-label="Settings">` +
+    (o.setup ? `<a class="finish" href="/?setup=show">Finish setup</a>` : '') +
+    `<h2>Account</h2>${a('/profile', 'About you')}${a('/settings/notifications', 'Notifications')}` +
+    `<h2>Connections</h2>${a('/settings/models', 'Models')}${a('/computers', 'Computers')}${a('/discord', 'Discord')}${a('/telegram', 'Telegram')}${a('/settings/apps', 'Apps')}` +
+    `<h2>Money</h2>${a('/usage', 'Usage')}${a('/billing', 'Billing')}` +
+    `<h2>Languid</h2>${a('/whats-new', 'What’s new', o.news ? '<span class="dot" title="Something new since you last looked"></span>' : '')}` +
+    `<a href="/docs"${NEW_TAB}>Docs${ICON_EXTERNAL}</a>${o.admin ? a('/admin', 'Admin') : ''}` +
+    `</nav>`
+  )
+}
+
+/** Settings → Apps: how to reach Languid from Claude, ChatGPT and Claude Code over MCP. */
+export function appsPage(mcpUrl: string): Page {
+  const cmd = (text: string, label = 'Copy command') =>
+    `<div class="cmd"><pre><code>${esc(text)}</code></pre><button type="button" class="copy" aria-label="${esc(label)}" hidden>${COPY_INNER}</button></div>`
+  return page(
+    200,
+    'Apps · Languid',
+    `<h1>Apps</h1><p class="lede">Hand tasks to your agents from any app that speaks MCP.</p>` +
+      `<h2>Claude and ChatGPT</h2><p>Add a custom connector with this address:</p>${cmd(mcpUrl, 'Copy address')}` +
+      `<h2>Claude Code</h2>${cmd(`claude mcp add --transport http languid ${mcpUrl}`)}` +
+      `<p class="muted"><a href="/docs/mcp" target="_blank" rel="noopener">How it works</a></p>` +
+      `<script src="${DOCS_JS_HREF}" defer></script>`,
+    { app: true, settings: true, script: 'only' },
+  )
+}
+
+/** New agent, on its own page (the switcher's last row): a name, and Make. */
+export function newAgentPage(error?: string): Page {
+  return page(
+    200,
+    'New agent · Languid',
+    `<h1>New agent</h1><p class="lede">Name your new agent. You can change the display name later.</p>` +
+      (error ? `<p class="notice error" role="alert">${esc(error)}</p>` : '') +
+      `<form class="new" id="new-agent" method="post" action="/agents/new" style="display:flex;gap:var(--s-2);max-width:26rem">` +
+      `<input id="new-name" name="name" placeholder="name" aria-label="New agent’s name" autocomplete="off" spellcheck="false" required style="flex:1;min-width:0"><button>Make</button></form>`,
+    { app: true },
+  )
+}
+
+/** Where the server puts the Settings sub-nav (settingsNav) as it sends a Settings page. */
+export const SETTINGS_NAV = '<!--languid:settings-nav-->'
+/** Where the server puts an agent page's head (agentHead): the page writes it with its tab after the colon. */
+export const AGENT_HEAD = (tab: AgentTab) => `<!--languid:agent-head:${tab}-->`
+
+/** The head of an agent's page: its name in Comfortaa, its handle and computers, and the tab rail over its six pages. */
+export function agentHead(agent: string, tab: AgentTab, o: { displayName?: string; handle?: string; computers?: { name: string; online: boolean }[] } = {}): string {
+  const base = agentBase(agent)
+  const computers = o.computers?.length ? `Works on ${o.computers.map((c) => esc(c.name)).join(', ')}` : ''
+  const meta = [o.handle ? esc(o.handle) : '', computers].filter(Boolean).join(' · ')
+  return (
+    `<div class="agent-head"><h1>${esc(o.displayName ?? agent)}</h1>${meta ? `<p class="meta">${meta}</p>` : ''}</div>` +
+    `<nav class="tab-rail" aria-label="Agent pages">` +
+    AGENT_TABS.map(([k, label]) => `<a href="${base}/${k}"${k === tab ? ' aria-current="page"' : ''}>${label}</a>`).join('') +
+    `</nav>`
+  )
 }
 
 const NAV_CHEVRON = ICON_NAV('<path d="m8 10 4-4 4 4M8 14l4 4 4-4"/>')
@@ -1247,24 +1344,21 @@ const NAV_PERSON = ICON_NAV('<circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c
 const NAV_OUT = ICON_NAV('<path d="M14 4.5H6a.5.5 0 0 0-.5.5v14a.5.5 0 0 0 .5.5h8M10.5 12h9M16.5 8.5 20 12l-3.5 3.5"/>')
 
 /**
- * Who's signed in, at the foot of the sidebar, with what's left of their credit: a menu of the places to manage things, the
- * browser's signed-in accounts (one click switches), adding another, and signing out of the one in use. No script: a details element.
+ * Who's signed in, at the foot of the sidebar, with what's left of their credit: a menu of the browser's signed-in accounts
+ * (one click switches), adding another, and signing out of the one in use. No script: a details element.
  */
-function accountMenu(handle: string, others: { did: string; handle: string }[], more: { creditUsd?: number; news?: boolean; manage?: string } = {}): string {
+function accountMenu(handle: string, others: { did: string; handle: string }[], more: { creditUsd?: number } = {}): string {
   const initial = (h: string) => `<span class="avatar" aria-hidden="true">${esc((h.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase())}</span>`
   const out = more.creditUsd !== undefined && more.creditUsd <= 0
   const credit = more.creditUsd === undefined ? '' : `<span class="bal${out ? ' out' : ''}" title="Credit">${out ? 'Out of credit' : `$${more.creditUsd.toFixed(2)}`}</span>`
-  const dot = more.news ? '<span class="dot" title="Something new since you last looked"></span>' : ''
   return (
-    `<details class="who"><summary title="${esc(handle)}">${initial(handle)}${dot}<span class="handle">${esc(handle)}</span>${credit}${NAV_CHEVRON}</summary>` +
+    `<details class="who"><summary title="${esc(handle)}">${initial(handle)}<span class="handle">${esc(handle)}</span>${credit}${NAV_CHEVRON}</summary>` +
     `<div class="menu">` +
-    (more.manage ? `<nav class="manage" aria-label="Manage">${more.manage}</nav><hr>` : '') +
     `<div class="acct current" aria-current="true">${initial(handle)}<span class="handle">${esc(handle)}</span>${NAV_CHECK}</div>` +
     others
       .map((o) => `<form method="post" action="/oauth/web/switch"><input type="hidden" name="did" value="${esc(o.did)}"><button class="acct" title="Switch to ${esc(o.handle)}">${initial(o.handle)}<span class="handle">${esc(o.handle)}</span></button></form>`)
       .join('') +
-    `<hr><a class="act" href="/profile">${NAV_PERSON}About you</a>` +
-    `<a class="act" href="/?add">${NAV_PLUS}Add another account</a>` +
+    `<hr><a class="act" href="/?add">${NAV_PLUS}Add another account</a>` +
     `<form method="post" action="/oauth/web/logout"><button class="act">${NAV_OUT}Sign out</button></form>` +
     `</div></details>`
   )
@@ -1274,7 +1368,7 @@ export function page(
   status: number,
   title: string,
   main: string,
-  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean | 'only'; microphone?: boolean; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean; style?: string } = {},
+  opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean | 'only'; microphone?: boolean; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean; style?: string; settings?: boolean } = {},
 ): Page {
   const head =
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">` +
@@ -1299,8 +1393,9 @@ export function page(
         `<div class="app-body"><header class="app-top"><label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
         `<a class="mark app-mark" href="/">${LOGO}<b>Languid</b></a>` +
         `<b class="app-crumb${isHome ? ' is-home' : ''}">${esc(isHome ? 'Home' : crumb)}</b>` +
-        `<a class="m-inbox" href="/" hidden aria-label="Waiting on you"></a><nav>${opts.nav ?? NAV}</nav></header>` +
-        `<main>${main}</main></div><script src="${FORMS_JS_HREF}" defer></script></html>`,
+        `<a class="m-inbox" href="/" hidden aria-label="Waiting on you"></a>${opts.nav ? `<nav>${opts.nav}</nav>` : ''}</header>` +
+        // An account Settings page sits in the Settings shell: its sub-nav (the server fills SETTINGS_NAV in) and the section.
+        `<main>${opts.settings ? `<div class="settings-shell">${SETTINGS_NAV}<div class="set-pane">${main}</div></div>` : main}</main></div><script src="${FORMS_JS_HREF}" defer></script></html>`,
     }
   }
   return {
@@ -1476,25 +1571,18 @@ export const suggestedAgentName = (handle: string) => `${suggestedAgentBase(hand
 export function accountPage(who: {
   handle: string
   did: string
+  /** The owner's agents, most recently active first. */
   agents: string[]
-  origin: string
-  budget?: { budgetUsd: number; spentUsd: number }
-  handles?: Record<string, string>
   /** Display names, where an agent has one. */
   displayNames?: Record<string, string>
-  states?: Record<string, { state: AgentState; thread?: string }>
   /** One line on what just happened, such as an agent deleted from its settings. */
   notice?: string
-  /** Why the New agent form didn't make one. */
+  /** An error a form sent back here. */
   error?: string
-  /** Per agent: its model, how many computers it has, and its latest thread. */
-  cards?: Record<string, { model?: string; computers?: number; latest?: { rkey: string; name: string; preview: string; updatedAt: string } }>
-  /** Model calls over the last 7 days: what Languid charged, and how many. */
-  week?: { charged: number; calls: number }
   /** The onboarding step asking what they use Languid for (aboutYouCard), until they answer or skip it. */
   about?: string
-  /** Home's next actions (src/home-page.ts), for an owner with agents. */
-  home?: HomeView
+  /** Home's next actions (src/home-page.ts). */
+  home: HomeView
   /** The agent Home is about: the one the sidebar shows. */
   homeAgent?: string
   /** Show the setup card even though they hid it (`/?setup=show`). */
@@ -1503,96 +1591,14 @@ export function accountPage(who: {
   sendError?: string
 }): Page {
   const nameOf = (a: string) => who.displayNames?.[a] ?? a
-  const stateOf = (a: string) => who.states?.[a]?.state ?? 'idle'
-  const href = (a: string) => agentBase(a)
-  const waiting = who.agents.filter((a) => stateOf(a) === 'waiting')
-  const running = who.agents.filter((a) => stateOf(a) === 'running')
-  const list = (agents: string[]) => { const names = agents.map(nameOf); return names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` }
-  const lede = !who.agents.length
-    ? who.about
-      ? 'No agents yet. Pick below to start one, or name your own.'
-      : 'No agents yet. Name your first one below.'
-    : [
-        waiting.length ? `${esc(list(waiting))} ${waiting.length === 1 ? 'needs' : 'need'} you.` : '',
-        running.length ? `${esc(list(running))} ${running.length === 1 ? 'is' : 'are'} working.` : '',
-      ].filter(Boolean).join(' ')
-  const needs = waiting.length
-    ? `<h2>Needs you</h2><div class="needs">${waiting
-        .map((a) => {
-          const thread = who.states?.[a]?.thread
-          return `<a href="${href(a)}${thread ? `?thread=${encodeURIComponent(thread)}` : ''}">${ICON_NEEDS_YOU}<span class="t">${esc(nameOf(a))} is waiting on you</span></a>`
-        })
-        .join('')}</div>`
-    : ''
-  // The agents are the page: a card each, with what it runs, when it last moved and where it left off.
-  const now = Date.now()
-  const since = (iso: string) => {
-    const a = ago(iso, now)
-    return a === 'now' ? 'active now' : /^\d/.test(a) ? `active ${a} ago` : `active ${a}`
-  }
-  const card = (a: string) => {
-    const st = stateOf(a)
-    const label = { idle: '', running: 'Working', done: 'Done', waiting: 'Needs you', failed: 'Failed' }[st]
-    const c = who.cards?.[a] ?? {}
-    const t = c.latest
-    const meta = [c.model ? esc(c.model) : '', t ? since(t.updatedAt) : 'no threads yet'].filter(Boolean).join(' · ')
-    const thread = t
-      ? `<a class="last" href="${href(a)}?thread=${encodeURIComponent(t.rkey)}"><span class="tn">${esc(t.name)}</span>${t.preview && t.preview !== t.name ? `<span class="tp">${esc(t.preview)}</span>` : ''}</a>`
-      : `<p class="last none">Say hello to start your first thread.</p>`
-    return (
-      `<article class="ag ${st}">` +
-      `<div class="top">${shellGlyph(st)}<a class="nm" href="${href(a)}" title="${esc(who.handles?.[a] ?? a)}">${esc(nameOf(a))}</a>${label ? `<span class="st">${label}</span>` : ''}</div>` +
-      `<p class="meta">${meta}</p>${thread}` +
-      `<div class="acts"><a class="btn" href="${href(a)}?new">Chat</a><a class="set" href="${href(a)}/settings">Settings</a></div>` +
-      `</article>`
-    )
-  }
-  const newLabel = !who.agents.length && who.about ? 'Or name one' : 'New agent'
-  const newPlaceholder = !who.agents.length ? suggestedAgentName(who.handle) : 'name'
-  const newAgent =
-    `<form class="ag new" id="new-agent" method="post" action="/agents/new">` +
-    `<label for="new-name">${newLabel}</label>` +
-    `<div class="row"><input id="new-name" name="name" placeholder="${esc(newPlaceholder)}" autocomplete="off" spellcheck="false" required><button>Make</button></div>` +
-    (who.error ? `<p class="error" role="alert">${esc(who.error)}</p>` : '') +
-    `</form>`
-  const agents = `<h2>Agents</h2><div class="cards-ag">${who.agents.map(card).join('')}${newAgent}</div>`
-  // Money in one line: credit left (when there's a budget) and this week's spend, linking to the detail.
-  const money = [
-    who.budget ? `<b>$${Math.max(0, who.budget.budgetUsd - who.budget.spentUsd).toFixed(2)}</b> credit left` : '',
-    who.week ? (who.week.charged > 0 ? `<b>$${who.week.charged.toFixed(2)}</b> spent this week` : `${who.week.calls} model ${who.week.calls === 1 ? 'call' : 'calls'} this week`) : '',
-  ].filter(Boolean)
-  const moneyLine = money.length ? `<p class="money">${money.join(' · ')} · <a href="/usage">Usage</a>${who.budget ? ' · <a href="/billing">Add credit</a>' : ''}</p>` : ''
-  if (who.agents.length && who.home) {
-    const agent = who.homeAgent && who.agents.includes(who.homeAgent) ? who.homeAgent : who.agents[0]
-    const newForm =
-      `<form class="new" id="new-agent" method="post" action="/agents/new"><label for="new-name">New agent</label>` +
-      `<input id="new-name" name="name" placeholder="name" autocomplete="off" spellcheck="false" required><button>Make</button></form>`
-    return page(
-      200,
-      'Home · Languid',
-      homeMain(who.home, { agent, name: nameOf(agent), notice: who.notice, error: who.error, sendError: who.sendError, newAgent: newForm, showSetup: who.showSetup }) +
-        `<script src="${DOCS_JS_HREF}" defer></script>`,
-      { app: true, script: 'only' },
-    )
-  }
-  // The terminal commands stay folded until they have an agent (and fold back once a computer is connected).
-  const anyComputer = who.agents.some((a) => (who.cards?.[a]?.computers ?? 0) > 0)
-  const terminal =
-    riskNotice() +
-    `<pre><code>${installCommand(who.origin) ? `${esc(installCommand(who.origin)!)}\n` : ''}${esc(loginCommand(who.origin))}\nlanguid computer setup\nlanguid chat ${esc(who.agents[0] ?? '<agent>')}</code></pre>` +
-    `<p class="muted"><code>computer setup</code> lets your agents work on that computer. <a href="/docs/quickstart">Docs</a></p>`
+  const agent = who.homeAgent && who.agents.includes(who.homeAgent) ? who.homeAgent : who.agents[0]
   return page(
     200,
     'Home · Languid',
-    `<h1>Home</h1>${who.notice ? `<p class="notice" role="status">${esc(who.notice)}</p>` : ''}${lede ? `<p class="lede">${lede}</p>` : ''}` +
-      moneyLine +
-      (who.about ?? '') +
-      needs +
-      agents +
-      (anyComputer || !who.agents.length
-        ? `<details class="term"><summary>Use from a terminal</summary>${terminal}</details>`
-        : `<h2>From a terminal</h2>${terminal}`),
-    { app: true },
+    (who.about ?? '') +
+      homeMain(who.home, { agent, name: nameOf(agent), notice: who.notice, error: who.error, sendError: who.sendError, showSetup: who.showSetup }) +
+      `<script src="${DOCS_JS_HREF}" defer></script>`,
+    { app: true, script: 'only' },
   )
 }
 
@@ -1959,6 +1965,7 @@ export function aboutYouPage(v: { card: string; current?: OwnerProfile; notice?:
     '.sharing .choice input{flex:none;width:auto;margin:.3rem 0 0;accent-color:var(--green)}.sharing .choice small{display:block;color:var(--muted);font-size:.85rem;margin-top:.2rem}</style>'
   return page(200, 'About you · Languid', `${style}<h1>About you</h1>${v.notice ? `<p class="notice" role="status">${esc(v.notice)}</p>` : ''}${saved}${v.card}${sharing}`, {
     app: true,
+    settings: true,
     ...(v.origin ? { formAction: toPds(v.origin) } : {}),
   })
 }
@@ -2047,7 +2054,7 @@ export function signupDonePage(handle: string, origin: string): Page {
       `<form class="signin" method="post" action="/oauth/web/start">` +
       `<input name="handle" aria-label="Your atproto handle" value="${esc(handle)}" autocomplete="username" readonly>` +
       `<button>Sign in</button></form></section>` +
-      `<p>Then <a href="/docs/quickstart">set up a terminal</a>.</p>`,
+      `<p>Then <a href="/docs">set up a terminal</a>.</p>`,
     { formAction: toPds(origin), path: '/signup' },
   )
 }
@@ -2118,8 +2125,6 @@ export const DOCS_JS = String.raw`(() => {
       }, 1600)
     })
   }
-  // Quick start used to be /docs: send its old anchors (/docs#2-install) on to /docs/quickstart.
-  if (location.pathname === '/docs' && location.hash.length > 1 && !document.getElementById(decodeURIComponent(location.hash.slice(1)))) location.replace('/docs/quickstart' + location.hash)
   // "A turn, step by step": the steps under the map become a stepper, and each lights up its parts of the map.
   const map = document.querySelector('.turn-map')
   if (map) {
@@ -2287,6 +2292,8 @@ export interface ChatView {
   recentModels?: string[]
   /** Tools that run on a computer without asking: its ai.languid.computer.permissions records. */
   alwaysAllowed?: { computer: string; tool: string }[]
+  /** The agent's permissions mode (its config's approval); absent, ask. */
+  approval?: 'ask' | 'allow' | 'auto'
   computers: { name: string; online: boolean }[]
   threads: { rkey: string; title: string; name: string; preview: string; updatedAt: string }[]
   /** The thread shown, or undefined for a new one. */
@@ -2739,20 +2746,6 @@ export function ago(iso: string, now = Date.now()): string {
 /** Between the sidebar's New thread row and the agent's threads, which sit under Home and Inbox (appNav splits the nest here). */
 export const NEST_SPLIT = '<!--languid:threads-->'
 
-/** An agent's pages, as rows of its switcher's menu. */
-export function agentPages(agent: string): string {
-  const base = agentBase(agent)
-  const sub = (href: string, glyph: string, label: string) => `<a class="act sub" href="${href}">${glyph}<span class="t">${label}</span></a>`
-  return (
-    sub(`${base}/memory`, ICON_MEMORY, 'Memory') +
-    sub(`${base}/records`, ICON_RECORDS, 'Records') +
-    sub(`${base}/standards`, ICON_EVALS, 'Standards') +
-    sub(`${base}/machines`, ICON_SCHEDULES, 'Machines') +
-    sub(`${base}/activity`, ICON_ACTIVITY, 'Activity') +
-    sub(`${base}/settings`, NAV_GEAR, 'Settings')
-  )
-}
-
 /**
  * The current agent's part of the sidebar: New thread, then (after NEST_SPLIT) its latest threads, which scroll on their own.
  * thread is the one shown, on the chat page; undefined there means a new one, and null means no thread is open (another page).
@@ -2770,7 +2763,6 @@ export function agentNest(agent: string, threads: { rkey: string; name: string; 
   return (
     `<a class="item new${fresh ? ' on' : ''}" href="${base}?new"${fresh ? ' aria-current="page"' : ''}>${ICON_PLUS}New thread</a>` +
     NEST_SPLIT +
-    (threads.length ? '<h2>Threads</h2>' : '') +
     `<ul class="threads">${threads.slice(0, PANEL_THREADS).map(threadItem).join('')}` +
     (threads.length > PANEL_THREADS ? `<li class="more">${threads.length - PANEL_THREADS} older threads aren't listed.</li>` : '') +
     `</ul>`
@@ -2781,26 +2773,11 @@ export function agentNest(agent: string, threads: { rkey: string; name: string; 
 export function chatPage(v: ChatView): Page {
   const shown = v.displayName || v.agent
   const base = agentBase(v.agent)
-  const computers = v.computers.length
-    ? v.computers.map((m) => `${esc(m.name)}${m.online ? '' : ' (offline)'}`).join(', ')
-    : 'None yet: <a href="/docs/computers">languid computer setup</a> connects one'
-  const threadHref = (rkey: string) => `${base}?thread=${encodeURIComponent(rkey)}`
-  const on = (rkey: string) => (rkey === v.thread ? ' class="on"' : '')
-  const renameButton = (t: { rkey: string; name: string }) =>
-    `<button type="button" class="rename" data-thread="${esc(t.rkey)}" data-name="${esc(t.name)}" aria-label="Rename thread: ${esc(t.name)}" title="Rename">${ICON_RENAME}</button>`
-  const threads =
-    `<ul class="threads"><li class="new${v.thread ? '' : ' on'}"><a href="${base}?new">New thread</a></li>` +
-    v.threads
-      .slice(0, 12)
-      .map((t) => `<li${on(t.rkey)}><a href="${threadHref(t.rkey)}">${esc(t.name)}</a>${renameButton(t)}</li>`)
-      .join('') +
-    `</ul>`
   const now = Date.now()
   const panel =
     `<aside class="app-nav thread-panel" aria-label="Languid"><a class="mark" href="/">${LOGO}<b>Languid</b></a>${APP_NAV}</aside>` +
     NAV_NEST[0] + agentNest(v.agent, v.threads, v.thread, now) + NAV_NEST[1]
   const threadName = v.threads.find((t) => t.rkey === v.thread)?.name ?? (v.thread ? 'Thread' : 'New thread')
-  const budget = v.budget ? ` · $${v.budget.spentUsd.toFixed(2)} of $${v.budget.budgetUsd.toFixed(2)} spent` : ''
   // A thread with nothing in it yet opens on a greeting that says who it is and what it can reach,
   // in place of the agent heading, so the name and the memory line aren't said twice.
   const fresh = !v.items.length && !v.hidden && !v.run
@@ -2892,11 +2869,13 @@ export function chatPage(v: ChatView): Page {
       v.computers.map((m) => option(m.name, m.name, false, `<span class="mdot${m.online ? ' on' : ''}"></span>`, m.online ? '' : 'offline')).join('') +
       `</div>`
     : ''
-  // Whether computer tools that change things ask first or just run. Sent with each message, so it
-  // applies to the next run; chat.js remembers it per agent in this browser. Only computers run them.
+  // Whether computer tools that change things ask first or just run: the agent's own setting (its config), which chat.js
+  // saves when it changes, and sends with each message so it applies to the next run. Only computers run them.
+  const mode = v.approval ?? 'ask'
+  const modeLabel = { ask: 'Ask first', allow: 'Allow all', auto: 'Auto' }[mode]
   const approvalPill = v.computers.length
-    ? `<button type="button" role="menuitem" class="row" id="approval" aria-haspopup="listbox" aria-expanded="false" aria-controls="approval-menu" data-value="ask" ` +
-      `title="Ask before bash, edit and write, or not">${ICON_SHIELD}<b>Permissions</b><span>Ask first</span>${ICON_CHEVRON}</button>`
+    ? `<button type="button" role="menuitem" class="row" id="approval" aria-haspopup="listbox" aria-expanded="false" aria-controls="approval-menu" data-value="${mode}" ` +
+      `title="Whether ${esc(shown)} asks before bash, edit and write">${ICON_SHIELD}<b>Permissions</b><span>${modeLabel}</span>${ICON_CHEVRON}</button>`
     : ''
   const rules = v.alwaysAllowed ?? []
   // A saved rule, as chat.js's ruleNode draws one.
@@ -2906,9 +2885,9 @@ export function chatPage(v: ChatView): Page {
   const approvalMenu = v.computers.length
     ? `<div class="menu" id="approval-menu" role="listbox" aria-label="Permissions" hidden>` +
       `<div class="menu-head"><b>Permissions</b><span>for bash, edit and write</span></div>` +
-      option('ask', 'Ask first', true, '', 'you allow each one') +
-      option('allow', 'Allow all', false, '', 'they run without asking') +
-      option('auto', 'Auto', false, '', v.autoApproval === 'no_credit' ? 'needs credit' : 'a classifier checks each') +
+      option('ask', 'Ask first', mode === 'ask', '', 'you allow each one') +
+      option('allow', 'Allow all', mode === 'allow', '', 'they run without asking') +
+      option('auto', 'Auto', mode === 'auto', '', v.autoApproval === 'no_credit' ? 'needs credit' : 'a classifier checks each') +
       `<p class="menu-note">${
         v.autoApproval === 'no_credit'
           ? 'Auto needs credit. Add credit on Billing and Auto checks each request; until then, they come to your Inbox.'
@@ -2929,9 +2908,7 @@ export function chatPage(v: ChatView): Page {
       `<label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
       `<div class="tb-main"><h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
       `<span class="tb-sub" title="${esc(v.handle)}">${esc(shown)}</span></div>` +
-      `<details class="chat-meta"><summary aria-label="Agent settings" title="Agent settings">${ICON_CHAT_SETTINGS}</summary><p>${budget ? budget.slice(3) + '<br>' : ''}Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/records">Records</a> · <a href="${base}/standards">Standards</a> · <a href="${base}/machines">Machines</a> · <a href="${base}/activity">Activity</a></p></details>` +
       `</header>` +
-      `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
       `<div id="chat" data-agent="${esc(v.agent)}" data-base="${esc(base)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +
       (v.tasks ? ` data-tasks="${v.tasks}"` : '') +
@@ -3429,17 +3406,13 @@ export const CHAT_JS = String.raw`(() => {
     })
   }
 
-  // Permissions: ask before each change, or allow them all. Sent with each message, and changing it
-  // while a run goes applies to that run's calls still to come; Allow all also says yes to any
-  // waiting now. Remembered per agent in this browser only.
+  // Permissions: ask before each change, or allow them all. Saved on the agent, sent with each message, and changing it
+  // while a run goes applies to that run's calls still to come; Allow all also says yes to any waiting now.
   const approvalPicker = document.getElementById('approval')
   const approvalMenu = document.getElementById('approval-menu')
-  const approvalKey = 'languid.approval.' + root.dataset.agent
   function choosePermission(value, runId) {
     if (approvalPicker) setChoice(approvalPicker, approvalMenu, value)
-    try {
-      localStorage.setItem(approvalKey, value)
-    } catch {}
+    api('/approval-mode', { approval: value }).catch((err) => { status.textContent = upper(err.message) })
     if (!runId) return Promise.resolve()
     return api('/runs/' + encodeURIComponent(runId) + '/mode', { approval: value }).catch((err) => {
       if (err.status === 404) return
@@ -3447,10 +3420,7 @@ export const CHAT_JS = String.raw`(() => {
     })
   }
   if (approvalPicker) {
-    try {
-      const saved = localStorage.getItem(approvalKey)
-      if (saved !== null) setChoice(approvalPicker, approvalMenu, saved)
-    } catch {}
+    flagAllow(approvalPicker.dataset.value)
     menu(approvalPicker, approvalMenu, (o) => choosePermission(o.dataset.value, run))
   }
 

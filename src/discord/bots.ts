@@ -686,7 +686,7 @@ export class DiscordBots {
     if (!m) return
     const reply = (body: unknown) => rest(e.token, 'POST', `/interactions/${i.id}/${i.token}/callback`, body)
     const who = i.member?.user?.id ?? i.user?.id
-    if (who !== e.discordOwner) return reply({ type: 4, data: { content: `Only the agent's owner can answer this.`, flags: 64 } })
+    if (who !== e.discordOwner) return reply({ type: 4, data: { content: `Only my owner can answer this.`, flags: 64 } })
     const b = this.buttons.get(m[1])
     const approved = m[2] !== 'n'
     const always = m[2] === 'a'
@@ -704,7 +704,7 @@ export class DiscordBots {
     }
     // The run's decision event takes the buttons away too; doing it here answers the click at once.
     this.buttons.delete(m[1])
-    const note = always ? "✅ Always allowed. Change this in the agent's settings on Languid." : approved ? '✅ Allowed' : '❌ Denied'
+    const note = always ? `✅ Allowed, and from now on without asking (change this on the agent’s settings page)` : approved ? '✅ Allowed' : '❌ Denied'
     await reply({ type: 7, data: { content: `${b.text}\n${note}`.slice(0, 2000), components: [] } })
   }
 }

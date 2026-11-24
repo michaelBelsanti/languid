@@ -115,7 +115,7 @@ export function notifyPage(v: NotifyView): Page {
       emailSection +
       pushSection +
       `</div><script src="/notify.js" defer></script>`,
-    { path: ACTION, app: true, script: true },
+    { path: ACTION, app: true, script: true, settings: true },
   )
 }
 

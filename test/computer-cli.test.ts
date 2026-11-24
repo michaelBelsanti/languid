@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { accountPage, chatPage } from '../src/web.ts'
+import { chatPage } from '../src/web.ts'
 
 const cli = path.resolve(import.meta.dirname, '../src/cli.ts')
 
@@ -43,20 +43,11 @@ test('computer commands are advertised and machine remains a compatible alias', 
 test('chat uses computer labels, including the empty setup hint', () => {
   const view = { agent: 'scout', handle: 'scout.test', model: 'test', models: [], computers: [], threads: [], items: [], hidden: 0 }
   const empty = chatPage(view).body.toString()
-  assert.match(empty, /languid computer setup<\/a> connects one/)
   const connected = chatPage({ ...view, computers: [{ name: 'clipper', online: true }] }).body.toString()
   assert.match(connected, /Any computer/)
   assert.doesNotMatch(connected, /Any machine|Machines:/)
 })
 
-test('the account page shows how to set up a computer between signing in and chatting', () => {
-  const html = accountPage({ handle: 'larry.languid.ai', did: 'did:plc:larry', agents: ['larry-guy'], origin: 'https://languid.ai' }).body.toString()
-  // languid.ai is the default service, so the command needs no URL, and the browser says who.
-  assert.match(html, /<code>curl -fsSL https:\/\/languid\.ai\/install \| sh\nlanguid login\nlanguid computer setup\nlanguid chat larry-guy<\/code>/)
-  const elsewhere = accountPage({ handle: 'larry.example.com', did: 'did:plc:larry', agents: [], origin: 'https://agents.example.com' }).body.toString()
-  assert.match(elsewhere, /<code>curl -fsSL https:\/\/agents\.example\.com\/install \| sh\nlanguid login --url https:\/\/agents\.example\.com\n/)
-  assert.match(html, /<code>computer setup<\/code> lets your agents work on that computer/)
-})
 
 test('computer join accepts LANGUID_JOIN_CODE and enforces HTTPS unless loopback/Tailscale or --insecure-http (M17, L7)', (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-computer-join-'))

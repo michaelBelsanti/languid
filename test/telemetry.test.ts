@@ -78,7 +78,7 @@ test('the settings page asks once, then offers to stop', () => {
   const reply = { rkey: 'r1', feedback: 'f', status: 'fixed' as const, text: 'Shipped <it>', version: 'v196', createdAt: '2026-11-18T08:00:00Z', delivered: true }
   const replied = agentSettingsPage({ ...base, telemetry: { ...status, feedback: [{ rkey: 'f', kind: 'idea', text: 'a search tool', createdAt: '2026-11-17T08:00:00Z', reply }], feedbackCount: 1 } }).body
   assert.match(replied, /fixed v196<\/span> Languid's maintainer: Shipped &#60;it&#62;/)
-  assert.match(replied, /scout has seen it/)
+  assert.match(replied, /scout has seen the reply/)
   assert.doesNotMatch(shared, /No thanks/)
 })
 

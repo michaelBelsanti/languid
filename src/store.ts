@@ -67,7 +67,7 @@ import { sameUrlKey, untrusted, type FetchedPage, type SearchResult } from './we
 import { callMethod, renderXrpcContext, runScript } from './codemode.ts'
 import { SPACE_COLLECTIONS } from './methods.ts'
 import type { McpProvider } from './mcp-host.ts'
-import { askInsteadOfAllow, DEFAULT_POLICY, parsePolicy, withBuiltins, type Policy } from './policy.ts'
+import { DEFAULT_POLICY, parsePolicy, withBuiltins, type Policy } from './policy.ts'
 import { agentShellProblem, decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
 import { DESKTOP_INTRO, HELPER_EXCLUDED, intentionProblem, METHOD_TOOLS, piTools, PROMPT_MIGRATIONS, specByName, takesLock, withoutIntention } from './tools.ts'
 
@@ -412,12 +412,10 @@ export class AgentStore {
       list.push(r)
       this.otherRecords.set(r.collection, list)
     }
-    await this.trustConfig()
     await this.migrateConfig()
     await this.migrateBlocks()
     await this.migrateComputers(of<ComputerNode>(NSID.legacyMachine))
     await this.trustControlRecords()
-    await this.trustSignedRecords()
     const dids = [this.entry.owner, ...this.messages.map((m) => m.value.author), ...[...this.blocks.values()].flatMap((b) => b.value.subject ?? [])]
     await Promise.all([...new Set(dids)].map((did) => this.learnHandle(did)))
   }
@@ -455,20 +453,6 @@ export class AgentStore {
     return !this.chatProof || validChatProof(this.chatProof, rec.collection, rec.rkey, rec.value as { serviceProof?: string })
   }
 
-  /**
-   * The agent's config (its policy, prompt and model), its Machines and the owner's answers to
-   * approval requests are the service's to write too, for the same reason. Records from before they
-   * carried proofs are proven once, when `adoptUnsignedRecords` says this agent hasn't been through it.
-   */
-  adoptUnsignedRecords = false
-  /** Whether the config record carries the service's proof. When it doesn't, its policy can't widen anything (policy()). */
-  configTrusted = true
-
-  /** A value with the service's proof (none without a proof key: local use), ready to write under collection/rkey. */
-  seal<T extends object>(collection: string, rkey: string, value: T): T {
-    return this.sealControl(collection, rkey, value)
-  }
-
   private sealControl<T extends object>(collection: string, rkey: string, value: T): T {
     const { serviceProof: _p, $type: _t, ...body } = value as T & { serviceProof?: string; $type?: string }
     return this.chatProof ? { ...body, serviceProof: this.chatProof(collection, rkey, body) } as T : (body as T)
@@ -479,46 +463,6 @@ export class AgentStore {
     const value = this.sealControl(NSID.computer, name, node)
     const ref = await this.repo.put(NSID.computer, name, { ...value })
     this.computers.set(name, { ...ref, collection: NSID.computer, rkey: name, value })
-  }
-
-  /** Records whose authority comes from the service: kept only with its proof (or adopted once, see adoptUnsignedRecords). */
-  static readonly SIGNED = new Set<string>([NSID.machine, NSID.toolApproval])
-
-  private async trustSignedRecords() {
-    const adopt = this.adoptUnsignedRecords && !!this.chatProof
-    const unproven = (rec: Rec<object>) => !(rec.value as { serviceProof?: string }).serviceProof
-    for (const collection of AgentStore.SIGNED) {
-      for (const rec of [...this.recordsOf<object>(collection)]) {
-        if (this.controlTrusted(rec)) continue
-        if (adopt && unproven(rec)) {
-          const value = this.sealControl(collection, rec.rkey, rec.value)
-          const ref = await this.repo.put(collection, rec.rkey, { $type: collection, ...value })
-          this.remember([{ ...ref, collection, rkey: rec.rkey, value: { $type: collection, ...value } }])
-        } else if (collection === NSID.machine) {
-          this.dropRecord(collection, rec.rkey)
-          console.error(`${this.entry.name}: ignoring ${collection}/${rec.rkey}: the service didn't write it`)
-        }
-        // An unproven tool.approval stays, but answers nothing (approvalOf).
-      }
-    }
-  }
-
-  /** The config record: adopted, or kept with a policy that can only ask or take away. */
-  private async trustConfig() {
-    const cfg: Rec<object> = { uri: '', cid: '', collection: NSID.agentConfig, rkey: 'self', value: this.config }
-    if (this.controlTrusted(cfg)) return
-    if (this.adoptUnsignedRecords && this.chatProof && !(this.config as { serviceProof?: string }).serviceProof) {
-      await this.exclusive(() => this.putConfig({ ...this.config }, { trusted: true }))
-      return
-    }
-    this.configTrusted = false
-    console.error(`${this.entry.name}: ${NSID.agentConfig} has no proof from the service; its policy's allow rules ask instead`)
-  }
-
-  private dropRecord(collection: string, rkey: string) {
-    const list = this.otherRecords.get(collection)
-    const i = list?.findIndex((x) => x.rkey === rkey) ?? -1
-    if (i >= 0) list!.splice(i, 1)
   }
 
   private async trustControlRecords() {
@@ -597,19 +541,10 @@ export class AgentStore {
     await this.exclusive(() => this.putConfig({ ...this.config, systemPrompt: prompt, updatedAt: now() }))
   }
 
-  /**
-   * Write the config with the service's proof. A config the service didn't write keeps a policy that
-   * can't widen anything: sealing it as it is would make that policy count, so unless the owner gave
-   * a policy now (`trusted`), its allow rules are written as asks.
-   */
-  private async putConfig(config: AgentConfig, opts: { trusted?: boolean } = {}) {
-    let next = config
-    if (!this.configTrusted && !opts.trusted && next.policy !== undefined) next = { ...next, policy: askInsteadOfAllow(next.policy) }
-    const sealed = this.sealControl(NSID.agentConfig, 'self', next)
-    const { uri, cid } = await this.repo.put(NSID.agentConfig, 'self', { ...sealed })
-    this.config = sealed
+  private async putConfig(config: AgentConfig) {
+    const { uri, cid } = await this.repo.put(NSID.agentConfig, 'self', { ...config })
+    this.config = config
     this.configRef = { uri, cid }
-    this.configTrusted = true
   }
 
   /** Every record in the agent's space, by collection, as of this store's copy. */
@@ -635,7 +570,7 @@ export class AgentStore {
   policy(): Policy {
     if (this.config.policy === undefined) return DEFAULT_POLICY
     try {
-      return withBuiltins(parsePolicy(this.configTrusted ? this.config.policy : askInsteadOfAllow(this.config.policy)))
+      return withBuiltins(parsePolicy(this.config.policy))
     } catch {
       return { rules: [] }
     }
@@ -685,8 +620,6 @@ export class AgentStore {
     // A whole history can come through here: index each list once and sort it once, not per record.
     const touched = new Map<string, { list: Rec<any>[]; at: Map<string, number>; changed: boolean }>()
     for (const r of records) {
-      // A Machine the service didn't write never runs (trustSignedRecords).
-      if (r.collection === NSID.machine && this.chatProof && !validChatProof(this.chatProof, r.collection, r.rkey, r.value)) continue
       let t = touched.get(r.collection)
       if (!t) {
         const list: Rec<any>[] = r.collection === NSID.thread ? this.threads : r.collection === NSID.message ? this.messages : this.otherRecords.get(r.collection) ?? []
@@ -862,12 +795,11 @@ export class AgentStore {
    * Change the owner-set parts of the config record (the settings page). A field given as undefined
    * is removed, so the default applies again.
    */
-  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals'>>) {
+  async updateConfig(patch: Partial<Pick<AgentConfig, 'systemPrompt' | 'compaction' | 'policy' | 'wakeOnJobEnd' | 'evals' | 'approval'>>) {
     return this.exclusive(async () => {
       const next: Record<string, unknown> = { ...this.config, ...patch, updatedAt: now() }
       for (const key of Object.keys(next)) if (next[key] === undefined) delete next[key]
-      // A policy given now is the owner's (through the service), so it counts as given.
-      await this.putConfig(next as unknown as AgentConfig, { trusted: 'policy' in patch })
+      await this.putConfig(next as unknown as AgentConfig)
     })
   }
 
@@ -1583,12 +1515,6 @@ export class AgentStore {
 
   /** The owner's answer to a request: the tool.approval under the request's record key. */
   approvalOf(requestRkey: string): Rec<ToolApproval> | undefined {
-    const answer = this.recordedApproval(requestRkey)
-    // Only the service records the owner's answers: one without its proof answers nothing.
-    return answer && this.controlTrusted(answer) ? answer : undefined
-  }
-
-  private recordedApproval(requestRkey: string): Rec<ToolApproval> | undefined {
     return ((this.otherRecords.get(NSID.toolApproval) ?? []) as Rec<ToolApproval>[]).find((r) => r.rkey === requestRkey)
   }
 
@@ -1603,8 +1529,7 @@ export class AgentStore {
   }
 
   async writeApprovalRequest(value: ApprovalRequest, attest = false): Promise<Rec<ApprovalRequest>> {
-    // Without a proof key (local use) nothing carries a proof.
-    const rec = await this.create<ApprovalRequest>(NSID.approvalRequest, value, attest && !!this.chatProof)
+    const rec = await this.create<ApprovalRequest>(NSID.approvalRequest, value, attest)
     this.remember([rec])
     return rec
   }
@@ -1612,11 +1537,8 @@ export class AgentStore {
   /** Record the owner's answer under the request's key. Fails if the request already has one. */
   async writeApproval(request: Rec<ApprovalRequest>, value: ToolApproval): Promise<Rec<ToolApproval>> {
     if (this.approvalOf(request.rkey)) throw new Error('that request was already answered')
-    if (this.chatProof) value = this.attest(NSID.toolApproval, request.rkey, value)
-    // A record the service didn't write may hold the key: the owner's answer replaces it.
-    const { uri, cid } = this.recordedApproval(request.rkey)
-      ? await this.repo.put(NSID.toolApproval, request.rkey, { $type: NSID.toolApproval, ...value } as Record<string, unknown>)
-      : await this.repo.create(NSID.toolApproval, { ...value } as Record<string, unknown>, request.rkey)
+    if (this.authenticChatRecord(request)) value = this.attest(NSID.toolApproval, request.rkey, value)
+    const { uri, cid } = await this.repo.create(NSID.toolApproval, { ...value } as Record<string, unknown>, request.rkey)
     const rec = { uri, cid, collection: NSID.toolApproval, rkey: request.rkey, value }
     this.remember([rec])
     return rec

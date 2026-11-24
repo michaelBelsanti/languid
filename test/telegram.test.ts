@@ -153,11 +153,11 @@ test('in DMs, /new opens a topic, each topic is its own thread, and /stop stops 
   const say = (text: string, extra: Record<string, unknown> = {}) =>
     bots.hook('222', secret, JSON.stringify({ message: { message_id: calls.length + 100, from: { id: 42, first_name: 'Cam' }, chat: { id: 42, type: 'private' }, text, ...extra } }))
 
-  // Unlinked: a system notice that points at the bot's page, with no persona.
+  // Unlinked: the bot introduces itself as the agent and points at its own page.
   say('hi')
   await wait()
   const hello = calls.filter((c) => c.method === 'sendMessage').at(-1)!.body.text
-  assert.equal(hello, "This bot answers only a linked Telegram account. The bot's owner links one at https://languid.example/telegram/222.")
+  assert.match(hello, /^Hi! I'm agent\.one\. If you're my owner, open https:\/\/languid\.example\/telegram\/222 and tap Link Telegram/)
   assert.doesNotMatch(hello, /\bits?\b/i)
   say(`/start ${new URL(bots.linkUrl('did:plc:owner', 'a1', '222')).searchParams.get('start')}`)
   await wait()
@@ -181,7 +181,7 @@ test('in DMs, /new opens a topic, each topic is its own thread, and /stop stops 
   assert.equal(calls.filter((c) => c.method === 'sendMessage').at(-1)!.body.text, 'Stopped.')
   say('/stop', { is_topic_message: true, message_thread_id: 77 })
   await wait()
-  assert.match(calls.filter((c) => c.method === 'sendMessage').at(-1)!.body.text, /^Nothing is running here\.$/)
+  assert.match(calls.filter((c) => c.method === 'sendMessage').at(-1)!.body.text, /not working on anything/)
 })
 
 test('a link made before a restart still works after it, once, and only its hash is kept', async () => {
@@ -199,55 +199,9 @@ test('a link made before a restart still works after it, once, and only its hash
   start()
   await wait()
   assert.equal(state().telegramBots!['222'].user, 42)
-  assert.match(calls.filter((c) => c.method === 'sendMessage').at(-1)!.body.text, /^Linked to agent\.one\. Send a message to start\./)
+  assert.match(calls.filter((c) => c.method === 'sendMessage').at(-1)!.body.text, /^Hi, I'm agent\.one! You're all set/)
   assert.deepEqual(state().telegramCodes, {})
   start()
   await wait()
-  assert.match(calls.filter((c) => c.method === 'sendMessage').at(-1)!.body.text, /^Link expired\. Make a new one at /)
-})
-
-test('threads as topics can be turned off: the DM is one thread, and an own bot drops topics on Telegram', async () => {
-  const { bots, calls, sent, state } = setup()
-  await bots.add('did:plc:owner', '222222222:' + 'b'.repeat(35), 'a1')
-  const secret = state().telegramBots!['222'].secret!
-  const say = (text: string, extra: Record<string, unknown> = {}) =>
-    bots.hook('222', secret, JSON.stringify({ message: { message_id: calls.length + 100, from: { id: 42, first_name: 'Cam' }, chat: { id: 42, type: 'private' }, text, ...extra } }))
-  say(`/start ${new URL(bots.linkUrl('did:plc:owner', 'a1', '222')).searchParams.get('start')}`)
-  await wait()
-  assert.equal(bots.list('did:plc:owner')[0].topics, true)
-
-  assert.equal(await bots.setTopics('did:plc:owner', '222', false), true)
-  assert.deepEqual(calls.filter((c) => c.method === 'setMySettings').at(-1)!.body, { has_topics_enabled: false, allows_users_to_create_topics: false, has_topic_sidebar: false })
-  assert.equal(state().telegramBots!['222'].topics, false)
-  assert.equal(await bots.setTopics('did:plc:owner', '222', false), false, 'no change')
-  await assert.rejects(bots.setTopics('did:plc:other', '222', true), /no such bot/)
-
-  // A message in a topic goes to the DM's one thread; /new doesn't open a topic.
-  say('in a topic', { is_topic_message: true, message_thread_id: 77 })
-  await wait()
-  assert.deepEqual(Object.keys(state().telegramBots!['222'].routes!), ['42'])
-  assert.equal(sent.at(-1).input.title, 'Telegram DM')
-  say('/new')
-  await wait()
-  assert.ok(!calls.some((c) => c.method === 'createForumTopic'))
-  assert.equal(calls.filter((c) => c.method === 'sendMessage').at(-1)!.body.text, 'New thread started. Your next message begins it.')
-
-  // A restart keeps the choice.
-  await bots.startAll()
-  assert.equal(calls.filter((c) => c.method === 'setMySettings').at(-1)!.body.has_topics_enabled, false)
-  await bots.setTopics('did:plc:owner', '222', true)
-  assert.equal(calls.filter((c) => c.method === 'setMySettings').at(-1)!.body.has_topic_sidebar, true)
-  assert.equal(state().telegramBots!['222'].topics, undefined)
-})
-
-test("a link to Languid's bot turns topics off for itself only, without touching the bot's settings", async () => {
-  const { bots, calls, state } = setup()
-  await bots.startAll()
-  const secret = calls.find((c) => c.method === 'setWebhook')!.body.secret_token
-  bots.hook('languid', secret, JSON.stringify({ message: { message_id: 1, from: { id: 42 }, chat: { id: 42, type: 'private' }, text: `/start ${new URL(bots.linkUrl('did:plc:owner', 'a1')).searchParams.get('start')}` } }))
-  await wait()
-  const before = calls.filter((c) => c.method === 'setMySettings').length
-  assert.equal(await bots.setTopics('did:plc:owner', 'languid:42', false), true)
-  assert.equal(calls.filter((c) => c.method === 'setMySettings').length, before)
-  assert.equal(state().telegramBots!['languid:42'].topics, false)
+  assert.match(calls.filter((c) => c.method === 'sendMessage').at(-1)!.body.text, /^That link has expired/)
 })

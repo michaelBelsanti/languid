@@ -122,7 +122,7 @@ export function discordPage(v: DiscordView): Page {
       `<li>Paste the token here and pick the agent.</li>` +
       `</ol>` +
       add,
-    { path: '/discord', app: true },
+    { path: '/discord', app: true, settings: true },
   )
 }
 
@@ -206,6 +206,6 @@ export function discordBotPage(v: BotView): Page {
       `<input name="token" type="password" autocomplete="off" placeholder="Paste a new token" aria-label="New bot token" required><button class="small">Save</button></form>` +
       `<p class="muted">Paste a new token after you reset it or turn on an intent.</p></section>` +
       `<form method="post" action="${action}">${hidden('action', 'remove')}<button class="small danger" title="Disconnect ${esc(b.name)}. ${esc(handleOf(v.agents, b.agent))} keeps every thread.">Remove ${esc(b.name)}</button></form>`,
-    { path: `/discord/${b.name}`, app: true },
+    { path: `/discord/${b.name}`, app: true, settings: true },
   )
 }

@@ -16,8 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
-  { n: 54, date: '2026-11-24', title: 'Check a new model against your standards', body: 'Before you switch your agent’s model or change the instructions, click Check against standards in Settings. Languid tries the change on a copy of your agent and shows which standards pass, then you choose Switch anyway or Keep current.', href: '/docs/standards#before-you-change-the-model-or-instructions' },
-  { n: 53, date: '2026-11-24', title: 'Telegram topics are optional', body: 'Turn off Threads as topics on a bot’s page to keep your Telegram direct messages as one thread. Bot messages like link confirmations and approvals now read as plain notices.', href: '/docs/telegram#threads-and-topics' },
+  { n: 53, date: '2026-11-24', title: 'Everything in its place', body: 'Your agent’s name in the sidebar opens their page, with tabs for Memory, Machines, Activity, Standards, Records and Settings; the button beside it switches agents. Settings, at the foot of the sidebar, holds your account: models, computers, Discord, apps, usage and billing. Permissions now stay with your agent in every browser.', href: '/settings' },
   { n: 52, date: '2026-11-24', title: 'Clearer tool server settings', body: 'Each MCP server in Settings → Tools is now one row you can open to its tools. Servers that need you, to sign in or to set a new tool, open on their own.', href: '/docs/tools' },
   { n: 51, date: '2026-11-24', title: 'Tray shows connected again', body: 'The menu-bar and tray apps no longer stay on Reconnecting after the service has a brief error; they show Connected as soon as your computer is back. Run languid update on each computer.', href: '/docs/computers#the-snail-menu' },
   { n: 50, date: '2026-11-24', title: 'Standards', body: 'Evals are now called Standards: what you expect from your agent. Click 👍 or 👎 under a reply and Save as a standard, then check your agent against them from Standards in your agent’s menu.', href: '/docs/standards' },
@@ -25,7 +24,7 @@ export const NEWS: NewsEntry[] = [
   { n: 48, date: '2026-11-24', title: 'Tidier Telegram pages', body: 'The Telegram pages are now lists you can scan, with your agents shown by name. In chat, web searches, fetched pages, tasks and notifications show what they looked up or sent.', href: '/docs/telegram' },
   { n: 47, date: '2026-11-24', title: 'Plainer wording', body: 'Settings, Memory, Discord, approvals and the docs now call your agent by name and read more plainly.', href: '/docs/agents' },
   { n: 46, date: '2026-11-24', title: 'Chat breathes easier', body: 'The conversation sits centered beside the sidebar at a comfortable line length, with even spacing between messages, smaller reaction buttons and a slimmer message box.', href: '/docs/agents#the-chat' },
-  { n: 45, date: '2026-11-24', title: 'Machines that inherit', body: 'A Machine can now inherit from a parent Machine. Each run starts with the parent’s goal, may do only what both Machines allow, and picks up any change to the parent on the next run. Make the parent a template to share one set of rules across several Machines. The Machines tab shows each family as a tree. Machines can also run once for each new item your agent can read.', href: '/docs/machines#machines-that-inherit' },
+  { n: 45, date: '2026-11-24', title: 'Machines that inherit', body: 'A Machine can now inherit from another: each run starts with the parent’s goal, may do only what both allow, and follows any change to the parent on its next run. A parent that never runs on its own works as a template, and the Machines tab shows each family as a tree. Machines can also run once for each new item your agent can read.', href: '/docs/machines#machines-that-inherit' },
   { n: 44, date: '2026-11-24', title: 'Memory Machine', body: 'The Machine that keeps your agent’s memory up to date is now called Memory. Machines you already have keep their names, and you can rename them on their page.', href: '/docs/machines' },
   { n: 43, date: '2026-11-24', title: 'Telegram threads as topics, and /stop', body: 'In your Telegram DMs, each thread is now its own topic, listed in a sidebar. Send /new for a new one and /stop to stop your agent mid-answer. New bots join groups with no BotFather settings to change, and Link Telegram works again.', href: '/docs/telegram#threads-and-topics' },
   { n: 42, date: '2026-11-24', title: 'Feels quicker on your phone', body: 'Buttons answer the moment you tap them, pages fade into each other, and a form you sent waits visibly so you never tap twice. Add Languid to your Home Screen and it opens like an app.', href: '/home' },
@@ -99,6 +98,6 @@ export function newsPage(): Page {
     CSS +
       `<h1>What’s new</h1>` +
       `<ol class="news">${NEWS.map((e) => `<li><time datetime="${esc(e.date)}">${esc(day(e.date))}</time><h2><a href="${esc(e.href)}"${e.href.startsWith('/docs') ? ' target="_blank" rel="noopener"' : ''}>${esc(e.title)}</a></h2><p>${esc(e.body)}</p></li>`).join('')}</ol>`,
-    { path: NEWS_PATH, app: true },
+    { path: NEWS_PATH, app: true, settings: true },
   )
 }

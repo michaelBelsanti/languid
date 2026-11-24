@@ -4,7 +4,7 @@
 // 30 days sits on top; filters narrow to chats, helpers, Machines or failures. Plain links, no script.
 
 import type { RunRecord } from './runs.ts'
-import { esc, page, type Page } from './web.ts'
+import { AGENT_HEAD, esc, page, type Page } from './web.ts'
 
 export const ACTIVITY_PAGE_SIZE = 50
 export const FILTERS = { all: 'All', chat: 'Chats', helper: 'Tasks', machine: 'Machines', failed: 'Failed' } as const
@@ -161,11 +161,10 @@ export function activityPage(v: ActivityView): Page {
   const m = v.month
   return page(
     200,
-    `Activity · ${v.handle} · Languid`,
+    `Activity · Languid`,
     CSS +
-      `<p class="crumbs"><a href="${b}">${esc(v.handle)}</a> /</p>` +
-      `<h1>Activity</h1>` +
-      `<p class="lede">Every run ${esc(v.agent)} has made, newest first.</p>` +
+      AGENT_HEAD('activity') +
+      `<p class="lede">Every run your agent has made, newest first.</p>` +
       `<p class="month"><span>Last 30 days</span><b>${m.runs.toLocaleString('en-US')} ${m.runs === 1 ? 'run' : 'runs'}</b>` +
       (m.failed ? `<b>${m.failed.toLocaleString('en-US')} failed</b>` : '') +
       (m.tokens ? `<b>${tokens(m.tokens)}</b>` : '') +

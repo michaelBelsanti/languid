@@ -29,7 +29,6 @@ import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
 import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
 import { createModels, flatRate, INKLING } from './models.ts'
-import { CHECK_TRIALS, checkCostUsd, checkOutcome, standardsCheckPage, type CheckChange } from './standards-check.ts'
 import { MACHINE_CARD_TOOLS, machineCard, typicalRunCost, type MachineCardContext, type MachineLine } from './machine-card.ts'
 import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
 import { suggestTitle } from './auto-title.ts'
@@ -64,8 +63,7 @@ import { TelegramBots } from './telegram/bots.ts'
 import { keyFromPath, telegramBotPage, telegramPage } from './telegram/page.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
 import { controlRoomPage } from './control-room.ts'
-import { maybeProfileBoot } from './boot-profile.ts'
-import { alertFileStore, Health } from './health.ts'
+import { Health } from './health.ts'
 import { observeRest } from './discord/gateway.ts'
 import { CLIENT_HEADER, parseClient, parseRetried, RETRIED_HEADER } from './client-retry.ts'
 import { adminFeedbackPage, adminLogsPage, adminMessagesPage, adminOwnerPage, adminPage, COHORTS, inviteQr, type AdminView } from './admin.ts'
@@ -91,7 +89,7 @@ import { NOTIFY_JS, notifyPage, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS, webSearchSection } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, APP_MANIFEST, suggestedAgentBase, toPds, type ChatCall, type ChatItem, installCommandWindows } from './web.ts'
+import { aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, APP_MANIFEST, suggestedAgentBase, toPds, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -432,8 +430,6 @@ export function createService(opts: ServeOptions) {
   // Stall signals (src/health.ts): ops events, and a note in the installation owner's Inbox at most hourly.
   const health = new Health({
     event: (ev) => ops.event(ev),
-    // Survives restarts, so a run of deploys can't send a note each (src/health.ts).
-    lastAlert: opts.state ? undefined : alertFileStore(path.join(home(), 'health-alert.json')),
     alert: (text) => {
       const to = installOwner(readState())
       if (!to || !readState().ops) return
@@ -1159,14 +1155,11 @@ export function createService(opts: ServeOptions) {
         }
         // Computer records from before they carried the service's proof are proven once (store.ts).
         st.adoptUnsignedControl = !readState().agents[agent]?.controlSigned
-        // So are its config, Machines and approval answers (adopted on a later pass, so separately).
-        st.adoptUnsignedRecords = !readState().agents[agent]?.recordsSigned
         await st.load()
-        if (st.adoptUnsignedControl || st.adoptUnsignedRecords) {
+        if (st.adoptUnsignedControl) {
           const fresh = readState()
           if (fresh.agents[agent]) {
             fresh.agents[agent].controlSigned = true
-            fresh.agents[agent].recordsSigned = true
             saveState(fresh)
           }
         }
@@ -1478,8 +1471,6 @@ export function createService(opts: ServeOptions) {
     o: { model: ReturnType<Harness['model']>; auth: { source?: string }; approval: ApprovalMode; via: unknown; runSession: SessionOptions; release: () => void; resume?: boolean; run?: Run; title?: Promise<void>; computer?: unknown; durable?: boolean },
   ): Run {
     const { model, auth, via, runSession } = o
-    // Runs an app or an MCP client started don't get the owner's standing allow rules (approve, below).
-    const standingRules = caller.via !== 'app' && via !== 'mcp'
     /** The run's model stream, given back when it ends. */
     let stream: (() => void) | undefined = o.release
     let approval = o.approval
@@ -1648,10 +1639,7 @@ export function createService(opts: ServeOptions) {
         if (h.mcp?.has(call.tool)) return approval === 'allow' ? true : approval === 'deny' ? NO_ONE_ASKED : ask(call)
         const rule = h.decideCall(call)
         if (rule.effect === 'deny') return `not allowed: ${rule.reason} (the owner's rules)`
-        // The owner's standing allow rules are for their own chats: a run an app or an MCP client
-        // started goes by its mode (asking, or refusing when there's no one to ask).
-        if (rule.effect === 'allow' && standingRules) return true
-        if (approval === 'allow') return true
+        if (rule.effect === 'allow' || approval === 'allow') return true
         if (approval === 'auto') return (await autoReview(call)) ? true : ask(call)
         // Nobody said no: the client started the run with nobody to ask. Say so, rather than "the owner denied it".
         return approval === 'ask' ? ask(call) : NO_ONE_ASKED
@@ -3979,6 +3967,15 @@ export function createService(opts: ServeOptions) {
         // Pages other than its chat list its latest threads too, when its records are loaded.
         const sideNest = nest ?? (agent ? agentNest(agent, loadedStores.get(agent)?.threadList() ?? [], null) : undefined)
         nav = appNav({ handle: who.handle, agents, path, agent, admin, nest: sideNest, creditUsd, accounts, inbox, notices, news })
+        // An account Settings page gets its sub-nav, with Finish setup while setup isn't done.
+        if (body.includes(SETTINGS_NAV)) body = body.replace(SETTINGS_NAV, () => settingsNav(path, { admin, news, setup: !setupDone(state, who.did, names) }))
+        // An agent's page gets its head: name, handle, computers and the tab rail.
+        const head = /<!--languid:agent-head:([a-z]+)-->/.exec(body)
+        if (head && here && names.includes(here)) {
+          const h = loadedStores.get(here)
+          const computers = h ? [...h.computers.keys()].map((c) => ({ name: c, online: h.runners.online(c) })) : []
+          body = body.replace(head[0], () => agentHead(here!, head[1] as AgentTab, { displayName: displayNameOf(state.agents[here!]), handle: state.agents[here!].agent.handle, computers }))
+        }
       }
       body = body.replace(APP_NAV, () => nav)
     }
@@ -4528,6 +4525,23 @@ export function createService(opts: ServeOptions) {
 
   const SETUP_HIDDEN_COOKIE = 'languid_setup_hidden'
 
+  /** Whether the owner did all three setup steps (src/home-page.ts setupSteps), from what is in memory. */
+  function setupDone(state: State, did: string, names: string[]): boolean {
+    try {
+      return setupDoneNow(state, did, names)
+    } catch {
+      return true
+    }
+  }
+  function setupDoneNow(state: State, did: string, names: string[]): boolean {
+    const computer = Object.keys(state.runners).some((key) => runnerOwner(state, key) === did)
+    const tools =
+      Object.values(state.sessions ?? {}).some((x) => x.did === did && (x.kind === 'mcp' || x.kind === 'mcp-refresh')) ||
+      discord.list(did).length > 0 || telegram.list(did).some((b) => b.linked) || chatgpt.has(did, CODEX) || chatgpt.has(did, XAI) || claude.has(did) || openrouter.has(did)
+    const job = names.some((n) => loadedStores.get(n)?.recordsOf<Machine>(NSID.machine).some((m) => m.value.name !== MEMORY_MACHINE.name && m.value.name !== 'Memory keeper'))
+    return computer && tools && !!job
+  }
+
   /**
    * Home (src/home-page.ts) for an owner with agents, about one agent: the one the sidebar shows (the last one opened, else
    * the most recently active). Agents come back most recently active first.
@@ -4687,21 +4701,6 @@ export function createService(opts: ServeOptions) {
           ...(deleted ? { notice: `Deleted ${deleted}. Its account can be restored for ${DELETE_GRACE_DAYS} days; ask the Languid maintainer.` } : {}),
         }))
       }
-      // Each agent's card: its model, its latest thread and when it last moved, and whether it has a computer.
-      const cards = Object.fromEntries(
-        await Promise.all(
-          names.map(async (n) => {
-            try {
-              const h = await store(n, who.did)
-              const t = h.threadList()[0]
-              return [n, { model: h.config.model, computers: h.computers.size, ...(t ? { latest: { rkey: t.rkey, name: t.name, preview: t.preview, updatedAt: t.updatedAt } } : {}) }] as const
-            } catch {
-              return [n, {}] as const
-            }
-          }),
-        ),
-      )
-      const week = summarizeUsage(state, who.did, 7).total
       // The onboarding step: until they say what they use Languid for (or skip it), and whenever they come back to it.
       const asked = query.get('about')
       const profile = await ownerProfileOf(who.did)
@@ -4718,21 +4717,17 @@ export function createService(opts: ServeOptions) {
       }
       if (req.method === 'GET' && !step && !names.length) funnelStep('first-agent-form-opened', who.did, { when: until('first-agent') })
       const sendError = takeNotice(who.did, '/home', 'error', query.get('senderror')?.slice(0, 200), consume)
-      const home = names.length ? await homeView(req, who.did, names, signIn.origin) : undefined
+      const home = await homeView(req, who.did, names, signIn.origin)
       // What an answer from Home's waiting list (posted to the Inbox, sent back here) did.
       const done = takeNotice(who.did, '/', 'done', query.get('done')?.slice(0, 200), consume)
       return writePage(req, res, accountPage({
-        ...(home ? { home: home.view, homeAgent: home.agent, showSetup: query.get('setup') === 'show', ...(sendError ? { sendError } : {}) } : {}),
+        home: home.view, homeAgent: home.agent, showSetup: query.get('setup') === 'show', ...(sendError ? { sendError } : {}),
         ...(done && !deleted ? { notice: done } : {}),
-        ...(step ? { about: aboutYouCard({ step, next: '/', current: profile ?? undefined, firstAgent: !names.length }) } : {}),
-        handle: who.handle, did: who.did, agents: home?.order ?? names, origin: signIn.origin, budget,
+        ...(step ? { about: aboutYouCard({ step, next: '/', current: profile ?? undefined, firstAgent: false }) } : {}),
+        handle: who.handle, did: who.did, agents: home.order,
         ...(deleted ? { notice: `Deleted ${deleted}. Its account can be restored for ${DELETE_GRACE_DAYS} days; ask the Languid maintainer.` } : {}),
         ...(failed ? { error: failed } : {}),
-        handles: Object.fromEntries(names.map((n) => [n, state.agents[n].agent.handle])),
         displayNames: Object.fromEntries(names.map((n) => [n, displayNameOf(state.agents[n])])),
-        states: agentStates(names),
-        cards,
-        week: { charged: week.charged, calls: week.calls },
       }))
     }
     writePage(req, res, landingPage(signIn))
@@ -4930,6 +4925,15 @@ export function createService(opts: ServeOptions) {
         const started = await resumeRun(caller, name, thread, approval, 'web', computer || undefined)
         log(`chat: ${who.handle} picks up ${name}/${started.thread} (run ${started.run})`)
         return send(200, started)
+      }
+      if (req.method === 'POST' && rest.length === 1 && rest[0] === 'approval-mode') {
+        // The chat's Permissions menu: saved on the agent, so every browser and its Settings agree.
+        own()
+        const { approval } = await readJson(req, MAX_BODY.register)
+        if (approval !== 'ask' && approval !== 'allow' && approval !== 'auto') throw invalid('approval must be "ask", "allow" or "auto"')
+        const h = await store(name, caller.did)
+        if ((h.config.approval ?? 'ask') !== approval) await withLock(name, () => h.updateConfig({ approval: approval === 'ask' ? undefined : approval }))
+        return send(200, { approval })
       }
       if (req.method === 'POST' && rest.length === 1 && rest[0] === 'model-favorite') {
         own()
@@ -5489,33 +5493,6 @@ export function createService(opts: ServeOptions) {
       res.end()
     }
     const h = await store(name, who.did)
-    /** Before checking a change against the standards: how many there are and, on Languid credit, about what it costs. */
-    const checkConfirm = async (change: CheckChange) => {
-      const evals = await import('./evals.ts')
-      const cases = await evals.gateCases({ owner: await ownerActor(who.did), agent: h.session }, h.entry)
-      const section = change.kind === 'model' ? 'model' : 'instructions'
-      if (!cases.length) return back({ text: 'There are no standards to check against yet.', error: true }, section)
-      const available = await (await ownerModels(who.did)).getAvailable()
-      const tested = change.kind === 'model' ? change.value : `${h.config.provider}/${h.config.model}`
-      const m = available.find((x) => `${x.provider}/${x.id}` === tested)
-      const priced = m && connectionOf(who.did, m) === 'languid' && !flatRate(m) && m.cost && (m.cost.input || m.cost.output)
-      const steps = cases.reduce((n, c) => n + c.value.steps.length, 0)
-      const current = `${h.config.provider}/${h.config.model}`
-      return writePage(
-        req,
-        res,
-        standardsCheckPage({
-          agent: displayNameOf(h.entry),
-          base: agentBase(name),
-          handle: h.entry.agent.handle,
-          change,
-          currentModel: available.find((x) => `${x.provider}/${x.id}` === current)?.name ?? current,
-          standards: cases.length,
-          state: 'confirm',
-          ...(priced ? { costUsd: managedPrice(checkCostUsd(steps, m.cost)) } : {}),
-        }),
-      )
-    }
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
@@ -5592,7 +5569,6 @@ export function createService(opts: ServeOptions) {
           const available = await (await ownerModels(who.did)).getAvailable()
           const m = available.find((x) => x.provider === provider && x.id === model)
           if (!m) return back({ text: `This service can't call ${value}.`, error: true }, 'model')
-          if (form.get('check')) return await checkConfirm({ kind: 'model', value, name: m.name, ...(reasoning !== undefined ? { reasoning } : {}) })
           await withLock(h.entry.name, () => h.setModel(provider, model))
           if (reasoning !== undefined) await withLock(h.entry.name, () => h.setReasoning(reasoning))
           log(`${who.handle} set ${name}'s model to ${value} from settings`)
@@ -5604,7 +5580,6 @@ export function createService(opts: ServeOptions) {
           if (!prompt.trim()) return back({ text: "The instructions can't be empty.", error: true }, 'instructions')
           if (prompt.length > L.systemPrompt) return back({ text: `The instructions are over ${L.systemPrompt.toLocaleString('en-US')} characters.`, error: true }, 'instructions')
           if (prompt === h.config.systemPrompt) return back({ text: 'No change to the instructions.' }, 'instructions')
-          if (form.get('check')) return await checkConfirm({ kind: 'prompt', systemPrompt: prompt })
           await withLock(h.entry.name, () => h.updateConfig({ systemPrompt: prompt }))
           log(`${who.handle} changed ${name}'s system prompt from settings`)
           return back({ text: `Saved. ${name} follows the new instructions from the next turn.` }, 'instructions')
@@ -5642,15 +5617,6 @@ export function createService(opts: ServeOptions) {
           log(`${who.handle} set ${name}'s idle compaction to ${JSON.stringify(idle)} from settings`)
           return back({ text: on ? 'Saved: quiet conversations are compacted.' : "Saved: quiet conversations aren't compacted." }, 'long-threads')
         }
-        if (action === 'auto-title') {
-          const on = form.get('autoTitle') === 'on'
-          const state = readState()
-          const prefs = ((state.preferences ??= {})[who.did] ??= {})
-          if (on) delete prefs.autoTitle
-          else prefs.autoTitle = false
-          saveState(state)
-          return back({ text: on ? 'Saved: new chats get a title.' : "Saved: new chats aren't titled." }, 'chats')
-        }
         if (action === 'delete-tasks') {
           if (form.get('confirm') !== 'yes') return back({ text: 'Not deleted: tick the box to confirm.', error: true }, 'tasks')
           let deleted = 0
@@ -5680,15 +5646,14 @@ export function createService(opts: ServeOptions) {
           }
           const now = (await agentComputers(who.did, name)).filter((c) => c.allowed).map((c) => c.name)
           log(`${who.handle} set ${name}'s computers to ${now.join(', ') || 'none'} from settings`)
-          return back({ text: now.length ? `Saved: it may use ${now.join(', ')}.` : 'Saved: it may use no computers.' }, 'computers')
+          return back({ text: now.length ? `Saved: ${now.join(', ')}.` : 'Saved: no computers.' }, 'computers')
         }
-        if (action === 'revoke') {
-          const computer = form.get('computer') ?? ''
-          const tool = form.get('tool') ?? ''
-          if (!computer || !tool) return back({ text: 'Which rule?', error: true }, 'computers')
-          await h.askAgain(computer, tool)
-          log(`${who.handle} removed always-allow ${tool} on ${computer} for ${name} from settings`)
-          return back({ text: `${name} will ask before ${tool} on ${computer} again.` }, 'computers')
+        if (action === 'approval') {
+          const mode = form.get('approval')
+          if (mode !== 'ask' && mode !== 'allow' && mode !== 'auto') return back({ text: 'Pick Ask first, Allow all or Auto.', error: true }, 'approval')
+          await withLock(h.entry.name, () => h.updateConfig({ approval: mode === 'ask' ? undefined : mode }))
+          log(`${who.handle} set ${name}'s permissions to ${mode} from settings`)
+          return back({ text: `Saved: ${mode === 'ask' ? 'Ask first' : mode === 'allow' ? 'Allow all' : 'Auto'}.` }, 'approval')
         }
         if (action === 'rules') {
           const computer = form.get('computer') ?? ''
@@ -5716,13 +5681,13 @@ export function createService(opts: ServeOptions) {
           try {
             policy = parsePolicy(JSON.parse(form.get('policy') ?? ''))
           } catch (e: any) {
-            return back({ text: `Script permissions not saved: ${e instanceof SyntaxError ? 'that is not valid JSON' : e.message}.`, error: true }, 'permissions')
+            return back({ text: `Script permissions not saved: ${e instanceof SyntaxError ? 'that is not valid JSON' : e.message}.`, error: true }, 'scripts')
           }
-          if (policy.rules.length > L.policyRules) return back({ text: `Script permissions not saved: at most ${L.policyRules} rules.`, error: true }, 'permissions')
+          if (policy.rules.length > L.policyRules) return back({ text: `Script permissions not saved: at most ${L.policyRules} rules.`, error: true }, 'scripts')
           const same = JSON.stringify(policy) === JSON.stringify(parsePolicy(DEFAULT_POLICY))
           await withLock(h.entry.name, () => h.updateConfig({ policy: same ? undefined : policy }))
           log(`${who.handle} set ${name}'s script policy (${policy.rules.length} rules) from settings`)
-          return back({ text: same ? 'Script permissions saved: they match the default.' : `Script permissions saved: ${policy.rules.length} rules.` }, 'permissions')
+          return back({ text: same ? 'Script permissions saved: they match the default.' : `Script permissions saved: ${policy.rules.length} rules.` }, 'scripts')
         }
         if (action === 'service-add' || action === 'service-remove') {
           const sameRule = (r: object, json: string | null) => {
@@ -5847,85 +5812,10 @@ export function createService(opts: ServeOptions) {
           }
           return back(r, action === 'mcp-local-add' || (h.mcp as AgentMcp).servers().find((x) => x.slug === form.get('slug'))?.computer ? 'mcp-local' : 'mcp')
         }
-        if (action === 'check-start') {
-          // Check a model or instructions change against the agent's standards, on scratch copies of it.
-          const kind = form.get('kind')
-          const section = kind === 'prompt' ? 'instructions' : 'model'
-          let change: { model?: string; systemPrompt?: string }
-          if (kind === 'model') {
-            const value = form.get('model') ?? ''
-            const available = await (await ownerModels(who.did)).getAvailable()
-            if (!available.some((x) => `${x.provider}/${x.id}` === value)) return back({ text: `This service can't call ${value}.`, error: true }, section)
-            change = { model: value }
-          } else if (kind === 'prompt') {
-            const prompt = (form.get('systemPrompt') ?? '').replace(/\r\n/g, '\n')
-            if (!prompt.trim() || prompt.length > L.systemPrompt) return back({ text: 'Those instructions can’t be saved, so there’s nothing to check.', error: true }, section)
-            change = { systemPrompt: prompt }
-          } else return back({ text: 'Unknown action.', error: true }, 'model')
-          const evals = await import('./evals.ts')
-          const readers = { owner: await ownerActor(who.did), agent: h.session }
-          const cases = await evals.gateCases(readers, h.entry)
-          if (!cases.length) return back({ text: 'There are no standards to check against yet.', error: true }, section)
-          const budget = h.config.evals?.dailyTrials ?? evals.DEFAULT_DAILY_TRIALS
-          const used = await evals.trialsToday(h.session, h.entry)
-          const wanted = cases.length * CHECK_TRIALS
-          if (used + wanted > budget) return back({ text: `That's ${wanted} trials, and ${used} of today's ${budget} are used. Raise the limit on the Standards page, or check tomorrow.`, error: true }, section)
-          let started!: (uri: string) => void
-          let failed!: (e: unknown) => void
-          const uri = new Promise<string>((ok, no) => ((started = ok), (failed = no)))
-          void evals
-            .evalAgent(readState(), h.entry, cases, { authority: readers.owner, agent: h.session, writer: readers.owner }, {
-              models: h.models,
-              trials: CHECK_TRIALS,
-              gate: true,
-              ...(change.model ? { model: change.model } : {}),
-              ...(change.systemPrompt !== undefined ? { changes: { systemPrompt: change.systemPrompt } } : {}),
-              onStart: started,
-            })
-            .catch((e) => {
-              failed(e)
-              log(`standards check for ${name} failed: ${e?.message ?? e}`)
-            })
-          let run: string
-          try {
-            run = (await uri).split('/').pop()!
-          } catch (e: any) {
-            return back({ text: sentence(e?.message ?? 'The check could not start.'), error: true }, section)
-          }
-          log(`${who.handle} checked ${name} against ${cases.length} standard(s) with ${change.model ? `model ${change.model}` : 'new instructions'} (${run})`)
-          const reasoning = form.get('reasoning')
-          res.writeHead(303, { location: `${settingsPath()}?${new URLSearchParams({ check: run, ...(reasoning ? { reasoning } : {}) })}`, 'cache-control': 'no-store' })
-          return res.end()
-        }
-        if (action === 'check-apply') {
-          // Switch anyway: make the change a check tried, read back from its run.
-          const rkey = form.get('run') ?? ''
-          const evals = await import('./evals.ts')
-          const { runs } = await evals.runsOf({ owner: await ownerActor(who.did), agent: h.session }, h.entry)
-          const r = runs.find((x) => x.rkey === rkey && x.by === 'owner')
-          if (!r) return back({ text: 'That check is gone. Check again.', error: true }, 'model')
-          const prompt = r.value.changes?.systemPrompt
-          if (typeof prompt === 'string') {
-            await withLock(h.entry.name, () => h.updateConfig({ systemPrompt: prompt }))
-            log(`${who.handle} changed ${name}'s system prompt after a standards check (${rkey})`)
-            return back({ text: 'Saved the instructions. They apply from the next turn.' }, 'instructions')
-          }
-          const value = String(r.value.target?.model ?? '')
-          const at = value.indexOf('/')
-          const available = await (await ownerModels(who.did)).getAvailable()
-          const m = available.find((x) => `${x.provider}/${x.id}` === value)
-          if (at < 1 || !m) return back({ text: `This service can't call ${value}.`, error: true }, 'model')
-          const reasoning = reasoningOf(form.get('reasoning') ?? undefined)
-          await withLock(h.entry.name, () => h.setModel(value.slice(0, at), value.slice(at + 1)))
-          if (reasoning !== undefined) await withLock(h.entry.name, () => h.setReasoning(reasoning))
-          log(`${who.handle} set ${name}'s model to ${value} after a standards check (${rkey})`)
-          noteRecentModel(who.did, value)
-          return back({ text: `Saved: ${displayNameOf(h.entry)} now uses ${m.name}.` }, 'model')
-        }
         if (action === 'policy-default') {
           await withLock(h.entry.name, () => h.updateConfig({ policy: undefined }))
           log(`${who.handle} reset ${name}'s script policy from settings`)
-          return back({ text: `Script permissions saved. ${name} uses the default rules.` }, 'permissions')
+          return back({ text: `Script permissions saved. ${name} uses the default rules.` }, 'scripts')
         }
         return back({ text: 'Unknown action.', error: true }, 'model')
       } catch (e: any) {
@@ -5934,53 +5824,6 @@ export function createService(opts: ServeOptions) {
       }
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
-
-    const checkKey = url.searchParams.get('check')
-    if (checkKey) {
-      const evals = await import('./evals.ts')
-      const readers = { owner: await ownerActor(who.did), agent: h.session }
-      const { runs, results } = await evals.runsOf(readers, h.entry)
-      const r = runs.find((x) => x.rkey === checkKey && x.by === 'owner')
-      if (!r) return writePage(req, res, notFoundPage(url.pathname))
-      const named = new Map((await evals.agentCases(readers, h.entry)).map((c) => [c.uri, c]))
-      // A gate run lists the owner's cases it ran; held-out ones show only in its summary.
-      const tried: { uri: string }[] = (r.value.cases ?? []).filter((c: any) => evals.authorOfRef(c, h.entry) === 'owner')
-      const total = tried.length + (r.value.holdout?.cases ?? 0)
-      const available = await (await ownerModels(who.did)).getAvailable()
-      const nameOf = (value: string) => available.find((x) => `${x.provider}/${x.id}` === value)?.name ?? value
-      const reasoning = url.searchParams.get('reasoning') ?? undefined
-      const change: CheckChange =
-        typeof r.value.changes?.systemPrompt === 'string'
-          ? { kind: 'prompt', systemPrompt: r.value.changes.systemPrompt }
-          : { kind: 'model', value: String(r.value.target?.model ?? ''), name: nameOf(String(r.value.target?.model ?? '')), ...(reasoning ? { reasoning } : {}) }
-      const state = r.value.status === 'running' ? 'running' : r.value.status === 'error' ? 'error' : 'done'
-      return writePage(
-        req,
-        res,
-        standardsCheckPage({
-          agent: displayNameOf(h.entry),
-          base: agentBase(name),
-          handle: h.entry.agent.handle,
-          change,
-          currentModel: nameOf(`${h.config.provider}/${h.config.model}`),
-          standards: total,
-          state,
-          run: r.rkey,
-          ...(state === 'done'
-            ? {
-                outcome: checkOutcome(
-                  r.uri,
-                  tried.map((c) => ({ uri: c.uri, name: named.get(c.uri)?.value.name ?? c.uri.split('/').pop()! })),
-                  results,
-                  r.value.trials ?? CHECK_TRIALS,
-                  r.value.holdout,
-                ),
-              }
-            : {}),
-          ...(r.value.error ? { error: r.value.error } : {}),
-        }),
-      )
-    }
 
     await refreshRunners(h)
     const models = await keepRunnable(h, who.did)
@@ -6009,12 +5852,6 @@ export function createService(opts: ServeOptions) {
         recentModels: readState().preferences?.[who.did]?.recentModels ?? [],
         houseModels: houseModels(),
         systemPrompt: h.config.systemPrompt,
-        standards: await import('./evals.ts')
-          .then(async (evals) => (await evals.gateCases({ owner: await ownerActor(who.did), agent: h.session }, h.entry)).length)
-          .catch((e: any) => {
-            log(`${name}'s standards unreadable: ${e?.message ?? e}`)
-            return 0
-          }),
         compaction: h.config.compaction ?? {},
         idleDefault: (() => {
           try {
@@ -6025,7 +5862,7 @@ export function createService(opts: ServeOptions) {
         })(),
         limits: h.compactionSettings(),
         wakeOnJobEnd: (await withLock(h.entry.name, () => migrated(h))).some((m) => m.value.trigger?.type === 'jobEnd' && m.value.enabled),
-        autoTitle: readState().preferences?.[who.did]?.autoTitle !== false,
+        ...(h.config.approval ? { approval: h.config.approval } : {}),
         computers,
         rules: computers.filter((c) => c.allowed).map((c) => ({ computer: c.name, rules: h.rulesFor(c.name) })),
         blocks: [...h.blocks.values()].map((b) => b.value),
@@ -6047,8 +5884,7 @@ export function createService(opts: ServeOptions) {
   async function migrated(h: Store) {
     const schedules = await h.repo.list<Schedule>(NSID.schedule)
     if (schedules.length || h.config.wakeOnJobEnd !== undefined) await migrateLegacy(h, schedules)
-    // Only Machines the service wrote (store.ts trustSignedRecords).
-    const machines = (await h.repo.list<Machine>(NSID.machine)).filter((m) => h.controlTrusted(m))
+    const machines = await h.repo.list<Machine>(NSID.machine)
     h.remember(machines)
     return machines
   }
@@ -6066,7 +5902,7 @@ export function createService(opts: ServeOptions) {
       const key = tid()
       const problem = extendsProblem(`${h.repo.space}/${h.repo.repo}/${NSID.machine}/${key}`, value, await migrated(h))
       if (problem) throw invalid(problem)
-      await h.repo.create(NSID.machine, { $type: NSID.machine, ...h.seal(NSID.machine, key, value) }, key)
+      await h.repo.create(NSID.machine, { $type: NSID.machine, ...value }, key)
       const record = await h.repo.get<Machine>(NSID.machine, key)
       if (record) h.remember([record])
       return { machine: record }
@@ -6078,14 +5914,13 @@ export function createService(opts: ServeOptions) {
     return withLock(h.entry.name, async () => {
       await migrated(h)
       const m = await h.repo.get<Machine>(NSID.machine, rkey)
-      if (!m || !h.controlTrusted(m)) throw new XrpcHttpError(404, notFound, 'no such Machine')
+      if (!m) throw new XrpcHttpError(404, notFound, 'no such Machine')
       let value: Machine
       try { value = validateMachine(input, owner, m.value) } catch (e: any) { throw invalid(e.message) }
       const problem = extendsProblem(m.uri, value, h.recordsOf<Machine>(NSID.machine))
       if (problem) throw invalid(problem)
-      const sealed = h.seal(NSID.machine, rkey, value)
-      const ref = await h.repo.put(NSID.machine, rkey, { $type: NSID.machine, ...sealed })
-      const record = { ...m, ...ref, value: sealed }
+      const ref = await h.repo.put(NSID.machine, rkey, { $type: NSID.machine, ...value })
+      const record = { ...m, ...ref, value }
       h.remember([record])
       return { machine: record }
     })
@@ -6978,11 +6813,6 @@ export function createService(opts: ServeOptions) {
           const changed = telegram.setAgent(who.did, key, agent)
           return back({ text: changed ? `Saved. ${handleOf(agent)} answers new messages to @${current.username} now.` : `${handleOf(agent)} already answers @${current.username}.` })
         }
-        if (action === 'topics') {
-          const on = form.get('on') === 'on'
-          const changed = await telegram.setTopics(who.did, key, on)
-          return back({ text: !changed ? 'No change.' : on ? `Turned on threads as topics for @${current.username}.` : `Turned off threads as topics for @${current.username}. Your direct messages are now one thread.` })
-        }
         if (action === 'token' && !current.shared) {
           const bot = await telegram.add(who.did, form.get('token') ?? '', current.agent)
           if (bot.key !== key) return back({ text: `That token belongs to @${bot.username}, a different bot, so Languid added @${bot.username} separately.`, error: true }, `/telegram/${bot.key}`)
@@ -7119,7 +6949,7 @@ export function createService(opts: ServeOptions) {
             const to = emailOf(settingsOf(deps.state, who.did))!
             await sendEmail(comailConfig()!, { to, subject: 'Languid can reach you here', text: 'When something needs you, your agents will email this address.\n\nLanguid' }, opts.notifyFetch ?? fetch)
           } else if (ch === 'push') await channel.send(deps, notice(agent, name, '', 'When something needs you, your agents will reach you here.', settingsUrl))
-          else await channel.send(deps, notice(agent, name, 'Test notification from Languid', 'Notifications from your agents arrive here.', settingsUrl))
+          else await channel.send(deps, notice(agent, name, `${name} here.`, "When something needs you, I'll message you here.", settingsUrl))
           return back({ text: `Test sent. Check ${ch === 'email' ? 'your inbox' : ch === 'push' ? 'this device' : channel.name}.` })
         }
         return back({ text: 'Unknown action.', error: true })
@@ -7161,6 +6991,9 @@ export function createService(opts: ServeOptions) {
       res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
       return res.end()
     }
+    // The maintainer's page: everyone else gets not-found, as on /admin.
+    const owner = installOwner(readState())
+    if (!owner || who.did !== owner) return writePage(req, res, notFoundPage(url.pathname))
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows reports.</p>'))
     const agents = await sharedWith(readsAs(who.did), 100)
     const all = agents.flatMap((a) => a.reports.map((r) => ({ ...r, handle: a.handle }))).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
@@ -7774,15 +7607,6 @@ export function createService(opts: ServeOptions) {
       const form = new URLSearchParams(await readText(req, 16 * 1024))
       const agent = form.get('agent') ?? ''
       const action = form.get('action')
-      if (action === 'dismiss') {
-        try {
-          if (!(await opsMessages.dismiss(who.did, form.get('message') ?? ''))) return back({ text: 'No such message.', error: true }, form.get('back'))
-          return back({ text: 'Dismissed.' }, form.get('back'))
-        } catch (e: any) {
-          log(`inbox: dismissing a message for ${who.handle} failed: ${e?.message ?? e}`)
-          return back({ text: 'That failed. Try again.', error: true })
-        }
-      }
       const agents = readState().agents
       const known = Object.hasOwn(agents, agent) ? agents[agent] : undefined
       if (!known || known.owner !== who.did) return back({ text: 'No such agent.', error: true })
@@ -7903,7 +7727,12 @@ export function createService(opts: ServeOptions) {
         own: ownSearchKeys(state, who.did),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       })
-      return writePage(req, res, page(status, 'Model connections · Languid', `<h1>Model connections</h1><h2>ChatGPT</h2>${gpt}<h2>Grok</h2>${grok}<h2>Claude</h2>${cl}<h2>OpenRouter</h2>${or}${search}`, { app: true, headers: connection.status === 'pending' || grokConnection.status === 'pending' ? { refresh: '3; url=/settings/models' } : {} }))
+      const titled = state.preferences?.[who.did]?.autoTitle !== false
+      const chats =
+        `<h2>Chats</h2><form method="post" action="/settings/models"><input type="hidden" name="action" value="auto-title">` +
+        `<label class="check"><input type="checkbox" name="autoTitle"${titled ? ' checked' : ''}> Auto-title chats</label>` +
+        `<p class="muted">Name new threads from their first message, with Inkling 2 Small on your credit.</p><p><button>Save</button></p></form>`
+      return writePage(req, res, page(status, 'Model connections · Languid', `<h1>Model connections</h1><h2>ChatGPT</h2>${gpt}<h2>Grok</h2>${grok}<h2>Claude</h2>${cl}<h2>OpenRouter</h2>${or}${search}${chats}`, { app: true, settings: true, headers: connection.status === 'pending' || grokConnection.status === 'pending' ? { refresh: '3; url=/settings/models' } : {} }))
     }
     /** The Web search section's forms. Each answers with a notice above the section. */
     const searchSettings = async (action: string, form: URLSearchParams) => {
@@ -7971,7 +7800,14 @@ export function createService(opts: ServeOptions) {
           if (retry) return tooMany(res, retry)
           await chatgpt.start(who.did, XAI)
         } else if (action === 'grok-disconnect') await chatgpt.disconnect(who.did, XAI)
-        else if (action === 'claude-save') {
+        else if (action === 'auto-title') {
+          // Auto-titling is the account's, so it lives here rather than on each agent's Settings.
+          const state = readState()
+          const prefs = ((state.preferences ??= {})[who.did] ??= {})
+          if (form.get('autoTitle') === 'on') delete prefs.autoTitle
+          else prefs.autoTitle = false
+          saveState(state)
+        } else if (action === 'claude-save') {
           const retry = limit('signIn', who.did)
           if (retry) return tooMany(res, retry)
           try {
@@ -8132,6 +7968,7 @@ export function createService(opts: ServeOptions) {
       voice: canTranscribe(),
       autoApproval: autoRefusal(state, caller.did) ? 'no_credit' : 'on',
       alwaysAllowed: h.alwaysAllowed(),
+      ...(h.config.approval ? { approval: h.config.approval } : {}),
       computers: [...h.computers.keys()].map((m) => ({ name: m, online: h.runners.online(m) })),
       threads,
       thread,
@@ -9150,11 +8987,23 @@ export function createService(opts: ServeOptions) {
         if (e instanceof XrpcHttpError && e.status === 429) return tooMany(res, (e as any).retryAfter ?? 60, e.message)
         const shown = webAgentCreateError(e, who.handle, name || undefined).slice(0, 200)
         funnelStep('first-agent-failed', who.did, { detail: failureText(e), when: until('first-agent') })
-        issueNotice(who.did, '/', 'error', shown)
-        location = `/?error=${encodeURIComponent(shown)}#new-agent`
+        // Owners with agents made it on its own page; a first agent comes from the welcome page on Home.
+        const own = agentsOf(readState(), who.did).length > 0
+        issueNotice(who.did, own ? '/agents/new' : '/', 'error', shown)
+        location = own ? `/agents/new?error=${encodeURIComponent(shown)}` : `/?error=${encodeURIComponent(shown)}#new-agent`
       }
       res.writeHead(303, { location, 'cache-control': 'no-store' })
       return res.end()
+    }
+    // New agent, from the switcher's last row: its own page with one field.
+    if (url.pathname === '/agents/new' && (req.method === 'GET' || req.method === 'HEAD') && logins) {
+      const who = webSession(req.headers.cookie)
+      if (!who) {
+        res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+        return res.end()
+      }
+      const error = takeNotice(who.did, '/agents/new', 'error', url.searchParams.get('error')?.slice(0, 200), req.method === 'GET')
+      return writePage(req, res, newAgentPage(error))
     }
     // The welcome page's handle check: whether a handle is free here, and a nearby one when it isn't.
     if (url.pathname === '/agents/available' && req.method === 'GET' && logins) {
@@ -9330,6 +9179,22 @@ export function createService(opts: ServeOptions) {
         'x-content-type-options': 'nosniff',
       })
       return res.end(req.method === 'HEAD' ? undefined : DOCS_JS)
+    }
+    if (url.pathname === '/settings' || url.pathname === '/settings/') {
+      // The sidebar's Settings row opens on Models, the first Connections section.
+      res.writeHead(303, { location: '/settings/models', 'cache-control': 'no-store' })
+      return res.end()
+    }
+    if (url.pathname === '/settings/apps') {
+      const who = logins ? webSession(req.headers.cookie) : undefined
+      const retry = pageLimit(ip, who)
+      if (retry) return tooMany(res, retry)
+      if (!who) {
+        res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+        return res.end()
+      }
+      const origin = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
+      return writePage(req, res, appsPage(`${origin}/mcp`))
     }
     if (url.pathname === '/settings/models' || url.pathname === OPENROUTER_CALLBACK) return modelConnectionsRequest(req, res, ip, url)
     if (url.pathname === '/settings/chatgpt') {
@@ -9599,9 +9464,8 @@ export function createService(opts: ServeOptions) {
     tickWakeups,
     reconcileCompletions,
     listen: () => new Promise<http.Server>((resolve) => server.listen(opts.port, opts.host, () => {
-      if (!opts.state) maybeProfileBoot(home(), log)
-      health.start()
       reconcileSandboxUsage()
+      health.start()
       if (opts.sailReconcileMs !== false && (canInfer() || opts.sail)) {
         sailTimer = setInterval(() => { void reconcileCompletions() }, Math.max(1000, opts.sailReconcileMs ?? 60_000))
         sailTimer.unref()

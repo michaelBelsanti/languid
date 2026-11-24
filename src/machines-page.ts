@@ -3,10 +3,10 @@
 // blank). A Machine's own page (`/agents/<name>/machines/<rkey>`) edits it and lists its recent
 // runs, each linking to its thread. Plain forms, no script, like the schedules page before it.
 
-import { DEFAULT_DAILY_RUNS, DEFAULT_QUIET_MINUTES, mayOf, MEMORY_MACHINE, memoryConsolidator, TEMPLATE_WHEN, watchedWords, type BlockChange } from './machines.ts'
+import { DEFAULT_DAILY_RUNS, DEFAULT_QUIET_MINUTES, mayOf, MEMORY_MACHINE, memoryConsolidator, watchedWords, type BlockChange } from './machines.ts'
 import type { Machine, MachineTrigger, Wakeup } from './records.ts'
 import { cadence, UNITS, when, zones } from './schedules-page.ts'
-import { agentBase, esc, page, type Page } from './web.ts'
+import { AGENT_HEAD, agentBase, esc, page, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
 type Row<T> = { rkey: string; uri: string; value: T }
@@ -75,6 +75,7 @@ export interface MachineView {
 
 const CSS =
   '<style>' +
+  '.sub-crumbs{margin:0;font-size:var(--t-xs);color:var(--muted)}.sub-crumbs a{color:inherit}.app-body>main h2.sub-title{margin:var(--s-1) 0 var(--s-3);font-size:var(--d-sm)}' +
   '.crumbs{font-size:.88rem;margin:1rem 0 0}' +
   '.lede{font-size:1.05rem;color:var(--ink2);max-width:40rem;margin:0 0 .5rem}' +
   '.notice{border-left:2px solid var(--fg);padding:.25rem .75rem;margin:1.5rem 0}.notice.error{border-color:var(--red)}' +
@@ -127,7 +128,7 @@ const base = (agent: string) => agentBase(agent)
 
 /** When a Machine fires, in words. */
 export function firesWhen(t: MachineTrigger | undefined, zone: string): string {
-  if (!t) return TEMPLATE_WHEN
+  if (!t) return 'Only through the Machines that inherit from it'
   if (t.type === 'recordWritten') return watchedWords(t)
   if (t.type === 'threadSettled') return `After a conversation goes quiet for ${n(t.quietMinutes)} minute${t.quietMinutes === 1 ? '' : 's'}`
   if (t.type === 'jobEnd') return 'When a job finishes'
@@ -228,7 +229,7 @@ function machineForm(v: { agent: string; agentModel: string; models: ModelOption
     `<select name="repeat" aria-label="Repeats"><option value="once"${repeats ? '' : ' selected'}>Once</option><option value="every"${repeats ? ' selected' : ''}>Every</option></select>` +
     `<input type="number" name="every" min="1" value="${every.k}" aria-label="How many" style="width:5rem"><select name="unit" aria-label="Unit">${unitOptions}</select></div>` +
     `<label>${radio('job', !none && t.type === 'jobEnd')}When a job finishes</label>` +
-    `<label>${radio('none', none)}${TEMPLATE_WHEN}</label>` +
+    `<label>${radio('none', none)}Only through the Machines that inherit from it</label>` +
     `</fieldset>` +
     `<label>Model<select name="model">${modelOptions}</select></label>` +
     `<fieldset><legend>May</legend>` +
@@ -237,7 +238,7 @@ function machineForm(v: { agent: string; agentModel: string; models: ModelOption
     `<label>${box('readRecords', may.readRecords)}Read records</label>` +
     `<label>${box('searchWeb', may.searchWeb)}Search the web</label>` +
     `<label>${box('notify', may.notify)}Notify me</label>` +
-    (may.other ? `<p class="hint">This Machine also has rules set over XRPC. Saving here replaces them.</p>` : '') +
+    (may.other ? `<p class="hint">It also has rules set over XRPC; saving here replaces them.</p>` : '') +
     `</fieldset>` +
     `<label>Daily limit<span class="inline"><input type="number" name="dailyRuns" min="1" max="1000" value="${m.dailyRuns ?? DEFAULT_DAILY_RUNS}"> runs a day</span></label>` +
     `<p class="acts" style="margin:0"><button>${esc(submit)}</button></p>` +
@@ -251,16 +252,12 @@ function familyHtml(v: MachineView, b: string): string {
   const link = (x: Row<Machine>) => `<a href="${b}/machines/${encodeURIComponent(x.rkey)}">${esc(x.value.name)}</a>`
   const parts: string[] = []
   if (v.broken) parts.push(`<p class="notice error" role="alert">This Machine doesn't run: ${esc(v.broken)}.</p>`)
-  if (v.inheritedGoal) parts.push(`<p class="hint">Each run starts with the inherited goal:</p><p class="goal">${esc(v.inheritedGoal)}</p>`)
+  if (v.inheritedGoal) parts.push(`<p class="hint">Each run starts with the goal it inherits:</p><p class="goal">${esc(v.inheritedGoal)}</p>`)
   if (kids.length) parts.push(`<p class="hint">Inherited by ${kids.map(link).join(', ')}. Each gets this goal first, and may do only what this Machine allows.</p>`)
   return parts.length ? `<section class="mc" id="family">${parts.join('')}</section>` : ''
 }
 
 const noticeHtml = (notice?: Notice) => (notice ? `<p class="notice${notice.error ? ' error' : ''}" role="${notice.error ? 'alert' : 'status'}">${esc(notice.text)}</p>` : '')
-const footer = (agent: string) => {
-  const b = base(agent)
-  return `<p style="margin-top:3rem"><a href="${b}">Back to the chat</a> · <a href="${b}/settings">Settings</a> · <a href="${b}/memory">Memory</a> · <a href="${b}/records">Records</a> · <a href="${b}/standards">Standards</a></p>`
-}
 
 export function machinesPage(v: MachinesView): Page {
   const b = base(v.agent)
@@ -292,11 +289,10 @@ export function machinesPage(v: MachinesView): Page {
         : { ...MEMORY_MACHINE, dailyRuns: DEFAULT_DAILY_RUNS }
   return page(
     200,
-    `Machines · ${v.handle} · Languid`,
+    `Machines · Languid`,
     CSS +
-      `<p class="crumbs"><a href="${b}">${esc(v.handle)}</a> /</p>` +
-      `<h1>Machines</h1>` +
-      `<p class="lede">Background work ${esc(v.agent)} does on their own, each run in a separate thread. ${esc(v.agent)} can set one up too when you ask, after you approve.</p>` +
+      AGENT_HEAD('machines') +
+      `<p class="lede">Background work your agent does while you’re away, each run in a thread of its own. Your agent can set one up too when you ask, after you approve.</p>` +
       noticeHtml(v.notice) +
       `<section class="mc" id="list">` +
       (sorted.length ? `<ul class="rows">${listed}${loose}</ul>` : `<p class="none">None yet.</p>`) +
@@ -308,8 +304,7 @@ export function machinesPage(v: MachinesView): Page {
       `<a href="${b}/machines?start=blank#new"${start === 'blank' ? ' aria-current="true"' : ''}>Blank</a>` +
       `</p>` +
       machineForm(v, `${b}/machines`, template, 'Add Machine') +
-      `</section>` +
-      footer(v.agent),
+      `</section>`,
     { path: `${b}/machines`, app: true },
   )
 }
@@ -334,10 +329,10 @@ export function machinePage(v: MachineView): Page {
   }
   return page(
     200,
-    `${m.value.name} · Machines · ${v.handle} · Languid`,
+    `${m.value.name} · Languid`,
     CSS +
-      `<p class="crumbs"><a href="${b}">${esc(v.handle)}</a> / <a href="${b}/machines">Machines</a> /</p>` +
-      `<h1>${esc(m.value.name)}</h1>` +
+      AGENT_HEAD('machines') +
+      `<p class="sub-crumbs"><a href="${b}/machines">Machines</a> /</p><h2 class="sub-title">${esc(m.value.name)}</h2>` +
       `<p class="meta"><span>${esc(firesWhen(m.value.trigger, v.zone))}</span>${inherits(m, new Map((v.family ?? []).map((x) => [x.uri, x])), b)}${m.value.trigger ? `<span>${n(m.runsToday)} of ${n(m.value.dailyRuns)} today</span>` : ''}${madeBy(m.value, v.agent)}` +
       (m.charged !== undefined ? `<span>$${m.charged.toFixed(2)} in 30 days</span>` : '') +
       `${m.value.trigger ? onOff(v.agent, m, 'machine') : ''}</p>` +
@@ -355,7 +350,6 @@ export function machinePage(v: MachineView): Page {
         ? `<span class="ask">Delete ${esc(m.value.name)} for good?</span><form method="post" action="${at}">${hidden('action', 'delete')}<button class="danger">Delete</button></form><a class="ghost" href="${at}">Keep</a>`
         : `<a class="ghost" href="${at}?delete=1#delete">Delete</a>`) +
       `</div></section>` +
-      footer(v.agent),
     { path: at, app: true },
   )
 }

@@ -67,7 +67,18 @@ Everything in the app is one of these.
 - **Block.** Code, commands and diffs: `--code` fill and `--r-block`. Preformatted blocks get a copy button: the copy icon plus the word "Copy", which becomes the check plus "Copied".
 - **Glyph.** Shell states, the asking icon, check, X and the icon set.
 
-Tabs are Comfortaa labels over a hairline rail; the chosen tab gets a 2px ink underline. Switches are a thin pill with a round knob.
+Tabs are Comfortaa labels over a hairline rail; the chosen tab gets a 2px ink underline. On a phone the rail scrolls sideways; it never wraps. Switches are a thin pill with a round knob.
+
+## Where things live
+
+Everything is sorted by whom it's about: you, your agent, or Languid (Cameron, 2026-11-24, "layout A").
+
+- **Sidebar**, top to bottom: Home (counts what needs a decision), Notifications (counts unread messages from Languid), the "Agent" label, the agent row, New thread, the agent's threads. At the foot: Settings, then the avatar row with handle and credit.
+- **The agent row** is two targets in one row: the name opens the agent's page, and a small switch button opens a menu of only agents, then New agent. No other options go in that menu.
+- **An agent's page** has one heading: the agent's name in Comfortaa with the handle under it, then the tab rail (Memory, Machines, Activity, Evals, Records, Settings). Deeper pages keep the rail and add a small trail and a smaller title. No footer link rows.
+- **Settings** (`/settings`) is one page for the account, with a sub-nav in groups: Account, Connections, Money, Languid. Existing addresses (`/usage`, `/billing`, `/computers`, …) render inside it.
+- **The avatar menu** holds only who's signed in: switch account, add an account, sign out.
+- The top bar names the page and nothing else.
 
 ## Page patterns
 
@@ -107,8 +118,7 @@ Drawn for Languid on a 24px grid: monoline, 1.5px round strokes and joins, `curr
 ## Copy
 
 - Active voice, addressed to the reader ("you", "your agent").
-- Never call an agent or a bot "it" or "its", anywhere a person reads: pages, settings, bot messages, emails, notifications, the CLI, installers and docs. Use the agent's name or handle where the page knows it ("Where Scout may run commands"), "your agent" where it doesn't, and "they" when a pronoun reads better.
-- Bot and notification system messages use a neutral system voice: no first person, no persona ("Linked to scout.", "Link expired. Make a new one at …"). Only the agent's own messages speak as the agent (Cameron, 2026-11-24).
+- Never call an agent or a bot "it" or "its", anywhere a person reads: pages, settings, bot messages, emails, notifications, the CLI, installers and docs. Use the agent's name or handle where the page knows it ("Where Scout may run commands"), "your agent" where it doesn't, and "they" when a pronoun reads better. When an agent speaks for themselves, they use a warm first person ("I only answer my owner").
 - `test/copy-lint.test.ts` fails on the common slips ("it answers", "its owner", "send it a message"). Fix the copy; don't widen the exceptions.
 - Plain, short sentences. Headings and labels are ordinary words a person would say ("Chats", "Answering a mention"), never stilted status phrases ("Where it talks").
 - Notices say what changed in a full sentence ("Saved. New threads use scout."), never "Saved: it's …".

@@ -4,7 +4,7 @@
 // URIs, member DIDs and rkey references (`thread`, `message`, `call`, …) are links, and the records
 // that point back at it are listed under it. Read-only, no script.
 
-import { agentBase, esc, page, type Page } from './web.ts'
+import { AGENT_HEAD, agentBase, esc, page, type Page } from './web.ts'
 
 /** Where a repo lives: in the agent's space, or a member's public repo. */
 export type Where = 'space' | 'repo'
@@ -31,6 +31,7 @@ type Base = { agent: string; handle: string }
 
 const CSS =
   '<style>' +
+  '.sub-crumbs{margin:0;font-size:var(--t-xs);color:var(--muted)}.sub-crumbs a{color:inherit}.app-body>main h2.sub-title{margin:var(--s-1) 0 var(--s-3);font-size:var(--d-sm)}' +
   '.crumbs{font-size:.88rem;margin:1rem 0 0;overflow-wrap:anywhere}' +
   '.lede{font-size:1.05rem;color:var(--ink2);max-width:40rem;margin:0 0 .5rem}' +
   '.notice{border-left:2px solid var(--fg);padding:.25rem .75rem;margin:1.5rem 0}.notice.error{border-color:var(--red)}' +
@@ -79,7 +80,7 @@ const repoWhy = (r: RepoRef) =>
 
 function shell(b: Base, title: string, crumbs: string, main: string): Page {
   const base = agentBase(b.agent)
-  return page(200, `${title} · ${b.handle} · Languid`, CSS + `<p class="crumbs">${crumbs}</p>` + main + `<p style="margin-top:3rem"><a href="${base}">Back to the chat</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/settings">Settings</a></p>`, {
+  return page(200, `${title} · Languid`, CSS + AGENT_HEAD('records') + (crumbs ? `<p class="sub-crumbs">${crumbs}</p>` : '') + main, {
     path: `${base}/records`,
     app: true,
   })
@@ -87,7 +88,7 @@ function shell(b: Base, title: string, crumbs: string, main: string): Page {
 
 function crumbTrail(b: Base, r?: RepoRef, collection?: string, rkey?: string): string {
   const base = agentBase(b.agent)
-  const parts = [`<a href="${base}">${esc(b.handle)}</a>`, `<a href="${base}/records">Records</a>`]
+  const parts = [`<a href="${base}/records">Records</a>`]
   if (r) parts.push(collection ? `<a href="${navHref(b.agent, r)}">${esc(repoTitle(r))}</a>` : esc(repoTitle(r)))
   if (r && collection) parts.push(rkey ? `<a href="${navHref(b.agent, r, collection)}">${esc(collection)}</a>` : esc(collection))
   if (rkey) parts.push(`<code>${esc(rkey)}</code>`)
@@ -120,9 +121,8 @@ export function recordsIndexPage(v: IndexView): Page {
   return shell(
     v,
     'Records',
-    `<a href="${base}">${esc(v.handle)}</a> /`,
-    `<h1>Records</h1>` +
-      `<p class="lede">Everything ${esc(v.agent)} keeps, as atproto records.</p>` +
+    '',
+    `<p class="lede">Everything your agent keeps, as records.</p>` +
       `<form class="find" method="get" action="${base}/records"><input name="uri" placeholder="at://…" aria-label="Go to an AT URI" autocomplete="off" spellcheck="false"><button>Go</button></form>` +
       notice(v.notice) +
       `<div class="repos">${repos}</div>`,
@@ -144,7 +144,7 @@ export function repoPage(v: RepoView): Page {
     v,
     repoTitle(v.repo),
     crumbTrail(v, v.repo),
-    `<h1>${esc(repoTitle(v.repo))}</h1><p class="lede">${esc(repoWhy(v.repo))}</p>` +
+    `<h2 class="sub-title">${esc(repoTitle(v.repo))}</h2><p class="lede">${esc(repoWhy(v.repo))}</p>` +
       `<dl class="facts"><dt>Account</dt><dd>${esc(v.repo.handle)}</dd><dt>DID</dt><dd><code>${esc(v.repo.did)}</code></dd></dl>` +
       `<h2>Collections</h2>${rows}`,
   )
@@ -217,7 +217,7 @@ export function collectionPage(v: CollectionView): Page {
     v,
     v.collection,
     crumbTrail(v, v.repo, v.collection),
-    `<h1 style="overflow-wrap:anywhere">${esc(v.collection)}</h1>` +
+    `<h2 class="sub-title" style="overflow-wrap:anywhere">${esc(v.collection)}</h2>` +
       `<p class="lede">${v.total === undefined ? '' : `${n(v.total)} record${v.total === 1 ? '' : 's'} · `}${esc(repoTitle(v.repo))}, @${esc(v.repo.handle)}. Newest first.</p>` +
       rows +
       (pager ? `<p class="more">${pager}</p>` : ''),
@@ -276,7 +276,7 @@ export function recordPage(v: RecordView): Page {
     v,
     `${r.collection}/${r.rkey}`,
     crumbTrail(v, v.repo, r.collection, r.rkey),
-    `<h1 style="overflow-wrap:anywhere">${esc(r.rkey)}</h1>` +
+    `<h2 class="sub-title" style="overflow-wrap:anywhere">${esc(r.rkey)}</h2>` +
       (preview(r.value) ? `<p class="lede">${esc(preview(r.value))}</p>` : '') +
       `<dl class="facts"><dt>AT URI</dt><dd><code>${esc(r.uri)}</code></dd>` +
       (r.cid ? `<dt>CID</dt><dd><code>${esc(r.cid)}</code></dd>` : '') +

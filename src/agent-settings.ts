@@ -1,7 +1,8 @@
-// An agent's settings page (`/agents/<name>/settings`): everything about the agent its owner can
-// change, in five tabs. Its display name and handle, model and instructions, how it compacts long threads, whether it wakes
-// for finished jobs, which computers it may use and what runs there without asking (per tool, and bash commands), which memory
-// blocks it has (read and pinned on the memory page), which records its scripts may write, and (advanced) which methods they may call.
+// An agent's settings page (`/agents/<name>/settings`, the Settings tab of the agent's page): everything about the agent its
+// owner can change, in five tabs. The display name and handle, model and instructions, how long threads are compacted,
+// whether finished jobs get a look, which computers the agent may use and what runs there without asking (per tool, and bash
+// commands), whether calls ask first (Permissions), which services and records the agent's scripts may use, and (advanced)
+// which methods they may call.
 // Most settings use plain forms; the app passwords card uses a script to show the credential once.
 
 import type { CompactionSettings } from './compaction.ts'
@@ -12,7 +13,7 @@ import type { PolicyRule } from './policy.ts'
 import type { Block } from './records.ts'
 import type { TelemetryStatus } from './telemetry.ts'
 import { CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
-import { agentBase, esc, page, type Page } from './web.ts'
+import { AGENT_HEAD, agentBase, esc, page, type Page } from './web.ts'
 import { CHEVRON, KIT_CSS, tag } from './ui-kit.ts'
 import { DELETE_GRACE_DAYS } from './manager.ts'
 import { appPasswordsCard } from './agent-password-page.ts'
@@ -42,16 +43,14 @@ export interface SettingsView {
   /** The models Languid picks (LANGUID_HOUSE_MODELS), first in the menu. */
   houseModels?: string[]
   systemPrompt: string
-  /** How many standards (gate cases) a model or instructions change can be checked against first; none hides the button. */
-  standards?: number
   compaction: { reserveTokens?: number; keepRecentTokens?: number; idle?: { enabled?: boolean; minutes?: number; minTokens?: number } }
   /** Whether the agent's model runs on Languid's credit, so quiet conversations are compacted unless the owner turns it off. */
   idleDefault?: boolean
   /** What compaction works out to with the current model, if it is known. */
   limits?: CompactionSettings
   wakeOnJobEnd: boolean
-  /** The owner's setting (every agent of theirs): new chats get a title from their first message. Absent: on. */
-  autoTitle?: boolean
+  /** Whether computer tools that change things ask first, run, or go to a classifier (the agent's config). Absent: ask. */
+  approval?: 'ask' | 'allow' | 'auto'
   computers: { name: string; online: boolean; allowed: boolean }[]
   /** The owner's rules for each computer it may use (none saved means it asks before everything). */
   rules: { computer: string; rules: ComputerRules }[]
@@ -120,10 +119,10 @@ export const SETTINGS_LIMITS = {
 /** The settings page's tabs, each a few cards; save handlers send the owner back to a card's tab. */
 export const SETTINGS_TABS = [
   { id: 'general', label: 'General', sections: ['name', 'handle', 'app-passwords', 'model', 'instructions'] },
-  { id: 'threads', label: 'Threads', sections: ['long-threads', 'jobs', 'chats', 'tasks'] },
+  { id: 'threads', label: 'Threads', sections: ['long-threads', 'jobs', 'tasks'] },
   { id: 'computers', label: 'Computers', sections: ['computers', 'rules'] },
   { id: 'tools', label: 'Tools', sections: ['mcp', 'mcp-local'] },
-  { id: 'records', label: 'Records', sections: ['memory', 'services', 'writes', 'permissions'] },
+  { id: 'permissions', label: 'Permissions', sections: ['approval', 'services', 'writes', 'scripts'] },
   { id: 'advanced', label: 'Advanced', sections: ['errors', 'about', 'delete'] },
 ] as const
 
@@ -177,8 +176,9 @@ const CSS =
   '.rules-for{border-top:1px solid var(--line);padding-top:.6rem;margin-top:.8rem}.rules-for h3{margin:0 0 .3rem;font-size:.95rem}' +
   '.modes{display:grid;gap:.4rem;margin:.4rem 0}' +
   '.mode{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:space-between}.mode small{color:var(--muted);font-size:.85rem}' +
-  'nav.tabs{display:flex;flex-wrap:wrap;gap:0 1.25rem;margin:.75rem 0 0;border-bottom:1px solid var(--line)}' +
-  'nav.tabs a{padding:.4rem 0;margin-bottom:-1px;border-bottom:2px solid transparent;color:var(--muted);text-decoration:none}' +
+  // The Settings tab's own sections: smaller than the agent's tab rail, and they scroll sideways on a phone instead of wrapping.
+  'nav.tabs{display:flex;gap:0 1.25rem;margin:0;border-bottom:1px solid var(--hair);overflow-x:auto;scrollbar-width:none}nav.tabs::-webkit-scrollbar{display:none}' +
+  'nav.tabs a{flex:none;padding:.4rem 0;margin-bottom:-1px;border-bottom:2px solid transparent;color:var(--muted);text-decoration:none;font-size:var(--t-sm);white-space:nowrap}' +
   'nav.tabs a:hover{color:inherit}nav.tabs a[aria-current]{color:inherit;border-bottom-color:currentColor}' +
   '.handle-domain{color:var(--muted)}' +
   '.mcp-tools{list-style:none;padding:0;margin:.5rem 0}' +
@@ -241,9 +241,6 @@ export function agentSettingsPage(v: SettingsView): Page {
     ) +
     `</section>`
 
-  // A second submit for the model and instructions forms: try the change on a copy first.
-  const checkButton = v.standards ? ` <button class="small" name="check" value="1">Check against standards</button>` : ''
-
   // ---- model
   // Recent choices first, then every model under the connection that pays for it. Saving picks one value,
   // so a model listed twice is selected once: in Recent when it's there.
@@ -268,7 +265,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     form('model', `<div class="field"><select name="model" aria-label="Model">${modelOptions}</select>` +
       `<select name="reasoning" aria-label="Reasoning" title="Reasoning, for models that can">` +
       ['off', 'low', 'medium', 'high'].map((k) => `<option value="${k}"${k === (v.reasoning ?? 'medium') ? ' selected' : ''}>${k === 'off' ? 'No reasoning' : `${k.charAt(0).toUpperCase()}${k.slice(1)} reasoning`}</option>`).join('') +
-      `</select><button class="small">Save</button>${checkButton}</div>`) +
+      `</select><button class="small">Save</button></div>`) +
     `</section>`
 
   // ---- instructions
@@ -277,8 +274,8 @@ export function agentSettingsPage(v: SettingsView): Page {
     `<p class="muted">What ${esc(shown)} reads at the start of every turn. Up to ${n(SETTINGS_LIMITS.systemPrompt)} characters.</p>` +
     form(
       'prompt',
-      `<textarea name="systemPrompt" rows="14" maxlength="${SETTINGS_LIMITS.systemPrompt}" aria-label="System prompt" required>${esc(v.systemPrompt)}</textarea>` +
-        `<p><button class="small">Save</button>${checkButton} <span class="muted">${n(v.systemPrompt.length)} characters now</span></p>`,
+      `<textarea name="systemPrompt" rows="14" maxlength="${SETTINGS_LIMITS.systemPrompt}" aria-label="Instructions" required>${esc(v.systemPrompt)}</textarea>` +
+        `<p><button class="small">Save</button> <span class="muted">${n(v.systemPrompt.length)} characters now</span></p>`,
     ) +
     `</section>`
 
@@ -308,7 +305,7 @@ export function agentSettingsPage(v: SettingsView): Page {
       'idle-compaction',
       `<label class="choice"><input type="checkbox" name="idleEnabled" value="on"${idleOn ? ' checked' : ''}>` +
         `<span>Compact quiet conversations<small>When a long conversation goes quiet, your agent summarizes it so picking it back up costs less.</small></span></label>` +
-        `<p class="muted">${v.idleDefault ? `On by default with ${esc(currentModel?.name ?? current)}, since it runs on Languid's credit.` : `Off by default with ${esc(currentModel?.name ?? current)}, since it runs on your own connection.`}</p>` +
+        `<p class="muted">${v.idleDefault ? `On by default with ${esc(currentModel?.name ?? current)}, since that model runs on Languid's credit.` : `Off by default with ${esc(currentModel?.name ?? current)}, since that model runs on your own connection.`}</p>` +
         `<div class="num"><label for="idle-minutes">Minutes of quiet</label>` +
         `<input id="idle-minutes" name="idleMinutes" type="number" inputmode="numeric" min="${IDLE_LIMITS.minutes.min}" max="${IDLE_LIMITS.minutes.max}" step="1" placeholder="${DEFAULT_IDLE_MINUTES} (default)" value="${idle?.minutes ?? ''}">` +
         `<small>The default summarizes while the provider still has the conversation cached.</small></div>` +
@@ -323,16 +320,6 @@ export function agentSettingsPage(v: SettingsView): Page {
       'jobs',
       `<label class="choice"><input type="checkbox" name="wakeOnJobEnd" value="on"${v.wakeOnJobEnd ? ' checked' : ''}>` +
         `<span>Look over finished jobs<small>When a job ${esc(shown)} started ends, ${esc(shown)} gets a short turn, without tools, to read the result.</small></span></label>` +
-        `<p><button class="small">Save</button></p>`,
-    ) +
-    `</section>`
-
-  // ---- chats (an owner-wide setting, shown with each agent's)
-  const chatsCard =
-    `<section class="card" id="chats"><h2>Chats</h2>` +
-    form(
-      'auto-title',
-      `<label class="choice"><input type="checkbox" name="autoTitle" value="on"${v.autoTitle !== false ? ' checked' : ''}><span>Auto-title chats</span></label>` +
         `<p><button class="small">Save</button></p>`,
     ) +
     `</section>`
@@ -404,11 +391,20 @@ export function agentSettingsPage(v: SettingsView): Page {
     (v.rules.length ? v.rules.map(ruleForm).join('') : `<p class="muted">No computers yet.</p>`) +
     `</section>`
 
-  // ---- memory blocks: their own page
-  const pinnedCount = v.blocks.filter((b) => b.pinned).length
-  const blocksCard =
-    `<section class="card" id="memory"><h2>Memory</h2>` +
-    `<p>${v.blocks.length ? `${n(v.blocks.length)} block${v.blocks.length === 1 ? '' : 's'}, ${n(pinnedCount)} pinned.` : 'No blocks yet.'} <a href="${base}/memory">Open memory</a></p>` +
+  // ---- permissions mode: the same setting as the chat's Permissions menu
+  const mode = v.approval ?? 'ask'
+  const modeChoice = (value: string, label: string, help: string) =>
+    `<label class="choice"><input type="radio" name="approval" value="${value}"${value === mode ? ' checked' : ''}><span>${label}<small>${help}</small></span></label>`
+  const approvalCard =
+    `<section class="card" id="approval"><h2>When ${esc(shown)} changes things</h2>` +
+    `<p class="muted">For <code>bash</code>, <code>edit</code> and <code>write</code> on your computers. The chat’s Permissions menu sets the same thing.</p>` +
+    form(
+      'approval',
+      modeChoice('ask', 'Ask first', 'You allow each one.') +
+        modeChoice('allow', 'Allow all', 'They run without asking.') +
+        modeChoice('auto', 'Auto', 'A classifier checks each one, on your credit. Spending, posting, deleting and sending still ask you.') +
+        `<p><button class="small">Save</button></p>`,
+    ) +
     `</section>`
 
   // ---- authenticated services (ai.languid.xrpc.call)
@@ -425,7 +421,7 @@ export function agentSettingsPage(v: SettingsView): Page {
         )
         .join('') +
       `</ul>`
-    : `<p class="muted">None yet. Any other ATProto service asks you first.</p>`
+    : `<p class="muted">None yet. Any other service asks you first.</p>`
   const servicesCard =
     `<section class="card" id="services"><h2>Authenticated services</h2>` +
     `<p class="muted">Services your agent can sign in to as <b>${esc(v.handle)}</b> without sharing passwords. Approving a service allows both read and write calls to it.</p>` +
@@ -472,7 +468,7 @@ export function agentSettingsPage(v: SettingsView): Page {
 
   // ---- script permissions (advanced)
   const policyCard =
-    `<section class="card" id="permissions"><details class="advanced"${v.notice?.text.startsWith('Script permissions') ? ' open' : ''}><summary>Script permissions (advanced)</summary>` +
+    `<section class="card" id="scripts"><details class="advanced"${v.notice?.text.startsWith('Script permissions') ? ' open' : ''}><summary>Script permissions (advanced)</summary>` +
     `<p class="muted">XRPC methods ${esc(shown)}’s scripts may call. First match wins: <code>allow</code>, <code>approve</code> (ask first) or <code>deny</code>; no match is denied. Account, credential, identity and moderation methods are always denied.</p>` +
     `<p>${v.policy === undefined ? `${esc(shown)} uses the default rules.` : `${esc(shown)} uses custom rules.`}</p>` +
     form(
@@ -499,7 +495,7 @@ export function agentSettingsPage(v: SettingsView): Page {
         `</div>`
     const fb = t.feedback ?? []
     const feedbackList = fb.length
-      ? `<h3>Feedback from ${esc(v.agent)}</h3><ul class="rows">` +
+      ? `<h3>Feedback from ${esc(shown)}</h3><ul class="rows">` +
         fb
           .map(
             (f) =>
@@ -508,7 +504,7 @@ export function agentSettingsPage(v: SettingsView): Page {
               (f.text.length > 300 ? `<details><summary>All of it</summary><pre>${esc(f.text)}</pre></details>` : '') +
               (f.reply
                 ? `<span class="what reply"><span class="tag">${esc(f.reply.status)}${f.reply.version ? ` ${esc(f.reply.version)}` : ''}</span> Languid's maintainer: ${esc(f.reply.text)}` +
-                  `<small>${esc(f.reply.createdAt.replace('T', ' ').slice(0, 16))} UTC${f.reply.delivered ? ` · ${esc(v.agent)} has seen it` : ''}</small></span>`
+                  `<small>${esc(f.reply.createdAt.replace('T', ' ').slice(0, 16))} UTC${f.reply.delivered ? ` · ${esc(shown)} has seen the reply` : ''}</small></span>`
                 : '') +
               `</li>`,
           )
@@ -669,33 +665,31 @@ export function agentSettingsPage(v: SettingsView): Page {
     instructions: promptCard,
     'long-threads': compactionCard,
     jobs: jobsCard,
-    chats: chatsCard,
     tasks: tasksCard,
     computers: computersCard,
     rules: rulesCard,
     mcp: mcpCard,
     'mcp-local': mcpLocalCard,
-    memory: blocksCard,
+    approval: approvalCard,
     services: servicesCard,
     writes: writesCard,
-    permissions: policyCard,
+    scripts: policyCard,
     errors: reportsCard,
     about,
     delete: deleteCard,
   }
-  const tab = SETTINGS_TABS.find((x) => x.id === v.tab) ?? SETTINGS_TABS[0]
+  // Permissions was called Records; old links still land there.
+  const tab = SETTINGS_TABS.find((x) => x.id === (v.tab === 'records' ? 'permissions' : v.tab)) ?? SETTINGS_TABS[0]
 
   return page(
     200,
-    `Settings · ${shown} · Languid`,
+    `${shown} · Languid`,
     KIT_CSS +
     CSS +
-      `<p class="crumbs"><a href="${base}">${esc(shown)}</a> /</p>` +
-      `<h1>Settings</h1>` +
+      AGENT_HEAD('settings') +
       `<nav class="tabs" aria-label="Settings">${SETTINGS_TABS.map((x) => `<a href="${action}?tab=${x.id}"${x.id === tab.id ? ' aria-current="page"' : ''}>${x.label}</a>`).join('')}</nav>` +
       noticeHtml(v.notice) +
-      tab.sections.map((id) => cards[id]).join('') +
-      `<p><a href="${base}">Back to the chat</a></p>`,
+      tab.sections.map((id) => cards[id]).join(''),
     { path: `${base}/settings`, app: true, script: tab.id === 'general' },
   )
 }

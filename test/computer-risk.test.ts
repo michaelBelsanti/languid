@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import { test } from 'node:test'
 import { RISK_LINES, RISK_TITLE } from '../src/computer-risk.ts'
 import { computersPage } from '../src/computers.ts'
-import { accountPage } from '../src/web.ts'
+import { homeMain } from '../src/home-page.ts'
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
 
@@ -18,8 +18,11 @@ test('the notice comes before the commands that connect a computer', () => {
   assert.ok(at < computers.indexOf('Get a join code'), 'ahead of a join code')
   for (const line of RISK_LINES) assert.ok(computers.includes(esc(line)))
 
-  const home = accountPage({ handle: 'a.test', did: 'did:plc:a', agents: [], origin: 'https://languid.ai' } as any).body
-  assert.ok(home.indexOf(esc(RISK_TITLE)) > 0 && home.indexOf(esc(RISK_TITLE)) < home.indexOf('languid computer setup'), 'Home, ahead of setup')
+  const home = homeMain(
+    { os: 'mac', install: {}, mcpUrl: 'https://languid.ai/mcp', computers: [], tools: { mcp: false, discord: false, telegram: false, models: [] }, ownJob: false, approvals: [], setupHidden: false, now: Date.now() },
+    { agent: 'a', name: 'a' },
+  )
+  assert.ok(home.indexOf(esc(RISK_TITLE)) > home.indexOf('Connect this computer'), "Home, in the Connect this computer step")
 })
 
 test('the docs say what gets saved, and the CLI links there', () => {

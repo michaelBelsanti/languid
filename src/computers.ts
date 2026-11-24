@@ -123,6 +123,6 @@ export function computersPage(v: ComputersView): Page {
           ? `<p><b>languid-cloud</b> · ${v.cloud.state === 'running' ? 'Running' : v.cloud.state === 'starting' ? 'Starting' : 'Asleep'}</p>` +
             `<p class="muted">$${v.cloud.usd}/month · ${(v.cloud.used ?? 0).toFixed(1)} of ${v.cloud.hours} hours used · <a href="/billing">Billing</a> · <a href="/docs/computers#a-cloud-sandbox">Docs</a></p>`
           : `<p>A Linux computer that starts when your agents use it and sleeps after 5 idle minutes. $${v.cloud.usd}/month, ${v.cloud.hours} hours included. <a href="/docs/computers#a-cloud-sandbox">Docs</a></p><p><a class="get" href="/billing">Get a cloud sandbox · $${v.cloud.usd}/month</a></p>`),
-    { path: '/computers', app: true },
+    { path: '/computers', app: true, settings: true },
   )
 }

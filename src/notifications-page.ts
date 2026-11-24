@@ -70,7 +70,7 @@ export function notificationsPage(v: { messages: InboxMessage[]; read: (rkey: st
   }
   const head = v.archived
     ? `<div class="nt-head"><a class="back" href="${NOTIFICATIONS_PATH}">← Notifications</a></div>`
-    : `<div class="nt-head"><a href="${NOTIFICATIONS_PATH}?archived">Archived${v.archivedCount ? ` (${v.archivedCount})` : ''}</a><a href="/settings/notifications">Settings</a></div>`
+    : `<div class="nt-head"><a class="back" href="/inbox">Approvals</a><a href="${NOTIFICATIONS_PATH}?archived">Archived${v.archivedCount ? ` (${v.archivedCount})` : ''}</a><a href="/settings/notifications">Settings</a></div>`
   const body = v.messages.length
     ? `<ul class="nt-list">${v.messages.map(row).join('')}</ul>`
     : `<p class="nt-empty">${v.archived ? 'Nothing archived.' : 'No notifications.'}</p>`
