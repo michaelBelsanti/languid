@@ -18,6 +18,7 @@ import type { State } from './state.ts'
 import { budgetLeft, managedPrice } from './owners.ts'
 import { recordUsage } from './usage.ts'
 import { isMcpName } from './mcp-config.ts'
+import type { StateView } from './state-access.ts'
 
 /** The classifier, as usage shows it (and as Together names it). */
 export const AUTO_MODEL = 'together/Tev1-4B-experimental'
@@ -238,7 +239,7 @@ export async function review(call: { tool: string; argumentsJson: string; reques
 // ---- credit
 
 /** Why `did` gets no classifier: their credit is used up. Undefined when they may have it. */
-export function autoRefusal(state: State, did: string): string | undefined {
+export function autoRefusal(state: StateView, did: string): string | undefined {
   const left = budgetLeft(state, did)
   return left !== undefined && left <= 0 ? 'Auto needs credit; add more on Billing' : undefined
 }

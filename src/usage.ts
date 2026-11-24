@@ -8,6 +8,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import type { State } from './state.ts'
 import type { RunTally } from './runs.ts'
+import type { StateView } from './state-access.ts'
 
 /**
  * What a model call is for, beyond its agent: set around a Machine run, so its calls are counted to
@@ -55,7 +56,7 @@ export function recordUsage(state: State, did: string, call: UsageCall) {
 }
 
 /** What an agent's Machine runs used over the last `days` days, by Machine record key. */
-export function machineUsage(state: State, did: string, agent: string, days: number, now = new Date()): Map<string, UsageTotals> {
+export function machineUsage(state: StateView, did: string, agent: string, days: number, now = new Date()): Map<string, UsageTotals> {
   const out = new Map<string, UsageTotals>()
   const m = state.usage?.[did]?.machines ?? {}
   for (const day of lastDays(days, now)) {
@@ -83,7 +84,7 @@ export type UsageSummary = {
 }
 
 /** `did`'s usage over the last `days` days: per day, in all, and by agent and by model, biggest first. */
-export function summarizeUsage(state: State, did: string, days: number, now = new Date()): UsageSummary {
+export function summarizeUsage(state: StateView, did: string, days: number, now = new Date()): UsageSummary {
   const u = state.usage?.[did]
   const range = lastDays(days, now)
   const total = zero()

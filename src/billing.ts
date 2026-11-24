@@ -18,6 +18,7 @@
 
 import crypto from 'node:crypto'
 import type { State } from './state.ts'
+import type { StateView } from './state-access.ts'
 
 /** Monthly subscriptions: a cloud sandbox, and a volume that keeps its files. */
 export const PLANS = {
@@ -56,7 +57,7 @@ export const isComp = (s?: Subscription) => s?.id === COMP
 export const isActive = (s?: Subscription) => !!s && ['active', 'trialing', 'past_due'].includes(s.status)
 
 /** The owner's Stripe Customer, from a credit purchase or a subscription. */
-export const customerOf = (state: State, did: string) => state.billing?.[did]?.stripeCustomer ?? state.owners?.[did]?.stripeCustomer
+export const customerOf = (state: StateView, did: string) => state.billing?.[did]?.stripeCustomer ?? state.owners?.[did]?.stripeCustomer
 
 /** Packs on sale, in US dollars. Stripe's card fee is 2.9% + $0.30, which a $5 pack wouldn't cover. */
 export const CREDIT_PACKS = [10, 25, 50] as const
@@ -110,7 +111,7 @@ export function grantCredit(state: State, id: string, grant: CreditGrant): boole
 }
 
 /** An owner's grants, newest first. */
-export function grantsOf(state: State, did: string): (CreditGrant & { id: string })[] {
+export function grantsOf(state: StateView, did: string): (CreditGrant & { id: string })[] {
   return Object.entries(state.creditGrants ?? {})
     .filter(([, g]) => g.did === did)
     .map(([id, g]) => ({ id, ...g }))

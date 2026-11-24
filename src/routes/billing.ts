@@ -5,8 +5,9 @@ import { billingPage } from '../billing-page.ts'
 import type { RunnerHub } from '../hub.ts'
 import { MANAGED_MARKUP } from '../owners.ts'
 import { INCLUDED_HOURS, SANDBOX_COMPUTER, type SandboxProvider } from '../sandboxes.ts'
-import { saveState, type State } from '../state.ts'
+import { saveState } from '../state.ts'
 import { simplePage } from '../web.ts'
+import type { StateView } from '../state-access.ts'
 import type { PageCtx, Route } from './ctx.ts'
 
 /** What /billing needs from createService besides PageCtx: the cloud sandboxes and their use. */
@@ -17,12 +18,12 @@ export interface BillingDeps {
   /** Sandbox hours used this month. */
   sandboxHours: (b?: BillingEntry) => number
   /** The key of an owner's computer by name. */
-  runnerKey: (state: State, owner: string, name: string) => string | undefined
+  runnerKey: (state: StateView, owner: string, name: string) => string | undefined
   hub: RunnerHub
 }
 
 export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
-  const { opts, readState, log, signIn, signedInPage, seeOther, seeOtherWithNotice, writePage, readText, takeNotice, zoneOf } = ctx
+  const { opts, readState, reads, log, signIn, signedInPage, seeOther, seeOtherWithNotice, writePage, readText, takeNotice, zoneOf } = ctx
   const MAX_BODY = ctx.maxBody
   const { sandboxes, sandboxStarting, sandboxHours, runnerKey, hub } = deps
 
@@ -45,7 +46,7 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
       if (!ctx.logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       const form = new URLSearchParams(await readText(req, MAX_BODY.register))
       const action = form.get('action')
-      const state = readState()
+      const state = reads.view()
       if (!stripe) return back('Buying isn\'t open yet.', true)
       try {
         if (action === 'credit') {
@@ -92,7 +93,7 @@ export function billingRoutes(ctx: PageCtx, deps: BillingDeps): Route[] {
         return back(`Stripe didn't take that: ${e?.message ?? e}`, true)
       }
     } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
-    const state = readState()
+    const state = reads.view()
     const o = state.owners?.[who.did]
     const b = state.billing?.[who.did]
     const key = runnerKey(state, who.did, SANDBOX_COMPUTER)

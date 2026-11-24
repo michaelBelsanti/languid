@@ -19,7 +19,7 @@ export interface DiscordDeps {
 }
 
 export function discordRoutes(ctx: PageCtx, deps: DiscordDeps): Route[] {
-  const { readState, log, signedInPage, seeOtherWithNotice, writePage, readText, takeNotice, zoneOf, agentsOf, handleOf } = ctx
+  const { reads, log, signedInPage, seeOtherWithNotice, writePage, readText, takeNotice, zoneOf, handleOf } = ctx
   const MAX_BODY = ctx.maxBody
   const { discord, agentComputers, attachComputer, detachComputer, currentAgent } = deps
 
@@ -53,8 +53,7 @@ export function discordRoutes(ctx: PageCtx, deps: DiscordDeps): Route[] {
       seeOtherWithNotice(res, who.did, to, notice)
     }
     const agents = () => {
-      const st = readState()
-      return agentsOf(st, who.did).map((name) => ({ name, handle: handleOf(name), displayName: displayNameOf(st.agents[name]) }))
+      return reads.agentNamesOf(who.did).map((name) => ({ name, handle: handleOf(name), displayName: displayNameOf(reads.requireAgent(name)) }))
     }
     if (req.method === 'POST') {
       if (!ctx.logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
@@ -62,7 +61,7 @@ export function discordRoutes(ctx: PageCtx, deps: DiscordDeps): Route[] {
       const form = new URLSearchParams(await readText(req, MAX_BODY.register))
       const action = form.get('action')
       const agent = form.get('agent') ?? ''
-      const mine = agentsOf(readState(), who.did)
+      const mine = reads.agentNamesOf(who.did)
       try {
         if (!app) {
           if (action !== 'add') return back({ text: 'Unknown action.', error: true })
@@ -113,7 +112,7 @@ export function discordRoutes(ctx: PageCtx, deps: DiscordDeps): Route[] {
     const done = takeNotice(who.did, url.pathname, 'done', url.searchParams.get('done'), consume)
     const error = takeNotice(who.did, url.pathname, 'error', url.searchParams.get('error'), consume)
     const notice = error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}
-    if (!app) return writePage(req, res, discordPage({ bots: discord.list(who.did), agents: agents(), current: currentAgent(agentsOf(readState(), who.did), req.headers.cookie), ...notice }))
+    if (!app) return writePage(req, res, discordPage({ bots: discord.list(who.did), agents: agents(), current: currentAgent(reads.agentNamesOf(who.did), req.headers.cookie), ...notice }))
     const d = await discord.detail(who.did, app)
     if (!d) return writePage(req, res, notFoundPage(url.pathname))
     return writePage(req, res, discordBotPage({ ...d, agents: agents(), computers: await agentComputers(who.did, d.bot.agent), zone: zoneOf(req), ...notice }))

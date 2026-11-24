@@ -9,6 +9,7 @@
 import crypto from 'node:crypto'
 import { esc, page, shellGlyph } from './web.ts'
 import type { Page } from './oauth.ts'
+import type { DeepReadonly } from './state-access.ts'
 
 /** Protocol versions this server answers in, newest first. */
 export const MCP_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
@@ -212,7 +213,7 @@ export interface AuthRequest {
  * Check an authorization request. Errors about the client or its redirect URI can't be sent to that
  * URI (it isn't trusted yet): they're shown on the page. Everything after that goes back to the client.
  */
-export function parseAuthRequest(params: URLSearchParams, clients: Record<string, McpClient> | undefined): { ok: AuthRequest } | { page: string } | { redirect: string } {
+export function parseAuthRequest(params: URLSearchParams, clients: Readonly<Record<string, DeepReadonly<McpClient>>> | undefined): { ok: AuthRequest } | { page: string } | { redirect: string } {
   const clientId = params.get('client_id') ?? ''
   const client = clients && Object.hasOwn(clients, clientId) ? clients[clientId] : undefined
   if (!client) return { page: "This app isn't registered with Languid. Add the connector again from the app." }
@@ -282,7 +283,7 @@ export class AuthCodes {
 const PDS_FORMS = (origin: string) => (origin.startsWith('http:') ? "'self' https: http:" : "'self' https:")
 
 /** Sign in first: the browser has no Languid session. Comes back to the same request afterwards. */
-export function mcpSignInPage(client: McpClient, next: string, origin: string): Page {
+export function mcpSignInPage(client: DeepReadonly<McpClient>, next: string, origin: string): Page {
   return page(
     200,
     'Languid',
@@ -297,7 +298,7 @@ export function mcpSignInPage(client: McpClient, next: string, origin: string): 
 }
 
 /** Approve or deny an app, as the signed-in owner. The form posts the request back with the decision. */
-export function mcpConsentPage(client: McpClient, req: AuthRequest, who: { handle: string }): Page {
+export function mcpConsentPage(client: DeepReadonly<McpClient>, req: AuthRequest, who: { handle: string }): Page {
   const hidden = (name: string, value: string | undefined) => (value === undefined ? '' : `<input type="hidden" name="${name}" value="${esc(value)}">`)
   const redirectHost = new URL(req.redirectUri).host
   return page(

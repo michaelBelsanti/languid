@@ -17,6 +17,7 @@ import { hashToken } from './hub.ts'
 import { flatRate } from './models.ts'
 import type { OwnerEntry, State } from './state.ts'
 import { recordUsage, usageTag } from './usage.ts'
+import type { StateView } from './state-access.ts'
 
 export type ModelRef = { provider: string; model: string }
 /** uses: how many more people the link signs up (absent means one). A meetup gets one link for the room. */
@@ -42,7 +43,7 @@ export function newOwnerInvite(state: State, opts: { ttlDays?: number; budgetUsd
 }
 
 /** The unexpired invite a code stands for, and its key in state. */
-export function findOwnerInvite(state: State, code: unknown): { key: string; invite: OwnerInvite } | undefined {
+export function findOwnerInvite(state: StateView, code: unknown): { key: string; invite: OwnerInvite } | undefined {
   if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{24}$/.test(code)) return undefined
   const key = hashToken(code)
   const invite = state.ownerInvites?.[key]
@@ -65,7 +66,7 @@ export function returnOwnerInvite(state: State, key: string, invite: OwnerInvite
 }
 
 /** How many more sign-ups the open invites allow. */
-export const openInviteUses = (state: State) =>
+export const openInviteUses = (state: StateView) =>
   Object.values(state.ownerInvites ?? {}).filter((v) => Date.parse(v.expiresAt) > Date.now()).reduce((n, v) => n + (v.uses ?? 1), 0)
 
 /** Languid's fee on calls made on the service's keys: 5% on top of what the provider bills. Calls on an owner's own key pay nothing. */
@@ -75,7 +76,7 @@ export const MANAGED_MARKUP = 0.05
 export const managedPrice = (costUsd: number) => costUsd * (1 + MANAGED_MARKUP)
 
 /** What an owner may still spend, in US dollars, or undefined when they have no budget. */
-export function budgetLeft(state: State, did: string): number | undefined {
+export function budgetLeft(state: StateView, did: string): number | undefined {
   const o = state.owners?.[did]
   if (o?.budgetUsd === undefined) return undefined
   let reserved = 0
@@ -134,7 +135,7 @@ export function guestDefaultModel(env: NodeJS.ProcessEnv = process.env): ModelRe
 }
 
 /** Why `did` may not call `model` now, or undefined if they may. */
-export function budgetRefusal(state: State, did: string, model: { provider?: string; id?: string; cost?: { input: number; output: number } }, ownerFunded = false): string | undefined {
+export function budgetRefusal(state: StateView, did: string, model: { provider?: string; id?: string; cost?: { input: number; output: number } }, ownerFunded = false): string | undefined {
   if (ownerFunded) return undefined
   // Languid's credit pays only for Languid's picks, for everyone (the installation owner too).
   const house = houseModels()

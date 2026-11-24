@@ -3,6 +3,7 @@
 import type { State } from './state.ts'
 import { budgetLeft, managedPrice } from './owners.ts'
 import { recordUsage } from './usage.ts'
+import type { StateView } from './state-access.ts'
 
 /** The model, as usage shows it. */
 export const TRANSCRIBE_MODEL = 'together/openai/whisper-large-v3'
@@ -25,7 +26,7 @@ export function audioType(mimeType: unknown): string | undefined {
 export const canTranscribe = (env: NodeJS.ProcessEnv = process.env) => !!env.TOGETHER_API_KEY?.trim()
 
 /** Why `did` may not transcribe now, or undefined if they may. */
-export function transcribeRefusal(state: State, did: string): string | undefined {
+export function transcribeRefusal(state: StateView, did: string): string | undefined {
   const left = budgetLeft(state, did)
   return left !== undefined && left <= 0 ? "you've used your credit on this service, so voice messages are off until you add more (Billing)" : undefined
 }

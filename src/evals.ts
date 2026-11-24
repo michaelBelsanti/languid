@@ -24,6 +24,7 @@ import { NSID, type Message } from './records.ts'
 import type { AgentEntry, State } from './state.ts'
 import type { AgentStore } from './store.ts'
 import { piTools, withoutIntention } from './tools.ts'
+import type { StateView } from './state-access.ts'
 
 const DEFS = 'ai.languid.eval.defs'
 
@@ -641,7 +642,7 @@ export interface EvalActors {
 }
 
 /** The judge model for an agent: the run's, else the agent's setting, else the installation's. */
-export function judgeFor(state: State, config: any, wanted?: string): string | undefined {
+export function judgeFor(state: StateView, config: any, wanted?: string): string | undefined {
   return wanted ?? config?.evals?.judge ?? state.evalJudge ?? process.env.LANGUID_EVAL_JUDGE ?? undefined
 }
 

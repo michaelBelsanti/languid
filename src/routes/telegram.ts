@@ -7,7 +7,7 @@ import { notFoundPage, simplePage } from '../web.ts'
 import type { PageCtx, Route } from './ctx.ts'
 
 export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots): Route[] {
-  const { readState, log, signedInPage, issueNotice, seeOther, seeOtherWithNotice, writePage, readText, takeNotice, zoneOf, agentsOf, handleOf, limit, tooMany } = ctx
+  const { reads, log, signedInPage, issueNotice, seeOther, seeOtherWithNotice, writePage, readText, takeNotice, zoneOf, handleOf, limit, tooMany } = ctx
   const MAX_BODY = ctx.maxBody
 
   /** Telegram's webhook: updates for Languid's bot (/telegram/hook/languid) or an owner's own bot, checked by their secret. */
@@ -50,7 +50,7 @@ export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots): Route[] {
           to = telegram.linkUrl(who.did, current.agent, current.shared ? undefined : linkKey)
         } else {
           const agent = url.searchParams.get('agent') ?? ''
-          if (!agentsOf(readState(), who.did).includes(agent)) {
+          if (!reads.agentNamesOf(who.did).includes(agent)) {
             issueNotice(who.did, from, 'error', 'Pick one of your agents.')
             return seeOther(res, `${from}?error=${encodeURIComponent('Pick one of your agents.')}`)
           }
@@ -72,14 +72,14 @@ export function telegramRoutes(ctx: PageCtx, telegram: TelegramBots): Route[] {
     const back = (notice: { text: string; error?: boolean }, to = here) => {
       seeOtherWithNotice(res, who.did, to, notice)
     }
-    const agents = () => agentsOf(readState(), who.did).map((name) => ({ name, handle: handleOf(name) }))
+    const agents = () => reads.agentNamesOf(who.did).map((name) => ({ name, handle: handleOf(name) }))
     if (req.method === 'POST') {
       if (!ctx.logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
       const form = new URLSearchParams(await readText(req, MAX_BODY.register))
       const action = form.get('action')
       const agent = form.get('agent') ?? ''
-      const mine = agentsOf(readState(), who.did)
+      const mine = reads.agentNamesOf(who.did)
       try {
         if (!key) {
           if (action !== 'add') return back({ text: 'Unknown action.', error: true })

@@ -16,6 +16,7 @@ import { budgetLeft, managedPrice } from './owners.ts'
 import { canSeal, isSealed, seal, unseal } from './secrets.ts'
 import type { State } from './state.ts'
 import { recordUsage } from './usage.ts'
+import type { StateView } from './state-access.ts'
 
 export type SearchProviderId = 'languid' | 'brave' | 'exa' | 'tavily' | 'parallel'
 
@@ -196,7 +197,7 @@ export interface OwnSearchKey {
 export class SearchKeyError extends Error {}
 
 /** `did`'s own key for `id`, unsealed, if they have one. */
-export function ownSearchKey(state: State, did: string, id: SearchProviderId): string | undefined {
+export function ownSearchKey(state: StateView, did: string, id: SearchProviderId): string | undefined {
   const k = state.searchKeys?.[did]?.[id]
   if (!k) return undefined
   try {
@@ -207,7 +208,7 @@ export function ownSearchKey(state: State, did: string, id: SearchProviderId): s
 }
 
 /** Which providers `did` has their own key for, with hints. */
-export const ownSearchKeys = (state: State, did: string) =>
+export const ownSearchKeys = (state: StateView, did: string) =>
   Object.fromEntries(Object.entries(state.searchKeys?.[did] ?? {}).map(([id, k]) => [id, { hint: k!.hint, addedAt: k!.addedAt }])) as Partial<Record<SearchProviderId, { hint: string; addedAt: string }>>
 
 /** Ask the provider whether `key` works with a one-result search: 'ok', 'invalid' or 'unreachable'. */
@@ -243,7 +244,7 @@ export function removeSearchKey(state: State, did: string, id: SearchProviderId)
 }
 
 /** The providers `did` can search with: the Languid option when it's set up, then those they have their own key for. */
-export const providersFor = (state: State, did: string, env: NodeJS.ProcessEnv = process.env): SearchProvider[] => {
+export const providersFor = (state: StateView, did: string, env: NodeJS.ProcessEnv = process.env): SearchProvider[] => {
   const languid = languidSearch(env)
   return [...(languid ? [languid] : []), ...SEARCH_PROVIDERS.filter((p) => !!state.searchKeys?.[did]?.[p.id])]
 }
@@ -254,14 +255,14 @@ export const providersFor = (state: State, did: string, env: NodeJS.ProcessEnv =
  * on this host) limits it to providers whose terms allow passing results on, or that the owner has
  * their own key for (then they are the provider's customer).
  */
-export function searchProviderFor(state: State, did: string, env: NodeJS.ProcessEnv = process.env, outside = false): SearchProvider | undefined {
+export function searchProviderFor(state: StateView, did: string, env: NodeJS.ProcessEnv = process.env, outside = false): SearchProvider | undefined {
   const have = providersFor(state, did, env).filter((p) => !outside || p.resale || !!state.searchKeys?.[did]?.[p.id])
   const pick = state.preferences?.[did]?.searchProvider
   return have.find((p) => p.id === pick) ?? have.find((p) => p.id === DEFAULT_SEARCH_PROVIDER) ?? have[0]
 }
 
 /** Why `did` may not search now, or undefined if they may. */
-export function searchRefusal(state: State, did: string): string | undefined {
+export function searchRefusal(state: StateView, did: string): string | undefined {
   const left = budgetLeft(state, did)
   return left !== undefined && left <= 0
     ? "your owner's Languid credit has run out, so web search on Languid is off until they add credit on Billing (/billing) or add their own search key under Web search on Model connections (/settings/models)"

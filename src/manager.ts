@@ -19,6 +19,7 @@ import { SpaceRepo } from './atproto/space.ts'
 import { NSID, now, ONBOARDING_DESCRIPTION, ONBOARDING_LABEL, type AgentConfig, type Block } from './records.ts'
 import { type Account, type AgentEntry, type State, saveState, updateState } from './state.ts'
 import { BLOCK_READ_HINT, BLOCKS_INTRO, COMPUTERS_INTRO, toolDefinitionRecords } from './tools.ts'
+import type { AgentView, StateView } from './state-access.ts'
 
 export const DEFAULT_MODEL = { provider: 'anthropic', model: 'claude-haiku-5-5' }
 
@@ -298,7 +299,7 @@ export interface Authority {
 }
 
 /** The installation owner as the authority of their agents' spaces, signed in with the password this installation holds. */
-export async function installationAuthority(state: State): Promise<Authority> {
+export async function installationAuthority(state: StateView): Promise<Authority> {
   const owner = state.owner
   if (!owner) throw new Error('no owner account yet; create one first with: languid init')
   const session = await Session.login(state.pds, owner.did, owner.password)
@@ -458,7 +459,7 @@ export const OPS_AGENT = 'ops'
 export const OPS_AGENT_KEPT = "The ops agent is Languid's own ops account: it writes the service's ops log and sends messages from Languid, so it can't be deleted or moved to another handle."
 
 /** Whether `name` is the ops agent: the agent whose account is the service's ops account. */
-export function isOpsAgent(state: State, name: string): boolean {
+export function isOpsAgent(state: StateView, name: string): boolean {
   const entry = state.agents[name]
   return !!entry && !!state.ops && entry.agent.did === state.ops.did
 }
@@ -514,7 +515,7 @@ export async function adoptOpsAgent(state: State, opts: { model: { provider: str
   return made ? entry : undefined
 }
 
-export async function agentSession(state: State, entry: AgentEntry) {
+export async function agentSession(state: StateView, entry: AgentView) {
   // By DID: a handle can change under a running store (settings), and the DID can't.
   return Session.login(state.pds, entry.agent.did, entry.agent.password)
 }

@@ -5,6 +5,7 @@ import type http from 'node:http'
 import type { LimitName } from '../limits.ts'
 import type { Logins, Page } from '../oauth.ts'
 import type { ServeOptions } from '../server.ts'
+import type { StateReader } from '../state-access.ts'
 import type { SessionEntry, State } from '../state.ts'
 
 /** A browser's signed-in session: its state key and token, and the session itself. */
@@ -12,8 +13,11 @@ export type WebSession = SessionEntry & { key: string; token: string }
 
 export interface PageCtx {
   opts: ServeOptions
+  /** A fresh, private copy of the state, for read-modify-write paths only. */
   readState: () => State
   peekState: () => State
+  /** Typed read-only accessors (src/state-access.ts): for every read that doesn't write back. */
+  reads: StateReader
   log: (line: string) => void
   /** Web sign-in, when this service has an origin; read when a request comes in. */
   readonly logins: Logins | undefined
@@ -35,8 +39,6 @@ export interface PageCtx {
   seeOtherWithNotice: (res: http.ServerResponse, did: string, path: string, notice: { text: string; error?: boolean }, suffix?: string) => void
   /** The owner's time zone for a page. */
   zoneOf: (req: http.IncomingMessage, sent?: string | null) => string
-  /** An owner's agents, by name. */
-  agentsOf: (state: State, did: string) => string[]
   /** An agent's handle, or its name when it has none. */
   handleOf: (agent: string) => string
 }

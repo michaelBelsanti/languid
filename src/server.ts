@@ -39,6 +39,7 @@ import { ChatGPTConnections, CODEX, withOwnerChatGPT, XAI } from './chatgpt.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
 import { isVia, now, NSID, onboardingMemory, ownerProfileMemory, parseOwnerProfile, OWNER_WORK, type OwnerProfile, type OwnerWork, type ApprovalRequest, type ChatIntent, type ComputerNode, type Message, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, type PendingPickup, type PendingTask, type State } from './state.ts'
+import { stateReader, type StateView } from './state-access.ts'
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { hashToken, RunnerHub } from './hub.ts'
@@ -412,19 +413,22 @@ export function localClientUrl(url: string, host: string, port: number, tailnetN
 }
 
 export function createService(opts: ServeOptions) {
+  /** A fresh, private copy of the state, for read-modify-write paths only: reads go through `reads` below (src/state-access.ts). */
   const readState = opts.state ?? loadState
   /** The state for reading only, parsed once per change on disk (src/state.ts): for hot paths that never write. */
   const peekState = opts.state ?? peekStateOnDisk
+  /** Typed read-only accessors over peekState (src/state-access.ts): for every read that doesn't write back. */
+  const reads = stateReader(peekState)
   const recoverySecret = chatProofSecret(opts.token)
   const log = opts.log ?? (() => {})
   /** The ops space (src/ops.ts): the service's own log and the sign-up funnel, on the ops account. */
   const opsSpace = new OpsSpace({
     account: () => opsAuthority(readState),
     readers: () => {
-      const owner = readState().owner?.did
+      const owner = reads.owner()?.did
       return owner ? [owner] : []
     },
-    legacy: async () => (readState().owner ? installationAuthority(readState()) : undefined),
+    legacy: async () => (reads.owner() ? installationAuthority(reads.view()) : undefined),
     log,
   })
   const ops = new OpsLog(() => opsSpace.open(), log)
@@ -442,16 +446,16 @@ export function createService(opts: ServeOptions) {
     // Survives restarts, so a run of deploys can't send a note each (src/health.ts).
     lastAlert: opts.state ? undefined : alertFileStore(path.join(home(), 'health-alert.json')),
     alert: (text) => {
-      const to = installOwner(readState())
-      if (!to || !readState().ops) return
+      const to = reads.installOwner()
+      if (!to || !reads.ops()) return
       void opsMessages.send({ title: 'The service stalled', body: `${text}\n\nThe numbers are on the control room (/admin/control); every stall is in /admin/logs?kind=stall.`, to }).catch((e) => log(`stall alert not sent: ${e?.message ?? e}`))
     },
   })
   // A run stopped by a repeating tool failure: a note in the installation owner's Inbox, at most hourly.
   let toolLoopAlertAt = 0
   const toolLoopAlert = (agent: string, tool: string, count: number, model: string) => {
-    const to = installOwner(readState())
-    if (!to || !readState().ops || Date.now() - toolLoopAlertAt < 60 * 60_000) return
+    const to = reads.installOwner()
+    if (!to || !reads.ops() || Date.now() - toolLoopAlertAt < 60 * 60_000) return
     toolLoopAlertAt = Date.now()
     void opsMessages
       .send({ title: 'A run stopped on a repeating tool failure', body: `${agent}: ${tool} failed ${count} times in a row the same way on ${model}, so the run was stopped.\n\nEvery failed tool call is in /admin/logs?kind=tool.`, to })
@@ -510,25 +514,25 @@ export function createService(opts: ServeOptions) {
    */
   async function feedbackDestination(): Promise<string | undefined> {
     if (process.env.LANGUID_TELEMETRY_RECIPIENT) return undefined
-    if (!readState().ops) await opsAuthority(readState)
-    const account = readState().ops
+    if (!reads.ops()) await opsAuthority(readState)
+    const account = reads.ops()
     if (account) setTelemetryRecipient(account.handle)
     return account?.did
   }
-  if (readState().ops) setTelemetryRecipient(readState().ops!.handle)
+  if (reads.ops()) setTelemetryRecipient(reads.ops()!.handle)
   /** Spaces owners shared before the ops account was the destination now share with it (AgentTelemetry.follow). */
   async function followFeedbackDestination() {
     if (!(await feedbackDestination())) return
-    for (const name of Object.keys(readState().agents)) {
+    for (const name of Object.keys(reads.view().agents)) {
       try {
-        if (await (await telemetryOf(name)).follow(readState().pds)) log(`${name}'s shared error reports and feedback now go to ${TELEMETRY_RECIPIENT()}`)
+        if (await (await telemetryOf(name)).follow(reads.pds())) log(`${name}'s shared error reports and feedback now go to ${TELEMETRY_RECIPIENT()}`)
       } catch (e: any) {
         log(`${name}'s error reports couldn't move to ${TELEMETRY_RECIPIENT()}: ${e?.message ?? e}`)
       }
     }
   }
   /** Who the installation owner reads shared feedback as: themselves (old shares) and the ops account. */
-  const maintainerDids = () => [installOwner(readState()), readState().ops?.did].filter((d): d is string => !!d)
+  const maintainerDids = () => [reads.installOwner(), reads.ops()?.did].filter((d): d is string => !!d)
   /** The maintainer's feedback inbox (src/feedback-triage.ts): shared feedback with its triage, as items or text. */
   const inbox = feedbackInbox({ shared: () => sharedWith(maintainerDids(), Number.MAX_SAFE_INTEGER), journal: feedbackTriage })
   const feedbackItems = inbox.items
@@ -562,7 +566,7 @@ export function createService(opts: ServeOptions) {
   async function publicRecord(uri: string): Promise<{ value: any; cid: string } | undefined> {
     const m = /^at:\/\/(did:[a-z]+:[A-Za-z0-9._:%-]+)\/([A-Za-z0-9.-]+)\/([A-Za-z0-9._:~-]+)$/.exec(uri)
     if (!m) return undefined
-    const pds = readState().pds
+    const pds = reads.pds()
     const at = await resolveRepo(m[1], pds)
     const r = await guardedFetch(xrpcUrl(at.pds, 'com.atproto.repo.getRecord', { repo: at.did, collection: m[2], rkey: m[3] }), [new URL(pds).origin])
     return typeof r?.cid === 'string' ? { value: r.value, cid: r.cid } : undefined
@@ -577,12 +581,12 @@ export function createService(opts: ServeOptions) {
    * Machines, switched off. Once: a no-op when the agent exists. Best effort, at boot.
    */
   async function ensureOpsAgent() {
-    const owner = readState().owner
-    if (!owner || readState().agents[OPS_AGENT]) return
-    if (!readState().ops) await opsAuthority(readState)
+    const owner = reads.owner()
+    if (!owner || reads.agent(OPS_AGENT)) return
+    if (!reads.ops()) await opsAuthority(readState)
     const inkling = { provider: INKLING.slice(0, INKLING.indexOf('/')), model: INKLING.slice(INKLING.indexOf('/') + 1) }
     const available = await (await ownerModels(owner.did)).getAvailable().catch(() => [])
-    const model = available.some((m) => m.provider === inkling.provider && m.id === inkling.model) ? inkling : ((await defaultModelFor(owner.did, readState())) ?? inkling)
+    const model = available.some((m) => m.provider === inkling.provider && m.id === inkling.model) ? inkling : ((await defaultModelFor(owner.did, reads.view())) ?? inkling)
     const entry = await adoptOpsAgent(readState(), { model })
     if (!entry) return
     log(`ops agent: ${entry.agent.handle} (${entry.agent.did}) is now an agent of ${owner.handle}, on ${model.provider}/${model.model}`)
@@ -597,8 +601,8 @@ export function createService(opts: ServeOptions) {
    * Triage and Error triage extending it, switched off. Once: skipped when any of them is there.
    */
   async function ensureMaintainerMachines() {
-    const owner = readState().owner
-    if (!owner || !readState().agents[OPS_AGENT]) return
+    const owner = reads.owner()
+    if (!owner || !reads.agent(OPS_AGENT)) return
     const h = await store(OPS_AGENT, owner.did)
     const { parent, children } = maintainerMachines({ provider: INKLING.slice(0, INKLING.indexOf('/')), id: INKLING.slice(INKLING.indexOf('/') + 1) })
     const names = new Set([parent.name, ...children('at://x/ai.languid.machine/x').map((c) => c.name)])
@@ -614,9 +618,8 @@ export function createService(opts: ServeOptions) {
     let t = telemetries.get(agent)
     if (!t) {
       t = (async () => {
-        const state = readState()
-        const entry = getAgent(state, agent)
-        return new AgentTelemetry(await agentSession(state, entry), entry.owner ?? installOwner(state))
+        const entry = reads.requireAgent(agent)
+        return new AgentTelemetry(await agentSession(reads.view(), entry), entry.owner ?? reads.installOwner())
       })()
       telemetries.set(agent, t)
       t.catch(() => telemetries.delete(agent))
@@ -627,7 +630,7 @@ export function createService(opts: ServeOptions) {
   function reportError(agent: unknown, source: Source, error: unknown, extra: { method?: string; provider?: string; model?: string } = {}) {
     // Languid's own bugs always reach the ops log (no content, just the agent's name and the error).
     if (source === 'service') ops.event(errorEvent('error', 'bug', error, { subject: typeof agent === 'string' ? agent : undefined, method: extra.method }))
-    if (opts.telemetry === false || typeof agent !== 'string' || !readState().agents[agent]) return
+    if (opts.telemetry === false || typeof agent !== 'string' || !reads.agent(agent)) return
     void writeReport(agent, errorReport(source, error, extra))
   }
   async function writeReport(agent: string, report: ErrorReport) {
@@ -707,14 +710,14 @@ export function createService(opts: ServeOptions) {
             ops.event({ level: 'info', kind: 'purge', message: `deleted agent ${name}'s account for good`, subject: name })
           }
           // The work index keeps only current agents' spaces: deleted or moved ones go.
-          const live = new Set(Object.values(readState().agents).map((a) => a.space))
+          const live = new Set(Object.values(reads.view().agents).map((a) => a.space))
           for (const space of workIndex.spaces()) if (!live.has(space)) workIndex.purge(space)
         } catch (e: any) {
           log(`purging deleted agents failed: ${e?.message ?? e}`)
           ops.event(errorEvent('warn', 'purge', e, { message: 'purging deleted agents failed' }))
         }
       }
-      for (const name of Object.keys(readState().agents)) {
+      for (const name of Object.keys(reads.view().agents)) {
         if (wakeupAbort.signal.aborted) return
         await idleCompaction(name)
         if ((wakeupRetry.get(name)?.after ?? 0) > Date.now()) continue
@@ -756,7 +759,7 @@ export function createService(opts: ServeOptions) {
                 // As a chat turn: the model must have credentials, and Languid's credit pays only for its picks.
                 const model = h.model(w.value.thread)
                 if (!(await h.models.getAuth(model.provider as any).catch(() => undefined))) throw new Error(`no credentials for ${model.provider}`)
-                const refusal = budgetRefusal(readState(), h.entry.owner, model, ownerFunded(h.entry.owner, model))
+                const refusal = budgetRefusal(reads.view(), h.entry.owner, model, ownerFunded(h.entry.owner, model))
                 if (refusal) throw new Error(refusal)
               }
               const end = limiter ? limiter.startStream(h.entry.owner) : () => {}
@@ -806,7 +809,7 @@ export function createService(opts: ServeOptions) {
             void p.finally(() => machineRuns.delete(p))
           } else await work()
         } catch (e: any) {
-          if (e instanceof XrpcError && (e.error === 'SpaceDeleted' || e.error === 'SpaceNotFound')) workIndex.purge(readState().agents[name]?.space ?? '')
+          if (e instanceof XrpcError && (e.error === 'SpaceDeleted' || e.error === 'SpaceNotFound')) workIndex.purge(reads.agent(name)?.space ?? '')
           const failures = (wakeupRetry.get(name)?.failures ?? 0) + 1
           wakeupRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
           log(`wakeup for ${name} remains pending: ${e?.message ?? e}`)
@@ -884,7 +887,7 @@ export function createService(opts: ServeOptions) {
     const p = (async () => {
       const model = h.model(thread)
       // No credit (or no credentials): skip quietly; the next turn compacts at the threshold as usual.
-      if (budgetRefusal(readState(), owner, model, ownerFunded(owner, model))) return
+      if (budgetRefusal(reads.view(), owner, model, ownerFunded(owner, model))) return
       if (!(await h.models.getAuth(model.provider as any).catch(() => undefined))) return
       const end = limiter ? limiter.startStream(owner) : () => {}
       // Busy right now: try again next sweep.
@@ -953,24 +956,24 @@ export function createService(opts: ServeOptions) {
   /** Recorded tool calls ai.languid.tool.execute is running (or just ran), by URI. */
   const executingCalls = new Set<string>()
   /** The owner of things recorded before sign-in existed. */
-  const installOwner = (state: State) => state.owner?.did ?? ''
+  const installOwner = (state: StateView) => state.owner?.did ?? ''
   /** Set when an owner skips Home's What brings you to Languid? step. */
   const ABOUT_SKIP_COOKIE = 'languid_about_skip'
-  setAgentHandles((name) => readState().agents[name]?.agent.handle)
-  const agentsOf = (state: State, did: string) => Object.values(state.agents).filter((a) => a.owner === did).map((a) => a.name)
+  setAgentHandles((name) => reads.agent(name)?.agent.handle)
+  const agentsOf = (state: StateView, did: string) => Object.values(state.agents).filter((a) => a.owner === did).map((a) => a.name)
   /**
    * The agent a URL's /agents/<segment> means: its full handle (scout.languid.ai, the form links use) or, from older
    * links, its name. Undefined when it means neither.
    */
-  const agentNameOf = (state: State, segment: string): string | undefined => {
+  const agentNameOf = (state: StateView, segment: string): string | undefined => {
     if (state.agents[segment]) return segment
     const h = segment.replace(/^@/, '').toLowerCase()
     return Object.values(state.agents).find((a) => a.agent.handle.toLowerCase() === h)?.name
   }
   /** Whose a runner is, by its key in state.runners. */
-  const runnerOwner = (state: State, key: string) => state.runners[key]?.owner ?? installOwner(state)
+  const runnerOwner = (state: StateView, key: string) => state.runners[key]?.owner ?? installOwner(state)
   /** The key of an owner's computer by name. Names are unique per owner; another owner can use the same one. */
-  const runnerKey = (state: State, owner: string, name: string) =>
+  const runnerKey = (state: StateView, owner: string, name: string) =>
     Object.entries(state.runners).find(([key, r]) => r.name === name && runnerOwner(state, key) === owner)?.[0]
 
   /**
@@ -1025,7 +1028,7 @@ export function createService(opts: ServeOptions) {
           return true
         }
         st.chatApprovalMode = (thread, message) => {
-          const admission = readState().chatAdmissions?.[chatAdmissionKey(entry.space, thread)]
+          const admission = reads.view().chatAdmissions?.[chatAdmissionKey(entry.space, thread)]
           return admission?.message === message ? admission.approval : undefined
         }
         st.chatApprovalReleased = (thread, call, op) => {
@@ -1065,7 +1068,7 @@ export function createService(opts: ServeOptions) {
         }
         st.webHost = {
           search: async (agent, query, count, signal) => {
-            const r = await searchFor(entry.owner ?? installOwner(readState()), agent, query, count, signal)
+            const r = await searchFor(entry.owner ?? reads.installOwner(), agent, query, count, signal)
             st.noteSearched(r.results.map((x) => x.url))
             return r
           },
@@ -1112,8 +1115,8 @@ export function createService(opts: ServeOptions) {
             // Runs only once the owner approved the call (feedback_share always asks).
             share: async (agent) => {
               await feedbackDestination()
-              const owner = readState().agents[agent]?.owner ?? installOwner(readState())
-              const sharing = await (await telemetryOf(agent)).setSharing(true, owner, readState().pds)
+              const owner = reads.agent(agent)?.owner ?? reads.installOwner()
+              const sharing = await (await telemetryOf(agent)).setSharing(true, owner, reads.pds())
               log(`${agent}'s owner approved sharing its error reports and feedback`)
               return `Shared: ${sharing.recipientHandle ?? sharing.recipient}, the Languid maintainer, can now read your error reports and feedback. Your owner can stop this on your settings page.`
             },
@@ -1139,7 +1142,7 @@ export function createService(opts: ServeOptions) {
           fetchTemplate: (uri: string) => publicRecord(uri),
         } satisfies RecordWatch)
         // The agent's own Machines (ai.languid.machine.* in scripts): the owner's checks, once they approved.
-        const machineOwner = () => readState().agents[agent]?.owner ?? entry.owner ?? installOwner(readState())
+        const machineOwner = () => reads.agent(agent)?.owner ?? entry.owner ?? reads.installOwner()
         st.machineHost = {
           list: async () => (await machinesOf(st)).map(({ runs: _r, last, ...m }) => ({ uri: m.uri, rkey: m.rkey, value: m.value, runsToday: m.runsToday, ...(last ? { lastRun: { thread: last.wakeup.value.thread, createdAt: last.wakeup.value.createdAt, status: last.status } } : {}) })),
           create: (input, origin) => createMachine(st, input, machineOwner(), 'agent', origin),
@@ -1147,9 +1150,9 @@ export function createService(opts: ServeOptions) {
           delete: (rkey) => deleteMachine(st, rkey),
         }
         // Computer records from before they carried the service's proof are proven once (store.ts).
-        st.adoptUnsignedControl = !readState().agents[agent]?.controlSigned
+        st.adoptUnsignedControl = !reads.agent(agent)?.controlSigned
         // So are its config, Machines and approval answers (adopted on a later pass, so separately).
-        st.adoptUnsignedRecords = !readState().agents[agent]?.recordsSigned
+        st.adoptUnsignedRecords = !reads.agent(agent)?.recordsSigned
         await st.load()
         if (st.adoptUnsignedControl || st.adoptUnsignedRecords) {
           const fresh = readState()
@@ -1161,7 +1164,7 @@ export function createService(opts: ServeOptions) {
         }
         await importSavedRules(st)
         // Older threads from before auto-titling worked get names once, a little after the load.
-        if (!readState().agents[agent]?.titlesBackfilled) setTimeout(() => void backfillTitles(st).catch((e: any) => log(`title backfill ${agent} failed: ${e?.message ?? e}`)), 15_000).unref()
+        if (!reads.agent(agent)?.titlesBackfilled) setTimeout(() => void backfillTitles(st).catch((e: any) => log(`title backfill ${agent} failed: ${e?.message ?? e}`)), 15_000).unref()
         return st
       })()
       stores.set(agent, s)
@@ -1224,7 +1227,7 @@ export function createService(opts: ServeOptions) {
   const funnel = new Funnel(() => opsSpace.open(), log)
   /** Record that an invited owner reached a step. Only owners who signed up with an invite are counted. */
   function funnelStep(step: FunnelStep, did: string | undefined, extra: { detail?: string; at?: string; when?: (mine: FunnelEvent[]) => boolean } = {}) {
-    const state = readState()
+    const state = reads.view()
     const o = did ? state.owners?.[did] : undefined
     if (!o || o.test || !state.owner) return
     void funnel.record(step, did!, { handle: o.handle, ...extra, ...(extra.detail ? { detail: scrub(extra.detail, 300) } : {}) })
@@ -1245,7 +1248,7 @@ export function createService(opts: ServeOptions) {
    */
   async function backfillSignIns() {
     const events = await funnel.list()
-    const state = readState()
+    const state = reads.view()
     for (const [did, o] of Object.entries(state.owners ?? {})) {
       if (events.some((e) => e.owner === did && e.step === 'signed-in')) continue
       const first = firstSessionOf(state, did)
@@ -1254,7 +1257,7 @@ export function createService(opts: ServeOptions) {
   }
 
   /** Owners who turned on Share usage with Languid: their visits and browser errors are kept. Off unless they do. */
-  const sharesUsage = (did: string) => readState().preferences?.[did]?.telemetry === true
+  const sharesUsage = (did: string) => reads.preferences(did)?.telemetry === true
   /** Daily visits (src/visits.ts), written with the ops events. */
   const visits = new Visits(log)
   ops.alsoFlush((repo) => visits.flush(repo))
@@ -1281,7 +1284,7 @@ export function createService(opts: ServeOptions) {
   const ownerByHandle = (handle: string) => {
     const h = handle.trim().replace(/^@/, '').toLowerCase()
     if (!h) return undefined
-    const owners = readState().owners ?? {}
+    const owners = reads.view().owners ?? {}
     return owners[h] ? h : Object.keys(owners).find((did) => owners[did].handle.toLowerCase() === h)
   }
 
@@ -1290,7 +1293,7 @@ export function createService(opts: ServeOptions) {
    * else through their OAuth session. Evals are written this way, as is the authority over scratch spaces.
    */
   async function ownerActor(did: string): Promise<Actor> {
-    const state = readState()
+    const state = reads.view()
     if (state.owner && did === state.owner.did) return installationAuthority(state)
     if (!protocol) throw new XrpcHttpError(403, 'OwnerUnavailable', "this service can't act for that owner without sign-in")
     return { did, call: await protocol.act(did) }
@@ -1368,7 +1371,7 @@ export function createService(opts: ServeOptions) {
     }
     const auth = await h.models.getAuth(model.provider as any).catch(() => undefined)
     if (!auth) throw new XrpcHttpError(400, 'NoCredentials', `no credentials for ${model.provider} on the service host`)
-    const refusal = budgetRefusal(readState(), caller.did, model, ownerFunded(caller.did, model))
+    const refusal = budgetRefusal(reads.view(), caller.did, model, ownerFunded(caller.did, model))
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
 
     if (keyed && sending.has(keyed)) throw new XrpcHttpError(409, 'ClientMessageConflict', `a message with clientMessageId ${clientMessageId} is being sent`)
@@ -1439,7 +1442,7 @@ export function createService(opts: ServeOptions) {
   function autoTitle(h: Harness, owner: string, th: string, text: string): Promise<void> | undefined {
     const thread = h.threads.find((t) => t.rkey === th)
     if (!thread || thread.value.named || thread.value.ephemeral || !text) return undefined
-    if (readState().preferences?.[owner]?.autoTitle === false) return undefined
+    if (reads.preferences(owner)?.autoTitle === false) return undefined
     if (h.messages.filter((m) => m.value.thread === th && m.value.role === 'user').length !== 1) return undefined
     const name = h.entry.name
     return suggestTitle(h.models, text, { onMiss: (why) => log(`auto-titling ${name}/${th} got nothing: ${why}`) })
@@ -1459,8 +1462,8 @@ export function createService(opts: ServeOptions) {
    */
   async function backfillTitles(h: Harness) {
     const name = h.entry.name
-    if (readState().agents[name]?.titlesBackfilled) return
-    if (readState().preferences?.[h.entry.owner ?? installOwner(readState()) ?? '']?.autoTitle === false) return
+    if (reads.agent(name)?.titlesBackfilled) return
+    if (reads.preferences(h.entry.owner ?? reads.installOwner() ?? '')?.autoTitle === false) return
     const automated = new Set(h.recordsOf<Wakeup>(NSID.wakeup).map((r) => r.value.thread))
     const todo = backfillCandidates(h.threads, h.messages, automated)
     let titled = 0
@@ -1601,7 +1604,7 @@ export function createService(opts: ServeOptions) {
     const autoReview = async (call: { callId: string; tool: string; argumentsJson: string }): Promise<boolean> => {
       const owner = run.owner
       let v: AutoVerdict
-      if (autoRefusal(readState(), owner)) v = { decision: 'inbox', reason: 'no_credit', latencyMs: 0 }
+      if (autoRefusal(reads.view(), owner)) v = { decision: 'inbox', reason: 'no_credit', latencyMs: 0 }
       else {
         // A task does what the thread that started it asked: what the owner said there is the request.
         const asked = h.threads.find((t) => t.rkey === th)?.value.parent?.thread ?? th
@@ -1847,7 +1850,7 @@ export function createService(opts: ServeOptions) {
     const sweep = async () => {
       for (const [name, space] of undiscovered) {
         if (closingChatRecovery || shuttingDown) return
-        const state = readState()
+        const state = reads.view()
         const entry = state.agents[name]
         if (!entry || entry.space !== space) {
           undiscovered.delete(name)
@@ -1877,7 +1880,7 @@ export function createService(opts: ServeOptions) {
       for (const [name, h] of affected) {
         if (closingChatRecovery || shuttingDown) return
         const intents = h.recordsOf<ChatIntent>(NSID.chatIntent).filter((r) => h.isChatAdmitted(r))
-        if (!intents.length || readState().agents[name]?.space !== h.entry.space) {
+        if (!intents.length || reads.agent(name)?.space !== h.entry.space) {
           affected.delete(name)
           continue
         }
@@ -1943,7 +1946,7 @@ export function createService(opts: ServeOptions) {
     }
     const auth = await h.models.getAuth(model.provider as any).catch(() => undefined)
     if (!auth) throw new XrpcHttpError(400, 'NoCredentials', `no credentials for ${model.provider} on the service host`)
-    const refusal = budgetRefusal(readState(), caller.did, model, ownerFunded(caller.did, model))
+    const refusal = budgetRefusal(reads.view(), caller.did, model, ownerFunded(caller.did, model))
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
     const end = limiter ? limiter.startStream(caller.did) : () => {}
     if (!end) throw new XrpcHttpError(429, 'TooManyRuns', 'too many runs going at once for this owner; wait for one to finish')
@@ -2423,7 +2426,7 @@ export function createService(opts: ServeOptions) {
     // for an agent's model; calls themselves go through ai.languid.model.stream.
     // Registered computers and whether their runners are connected.
     'ai.languid.computer.list': async (_input, caller) => {
-      const state = readState()
+      const state = reads.view()
       const computers = Object.entries(state.runners).filter(([key]) => runnerOwner(state, key) === caller.did).map(([key, r]) => ({
         name: r.name,
         online: hub.online(key),
@@ -2488,7 +2491,7 @@ export function createService(opts: ServeOptions) {
 
   // Who the caller is, and ending a login session.
   queries['ai.languid.session.get'] = async (_input, caller) => {
-    const state = readState()
+    const state = reads.view()
     const o = state.owners?.[caller.did]
     const budget = o?.budgetUsd !== undefined ? { budgetUsd: o.budgetUsd, spentUsd: Number((o.spentUsd ?? 0).toFixed(4)) } : {}
     return { did: caller.did, handle: caller.handle, via: caller.via, agents: agentsOf(state, caller.did), ...budget }
@@ -2496,7 +2499,7 @@ export function createService(opts: ServeOptions) {
 
   // Inviting owners and setting their budgets: the installation owner only.
   const requireInstallOwner = (caller: Caller) => {
-    if (caller.did !== installOwner(readState())) throw new XrpcHttpError(403, 'Forbidden', 'only the installation owner can do this')
+    if (caller.did !== reads.installOwner()) throw new XrpcHttpError(403, 'Forbidden', 'only the installation owner can do this')
   }
   const usd = (v: unknown, what: string) => {
     if (v === undefined || v === null) return undefined
@@ -2507,11 +2510,11 @@ export function createService(opts: ServeOptions) {
   // recipient sees the reports owners shared with them, and only those.
   const ownAgent = (agent: unknown, caller: Caller) => {
     if (typeof agent !== 'string' || !agent) throw invalid('agent is required')
-    if (readState().agents[agent]?.owner !== caller.did) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
+    if (reads.agent(agent)?.owner !== caller.did) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
     return agent
   }
   async function agentAppPasswordOperation(agent: unknown, caller: Caller, operation: AppPasswordOperation, input?: unknown) {
-    const state = readState()
+    const state = reads.view()
     const entry = typeof agent === 'string' ? Object.values(state.agents).find((a) => a.name === agent || a.agent.handle === agent || a.agent.did === agent) : undefined
     if (!entry || !caller.did || caller.via === 'app' || (entry.owner ?? installOwner(state)) !== caller.did) {
       throw new XrpcHttpError(404, 'AgentNotFound', 'No agent found.')
@@ -2569,7 +2572,7 @@ export function createService(opts: ServeOptions) {
     const bytes = Buffer.from(audio, 'base64')
     if (!bytes.length) throw invalid('audio is empty')
     if (bytes.length > MAX_AUDIO_BYTES) throw invalid(`a recording is at most ${MAX_AUDIO_BYTES / 1024 / 1024} MB`)
-    const refusal = transcribeRefusal(readState(), caller.did)
+    const refusal = transcribeRefusal(reads.view(), caller.did)
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
     const { text, seconds } = await (opts.transcribe ?? transcribe)(bytes, type).catch((e) => {
       log(`transcribe for ${caller.handle ?? caller.did} failed: ${e?.message ?? e}`)
@@ -2587,11 +2590,11 @@ export function createService(opts: ServeOptions) {
   // the owner's own key. Outside callers search only with providers whose `resale` is true, or on
   // the owner's own key.
   async function searchFor(owner: string, agent: string, query: string, count: number, signal?: AbortSignal, outside = false): Promise<{ provider: string; results: SearchResult[] }> {
-    const provider = searchProviderFor(readState(), owner, process.env, outside)
-    if (!provider && outside && providersFor(readState(), owner).length) throw new XrpcHttpError(403, 'SearchUnavailable', "Outside apps can search only with your own key. Add one under Web search on Model connections (/settings/models).")
+    const provider = searchProviderFor(reads.view(), owner, process.env, outside)
+    if (!provider && outside && providersFor(reads.view(), owner).length) throw new XrpcHttpError(403, 'SearchUnavailable', "Outside apps can search only with your own key. Add one under Web search on Model connections (/settings/models).")
     if (!provider) throw new XrpcHttpError(501, 'NotConfigured', 'web search is not set up on this service')
-    const own = ownSearchKey(readState(), owner, provider.id)
-    const refusal = own ? undefined : searchRefusal(readState(), owner)
+    const own = ownSearchKey(reads.view(), owner, provider.id)
+    const refusal = own ? undefined : searchRefusal(reads.view(), owner)
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
     const results = await (opts.webSearch ?? webSearch)(provider, query, count, process.env, fetch, signal, own).catch((e: any) => {
       if (e instanceof SearchError && e.status === 400) throw invalid(e.message)
@@ -2619,7 +2622,7 @@ export function createService(opts: ServeOptions) {
   }
   queries['ai.languid.web.fetch'] = async ({ url, maxChars }) => fetchFor(String(url ?? ''), Number(maxChars) || FETCH_MAX_CHARS)
   queries['ai.languid.web.listProviders'] = async (_input, caller) => {
-    const state = readState()
+    const state = reads.view()
     const chosen = searchProviderFor(state, caller.did)
     const own = ownSearchKeys(state, caller.did)
     // resale: whether ai.languid.web.search can use it on Languid's key; agents' own searches can
@@ -2660,9 +2663,9 @@ export function createService(opts: ServeOptions) {
     },
   })
   async function notifyOwner(agent: string, title: string, text: string): Promise<{ sent: string[]; note: string }> {
-    const entry = readState().agents[agent]
+    const entry = reads.agent(agent)
     if (!entry) throw new Error('no such agent')
-    const owner = entry.owner ?? installOwner(readState())
+    const owner = entry.owner ?? reads.installOwner()
     if (!title.trim() || !text.trim()) throw new Error('title and text are required')
     const deps = channelDeps(owner, agent)
     const s = settingsOf(deps.state, owner)
@@ -2680,11 +2683,11 @@ export function createService(opts: ServeOptions) {
 
   queries['ai.languid.telemetry.getStatus'] = async ({ agent }, caller) => (await telemetryOf(ownAgent(agent, caller))).status()
   /** The installation owner also reads what's shared with the ops account, the feedback destination. */
-  const readsAs = (did: string) => (did === installOwner(readState()) ? maintainerDids() : [did])
+  const readsAs = (did: string) => (did === reads.installOwner() ? maintainerDids() : [did])
   queries['ai.languid.telemetry.listShared'] = async ({ limit }, caller) => ({ agents: await sharedWith(readsAs(caller.did), Math.min(500, Math.max(1, Number(limit) || 100))) })
   /** The reports owners have shared with any of `dids`: only agents whose owner said yes and which have that recipient as a member. */
   async function sharedWith(dids: string[], n: number) {
-    const state = readState()
+    const state = reads.view()
     const agents: { agent: string; handle: string; reports: (ErrorReport & { rkey: string })[]; feedback: (FeedbackItem & { uri: string; cid: string })[] }[] = []
     for (const [name, entry] of Object.entries(state.agents)) {
       try {
@@ -2719,7 +2722,7 @@ export function createService(opts: ServeOptions) {
 
   queries['ai.languid.admin.listOwners'] = async (_input, caller) => {
     requireInstallOwner(caller)
-    const state = readState()
+    const state = reads.view()
     const owners = Object.entries(state.owners ?? {}).map(([did, o]) => ({ ...ownerSummary(did, o), agents: agentsOf(state, did) }))
     const invites = Object.values(state.ownerInvites ?? {}).filter((v) => Date.parse(v.expiresAt) > Date.now())
     return { owners, openInvites: invites.length }
@@ -2745,7 +2748,7 @@ export function createService(opts: ServeOptions) {
       let sharing
       try {
         if (share) await feedbackDestination()
-        sharing = await (await telemetryOf(name)).setSharing(share, caller.did, readState().pds)
+        sharing = await (await telemetryOf(name)).setSharing(share, caller.did, reads.pds())
       } catch (e: any) {
         if (e instanceof TelemetryError) throw invalid(e.message)
         throw e
@@ -2772,7 +2775,7 @@ export function createService(opts: ServeOptions) {
     // The maintainer answers one feedback record: written into the agent's telemetry space, told to the agent on its next turn.
     'ai.languid.telemetry.replyFeedback': async ({ agent, rkey, status, text, version }, caller) => {
       requireInstallOwner(caller)
-      if (typeof agent !== 'string' || !readState().agents[agent]) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
+      if (typeof agent !== 'string' || !reads.agent(agent)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
       const t = await telemetryOf(agent)
       // Only feedback the owner shared with the maintainer, the same test sharedWith makes.
       const sharing = await t.existingSharing()
@@ -3174,7 +3177,7 @@ export function createService(opts: ServeOptions) {
   const reconcileCompletions = () => {
     if (sailReconciling) return sailReconciling
     sailReconciling = (async () => {
-      const pending = Object.entries(readState().completions ?? {}).filter(([, c]) => !c.billed)
+      const pending = Object.entries(reads.view().completions ?? {}).filter(([, c]) => !c.billed)
       if (!pending.length) return
       let expiredChanged = false
       for (const [id, job] of pending) {
@@ -3227,7 +3230,7 @@ export function createService(opts: ServeOptions) {
       const sailModels = Object.keys(SAIL_MODELS).filter((m) => SAIL_MODELS[m][speed as SailSpeed])
       if (!model || !SAIL_MODELS[model]?.[speed as SailSpeed]) throw invalid(`at ${speed}, model is one of ${sailModels.join(', ')}`)
       if (!canInfer() && !opts.sail) throw new XrpcHttpError(501, 'NotConfigured', `${speed} isn't set up on this service`)
-      const current = readState()
+      const current = reads.view()
       if (pendingCompletions(current, caller.did).length >= MAX_PENDING_COMPLETIONS) {
         throw new XrpcHttpError(429, 'RateLimitExceeded', 'too many deferred model calls waiting; wait for one to finish')
       }
@@ -3253,7 +3256,7 @@ export function createService(opts: ServeOptions) {
     if (!(model.cost?.input > 0 || model.cost?.output > 0)) throw invalid(`${id} has no Together price, so it can't be billed`)
     const auth = await models.getAuth('together').catch(() => undefined)
     if (!auth) throw new XrpcHttpError(501, 'NotConfigured', 'inference is not set up on this service')
-    if ((budgetLeft(readState(), caller.did) ?? Infinity) <= 0) throw new XrpcHttpError(402, 'BudgetExhausted', 'your credit is used up; add more on Billing')
+    if ((budgetLeft(reads.view(), caller.did) ?? Infinity) <= 0) throw new XrpcHttpError(402, 'BudgetExhausted', 'your credit is used up; add more on Billing')
     // Holds one of the owner's model streams while it runs, like a chat turn.
     const end = limiter ? limiter.startStream(caller.did) : () => {}
     if (!end) throw new XrpcHttpError(429, 'RateLimitExceeded', 'too many model calls at once; try again shortly')
@@ -3300,7 +3303,7 @@ export function createService(opts: ServeOptions) {
   }
 
   queries['ai.languid.model.getCompletion'] = async ({ id }, caller) => {
-    const completions = readState().completions ?? {}
+    const completions = reads.view().completions ?? {}
     const job = typeof id === 'string' && Object.hasOwn(completions, id) ? completions[id] : undefined
     if (!job || job.owner !== caller.did) throw new XrpcHttpError(404, 'CompletionNotFound', 'no such call of yours, or it has expired')
     const r = await sail.get(job.sail).catch((e) => {
@@ -3320,7 +3323,7 @@ export function createService(opts: ServeOptions) {
 
   /** Give one of the owner's computers to some of their agents, without re-registering its runner. */
   async function attachComputer(owner: string, name: string, agents: string[]) {
-    const state = readState()
+    const state = reads.view()
     const key = runnerKey(state, owner, name)
     const runner = key ? state.runners[key] : undefined
     if (!runner) throw new XrpcHttpError(404, 'ComputerNotFound', `no computer named "${name}"`)
@@ -3358,7 +3361,7 @@ export function createService(opts: ServeOptions) {
 
   /** Take a computer away from some of the owner's agents. Its permissions there go with it. */
   async function detachComputer(owner: string, name: string, agents: string[]) {
-    const mine = agentsOf(readState(), owner)
+    const mine = reads.agentNamesOf(owner)
     const names = [...new Set<string>(agents)]
     for (const agent of names) if (!mine.includes(agent)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
     let detachedFrom = 0
@@ -3376,7 +3379,7 @@ export function createService(opts: ServeOptions) {
 
   /** Forget one of the owner's computers: its record in every agent, its runner token, and its queued calls. */
   async function removeComputer(owner: string, name: string) {
-    const state = readState()
+    const state = reads.view()
     // Only the owner's own computer by that name: another owner's is left alone.
     const key = runnerKey(state, owner, name)
     const { detachedFrom: removedFrom } = await detachComputer(owner, name, agentsOf(state, owner))
@@ -3501,7 +3504,7 @@ export function createService(opts: ServeOptions) {
     if (nsid === 'ai.languid.runner.jobDone') return send(...(await jobDone(key, input)))
     if (nsid === 'ai.languid.runner.report') {
       // A computer's runner, tray or setup hit an error: into the ops log (errors and metadata only).
-      const state = readState()
+      const state = reads.view()
       const ev = computerEvent(input, runnerOwner(state, key), state.runners[key]?.name)
       if (!ev) return send(400, { error: 'InvalidRequest', message: 'a report needs source and message' })
       ops.event(ev)
@@ -3516,7 +3519,7 @@ export function createService(opts: ServeOptions) {
     const notFound: [number, unknown] = [404, { error: 'JobNotFound', message: 'no such background job' }]
     const agent = report?.origin?.agent
     if (typeof report?.id !== 'string' || typeof agent !== 'string') return notFound
-    const state = readState()
+    const state = reads.view()
     const computer = state.runners[key]?.name
     if (!computer || !Object.hasOwn(state.agents, agent) || (state.agents[agent].owner ?? installOwner(state)) !== runnerOwner(state, key)) return notFound
     const s = await store(agent, null)
@@ -3694,10 +3697,10 @@ export function createService(opts: ServeOptions) {
   const sitesHost = sitesHostname()
   const sitesOnPath = !opts.url || ('loopback' in where && where.loopback)
   const siteHost = new SiteHost({
-    pds: () => readState().pds,
+    pds: () => reads.pds(),
     lookup: (who) => {
       const id = who.toLowerCase()
-      for (const e of Object.values(readState().agents)) if (e.agent.did === who || e.agent.handle.toLowerCase() === id) return e.agent.did
+      for (const e of Object.values(reads.view().agents)) if (e.agent.did === who || e.agent.handle.toLowerCase() === id) return e.agent.did
       return undefined
     },
     log,
@@ -3711,7 +3714,7 @@ export function createService(opts: ServeOptions) {
         resolveKey: async (did, fresh) => {
           const hit = signingKeys.get(did)
           if (hit && !fresh && Date.now() - hit.at < 10 * 60_000) return hit.key
-          const key = await atprotoSigningKey(did, readState().pds)
+          const key = await atprotoSigningKey(did, reads.pds())
           if (signingKeys.size >= 10_000) signingKeys.clear()
           signingKeys.set(did, { key, at: Date.now() })
           return key
@@ -3720,7 +3723,7 @@ export function createService(opts: ServeOptions) {
     : undefined
   let logins: Logins | undefined
   if ('origin' in where) {
-    const state = readState()
+    const state = reads.view()
     protocol =
       opts.oauth ??
       atprotoProtocol({
@@ -3736,7 +3739,7 @@ export function createService(opts: ServeOptions) {
       origin: where.origin,
       // Invite-only: the installation owner, invited owners, owners of existing agents, and allowedDids.
       allowed: (did) => {
-        const st = readState()
+        const st = reads.view()
         return did === installOwner(st) || !!st.owners?.[did] || Object.values(st.agents).some((a) => a.owner === did) || (st.allowedDids ?? []).includes(did)
       },
       mint: (did, handle, kind) => {
@@ -3823,11 +3826,11 @@ export function createService(opts: ServeOptions) {
     }
     if (changed) saveState(state)
   }
-  const sandboxOwnerOf = (state: State, key: string) => {
+  const sandboxOwnerOf = (state: StateView, key: string) => {
     const r = state.runners[key]
     return r?.name === SANDBOX_COMPUTER ? (r.owner ?? installOwner(state)) : undefined
   }
-  const sandboxUsable = (state: State, did: string) => isActive(state.billing?.[did]?.sandbox) && sandboxHours(state.billing?.[did]) < INCLUDED_HOURS
+  const sandboxUsable = (state: StateView, did: string) => isActive(state.billing?.[did]?.sandbox) && sandboxHours(state.billing?.[did]) < INCLUDED_HOURS
   if (sandboxes) {
     if (sandboxes instanceof ModalSandboxes) sandboxes.prewarm().catch(() => {})
     hub.waker = {
@@ -3837,7 +3840,7 @@ export function createService(opts: ServeOptions) {
         return !!did && sandboxUsable(state, did)
       },
       wake: (key) => {
-        const state = readState()
+        const state = reads.view()
         const did = sandboxOwnerOf(state, key)
         if (!did) throw new Error('not a cloud sandbox')
         const b = state.billing?.[did]
@@ -3899,7 +3902,7 @@ export function createService(opts: ServeOptions) {
   const VOLUME_KEEP_MS = 14 * 86_400_000
   const volumeSweep = sandboxes
     ? setInterval(async () => {
-        const state = readState()
+        const state = reads.view()
         for (const [did, b] of Object.entries(state.billing ?? {})) {
           if (!b.volume?.endedAt || b.volumeDeletedAt || isActive(b.volume) || Date.now() - Date.parse(b.volume.endedAt) < VOLUME_KEEP_MS) continue
           try {
@@ -3963,7 +3966,7 @@ export function createService(opts: ServeOptions) {
       if (nest !== undefined) body = body.slice(0, start) + body.slice(end + NAV_NEST[1].length)
       let nav = ''
       if (who) {
-        const state = readState()
+        const state = reads.view()
         const names = agentsOf(state, who.did)
         const states = agentStates(names)
         const agents = names.map((name) => ({ name, displayName: displayNameOf(state.agents[name]), handle: state.agents[name].agent.handle, state: states[name].state }))
@@ -4076,7 +4079,7 @@ export function createService(opts: ServeOptions) {
   function browserSession(token: string | undefined) {
     if (!token || !/^lgs_[A-Za-z0-9_-]{43}$/.test(token)) return undefined
     const key = hashToken(token)
-    const session = readState().sessions?.[key]
+    const session = reads.view().sessions?.[key]
     if (!session || session.kind !== 'web' || Date.parse(session.expiresAt) <= Date.now()) return undefined
     sawOwner(session.did)
     return { key, token, ...session }
@@ -4110,7 +4113,7 @@ export function createService(opts: ServeOptions) {
    * A new agent's model when none was asked for: the owner's own default, else the first of Languid's
    * picks, else the guest default, else anything this owner can run; never one they can't.
    */
-  async function defaultModelFor(did: string, state: State): Promise<{ provider: string; model: string } | undefined> {
+  async function defaultModelFor(did: string, state: StateView): Promise<{ provider: string; model: string } | undefined> {
     const available = await (await ownerModels(did)).getAvailable()
     const callable = (m?: { provider: string; model: string }) => (m && available.some((a) => a.provider === m.provider && a.id === m.model) ? m : undefined)
     const ref = (v: string) => (v.indexOf('/') > 0 ? { provider: v.slice(0, v.indexOf('/')), model: v.slice(v.indexOf('/') + 1) } : undefined)
@@ -4128,7 +4131,7 @@ export function createService(opts: ServeOptions) {
     const available = await (await ownerModels(did)).getAvailable()
     const runs = (provider: string, id: string) => available.some((m) => m.provider === provider && m.id === id)
     if (!runs(h.config.provider, h.config.model)) {
-      const to = await defaultModelFor(did, readState())
+      const to = await defaultModelFor(did, reads.view())
       if (to && runs(to.provider, to.model)) {
         log(`${h.entry.name}: ${h.config.provider}/${h.config.model} can't run for its owner; moved to ${to.provider}/${to.model}`)
         await withLock(h.entry.name, () => h.setModel(to.provider, to.model))
@@ -4205,7 +4208,7 @@ export function createService(opts: ServeOptions) {
    * copy). Runs at start; repeating it finds nothing to do.
    */
   async function privatizeFormerlyPublic() {
-    const state = readState()
+    const state = reads.view()
     for (const entry of Object.values(state.agents)) {
       try {
         const session = await agentSession(state, entry)
@@ -4294,7 +4297,7 @@ export function createService(opts: ServeOptions) {
     const workRaw = form.get('work') ?? undefined
     const work = workRaw && Object.hasOwn(OWNER_WORK, workRaw) ? (workRaw as OwnerWork) : undefined
     const workOther = work === 'other' ? (form.get('workOther') ?? '').trim().slice(0, 100) : undefined
-    const firstAgent = next === '/' && agentsOf(readState(), who.did).length === 0
+    const firstAgent = next === '/' && reads.agentNamesOf(who.did).length === 0
     const back = (card: string) =>
       next === '/profile'
         ? writePage(req, res, aboutYouPage({ card, current: ownerProfiles.get(who.did) ?? undefined, sharing: sharesUsage(who.did), origin }))
@@ -4325,7 +4328,7 @@ export function createService(opts: ServeOptions) {
     }
     const raw = String((e as any)?.message ?? e ?? 'Could not make agent.')
     if (name && e instanceof XrpcHttpError && (e.error === 'AgentNameTaken' || /already registered|already has a space/.test(e.message))) {
-      const state = readState()
+      const state = reads.view()
       const base = suggestedAgentBase(ownerHandle)
       const candidates = [
         `${base}-${name}`.slice(0, 31).replace(/-+$/, ''),
@@ -4356,11 +4359,11 @@ export function createService(opts: ServeOptions) {
     const running = firstChatInFlight.get(who.did)
     if (running) return running
     const task = (async () => {
-      if (agentsOf(readState(), who.did).length) return '/'
+      if (reads.agentNamesOf(who.did).length) return '/'
       const base = suggestedAgentBase(who.handle)
       let last: unknown
       for (const name of [`${base}-agent`, ...[2, 3, 4].map((n) => `${base}-agent-${n}`)]) {
-        const state = readState()
+        const state = reads.view()
         if (Object.hasOwn(state.agents, name) || (state.deletedAgents && Object.hasOwn(state.deletedAgents, name))) continue
         try {
           await makeAgent(who, name)
@@ -4388,12 +4391,12 @@ export function createService(opts: ServeOptions) {
   const READY_NAMES = ['fern', 'wren', 'moss', 'juniper', 'pip', 'sorrel', 'basil', 'hazel', 'clover', 'rowan', 'olive', 'ivy', 'sage', 'linden', 'aster', 'briar', 'finch', 'heron', 'maple', 'willow', 'tansy', 'yarrow', 'kestrel', 'birch']
 
   /** Whether an agent handle label is free on this service. */
-  function handleFree(state: State, h: string) {
+  function handleFree(state: StateView, h: string) {
     return !Object.hasOwn(state.agents, h) && !(state.deletedAgents && Object.hasOwn(state.deletedAgents, h))
   }
 
   /** Names to tap on the welcome page: short words whose handles are free here, a different few each time. */
-  function suggestedNames(state: State, count = 6): string[] {
+  function suggestedNames(state: StateView, count = 6): string[] {
     const free = READY_NAMES.filter((n) => handleFree(state, n))
     for (let i = free.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1))
@@ -4403,7 +4406,7 @@ export function createService(opts: ServeOptions) {
   }
 
   /** A free handle near `h`, to suggest when `h` is taken. */
-  function freeHandleNear(state: State, h: string): string | undefined {
+  function freeHandleNear(state: StateView, h: string): string | undefined {
     for (let i = 2; i < 50; i++) {
       const c = `${h.slice(0, 28).replace(/-+$/, '')}-${i}`
       if (handleShapeOk(c) && handleFree(state, c)) return c
@@ -4413,7 +4416,7 @@ export function createService(opts: ServeOptions) {
 
   /** An agent's display name, on its public profile and in state, keeping the rest of the profile. */
   async function nameAgent(h: Store, name: string, wanted: string) {
-    const session = await agentSession(readState(), h.entry)
+    const session = await agentSession(reads.view(), h.entry)
     const old = await session
       .call('com.atproto.repo.getRecord', { params: { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self' } })
       .then((r: any) => r.value as Record<string, unknown>)
@@ -4446,11 +4449,11 @@ export function createService(opts: ServeOptions) {
     const redirect = (location: string) => {
       seeOther(res, location)
     }
-    if (agentsOf(readState(), who.did).length || !prompt) return redirect('/')
+    if (reads.agentNamesOf(who.did).length || !prompt) return redirect('/')
     if (!display) return redirect(back('Give your agent a name.'))
     if (!handleShapeOk(name)) return redirect(back('A handle uses lowercase letters, numbers and single dashes, starting with a letter.'))
-    if (!handleFree(readState(), name)) {
-      const near = freeHandleNear(readState(), name)
+    if (!handleFree(reads.view(), name)) {
+      const near = freeHandleNear(reads.view(), name)
       return redirect(back(`The handle ${name} is taken.${near ? ` Try ${near}.` : ''}`))
     }
     res.writeHead(200, wakingHeaders())
@@ -4538,7 +4541,7 @@ export function createService(opts: ServeOptions) {
 
   /** The calls an owner's agents wait on their yes for, newest first: the Inbox, and the top of Home. */
   async function ownerApprovals(did: string): Promise<PendingApproval[]> {
-    const state = readState()
+    const state = reads.view()
     const items: PendingApproval[] = []
     for (const name of agentsOf(state, did)) {
       try {
@@ -4569,14 +4572,14 @@ export function createService(opts: ServeOptions) {
   const SETUP_HIDDEN_COOKIE = 'languid_setup_hidden'
 
   /** Whether the owner did all three setup steps (src/home-page.ts setupSteps), from what is in memory. */
-  function setupDone(state: State, did: string, names: string[]): boolean {
+  function setupDone(state: StateView, did: string, names: string[]): boolean {
     try {
       return setupDoneNow(state, did, names)
     } catch {
       return true
     }
   }
-  function setupDoneNow(state: State, did: string, names: string[]): boolean {
+  function setupDoneNow(state: StateView, did: string, names: string[]): boolean {
     const computer = Object.keys(state.runners).some((key) => runnerOwner(state, key) === did)
     const tools =
       Object.values(state.sessions ?? {}).some((x) => x.did === did && (x.kind === 'mcp' || x.kind === 'mcp-refresh')) ||
@@ -4618,7 +4621,7 @@ export function createService(opts: ServeOptions) {
   }
 
   async function homeView(req: http.IncomingMessage, did: string, handle: string, names: string[], origin: string): Promise<{ view: HomeView; order: string[]; agent: string }> {
-    const state = readState()
+    const state = reads.view()
     const now = Date.now()
     const hourAgo = now - 3600_000
     const latest = new Map<string, string>()
@@ -4702,7 +4705,7 @@ export function createService(opts: ServeOptions) {
       go(`/?senderror=${encodeURIComponent(text)}`)
     }
     const agent = form.get('agent') ?? ''
-    const known = Object.hasOwn(readState().agents, agent) ? readState().agents[agent] : undefined
+    const known = reads.agent(agent)
     if (!known || known.owner !== who.did) return fail('No such agent.')
     const text = (form.get('text') ?? '').trim()
     if (!text) return fail('Write a message first.')
@@ -4739,7 +4742,7 @@ export function createService(opts: ServeOptions) {
     // "Add another account" from the account menu: the sign-in form, while this one stays signed in.
     if (who && 'origin' in signIn && new URL(req.url ?? '/', 'http://x').searchParams.has('add')) return writePage(req, res, landingPage(signIn, { add: true }))
     if (who && 'origin' in signIn) {
-      const state = readState()
+      const state = reads.view()
       const o = state.owners?.[who.did]
       const budget = o?.budgetUsd !== undefined ? { budgetUsd: o.budgetUsd, spentUsd: o.spentUsd ?? 0 } : undefined
       const query = new URL(req.url ?? '/', 'http://x').searchParams
@@ -4891,14 +4894,14 @@ export function createService(opts: ServeOptions) {
         if (!/^application\/json(;|$)/i.test(req.headers['content-type'] ?? '')) throw invalid('send JSON')
       }
       const own = () => {
-        const known = readState().agents[name]
+        const known = reads.agent(name)
         if (!known || known.owner !== caller.did) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${name}"`)
       }
       // The chat page, idle, waits for tasks started in its thread: how many are left, and the run a result woke.
       if (req.method === 'GET' && rest.length === 1 && rest[0] === 'tasks') {
         own()
         const th = url.searchParams.get('thread') ?? ''
-        const pending = (readState().tasks ?? []).filter((t) => t.agent === name && t.parent === th).length
+        const pending = (reads.view().tasks ?? []).filter((t) => t.agent === name && t.parent === th).length
         const live = runs.get(activeRuns.get(runKey(name, th)) ?? '')
         return send(200, { pending, run: live?.id ?? '' })
       }
@@ -5167,7 +5170,7 @@ export function createService(opts: ServeOptions) {
       return writePage(req, res, notFoundPage(url.pathname))
     }
     const nameOf = (agent: string) => {
-      const e = readState().agents[agent]
+      const e = reads.agent(agent)
       return (e && displayNameOf(e)) || agent
     }
     const back = (notice?: { text: string; error?: boolean }, to = '/computers') => {
@@ -5184,7 +5187,7 @@ export function createService(opts: ServeOptions) {
       try {
         if (action === 'assign') {
           const wanted = new Set(form.getAll('agent'))
-          const mine = agentsOf(readState(), who.did)
+          const mine = reads.agentNamesOf(who.did)
           const add = mine.filter((a) => wanted.has(a))
           const drop = mine.filter((a) => !wanted.has(a))
           const added = add.length ? (await attachComputer(who.did, name, add)).attachedTo : 0
@@ -5208,7 +5211,7 @@ export function createService(opts: ServeOptions) {
       }
     } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
 
-    const state = readState()
+    const state = reads.view()
     const agents = agentsOf(state, who.did)
     const rows = new Map<string, ComputerRow>()
     for (const [key, r] of Object.entries(state.runners)) {
@@ -5323,7 +5326,7 @@ export function createService(opts: ServeOptions) {
       const caller: Caller = { did: e.owner, via: 'session' }
       const retry = limit('model', e.owner)
       if (retry) throw new Error(`Too many messages; try again in ${retry}s.`)
-      if (!agentsOf(readState(), e.owner).includes(e.agent)) throw new Error('That agent is gone.')
+      if (!reads.agentNamesOf(e.owner).includes(e.agent)) throw new Error('That agent is gone.')
       const h = await store(e.agent, e.owner)
       let thread = input.thread && h.threads.some((t) => t.rkey === input.thread) ? input.thread : undefined
       thread ??= await withLock(e.agent, async () => (await h.newThread(input.title)).rkey)
@@ -5351,7 +5354,7 @@ export function createService(opts: ServeOptions) {
       await runControls.get(run)?.stop()
       return true
     },
-    agents: (owner) => agentsOf(readState(), owner).map((name) => ({ name, label: handleOf(name) })),
+    agents: (owner) => reads.agentNamesOf(owner).map((name) => ({ name, label: handleOf(name) })),
     log,
     origin: () => serviceOrigin(),
     sharedToken: () => process.env.TELEGRAM_BOT_TOKEN || undefined,
@@ -5359,7 +5362,7 @@ export function createService(opts: ServeOptions) {
 
   /** The owner's computers (joined, or named by one of their agents), and whether `agent` may use each. */
   async function agentComputers(owner: string, agent: string) {
-    const state = readState()
+    const state = reads.view()
     const rows = new Map<string, { name: string; online: boolean; allowed: boolean }>()
     for (const [key, r] of Object.entries(state.runners)) {
       if (runnerOwner(state, key) === owner && r.tokenHash) rows.set(r.name, { name: r.name, online: hub.online(key), allowed: false })
@@ -5370,7 +5373,7 @@ export function createService(opts: ServeOptions) {
     return [...rows.values()].sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name))
   }
 
-  const handleOf = (agent: string) => readState().agents[agent]?.agent.handle ?? agent
+  const handleOf = (agent: string) => reads.agent(agent)?.agent.handle ?? agent
 
   // ---- MCP servers on the settings page (src/mcp-host.ts) -------------------------------------
 
@@ -5548,7 +5551,7 @@ export function createService(opts: ServeOptions) {
   async function agentSettingsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
-    const known = readState().agents[name]
+    const known = reads.agent(name)
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
     // Read again when going back: changing its handle moves the page.
     const settingsPath = () => `${agentBase(name)}/settings`
@@ -5598,10 +5601,10 @@ export function createService(opts: ServeOptions) {
         if (action === 'name') {
           const wanted = (form.get('displayName') ?? '').replace(/\s+/g, ' ').trim()
           if ([...new Intl.Segmenter().segment(wanted)].length > L.displayName) return back({ text: `A name can be at most ${L.displayName} characters.`, error: true }, 'name')
-          const before = readState().agents[name]?.displayName ?? ''
+          const before = reads.agent(name)?.displayName ?? ''
           if (wanted === before) return back({ text: 'No change to the name.' }, 'name')
           // Its public profile keeps whatever else is there (a description, an avatar); only displayName changes.
-          const session = await agentSession(readState(), h.entry)
+          const session = await agentSession(reads.view(), h.entry)
           const old = await session
             .call('com.atproto.repo.getRecord', { params: { repo: session.did, collection: 'app.bsky.actor.profile', rkey: 'self' } })
             .then((r: any) => r.value as Record<string, unknown>)
@@ -5621,9 +5624,9 @@ export function createService(opts: ServeOptions) {
           return back({ text: wanted ? `Saved. ${wanted} is the new name.` : `Saved. The name is back to ${name}.` }, 'name')
         }
         if (action === 'handle') {
-          if (isOpsAgent(readState(), name)) return back({ text: OPS_AGENT_KEPT, error: true }, 'handle')
+          if (isOpsAgent(reads.view(), name)) return back({ text: OPS_AGENT_KEPT, error: true }, 'handle')
           // A new label under the PDS's handle domain. The DID stays; the PDS updates its DID document.
-          const domain = await handleDomain(readState().pds)
+          const domain = await handleDomain(reads.pds())
           let label = (form.get('handle') ?? '').trim().toLowerCase().replace(/^@/, '')
           if (label.endsWith(domain)) label = label.slice(0, -domain.length)
           if (!HANDLE_LABEL.test(label) || label.includes('--')) return back({ text: 'Handles are 3 to 20 characters: a–z, 0–9, and hyphens in the middle.', error: true }, 'handle')
@@ -5863,7 +5866,7 @@ export function createService(opts: ServeOptions) {
           const share = action === 'telemetry-share'
           try {
             if (share) await feedbackDestination()
-            const sharing = await (await telemetryOf(name)).setSharing(share, who.did, readState().pds)
+            const sharing = await (await telemetryOf(name)).setSharing(share, who.did, reads.pds())
             log(`${who.handle} ${share ? 'shares' : 'does not share'} ${name}'s error reports from settings`)
             return back({ text: share ? `Error reports are shared with ${sharing.recipientHandle ?? sharing.recipient}.` : 'Error reports are not shared.' }, 'errors')
           } catch (e: any) {
@@ -5876,7 +5879,7 @@ export function createService(opts: ServeOptions) {
           return back({ text: `Deleted ${deleted} error report${deleted === 1 ? '' : 's'}.` }, 'errors')
         }
         if (action === 'delete') {
-          if (isOpsAgent(readState(), name)) return back({ text: OPS_AGENT_KEPT, error: true }, 'delete')
+          if (isOpsAgent(reads.view(), name)) return back({ text: OPS_AGENT_KEPT, error: true }, 'delete')
           const handle = h.entry.agent.handle
           const typed = (form.get('confirm') ?? '').trim().replace(/^@/, '').toLowerCase()
           if (typed !== handle.toLowerCase()) return back({ text: `Not deleted: type ${handle} to confirm.`, error: true }, 'delete')
@@ -6055,16 +6058,16 @@ export function createService(opts: ServeOptions) {
       res,
       agentSettingsPage({
         agent: name,
-        ...(readState().agents[name]?.displayName ? { displayName: readState().agents[name].displayName } : {}),
+        ...(reads.agent(name)?.displayName ? { displayName: reads.agent(name)!.displayName } : {}),
         handle: h.entry.agent.handle,
-        ...(isOpsAgent(readState(), name) ? { opsAccount: true } : {}),
-        handleDomain: await handleDomain(readState().pds).catch(() => h.entry.agent.handle.slice(h.entry.agent.handle.indexOf('.'))),
+        ...(isOpsAgent(reads.view(), name) ? { opsAccount: true } : {}),
+        handleDomain: await handleDomain(reads.pds()).catch(() => h.entry.agent.handle.slice(h.entry.agent.handle.indexOf('.'))),
         did: h.entry.agent.did,
         ...(url.searchParams.get('tab') ? { tab: url.searchParams.get('tab')! } : {}),
         model: { provider: h.config.provider, id: h.config.model },
         reasoning: h.config.reasoning ?? DEFAULT_REASONING,
         models: models.map((m) => ({ provider: m.provider, id: m.id, name: m.name, contextWindow: m.contextWindow, connection: connectionOf(who.did, m) })),
-        recentModels: readState().preferences?.[who.did]?.recentModels ?? [],
+        recentModels: [...(reads.preferences(who.did)?.recentModels ?? [])],
         houseModels: houseModels(),
         systemPrompt: h.config.systemPrompt,
         standards: await import('./evals.ts')
@@ -6211,7 +6214,7 @@ export function createService(opts: ServeOptions) {
   async function activityRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
-    const known = readState().agents[name]
+    const known = reads.agent(name)
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows.</p>'))
     const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
@@ -6251,7 +6254,7 @@ export function createService(opts: ServeOptions) {
   async function machinesRequest(name: string, rkey: string | undefined, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
-    const known = readState().agents[name]
+    const known = reads.agent(name)
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
     const list = `${agentBase(name)}/machines`
     const path = rkey ? `${list}/${encodeURIComponent(rkey)}` : list
@@ -6330,7 +6333,7 @@ export function createService(opts: ServeOptions) {
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
     const machines = await machinesOf(h)
-    const spent = machineUsage(readState(), who.did, name, 30)
+    const spent = machineUsage(reads.view(), who.did, name, 30)
     const summary = (m: (typeof machines)[number]) => ({ ...m, ...(spent.has(m.rkey) ? { charged: spent.get(m.rkey)!.charged } : {}) })
     const models = (await keepRunnable(h, who.did)).map((m) => ({ value: `${m.provider}/${m.id}`, label: m.name ?? `${m.provider}/${m.id}` }))
     const consume = req.method === 'GET'
@@ -6381,7 +6384,7 @@ export function createService(opts: ServeOptions) {
   async function memoryRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
-    const known = readState().agents[name]
+    const known = reads.agent(name)
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
     const path = `${agentBase(name)}/memory`
     const back = (notice: { text: string; error?: boolean }, label?: string) => {
@@ -6492,12 +6495,12 @@ export function createService(opts: ServeOptions) {
   async function recordsRequest(name: string, rest: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
-    const known = readState().agents[name]
+    const known = reads.agent(name)
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only reads.</p>'))
     const h = await store(name, who.did)
     let owner: Promise<Actor> | undefined
-    const pds = readState().pds
+    const pds = reads.pds()
     const m: Members = {
       agent: name,
       space: h.entry.space,
@@ -6619,7 +6622,7 @@ export function createService(opts: ServeOptions) {
   async function evalsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string, caseKey?: string) {
     const who = signedInPage(req, res, ip, true)
     if (!who) return
-    const known = readState().agents[name]
+    const known = reads.agent(name)
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
     const path = `${agentBase(name)}/standards`
     let backTo = path
@@ -6812,7 +6815,7 @@ export function createService(opts: ServeOptions) {
     }
 
     const models = await (await ownerModels(who.did)).getAvailable()
-    const state = readState()
+    const state = reads.view()
     return writePage(
       req,
       res,
@@ -6877,7 +6880,7 @@ export function createService(opts: ServeOptions) {
       seeOtherWithNotice(res, who.did, url.pathname, notice, anchor ? `#${anchor}` : '')
     }
     /** An agent's display name, for the page and the tests; never the handle. */
-    const nameOf = (agent: string) => { const e = readState().agents[agent]; return e ? displayNameOf(e) : '' }
+    const nameOf = (agent: string) => { const e = reads.agent(agent); return e ? displayNameOf(e) : '' }
     const bots = () => discord.list(who.did).map((b) => ({ agent: b.agent, name: nameOf(b.agent) || b.name, key: b.agent }))
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
@@ -6981,7 +6984,7 @@ export function createService(opts: ServeOptions) {
     const who = signedInPage(req, res, ip)
     if (!who) return
     // The maintainer's page: everyone else gets not-found, as on /admin.
-    const owner = installOwner(readState())
+    const owner = reads.installOwner()
     if (!owner || who.did !== owner) return writePage(req, res, notFoundPage(url.pathname))
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows reports.</p>'))
     const agents = await sharedWith(readsAs(who.did), 100)
@@ -7024,7 +7027,7 @@ export function createService(opts: ServeOptions) {
     const who = logins ? webSession(req.headers.cookie) : undefined
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
-    const install = installOwner(readState())
+    const install = reads.installOwner()
     if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows logs.</p>'))
     const level = url.searchParams.get('level') ?? undefined
@@ -7041,7 +7044,7 @@ export function createService(opts: ServeOptions) {
     const who = logins ? webSession(req.headers.cookie) : undefined
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
-    const install = installOwner(readState())
+    const install = reads.installOwner()
     if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows an owner.</p>'))
     let handle: string
@@ -7050,7 +7053,7 @@ export function createService(opts: ServeOptions) {
     } catch {
       return writePage(req, res, notFoundPage(url.pathname))
     }
-    const state = readState()
+    const state = reads.view()
     const did = ownerByHandle(handle)
     const o = did ? state.owners?.[did] : undefined
     if (!did || !o) return writePage(req, res, notFoundPage(url.pathname))
@@ -7125,7 +7128,7 @@ export function createService(opts: ServeOptions) {
     const who = logins ? webSession(req.headers.cookie) : undefined
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
-    const install = installOwner(readState())
+    const install = reads.installOwner()
     if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
     const kind = url.searchParams.get('kind') ?? undefined
     let status: string | undefined
@@ -7136,7 +7139,7 @@ export function createService(opts: ServeOptions) {
     const view = async (notice?: { text: string; error?: boolean }) => {
       const agents = await sharedWith(maintainerDids(), Number.MAX_SAFE_INTEGER)
       const feedback = await feedbackItems({ limit: 500 }, agents)
-      const notSharing = Object.keys(readState().agents).length - agents.length
+      const notSharing = Object.keys(reads.view().agents).length - agents.length
       return adminFeedbackPage({ feedback, sharing: agents.length, notSharing, destination: TELEMETRY_RECIPIENT(), kind, status, notice, ...(open ? { open } : {}) })
     }
     if (req.method === 'POST') {
@@ -7160,15 +7163,15 @@ export function createService(opts: ServeOptions) {
     const who = logins ? webSession(req.headers.cookie) : undefined
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
-    const install = installOwner(readState())
+    const install = reads.installOwner()
     if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
     const view = async (notice?: { text: string; error?: boolean }) => {
-      const state = readState()
+      const state = reads.view()
       const owners = Object.entries(state.owners ?? {}).map(([did, o]) => ({ did, handle: o.handle }))
       if (state.owner && !owners.some((o) => o.did === state.owner!.did)) owners.push({ did: state.owner.did, handle: state.owner.handle })
       owners.sort((a, b) => a.handle.localeCompare(b.handle))
       const messages = await opsMessages.all()
-      return adminMessagesPage({ messages, dismissed: opsMessages.dismissals(), owners, from: readState().ops?.handle, ...(notice ? { notice } : {}) })
+      return adminMessagesPage({ messages, dismissed: opsMessages.dismissals(), owners, from: reads.ops()?.handle, ...(notice ? { notice } : {}) })
     }
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
@@ -7178,7 +7181,7 @@ export function createService(opts: ServeOptions) {
       try {
         if (action === 'send') {
           const to = form.get('to') || undefined
-          const state = readState()
+          const state = reads.view()
           if (to && !state.owners?.[to] && state.owner?.did !== to) return writePage(req, res, await view({ text: 'Pick someone who has signed up.', error: true }))
           const title = form.get('title') ?? '', body = form.get('body') ?? ''
           if (!title.trim() || !body.trim()) return writePage(req, res, await view({ text: 'Write a title and a message.', error: true }))
@@ -7210,20 +7213,20 @@ export function createService(opts: ServeOptions) {
     const failed: string[] = []
     const gone = async (did: string) => {
       try {
-        await deleteAccount(readState().pds, did)
+        await deleteAccount(reads.pds(), did)
       } catch (e) {
         // Already gone is done.
         if (!(e instanceof XrpcError && e.status === 400)) throw e
       }
     }
-    for (const [did, o] of Object.entries(readState().owners ?? {})) {
+    for (const [did, o] of Object.entries(reads.view().owners ?? {})) {
       if (!o.test) continue
       try {
-        for (const name of agentsOf(readState(), did)) {
+        for (const name of reads.agentNamesOf(did)) {
           await withLock(name, async () => {
             for (const r of runs.values()) if (r.agent === name && r.status === 'running') await runControls.get(r.id)?.stop(true)
-            const entry = readState().agents[name]
-            if (!entry || !readState().owners?.[entry.owner]?.test) return
+            const entry = reads.agent(name)
+            if (!entry || !reads.ownerEntry(entry.owner)?.test) return
             for (const a of [entry.agent, entry.authority]) if (a) await gone(a.did)
             discord.forgetAgent(name)
             telegram.forgetAgent(name)
@@ -7259,14 +7262,14 @@ export function createService(opts: ServeOptions) {
     const who = logins ? webSession(req.headers.cookie) : undefined
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
-    const install = installOwner(readState())
+    const install = reads.installOwner()
     if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
     const view = async (extra: { notice?: { text: string; error?: boolean }; invite?: AdminView["invite"]; testLink?: string } = {}) => {
       const events = await funnel.list().catch((e: any) => {
         log(`funnel: couldn't read: ${e?.message ?? e}`)
         return undefined
       })
-      const state = readState()
+      const state = reads.view()
       const owners = Object.entries(state.owners ?? {})
         .filter(([, o]) => !o.test)
         .map(([did, o]) => {
@@ -7379,7 +7382,7 @@ export function createService(opts: ServeOptions) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page is only for reading.</p>'))
     const asked = Number(url.searchParams.get('days'))
     const range = (USAGE_RANGES as readonly number[]).includes(asked) ? asked : 30
-    const state = readState()
+    const state = reads.view()
     const o = state.owners?.[who.did]
     const summary = summarizeUsage(state, who.did, range)
     const agentNames = Object.fromEntries([...new Set([...agentsOf(state, who.did), ...summary.byAgent.map((a) => a.name)])].filter((n) => state.agents[n]).map((n) => [n, displayNameOf(state.agents[n])]))
@@ -7399,7 +7402,7 @@ export function createService(opts: ServeOptions) {
       seeOther(res, location)
     }
     if (!who) return go('/')
-    const state = readState()
+    const state = reads.view()
     const since = state.owners?.[who.did]?.createdAt
     if (req.method === 'POST') {
       if (url.pathname !== NOTIFICATIONS_PATH) return writePage(req, res, notFoundPage(url.pathname))
@@ -7449,7 +7452,7 @@ export function createService(opts: ServeOptions) {
     const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
-    const agent = who ? currentAgent(agentsOf(readState(), who.did), req.headers.cookie) : undefined
+    const agent = who ? currentAgent(reads.agentNamesOf(who.did), req.headers.cookie) : undefined
     seeOther(res, agent ? `${agentBase(agent)}/settings?tab=tools#mcp` : '/')
   }
 
@@ -7469,7 +7472,7 @@ export function createService(opts: ServeOptions) {
       const form = new URLSearchParams(await readText(req, 16 * 1024))
       const agent = form.get('agent') ?? ''
       const action = form.get('action')
-      const agents = readState().agents
+      const agents = reads.view().agents
       const known = Object.hasOwn(agents, agent) ? agents[agent] : undefined
       if (!known || known.owner !== who.did) return back({ text: 'No such agent.', error: true })
       if (action !== 'allow' && action !== 'always' && action !== 'deny') return back({ text: 'Pick Allow or Deny.', error: true })
@@ -7485,7 +7488,7 @@ export function createService(opts: ServeOptions) {
       }
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the buttons on the page.</p>'))
-    const state = readState()
+    const state = reads.view()
     const items = await ownerApprovals(who.did)
     const consume = req.method === 'GET'
     const done = takeNotice(who.did, '/inbox', 'done', url.searchParams.get('done'), consume)
@@ -7574,7 +7577,7 @@ export function createService(opts: ServeOptions) {
       const consume = req.method === 'GET'
       const done = takeNotice(who.did, '/settings/models', 'done', url.searchParams.get('done'), consume)
       const error = takeNotice(who.did, '/settings/models', 'error', url.searchParams.get('error'), consume)
-      const state = readState()
+      const state = reads.view()
       const search = webSearchSection({
         providers: providersFor(state, who.did).map((p) => ({ id: p.id, name: p.name, blurb: p.blurb, priceUsd: managedPrice(p.priceUsd) })),
         selected: searchProviderFor(state, who.did)?.id,
@@ -7750,7 +7753,7 @@ export function createService(opts: ServeOptions) {
   async function machineLinesOf(h: Harness, did: string, thread: string): Promise<MachineLine[]> {
     if (!h.recordsOf<Machine>(NSID.machine).some((m) => m.value.madeIn?.thread === thread)) return []
     const machines = (await machinesOf(h)).filter((m) => m.value.madeIn?.thread === thread)
-    const spent = machineUsage(readState(), did, h.entry.name, USAGE_DAYS)
+    const spent = machineUsage(reads.view(), did, h.entry.name, USAGE_DAYS)
     const runRecords = h.runRecords()
     return machines.map((m) => {
       const ownKey = runRecords.some((r) => r.value.machine === m.rkey && r.value.ownKey)
@@ -7794,7 +7797,7 @@ export function createService(opts: ServeOptions) {
       else if (e.type === 'tool_call') calls.set(e.id, { id: e.id, tool: e.tool, arguments: e.arguments, computer: e.computer, activity: 'running' })
       else if (e.type === 'tool_result') calls.delete(e.id)
     }
-    const state = readState()
+    const state = reads.view()
     const o = state.owners?.[caller.did]
     return chatPage({
       agent: name,
@@ -7816,8 +7819,8 @@ export function createService(opts: ServeOptions) {
         ...(m.input?.includes('image') ? { image: true } : {}),
         ...(m.reasoning ? { levels: getSupportedThinkingLevels(m) } : {}),
       })),
-      favoriteModels: state.preferences?.[caller.did]?.favoriteModels ?? [],
-      recentModels: state.preferences?.[caller.did]?.recentModels ?? [],
+      favoriteModels: [...(state.preferences?.[caller.did]?.favoriteModels ?? [])],
+      recentModels: [...(state.preferences?.[caller.did]?.recentModels ?? [])],
       houseModels: houseModels(),
       voice: canTranscribe(),
       autoApproval: autoRefusal(state, caller.did) ? 'no_credit' : 'on',
@@ -7847,7 +7850,7 @@ export function createService(opts: ServeOptions) {
 
   let domainCache: string | undefined
   /** The handle suffix new owners get: the PDS's first handle domain. */
-  const ownerDomain = async () => (domainCache ??= await handleDomain(readState().pds))
+  const ownerDomain = async () => (domainCache ??= await handleDomain(reads.pds()))
   /** Expand a bare handle label ("hila") to this PDS's domain ("hila.languid.ai"); leave full handles and DIDs as typed. */
   async function expandHandle(raw: string): Promise<string> {
     const h = raw.trim().replace(/^@/, '')
@@ -7870,7 +7873,7 @@ export function createService(opts: ServeOptions) {
       const retry = limit('pages', ip)
       if (retry) return tooMany(res, retry)
       const code = url.searchParams.get('code') ?? ''
-      const invite = findOwnerInvite(readState(), code)
+      const invite = findOwnerInvite(reads.view(), code)
       if (!invite) return page(signupGonePage())
       // A test sign-up comes filled in: a fresh handle and a password to copy for the sign-in step.
       const test = invite.invite.test ? { test: true, handle: `test-${crypto.randomBytes(4).toString('hex').slice(0, 6)}`, password: crypto.randomBytes(9).toString('base64url') } : {}
@@ -7888,11 +7891,11 @@ export function createService(opts: ServeOptions) {
     const label = typed.endsWith(domain) ? typed.slice(0, -domain.length) : typed
     const again = (error: string, status = 400) => {
       // No account, so no DID: the invite stands in for the owner (src/funnel.ts).
-      const invite = findOwnerInvite(readState(), code)
-      if (invite && !invite.invite.test && readState().owner) void funnel.record('sign-up-failed', signupOwner(invite.key), { handle: label.slice(0, 40), detail: scrub(error, 300) })
+      const invite = findOwnerInvite(reads.view(), code)
+      if (invite && !invite.invite.test && reads.owner()) void funnel.record('sign-up-failed', signupOwner(invite.key), { handle: label.slice(0, 40), detail: scrub(error, 300) })
       return page(signupPage(code, domain, signIn.origin, { error, handle: label, status, test: invite?.invite.test }))
     }
-    if (!findOwnerInvite(readState(), code)) return page(signupGonePage())
+    if (!findOwnerInvite(reads.view(), code)) return page(signupGonePage())
     if (!HANDLE_LABEL.test(label) || label.includes('--')) return again('Handles are 3 to 20 characters: a–z, 0–9, and hyphens in the middle.')
     if (password.length < MIN_PASSWORD) return again(`Passwords need at least ${MIN_PASSWORD} characters.`)
     const handle = `${label}${domain}`
@@ -7962,7 +7965,7 @@ export function createService(opts: ServeOptions) {
   function mcpAgent(ref: unknown, caller: Caller) {
     if (typeof ref !== 'string' || !ref.trim()) throw new McpToolError('agent is required: a name, handle or DID from list_agents')
     const want = ref.trim().replace(/^@/, '').toLowerCase()
-    const state = readState()
+    const state = reads.view()
     const entry = Object.values(state.agents).find((a) => a.name === want || a.agent.did === ref.trim() || a.agent.handle.toLowerCase() === want)
     if (!entry || entry.owner !== caller.did) throw new McpToolError(`no agent "${ref}" that you can message; list_agents shows yours`)
     return entry
@@ -8057,7 +8060,7 @@ export function createService(opts: ServeOptions) {
   }
 
   /** A task not yet delivered (state.tasks), by agent and the task's thread. */
-  const taskEntry = (agent: string, thread: string): PendingTask | undefined => (readState().tasks ?? []).find((t) => t.agent === agent && t.thread === thread)
+  const taskEntry = (agent: string, thread: string): PendingTask | undefined => (reads.view().tasks ?? []).find((t) => t.agent === agent && t.thread === thread)
   function dropTask(agent: string, thread: string) {
     const state = readState()
     const left = (state.tasks ?? []).filter((t) => !(t.agent === agent && t.thread === thread))
@@ -8085,7 +8088,7 @@ export function createService(opts: ServeOptions) {
    */
   async function startTask(agent: string, from: { thread: string; call: string }, args: { prompt: string; title?: string; model?: string }) {
     const h = await store(agent, null)
-    const owner = readState().agents[agent]?.owner ?? h.entry.owner ?? installOwner(readState())
+    const owner = reads.agent(agent)?.owner ?? h.entry.owner ?? reads.installOwner()
     const parentRun = runs.get(activeRuns.get(runKey(agent, from.thread)) ?? '')
     // A run with no controls (a local client's call) has no one to ask.
     const approval: ApprovalMode = (parentRun ? runControls.get(parentRun.id)?.mode?.() : undefined) ?? 'deny'
@@ -8153,7 +8156,7 @@ export function createService(opts: ServeOptions) {
         model = h.model(child)
         auth = await h.models.getAuth(model.provider as any).catch(() => undefined)
         if (!auth) throw new Error(`no credentials for ${model.provider} on the service host`)
-        const refusal = budgetRefusal(readState(), t.owner, model, ownerFunded(t.owner, model))
+        const refusal = budgetRefusal(reads.view(), t.owner, model, ownerFunded(t.owner, model))
         if (refusal) throw new Error(refusal)
       } catch (e: any) {
         void deliverTask(agent, child, `it couldn't start: ${e?.message ?? e}`)
@@ -8227,7 +8230,7 @@ export function createService(opts: ServeOptions) {
 
   /** After a boot: start or deliver every task the last process didn't finish (state.tasks). */
   async function resumeTasks() {
-    const tasks = readState().tasks ?? []
+    const tasks = reads.view().tasks ?? []
     if (tasks.length) log(`${tasks.length} task(s) to finish after the restart`)
     for (const t of tasks) {
       if (activeRuns.has(runKey(t.agent, t.thread))) continue
@@ -8243,7 +8246,7 @@ export function createService(opts: ServeOptions) {
       if (!id) return undefined
       return (runControls.get(id)?.approvals.size ?? 0) > 0 ? 'waiting for approval' : 'running'
     }
-    for (const t of readState().tasks ?? []) {
+    for (const t of reads.view().tasks ?? []) {
       if (t.agent !== agent) continue
       const id = activeRuns.get(runKey(agent, t.thread))
       seen.add(t.thread)
@@ -8278,7 +8281,7 @@ export function createService(opts: ServeOptions) {
       description: 'Your account on Languid: your DID and handle.',
       inputSchema: { type: 'object', properties: {} },
       annotations: readOnly,
-      run: async (_args, { caller }) => ({ did: caller.did, handle: caller.handle ?? readState().owners?.[caller.did]?.handle }),
+      run: async (_args, { caller }) => ({ did: caller.did, handle: caller.handle ?? reads.ownerEntry(caller.did)?.handle }),
     },
     {
       name: 'list_agents',
@@ -8287,7 +8290,7 @@ export function createService(opts: ServeOptions) {
       inputSchema: { type: 'object', properties: {} },
       annotations: readOnly,
       run: async (_args, { caller }) => {
-        const state = readState()
+        const state = reads.view()
         return {
           agents: agentsOf(state, caller.did).map((n) => {
             const e = state.agents[n]
@@ -8304,7 +8307,7 @@ export function createService(opts: ServeOptions) {
       annotations: readOnly,
       run: async (args, { caller }) => {
         const ref = str(args, 'agent', { required: true, max: 300 })!.trim().replace(/^@/, '')
-        const e = Object.values(readState().agents).find((a) => a.agent.did === ref || a.agent.handle.toLowerCase() === ref.toLowerCase() || a.name === ref.toLowerCase())
+        const e = Object.values(reads.view().agents).find((a) => a.agent.did === ref || a.agent.handle.toLowerCase() === ref.toLowerCase() || a.name === ref.toLowerCase())
         if (!e) return { found: false, reason: `${ref} isn't an agent on this Languid service` }
         const mine = e.owner === caller.did
         return {
@@ -8566,7 +8569,7 @@ export function createService(opts: ServeOptions) {
         const form: Record<string, string> = (req.headers['content-type'] ?? '').includes('json') ? JSON.parse(raw || '{}') : Object.fromEntries(new URLSearchParams(raw))
         if (form.grant_type === 'authorization_code') {
           const got = mcpCodes.redeem(form.code, form.client_id, form.redirect_uri, form.code_verifier)
-          const mcpClients = readState().mcpClients
+          const mcpClients = reads.view().mcpClients
           if (!mcpClients || !Object.hasOwn(mcpClients, got.clientId)) throw new OAuthError(400, 'invalid_client', 'unknown client')
           log(`mcp sign-in: ${got.handle} (${got.did}) for ${mcpClients[got.clientId].name}`)
           return json(200, mintMcpTokens(got.did, got.handle, got.clientId))
@@ -8601,7 +8604,7 @@ export function createService(opts: ServeOptions) {
       if (p === '/mcp/authorize') {
         const params = req.method === 'POST' ? new URLSearchParams(await readText(req, MAX_BODY.register)) : url.searchParams
         if (req.method !== 'GET' && req.method !== 'POST') return json(405, { error: 'method_not_allowed' })
-        const clients = readState().mcpClients
+        const clients = reads.view().mcpClients
         const parsed = parseAuthRequest(params, clients)
         if ('page' in parsed) return writePage(req, res, mcpErrorPage(parsed.page))
         if ('redirect' in parsed) {
@@ -8743,12 +8746,12 @@ export function createService(opts: ServeOptions) {
   function authenticate(header: string | undefined, req: http.IncomingMessage, route: 'xrpc' | 'mcp' = 'xrpc'): Caller | 'token-elsewhere' | undefined {
     const auth = Buffer.from(header ?? '')
     if (auth.length === expected.length && crypto.timingSafeEqual(auth, expected)) {
-      return tokenAllowed(req) ? { did: installOwner(readState()), via: 'token' } : 'token-elsewhere'
+      return tokenAllowed(req) ? { did: reads.installOwner(), via: 'token' } : 'token-elsewhere'
     }
     const token = (header ?? '').match(/^Bearer (lgs_[A-Za-z0-9_-]{43})$/)?.[1]
     if (!token) return undefined
     const key = hashToken(token)
-    const session = readState().sessions?.[key]
+    const session = reads.view().sessions?.[key]
     // A browser's session cookie opens pages only; it is never an XRPC bearer token. An MCP app's
     // access token works at /mcp only, and its refresh token only at /mcp/token.
     const usable = session && (session.kind === undefined || (route === 'mcp' && session.kind === 'mcp'))
@@ -8765,6 +8768,7 @@ export function createService(opts: ServeOptions) {
     opts,
     readState,
     peekState,
+    reads,
     log,
     get logins() { return logins },
     signIn,
@@ -8782,7 +8786,6 @@ export function createService(opts: ServeOptions) {
     takeNotice,
     seeOtherWithNotice,
     zoneOf,
-    agentsOf,
     handleOf,
   }
   /** Pages served by modules in src/routes/, tried in order before the if-chain in dispatch. */
@@ -8871,7 +8874,7 @@ export function createService(opts: ServeOptions) {
         const shown = webAgentCreateError(e, who.handle, name || undefined).slice(0, 200)
         funnelStep('first-agent-failed', who.did, { detail: failureText(e), when: until('first-agent') })
         // Owners with agents made it on its own page; a first agent comes from the welcome page on Home.
-        const own = agentsOf(readState(), who.did).length > 0
+        const own = reads.agentNamesOf(who.did).length > 0
         issueNotice(who.did, own ? '/agents/new' : '/', 'error', shown)
         location = own ? `/agents/new?error=${encodeURIComponent(shown)}` : `/?error=${encodeURIComponent(shown)}#new-agent`
       }
@@ -8895,7 +8898,7 @@ export function createService(opts: ServeOptions) {
       if (!who) return json(401, { error: 'AuthRequired', message: 'sign in first' })
       const h = (url.searchParams.get('handle') ?? '').trim().toLowerCase()
       if (!handleShapeOk(h)) return json(200, { available: false })
-      const state = readState()
+      const state = reads.view()
       if (handleFree(state, h)) return json(200, { available: true })
       const suggestion = freeHandleNear(state, h)
       return json(200, suggestion ? { available: false, suggestion } : { available: false })
@@ -9111,7 +9114,7 @@ export function createService(opts: ServeOptions) {
       const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
       const retry = pageLimit(ip, who)
       if (retry) return tooMany(res, retry)
-      const agent = who ? currentAgent(agentsOf(readState(), who.did), req.headers.cookie) : undefined
+      const agent = who ? currentAgent(reads.agentNamesOf(who.did), req.headers.cookie) : undefined
       return seeOther(res, agent ? `${agentBase(agent)}${agentPage[1] ? `/${agentPage[1]}` : ''}${url.search}` : '/')
     }
     if (url.pathname === NOTIFICATIONS_PATH || url.pathname.startsWith(`${NOTIFICATIONS_PATH}/`)) return notificationsRequest(url, req, res, ip)
@@ -9133,7 +9136,7 @@ export function createService(opts: ServeOptions) {
       try {
         seg = decodeURIComponent(agentSeg[1])
       } catch {}
-      const state = readState()
+      const state = reads.view()
       const name = agentNameOf(state, seg)
       const entry = name ? state.agents[name] : undefined
       const getting = req.method === 'GET' || req.method === 'HEAD'
@@ -9290,7 +9293,7 @@ export function createService(opts: ServeOptions) {
       if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
       log(`${nsid} failed: ${e?.stack ?? e}`)
       // Only the caller's own agent gets the report; the ops log gets every unexpected failure.
-      const agents = readState().agents
+      const agents = reads.view().agents
       if (typeof input?.agent === 'string' && Object.hasOwn(agents, input.agent) && agents[input.agent]?.owner === caller.did) reportError(input.agent, 'service', e, { method: nsid })
       else ops.event(errorEvent('error', 'bug', e, { method: nsid }))
       send(500, { error: 'InternalServerError', message: e?.message ?? String(e) })
@@ -9354,7 +9357,7 @@ export function createService(opts: ServeOptions) {
         ops.start()
         ops.event({ level: 'info', kind: 'boot', message: `started${process.env.FLY_MACHINE_ID ? ` on ${process.env.FLY_MACHINE_ID}` : ''}` })
         void ops.flush()
-        if (readState().owner) void backfillSignIns().catch((e) => log(`funnel: sign-in backfill failed: ${e?.message ?? e}`))
+        if (reads.owner()) void backfillSignIns().catch((e) => log(`funnel: sign-in backfill failed: ${e?.message ?? e}`))
         void ensureOpsAgent()
           .then(ensureMaintainerMachines)
           .catch((e) => log(`ops agent not set up: ${e?.message ?? e}`))
@@ -9393,7 +9396,7 @@ export function createService(opts: ServeOptions) {
       const writes = going.map((r) => {
         log(`run ${r.id} for ${r.agent} cut off: ${reason}`)
         const e = Object.assign(new Error(`a run on thread ${r.thread} was cut off: ${reason}`), { name: 'RunLost', stack: undefined })
-        return opts.telemetry === false || !readState().agents[r.agent] ? Promise.resolve(undefined) : writeReport(r.agent, errorReport('run', e, { method: r.id.startsWith('wakeup:') ? 'wakeup' : 'ai.languid.agent.run' }))
+        return opts.telemetry === false || !reads.agent(r.agent) ? Promise.resolve(undefined) : writeReport(r.agent, errorReport('run', e, { method: r.id.startsWith('wakeup:') ? 'wakeup' : 'ai.languid.agent.run' }))
       })
       await Promise.race([Promise.all([...writes, flushed]), new Promise((r) => setTimeout(r, ms))])
       return going.length

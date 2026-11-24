@@ -8,6 +8,7 @@ import crypto from 'node:crypto'
 import type { State } from './state.ts'
 import { budgetLeft, managedPrice } from './owners.ts'
 import { recordUsage } from './usage.ts'
+import type { StateView } from './state-access.ts'
 
 export const SAIL_URL = 'https://api.sailresearch.com/v1'
 
@@ -87,7 +88,7 @@ export function sailCost(model: string, speed: Speed, u: Usage): number {
 }
 
 /** Unsettled Sail completions belonging to `did`. */
-export function pendingCompletions(state: State, did: string): [string, Completion][] {
+export function pendingCompletions(state: StateView, did: string): [string, Completion][] {
   return Object.entries(state.completions ?? {}).filter(([, c]) => c.owner === did && !c.billed)
 }
 
@@ -99,7 +100,7 @@ export function estimateReservationUsd(model: string, speed: Speed, req: { syste
 }
 
 /** Why `did` may not start a call now, or undefined if they may. */
-export function inferenceRefusal(state: State, did: string, additionalUsd = 0): string | undefined {
+export function inferenceRefusal(state: StateView, did: string, additionalUsd = 0): string | undefined {
   const left = budgetLeft(state, did)
   return left !== undefined && (left <= 0 || left < additionalUsd) ? "you've used your credit on this service; add more on Billing (/billing)" : undefined
 }
