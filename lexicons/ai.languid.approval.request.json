@@ -72,6 +72,10 @@
           "createdAt": {
             "type": "string",
             "format": "datetime"
+          },
+          "mcp": {
+            "type": "ref",
+            "ref": "#mcpCall"
           }
         }
       }
@@ -87,6 +91,10 @@
         "service": {
           "type": "string",
           "maxLength": 300
+        },
+        "mcp": {
+          "type": "boolean",
+          "description": "An MCP tool: Always for that one tool."
         }
       }
     },
@@ -105,6 +113,32 @@
         "cid": {
           "type": "string",
           "format": "cid"
+        }
+      }
+    },
+    "mcpCall": {
+      "type": "object",
+      "description": "An MCP tool's call: the server's slug, the tool, and where it acts (a host, or a server on a computer).",
+      "required": [
+        "server",
+        "tool",
+        "where"
+      ],
+      "properties": {
+        "server": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tool": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "where": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "local": {
+          "type": "boolean"
         }
       }
     }

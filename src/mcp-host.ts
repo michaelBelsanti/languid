@@ -131,6 +131,8 @@ export class McpHost {
   private ttlMs: number
   private ops: (e: McpOpsEvent) => void
   private cache = new Map<string, { at: number; tools: McpTool[] }>()
+  /** Servers that just failed: turns don't wait on them again for a minute. */
+  private failed = new Map<string, { at: number; error: unknown }>()
   private clients = new Map<string, HttpMcpClient>()
   private pending = new Map<string, PendingSignIn>()
   private refreshing = new Map<string, Promise<McpCredential | undefined>>()
@@ -222,14 +224,19 @@ export class McpHost {
     const k = this.key(owner, url)
     const hit = this.cache.get(k)
     if (hit && !o.fresh && Date.now() - hit.at < this.ttlMs) return hit.tools
+    const failed = this.failed.get(k)
+    if (failed && !o.fresh && Date.now() - failed.at < 60_000) throw failed.error
     const started = Date.now()
     try {
       const tools = await this.withAuth(owner, url, (c) => c.listTools(o.signal))
+      this.failed.delete(k)
       this.cache.set(k, { at: Date.now(), tools })
       while (this.cache.size > 1000) this.cache.delete(this.cache.keys().next().value!)
       this.event('info', url, 'list', started, `tools=${tools.length}`, o.subject)
       return tools
     } catch (e) {
+      this.failed.set(k, { at: Date.now(), error: e })
+      while (this.failed.size > 1000) this.failed.delete(this.failed.keys().next().value!)
       this.event('warn', url, 'list', started, `error=${e instanceof McpError ? e.kind : 'other'}`, o.subject)
       throw e
     }
@@ -266,6 +273,7 @@ export class McpHost {
   /** Forget a server's cached tools and session (after a sign-in or sign-out). */
   forget(owner: string, url: string) {
     this.cache.delete(this.key(owner, url))
+    this.failed.delete(this.key(owner, url))
     this.clients.delete(this.key(owner, url))
   }
 
