@@ -1,0 +1,246 @@
+// Which handler answers a path: pinned for representative paths and methods, signed out, signed in
+// as the installation owner, and signed in as another owner. Pages move out of server.ts into
+// src/routes/ and the route table; this must keep passing unchanged as they do. No dev stack needed:
+// state is local and the PDS address refuses connections.
+
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { createModels } from '@earendil-works/pi-ai'
+import { hashToken } from '../src/hub.ts'
+import { saveState, type State } from '../src/state.ts'
+
+type Who = 'out' | 'owner' | 'other'
+/** [method, path, who, status, location (redirects) or title (HTML pages) or content type (others)] */
+type Row = [string, string, Who, number, string]
+
+async function serve(t: any) {
+  const oldHome = process.env.LANGUID_HOME
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-routes-'))
+  process.env.LANGUID_HOME = dir
+  t.after(() => {
+    if (oldHome === undefined) delete process.env.LANGUID_HOME
+    else process.env.LANGUID_HOME = oldHome
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  const owner = 'did:plc:owner'
+  const other = 'did:plc:other'
+  const token = () => `lgs_${crypto.randomBytes(32).toString('base64url')}`
+  const tokens: Record<Who, string> = { out: '', owner: token(), other: token() }
+  const session = (did: string) => ({ did, handle: `${did.slice(8)}.test`, kind: 'web' as const, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString() })
+  const state = {
+    pds: 'http://127.0.0.1:9',
+    owner: { did: owner, handle: 'owner.test' },
+    owners: { [other]: { handle: 'other.test', createdAt: new Date().toISOString() } },
+    agents: {},
+    runners: {},
+    sessions: { [hashToken(tokens.owner)]: session(owner), [hashToken(tokens.other)]: session(other) },
+  } as unknown as State
+  saveState(state)
+  const port = await new Promise<number>((resolve) => {
+    const server = net.createServer().listen(0, '127.0.0.1', () => {
+      const port = (server.address() as net.AddressInfo).port
+      server.close(() => resolve(port))
+    })
+  })
+  const url = `http://127.0.0.1:${port}`
+  const { createService } = await import('../src/server.ts')
+  const service = createService({ host: '127.0.0.1', port, url, token: 'service', models: async () => createModels(), discord: false, telegram: false, wakeups: false, telemetry: false, limits: false } as any)
+  await service.listen()
+  t.after(() => service.close())
+  return async (method: string, p: string, who: Who): Promise<[number, string]> => {
+    const res = await fetch(`${url}${p}`, {
+      method,
+      redirect: 'manual',
+      headers: { accept: 'text/html', ...(tokens[who] ? { cookie: `languid_session=${tokens[who]}` } : {}), ...(method === 'POST' ? { origin: url, 'content-type': 'application/x-www-form-urlencoded' } : {}) },
+      ...(method === 'POST' ? { body: '' } : {}),
+    })
+    const body = await res.text()
+    const location = res.headers.get('location')
+    if (location) return [res.status, location]
+    const title = /<title>([^<]*)<\/title>/.exec(body)?.[1]
+    return [res.status, title ?? (res.headers.get('content-type') ?? '').split(';')[0]]
+  }
+}
+
+const ROWS: Row[] = [
+  ["GET","/","out",200,"Languid"],
+  ["GET","/","owner",200,"Welcome · Languid"],
+  ["GET","/","other",200,"Welcome · Languid"],
+  ["GET","/home","out",302,"/"],
+  ["GET","/home","owner",302,"/"],
+  ["GET","/home","other",302,"/"],
+  ["GET","/favicon.svg","out",200,"image/svg+xml"],
+  ["GET","/favicon.svg","owner",200,"image/svg+xml"],
+  ["GET","/favicon.svg","other",200,"image/svg+xml"],
+  ["GET","/manifest.webmanifest","out",200,"application/manifest+json"],
+  ["GET","/manifest.webmanifest","owner",200,"application/manifest+json"],
+  ["GET","/manifest.webmanifest","other",200,"application/manifest+json"],
+  ["GET","/chat.js","out",200,"text/javascript"],
+  ["GET","/chat.js","owner",200,"text/javascript"],
+  ["GET","/chat.js","other",200,"text/javascript"],
+  ["GET","/sw.js","out",200,"text/javascript"],
+  ["GET","/sw.js","owner",200,"text/javascript"],
+  ["GET","/sw.js","other",200,"text/javascript"],
+  ["GET","/client-release.json","out",200,"application/json"],
+  ["GET","/client-release.json","owner",200,"application/json"],
+  ["GET","/client-release.json","other",200,"application/json"],
+  ["GET","/docs","out",200,"Languid docs"],
+  ["GET","/docs","owner",200,"Languid docs"],
+  ["GET","/docs","other",200,"Languid docs"],
+  ["GET","/docs/no-such-page","out",404,"Languid"],
+  ["GET","/docs/no-such-page","owner",404,"Languid"],
+  ["GET","/docs/no-such-page","other",404,"Languid"],
+  ["GET","/signup","out",410,"Languid"],
+  ["GET","/signup","owner",410,"Languid"],
+  ["GET","/signup","other",410,"Languid"],
+  ["GET","/profile","out",303,"/"],
+  ["GET","/profile","owner",200,"About you · Languid"],
+  ["GET","/profile","other",200,"About you · Languid"],
+  ["GET","/settings","out",303,"/settings/models"],
+  ["GET","/settings","owner",303,"/settings/models"],
+  ["GET","/settings","other",303,"/settings/models"],
+  ["GET","/settings/apps","out",303,"/"],
+  ["GET","/settings/apps","owner",200,"Apps · Languid"],
+  ["GET","/settings/apps","other",200,"Apps · Languid"],
+  ["GET","/settings/models","out",303,"/"],
+  ["GET","/settings/models","owner",200,"Model connections · Languid"],
+  ["GET","/settings/models","other",200,"Model connections · Languid"],
+  ["GET","/settings/chatgpt?x=1","out",301,"/settings/models?x=1"],
+  ["GET","/settings/chatgpt?x=1","owner",301,"/settings/models?x=1"],
+  ["GET","/settings/chatgpt?x=1","other",301,"/settings/models?x=1"],
+  ["GET","/settings/notifications","out",303,"/"],
+  ["GET","/settings/notifications","owner",200,"Notifications · Languid"],
+  ["GET","/settings/notifications","other",200,"Notifications · Languid"],
+  ["GET","/notifications/pending","out",401,"application/json"],
+  ["GET","/notifications/pending","owner",200,"application/json"],
+  ["GET","/notifications/pending","other",200,"application/json"],
+  ["POST","/settings/notifications/push","out",401,"application/json"],
+  ["POST","/settings/notifications/push","owner",501,"application/json"],
+  ["POST","/settings/notifications/push","other",501,"application/json"],
+  ["GET","/settings/credits?paid=1","out",303,"/billing?paid=1"],
+  ["GET","/settings/credits?paid=1","owner",303,"/billing?paid=1"],
+  ["GET","/settings/credits?paid=1","other",303,"/billing?paid=1"],
+  ["GET","/billing","out",303,"/"],
+  ["GET","/billing","owner",200,"Billing · Languid"],
+  ["GET","/billing","other",200,"Billing · Languid"],
+  ["POST","/billing","out",303,"/"],
+  ["POST","/billing","owner",303,"/billing?error=Buying+isn%27t+open+yet."],
+  ["POST","/billing","other",303,"/billing?error=Buying+isn%27t+open+yet."],
+  ["GET","/usage","out",303,"/"],
+  ["GET","/usage","owner",200,"Usage · Languid"],
+  ["GET","/usage","other",200,"Usage · Languid"],
+  ["GET","/usage?days=7","out",303,"/"],
+  ["GET","/usage?days=7","owner",200,"Usage · Languid"],
+  ["GET","/usage?days=7","other",200,"Usage · Languid"],
+  ["GET","/inbox","out",303,"/"],
+  ["GET","/inbox","owner",200,"Inbox · Languid"],
+  ["GET","/inbox","other",200,"Inbox · Languid"],
+  ["POST","/inbox","out",303,"/"],
+  ["POST","/inbox","owner",303,"/inbox?error=No+such+agent."],
+  ["POST","/inbox","other",303,"/inbox?error=No+such+agent."],
+  ["GET","/settings/tools","out",303,"/"],
+  ["GET","/settings/tools","owner",303,"/"],
+  ["GET","/settings/tools","other",303,"/"],
+  ["GET","/agent","out",303,"/"],
+  ["GET","/agent","owner",303,"/"],
+  ["GET","/agent","other",303,"/"],
+  ["GET","/agent/settings","out",303,"/"],
+  ["GET","/agent/settings","owner",303,"/"],
+  ["GET","/agent/settings","other",303,"/"],
+  ["GET","/notifications","out",303,"/"],
+  ["GET","/notifications","owner",200,"Notifications · Languid"],
+  ["GET","/notifications","other",200,"Notifications · Languid"],
+  ["GET","/notifications?archived","out",303,"/"],
+  ["GET","/notifications?archived","owner",200,"Notifications · Languid"],
+  ["GET","/notifications?archived","other",200,"Notifications · Languid"],
+  ["GET","/notifications/nope","out",303,"/"],
+  ["GET","/notifications/nope","owner",200,"Notifications · Languid"],
+  ["GET","/notifications/nope","other",200,"Notifications · Languid"],
+  ["POST","/notifications","out",303,"/"],
+  ["POST","/notifications","owner",303,"/notifications"],
+  ["POST","/notifications","other",303,"/notifications"],
+  ["GET","/whats-new","out",303,"/"],
+  ["GET","/whats-new","owner",200,"What’s new · Languid"],
+  ["GET","/whats-new","other",200,"What’s new · Languid"],
+  ["GET","/errors","out",303,"/"],
+  ["GET","/errors","owner",200,"Error reports · Languid"],
+  ["GET","/errors","other",404,"Languid"],
+  ["GET","/computers","out",303,"/"],
+  ["GET","/computers","owner",200,"Computers · Languid"],
+  ["GET","/computers","other",200,"Computers · Languid"],
+  ["GET","/discord","out",303,"/"],
+  ["GET","/discord","owner",200,"Discord · Languid"],
+  ["GET","/discord","other",200,"Discord · Languid"],
+  ["GET","/discord/123456","out",303,"/"],
+  ["GET","/discord/123456","owner",404,"Languid"],
+  ["GET","/discord/123456","other",404,"Languid"],
+  ["GET","/discord/abc","out",303,"/"],
+  ["GET","/discord/abc","owner",404,"Languid"],
+  ["GET","/discord/abc","other",404,"Languid"],
+  ["GET","/telegram","out",303,"/"],
+  ["GET","/telegram","owner",200,"Telegram · Languid"],
+  ["GET","/telegram","other",200,"Telegram · Languid"],
+  ["GET","/telegram/hook/languid","out",405,"text/plain"],
+  ["GET","/telegram/hook/languid","owner",405,"text/plain"],
+  ["GET","/telegram/hook/languid","other",405,"text/plain"],
+  ["GET","/telegram/link","out",303,"/"],
+  ["GET","/telegram/link","owner",303,"/telegram?error=Pick%20one%20of%20your%20agents."],
+  ["GET","/telegram/link","other",303,"/telegram?error=Pick%20one%20of%20your%20agents."],
+  ["GET","/admin","out",404,"Languid"],
+  ["GET","/admin","owner",200,"Admin · Languid"],
+  ["GET","/admin","other",404,"Languid"],
+  ["GET","/admin/logs","out",404,"Languid"],
+  ["GET","/admin/logs","owner",200,"Logs · Languid"],
+  ["GET","/admin/logs","other",404,"Languid"],
+  ["GET","/admin/control","out",404,"Languid"],
+  ["GET","/admin/control","owner",200,"Control room · Languid"],
+  ["GET","/admin/control","other",404,"Languid"],
+  ["GET","/admin/feedback","out",404,"Languid"],
+  ["GET","/admin/feedback","owner",200,"Feedback · Languid"],
+  ["GET","/admin/feedback","other",404,"Languid"],
+  ["GET","/admin/messages","out",404,"Languid"],
+  ["GET","/admin/messages","owner",200,"Messages · Admin · Languid"],
+  ["GET","/admin/messages","other",404,"Languid"],
+  ["GET","/admin/owners/did:plc:other","out",404,"Languid"],
+  ["GET","/admin/owners/did:plc:other","owner",200,"other.test · Admin · Languid"],
+  ["GET","/admin/owners/did:plc:other","other",404,"Languid"],
+  ["GET","/admin/owners/nope","out",404,"Languid"],
+  ["GET","/admin/owners/nope","owner",404,"Languid"],
+  ["GET","/admin/owners/nope","other",404,"Languid"],
+  ["POST","/admin","out",404,"Languid"],
+  ["POST","/admin","owner",303,"/admin?error=Unknown+action."],
+  ["POST","/admin","other",404,"Languid"],
+  ["GET","/agents/new","out",303,"/"],
+  ["GET","/agents/new","owner",200,"New agent · Languid"],
+  ["GET","/agents/new","other",200,"New agent · Languid"],
+  ["GET","/agents/nobody","out",303,"/"],
+  ["GET","/agents/nobody","owner",404,"Languid"],
+  ["GET","/agents/nobody","other",404,"Languid"],
+  ["GET","/agents/nobody/settings","out",303,"/"],
+  ["GET","/agents/nobody/settings","owner",404,"Languid"],
+  ["GET","/agents/nobody/settings","other",404,"Languid"],
+  ["GET","/stripe/webhook","out",404,"application/json"],
+  ["GET","/stripe/webhook","owner",404,"application/json"],
+  ["GET","/stripe/webhook","other",404,"application/json"],
+  ["GET","/nope","out",404,"Languid"],
+  ["GET","/nope","owner",404,"Languid"],
+  ["GET","/nope","other",404,"Languid"],
+  ["GET","/xrpc/_health","out",200,"application/json"],
+  ["GET","/xrpc/_health","owner",200,"application/json"],
+  ["GET","/xrpc/_health","other",200,"application/json"],
+  ["GET","/.well-known/oauth-protected-resource","out",200,"application/json"],
+  ["GET","/.well-known/oauth-protected-resource","owner",200,"application/json"],
+  ["GET","/.well-known/oauth-protected-resource","other",200,"application/json"],
+]
+
+test('each path is answered by the same handler: status, and redirect, page title or content type', async (t) => {
+  const call = await serve(t)
+  const got: Row[] = []
+  for (const [method, p, who] of ROWS) got.push([method, p, who, ...(await call(method, p, who))])
+  assert.deepEqual(got, ROWS)
+})
