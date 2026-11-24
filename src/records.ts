@@ -53,6 +53,8 @@ export const NSID = {
   telemetrySharing: 'ai.languid.telemetry.sharing',
   telemetryFeedback: 'ai.languid.telemetry.feedback',
   telemetryFeedbackReply: 'ai.languid.telemetry.feedbackReply',
+  /** The agent's MCP servers and tool modes (src/mcp-config.ts), rkey "self". Only the service writes it, signed. */
+  mcpServers: 'ai.languid.mcp.servers',
 } as const
 
 /**
@@ -524,7 +526,9 @@ export interface ApprovalRequest {
   intention?: string
   computer?: string
   /** The rule "Always allow" would save, when one fits. */
-  always?: { command?: string; service?: string }
+  always?: { command?: string; service?: string; mcp?: boolean }
+  /** An MCP tool's call: the server, the tool, and where it acts (a host, or a computer). */
+  mcp?: { server: string; tool: string; where: string; local?: boolean }
   /** A Machine run's ask: the Machine. Such requests wait until answered (expiresAt is far off). */
   machine?: StrongRef
   expiresAt: string

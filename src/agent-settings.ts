@@ -15,6 +15,7 @@ import { CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from
 import { agentBase, esc, page, type Page } from './web.ts'
 import { DELETE_GRACE_DAYS } from './manager.ts'
 import { appPasswordsCard } from './agent-password-page.ts'
+import type { McpMode } from './mcp-config.ts'
 
 type Notice = { text: string; error?: boolean }
 
@@ -59,9 +60,46 @@ export interface SettingsView {
   serviceRules?: PolicyRule[]
   /** How many task threads it has: tasks' and one-off ones, which thread lists leave out. */
   taskThreads?: number
+  /** Its MCP servers (Tools tab); undefined hides the cards' contents. */
+  mcp?: McpView
   /** Its error reports and whether they're shared; undefined if they couldn't be read. */
   telemetry?: TelemetryStatus
   notice?: Notice
+}
+
+/** One MCP tool on the Tools tab. */
+export interface McpToolView {
+  name: string
+  title?: string
+  description: string
+  mode: McpMode
+  /** The server changed it since its mode was set: back to Ask until saved again. */
+  changed?: boolean
+  /** Not set yet: off until the owner picks. */
+  fresh?: boolean
+  readOnly?: boolean
+  hash: string
+}
+
+/** One MCP server the agent has, remote or on a computer. */
+export interface McpServerView {
+  slug: string
+  /** A remote server's URL. */
+  url?: string
+  computer?: string
+  server?: string
+  signedIn?: 'oauth' | 'key'
+  status: 'ok' | 'auth' | 'error' | 'offline'
+  message?: string
+  tools: McpToolView[]
+}
+
+export interface McpView {
+  servers: McpServerView[]
+  /** Servers each allowed computer reports from its ~/.languid/mcp.json, and whether the agent has them. */
+  local: { computer: string; online: boolean; servers: { name: string; tools: number; error?: string; added: boolean }[] }[]
+  /** A record Languid didn't sign: every server is off until saved again. */
+  tampered?: boolean
 }
 
 /** Bounds the save handler enforces; the form says the same. */
@@ -79,6 +117,7 @@ export const SETTINGS_TABS = [
   { id: 'general', label: 'General', sections: ['name', 'handle', 'app-passwords', 'model', 'instructions'] },
   { id: 'threads', label: 'Threads', sections: ['long-threads', 'jobs', 'chats', 'tasks'] },
   { id: 'computers', label: 'Computers', sections: ['computers', 'rules'] },
+  { id: 'tools', label: 'Tools', sections: ['mcp', 'mcp-local'] },
   { id: 'records', label: 'Records', sections: ['memory', 'services', 'writes', 'permissions'] },
   { id: 'advanced', label: 'Advanced', sections: ['errors', 'about', 'delete'] },
 ] as const
@@ -137,6 +176,22 @@ const CSS =
   'nav.tabs a{padding:.4rem 0;margin-bottom:-1px;border-bottom:2px solid transparent;color:var(--muted);text-decoration:none}' +
   'nav.tabs a:hover{color:inherit}nav.tabs a[aria-current]{color:inherit;border-bottom-color:currentColor}' +
   '.handle-domain{color:var(--muted)}' +
+  '.mcp-tools{list-style:none;padding:0;margin:.5rem 0}' +
+  '.mcp-tools li{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-3);align-items:center;justify-content:space-between;padding:var(--s-3) 0;border-bottom:var(--hairline) solid var(--hair);text-indent:0;padding-left:0}' +
+  '.mcp-tools li::before{content:none}.mcp-tools li:last-child{border-bottom:none}' +
+  '.mcp-tools .what{flex:1 1 16rem;min-width:0}.mcp-tools .what small{display:block;color:var(--muted);font-size:var(--t-sm);overflow-wrap:anywhere}' +
+  '.seg{display:inline-flex;flex:none;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);height:var(--control-sm);overflow:hidden}' +
+  '.seg label{display:flex;align-items:center;padding:0 var(--s-3);font-size:var(--t-sm);cursor:pointer;color:var(--muted)}' +
+  '.seg label+label{border-left:var(--hairline) solid var(--muted)}' +
+  '.seg input{position:absolute;opacity:0;width:1px;height:1px}' +
+  '.seg label:has(input:checked){background:var(--fg);color:var(--bg)}' +
+  '.seg label:has(input:focus-visible){outline:var(--stroke) solid var(--fg);outline-offset:-4px}' +
+  '.badge{display:inline-flex;align-items:center;height:22px;padding:0 var(--s-2);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted);margin-left:var(--s-2);vertical-align:middle}' +
+  '.badge.ink{border-color:var(--fg);color:var(--fg)}' +
+  '.mcp-head{display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center;justify-content:space-between}' +
+  '.mcp-head h3{margin:0}.mcp-actions{display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center}' +
+  '.mcp-actions form{margin:0}' +
+  '.mcp-field input{flex:1 1 14rem;min-width:0}' +
   '</style>'
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
@@ -477,6 +532,108 @@ export function agentSettingsPage(v: SettingsView): Page {
     `<dt>DID</dt><dd><code>${esc(v.did)}</code></dd>` +
     `</dl></section>`
 
+  // ---- MCP servers (Tools tab)
+  const mcp = v.mcp ?? { servers: [], local: [] }
+  const modeWord = { ask: 'Ask', always: 'Always', never: 'Never' } as const
+  const toolRow = (s: McpServerView, t: McpToolView) =>
+    `<li><span class="what"><code>${esc(t.name)}</code>` +
+    (t.readOnly ? '<span class="badge">read-only</span>' : '') +
+    (t.changed ? '<span class="badge ink">changed</span>' : '') +
+    (t.fresh ? '<span class="badge">new</span>' : '') +
+    (t.description ? `<small>${esc(t.description.length > 200 ? `${t.description.slice(0, 200)}…` : t.description)}</small>` : '') +
+    `</span>` +
+    hidden(`hash:${t.name}`, t.hash) +
+    `<span class="seg" role="radiogroup" aria-label="${esc(t.name)}">` +
+    (['ask', 'always', 'never'] as const)
+      .map((m) => `<label><input type="radio" name="mode:${esc(t.name)}" value="${m}"${(t.fresh ? 'never' : t.mode) === m ? ' checked' : ''}>${modeWord[m]}</label>`)
+      .join('') +
+    `</span></li>`
+  const signInForms = (s: McpServerView) =>
+    s.url
+      ? `<div class="mcp-actions">` +
+        form('mcp-signin', hidden('slug', s.slug) + `<button class="small">Sign in</button>`) +
+        `</div>` +
+        `<details><summary class="muted">Use a client ID or an API key</summary>` +
+        form(
+          'mcp-signin',
+          hidden('slug', s.slug) +
+            `<div class="field mcp-field"><input name="clientId" placeholder="Client ID" aria-label="Client ID" autocomplete="off" spellcheck="false" required>` +
+            `<input name="clientSecret" type="password" placeholder="Client secret (optional)" aria-label="Client secret" autocomplete="off"></div>` +
+            `<p><button class="small">Sign in with this client</button></p>`,
+        ) +
+        form(
+          'mcp-key',
+          hidden('slug', s.slug) +
+            `<div class="field mcp-field"><input name="key" type="password" placeholder="API key" aria-label="API key" autocomplete="off" required>` +
+            `<input name="header" placeholder="Authorization" aria-label="Header" spellcheck="false" autocapitalize="off"></div>` +
+            `<p class="muted">Sent as <code>Authorization: Bearer</code> unless you name another header.</p>` +
+            `<p><button class="small">Save key</button></p>`,
+        ) +
+        `</details>`
+      : ''
+  const serverBlock = (s: McpServerView) => {
+    const readOnly = s.tools.filter((t) => t.readOnly && t.mode !== 'always').length
+    const state =
+      s.status === 'offline' ? '<span class="badge">offline</span>'
+      : s.status === 'auth' ? '<span class="badge ink">needs sign-in</span>'
+      : s.status === 'error' ? '<span class="badge ink">unreachable</span>'
+      : s.signedIn ? `<span class="badge">${s.signedIn === 'key' ? 'key saved' : 'signed in'}</span>` : ''
+    const where = s.url ? esc(new URL(s.url).host) : `${esc(s.server ?? '')} on ${esc(s.computer ?? '')}`
+    return (
+      `<div class="rules-for"><div class="mcp-head"><h3>${esc(s.slug)}${state}</h3><div class="mcp-actions">` +
+      (s.url && s.signedIn ? form('mcp-signout', hidden('slug', s.slug) + `<button class="small" title="Sign out of ${where} for all your agents">Sign out</button>`) : '') +
+      form('mcp-remove', hidden('slug', s.slug) + `<button class="small">Remove</button>`) +
+      `</div></div>` +
+      `<p class="muted">${where} · ${s.tools.length} tool${s.tools.length === 1 ? '' : 's'}${s.url ? ` · acts as you on ${where}` : ''}</p>` +
+      (s.message && s.status !== 'ok' ? `<p class="muted">${esc(s.message)}</p>` : '') +
+      (s.status === 'auth' || (s.url && s.status === 'error') ? signInForms(s) : '') +
+      (s.tools.length
+        ? form(
+            'mcp-tools',
+            hidden('slug', s.slug) +
+              `<ul class="mcp-tools">${s.tools.map((t) => toolRow(s, t)).join('')}</ul>` +
+              `<div class="mcp-actions"><button class="small">Save</button>` +
+              (readOnly ? `<button class="small" name="readonly" value="1" title="The server marks these as read-only; that's its say, so check them">Allow the ${readOnly} read-only tool${readOnly === 1 ? '' : 's'}</button>` : '') +
+              `</div>`,
+          )
+        : '')
+      + `</div>`
+    )
+  }
+  const remote = mcp.servers.filter((s) => s.url)
+  const mcpCard =
+    `<section class="card" id="mcp"><h2>MCP servers</h2>` +
+    `<p class="muted">Tools from other services. ${esc(shown)} acts as you on each server you sign in to. Every tool asks you first unless you choose Always, and new tools start at Never.</p>` +
+    (mcp.tampered ? `<p class="notice error" role="alert">These settings weren't saved by Languid, so every server is off. Save each server's tools again to turn them back on.</p>` : '') +
+    remote.map(serverBlock).join('') +
+    form(
+      'mcp-add',
+      `<div class="num"><label for="mcp-url">Add an MCP server</label>` +
+        `<div class="field mcp-field"><input id="mcp-url" name="url" type="url" placeholder="https://mcp.example.com/mcp" spellcheck="false" autocapitalize="off" required><button class="small">Add</button></div>` +
+        `<small>Its https address. Sign in once and every agent of yours can use it.</small></div>`,
+    ) +
+    `</section>`
+  const localServers = mcp.servers.filter((s) => !s.url)
+  const mcpLocalCard =
+    `<section class="card" id="mcp-local"><h2>MCP servers on your computers</h2>` +
+    `<p class="muted">Servers a computer starts from its <code>~/.languid/mcp.json</code>. Add them there with <code>languid mcp add</code> or <code>languid mcp import</code>; keys stay on that computer.</p>` +
+    localServers.map(serverBlock).join('') +
+    (mcp.local.some((c) => c.servers.some((x) => !x.added))
+      ? mcp.local
+          .flatMap((c) =>
+            c.servers
+              .filter((x) => !x.added)
+              .map(
+                (x) =>
+                  `<div class="rules-for"><div class="mcp-head"><h3>${esc(x.name)} <span class="muted">on ${esc(c.computer)}</span>${c.online ? '' : '<span class="badge">offline</span>'}</h3>` +
+                  form('mcp-local-add', hidden('computer', c.computer) + hidden('server', x.name) + `<button class="small">Add</button>`) +
+                  `</div><p class="muted">${x.error ? esc(x.error) : `${x.tools} tool${x.tools === 1 ? '' : 's'}`}</p></div>`,
+              ),
+          )
+          .join('')
+      : localServers.length ? '' : `<p class="muted">None reported yet.</p>`) +
+    `</section>`
+
   // ---- delete: last, apart from the rest, and only with the handle typed out.
   const deleteCard =
     `<section class="card danger" id="delete"><h2>Delete agent</h2>` +
@@ -500,6 +657,8 @@ export function agentSettingsPage(v: SettingsView): Page {
     tasks: tasksCard,
     computers: computersCard,
     rules: rulesCard,
+    mcp: mcpCard,
+    'mcp-local': mcpLocalCard,
     memory: blocksCard,
     services: servicesCard,
     writes: writesCard,

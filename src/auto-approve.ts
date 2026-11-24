@@ -2,7 +2,7 @@
 // ask the owner first goes through two checks instead:
 //
 // 1. Hard rules, in code. Anything that spends money, posts, deletes, sends a message to anyone,
-//    pushes or deploys, touches secrets or credentials, or that this module doesn't recognise always
+//    pushes or deploys, touches secrets or credentials, calls an MCP server's tool, or that this module doesn't recognise always
 //    goes to the owner as an approval request (and so to the Inbox). No model is asked.
 // 2. A small classifier model on Together, on Languid's key, asked two yes/no questions: is the call
 //    reversible, and is it covered by what the owner asked for. It sees the tool's name, its arguments
@@ -17,6 +17,7 @@
 import type { State } from './state.ts'
 import { budgetLeft, managedPrice } from './owners.ts'
 import { recordUsage } from './usage.ts'
+import { isMcpName } from './mcp-config.ts'
 
 /** The classifier, as usage shows it (and as Together names it). */
 export const AUTO_MODEL = 'together/Tev1-4B-experimental'
@@ -84,6 +85,8 @@ const BASH_RULES: [string, RegExp][] = [
 /** Why a call always goes to the owner, or undefined when the classifier may decide it. */
 export function hardRule(tool: string, argumentsJson: string): string | undefined {
   if (tool === 'feedback_share') return 'sharing'
+  // An MCP server's tool acts as the owner somewhere else: only the owner says yes (src/mcp-host.ts).
+  if (isMcpName(tool)) return 'mcp'
   // An xrpc script's record write (a post, a delete, a record in someone's app): always the owner's call.
   if (tool.includes('.')) return 'record_write'
   if (!KNOWN_TOOLS.has(tool)) return 'unknown_tool'

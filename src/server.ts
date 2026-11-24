@@ -71,6 +71,11 @@ import { OpsMessages } from './messages.ts'
 import { usagePage, USAGE_RANGES } from './usage-page.ts'
 import { inboxPage, type PendingApproval } from './inbox-page.ts'
 import { NOTIFICATIONS_PATH, notificationPage, notificationsPage } from './notifications-page.ts'
+import { AgentMcp, McpCredentials, McpHost, type McpCallInfo } from './mcp-host.ts'
+import { checkMcpUrl, guardedMcpFetch } from './mcp-net.ts'
+import { clientMetadataDocument } from './mcp-oauth.ts'
+import { isMcpName, MAX_SERVERS as MAX_MCP_SERVERS, MCP_MODES, modeOf, slugFor, toolHash, type McpMode, type McpServerSetting } from './mcp-config.ts'
+import type { McpFetch, McpTool as RemoteTool } from './mcp-client.ts'
 import { LATEST_NEWS, NEWS_COOKIE, NEWS_PATH, newsPage, newsUnread } from './news-page.ts'
 import { recordUsage, summarizeUsage } from './usage.ts'
 import { applyStripeEvent, COMP, CREDIT_MAX, CREDIT_MIN, createCreditCheckout, creditAmount, createPortalSession, createSubscriptionCheckout, customerOf, isComp, grantCredit, grantsOf, isActive, isPlan, PLANS, setCancelAtPeriodEnd, stripeConfig, subscriptionEventOwner, verifyStripeSignature, type BillingEntry } from './billing.ts'
@@ -266,6 +271,10 @@ export interface ServeOptions {
   webFetch?: typeof webFetch
   /** fetch for notification channels (comail, push services); tests pass a fake. */
   notifyFetch?: typeof fetch
+  /** fetch for remote MCP servers and their OAuth servers (default: SSRF-guarded, src/mcp-net.ts); tests pass their own. */
+  mcpFetch?: McpFetch
+  /** Origins MCP calls may reach without the SSRF checks (tests only). */
+  mcpTrusted?: string[]
 }
 
 export type RunEvent =
@@ -281,7 +290,7 @@ export type RunEvent =
    * words, or (without `command`) the whole tool on that computer.
    */
   /** `request`: the ai.languid.approval.request record behind it, to answer with ai.languid.approval.answer. */
-  | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; computer?: string; machine?: string; always?: AlwaysRule; request?: string }
+  | { seq: number; type: 'approval'; id: string; tool: string; arguments: string; computer?: string; machine?: string; always?: AlwaysRule; request?: string; mcp?: McpCallInfo }
   | { seq: number; type: 'decision'; id: string; approved: boolean; reason?: string }
   /** A message the owner queued during the run (see Queued) is in the thread now: the next model request sees it. */
   | { seq: number; type: 'queued_sent'; id: string; text: string; images: number; message: string }
@@ -334,10 +343,14 @@ const PICKUP_DELAY_MS = Number(process.env.LANGUID_PICKUP_DELAY_MS ?? 8000)
 export interface AlwaysRule {
   command?: string
   service?: string
+  /** An MCP tool: Always for that one tool. */
+  mcp?: boolean
 }
 
 /** The rule an "Always allow" on this call would save, if any: bash gets a narrow command rule, xrpc.call gets its service. */
 export function alwaysRuleFor(tool: string, argumentsJson: string, computer?: string): AlwaysRule | undefined {
+  // An MCP tool: Always for that tool (not for mcp_tools, which calls many).
+  if (isMcpName(tool)) return tool === 'mcp_tools' ? undefined : { mcp: true }
   if (tool === XRPC_CALL_METHOD) {
     try {
       const parsed = JSON.parse(argumentsJson)
@@ -1008,6 +1021,16 @@ export function createService(opts: ServeOptions) {
           fetch: (_agent, url, maxChars, signal) => fetchFor(url, maxChars, signal),
         }
         st.notifyHost = { send: (agent, title, text) => notifyOwner(agent, title, text) }
+        st.mcp = new AgentMcp({
+          owner: entry.owner ?? installOwner(state),
+          agentDid: entry.agent.did,
+          secret: recoverySecret,
+          host: mcpHost(),
+          runners: () => st.runners,
+          record: () => st.mcpRecord(),
+          write: (rec) => st.writeMcpRecord(rec as unknown as Record<string, unknown>),
+          subject: entry.name,
+        })
         st.messenger = {
           // Telegram when `to` names it or the thread talks there, else Discord (see telegram/bots.ts).
           send: (agent, thread, text, to, attachments) => {
@@ -1450,7 +1473,8 @@ export function createService(opts: ServeOptions) {
               request = rec.uri
               approvalWaiters.set(rec.uri, { run: run.id, callId: call.callId })
             }
-            push({ type: 'approval', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer, ...(always ? { always } : {}), ...(request ? { request } : {}) })
+            const mcp = h.mcp?.decide(call.tool, call.argumentsJson)?.mcp
+            push({ type: 'approval', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer, ...(always ? { always } : {}), ...(request ? { request } : {}), ...(mcp ? { mcp } : {}) })
           })
       })
 
@@ -1530,6 +1554,8 @@ export function createService(opts: ServeOptions) {
       approve: async (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }) => {
         // Sharing is only ever the owner's own yes to this question: never "allow all" or a rule.
         if (call.tool === 'feedback_share') return approval === 'ask' || approval === 'auto' ? ask(call) : 'only your owner can agree to share, and this run cannot prompt for approval; they can share from your settings page'
+        // An MCP tool that asks (its mode decided before this, in the store): Auto never approves it.
+        if (h.mcp?.has(call.tool)) return approval === 'allow' ? true : approval === 'deny' ? NO_ONE_ASKED : ask(call)
         const rule = h.decideCall(call)
         if (rule.effect === 'deny') return `not allowed: ${rule.reason} (the owner's rules)`
         if (rule.effect === 'allow' || approval === 'allow') return true
@@ -1835,6 +1861,10 @@ export function createService(opts: ServeOptions) {
       ...(typeof intention === 'string' ? { intention } : {}),
       ...(call.assignedComputer ? { computer: call.assignedComputer } : {}),
       ...(always ? { always } : {}),
+      ...((() => {
+        const mcp = h.mcp?.decide(call.tool, call.argumentsJson)?.mcp
+        return mcp ? { mcp } : {}
+      })()),
       expiresAt: new Date(expires).toISOString(),
       createdAt: now(),
     }
@@ -1892,7 +1922,7 @@ export function createService(opts: ServeOptions) {
     const wake = waiter && runControls.get(waiter.run)?.approvals.get(waiter.callId)
     if (!waiter || !r || !wake) throw notWaiting('nothing waits on it any more (its run ended, or a restart stopped the script that asked)')
     if (o.always && !approved) throw invalid('always goes with approved: true')
-    if (o.always && !(req.value.always && (req.value.computer || req.value.always.service))) throw invalid("there's no rule to save for this call")
+    if (o.always && !(req.value.always && (req.value.computer || req.value.always.service || req.value.always.mcp))) throw invalid("there's no rule to save for this call")
     answering.add(requestUri)
     try {
       await h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(o.always ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() })
@@ -2058,6 +2088,11 @@ export function createService(opts: ServeOptions) {
             try {
               args = JSON.parse(call.value.argumentsJson)
             } catch {}
+            // The owner said yes to this call: an MCP tool that asks runs once (store.ts runMcpTool).
+            if (isMcpName(call.value.tool)) {
+              await h.prepareMcp()
+              h.markMcpApproved(callId)
+            }
             const r = await h.executeTool(call.value.tool, callId, args)
             output = r.text
             content = r.content?.length ? r.content as ToolResultMessage['content'] : undefined
@@ -2147,10 +2182,16 @@ export function createService(opts: ServeOptions) {
    * Save the rule an approval's "Always allow" offers, then allow that call and every other call in
    * the run waiting on something the rules now allow. Returns the rule saved.
    */
-  async function saveAlways(h: Harness, r: Run, id: string, by: { by: string; via: string }): Promise<{ computer?: string; tool: string; command?: string; service?: string }> {
+  async function saveAlways(h: Harness, r: Run, id: string, by: { by: string; via: string }): Promise<{ computer?: string; tool: string; command?: string; service?: string; mcp?: boolean }> {
     const asked = r.events.find((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
-    if (!asked?.always || (!asked.computer && !asked.always.service)) throw invalid("there's no rule to save for this call")
+    if (!asked?.always || (!asked.computer && !asked.always.service && !asked.always.mcp)) throw invalid("there's no rule to save for this call")
     const waiting = runControls.get(r.id)?.approvals
+    if (asked.always.mcp) {
+      // Always for this one MCP tool, saved in the agent's signed record. The call runs either way: the owner said yes.
+      const saved = await (h.mcp?.allowAlways(asked.tool) ?? Promise.resolve(false)).catch((e: any) => (log(`${h.entry.name}: MCP mode not saved: ${e?.message ?? e}`), false))
+      waiting?.get(id)?.(true, saved ? `from now on, ${asked.tool} runs without asking` : undefined)
+      return { tool: asked.tool, mcp: true }
+    }
     if (asked.always.service) {
       const service = asked.always.service
       await allowService(h, service)
@@ -2470,6 +2511,16 @@ export function createService(opts: ServeOptions) {
   const notifyLimiter = new NotifyLimiter()
   const pendingNotices = new PendingNotices()
   const serviceOrigin = () => ('origin' in signIn ? signIn.origin : opts.url ?? DEFAULT_SERVICE)
+  /** Remote MCP servers (src/mcp-host.ts): sign-ins sealed under the service's home, every request SSRF-checked. */
+  let mcpHostOnce: McpHost | undefined
+  function mcpHost(): McpHost {
+    return (mcpHostOnce ??= new McpHost({
+      creds: new McpCredentials(path.join(home(), 'mcp-auth')),
+      fetch: opts.mcpFetch ?? guardedMcpFetch({ selfOrigins: [serviceOrigin(), ...(opts.url ? [opts.url] : []), DEFAULT_SERVICE], trusted: opts.mcpTrusted }),
+      origin: serviceOrigin,
+      ops: (e) => ops.event({ level: e.level, kind: 'mcp', ...(e.subject ? { subject: e.subject } : {}), message: e.message }),
+    }))
+  }
   /** The channels deps for one owner (and agent, for Discord). */
   const channelDeps = (did: string, agent: string): ChannelDeps => ({
     state: readState(),
@@ -3302,7 +3353,7 @@ export function createService(opts: ServeOptions) {
       res.on('close', () => closed.abort())
       const wasOnline = hub.online(key)
       const running = Array.isArray(input.running) ? input.running.slice(0, 1000).filter((id: unknown): id is string => typeof id === 'string' && id.length <= 200) : []
-      const pending = hub.poll(key, String(input.session ?? ''), running, closed.signal, input.skills, input.desktop)
+      const pending = hub.poll(key, String(input.session ?? ''), running, closed.signal, input.skills, input.desktop, input.mcp)
       if (!wasOnline) log(`computer ${hub.label(key)} connected`)
       return send(200, await pending)
     }
@@ -3449,7 +3500,8 @@ export function createService(opts: ServeOptions) {
       }
       // Tools added to the server after client 1.1.0; omitted when an older client does not send input.tools.
       const POST_1_1_0_TOOLS = new Set(['web_search', 'web_fetch', 'notify', 'feedback_triage', 'ops_log', ...DESKTOP_TOOLS])
-      const offered = s.agentTools(thread)
+      // MCP tools run only in service-run chats, where approvals reach the owner.
+      const offered = s.agentTools(thread).filter((t) => !isMcpName(t.name))
       let tools = offered
       if (input.tools !== undefined) {
         if (!Array.isArray(input.tools) || input.tools.length > 200 || !input.tools.every((x: unknown) => typeof x === 'string' && x.length > 0 && x.length <= 128)) {
@@ -5111,6 +5163,176 @@ export function createService(opts: ServeOptions) {
 
   const handleOf = (agent: string) => readState().agents[agent]?.agent.handle ?? agent
 
+  // ---- MCP servers on the settings page (src/mcp-host.ts) -------------------------------------
+
+  /** The Tools tab: each server's state and tools, and what each allowed computer reports. */
+  async function mcpView(h: Harness, owner: string, computers: { name: string; online: boolean; allowed: boolean }[]) {
+    const m = h.mcp as AgentMcp
+    const servers = m.servers()
+    const views = await Promise.all(
+      servers.map(async (s) => {
+        let tools: RemoteTool[] = []
+        let status: 'ok' | 'auth' | 'error' | 'offline' = 'ok'
+        let message: string | undefined
+        if (s.url) {
+          const p = mcpHost().cached(owner, s.url) ? { status: 'ok' as const, tools: mcpHost().cached(owner, s.url)! } : await mcpHost().probe(owner, s.url, AbortSignal.timeout(10_000))
+          if (p.status === 'ok') tools = p.tools
+          else {
+            status = p.status
+            message = p.message
+          }
+        } else {
+          const live = await m.liveTools(s)
+          if (live) tools = live
+          else {
+            status = h.runners.online(s.computer!) ? 'error' : 'offline'
+            message = h.runners.mcp?.(s.computer!)?.find((x) => x.name === s.server)?.error ?? (status === 'offline' ? `${s.computer} is offline` : `${s.computer} doesn't report ${s.server} now`)
+          }
+        }
+        return {
+          slug: s.slug,
+          ...(s.url ? { url: s.url } : { computer: s.computer, server: s.server }),
+          ...(s.url && mcpHost().signedIn(owner, s.url) ? { signedIn: mcpHost().signedIn(owner, s.url) } : {}),
+          status,
+          ...(message ? { message } : {}),
+          tools: tools.map((t) => {
+            const mode = modeOf(s.tools[t.name], t)
+            return {
+              name: t.name,
+              ...(t.title ? { title: t.title } : {}),
+              description: typeof t.description === 'string' ? t.description.replace(/\s+/g, ' ').trim() : '',
+              mode: mode.mode,
+              ...(mode.changed ? { changed: true } : {}),
+              ...(mode.fresh ? { fresh: true } : {}),
+              ...(t.annotations?.readOnlyHint === true ? { readOnly: true } : {}),
+              hash: toolHash(t),
+            }
+          }),
+        }
+      }),
+    )
+    const local = computers
+      .filter((c) => c.allowed)
+      .map((c) => ({
+        computer: c.name,
+        online: c.online,
+        servers: (h.runners.mcp?.(c.name) ?? []).map((x) => ({ name: x.name, tools: x.tools.length, ...(x.error ? { error: x.error } : {}), added: servers.some((s) => s.computer === c.name && s.server === x.name) })),
+      }))
+      .filter((c) => c.servers.length)
+    return { servers: views, local, ...(m.tampered() ? { tampered: true } : {}) }
+  }
+
+  /** One of the Tools tab's forms. Returns the notice to show, or a URL to send the browser to (a sign-in). */
+  async function mcpAction(h: Harness, owner: string, action: string, form: URLSearchParams): Promise<{ text: string; error?: boolean } | { redirect: string }> {
+    const m = h.mcp as AgentMcp
+    const servers = m.servers()
+    const find = () => servers.find((s) => s.slug === (form.get('slug') ?? ''))
+    if (action === 'mcp-add') {
+      let url: URL
+      try {
+        url = checkMcpUrl(form.get('url') ?? '', { selfOrigins: [serviceOrigin(), DEFAULT_SERVICE], trusted: opts.mcpTrusted })
+      } catch (e: any) {
+        return { text: `Not added: ${e.message}.`, error: true }
+      }
+      const href = url.toString()
+      if (servers.some((s) => s.url === href)) return { text: 'That server is already here.', error: true }
+      if (servers.length >= MAX_MCP_SERVERS) return { text: `At most ${MAX_MCP_SERVERS} servers.`, error: true }
+      const slug = slugFor(href, servers.map((s) => s.slug))
+      await m.save([...servers, { slug, url: href, tools: {} }])
+      const p = await mcpHost().probe(owner, href, AbortSignal.timeout(15_000))
+      log(`${h.entry.name}: added MCP server ${url.host} as ${slug} (${p.status})`)
+      if (p.status === 'ok') return { text: `Added ${slug} with ${p.tools.length} tool${p.tools.length === 1 ? '' : 's'}. Choose what each may do, then save.` }
+      if (p.status === 'auth') return { text: `Added ${slug}. Sign in to see its tools.` }
+      return { text: `Added ${slug}, but it didn't answer: ${p.message}`, error: true }
+    }
+    if (action === 'mcp-local-add') {
+      const computer = form.get('computer') ?? ''
+      const server = form.get('server') ?? ''
+      await h.refreshComputers()
+      if (!h.computers.has(computer)) return { text: `It may not use a computer named ${computer}.`, error: true }
+      if (!h.runners.mcp?.(computer)?.some((x) => x.name === server)) return { text: `${computer} doesn't report a server named ${server}.`, error: true }
+      if (servers.some((s) => s.computer === computer && s.server === server)) return { text: 'That server is already here.', error: true }
+      if (servers.length >= MAX_MCP_SERVERS) return { text: `At most ${MAX_MCP_SERVERS} servers.`, error: true }
+      const slug = slugFor(server, servers.map((s) => s.slug))
+      await m.save([...servers, { slug, computer, server, tools: {} }])
+      return { text: `Added ${server} on ${computer}. Choose what each tool may do, then save.` }
+    }
+    const s = find()
+    if (!s) return { text: 'That server is already gone.', error: true }
+    if (action === 'mcp-remove') {
+      await m.save(servers.filter((x) => x !== s))
+      return { text: `Removed ${s.slug}.${s.url && mcpHost().signedIn(owner, s.url) ? ' You are still signed in to it for your other agents.' : ''}` }
+    }
+    if (action === 'mcp-tools') {
+      const live = s.url ? await mcpHost().tools(owner, s.url, { signal: AbortSignal.timeout(15_000) }).catch(() => undefined) : await m.liveTools(s)
+      if (!live) return { text: `${s.slug} didn't answer, so nothing was saved.`, error: true }
+      const readOnly = form.get('readonly') === '1'
+      const tools: McpServerSetting['tools'] = {}
+      for (const t of live) {
+        let mode = form.get(`mode:${t.name}`) as McpMode | null
+        // The hash of the tool as the page showed it: if the server changed it since, it stays changed (Ask).
+        let hash = form.get(`hash:${t.name}`) ?? ''
+        if (readOnly && t.annotations?.readOnlyHint === true) {
+          mode = 'always'
+          hash = toolHash(t)
+        }
+        if (!mode || !MCP_MODES.includes(mode) || !/^[\w-]{32}$/.test(hash)) {
+          if (s.tools[t.name]) tools[t.name] = s.tools[t.name]
+          continue
+        }
+        tools[t.name] = { mode, hash }
+      }
+      await m.save(servers.map((x) => (x === s ? { ...x, tools } : x)))
+      const on = Object.values(tools).filter((t) => t.mode !== 'never').length
+      log(`${h.entry.name}: set MCP tool modes for ${s.slug} (${on} on)`)
+      return { text: `Saved ${s.slug}: ${on} tool${on === 1 ? '' : 's'} on. They apply from its next message.` }
+    }
+    if (!s.url) return { text: 'Unknown action.', error: true }
+    if (action === 'mcp-signin') {
+      const clientId = (form.get('clientId') ?? '').trim()
+      const clientSecret = (form.get('clientSecret') ?? '').trim()
+      try {
+        return { redirect: await mcpHost().startSignIn(owner, h.entry.name, s.url, clientId ? { clientId, ...(clientSecret ? { clientSecret } : {}) } : undefined) }
+      } catch (e: any) {
+        return { text: `Couldn't start the sign-in: ${String(e?.message ?? e).replace(/\.$/, '')}.`, error: true }
+      }
+    }
+    if (action === 'mcp-key') {
+      try {
+        mcpHost().saveKey(owner, s.url, form.get('key') ?? '', (form.get('header') ?? '').trim() || 'authorization')
+      } catch (e: any) {
+        return { text: `Key not saved: ${e.message}.`, error: true }
+      }
+      const p = await mcpHost().probe(owner, s.url, AbortSignal.timeout(15_000))
+      return p.status === 'ok' ? { text: `Key saved. ${s.slug} has ${p.tools.length} tools.` } : { text: `Key saved, but ${s.slug} still refuses: ${p.message}`, error: true }
+    }
+    if (action === 'mcp-signout') {
+      mcpHost().signOut(owner, s.url)
+      return { text: `Signed out of ${new URL(s.url).host} for all your agents.` }
+    }
+    return { text: 'Unknown action.', error: true }
+  }
+
+  /** An MCP server's OAuth sign-in comes back here, to the owner who started it. */
+  async function mcpCallback(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    if (!who) return writePage(req, res, simplePage(401, 'Sign in first', '<p>Sign in to Languid, then start the sign-in from the agent\'s Tools settings again.</p>'))
+    try {
+      const done = await mcpHost().finishSignIn(who.did, url.searchParams)
+      const path = `${agentBase(done.agent)}/settings`
+      const text = `Signed in to ${new URL(done.url).host}. Choose what each tool may do, then save.`
+      issueNotice(who.did, path, 'done', text)
+      log(`${who.handle} signed in to MCP server ${new URL(done.url).host}`)
+      res.writeHead(303, { location: `${path}?tab=tools&${new URLSearchParams({ done: text })}#mcp`, 'cache-control': 'no-store' })
+      return res.end()
+    } catch (e: any) {
+      log(`${who.handle}: MCP sign-in failed: ${e?.message ?? e}`)
+      return writePage(req, res, simplePage(400, 'Sign-in failed', `<p>${esc(sentence(String(e?.message ?? e)))}</p><p><a href="/">Back to Languid</a></p>`))
+    }
+  }
+
   /**
    * An agent's settings page: GET shows it, POST saves one section (the form's `action`) and comes
    * back with what happened. Only the agent's owner gets either; anyone else gets "not found".
@@ -5457,6 +5679,14 @@ export function createService(opts: ServeOptions) {
           res.writeHead(303, { location: `/?${q}`, 'cache-control': 'no-store' })
           return res.end()
         }
+        if (action.startsWith('mcp-')) {
+          const r = await mcpAction(h, who.did, action, form)
+          if ('redirect' in r) {
+            res.writeHead(303, { location: r.redirect, 'cache-control': 'no-store' })
+            return res.end()
+          }
+          return back(r, action === 'mcp-local-add' || (h.mcp as AgentMcp).servers().find((x) => x.slug === form.get('slug'))?.computer ? 'mcp-local' : 'mcp')
+        }
         if (action === 'policy-default') {
           await withLock(h.entry.name, () => h.updateConfig({ policy: undefined }))
           log(`${who.handle} reset ${name}'s script policy from settings`)
@@ -5515,6 +5745,7 @@ export function createService(opts: ServeOptions) {
         writeRules: h.policy().rules.filter(isWriteRule),
         serviceRules: h.policy().rules.filter(isServiceRule),
         taskThreads: h.taskThreads().length,
+        ...(url.searchParams.get('tab') === 'tools' ? { mcp: await mcpView(h, who.did, computers) } : {}),
         ...(telemetry ? { telemetry } : {}),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
@@ -8643,6 +8874,11 @@ export function createService(opts: ServeOptions) {
     if (RUNNER_METHODS.has(url.pathname) && req.method === 'POST') {
       return runnerRequest(url.pathname.slice(6), req, res, send, ip)
     }
+    // Languid's client identity for MCP servers' OAuth (a Client ID Metadata Document), and the sign-in's return.
+    if (url.pathname === '/oauth/mcp-client.json' && (req.method === 'GET' || req.method === 'HEAD')) {
+      return send(200, clientMetadataDocument(serviceOrigin(), mcpHost().metadataUrl, mcpHost().redirectUri))
+    }
+    if (url.pathname === '/mcp/oauth/callback' && req.method === 'GET') return mcpCallback(url, req, res, ip)
     if (url.pathname.startsWith('/oauth/')) return oauthRequest(url, req, res, send, ip)
     // Where PDSes send app calls made with atproto-proxy: did:web:<host>#languid.
     if (url.pathname === '/.well-known/did.json' && appDid && 'origin' in where && (req.method === 'GET' || req.method === 'HEAD')) {

@@ -41,7 +41,7 @@ const computerParam = str(
 /** The field every tool call carries for display. */
 export const CALL_INTENTION = 'call_intention'
 
-const CALL_INTENTION_GUIDANCE =
+export const CALL_INTENTION_GUIDANCE =
   'Always give call_intention first: a short phrase, shown to your owner while the call runs, saying what the call does (the action, not your reasoning).'
 
 const intentionParam: Schema = {
@@ -55,7 +55,7 @@ const intentionParam: Schema = {
 }
 
 /** The schema with call_intention as its first, required property. */
-function withIntention(schema: Schema): Schema {
+export function withIntention(schema: Schema): Schema {
   const { [CALL_INTENTION]: _reserved, ...properties } = (schema.properties ?? {}) as Record<string, Schema>
   const required = ((schema.required ?? []) as string[]).filter((k) => k !== CALL_INTENTION)
   return { ...schema, properties: { [CALL_INTENTION]: intentionParam, ...properties }, required: [CALL_INTENTION, ...required] }

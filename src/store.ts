@@ -66,6 +66,7 @@ import type { AgentEntry, State } from './state.ts'
 import { sameUrlKey, untrusted, type FetchedPage, type SearchResult } from './web-search.ts'
 import { callMethod, renderXrpcContext, runScript } from './codemode.ts'
 import { SPACE_COLLECTIONS } from './methods.ts'
+import type { McpProvider } from './mcp-host.ts'
 import { DEFAULT_POLICY, parsePolicy, withBuiltins, type Policy } from './policy.ts'
 import { agentShellProblem, decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
 import { DESKTOP_INTRO, HELPER_EXCLUDED, intentionProblem, METHOD_TOOLS, piTools, PROMPT_MIGRATIONS, specByName, takesLock, withoutIntention } from './tools.ts'
@@ -314,6 +315,10 @@ export class AgentStore {
   webHost?: WebHost
   /** Notifications to the owner's channels (src/notify.ts). Absent outside the service. */
   notifyHost?: NotifyHost
+  /** The agent's MCP tools (src/mcp-host.ts). Set by the service; absent elsewhere. */
+  mcp?: McpProvider
+  /** MCP calls the owner approved, by tool call id, until they run. */
+  private mcpApproved = new Set<string>()
   /** URLs this agent's searches returned lately (sameUrlKey form): web_fetch opens these without asking. */
   searchedUrls = new Set<string>()
   /** Remember URLs a search returned, keeping the newest 2000. */
@@ -1004,6 +1009,7 @@ export class AgentStore {
 
   /** Run a languid tool. Throws on harness-tool failure; computer-tool failures come back as isError. */
   async executeTool(name: string, toolCallId: string, params: any, signal?: AbortSignal, policy?: Policy, approve?: ScriptApproval | null): Promise<ToolOutcome> {
+    if (!specByName.has(name) && this.mcp?.has(name)) return this.runMcpTool(name, toolCallId, params, signal)
     const spec = specByName.get(name)
     if (!spec) throw new Error(`unknown tool ${name}`)
     const blocked = agentShellProblem(name, params?.command) ?? intentionProblem(name, params)
@@ -1088,6 +1094,45 @@ export class AgentStore {
     const job = (res.details as any)?.job
     if (name === 'bash' && job?.id) await this.recordJob(call, computer, job)
     return { text: res.output, isError: res.isError, computer, content: res.content, details: res.details }
+  }
+
+  /** Note that the owner approved an MCP call (a parked call answered after a restart, say). */
+  markMcpApproved(toolCallId: string) {
+    this.mcpApproved.add(toolCallId)
+  }
+
+  /**
+   * An MCP tool call: runs only if its mode allows it or the owner approved this call (checkToolCall),
+   * so no path around the approval gate can run a tool that asks.
+   */
+  private async runMcpTool(name: string, toolCallId: string, params: any, signal?: AbortSignal): Promise<ToolOutcome> {
+    const blocked = intentionProblem(name, params)
+    if (blocked) return { text: blocked, isError: true }
+    const args = withoutIntention(params) ?? {}
+    const d = this.mcp!.decide(name, JSON.stringify(params ?? {}))
+    const approved = this.mcpApproved.delete(toolCallId)
+    if (!d || d.effect === 'deny') return { text: `Not allowed: ${d?.reason ?? 'unknown MCP tool'}. Nothing was called.`, isError: true }
+    if (d.effect !== 'allow' && !approved) return { text: `${d.reason}, and your owner hasn't approved this call. Nothing was called.`, isError: true }
+    try {
+      return await this.mcp!.call(name, args, signal)
+    } catch (e: any) {
+      return { text: `${name} failed: ${e?.message ?? e}`, isError: true }
+    }
+  }
+
+  /** The agent's ai.languid.mcp.servers record, as stored (its signature is checked by src/mcp-config.ts). */
+  mcpRecord(): unknown {
+    return this.otherRecords.get(NSID.mcpServers)?.find((r) => r.rkey === 'self')?.value
+  }
+
+  /** Replace that record. Only the service calls this, with a record it signed. */
+  async writeMcpRecord(value: Record<string, unknown>) {
+    return this.exclusive(async () => {
+      const { uri, cid } = await this.repo.put(NSID.mcpServers, 'self', { ...value })
+      const list = (this.otherRecords.get(NSID.mcpServers) ?? []).filter((r) => r.rkey !== 'self')
+      list.push({ uri, cid, collection: NSID.mcpServers, rkey: 'self', value: { ...value } })
+      this.otherRecords.set(NSID.mcpServers, list)
+    })
   }
 
   /** Only attach images already returned by read in this thread. Never grant a new file read here. */
@@ -1274,6 +1319,18 @@ export class AgentStore {
     if (blocked) return blocked
     const rec = this.callsById.get(toolCallId)
     const approve = rec && this.hooksFor(rec.value.thread).approve
+    if (!specByName.has(toolName) && this.mcp?.has(toolName)) {
+      // MCP tools: the tool's mode, then the owner. Without anyone to ask, a tool that asks doesn't run.
+      if (!rec) return 'unknown tool call (its assistant message was not recorded)'
+      const d = this.mcp.decide(toolName, rec.value.argumentsJson)
+      if (!d || d.effect === 'deny') return `not allowed: ${d?.reason ?? 'unknown MCP tool'}`
+      if (d.effect === 'allow') return undefined
+      if (!approve) return `${d.reason}, and this session can't ask your owner`
+      const ok = await approve(rec.value)
+      if (ok !== true) return typeof ok === 'string' ? ok : 'the owner denied this tool call'
+      this.mcpApproved.add(toolCallId)
+      return undefined
+    }
     if (rec && needsApproval(toolName) && approve) {
       const ok = await approve(rec.value)
       if (ok !== true) return typeof ok === 'string' ? ok : 'the owner denied this tool call'
@@ -1822,6 +1879,8 @@ export class AgentStore {
     if (this.hasDesktop()) parts.push(`<desktop>\n${DESKTOP_INTRO}\n</desktop>`)
     const skills = skillsContext(this.computers.keys(), (computer) => this.runners.skills?.(computer) ?? [])
     if (skills) parts.push(skills)
+    const mcp = this.mcp?.prompt()
+    if (mcp) parts.push(mcp)
     const jobs = this.visibleJobs()
     if (jobs.length) {
       parts.push('<jobs>')

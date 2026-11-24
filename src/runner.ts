@@ -15,6 +15,7 @@ import { clientLabel, RetryLedger, tracked } from './client-retry.ts'
 import { discoverSkills, type InstalledSkill } from './skills.ts'
 import { JobManager, JobYielded, jobBashOperations, type JobReport } from './jobs.ts'
 import { PI_TOOLS, type PiToolName } from './tools.ts'
+import { LocalMcp } from './mcp-local.ts'
 import { DESKTOP_TOOLS, findCuaDriver, runDesktop } from './desktop.ts'
 import { readProblem } from './sensitive-paths.ts'
 
@@ -48,6 +49,9 @@ async function workingDir(cwd?: string) {
 }
 
 let defaultJobs: JobManager | undefined
+let defaultMcp: LocalMcp | undefined
+/** This computer's local MCP servers (src/mcp-local.ts). */
+export const localMcp = () => (defaultMcp ??= new LocalMcp())
 const jobManager = () => (defaultJobs ??= new JobManager())
 
 /**
@@ -61,6 +65,8 @@ export async function execute(
   jobs: JobManager = jobManager(),
 ): Promise<RunResponse> {
   if (tool === 'job_stop') return stopJob(jobs, String(args?.job ?? ''))
+  // A tool of a server in this computer's ~/.languid/mcp.json: the job names the server, never a command.
+  if (tool === 'mcp_call') return localMcp().call(args?.server, args?.tool, args?.arguments, signal)
   if (DESKTOP_TOOLS.has(tool)) {
     const { computer: _c, machine: _m, ...params } = args ?? {}
     return runDesktop(tool, params, signal)
@@ -255,7 +261,7 @@ export async function connect(opts: ConnectOptions): Promise<void> {
         desktop = !!findCuaDriver()
         skillsCheckedAt = Date.now()
       }
-      res = await post('ai.languid.runner.poll', { session, running: [...running.keys()], skills, desktop }, 60_000)
+      res = await post('ai.languid.runner.poll', { session, running: [...running.keys()], skills, desktop, mcp: localMcp().report() }, 60_000)
     } catch (e: any) {
       if (opts.signal?.aborted) break
       if (connected) log(`lost the service (${e.cause?.code ?? e.message}); retrying`)

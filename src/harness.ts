@@ -35,7 +35,7 @@ import type { AgentEntry, State } from './state.ts'
 import { AgentStore, type SessionOptions, type StoreHooks } from './store.ts'
 import { strictModels } from './strict-tools.ts'
 import { visible } from './policy.ts'
-import { HELPER_EXCLUDED, MAINTAINER_TOOLS, METHOD_TOOLS, takesLock, threadToolSpecs, TOOL_SPECS } from './tools.ts'
+import { CALL_INTENTION_GUIDANCE, HELPER_EXCLUDED, MAINTAINER_TOOLS, METHOD_TOOLS, takesLock, threadToolSpecs, TOOL_SPECS, withIntention } from './tools.ts'
 
 export type HarnessHooks = StoreHooks & {
   onTextDelta?: (delta: string) => void
@@ -201,7 +201,8 @@ export class Harness extends AgentStore {
       if (!(s.name === 'notify' ? this.notifyHost : this.webHost)) return false
       return visible(this.policy(), nsid, { collection: false, repos: ['network'] })
     })
-    return specs.map((spec) => ({
+    const mcp = thread === undefined || !this.mcp ? [] : this.mcp.specs().filter((t) => !excluded?.has(t.name))
+    return [...specs.map((spec) => ({
       name: spec.name,
       label: spec.name,
       description: spec.description,
@@ -213,7 +214,29 @@ export class Harness extends AgentStore {
         const content = r.content?.length ? (r.content as any[]) : [{ type: 'text' as const, text: r.text }]
         return { content, details: r.details ?? { computer: r.computer }, isError: r.isError }
       },
-    }))
+    })),
+    // MCP tools (src/mcp-host.ts): call_intention first and required, like every other tool.
+    ...mcp.map((t) => ({
+      name: t.name,
+      label: t.name,
+      description: `${CALL_INTENTION_GUIDANCE} ${t.description}`,
+      parameters: withIntention(t.parameters) as any,
+      executionMode: 'parallel' as const,
+      execute: async (toolCallId: string, params: any, signal?: AbortSignal) => {
+        const r = await this.executeTool(t.name, toolCallId, params, signal)
+        const content = r.content?.length ? (r.content as any[]) : [{ type: 'text' as const, text: r.text }]
+        return { content, details: {}, isError: r.isError }
+      },
+    }))]
+  }
+
+  /** Read the agent's MCP servers' tools before a turn (cached on the host; never fails the turn). */
+  async prepareMcp() {
+    try {
+      await this.mcp?.prepare()
+    } catch (e: any) {
+      console.error(`${this.entry.name}: MCP tools not read: ${e?.message ?? e}`)
+    }
   }
 
   /** Limits for the model the thread runs on (its own, else the agent's): a thread can have its own model. */
@@ -495,6 +518,7 @@ export class ThreadTurn {
     let failures = 0
     this.h.threadHooks.set(this.thread, this.hooks)
     // Which tools apply can change between turns (a Discord channel starts talking in this thread).
+    await this.h.prepareMcp()
     if (this._agent) this._agent.state.tools = this.h.agentTools(this.thread)
     try {
       await this.deliver()

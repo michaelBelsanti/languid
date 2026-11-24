@@ -13,6 +13,7 @@ import crypto from 'node:crypto'
 import { execute, type Job, type PollResponse, type RunRequest, type RunResponse, type ToolContent } from './runner.ts'
 import type { RunnerEntry } from './state.ts'
 import { sanitizeSkills, type InstalledSkill } from './skills.ts'
+import { sanitizeMcpReport, type LocalReport } from './mcp-local.ts'
 
 /** How the agent store reaches computers. */
 export interface RunnerPool {
@@ -20,6 +21,8 @@ export interface RunnerPool {
   has(name: string): boolean
   online(name: string): boolean
   skills?(name: string): InstalledSkill[]
+  /** The MCP servers the computer's ~/.languid/mcp.json starts, and their tools, as its runner reported them. */
+  mcp?(name: string): LocalReport[]
   /** The computer's runner has desktop control (Cua Driver, src/desktop.ts). */
   desktop?(name: string): boolean
   /** Connected right now, not just able to start (a sleeping cloud sandbox is online but not awake). */
@@ -80,6 +83,7 @@ interface Conn {
   inflight: Map<string, Pending>
   cancel: string[]
   skills?: InstalledSkill[]
+  mcp?: LocalReport[]
   desktop?: boolean
 }
 
@@ -158,6 +162,10 @@ export class RunnerHub implements RunnerPool {
         const k = key(name)
         return k ? this.skills(k) : []
       },
+      mcp: (name) => {
+        const k = key(name)
+        return k ? this.mcp(k) : []
+      },
       desktop: (name) => {
         const k = key(name)
         return !!k && this.desktop(k)
@@ -184,6 +192,10 @@ export class RunnerHub implements RunnerPool {
 
   desktop(name: string): boolean {
     return this.has(name) && this.conns.get(name)?.desktop === true
+  }
+
+  mcp(name: string): LocalReport[] {
+    return this.has(name) ? this.conns.get(name)?.mcp ?? [] : []
   }
 
   lastSeen(name: string): string | undefined {
@@ -219,10 +231,12 @@ export class RunnerHub implements RunnerPool {
   }
 
   /** A runner's long poll: resolves with jobs as soon as there are any, or empty after a while. */
-  poll(name: string, session: string, running: string[], closed: AbortSignal, skills?: unknown, desktop?: unknown): Promise<PollResponse> {
+  poll(name: string, session: string, running: string[], closed: AbortSignal, skills?: unknown, desktop?: unknown, mcp?: unknown): Promise<PollResponse> {
     // Missing metadata (older clients) clears any previous index.
     this.conn(name).skills = sanitizeSkills(skills)
     this.conn(name).desktop = desktop === true
+    // Names and tool lists only: a runner never reports, and the host never sends, a command line.
+    this.conn(name).mcp = sanitizeMcpReport(mcp)
     const c = this.conn(name)
     c.lastSeen = Date.now()
     if (c.session && c.session !== session) {
