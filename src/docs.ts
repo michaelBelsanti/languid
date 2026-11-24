@@ -129,8 +129,13 @@ export function renderDoc(md: string): { html: string; title: string; headings: 
       },
       table(token: Tokens.Table) {
         const cell = (c: Tokens.TableCell, tag: string) => `<${tag}>${this.parser.parseInline(c.tokens)}</${tag}>`
+        // How a row folds on a phone (web.ts): "ref" (three columns, a short last one) puts the first and
+        // last cells on one line and the middle under them; "kv" (two columns, a short first one) keeps
+        // both side by side. Anything else stacks its cells.
+        const short = (col: number, max: number) => token.rows.every((r) => (r[col]?.text ?? '').length <= max)
+        const fold = token.header.length === 3 && short(2, 28) ? ' ref' : token.header.length === 2 && short(0, 16) ? ' kv' : ''
         return (
-          `<div class="tbl"><table><thead><tr>${token.header.map((c) => cell(c, 'th')).join('')}</tr></thead>` +
+          `<div class="tbl${fold}"><table><thead><tr>${token.header.map((c) => cell(c, 'th')).join('')}</tr></thead>` +
           `<tbody>${token.rows.map((r) => `<tr>${r.map((c) => cell(c, 'td')).join('')}</tr>`).join('')}</tbody></table></div>`
         )
       },

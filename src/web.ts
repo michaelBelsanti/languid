@@ -880,6 +880,15 @@ const STYLE = [
   'article.docs h1+p{margin-top:.75rem;font-size:1.08rem;color:var(--muted)}',
   'article.docs :is(p,ul,ol){max-width:44rem}',
   'article.docs li{margin:.3rem 0}',
+  // Steps: a numbered list is a sequence. Each number sits in a hairline ring in the display face, the
+  // rings joined by a hairline; the step's first line sits on the ring's centre, and its commands run
+  // the full text width under it.
+  'article.docs>ol,article.docs .note ol{list-style:none;counter-reset:step;padding-left:0;margin:1.25rem 0}',
+  'article.docs>ol>li,article.docs .note ol>li{counter-increment:step;position:relative;margin:0;padding:0 0 1.4rem 2.75rem;text-indent:0}',
+  'article.docs>ol>li:last-child,article.docs .note ol>li:last-child{padding-bottom:.25rem}',
+  `article.docs>ol>li::before,article.docs .note ol>li::before{content:counter(step);position:absolute;left:0;top:-.1rem;width:1.85rem;height:1.85rem;display:grid;place-items:center;box-sizing:border-box;border:1px solid var(--fg);border-radius:50%;font-family:${DISPLAY};font-size:.85rem;line-height:1;color:var(--fg);background:var(--bg)}`,
+  "article.docs>ol>li:not(:last-child)::after,article.docs .note ol>li:not(:last-child)::after{content:'';position:absolute;left:.92rem;top:1.9rem;bottom:.1rem;border-left:1px solid var(--hair)}",
+  'article.docs ol>li>p:first-child{margin-top:0;line-height:1.65rem}article.docs ol>li>p:last-child{margin-bottom:0}article.docs ol>li .cmd,article.docs ol>li>pre{margin:.6rem 0 0}',
   'article.docs :not(pre)>code{padding:.08em .35em;border-radius:5px;background:var(--code);font-size:.88em}',
   'article.docs>pre{margin:.75rem 0;padding:.85rem 1rem;border:1px solid var(--hair);border-radius:12px;background:var(--code);font-size:.85rem;overflow-x:auto}',
   'article.docs .note{max-width:44rem;margin:1rem 0;padding:.7rem 1.1rem;border:1px solid rgb(var(--amber-rgb)/.35);border-radius:14px;font-size:.9rem;color:var(--muted)}',
@@ -901,6 +910,9 @@ const STYLE = [
   '.tbl th{border-top:0;font-size:.78rem;font-weight:500;color:var(--faint)}',
   '.tbl td:first-child{white-space:nowrap}.tbl td+td{color:var(--muted)}',
   'article.docs .tbl code{padding:0;background:none}',
+  // In the docs a table keeps to the text column: options in ink mono, the first column as narrow as it can be.
+  'article.docs .tbl{max-width:44rem}article.docs .tbl th:first-child{white-space:nowrap}',
+  `article.docs .tbl td:first-child{width:1%;color:var(--fg)}article.docs .tbl td:first-child code{font-size:.86rem}article.docs .tbl td:nth-child(3){white-space:nowrap;font-size:.84rem}`,
   '.docs-foot{display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap;max-width:none!important;margin:4rem 0 0;padding-top:1.25rem;border-top:1px solid var(--hair);font-size:.9rem}',
   // The site's pages: a fixed panel on a wide window, a fold at the top of the page on a narrow one.
   '.docs-toc{font-size:.85rem}',
@@ -925,7 +937,12 @@ const STYLE = [
     '.docs-panel>hr{border:0;border-top:1px solid var(--hair);margin:0 -.75rem 1.25rem}' +
     'article.docs{padding:2.5rem 3rem 1rem}' +
     '}',
-  '@media(max-width:540px){body.docs>header{padding:0 1rem}.docs-pages{padding:.75rem 1rem}article.docs{padding:1.5rem 1rem 1rem}article.docs h2{margin-top:1.75rem}.tbl thead{display:none}.tbl td{display:block;white-space:normal!important;overflow-wrap:anywhere}.tbl td+td{padding-top:0;border-top:0}}',
+  '@media(max-width:540px){body.docs>header{padding:0 1rem}.docs-pages{padding:.75rem 1rem}article.docs{padding:1.5rem 1rem 1rem}article.docs h2{margin-top:1.75rem}.tbl thead{display:none}.tbl td{display:block;white-space:normal!important;overflow-wrap:anywhere}.tbl td+td{padding-top:0;border-top:0}' +
+    // A docs table row on a phone: two lines. The first column and (in three) the last on top, the middle under them.
+    'article.docs .tbl tbody tr{display:grid;grid-template-columns:minmax(0,1fr);row-gap:.15rem;padding:.65rem 1rem;border-top:1px solid var(--hair)}article.docs .tbl tbody tr:first-child{border-top:0}' +
+    'article.docs .tbl td,article.docs .tbl td:first-child{padding:0!important;border:0;width:auto;min-width:0}' +
+    'article.docs .tbl.ref tbody tr{grid-template-columns:minmax(0,1fr) auto;column-gap:1rem}article.docs .tbl.kv tbody tr{grid-template-columns:minmax(5rem,32%) minmax(0,1fr);column-gap:1rem}' +
+    'article.docs .tbl.ref td:nth-child(2){grid-column:1/-1;grid-row:2}article.docs .tbl.ref td:nth-child(3){grid-column:2;grid-row:1;text-align:right}}',
   FOOT_AND_SHELL,
   SYSTEM,
   CHAT,
