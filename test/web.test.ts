@@ -556,7 +556,7 @@ test('C1, H1, M9, M11, and L6 server security regressions (no dev stack)', async
   } as any)
 
   const { XrpcError } = await import('../src/atproto/xrpc.ts')
-  let savedProfile: any = undefined as any
+  let savedProfile: any
   const oauth = {
     metadata: () => ({ client_id: 'fake' }),
     authorize: async () => new URL('https://pds.invalid/'),
