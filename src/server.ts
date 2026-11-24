@@ -123,6 +123,7 @@ import { indexAgent, WorkIndex } from './work-index.ts'
 import { blockChanges, suggestedMachine, extendsProblem, maintainerMachines, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, migrateLegacy, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { machineUsage, USAGE_DAYS } from './usage.ts'
 import { chatKind, runKey, Runs, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
+import { MessageQueues } from './thread-state.ts'
 import { tid } from './atproto/tid.ts'
 import { CLIENT_ERRORS_JS, CLIENT_ERRORS_PATH, clientErrorEvent } from './client-errors.ts'
 import { routeTemplate, Visits } from './visits.ts'
@@ -673,9 +674,8 @@ export function createService(opts: ServeOptions) {
   const pickingUp = new Set<string>()
   let chatRecoveryTimer: ReturnType<typeof setTimeout> | undefined
   let closingChatRecovery = false
-  /** Messages queued on a thread with a run (runKey -> oldest first). See Queued. */
-  const queues = new Map<string, Queued[]>()
-  const MAX_QUEUED = 20
+  /** Messages queued on a thread with a run (by runKey, oldest first). See Queued. */
+  const queues = new MessageQueues<Queued>(20)
   /** Client message keys being written right now, so two sends of one key can't both start turns. */
   const sending = new Set<string>()
   /** Tasks being started right now (waiting for a run slot), by runKey. */
@@ -1390,11 +1390,8 @@ export function createService(opts: ServeOptions) {
           throw new XrpcHttpError(409, 'ThreadBusy', 'this thread is running with more permissions than this request has; try again when it finishes')
         }
         if (th && key && input.queue && active) {
-          const q = queues.get(key) ?? []
-          if (q.length >= MAX_QUEUED) throw new XrpcHttpError(429, 'QueueFull', `at most ${MAX_QUEUED} queued messages a thread`)
           const id = crypto.randomUUID()
-          q.push({ id, text, images, from: runSession.from })
-          queues.set(key, q)
+          if (!queues.add(key, { id, text, images, from: runSession.from })) throw new XrpcHttpError(429, 'QueueFull', `at most ${queues.max} queued messages a thread`)
           return { run: active.id, thread: th, accepted: 'queued', since: active.events.length, message: '', queued: id }
         }
 
@@ -1629,17 +1626,14 @@ export function createService(opts: ServeOptions) {
     const deliverQueued = async () => {
       // Stopped: what's queued goes back to the owner (run.unsent), not into the thread.
       await withLock(name, async () => {
-        const q = queues.get(key)
-        while (q?.length && !stopped) {
-          const m = q[0]
+        for (let m = queues.first(key); m && !stopped; m = queues.first(key)) {
           const content = m.images.length ? [{ type: 'text' as const, text: m.text }, ...m.images.map((i) => ({ type: 'image' as const, data: i.data, mimeType: i.mimeType }))] : m.text
           const sent = await h.persistUser(th, { role: 'user', content, timestamp: Date.now() }, m.from)
           // Edited while it was written: the record has the text it had, which is what the run sees.
-          if (q[0] === m) q.shift()
-          else q.splice(q.indexOf(m), 1)
+          // Removed while it was written: it's in the thread already, and nothing else leaves the queue.
+          queues.remove(key, m)
           push({ type: 'queued_sent', id: m.id, text: m.text, images: m.images.length, message: sent.rkey })
         }
-        if (q && !q.length) queues.delete(key)
       })
     }
 
@@ -1683,9 +1677,8 @@ export function createService(opts: ServeOptions) {
     }
     const releaseThread = () => {
       runs.release(name, th)
-      const left = queues.get(key)
-      if (left?.length) run.unsent = left.map((m) => ({ id: m.id, text: m.text }))
-      queues.delete(key)
+      const left = queues.drain(key)
+      if (left.length) run.unsent = left.map((m) => ({ id: m.id, text: m.text }))
       turn.hooks = {}
     }
     log(`run ${run.id} started for ${name} on thread ${th} (${model.provider}/${model.id}, ${auth.source}, writes: ${approval})`)
@@ -1696,12 +1689,12 @@ export function createService(opts: ServeOptions) {
         for (;;) {
           const answered = await turn.run({ ...runSession, durableChat: o.durable }, { resume })
           resume = false
-          if (answered && !stopped && title && !h.pending(th) && !queues.get(key)?.length) {
+          if (answered && !stopped && title && !h.pending(th) && !queues.count(key)) {
             await Promise.race([title, new Promise((r) => setTimeout(r, TITLE_WAIT_MS).unref?.())])
             title = undefined
           }
           const finished = await withLock(name, async () => {
-            if (answered && !stopped && (h.pending(th) || queues.get(key)?.length)) return false
+            if (answered && !stopped && (h.pending(th) || queues.count(key))) return false
             if (o.durable && !shuttingDown && !closingChatRecovery) await h.retireChatIntent(th)
             releaseThread()
             run.status = 'done'
@@ -2271,7 +2264,7 @@ export function createService(opts: ServeOptions) {
     const from = Math.max(0, Number(since ?? 0) || 0)
     const { events, ...rest } = r
     // Messages waiting for the run's next model request, so every open chat shows them.
-    const waiting = r.status === 'running' ? (queues.get(runKey(r.agent, r.thread)) ?? []).map((m) => ({ id: m.id, text: m.text, images: m.images.length })) : []
+    const waiting = r.status === 'running' ? queues.list(runKey(r.agent, r.thread)).map((m) => ({ id: m.id, text: m.text, images: m.images.length })) : []
     return { ...rest, run: r.id, events: events.slice(from), next: events.length, ...(waiting.length ? { queued: waiting } : {}) }
   }
 
@@ -5059,11 +5052,11 @@ export function createService(opts: ServeOptions) {
         const { thread, id, text, remove } = await readJson(req, MAX_BODY.chat)
         if (typeof thread !== 'string' || typeof id !== 'string') throw invalid('thread and id are required')
         const h = await store(name, caller.did)
-        const q = queues.get(runKey(h.entry.name, requireThread(h, thread)))
-        const m = q?.find((x) => x.id === id)
-        if (!q || !m) throw new XrpcHttpError(409, 'AlreadySent', 'that message is in the thread already')
+        const key = runKey(h.entry.name, requireThread(h, thread))
+        const m = queues.find(key, id)
+        if (!m) throw new XrpcHttpError(409, 'AlreadySent', 'that message is in the thread already')
         if (remove === true || (typeof text === 'string' && !text.trim() && !m.images.length)) {
-          q.splice(q.indexOf(m), 1)
+          queues.remove(key, m)
           return send(200, { removed: true })
         }
         if (typeof text !== 'string' || text.length > 100_000) throw invalid('text is required')
@@ -8961,8 +8954,8 @@ export function createService(opts: ServeOptions) {
       // Note the chat runs so the next boot picks them up (wakeup runs resume from their own records).
       const pickups = going.flatMap((r) => {
         if (!r.pickup || r.id.startsWith('wakeup:')) return []
-        const q = queues.get(runKey(r.agent, r.thread))
-        return [q?.length ? { ...r.pickup, queued: q.map((m) => ({ text: m.text, from: m.from, ...(m.images.length ? { images: m.images } : {}) })) } : r.pickup]
+        const q = queues.list(runKey(r.agent, r.thread))
+        return [q.length ? { ...r.pickup, queued: q.map((m) => ({ text: m.text, from: m.from, ...(m.images.length ? { images: m.images } : {}) })) } : r.pickup]
       })
       if (pickups.length) {
         try {
