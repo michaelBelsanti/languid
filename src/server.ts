@@ -64,7 +64,8 @@ import { TelegramBots } from './telegram/bots.ts'
 import { keyFromPath, telegramBotPage, telegramPage } from './telegram/page.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
 import { controlRoomPage } from './control-room.ts'
-import { Health } from './health.ts'
+import { maybeProfileBoot } from './boot-profile.ts'
+import { alertFileStore, Health } from './health.ts'
 import { observeRest } from './discord/gateway.ts'
 import { CLIENT_HEADER, parseClient, parseRetried, RETRIED_HEADER } from './client-retry.ts'
 import { adminFeedbackPage, adminLogsPage, adminMessagesPage, adminOwnerPage, adminPage, COHORTS, inviteQr, type AdminView } from './admin.ts'
@@ -431,6 +432,8 @@ export function createService(opts: ServeOptions) {
   // Stall signals (src/health.ts): ops events, and a note in the installation owner's Inbox at most hourly.
   const health = new Health({
     event: (ev) => ops.event(ev),
+    // Survives restarts, so a run of deploys can't send a note each (src/health.ts).
+    lastAlert: opts.state ? undefined : alertFileStore(path.join(home(), 'health-alert.json')),
     alert: (text) => {
       const to = installOwner(readState())
       if (!to || !readState().ops) return
@@ -9596,8 +9599,9 @@ export function createService(opts: ServeOptions) {
     tickWakeups,
     reconcileCompletions,
     listen: () => new Promise<http.Server>((resolve) => server.listen(opts.port, opts.host, () => {
-      reconcileSandboxUsage()
+      if (!opts.state) maybeProfileBoot(home(), log)
       health.start()
+      reconcileSandboxUsage()
       if (opts.sailReconcileMs !== false && (canInfer() || opts.sail)) {
         sailTimer = setInterval(() => { void reconcileCompletions() }, Math.max(1000, opts.sailReconcileMs ?? 60_000))
         sailTimer.unref()
