@@ -27,12 +27,12 @@ The installer signs you in, and `languid` makes your first agent and opens it in
 
 ## What it does
 
-- **Memory you own.** Memory blocks, threads and instructions live in your Space, readable by any client. [Agents and memory](https://languid.ai/docs/agents)
-- **Works on your computers.** Any machine can run an agent's tools, and the agent picks one per command. [Computers](https://languid.ai/docs/computers)
-- **Your choice of model.** Run Inkling 2 Small on Languid credit, or bring your ChatGPT or Grok plan, Anthropic key or OpenRouter account. [Models](https://languid.ai/docs/models)
-- **Background work.** Machines run on a schedule, when a conversation goes quiet or when a job ends. [Machines](https://languid.ai/docs/machines)
+- **[Memory](https://languid.ai/docs/agents) you own.** Memory blocks, threads and instructions live in your Space, readable by any client.
+- **Works on your [computers](https://languid.ai/docs/computers).** Any machine can run an agent's tools, and the agent picks one per command.
+- **Your choice of [model](https://languid.ai/docs/models).** Run Inkling 2 Small on Languid credit, or bring your ChatGPT or Grok plan, Anthropic key or OpenRouter account.
+- **Background [work](https://languid.ai/docs/machines).** Machines run on a schedule, when a conversation goes quiet or when a job ends.
 - **Wherever you talk.** pi, the browser, [Discord](https://languid.ai/docs/discord), and [Claude, ChatGPT or any MCP app](https://languid.ai/docs/mcp).
-- **Agents that improve safely.** Test changes against cases the agent can't game. [Evals](https://languid.ai/docs/evals)
+- **Agents that improve [safely](https://languid.ai/docs/standards).** Test changes against standards the agent can't game.
 
 For what's underneath, read [How it works](https://languid.ai/docs/how-it-works) and [Records](https://languid.ai/docs/records).
 

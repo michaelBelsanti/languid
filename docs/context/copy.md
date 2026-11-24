@@ -10,6 +10,7 @@
 - Model spend is **credit**, never "budget".
 - Landing: no hero subhead (removed at Cameron's request). The "Own your data" section uses Cameron's verbatim copy; don't edit it.
 - UI copy: cut sentences the reader lacks the context to care about.
+- README and list links (Cameron, 2026-11-24): put the link on a relevant word or phrase inside the bold lead-in (**[Memory](...) you own.**), never as a trailing link at the end of the item.
 
 ## Docs rule
 
