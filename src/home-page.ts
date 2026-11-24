@@ -1,11 +1,11 @@
-// Home (`/`) for an owner with agents, about one agent: the one the sidebar shows. Everything waiting on the owner comes
-// first (approvals from every agent and Machine, and messages from Languid; the Inbox has the full list), then the agent's
-// latest thread as one block to pick back up, then a box to start something new. Until setup is done, a quiet line under
+// Home (`/`) for an owner with agents, about one agent: the one the sidebar shows. The agent's latest thread comes first, as
+// one block to pick back up; then what needs the owner's decision (approvals from every agent and Machine; the Inbox has
+// the full list); then a box to start something new. Messages from Languid live on Notifications, not here. Until setup is done, a quiet line under
 // the box opens into the three steps (connect a computer, connect tools, give the agent a job). Plain forms; /docs.js only
 // reveals the copy buttons.
 
-import { approvalsList, messagesList, type PendingApproval } from './inbox-page.ts'
-import type { InboxMessage } from './messages.ts'
+import { approvalsList, type PendingApproval } from './inbox-page.ts'
+import { plainText } from './plain-text.ts'
 import { agentBase, ago, COPY_INNER, esc, riskNotice, shellGlyph, type AgentState } from './web.ts'
 
 export type HomeOs = 'mac' | 'linux' | 'windows'
@@ -39,9 +39,6 @@ export interface HomeView {
   /** Whether any agent has a job its owner gave it (a Machine other than the Memory keeper every first agent gets). */
   ownJob: boolean
   approvals: PendingApproval[]
-  /** Messages from Languid they haven't dismissed, and the account that sent them. */
-  messages: InboxMessage[]
-  from?: string
   /** The agent's latest thread, if it has one. */
   latest?: HomeThread
   /** They hid the setup card. */
@@ -62,8 +59,8 @@ export const HOME_STYLE =
   '.home .hd{display:flex;align-items:baseline;gap:var(--s-2);margin:0 0 var(--s-2);font-family:inherit;font-size:var(--t-xs);font-weight:var(--w-medium);line-height:1.4;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
   '.home .hd a{margin-left:auto;font-weight:400;letter-spacing:0;text-transform:none;color:var(--muted)}.home .hd a:hover{color:var(--fg)}' +
   '.home .notice{margin:0}' +
-  // Waiting on you: the approval cards and messages, no frame of its own (Foot and shell: no double frames).
-  '.home .waiting .inbox{margin-top:0}.home .waiting .messages{margin-top:var(--s-4)}.home .waiting .inbox+.messages{margin-top:var(--s-5)}' +
+  // Needs you: the approval cards, no frame of its own (Foot and shell: no double frames).
+  '.home .waiting .inbox{margin-top:0}' +
   // Continue: the latest thread as one block.
   '.home .last{display:flex;flex-direction:column;gap:var(--s-1);padding:var(--s-4) var(--s-5);border:1px solid var(--line);border-radius:var(--r-panel);color:var(--fg);text-decoration:none}' +
   '.home .last:hover{border-color:var(--fg)}.home .last:focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}' +
@@ -78,7 +75,7 @@ export const HOME_STYLE =
   '.ask:focus-within{border-color:var(--fg)}' +
   '.ask textarea{all:unset;display:block;min-height:1.5em;max-height:14rem;overflow-y:auto;field-sizing:content;font-size:var(--t-md);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}.ask textarea::placeholder{color:var(--faint)}' +
   '.ask .bar{display:flex;align-items:center;gap:var(--s-2)}' +
-  '.ask button{margin-left:auto;height:var(--control-sm);padding:0 var(--s-4);border-radius:var(--r-pill);background:var(--fg);color:var(--bg);border-color:var(--fg);font-size:var(--t-sm)}.ask button:hover{opacity:.86}' +
+  '.home .ask .bar button:not([data-control]){margin-left:auto;height:var(--control-sm);padding:0 var(--s-4);border-radius:var(--r-pill);background:var(--fg);color:var(--bg);border-color:var(--fg);font-size:var(--t-sm)}.ask button:hover{opacity:.86}' +
   '.ask .error{margin:0;font-size:var(--t-sm)}' +
   // Setup: one quiet line that opens into the steps.
   '.setup{border-top:1px solid var(--hair)}' +
@@ -119,7 +116,7 @@ export const HOME_STYLE =
   '@media (max-width:40rem){' +
     '.home{padding-top:var(--s-2);gap:var(--s-5)}.home .last{padding:var(--s-4)}' +
     '.step .body{padding-left:var(--s-4)}' +
-    '.ask button,.home .last .go{height:2.25rem}' +
+    '.home .ask .bar button:not([data-control]),.home .last .go{height:2.25rem}' +
   '}' +
   '</style>'
 
@@ -184,14 +181,11 @@ export const HOME_WAITING = 3
 
 /** Home's main column, about `agent` (the one the sidebar shows), called `name`. */
 export function homeMain(v: HomeView, o: { agent: string; name: string; notice?: string; error?: string; sendError?: string; newAgent: string; showSetup?: boolean }): string {
-  // Waiting on them: approvals first, then messages from Languid, three in all; the Inbox has the rest.
-  const total = v.approvals.length + v.messages.length
-  const asks = v.approvals.slice(0, HOME_WAITING)
-  const notes = v.messages.slice(0, HOME_WAITING - asks.length)
-  const waiting = total
-    ? `<section class="waiting" aria-label="Waiting on you"><h2 class="hd">Waiting on you${total > HOME_WAITING ? `<a href="/inbox">See all ${total}</a>` : ''}</h2>` +
-      (asks.length ? approvalsList(asks, { action: '/inbox', now: v.now, back: '/' }) : '') +
-      messagesList(notes, v.now, v.from, { back: '/', heading: false }) +
+  // What needs their decision, three at most; the Inbox has the rest.
+  const total = v.approvals.length
+  const needs = total
+    ? `<section class="waiting" aria-label="Needs you"><h2 class="hd">Needs you${total > HOME_WAITING ? `<a href="/inbox">See all ${total}</a>` : ''}</h2>` +
+      approvalsList(v.approvals.slice(0, HOME_WAITING), { action: '/inbox', now: v.now, back: '/' }) +
       `</section>`
     : ''
 
@@ -199,11 +193,12 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
   const label = t?.state ? STATE_LABEL[t.state] : undefined
   const when = t ? ago(t.updatedAt, v.now) : ''
   const whenText = when === 'now' ? 'just now' : /^\d/.test(when) ? `${when} ago` : when
+  const said = t ? plainText(t.last) : ''
   const latest = t
     ? `<section aria-label="Continue"><h2 class="hd">Continue</h2>` +
       `<a class="last" href="${agentBase(o.agent)}?thread=${encodeURIComponent(t.rkey)}">` +
       `<span class="tn">${esc(t.name)}</span>` +
-      (t.last && t.last !== t.name ? `<span class="tp">${esc(t.last)}</span>` : '') +
+      (said && said !== t.name ? `<span class="tp">${esc(said)}</span>` : '') +
       `<span class="m">${shellGlyph(t.state ?? 'idle')}<span>${label ? `${label} · ` : ''}${esc(whenText)}</span><span class="go">Continue</span></span>` +
       `</a></section>`
     : ''
@@ -235,8 +230,8 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
     `<div class="home">` +
     (o.notice ? `<p class="notice" role="status">${esc(o.notice)}</p>` : '') +
     (o.error ? `<p class="notice error" role="alert">${esc(o.error)}</p>` : '') +
-    waiting +
     latest +
+    needs +
     ask +
     setup +
     // New agent (the switcher's last row links here): out of the way until asked for.

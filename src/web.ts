@@ -233,6 +233,7 @@ const FOOT_AND_SHELL = [
   '.approval{border:0;border-radius:0;padding:0;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}',
   '.approval .need{display:flex;align-items:center;gap:.45rem;margin:0 0 .45rem;font-size:.85rem}.approval .need svg{width:22px;height:22px;flex:none;margin:-2px -2px -2px -4px}',
   '.app-nav a.item .dot{margin-left:auto;width:7px;height:7px;border-radius:50%;background:var(--fg);flex:none}',
+  '.app-nav a.item .n{margin-left:auto;font-size:.72rem;color:var(--muted);font-variant-numeric:tabular-nums}',
   '.app-nav .state.count{margin-left:auto;display:inline-flex;align-items:center;gap:.2rem;font-size:.72rem}.app-nav .state.count svg{width:17px;height:17px;color:var(--fg)}',
   '.needs svg{width:24px;height:24px;flex:none;margin-left:-4px}',
   '.app-nav a.item svg:not(.shell){width:17px;height:17px;color:var(--ink2)}',
@@ -349,7 +350,10 @@ const SYSTEM = [
   '.app-nav h2,.owners th,.tbl th,table.sum th,.label,.eyebrow{font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}',
   // Controls: one height, one text size, pills.
   'body :is(button:not([class]):not([data-verdict]):not([data-copy]),button.small,button.yes,button[data-approve],form.signin>button,form.signup button,.feedback .row button){display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);font-size:var(--t-sm);line-height:1;border-radius:var(--r-pill)}',
-  'body :is(button.small,.approval .buttons button,.feedback .row button){height:var(--control-sm);padding:0 var(--s-3)}',
+  // The small pills, approvals' Allow and Deny among them, at the small control height. The repeated :not only lifts this rule
+  // over the one above, whose bare-button selector carries three pseudo-classes.
+  'body :is(button.small,.approval .buttons button,.feedback .row button):not([data-control]):not([data-control]){height:var(--control-sm);padding:0 var(--s-3)}',
+  'body .approval .buttons button:not([data-control]):not([data-control]){padding:0 var(--s-4);font-size:var(--t-sm);border-radius:var(--r-pill)}',
   'body :is(select,input:is([type=text],[type=number],[type=url],[type=password],[type=search],:not([type]))){height:var(--control);padding-top:0;padding-bottom:0;font-size:var(--t-sm)}',
   'body textarea{border-radius:var(--r-panel);font-size:var(--t-sm)}',
   'form.composer .pill{height:var(--control-sm);font-size:var(--t-xs);border-radius:var(--r-pill)}',
@@ -924,7 +928,7 @@ const STYLE = [
     'form.composer .menu,form.composer .plus-menu{left:0;right:0;width:auto;max-height:min(26rem,55dvh)}' +
     'form.composer :is(.row,.opt){min-height:2.75rem}' +
     'form.composer .menu-search{font-size:1rem;height:2.5rem}' +
-    'body .approval .buttons{gap:var(--s-2)}body .approval .buttons button{height:2.25rem;padding:0 var(--s-4);font-size:var(--t-sm)}' +
+    'body .approval .buttons{gap:var(--s-2)}body .approval .buttons button:not([data-control]):not([data-control]){height:2.25rem;padding:0 var(--s-4);font-size:var(--t-sm)}' +
     '.approval .buttons .yes::after,.approval .buttons [data-approve=no]::after{display:none}' +
     '.feedback>button{width:2.25rem;height:2.25rem}' +
     'body :is(input:is([type=text],[type=number],[type=url],[type=password],[type=search],:not([type])),select,textarea){font-size:1rem}' +
@@ -1092,7 +1096,7 @@ export const agentBase = (name: string) => `/agents/${encodeURIComponent(agentHa
  * under it, the places to manage things, and who's signed in. The current agent is the one whose page this is, or the last
  * one opened (agent), or the first.
  */
-export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; agent?: string; admin?: boolean; nest?: string; creditUsd?: number; accounts?: { did: string; handle: string }[]; inbox?: number; news?: boolean }): string {
+export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; agent?: string; admin?: boolean; nest?: string; creditUsd?: number; accounts?: { did: string; handle: string }[]; inbox?: number; notices?: number; news?: boolean }): string {
   const current = (href: string, exact = false) => (exact ? v.path === href : v.path === href || v.path.startsWith(href + '/')) ? ' aria-current="page"' : ''
   const waiting = v.inbox ?? 0
   const item = (href: string, icon: string, label: string, exact = false) => `<a class="item" href="${esc(href)}"${current(href, exact)}>${icon}${esc(label)}</a>`
@@ -1119,12 +1123,14 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
       `</div></details>` +
       `<div class="nest" id="nav-nest">${newRow}</div>`
     : ''
-  // Under the switcher: New thread, Home, then the agent's threads in the height that's left.
+  // Under the switcher: New thread, Home (what needs a decision), Notifications (messages from Languid), then the agent's threads in the height that's left.
   return (
     `<label for="nav-open" class="nav-close" role="button" tabindex="0" aria-label="Close menu">${NAV_CLOSE}</label>` +
     agents +
-    // Home lists what's waiting on them (the Inbox has the full list), so its row carries the count.
+    // Home lists what needs their decision (the Inbox has the full list), so its row carries that count.
     item('/', NAV_HOME, 'Home', true).replace('"/">', v.path === '/inbox' ? '"/" aria-current="page">' : '"/">').replace('</a>', waiting ? `<span class="state count" title="${waiting} waiting on you">${ICON_NEEDS_YOU}${waiting}</span></a>` : '</a>') +
+    // Messages from Languid, with a quiet count of the unopened ones.
+    item('/notifications', NAV_BELL, 'Notifications').replace('</a>', v.notices ? `<span class="n" title="${v.notices} unread">${v.notices}</span></a>` : '</a>') +
     (cur ? `<div class="nest">${threads}</div><script src="${NAV_JS_HREF}"></script>` : `<p class="empty-note">No agents yet.</p><a class="item" href="/#new-agent">${NAV_PLUS}New agent</a>`) +
     // Who's signed in, with what's left of their credit; the places to manage things are in its menu, so the threads keep the height.
     `<div class="nav-foot">` +
@@ -1137,7 +1143,7 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
         item('/settings/models', NAV_MODEL, 'Models') +
         item('/computers', NAV_COMPUTER, 'Computers') +
         item('/discord', NAV_DISCORD, 'Discord') +
-        item('/settings/notifications', NAV_BELL, 'Notifications') +
+        item('/settings/notifications', NAV_BELL, 'Notification settings') +
         item('/whats-new', NAV_NEWS, 'What’s new').replace('</a>', v.news ? '<span class="dot" title="Something new since you last looked"></span></a>' : '</a>') +
         item('/docs', NAV_DOCS, 'Docs').replace('href="/docs"', 'href="/docs"' + NEW_TAB).replace('</a>', ICON_EXTERNAL + '</a>') +
         (v.admin ? item('/admin', NAV_KEY, 'Admin') : ''),

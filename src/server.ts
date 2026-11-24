@@ -66,6 +66,7 @@ import { adminFeedbackPage, adminLogsPage, adminMessagesPage, adminOwnerPage, ad
 import { OpsMessages } from './messages.ts'
 import { usagePage, USAGE_RANGES } from './usage-page.ts'
 import { inboxPage, type PendingApproval } from './inbox-page.ts'
+import { NOTIFICATIONS_PATH, notificationPage, notificationsPage } from './notifications-page.ts'
 import { LATEST_NEWS, NEWS_COOKIE, NEWS_PATH, newsPage, newsUnread } from './news-page.ts'
 import { recordUsage, summarizeUsage } from './usage.ts'
 import { applyStripeEvent, COMP, CREDIT_MAX, CREDIT_MIN, createCreditCheckout, creditAmount, createPortalSession, createSubscriptionCheckout, customerOf, isComp, grantCredit, grantsOf, isActive, isPlan, PLANS, setCancelAtPeriodEnd, stripeConfig, subscriptionEventOwner, verifyStripeSignature, type BillingEntry } from './billing.ts'
@@ -3706,8 +3707,8 @@ export function createService(opts: ServeOptions) {
         for (const [key, id] of activeRuns) if (names.includes(key.slice(0, key.indexOf('/')))) inbox += runControls.get(id)?.approvals.size ?? 0
         // And Machine runs parked on a question, which wait in records with no run.
         for (const name of names) inbox += loadedStores.get(name)?.approvalRequests().filter((r) => r.value.machine && r.value.n === undefined && loadedStores.get(name)!.requestOpen(r)).length ?? 0
-        // And messages from Languid they haven't dismissed (only once the ops account exists).
-        if (state.ops) inbox += opsMessages.count(who.did, state.owners?.[who.did]?.createdAt)
+        // Messages from Languid they haven't opened count on the Notifications row (only once the ops account exists).
+        const notices = state.ops ? opsMessages.unread(who.did, state.owners?.[who.did]?.createdAt) : 0
         const path = new URL(req.url ?? '/', 'http://x').pathname
         // What's new shows a dot until the owner opens it; what they've seen is a cookie in their browser.
         const news = path !== NEWS_PATH && newsUnread(cookie(req.headers.cookie, NEWS_COOKIE))
@@ -3726,7 +3727,7 @@ export function createService(opts: ServeOptions) {
         }
         // Pages other than its chat list its latest threads too, when its records are loaded.
         const sideNest = nest ?? (agent ? agentNest(agent, loadedStores.get(agent)?.threadList() ?? [], null) : undefined)
-        nav = appNav({ handle: who.handle, agents, path, agent, admin, nest: sideNest, creditUsd, accounts, inbox, news })
+        nav = appNav({ handle: who.handle, agents, path, agent, admin, nest: sideNest, creditUsd, accounts, inbox, notices, news })
       }
       body = body.replace(APP_NAV, () => nav)
     }
@@ -4324,7 +4325,6 @@ export function createService(opts: ServeOptions) {
       .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name))
     const models = [chatgpt.has(did, CODEX) ? 'ChatGPT plan' : '', chatgpt.has(did, XAI) ? 'Grok plan' : '', claude.has(did) ? 'Claude' : '', openrouter.has(did) ? 'OpenRouter' : ''].filter(Boolean)
     const mcp = Object.values(state.sessions ?? {}).some((x) => x.did === did && (x.kind === 'mcp' || x.kind === 'mcp-refresh'))
-    const messages = state.ops ? await opsMessages.for(did, state.owners?.[did]?.createdAt).catch(() => []) : []
     return {
       order,
       agent,
@@ -4336,8 +4336,6 @@ export function createService(opts: ServeOptions) {
         tools: { mcp, discord: discord.list(did).length > 0, models },
         ownJob,
         approvals: await ownerApprovals(did),
-        messages,
-        ...(state.ops?.handle ? { from: state.ops.handle } : {}),
         ...(thread ? { latest: thread } : {}),
         setupHidden: cookie(req.headers.cookie, SETUP_HIDDEN_COOKIE) !== undefined,
         now,
@@ -6890,6 +6888,56 @@ export function createService(opts: ServeOptions) {
     return writePage(req, res, usagePage({ range, summary, credit, agentNames, markupPct: Math.round(MANAGED_MARKUP * 100) }))
   }
 
+  /**
+   * `/notifications`: messages from Languid, one list like an email inbox (src/notifications-page.ts); `?archived` lists the
+   * archived ones, `/notifications/<key>` opens one and marks it read, and POST archives (`archive`) or brings back (`restore`).
+   */
+  async function notificationsRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    const go = (location: string) => {
+      res.writeHead(303, { location, 'cache-control': 'no-store' })
+      res.end()
+    }
+    if (!who) return go('/')
+    const state = readState()
+    const since = state.owners?.[who.did]?.createdAt
+    if (req.method === 'POST') {
+      if (url.pathname !== NOTIFICATIONS_PATH) return writePage(req, res, notFoundPage(url.pathname))
+      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
+      const form = new URLSearchParams(await readText(req, 16 * 1024))
+      const action = form.get('action')
+      const key = form.get('message') ?? ''
+      try {
+        if (action === 'archive') await opsMessages.dismiss(who.did, key)
+        else if (action === 'restore') {
+          await opsMessages.restore(who.did, key)
+          return go(`${NOTIFICATIONS_PATH}/${encodeURIComponent(key)}`)
+        }
+      } catch (e: any) {
+        log(`notifications: ${action} for ${who.handle} failed: ${e?.message ?? e}`)
+      }
+      return go(NOTIFICATIONS_PATH)
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the links on the page.</p>'))
+    if (!state.ops) return writePage(req, res, notificationsPage({ messages: [], read: () => true, now: Date.now() }))
+    const one = /^\/notifications\/([A-Za-z0-9._:~-]{1,64})$/.exec(url.pathname)?.[1]
+    if (one) {
+      const m = await opsMessages.one(who.did, one, since)
+      if (!m) return writePage(req, res, notFoundPage(url.pathname))
+      const archived = (await opsMessages.archivedFor(who.did, since)).some((x) => x.rkey === one)
+      if (req.method === 'GET') await opsMessages.markRead(who.did, one).catch((e: any) => log(`notifications: marking read failed: ${e?.message ?? e}`))
+      return writePage(req, res, notificationPage(m, { archived, ...(state.ops.handle ? { from: state.ops.handle } : {}) }))
+    }
+    if (url.pathname !== NOTIFICATIONS_PATH) return writePage(req, res, notFoundPage(url.pathname))
+    const archivedList = await opsMessages.archivedFor(who.did, since)
+    const showArchived = url.searchParams.has('archived')
+    const messages = showArchived ? archivedList : await opsMessages.for(who.did, since)
+    return writePage(req, res, notificationsPage({ messages, read: (k) => opsMessages.isRead(who.did, k), archived: showArchived, archivedCount: archivedList.length, now: Date.now() }))
+  }
+
   /** `/inbox`: every call the owner's agents wait on their yes for, with Allow and Deny. */
   async function inboxRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
@@ -6940,11 +6988,10 @@ export function createService(opts: ServeOptions) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the buttons on the page.</p>'))
     const state = readState()
     const items = await ownerApprovals(who.did)
-    const messages = state.ops ? await opsMessages.for(who.did, state.owners?.[who.did]?.createdAt) : []
     const consume = req.method === 'GET'
     const done = takeNotice(who.did, '/inbox', 'done', url.searchParams.get('done'), consume)
     const error = takeNotice(who.did, '/inbox', 'error', url.searchParams.get('error'), consume)
-    return writePage(req, res, inboxPage({ items, messages, from: state.ops?.handle, now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined }))
+    return writePage(req, res, inboxPage({ items, now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined }))
   }
 
   /** Stripe's webhook: verified by its signature over the raw body, then applied to the credit ledger. */
@@ -8422,6 +8469,7 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/billing') return billingRequest(url, req, res, ip)
     if (url.pathname === '/usage') return usageRequest(url, req, res, ip)
     if (url.pathname === '/inbox') return inboxRequest(url, req, res, ip)
+    if (url.pathname === NOTIFICATIONS_PATH || url.pathname.startsWith(`${NOTIFICATIONS_PATH}/`)) return notificationsRequest(url, req, res, ip)
     if (url.pathname === NEWS_PATH) {
       const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
       const retry = pageLimit(ip, who)

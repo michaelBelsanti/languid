@@ -264,7 +264,6 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
               os: 'mac', install: {}, mcpUrl: 'https://languid.test/mcp',
               computers: [{ name: 'clipper', online: true }], tools: { mcp: true, discord: false, models: [] }, ownJob: true,
               approvals: [{ uri: 'at://x/ai.languid.approval.request/a1', agent: 'scout', agentName: 'scout', thread: 't1', threadTitle: 'Clean up old checkpoints in ~/runs', tool: 'bash', arguments: '{"command":"ls"}', computer: 'clipper', createdAt: iso }],
-              messages: [],
               latest: { rkey: 't1', name: 'Clean up old checkpoints in ~/runs', last: 'Check ~/runs', updatedAt: iso, state: 'waiting' },
               setupHidden: true, now,
             },

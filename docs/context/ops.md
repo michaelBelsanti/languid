@@ -37,4 +37,4 @@ Reads only host state, host memory and the ops space, never agent spaces. Panels
 
 ## Messages from Languid
 
-Cameron sends product notes to owners' Inbox from /admin/messages (`src/messages.ts`). No `to` means every owner signed up at send time. Plain text: blank lines are paragraphs, URLs are linked.
+Cameron sends product notes to owners' Notifications page (`/notifications`, `src/notifications-page.ts`) from /admin/messages (`src/messages.ts`). No `to` means every owner signed up at send time. The list shows them like an email inbox (sender Languid, subject, a plain-text line); opening one renders its body as Markdown and marks it read; Archive hides it (the `dismissed` list), Archived brings it back. Read and archived keys live in the owner's `ai.languid.ops.messageRead` record. They never show on Home or in the Inbox (Cameron, 2026-11-24: notifications shouldn't lead Home).

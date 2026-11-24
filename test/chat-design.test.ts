@@ -252,14 +252,14 @@ test('the sidebar is flat and keeps still: one row shape, no Agent heading, the 
 test('the sidebar is the switcher, New thread, Home and the threads; the agent’s pages are in the switcher, and Manage is in the account menu', () => {
   const agents = [{ name: 'scout', handle: 'scout.test' }]
   const nest = agentNest('scout', [{ rkey: 't1', name: 'One', updatedAt: new Date().toISOString() }], null)
-  const nav = appNav({ handle: 'me.test', agents, path: '/agents/scout/activity', creditUsd: 4.5, admin: true, news: true, nest, inbox: 2 })
+  const nav = appNav({ handle: 'me.test', agents, path: '/agents/scout/activity', creditUsd: 4.5, admin: true, news: true, nest, inbox: 2, notices: 3 })
   // Six pages in the switcher's menu, each with its icon and its name, the page you're on marked.
   const menu = /<nav class="pages" aria-label="Agent pages">([^]*?)<\/nav>/.exec(nav)?.[1] ?? ''
   assert.deepEqual([...menu.matchAll(/<span class="t">([^<]+)<\/span>/g)].map((m) => m[1]), ['Memory', 'Records', 'Evals', 'Machines', 'Activity', 'Settings'])
   assert.match(menu, /href="\/agents\/scout\/activity" aria-current="page"><svg/)
   assert.doesNotMatch(String(chatPage(view).body), /agent-menu/)
-  // Under the switcher: New thread, Home (with what's waiting counted), then the Threads label and the threads. No Inbox row.
-  assert.match(nav, /<\/details><div class="nest" id="nav-nest"><a class="item new" href="\/agents\/scout\?new">[^<]*<svg[^]*?New thread<\/a><\/div><a class="item" href="\/"><svg[^]*?Home<span class="state count" title="2 waiting on you">[^]*?2<\/span><\/a><div class="nest"><h2>Threads<\/h2><ul class="threads">/)
+  // Under the switcher: New thread, Home (decisions counted), Notifications (unread counted), then the Threads label and the threads. No Inbox row.
+  assert.match(nav, /<\/details><div class="nest" id="nav-nest"><a class="item new" href="\/agents\/scout\?new">[^<]*<svg[^]*?New thread<\/a><\/div><a class="item" href="\/"><svg[^]*?Home<span class="state count" title="2 waiting on you">[^]*?2<\/span><\/a><a class="item" href="\/notifications"><svg[^]*?Notifications<span class="n" title="3 unread">3<\/span><\/a><div class="nest"><h2>Threads<\/h2><ul class="threads">/)
   assert.doesNotMatch(nav, /href="\/inbox"/)
   assert.ok(nav.indexOf('class="nav-foot"') > nav.indexOf('<ul class="threads">'))
   // On the Inbox, Home is the row marked.

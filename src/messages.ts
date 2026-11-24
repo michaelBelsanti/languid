@@ -1,10 +1,11 @@
 // Messages from Languid: product updates and notes the operator sends from the ops account
-// (ops.<handle domain>, src/ops.ts), shown in each owner's Inbox until they dismiss them.
+// (ops.<handle domain>, src/ops.ts), shown on each owner's Notifications page until they archive (dismiss) them.
 //
 // Both live in the ops space, which is private (the ops account writes, the installation owner reads):
 //   ai.languid.ops.message      one message: title, body, and `to` (an owner's DID), or no `to` for every
 //                               owner who had signed up by then
-//   ai.languid.ops.messageRead  one per owner who dismissed something: the message keys they dismissed
+//   ai.languid.ops.messageRead  one per owner who opened or archived something: the keys they archived (dismissed)
+//                               and the keys they opened (read)
 // The service keeps a copy of both in memory, read from the PDS on first use and refreshed every few
 // minutes, so the sidebar can count without waiting; the PDS stays the source of truth.
 
@@ -24,10 +25,11 @@ export interface OpsMessage {
   createdAt: string
 }
 
-/** ai.languid.ops.messageRead: what one owner dismissed. */
+/** ai.languid.ops.messageRead: what one owner archived (dismissed) and opened (read). */
 export interface OpsMessageRead {
   owner: string
   dismissed: string[]
+  read?: string[]
   updatedAt: string
 }
 
@@ -48,6 +50,7 @@ export function readKey(owner: string): string {
 export class OpsMessages {
   private messages: InboxMessage[] = []
   private reads = new Map<string, Set<string>>()
+  private opened = new Map<string, Set<string>>()
   private loadedAt = 0
   private loading?: Promise<void>
   private space: () => Promise<SpaceRepo>
@@ -71,7 +74,9 @@ export class OpsMessages {
           .filter((r) => typeof r.value?.title === 'string' && typeof r.value?.body === 'string')
           .map((r) => ({ rkey: r.rkey, title: r.value.title, body: r.value.body, createdAt: r.value.createdAt, ...(typeof r.value.to === 'string' && r.value.to ? { to: r.value.to } : {}) }))
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        this.reads = new Map(reads.filter((r) => typeof r.value?.owner === 'string').map((r) => [r.value.owner, new Set(Array.isArray(r.value.dismissed) ? r.value.dismissed : [])]))
+        const own = reads.filter((r) => typeof r.value?.owner === 'string')
+        this.reads = new Map(own.map((r) => [r.value.owner, new Set(Array.isArray(r.value.dismissed) ? r.value.dismissed : [])]))
+        this.opened = new Map(own.map((r) => [r.value.owner, new Set(Array.isArray(r.value.read) ? r.value.read : [])]))
         this.loadedAt = this.clock()
       } catch (e: any) {
         this.log(`messages: couldn't read: ${e?.message ?? e}`)
@@ -97,10 +102,27 @@ export class OpsMessages {
     return out
   }
 
-  /** What `owner` sees now from what is in memory: for them or everyone, sent after they signed up, not dismissed. */
-  private visible(owner: string, since?: string): InboxMessage[] {
+  /** What `owner` sees now from what is in memory: for them or everyone, sent after they signed up, not dismissed (or only those). */
+  private visible(owner: string, since?: string, archived = false): InboxMessage[] {
     const gone = this.reads.get(owner)
-    return this.messages.filter((m) => (!m.to || m.to === owner) && (!since || m.to || m.createdAt >= since) && !gone?.has(m.rkey))
+    return this.messages.filter((m) => (!m.to || m.to === owner) && (!since || m.to || m.createdAt >= since) && !!gone?.has(m.rkey) === archived)
+  }
+
+  /** The messages the owner archived, newest first. */
+  async archivedFor(owner: string, since?: string): Promise<InboxMessage[]> {
+    await this.load()
+    return this.visible(owner, since, true)
+  }
+
+  /** Whether the owner opened a message. */
+  isRead(owner: string, rkey: string): boolean {
+    return this.opened.get(owner)?.has(rkey) ?? false
+  }
+
+  /** The Notifications row's count: messages not archived and not yet opened, from memory without waiting. */
+  unread(owner: string, since?: string): number {
+    void this.load()
+    return this.visible(owner, since).filter((m) => !this.isRead(owner, m.rkey)).length
   }
 
   /** The owner's messages, newest first, read fresh enough. */
@@ -137,18 +159,43 @@ export class OpsMessages {
     this.messages = this.messages.filter((m) => m.rkey !== rkey)
   }
 
-  /** Hide a message from one owner's Inbox. Returns false when it isn't one of theirs. */
-  async dismiss(owner: string, rkey: string): Promise<boolean> {
+  /** One of the owner's messages (archived or not), or undefined. */
+  async one(owner: string, rkey: string, since?: string): Promise<InboxMessage | undefined> {
+    await this.load()
+    return [...this.visible(owner, since), ...this.visible(owner, since, true)].find((m) => m.rkey === rkey)
+  }
+
+  /** Hide a message from one owner's Notifications (archive it). Returns false when it isn't one of theirs. */
+  dismiss(owner: string, rkey: string): Promise<boolean> {
+    return this.change(owner, rkey, (archived, read) => { archived.add(rkey); read.add(rkey) })
+  }
+
+  /** Bring an archived message back. */
+  restore(owner: string, rkey: string): Promise<boolean> {
+    return this.change(owner, rkey, (archived) => { archived.delete(rkey) })
+  }
+
+  /** Mark a message opened. */
+  markRead(owner: string, rkey: string): Promise<boolean> {
+    return this.change(owner, rkey, (_archived, read) => { read.add(rkey) })
+  }
+
+  /** Change one owner's read record for one of their messages, writing it only when something changed. */
+  private async change(owner: string, rkey: string, edit: (archived: Set<string>, read: Set<string>) => void): Promise<boolean> {
     await this.load()
     const m = this.messages.find((x) => x.rkey === rkey)
     if (!m || (m.to && m.to !== owner)) return false
-    const set = new Set(this.reads.get(owner) ?? [])
-    if (set.has(rkey)) return true
-    set.add(rkey)
-    const dismissed = [...set].slice(-MAX_DISMISSED)
+    const archived = new Set(this.reads.get(owner) ?? [])
+    const read = new Set(this.opened.get(owner) ?? [])
+    const before = `${[...archived]}|${[...read]}`
+    edit(archived, read)
+    if (`${[...archived]}|${[...read]}` === before) return true
+    const dismissed = [...archived].slice(-MAX_DISMISSED)
+    const opened = [...read].slice(-MAX_DISMISSED)
     const repo = await this.space()
-    await repo.put(MESSAGE_READ_COLLECTION, readKey(owner), { owner, dismissed, updatedAt: new Date(this.clock()).toISOString() })
+    await repo.put(MESSAGE_READ_COLLECTION, readKey(owner), { owner, dismissed, read: opened, updatedAt: new Date(this.clock()).toISOString() })
     this.reads.set(owner, new Set(dismissed))
+    this.opened.set(owner, new Set(opened))
     return true
   }
 }

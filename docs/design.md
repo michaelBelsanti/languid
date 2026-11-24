@@ -80,8 +80,8 @@ All under `ai.languid.*`. Shapes are TypeScript in `src/records.ts` for now; pub
 | `ai.languid.ops.feedbackTriage` | full-URI SHA-256 + tid | ops space | private triage event: feedback URI/CID, open/resolved, note, HTTPS fix link, actor DID and time; original reports stay untouched |
 | `ai.languid.ops.event` | tid | ops space | one thing the service did or hit: level, kind (boot, crash, bug, pds, purge), scrubbed message and stack, agent or method, repeat count, languid commit; deleted after 90 days |
 | `ai.languid.ops.funnel` | tid | ops space | one invited owner reaching one sign-up step |
-| `ai.languid.ops.message` | tid | ops space | a message from Languid (title, body, optional `to` owner DID; none = every owner signed up by then), shown in Inboxes; written at `/admin/messages` |
-| `ai.languid.ops.messageRead` | owner DID | ops space | the messages one owner dismissed |
+| `ai.languid.ops.message` | tid | ops space | a message from Languid (title, body, optional `to` owner DID; none = every owner signed up by then), shown on each owner's Notifications page; written at `/admin/messages` |
+| `ai.languid.ops.messageRead` | owner DID | ops space | the messages one owner archived (`dismissed`) and opened (`read`) |
 
 One record outside `ai.languid.*`: an agent's static sites are `place.wisp.fs` records (rkey = site name) in its public repo, [wisp.place](https://docs.wisp.place/lexicons/place-wisp-fs/)'s lexicon, so other wisp hosts can serve them. Each file is a gzipped blob. `ai.languid.site.publish` writes one with a single approval, and the service serves them on their own host (`LANGUID_SITES_HOST`), sandboxed and without cookies (`src/sites.ts`, [Sites](site/sites.md)).
 

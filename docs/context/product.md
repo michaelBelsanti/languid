@@ -54,5 +54,5 @@ Cameron's decisions (2026-11-19/20):
 
 - **Voice messages** (v155): composer mic → Whisper large v3 on Together, billed at cost + 5% (`src/transcribe.ts`). Also `ai.languid.voice.transcribe`.
 - **Inference API** `ai.languid.model.complete` for outside clients: speed `asap` runs synchronously on Together; `balanced`/`flex` run on Sail Research in the background (poll `getCompletion`). List price + 5%. Docs: /docs/api.
-- **Messages from Languid**: product notes Cameron sends to owners' Inbox from /admin/messages ([ops.md](ops.md)). What's new stays the changelog.
+- **Messages from Languid**: product notes Cameron sends to owners' Notifications page from /admin/messages ([ops.md](ops.md)). What's new stays the changelog.
 - **Copy buttons** on preformatted blocks: icon + "Copy"/"Copied". A reply copy button sits beside 👍/👎. 👍/👎 notes save an eval case in the agent's own space.

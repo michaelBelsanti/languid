@@ -1,6 +1,6 @@
 # Notifications
 
-Your agents can notify you when something needs you: a job finished, a reminder you asked for, a question that can't wait. They can do it from a chat or from a [Machine](/docs/machines). Pick where notifications reach you on **Notifications**, in the menu under your name.
+Your agents can notify you when something needs you: a job finished, a reminder you asked for, a question that can't wait. They can do it from a chat or from a [Machine](/docs/machines). Pick where notifications reach you on **Notification settings**, in the menu under your name. Messages from Languid itself are under **Notifications** in the sidebar.
 
 ## Where they go
 

@@ -12,7 +12,6 @@ const view = (over: Partial<HomeView> = {}): HomeView => ({
   tools: { mcp: false, discord: false, models: [] },
   ownJob: false,
   approvals: [],
-  messages: [],
   setupHidden: false,
   now: Date.parse('2026-11-20T12:00:00Z'),
   ...over,
@@ -58,21 +57,20 @@ test('the next open step follows what is done, and the line goes once all three 
   assert.match(homeMain(view({ setupHidden: true }), { ...opts, showSetup: true }), /class="setup" open/)
 })
 
-test('what waits on the owner comes first, then the latest thread to continue, then a box for the same agent', () => {
+test('the latest thread comes first, then what needs a decision, then a box for the same agent', () => {
   const ask = { uri: 'at://x/ai.languid.approval/1', agent: 'blip', agentName: 'blip', thread: 't1', threadTitle: 'Update Pi', tool: 'bash', arguments: '{"command":"git push"}', createdAt: '2026-11-20T11:59:00Z' }
   const html = homeMain(
     view({
       approvals: [ask],
-      messages: [{ rkey: 'm1', title: 'Billing is live', body: 'Add credit from Billing.', createdAt: '2026-11-20T10:00:00Z' } as any],
-      latest: { rkey: 't2', name: 'Billing page screenshot', last: 'I matched both to the control height.', updatedAt: '2026-11-20T11:51:00Z', state: 'done' },
+      latest: { rkey: 't2', name: 'Billing page screenshot', last: 'I matched both to the `--control` height. See [the PR](https://x.test/1).', updatedAt: '2026-11-20T11:51:00Z', state: 'done' },
     }),
     opts,
   )
-  assert.ok(html.indexOf('Waiting on you') < html.indexOf('Continue') && html.indexOf('Continue') < html.indexOf('class="ask"'))
-  assert.match(html, /Billing is live/)
+  assert.ok(html.indexOf('Continue') < html.indexOf('Needs you') && html.indexOf('Needs you') < html.indexOf('class="ask"'))
   assert.match(html, /<input type="hidden" name="back" value="\/">/)
   assert.doesNotMatch(html, /See all/)
-  assert.match(html, /<a class="last" href="\/agents\/scout\?thread=t2"><span class="tn">Billing page screenshot<\/span><span class="tp">I matched both to the control height\.<\/span><span class="m"><svg class="shell done"[^]*?<span>Done · 9m ago<\/span><span class="go">Continue<\/span>/)
+  // The preview is plain text: no code ticks or link markup.
+  assert.match(html, /<a class="last" href="\/agents\/scout\?thread=t2"><span class="tn">Billing page screenshot<\/span><span class="tp">I matched both to the --control height\. See the PR\.<\/span><span class="m"><svg class="shell done"[^]*?<span>Done · 9m ago<\/span><span class="go">Continue<\/span>/)
   assert.match(html, /<input type="hidden" name="agent" value="scout"><textarea name="text" rows="1" aria-label="Message" placeholder="Ask Scout anything"/)
   assert.doesNotMatch(html, /<select/)
   // More than three: the first three, and a link to all of them in the Inbox.
@@ -81,5 +79,5 @@ test('what waits on the owner comes first, then the latest thread to continue, t
   assert.equal((many.match(/class="approval"/g) ?? []).length, 3)
   // Nothing waiting and no threads: just the box.
   const quiet = homeMain(view(), opts)
-  assert.doesNotMatch(quiet, /Waiting on you|class="last"/)
+  assert.doesNotMatch(quiet, /Needs you|class="last"/)
 })
