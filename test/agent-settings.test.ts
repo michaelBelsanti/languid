@@ -97,6 +97,14 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
 
   // Signed out: back to the front page. Someone else's agent, or none: not found.
   assert.equal((await fetch(page, { redirect: 'manual' })).status, 303)
+  // /settings/tools: the current agent's Tools tab, or the front page when signed out.
+  const tools = async (headers: Record<string, string> = {}) => {
+    const r = await fetch(`${url}/settings/tools`, { redirect: 'manual', headers })
+    assert.equal(r.status, 303)
+    return r.headers.get('location')
+  }
+  assert.equal(await tools(), '/')
+  assert.equal(await tools({ cookie }), `/agents/${entry.agent.handle}/settings?tab=tools#mcp`)
   assert.equal((await fetch(`${url}/agents/nobody${sfx}/settings`, { headers: { cookie, accept: 'text/html' } })).status, 404)
 
   // The page, with the full handle, the computer ticked and the default blocks.

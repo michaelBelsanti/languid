@@ -3955,9 +3955,7 @@ export function createService(opts: ServeOptions) {
         let here: string | undefined
         try { here = m ? agentNameOf(state, decodeURIComponent(m[1])) : undefined } catch {}
         const remembered = cookie(req.headers.cookie, AGENT_COOKIE)
-        // With none remembered, the most recently active, as Home picks (homeView).
-        const recent = () => [...names].sort((a, b) => (loadedStores.get(b)?.threadList()[0]?.updatedAt ?? '').localeCompare(loadedStores.get(a)?.threadList()[0]?.updatedAt ?? ''))[0]
-        const agent = here && names.includes(here) ? here : remembered && names.includes(remembered) ? remembered : recent()
+        const agent = here && names.includes(here) ? here : currentAgent(names, req.headers.cookie)
         if (agent && agent !== remembered) {
           const set = `${AGENT_COOKIE}=${encodeURIComponent(agent)}; Path=/; Max-Age=${365 * 86400}; HttpOnly; SameSite=Lax${isHttps ? '; Secure' : ''}`
           const prev = headers['set-cookie']
@@ -7557,6 +7555,23 @@ export function createService(opts: ServeOptions) {
   }
 
   /** `/inbox`: every call the owner's agents wait on their yes for, with Allow and Deny. */
+  /** An owner's current agent off an agent's own pages: the last one opened (a cookie), else the most recently active, as Home picks (homeView). */
+  function currentAgent(names: string[], cookies: string | undefined): string | undefined {
+    const remembered = cookie(cookies, AGENT_COOKIE)
+    if (remembered && names.includes(remembered)) return remembered
+    return [...names].sort((a, b) => (loadedStores.get(b)?.threadList()[0]?.updatedAt ?? '').localeCompare(loadedStores.get(a)?.threadList()[0]?.updatedAt ?? ''))[0]
+  }
+
+  /** /settings/tools: the current agent's Tools settings, so docs and messages can link one address for every owner. */
+  function toolsSettingsRequest(req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    const agent = who ? currentAgent(agentsOf(readState(), who.did), req.headers.cookie) : undefined
+    res.writeHead(303, { location: agent ? `${agentBase(agent)}/settings?tab=tools#mcp` : '/', 'cache-control': 'no-store' })
+    res.end()
+  }
+
   async function inboxRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
     const retry = pageLimit(ip, who)
@@ -9169,6 +9184,7 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/billing') return billingRequest(url, req, res, ip)
     if (url.pathname === '/usage') return usageRequest(url, req, res, ip)
     if (url.pathname === '/inbox') return inboxRequest(url, req, res, ip)
+    if (url.pathname === '/settings/tools' && (req.method === 'GET' || req.method === 'HEAD')) return toolsSettingsRequest(req, res, ip)
     if (url.pathname === NOTIFICATIONS_PATH || url.pathname.startsWith(`${NOTIFICATIONS_PATH}/`)) return notificationsRequest(url, req, res, ip)
     if (url.pathname === NEWS_PATH) {
       const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined

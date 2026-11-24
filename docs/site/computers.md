@@ -112,6 +112,8 @@ languid computer attach laptop --agent scout
 
 `languid` offers to do this for you when you open a chat with that agent.
 
+A computer can also run MCP servers for your agents, like a filesystem or local database server. See [Servers on your computer](tools.md#servers-on-your-computer).
+
 ## See the screen and use apps
 
 With [Cua Driver](https://cua.ai/docs/cua-driver) installed, your agents can see a computer's screen and use its apps: take screenshots, list windows, open apps, click, type, press keys and scroll. Install it on the computer:

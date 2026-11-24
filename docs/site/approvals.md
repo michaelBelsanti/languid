@@ -4,7 +4,7 @@ Use these XRPC methods to start a run that asks for approvals, list pending requ
 
 ## How approvals work
 
-Some calls need your yes before they run: `bash`, `edit` and `write` on a computer, record writes from a script that your agent's policy says to ask about, and sharing error reports. Your rules for a computer decide first. A call they allow runs without asking, and a call they deny is refused without asking.
+Some calls need your yes before they run: `bash`, `edit` and `write` on a computer, [MCP tools](tools.md#ask-always-and-never) set to Ask, record writes from a script that your agent's policy says to ask about, and sharing error reports. Your rules for a computer decide first. A call they allow runs without asking, and a call they deny is refused without asking.
 
 When a run asks, Languid writes an `ai.languid.approval.request` record in the agent's space. Your answer is an `ai.languid.tool.approval` record, written under the request's own record key, so a request has one answer at most. See [Records](records.md).
 
@@ -126,7 +126,8 @@ The response is `{}`, or `{ "rule": { "computer", "tool", "command"? } }` when y
 Offer it only when the request has `always`. `always: true` approves the call and saves a rule for that computer:
 
 - with `always.command` (bash), that command's leading words run there without asking;
-- without it (`edit`, `write`), the whole tool runs there without asking.
+- with `always.mcp`, that one [MCP tool](tools.md) runs without asking for this agent;
+- without either (`edit`, `write`), the whole tool runs there without asking.
 
 The rule also approves any other call in the same run that is waiting and that the rule now covers. A script's record writes have no `always`: which writes need no asking is set on the agent's settings page, under **Record writes**.
 
