@@ -446,7 +446,7 @@ export function adminFeedbackPage(v: AdminFeedbackView): Page {
         .map(
           (f) =>
             `<tr><td><span class="num">${esc(f.createdAt.replace('T', ' ').slice(5, 16))}</span></td><td>${esc(f.kind)}</td><td>${esc(f.handle)}${f.agent ? `<br><span class="muted">${esc(f.agent)} · ${esc(f.rkey ?? '')}</span>` : ''}</td>` +
-            `<td><div class="text">${esc(f.text)}</div>` +
+            `<td>${f.source === 'owner' ? `<p class="muted">From the owner${f.page ? ` on <code>${esc(f.page)}</code>` : ''}</p>` : ''}<div class="text">${esc(f.text)}</div>` +
             (f.uri ? `<details><summary>${esc(f.triage?.status ?? 'open')} · Triage</summary><p>Reference: <code>${esc(f.uri)}</code></p><p>CID: <code>${esc(f.cid ?? '')}</code></p>` +
               `<form method="post" action="${esc(link(v.kind, v.status))}"><input type="hidden" name="feedback" value="${esc(f.uri)}"><label>Status <select name="status"><option value="open"${f.triage?.status !== 'resolved' ? ' selected' : ''}>Open / reopen</option><option value="resolved"${f.triage?.status === 'resolved' ? ' selected' : ''}>Resolved</option></select></label>` +
               `<label>Internal note (never sent)<textarea name="note" maxlength="4000">${esc(f.triage?.note ?? '')}</textarea></label><label>Fix link (HTTPS)<input name="fix" maxlength="1000" value="${esc(f.triage?.fix ?? '')}"></label><button>Save private triage</button></form></details>` : '') +

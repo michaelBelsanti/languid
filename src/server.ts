@@ -136,6 +136,7 @@ import { adminOpsRoutes } from './routes/admin-ops.ts'
 import { adminControlRoutes } from './routes/admin-control.ts'
 import { usageRoutes } from './routes/usage.ts'
 import { inboxRoutes } from './routes/inbox.ts'
+import { feedbackRoutes } from './routes/feedback.ts'
 import { notificationsRoutes } from './routes/notifications.ts'
 import { notifyRoutes } from './routes/notify.ts'
 import { billingRoutes } from './routes/billing.ts'
@@ -524,6 +525,21 @@ export function createService(opts: ServeOptions) {
     return account?.did
   }
   if (reads.ops()) setTelemetryRecipient(reads.ops()!.handle)
+  /**
+   * Save one feedback for an agent: the agent's own (the feedback tool, a CLI run's sendFeedback) or
+   * its owner's (/feedback). Every way feedback arrives goes through here. Throws TelemetryError on bad input.
+   */
+  async function submitFeedback(agent: string, kind: unknown, text: unknown, extra: Parameters<typeof feedbackRecord>[2] = {}, via?: string) {
+    const t = await telemetryOf(agent)
+    const rkey = await t.recordFeedback(feedbackRecord(kind, text, extra))
+    if (rkey) log(`feedback ${rkey} from ${extra.source === 'owner' ? `${agent}'s owner` : agent}${via ? ` (via ${via})` : ''}`)
+    return { saved: !!rkey, ...(await t.isShared()) }
+  }
+  /** Share an agent's error reports and feedback with the maintainer: the owner's yes to feedback_share, or the box on /feedback. */
+  async function shareFeedback(agent: string, by: string) {
+    await feedbackDestination()
+    return (await telemetryOf(agent)).setSharing(true, by, reads.pds())
+  }
   /** Spaces owners shared before the ops account was the destination now share with it (AgentTelemetry.follow). */
   async function followFeedbackDestination() {
     if (!(await feedbackDestination())) return
@@ -1094,17 +1110,11 @@ export function createService(opts: ServeOptions) {
         }
         if (opts.telemetry !== false) {
           st.feedback = {
-            submit: async (agent, kind, text, model) => {
-              const t = await telemetryOf(agent)
-              const rkey = await t.recordFeedback(feedbackRecord(kind, text, model))
-              if (rkey) log(`feedback ${rkey} from ${agent}`)
-              return { saved: !!rkey, ...(await t.isShared()) }
-            },
+            submit: (agent, kind, text, model) => submitFeedback(agent, kind, text, model),
             // Runs only once the owner approved the call (feedback_share always asks).
             share: async (agent) => {
-              await feedbackDestination()
               const owner = reads.agent(agent)?.owner ?? reads.installOwner()
-              const sharing = await (await telemetryOf(agent)).setSharing(true, owner, reads.pds())
+              const sharing = await shareFeedback(agent, owner)
               log(`${agent}'s owner approved sharing its error reports and feedback`)
               return `Shared: ${sharing.recipientHandle ?? sharing.recipient}, the Languid maintainer, can now read your error reports and feedback. Your owner can stop this on your settings page.`
             },
@@ -2742,16 +2752,12 @@ export function createService(opts: ServeOptions) {
     'ai.languid.telemetry.sendFeedback': async ({ agent, kind, text, provider, model }, caller) => {
       const name = ownAgent(agent, caller)
       if (opts.telemetry === false) throw invalid('feedback is off on this service')
-      const t = await telemetryOf(name)
-      let rkey
       try {
-        rkey = await t.recordFeedback(feedbackRecord(kind, text, { ...(typeof provider === 'string' ? { provider } : {}), ...(typeof model === 'string' ? { model } : {}) }))
+        return await submitFeedback(name, kind, text, { ...(typeof provider === 'string' ? { provider } : {}), ...(typeof model === 'string' ? { model } : {}) }, caller.via)
       } catch (e: any) {
         if (e instanceof TelemetryError) throw invalid(e.message)
         throw e
       }
-      if (rkey) log(`feedback ${rkey} from ${name} (via ${caller.via})`)
-      return { saved: !!rkey, ...(await t.isShared()) }
     },
     'ai.languid.telemetry.clear': async ({ agent }, caller) => ({ deleted: await (await telemetryOf(ownAgent(agent, caller))).clear() }),
     // The maintainer answers one feedback record: written into the agent's telemetry space, told to the agent on its next turn.
@@ -8338,6 +8344,7 @@ export function createService(opts: ServeOptions) {
     ...inboxRoutes(pageCtx, { store, answerApproval, ownerApprovals }),
     ...usageRoutes(pageCtx, { agentsOf }),
     ...adminControlRoutes(pageCtx, { runs, hub, health, ops, bootedAt }),
+    ...feedbackRoutes(pageCtx, { agentsOf, submitFeedback, shareFeedback, isShared: async (a) => !!(await (await telemetryOf(a)).existingSharing())?.share }),
     ...adminOpsRoutes(pageCtx, { ops, opsMessages, feedbackItems, triageFeedback, maintainerDids, sharedWith }),
     ...adminRoutes(pageCtx, { agentsOf, afterBilling, deleteTestOwners, funnel, sandboxes, ops, opsSpace, ownerByHandle, sharesUsage, visits }),
   ]

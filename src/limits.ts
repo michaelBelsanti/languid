@@ -36,6 +36,8 @@ export const DEFAULT_LIMITS = {
   model: { burst: 60, perMinute: 60 },
   /** Per owner DID: creating agents, each a permanent account and DID. */
   createAgent: { burst: 10, perMinute: 2 },
+  /** Per owner DID: feedback sent from /feedback. */
+  feedback: { burst: 10, perMinute: 2 },
   /** Per runner: polls and results. */
   runner: { burst: 300, perMinute: 600 },
 } satisfies Record<string, Bucket>

@@ -585,6 +585,9 @@ const STYLE = [
   '.thread-bar .title-edit:hover{background:var(--tint)}.thread-bar .title-edit:focus-visible{outline:2px solid var(--green);outline-offset:2px}',
   '.thread-bar .title-input{width:100%;padding:.15rem .4rem;font:inherit;border:1px solid var(--green);border-radius:6px;background:var(--bg);color:var(--fg);outline:none}',
   '.tb-sub{flex:none;font-size:.78rem;color:var(--muted);white-space:nowrap}',
+  // Send feedback: a square ghost button at the bar's right end.
+  '.thread-bar .tb-feedback{flex:none;display:grid;place-items:center;width:2rem;height:2rem;margin-left:auto;border-radius:8px;color:var(--muted);text-decoration:none}',
+  '.thread-bar .tb-feedback:hover{background:var(--tint);color:var(--fg)}.thread-bar .tb-feedback svg{width:18px;height:18px}',
   '.chat-meta{position:relative;flex:none;color:var(--muted);font-size:.78rem}.chat-meta summary{cursor:pointer;list-style:none}.chat-meta summary::-webkit-details-marker{display:none}.chat-meta summary:hover{color:var(--fg)}',
   '.chat-meta p{position:absolute;right:0;top:calc(100% + .6rem);width:18rem;margin:0;padding:.75rem .9rem;background:var(--glass);border:1px solid var(--hair);border-radius:12px;box-shadow:var(--shadow);line-height:1.55}',
   // With the sidebar showing, it has the agent's pages and Docs, so the bar keeps to the thread.
@@ -1131,6 +1134,10 @@ const NAV_DOCS = ICON_NAV('<path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0
 const NAV_CARD = ICON_NAV('<rect x="3.5" y="6" width="17" height="12" rx="1.5"/><path d="M3.5 10h17M7 14.5h3"/>')
 /** Usage: three bars on a baseline. */
 const NAV_USAGE = ICON_NAV('<path d="M4.5 19.5h15M7.5 16.5v-4M12 16.5v-9M16.5 16.5v-6"/>')
+/** Send feedback: a megaphone, its grip under it and a sound line at its mouth. */
+export const ICON_FEEDBACK = ICON_NAV('<path d="M4.5 10a1 1 0 0 1 1-1h2.5l9.5-4.5v15L8 15H5.5a1 1 0 0 1-1-1z"/><path d="M8 15l1.5 4.5h2.5L11 15.8"/><path d="M20 10.5v3"/>')
+/** The address of the feedback page, remembering the page someone came from. */
+export const feedbackHref = (from: string) => `/feedback?from=${encodeURIComponent(from.split(/[?#]/)[0])}`
 /** What's new: a small flag. */
 const NAV_NEWS = ICON_NAV('<path d="M6.5 20V4.5M6.5 5.5h10l-2.5 3.5 2.5 3.5h-10"/>')
 const ICON_CHAT_SETTINGS = ICON_NAV('<path d="m10 3-.6 2.5-1.9 1.1L5 5.9 3 9.1l1.9 1.8v2.2L3 14.9l2 3.2 2.5-.7 1.9 1.1L10 21h4l.6-2.5 1.9-1.1 2.5.7 2-3.2-1.9-1.8v-2.2L21 9.1l-2-3.2-2.5.7-1.9-1.1L14 3z"/><circle cx="12" cy="12" r="3"/>')
@@ -1287,7 +1294,7 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
     // Messages from Languid, with a quiet count of the unopened ones.
     item('/notifications', NAV_BELL, 'Notifications').replace('</a>', v.notices ? `<span class="n" title="${v.notices} unread">${v.notices}</span></a>` : '</a>') +
     agent +
-    `<div class="nav-foot">${settings}${accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd })}</div>` +
+    `<div class="nav-foot"><a class="item" href="${esc(feedbackHref(v.path))}"${v.path === '/feedback' ? ' aria-current="page"' : ''}>${ICON_FEEDBACK}Send feedback</a>${settings}${accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd })}</div>` +
     `<script src="${NAV_JS_HREF}"></script>`
   )
 }
@@ -2954,6 +2961,7 @@ export function chatPage(v: ChatView): Page {
       `<label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
       `<div class="tb-main"><h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
       `<span class="tb-sub" title="${esc(v.handle)}">${esc(shown)}</span></div>` +
+      `<a class="tb-feedback" href="${esc(feedbackHref(base))}" title="Send feedback" aria-label="Send feedback">${ICON_FEEDBACK}</a>` +
       `</header>` +
       `<div id="chat" data-agent="${esc(v.agent)}" data-base="${esc(base)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +

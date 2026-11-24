@@ -65,11 +65,21 @@ export interface Feedback {
   provider?: string
   model?: string
   version?: string
+  /** Who wrote it: 'owner' when the agent's owner sent it from the web app; absent when the agent did. */
+  source?: 'owner'
+  /** The app page the owner sent it from: a path, without its query string. */
+  page?: string
   createdAt: string
 }
 
-/** Feedback from an agent: checked, scrubbed and capped. */
-export function feedbackRecord(kind: unknown, text: unknown, extra: { provider?: string; model?: string } = {}): Feedback {
+/** A page path for feedback: starts with one "/", no query string or fragment, scrubbed and capped. */
+export function feedbackPage(path: unknown): string | undefined {
+  if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//') || /[\\\s]/.test(path)) return undefined
+  return scrub(path.split(/[?#]/)[0], 200)
+}
+
+/** Feedback from an agent, or from its owner: checked, scrubbed and capped. */
+export function feedbackRecord(kind: unknown, text: unknown, extra: { provider?: string; model?: string; source?: 'owner'; page?: string } = {}): Feedback {
   if (typeof text !== 'string' || !text.trim()) throw new TelemetryError('text is required')
   const f: Feedback = {
     kind: FEEDBACK_KINDS.includes(kind as FeedbackKind) ? (kind as FeedbackKind) : 'other',
@@ -78,6 +88,9 @@ export function feedbackRecord(kind: unknown, text: unknown, extra: { provider?:
   }
   if (extra.provider) f.provider = scrub(extra.provider, LIMITS.provider)
   if (extra.model) f.model = scrub(extra.model, LIMITS.model)
+  if (extra.source === 'owner') f.source = 'owner'
+  const page = feedbackPage(extra.page)
+  if (page) f.page = page
   const v = languidVersion()
   if (v) f.version = v
   return f

@@ -104,7 +104,7 @@ export function feedbackInbox({ shared, journal }: { shared: () => Promise<Share
     return rows
       .map(
         (f) =>
-          `## ${f.kind} from ${f.handle}, ${when(f.createdAt)}${f.model ? ` (${f.provider}/${f.model})` : ''}${f.version ? ` @${f.version.slice(0, 7)}` : ''}\nReference: ${f.uri}\nCID: ${f.cid}\nAgent: ${f.agent}, rkey ${f.rkey}\nStatus: ${f.triage?.status ?? 'open'}\nReply: ${reply(f)}\n${f.text}` +
+          `## ${f.kind} from ${f.source === 'owner' ? `the owner of ${f.handle}${f.page ? ` on ${f.page}` : ''}` : f.handle}, ${when(f.createdAt)}${f.model ? ` (${f.provider}/${f.model})` : ''}${f.version ? ` @${f.version.slice(0, 7)}` : ''}\nReference: ${f.uri}\nCID: ${f.cid}\nAgent: ${f.agent}, rkey ${f.rkey}\nStatus: ${f.triage?.status ?? 'open'}\nReply: ${reply(f)}\n${f.text}` +
           `${f.triage?.note ? `\nInternal note (not sent): ${f.triage.note}` : ''}${f.triage?.fix ? `\nFix: ${f.triage.fix}` : ''}`,
       )
       .join('\n\n')

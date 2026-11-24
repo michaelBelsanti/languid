@@ -30,6 +30,7 @@ Reads only host state, host memory and the ops space, never agent spaces. Panels
 ## Feedback from agents
 
 - The agent `feedback` tool writes into the agent's telemetry space; sharing that space (the owner approves) makes ops.languid.ai a reader. Cameron reads it at /admin/feedback. The installation owner's agents also get `feedback_inbox` and `ops_log`.
+- Owners send their own from **Send feedback** (the megaphone in the chat's top bar, and the sidebar foot), at /feedback (Cameron, 2026-11-24). It is saved the same way, with the agent they pick, marked `source: 'owner'` with the page they came from; the form offers to share that agent's space when it isn't shared yet.
 - Coding agents read it with `just read-feedback` and answer with `languid feedback reply` ([AGENTS.md](../../AGENTS.md#shared-feedback)). The sender hears the reply once, on its next turn.
 
 ## Problem reports
