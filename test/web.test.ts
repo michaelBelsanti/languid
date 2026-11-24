@@ -206,7 +206,7 @@ test('landing page and web sign-in', async (t) => {
   const mineHtml = await mine.text()
   assert.ok(mineHtml.includes('alice.test'), 'the sidebar says who is signed in')
   // Home is about the agent the sidebar shows: a composer for it, then setup (a computer first), and New agent out of the way.
-  assert.match(mineHtml, /<form class="ask" method="post" action="\/home"><input type="hidden" name="action" value="send"><input type="hidden" name="agent" value="scout">/)
+  assert.match(mineHtml, /<form class="ask" method="post" action="\/home" data-base="[^"]+" data-approval="ask"><input type="hidden" name="action" value="send"><input type="hidden" name="agent" value="scout">/)
   assert.match(mineHtml, /<details class="setup"><summary aria-label="Set up Languid">.*?<details class="step" open><summary><span class="ck"><\/span><span class="t">Connect this computer<\/span>/s)
   assert.ok(mineHtml.indexOf('class="ask"') < mineHtml.indexOf('class="setup"'))
   // New agent has its own page, from the switcher.

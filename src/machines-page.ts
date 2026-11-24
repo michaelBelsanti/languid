@@ -53,6 +53,8 @@ export interface MachinesView {
   start?: 'memory' | 'consolidator' | 'blank'
   /** Legacy alias for start: 'blank'. */
   blank?: boolean
+  /** What New Machine starts from instead of a template, such as a Machine Home suggested. */
+  template?: Partial<Machine>
   notice?: Notice
 }
 
@@ -258,12 +260,12 @@ export function machinesPage(v: MachinesView): Page {
   }
 
   const start = v.start ?? (v.blank ? 'blank' : 'memory')
-  const template: Partial<Machine> =
-    start === 'blank'
+  const template: Partial<Machine> = v.template ??
+    (start === 'blank'
       ? { trigger: MEMORY_MACHINE.trigger, dailyRuns: DEFAULT_DAILY_RUNS }
       : start === 'consolidator'
         ? memoryConsolidator(v.now)
-        : { ...MEMORY_MACHINE, dailyRuns: DEFAULT_DAILY_RUNS }
+        : { ...MEMORY_MACHINE, dailyRuns: DEFAULT_DAILY_RUNS })
   const starts =
     `<p class="starts">` +
     `<a href="${b}/machines#new"${start === 'memory' ? ' aria-current="true"' : ''}>Memory</a>` +

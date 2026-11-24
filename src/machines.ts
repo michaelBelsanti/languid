@@ -179,6 +179,43 @@ export const MEMORY_CONSOLIDATOR = {
   permissions: permissionsFrom({ editMemory: true, readRecords: true }),
 }
 
+/**
+ * New Machine filled in from a suggestion on Home: its name and goal, on a schedule every hour, day or week at `hour`
+ * (on `weekday`, 0 Sunday) in the owner's zone, reading memory and records, searching the web and notifying them.
+ */
+export function suggestedMachine(s: { name: string; goal: string; every: string; hour?: string | null; weekday?: string | null }, zone: string, nowMs: number): Partial<Machine> {
+  const every = s.every === 'hour' || s.every === 'week' ? s.every : 'day'
+  const hour = Math.min(23, Math.max(0, Number.parseInt(s.hour ?? '9', 10) || 0))
+  const weekday = Math.min(6, Math.max(0, Number.parseInt(s.weekday ?? '1', 10) || 0))
+  let startsAt = new Date(nowMs + 3_600_000 - (nowMs % 3_600_000)).toISOString()
+  if (every !== 'hour') {
+    // The next `hour`:00 in the owner's zone (on `weekday` for weekly), found by walking forward hour by hour.
+    const parts = (t: number) => {
+      try {
+        const f = new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', hourCycle: 'h23', weekday: 'short' }).formatToParts(new Date(t))
+        return { h: Number(f.find((p) => p.type === 'hour')?.value), d: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(f.find((p) => p.type === 'weekday')?.value ?? '') }
+      } catch {
+        const d = new Date(t)
+        return { h: d.getUTCHours(), d: d.getUTCDay() }
+      }
+    }
+    for (let t = nowMs + 3_600_000 - (nowMs % 3_600_000), i = 0; i < 24 * 8; i++, t += 3_600_000) {
+      const p = parts(t)
+      if (p.h === hour && (every === 'day' || p.d === weekday)) {
+        startsAt = new Date(t).toISOString()
+        break
+      }
+    }
+  }
+  return {
+    name: s.name.trim().slice(0, 200) || 'New Machine',
+    goal: s.goal.trim().slice(0, 20_000),
+    trigger: { type: 'schedule', startsAt, intervalSeconds: every === 'hour' ? 3600 : every === 'week' ? 604_800 : 86_400 } as MachineTrigger,
+    dailyRuns: DEFAULT_DAILY_RUNS,
+    permissions: permissionsFrom({ readRecords: true, searchWeb: true, notify: true }),
+  }
+}
+
 export const memoryConsolidator = (nowMs = Date.now()) => ({
   ...MEMORY_CONSOLIDATOR,
   trigger: {

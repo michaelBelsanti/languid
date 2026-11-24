@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 59, date: '2026-11-24', title: 'A warmer Home', body: 'Home now greets you and opens on one big box: tell your agent what to work on and press Enter. Under it are three ideas from what your agent knows, one of them a Machine you can set up in a click, and a line when something needs you.', href: '/home' },
   { n: 58, date: '2026-11-24', title: 'Tidier Machines pages', body: 'Machines are now a list to scan: when each one runs, on which model, and when it last ran, with a tag only when one is off, broken or waiting on you. A Machine’s page puts the switch at the top, then details, recent runs and settings, with Delete last. Times show in your time zone, and models show by name.', href: '/docs/machines' },
   { n: 57, date: '2026-11-24', title: 'Everything in its place', body: 'Your agent’s name in the sidebar opens their page, with tabs for Memory, Machines, Activity, Standards, Records and Settings; the button beside it switches agents. Settings, at the foot of the sidebar, holds your account: models, computers, Discord, apps, usage and billing. Permissions now stay with your agent in every browser.', href: '/settings' },
   { n: 56, date: '2026-11-24', title: 'Fewer failed tool calls', body: 'When your agent calls a tool the wrong way, it’s told what each missing argument is for. If the same call fails the same way three times, the turn stops instead of spending more credit, and repeats show in the chat as one line.', href: '/docs/agents#the-chat' },

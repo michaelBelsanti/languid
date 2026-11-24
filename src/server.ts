@@ -49,7 +49,8 @@ import { APP_PASSWORD_JS, APP_PASSWORD_JS_HREF } from './agent-password-page.ts'
 import { correctionPrompt, MEMORY_JS, memoryPage } from './memory-page.ts'
 import { UNITS, validZone, zonedToIso } from './schedules-page.ts'
 import { firesWhen, machinePage, machinesPage } from './machines-page.ts'
-import { osOf, type HomeView } from './home-page.ts'
+import { HOME_JS, osOf, ownerName, partOfDay, type HomeView } from './home-page.ts'
+import { settle, staticSuggestions, writeSuggestions, type Suggestion } from './home-suggest.ts'
 import { ACTIVITY_PAGE_SIZE, activityPage, matches, parseFilter } from './activity-page.ts'
 import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, refTarget, repoOf, repoPage, uriHref, type Listing, type Members, type RecordRow, type RepoRef, type Where } from './records-page.ts'
 import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
@@ -91,7 +92,7 @@ import { NOTIFY_JS, notifyPage, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS, webSearchSection } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, APP_MANIFEST, suggestedAgentBase, toPds, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab } from './web.ts'
+import { ago, aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, APP_MANIFEST, suggestedAgentBase, toPds, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -124,7 +125,7 @@ import { DESKTOP_TOOLS } from './desktop.ts'
 import { listWakeupInputs, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog, type RecordWatch } from './wakeups.ts'
 import { issueAction } from './ops-issues.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
-import { blockChanges, extendsProblem, maintainerMachines, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, migrateLegacy, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
+import { blockChanges, suggestedMachine, extendsProblem, maintainerMachines, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, migrateLegacy, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { machineUsage, USAGE_DAYS } from './usage.ts'
 import { chatKind, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { tid } from './atproto/tid.ts'
@@ -4581,7 +4582,35 @@ export function createService(opts: ServeOptions) {
    * Home (src/home-page.ts) for an owner with agents, about one agent: the one the sidebar shows (the last one opened, else
    * the most recently active). Agents come back most recently active first.
    */
-  async function homeView(req: http.IncomingMessage, did: string, names: string[], origin: string): Promise<{ view: HomeView; order: string[]; agent: string }> {
+  /**
+   * Home's three suggestions for an agent (src/home-suggest.ts): the ones the house model wrote today, else static ones.
+   * Once a day per agent (in the owner's time zone) the model is asked in the background, from the agent's memory and
+   * recent thread titles; the answer is kept in memory only, so a restart asks again.
+   */
+  const homeSuggestionCache = new Map<string, { day: string; items?: Suggestion[]; asking?: boolean }>()
+  function homeSuggestions(h: Harness, did: string, zone: string, now: number): Suggestion[] {
+    const name = displayNameOf(h.entry)
+    const threads = h.threadList()
+    const first = threads[0]
+    const age = first ? ago(first.updatedAt, now) : ''
+    const fallback = staticSuggestions({ name, ...(first ? { latest: { name: first.name, ago: age === 'now' ? 'just now' : /^\d/.test(age) ? `${age} ago` : age } } : {}) })
+    let day = new Date(now).toISOString().slice(0, 10)
+    try { day = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date(now)) } catch {}
+    const key = `${did}\0${h.entry.name}`
+    const cached = homeSuggestionCache.get(key)
+    if (cached?.day === day) return settle(cached.items, fallback)
+    if (homeSuggestionCache.size > 5_000) homeSuggestionCache.clear()
+    homeSuggestionCache.set(key, { day, asking: true })
+    const memory = [...h.blocks.values()]
+      .map((b) => `${b.value.label}: ${b.value.value}`)
+      .join('\n')
+    void writeSuggestions(h.models, { agent: name, memory, titles: threads.slice(0, 12).map((t) => t.name) })
+      .then((items) => homeSuggestionCache.set(key, { day, ...(items ? { items } : {}) }))
+      .catch(() => homeSuggestionCache.set(key, { day }))
+    return fallback
+  }
+
+  async function homeView(req: http.IncomingMessage, did: string, handle: string, names: string[], origin: string): Promise<{ view: HomeView; order: string[]; agent: string }> {
     const state = readState()
     const now = Date.now()
     const hourAgo = now - 3600_000
@@ -4601,25 +4630,20 @@ export function createService(opts: ServeOptions) {
     const order = [...names].sort((a, b) => (latest.get(b) ?? '').localeCompare(latest.get(a) ?? ''))
     const remembered = cookie(req.headers.cookie, AGENT_COOKIE)
     const agent = remembered && names.includes(remembered) ? remembered : order[0]
-    // Its latest thread, and how it stands: a live run (waiting when one asks), else how a run ended in the last hour.
-    let thread: HomeView['latest']
+    // The owner's time of day, from the zone their browser told us (the same cookie Machines read).
+    const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
+    let zone = 'UTC'
+    try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) zone = decodeURIComponent(cookieZone) } catch {}
+    let suggestions: Suggestion[] = []
+    let model: string | undefined
+    let approval: HomeView['approval']
     try {
       const h = await store(agent, did)
-      const t = h.threadList()[0]
-      if (t) {
-        const key = `${agent}/${t.rkey}`
-        const id = activeRuns.get(key)
-        let st: AgentState | undefined = id ? ((runControls.get(id)?.approvals.size ?? 0) > 0 ? 'waiting' : 'running') : undefined
-        if (!st) {
-          for (const r of runs.values()) {
-            if (r.agent !== agent || r.thread !== t.rkey || r.status === 'running' || !r.finishedAt || Date.parse(r.finishedAt) < hourAgo) continue
-            st = r.status === 'error' && !r.stopped ? 'failed' : r.status === 'done' ? 'done' : undefined
-          }
-        }
-        thread = { rkey: t.rkey, name: t.name, last: h.lastText(t.rkey), updatedAt: t.updatedAt, ...(st ? { state: st } : {}) }
-      }
+      suggestions = homeSuggestions(h, did, zone, now)
+      model = (await keepRunnable(h, did).catch(() => [])).find((m) => m.provider === h.config.provider && m.id === h.config.model)?.name ?? h.config.model
+      approval = h.config.approval
     } catch (e: any) {
-      log(`home: ${agent}'s latest thread not read: ${e?.message ?? e}`)
+      log(`home: ${agent} not read: ${e?.message ?? e}`)
     }
     const computers = Object.entries(state.runners)
       .filter(([key]) => runnerOwner(state, key) === did)
@@ -4637,8 +4661,11 @@ export function createService(opts: ServeOptions) {
         computers,
         tools: { mcp, discord: discord.list(did).length > 0, telegram: telegram.list(did).some((b) => b.linked), models },
         ownJob,
-        approvals: await ownerApprovals(did),
-        ...(thread ? { latest: thread } : {}),
+        waiting: (await ownerApprovals(did)).length,
+        greeting: `${partOfDay(now, zone)}, ${ownerName(handle)}`,
+        suggestions,
+        ...(model ? { model } : {}),
+        ...(approval ? { approval } : {}),
         setupHidden: cookie(req.headers.cookie, SETUP_HIDDEN_COOKIE) !== undefined,
         now,
       },
@@ -4675,7 +4702,9 @@ export function createService(opts: ServeOptions) {
     const modelRetry = limit('model', who.did)
     if (modelRetry) return tooMany(res, modelRetry)
     try {
-      const started = await startRun({ did: who.did, handle: who.handle, via: 'session' }, { agent, prompt: text, via: 'web' }, 'ask')
+      // The agent's own Permissions mode, as the chat would send it.
+      const mode = (await store(agent, who.did)).config.approval ?? 'ask'
+      const started = await startRun({ did: who.did, handle: who.handle, via: 'session' }, { agent, prompt: text, via: 'web' }, mode)
       log(`home: ${who.handle} -> ${agent} (run ${started.run})`)
       return go(`${agentBase(agent)}?thread=${encodeURIComponent(started.thread)}`)
     } catch (e: any) {
@@ -4752,11 +4781,11 @@ export function createService(opts: ServeOptions) {
       }
       if (req.method === 'GET' && !step && !names.length) funnelStep('first-agent-form-opened', who.did, { when: until('first-agent') })
       const sendError = takeNotice(who.did, '/home', 'error', query.get('senderror')?.slice(0, 200), consume)
-      const home = await homeView(req, who.did, names, signIn.origin)
+      const home = await homeView(req, who.did, who.handle, names, signIn.origin)
       // What an answer from Home's waiting list (posted to the Inbox, sent back here) did.
       const done = takeNotice(who.did, '/', 'done', query.get('done')?.slice(0, 200), consume)
       return writePage(req, res, accountPage({
-        home: home.view, homeAgent: home.agent, showSetup: query.get('setup') === 'show', ...(sendError ? { sendError } : {}),
+        home: home.view, homeAgent: home.agent, showSetup: query.get('setup') === 'show', ...(sendError ? { sendError } : {}), ...(query.get('draft') ? { draft: query.get('draft')!.slice(0, 2000) } : {}),
         ...(done && !deleted ? { notice: done } : {}),
         ...(step ? { about: aboutYouCard({ step, next: '/', current: profile ?? undefined, firstAgent: false }) } : {}),
         handle: who.handle, did: who.did, agents: home.order,
@@ -6330,6 +6359,12 @@ export function createService(opts: ServeOptions) {
       return writePage(req, res, machinePage({ ...common, machine: summary(m), runs: m.runs, family: machines, ...(inheritedGoal ? { inheritedGoal } : {}), ...(broken ? { broken } : {}), ...(url.searchParams.get('delete') ? { confirm: true } : {}) }))
     }
     const rawStart = url.searchParams.get('start')
+    // A Machine Home suggested: its name, goal and schedule fill in New Machine.
+    if (rawStart === 'suggested') {
+      const q = url.searchParams
+      const template = suggestedMachine({ name: q.get('name') ?? '', goal: q.get('goal') ?? '', every: q.get('every') ?? '', hour: q.get('hour'), weekday: q.get('weekday') }, zone, Date.now())
+      return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), start: 'blank', template }))
+    }
     // Anything else, including old ?start=keeper links, starts from Memory.
     const start = rawStart === 'blank' || rawStart === 'consolidator' ? rawStart : 'memory'
     return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), start }))
@@ -9374,6 +9409,14 @@ export function createService(opts: ServeOptions) {
         'x-content-type-options': 'nosniff',
       })
       return res.end(req.method === 'HEAD' ? undefined : MEMORY_JS)
+    }
+    if (url.pathname === '/home.js' && (req.method === 'GET' || req.method === 'HEAD')) {
+      res.writeHead(200, {
+        'content-type': 'text/javascript; charset=utf-8',
+        'cache-control': 'public, max-age=86400',
+        'x-content-type-options': 'nosniff',
+      })
+      return res.end(req.method === 'HEAD' ? undefined : HOME_JS)
     }
     if (url.pathname === '/docs.js' && (req.method === 'GET' || req.method === 'HEAD')) {
       res.writeHead(200, {

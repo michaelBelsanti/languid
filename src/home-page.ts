@@ -1,12 +1,12 @@
-// Home (`/`) for an owner with agents, about one agent: the one the sidebar shows. The agent's latest thread comes first, as
-// one block to pick back up; then what needs the owner's decision (approvals from every agent and Machine; the Inbox has
-// the full list); then a box to start something new. Messages from Languid live on Notifications, not here. Until setup is done, a quiet line under
-// the box opens into the three steps (connect a computer, connect tools, give the agent a job). Plain forms; /docs.js only
-// reveals the copy buttons.
+// Home (`/`) for an owner with agents, about one agent: the one the sidebar shows. A greeting and one big box in the middle
+// ("What should scout work on?"); a quiet line when decisions wait on the owner (the Inbox has them); three suggestions from
+// what the agent knows, one of them a Machine; and, until setup is done, a faint line at the foot that opens into the three
+// steps. Plain forms; /home.js sends on Enter, fills the box from a suggestion and sends images, and /docs.js reveals the
+// copy buttons.
 
-import { approvalsList, type PendingApproval } from './inbox-page.ts'
-import { plainText } from './plain-text.ts'
-import { agentBase, ago, COPY_INNER, esc, riskNotice, shellGlyph, type AgentState } from './web.ts'
+import crypto from 'node:crypto'
+import type { Suggestion } from './home-suggest.ts'
+import { agentBase, COPY_INNER, esc, LOGO, riskNotice } from './web.ts'
 
 export type HomeOs = 'mac' | 'linux' | 'windows'
 
@@ -18,14 +18,19 @@ export function osOf(userAgent: string | undefined): HomeOs {
   return 'mac'
 }
 
-/** The agent's latest thread, as Home's Continue block shows it. */
-export interface HomeThread {
-  rkey: string
-  name: string
-  /** Its latest words: the agent's last reply, else its last message. */
-  last: string
-  updatedAt: string
-  state?: AgentState
+/** "Morning", "Afternoon" or "Evening" at `now` in `zone` (an IANA zone; UTC when it isn't one). */
+export function partOfDay(now: number, zone: string): 'Morning' | 'Afternoon' | 'Evening' {
+  let hour = new Date(now).getUTCHours()
+  try {
+    hour = Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: zone }).format(new Date(now)))
+  } catch {}
+  return hour >= 4 && hour < 12 ? 'Morning' : hour >= 12 && hour < 18 ? 'Afternoon' : 'Evening'
+}
+
+/** What Home calls the owner: their handle's first label, capitalized ("cameron.languid.ai" is Cameron). */
+export function ownerName(handle: string): string {
+  const first = handle.split('.')[0] ?? handle
+  return first ? first.charAt(0).toUpperCase() + first.slice(1) : handle
 }
 
 export interface HomeView {
@@ -38,10 +43,17 @@ export interface HomeView {
   tools: { mcp: boolean; discord: boolean; telegram: boolean; models: string[] }
   /** Whether any agent has a job its owner gave it (a Machine other than the Memory Machine every first agent gets). */
   ownJob: boolean
-  approvals: PendingApproval[]
-  /** The agent's latest thread, if it has one. */
-  latest?: HomeThread
-  /** They hid the setup card. */
+  /** How many decisions wait on the owner: approvals from every agent and Machine. */
+  waiting: number
+  /** "Evening, Cameron". */
+  greeting: string
+  /** Three, one of them a Machine (src/home-suggest.ts). */
+  suggestions: Suggestion[]
+  /** The agent's model, as the box's pill names it. */
+  model?: string
+  /** The agent's Permissions mode, for images sent from the box. */
+  approval?: 'ask' | 'allow' | 'auto'
+  /** They hid the setup line. */
   setupHidden: boolean
   now: number
 }
@@ -53,38 +65,40 @@ const cmd = (text: string, label = 'Copy command') =>
 
 export const HOME_STYLE =
   '<style>' +
-  '.home{display:flex;flex-direction:column;gap:var(--s-6);max-width:35rem;padding-top:var(--s-4)}' +
-  '.home>section{margin:0}' +
-  // Section labels: the one label style, with a quiet link at the right.
-  '.home .hd{display:flex;align-items:baseline;gap:var(--s-2);margin:0 0 var(--s-2);font-family:inherit;font-size:var(--t-xs);font-weight:var(--w-medium);line-height:1.4;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
-  '.home .hd a{margin-left:auto;font-weight:400;letter-spacing:0;text-transform:none;color:var(--muted)}.home .hd a:hover{color:var(--fg)}' +
-  '.home .notice{margin:0}' +
-  // Needs you: the approval cards, no frame of its own (Foot and shell: no double frames).
-  '.home .waiting .inbox{margin-top:0}' +
-  // Continue: the latest thread as one block.
-  '.home .last{display:flex;flex-direction:column;gap:var(--s-1);padding:var(--s-4) var(--s-5);border:1px solid var(--line);border-radius:var(--r-panel);color:var(--fg);text-decoration:none}' +
-  '.home .last:hover{border-color:var(--fg)}.home .last:focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}' +
-  `.home .last .tn{font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-size:var(--d-sm);line-height:1.3;overflow-wrap:anywhere}` +
-  '.home .last .tp{color:var(--ink2);font-size:var(--t-sm);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}' +
-  '.home .last .m{display:flex;align-items:center;gap:var(--s-2);margin-top:var(--s-2);font-size:var(--t-xs);color:var(--muted)}' +
-  '.home .last .m .shell{height:14px;width:auto;flex:none;color:var(--fg)}' +
-  '.home .last .go{margin-left:auto;display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-4);border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font-size:var(--t-sm);line-height:1}' +
-  '.home .last:hover .go{opacity:.86}' +
-  // The composer.
-  '.ask{display:flex;flex-direction:column;gap:var(--s-2);border:1px solid var(--line);border-radius:var(--r-panel);padding:var(--s-3) var(--s-3) var(--s-3) var(--s-4)}' +
-  '.ask:focus-within{border-color:var(--fg)}' +
-  '.ask textarea{all:unset;display:block;min-height:1.5em;max-height:14rem;overflow-y:auto;field-sizing:content;font-size:var(--t-md);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}.ask textarea::placeholder{color:var(--faint)}' +
-  '.ask .bar{display:flex;align-items:center;gap:var(--s-2)}' +
-  '.home .ask .bar button:not([data-control]){margin-left:auto;height:var(--control-sm);padding:0 var(--s-4);border-radius:var(--r-pill);background:var(--fg);color:var(--bg);border-color:var(--fg);font-size:var(--t-sm)}.ask button:hover{opacity:.86}' +
-  '.ask .error{margin:0;font-size:var(--t-sm)}' +
-  // Setup: one quiet line that opens into the steps.
-  '.setup{border-top:1px solid var(--hair)}' +
-  '.setup>summary{display:flex;align-items:center;gap:var(--s-3);min-height:var(--control-sm);padding:var(--s-3) 0;cursor:pointer;list-style:none;font-size:var(--t-sm);color:var(--muted)}.setup>summary::-webkit-details-marker{display:none}' +
-  '.setup>summary:hover{color:var(--fg)}.setup>summary .chev{margin-left:auto;font-size:var(--t-xs)}.setup[open]>summary .chev{display:none}' +
-  '.setup .meter{display:flex;gap:3px;flex:none}.setup .meter i{width:1.1rem;height:3px;border-radius:2px;background:var(--line)}.setup .meter i.f{background:var(--fg)}' +
-  '.setup[open]{border:1px solid var(--line);border-radius:var(--r-block);overflow:hidden}.setup[open]>summary{padding:var(--s-3) var(--s-4);border-bottom:1px solid var(--hair)}' +
+  // The greeting and the box sit in the middle of the page; on a phone they start near the top.
+  '.home{display:flex;flex-direction:column;justify-content:center;max-width:34rem;min-height:calc(100dvh - 3.5rem - var(--s-7) * 2);margin:0 auto;padding:var(--s-5) 0 var(--s-6)}' +
+  '.home .notice{margin:0 0 var(--s-4)}' +
+  '.home .greet{display:flex;align-items:center;justify-content:center;gap:var(--s-3);margin:0 0 var(--s-5)}' +
+  '.home .greet .logo{height:1.6rem;width:auto;flex:none;color:var(--fg)}' +
+  '.app-body>main .home .greet h1{margin:0;font-size:var(--d-lg);line-height:1.15;text-align:center}' +
+  // The box: the biggest thing on the page.
+  '.home .ask{display:flex;flex-direction:column;gap:var(--s-2);padding:var(--s-3) var(--s-3) var(--s-2) var(--s-4);border:1px solid var(--line);border-radius:20px;background:var(--bg)}' +
+  '.home .ask:focus-within{border-color:var(--fg)}' +
+  '.home .ask textarea{all:unset;display:block;min-height:3em;max-height:16rem;overflow-y:auto;field-sizing:content;font-size:var(--t-md);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}.home .ask textarea::placeholder{color:var(--faint)}' +
+  '.home .ask .tray{display:flex;flex-wrap:wrap;gap:var(--s-2)}.home .ask .tray span{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-3);border:1px solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--ink2)}' +
+  '.home .ask .bar{display:flex;align-items:center;gap:var(--s-2)}' +
+  '.home .ask .plus{display:grid;place-items:center;width:var(--control-sm);height:var(--control-sm);border-radius:50%;color:var(--ink2);cursor:pointer}.home .ask .plus:hover{background:var(--tint2);color:var(--fg)}.home .ask .plus svg{width:17px;height:17px}' +
+  '.home .ask .plus input{display:none}' +
+  '.home .ask .model{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-3);border:1px solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--ink2);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:14rem}.home .ask .model:hover{border-color:var(--fg);color:var(--fg)}' +
+  '.home .ask .bar .go:not([data-control]):not([data-control]){margin-left:auto;display:grid;place-items:center;width:2rem;height:2rem;padding:0;border:0;border-radius:50%;background:var(--fg);color:var(--bg)}.home .ask .bar .go:hover{opacity:.86}.home .ask .go svg{width:16px;height:16px}' +
+  '.home .ask .error{margin:0;font-size:var(--t-sm)}' +
+  // Decisions waiting: one quiet line under the box.
+  '.home .needs{display:flex;align-items:center;justify-content:center;gap:var(--s-2);margin:var(--s-3) 0 0;font-size:var(--t-sm);color:var(--ink2);text-decoration:none}.home .needs:hover{color:var(--fg)}' +
+  '.home .needs .shell{height:15px;width:auto;flex:none}' +
+  // Suggestions: hairline rows, an icon, one line and a muted one under it.
+  '.home .sugg{list-style:none;margin:var(--s-5) 0 0;padding:0}' +
+  '.home .sugg li{padding:0;text-indent:0;border-top:1px solid var(--hair)}.home .sugg li::before{content:none}.home .sugg li:first-child{border-top:0}' +
+  '.home .sugg a{display:flex;align-items:baseline;gap:var(--s-3);padding:var(--s-2) var(--s-1);border-radius:10px;color:var(--ink2);text-decoration:none}.home .sugg a:hover{background:var(--tint);color:var(--fg)}' +
+  '.home .sugg svg{width:15px;height:15px;flex:none;color:var(--muted);transform:translateY(2px)}' +
+  '.home .sugg .t{flex:1;min-width:0;font-size:var(--t-sm);line-height:1.45;overflow-wrap:anywhere}.home .sugg small{display:block;font-size:var(--t-xs);color:var(--muted)}' +
+  // Setup: one faint line at the foot that opens into the steps.
+  '.setup{margin:var(--s-6) 0 0}' +
+  '.setup>summary{display:flex;align-items:center;justify-content:center;gap:var(--s-3);padding:var(--s-2) 0;cursor:pointer;list-style:none;font-size:var(--t-xs);color:var(--faint)}.setup>summary::-webkit-details-marker{display:none}' +
+  '.setup>summary:hover{color:var(--fg)}.setup>summary .chev{display:none}' +
+  '.setup .meter{display:flex;gap:3px;flex:none}.setup .meter i{width:1rem;height:3px;border-radius:2px;background:var(--line)}.setup .meter i.f{background:var(--muted)}' +
+  '.setup[open]{border:1px solid var(--line);border-radius:var(--r-block);overflow:hidden}.setup[open]>summary{padding:var(--s-3) var(--s-4);border-bottom:1px solid var(--hair);color:var(--muted)}' +
   '.setup .hide{display:flex;justify-content:flex-end;margin:0;padding:var(--s-2) var(--s-4);border-top:1px solid var(--hair)}' +
-  '.setup .hide button{all:unset;cursor:pointer;font-size:var(--t-xs);color:var(--muted)}.setup .hide button:hover{color:var(--fg)}' +
+  '.setup .hide button:not([data-control]):not([data-control]){all:unset;cursor:pointer;font-size:var(--t-xs);color:var(--muted)}.setup .hide button:hover{color:var(--fg)}' +
   '.step{border-top:1px solid var(--hair)}.setup>summary+.step{border-top:0}' +
   '.step>summary{display:flex;align-items:center;gap:var(--s-3);padding:var(--s-3) var(--s-4);cursor:pointer;list-style:none}.step>summary::-webkit-details-marker{display:none}' +
   '.step .ck{flex:none;display:grid;place-items:center;width:1.1rem;height:1.1rem;border-radius:50%;border:1.5px solid var(--line)}' +
@@ -108,10 +122,11 @@ export const HOME_STYLE =
   '.tool p{margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
   '.chips{display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-2) 0 0}' +
   '.chips a{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-3);border:1px solid var(--line);border-radius:999px;font-size:var(--t-sm);text-decoration:none;color:var(--ink2);background:var(--bg)}.chips a:hover{border-color:var(--fg);color:var(--fg)}' +
-  '@media (max-width:40rem){' +
-    '.home{padding-top:var(--s-2);gap:var(--s-5)}.home .last{padding:var(--s-4)}' +
+  '@media (max-width:47.99rem){' +
+    '.home{justify-content:flex-start;min-height:0;padding-top:var(--s-6)}' +
+    '.app-body>main .home .greet h1{font-size:2rem}.home .greet .logo{height:1.3rem}' +
+    '.home .ask .bar .go:not([data-control]):not([data-control]){width:2.5rem;height:2.5rem}.home .ask .plus{width:2.5rem;height:2.5rem}' +
     '.step .body{padding-left:var(--s-4)}' +
-    '.home .ask .bar button:not([data-control]),.home .last .go{height:2.25rem}' +
   '}' +
   '</style>'
 
@@ -170,40 +185,42 @@ function jobStep(agent: string, label: string, open: boolean, done: boolean): st
   )
 }
 
-const STATE_LABEL: Partial<Record<AgentState, string>> = { running: 'Working', waiting: 'Needs you', done: 'Done', failed: 'Failed' }
+const ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M13 7l5 5-5 5"/></svg>'
+const CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2"/></svg>'
+const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>'
+const UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18.5v-13M6.5 11 12 5.5 17.5 11"/></svg>'
+/** The shell with its head up: something needs you. */
+const ASKING = '<svg class="shell" viewBox="8 19 50 37" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 44a5 5 0 1 1 5-5 10 10 0 1 1-10-10 15 15 0 0 1 15 15"/><path d="M26 54H44Q53 54 53 45C53 39 50 35 49 30M53 45C53 39 56 35 57 31"/></svg>'
 
-/** How many waiting items Home shows before it points to the Inbox. */
-export const HOME_WAITING = 3
+/** Where a Machine suggestion opens: the agent's Machines page with New Machine filled in. */
+export function machineHref(agent: string, m: NonNullable<Suggestion['machine']>): string {
+  const q = new URLSearchParams({ start: 'suggested', name: m.name, goal: m.goal, every: m.every, ...(m.hour !== undefined ? { hour: String(m.hour) } : {}), ...(m.weekday !== undefined ? { weekday: String(m.weekday) } : {}) })
+  return `${agentBase(agent)}/machines?${q}#new`
+}
 
-/** Home's main column, about `agent` (the one the sidebar shows), called `name`. */
-export function homeMain(v: HomeView, o: { agent: string; name: string; notice?: string; error?: string; sendError?: string; showSetup?: boolean }): string {
-  // What needs their decision, three at most; the Inbox has the rest.
-  const total = v.approvals.length
-  const needs = total
-    ? `<section class="waiting" aria-label="Needs you"><h2 class="hd">Needs you${total > HOME_WAITING ? `<a href="/inbox">See all ${total}</a>` : ''}</h2>` +
-      approvalsList(v.approvals.slice(0, HOME_WAITING), { action: '/inbox', now: v.now, back: '/' }) +
-      `</section>`
-    : ''
-
-  const t = v.latest
-  const label = t?.state ? STATE_LABEL[t.state] : undefined
-  const when = t ? ago(t.updatedAt, v.now) : ''
-  const whenText = when === 'now' ? 'just now' : /^\d/.test(when) ? `${when} ago` : when
-  const said = t ? plainText(t.last) : ''
-  const latest = t
-    ? `<section aria-label="Continue"><h2 class="hd">Continue</h2>` +
-      `<a class="last" href="${agentBase(o.agent)}?thread=${encodeURIComponent(t.rkey)}">` +
-      `<span class="tn">${esc(t.name)}</span>` +
-      (said && said !== t.name ? `<span class="tp">${esc(said)}</span>` : '') +
-      `<span class="m">${shellGlyph(t.state ?? 'idle')}<span>${label ? `${label} · ` : ''}${esc(whenText)}</span><span class="go">Continue</span></span>` +
-      `</a></section>`
-    : ''
-
+/** Home's main column, about `agent` (the one the sidebar shows), called `name`. `draft` fills the box (a suggestion's link). */
+export function homeMain(v: HomeView, o: { agent: string; name: string; notice?: string; error?: string; sendError?: string; showSetup?: boolean; draft?: string }): string {
+  const base = agentBase(o.agent)
   const ask =
-    `<section aria-label="Start something new"><h2 class="hd">Start something new</h2>` +
-    `<form class="ask" method="post" action="/home"><input type="hidden" name="action" value="send"><input type="hidden" name="agent" value="${esc(o.agent)}">` +
-    `<textarea name="text" rows="1" aria-label="Message" placeholder="Ask ${esc(o.name)} anything" required maxlength="20000"></textarea>` +
-    `<div class="bar"><button>Start a thread</button></div>${o.sendError ? `<p class="error" role="alert">${esc(o.sendError)}</p>` : ''}</form></section>`
+    `<form class="ask" method="post" action="/home" data-base="${esc(base)}" data-approval="${v.approval ?? 'ask'}">` +
+    `<input type="hidden" name="action" value="send"><input type="hidden" name="agent" value="${esc(o.agent)}">` +
+    `<textarea name="text" rows="2" aria-label="Message" placeholder="What should ${esc(o.name)} work on?" required maxlength="20000"${o.draft ? ' autofocus' : ''}>${esc(o.draft ?? '')}</textarea>` +
+    `<div class="tray" hidden></div>` +
+    `<div class="bar"><label class="plus" title="Add an image" hidden>${PLUS}<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple aria-label="Add an image"></label>` +
+    (v.model ? `<a class="model" href="${base}/settings#model" title="${esc(o.name)}’s model">${esc(v.model)}</a>` : '') +
+    `<button class="go" aria-label="Send" title="Send">${UP}</button></div>` +
+    (o.sendError ? `<p class="error" role="alert">${esc(o.sendError)}</p>` : '') +
+    `</form>`
+
+  const needs = v.waiting
+    ? `<a class="needs" href="/inbox">${ASKING}${v.waiting === 1 ? '1 thing needs you' : `${v.waiting} things need you`}</a>`
+    : ''
+
+  const row = (s: Suggestion) =>
+    s.machine
+      ? `<li><a href="${esc(machineHref(o.agent, s.machine))}">${CLOCK}<span class="t">${esc(s.text)}<small>${esc(s.sub)}</small></span></a></li>`
+      : `<li><a href="/?${new URLSearchParams({ draft: s.text })}" data-draft="${esc(s.text)}">${ARROW}<span class="t">${esc(s.text)}${s.sub ? `<small>${esc(s.sub)}</small>` : ''}</span></a></li>`
+  const suggestions = v.suggestions.length ? `<ul class="sugg" aria-label="Suggestions">${v.suggestions.map(row).join('')}</ul>` : ''
 
   const steps = setupSteps(v)
   const doneCount = Number(steps.computer) + Number(steps.tools) + Number(steps.job)
@@ -226,10 +243,74 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
     `<div class="home">` +
     (o.notice ? `<p class="notice" role="status">${esc(o.notice)}</p>` : '') +
     (o.error ? `<p class="notice error" role="alert">${esc(o.error)}</p>` : '') +
-    latest +
-    needs +
+    `<div class="greet">${LOGO}<h1>${esc(v.greeting)}</h1></div>` +
     ask +
+    needs +
+    suggestions +
     setup +
     `</div>`
   )
 }
+
+/**
+ * Home's script: Enter (without Shift) sends; a suggestion fills the box instead of reloading; + adds images, which go
+ * through the agent's send endpoint (the plain form can't carry them) before opening the new thread.
+ */
+export const HOME_JS = String.raw`(() => {
+  const form = document.querySelector('.home form.ask')
+  if (!form) return
+  const box = form.querySelector('textarea')
+  const tray = form.querySelector('.tray')
+  const plus = form.querySelector('.plus')
+  const files = plus && plus.querySelector('input')
+  let picked = []
+  box.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault()
+      if (box.value.trim()) form.requestSubmit()
+    }
+  })
+  for (const a of document.querySelectorAll('.home .sugg a[data-draft]')) {
+    a.addEventListener('click', (e) => {
+      e.preventDefault()
+      box.value = a.dataset.draft
+      box.focus()
+      box.setSelectionRange(box.value.length, box.value.length)
+    })
+  }
+  if (plus && files) {
+    plus.hidden = false
+    files.addEventListener('change', () => {
+      picked = [...files.files].slice(0, 8)
+      tray.replaceChildren(...picked.map((f) => { const s = document.createElement('span'); s.textContent = f.name; return s }))
+      tray.hidden = !picked.length
+    })
+    const read = (f) => new Promise((resolve, reject) => {
+      const r = new FileReader()
+      r.onload = () => resolve(String(r.result).split(',')[1])
+      r.onerror = reject
+      r.readAsDataURL(f)
+    })
+    form.addEventListener('submit', async (e) => {
+      if (!picked.length) return
+      e.preventDefault()
+      const button = form.querySelector('.go')
+      button.disabled = true
+      try {
+        const images = await Promise.all(picked.map(async (f) => ({ data: await read(f), mimeType: f.type })))
+        const res = await fetch(form.dataset.base + '/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: box.value, images, approval: form.dataset.approval }) })
+        const j = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(j.message || 'That didn’t send. Try again.')
+        location.href = form.dataset.base + '?thread=' + encodeURIComponent(j.thread)
+      } catch (err) {
+        button.disabled = false
+        let p = form.querySelector('.error')
+        if (!p) { p = document.createElement('p'); p.className = 'error'; p.setAttribute('role', 'alert'); form.append(p) }
+        p.textContent = err.message
+      }
+    })
+  }
+})()`
+
+/** Home's script, by its hash so a new one is fetched when it changes. */
+export const HOME_JS_HREF = `/home.js?v=${crypto.createHash('sha256').update(HOME_JS).digest('hex').slice(0, 10)}`

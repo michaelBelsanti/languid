@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { homeMain, osOf, type HomeView } from '../src/home-page.ts'
+import { homeMain, machineHref, osOf, ownerName, partOfDay, type HomeView } from '../src/home-page.ts'
+import { parseSuggestions, settle, staticSuggestions, writeSuggestions } from '../src/home-suggest.ts'
+import { suggestedMachine } from '../src/machines.ts'
 import { RISK_TITLE } from '../src/computer-risk.ts'
 import { esc } from '../src/web.ts'
 
@@ -11,17 +13,50 @@ const view = (over: Partial<HomeView> = {}): HomeView => ({
   computers: [],
   tools: { mcp: false, discord: false, telegram: false, models: [] },
   ownJob: false,
-  approvals: [],
+  waiting: 0,
+  greeting: 'Evening, Cameron',
+  suggestions: staticSuggestions({ name: 'Scout', latest: { name: 'Billing page screenshot', ago: '9m ago' } }),
+  model: 'Inkling 2 Small',
   setupHidden: false,
   now: Date.parse('2026-11-20T12:00:00Z'),
   ...over,
 })
 const opts = { agent: 'scout', name: 'Scout' }
 
-test('Home has no big heading and no lede: the top bar says where you are', () => {
+test('Home greets the owner by the time of day, over one big box for the agent the sidebar shows', () => {
   const html = homeMain(view(), opts)
-  assert.doesNotMatch(html, /<h1>|class="lede"/)
-  assert.doesNotMatch(html, /id="new-agent"/)
+  assert.match(html, /<div class="greet"><svg class="logo"[^]*?<\/svg><h1>Evening, Cameron<\/h1><\/div><form class="ask" method="post" action="\/home" data-base="\/agents\/scout" data-approval="ask">/)
+  assert.match(html, /<input type="hidden" name="agent" value="scout"><textarea name="text" rows="2" aria-label="Message" placeholder="What should Scout work on\?" required/)
+  assert.match(html, /<a class="model" href="\/agents\/scout\/settings#model"[^>]*>Inkling 2 Small<\/a><button class="go" aria-label="Send"/)
+  // No approval cards, no Continue block, no section labels.
+  assert.doesNotMatch(html, /class="approval"|class="last"|Start something new|class="hd"/)
+  assert.doesNotMatch(html, /things? needs? you/)
+  assert.match(homeMain(view({ waiting: 1 }), opts), /<a class="needs" href="\/inbox"><svg class="shell"[^]*?<\/svg>1 thing needs you<\/a>/)
+  assert.match(homeMain(view({ waiting: 4 }), opts), />4 things need you<\/a>/)
+  assert.match(homeMain(view(), { ...opts, draft: 'Draft the <post>' }), /autofocus>Draft the &#60;post&#62;<\/textarea>/)
+})
+
+test('three suggestions, one a Machine that opens New Machine filled in, the others fill the box', () => {
+  const html = homeMain(view(), opts)
+  const rows = [...html.matchAll(/<li><a href="([^"]+)"[^>]*>/g)].map((m) => m[1])
+  assert.equal(rows.length, 3)
+  assert.match(rows[0], /^\/\?draft=Pick\+up/)
+  assert.match(html, /data-draft="Pick up “Billing page screenshot”"/)
+  assert.match(rows[1], /^\/agents\/scout\/machines\?start=suggested&#38;name=Morning\+note&#38;goal=[^"]+&#38;every=day&#38;hour=8#new$/)
+  assert.match(html, /Set up as a Machine<\/small>/)
+  assert.equal(machineHref('scout', { name: 'Digest', goal: 'Sum up.', every: 'week', hour: 9, weekday: 1 }), '/agents/scout/machines?start=suggested&name=Digest&goal=Sum+up.&every=week&hour=9&weekday=1#new')
+})
+
+test('the time of day and the name come from the owner', () => {
+  const at = (h: number) => Date.parse(`2026-11-20T${String(h).padStart(2, '0')}:30:00Z`)
+  assert.equal(partOfDay(at(8), 'UTC'), 'Morning')
+  assert.equal(partOfDay(at(13), 'UTC'), 'Afternoon')
+  assert.equal(partOfDay(at(20), 'UTC'), 'Evening')
+  assert.equal(partOfDay(at(2), 'UTC'), 'Evening')
+  // 15:30 UTC is 07:30 in Los Angeles.
+  assert.equal(partOfDay(at(15), 'America/Los_Angeles'), 'Morning')
+  assert.equal(partOfDay(at(15), 'Not/AZone'), 'Afternoon')
+  assert.equal(ownerName('cameron.languid.ai'), 'Cameron')
 })
 
 test('the OS comes from the browser, for the install command shown first', () => {
@@ -31,53 +66,71 @@ test('the OS comes from the browser, for the install command shown first', () =>
   assert.equal(osOf('Mozilla/5.0 (Linux; Android 14)'), 'mac')
 })
 
-test('setup is one quiet line after the composer that opens into the steps, a computer first', () => {
+test('setup is one faint line at the foot that opens into the steps, a computer first', () => {
   const html = homeMain(view({ os: 'windows' }), opts)
   assert.match(html, /<details class="setup"><summary aria-label="Set up Languid">[^]*?Setup: <span class="of">0 of 3<\/span> · Connect this computer/)
-  assert.ok(html.indexOf('class="ask"') < html.indexOf('class="setup"'))
+  assert.ok(html.indexOf('class="sugg"') < html.indexOf('class="setup"'))
   assert.match(html, /<details class="step" open><summary><span class="ck"><\/span><span class="t">Connect this computer/)
   assert.match(html, /id="os-windows" checked/)
   const risk = html.indexOf(esc(RISK_TITLE))
   assert.ok(risk > html.indexOf('Connect this computer') && risk < html.indexOf('Connect your tools'))
-  assert.equal(html.split(`<h3>${esc(RISK_TITLE)}</h3>`).length, 2, 'once')
   assert.ok(html.includes('claude mcp add --transport http languid https://languid.ai/mcp'))
   assert.match(homeMain(view(), { ...opts, showSetup: true }), /<details class="setup" open>/)
-})
-
-test('the next open step follows what is done, and the line goes once all three are or they hide it', () => {
-  const some = homeMain(view({ computers: [{ name: 'clipper', online: true }] }), opts)
-  assert.match(some, /<details class="step" open><summary><span class="ck"><\/span><span class="t">Connect your tools/)
-  assert.match(some, /1 of 3<\/span> · Connect your tools/)
-  const job = homeMain(view({ computers: [{ name: 'clipper', online: true }], tools: { mcp: true, discord: false, telegram: false, models: [] } }), opts)
-  assert.match(job, /2 of 3<\/span> · Give Scout a job/)
   const done = homeMain(view({ computers: [{ name: 'clipper', online: true }], tools: { mcp: true, discord: false, telegram: false, models: [] }, ownJob: true }), opts)
   assert.doesNotMatch(done, /class="setup"/)
-  assert.doesNotMatch(done, new RegExp(esc(RISK_TITLE)))
   assert.doesNotMatch(homeMain(view({ setupHidden: true }), opts), /class="setup"/)
-  assert.match(homeMain(view({ setupHidden: true }), { ...opts, showSetup: true }), /class="setup" open/)
+  assert.match(homeMain(view({ computers: [{ name: 'c', online: true }], tools: { mcp: true, discord: false, telegram: false, models: [] } }), opts), /2 of 3<\/span> · Give Scout a job/)
 })
 
-test('the latest thread comes first, then what needs a decision, then a box for the same agent', () => {
-  const ask = { uri: 'at://x/ai.languid.approval/1', agent: 'blip', agentName: 'blip', thread: 't1', threadTitle: 'Update Pi', tool: 'bash', arguments: '{"command":"git push"}', createdAt: '2026-11-20T11:59:00Z' }
-  const html = homeMain(
-    view({
-      approvals: [ask],
-      latest: { rkey: 't2', name: 'Billing page screenshot', last: 'I matched both to the `--control` height. See [the PR](https://x.test/1).', updatedAt: '2026-11-20T11:51:00Z', state: 'done' },
-    }),
-    opts,
-  )
-  assert.ok(html.indexOf('Continue') < html.indexOf('Needs you') && html.indexOf('Needs you') < html.indexOf('class="ask"'))
-  assert.match(html, /<input type="hidden" name="back" value="\/">/)
-  assert.doesNotMatch(html, /See all/)
-  // The preview is plain text: no code ticks or link markup.
-  assert.match(html, /<a class="last" href="\/agents\/scout\?thread=t2"><span class="tn">Billing page screenshot<\/span><span class="tp">I matched both to the --control height\. See the PR\.<\/span><span class="m"><svg class="shell done"[^]*?<span>Done · 9m ago<\/span><span class="go">Continue<\/span>/)
-  assert.match(html, /<input type="hidden" name="agent" value="scout"><textarea name="text" rows="1" aria-label="Message" placeholder="Ask Scout anything"/)
-  assert.doesNotMatch(html, /<select/)
-  // More than three: the first three, and a link to all of them in the Inbox.
-  const many = homeMain(view({ approvals: [1, 2, 3, 4].map((i) => ({ ...ask, uri: `at://x/a/${i}` })) }), opts)
-  assert.match(many, /<a href="\/inbox">See all 4<\/a>/)
-  assert.equal((many.match(/class="approval"/g) ?? []).length, 3)
-  // Nothing waiting and no threads: just the box.
-  const quiet = homeMain(view(), opts)
-  assert.doesNotMatch(quiet, /Needs you|class="last"/)
+test('suggestions: the model writes three with one Machine; static ones fill in; malformed answers are dropped', () => {
+  const raw = 'Sure!\n[{"text":"Draft the launch post for Dec 12","sub":"From your plans"},{"text":"Every Monday at 9, sum up last week","machine":{"name":"Weekly digest","goal":"Sum up what changed last week.","every":"week","hour":9,"weekday":1}},{"text":"Finish the account plan","sub":"From 2 hours ago"},{"nope":1}]'
+  const got = parseSuggestions(raw)!
+  assert.equal(got.length, 3)
+  assert.deepEqual(got[1].machine, { name: 'Weekly digest', goal: 'Sum up what changed last week.', every: 'week', hour: 9, weekday: 1 })
+  assert.equal(got[1].sub, 'Set up as a Machine')
+  assert.equal(parseSuggestions('no json here'), undefined)
+  assert.equal(parseSuggestions('[{"text": 3}]'), undefined)
+  const fallback = staticSuggestions({ name: 'Scout' })
+  assert.equal(fallback.length, 3)
+  assert.equal(fallback.filter((s) => s.machine).length, 1)
+  // Exactly one Machine, in the middle, whatever the model wrote.
+  const settled = settle(got, fallback)
+  assert.deepEqual(settled.map((s) => !!s.machine), [false, true, false])
+  assert.equal(settled[1].machine!.name, 'Weekly digest')
+  const noMachine = settle([{ text: 'A', sub: '' }, { text: 'B', sub: '' }, { text: 'C', sub: '' }], fallback)
+  assert.deepEqual(noMachine.map((s) => s.text), ['A', 'Every morning, tell me what you did overnight', 'B'])
+  assert.deepEqual(settle(undefined, fallback), [fallback[0], fallback[1], fallback[2]])
+  assert.match(staticSuggestions({ name: 'Scout', latest: { name: 'Billing', ago: '9m ago' } })[0].text, /^Pick up “Billing”$/)
+})
+
+test('a suggested Machine fills New Machine: its goal, and a schedule at the hour in the owner’s zone', () => {
+  const now = Date.parse('2026-11-20T12:10:00Z')
+  const daily = suggestedMachine({ name: 'Morning note', goal: 'Write a note.', every: 'day', hour: '8' }, 'America/Los_Angeles', now)
+  assert.equal(daily.name, 'Morning note')
+  assert.equal(daily.goal, 'Write a note.')
+  // 08:00 in Los Angeles on Nov 21 is 16:00 UTC.
+  assert.deepEqual(daily.trigger, { type: 'schedule', startsAt: '2026-11-20T16:00:00.000Z', intervalSeconds: 86_400 })
+  const weekly = suggestedMachine({ name: 'Digest', goal: 'Sum up.', every: 'week', hour: '9', weekday: '1' }, 'UTC', now)
+  assert.deepEqual(weekly.trigger, { type: 'schedule', startsAt: '2026-11-23T09:00:00.000Z', intervalSeconds: 604_800 })
+  assert.equal((suggestedMachine({ name: '', goal: 'x', every: 'hour' }, 'UTC', now).trigger as any).intervalSeconds, 3600)
+})
+
+test('suggestions come from one call to the house model, from memory and thread titles; no data or no credit, none', async () => {
+  const calls: any[] = []
+  const models = (answer: string | Error, auth = true): any => ({
+    getModel: (provider: string, id: string) => ({ provider, id }),
+    getAuth: async () => (auth ? { source: 'test' } : undefined),
+    streamSimple: (_m: any, context: any) => {
+      calls.push(context.messages[0].content)
+      if (answer instanceof Error) throw answer
+      return { result: async () => ({ stopReason: 'stop', content: [{ type: 'text', text: answer }] }) }
+    },
+  })
+  const answer = '[{"text":"Draft the post","sub":"From your plans"},{"text":"Every day at 8, a note","machine":{"name":"Note","goal":"Write a note.","every":"day","hour":8}},{"text":"Finish the plan","sub":"From yesterday"}]'
+  const got = await writeSuggestions(models(answer), { agent: 'Scout', memory: 'cameron: launch Dec 12', titles: ['Launch plan'] })
+  assert.equal(got?.length, 3)
+  assert.match(calls[0], /launch Dec 12[^]*- Launch plan/)
+  assert.equal(await writeSuggestions(models(answer), { agent: 'Scout', memory: '', titles: [] }), undefined)
+  assert.equal(await writeSuggestions(models(answer, false), { agent: 'Scout', memory: 'x', titles: [] }), undefined)
+  assert.equal(await writeSuggestions(models(new Error('out of credit')), { agent: 'Scout', memory: 'x', titles: [] }), undefined)
 })

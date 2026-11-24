@@ -38,39 +38,21 @@ test('a long thread title truncates without widening the mobile chat', { skip: !
     await page.setViewportSize({ width, height: 852 })
     const layout = await page.evaluate(() => {
       const title = document.querySelector<HTMLElement>('.title-edit')!
-      const about = document.querySelector('.chat-meta summary')!.getBoundingClientRect()
       const composer = document.querySelector('.composer .card')!.getBoundingClientRect()
       return {
         docWidth: document.documentElement.scrollWidth,
         scale: window.visualViewport?.scale,
         truncated: title.scrollWidth > title.clientWidth && getComputedStyle(title).textOverflow === 'ellipsis',
         titleRight: title.getBoundingClientRect().right,
-        aboutLeft: about.left, aboutRight: about.right,
         composerWidth: composer.width,
       }
     })
     assert.ok(layout.docWidth <= width, `page widened to ${layout.docWidth}px at ${width}px`)
     assert.equal(layout.scale, 1, 'page does not zoom out to fit the title')
     assert.ok(layout.truncated, 'title is visibly truncated')
-    assert.ok(layout.titleRight <= layout.aboutLeft && layout.aboutRight <= width, 'gear stays beside the title and on screen')
+    assert.ok(layout.titleRight <= width, 'the title stays on screen')
     assert.ok(layout.composerWidth > width * 0.85, 'composer still uses the phone width')
 
-    const drawer = page.locator('.thread-nav > summary')
-    await drawer.tap()
-    const row = await page.locator('.thread-nav .rename[data-thread=other]').evaluate((button) => {
-      const link = button.parentElement!.querySelector('a')!
-      return {
-        docWidth: document.documentElement.scrollWidth,
-        scale: window.visualViewport?.scale,
-        renameRight: button.getBoundingClientRect().right,
-        truncated: link.scrollWidth > link.clientWidth && getComputedStyle(link).textOverflow === 'ellipsis',
-      }
-    })
-    assert.ok(row.docWidth <= width, `open Threads widened the page to ${row.docWidth}px at ${width}px`)
-    assert.equal(row.scale, 1, 'opening Threads does not zoom out')
-    assert.ok(row.renameRight <= width, 'rename stays on screen')
-    assert.ok(row.truncated, 'the long row title truncates instead of widening the drawer')
-    await drawer.tap()
   }
   await page.locator('.title-edit').click()
   assert.equal(await page.getByRole('textbox', { name: 'Thread name' }).inputValue(), preview, 'renaming still sees the full displayed name')
@@ -263,8 +245,12 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
             {
               os: 'mac', install: {}, mcpUrl: 'https://languid.test/mcp',
               computers: [{ name: 'clipper', online: true }], tools: { mcp: true, discord: false, telegram: false, models: [] }, ownJob: true,
-              approvals: [{ uri: 'at://x/ai.languid.approval.request/a1', agent: 'scout', agentName: 'scout', thread: 't1', threadTitle: 'Clean up old checkpoints in ~/runs', tool: 'bash', arguments: '{"command":"ls"}', computer: 'clipper', createdAt: iso }],
-              latest: { rkey: 't1', name: 'Clean up old checkpoints in ~/runs', last: 'Check ~/runs', updatedAt: iso, state: 'waiting' },
+              waiting: 1, greeting: 'Evening, Cameron', model: 'Inkling 2 Small',
+              suggestions: [
+                { text: 'Pick up “Clean up old checkpoints in ~/runs”', sub: 'From 2h ago' },
+                { text: 'Every morning, tell me what you did overnight', sub: 'Set up as a Machine', machine: { name: 'Morning note', goal: 'Write a note.', every: 'day', hour: 8 } },
+                { text: 'Here’s a project I’m working on…', sub: 'Tell scout what you’re up to' },
+              ],
               setupHidden: true, now,
             },
             { agent: 'scout', name: 'scout' },
@@ -303,7 +289,7 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
     return route.fulfill({ status: 404 })
   })
 
-  // Home: single-row bar (no Inbox pill: Home lists what's waiting), slide-over drawer with agent pages, no double border.
+  // Home: single-row bar with the waiting pill, the greeting near the top, and a box and suggestions that fit the screen.
   await page.goto('http://mobile.test/')
   await page.evaluate(() => document.fonts.ready)
   for (const width of [393, 320]) {
@@ -311,30 +297,34 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
     const homeState = await page.evaluate(() => {
       const top = document.querySelector<HTMLElement>('.app-top')!.getBoundingClientRect()
       const inbox = document.querySelector<HTMLElement>('.app-top .m-inbox')!
-      const needs = document.querySelector<HTMLElement>('.waiting')!
-      const last = document.querySelector<HTMLElement>('.last')!.getBoundingClientRect()
+      const box = document.querySelector<HTMLElement>('.home form.ask')!.getBoundingClientRect()
+      const h1 = document.querySelector<HTMLElement>('.home .greet h1')!
       return {
         docWidth: document.documentElement.scrollWidth,
         topHeight: top.height,
-        inboxHidden: inbox.hidden,
         homeCount: document.querySelector('.app-nav a[href="/"] .state.count')?.textContent?.trim(),
-        needsBorder: getComputedStyle(needs).borderTopWidth,
-        lastFits: last.right <= innerWidth,
+        boxFits: box.left >= 0 && box.right <= innerWidth,
+        greetingSize: parseFloat(getComputedStyle(h1).fontSize),
+        greetingTop: h1.getBoundingClientRect().top,
+        rows: document.querySelectorAll('.home .sugg li').length,
+        inboxShown: !inbox.hidden,
       }
     })
     assert.ok(homeState.docWidth <= width, `Home overflowed at ${width}px: ${homeState.docWidth}`)
     assert.ok(homeState.topHeight <= 60, `Home top bar wrapped to ${homeState.topHeight}px at ${width}px`)
-    assert.equal(homeState.inboxHidden, true, 'Home itself lists what is waiting, so the top bar has no count pill')
+    assert.equal(homeState.inboxShown, true, 'the top bar shows the waiting pill on Home too')
     assert.equal(homeState.homeCount, '2', "the sidebar's Home row carries the count")
-    assert.equal(homeState.needsBorder, '0px', 'the waiting section does not double-wrap the approval card')
-    assert.equal(homeState.lastFits, true, 'the Continue block fits the screen')
+    assert.equal(homeState.boxFits, true, 'the box fits the screen')
+    assert.ok(homeState.greetingSize <= 34, `the greeting is at most 34px on a phone: ${homeState.greetingSize}`)
+    assert.ok(homeState.greetingTop < 200, 'on a phone the greeting starts near the top')
+    assert.equal(homeState.rows, 3)
   }
 
-  // Drawer opens on tap; the agent's pages are in its switcher; Escape closes the menu, then the drawer.
+  // Drawer opens on tap; the agent's name opens the agent's page; the switch button lists agents; Escape closes the menu, then the drawer.
   await page.locator('.app-top .nav-toggle').tap()
+  assert.equal(await page.locator('.app-nav a.agent-name[href="/agents/scout/memory"]').isVisible(), true)
   await page.locator('#agent-switch > summary').tap()
-  assert.equal(await page.locator('.app-nav a[href="/agents/scout/memory"]').isVisible(), true)
-  assert.equal(await page.locator('.app-nav a[href="/agents/scout/settings"]').isVisible(), true)
+  assert.equal(await page.locator('#agent-switch a[href="/agents/new"]').isVisible(), true)
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   assert.equal(await page.locator('#nav-open').isChecked(), false)
@@ -347,37 +337,27 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
     const chatState = await page.evaluate(() => {
       const bar = document.querySelector<HTMLElement>('.thread-bar')!.getBoundingClientRect()
       const legacyHeader = document.querySelector<HTMLElement>('body.wide > header')!
-      const threadNav = document.querySelector<HTMLElement>('.thread-nav')!
       const yes = document.querySelector<HTMLElement>('.approval .buttons .yes')!
       const burger = document.querySelector('.thread-bar .nav-toggle')!.getBoundingClientRect()
       const title = document.querySelector('.thread-bar .tb-main')!.getBoundingClientRect()
-      const gear = document.querySelector('.thread-bar .chat-meta summary')!.getBoundingClientRect()
       return {
         docWidth: document.documentElement.scrollWidth,
         barHeight: bar.height,
-        targets: [burger.width, burger.height, gear.width, gear.height],
-        ordered: burger.right <= title.left && title.right <= gear.left && gear.right <= innerWidth,
+        targets: [burger.width, burger.height],
+        ordered: burger.right <= title.left && title.right <= innerWidth,
+        gone: !document.querySelector('.thread-nav, .chat-meta'),
         legacyHidden: getComputedStyle(legacyHeader).display === 'none',
-        threadNavHidden: getComputedStyle(threadNav).display === 'none',
         shortcutHidden: getComputedStyle(yes, '::after').display === 'none',
       }
     })
     assert.ok(chatState.docWidth <= width, `Chat overflowed at ${width}px: ${chatState.docWidth}`)
     assert.ok(chatState.barHeight <= 60, `Chat top bar too tall: ${chatState.barHeight}px`)
-    assert.ok(chatState.targets.every((size) => size >= 44), 'hamburger and gear have 44px touch targets')
-    assert.equal(chatState.ordered, true, 'hamburger, title and gear fit in that order')
+    assert.ok(chatState.targets.every((size) => size >= 44), 'the hamburger has a 44px touch target')
+    assert.equal(chatState.ordered, true, 'hamburger and title fit in that order')
+    assert.equal(chatState.gone, true, 'no gear menu and no phone-only threads list: the drawer and the agent page have them')
     const bar = page.locator('.thread-bar')
-    const settings = bar.getByRole('link', { name: 'Settings', exact: true })
-    const gear = bar.locator('summary[aria-label="Agent settings"]')
-    assert.equal(await settings.isVisible(), false, 'settings start collapsed')
-    await gear.tap()
-    assert.equal(await settings.isVisible(), true)
-    assert.equal(await settings.getAttribute('href'), '/agents/scout/settings')
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'open gear fits the screen')
-    await gear.tap()
     assert.equal(await bar.getByRole('link', { name: 'New thread', exact: true }).count(), 0)
     assert.equal(chatState.legacyHidden, true, 'Legacy Languid/Docs header is hidden on mobile chat')
-    assert.equal(chatState.threadNavHidden, true, 'Inline Threads drawer is hidden when sidebar drawer is present')
     assert.equal(chatState.shortcutHidden, true, 'Desktop keyboard shortcuts are hidden on mobile approval buttons')
   }
   await page.locator('.thread-bar .nav-toggle').tap()

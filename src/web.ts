@@ -5,7 +5,7 @@
 // The look follows the first languid.ai (2024): lowercase, `# headings`, dashed rules, green on
 // hover, and the snail. The text is Inter, served from src/fonts; code stays monospace.
 
-import { homeMain, type HomeView } from './home-page.ts'
+import { HOME_JS_HREF, homeMain, type HomeView } from './home-page.ts'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import { publishedClientRelease, renderClientInstaller } from './client-release.ts'
@@ -1593,6 +1593,8 @@ export function accountPage(who: {
   showSetup?: boolean
   /** Why Home's composer didn't start a thread. */
   sendError?: string
+  /** A suggestion to fill Home's box with (`/?draft=`). */
+  draft?: string
 }): Page {
   const nameOf = (a: string) => who.displayNames?.[a] ?? a
   const agent = who.homeAgent && who.agents.includes(who.homeAgent) ? who.homeAgent : who.agents[0]
@@ -1600,8 +1602,8 @@ export function accountPage(who: {
     200,
     'Home · Languid',
     (who.about ?? '') +
-      homeMain(who.home, { agent, name: nameOf(agent), notice: who.notice, error: who.error, sendError: who.sendError, showSetup: who.showSetup }) +
-      `<script src="${DOCS_JS_HREF}" defer></script>`,
+      homeMain(who.home, { agent, name: nameOf(agent), notice: who.notice, error: who.error, sendError: who.sendError, showSetup: who.showSetup, ...(who.draft ? { draft: who.draft } : {}) }) +
+      `<script src="${DOCS_JS_HREF}" defer></script><script src="${HOME_JS_HREF}" defer></script>`,
     { app: true, script: 'only' },
   )
 }
