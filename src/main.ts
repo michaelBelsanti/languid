@@ -2083,8 +2083,8 @@ async function computerCommand(state: ReturnType<typeof loadState>, rest: string
     try {
       if (values.uses !== undefined) uses = parseUses(values.uses) ?? 'unlimited'
       labels = parseLabels(values.label ?? [])
-    } catch (e: any) {
-      throw new UsageError(e.message, 'computer')
+    } catch (e) {
+      throw new UsageError((e as Error).message, 'computer')
     }
     const inv = await client.inviteComputer(agents, minutes, { ...(uses !== undefined && uses !== 1 ? { uses } : {}), ...(Object.keys(labels).length ? { labels } : {}) })
     const joinUrl = inv.url ?? client.url

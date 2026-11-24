@@ -71,14 +71,16 @@ async function service(t: { after: (f: () => Promise<void>) => void }) {
     fs.rmSync(home, { recursive: true, force: true })
   })
   const auth = { authorization: 'Bearer owner-token', 'content-type': 'application/json' }
+  // biome-ignore lint/suspicious/noExplicitAny: XRPC replies of several shapes
+  type Json = Record<string, any>
   const post = async (nsid: string, body: unknown) => {
     const res = await fetch(`${url}/xrpc/${nsid}`, { method: 'POST', headers: auth, body: JSON.stringify(body) })
-    return { status: res.status, body: (await res.json()) as any }
+    return { status: res.status, body: (await res.json()) as Json }
   }
-  const get = async (nsid: string) => (await (await fetch(`${url}/xrpc/${nsid}`, { headers: auth })).json()) as any
+  const get = async (nsid: string) => (await (await fetch(`${url}/xrpc/${nsid}`, { headers: auth })).json()) as Json
   const register = async (code: string, name: string) => {
     const res = await fetch(`${url}/xrpc/ai.languid.computer.register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name, hostname: name }) })
-    return { status: res.status, body: (await res.json()) as any }
+    return { status: res.status, body: (await res.json()) as Json }
   }
   return { alice, post, get, register }
 }
@@ -119,7 +121,7 @@ test('a reusable code joins computers until its uses run out, with suffixed name
   const runners = Object.values(loadState().runners)
   assert.ok(runners.every((r) => r.owner === alice.did && r.labels?.env === 'prod' && r.labels?.role === 'web'))
   const computers = (await get('ai.languid.computer.list')).computers
-  assert.deepEqual(computers.map((c: any) => c.labels), [{ env: 'prod', role: 'web' }, { env: 'prod', role: 'web' }, { env: 'prod', role: 'web' }])
+  assert.deepEqual(computers.map((c: { labels?: object }) => c.labels), [{ env: 'prod', role: 'web' }, { env: 'prod', role: 'web' }, { env: 'prod', role: 'web' }])
 })
 
 test('a single-use code still rejoins under a taken name, replacing its token', async (t) => {
@@ -179,9 +181,10 @@ test("labels reach the agent's <computers> context", async (t) => {
   const runners = { a: { name: 'db-2', owner: 'alice', tokenHash: hashToken('a'), registeredAt: '' } }
   const hub = new RunnerHub(() => runners)
   t.after(() => hub.close())
-  const h = new Harness({} as any, { name: 'scout', owner: 'alice', agent: { did: 'did:scout', handle: 'scout.test' }, space: 'at://alice/space/scout' } as any, {} as any, await createModels())
-  h.config = { systemPrompt: 'Test agent' } as any
-  h.computers.set('db-2', { value: { hostname: 'db-2', os: 'Linux', capabilities: ['posix-shell'], labels: { env: 'prod', role: 'db' } } } as any)
+  type Args = ConstructorParameters<typeof Harness>
+  const h = new Harness({} as Args[0], { name: 'scout', owner: 'alice', agent: { did: 'did:scout', handle: 'scout.test' }, space: 'at://alice/space/scout' } as unknown as Args[1], {} as Args[2], await createModels())
+  h.config = { systemPrompt: 'Test agent' } as typeof h.config
+  h.computers.set('db-2', { value: { name: 'db-2', hostname: 'db-2', os: 'Linux', capabilities: ['posix-shell'], labels: { env: 'prod', role: 'db' }, createdAt: '', lastSeenAt: '' } } as unknown as ReturnType<typeof h.computers.get> & object)
   h.runners = hub.forOwner('alice', (r) => r.owner!)
   assert.match(h.renderSystemPrompt(), /- db-2 \[offline\]: db-2 \(Linux\), capabilities: posix-shell, labels: env=prod, role=db/)
 })
