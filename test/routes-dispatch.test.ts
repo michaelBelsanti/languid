@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { test } from 'node:test'
+import { type TestContext, test } from 'node:test'
 import { createModels } from '@earendil-works/pi-ai'
 import { hashToken } from '../src/hub.ts'
 import { saveState, type State } from '../src/state.ts'
@@ -18,7 +18,7 @@ type Who = 'out' | 'owner' | 'other'
 /** [method, path, who, status, location (redirects) or title (HTML pages) or content type (others)] */
 type Row = [string, string, Who, number, string]
 
-async function serve(t: any) {
+async function serve(t: TestContext) {
   const oldHome = process.env.LANGUID_HOME
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-routes-'))
   process.env.LANGUID_HOME = dir
@@ -49,7 +49,7 @@ async function serve(t: any) {
   })
   const url = `http://127.0.0.1:${port}`
   const { createService } = await import('../src/server.ts')
-  const service = createService({ host: '127.0.0.1', port, url, token: 'service', models: async () => createModels(), discord: false, telegram: false, wakeups: false, telemetry: false, limits: false } as any)
+  const service = createService({ host: '127.0.0.1', port, url, token: 'service', models: async () => createModels(), discord: false, telegram: false, wakeups: false, telemetry: false, limits: false })
   await service.listen()
   t.after(() => service.close())
   return async (method: string, p: string, who: Who): Promise<[number, string]> => {
