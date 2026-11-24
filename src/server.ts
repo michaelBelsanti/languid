@@ -38,7 +38,7 @@ import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT, XAI } from './chatgpt.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
 import { isVia, now, NSID, onboardingMemory, ownerProfileMemory, parseOwnerProfile, OWNER_WORK, type OwnerProfile, type OwnerWork, type ApprovalRequest, type ChatIntent, type ComputerNode, type Message, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
-import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, saveState, type PendingPickup, type PendingTask, type State } from './state.ts'
+import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, type PendingPickup, type PendingTask, type State } from './state.ts'
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { hashToken, RunnerHub } from './hub.ts'
@@ -408,6 +408,8 @@ export function localClientUrl(url: string, host: string, port: number, tailnetN
 
 export function createService(opts: ServeOptions) {
   const readState = opts.state ?? loadState
+  /** The state for reading only, parsed once per change on disk (src/state.ts): for hot paths that never write. */
+  const peekState = opts.state ?? peekStateOnDisk
   const recoverySecret = chatProofSecret(opts.token)
   const log = opts.log ?? (() => {})
   /** The ops space (src/ops.ts): the service's own log and the sign-up funnel, on the ops account. */
@@ -476,7 +478,7 @@ export function createService(opts: ServeOptions) {
     const owner = await chatgpt.runtime(did)
     for (const k of keyConnections) await k.apply(did, owner)
     // Preserve pi credentials for the installation owner, never for invited owners.
-    const install = () => did === readState().owner?.did
+    const install = () => did === peekState().owner?.did
     const models = withOwnerChatGPT(host, owner, () => install() && !owner.hasConfiguredAuth(CODEX), () => ownKeys(did))
     // Everyone else is offered only the models they may run (LANGUID_GUEST_MODELS, or their own connections).
     return new Proxy(models, {
@@ -715,7 +717,7 @@ export function createService(opts: ServeOptions) {
   const externalToolCalls = new Set<string>()
   /** Requests being answered right now, so two answers can't both be written. */
   const answering = new Set<string>()
-  const hub = new RunnerHub(() => readState().runners)
+  const hub = new RunnerHub(() => peekState().runners)
   const wakeupAbort = new AbortController()
   let wakeupTimer: ReturnType<typeof setInterval> | undefined
   let ticking: Promise<void> | undefined
@@ -1156,7 +1158,7 @@ export function createService(opts: ServeOptions) {
           }
         }
         st.agents = agentLink()
-        st.runners = hub.forOwner(entry.owner ?? installOwner(state), (r) => r.owner ?? installOwner(readState()))
+        st.runners = hub.forOwner(entry.owner ?? installOwner(state), (r) => r.owner ?? installOwner(peekState()))
         // The agent's own evals: trials run on scratch copies the owner makes, in the background.
         st.evalHost = {
           authority: () => ownerActor(entry.owner ?? installOwner(state)),
@@ -3837,7 +3839,7 @@ export function createService(opts: ServeOptions) {
     if (sandboxes instanceof ModalSandboxes) sandboxes.prewarm().catch(() => {})
     hub.waker = {
       can: (key) => {
-        const state = readState()
+        const state = peekState()
         const did = sandboxOwnerOf(state, key)
         return !!did && sandboxUsable(state, did)
       },

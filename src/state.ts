@@ -279,6 +279,28 @@ export function loadState(): State {
   }
 }
 
+let peeked: { version: string; state: State } | undefined
+
+/**
+ * The state on disk for reading only: parsed and unsealed once per version of the file (its inode,
+ * size and modification time; saveState renames a new file into place), then shared. Callers must
+ * not change what it returns. For hot read paths: loadState reads, parses, clones and unseals the
+ * whole file on every call, and the system prompt asks about each computer several times per
+ * thread (2026-11-24: about 3 s of a blocked event loop after each boot).
+ */
+export function peekState(): State {
+  let version: string
+  try {
+    const st = fs.statSync(file(), { bigint: true })
+    version = `${st.ino}:${st.size}:${st.mtimeNs}`
+  } catch (e: any) {
+    if (e.code !== 'ENOENT') throw e
+    return loadState()
+  }
+  if (peeked?.version !== version) peeked = { version, state: loadState() }
+  return peeked.state
+}
+
 export function saveState(state: State) {
   fs.mkdirSync(home(), { recursive: true, mode: 0o700 })
   fs.chmodSync(home(), 0o700)
