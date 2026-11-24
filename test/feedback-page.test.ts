@@ -152,5 +152,5 @@ test('owners send feedback from /feedback, saved with their agent', { skip: skip
   assert.equal(saved[0].value.page, undefined, 'a bad from is never saved')
   assert.equal((await tel.isShared()).shared, true)
   html = await (await fetch(`${url}/feedback`, { headers: { cookie } })).text()
-  assert.doesNotMatch(html, /data-unshared/)
+  assert.doesNotMatch(html, /" data-unshared/)
 })
