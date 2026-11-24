@@ -38,6 +38,8 @@ const STYLE =
   '.nt-list li:is(:hover,:focus-within) form{display:block}.nt-list li:is(:hover,:focus-within) time{visibility:hidden}' +
   '.nt .nt-list form button:not([data-control]):not([data-control]){all:unset;box-sizing:border-box;display:grid;place-items:center;width:var(--control-sm);height:var(--control-sm);border-radius:var(--r-pill);color:var(--muted);cursor:pointer}' +
   '.nt .nt-list form button:not([data-control]):not([data-control]):hover{background:var(--tint2);color:var(--fg)}.nt .nt-list form button:not([data-control]):not([data-control]):focus-visible{outline:1.5px solid var(--fg)}.nt-list form svg{width:16px;height:16px}' +
+  '.nt-clear{margin:0}' +
+  '.nt .nt-clear button:not([data-control]):not([data-control]){all:unset;cursor:pointer;font-size:inherit;color:var(--muted)}.nt .nt-clear button:not([data-control]):not([data-control]):hover{color:var(--fg)}.nt .nt-clear button:not([data-control]):not([data-control]):focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}' +
   '.nt-empty{margin:var(--s-5) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
   // One message.
   '.nt-msg .meta{margin:var(--s-4) 0 var(--s-1);font-size:var(--t-xs);color:var(--muted)}' +
@@ -68,9 +70,14 @@ export function notificationsPage(v: { messages: InboxMessage[]; read: (rkey: st
       `</li>`
     )
   }
+  // Clear all: archives every notification in one go (approvals live on Home and stay). Only when there's something to clear.
+  const clear =
+    !v.archived && v.messages.length
+      ? `<form class="nt-clear" method="post" action="${NOTIFICATIONS_PATH}">${hidden('action', 'clear')}<button title="Archive every notification">Clear all</button></form>`
+      : ''
   const head = v.archived
     ? `<div class="nt-head"><a class="back" href="${NOTIFICATIONS_PATH}">← Notifications</a></div>`
-    : `<div class="nt-head"><a class="back" href="/inbox">Approvals</a><a href="${NOTIFICATIONS_PATH}?archived">Archived${v.archivedCount ? ` (${v.archivedCount})` : ''}</a><a href="/settings/notifications">Settings</a></div>`
+    : `<div class="nt-head"><a class="back" href="/inbox">Approvals</a>${clear}<a href="${NOTIFICATIONS_PATH}?archived">Archived${v.archivedCount ? ` (${v.archivedCount})` : ''}</a><a href="/settings/notifications">Settings</a></div>`
   const body = v.messages.length
     ? `<ul class="nt-list">${v.messages.map(row).join('')}</ul>`
     : `<p class="nt-empty">${v.archived ? 'Nothing archived.' : 'No notifications.'}</p>`

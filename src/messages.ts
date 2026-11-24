@@ -170,6 +170,21 @@ export class OpsMessages {
     return this.change(owner, rkey, (archived, read) => { archived.add(rkey); read.add(rkey) })
   }
 
+  /** Archive every message the owner sees now, read and hidden, in one write. Returns how many it archived. */
+  async dismissAll(owner: string, since?: string): Promise<number> {
+    await this.load()
+    const keys = this.visible(owner, since).map((m) => m.rkey)
+    if (!keys.length) return 0
+    const archived = new Set(this.reads.get(owner) ?? [])
+    const read = new Set(this.opened.get(owner) ?? [])
+    for (const k of keys) {
+      archived.add(k)
+      read.add(k)
+    }
+    await this.save(owner, archived, read)
+    return keys.length
+  }
+
   /** Bring an archived message back. */
   restore(owner: string, rkey: string): Promise<boolean> {
     return this.change(owner, rkey, (archived) => { archived.delete(rkey) })
@@ -190,12 +205,17 @@ export class OpsMessages {
     const before = `${[...archived]}|${[...read]}`
     edit(archived, read)
     if (`${[...archived]}|${[...read]}` === before) return true
+    await this.save(owner, archived, read)
+    return true
+  }
+
+  /** Write one owner's read record (the newest MAX_DISMISSED of each list) and keep it in memory. */
+  private async save(owner: string, archived: Set<string>, read: Set<string>): Promise<void> {
     const dismissed = [...archived].slice(-MAX_DISMISSED)
     const opened = [...read].slice(-MAX_DISMISSED)
     const repo = await this.space()
     await repo.put(MESSAGE_READ_COLLECTION, readKey(owner), { owner, dismissed, read: opened, updatedAt: new Date(this.clock()).toISOString() })
     this.reads.set(owner, new Set(dismissed))
     this.opened.set(owner, new Set(opened))
-    return true
   }
 }

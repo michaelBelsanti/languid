@@ -11,12 +11,12 @@ export interface NotificationsDeps {
 }
 
 export function notificationsRoutes(ctx: PageCtx, deps: NotificationsDeps): Route[] {
-  const { reads, log, signIn, webSession, pageLimit, tooMany, readText, writePage, seeOther } = ctx
+  const { reads, log, signIn, webSession, pageLimit, tooMany, readText, writePage, seeOther, seeOtherWithNotice, takeNotice } = ctx
   const { opsMessages } = deps
 
   /**
    * `/notifications`: messages from Languid, one list like an email inbox (src/notifications-page.ts); `?archived` lists the
-   * archived ones, `/notifications/<key>` opens one and marks it read, and POST archives (`archive`) or brings back (`restore`).
+   * archived ones, `/notifications/<key>` opens one and marks it read, and POST archives (`archive`), archives every one (`clear`) or brings back (`restore`).
    */
   async function notificationsRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = ctx.logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
@@ -35,6 +35,15 @@ export function notificationsRoutes(ctx: PageCtx, deps: NotificationsDeps): Rout
       const form = new URLSearchParams(await readText(req, 16 * 1024))
       const action = form.get('action')
       const key = form.get('message') ?? ''
+      if (action === 'clear') {
+        try {
+          const n = await opsMessages.dismissAll(who.did, since)
+          return seeOtherWithNotice(res, who.did, NOTIFICATIONS_PATH, { text: n ? `Cleared ${n} notification${n === 1 ? '' : 's'}` : 'Nothing to clear' })
+        } catch (e: unknown) {
+          log(`notifications: clear for ${who.handle} failed: ${e instanceof Error ? e.message : String(e)}`)
+          return seeOtherWithNotice(res, who.did, NOTIFICATIONS_PATH, { text: "Couldn't clear your notifications. Try again.", error: true })
+        }
+      }
       try {
         if (action === 'archive') await opsMessages.dismiss(who.did, key)
         else if (action === 'restore') {
@@ -60,7 +69,9 @@ export function notificationsRoutes(ctx: PageCtx, deps: NotificationsDeps): Rout
     const archivedList = await opsMessages.archivedFor(who.did, since)
     const showArchived = url.searchParams.has('archived')
     const messages = showArchived ? archivedList : await opsMessages.for(who.did, since)
-    return writePage(req, res, notificationsPage({ messages, read: (k) => opsMessages.isRead(who.did, k), archived: showArchived, archivedCount: archivedList.length, now: Date.now() }))
+    const consume = req.method === 'GET'
+    const notice = takeNotice(who.did, NOTIFICATIONS_PATH, 'done', url.searchParams.get('done'), consume) ?? takeNotice(who.did, NOTIFICATIONS_PATH, 'error', url.searchParams.get('error'), consume)
+    return writePage(req, res, notificationsPage({ messages, read: (k) => opsMessages.isRead(who.did, k), archived: showArchived, archivedCount: archivedList.length, now: Date.now(), ...(notice ? { notice } : {}) }))
   }
 
   return [
