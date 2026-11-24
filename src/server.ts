@@ -70,7 +70,6 @@ import { observeRest } from './discord/gateway.ts'
 import { CLIENT_HEADER, parseClient, parseRetried, RETRIED_HEADER } from './client-retry.ts'
 import { adminFeedbackPage, adminLogsPage, adminMessagesPage, adminOwnerPage, adminPage, COHORTS, inviteQr, type AdminView } from './admin.ts'
 import { OpsMessages } from './messages.ts'
-import { usagePage, USAGE_RANGES } from './usage-page.ts'
 import { type PendingApproval } from './inbox-page.ts'
 import { AgentMcp, McpCredentials, McpHost, type McpCallInfo } from './mcp-host.ts'
 import { checkMcpUrl, guardedMcpFetch } from './mcp-net.ts'
@@ -90,7 +89,7 @@ import { SEARCH_ACTIONS, webSearchSection } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
 import { ago, aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, APP_MANIFEST, suggestedAgentBase, toPds, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab } from './web.ts'
-import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
+import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
 import { AgentStore, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions, type ScriptApproval } from './store.ts'
@@ -133,6 +132,7 @@ import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, opsLogText, OpsSpace,
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import type { PageCtx, Route } from './routes/ctx.ts'
+import { usageRoutes } from './routes/usage.ts'
 import { inboxRoutes } from './routes/inbox.ts'
 import { notificationsRoutes } from './routes/notifications.ts'
 import { notifyRoutes } from './routes/notify.ts'
@@ -7246,21 +7246,6 @@ export function createService(opts: ServeOptions) {
     return writePage(req, res, await view(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}))
   }
 
-  /** `/usage`: the signed-in owner's model calls over the last 7, 30 or 90 days. */
-  function usageRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = signedInPage(req, res, ip)
-    if (!who) return
-    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page is only for reading.</p>'))
-    const asked = Number(url.searchParams.get('days'))
-    const range = (USAGE_RANGES as readonly number[]).includes(asked) ? asked : 30
-    const state = reads.view()
-    const o = state.owners?.[who.did]
-    const summary = summarizeUsage(state, who.did, range)
-    const agentNames = Object.fromEntries([...new Set([...agentsOf(state, who.did), ...summary.byAgent.map((a) => a.name)])].filter((n) => state.agents[n]).map((n) => [n, displayNameOf(state.agents[n])]))
-    const credit = o?.budgetUsd === undefined ? undefined : { left: Math.max(0, o.budgetUsd - (o.spentUsd ?? 0)), budget: o.budgetUsd }
-    return writePage(req, res, usagePage({ range, summary, credit, agentNames, markupPct: Math.round(MANAGED_MARKUP * 100) }))
-  }
-
   /** `/inbox`: every call the owner's agents wait on their yes for, with Allow and Deny. */
   /** An owner's current agent off an agent's own pages: the last one opened (a cookie), else the most recently active, as Home picks (homeView). */
   function currentAgent(names: string[], cookies: string | undefined): string | undefined {
@@ -8579,6 +8564,7 @@ export function createService(opts: ServeOptions) {
     ...notifyRoutes(pageCtx, { pendingNotices, discord, telegram, channelDeps, serviceOrigin, agentsOf }),
     ...notificationsRoutes(pageCtx, { opsMessages }),
     ...inboxRoutes(pageCtx, { store, answerApproval, ownerApprovals }),
+    ...usageRoutes(pageCtx, { agentsOf }),
   ]
 
   const dispatch = async (req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void) => {
@@ -8890,7 +8876,6 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/settings/credits') {
       return seeOther(res, `/billing${url.search}`)
     }
-    if (url.pathname === '/usage') return usageRequest(url, req, res, ip)
     if (url.pathname === '/settings/tools' && (req.method === 'GET' || req.method === 'HEAD')) return toolsSettingsRequest(req, res, ip)
     // The docs link to "your agent's" pages (/agent/settings?tab=tools): the current agent's, as /settings/tools picks it.
     const agentPage = /^\/agent(?:\/(settings|memory|machines|activity|records|standards))?\/?$/.exec(url.pathname)
