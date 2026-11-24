@@ -240,6 +240,9 @@ test('the inheritance copy never says "it" or "its"', async () => {
   const tpl = text(machinePage({ ...view, machine: row(root) as any, runs: [], family: [row(root), row(kid)] as any, broken: 'the parent Machine is gone' }).body)
   for (const s of [...list, ...page, ...tpl]) if (/inherit|template|Machine|ops event|Background work/i.test(s)) strings.push(s)
   strings.push(NEWS.find((e) => e.title === 'Machines that inherit')!.body)
+  // The ops agent's maintainer family: owners see these names and goals on the Machines tab.
+  const family = maintainerMachines()
+  for (const m of [family.parent, ...family.children(root.uri)]) strings.push(m.name, m.goal)
   const docs = readFileSync(new URL('../docs/site/machines.md', import.meta.url), 'utf8')
   strings.push(docs.slice(docs.indexOf('## Machines that inherit'), docs.indexOf('## What a Machine may do')))
   for (const s of strings.filter(Boolean)) {
