@@ -1,13 +1,17 @@
 // The Discord pages. `/discord` lists the owner's bots, one row each, with a form to add one;
 // `/discord/<application id>` is one bot's settings: its agent, how it answers, where it talks,
-// whether it's healthy, and what it did lately. Plain forms, no script, like the computers page.
+// whether it's healthy, and what it did lately. Built on the page kit (src/ui-kit.ts), like the Telegram pages.
 
 import { agentBase, ago, esc, page, type Page } from '../web.ts'
+import { CHEVRON, KIT_CSS, kv, notice, section, tag } from '../ui-kit.ts'
+import { shortWhen } from '../activity-page.ts'
 import type { Activity, BotRow, RouteRow } from './bots.ts'
 
 export interface Agent {
   name: string
   handle: string
+  /** What the owner calls it, when it has a display name. */
+  displayName?: string
 }
 
 type Notice = { text: string; error?: boolean }
@@ -26,102 +30,79 @@ export interface BotView {
   activity: Activity[]
   /** The owner's computers, and whether this bot's agent may use each. */
   computers: { name: string; online: boolean; allowed: boolean }[]
+  /** The viewer's time zone, for the activity times. */
+  zone?: string
   notice?: Notice
 }
 
+// Computer choices: a row each, a checkbox, the name and an Offline tag when it's offline.
 const CSS =
   '<style>' +
-  '.bots{width:100%;border-collapse:collapse;margin:1rem 0;font-size:.92rem}' +
-  '.bots th{text-align:left;font-weight:500;font-size:.8rem;color:var(--muted);padding:.4rem .5rem;border-bottom:2px solid var(--line)}' +
-  '.bots td{padding:.6rem .5rem;border-bottom:1px solid var(--line);vertical-align:middle}.bots td.nw{white-space:nowrap}' +
-  '.bots tr:hover td{background:color-mix(in srgb,var(--green) 6%,transparent)}' +
-  '.bots a.name{font-weight:600;text-decoration:none}' +
-  '.status{font-size:.85rem;color:var(--muted);white-space:nowrap}' +
-  '.status.up{color:var(--green)}.status.bad{color:#dc2626}' +
-  '.dot{display:inline-block;width:.5rem;height:.5rem;border-radius:50%;background:var(--muted);margin-right:.35rem;vertical-align:.05rem}' +
-  '.up .dot{background:var(--green)}.bad .dot{background:#dc2626}' +
-  '.muted{color:var(--muted)}' +
-  '.card{border:2px solid var(--line);border-radius:12px;padding:.9rem 1rem;margin:1rem 0}' +
-  '.card h2{margin:0 0 .6rem;font-size:1rem}' +
-  '.field{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.4rem 0}' +
-  '.choice{display:flex;gap:.6rem;align-items:flex-start;margin:.5rem 0;cursor:pointer}' +
-  '.choice input{flex:none;width:auto;margin:.3rem 0 0;accent-color:var(--green)}' +
-  '.choice small{display:block;color:var(--muted)}' +
-  'select{font:inherit;padding:.25rem .5rem;border:2px solid var(--line);border-radius:8px;background:transparent;color:inherit}' +
-  'button.small{padding:.25rem .75rem;font-size:.88rem}' +
-  'button.danger:hover{background:#dc2626;color:#fff}' +
-  '.notice{border-left:3px solid var(--green);padding:.25rem .75rem;margin:1rem 0}' +
-  '.notice.error{border-color:#dc2626}' +
-  '.checks li,.places li,.log li{padding-left:0;text-indent:0;margin:.35rem 0}' +
-  '.checks li::before,.places li::before,.log li::before{content:none}' +
-  '.ok{color:var(--green)}.no{color:#dc2626}.maybe{color:var(--muted)}' +
-  '.log li{font-size:.88rem}.log time{color:var(--muted);margin-right:.5rem;font-variant-numeric:tabular-nums}.log .err{color:#dc2626}' +
-  'ol.steps{padding-left:1.25rem}ol.steps li{margin:.35rem 0;padding-left:0;text-indent:0}ol.steps li::before{content:none}' +
-  '.add label{display:block;margin:.6rem 0 .25rem;font-size:.9rem}' +
-  '.crumbs{font-size:.88rem;margin:1rem 0 0}' +
+  '.k-list label.k-row{cursor:pointer;margin:0}.k-row input[type=checkbox]{flex:none;margin:0}.k-row .k-tag{flex:none}' +
+  '.dc-save{margin:var(--s-3) 0 0}.k-sec>.k-form{max-width:28rem}' +
   '</style>'
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
 
-const agentSelect = (agents: Agent[], chosen?: string, id = 'agent') =>
-  `<select name="agent" id="${esc(id)}" required>${agents.map((a) => `<option value="${esc(a.name)}"${a.name === chosen ? ' selected' : ''}>${esc(a.handle)}</option>`).join('')}</select>`
+const shownName = (a: Agent) => a.displayName ?? a.name
 
-const handleOf = (agents: Agent[], name: string) => agents.find((a) => a.name === name)?.handle ?? name
+const agentSelect = (agents: Agent[], chosen?: string, id = 'agent') =>
+  `<select name="agent" id="${esc(id)}" aria-label="Agent" required>${agents.map((a) => `<option value="${esc(a.name)}"${a.name === chosen ? ' selected' : ''}>${esc(shownName(a))}</option>`).join('')}</select>`
+
+const nameOf = (agents: Agent[], name: string) => {
+  const a = agents.find((x) => x.name === name)
+  return a ? shownName(a) : name
+}
 
 const since = (iso: string) => {
   const a = ago(iso)
-  return a === 'now' ? 'just now' : /\d$/.test(a) ? `on ${a}` : `${a} ago`
+  return a === 'now' ? 'just now' : /\d$/.test(a) ? a : `${a} ago`
 }
 
-const noticeHtml = (n?: Notice) => (n ? `<p class="notice${n.error ? ' error' : ''}" role="${n.error ? 'alert' : 'status'}">${esc(n.text)}</p>` : '')
+const PORTAL = 'https://discord.com/developers/applications'
+const ext = (href: string, text: string) => `<a href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`
 
-function statusHtml(b: BotRow): string {
-  return b.error
-    ? `<span class="status bad"><span class="dot"></span>${esc(b.error)}</span>`
-    : b.online
-      ? `<span class="status up"><span class="dot"></span>online</span>`
-      : `<span class="status"><span class="dot"></span>connecting</span>`
-}
+const statusTag = (b: BotRow) => (b.error ? tag('Disconnected', 'bad') : b.online ? tag('Connected', 'on') : tag('Connecting'))
+/** In a list, only what needs the owner: a connected bot shows no tag. */
+const rowTag = (b: BotRow) => (b.online && !b.error ? '' : statusTag(b))
 
-const answers = (b: BotRow) => (b.listen ? 'when there’s something to add' : b.threads ? 'when mentioned, in a thread' : 'when mentioned')
+const answers = (b: BotRow) => (b.listen ? 'Joins in when there’s something to add' : b.threads ? 'Answers mentions in a thread' : 'Answers mentions in the channel')
 
 // ---- the list ----------------------------------------------------------
 
 export function discordPage(v: DiscordView): Page {
   const list = v.bots.length
-    ? `<table class="bots"><thead><tr><th>Bot</th><th>Agent</th><th>Status</th><th>Answers</th><th>Last active</th></tr></thead><tbody>` +
+    ? `<ul class="k-list">` +
       v.bots
         .map(
           (b) =>
-            `<tr><td><a class="name" href="/discord/${esc(b.appId)}">${esc(b.name)}</a></td>` +
-            `<td>${esc(handleOf(v.agents, b.agent))}</td><td>${statusHtml(b)}</td>` +
-            `<td class="muted">${esc(answers(b))}</td>` +
-            `<td class="muted nw">${b.lastActivityAt ? esc(since(b.lastActivityAt)) : '—'}</td></tr>`,
+            `<li><a class="k-row" href="/discord/${esc(b.appId)}"><span class="k-main"><span class="k-title">${esc(b.name)}</span>` +
+            `<span class="k-sub">${esc(nameOf(v.agents, b.agent))} · ${esc(answers(b))}</span></span>` +
+            `${b.lastActivityAt ? `<span class="k-meta">${esc(since(b.lastActivityAt))}</span>` : ''}${rowTag(b)}${CHEVRON}</a></li>`,
         )
         .join('') +
-      `</tbody></table>`
-    : `<p class="muted">No bots yet.</p>`
+      `</ul>`
+    : `<p class="k-empty">No bots yet.</p>`
   const add = v.agents.length
-    ? `<form method="post" action="/discord" class="add">${hidden('action', 'add')}` +
+    ? `<ol class="k-steps">` +
+      `<li><span>In the ${ext(PORTAL, 'Discord developer portal')}, make a New Application with your agent’s name and picture.</span></li>` +
+      `<li><span>On its Bot tab, press Reset Token and copy the token. Turn on Message Content Intent there too.</span></li>` +
+      `<li><span>Paste the token here and pick the agent.</span></li>` +
+      `</ol>` +
+      `<form method="post" action="/discord" class="k-form">${hidden('action', 'add')}` +
       `<label for="token">Bot token</label><input id="token" name="token" type="password" autocomplete="off" required>` +
       `<label for="agent">Agent</label>${agentSelect(v.agents)}` +
-      `<p><button>Add bot</button></p></form>`
-    : `<p class="muted">You need an agent first.</p>`
+      `<button class="k-primary">Add bot</button></form>`
+    : `<p class="k-empty">Make an agent first.</p>`
   return page(
     200,
     'Discord · Languid',
-    CSS +
-      `<h1>Discord</h1>` +
-      `<p class="muted">Each bot is one of your agents on Discord, and answers only you.</p>` +
-      noticeHtml(v.notice) +
-      list +
-      `<h2>Add a bot</h2>` +
-      `<ol class="steps">` +
-      `<li>Open the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord developer portal</a> and make a New Application with your agent's name and picture.</li>` +
-      `<li>On the application’s <b>Bot</b> tab, press <b>Reset Token</b> and copy the token. Turn on <b>Message Content Intent</b> there too.</li>` +
-      `<li>Paste the token here and pick the agent.</li>` +
-      `</ol>` +
-      add,
+    KIT_CSS +
+      CSS +
+      `<div class="k-head"><div><h1>Discord</h1><p>Your agents on Discord. Each bot answers only you.</p></div></div>` +
+      notice(v.notice) +
+      section('Bots', list) +
+      section('Add a bot', add),
     { path: '/discord', app: true, settings: true },
   )
 }
@@ -131,81 +112,88 @@ export function discordPage(v: DiscordView): Page {
 export function discordBotPage(v: BotView): Page {
   const b = v.bot
   const action = `/discord/${esc(b.appId)}`
-  const agentForm =
-    `<section class="card"><h2>Agent</h2>` +
-    `<form method="post" action="${action}" class="field">${hidden('action', 'agent')}${agentSelect(v.agents, b.agent)}<button class="small">Save</button></form>` +
-    `<p class="muted">Switching agents starts new threads.</p></section>`
+  const agent = nameOf(v.agents, b.agent)
+  const invite = (text: string, cls = '') => `<a${cls ? ` class="${cls}"` : ''} href="${esc(b.invite)}" target="_blank" rel="noopener">${text}</a>`
 
-  const computersCard =
-    `<section class="card"><h2>Computers</h2>` +
-    (v.computers.length
-      ? `<form method="post" action="${action}">${hidden('action', 'computers')}` +
-        v.computers
-          .map(
-            (c) =>
-              `<label class="choice"><input type="checkbox" name="computer" value="${esc(c.name)}"${c.allowed ? ' checked' : ''}>` +
-              `<span>${esc(c.name)} <span class="status${c.online ? ' up' : ''}"><span class="dot"></span>${c.online ? 'online' : 'offline'}</span></span></label>`,
-          )
-          .join('') +
-        `<p><button class="small">Save</button></p></form>` +
-        `<p class="muted">Where ${esc(handleOf(v.agents, b.agent))} may read files and run commands.</p>`
-      : `<p class="muted">No computers yet. <a href="/computers">Add one</a>.</p>`) +
-    `</section>`
+  // The one thing to fix first, if anything: a dead token, then no server, then the missing intent.
+  const tokenForm = (primary: boolean) =>
+    `<form method="post" action="${action}" class="k-inline">${hidden('action', 'token')}` +
+    `<input name="token" type="password" autocomplete="off" placeholder="Paste a new token" aria-label="New bot token" required><button${primary ? ' class="k-primary"' : ' class="small"'}>Save</button></form>`
+  const next = b.error
+    ? `<div class="k-next"><p><b>Reconnect ${esc(b.name)}</b><span>${esc(b.error)}. Reset the token in the ${ext(PORTAL, 'developer portal')} and paste it here.</span></p>${tokenForm(true)}</div>`
+    : b.online && !v.servers.length
+      ? `<div class="k-next"><p><b>Add ${esc(b.name)} to a server</b><span>Then mention ${esc(b.name)} in a channel. DMs work already.</span></p>${invite('Add to a server', 'k-btn k-primary')}</div>`
+      : b.online && b.noContent
+        ? `<div class="k-next"><p><b>Turn on Message Content Intent</b><span>Until then ${esc(agent)} sees only DMs and mentions. It’s on the Bot tab; save the token again after.</span></p><a class="k-btn k-primary" href="${PORTAL}" target="_blank" rel="noopener">Open the portal</a></div>`
+        : ''
 
-  const choice = (name: string, value: string, checked: boolean, label: string, help: string) =>
-    `<label class="choice"><input type="radio" name="${name}" value="${value}"${checked ? ' checked' : ''}><span>${label}<small>${help}</small></span></label>`
-  const answering =
-    `<section class="card"><h2>When ${esc(handleOf(v.agents, b.agent))} answers</h2><form method="post" action="${action}">${hidden('action', 'options')}` +
-    choice('listen', 'off', !b.listen, 'Only when mentioned', `${esc(handleOf(v.agents, b.agent))} always answers DMs and in threads ${esc(b.name)} opened.`) +
-    choice('listen', 'on', b.listen, 'Whenever there’s something to add', `${esc(handleOf(v.agents, b.agent))} reads your messages in the channels ${esc(b.name)} is in. Needs Message Content Intent.`) +
-    `<h2 style="margin-top:1rem">Answering a mention</h2>` +
-    choice('threads', 'on', b.threads, 'In a new thread', 'Each request gets a new thread, with a one-line result in the channel.') +
-    choice('threads', 'off', !b.threads, 'In the channel', 'The channel is one long thread.') +
-    `<p><button class="small">Save</button></p></form></section>`
+  // How the bot answers: two switches; each form sends both settings, since the server saves them together.
+  const sw = (field: 'listen' | 'threads', on: boolean, label: string) =>
+    `<form method="post" action="${action}">${hidden('action', 'options')}` +
+    hidden('listen', field === 'listen' ? (on ? 'off' : 'on') : b.listen ? 'on' : 'off') +
+    hidden('threads', field === 'threads' ? (on ? 'off' : 'on') : b.threads ? 'on' : 'off') +
+    `<button class="k-sw" role="switch" aria-checked="${on}" aria-label="${esc(label)}"><span class="lbl">${on ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button></form>`
+  const about = kv([
+    ['Agent', `<form method="post" action="${action}">${hidden('action', 'agent')}${agentSelect(v.agents, b.agent)}<button class="small">Save</button></form><span class="k-note">Switching starts new threads.</span>`],
+    ['Servers', v.servers.length ? `<span>${v.servers.map((s) => esc(s.name)).join(', ')}</span>${invite('Add to another', 'k-note')}` : `<span class="k-note">None yet</span>`],
+    ['Reads messages', b.noContent ? `<span class="k-note">Only DMs and mentions</span>` : `<span>${b.online ? 'Yes' : '—'}</span>`],
+    ['Added', `<span>${esc(since(b.addedAt))}</span>`],
+  ])
+  const answering = kv([
+    [
+      'Joins in',
+      sw('listen', b.listen, 'Joins in') +
+        `<span class="k-note">${b.listen ? `${esc(agent)} reads the channels ${esc(b.name)} is in and answers when there’s something to add.` : `${esc(agent)} answers only when mentioned, in DMs, and in threads ${esc(b.name)} opened.`}</span>`,
+    ],
+    ['Mentions open a thread', sw('threads', b.threads, 'Mentions open a thread') + `<span class="k-note">${b.threads ? 'Each mention gets a new thread, with a one-line result in the channel.' : 'Replies stay in the channel, as one long thread.'}</span>`],
+  ])
 
-  const check = (state: 'ok' | 'no' | 'maybe', text: string) => `<li><span class="${state}">${state === 'ok' ? '✓' : state === 'no' ? '✗' : '?'}</span> ${text}</li>`
-  const health =
-    `<section class="card"><h2>Health</h2><ul class="checks">` +
-    (b.error ? check('no', `Disconnected: ${esc(b.error)}. If you reset the token, paste the new one below.`) : b.online ? check('ok', 'Connected to Discord') : check('maybe', 'Connecting to Discord')) +
-    (b.online ? (b.noContent ? check('no', `Message Content Intent is off, so ${esc(handleOf(v.agents, b.agent))} sees only DMs and mentions. Turn on the intent in the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">developer portal</a> (Bot tab), then save the token again below.`) : check('ok', 'Reads message text (Message Content Intent)')) : '') +
-    (b.online ? (v.servers.length ? check('ok', `In ${v.servers.map((s) => esc(s.name)).join(', ')}`) : check('no', `Not in any server yet: <a href="${esc(b.invite)}" target="_blank" rel="noopener">invite ${esc(b.name)}</a>`)) : '') +
-    check('maybe', `To use a private channel, add ${esc(b.name)} in the channel’s settings under Permissions. To open threads, ${esc(b.name)} needs Create Public Threads: <a href="${esc(b.invite)}" target="_blank" rel="noopener">invite ${esc(b.name)} again</a> to grant it.`) +
-    `</ul></section>`
+  const computers = v.computers.length
+    ? `<form method="post" action="${action}">${hidden('action', 'computers')}<ul class="k-list">` +
+      v.computers
+        .map(
+          (c) =>
+            `<li><label class="k-row"><input type="checkbox" name="computer" value="${esc(c.name)}"${c.allowed ? ' checked' : ''}>` +
+            `<span class="k-main"><span class="k-title">${esc(c.name)}</span></span>${c.online ? '' : tag('Offline')}</label></li>`,
+        )
+        .join('') +
+      `</ul><p class="dc-save"><button class="small">Save</button></p></form><p class="k-tip">Where ${esc(agent)} may read files and run commands.</p>`
+    : `<p class="k-empty">No computers yet. <a href="/computers">Add one</a>.</p>`
 
   const routes = v.routes.length
-    ? `<ul class="places">${v.routes
+    ? `<ul class="k-list">${v.routes
         .map(
           (r) =>
-            `<li><b>${esc(r.name)}</b>${r.guild ? ` <span class="muted">in ${esc(r.guild)}</span>` : ''} · ` +
-            `<a href="${agentBase(b.agent)}?thread=${encodeURIComponent(r.thread)}">open the thread</a></li>`,
+            `<li><a class="k-row" href="${agentBase(b.agent)}?thread=${encodeURIComponent(r.thread)}"><span class="k-main"><span class="k-title">${esc(r.name)}</span>${r.guild ? `<span class="k-sub">${esc(r.guild)}</span>` : ''}</span><span class="k-meta">Open thread</span>${CHEVRON}</a></li>`,
         )
         .join('')}</ul>`
-    : `<p class="muted">No chats yet. Mention ${esc(b.name)} in a channel or send a DM.</p>`
+    : `<p class="k-empty">No chats yet. Mention ${esc(b.name)} in a channel or send a DM.</p>`
 
+  const zone = v.zone ?? 'UTC'
   const log = v.activity.length
-    ? `<ul class="log">${v.activity
-        .map((a) => `<li><time datetime="${esc(a.at)}">${esc(new Date(a.at).toISOString().slice(11, 16))}</time><span${a.error ? ' class="err"' : ''}>${esc(a.text)}</span></li>`)
+    ? `<ul class="k-log">${v.activity
+        .map((a) => `<li><time datetime="${esc(a.at)}">${esc(shortWhen(a.at, zone))}</time><span${a.error ? ' class="err"' : ''}>${esc(a.text)}</span></li>`)
         .join('')}</ul>`
-    : `<p class="muted">Nothing since the service started.</p>`
+    : `<p class="k-empty">Nothing since Languid last restarted.</p>`
 
   return page(
     200,
     `${b.name} · Discord · Languid`,
-    CSS +
-      `<p class="crumbs"><a href="/discord">Discord</a> /</p>` +
-      `<h1>${esc(b.name)} ${statusHtml(b)}</h1>` +
-      `<p class="muted">${esc(handleOf(v.agents, b.agent))} on Discord, added ${esc(since(b.addedAt))}. <a href="${esc(b.invite)}" target="_blank" rel="noopener">Add to a server</a></p>` +
-      noticeHtml(v.notice) +
-      health +
-      agentForm +
-      computersCard +
-      answering +
-      `<section class="card"><h2>Chats</h2>${routes}</section>` +
-      `<section class="card"><h2>Recent activity <span class="muted" style="font-weight:400;font-size:.8rem">(UTC)</span></h2>${log}</section>` +
-      `<section class="card"><h2>Token</h2><form method="post" action="${action}" class="field">${hidden('action', 'token')}` +
-      `<input name="token" type="password" autocomplete="off" placeholder="Paste a new token" aria-label="New bot token" required><button class="small">Save</button></form>` +
-      `<p class="muted">Paste a new token after you reset it or turn on an intent.</p></section>` +
-      `<form method="post" action="${action}">${hidden('action', 'remove')}<button class="small danger" title="Disconnect ${esc(b.name)}. ${esc(handleOf(v.agents, b.agent))} keeps every thread.">Remove ${esc(b.name)}</button></form>`,
-    { path: `/discord/${b.name}`, app: true, settings: true },
+    KIT_CSS +
+      CSS +
+      `<p class="k-crumb"><a href="/discord">Discord</a> /</p>` +
+      `<div class="k-head"><div><h1>${esc(b.name)}</h1><p>${esc(agent)} on Discord ${statusTag(b)}</p></div>` +
+      (next.includes(esc(b.invite)) ? '' : `<div class="k-acts">${invite('Add to a server', 'k-btn')}</div>`) +
+      `</div>` +
+      notice(v.notice) +
+      next +
+      section('Details', about) +
+      section('Answering', answering) +
+      section('Computers', computers) +
+      section('Chats', routes + `<p class="k-tip">For a private channel, add ${esc(b.name)} under the channel’s Permissions.</p>`) +
+      section('Recent activity', log) +
+      (b.error ? '' : section('Bot token', tokenForm(false) + `<p class="k-tip">Paste a new token after you reset it or turn on an intent.</p>`)) +
+      `<div class="k-danger"><form method="post" action="${action}">${hidden('action', 'remove')}<button class="k-quiet" title="${esc(`${agent} keeps every thread.`)}">Remove ${esc(b.name)}</button></form></div>`,
+    { path: '/discord', app: true, settings: true },
   )
 }

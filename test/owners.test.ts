@@ -384,7 +384,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   try {
     await adminPost(aliceCookie, { action: 'set', owner: made.did, usd: '3' })
     const creditHtml = await (await fetch(`${url}/settings/credits`, { headers: { cookie: session } })).text() // the old address goes to /billing
-    assert.match(creditHtml, /<button>Add \$10\.00<\/button>[\s\S]*<button>Add \$25\.00<\/button>/)
+    assert.match(creditHtml, /Add \$10\.00<\/button>[\s\S]*<button class="small">Add \$25\.00<\/button>/)
     assert.equal((await fetch(`${url}/billing`, { redirect: "manual" })).status, 303, 'signed out goes home')
     const event = JSON.stringify({ id: 'evt_1', type: 'checkout.session.completed', data: { object: { id: 'cs_live', client_reference_id: made.did, amount_total: 1000, payment_status: 'paid', payment_intent: 'pi_1', metadata: { kind: 'credits' } } } })
     const t = Math.floor(Date.now() / 1000)
@@ -395,7 +395,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
     assert.equal((await hook(`t=${t},v1=${sig}`)).status, 200)
     assert.equal((await hook(`t=${t},v1=${sig}`)).status, 200, 'a redelivery is fine')
     assert.equal(loadState().owners![made.did].budgetUsd, 13)
-    assert.match(await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text(), /Payment<\/td><td class="num">\$10\.00/)
+    assert.match(await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text(), /<span>Payment<\/span><span class="num">\$10\.00/)
     // A cloud sandbox: on sale, and a paid subscription registers the computer for its owner.
     assert.match(await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text(), /Subscribe · \$10\/month[\s\S]*Needs a cloud sandbox/)
     const signed = async (body: string) => {
@@ -408,7 +408,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
     const cloud = Object.values(loadState().runners).find((r) => r.name === 'languid-cloud')
     assert.equal(cloud?.owner, made.did, 'the computer is registered for its owner')
     const billingHtml = await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text()
-    assert.match(billingHtml, /<b>languid-cloud<\/b> · Asleep · 0\.0 of 100 hours/)
+    assert.match(billingHtml, /0\.0 of 100 hours<\/span><span class="k-note">languid-cloud · Asleep/)
     assert.match(billingHtml, />Cancel<\/button>/)
     assert.match(billingHtml, /Subscribe · \$3\/month/, 'a volume can be added now')
     assert.equal((await signed(sub('canceled'))).status, 200)

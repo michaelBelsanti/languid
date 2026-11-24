@@ -110,7 +110,7 @@ function mayWords(may: MachineMay): string[] {
     ...(may.searchWeb ? ['Search the web'] : []),
     ...(may.notify ? ['Notify you'] : []),
     ...(may.editMemory ? [may.askMemory ? 'Edit memory, asking first' : 'Edit memory'] : []),
-    ...(may.readRecords ? ['Read records'] : []),
+    ...(may.readRecords ? ['Read what your agent can read'] : []),
   ]
 }
 
@@ -174,7 +174,7 @@ function editForm(f: MachineCardFields, ctx: MachineCardContext): CardNode {
         h('select', { name: 'unit', 'aria-label': 'Unit', hidden: !interval }, ...UNITS.map(([u]) => opt(u, u, u === unit)))),
     )),
     h('fieldset', { class: 'mc-field' }, h('legend', {}, 'May'), h('div', { class: 'mc-checks' },
-      box('searchWeb', 'Search the web'), box('notify', 'Notify you'), box('editMemory', 'Edit memory'), box('readRecords', 'Read records'),
+      box('searchWeb', 'Search the web'), box('notify', 'Notify you'), box('editMemory', 'Edit memory'), box('readRecords', 'Read what your agent can read'),
       h('input', { type: 'hidden', name: 'askMemory', value: f.may.askMemory ? '1' : '' }))),
   )
 }

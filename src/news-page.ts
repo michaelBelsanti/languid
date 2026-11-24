@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 63, date: '2026-11-24', title: 'Tidier Discord, Notifications, Computers and Billing', body: 'These pages are now lists to scan, with a tag only when something needs you. Discord bots show which agent answers and how, with any fix at the top. Notifications puts each place on one row with its switch. Each computer has its own page with its system, when it was last seen and the agents it works for, and Disconnect last. Billing shows credit, plans and payments as rows, with one box at the top when something needs paying. Times show in your time zone.', href: '/computers' },
   { n: 62, date: '2026-11-24', title: 'A cleaner New Machine form', body: 'Pick a template from small chips, then fill in rows that line up. Under When, only the option you choose shows more, in one line: every 1 day starting at a time in your time zone. Time zones show by city, and the permissions row is now called Can.', href: '/docs/machines' },
   { n: 61, date: '2026-11-24', title: 'Home greets you in your own time', body: 'Home’s Morning, Afternoon or Evening now follows your own clock, and Machines you set up from Home start at the hour you expect.', href: '/home' },
   { n: 60, date: '2026-11-24', title: 'A steadier chat', body: 'The top bar and the message box stay put when you scroll past the start or end of a thread, and the line under the top bar is gone.', href: '/docs/agents#the-chat' },

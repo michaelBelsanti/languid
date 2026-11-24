@@ -1,7 +1,10 @@
 // `/billing`: what an owner pays for. Model credit (packs through Stripe Checkout), and the monthly
-// plans: a cloud sandbox and a volume for it. Plain forms, no script.
+// plans: a cloud sandbox and a volume for it. Built on the page kit (src/ui-kit.ts): label/value rows,
+// one next-step box when something needs paying, and payments as a log. Plain forms, no script.
 
 import { CREDIT_MAX, CREDIT_MIN, CREDIT_PACKS, isActive, isComp, PLANS, type CreditGrant, type Plan, type Subscription } from './billing.ts'
+import { shortWhen } from './activity-page.ts'
+import { KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
 import { esc, page, type Page } from './web.ts'
 
 export interface BillingView {
@@ -19,105 +22,133 @@ export interface BillingView {
   volume?: Subscription
   /** They've paid Stripe before, so the portal has a customer to show. */
   portal: boolean
+  /** The viewer's time zone, for dates. */
+  zone?: string
 }
+
+/** Credit under this many dollars is low enough to say so at the top. */
+const LOW_CREDIT = 2
 
 const CSS =
   '<style>' +
-  '.billing{max-width:44rem}' +
-  '.app-body>main .billing h2{margin:var(--s-7) 0 var(--s-4);padding-top:var(--s-3);border-top:var(--hairline) solid var(--fg);font-size:var(--d-sm);line-height:1.3;display:flex;align-items:baseline;justify-content:space-between;gap:var(--s-3)}' +
-  '.app-body>main .billing h2 span{font-family:"Libre Franklin",system-ui,sans-serif;font-size:var(--t-xs);color:var(--muted)}' +
-  '.billing .muted{color:var(--muted)}.billing .hint{font-size:var(--t-sm);color:var(--muted);margin:var(--s-2) 0 0}' +
-  '.billing .notice{border-left:3px solid var(--fg);padding:.25rem .75rem;margin:var(--s-4) 0}.billing .notice.error{border-color:var(--red);color:var(--red)}' +
-  '.billing .balance{display:flex;align-items:baseline;gap:var(--s-3);flex-wrap:wrap}' +
-  '.billing .balance b{font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-size:var(--d-lg);font-weight:400;line-height:1.1;font-variant-numeric:tabular-nums}' +
-  '.billing .packs{display:flex;gap:var(--s-2);flex-wrap:wrap;align-items:center;margin-top:var(--s-4)}.billing form{margin:0}' +
-  '.billing .custom{display:flex;gap:var(--s-2);align-items:center}.app-body>main .billing .custom label{display:flex;align-items:center;gap:var(--s-1);margin:0;font-size:var(--t-sm)}' +
-  '.billing .plan{display:grid;grid-template-columns:1fr auto;gap:var(--s-3) var(--s-4);align-items:baseline}' +
-  '.billing .plan+.plan{margin-top:var(--s-5);padding-top:var(--s-5);border-top:var(--hairline) solid var(--hair)}' +
-  '.billing .plan h3{margin:0;font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-size:var(--t-lg);font-weight:400}' +
-  '.billing .plan .price{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}.billing .plan .price b{font-weight:var(--w-medium)}' +
-  '.billing .plan p{margin:var(--s-1) 0 0;font-size:var(--t-sm)}' +
-  '.billing .plan .act{grid-column:1/-1;display:flex;align-items:center;gap:var(--s-2) var(--s-3);flex-wrap:wrap;font-size:var(--t-sm)}' +
-  // One control: buttons, tags and the amount field share a height, pill, type size and padding.
-  '.app-body>main .billing :is(button,.tag,input){box-sizing:border-box;height:var(--control);padding:0 var(--s-4);font-size:var(--t-sm);line-height:1;border-radius:var(--r-pill);margin:0;vertical-align:middle}' +
-  '.app-body>main .billing input{padding:0 var(--s-3)}' +
-  // Tags are filled and buttons outlined, so a state never reads as something to click.
-  '.billing .tag{display:inline-flex;align-items:center;white-space:nowrap;border:var(--hairline) solid transparent;background:var(--hair);color:var(--muted);cursor:default}' +
-  '.billing .tag.on{color:var(--fg)}' +
-  '.billing .meter{height:3px;background:var(--hair);border-radius:2px;overflow:hidden;margin-top:var(--s-2)}.billing .usage{display:inline-flex;flex-direction:column;max-width:100%}.billing .meter i{display:block;height:100%;background:var(--fg)}' +
-  '.billing button.quiet{background:transparent;color:var(--muted);border:var(--hairline) solid var(--line)}.billing button.quiet:hover{color:var(--fg);border-color:var(--fg)}' +
-  '.billing table{width:100%;border-collapse:collapse;font-size:var(--t-sm)}.billing td{padding:var(--s-2) var(--s-3) var(--s-2) 0;border-top:var(--hairline) solid var(--hair)}' +
-  '.billing td.num{text-align:right;font-variant-numeric:tabular-nums;padding-right:0}' +
+  '.bl-big{font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-size:var(--d-sm);line-height:1.1;font-variant-numeric:tabular-nums}' +
+  '.k-kv dd form{gap:var(--s-2)}.bl-packs{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2)}' +
+  '.app-body>main .bl-packs input[type=number]{width:6rem}' +
+  '.bl-meter{flex:1 1 100%;max-width:16rem;height:3px;background:var(--hair);border-radius:2px;overflow:hidden}.bl-meter i{display:block;height:100%;background:var(--fg)}' +
+  '.k-kv+.k-log{border-top:0}.k-log .num{justify-self:end;font-variant-numeric:tabular-nums}.k-log>li.bl-pay{grid-template-columns:8rem minmax(0,1fr) auto}' +
+  '@media(max-width:47.99rem){.k-log>li.bl-pay{grid-template-columns:6rem minmax(0,1fr) auto}}' +
   '</style>'
 
 const money = (n: number) => `$${n.toFixed(2)}`
-const date = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : '')
 const form = (fields: Record<string, string>, label: string, cls = '') =>
   `<form method="post" action="/billing">${Object.entries(fields)
     .map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`)
     .join('')}<button${cls ? ` class="${cls}"` : ''}>${label}</button></form>`
 
-/** A subscription's state in a few words. */
-function status(s: Subscription): string {
-  if (s.status === 'past_due') return '<span class="tag on">Payment failed</span> <span class="muted">Stripe is retrying your card</span>'
-  if (s.cancelAtPeriodEnd) return `<span class="tag">Ends ${date(s.periodEnd)}</span>`
-  return `<span class="tag on">Active</span>${s.periodEnd ? ` <span class="muted">Renews ${date(s.periodEnd)}</span>` : ''}`
-}
+const note = (html: string) => `<span class="k-note">${html}</span>`
 
-/** Item titles under the Cloud sandbox heading, so the heading doesn't repeat. */
-const TITLES: Record<Plan, string> = { sandbox: 'Computer', volume: 'Volume' }
 /** Each item's section in the docs. */
 const DOCS: Record<Plan, string> = { sandbox: '/docs/computers#computer', volume: '/docs/computers#volume' }
 
-function plan(v: BillingView, which: Plan, details: string, live: (Subscription & object) | undefined, blocked?: string): string {
+/** A plan's row: its state (a tag only for a failed payment or an ending plan) and the one thing to do with it. */
+function planRow(v: BillingView, which: Plan, live: Subscription | undefined, blocked?: string): string {
   const p = PLANS[which]
-  const head = `<div><h3>${TITLES[which]}</h3><p class="muted">${esc(p.description)}. <a href="${DOCS[which]}">Docs</a></p>${details}</div><div class="price"><b>$${p.usd}</b> <span class="muted">/ month</span></div>`
-  let act: string
-  if (live && isComp(live) && isActive(live)) act = '<span class="tag on">Active</span> <span class="muted">Given by Languid</span>'
-  else if (live && isActive(live)) act = status(live) + form({ action: live.cancelAtPeriodEnd ? 'resume' : 'cancel', plan: which }, live.cancelAtPeriodEnd ? 'Keep it' : 'Cancel', 'quiet')
-  else if (blocked) act = `<span class="muted">${esc(blocked)}</span>`
-  else if (!v.stripe) act = `<span class="muted">Not on sale yet.</span>`
-  else act = form({ action: 'subscribe', plan: which }, `Subscribe · $${p.usd}/month`) + `<span class="muted">Paid monthly by card${v.tax ? ', plus any sales tax' : ''}. Cancel any time.</span>`
-  return `<div class="plan">${head}<div class="act">${act}</div></div>`
+  const date = (iso?: string) => (iso ? shortWhen(iso, v.zone ?? 'UTC').replace(/,.*$/, '') : '')
+  if (live && isComp(live) && isActive(live)) return `<span>Active</span>${note('Given by Languid')}`
+  if (live && isActive(live)) {
+    const state =
+      live.status === 'past_due'
+        ? tag('Payment failed', 'bad') + note('Stripe is retrying your card')
+        : live.cancelAtPeriodEnd
+          ? tag(`Ends ${date(live.periodEnd)}`)
+          : `<span>$${p.usd} a month</span>${live.periodEnd ? note(`Renews ${date(live.periodEnd)}`) : ''}`
+    return state + form({ action: live.cancelAtPeriodEnd ? 'resume' : 'cancel', plan: which }, live.cancelAtPeriodEnd ? 'Keep it' : 'Cancel', live.cancelAtPeriodEnd ? 'small' : 'k-quiet')
+  }
+  const what = `<span>$${p.usd} a month</span>${note(`${esc(p.description)}. <a href="${DOCS[which]}">Docs</a>`)}`
+  if (blocked) return what + note(esc(blocked))
+  if (!v.stripe) return what + note('Not on sale yet.')
+  return what + form({ action: 'subscribe', plan: which }, `Subscribe · $${p.usd}/month`, 'small')
 }
 
 export function billingPage(v: BillingView): Page {
-  const notice = v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : ''
+  const zone = v.zone ?? 'UTC'
+  const s = v.sandbox
+  const sandboxOn = !!s && isActive(s)
+
+  // The one thing to do next, if anything: a failed payment, then credit running out.
+  const failed = [s, v.volume].find((x) => x && isActive(x) && !isComp(x) && x.status === 'past_due')
+  const low = v.credit && v.stripe && v.credit.left < LOW_CREDIT
+  const next =
+    failed && v.stripe && v.portal
+      ? `<div class="k-next"><p><b>A payment failed</b><span>Stripe is retrying your card. Update it to keep your cloud sandbox.</span></p>${form({ action: 'portal' }, 'Update card', 'k-primary')}</div>`
+      : low
+        ? `<div class="k-next"><p><b>${v.credit!.left <= 0 ? 'Your credit has run out' : 'Your credit is running low'}</b><span>${money(v.credit!.left)} left. Your agents stop on Languid’s models at $0.</span></p>${form({ action: 'credit', usd: String(CREDIT_PACKS[0]) }, `Add ${money(CREDIT_PACKS[0])}`, 'k-primary')}</div>`
+        : ''
 
   // Credit.
-  let credit = `<h2>Model credit<span>Provider price + ${v.markupPct}%</span></h2>`
-  if (!v.credit) credit += `<p class="muted">Your calls on this service's keys aren't metered.</p>`
-  else {
-    credit += `<div class="balance"><b>${money(v.credit.left)}</b><span class="muted">left of ${money(v.credit.budget)} · ${money(v.credit.spent)} spent · <a href="/usage">Usage</a></span></div>`
-    if (v.stripe) credit += `<div class="packs">${CREDIT_PACKS.map((usd) => form({ action: 'credit', usd: String(usd) }, `Add ${money(usd)}`)).join('')}<form method="post" action="/billing" class="custom"><input type="hidden" name="action" value="credit"><label>$<input type="number" name="usd" min="${CREDIT_MIN}" max="${CREDIT_MAX}" step="1" required placeholder="Other" aria-label="Other amount in dollars"></label><button>Add</button></form></div><p class="hint">Paid once by card${v.tax ? ', plus any sales tax' : ''}. Any whole amount from $${CREDIT_MIN} to $${CREDIT_MAX}.</p>`
-    else credit += `<p class="hint">Buying credit isn't open yet.</p>`
-  }
+  const credit = !v.credit
+    ? `<p class="k-empty">Your calls on this service's keys aren't metered.</p>`
+    : kv([
+        ['Left', `<span class="bl-big">${money(v.credit.left)}</span>${note(`of ${money(v.credit.budget)}`)}`],
+        ['Spent', `<span>${money(v.credit.spent)}</span><a class="k-note" href="/usage">Usage</a>`],
+        [
+          'Add credit',
+          v.stripe
+            ? `<div class="bl-packs">${CREDIT_PACKS.filter((usd, i) => !(low && i === 0)).map((usd) => form({ action: 'credit', usd: String(usd) }, `Add ${money(usd)}`, 'small')).join('')}` +
+              `<form method="post" action="/billing"><input type="hidden" name="action" value="credit"><input type="number" name="usd" min="${CREDIT_MIN}" max="${CREDIT_MAX}" step="1" required placeholder="Other" aria-label="Other amount in dollars"><button class="small">Add</button></form></div>`
+            : note('Buying credit isn’t open yet.'),
+        ],
+      ]) + (v.stripe ? `<p class="k-tip">Paid once by card${v.tax ? ', plus any sales tax' : ''}. Any whole amount from $${CREDIT_MIN} to $${CREDIT_MAX}.</p>` : '')
 
-  // Plans.
-  let plans = `<h2>Cloud sandbox<span>Monthly</span></h2>`
-  if (!v.sandboxes) plans += `<p class="muted">Cloud sandboxes aren't offered on this service.</p>`
-  else {
-    const s = v.sandbox
-    const used = s && isActive(s)
-      ? `<div class="usage"><p><b>languid-cloud</b> · ${s.state === 'running' ? 'Running' : s.state === 'starting' ? 'Starting' : 'Asleep'} · ${s.hoursUsed.toFixed(1)} of ${s.hoursIncluded} hours this month</p><div class="meter"><i style="width:${Math.min(100, (s.hoursUsed / s.hoursIncluded) * 100).toFixed(1)}%"></i></div></div>`
-      : `<p>${100} hours a month. Sleeps after 5 idle minutes.</p>`
-    plans += plan(v, 'sandbox', used, s)
-    const vol = v.volume && isActive(v.volume) ? '' : '<p>Without one, files go when the sandbox sleeps.</p>'
-    plans += plan(v, 'volume', vol, v.volume, s && isActive(s) ? undefined : 'Needs a cloud sandbox.')
-  }
+  // Cloud sandbox.
+  const plans = !v.sandboxes
+    ? `<p class="k-empty">Cloud sandboxes aren't offered on this service.</p>`
+    : kv([
+        ['Computer', planRow(v, 'sandbox', s)],
+        ...(sandboxOn
+          ? ([
+              [
+                'This month',
+                `<span>${s!.hoursUsed.toFixed(1)} of ${s!.hoursIncluded} hours</span>${note(`languid-cloud · ${s!.state === 'running' ? 'Running' : s!.state === 'starting' ? 'Starting' : 'Asleep'}`)}` +
+                  `<span class="bl-meter" aria-hidden="true"><i style="width:${Math.min(100, (s!.hoursUsed / s!.hoursIncluded) * 100).toFixed(1)}%"></i></span>`,
+              ],
+            ] as [string, string][])
+          : []),
+        ['Volume', planRow(v, 'volume', v.volume, sandboxOn ? undefined : 'Needs a cloud sandbox.')],
+      ]) + `<p class="k-tip">${s?.hoursIncluded ?? 100} hours a month. The sandbox sleeps after 5 idle minutes. Without a volume, files go when it sleeps.</p>`
 
-  // History.
+  // Payments and credit changes, newest first.
   const label = { stripe: 'Payment', admin: 'Added by Languid', invite: 'Invite' } as const
   const history = v.grants.length
-    ? `<h2>Credit history</h2><table class="grants">${v.grants
-        .map((g) => `<tr><td>${esc(g.at.slice(0, 10))}</td><td>${g.usd < 0 ? (g.id.startsWith('stripe-dispute:') ? 'Dispute' : 'Refund') : label[g.source]}</td><td class="num">${g.usd < 0 ? '−' : ''}${money(Math.abs(g.usd))}</td></tr>`)
-        .join('')}</table>`
+    ? `<ul class="k-log">${v.grants
+        .map(
+          (g) =>
+            `<li class="bl-pay"><time datetime="${esc(g.at)}">${esc(shortWhen(g.at, zone).replace(/,\s[\d:]+\s?[AP]M$/, ''))}</time>` +
+            `<span>${g.usd < 0 ? (g.id.startsWith('stripe-dispute:') ? 'Dispute' : 'Refund') : label[g.source]}</span><span class="num">${g.usd < 0 ? '−' : ''}${money(Math.abs(g.usd))}</span></li>`,
+        )
+        .join('')}</ul>`
     : ''
+  const payment =
+    v.stripe && v.portal
+      ? kv([['Card and invoices', form({ action: 'portal' }, 'Manage payment method', 'small') + note('Opens Stripe')]])
+      : ''
 
-  return page(200, 'Billing · Languid', CSS + `<div class="billing"><h1>Billing</h1>${notice}${credit}${plans}${history}${v.stripe && v.portal ? `<h2>Payment<span>Card and invoices</span></h2>${form({ action: 'portal' }, 'Manage payment method', 'quiet')}<p class="hint">Opens Stripe. Change your card, see invoices, or cancel.</p>` : ''}<p class="hint">Stripe emails a receipt for every payment.</p></div>`, {
-    path: '/billing',
-    app: true,
-    settings: true,
-    formAction: "'self' https://checkout.stripe.com https://billing.stripe.com",
-  })
+  return page(
+    200,
+    'Billing · Languid',
+    KIT_CSS +
+      CSS +
+      `<div class="k-head"><div><h1>Billing</h1><p>Model credit and monthly plans. Stripe emails a receipt for every payment.</p></div></div>` +
+      notice(v.notice) +
+      next +
+      section('Model credit', credit, `<span>Provider price + ${v.markupPct}%</span>`) +
+      section('Cloud sandbox', plans, '<span>Monthly</span>') +
+      (payment || history ? section('Payments', payment + history) : ''),
+    {
+      path: '/billing',
+      app: true,
+      settings: true,
+      formAction: "'self' https://checkout.stripe.com https://billing.stripe.com",
+    },
+  )
 }

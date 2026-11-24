@@ -43,7 +43,7 @@ import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { hashToken, RunnerHub } from './hub.ts'
 import { ACCOUNTS_COOKIE, atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
-import { computersPage, type ComputerRow } from './computers.ts'
+import { computerPage, computersPage, type ComputerRow } from './computers.ts'
 import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
 import { APP_PASSWORD_JS, APP_PASSWORD_JS_HREF } from './agent-password-page.ts'
 import { correctionPrompt, MEMORY_JS, memoryPage } from './memory-page.ts'
@@ -5172,10 +5172,21 @@ export function createService(opts: ServeOptions) {
       res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
       return res.end()
     }
-    const back = (notice?: { text: string; error?: boolean }) => {
-      if (notice) issueNotice(who.did, '/computers', notice.error ? 'error' : 'done', notice.text)
+    // `/computers/<name>`: one computer's page. Its forms post to /computers like the list's, with back=computer.
+    let detail: string | undefined
+    try {
+      detail = url.pathname.startsWith('/computers/') ? decodeURIComponent(url.pathname.slice('/computers/'.length)) || undefined : undefined
+    } catch {
+      return writePage(req, res, notFoundPage(url.pathname))
+    }
+    const nameOf = (agent: string) => {
+      const e = readState().agents[agent]
+      return (e && displayNameOf(e)) || agent
+    }
+    const back = (notice?: { text: string; error?: boolean }, to = '/computers') => {
+      if (notice) issueNotice(who.did, to, notice.error ? 'error' : 'done', notice.text)
       const q = notice ? `?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}` : ''
-      res.writeHead(303, { location: `/computers${q}`, 'cache-control': 'no-store' })
+      res.writeHead(303, { location: `${to}${q}`, 'cache-control': 'no-store' })
       res.end()
     }
     let invite: { code: string; expiresAt: string; url: string; agents: string[] } | undefined
@@ -5194,7 +5205,8 @@ export function createService(opts: ServeOptions) {
           const added = add.length ? (await attachComputer(who.did, name, add)).attachedTo : 0
           const dropped = drop.length ? (await detachComputer(who.did, name, drop)).detachedFrom : 0
           log(`${who.handle} assigned ${name} to ${add.join(', ') || 'no agents'}`)
-          return back({ text: added || dropped ? `Saved: ${name} works for ${add.join(', ') || 'no agents'}.` : `No change to ${name}.` })
+          const to = form.get('back') === 'computer' ? `/computers/${encodeURIComponent(name)}` : '/computers'
+          return back({ text: added || dropped ? `Saved: ${name} works for ${add.map(nameOf).join(', ') || 'no agents'}.` : `No change to ${name}.` }, to)
         }
         if (action === 'remove') {
           const r = await removeComputer(who.did, name)
@@ -5229,19 +5241,32 @@ export function createService(opts: ServeOptions) {
     for (const agent of agents) {
       const s = await store(agent, who.did)
       await s.refreshComputers()
-      for (const m of s.computers.keys()) {
+      for (const [m, rec] of s.computers) {
         const row = rows.get(m) ?? { name: m, online: false, registered: false, agents: [] }
         row.agents.push(agent)
+        if (!row.os && rec.value.os && rec.value.os !== 'unknown') row.os = rec.value.os
+        if (!row.hostname && rec.value.hostname) row.hostname = rec.value.hostname
         rows.set(m, row)
       }
     }
     const consume = req.method === 'GET'
-    const done = takeNotice(who.did, '/computers', 'done', url.searchParams.get('done'), consume)
-    const error = takeNotice(who.did, '/computers', 'error', url.searchParams.get('error'), consume)
+    const here = detail ? `/computers/${encodeURIComponent(detail)}` : '/computers'
+    const done = takeNotice(who.did, here, 'done', url.searchParams.get('done'), consume)
+    const error = takeNotice(who.did, here, 'error', url.searchParams.get('error'), consume)
+    const names = Object.fromEntries(agents.map((n) => [n, nameOf(n)]))
+    const handles = Object.fromEntries(agents.map((n) => [n, state.agents[n].agent.handle]))
+    if (detail) {
+      const computer = rows.get(detail)
+      if (!computer) return writePage(req, res, notFoundPage(url.pathname))
+      const notice = error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}
+      return writePage(req, res, computerPage({ computer, agents, handles, names, zone: zoneOf(req), ...notice }))
+    }
     const p = computersPage({
       computers: [...rows.values()].sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name)),
       agents,
-      handles: Object.fromEntries(agents.map((n) => [n, state.agents[n].agent.handle])),
+      handles,
+      names,
+      zone: zoneOf(req),
       ...(invite ? { invite } : {}),
       ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       ...(sandboxes
@@ -6950,7 +6975,7 @@ export function createService(opts: ServeOptions) {
     if (!app) return writePage(req, res, discordPage({ bots: discord.list(who.did), agents: agents(), ...notice }))
     const d = await discord.detail(who.did, app)
     if (!d) return writePage(req, res, notFoundPage(url.pathname))
-    return writePage(req, res, discordBotPage({ ...d, agents: agents(), computers: await agentComputers(who.did, d.bot.agent), ...notice }))
+    return writePage(req, res, discordBotPage({ ...d, agents: agents(), computers: await agentComputers(who.did, d.bot.agent), zone: zoneOf(req), ...notice }))
   }
 
 
@@ -7211,6 +7236,7 @@ export function createService(opts: ServeOptions) {
         telegram: { linked: telegram.list(who.did).filter((b) => b.linked).map((b) => ({ agent: b.agent, name: nameOf(b.agent) || b.username })), on: isOn(settings, 'telegram') },
         email: { configured: !!comailConfig(), address: emailOf(settings), verified: emailVerified(settings), pending: !!settings?.email?.codeHash, on: isOn(settings, 'email') },
         push: { configured: !!vk, publicKey: vk?.publicKey, devices: (settings?.push ?? []).map((d) => ({ id: d.id, label: d.label, createdAt: d.createdAt, key: pushKey(settings, d.id) })), on: isOn(settings, 'push') },
+        zone: zoneOf(req),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
     )
@@ -7732,6 +7758,7 @@ export function createService(opts: ServeOptions) {
           : undefined,
         volume: b?.volume,
         portal: !!customerOf(state, who.did),
+        zone: zoneOf(req),
       }),
     )
   }
@@ -9459,7 +9486,7 @@ export function createService(opts: ServeOptions) {
       })
       return res.end(req.method === 'HEAD' ? undefined : url.pathname === '/sw.js' ? SW_JS : NOTIFY_JS)
     }
-    if (url.pathname === '/computers') return computersRequest(url, req, res, ip)
+    if (url.pathname === '/computers' || url.pathname.startsWith('/computers/')) return computersRequest(url, req, res, ip)
     if (url.pathname === '/discord' || url.pathname.startsWith('/discord/')) return discordRequest(url, req, res, ip)
     if (url.pathname.startsWith('/telegram/hook/')) return telegramHook(url, req, res, ip)
     if (url.pathname === '/telegram' || url.pathname.startsWith('/telegram/')) return telegramRequest(url, req, res, ip)

@@ -95,19 +95,24 @@ test('owners see, assign and remove their computers in the browser', { skip: ski
   assert.equal((await fetch(`${url}/computers`, { redirect: 'manual' })).status, 303)
   assert.match(await (await fetch(`${url}/`, { headers: { cookie } })).text(), /href="\/computers"/)
 
-  // The computer, online, working for the agent.
+  // The computer, online, working for the agent: a row on the list, and its own page with the agents.
   let html = await view()
-  assert.match(html, /<h3>box <span class="status up">/)
-  assert.match(html, new RegExp(`name="agent" value="${entry.name}" checked`))
+  assert.match(html, /<a class="k-row" href="\/computers\/box"><span class="k-main"><span class="k-title">box<\/span>/)
+  assert.match(html, /Online now/)
+  assert.doesNotMatch(html, /Offline/)
+  const page = async () => (await fetch(`${url}/computers/box`, { headers: { cookie, accept: 'text/html' } })).text()
+  assert.match(await page(), new RegExp(`name="agent" value="${entry.name}" checked`))
+  assert.equal((await fetch(`${url}/computers/nope`, { headers: { cookie, accept: 'text/html' } })).status, 404)
 
   // Unticking takes it away from the agent; ticking gives it back.
   let r = await post({ action: 'assign', name: 'box' })
   assert.equal(r.status, 303)
   assert.match(r.headers.get('location')!, /done=/)
   assert.deepEqual(await agentMachines(), [])
-  assert.doesNotMatch(await view(), /<input[^>]+name="agent"[^>]+checked/)
-  r = await post({ action: 'assign', name: 'box', agent: entry.name })
+  assert.doesNotMatch(await page(), /<input[^>]+name="agent"[^>]+checked/)
+  r = await post({ action: 'assign', name: 'box', agent: entry.name, back: 'computer' })
   assert.equal(r.status, 303)
+  assert.match(r.headers.get('location')!, /^\/computers\/box\?done=/, 'back to the computer page')
   assert.deepEqual(await agentMachines(), ['box'])
 
   // Only from this service's own page.
