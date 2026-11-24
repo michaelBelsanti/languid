@@ -81,8 +81,12 @@ function statusHtml(b: TelegramRow): string {
   return `<span class="status up"><span class="dot"></span>linked</span>`
 }
 
-const linkButton = (action: string, agents: Agent[] | undefined, label: string) =>
-  `<form method="post" action="${esc(action)}" class="field">${hidden('action', 'link')}${agents ? agentSelect(agents, undefined, 'link-agent') : ''}<button class="small">${esc(label)}</button></form>`
+/** Link Telegram: a plain link (a GET that mints a one-time code and redirects to t.me), since the page's CSP won't let a form redirect off-site. */
+const linkButton = (href: string, label: string) => `<a class="btn" href="${esc(href)}" rel="noreferrer">${esc(label)}</a>`
+
+/** Open Telegram through Languid's bot: a GET form to /telegram/link, so the agent picker goes along. */
+const sharedLinkForm = (agents: Agent[]) =>
+  `<form method="get" action="/telegram/link" class="field">${agentSelect(agents, undefined, 'link-agent')}<button class="small">Open Telegram</button></form>`
 
 // ---- the list ----------------------------------------------------------
 
@@ -103,7 +107,7 @@ export function telegramPage(v: TelegramView): Page {
     ? `<section class="card"><h2>Talk through Languid’s bot</h2>` +
       (v.agents.length
         ? `<p>Pick an agent and open Telegram. Press <b>Start</b> there, and your Telegram account talks to that agent through <b>${esc(v.shared.username)}</b>.</p>` +
-          linkButton('/telegram', v.agents, 'Open Telegram')
+          sharedLinkForm(v.agents)
         : `<p class="muted">You need an agent first.</p>`) +
       `<p class="muted">The link works once, for 15 minutes. Send /agent in Telegram to switch agents.</p></section>`
     : ''
@@ -131,7 +135,7 @@ export function telegramPage(v: TelegramView): Page {
       `</ol>` +
       add +
       `</section>`,
-    { path: '/telegram', app: true },
+    { path: '/telegram', app: true, formAction: "'self' https://t.me" },
   )
 }
 
@@ -152,7 +156,7 @@ export function telegramBotPage(v: TelegramBotView): Page {
     `<section class="card"><h2>Your Telegram account</h2>` +
     (b.shared
       ? `<p class="muted">To link another Telegram account, open Telegram from the <a href="/telegram">Telegram</a> page while signed in to it.</p>`
-      : `<p>${b.linked ? `Linked to <b>${esc(b.userName ?? 'your account')}</b>. Link again to move it to another Telegram account.` : 'Open Telegram and press <b>Start</b> to link your account.'}</p>${linkButton(action, undefined, b.linked ? 'Link again' : 'Link Telegram')}`) +
+      : `<p>${b.linked ? `Linked to <b>${esc(b.userName ?? 'your account')}</b>. Link again to move it to another Telegram account.` : 'Open Telegram and press <b>Start</b> to link your account.'}</p>${linkButton(`${action}/link`, b.linked ? 'Link again' : 'Link Telegram')}`) +
     `</section>`
 
   const agentForm =

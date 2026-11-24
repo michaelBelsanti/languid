@@ -6363,6 +6363,38 @@ export function createService(opts: ServeOptions) {
       res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
       return res.end()
     }
+    // /telegram/link?agent=<name> and /telegram/<key>/link: mint a one-time code and go to t.me. Plain
+    // links, not forms: the page's form-action 'self' would block a form's redirect to t.me.
+    const linkSeg = url.pathname === '/telegram/link' ? '' : /^\/telegram\/([\w-]{1,40})\/link$/.exec(url.pathname)?.[1]
+    if (linkSeg !== undefined) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the link on the page.</p>'))
+      const linkKey = linkSeg ? keyFromPath(linkSeg) : undefined
+      if (linkSeg && !linkKey) return writePage(req, res, notFoundPage(url.pathname))
+      const from = linkKey ? `/telegram/${linkSeg}` : '/telegram'
+      try {
+        let to: string
+        if (linkKey) {
+          const current = telegram.list(who.did).find((b) => b.key === linkKey)
+          if (!current) return writePage(req, res, notFoundPage(url.pathname))
+          to = telegram.linkUrl(who.did, current.agent, current.shared ? undefined : linkKey)
+        } else {
+          const agent = url.searchParams.get('agent') ?? ''
+          if (!agentsOf(readState(), who.did).includes(agent)) {
+            issueNotice(who.did, from, 'error', 'Pick one of your agents.')
+            res.writeHead(303, { location: `${from}?error=${encodeURIComponent('Pick one of your agents.')}`, 'cache-control': 'no-store' })
+            return res.end()
+          }
+          to = telegram.linkUrl(who.did, agent)
+        }
+        res.writeHead(303, { location: to, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' })
+        return res.end()
+      } catch (e: any) {
+        const text = e instanceof UserError ? e.message : 'That failed. Try again.'
+        issueNotice(who.did, from, 'error', text)
+        res.writeHead(303, { location: `${from}?error=${encodeURIComponent(text)}`, 'cache-control': 'no-store' })
+        return res.end()
+      }
+    }
     // /telegram lists the links and bots; /telegram/<key> is one of them.
     const seg = /^\/telegram\/([\w-]{1,40})$/.exec(url.pathname)?.[1]
     const key = seg ? keyFromPath(seg) : undefined
@@ -6383,11 +6415,6 @@ export function createService(opts: ServeOptions) {
       const mine = agentsOf(readState(), who.did)
       try {
         if (!key) {
-          if (action === 'link') {
-            if (!mine.includes(agent)) return back({ text: `You have no agent named ${agent}.`, error: true })
-            res.writeHead(303, { location: telegram.linkUrl(who.did, agent), 'cache-control': 'no-store' })
-            return res.end()
-          }
           if (action !== 'add') return back({ text: 'Unknown action.', error: true })
           if (!mine.includes(agent)) return back({ text: `You have no agent named ${agent}.`, error: true })
           const bot = await telegram.add(who.did, form.get('token') ?? '', agent)
@@ -6396,10 +6423,6 @@ export function createService(opts: ServeOptions) {
         }
         const current = telegram.list(who.did).find((b) => b.key === key)
         if (!current) return back({ text: 'There is no such bot.', error: true }, '/telegram')
-        if (action === 'link') {
-          res.writeHead(303, { location: telegram.linkUrl(who.did, current.agent, key), 'cache-control': 'no-store' })
-          return res.end()
-        }
         if (action === 'agent') {
           if (!mine.includes(agent)) return back({ text: `You have no agent named ${agent}.`, error: true })
           const changed = telegram.setAgent(who.did, key, agent)
