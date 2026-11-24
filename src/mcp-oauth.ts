@@ -155,7 +155,6 @@ export function clientMetadataDocument(origin: string, metadataUrl: string, redi
     client_id: metadataUrl,
     client_name: 'Languid',
     client_uri: origin,
-    logo_uri: `${origin}/icon.png`,
     redirect_uris: [redirectUri],
     grant_types: ['authorization_code', 'refresh_token'],
     response_types: ['code'],
