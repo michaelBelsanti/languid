@@ -135,6 +135,7 @@ import { failedSignups, firstSessionOf, Funnel, funnelRows, signupOwner, type Fu
 import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, opsLogText, OpsSpace, reportEvent } from './ops.ts'
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
+import type { PageCtx, Route } from './routes/ctx.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
@@ -9075,6 +9076,34 @@ export function createService(opts: ServeOptions) {
   /** Model calls and runs spend the service's model credentials: a tighter limit, and a cap on concurrent streams. */
   const MODEL_METHODS = new Set(['ai.languid.model.stream', 'ai.languid.agent.run', 'ai.languid.voice.transcribe', 'ai.languid.model.complete', 'ai.languid.web.search', 'ai.languid.web.fetch'])
 
+  /** What page handlers in src/routes/ get from here (src/routes/ctx.ts). */
+  const pageCtx: PageCtx = {
+    opts,
+    readState,
+    peekState,
+    log,
+    get logins() { return logins },
+    signIn,
+    webSession,
+    signedInPage,
+    limit,
+    pageLimit,
+    tooMany,
+    readText,
+    maxBody: MAX_BODY,
+    writePage,
+    seeOther,
+    sendJson,
+    issueNotice,
+    takeNotice,
+    seeOtherWithNotice,
+    zoneOf,
+    agentsOf,
+    handleOf,
+  }
+  /** Pages served by modules in src/routes/, tried in order before the if-chain in dispatch. */
+  const routes: Route[] = []
+
   const dispatch = async (req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void) => {
     const url = new URL(req.url ?? '/', 'http://localhost')
     // Agents' static sites (src/sites.ts). The sites host answers nothing else; /_sites/ only on a
@@ -9099,6 +9128,7 @@ export function createService(opts: ServeOptions) {
     // An address that keeps presenting wrong tokens gets nothing until its bucket refills.
     const cooling = limiter?.wait('authFailures', ip) ?? 0
     if (cooling) return tooMany(res, cooling, `too many requests with a wrong token from this address; try again in ${cooling}s`)
+    for (const r of routes) if (r.match(url)) return r.handle(url, req, res, ip)
     // Files held in memory (the icon, the font, the page scripts) cost nothing to send and aren't limited:
     // every page loads them, and in a room on one address they'd use up its page budget.
     if (url.pathname === '/favicon.svg' && (req.method === 'GET' || req.method === 'HEAD')) {
