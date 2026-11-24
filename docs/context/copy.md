@@ -5,7 +5,7 @@
 - **No contrastive language** ("Yours, not an app's", "X, not Y", "instead of", "rather than") in public copy or UI.
 - Don't mention "records" or atproto internals in user-facing copy. atproto is a useful backend nobody cares about. Developer pages (How it works, Turn, Records) may mention records.
 - Active voice, addressed to the reader.
-- Never call an agent or bot "it"/"its" in anything a person reads (UI, bot messages, emails, CLI, installers, docs): name the agent, say "your agent", or "they"; agents speak in a warm first person. `test/copy-lint.test.ts` enforces the common cases. Full rules: docs/design-system.md, Copy (Cameron, 2026-11-24).
+- Never call an agent or bot "it"/"its" in anything a person reads (UI, bot messages, emails, CLI, installers, docs): name the agent, say "your agent", or "they". Bot and notification system messages use a neutral system voice with no first person or persona; only the agent's own messages speak as the agent (Cameron, 2026-11-24). `test/copy-lint.test.ts` enforces the common cases. Full rules: docs/design-system.md, Copy (Cameron, 2026-11-24).
 - Product name: **Languid**. No "@" on handles in UI chrome, and agent-name headings have no leading @.
 - Model spend is **credit**, never "budget".
 - Landing: no hero subhead (removed at Cameron's request). The "Own your data" section uses Cameron's verbatim copy; don't edit it.

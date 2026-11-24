@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 53, date: '2026-11-24', title: 'Telegram topics are optional', body: 'Turn off Threads as topics on a bot’s page to keep your Telegram direct messages as one thread. Bot messages like link confirmations and approvals now read as plain notices.', href: '/docs/telegram#threads-and-topics' },
   { n: 52, date: '2026-11-24', title: 'Clearer tool server settings', body: 'Each MCP server in Settings → Tools is now one row you can open to its tools. Servers that need you, to sign in or to set a new tool, open on their own.', href: '/docs/tools' },
   { n: 51, date: '2026-11-24', title: 'Tray shows connected again', body: 'The menu-bar and tray apps no longer stay on Reconnecting after the service has a brief error; they show Connected as soon as your computer is back. Run languid update on each computer.', href: '/docs/computers#the-snail-menu' },
   { n: 50, date: '2026-11-24', title: 'Standards', body: 'Evals are now called Standards: what you expect from your agent. Click 👍 or 👎 under a reply and Save as a standard, then check your agent against them from Standards in your agent’s menu.', href: '/docs/standards' },

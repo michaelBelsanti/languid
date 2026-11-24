@@ -6817,6 +6817,11 @@ export function createService(opts: ServeOptions) {
           const changed = telegram.setAgent(who.did, key, agent)
           return back({ text: changed ? `Saved. ${handleOf(agent)} answers new messages to @${current.username} now.` : `${handleOf(agent)} already answers @${current.username}.` })
         }
+        if (action === 'topics') {
+          const on = form.get('on') === 'on'
+          const changed = await telegram.setTopics(who.did, key, on)
+          return back({ text: !changed ? 'No change.' : on ? `Turned on threads as topics for @${current.username}.` : `Turned off threads as topics for @${current.username}. Your direct messages are now one thread.` })
+        }
         if (action === 'token' && !current.shared) {
           const bot = await telegram.add(who.did, form.get('token') ?? '', current.agent)
           if (bot.key !== key) return back({ text: `That token belongs to @${bot.username}, a different bot, so Languid added @${bot.username} separately.`, error: true }, `/telegram/${bot.key}`)
@@ -6953,7 +6958,7 @@ export function createService(opts: ServeOptions) {
             const to = emailOf(settingsOf(deps.state, who.did))!
             await sendEmail(comailConfig()!, { to, subject: 'Languid can reach you here', text: 'When something needs you, your agents will email this address.\n\nLanguid' }, opts.notifyFetch ?? fetch)
           } else if (ch === 'push') await channel.send(deps, notice(agent, name, '', 'When something needs you, your agents will reach you here.', settingsUrl))
-          else await channel.send(deps, notice(agent, name, `${name} here.`, "When something needs you, I'll message you here.", settingsUrl))
+          else await channel.send(deps, notice(agent, name, 'Test notification from Languid', 'Notifications from your agents arrive here.', settingsUrl))
           return back({ text: `Test sent. Check ${ch === 'email' ? 'your inbox' : ch === 'push' ? 'this device' : channel.name}.` })
         }
         return back({ text: 'Unknown action.', error: true })

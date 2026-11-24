@@ -133,10 +133,19 @@ export function telegramBotPage(v: TelegramBotView): Page {
     : `<span class="k-note">Not linked</span>`
   const delivery = b.error ? `<span class="k-note" style="color:var(--red)">${esc(b.error)}</span>${b.shared ? '' : '<span class="k-note">Paste a new token below.</span>'}` : `<span>Arriving</span>`
 
+  // Threads as topics: a switch, and what it means for this bot's direct messages.
+  const topics =
+    `<form method="post" action="${action}">${hidden('action', 'topics')}${hidden('on', b.topics ? 'off' : 'on')}` +
+    `<button class="k-sw" role="switch" aria-checked="${b.topics}" aria-label="Threads as topics"><span class="lbl">${b.topics ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button></form>` +
+    `<span class="k-note">${
+      b.topics ? 'Each thread is its own topic in your direct messages. /new opens one.' : 'Your direct messages are one thread. /new starts a fresh one.'
+    }${b.shared && !b.topics ? ' Telegram may still show the topic sidebar.' : ''}</span>`
+
   const about = kv([
     ['Agent', `<form method="post" action="${action}">${hidden('action', 'agent')}${agentSelect(v.agents, b.agent)}<button class="small">Save</button></form>`],
     ['Your Telegram', account],
     ['Messages', delivery],
+    ['Threads as topics', topics],
     ['Added', `<span>${esc(since(b.addedAt))}</span>`],
   ])
 

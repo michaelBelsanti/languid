@@ -13,6 +13,7 @@ class FakeButton {
   attrs = new Map<string, string>()
   get textContent() { return this.innerHTML.replace(/<[^>]+>/g, '') }
   setAttribute(k: string, v: string) { this.attrs.set(k, v) }
+  getAttribute(k: string) { return this.attrs.get(k) ?? null }
   removeAttribute(k: string) { this.attrs.delete(k) }
 }
 class FakeForm {
@@ -52,6 +53,14 @@ test('a submitted form says what it is doing, once, and the back button restores
   assert.equal(form.button.innerHTML, 'Add bot')
   assert.equal(form.button.attrs.has('aria-busy'), false)
   assert.equal(form.dataset.busy, undefined)
+
+  // A switch says it's busy but keeps its look.
+  const sw = new FakeForm()
+  sw.button.innerHTML = '<span class="lbl">On</span><span class="track"></span>'
+  sw.button.setAttribute('role', 'switch')
+  submit(sw)
+  assert.equal(sw.button.attrs.get('aria-busy'), 'true')
+  assert.equal(sw.button.innerHTML, '<span class="lbl">On</span><span class="track"></span>')
 
   // A form a script handles, and one that opts out, are left alone.
   const scripted = new FakeForm()
