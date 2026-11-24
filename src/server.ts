@@ -69,7 +69,6 @@ import { maybeProfileBoot } from './boot-profile.ts'
 import { alertFileStore, Health } from './health.ts'
 import { observeRest } from './discord/gateway.ts'
 import { CLIENT_HEADER, parseClient, parseRetried, RETRIED_HEADER } from './client-retry.ts'
-import { adminOwnerPage, adminPage, COHORTS, inviteQr, type AdminView } from './admin.ts'
 import { OpsMessages } from './messages.ts'
 import { type PendingApproval } from './inbox-page.ts'
 import { AgentMcp, McpCredentials, McpHost, type McpCallInfo } from './mcp-host.ts'
@@ -78,8 +77,8 @@ import { clientMetadataDocument } from './mcp-oauth.ts'
 import { isMcpName, MAX_SERVERS as MAX_MCP_SERVERS, MCP_MODES, modeOf, slugFor, toolHash, type McpMode, type McpServerSetting } from './mcp-config.ts'
 import type { McpFetch, McpTool as RemoteTool } from './mcp-client.ts'
 import { LATEST_NEWS, NEWS_COOKIE, NEWS_PATH, newsPage, newsUnread } from './news-page.ts'
-import { recordUsage, summarizeUsage } from './usage.ts'
-import { applyStripeEvent, COMP, isComp, grantCredit, isActive, isPlan, PLANS, stripeConfig, subscriptionEventOwner, verifyStripeSignature, type BillingEntry } from './billing.ts'
+import { recordUsage } from './usage.ts'
+import { applyStripeEvent, isActive, PLANS, stripeConfig, subscriptionEventOwner, verifyStripeSignature, type BillingEntry } from './billing.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
@@ -90,7 +89,7 @@ import { SEARCH_ACTIONS, webSearchSection } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
 import { ago, aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, APP_MANIFEST, suggestedAgentBase, toPds, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab } from './web.ts'
-import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
+import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
 import { AgentStore, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions, type ScriptApproval } from './store.ts'
@@ -127,12 +126,13 @@ import { machineUsage, USAGE_DAYS } from './usage.ts'
 import { chatKind, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { tid } from './atproto/tid.ts'
 import { CLIENT_ERRORS_JS, CLIENT_ERRORS_PATH, clientErrorEvent } from './client-errors.ts'
-import { routeTemplate, Visits, type Visit } from './visits.ts'
-import { failedSignups, firstSessionOf, Funnel, funnelRows, signupOwner, type FunnelEvent, type FunnelStep } from './funnel.ts'
+import { routeTemplate, Visits } from './visits.ts'
+import { firstSessionOf, Funnel, signupOwner, type FunnelEvent, type FunnelStep } from './funnel.ts'
 import { computerEvent, errorEvent, OpsLog, opsLogText, OpsSpace, reportEvent } from './ops.ts'
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import type { PageCtx, Route } from './routes/ctx.ts'
+import { adminRoutes } from './routes/admin.ts'
 import { adminOpsRoutes } from './routes/admin-ops.ts'
 import { usageRoutes } from './routes/usage.ts'
 import { inboxRoutes } from './routes/inbox.ts'
@@ -6984,52 +6984,6 @@ export function createService(opts: ServeOptions) {
     return writePage(req, res, page(200, 'Error reports · Languid', `${css}<h1>Error reports</h1>${intro}${feedbackRows}${feedback.length ? '<h2>Errors</h2>' : ''}${rows}`, { app: true, path: '/errors' }))
   }
 
-  /**
-   * `/admin/owners/<handle>`: one owner's funnel, ops events about them or their agents, sessions,
-   * spend and credit, from the ops space and state. Installation owner only; never their agents' spaces.
-   */
-  async function adminOwnerRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    const install = reads.installOwner()
-    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
-    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows an owner.</p>'))
-    let handle: string
-    try {
-      handle = decodeURIComponent(url.pathname.slice('/admin/owners/'.length))
-    } catch {
-      return writePage(req, res, notFoundPage(url.pathname))
-    }
-    const state = reads.view()
-    const did = ownerByHandle(handle)
-    const o = did ? state.owners?.[did] : undefined
-    if (!did || !o) return writePage(req, res, notFoundPage(url.pathname))
-    const agents = agentsOf(state, did)
-    const subjects = new Set([did, ...agents, ...agents.map((n) => state.agents[n].agent.did)])
-    const [steps, { events, fromMemory }, days] = await Promise.all([
-      funnel.list().catch(() => [] as FunnelEvent[]),
-      ops.list(),
-      opsSpace.open().then((repo) => visits.list(repo)).catch((e: any) => (log(`visits: couldn't read: ${e?.message ?? e}`), undefined)),
-    ])
-    const summary = ownerSummary(did, o)
-    return writePage(req, res, adminOwnerPage({
-      did, handle: o.handle, createdAt: o.createdAt, agents,
-      spentUsd: summary.spentUsd,
-      ...(summary.budgetUsd !== undefined ? { budgetUsd: summary.budgetUsd } : {}),
-      ...(summary.providerCostUsd ? { providerCostUsd: summary.providerCostUsd } : {}),
-      ...(o.lastSeenAt ? { lastSeenAt: o.lastSeenAt } : {}),
-      funnel: steps.filter((e) => e.owner === did),
-      events: events.filter((e) => e.subject && subjects.has(e.subject)),
-      fromMemory,
-      sessions: Object.values(state.sessions ?? {}).filter((x) => x.did === did).map((x) => ({ kind: x.kind ?? 'cli', createdAt: x.createdAt })).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-      usage: summarizeUsage(state, did, 30),
-      grants: Object.values(state.creditGrants ?? {}).filter((g) => g.did === did).sort((a, b) => b.at.localeCompare(a.at)),
-      sharing: sharesUsage(did),
-      ...(days ? { visits: days.filter((d: Visit) => d.owner === did).slice(0, 90) } : {}),
-    }))
-  }
-
   /** `/admin/control`: the control room, aggregate numbers only (src/control-room.ts). Installation owner only. */
   async function adminControlRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
@@ -7123,123 +7077,6 @@ export function createService(opts: ServeOptions) {
       }
     }
     return { deleted, failed }
-  }
-
-  async function adminRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    const install = reads.installOwner()
-    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
-    const view = async (extra: { notice?: { text: string; error?: boolean }; invite?: AdminView["invite"]; testLink?: string } = {}) => {
-      const events = await funnel.list().catch((e: any) => {
-        log(`funnel: couldn't read: ${e?.message ?? e}`)
-        return undefined
-      })
-      const state = reads.view()
-      const owners = Object.entries(state.owners ?? {})
-        .filter(([, o]) => !o.test)
-        .map(([did, o]) => {
-          const b = state.billing?.[did]
-          const kind = (sub?: { id: string; status: string }) => (!sub || !isActive(sub) ? undefined : isComp(sub) ? ('given' as const) : ('paid' as const))
-          return { ...ownerSummary(did, o), agents: agentsOf(state, did).map((name) => ({ name, handle: state.agents[name].agent.handle })), sandbox: kind(b?.sandbox), volume: kind(b?.volume) }
-        })
-        .sort((a, b) => a.handle.localeCompare(b.handle))
-      const openInvites = openInviteUses(state)
-      const funnelOwners = Object.entries(state.owners ?? {}).filter(([, o]) => !o.test).map(([did, o]) => {
-        const firstSession = firstSessionOf(state, did)
-        return { did, handle: o.handle, createdAt: o.createdAt, agents: agentsOf(state, did).length > 0, ...(firstSession ? { firstSession } : {}), ...(o.lastSeenAt ? { lastSeenAt: o.lastSeenAt } : {}) }
-      })
-      const cohort = url.searchParams.get('cohort') ?? ''
-      return adminPage({
-        owners, openInvites, sandboxes: !!sandboxes,
-        tests: Object.values(state.owners ?? {}).filter((o) => o.test).length,
-        ...(events ? { funnel: funnelRows(funnelOwners, events), failedSignups: failedSignups(events) } : {}),
-        ...(COHORTS.some((c) => c.key === cohort) ? { cohort } : {}),
-        ...extra,
-      })
-    }
-    const back = (text: string, error = false) => {
-      seeOtherWithNotice(res, who.did, '/admin', { text, error })
-    }
-    if (req.method === 'POST') {
-      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
-      const form = new URLSearchParams(await readText(req, MAX_BODY.register))
-      const action = form.get('action')
-      if (action === 'test-signup') {
-        const state = readState()
-        const { code } = newOwnerInvite(state, { ttlDays: 1, budgetUsd: 5, test: true })
-        saveState(state)
-        log('test sign-up link made from /admin')
-        const p = await view({ testLink: `${'origin' in signIn ? signIn.origin : (opts.url ?? '')}/signup?code=${code}` })
-        return writePage(req, res, { ...p, headers: { ...p.headers, 'cache-control': 'no-store' } })
-      }
-      if (action === 'delete-tests') {
-        const { deleted, failed } = await deleteTestOwners()
-        log(`${who.handle} deleted ${deleted} test account(s) from /admin${failed.length ? `; failed: ${failed.join(', ')}` : ''}`)
-        return back(failed.length ? `Deleted ${deleted}. Couldn't delete ${failed.join(', ')}; see the logs.` : `Deleted ${deleted} test account${deleted === 1 ? '' : 's'}.`, failed.length > 0)
-      }
-      if (action === 'invite') {
-        const typed = (form.get('usd') ?? '').trim()
-        const budgetUsd = typed ? parseDollars(typed) : undefined
-        if (typed && budgetUsd === undefined) return back('The budget must be a dollar amount, like 10 or 7.50.', true)
-        const days = Number((form.get('days') ?? '').trim() || '7')
-        if (!Number.isInteger(days) || days < 1 || days > 90) return back('The link can last 1 to 90 days.', true)
-        const uses = Number((form.get('uses') ?? '').trim() || '1')
-        if (!Number.isInteger(uses) || uses < 1 || uses > MAX_INVITE_USES) return back(`One link can sign up 1 to ${MAX_INVITE_USES} people.`, true)
-        const state = readState()
-        const { code, invite } = newOwnerInvite(state, { ttlDays: days, budgetUsd, uses })
-        saveState(state)
-        log(`owner invite made from /admin (expires ${invite.expiresAt}${budgetUsd !== undefined ? `, budget $${budgetUsd}` : ''})`)
-        // Shown in this response, never put in a redirect's URL: the code is the invite.
-        const base = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
-        const link = `${base}/signup?code=${code}`
-        const p = await view({ invite: { url: link, expiresAt: invite.expiresAt, budgetUsd, uses, qr: await inviteQr(link) } })
-        return writePage(req, res, { ...p, headers: { ...p.headers, 'cache-control': 'no-store' } })
-      }
-      if (action === 'give' || action === 'take') {
-        const plan = form.get('plan')
-        const state = readState()
-        const did = findOwnerDid(state, form.get('owner'))
-        if (!did || !isPlan(plan)) return back('There is no such owner or plan.', true)
-        const b = ((state.billing ??= {})[did] ??= {})
-        const live = b[plan]
-        if (action === 'give') {
-          if (isActive(live)) return back(`${state.owners![did].handle} already has one.`, true)
-          if (plan === 'volume' && !isActive(b.sandbox)) return back('Give a sandbox first.', true)
-          b[plan] = { id: COMP, status: 'active' } as any
-        } else {
-          if (!isComp(live)) return back('Only a plan you gave can be taken back here; paid ones are cancelled in Stripe.', true)
-          b[plan] = { ...live!, status: 'canceled', endedAt: new Date().toISOString() } as any
-        }
-        saveState(state)
-        await afterBilling(did)
-        log(`${who.handle} ${action === 'give' ? 'gave' : 'took back'} a ${plan} for ${state.owners![did].handle}`)
-        return back(`${state.owners![did].handle}: ${plan} ${action === 'give' ? 'given' : 'taken back'}.`)
-      }
-      if (action !== 'add' && action !== 'set' && action !== 'unlimited') return back('Unknown action.', true)
-      const amount = action === 'unlimited' ? undefined : parseDollars(form.get('usd'))
-      if (action !== 'unlimited' && amount === undefined) return back('Type a dollar amount, like 5 or 2.50.', true)
-      const state = readState()
-      const did = findOwnerDid(state, form.get('owner'))
-      if (!did) return back('There is no such owner.', true)
-      const o = state.owners![did]
-      const spent = o.spentUsd ?? 0
-      if (action === 'add') {
-        grantCredit(state, `admin:${crypto.randomUUID()}`, { did, usd: amount!, source: 'admin', at: new Date().toISOString() })
-        o.budgetUsd = Math.min(100_000, o.budgetUsd!)
-      }
-      else if (action === 'set') o.budgetUsd = amount
-      else o.budgetUsd = undefined
-      saveState(state)
-      log(`${who.handle} set ${o.handle}'s budget to ${o.budgetUsd === undefined ? 'none' : `$${o.budgetUsd}`} from /admin`)
-      return back(o.budgetUsd === undefined ? `${o.handle} is unlimited now.` : `${o.handle}'s budget is $${o.budgetUsd.toFixed(2)} now, with $${Math.max(0, o.budgetUsd - spent).toFixed(2)} left.`)
-    } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
-    const consume = req.method === 'GET'
-    const done = takeNotice(who.did, '/admin', 'done', url.searchParams.get('done'), consume)
-    const error = takeNotice(who.did, '/admin', 'error', url.searchParams.get('error'), consume)
-    return writePage(req, res, await view(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}))
   }
 
   /** `/inbox`: every call the owner's agents wait on their yes for, with Allow and Deny. */
@@ -8562,6 +8399,7 @@ export function createService(opts: ServeOptions) {
     ...inboxRoutes(pageCtx, { store, answerApproval, ownerApprovals }),
     ...usageRoutes(pageCtx, { agentsOf }),
     ...adminOpsRoutes(pageCtx, { ops, opsMessages, feedbackItems, triageFeedback, maintainerDids, sharedWith }),
+    ...adminRoutes(pageCtx, { agentsOf, afterBilling, deleteTestOwners, funnel, sandboxes, ops, opsSpace, ownerByHandle, sharesUsage, visits }),
   ]
 
   const dispatch = async (req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void) => {
@@ -8866,9 +8704,7 @@ export function createService(opts: ServeOptions) {
       return res.end(req.method === 'HEAD' ? undefined : url.pathname === '/sw.js' ? SW_JS : NOTIFY_JS)
     }
     if (url.pathname === '/computers' || url.pathname.startsWith('/computers/')) return computersRequest(url, req, res, ip)
-    if (url.pathname === '/admin') return adminRequest(url, req, res, ip)
     if (url.pathname === '/admin/control') return adminControlRequest(url, req, res, ip)
-    if (url.pathname.startsWith('/admin/owners/')) return adminOwnerRequest(url, req, res, ip)
     if (url.pathname === '/settings/credits') {
       return seeOther(res, `/billing${url.search}`)
     }
