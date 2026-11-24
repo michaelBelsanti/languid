@@ -129,7 +129,9 @@ Agents never drive password managers, Keychain Access, System Settings, Cua Driv
 
 ## What runs without asking
 
-Reading files never asks. Before an agent runs a command (`bash`), edits a file (`edit`) or writes one (`write`), it asks you, in pi, in the browser chat or on Discord. You can answer:
+Reading files never asks, but your agent's file tools won't open keys and sign-ins: SSH keys, cloud and CLI tokens, browser profiles, `.env` files, and Languid's own sign-in. They also won't search your whole home folder. If your agent really needs one of those, it uses `bash`, which asks you first.
+
+Before an agent runs a command (`bash`), edits a file (`edit`) or writes one (`write`), it asks you, in pi, in the browser chat or on Discord. You can answer:
 
 - **Allow** runs this one call.
 - **Always allow** runs it, and saves a rule so calls like it stop asking. For a command, the rule is as narrow as it can be: allowing `git status` doesn't allow `git push`.
@@ -155,9 +157,12 @@ These always come to you, and the classifier never sees them:
 
 - spending money, posting, deleting, and sending messages to anyone (email, DMs, Discord, Bluesky)
 - pushes, deploys, and anything that touches secrets, keys or credentials
+- requests to the network (`curl`, `wget`, `git clone` and the like), since a request can carry your files out
+- commands whose program it can't read plainly (`$( )`, backticks, a program named by its path or variable), and changes to startup files, login items, scheduled jobs and git hooks
+- calls whose arguments are too long for the classifier to read in full
 - record writes from your agent's scripts, sharing error reports, and any tool Auto doesn't recognise
 
-For the rest, Languid sends the classifier the tool's name, its arguments (the first 2,000 characters) and your latest message in the thread. Nothing else from the conversation goes, and no tool output. The classifier is Tev1 4B on Together. If it answers anything but two clear yeses, takes longer than 5 seconds, or fails, the call comes to you.
+For the rest, Languid sends the classifier the tool's name, its arguments (up to 8,000 characters) and your latest message in the thread. Nothing else from the conversation goes, and no tool output. The classifier is Tev1 4B on Together. If it answers anything but two clear yeses, takes longer than 5 seconds, or fails, the call comes to you.
 
 Your rules still decide first: a call they allow runs, and a call they deny is refused.
 

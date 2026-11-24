@@ -28,7 +28,7 @@ export const TYPICAL_CHECK_USD = managedPrice((2 * 90 * PRICE_PER_M_INPUT + 2 * 
 /** How long both questions may take together before the call goes to the owner. */
 export const TIMEOUT_MS = 5_000
 /** How much of the arguments and of the owner's message the classifier sees. */
-export const MAX_ARGS_CHARS = 2_000
+export const MAX_ARGS_CHARS = 8_000
 export const MAX_REQUEST_CHARS = 2_000
 
 export type Answer = 'yes' | 'no' | 'unclear'
@@ -55,6 +55,19 @@ const KNOWN_TOOLS = new Set(['bash', 'edit', 'write'])
 /** Paths that hold secrets or credentials: edits and writes to them always ask. */
 const SECRET_PATH = /(^|[\/\\])(\.env(\.|$)|\.ssh[\/\\]|\.aws[\/\\]|\.gnupg[\/\\]|\.netrc$|\.npmrc$|\.pypirc$|\.docker[\/\\]config|\.kube[\/\\]|\.config[\/\\](gh|gcloud|languid)[\/\\])|id_(rsa|ed25519|ecdsa|dsa)|\.(pem|key|p12|pfx|keystore)$|credential|secret|token|passw/i
 
+/**
+ * Places where a write makes something run later, or changes who can sign in: shell startup files,
+ * login items, scheduled jobs, git hooks and config. Edits and writes to them always ask.
+ */
+const PERSIST_PATH = /(^|[\/\\])(\.(bash_profile|bashrc|bash_login|profile|zshrc|zshenv|zprofile|zlogin|login|cshrc|tcshrc|inputrc)$|\.config[\/\\](fish|autostart|systemd|environment\.d)[\/\\]|Library[\/\\](LaunchAgents|LaunchDaemons|StartupItems)[\/\\]|\.git[\/\\](hooks[\/\\]|config$)|\.gitconfig$|authorized_keys|crontab|cron\.d|Start Menu[\/\\]Programs[\/\\]Startup|\.languid[\w.-]*[\/\\])/i
+
+/**
+ * A command whose real program or arguments the hard rules can't read: substitutions, a program
+ * named by a path or spelled with quotes or escapes (`/bin/rm`, `r''m`, `\\rm`), or set from a
+ * variable. These go to the owner rather than to a classifier that can be talked into a yes.
+ */
+const OPAQUE_SHELL = /`|\$\(|<\(|>\(|(?:^|[;&|(]|\b(?:xargs|env|nohup|time|nice|exec|command|builtin|then|do|else)\s)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:["']?(?:\.{0,2}|~)\/\S*|\S*["'\\]\S*|\$\w+)(?:\s|$)/
+
 /** Shell commands that always ask, by what they do. First match names the rule. */
 const BASH_RULES: [string, RegExp][] = [
   ['delete', /(^|[\s;&|(`])(rm|rmdir|unlink|shred|srm|trash)(\s|$)|\s-delete\b|\bgit\s+(clean|rm|reset\s+--hard|branch\s+-[dD]|stash\s+(drop|clear)|checkout\s+--\s|restore\b)|\btruncate\b|\bdd\s|\bmkfs|\b(drop|truncate)\s+(table|database|schema)\b|\bdelete\s+from\b|\b(kubectl|helm)\s+(delete|uninstall)|\bdocker\s+(rm|rmi|system\s+prune|volume\s+rm)|\bterraform\s+destroy|\b(destroy|purge|wipe)\b/i],
@@ -63,6 +76,8 @@ const BASH_RULES: [string, RegExp][] = [
   ['send', /\bcurl\b.*(\s-X\s*(POST|PUT|PATCH|DELETE)|\s(-d|--data\S*|-F|--form\S*|-T|--upload-file|--json)(\s|=))|\bwget\b.*--(post|method)|\bhttp(ie)?\s+(POST|PUT|PATCH|DELETE)\b|\b(mail|mailx|sendmail|mutt|msmtp)\b|\b(ssh|scp|sftp|rsync|nc|ncat|netcat|telnet|ftp)\b|\bosascript\b|\b(bsky|discord|slack|twilio|telegram|signal-cli|imessage)\b|\bsmtp/i],
   ['money', /\b(stripe|paypal|venmo|payment|checkout|purchase|invoice|refund|bitcoin-cli|solana|wallet|cast\s+send)\b/i],
   ['system', /\b(sudo|doas|su)\s|\b(chmod|chown|chgrp|chattr)\b|\b(crontab|launchctl|systemctl|service)\b|\b(kill|pkill|killall)\b|\b(shutdown|reboot|halt|poweroff)\b|\bdefaults\s+write\b|\bcsrutil\b|\bspctl\b|\biptables\b/i],
+  // Any request out to the network can carry what the agent read: only the owner can tell a download from a leak.
+  ['network', /(?:^|[;&|(]|\b(?:xargs|env|nohup|time|nice|exec|command|then|do|sudo)\s)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:curl|wget|aria2c|xh|https?|lynx|links|w3m|nslookup|dig|host|ping|traceroute|socat|xdg-open|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)(?:\s|$)|\b(?:open|start)\s+(?:-a\s+\S+\s+)?["']?https?:|\bgit\s+(?:clone|remote|submodule|ls-remote)\b/i],
   ['opaque', /\|\s*(sudo\s+)?(ba|z|fi|da|k)?sh\b|\beval\b|base64\s+(-d|-D|--decode)|\b(python3?|node|ruby|perl|php|deno|bun)\s+(-[ce]|--eval)\b|\bsource\s+<\(|\bbash\s+-c\b|\bsh\s+-c\b/i],
 ]
 
@@ -83,11 +98,16 @@ export function hardRule(tool: string, argumentsJson: string): string | undefine
     const command = typeof args.command === 'string' ? args.command : ''
     if (!command.trim()) return 'unreadable'
     for (const [name, re] of BASH_RULES) if (re.test(command)) return name
-    return undefined
+    if (OPAQUE_SHELL.test(command)) return 'opaque'
+    if (PERSIST_PATH.test(command)) return 'persistence'
+  } else {
+    const path = typeof args.path === 'string' ? args.path : typeof args.file_path === 'string' ? args.file_path : ''
+    if (!path) return 'unreadable'
+    if (SECRET_PATH.test(path)) return 'secrets'
+    if (PERSIST_PATH.test(path)) return 'persistence'
   }
-  const path = typeof args.path === 'string' ? args.path : typeof args.file_path === 'string' ? args.file_path : ''
-  if (!path) return 'unreadable'
-  if (SECRET_PATH.test(path)) return 'secrets'
+  // The classifier sees only the first MAX_ARGS_CHARS: anything past them would go unread.
+  if (stripIntention(argumentsJson).length > MAX_ARGS_CHARS) return 'too_long'
   return undefined
 }
 

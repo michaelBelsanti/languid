@@ -1,0 +1,126 @@
+// Credentials on a connected computer that read-only tools never open.
+//
+// read, grep, find and ls run without asking the owner, so an agent steered by text it read (a web
+// page, a file, a tool's output) could otherwise open the owner's keys and sign-ins without anyone
+// seeing: SSH keys, cloud and CLI tokens, Languid's own sign-in, model keys. read refuses these
+// paths and grep refuses to search them or any folder that holds them (a home folder). bash can
+// still reach them, and bash asks the owner first unless they chose otherwise.
+//
+// A guard for silent reads, not a sandbox: it can't know every place a secret can live.
+
+import os from 'node:os'
+import path from 'node:path'
+import fs from 'node:fs'
+
+/** Folders under home that hold credentials, relative to home. */
+const SECRET_DIRS = [
+  '.ssh',
+  '.gnupg',
+  '.aws',
+  '.azure',
+  '.kube',
+  '.docker',
+  '.fly',
+  '.stripe',
+  '.codex',
+  '.gemini',
+  '.claude',
+  '.pi',
+  '.letta',
+  '.password-store',
+  '.config/gh',
+  '.config/gcloud',
+  '.config/languid',
+  '.config/op',
+  '.config/hub',
+  '.config/doctl',
+  '.local/share/keyrings',
+  'Library/Keychains',
+  'Library/Cookies',
+  'Library/Application Support/Languid',
+  'Library/Application Support/Google/Chrome',
+  'Library/Application Support/Firefox',
+  'Library/Application Support/BraveSoftware',
+  'Library/Application Support/Arc',
+  'Library/Application Support/Microsoft Edge',
+  'Library/Safari',
+  '.mozilla',
+  '.config/google-chrome',
+  '.config/chromium',
+  '.config/BraveSoftware',
+  'AppData/Roaming/Mozilla',
+  'AppData/Local/Google/Chrome',
+  'AppData/Local/Microsoft/Credentials',
+  'AppData/Roaming/Microsoft/Credentials',
+]
+
+/** Files anywhere whose names say they hold secrets. */
+const SECRET_FILE = /^(\.env(\..+)?|\.netrc|_netrc|\.npmrc|\.pypirc|\.git-credentials|\.pgpass|\.my\.cnf|credentials(\.json)?|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|.*\.(pem|key|p12|pfx|keystore|jks|kdbx))$/i
+
+/** A languid home (~/.languid, or another one a Mac app runner uses, like ~/.languid-work): its sign-in, not its job logs. */
+const LANGUID_HOME = /^\.languid[\w.-]*$/
+
+function real(p: string): string {
+  try {
+    return fs.realpathSync.native(p)
+  } catch {
+    // A path that doesn't exist yet: resolve what does exist above it.
+    const parent = path.dirname(p)
+    return parent === p ? p : path.join(real(parent), path.basename(p))
+  }
+}
+
+const inside = (child: string, parent: string) => {
+  const rel = path.relative(parent, child)
+  return rel === '' || (!!rel && !rel.startsWith('..') && !path.isAbsolute(rel))
+}
+
+/** Credential folders on this computer, resolved. */
+function secretDirs(home: string): string[] {
+  const dirs = SECRET_DIRS.map((d) => path.join(home, d))
+  const languidHome = process.env.LANGUID_HOME
+  if (languidHome) dirs.push(path.join(languidHome, 'state.json'))
+  return dirs.map(real)
+}
+
+/** Why `target` (absolute) is a credential read tools don't open, or undefined. */
+export function secretPath(target: string, home = os.homedir()): string | undefined {
+  const t = real(path.resolve(target))
+  const h = real(home)
+  if (SECRET_FILE.test(path.basename(t))) return 'its name says it holds credentials'
+  for (const d of secretDirs(home)) if (inside(t, d)) return 'it holds credentials or sign-ins'
+  // A languid home's own files (its sign-in), but not the job logs agents are told to read.
+  const rel = path.relative(h, t)
+  const [first, second] = rel.split(path.sep)
+  if (!rel.startsWith('..') && first && LANGUID_HOME.test(first) && second !== 'jobs') return "it holds Languid's sign-in on this computer"
+  return undefined
+}
+
+/** Why searching `root` (absolute) would read credentials: it is one, or a folder that holds one. */
+export function secretSearch(root: string, home = os.homedir()): string | undefined {
+  const r = real(path.resolve(root))
+  const own = secretPath(r, home)
+  if (own) return own
+  const h = real(home)
+  if (inside(h, r)) return 'it includes the whole home folder, where keys and sign-ins live'
+  for (const d of secretDirs(home)) if (inside(d, r)) return 'it includes folders that hold credentials or sign-ins'
+  return undefined
+}
+
+/**
+ * Why a read-only tool call would open credentials, or undefined. `dir` is the call's working
+ * directory. Only read and grep look inside files; find and ls list names.
+ */
+export function readProblem(tool: string, params: Record<string, any>, dir: string, home = os.homedir()): string | undefined {
+  const rel = (p: unknown) => {
+    const s = typeof p === 'string' && p ? p : '.'
+    const expanded = s === '~' ? home : s.startsWith('~/') ? path.join(home, s.slice(2)) : s
+    return path.resolve(dir, expanded)
+  }
+  let why: string | undefined
+  let target = ''
+  if (tool === 'read') why = secretPath((target = rel(params.path ?? params.file_path)), home)
+  else if (tool === 'grep') why = secretSearch((target = rel(params.path)), home)
+  if (!why) return undefined
+  return `${tool} won't open ${target}: ${why}. Search or read inside a project folder instead. If you really need this, use bash, which asks your owner first.`
+}

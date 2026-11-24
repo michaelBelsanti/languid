@@ -16,6 +16,7 @@ import { discoverSkills, type InstalledSkill } from './skills.ts'
 import { JobManager, JobYielded, jobBashOperations, type JobReport } from './jobs.ts'
 import { PI_TOOLS, type PiToolName } from './tools.ts'
 import { DESKTOP_TOOLS, findCuaDriver, runDesktop } from './desktop.ts'
+import { readProblem } from './sensitive-paths.ts'
 
 export interface RunRequest {
   tool: string
@@ -69,6 +70,9 @@ export async function execute(
   try {
     const { computer: _c, machine: _m, ...params } = args ?? {}
     const dir = await workingDir(cwd)
+    // Read-only tools run without asking: they never open credentials (src/sensitive-paths.ts).
+    const secret = readProblem(tool, params, dir)
+    if (secret) return { output: secret, isError: true, content: [{ type: 'text', text: secret }] }
     const def =
       tool === 'bash'
         ? PI_TOOLS.bash.create(dir, { operations: jobBashOperations(jobs, { origin }) })
