@@ -603,9 +603,6 @@ export async function suiteCases(uri: string, pds: string): Promise<{ suite: { u
   return { suite, cases }
 }
 
-/** A case made from a conversation holds real messages: it stays private. */
-export const isPrivateCase = (c: { origin?: unknown }) => c.origin !== undefined
-
 export interface EvalOptions {
   models: Harness['models']
   trials: number

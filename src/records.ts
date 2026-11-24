@@ -160,18 +160,6 @@ export function parseOwnerProfile(v: any): OwnerProfile | undefined {
   }
 }
 
-export interface AgentProfile {
-  name: string
-  description?: string
-  createdAt: string
-}
-
-export interface AgentOwner {
-  owner: string // owner DID
-  space: string // agent space ref
-  createdAt: string
-}
-
 export interface AgentLink {
   agent: string // agent DID
   createdAt: string

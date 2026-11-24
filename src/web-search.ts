@@ -167,8 +167,6 @@ export const MAX_RESULTS = 20
 
 /** What can sit behind the Languid option, best first. Each must have `endUserApp`. */
 export const LANGUID_BACKING: SearchProviderId[] = ['tavily', 'parallel']
-/** The env vars that turn the Languid option on, best first. */
-export const LANGUID_BACKING_ENV = LANGUID_BACKING.map((id) => SEARCH_PROVIDERS.find((p) => p.id === id)!.env)
 
 export const providerById = (id: unknown) => SEARCH_PROVIDERS.find((p) => p.id === id)
 

@@ -13,8 +13,7 @@ import { createHash } from 'node:crypto'
 import type { Tool } from '@earendil-works/pi-ai'
 import type { SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
-import { renderXrpcContext, runScript, visibleMethods } from './codemode.ts'
-import { SPACE_COLLECTIONS } from './methods.ts'
+import { runScript, visibleMethods } from './codemode.ts'
 import { decide, narrow, parsePolicy, visible, type Effect, type Policy, type PolicyRule } from './policy.ts'
 import { NSID, now, type AgentConfig, type Machine, type MachineTrigger, type Message, type Schedule, type StrongRef, type ToolCall, type Wakeup } from './records.ts'
 import { intentionProblem, METHOD_TOOLS, piTools } from './tools.ts'
@@ -148,9 +147,6 @@ export function toolEffect(policy: Policy, tool: string, feedback?: MachineFeedb
   const method = BLOCK_TOOLS[tool]
   return method ? decide(policy, blockRequest(method)).effect : 'deny'
 }
-
-/** The `<xrpc>` part of a run's system prompt: what its narrowed policy lets scripts call. */
-export const machineXrpcContext = (policy: Policy) => renderXrpcContext(policy, SPACE_COLLECTIONS)
 
 // ---- validation -------------------------------------------------------------------------------
 

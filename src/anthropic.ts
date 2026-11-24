@@ -8,19 +8,15 @@
 // runtime key on that owner's own model runtime; it is never written into pi's auth.json, never shown
 // back (only its last four characters), and never logged.
 
-import { checkKey, type KeyCheck, KeyConnections, KeyError } from './model-keys.ts'
+import { checkKey, type KeyCheck, KeyConnections } from './model-keys.ts'
 
 export const ANTHROPIC = 'anthropic'
 
 export type { KeyCheck }
-export type ClaudeConnection = { status: 'disconnected' } | { status: 'connected'; hint: string; addedAt: string }
 
 /** Ask Anthropic whether a key works, with the cheapest authenticated call there is (list one model). */
 export const checkAnthropicKey = (key: string, fetcher: typeof fetch = fetch) =>
   checkKey('https://api.anthropic.com/v1/models?limit=1', { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, fetcher)
-
-/** A user-facing reason a key can't be saved; never contains the key. */
-export const ClaudeKeyError = KeyError
 
 export class ClaudeConnections extends KeyConnections {
   constructor(opts: { dir?: (did: string) => string; check?: (key: string) => Promise<KeyCheck> } = {}) {

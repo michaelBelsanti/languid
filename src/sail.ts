@@ -91,11 +91,6 @@ export function pendingCompletions(state: State, did: string): [string, Completi
   return Object.entries(state.completions ?? {}).filter(([, c]) => c.owner === did && !c.billed)
 }
 
-/** Total credit reserved across `did`'s unsettled Sail completions. */
-export function pendingReservedUsd(state: State, did: string): number {
-  return pendingCompletions(state, did).reduce((sum, [, c]) => sum + (c.reservedUsd ?? 0), 0)
-}
-
 /** Conservative worst-case charge (with Languid markup) for a deferred Sail job before submission. */
 export function estimateReservationUsd(model: string, speed: Speed, req: { system?: string; messages: { content: string }[]; maxTokens: number }): number {
   const chars = (req.system?.length ?? 0) + req.messages.reduce((n, m) => n + m.content.length, 0)
