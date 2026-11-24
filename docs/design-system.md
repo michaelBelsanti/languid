@@ -50,6 +50,7 @@ Section labels, table heads and eyebrows: `--t-xs`, medium, uppercase, 0.08em tr
 ## Space, shape, size
 
 - Spacing steps `--s-1` … `--s-7`: 4 · 8 · 12 · 16 · 24 · 32 · 48px. Rows pad `--s-3`; sections open with `--s-7`.
+- Chat: a 40rem column (`body.wide` 43rem with `--s-5` gutters) centered in the space right of the sidebar; the top bar's hairline runs from the sidebar to the window edge. Turns are `--s-4` apart, with `--s-2` more where the speaker changes; paragraphs and lists `--s-3`. Reactions are `--control-sm` pills `--s-1` apart, `--s-2` under their reply, icons on the text edge. The composer's controls are `--control` tall inside `--s-1` of padding, `--s-3` above it and `--s-4` below.
 - Radii: `--r-pill` (999px) for controls, badges and nav items; `--r-block` (12px) for code and diffs; `--r-panel` (18px) for the message box, menus and the owner's own messages.
 - Every button, input and select is `--control` (32px) or `--control-sm` (28px) tall, in `--t-sm`.
 - Strokes: `--hairline` (1px) for dividers and control edges; `--stroke` (1.5px) for icons, glyphs and focus rings.

@@ -223,7 +223,7 @@ const FOOT_AND_SHELL = [
   '.app-body>main .about .foot :is(a,button){height:auto;padding:0;border:0;background:none;color:var(--muted);font-size:var(--t-xs);text-decoration:none}.app-body>main .about .foot :is(a,button):hover{color:var(--fg)}',
   'details.term{margin:var(--s-6) 0 0}details.term>summary{cursor:pointer;width:fit-content;font-size:var(--t-sm);color:var(--muted)}details.term>summary:hover{color:var(--fg)}',
   // Chat.
-  '.thread-bar h1{font-size:1.15rem;letter-spacing:0}',
+  '.thread-bar h1{font-size:var(--t-md);letter-spacing:0}',
   '.thread-panel .agent-card b{font-size:1.4rem;letter-spacing:0}',
   '.thread-panel .new{border-radius:999px}.thread-panel .threads a{border-radius:999px}.thread-panel .threads li.on a{background:var(--tint2);font-weight:400}',
   '.threads a{border-radius:999px}',
@@ -315,13 +315,13 @@ const CHAT = [
   // The composer: a narrow pill, a round button at each end (+ and Mic, Send or Stop) and the text between.
   // It stays a pill on one line, and squares up to a panel once it is taller than that (chat.js marks it
   // .tall): text over several lines, images waiting, or the controls wrapped under the text.
-  'form.composer .wrap{max-width:44rem;margin:0 auto;container:composer/inline-size}',
-  'form.composer .card{display:flex;flex-wrap:wrap;align-items:flex-end;gap:0 .3rem;padding:.3rem;border-radius:var(--r-pill)}',
+  'form.composer .wrap{margin:0 auto;container:composer/inline-size}',
+  'form.composer .card{display:flex;flex-wrap:wrap;align-items:flex-end;gap:0 var(--s-1);padding:var(--s-1);border-radius:var(--r-pill)}',
   'form.composer .card.tall{border-radius:var(--r-panel)}',
   // Text past one line takes the whole width, over the buttons (chat.js marks it .multi).
-  'form.composer .card.multi textarea{order:-1;flex-basis:100%;padding-left:.6rem}form.composer .card.multi .tray{order:-2}',
-  'form.composer .tray{flex-basis:100%;margin:.4rem .4rem .5rem}',
-  'form.composer .plus{position:relative;flex:none;width:2.25rem;height:2.25rem;padding:0;margin:0;border:1px solid var(--line);border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:transparent;color:var(--muted);cursor:pointer}',
+  'form.composer .card.multi textarea{order:-1;flex-basis:100%;padding-left:var(--s-2)}form.composer .card.multi .tray{order:-2}',
+  'form.composer .tray{flex-basis:100%;margin:var(--s-1) var(--s-1) var(--s-2)}',
+  'form.composer .plus{position:relative;flex:none;width:var(--control);height:var(--control);padding:0;margin:0;border:1px solid var(--line);border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:transparent;color:var(--muted);cursor:pointer}',
   'form.composer .plus:hover,form.composer .plus[aria-expanded=true]{background:var(--tint2);color:var(--fg);border-color:var(--line)}form.composer .plus svg{width:16px;height:16px}',
   // Allow all is out of sight in the + menu, so a dot on + says it is on.
   'form.composer .plus.allow::after{content:"";position:absolute;top:0;right:0;width:8px;height:8px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 2px var(--bg)}',
@@ -334,11 +334,11 @@ const CHAT = [
   'form.composer .row span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:.82rem}form.composer .row span:first-of-type{margin-left:auto}',
   'form.composer .row .pill-note{flex:none}form.composer .row .pill-note::before{content:"· "}',
   'form.composer #approval[data-value=allow] span{color:var(--amber)}',
-  'form.composer textarea{flex:1 1 8rem;width:auto;min-width:0;margin:0;padding:.4rem .25rem .4rem .35rem;height:2.25rem;font-size:1rem;box-sizing:border-box}',
+  'form.composer textarea{flex:1 1 8rem;width:auto;min-width:0;margin:0;padding:var(--s-1) var(--s-1) var(--s-1) var(--s-2);height:var(--control);font-size:var(--t-md);box-sizing:border-box}',
   'form.composer textarea::placeholder{text-indent:0}',
   'form.composer .bar{flex:none;margin:0 0 0 auto;gap:.15rem}',
   // One round button at the end: Mic while there's nothing to send, Send once there is, Stop while a run goes.
-  'form.composer :is(.send,.mic){width:2.25rem;height:2.25rem;margin:0}',
+  'form.composer :is(.send,.mic){width:var(--control);height:var(--control);margin:0}',
   'form.composer .mic{border:1px solid var(--line)}form.composer .mic:hover{border-color:var(--line)}',
   '@media (prefers-reduced-motion:reduce){.msg .fresh{animation:none}}',
 ].join('')
@@ -538,7 +538,7 @@ const STYLE = [
   // reserved for actions and actual activity. Computer and model details stay close to the composer.
   // The chat fills the window and ends at the composer: the log takes the spare height, so the composer
   // sits at the bottom whether the thread is short or long, and nothing follows it.
-  'body.wide{max-width:46rem;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding:1.75rem 1.5rem 0}',
+  'body.wide{max-width:43rem;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding:var(--s-6) var(--s-5) 0}',
   'body.wide>header{font-size:.82rem}body.wide>header .path{display:none}body.wide>header nav a{text-decoration:none;color:var(--muted)}',
   'body.wide>hr{border-top:1px solid var(--hair);margin:1.25rem 0 0}',
   'body.wide :focus-visible{outline:2px solid var(--green);outline-offset:4px}',
@@ -548,8 +548,8 @@ const STYLE = [
   // The open thread's name and who it's with, in a slim bar that stays at the top while the chat scrolls.
   'body.wide{--bar-h:3.5rem}',
   'body.wide:has(.thread-bar:not([hidden]))>hr{display:none}',
-  '.thread-bar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:1rem;min-height:var(--bar-h);margin:0 -1.5rem;padding:.5rem 1.5rem;background:var(--bg);border-bottom:1px solid var(--hair)}',
-  '.tb-main{flex:1;min-width:0;display:flex;align-items:baseline;gap:.75rem}',
+  '.thread-bar{position:sticky;top:0;z-index:3;display:flex;align-items:center;gap:var(--s-4);min-height:var(--bar-h);margin:0 calc(var(--s-5) * -1);padding:var(--s-2) var(--s-5);background:var(--bg);border-bottom:var(--hairline) solid var(--hair)}',
+  '.tb-main{flex:1;min-width:0;display:flex;align-items:baseline;gap:var(--s-2)}',
   '.thread-bar h1{margin:0 0 0 -.4rem;min-width:0;font-size:.95rem;font-weight:550;line-height:1.4;letter-spacing:0}',
   '.thread-bar .title-edit{all:unset;box-sizing:border-box;display:block;max-width:100%;padding:.15rem .4rem;border-radius:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:text}',
   '.thread-bar .title-edit:hover{background:var(--tint)}.thread-bar .title-edit:focus-visible{outline:2px solid var(--green);outline-offset:2px}',
@@ -574,7 +574,7 @@ const STYLE = [
   // Narrower, they fold back into the list above the chat.
   '.thread-panel{display:none}',
   '@media(min-width:48rem){' +
-    'body.wide{margin-left:calc(16rem + max(0rem,(100% - 16rem - 46rem)/2));padding-top:0}' +
+    'body.wide{margin-left:calc(16rem + max(0rem,(100% - 16rem - 43rem)/2));padding-top:0}' +
     'body.wide>header{height:var(--bar-h)}body.wide>hr{margin:0}' +
     'body.wide:has(.thread-bar:not([hidden]))>header{display:none}' +
     '.thread-bar{min-height:calc(var(--bar-h) + 1px)}' +
@@ -610,7 +610,7 @@ const STYLE = [
     '@media(hover:none){.thread-panel .threads a{padding-right:2.1rem}}' +
     '.thread-panel .more{margin:.5rem .65rem 0;font-size:.76rem;color:var(--faint)}' +
     '}',
-  '#log{margin:2rem 0 1.5rem;display:flex;flex-direction:column;gap:1rem}',
+  '#log{margin:var(--s-6) 0 var(--s-5);display:flex;flex-direction:column;gap:var(--s-4)}',
   // A new thread is a greeting with the box right under it, together a little above the middle of the page.
   // The first message removes the greeting, and the box settles at the bottom like any conversation.
   '#chat:has(>#log>.empty:only-child){justify-content:center;padding-bottom:10vh}',
@@ -626,21 +626,21 @@ const STYLE = [
   '@media(max-width:540px){body.wide:not(:has(.app-nav a.item)){padding:1rem 1rem 0}.empty h2{font-size:2.1rem}}',
   '#log>*{margin:0}',
   // An agent's words and its calls read as one turn; the gap opens where the speaker changes.
-  '#log>.msg.user,#log>.msg.user+*{margin-top:.75rem}',
+  '#log>.msg.user,#log>.msg.user+*{margin-top:var(--s-2)}',
   '@keyframes settle{from{opacity:0;transform:translateY(6px)}}',
   '.msg{white-space:pre-wrap;overflow-wrap:anywhere}',
-  '.msg.user{align-self:flex-end;max-width:85%;padding:.75rem 1rem;border-radius:14px 14px 4px 14px;background:var(--tint)}',
+  '.msg.user{align-self:flex-end;max-width:85%;padding:var(--s-3) var(--s-4);border-radius:14px 14px 4px 14px;background:var(--tint)}',
   '.msg.user .who{display:none}',
   // A task's result (taskResultHtml): a call-like line with its thread, opening to its reply.
   'details.task-result>summary .task-open{margin-left:.35rem;font-size:.85rem;color:var(--muted)}details.task-result>summary .task-open:hover{color:var(--fg)}',
   'details.task-result .why{margin:0;font-size:.9rem;color:var(--muted)}details.task-result .msg.assistant{font-size:.95rem}',
   '.task-link{margin:.5rem 0 0;font-size:.85rem}',
-  '.msg.assistant{font-size:1.03rem;line-height:1.65}',
+  '.msg.assistant{font-size:var(--t-md);line-height:1.6}',
   // While a run works, one quiet line holds the place the reply will land: a breathing dot and what the agent is doing. Never partial tokens.
   '.msg.working{display:flex;align-items:center;gap:.55rem;color:var(--muted);font-size:.92rem}',
   '.msg.working .pip{width:7px;height:7px;border-radius:50%;background:var(--green);animation:breathe 2.8s ease-in-out infinite}',
-  '#log>.feedback{margin-top:-.15rem;display:flex;flex-wrap:wrap;gap:.25rem;align-items:center}',
-  '.feedback>button{width:1.9rem;height:1.9rem;display:inline-grid;place-items:center;border:0;border-radius:6px;background:none;color:var(--muted);cursor:pointer;padding:0}',
+  '#log>.feedback{margin:calc(var(--s-2) * -1) 0 0 -.375rem;display:flex;flex-wrap:wrap;gap:var(--s-1);align-items:center}',
+  '.feedback>button{width:var(--control-sm);height:var(--control-sm);display:inline-grid;place-items:center;border:0;border-radius:var(--r-pill);background:none;color:var(--muted);cursor:pointer;padding:0}',
   '.feedback>button:hover,.feedback>button:focus-visible{background:var(--tint);color:var(--fg)}',
   '.feedback>button[aria-pressed=true]{color:var(--fg);background:var(--tint)}',
   '.feedback svg{width:1rem;height:1rem;color:inherit;fill:none;stroke:currentColor}',
@@ -655,10 +655,10 @@ const STYLE = [
   // Assistant text after chat.js renders its markdown.
   '.msg.md{white-space:normal}',
   '.md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}',
-  '.md p{margin:.6rem 0}',
-  '.md h3,.md h4,.md h5{font-size:1em;margin:1.2rem 0 .4rem}',
-  '.md ul,.md ol{padding-left:2.5ch;margin:.5rem 0}.md ul{list-style:disc}.md ol{list-style:decimal}',
-  '.md li{padding-left:0;text-indent:0;margin:.15rem 0}.md li::before{content:none}.md li>ul,.md li>ol{margin:.15rem 0}',
+  '.md p{margin:var(--s-3) 0}',
+  '.md h3,.md h4,.md h5{font-size:1em;margin:var(--s-5) 0 var(--s-2)}',
+  '.md ul,.md ol{padding-left:2.5ch;margin:var(--s-3) 0}.md ul{list-style:disc}.md ol{list-style:decimal}',
+  '.md li{padding-left:0;text-indent:0;margin:var(--s-1) 0}.md li::before{content:none}.md li>ul,.md li>ol{margin:var(--s-1) 0}',
   '.md code{background:var(--code);border-radius:6px;padding:.08em .35em;font-size:.88em}.md pre code{background:none;padding:0;font-size:inherit}',
   '.md pre{white-space:pre;margin:.75rem 0;background:var(--code);border:1px solid var(--hair);border-radius:14px}',
   '.md .code-block{margin:.75rem 0;border:1px solid var(--hair);border-radius:14px;overflow:hidden;background:var(--code)}',
@@ -735,7 +735,7 @@ const STYLE = [
   '.resume button:hover{background:none;color:var(--fg);text-decoration-color:currentColor}.resume button:disabled{color:var(--muted)}',
   '.approval:has(.answer){border-color:var(--hair);box-shadow:inset 0 1px 0 var(--hi)}',
   // A paper-like composer, with space for local notices only when needed.
-  'form.composer{position:sticky;bottom:0;z-index:2;margin:0 -1rem;padding:1rem 1rem 1rem;background:linear-gradient(to bottom,transparent,var(--bg) 1rem)}',
+  'form.composer{position:sticky;bottom:0;z-index:2;margin:0 calc(var(--s-4) * -1);padding:var(--s-3) var(--s-4) var(--s-4);background:linear-gradient(to bottom,transparent,var(--bg) var(--s-3))}',
   'form.composer .activity{margin:0 .4rem .6rem;font-size:.85rem;color:var(--muted);overflow-wrap:anywhere}',
   'form.composer .activity:has(#status:empty){display:none}',
   'form.composer .activity button{padding:0;border:0;background:none;color:var(--fg);font:inherit;text-decoration:underline;cursor:pointer}',
@@ -885,9 +885,11 @@ const STYLE = [
   SYSTEM,
   CHAT,
   MACHINE_CARD_CSS,
-  // Wide, the conversation sits in the middle of the window, and the sidebar stays at the left edge as on every other page.
-  // When the space beside it is narrower than the sidebar, the chat moves right to make room.
-  '@media(min-width:48rem){body.wide{margin-left:max(16rem,(100% - 46rem)/2)}}',
+  // Wide, the conversation sits in the middle of the space right of the sidebar, so the gutters either side match at every width.
+  // The top bar's hairline runs the width of that space, from the sidebar to the window's edge.
+  '@media(min-width:48rem){body.wide{margin-left:calc(16rem + max(0rem,(100% - 16rem - 43rem)/2))}'+
+    'html:has(body.wide){overflow-x:clip}.thread-bar{border-bottom:0}'+
+    '.thread-bar::after{content:"";position:absolute;left:calc(max(0rem,(100vw - 16rem - 43rem)/2) * -1);right:calc(max(0rem,(100vw - 16rem - 43rem)/2) * -1);bottom:0;border-bottom:var(--hairline) solid var(--hair);pointer-events:none}}',
   '[hidden]{display:none!important}',
   // Mobile app view (<=48rem): unified slide-over drawer (works with pure CSS via #nav-open, enhanced by /nav.js),
   // single-row sticky header on Home/app pages and Chat, touch-sized controls, safe-area insets and visualViewport alignment.

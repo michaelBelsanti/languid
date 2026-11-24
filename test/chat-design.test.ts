@@ -222,7 +222,7 @@ test('a reply row carries a copy button beside 👍/👎, outside the pill butto
 
 test('wide, the chat sits in the middle of the window and the sidebar stays at the left edge, as on every app page', () => {
   const html = String(chatPage(view).body)
-  assert.match(html, /body\.wide\{margin-left:max\(16rem,\(100% - 46rem\)\/2\)\}/)
+  assert.match(html, /body\.wide\{margin-left:calc\(16rem \+ max\(0rem,\(100% - 16rem - 43rem\)\/2\)\);padding-top:0\}/)
   assert.doesNotMatch(html, /body\.wide \.app-nav\.thread-panel\{left:/)
 })
 
