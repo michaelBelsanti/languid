@@ -1030,6 +1030,7 @@ export function createService(opts: ServeOptions) {
           record: () => st.mcpRecord(),
           write: (rec) => st.writeMcpRecord(rec as unknown as Record<string, unknown>),
           subject: entry.name,
+          allowedComputer: (c) => st.computers.has(c),
         })
         st.messenger = {
           // Telegram when `to` names it or the thread talks there, else Discord (see telegram/bots.ts).

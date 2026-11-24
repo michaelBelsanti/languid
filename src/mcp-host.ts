@@ -397,6 +397,8 @@ export interface AgentMcpDeps {
   write: (rec: McpServersRecord) => Promise<void>
   /** The agent's name, for ops subjects. */
   subject?: string
+  /** Whether the agent may use a computer now; a local server on one it may not use is off. */
+  allowedComputer?: (name: string) => boolean
 }
 
 /** The agent's MCP tools: what's enabled and reachable, under the owner's modes. */
@@ -433,7 +435,7 @@ export class AgentMcp implements McpProvider {
       }
     }
     const runners = this.d.runners()
-    if (!s.computer || !s.server || !runners.online(s.computer)) return undefined
+    if (!s.computer || !s.server || !runners.online(s.computer) || (this.d.allowedComputer && !this.d.allowedComputer(s.computer))) return undefined
     const r = runners.mcp?.(s.computer)?.find((x) => x.name === s.server)
     return r && !r.error ? r.tools : undefined
   }
@@ -548,6 +550,7 @@ export class AgentMcp implements McpProvider {
         return { text: `${t.tool} on ${t.where} failed: ${e?.message ?? e}`, isError: true }
       }
     }
+    if (this.d.allowedComputer && !this.d.allowedComputer(s.computer!)) return { text: `${t.slug} runs on ${s.computer}, which your agent may no longer use`, isError: true }
     const res = await this.d.runners().dispatch(s.computer!, { tool: 'mcp_call', args: { server: s.server, tool: t.tool, arguments: args } })
     if (res.isError && !res.content?.length) return { text: res.output, isError: true }
     const r = formatResult(t.slug, { content: res.content as any, isError: res.isError })
