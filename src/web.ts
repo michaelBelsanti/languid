@@ -150,9 +150,9 @@ const FOOT_AND_SHELL = [
     'padding:.45rem 2.4rem .45rem .95rem;border:1px solid var(--muted);border-radius:999px;cursor:pointer;' +
     'background:linear-gradient(45deg,transparent calc(50% - .75px),currentColor calc(50% - .75px),currentColor calc(50% + .75px),transparent calc(50% + .75px)),linear-gradient(-45deg,transparent calc(50% - .75px),currentColor calc(50% - .75px),currentColor calc(50% + .75px),transparent calc(50% + .75px));background-size:6px 6px,6px 6px;background-position:calc(100% - 1.3rem) 52%,calc(100% - .95rem) 52%;background-repeat:no-repeat;background-color:transparent}',
   'body select:hover{border-color:var(--fg)}body select:focus-visible{outline:1.5px solid var(--fg);outline-offset:3px}body select option{background:var(--bg);color:var(--fg)}',
-  'body input:is([type=text],[type=number],[type=url],[type=password],[type=search],:not([type])){font:inherit;font-size:.92rem;line-height:1.3;color:var(--fg);padding:.45rem .95rem;border:1px solid var(--muted);border-radius:999px;background:transparent}',
+  'body input:is([type=text],[type=number],[type=url],[type=password],[type=search],[type=email],[type=tel],[type=date],[type=time],[type=datetime-local],:not([type])){font:inherit;font-size:.92rem;line-height:1.3;color:var(--fg);padding:.45rem .95rem;border:1px solid var(--muted);border-radius:999px;background:transparent}',
   'body input[type=number]{width:6.5rem;flex:none;font-variant-numeric:tabular-nums}',
-  'body input:is([type=text],[type=number],[type=url],[type=password],[type=search],:not([type])):hover{border-color:var(--fg)}',
+  'body input:is([type=text],[type=number],[type=url],[type=password],[type=search],[type=email],[type=tel],[type=date],[type=time],[type=datetime-local],:not([type])):hover{border-color:var(--fg)}',
   'body input:is([type=checkbox],[type=radio]){accent-color:var(--fg);width:1rem;height:1rem}',
   // Multi-line fields: the same outline as the pills, on the page's own background (no browser fill), with rounded corners.
   'body textarea{font:inherit;font-size:.9rem;line-height:1.5;color:var(--fg);padding:.7rem .95rem;border:1px solid var(--muted);background:transparent;resize:vertical}',
@@ -170,7 +170,7 @@ const FOOT_AND_SHELL = [
   // A dashed list's hanging indent belongs to its own text only, never to badges, buttons or blocks inside it.
   'li *{text-indent:0}',
   '.app-body>main .card h2{margin:0 0 .4rem;font-size:1.35rem}',
-  'body select{border:1px solid var(--muted);border-radius:999px;padding:.35rem .8rem}',
+  'body select{border:1px solid var(--muted);border-radius:999px;padding:.35rem 2.2rem .35rem .8rem}',
   'body .notice{border-left:2px solid var(--fg)}',
   // What connecting a computer exposes (riskNotice): set apart, ahead of the commands that connect one.
   '.risk{border-left:2px solid var(--fg);padding:.1rem 0 .1rem 1rem;margin:1rem 0;max-width:40rem}.risk h3{margin:0 0 .35rem;font-size:1rem}.risk p{margin:0}',
@@ -355,7 +355,7 @@ const SYSTEM = [
   // over the one above, whose bare-button selector carries three pseudo-classes.
   'body :is(button.small,.approval .buttons button,.feedback .row button):not([data-control]):not([data-control]){height:var(--control-sm);padding:0 var(--s-3)}',
   'body .approval .buttons button:not([data-control]):not([data-control]){padding:0 var(--s-4);font-size:var(--t-sm);border-radius:var(--r-pill)}',
-  'body :is(select,input:is([type=text],[type=number],[type=url],[type=password],[type=search],:not([type]))){height:var(--control);padding-top:0;padding-bottom:0;font-size:var(--t-sm)}',
+  'body :is(select,input:is([type=text],[type=number],[type=url],[type=password],[type=search],[type=email],[type=tel],[type=date],[type=time],[type=datetime-local],:not([type]))){height:var(--control);padding-top:0;padding-bottom:0;font-size:var(--t-sm)}',
   'body textarea{border-radius:var(--r-panel);font-size:var(--t-sm)}',
   'form.composer .pill{height:var(--control-sm);font-size:var(--t-xs);border-radius:var(--r-pill)}',
   '.thread-panel .new{height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}',
@@ -652,12 +652,13 @@ const STYLE = [
   '.md code{background:var(--code);border-radius:6px;padding:.08em .35em;font-size:.88em}.md pre code{background:none;padding:0;font-size:inherit}',
   '.md pre{white-space:pre;margin:.75rem 0;background:var(--code);border:1px solid var(--hair);border-radius:14px}',
   '.md .code-block{margin:.75rem 0;border:1px solid var(--hair);border-radius:14px;overflow:hidden;background:var(--code)}',
-  '.md .code-block .code-toolbar{display:flex;justify-content:flex-end;padding:.35rem .6rem;border-bottom:1px solid var(--hair)}',
+  // Copy sits in the block's top-right corner, over the code, on the block's own fill.
+  '.md .code-block{position:relative}.md .code-block .code-toolbar{position:absolute;top:.4rem;right:.4rem;z-index:1;display:flex;border-radius:var(--r-pill);background:var(--code)}',
   '.md .code-block pre{margin:0;border:0;border-radius:0}',
   '.md .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}',
   '.md blockquote{margin:.6rem 0;padding-left:1rem;border-left:2px solid var(--hair);color:var(--muted)}',
   '.md .table{overflow-x:auto;margin:.75rem 0}.md table{border-collapse:collapse;font-size:.9rem}',
-  '.md th,.md td{border:1px solid var(--hair);padding:.3rem .65rem;text-align:left;vertical-align:top}',
+  '.md th,.md td{border:1px solid var(--hair);padding:.3rem .65rem;text-align:left;vertical-align:top;overflow-wrap:normal;min-width:6rem}',
   '.md hr{margin:1rem 0;border-top:1px solid var(--hair)}',
   // Tool calls: quiet lines. A dot fades in when one is done (red if it failed); a faint ring while it runs.
   'details.tool,details.calls{font-size:.9rem;color:var(--muted)}',
@@ -880,7 +881,7 @@ const STYLE = [
   '[hidden]{display:none!important}',
   // Mobile app view (<=48rem): unified slide-over drawer (works with pure CSS via #nav-open, enhanced by /nav.js),
   // single-row sticky header on Home/app pages and Chat, touch-sized controls, safe-area insets and visualViewport alignment.
-  '@media(max-width:48rem){body.app{display:block}' +
+  '@media(max-width:47.99rem){body.app{display:block}' +
     'body:has(#nav-open:checked){overflow:hidden}' +
     '.nav-scrim{position:fixed;inset:0;z-index:39;background:rgb(28 26 23/.28);cursor:pointer}' +
     'body:has(#nav-open:checked) .nav-scrim{display:block}' +
@@ -933,10 +934,13 @@ const STYLE = [
     'body .approval .buttons{gap:var(--s-2)}body .approval .buttons button:not([data-control]):not([data-control]){height:2.25rem;padding:0 var(--s-4);font-size:var(--t-sm)}' +
     '.approval .buttons .yes::after,.approval .buttons [data-approve=no]::after{display:none}' +
     '.feedback>button{width:2.25rem;height:2.25rem}' +
-    'body :is(input:is([type=text],[type=number],[type=url],[type=password],[type=search],:not([type])),select,textarea){font-size:1rem}' +
+    'body :is(input:is([type=text],[type=number],[type=url],[type=password],[type=search],[type=email],[type=tel],[type=date],[type=time],[type=datetime-local],:not([type])),select,textarea){font-size:1rem}' +
     '}',
-  '@media(prefers-color-scheme:dark) and (max-width:48rem){.nav-scrim{background:rgb(0 0 0/.55)}}',
+  '@media(prefers-color-scheme:dark) and (max-width:47.99rem){.nav-scrim{background:rgb(0 0 0/.55)}}',
   '@media(prefers-reduced-motion:reduce){:is(body.app,body.wide) .app-nav{transition:none}}',
+  // Touch screens: iOS zooms the page into any field under 16px, so fields are at least that; header links get a finger-sized height.
+  '@media(pointer:coarse){input:not([type=checkbox],[type=radio],[type=range],[type=file],[type=hidden]),select,textarea{font-size:max(1rem,1em)!important}' +
+    ':is(body.landing,body.docs) header nav a{display:inline-flex;align-items:center;min-height:2.75rem}.docs-pages>summary{padding:.6rem 0;margin:-.6rem 0}}',
   '@media(hover:none){.approval .buttons .yes::after,.approval .buttons [data-approve=no]::after{display:none}}',
 ].join('')
 

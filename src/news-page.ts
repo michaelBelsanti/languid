@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 38, date: '2026-11-24', title: 'Smoother on phones and tablets', body: 'Tapping a field on iPhone no longer zooms the page. Menus show their full label, tables in chat scroll sideways instead of breaking words, and the app lays out properly on a 768px-wide tablet. Code blocks in chat keep Copy in their corner instead of a row of their own.', href: '/docs' },
   { n: 37, date: '2026-11-24', title: 'Suggested Machines in the chat', body: 'When work repeats, your agent suggests a Machine right in the thread: what it does, when it runs, what it may do and about what it costs. Set it up, edit it first, or say not now. Afterwards the thread shows its next run, latest runs and cost.', href: '/docs/machines#suggested-machines' },
   { n: 36, date: '2026-11-24', title: 'Safer file reads and Auto', body: 'Your agent’s file tools no longer open keys, tokens or sign-ins on your computers, or search your whole home folder. Auto now asks you about network requests, commands it can’t read plainly, and changes to startup files. Run languid update on each computer.', href: '/docs/computers#what-runs-without-asking' },
   { n: 35, date: '2026-11-24', title: 'Web search on your Languid credit', body: 'Your agents now search on your Languid credit by default, with no key to set up. You can still pick your own Brave Search, Exa, Tavily or now Parallel key under Web search on Model connections.', href: '/settings/models#search' },

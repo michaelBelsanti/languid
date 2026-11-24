@@ -118,7 +118,7 @@ export function renderDoc(md: string): { html: string; title: string; headings: 
         return `<h${depth} id="${id}">${text}</h${depth}>`
       },
       code({ text, lang }: Tokens.Code) {
-        if ((lang === 'sh' || lang === 'bash') && !text.includes('\n') && !text.includes('#'))
+        if ((lang === 'sh' || lang === 'bash' || lang === 'powershell') && !text.includes('\n') && !text.includes('#'))
           return `<div class="cmd"><pre><code>${esc(text)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>${COPY_INNER}</button></div>`
         return `<pre><code>${esc(text)}</code></pre>`
       },
