@@ -7,7 +7,7 @@ import type { RunRecord } from './runs.ts'
 import { esc, page, type Page } from './web.ts'
 
 export const ACTIVITY_PAGE_SIZE = 50
-export const FILTERS = { all: 'All', chat: 'Chats', helper: 'Helpers', machine: 'Machines', failed: 'Failed' } as const
+export const FILTERS = { all: 'All', chat: 'Chats', helper: 'Tasks', machine: 'Machines', failed: 'Failed' } as const
 export type ActivityFilter = keyof typeof FILTERS
 
 export interface ActivityRun {

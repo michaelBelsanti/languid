@@ -6644,7 +6644,10 @@ export function createService(opts: ServeOptions) {
       res.writeHead(303, { location: `${to}?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}`, 'cache-control': 'no-store' })
       res.end()
     }
-    const agents = () => agentsOf(readState(), who.did).map((name) => ({ name, handle: handleOf(name) }))
+    const agents = () => {
+      const st = readState()
+      return agentsOf(st, who.did).map((name) => ({ name, handle: handleOf(name), displayName: displayNameOf(st.agents[name]) }))
+    }
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))

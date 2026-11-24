@@ -1,0 +1,82 @@
+// Page patterns for settings-style pages: a short head, lists of rows, label/value rows, status tags,
+// numbered steps and option tiles. Pages read as lists to scan, with words only where a row needs them.
+// Foot and shell: ink and paper, hairlines between rows, pills for controls, no colour for state.
+
+import { esc } from './web.ts'
+
+export const KIT_CSS =
+  '<style>' +
+  // Head: the title, one line under it, and the page's own actions on the right.
+  '.k-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:var(--s-3) var(--s-5);margin:0 0 var(--s-6)}' +
+  '.k-head h1{margin:0}.k-head p{margin:var(--s-2) 0 0;color:var(--muted);font-size:var(--t-md)}' +
+  '.k-head .k-acts{display:flex;flex-wrap:wrap;gap:var(--s-2)}' +
+  '.k-crumb{margin:0 0 var(--s-2);font-size:var(--t-sm);color:var(--muted)}.k-crumb a{color:inherit}' +
+  // Sections: a small label, with an action at its right end.
+  '.k-sec{margin:0 0 var(--s-6);max-width:46rem}' +
+  '.k-sec>header{display:flex;align-items:baseline;justify-content:space-between;gap:var(--s-3);margin:0 0 var(--s-2)}' +
+  '.k-sec>header h2{margin:0;font-family:inherit;font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
+  '.k-sec>header a,.k-sec>header span{font-size:var(--t-sm);color:var(--muted)}' +
+  '.k-tip{margin:var(--s-2) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
+  // Lists: rows between hairlines. A row that opens something is one link with a chevron.
+  '.k-list{list-style:none;margin:0;padding:0;border-top:var(--hairline) solid var(--hair)}' +
+  '.k-list>li{margin:0;padding:0;text-indent:0;border-bottom:var(--hairline) solid var(--hair)}.k-list>li::before{content:none}' +
+  '.k-row{display:flex;align-items:center;gap:var(--s-3);min-height:3.5rem;padding:var(--s-2) var(--s-2);color:var(--fg);text-decoration:none}' +
+  'a.k-row:hover{background:var(--tint);color:var(--fg)}' +
+  '.k-row .k-main{flex:1;min-width:0}.k-row .k-title{display:block;font-size:var(--t-md);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+  '.k-row .k-sub{display:block;font-size:var(--t-sm);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+  '.k-row .k-meta{flex:none;font-size:var(--t-sm);color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}' +
+  '.k-row .k-chev{flex:none;width:1rem;height:1rem;color:var(--faint)}' +
+  '.k-row .k-av{flex:none;width:2rem;height:2rem;display:grid;place-items:center;border:var(--hairline) solid var(--line);border-radius:50%;font-size:var(--t-sm);color:var(--muted)}' +
+  '.k-empty{margin:0;padding:var(--s-4) var(--s-2);border-top:var(--hairline) solid var(--hair);border-bottom:var(--hairline) solid var(--hair);color:var(--muted);font-size:var(--t-sm)}' +
+  // Label and value rows; a value can hold a small form.
+  '.k-kv{margin:0;border-top:var(--hairline) solid var(--hair)}' +
+  '.k-kv>div{display:grid;grid-template-columns:10rem minmax(0,1fr);gap:var(--s-1) var(--s-4);align-items:center;min-height:3.25rem;padding:var(--s-2) var(--s-2);border-bottom:var(--hairline) solid var(--hair)}' +
+  '.k-kv dt{font-size:var(--t-sm);color:var(--muted)}.k-kv dd{margin:0;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2) var(--s-3)}' +
+  '.k-kv dd form{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2);margin:0}' +
+  '.k-kv dd .k-note{font-size:var(--t-sm);color:var(--muted)}' +
+  '@media(max-width:47.99rem){.k-kv>div{grid-template-columns:1fr;padding:var(--s-3) var(--s-1)}.k-row{padding-left:var(--s-1);padding-right:var(--s-1)}}' +
+  // Status: a tag with a shape, never a colour. Errors alone use red text.
+  '.k-tag{display:inline-flex;align-items:center;gap:.35rem;height:1.375rem;padding:0 var(--s-2);border:var(--hairline) solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted);white-space:nowrap;vertical-align:middle;letter-spacing:0}' +
+  '.k-tag i{width:.45rem;height:.45rem;border-radius:50%;box-shadow:inset 0 0 0 1.5px currentColor}' +
+  '.k-tag.on{color:var(--fg);border-color:var(--fg)}.k-tag.on i{background:currentColor}' +
+  '.k-tag.bad{color:var(--red);border-color:currentColor}.k-tag.bad i{border-radius:0;box-shadow:none;background:none;width:auto;height:auto;font-style:normal}.k-tag.bad i::before{content:"\\00d7"}' +
+  // A next step: one line and its button, set apart by a hairline box.
+  '.k-next{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--s-3);max-width:46rem;margin:0 0 var(--s-6);padding:var(--s-4) var(--s-5);border:var(--hairline) solid var(--fg);border-radius:var(--r-block)}' +
+  '.k-next p{margin:0}.k-next p b{display:block;font-weight:var(--w-medium)}.k-next p span{font-size:var(--t-sm);color:var(--muted)}' +
+  // Option tiles: two ways to do one thing, side by side.
+  '.k-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(17rem,1fr));gap:var(--s-4);max-width:46rem;margin:0 0 var(--s-6)}' +
+  '.k-opt{display:flex;flex-direction:column;gap:var(--s-3);padding:var(--s-4) var(--s-5);border:var(--hairline) solid var(--line);border-radius:var(--r-block)}' +
+  '.app-body>main .k-opt h3{margin:0;font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-size:var(--d-sm);font-weight:var(--w-regular)}' +
+  '.k-opt>p{margin:0;font-size:var(--t-sm);color:var(--muted)}' +
+  '.k-opt form{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2);margin:0}.k-opt form select{flex:1 1 9rem;min-width:0}' +
+  '.k-opt details>summary{cursor:pointer;font-size:var(--t-sm);width:fit-content}' +
+  // Numbered steps.
+  '.k-steps{list-style:none;counter-reset:k;margin:var(--s-2) 0;padding:0;display:grid;gap:var(--s-2)}' +
+  '.k-steps>li{counter-increment:k;display:flex;gap:var(--s-3);align-items:baseline;margin:0;padding:0;text-indent:0;font-size:var(--t-sm)}.k-steps>li::before{content:counter(k);flex:none;width:1.4rem;height:1.4rem;display:inline-grid;place-items:center;border:var(--hairline) solid var(--line);border-radius:50%;font-size:var(--t-xs);color:var(--muted)}' +
+  '.k-form{display:grid;gap:var(--s-2);margin:var(--s-2) 0 0}.k-form label{margin:0;font-size:var(--t-sm);color:var(--muted)}.k-form input,.k-form select{width:100%}.k-form button{justify-self:start;margin-top:var(--s-1)}' +
+  // Buttons: links drawn as pills; one filled per page.
+  '.app-body>main a.k-btn{display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);font-size:var(--t-sm);line-height:1;color:var(--fg);text-decoration:none;white-space:nowrap}' +
+  '.app-body>main a.k-btn:hover{border-color:var(--fg);background:var(--tint2)}' +
+  '.app-body>main :is(a.k-btn,button).k-primary{background:var(--fg);border-color:var(--fg);color:var(--bg)}.app-body>main :is(a.k-btn,button).k-primary:hover{background:var(--fg);color:var(--bg);opacity:.86}' +
+  '.app-body>main button.k-quiet{border:0;padding:0;height:auto;background:none;color:var(--muted);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em}.app-body>main button.k-quiet:hover{background:none;color:var(--red)}' +
+  '.k-notice{max-width:46rem;margin:0 0 var(--s-5);padding:var(--s-2) var(--s-4);border-left:2px solid var(--fg);font-size:var(--t-sm)}.k-notice.error{border-color:var(--red);color:var(--red)}' +
+  // Activity: time, then what happened.
+  '.k-log{list-style:none;margin:0;padding:0;border-top:var(--hairline) solid var(--hair)}' +
+  '.k-log>li{display:grid;grid-template-columns:8rem minmax(0,1fr);gap:var(--s-3);margin:0;padding:var(--s-2) var(--s-2);text-indent:0;border-bottom:var(--hairline) solid var(--hair);font-size:var(--t-sm)}.k-log>li::before{content:none}' +
+  '.k-log time{color:var(--muted);font-variant-numeric:tabular-nums}.k-log .err{color:var(--red)}' +
+  '.k-inline{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2);margin:0;max-width:46rem}.k-inline input{flex:1 1 14rem;min-width:0}' +
+  '.k-danger{max-width:46rem;margin:var(--s-7) 0 0;padding-top:var(--s-4);border-top:var(--hairline) solid var(--hair)}.k-danger form{margin:0}' +
+  '</style>'
+
+export const CHEVRON = '<svg class="k-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 7 5 5-5 5"/></svg>'
+
+/** A status tag: on (filled dot), off (ring) or bad (a cross, in red text). */
+export const tag = (text: string, state: 'on' | 'off' | 'bad' = 'off') => `<span class="k-tag${state === 'off' ? '' : ` ${state}`}"><i aria-hidden="true"></i>${esc(text)}</span>`
+
+/** A section with a label and an optional right-side note or link (HTML). */
+export const section = (label: string, body: string, aside = '') => `<section class="k-sec"><header><h2>${esc(label)}</h2>${aside}</header>${body}</section>`
+
+/** Label/value rows. Values are HTML. */
+export const kv = (rows: [string, string][]) => `<dl class="k-kv">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${v}</dd></div>`).join('')}</dl>`
+
+export const notice = (n?: { text: string; error?: boolean }) => (n ? `<p class="k-notice${n.error ? ' error' : ''}" role="${n.error ? 'alert' : 'status'}">${esc(n.text)}</p>` : '')

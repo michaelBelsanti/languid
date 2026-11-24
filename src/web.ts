@@ -644,7 +644,8 @@ const STYLE = [
   '.feedback>button[aria-pressed=true]{color:var(--fg);background:var(--tint)}',
   '.feedback svg{width:1rem;height:1rem;color:inherit;fill:none;stroke:currentColor}',
   '.feedback form{flex-basis:100%;display:flex;flex-direction:column;gap:.5rem;margin-top:.35rem;padding:.75rem;border:1px solid var(--hair);border-radius:10px}',
-  '.feedback textarea{min-height:4.5rem;resize:vertical}',
+  '.feedback textarea{min-height:4.5rem;resize:vertical}body .feedback textarea:focus-visible{outline:none}',
+  '.feedback .row button.primary{background:var(--fg);color:var(--bg);border-color:var(--fg)}.feedback .row button.primary:hover{background:var(--fg);color:var(--bg);opacity:.86}',
   '.feedback .row{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center;font-size:.85rem;color:var(--muted)}',
   '.feedback>button+button{margin-left:0}',
   '.feedback .row button{padding:.3rem .85rem;font-size:.85rem}',
@@ -2347,6 +2348,10 @@ export function callSummary(tool: string, args: string): string {
     else if (tool === 'feedback_share') shown = 'Share error reports and feedback with the Languid maintainer'
     else if (typeof a.path === 'string') shown = a.path
     else if (typeof a.label === 'string') shown = a.label
+    else if (typeof a.query === 'string') shown = a.query
+    else if (typeof a.url === 'string') shown = a.url
+    else if ((tool === 'task' || tool === 'notify') && typeof a.title === 'string') shown = a.title
+    else if (tool === 'xrpc' && typeof a.code === 'string') shown = a.code
     else shown = JSON.stringify(rest)
   }
   shown = shown.replace(/\s+/g, ' ').trim()
@@ -2360,6 +2365,7 @@ export function callDetail(tool: string, args: string): string {
   if (tool === 'bash' && typeof a.command === 'string') return a.command
   if (tool === 'send_message' && typeof a.text === 'string') return a.text
   if (tool === 'feedback' && typeof a.text === 'string') return a.text
+  if (tool === 'xrpc' && typeof a.code === 'string') return a.code
   if (tool === 'feedback_share') return 'Lets the Languid maintainer read this agent\'s error reports and feedback. Memory and messages stay private. Stop sharing any time in the agent\'s settings.'
   const { call_intention: _i, ...rest } = a
   // A Machine question's card fields are for the chat's card; elsewhere it reads as words.
@@ -4004,8 +4010,14 @@ export const CHAT_JS = String.raw`(() => {
       const { call_intention, ...rest } = a
       if (tool === 'bash' && typeof a.command === 'string') shown = a.command
       else if (tool === 'send_message' && typeof a.text === 'string') shown = a.text
+      else if (tool === 'feedback' && typeof a.text === 'string') shown = a.text
+      else if (tool === 'feedback_share') shown = 'Share error reports and feedback with the Languid maintainer'
       else if (typeof a.path === 'string') shown = a.path
       else if (typeof a.label === 'string') shown = a.label
+      else if (typeof a.query === 'string') shown = a.query
+      else if (typeof a.url === 'string') shown = a.url
+      else if ((tool === 'task' || tool === 'notify') && typeof a.title === 'string') shown = a.title
+      else if (tool === 'xrpc' && typeof a.code === 'string') shown = a.code
       else shown = JSON.stringify(rest)
     }
     shown = shown.replace(/\s+/g, ' ').trim()
@@ -4016,6 +4028,8 @@ export const CHAT_JS = String.raw`(() => {
     if (!a) return args
     if (tool === 'bash' && typeof a.command === 'string') return a.command
     if (tool === 'send_message' && typeof a.text === 'string') return a.text
+    if (tool === 'feedback' && typeof a.text === 'string') return a.text
+    if (tool === 'xrpc' && typeof a.code === 'string') return a.code
     const { call_intention, ...rest } = a
     return JSON.stringify(rest, null, 2)
   }

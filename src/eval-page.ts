@@ -99,7 +99,7 @@ const CSS =
   'table.sum th,table.sum td{text-align:left;padding:.2rem 1rem .2rem 0;font-variant-numeric:tabular-nums}' +
   'table.sum th{color:var(--muted);font-weight:500}' +
   '.headline{font-size:1.05rem;margin:.25rem 0 .5rem}' +
-  '.marks{white-space:nowrap}.mark{display:inline-block;width:1.1em;text-align:center;font-weight:700}' +
+  '.marks{white-space:nowrap}.marks .tmark{display:inline-block;width:1.1em;text-align:center;font-weight:700}' +
   'ul.why{list-style:none;padding:0;margin:.35rem 0 0;flex-basis:100%;font-size:.88rem}ul.why li{border:0;padding:.1rem 0;display:block}' +
   'details.more{flex-basis:100%;margin:.35rem 0 0;font-size:.85rem}details.more summary{cursor:pointer;color:var(--muted)}' +
   '</style>'
@@ -164,7 +164,7 @@ export function evalsPage(v: EvalsView): Page {
     const groups = [...byCase.values()].map((ts) => ts.sort((a, b) => a.trial - b.trial))
     const allPassed = (ts: EvalTrialRow[]) => ts.every((t) => t.passed)
     groups.sort((a, b) => Number(a[0].heldOut) - Number(b[0].heldOut) || Number(allPassed(a)) - Number(allPassed(b)) || (a[0].caseName ?? a[0].case).localeCompare(b[0].caseName ?? b[0].case))
-    const mark = (t: EvalTrialRow) => `<span class="mark ${t.passed ? 'pass' : 'fail'}" title="Trial ${t.trial}: ${t.passed ? 'passed' : esc(t.status === 'completed' ? 'failed' : t.status)}">${t.passed ? '✓' : '✗'}</span>`
+    const mark = (t: EvalTrialRow) => `<span class="tmark ${t.passed ? 'pass' : 'fail'}" title="Trial ${t.trial}: ${t.passed ? 'passed' : esc(t.status === 'completed' ? 'failed' : t.status)}">${t.passed ? '✓' : '✗'}</span>`
     const checkName = (k: EvalTrialRow['checks'][number]) => (k.description ? esc(k.description) : `<code>${esc(k.id)}</code>`)
     const why = (ts: EvalTrialRow[]) => {
       const lines: string[] = []

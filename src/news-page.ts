@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 48, date: '2026-11-24', title: 'Tidier Telegram pages', body: 'The Telegram pages are now lists you can scan, with your agents shown by name. In chat, web searches, fetched pages, tasks and notifications show what they looked up or sent.', href: '/docs/telegram' },
   { n: 47, date: '2026-11-24', title: 'Plainer wording', body: 'Settings, Memory, Discord, approvals and the docs now call your agent by name and read more plainly.', href: '/docs/agents' },
   { n: 46, date: '2026-11-24', title: 'Chat breathes easier', body: 'The conversation sits centered beside the sidebar at a comfortable line length, with even spacing between messages, smaller reaction buttons and a slimmer message box.', href: '/docs/agents#the-chat' },
   { n: 45, date: '2026-11-24', title: 'Machines that inherit', body: 'A Machine can now inherit from another: each run starts with the parent’s goal, may do only what both allow, and follows any change to the parent on its next run. A parent that never runs on its own works as a template, and the Machines tab shows each family as a tree. Machines can also run once for each new item your agent can read.', href: '/docs/machines#machines-that-inherit' },
