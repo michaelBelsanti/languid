@@ -123,7 +123,7 @@ import { indexAgent, WorkIndex } from './work-index.ts'
 import { blockChanges, suggestedMachine, extendsProblem, maintainerMachines, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, migrateLegacy, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { machineUsage, USAGE_DAYS } from './usage.ts'
 import { chatKind, runKey, Runs, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
-import { MessageQueues } from './thread-state.ts'
+import { ThreadState } from './thread-state.ts'
 import { tid } from './atproto/tid.ts'
 import { CLIENT_ERRORS_JS, CLIENT_ERRORS_PATH, clientErrorEvent } from './client-errors.ts'
 import { routeTemplate, Visits } from './visits.ts'
@@ -671,17 +671,11 @@ export function createService(opts: ServeOptions) {
   const runs = new Runs<Run, ApprovalMode>()
   /** When this process started: a call made before then with no result was cut off by the restart. */
   const bootedAt = Date.now()
-  const pickingUp = new Set<string>()
+  /** In-memory chat state per thread: queued messages and the work being done on each right now (src/thread-state.ts). */
+  const threadState = new ThreadState<Queued>()
+  const { queues, sending, pickingUp, drivingTasks, deliveringTasks, answering } = threadState
   let chatRecoveryTimer: ReturnType<typeof setTimeout> | undefined
   let closingChatRecovery = false
-  /** Messages queued on a thread with a run (by runKey, oldest first). See Queued. */
-  const queues = new MessageQueues<Queued>(20)
-  /** Client message keys being written right now, so two sends of one key can't both start turns. */
-  const sending = new Set<string>()
-  /** Tasks being started right now (waiting for a run slot), by runKey. */
-  const drivingTasks = new Set<string>()
-  /** Tasks whose result is being delivered right now, by runKey. */
-  const deliveringTasks = new Set<string>()
   /** Set when the service starts stopping: runs cut off then are picked up, not reported as ended. */
   let shuttingDown = false
   /** Approval request URI -> the run and call waiting on it. The records are the truth; this wakes the waiter. */
@@ -689,8 +683,6 @@ export function createService(opts: ServeOptions) {
   /** Only wakes the specific method invocation on its live external tool stream. */
   const externalApprovalWaiters = new Map<string, (approved: boolean) => void>()
   const externalToolCalls = new Set<string>()
-  /** Requests being answered right now, so two answers can't both be written. */
-  const answering = new Set<string>()
   const hub = new RunnerHub(() => peekState().runners)
   const wakeupAbort = new AbortController()
   let wakeupTimer: ReturnType<typeof setInterval> | undefined
@@ -1372,8 +1364,7 @@ export function createService(opts: ServeOptions) {
     const refusal = budgetRefusal(reads.view(), caller.did, model, ownerFunded(caller.did, model))
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
 
-    if (keyed && sending.has(keyed)) throw new XrpcHttpError(409, 'ClientMessageConflict', `a message with clientMessageId ${clientMessageId} is being sent`)
-    if (keyed) sending.add(keyed)
+    if (keyed && !sending.claim(keyed)) throw new XrpcHttpError(409, 'ClientMessageConflict', `a message with clientMessageId ${clientMessageId} is being sent`)
     try {
       return await withLock(name, async () => {
         const seen = duplicate()
@@ -1424,7 +1415,7 @@ export function createService(opts: ServeOptions) {
         }
       })
     } finally {
-      if (keyed) sending.delete(keyed)
+      if (keyed) sending.release(keyed)
     }
   }
 
@@ -1793,7 +1784,7 @@ export function createService(opts: ServeOptions) {
     } catch (e: any) {
       return log(`could not read runs to pick up: ${e?.message ?? e}`)
     }
-    for (const p of pending) pickingUp.add(runKey(p.agent, p.thread))
+    for (const p of pending) pickingUp.claim(runKey(p.agent, p.thread))
     await new Promise((r) => setTimeout(r, delayMs).unref?.())
     for (const p of pending) {
       try {
@@ -1804,7 +1795,7 @@ export function createService(opts: ServeOptions) {
       } catch (e: any) {
         log(`could not pick up ${p.agent}/${p.thread} after the restart: ${e?.message ?? e}`)
       } finally {
-        pickingUp.delete(runKey(p.agent, p.thread))
+        pickingUp.release(runKey(p.agent, p.thread))
       }
       // Messages queued before the restart: sent now, joining the run just picked up (or starting one).
       for (const m of p.queued ?? []) {
@@ -1883,8 +1874,7 @@ export function createService(opts: ServeOptions) {
     const name = h.entry.name
     const th = intent.rkey
     const key = runKey(name, th)
-    if (runs.busy(name, th) || pickingUp.has(key) || shuttingDown || closingChatRecovery) return
-    pickingUp.add(key)
+    if (runs.busy(name, th) || shuttingDown || closingChatRecovery || !pickingUp.claim(key)) return
     let release: (() => void) | undefined
     try {
       const checkpoint = h.chatCheckpoint(intent)
@@ -1916,7 +1906,7 @@ export function createService(opts: ServeOptions) {
       })
     } finally {
       release?.()
-      pickingUp.delete(key)
+      pickingUp.release(key)
     }
   }
 
@@ -1995,12 +1985,7 @@ export function createService(opts: ServeOptions) {
     if (req.value.machine) {
       // A Machine run parked on it: the answer is the record, and the next sweep goes on from it.
       if (o.always) throw invalid("there's no rule to save for this call")
-      answering.add(requestUri)
-      try {
-        await h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, by: o.by, via: o.via, createdAt: now() })
-      } finally {
-        answering.delete(requestUri)
-      }
+      await answering.during(requestUri, () => h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, by: o.by, via: o.via, createdAt: now() }))
       wakeupRetry.delete(h.entry.name)
       setTimeout(() => void tickWakeups(), 0).unref?.()
       return {}
@@ -2009,12 +1994,7 @@ export function createService(opts: ServeOptions) {
     if (externalWake) {
       if (o.always && !approved) throw invalid('always goes with approved: true')
       if (o.always && !req.value.always?.service) throw invalid("there's no rule to save for this call")
-      answering.add(requestUri)
-      try {
-        await h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(o.always ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() })
-      } finally {
-        answering.delete(requestUri)
-      }
+      await answering.during(requestUri, () => h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(o.always ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() }))
       if (o.always && req.value.always?.service) {
         const service = req.value.always.service
         await allowService(h, service)
@@ -2030,12 +2010,7 @@ export function createService(opts: ServeOptions) {
     if (!waiter || !r || !wake) throw notWaiting('nothing waits on it any more (its run ended, or a restart stopped the script that asked)')
     if (o.always && !approved) throw invalid('always goes with approved: true')
     if (o.always && !(req.value.always && (req.value.computer || req.value.always.service || req.value.always.mcp))) throw invalid("there's no rule to save for this call")
-    answering.add(requestUri)
-    try {
-      await h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(o.always ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() })
-    } finally {
-      answering.delete(requestUri)
-    }
+    await answering.during(requestUri, () => h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(o.always ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() }))
     if (o.always) return { rule: await saveAlways(h, r, waiter.callId, o) }
     if (approved && o.edits) h.approvalEdits.set(waiter.callId, o.edits)
     wake(approved, !approved && o.notNow ? NOT_NOW : undefined)
@@ -7706,8 +7681,7 @@ export function createService(opts: ServeOptions) {
   async function driveTask(agent: string, child: string) {
     const key = runKey(agent, child)
     const t = taskEntry(agent, child)
-    if (!t || drivingTasks.has(key) || runs.busy(agent, child) || pickingUp.has(key)) return
-    drivingTasks.add(key)
+    if (!t || runs.busy(agent, child) || pickingUp.has(key) || !drivingTasks.claim(key)) return
     let stream: (() => void) | undefined
     try {
       const waiting = limiter?.waiting(t.owner) ?? 0
@@ -7746,7 +7720,7 @@ export function createService(opts: ServeOptions) {
       void deliverTask(agent, child, `it couldn't start: ${e?.message ?? e}`)
     } finally {
       stream?.()
-      drivingTasks.delete(key)
+      drivingTasks.release(key)
     }
   }
 
@@ -7762,7 +7736,7 @@ export function createService(opts: ServeOptions) {
     if (shuttingDown || deliveringTasks.has(key)) return
     const t = taskEntry(agent, child)
     if (!t) return
-    deliveringTasks.add(key)
+    deliveringTasks.claim(key)
     let stream: (() => void) | undefined
     try {
       const h = await store(agent, null)
@@ -7799,7 +7773,7 @@ export function createService(opts: ServeOptions) {
       log(`${agent}: task ${child} not delivered yet: ${e?.message ?? e}`)
     } finally {
       stream?.()
-      deliveringTasks.delete(key)
+      deliveringTasks.release(key)
     }
   }
 

@@ -1,7 +1,7 @@
 // Per-thread chat state kept beside live runs (src/thread-state.ts). No dev stack needed.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MessageQueues } from '../src/thread-state.ts'
+import { BusyKeys, MessageQueues, ThreadState } from '../src/thread-state.ts'
 
 type M = { id: string; text: string }
 const msg = (id: string): M => ({ id, text: `text ${id}` })
@@ -43,4 +43,36 @@ test('draining a thread empties it and returns what was waiting', () => {
   assert.deepEqual(q.drain('k').map((m) => m.id), ['1', '2'])
   assert.deepEqual(q.drain('k'), [])
   assert.equal(q.count('k'), 0)
+})
+
+test('a busy key is claimed once until released', () => {
+  const b = new BusyKeys()
+  assert.equal(b.has('k'), false)
+  assert.ok(b.claim('k'))
+  assert.equal(b.claim('k'), false, 'a second claim is refused')
+  assert.ok(b.has('k'))
+  assert.ok(b.claim('other'))
+  b.release('k')
+  assert.equal(b.has('k'), false)
+  assert.ok(b.claim('k'))
+})
+
+test('a key is held while its work runs, and let go when it fails', async () => {
+  const b = new BusyKeys()
+  const got = await b.during('k', async () => {
+    assert.ok(b.has('k'))
+    return 7
+  })
+  assert.equal(got, 7)
+  assert.equal(b.has('k'), false)
+  await assert.rejects(b.during('k', async () => { throw new Error('write failed') }), /write failed/)
+  assert.equal(b.has('k'), false)
+})
+
+test("a thread's state keeps each kind of work apart", () => {
+  const s = new ThreadState<M>()
+  assert.equal(s.queues.max, 20)
+  assert.ok(s.drivingTasks.claim('a/t'))
+  assert.ok(s.deliveringTasks.claim('a/t'), 'delivering is not driving')
+  assert.equal(s.pickingUp.has('a/t'), false)
 })
