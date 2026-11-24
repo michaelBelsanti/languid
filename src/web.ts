@@ -16,6 +16,7 @@ import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
 import { CONNECTION_SHOWN, CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { MANAGED_MARKUP } from './owners.ts'
 import { OWNER_WORK, ownerProfileSummary, type OwnerProfile } from './records.ts'
+import { MACHINE_CARD_CSS, machineCardHtml, machineLineHtml, type MachineCardContext, type MachineLine } from './machine-card.ts'
 
 export interface Page {
   status: number
@@ -872,6 +873,7 @@ const STYLE = [
   FOOT_AND_SHELL,
   SYSTEM,
   CHAT,
+  MACHINE_CARD_CSS,
   // Wide, the conversation sits in the middle of the window, and the sidebar stays at the left edge as on every other page.
   // When the space beside it is narrower than the sidebar, the chat moves right to make room.
   '@media(min-width:48rem){body.wide{margin-left:max(16rem,(100% - 46rem)/2)}}',
@@ -2219,6 +2221,10 @@ export interface ChatView {
   run?: { id: string; since: number; calls?: ChatCall[]; approvals: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string } }[] }
   /** Another run of this agent's, on another thread. */
   budget?: { budgetUsd: number; spentUsd: number }
+  /** How Machine cards and lines show times, models and cost (src/machine-card.ts). */
+  machineCard?: MachineCardContext
+  /** Machines set up from this thread, each shown after the call it came from. */
+  machineLines?: MachineLine[]
 }
 
 /** pi's thinking levels, as the model picker names them. */
@@ -2278,6 +2284,11 @@ export function callDetail(tool: string, args: string): string {
   if (tool === 'feedback' && typeof a.text === 'string') return a.text
   if (tool === 'feedback_share') return 'Lets the Languid maintainer read this agent\'s error reports and feedback, never its memory or messages. Stop any time in its settings.'
   const { call_intention: _i, ...rest } = a
+  // A Machine question's card fields are for the chat's card; elsewhere it reads as words.
+  if (rest.kind === 'machine') {
+    delete rest.kind
+    delete rest.fields
+  }
   return JSON.stringify(rest, null, 2)
 }
 
@@ -2503,7 +2514,10 @@ const alwaysButton = (agent: string, tool: string, computer: string | undefined,
 const allowAllButton = (tool: string) =>
   tool === 'feedback_share' ? '' : `<button type="button" data-approve="all" title="Allow this and every other call for the rest of this run, and set Permissions to Allow all">Allow all</button>`
 
-function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string; service?: string } }): string {
+export function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string; service?: string } }, machine?: MachineCardContext): string {
+  // An agent's Machine create or update is a Machine card (src/machine-card.ts).
+  const card = machine && machineCardHtml(run, a, machine)
+  if (card) return card
   const intention = callIntention(a.arguments)
   return (
     `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
@@ -2557,12 +2571,13 @@ export function taskResultHtml(t: { thread: string; title: string; outcome: 'fin
 }
 
 /** A transcript: its turns in order, with each run of calls in a row, across turns, folded together. */
-function itemsHtml(items: ChatItem[], live: ChatCall[] = []): string {
+function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: string) => string = () => ''): string {
   const running = new Map(live.map((c) => [c.id, c]))
   let html = ''
   let run: ChatCall[] = []
   const flush = () => {
-    if (run.length) html += callsHtml(run)
+    // A Machine set up from one of these calls follows them (machineLineHtml).
+    if (run.length) html += callsHtml(run) + run.map((c) => after(c.id)).join('')
     run = []
   }
   for (const item of items) {
@@ -2702,8 +2717,8 @@ export function chatPage(v: ChatView): Page {
   const welcome = `<section class="empty" aria-label="New thread"><h2>${esc(shown)}</h2><p class="handle">${esc(v.handle)}</p></section>`
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
-    (fresh ? welcome : itemsHtml(v.items, v.run?.calls)) +
-    (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, shown, a)).join('') : '') +
+    (fresh ? welcome : itemsHtml(v.items, v.run?.calls, (call) => (v.machineLines ?? []).filter((m) => m.call === call).map((m) => machineLineHtml(m, base, v.machineCard?.zone ?? 'UTC', v.machineCard?.now ?? Date.now())).join(''))) +
+    (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, shown, a, v.machineCard)).join('') : '') +
     (v.interrupted ? resumeHtml(shown, v.interrupted === 'pending') : '')
   // The agent's model. The menu opens short: Languid's picks, recent choices and favorites, then the
   // first few models of each account the owner connected. Everything else (all of Languid's catalog)
@@ -2878,6 +2893,9 @@ export const CHAT_JS = String.raw`(() => {
   let tasksPending = Number(root.dataset.tasks || 0)
   let working = null
   let failures = 0
+  // The browser's time zone: Machine cards show times in it, and the Machines tab starts from it.
+  const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || '' } catch { return '' } })()
+  if (tz && !/(?:^|;\s*)languid_tz=/.test(document.cookie)) document.cookie = 'languid_tz=' + encodeURIComponent(tz) + '; Path=/; Max-Age=31536000; SameSite=Lax'
 
   // Errors from the service are written for the CLI and may start lowercase.
   const upper = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s)
@@ -4006,8 +4024,21 @@ export const CHAT_JS = String.raw`(() => {
     return d
   }
 
+  // Nodes from the service's [tag, attributes, ...children] (CardNode in machine-card.ts): text stays text.
+  function buildNode(n, svg) {
+    if (typeof n === 'string') return document.createTextNode(n)
+    const [tag, attrs, ...kids] = n
+    const inSvg = svg || tag === 'svg'
+    const node = inSvg ? document.createElementNS('http://www.w3.org/2000/svg', tag) : document.createElement(tag)
+    for (const [k, v] of Object.entries(attrs || {})) if (!/^on/i.test(k)) node.setAttribute(k, v === true ? '' : String(v))
+    for (const c of kids) node.appendChild(buildNode(c, inSvg))
+    return node
+  }
+
   // The question about a call, as approvalHtml in web.ts draws it.
   function approvalNode(e) {
+    // A Machine create or update comes from the service as its card's nodes (machineCard in machine-card.ts).
+    if (Array.isArray(e.card)) return buildNode(e.card, false)
     const box = el('div', 'approval')
     box.dataset.id = e.id
     box.dataset.run = run
@@ -4062,8 +4093,80 @@ export const CHAT_JS = String.raw`(() => {
   function answered(box, approved, reason) {
     const buttons = box.querySelector('.buttons')
     if (!buttons) return
+    if (box.classList.contains('mcard')) {
+      // The card keeps the Machine as it was asked; once set up, the thread shows its line on the next load.
+      box.classList.remove('editing')
+      for (const x of box.querySelectorAll('form.mc-edit,.mc-error')) x.remove()
+      const done = box.dataset.machine === 'update' ? 'Saved' : 'Set up'
+      buttons.replaceWith(el('div', 'answer', approved ? done + (reason ? ': ' + reason : '') : reason === 'not now' ? 'Not now' : 'Not ' + done.toLowerCase() + (reason ? ': ' + reason : '')))
+      return
+    }
     buttons.replaceWith(el('div', 'answer', (approved ? 'Allowed' : 'Denied') + (reason ? ': ' + reason : '')))
   }
+
+  // A Machine card's Edit: the Machines tab's fields, inside the card. Set up then sends what changed.
+  const MACHINE_UNITS = { minutes: 60, hours: 3600, days: 86400, weeks: 604800 }
+  function syncWhen(f) {
+    const when = f.elements.when.value
+    for (const s of f.querySelectorAll('.mc-sub')) s.hidden = s.dataset.when !== when
+    const every = f.elements.repeat.value === 'every'
+    f.elements.every.hidden = !every
+    f.elements.unit.hidden = !every
+  }
+  function machineEditing(box, open) {
+    const f = box.querySelector('form.mc-edit')
+    if (!f) return
+    box.classList.toggle('editing', open)
+    f.hidden = !open
+    box.querySelector('[data-machine-edit]').hidden = open
+    box.querySelector('[data-machine-cancel]').hidden = !open
+    box.querySelector('[data-approve=no]').hidden = open
+    const error = box.querySelector('.mc-error')
+    if (error) error.hidden = true
+    if (open) f.elements.name.focus()
+    else {
+      f.reset()
+      syncWhen(f)
+      box.querySelector('[data-machine-edit]').focus()
+    }
+  }
+  // Only what the owner changed: a field left alone keeps the agent's value.
+  function machineEdits(box) {
+    const f = box.querySelector('form.mc-edit')
+    if (!f || f.hidden) return undefined
+    const v = (n) => f.elements[n]
+    const changed = (n) => (v(n).type === 'checkbox' ? v(n).checked !== v(n).defaultChecked : v(n).tagName === 'SELECT' ? !v(n).options[v(n).selectedIndex].defaultSelected : v(n).value !== v(n).defaultValue)
+    const edits = {}
+    if (changed('name')) edits.name = v('name').value
+    if (changed('goal')) edits.goal = v('goal').value
+    if (['when', 'quiet', 'at', 'repeat', 'every', 'unit'].some(changed)) {
+      const when = v('when').value
+      if (when === 'quiet') edits.trigger = { type: 'threadSettled', quietMinutes: Number(v('quiet').value) }
+      else if (when === 'job') edits.trigger = { type: 'jobEnd' }
+      else {
+        const at = new Date(v('at').value)
+        if (Number.isNaN(at.getTime())) throw new Error('Pick when it starts.')
+        edits.trigger = { type: 'schedule', startsAt: at.toISOString(), ...(v('repeat').value === 'every' ? { intervalSeconds: Number(v('every').value) * MACHINE_UNITS[v('unit').value] } : {}) }
+      }
+    }
+    if (['searchWeb', 'notify', 'editMemory', 'readRecords'].some(changed)) {
+      edits.may = { searchWeb: v('searchWeb').checked, notify: v('notify').checked, editMemory: v('editMemory').checked, askMemory: v('editMemory').checked && v('askMemory').value === '1', readRecords: v('readRecords').checked }
+    }
+    return Object.keys(edits).length ? edits : undefined
+  }
+  log.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-machine-edit],button[data-machine-cancel]')
+    if (b) machineEditing(b.closest('.mcard'), b.matches('[data-machine-edit]'))
+  })
+  log.addEventListener('change', (ev) => {
+    const f = ev.target.closest('form.mc-edit')
+    if (f) syncWhen(f)
+  })
+  log.addEventListener('submit', (ev) => {
+    if (!ev.target.matches('form.mc-edit')) return
+    ev.preventDefault()
+    ev.target.closest('.mcard').querySelector('button[data-approve=yes]')?.click()
+  })
 
   function endCall(call, state) {
     call.classList.remove('live', 'awaiting')
@@ -4190,7 +4293,7 @@ export const CHAT_JS = String.raw`(() => {
     const nextPoll = () => { if (run === mine) poll() }
     let st
     try {
-      st = await api('/runs/' + encodeURIComponent(run) + '?since=' + since)
+      st = await api('/runs/' + encodeURIComponent(run) + '?since=' + since + (tz ? '&tz=' + encodeURIComponent(tz) : ''))
       // A message sent as the run ended started another: this poll's run is over.
       if (run !== mine) return
       failures = 0
@@ -4323,16 +4426,24 @@ export const CHAT_JS = String.raw`(() => {
     const b = ev.target.closest('button[data-approve]')
     if (!b) return
     const box = b.closest('.approval')
+    const card = box.classList.contains('mcard')
+    const cardError = box.querySelector('.mc-error')
     for (const x of box.querySelectorAll('button')) x.disabled = true
     if (b.dataset.approve === 'all') return choosePermission('allow', box.dataset.run)
     try {
       const always = b.dataset.approve === 'always'
-      const r = await api('/runs/' + encodeURIComponent(box.dataset.run) + '/approve', { id: box.dataset.id, approved: always || b.dataset.approve === 'yes', ...(always ? { always } : {}) })
+      // A Machine card: Not now tells the agent so; Set up carries the owner's edits.
+      const edits = card && b.dataset.approve === 'yes' ? machineEdits(box) : undefined
+      const extra = card ? (b.dataset.approve === 'no' ? { notNow: true } : edits ? { edits } : {}) : {}
+      const r = await api('/runs/' + encodeURIComponent(box.dataset.run) + '/approve', { id: box.dataset.id, approved: always || b.dataset.approve === 'yes', ...(always ? { always } : {}), ...extra })
       if (r.rule && !r.rule.command) addRule(r.rule)
     } catch (err) {
       if (err.status === 404) return lost()
       for (const x of box.querySelectorAll('button')) x.disabled = false
-      status.textContent = upper(err.message)
+      if (cardError) {
+        cardError.textContent = upper(err.message)
+        cardError.hidden = false
+      } else status.textContent = upper(err.message)
     }
   })
 
@@ -4735,6 +4846,10 @@ export const CHAT_JS = String.raw`(() => {
       ev.preventDefault()
       ev.stopImmediatePropagation()
       box.querySelector('button[data-approve=yes]')?.click()
+    } else if (ev.key === 'Escape' && box.classList.contains('editing')) {
+      // Editing a Machine card: Esc leaves the fields as the agent wrote them.
+      ev.preventDefault()
+      box.querySelector('button[data-machine-cancel]')?.click()
     } else if (ev.key === 'Escape' && !document.querySelector('form.composer .menu:not([hidden])') && !(document.activeElement === input && input.value)) {
       ev.preventDefault()
       box.querySelector('button[data-approve=no]')?.click()

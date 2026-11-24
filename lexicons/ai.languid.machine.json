@@ -19,6 +19,7 @@
           "enabled": { "type": "boolean" },
           "authorizedBy": { "type": "string", "format": "did" },
           "madeBy": { "type": "string", "knownValues": ["agent"], "description": "agent: the agent set it up with ai.languid.machine.create from a script, and its owner approved. Absent: the owner did." },
+          "madeIn": { "type": "object", "required": ["thread", "call"], "description": "Where the agent suggested it, when it did: the thread (rkey) and the xrpc tool call (callId) it came from, so that thread shows it.", "properties": { "thread": { "type": "string", "maxLength": 64 }, "call": { "type": "string", "maxLength": 128 } } },
           "migratedFrom": { "type": "ref", "ref": "#strongRef", "description": "The old ai.languid.run.schedule, or agent config, it replaced; their occurrences count as its own." },
           "createdAt": { "type": "string", "format": "datetime" },
           "updatedAt": { "type": "string", "format": "datetime" }

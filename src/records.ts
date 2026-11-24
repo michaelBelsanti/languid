@@ -320,6 +320,8 @@ export interface Machine {
   authorizedBy: string
   /** "agent": the agent set it up (its owner approved). Absent: the owner did. */
   madeBy?: 'agent'
+  /** Where the agent suggested it: the thread and the xrpc tool call (callId), so that thread shows it. */
+  madeIn?: { thread: string; call: string }
   /** What it was made from: an old schedule, or the agent config's wakeOnJobEnd. Keeps their history. */
   migratedFrom?: StrongRef
   createdAt: string

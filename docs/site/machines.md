@@ -14,7 +14,17 @@ Each Machine starts at most 50 runs a day unless you change it.
 
 ## Asking your agent to set one up
 
-Ask in the chat, for example: "Every morning at 8, summarize what changed in my notes." Your agent drafts the Machine and asks you to approve it, showing its name, goal, when it runs, the model and what it may do. Changing or deleting a Machine asks you too. On the Machines tab, the ones your agent set up say so.
+Ask in the chat, for example: "Every morning at 8, summarize what changed in my notes." Your agent drafts the Machine and shows it to you as a card in the chat. Changing or deleting a Machine asks you too. On the Machines tab, the ones your agent set up say so.
+
+## Suggested Machines
+
+Your agent also suggests a Machine when you ask for the same kind of work again, say "every", "each morning" or "keep an eye on", or finish a one-off that would plainly repeat. Your agent says why in one sentence, then shows a **Suggested Machine** card: its name, what it does, when it runs in your time, what it may do, the model, and about what each run costs (and each month, for a schedule). The cost is an estimate from the model's price; it isn't shown for models on your own key.
+
+- **Set up** makes the Machine.
+- **Edit** opens its name, what it does, when it runs and what it may do inside the card. Set up then makes your version.
+- **Not now** leaves it, and your agent won't suggest another Machine in that thread.
+
+Once a Machine is set up, the thread keeps a line for it where the card was: when it runs next, how many runs it has made, what they have cost so far, its last two runs, and **Open** for its page. Your agent suggests at most one Machine per thread, never in the middle of a task, and never one you already have.
 
 ## What a Machine may do
 

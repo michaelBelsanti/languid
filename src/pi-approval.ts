@@ -31,6 +31,11 @@ export function formatScriptApprovalArgs(argumentsJson: string): string {
     const parsed = JSON.parse(argumentsJson)
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       const { call_intention: _i, ...rest } = parsed as Record<string, unknown>
+      // A Machine question's card fields are for the web chat's card; here it reads as words.
+      if (rest.kind === 'machine') {
+        delete rest.kind
+        delete rest.fields
+      }
       if (!Object.keys(rest).length) return ''
       return JSON.stringify(rest, null, 2)
     }

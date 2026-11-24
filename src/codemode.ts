@@ -96,16 +96,23 @@ function sandboxTool(m: Method, store: AgentStore, getPolicy: () => Policy, call
       const callSignal = signal ? AbortSignal.any([signal, ctx.signal]) : ctx.signal
       if (effect === 'approve') {
         const shown = m.approval?.(args ?? {}, store) ?? { intention: describeCall(req), args }
-        const ok = await store.approveScriptCall(callId, ++asked.n, m.nsid, shown.intention, shown.args, callSignal, approve)
+        const n = ++asked.n
+        const ok = await store.approveScriptCall(callId, n, m.nsid, shown.intention, shown.args, callSignal, approve)
         if (ok !== true) {
           const why = `${reason}; not approved: ${ok}`
           finish('denied', why)
           throw new Error(`denied: ${why}`)
         }
+        // A suggestion card the owner edited before allowing it: their fields win over the agent's.
+        const edits = m.ownerEdits ? store.takeApprovalEdits?.(callId, n) : undefined
+        if (edits) {
+          args = { ...(args ?? {}), ...edits }
+          call.argumentsJson = clip(JSON.stringify(args), MAX_RECORDED_ARGS)
+        }
       }
       try {
         callSignal.throwIfAborted()
-        const value = await m.run(args ?? {}, { store, allowed, turn, signal: callSignal })
+        const value = await m.run(args ?? {}, { store, allowed, turn, signal: callSignal, callId })
         finish('ok')
         return value
       } catch (e: any) {

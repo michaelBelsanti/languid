@@ -298,7 +298,7 @@ export function triggerWords(t: MachineTrigger): string {
 export function permissionWords(p: Machine['permissions']): { may: string; rules?: unknown[] } {
   if (!p?.rules.length) return { may: 'nothing: no tools' }
   const may = mayOf({ permissions: p })
-  const words = [...(may.editMemory ? [`edit memory${may.askMemory ? ' (asks you first)' : ''}`] : []), ...(may.readRecords ? ['read records'] : [])]
+  const words = [...(may.editMemory ? [`edit memory${may.askMemory ? ' (asks you first)' : ''}`] : []), ...(may.readRecords ? ['read records'] : []), ...(may.searchWeb ? ['search the web'] : []), ...(may.notify ? ['notify you'] : [])]
   return { may: words.join(', ') || 'only the rules below', ...(may.other ? { rules: p.rules } : {}) }
 }
 
@@ -328,6 +328,99 @@ export function machineQuestion(input: any): Record<string, unknown> {
   if (input?.dailyRuns !== undefined) out.dailyRuns = input.dailyRuns
   if (input?.enabled !== undefined) out.enabled = input.enabled
   return out
+}
+
+// ---- the suggestion card (src/machine-card.ts) ----------------------------------------------------
+
+/** What the owner can change on a suggested Machine, as the Machines tab's form calls it. */
+export interface MachineMay {
+  editMemory: boolean
+  askMemory: boolean
+  readRecords: boolean
+  searchWeb: boolean
+  notify: boolean
+  /** Rules the form doesn't make (set over XRPC); a card edit of May replaces them. */
+  other?: boolean
+}
+
+/**
+ * The Machine as the chat's card draws it: create's fields, or for update the Machine as it would be
+ * after the change, with `of` its name now. Unparseable input is left out (the call fails after the answer).
+ */
+export interface MachineCardFields {
+  name?: string
+  goal?: string
+  trigger?: MachineTrigger
+  /** Absent: the agent's own model. */
+  model?: { provider: string; id: string }
+  may: MachineMay
+  dailyRuns?: number
+  /** update: the Machine's name before the change. */
+  of?: string
+}
+
+export function machineCardFields(input: any, existing?: Machine): MachineCardFields {
+  const out: MachineCardFields = { may: { editMemory: false, askMemory: false, readRecords: false, searchWeb: false, notify: false } }
+  const pick = <K extends 'name' | 'goal'>(k: K) => (typeof input?.[k] === 'string' ? input[k].trim().slice(0, k === 'name' ? 200 : 8000) : existing?.[k])
+  const name = pick('name')
+  const goal = pick('goal')
+  if (name) out.name = name
+  if (goal) out.goal = goal
+  try {
+    out.trigger = input?.trigger !== undefined ? validateTrigger(input.trigger) : existing?.trigger
+  } catch {}
+  if (!out.trigger) delete out.trigger
+  const model = input?.model === null ? undefined : input?.model !== undefined ? input.model : existing?.model
+  if (typeof model?.provider === 'string' && typeof model?.id === 'string') out.model = { provider: model.provider, id: model.id }
+  try {
+    const p = input?.permissions === null ? undefined : input?.permissions !== undefined ? parsePolicy(input.permissions) : existing?.permissions
+    const may = mayOf({ permissions: p?.rules.length ? { rules: p.rules as PolicyRule[] } : undefined })
+    out.may = { editMemory: may.editMemory, askMemory: may.askMemory, readRecords: may.readRecords, searchWeb: may.searchWeb, notify: may.notify, ...(may.other ? { other: true } : {}) }
+  } catch {}
+  const daily = input?.dailyRuns ?? existing?.dailyRuns
+  if (Number.isSafeInteger(daily)) out.dailyRuns = daily
+  if (existing) out.of = existing.name
+  return out
+}
+
+/**
+ * The owner's changes from a suggestion card's Edit, as method arguments that override the agent's
+ * before the method runs (and go through validateMachine with them). Only the card's fields: name,
+ * goal, trigger and May. Throws a sentence on anything off.
+ */
+export function machineEdits(edits: any): Record<string, unknown> {
+  if (!edits || typeof edits !== 'object' || Array.isArray(edits)) throw new Error('edits must be an object')
+  const out: Record<string, unknown> = {}
+  for (const k of ['name', 'goal'] as const) {
+    if (edits[k] === undefined) continue
+    if (typeof edits[k] !== 'string' || !edits[k].trim()) throw new Error(`${k === 'goal' ? 'What it does' : 'The name'} can't be empty`)
+    out[k] = edits[k].trim()
+  }
+  if (edits.trigger !== undefined) out.trigger = validateTrigger(edits.trigger)
+  if (edits.may !== undefined) {
+    const may = edits.may
+    if (!may || typeof may !== 'object') throw new Error('may must be an object')
+    out.permissions = permissionsFrom({ editMemory: may.editMemory === true, askMemory: may.askMemory === true, readRecords: may.readRecords === true, searchWeb: may.searchWeb === true, notify: may.notify === true }) ?? null
+  }
+  return out
+}
+
+/**
+ * The Machines part of the system prompt, for an agent whose policy lets it set up Machines (with
+ * or without asking): what it has already, and when to suggest one. Not for Machine runs.
+ */
+export function machinesContext(policy: Policy, machines: Pick<Machine, 'name' | 'trigger' | 'enabled'>[]): string | undefined {
+  if (decide(policy, { method: 'ai.languid.machine.create', repo: 'self', collection: NSID.machine, write: true }).effect === 'deny') return undefined
+  const lines = [
+    '<machines>',
+    'A Machine is background work you do on your own, on a trigger, each run in a thread of its own. Your Machines now:',
+    ...(machines.length ? machines.map((m) => `- "${m.name.replace(/\s+/g, ' ').slice(0, 200)}": runs ${triggerWords(m.trigger)}${m.enabled ? '' : ' (off)'}`) : ['- none yet']),
+    'Suggest a Machine by calling ai.languid.machine.create from the xrpc tool. Your owner sees it as a suggestion card in this thread and sets it up, edits it, or says not now; the call returns once they decide.',
+    'Suggest one when your owner asks for the same kind of work again, says "every", "each morning", "whenever" or "keep an eye on", or after a one-off that would plainly repeat. Write one sentence saying why first, then make the call.',
+    'At most one suggestion per thread, and never in the middle of a task: finish the work first. Never suggest one that duplicates a Machine above; change that one with ai.languid.machine.update instead. When your owner says not now, don\'t suggest a Machine again in this thread.',
+    '</machines>',
+  ]
+  return lines.join('\n')
 }
 
 // ---- firing -----------------------------------------------------------------------------------

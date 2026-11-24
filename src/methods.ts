@@ -14,7 +14,7 @@ import type { SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import { NSID, type Machine } from './records.ts'
 // Used only inside calls: machines.ts imports this file, so nothing of it is read at load.
-import { machineQuestion } from './machines.ts'
+import { machineCardFields, machineQuestion } from './machines.ts'
 import { buildRoot, filesOf, gzip, MAX_SITE_FILES, siteChanged, siteNameOf, siteUrl, SITE_NSID, type BlobRef, type SiteRecord } from './sites.ts'
 import { XRPC_CALL_METHOD, type MethodShape, type PolicyRequest } from './policy.ts'
 import { HOURLY_LIMIT, MAX_TEXT, MAX_TITLE } from './notify.ts'
@@ -30,6 +30,8 @@ export interface MethodContext {
   /** Records of the turn the script runs in, as "collection/rkey"; search leaves them out. */
   turn?: Set<string>
   signal?: AbortSignal
+  /** The xrpc tool call the script runs in, when there is one. */
+  callId?: string
 }
 
 /** The agent's own account, for telling its public repo from other people's. */
@@ -63,6 +65,8 @@ export interface Method {
    * run. `callId` is the tool call it belongs to (web.fetch allows URLs from the thread, asks for others).
    */
   ask?(args: any, store: AgentStore, callId?: string): string | undefined
+  /** The owner may change the call's arguments when they allow it (a Machine suggestion card's Edit). */
+  ownerEdits?: boolean
   run(args: any, ctx: MethodContext): Promise<unknown>
 }
 
@@ -834,9 +838,11 @@ const createMachine: Method = {
   output: machineOut,
   target: machineTarget,
   shape: machineShape,
-  approval: (args) => ({ intention: `set up the Machine "${String(args?.name ?? '').slice(0, 200)}"`, args: machineQuestion(args) }),
+  approval: (args) => ({ intention: `set up the Machine "${String(args?.name ?? '').slice(0, 200)}"`, args: { ...machineQuestion(args), kind: 'machine', fields: machineCardFields(args) } }),
+  ownerEdits: true,
   async run(args, ctx) {
-    return machineHost(ctx).create(args)
+    const thread = ctx.callId ? ctx.store.getCall?.(ctx.callId)?.value.thread : undefined
+    return machineHost(ctx).create(args, thread && ctx.callId ? { thread, call: ctx.callId } : undefined)
   },
 }
 
@@ -850,8 +856,10 @@ const updateMachine: Method = {
   shape: machineShape,
   approval: (args, store) => {
     const { rkey: _r, ...rest } = args ?? {}
-    return { intention: `change the Machine ${machineName(store, args?.rkey)}`, args: machineQuestion(rest) }
+    const existing = typeof args?.rkey === 'string' ? store.recordsOf<Machine>(NSID.machine).find((r) => r.rkey === args.rkey)?.value : undefined
+    return { intention: `change the Machine ${machineName(store, args?.rkey)}`, args: { ...machineQuestion(rest), kind: 'machine', fields: machineCardFields(rest, existing) } }
   },
+  ownerEdits: true,
   async run(args, ctx) {
     const { rkey: _r, ...input } = args ?? {}
     return machineHost(ctx).update(need(args, 'rkey'), input)

@@ -60,7 +60,7 @@ import { estimateContext, PRESSURE_NOTE, summaryMessage, type CompactionSettings
 import { noRunners, type RunnerPool } from './hub.ts'
 import { loadImage, IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import type { JobReport } from './jobs.ts'
-import { machineInput, machinePolicy, machineToolNames } from './machines.ts'
+import { machineInput, machinePolicy, machinesContext, machineToolNames } from './machines.ts'
 import type { ToolContent } from './runner.ts'
 import type { AgentEntry, State } from './state.ts'
 import { sameUrlKey, untrusted, type FetchedPage, type SearchResult } from './web-search.ts'
@@ -253,7 +253,8 @@ Your reply text is your answer: write it as plain text. Call only the tools you 
  */
 export interface MachineHost {
   list(): Promise<unknown[]>
-  create(input: unknown): Promise<unknown>
+  /** `origin`: the thread and xrpc call it was set up from, so that thread can show it. */
+  create(input: unknown, origin?: { thread: string; call: string }): Promise<unknown>
   update(rkey: string, input: unknown): Promise<unknown>
   delete(rkey: string): Promise<unknown>
 }
@@ -1285,6 +1286,19 @@ export class AgentStore {
    * Ask the owner about one method call of an xrpc script whose policy says "approve", the way
    * computer tools are asked about. `n` tells a script's calls apart. True if allowed, else why not.
    */
+  /**
+   * Fields the owner changed on a suggestion card before allowing it (src/machine-card.ts), by the
+   * asked call's `<callId>.<n>`. The script's call takes them once, over the agent's arguments.
+   */
+  readonly approvalEdits = new Map<string, Record<string, unknown>>()
+  takeApprovalEdits(toolCallId: string | undefined, n: number): Record<string, unknown> | undefined {
+    if (!toolCallId) return undefined
+    const key = `${toolCallId}.${n}`
+    const edits = this.approvalEdits.get(key)
+    this.approvalEdits.delete(key)
+    return edits
+  }
+
   async approveScriptCall(toolCallId: string | undefined, n: number, method: string, intention: string, args: unknown, signal: AbortSignal, scoped?: ScriptApproval | null): Promise<true | string> {
     const unavailable = 'needs owner approval, which is not available in this session'
     const argumentsJson = JSON.stringify({ ...(args && typeof args === 'object' ? args : {}), call_intention: intention })
@@ -1773,7 +1787,11 @@ export class AgentStore {
     // Told once, so last: the cached prefix before it holds for the turns after.
     const notices = session.notices?.length ? ['<notices>', 'Told once, for this turn only.', ...session.notices.map((n) => `- ${n}`), '</notices>'] : []
     const parts = [this.config.systemPrompt, renderXrpcContext(session.machine?.policy ?? this.policy(), SPACE_COLLECTIONS)]
-    if (!session.machine) parts.push(MESSAGES_NOTE)
+    if (!session.machine) {
+      parts.push(MESSAGES_NOTE)
+      const machines = machinesContext(this.policy(), this.recordsOf<Machine>(NSID.machine).map((m) => m.value))
+      if (machines) parts.push(machines)
+    }
     parts.push('<pinned_blocks>')
     for (const b of pinned) {
       parts.push(

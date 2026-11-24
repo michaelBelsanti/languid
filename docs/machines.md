@@ -132,7 +132,34 @@ the xrpc tool and decided by the agent's policy like any other method. The defau
 
 Each change is one standard approval request (the thread's approval mode applies, as for any call)
 showing the Machine in words (`machineQuestion`: name, goal, when it runs in UTC, model, and what it
-may do as the form's checkboxes, with raw rules only when the form can't show them). Once allowed,
+may do as the form's checkboxes, with raw rules only when the form can't show them). For create and
+update the question also carries `kind: 'machine'` and `fields` (`machineCardFields`: the Machine as
+it would be, with the trigger and the May checkboxes as values), and the web chat draws it as a
+**Machine card** (`src/machine-card.ts`) in place of the generic question: the glyph and "Suggested
+Machine" (or "Machine change"), the name, the goal, then Runs in the owner's time zone (the page's,
+else the `languid_tz` cookie), May as the form's words, Model, and Cost: a typical run's tokens
+(`TYPICAL_RUN`) at the model's price plus the managed markup, and a month for repeating schedules,
+shown only for models on Languid's credit. The server render (`approvalHtml`) and the live chat draw
+the same markup: `GET /runs/<id>` sends the card's HTML with the approval event. Inbox and Discord
+keep the question in words (`callDetail` drops `kind` and `fields`).
+
+The card's buttons: **Set up** allows; **Not now** denies with `notNow`, and the agent hears that the
+owner said not now and not to suggest a Machine again in the thread; **Edit** opens name, goal, trigger
+and May inside the card. Set up then sends only the fields the owner changed as `edits` with the
+answer (`POST /runs/<id>/approve`). The service checks them (`machineEdits`, then `validateMachine`
+over the question's fields) and refuses the answer if they're off; once allowed, the script's call
+takes them (`AgentStore.takeApprovalEdits`, for methods with `ownerEdits`) over the agent's arguments
+before the method runs, so they go through the owner's code path like any create. A Machine the
+agent creates from a chat also records `madeIn` (thread and xrpc call id); that thread then shows a
+**Machine line** after the call, on page load: next run, run count and cost so far (`usage.machines`),
+its last two runs with their closing notes and cost (from `ai.languid.run` records), and Open.
+
+Agents whose policy allows `ai.languid.machine.create` (allow or approve) get a `<machines>` section in
+the system prompt (`machinesContext`, after `<messages>`; not in Machine runs): their Machines (name and
+when each runs) and when to suggest one: when the owner asks for the same kind of work again, says
+"every", "each morning", "whenever" or "keep an eye on", or after a one-off that would plainly repeat.
+One sentence of why first, at most one suggestion per thread, never mid-task, no duplicates, and none
+again in a thread after not now. Once allowed,
 the store's `machineHost` (set by the service) runs the owner's own code path: `validateMachine`,
 the model check against what the owner can run (so hosted credit pays only for Languid's picks),
 and the agent lock. Outside the service (trials, `languid run` without it) there's no host and the

@@ -27,7 +27,8 @@ import { casePage, evalsPage, type EvalRunRow } from './eval-page.ts'
 import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
 import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
-import { createModels, INKLING } from './models.ts'
+import { createModels, flatRate, INKLING } from './models.ts'
+import { MACHINE_CARD_TOOLS, machineCard, typicalRunCost, type MachineCardContext, type MachineLine } from './machine-card.ts'
 import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
 import { suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
@@ -111,8 +112,8 @@ import {
 import { asksForMethods, specByName, takesLock } from './tools.ts'
 import { DESKTOP_TOOLS } from './desktop.ts'
 import { listWakeupInputs, pendingWakeups, performWakeup, reconcileWakeups, ref } from './wakeups.ts'
-import { blockChanges, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, MEMORY_KEEPER, mayOf, migrateLegacy, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine } from './machines.ts'
-import { machineUsage } from './usage.ts'
+import { blockChanges, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_KEEPER, mayOf, migrateLegacy, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
+import { machineUsage, USAGE_DAYS } from './usage.ts'
 import { chatKind, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { tid } from './atproto/tid.ts'
 import { CLIENT_ERRORS_JS, CLIENT_ERRORS_PATH, clientErrorEvent } from './client-errors.ts'
@@ -348,6 +349,9 @@ const APPROVAL_TIMEOUT_MS = 5 * 60_000
 const NO_ONE_ASKED = 'no one was asked: this run was started with changes denied (approval "deny"); start it with approval "ask" or "allow"'
 /** What a call the owner never answered gets as its result. */
 const NO_ANSWER = 'the owner was asked, and there was no answer in time'
+/** "Not now" on a Machine suggestion card: the decision's reason, and what the agent hears. */
+const NOT_NOW = 'not now'
+const NOT_NOW_ANSWER = "your owner said not now. Don't suggest a Machine again in this thread"
 
 type NewRunEvent = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, 'seq'> : never) : never
 
@@ -1022,7 +1026,7 @@ export function createService(opts: ServeOptions) {
         const machineOwner = () => readState().agents[agent]?.owner ?? entry.owner ?? installOwner(readState())
         st.machineHost = {
           list: async () => (await machinesOf(st)).map(({ runs: _r, last, ...m }) => ({ uri: m.uri, rkey: m.rkey, value: m.value, runsToday: m.runsToday, ...(last ? { lastRun: { thread: last.wakeup.value.thread, createdAt: last.wakeup.value.createdAt, status: last.status } } : {}) })),
-          create: (input) => createMachine(st, input, machineOwner(), 'agent'),
+          create: (input, origin) => createMachine(st, input, machineOwner(), 'agent', origin),
           update: (rkey, input) => updateMachine(st, rkey, input, machineOwner()),
           delete: (rkey) => deleteMachine(st, rkey),
         }
@@ -1393,7 +1397,7 @@ export function createService(opts: ServeOptions) {
           if (request) approvalWaiters.delete(request)
           tally.note(approved ? 'approved' : reason === 'no answer in time' ? 'no_answer' : 'denied', call.tool)
           push({ type: 'decision', id: call.callId, approved, ...(reason ? { reason } : {}) })
-          resolve(approved ? true : reason === 'no answer in time' ? NO_ANSWER : false)
+          resolve(approved ? true : reason === 'no answer in time' ? NO_ANSWER : reason === NOT_NOW ? NOT_NOW_ANSWER : false)
         }
         // Unref'd: a process on its way out (a restart) doesn't wait on a question; its record outlives it.
         const timer = setTimeout(() => answer(false, 'no answer in time'), approvalTimeout)
@@ -1809,7 +1813,7 @@ export function createService(opts: ServeOptions) {
    * request is unknown, already answered, past its expiry, or nothing waits on it any more. `always`
    * also saves the request's always-allow rule, which can answer the run's other waiting calls too.
    */
-  async function answerApproval(h: Harness, requestUri: unknown, approved: boolean, o: { always?: boolean; by: string; via: string }) {
+  async function answerApproval(h: Harness, requestUri: unknown, approved: boolean, o: { always?: boolean; by: string; via: string; edits?: Record<string, unknown>; notNow?: boolean }) {
     if (typeof requestUri !== 'string' || !requestUri) throw invalid('request is required')
     adoptAllParked(h)
     const rkey = requestUri.slice(requestUri.lastIndexOf('/') + 1)
@@ -1862,7 +1866,8 @@ export function createService(opts: ServeOptions) {
       answering.delete(requestUri)
     }
     if (o.always) return { rule: await saveAlways(h, r, waiter.callId, o) }
-    wake(approved)
+    if (approved && o.edits) h.approvalEdits.set(waiter.callId, o.edits)
+    wake(approved, !approved && o.notNow ? NOT_NOW : undefined)
     return {}
   }
 
@@ -1870,18 +1875,43 @@ export function createService(opts: ServeOptions) {
    * Answer a run's waiting call by its call id (the web chat, Discord): through its request record
    * (answerApproval), or, for an ask whose request couldn't be written, in memory as before.
    */
-  async function answerCall(h: Harness, r: Run, id: unknown, approved: boolean, always: boolean, by: { by: string; via: string }) {
+  async function answerCall(h: Harness, r: Run, id: unknown, approved: boolean, always: boolean, by: { by: string; via: string }, card: { edits?: unknown; notNow?: boolean } = {}) {
     const waiting = runControls.get(r.id)?.approvals
     const wake = typeof id === 'string' ? waiting?.get(id) : undefined
     if (!wake) throw new XrpcHttpError(409, 'NotWaiting', 'that call is not waiting for an answer (it was answered, timed out, or the run ended)')
     const asked = r.events.findLast((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
-    if (asked?.request) return answerApproval(h, asked.request, approved, { always, ...by })
+    const edits = approved && card.edits !== undefined ? cardEdits(asked, card.edits, by.by) : undefined
+    const notNow = !approved && card.notNow === true
+    if (asked?.request) return answerApproval(h, asked.request, approved, { always, ...by, ...(edits ? { edits } : {}), ...(notNow ? { notNow } : {}) })
     if (always) {
       if (!approved) throw invalid('always goes with approved: true')
       return { rule: await saveAlways(h, r, id as string, by) }
     }
-    wake(approved)
+    if (edits) h.approvalEdits.set(id as string, edits)
+    wake(approved, notNow ? NOT_NOW : undefined)
     return {}
+  }
+
+  /**
+   * The owner's changes from a Machine suggestion card (src/machine-card.ts), as arguments that
+   * override the agent's: only for a Machine create or update, and only a Machine the service would take.
+   */
+  function cardEdits(asked: { tool: string; arguments: string } | undefined, raw: unknown, owner: string): Record<string, unknown> {
+    if (!asked || !MACHINE_CARD_TOOLS.has(asked.tool)) throw invalid('only a Machine suggestion can be edited')
+    let edits: Record<string, unknown>
+    let fields: MachineCardFields | undefined
+    try {
+      edits = machineEdits(raw)
+      fields = JSON.parse(asked.arguments)?.fields
+    } catch (e: any) {
+      throw invalid(sentence(e?.message ?? 'those changes are not valid'))
+    }
+    try {
+      validateMachine({ name: fields?.name, goal: fields?.goal, trigger: fields?.trigger, ...edits }, owner)
+    } catch (e: any) {
+      throw invalid(sentence(e.message))
+    }
+    return edits
   }
 
   /** Fence an approved dispatch before its effects can happen, even if its PDS records are rolled back. */
@@ -4581,7 +4611,7 @@ export function createService(opts: ServeOptions) {
     const ownerRetry = limit('owner', caller.did)
     if (ownerRetry) return tooMany(res, ownerRetry)
     try {
-      if (isPage) return writePage(req, res, await chatView(name, caller, url))
+      if (isPage) return writePage(req, res, await chatView(name, caller, url, zoneOf(req)))
       if (req.method === 'POST') {
         if (!logins!.sameOrigin(req.headers.origin)) throw new XrpcHttpError(403, 'Forbidden', "this request didn't come from this service's own page")
         if (!/^application\/json(;|$)/i.test(req.headers['content-type'] ?? '')) throw invalid('send JSON')
@@ -4775,17 +4805,21 @@ export function createService(opts: ServeOptions) {
         if (req.method === 'GET' && rest.length === 2) {
           // The page draws calls that change a file as a diff, worked out here.
           const st = runStatus(r, url.searchParams.get('since'))
+          // A Machine question comes drawn as its card, as the page would draw it (src/machine-card.ts).
+          const asksMachine = st.events.some((e) => e.type === 'approval' && MACHINE_CARD_TOOLS.has(e.tool))
+          const cardCtx = asksMachine ? await machineCardContext(await store(name, caller.did), caller.did, zoneOf(req, url.searchParams.get('tz'))) : undefined
           const events = st.events.map((e) => {
             const change = e.type === 'tool_call' || e.type === 'approval' ? callChange(e.tool, e.arguments) : undefined
-            return change ? { ...e, change } : e
+            const card = cardCtx && e.type === 'approval' ? machineCard(r.id, e, cardCtx) : undefined
+            return change || card ? { ...e, ...(change ? { change } : {}), ...(card ? { card } : {}) } : e
           })
           // The thread's name, once it has one, so a rename during the run (the agent's) shows at once.
           const thread = (await store(name, caller.did)).threads.find((t) => t.rkey === r.thread)
           return send(200, { ...st, events, ...(thread?.value.named ? { title: thread.value.title } : {}) })
         }
         if (req.method === 'POST' && rest.length === 3 && rest[2] === 'approve') {
-          const { id, approved, always } = await readJson(req, MAX_BODY.register)
-          const { rule } = await answerCall(await store(name, caller.did), r, id, approved === true, always === true, { by: caller.did, via: 'web' })
+          const { id, approved, always, edits, notNow } = await readJson(req, MAX_BODY.register)
+          const { rule } = await answerCall(await store(name, caller.did), r, id, approved === true, always === true, { by: caller.did, via: 'web' }, { edits, notNow: notNow === true })
           if (rule) {
             log(`chat: ${who.handle} always allowed ${rule.service ? serviceLabel(rule.service) : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${name} (run ${r.id})`)
             return send(200, { rule })
@@ -5411,9 +5445,9 @@ export function createService(opts: ServeOptions) {
     const available = await (await ownerModels(owner)).getAvailable()
     if (!available.some((m) => m.provider === model.provider && m.id === model.id)) throw invalid(`${model.provider}/${model.id} isn't a model you can run here`)
   }
-  async function createMachine(h: Store, input: any, owner: string, madeBy?: 'agent') {
+  async function createMachine(h: Store, input: any, owner: string, madeBy?: 'agent', madeIn?: { thread: string; call: string }) {
     let value: Machine
-    try { value = { ...validateMachine(input, owner), ...(madeBy ? { madeBy } : {}) } } catch (e: any) { throw invalid(e.message) }
+    try { value = { ...validateMachine(input, owner), ...(madeBy ? { madeBy } : {}), ...(madeBy && madeIn ? { madeIn: { thread: madeIn.thread.slice(0, 64), call: madeIn.call.slice(0, 128) } } : {}) } } catch (e: any) { throw invalid(e.message) }
     await checkMachineModel(owner, value.model)
     return withLock(h.entry.name, async () => {
       const key = tid()
@@ -7215,8 +7249,64 @@ export function createService(opts: ServeOptions) {
     }
   }
 
+  /** The owner's time zone for a page: one the page sent, else the one they picked on the Machines tab (cookie), else UTC. */
+  function zoneOf(req: http.IncomingMessage, sent?: string | null): string {
+    if (sent && validZone(sent)) return sent
+    const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
+    try {
+      if (cookieZone && validZone(decodeURIComponent(cookieZone))) return decodeURIComponent(cookieZone)
+    } catch {}
+    return 'UTC'
+  }
+
+  /** How the chat draws Machine cards and lines for an owner: their zone, the agent's model, and each model's name and cost of a typical run in credit. */
+  async function machineCardContext(h: Harness, did: string, zone: string): Promise<MachineCardContext> {
+    const available = await (await ownerModels(did)).getAvailable()
+    return {
+      zone,
+      now: Date.now(),
+      agentModel: `${h.config.provider}/${h.config.model}`,
+      model: (value) => {
+        const slash = value.indexOf('/')
+        const m = available.find((x) => x.provider === value.slice(0, slash) && x.id === value.slice(slash + 1))
+        const cost = m?.cost
+        // Only Languid's credit has a price to show: on the owner's own key (or our own GPUs) there's none.
+        const priced = m && connectionOf(did, m) === 'languid' && !flatRate(m) && cost && (cost.input || cost.output)
+        return { name: m?.name ?? value.slice(slash + 1) ?? value, ...(priced ? { runUsd: managedPrice(typicalRunCost(cost)) } : {}) }
+      },
+    }
+  }
+
+  /** Machines the agent set up from this thread, each with its runs and what they cost: the lines the thread shows for them. */
+  async function machineLinesOf(h: Harness, did: string, thread: string): Promise<MachineLine[]> {
+    if (!h.recordsOf<Machine>(NSID.machine).some((m) => m.value.madeIn?.thread === thread)) return []
+    const machines = (await machinesOf(h)).filter((m) => m.value.madeIn?.thread === thread)
+    const spent = machineUsage(readState(), did, h.entry.name, USAGE_DAYS)
+    const runRecords = h.runRecords()
+    return machines.map((m) => {
+      const ownKey = runRecords.some((r) => r.value.machine === m.rkey && r.value.ownKey)
+      const runUsd = (thread: string) => {
+        const recs = runRecords.filter((r) => r.value.machine === m.rkey && r.value.thread === thread)
+        return recs.length && !recs.some((r) => r.value.ownKey) ? recs.reduce((n, r) => n + (r.value.chargedUsdMicros ?? 0), 0) / 1e6 : undefined
+      }
+      return {
+        rkey: m.rkey,
+        call: m.value.madeIn!.call,
+        name: m.value.name,
+        enabled: m.value.enabled === true,
+        trigger: m.value.trigger,
+        runs: m.runs.length,
+        ...(!ownKey && spent.has(m.rkey) ? { chargedUsd: spent.get(m.rkey)!.charged } : {}),
+        recent: m.runs.slice(0, 2).map((r) => {
+          const usd = runUsd(r.wakeup.value.thread)
+          return { at: r.wakeup.value.createdAt, thread: r.wakeup.value.thread, ...(r.status === 'done' ? { note: r.note ?? 'Done' } : r.status === 'waiting' ? { note: 'Waiting on you' } : {}), ...(usd !== undefined ? { usd } : {}) }
+        }),
+      }
+    })
+  }
+
   /** The chat page's contents for one of the caller's agents. */
-  async function chatView(name: string, caller: Caller, url: URL) {
+  async function chatView(name: string, caller: Caller, url: URL, zone = 'UTC') {
     const h = await store(name, caller.did)
     await refreshRunners(h)
     // Questions a restart left open get a run again, so the page can show them and take the answer.
@@ -7268,6 +7358,8 @@ export function createService(opts: ServeOptions) {
       thread,
       ...(thread ? chatItems(h, thread, caller.did) : { items: [], hidden: 0 }),
       tasks: thread ? (state.tasks ?? []).filter((t) => t.agent === h.entry.name && t.parent === thread).length : 0,
+      machineCard: await machineCardContext(h, caller.did, zone),
+      ...(thread ? { machineLines: await machineLinesOf(h, caller.did, thread) } : {}),
       ...(thread && !live && (h.chatIntent(thread) || h.interruptedCalls(thread, bootedAt).length) ? { interrupted: pickingUp.has(runKey(h.entry.name, thread)) ? 'pending' : true } : {}),
       ...(live
         ? {
