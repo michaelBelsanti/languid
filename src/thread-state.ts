@@ -1,6 +1,6 @@
 // Per-thread chat state the service keeps in memory beside its live runs (src/runs.ts): messages
 // queued while a thread has a run, and the work going on for each thread right now (a send, a
-// pickup after a restart, a task starting or delivering, an approval being answered). Keys are
+// pickup after a restart, a task starting or delivering, an approval being answered or waited on). Keys are
 // runKey(agent, thread) unless a field says otherwise. Nothing here is durable: a restart notes what
 // it must (the pickups in state) and the records are the truth.
 
@@ -88,6 +88,55 @@ export class BusyKeys {
   }
 }
 
+/** The run and call that wait on an approval request. */
+export interface RunWaiter {
+  run: string
+  callId: string
+}
+
+/**
+ * Who waits on each open approval request, by request URI: a run's call, or a live external tool
+ * stream (an app running a recorded call). The records are the truth; this only wakes the waiter.
+ */
+export class ApprovalWaiters {
+  private readonly runs = new Map<string, RunWaiter>()
+  private readonly streams = new Map<string, (approved: boolean) => void>()
+
+  /** A run's call waits on the request. */
+  addRun(uri: string, waiter: RunWaiter) {
+    this.runs.set(uri, waiter)
+  }
+
+  /** The run's call waiting on the request. */
+  run(uri: string): RunWaiter | undefined {
+    return this.runs.get(uri)
+  }
+
+  dropRun(uri: string) {
+    this.runs.delete(uri)
+  }
+
+  /** A live external tool stream waits on the request; `wake` hands it the answer. */
+  addStream(uri: string, wake: (approved: boolean) => void) {
+    this.streams.set(uri, wake)
+  }
+
+  /** What wakes the external tool stream waiting on the request. */
+  stream(uri: string): ((approved: boolean) => void) | undefined {
+    return this.streams.get(uri)
+  }
+
+  /** Stop waiting on the request's stream; false if nothing waited (answered already). */
+  dropStream(uri: string): boolean {
+    return this.streams.delete(uri)
+  }
+
+  /** Whether a run or a stream waits on the request. */
+  waiting(uri: string): boolean {
+    return this.runs.has(uri) || this.streams.has(uri)
+  }
+}
+
 /** A thread's in-memory chat state beside its live run (src/runs.ts). */
 export class ThreadState<Q extends { id: string }> {
   /** Messages queued on a thread with a run. */
@@ -102,6 +151,10 @@ export class ThreadState<Q extends { id: string }> {
   readonly deliveringTasks = new BusyKeys()
   /** Approval requests being answered right now, by URI, so two answers can't both be written. */
   readonly answering = new BusyKeys()
+  /** Who waits on each open approval request. */
+  readonly approvalWaiters = new ApprovalWaiters()
+  /** Recorded tool calls an external stream is running right now, by call URI. */
+  readonly externalToolCalls = new BusyKeys()
   /** Set when the service starts stopping: runs cut off then are picked up, not reported as ended. */
   shuttingDown = false
   /** Set when the service closes: chat recovery after a restart stops sweeping. */

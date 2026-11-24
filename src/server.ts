@@ -679,13 +679,8 @@ export function createService(opts: ServeOptions) {
   const bootedAt = Date.now()
   /** In-memory chat state per thread: queued messages and the work being done on each right now (src/thread-state.ts). */
   const threadState = new ThreadState<Queued>()
-  const { queues, sending, pickingUp, drivingTasks, deliveringTasks, answering } = threadState
+  const { queues, sending, pickingUp, drivingTasks, deliveringTasks, answering, approvalWaiters, externalToolCalls } = threadState
   let chatRecoveryTimer: ReturnType<typeof setTimeout> | undefined
-  /** Approval request URI -> the run and call waiting on it. The records are the truth; this wakes the waiter. */
-  const approvalWaiters = new Map<string, { run: string; callId: string }>()
-  /** Only wakes the specific method invocation on its live external tool stream. */
-  const externalApprovalWaiters = new Map<string, (approved: boolean) => void>()
-  const externalToolCalls = new Set<string>()
   const hub = new RunnerHub(() => peekState().runners)
   const wakeupAbort = new AbortController()
   let wakeupTimer: ReturnType<typeof setInterval> | undefined
@@ -1556,7 +1551,7 @@ export function createService(opts: ServeOptions) {
           }
           approvals.delete(call.callId)
           clearTimeout(timer)
-          if (request) approvalWaiters.delete(request)
+          if (request) approvalWaiters.dropRun(request)
           tally.note(approved ? 'approved' : reason === 'no answer in time' ? 'no_answer' : 'denied', call.tool)
           push({ type: 'decision', id: call.callId, approved, ...(reason ? { reason } : {}) })
           resolve(approved ? true : reason === 'no answer in time' ? NO_ANSWER : reason === NOT_NOW ? NOT_NOW_ANSWER : false)
@@ -1576,7 +1571,7 @@ export function createService(opts: ServeOptions) {
             if (!approvals.has(call.callId)) return
             if (rec) {
               request = rec.uri
-              approvalWaiters.set(rec.uri, { run: run.id, callId: call.callId })
+              approvalWaiters.addRun(rec.uri, { run: run.id, callId: call.callId })
             }
             const mcp = h.mcp?.decide(call.tool, call.argumentsJson)?.mcp
             push({ type: 'approval', id: call.callId, tool: call.tool, arguments: call.argumentsJson, computer: call.assignedComputer, machine: call.assignedComputer, ...(always ? { always } : {}), ...(request ? { request } : {}), ...(mcp ? { mcp } : {}) })
@@ -1993,7 +1988,7 @@ export function createService(opts: ServeOptions) {
       setTimeout(() => void tickWakeups(), 0).unref?.()
       return {}
     }
-    const externalWake = externalApprovalWaiters.get(requestUri)
+    const externalWake = approvalWaiters.stream(requestUri)
     if (externalWake) {
       if (o.always && !approved) throw invalid('always goes with approved: true')
       if (o.always && !req.value.always?.service) throw invalid("there's no rule to save for this call")
@@ -2007,7 +2002,7 @@ export function createService(opts: ServeOptions) {
       externalWake(approved)
       return {}
     }
-    const waiter = approvalWaiters.get(requestUri)
+    const waiter = approvalWaiters.run(requestUri)
     const r = waiter && runs.get(waiter.run)
     const wake = waiter && runs.controls(waiter.run)?.approvals.get(waiter.callId)
     if (!waiter || !r || !wake) throw notWaiting('nothing waits on it any more (its run ended, or a restart stopped the script that asked)')
@@ -2116,14 +2111,14 @@ export function createService(opts: ServeOptions) {
           reason = 'the approval could not be saved safely'
         }
         approvals.delete(callId)
-        approvalWaiters.delete(req.uri)
+        approvalWaiters.dropRun(req.uri)
         push({ type: 'decision', id: callId, approved, ...(reason ? { reason } : {}) })
         outcomes.set(callId, approved ? true : reason === 'no answer in time' ? NO_ANSWER : reason === 'the run was stopped' ? reason : 'the owner denied this tool call')
         if (approvals.size) return
         for (const t of timers) clearTimeout(t)
         void continueParked(h, run, outcomes, approvedCalls, stopped, toolReply)
       })
-      approvalWaiters.set(req.uri, { run: run.id, callId })
+      approvalWaiters.addRun(req.uri, { run: run.id, callId })
       const timer = setTimeout(() => approvals.get(callId)?.(false, 'no answer in time'), Math.max(0, Date.parse(req.value.expiresAt) - Date.now()))
       timer.unref?.()
       timers.push(timer)
@@ -2226,7 +2221,7 @@ export function createService(opts: ServeOptions) {
     return h
       .approvalRequests()
       // A Machine's asks wait with no run: its thread is the run, parked until they're answered.
-      .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && (approvalWaiters.has(r.uri) || externalApprovalWaiters.has(r.uri) || !!r.value.machine))
+      .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && (approvalWaiters.waiting(r.uri) || !!r.value.machine))
       .reverse()
   }
 
@@ -2421,7 +2416,7 @@ export function createService(opts: ServeOptions) {
       const h = await store(agent, caller.did)
       if (thread !== undefined && typeof thread !== 'string') throw invalid('thread must be a thread record key')
       const approvals = pendingRequests(h, thread as string | undefined)
-        .filter((r) => caller.via !== 'app' || !externalApprovalWaiters.has(r.uri))
+        .filter((r) => caller.via !== 'app' || !approvalWaiters.stream(r.uri))
         .map((r) => ({
           uri: r.uri,
           cid: r.cid,
@@ -2436,7 +2431,7 @@ export function createService(opts: ServeOptions) {
           ...(r.value.machine ? { machine: r.value.machine } : {}),
           expiresAt: r.value.expiresAt,
           createdAt: r.value.createdAt,
-          ...(approvalWaiters.has(r.uri) ? { run: approvalWaiters.get(r.uri)!.run } : {}),
+          ...(approvalWaiters.run(r.uri) ? { run: approvalWaiters.run(r.uri)!.run } : {}),
         }))
       return { approvals }
     },
@@ -3009,7 +3004,7 @@ export function createService(opts: ServeOptions) {
       if (typeof approved !== 'boolean') throw invalid('approved must be true or false')
       if (always !== undefined && typeof always !== 'boolean') throw invalid('always must be true or false')
       if (via !== undefined && (typeof via !== 'string' || !via || via.length > 64)) throw invalid('via must be a string of 1 to 64 characters')
-      if (caller.via === 'app' && typeof request === 'string' && externalApprovalWaiters.has(request)) {
+      if (caller.via === 'app' && typeof request === 'string' && approvalWaiters.stream(request)) {
         throw new XrpcHttpError(403, 'OwnerSessionRequired', 'answer this request in Pi or sign in to the web Inbox')
       }
       const out = await answerApproval(h, request, approved, { always: always === true, by: caller.did, via: (via as string | undefined) ?? 'xrpc' })
@@ -3579,7 +3574,7 @@ export function createService(opts: ServeOptions) {
     if (blocked) throw invalid(blocked)
     if (externalToolCalls.has(call.uri)) throw new XrpcHttpError(409, 'ToolBusy', 'this recorded call is already executing')
     if (abort.signal.aborted) return
-    externalToolCalls.add(call.uri)
+    externalToolCalls.claim(call.uri)
     const push = (event: ToolStreamEvent) => {
       if (!res.destroyed) res.write(JSON.stringify(event) + '\n')
     }
@@ -3598,7 +3593,7 @@ export function createService(opts: ServeOptions) {
       if (Date.now() >= expires) return NO_ANSWER
       return new Promise<true | string>((resolve) => {
         const finish = (approved: true | string) => {
-          if (!externalApprovalWaiters.delete(rec.uri)) return
+          if (!approvalWaiters.dropStream(rec.uri)) return
           clearTimeout(timer)
           signal.removeEventListener('abort', stop)
           push({ type: 'decision', request: rec.uri })
@@ -3608,7 +3603,7 @@ export function createService(opts: ServeOptions) {
         const timer = setTimeout(() => finish(NO_ANSWER), expires - Date.now())
         timer.unref?.()
         signal.addEventListener('abort', stop, { once: true })
-        externalApprovalWaiters.set(rec.uri, (approved) => {
+        approvalWaiters.addStream(rec.uri, (approved) => {
           if (signal.aborted || !current()) return stop()
           finish(Date.now() >= expires ? NO_ANSWER : approved ? true : 'the owner denied it')
         })
@@ -3630,7 +3625,7 @@ export function createService(opts: ServeOptions) {
     } finally {
       abort.abort()
       clearInterval(heartbeat)
-      externalToolCalls.delete(call.uri)
+      externalToolCalls.release(call.uri)
       res.end()
     }
   }

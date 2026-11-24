@@ -1,7 +1,7 @@
 // Per-thread chat state kept beside live runs (src/thread-state.ts). No dev stack needed.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BusyKeys, MessageQueues, ThreadState } from '../src/thread-state.ts'
+import { ApprovalWaiters, BusyKeys, MessageQueues, ThreadState } from '../src/thread-state.ts'
 
 type M = { id: string; text: string }
 const msg = (id: string): M => ({ id, text: `text ${id}` })
@@ -86,4 +86,25 @@ test('stopping covers a shutdown and a close', () => {
   b.closing = true
   assert.ok(b.stopping)
   assert.equal(b.shuttingDown, false, 'a close alone is not a shutdown')
+})
+
+test('a run or a stream waits on an approval request, and the stream is woken once', () => {
+  const w = new ApprovalWaiters()
+  assert.equal(w.waiting('at://r1'), false)
+  w.addRun('at://r1', { run: 'run1', callId: 'c1' })
+  assert.deepEqual(w.run('at://r1'), { run: 'run1', callId: 'c1' })
+  assert.ok(w.waiting('at://r1'))
+  assert.equal(w.stream('at://r1'), undefined, 'a run is not a stream')
+  w.dropRun('at://r1')
+  assert.equal(w.waiting('at://r1'), false)
+
+  const answers: boolean[] = []
+  w.addStream('at://r2', (approved) => answers.push(approved))
+  assert.ok(w.waiting('at://r2'))
+  assert.equal(w.run('at://r2'), undefined)
+  w.stream('at://r2')?.(true)
+  assert.deepEqual(answers, [true])
+  assert.ok(w.dropStream('at://r2'))
+  assert.equal(w.dropStream('at://r2'), false, 'answered already')
+  assert.equal(w.waiting('at://r2'), false)
 })
