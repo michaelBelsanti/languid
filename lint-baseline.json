@@ -1,7 +1,7 @@
 {
   "rules": {
-    "correctness/noUnusedImports": 6,
-    "correctness/noUnusedVariables": 20,
+    "correctness/noUnusedImports": 4,
+    "correctness/noUnusedVariables": 19,
     "suspicious/noEmptyBlockStatements": 265,
     "suspicious/noExplicitAny": 1515
   },
@@ -218,6 +218,24 @@
     "src/records.ts": {
       "suspicious/noExplicitAny": 1
     },
+    "src/routes/billing.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "src/routes/discord.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "src/routes/inbox.ts": {
+      "suspicious/noExplicitAny": 3
+    },
+    "src/routes/notifications.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "src/routes/notify.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "src/routes/telegram.ts": {
+      "suspicious/noExplicitAny": 2
+    },
     "src/runner.ts": {
       "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 7
@@ -239,10 +257,9 @@
       "suspicious/noExplicitAny": 1
     },
     "src/server.ts": {
-      "correctness/noUnusedImports": 2,
-      "correctness/noUnusedVariables": 2,
+      "correctness/noUnusedVariables": 1,
       "suspicious/noEmptyBlockStatements": 33,
-      "suspicious/noExplicitAny": 209
+      "suspicious/noExplicitAny": 198
     },
     "src/service-auth.ts": {
       "suspicious/noExplicitAny": 3

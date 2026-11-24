@@ -113,12 +113,12 @@ export function feedbackInbox({ shared, journal }: { shared: () => Promise<Share
    * Record the maintainer's private triage of one shared feedback record. The record is found
    * only among what is shared now, never from a caller-supplied DID or handle.
    */
-  async function triage(input: any, actor: string): Promise<FeedbackTriage> {
+  async function triage(input: { feedback?: unknown; reply?: unknown; status?: unknown; note?: unknown; fix?: unknown }, actor: string): Promise<FeedbackTriage> {
     const original = (await shared()).flatMap((a) => a.feedback).find((f) => f.uri === input.feedback)
     if (!original) throw new XrpcHttpError(404, 'FeedbackNotFound', 'feedback is not currently shared with the maintainer')
     if (input.reply !== undefined) throw invalid('triage notes are private and never sent; answer the agent with ai.languid.telemetry.replyFeedback (languid feedback reply)')
-    try { return await journal.record(original, actor, input) }
-    catch (e: any) { throw invalid(e.message) }
+    try { return await journal.record(original, actor, { status: input.status, note: input.note, fix: input.fix }) }
+    catch (e) { throw invalid(e instanceof Error ? e.message : String(e)) }
   }
   return { items, text, triage }
 }

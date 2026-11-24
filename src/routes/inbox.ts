@@ -50,7 +50,6 @@ export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
       }
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the buttons on the page.</p>'))
-    const state = reads.view()
     const items = await ownerApprovals(who.did)
     const consume = req.method === 'GET'
     const done = takeNotice(who.did, '/inbox', 'done', url.searchParams.get('done'), consume)
