@@ -563,6 +563,9 @@ const STYLE = [
   // The chat fills the window and ends at the composer: the log takes the spare height, so the composer
   // sits at the bottom whether the thread is short or long, and nothing follows it.
   'body.wide{max-width:43rem;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding:var(--s-6) var(--s-5) 0}',
+  // Top bars and the composer never move with the page: no rubber-band bounce at either end, which
+  // would pull them off the window's edge and snap them back (desktop Chrome and Safari, iOS).
+  'html,body{overscroll-behavior:none}',
   'body.wide>header{font-size:.82rem}body.wide>header .path{display:none}body.wide>header nav a{text-decoration:none;color:var(--muted)}',
   'body.wide>hr{border-top:1px solid var(--hair);margin:1.25rem 0 0}',
   'body.wide :focus-visible{outline:2px solid var(--green);outline-offset:4px}',

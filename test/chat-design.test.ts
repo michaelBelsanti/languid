@@ -281,3 +281,10 @@ test('an agent page has its name, handle and computers, and one tab rail over it
   assert.match(head, /<a href="\/agents\/scout\/machines" aria-current="page">Machines<\/a>/)
   assert.match(String(chatPage(view).body), /\.tab-rail\{display:flex;[^}]*overflow-x:auto/)
 })
+
+test('the top bar and composer keep still: the chat page has no rubber-band overscroll to pull them off the edges', () => {
+  const html = String(chatPage(view).body)
+  assert.match(html, /html,body\{overscroll-behavior:none\}/)
+  assert.match(html, /\.thread-bar\{position:sticky;top:0/)
+  assert.match(html, /form\.composer\{position:sticky;bottom:0/)
+})
