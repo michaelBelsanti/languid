@@ -10,8 +10,9 @@ label := "git-" + `git rev-parse --short=12 HEAD`
 default:
     @just --list --unsorted
 
-# Typecheck, lint and run every test; fails if the dev stack isn't up (just dev-up)
+# Typecheck, lint and run every test against this checkout's dev stack (started if needed)
 check:
+    ./dev/stack up --quiet
     npx tsc -p .
     node scripts/lint-ratchet.ts
     LANGUID_REQUIRE_STACK=1 npm test
@@ -24,6 +25,11 @@ lint:
 lint-baseline:
     node scripts/lint-ratchet.ts --update
 
+# Run some tests against this checkout's dev stack: just test test/agents.test.ts [more files]
+test +files:
+    ./dev/stack up --quiet
+    LANGUID_REQUIRE_STACK=1 node --env-file=.dev/stack.env --test {{files}}
+
 # Run eval cases on a model, within the dev stack's eval agent: just eval xai/grok-4.7 [--trials 5] [evals/cases/pin-block.json]
 eval model *args:
     node scripts/eval.ts --model {{model}} {{args}}
@@ -32,9 +38,30 @@ eval model *args:
 factory model *args:
     node scripts/factory.ts --model {{model}} {{args}}
 
-# Start the local dev stack (PDS on :2583, PLC on :2582)
+# Start this checkout's dev stack (PDS + PLC). Main: :2583/:2582; each worktree gets its own ports and data
 dev-up:
     ./dev/stack up
+
+# Stop this checkout's dev stack (data stays in .dev)
+dev-down:
+    ./dev/stack down
+
+# Every checkout's dev stack: ports, state, idle time
+dev-status:
+    ./dev/stack status
+
+# Stop and forget dev stacks whose worktree is gone
+dev-gc:
+    ./dev/stack gc
+
+# Print this checkout's LANGUID_PDS and LANGUID_PLC as exports: eval "$(just dev-env)"
+dev-env:
+    @./dev/stack env
+
+# Stop a worktree's dev stack, then remove the worktree: just wt-remove ../languid-foo [--force]
+wt-remove path *flags:
+    ./dev/stack forget {{path}}
+    git worktree remove {{flags}} {{path}}
 
 # Ship languid code everywhere: check, then the service and this computer's runner
 deploy: _clean check deploy-host restart-local-runner

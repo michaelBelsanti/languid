@@ -20,11 +20,11 @@ Notes for coding agents, and people, working in this repo. The design is in [doc
 git fetch origin && git worktree add ../languid-<task> -b <branch> origin/main
 ```
 
-Clean it up once your work is merged and pushed (`git worktree remove ../languid-<task>`).
+Clean it up once your work is merged and pushed (`just wt-remove ../languid-<task>`, which also stops its dev stack).
 
 ## Checks
 
-`just check` typechecks, lints and runs the tests. The tests need the local dev stack running (`just dev-up`).
+`just check` typechecks, lints and runs the tests; `just test <files>` runs some. Both start this checkout's own dev stack (PDS + PLC) if it isn't running: every worktree gets its own ports and data, so parallel worktrees don't share a PDS. `just dev-status` lists every stack, and `just dev-down` stops yours (idle ones stop after 20 minutes). Remove a worktree with `just wt-remove <path>` so its stack goes too; `just dev-gc` cleans up after a bare `git worktree remove`.
 
 Lint is [Biome](https://biomejs.dev) with a ratchet (`just lint`): new code must not raise any rule's warning count over `lint-baseline.json` (unused imports and variables, explicit `any`, empty blocks). **Run `just lint` before merging to main**: a new warning blocks `just check` for everyone. On failure it lists each file whose count rose and the warnings on lines changed since the baseline. After removing warnings, run `just lint-baseline` and commit the lower baseline. The formatter is off; don't reformat files.
 
@@ -46,7 +46,7 @@ Production runs exactly what is on `origin/main`, and nothing else.
   ```sh
   git fetch origin && git worktree add ../languid-deploy origin/main --detach
   cd ../languid-deploy && just deploy-host
-  cd - && git worktree remove ../languid-deploy
+  cd - && just wt-remove ../languid-deploy
   ```
 
 - **Check what's live** with `fly releases -a <app> --image`. Each image is labelled `git-<commit>` with the commit it was built from.

@@ -1,17 +1,96 @@
 #!/usr/bin/env bash
-# Manage the local languid dev stack (PDS + PLC).
+# Manage this checkout's local languid dev stack (PDS + PLC).
+#
+# Every git worktree gets its own stack: its own ports, its own data in <checkout>/.dev and its
+# own PDS admin password, so parallel worktrees never share a PDS. The main checkout keeps the
+# classic ports (PDS :2583, PLC :2582). A worktree's slot comes from a hash of its path (override
+# with LANGUID_DEV_SLOT); slot N uses PLC 20000+10N+2 and PDS 20000+10N+3. The ports are written
+# to .dev/stack.env, which `just` and `npm test` load.
+#
+# Worktree stacks start on demand and stop themselves after LANGUID_DEV_IDLE_MIN (20) idle minutes.
+# A registry in ~/.cache/languid/dev-stacks maps slots to checkouts, for `status` and `gc`.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+root=$(pwd -P)
 umask 077
 export LANGUID_UID=$(id -u) LANGUID_GID=$(id -g)
-compose() { docker compose -f dev/compose.yaml "$@"; }
+
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/languid
+registry=$cache/dev-stacks
+idle_min=${LANGUID_DEV_IDLE_MIN:-20}
+max_stacks=${LANGUID_DEV_MAX_STACKS:-8}
+slots=199
+quiet=
+mkdir -p "$registry"
+
+say() { [[ -n $quiet ]] || echo "$@"; }
+mtime() { date -r "$1" +%s 2>/dev/null || echo 0; }
+project_of() { (( $1 == 0 )) && echo languid-dev || echo "languid-dev-$1"; }
+plc_port_of() { (( $1 == 0 )) && echo 2582 || echo $((20000 + $1 * 10 + 2)); }
+pds_port_of() { (( $1 == 0 )) && echo 2583 || echo $((20000 + $1 * 10 + 3)); }
+is_main() { [[ "$(git rev-parse --path-format=absolute --git-dir)" == "$(git rev-parse --path-format=absolute --git-common-dir)" ]]; }
+port_free() { ! lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1; }
+running_count() { docker compose -p "$1" ps -q --status running 2>/dev/null | grep -c . || true; }
+# A registered checkout that no longer exists (its worktree was removed).
+gone() { [[ ! -e $1/.git ]]; }
+
+# This checkout's slot: the override, 0 for the main checkout, the one recorded in .dev/stack.env,
+# or a new one from the path's hash (skipping slots another live checkout holds or whose ports are taken).
+resolve_slot() {
+  if [[ -n ${LANGUID_DEV_SLOT:-} ]]; then slot=$LANGUID_DEV_SLOT
+  elif is_main; then slot=0
+  elif [[ -f .dev/stack.env ]] && slot=$(sed -n 's/^LANGUID_DEV_SLOT=//p' .dev/stack.env) && [[ -n $slot ]] \
+    && [[ ! -f $registry/$slot || "$(cat "$registry/$slot")" == "$root" ]]; then :
+  else
+    local h s i owner
+    h=$(printf %s "$root" | cksum | cut -d' ' -f1)
+    for ((i = 0; i < slots; i++)); do
+      s=$(( (h + i) % slots + 1 ))
+      owner=$(cat "$registry/$s" 2>/dev/null || true)
+      [[ $owner == "$root" ]] && break
+      if [[ -n $owner ]]; then
+        gone "$owner" || continue
+        forget_slot "$s"
+      fi
+      port_free "$(plc_port_of "$s")" && port_free "$(pds_port_of "$s")" && break
+    done
+    (( i < slots )) || { echo "dev/stack: no free slot" >&2; exit 1; }
+    slot=$s
+  fi
+  project=$(project_of "$slot")
+  plc_port=$(plc_port_of "$slot")
+  pds_port=$(pds_port_of "$slot")
+  export LANGUID_DEV_DIR=$root/.dev LANGUID_PLC_PORT=$plc_port LANGUID_PDS_PORT=$pds_port
+  # The main checkout's stack survives Docker restarts as before; worktree stacks don't come back by themselves.
+  if (( slot == 0 )); then export LANGUID_DEV_RESTART=unless-stopped; else export LANGUID_DEV_RESTART=no; fi
+}
+
+compose() { docker compose -p "$project" -f dev/compose.yaml "$@"; }
+
+# The PLC's npm dependencies, installed once per lockfile in the cache and shared by every stack.
+plc_modules() {
+  local h dir tmp
+  h=$(cat dev/plc/package.json dev/plc/package-lock.json | cksum | cut -d' ' -f1)
+  dir=$cache/dev-plc/$h
+  if [[ ! -d $dir/node_modules ]]; then
+    mkdir -p "$cache/dev-plc"
+    tmp=$(mktemp -d "$cache/dev-plc/.install.XXXXXX")
+    cp dev/plc/package.json dev/plc/package-lock.json "$tmp/"
+    say "Installing the dev PLC's dependencies"
+    (cd "$tmp" && npm ci --omit=dev --no-audit --no-fund --loglevel=error >/dev/null)
+    mv "$tmp" "$dir" 2>/dev/null || rm -rf "$tmp"
+  fi
+  export LANGUID_PLC_MODULES=$dir/node_modules
+}
 
 init_env() {
   mkdir -p .dev/pds/blobs .dev/plc
-  [[ -f .dev/pds.env ]] && return
-  hex() { openssl rand -hex 32; }
-  cat > .dev/pds.env <<EOF
-PDS_PORT=2583
+  # Worktrees used to symlink the main checkout's pds.env; a stack of its own needs its own.
+  if [[ -L .dev/pds.env ]]; then rm .dev/pds.env; say "Replaced the symlinked .dev/pds.env with this checkout's own"; fi
+  if [[ ! -f .dev/pds.env ]]; then
+    hex() { openssl rand -hex 32; }
+    cat > .dev/pds.env <<EOF
+PDS_PORT=$pds_port
 PDS_HOSTNAME=localhost
 PDS_DEV_MODE=true
 PDS_DATA_DIRECTORY=/state
@@ -25,27 +104,206 @@ PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX=$(hex)
 PDS_CRAWLERS=
 LOG_ENABLED=false
 EOF
-  echo "Generated .dev/pds.env"
+    say "Generated .dev/pds.env"
+  elif ! grep -qx "PDS_PORT=$pds_port" .dev/pds.env; then
+    sed -i.bak "s/^PDS_PORT=.*/PDS_PORT=$pds_port/" .dev/pds.env && rm -f .dev/pds.env.bak
+  fi
+  cat > .dev/stack.env <<EOF
+# Written by dev/stack: this checkout's dev stack. \`just\` and \`npm test\` load it.
+LANGUID_DEV_SLOT=$slot
+LANGUID_PDS=http://127.0.0.1:$pds_port
+LANGUID_PLC=http://127.0.0.1:$plc_port
+EOF
+  echo "$root" > "$registry/$slot"
+}
+
+pds_ok() { curl -fs -m 5 "http://127.0.0.1:$pds_port/xrpc/_health" >/dev/null; }
+plc_ok() { curl -fs -m 5 "http://127.0.0.1:$plc_port/_health" >/dev/null; }
+healthy() { pds_ok && plc_ok; }
+
+# Containers that run but don't answer (a hung PDS, a PLC that died inside): give them 30 s, then restart
+# whichever is down, so one outage doesn't fail a whole test run.
+heal() {
+  local i
+  for ((i = 0; i < 30; i++)); do healthy && return; sleep 1; done
+  plc_ok || { say "PLC not answering; restarting it"; compose restart plc >/dev/null 2>&1; }
+  pds_ok || { say "PDS not answering; restarting it"; compose restart pds >/dev/null 2>&1; }
 }
 
 wait_ready() {
-  for _ in {1..150}; do
-    if curl -fs http://127.0.0.1:2583/xrpc/_health >/dev/null && curl -fs http://127.0.0.1:2582/_health >/dev/null; then
-      echo "PDS http://127.0.0.1:2583  PLC http://127.0.0.1:2582"; return
-    fi
+  for _ in {1..600}; do
+    healthy && { say "PDS http://127.0.0.1:$pds_port  PLC http://127.0.0.1:$plc_port  ($project)"; return; }
     sleep 0.2
   done
   echo "Stack did not become ready; see ./dev/stack logs" >&2; exit 1
 }
 
+touch_activity() { if [[ -d .dev ]]; then touch .dev/stack.activity; fi; }
+
+watchdog_alive() {
+  local pid
+  pid=$(cat .dev/watchdog.pid 2>/dev/null) || return 1
+  ps -p "$pid" -o command= 2>/dev/null | grep -q 'dev/stack watch'
+}
+
+start_watchdog() {
+  (( slot == 0 )) && return
+  watchdog_alive && return
+  nohup "$root/dev/stack" watch >>.dev/watchdog.log 2>&1 </dev/null &
+  echo $! > .dev/watchdog.pid
+}
+
+# Bytes the stack's containers have received: requests to the PDS, and the PDS's calls to the PLC.
+received() {
+  local ids
+  ids=$(compose ps -q 2>/dev/null) || { echo 0; return; }
+  for id in $ids; do docker exec "$id" cat /proc/net/dev 2>/dev/null; done |
+    sed 's/:/ /' | awk '$1 != "lo" && NF > 2 && $2 ~ /^[0-9]+$/ { s += $2 } END { print s + 0 }'
+}
+
+# Stop the least recently used idle worktree stacks while too many run.
+enforce_cap() {
+  (( slot == 0 )) && return
+  local running=() f s p
+  for f in "$registry"/*; do
+    s=${f##*/}
+    [[ $s == 0 || $s == "$slot" ]] && continue
+    (( $(running_count "$(project_of "$s")") > 0 )) && running+=("$(mtime "$(cat "$f")/.dev/stack.activity") $s")
+  done
+  (( ${#running[@]} < max_stacks )) && return
+  local now n=${#running[@]}
+  now=$(date +%s)
+  while read -r t s; do
+    (( n < max_stacks )) && break
+    (( now - t < 300 )) && break
+    say "Stopping $(project_of "$s") (idle $(( (now - t) / 60 )) min) to stay under $max_stacks stacks"
+    docker compose -p "$(project_of "$s")" down >/dev/null 2>&1 || true
+    n=$((n - 1))
+  done < <(printf '%s\n' "${running[@]}" | sort -n)
+  (( n < max_stacks )) || echo "dev/stack: $n worktree stacks are busy (cap $max_stacks); starting anyway" >&2
+}
+
+forget_slot() {
+  local s=$1
+  docker compose -p "$(project_of "$s")" down >/dev/null 2>&1 || true
+  rm -f "$registry/$s"
+}
+
+# Stop stacks whose checkout is gone, and languid-dev-N projects nothing registers.
+gc() {
+  local f s owner removed=0 name
+  for f in "$registry"/*; do
+    [[ -e $f ]] || continue
+    s=${f##*/}; owner=$(cat "$f")
+    if gone "$owner"; then
+      say "Removing the stack of $owner (worktree gone)"
+      forget_slot "$s"; removed=$((removed + 1))
+    fi
+  done
+  while read -r name; do
+    [[ $name =~ ^languid-dev-([0-9]+)$ ]] || continue
+    s=${BASH_REMATCH[1]}
+    [[ -f $registry/$s ]] && continue
+    say "Removing $name (no checkout registered)"
+    docker compose -p "$name" down >/dev/null 2>&1 || true
+    removed=$((removed + 1))
+  done < <(docker compose ls -a --format json 2>/dev/null | grep -o '"Name":"[^"]*"' | cut -d'"' -f4)
+  (( removed > 0 )) || say "Nothing to clean up"
+}
+
+status_all() {
+  local f s owner proj n pid idle act now state
+  now=$(date +%s)
+  printf '%-4s %-6s %-6s %-9s %-8s %-8s %s\n' SLOT PDS PLC STATE WATCH IDLE CHECKOUT
+  for f in $(ls "$registry" 2>/dev/null | sort -n); do
+    owner=$(cat "$registry/$f"); s=$f; proj=$(project_of "$s")
+    n=$(running_count "$proj")
+    if gone "$owner"; then state=gone; elif (( n == 2 )); then state=running; elif (( n > 0 )); then state=partial; else state=stopped; fi
+    pid=$(cat "$owner/.dev/watchdog.pid" 2>/dev/null || true)
+    if [[ -n $pid ]] && ps -p "$pid" >/dev/null 2>&1; then pid=$pid; else pid=-; fi
+    act=$(mtime "$owner/.dev/stack.activity")
+    if (( act > 0 )); then idle="$(( (now - act) / 60 ))m"; else idle=-; fi
+    printf '%-4s %-6s %-6s %-9s %-8s %-8s %s\n' "$s" "$(pds_port_of "$s")" "$(plc_port_of "$s")" "$state" "$pid" "$idle" "$owner"
+  done
+}
+
+up() {
+  [[ -n ${LANGUID_DEV_NO_GC:-} ]] || gc_quiet
+  resolve_slot
+  init_env
+  touch_activity
+  plc_modules
+  if (( $(running_count "$project") == 2 )); then
+    heal
+  else
+    enforce_cap
+    local out
+    if ! out=$(compose up -d --quiet-pull 2>&1); then echo "$out" >&2; exit 1; fi
+  fi
+  wait_ready
+  start_watchdog
+}
+
+gc_quiet() { local q=$quiet; quiet=1; gc; quiet=$q; }
+
+# Runs in the background for a worktree stack: notes when it receives traffic, and stops it after
+# idle_min minutes with none (and no `just check` or `dev-up`, which touch .dev/stack.activity).
+watch() {
+  resolve_slot
+  local last now rx
+  last=$(received)
+  echo "$(date '+%F %T') watching $project, stopping it after $idle_min idle minutes"
+  while sleep 60; do
+    if gone "$root"; then
+      forget_slot "$slot"; echo "$(date '+%F %T') checkout gone; stack removed"; exit 0
+    fi
+    (( $(running_count "$project") > 0 )) || { echo "$(date '+%F %T') stack stopped"; break; }
+    rx=$(received)
+    # Counters reset when containers restart; any change of more than a few KB is traffic.
+    if (( rx - last > 4096 || last - rx > 4096 )); then touch_activity; fi
+    last=$rx
+    now=$(date +%s)
+    if (( now - $(mtime .dev/stack.activity) >= idle_min * 60 )); then
+      echo "$(date '+%F %T') idle $idle_min minutes; stopping $project"
+      compose down >/dev/null 2>&1 || true
+      break
+    fi
+  done
+  rm -f .dev/watchdog.pid
+}
+
+args=()
+for a in "$@"; do if [[ $a == --quiet ]]; then quiet=1; else args+=("$a"); fi; done
+set -- "${args[@]:-}"
+
 case "${1:-}" in
-  up) init_env; compose up -d; wait_ready ;;
-  down) compose down ;;
-  logs) compose logs --tail=100 "${@:2}" ;;
-  status) compose ps; curl -fs http://127.0.0.1:2583/xrpc/_health && echo ;;
+  up) up ;;
+  down)
+    resolve_slot
+    if watchdog_alive; then kill "$(cat .dev/watchdog.pid)" 2>/dev/null || true; fi
+    rm -f .dev/watchdog.pid
+    compose down ;;
+  # Stop and unregister the stack of another checkout, before removing that worktree: dev/stack forget <path>
+  forget)
+    target=$(cd "${2:?usage: dev/stack forget <worktree>}" && pwd -P)
+    for f in "$registry"/*; do
+      [[ -e $f && "$(cat "$f")" == "$target" ]] || continue
+      s=${f##*/}
+      (( s == 0 )) && { echo "dev/stack: not removing the main checkout's stack" >&2; exit 1; }
+      pid=$(cat "$target/.dev/watchdog.pid" 2>/dev/null || true)
+      [[ -n $pid ]] && kill "$pid" 2>/dev/null || true
+      forget_slot "$s"; say "Stopped $(project_of "$s")"
+    done ;;
+  env) resolve_slot; init_env >/dev/null; sed -n 's/^\(LANGUID_[A-Z_]*=.*\)/export \1/p' .dev/stack.env ;;
+  logs) resolve_slot; compose logs --tail=100 "${@:2}" ;;
+  ps) resolve_slot; compose ps ;;
+  status) status_all ;;
+  gc) gc ;;
+  watch) watch ;;
   reset)
+    resolve_slot
     read -r -p "Delete all dev identities and data in .dev? [y/N] " ok
     [[ $ok == y ]] || exit 1
     compose down; rm -rf .dev; echo "Removed .dev" ;;
-  *) echo "Usage: dev/stack {up|down|logs|status|reset}" >&2; exit 2 ;;
+  *) echo "Usage: dev/stack {up|down|status|gc|forget <worktree>|env|logs|ps|reset} [--quiet]" >&2; exit 2 ;;
 esac

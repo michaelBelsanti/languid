@@ -1,33 +1,38 @@
 # Local languid dev stack: a Spaces-capable PDS and a private PLC directory.
 # Ports bind to loopback only. Disposable dev data; never use real identities.
-# Start with ./dev/stack up (it generates .dev/pds.env first).
-name: languid-dev
+# Start it with ./dev/stack up, never by hand: it picks this checkout's ports,
+# data directory and compose project (each worktree gets its own stack).
 
-x-image: &image ghcr.io/bluesky-social/atproto@sha256:1b3113b40eac2581b8f928bcec8840c8a0912c3a3d90bf3b965a775f8a97067a
+x-pds-image: &pds-image ghcr.io/bluesky-social/atproto@sha256:1b3113b40eac2581b8f928bcec8840c8a0912c3a3d90bf3b965a775f8a97067a
+# The PLC needs only Node; a multi-arch image runs natively instead of under amd64 emulation.
+x-plc-image: &plc-image node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
 
 services:
   plc:
-    image: *image
+    image: *plc-image
     user: "${LANGUID_UID}:${LANGUID_GID}"
     working_dir: /plc
     entrypoint: ["node", "plc.cjs"]
     environment:
       PLC_PORT: "2582"
-      PLC_JOURNAL: /state/plc-ops.json
+      PLC_JOURNAL: /state/plc-ops.jsonl
     volumes:
-      - ./plc:/plc:ro
-      - ../.dev/plc:/state
+      - ./plc/plc.cjs:/plc/plc.cjs:ro
+      - ${LANGUID_PLC_MODULES:?start the stack with ./dev/stack up}:/plc/node_modules:ro
+      - ${LANGUID_DEV_DIR:?start the stack with ./dev/stack up}/plc:/state
     ports:
-      - "127.0.0.1:2582:2582"
-    restart: unless-stopped
+      - "127.0.0.1:${LANGUID_PLC_PORT:-2582}:2582"
+    restart: ${LANGUID_DEV_RESTART:-unless-stopped}
 
   pds:
-    image: *image
+    image: *pds-image
+    platform: linux/amd64
     user: "${LANGUID_UID}:${LANGUID_GID}"
     depends_on: [plc]
-    env_file: ../.dev/pds.env
+    env_file: ${LANGUID_DEV_DIR:?start the stack with ./dev/stack up}/pds.env
     volumes:
-      - ../.dev/pds:/state
+      - ${LANGUID_DEV_DIR:?start the stack with ./dev/stack up}/pds:/state
+    # The PDS listens on its host port inside the container too: it puts its own URL in DID documents.
     ports:
-      - "127.0.0.1:2583:2583"
-    restart: unless-stopped
+      - "127.0.0.1:${LANGUID_PDS_PORT:-2583}:${LANGUID_PDS_PORT:-2583}"
+    restart: ${LANGUID_DEV_RESTART:-unless-stopped}

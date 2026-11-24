@@ -3,8 +3,8 @@
 ## Where things run
 
 - Cameron's machine is a Mac; the repo lives at `~/code/languid`. Checks, deploys (from a fresh worktree of `origin/main`) and load tests run there. Linux arm64 sandboxes can't run the native `tsc` 7 binary, so run `just check` on the Mac.
-- Worktree tests need `.dev/pds.env` (gitignored) symlinked from the main checkout. Never commit the symlink.
-- If `just check` fails about 27 PDS tests with 401, the local dev stack was started from another checkout with a different PDS admin password. Run the check against that checkout's `.dev/pds.env`, or restart the stack from `~/code/languid` once nobody else is using it.
+- Every worktree has its own dev stack (PDS + PLC, own ports, data and admin password in its `.dev/`); `just check` and `just test <files>` start it. Don't symlink `.dev/pds.env` from the main checkout any more: `dev/stack up` replaces such a symlink. `just dev-status` lists every stack; `just dev-gc` removes those whose worktree is gone; `just wt-remove <path>` stops a stack and removes its worktree. Worktree stacks stop after 20 idle minutes; the main checkout's (:2583/:2582) doesn't.
+- The PDS image is amd64 only and runs emulated on the Mac. The PLC runs on a native Node image and loads its journal without re-verifying signatures; before 2026-11-24 the main checkout's 31k-op journal took 12 minutes to replay, and tests failed with "Unable to perform PLC operation" meanwhile.
 - `git worktree repair` with no arguments can crash; pass it the worktree path. Worktrees created from another machine or sandbox need a repair before use.
 - If `node_modules` lags the lockfile, run `pnpm install --frozen-lockfile` before deploying.
 - Check what's live: `fly releases -a languid-nimbus --image`.

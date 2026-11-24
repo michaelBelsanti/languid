@@ -9,8 +9,7 @@ Requires Node 22.18+, pnpm, and Docker. The package scripts work with `bun run`,
 ```sh
 git clone https://tangled.org/cameron.stream/languid languid && cd languid
 pnpm install
-(cd dev/plc && npm ci)
-./dev/stack up                       # Spaces-alpha PDS on :2583, private PLC on :2582
+./dev/stack up                       # Spaces-alpha PDS on :2583, private PLC on :2582 (a worktree gets its own ports)
 
 bun run init                         # owner account ($USER.<PDS handle domain>; or: bun run init alice.test)
 bun run agent create scout           # agent account, and its space under the owner's own DID
@@ -391,7 +390,11 @@ What's left to build is in [ROADMAP.md](../ROADMAP.md).
 ```sh
 pnpm typecheck
 pnpm test        # e2e against ./dev/stack (faux model, real PDS, real runner)
+just test test/chat.test.ts   # some tests; starts this checkout's stack if needed
 ./dev/stack logs pds
+./dev/stack status  # every checkout's stack
 bun run languid admin prune   # delete dev PDS accounts your state doesn't know about
 ./dev/stack reset   # delete all dev identities
 ```
+
+Each git worktree runs its own dev stack (PDS and PLC), with its own ports, data in its own `.dev/` and its own PDS admin password, so worktrees never share one. The main checkout uses :2583 and :2582; a worktree's ports come from a hash of its path (PLC 20000+10n+2, PDS 20000+10n+3; set `LANGUID_DEV_SLOT` to pick n) and are written to `.dev/stack.env`, which `just` and `pnpm test` load. Worktree stacks stop after 20 idle minutes (`LANGUID_DEV_IDLE_MIN`), at most 8 run at once (`LANGUID_DEV_MAX_STACKS`), and `just check` starts one again. `just dev-gc` removes stacks whose worktree is gone; `just wt-remove <path>` stops a worktree's stack and removes the worktree.
