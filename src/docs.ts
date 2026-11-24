@@ -30,6 +30,7 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'standards', title: 'Standards', section: 'Your agent', file: 'docs/site/standards.md', description: 'Save what good looks like from a conversation, and check your agent against it before you change anything.' },
   { slug: 'notifications', title: 'Notifications', section: 'Your agent', file: 'docs/site/notifications.md', description: 'Let your agents reach you on Discord, Telegram, by email or in your browser, from a chat or a Machine.' },
   { slug: 'computers', title: 'Computers', section: 'Computers and tools', file: 'docs/site/computers.md', description: 'Let your agents read files and run commands on your computers, and choose what they may do without asking.' },
+  { slug: 'claude-code', title: 'Claude Code', section: 'Computers and tools', file: 'docs/site/claude-code.md', description: 'Let your agent run Claude Code on your computers, on your own Claude plan.' },
   { slug: 'tools', title: 'MCP tools', section: 'Computers and tools', file: 'docs/site/tools.md', description: 'Give your agent tools from other services and from your own computer through MCP, and choose which ones ask first.' },
   { slug: 'sites', title: 'Sites', section: 'Computers and tools', file: 'docs/site/sites.md', description: 'Let your agent publish a small static website.' },
   { slug: 'discord', title: 'Discord', section: 'Talk to your agent', file: 'docs/site/discord.md', description: 'Give your agent a Discord bot and chat there.' },

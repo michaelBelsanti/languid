@@ -68,7 +68,7 @@ Your plan's usage limits apply.
 
 ### Anthropic API key
 
-Anthropic lets other apps use Claude only with an API key, billed at API prices. Claude Pro and Max plans can't connect.
+Anthropic lets other apps use Claude only with an API key, billed at API prices. Claude plans can't connect here. To put your plan to work, have your agent run [Claude Code](claude-code.md) on your computer.
 
 1. Create a key in the [Claude Console](https://console.anthropic.com/settings/keys).
 2. On [Model connections](/settings/models), paste it under **Claude** and choose **Connect Claude**. Languid checks the key with Anthropic before saving it.
