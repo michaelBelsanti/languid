@@ -4,11 +4,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { Bus, decodeMessage, encodeMessage, MessageType, splitSignature, variant, Variant } from '../src/dbus.ts'
+import { Bus, decodeMessage, encodeMessage, MAX_MESSAGE, messageLength, MessageType, Reader, splitSignature, variant, Variant } from '../src/dbus.ts'
 import { computerEvent } from '../src/ops.ts'
 import { computerReport, scriptError } from '../src/computer-report.ts'
 import { snailPaths } from '../src/mac-app.ts'
-import { autostartEntry, buildMenu, menuLayout, parseUnit, readLog, runnerAccount, runnerStatus, snailPixmap, snailSegments, statusLine, trayRunners } from '../src/tray.ts'
+import { autostartEntry, buildMenu, menuLayout, parseUnit, readLog, runnerAccount, runnerStatus, snailPixmap, snailSegments, statusLine, trayRunners, webUrl } from '../src/tray.ts'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
 
@@ -63,6 +63,10 @@ test('the tray finds runner units and their accounts', () => {
   fs.writeFileSync(path.join(dir, 'other.service'), '[Service]\n')
   assert.deepEqual(parseUnit('Environment=LANGUID_HOME=/h\nStandardOutput=append:/l.log'), { home: '/h', log: '/l.log' })
   assert.deepEqual(runnerAccount(home), { handle: 'a.languid.ai', service: 'https://languid.ai' })
+  assert.equal(parseUnit('StandardOutput=append:https://x.test/').log, undefined)
+  assert.equal(webUrl('file:///etc/passwd'), undefined)
+  assert.equal(webUrl('javascript:alert(1)'), undefined)
+  assert.equal(webUrl('http://localhost:2583'), 'http://localhost:2583')
   assert.deepEqual(trayRunners(dir), [{ unit: 'languid-runner.service', home, log: '/logs/runner.log', handle: 'a.languid.ai', service: 'https://languid.ai' }])
   fs.rmSync(dir, { recursive: true })
 })
@@ -147,4 +151,22 @@ test('the Windows install script is served filled in', async () => {
   assert.ok(!ps1.includes('@TARBALL@'))
   assert.match(installScript('https://languid.example')!, /^#!\/bin\/sh/)
   assert.equal(installCommandWindows('https://languid.example'), 'irm https://languid.example/install.ps1 | iex')
+})
+
+test('D-Bus input stays within bounds', () => {
+  // A header claiming more than the spec's 128 MiB is refused before anything is buffered.
+  const huge = Buffer.alloc(16)
+  huge.write('l', 0)
+  huge.writeUInt32LE(MAX_MESSAGE, 4)
+  assert.throws(() => messageLength(huge), /too large/)
+  // An array longer than its message, or of elements that take no bytes, is an error, not a hang.
+  const long = Buffer.alloc(8)
+  long.writeUInt32LE(1000, 0)
+  assert.throws(() => new Reader(long).read('ay'), /truncated/)
+  const empty = Buffer.alloc(8)
+  empty.writeUInt32LE(8, 0)
+  assert.throws(() => new Reader(empty).read('a()'))
+  const str = Buffer.alloc(8)
+  str.writeUInt32LE(0xffffffff, 0)
+  assert.throws(() => new Reader(str).read('s'), /truncated/)
 })

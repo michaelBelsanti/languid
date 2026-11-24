@@ -186,6 +186,17 @@ WantedBy=default.target
 `
 }
 
+/**
+ * Make a runner or tray log only its owner can read: logs name files and tool calls. Creates it
+ * (and its folder) when missing, and tightens one an older version made world-readable.
+ */
+function privateLog(file: string): string {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 })
+  fs.closeSync(fs.openSync(file, 'a', 0o600))
+  if (process.platform !== 'win32') fs.chmodSync(file, 0o600)
+  return file
+}
+
 const c = {
   dim: (s: string) => `\x1b[2m${s}\x1b[0m`,
   cyan: (s: string) => `\x1b[36m${s}\x1b[0m`,
@@ -2070,7 +2081,7 @@ async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
     if (spawnSync('launchctl', ['print', domain], { stdio: 'ignore' }).status !== 0) {
       throw new Error('no macOS login session; run setup from a logged-in desktop session, or run: languid computer run')
     }
-    fs.mkdirSync(path.dirname(log), { recursive: true })
+    privateLog(log)
     const runner = {
       label: names.label, node: process.execPath, cli: path.join(ROOT, 'src/cli.ts'), home: home(), log,
       path: process.env.PATH ?? '/usr/bin:/bin:/usr/sbin:/sbin',
@@ -2133,7 +2144,7 @@ async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
   const dir = path.join(os.homedir(), '.config/systemd/user')
   // The log is a file, so the tray's Show Log opens it the way Languid.app's does.
   const log = path.join(linuxLogDir(), names.log)
-  fs.mkdirSync(path.dirname(log), { recursive: true })
+  privateLog(log)
   const unit = systemdUnit({
     name: computer!.name,
     serviceUrl: client.url,
@@ -2181,7 +2192,7 @@ async function startTray(): Promise<string | undefined> {
       return c.dim('this desktop shows no tray icons; on GNOME, the AppIndicator extension adds them (the runner works without one)')
     }
     if (!(await bus.nameHasOwner(TRAY_NAME))) {
-      const out = fs.openSync(path.join(linuxLogDir(), 'tray.log'), 'a')
+      const out = fs.openSync(privateLog(path.join(linuxLogDir(), 'tray.log')), 'a')
       const { LANGUID_HOME: _, ...env } = process.env
       spawn(exec[0], exec.slice(1), { detached: true, stdio: ['ignore', out, out], cwd: os.homedir(), env }).unref()
       fs.closeSync(out)

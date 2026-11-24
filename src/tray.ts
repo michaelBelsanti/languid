@@ -129,7 +129,8 @@ export interface TrayRunner {
 export function parseUnit(text: string): { home?: string; log?: string } {
   const home = /^Environment=LANGUID_HOME=(.+)$/m.exec(text)?.[1]?.trim()
   const log = /^StandardOutput=append:(.+)$/m.exec(text)?.[1]?.trim()
-  return { home, log }
+  // Show Log opens it with xdg-open: only a file path, never a URL.
+  return { home, log: log && path.isAbsolute(log) ? log : undefined }
 }
 
 /** Who a home's runner works for, from its state.json (the way Languid.app reads it). */
@@ -142,7 +143,18 @@ export function runnerAccount(home: string): { handle: string; service?: string 
   const handles = accounts.map((a: any) => a.handle).filter((h: unknown) => typeof h === 'string')
   const handle = handles.length ? handles.join(', ') : (state.login?.handle ?? path.basename(home))
   const service = accounts[0]?.url ?? (state.computer ?? state.machine)?.serviceUrl
-  return { handle, service: typeof service === 'string' ? service : undefined }
+  return { handle, service: webUrl(service) }
+}
+
+/** A web address the tray may hand to xdg-open: http or https only, never a file or another scheme. */
+export function webUrl(s: unknown): string | undefined {
+  if (typeof s !== 'string') return undefined
+  try {
+    const u = new URL(s)
+    return u.protocol === 'http:' || u.protocol === 'https:' ? s : undefined
+  } catch {
+    return undefined
+  }
 }
 
 export const RUNNER_UNIT = /^languid-runner(-[0-9a-f]{8})?\.service$/

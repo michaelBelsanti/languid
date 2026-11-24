@@ -181,11 +181,17 @@ export class Writer {
 }
 
 /** Reads values; `base` is the buffer offset alignment counts from (the message start). */
+/** The spec's limits: a message is at most 128 MiB, an array 64 MiB, and types nest 64 deep. */
+export const MAX_MESSAGE = 128 * 1024 * 1024
+const MAX_ARRAY = 64 * 1024 * 1024
+const MAX_DEPTH = 64
+
 export class Reader {
   pos: number
   private buf: Buffer
   private base: number
   private le: boolean
+  private depth = 0
   constructor(buf: Buffer, pos = 0, littleEndian = true, base = 0) {
     this.buf = buf
     this.pos = pos
@@ -201,13 +207,27 @@ export class Reader {
     this.pos += 4
     return n
   }
+  /** Refuse a value that would run past the end of the message. */
+  private need(n: number) {
+    if (this.pos + n > this.buf.length) throw new Error('truncated D-Bus message')
+  }
 
   read(sig: string): any {
+    if (++this.depth > MAX_DEPTH) throw new Error('D-Bus value nested too deeply')
+    try {
+      return this.readValue(sig)
+    } finally {
+      this.depth--
+    }
+  }
+
+  private readValue(sig: string): any {
     const c = sig[0]
     const b = this.buf
     const le = this.le
     switch (c) {
       case 'y':
+        this.need(1)
         return b[this.pos++]
       case 'b':
         return this.u32() !== 0
@@ -243,25 +263,32 @@ export class Reader {
       case 's':
       case 'o': {
         const n = this.u32()
+        this.need(n + 1)
         const s = b.toString('utf8', this.pos, this.pos + n)
         this.pos += n + 1
         return s
       }
       case 'g': {
+        this.need(1)
         const n = b[this.pos++]
+        this.need(n + 1)
         const s = b.toString('utf8', this.pos, this.pos + n)
         this.pos += n + 1
         return s
       }
       case 'v': {
         const t = this.read('g')
+        if (splitSignature(t).length !== 1) throw new Error(`bad D-Bus variant type: ${t}`)
         return new Variant(t, this.read(t))
       }
       case 'a': {
         const elem = sig.slice(1)
         const n = this.u32()
+        if (n > MAX_ARRAY) throw new Error('D-Bus array too long')
+        if (!(elem[0] in ALIGN)) throw new Error(`bad D-Bus array type: ${sig}`)
         this.align(ALIGN[elem[0]])
         const end = this.pos + n
+        this.need(n)
         if (elem === 'y') {
           const out = Buffer.from(b.subarray(this.pos, end))
           this.pos = end
@@ -270,13 +297,20 @@ export class Reader {
         if (elem[0] === '{') {
           const out: Record<string, unknown> = {}
           while (this.pos < end) {
+            const at = this.pos
             const [k, v] = this.read(elem)
+            if (this.pos <= at) throw new Error('bad D-Bus array')
             out[String(k)] = v
           }
           return out
         }
         const out: unknown[] = []
-        while (this.pos < end) out.push(this.read(elem))
+        while (this.pos < end) {
+          const at = this.pos
+          out.push(this.read(elem))
+          // An element that takes no bytes (an empty struct) would loop forever.
+          if (this.pos <= at) throw new Error('bad D-Bus array')
+        }
         return out
       }
       case '(':
@@ -340,6 +374,7 @@ export function messageLength(buf: Buffer): number {
   const body = le ? buf.readUInt32LE(4) : buf.readUInt32BE(4)
   const fields = le ? buf.readUInt32LE(12) : buf.readUInt32BE(12)
   const total = 16 + fields + ((8 - (fields % 8)) % 8) + body
+  if (total > MAX_MESSAGE) throw new Error('D-Bus message too large')
   return buf.length >= total ? total : 0
 }
 
@@ -431,7 +466,16 @@ export class Bus {
     let buf: Buffer = Buffer.alloc(0)
     this.sock.on('data', (d: Buffer) => {
       buf = buf.length ? Buffer.concat([buf, d]) : d
-      for (let n = messageLength(buf); n; n = messageLength(buf)) {
+      for (;;) {
+        let n: number
+        try {
+          n = messageLength(buf)
+        } catch {
+          // A peer claiming a message over the spec's limit: hang up rather than buffer it.
+          this.sock.destroy()
+          return
+        }
+        if (!n) break
         const one = buf.subarray(0, n)
         buf = buf.subarray(n)
         let m: Message
@@ -553,15 +597,18 @@ export class Bus {
           return reply('a{sv}', [all])
         }
         if (m.member === 'Get') {
-          const p = iface.properties?.[prop]
+          const p = iface.properties && Object.hasOwn(iface.properties, prop) ? iface.properties[prop] : undefined
           if (!p) return fail('org.freedesktop.DBus.Error.UnknownProperty', `no property ${prop}`)
           return reply('v', [new Variant(p.sig, p.get())])
         }
         return fail('org.freedesktop.DBus.Error.PropertyReadOnly', 'read-only')
       }
       const candidates = m.interface ? [ifaces.get(m.interface)] : [...ifaces.values()]
-      const method = candidates.map((i) => i?.methods?.[m.member ?? '']).find(Boolean)
+      const member = m.member ?? ''
+      const method = candidates.map((i) => (i?.methods && Object.hasOwn(i.methods, member) ? i.methods[member] : undefined)).find(Boolean)
       if (!method) return fail('org.freedesktop.DBus.Error.UnknownMethod', `no method ${m.interface}.${m.member}`)
+      // Methods get only the arguments they declare.
+      if ((m.signature ?? '') !== (method.in ?? '')) return fail('org.freedesktop.DBus.Error.InvalidArgs', `${member} takes (${method.in ?? ''})`)
       const out = await method.fn(...(m.body ?? []))
       const outSig = method.out ?? ''
       reply(outSig, outSig ? (splitSignature(outSig).length === 1 ? [out] : (out as unknown[])) : [])

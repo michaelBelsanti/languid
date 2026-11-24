@@ -31,6 +31,10 @@ const TAIL_BYTES = 8_000
 /** Most bytes readFrom() allocates in a single call, so huge logs cannot OOM the runner. */
 export const MAX_READ_BYTES = 1024 * 1024
 const MAX_DRAIN_CHUNKS = 8
+/** A job whose output passes this is stopped, so a runaway command can't fill the disk. */
+export const MAX_LOG_BYTES = 2 * 1024 ** 3
+/** The runner's own secrets, never handed to the commands it runs. */
+const PRIVATE_ENV = ['LANGUID_RUNNER_TOKEN', 'LANGUID_SERVER_TOKEN']
 
 export type JobStatus = 'running' | 'exited' | 'killed' | 'timeout' | 'lost'
 
@@ -42,6 +46,8 @@ export interface JobMeta {
   pgid: number
   /** Linux boot id when it started: after a reboot the pgid may belong to something else. */
   bootId?: string
+  /** When the computer booted (ms since epoch), on every platform: after a reboot the pgid may belong to something else. */
+  bootTime?: number
   startedAt: string
   /** Kill the job at this time (ms since epoch), when the call gave a timeout. */
   deadline?: number
@@ -68,6 +74,12 @@ export interface JobReport {
   logPath: string
   origin?: Record<string, string>
 }
+
+/** When this computer booted, to within a few seconds. */
+const readBootTime = () => Date.now() - os.uptime() * 1000
+
+/** Boot times this far apart are different boots (uptime has whole-second precision, and clocks get adjusted). */
+const BOOT_SLACK_MS = 120_000
 
 const readBootId = () => {
   try {
@@ -112,6 +124,7 @@ export class JobManager {
   /** How long a bash call waits before yielding (tests shorten it). */
   readonly yieldMs: number
   private bootId = readBootId()
+  private bootTime = readBootTime()
 
   constructor(dir = path.join(home(), 'jobs'), opts: { yieldMs?: number } = {}) {
     this.dir = dir
@@ -176,10 +189,12 @@ export class JobManager {
     fs.mkdirSync(path.join(this.dir, id), { mode: 0o700 })
     fs.writeFileSync(this.logPath(id), '', { mode: 0o600 })
     // On Windows, bash is Git Bash, found the way pi finds it.
+    const env = { ...(opts.env ?? process.env) }
+    for (const k of PRIVATE_ENV) delete env[k]
     const child = spawn(WINDOWS ? windowsBash() : 'bash', ['-c', WRAPPER], {
       cwd,
       env: {
-        ...(opts.env ?? process.env),
+        ...env,
         LANGUID_JOB_COMMAND: command,
         LANGUID_JOB_LOG: this.logPath(id),
         LANGUID_JOB_EXIT: this.exitPath(id),
@@ -197,6 +212,7 @@ export class JobManager {
       cwd,
       pgid: child.pid,
       bootId: this.bootId,
+      bootTime: this.bootTime,
       startedAt: startedAt.toISOString(),
       deadline: opts.timeoutS && opts.timeoutS > 0 ? startedAt.getTime() + opts.timeoutS * 1000 : undefined,
       origin: opts.origin,
@@ -212,7 +228,10 @@ export class JobManager {
     if (!meta || meta.status !== 'running') return meta
     const code = this.readExit(id)
     if (code !== undefined) return this.update(id, { status: 'exited', exitCode: code, finishedAt: new Date().toISOString() })
-    const rebooted = meta.bootId && this.bootId && meta.bootId !== this.bootId
+    const rebooted =
+      (meta.bootId && this.bootId && meta.bootId !== this.bootId) ||
+      // Without a boot id (macOS, Windows), the boot time tells boots apart.
+      (!this.bootId && meta.bootTime !== undefined && Math.abs(meta.bootTime - this.bootTime) > BOOT_SLACK_MS)
     if (rebooted || !alive(meta.pgid)) {
       // The group may have just finished: the exit file is written before the shell exits.
       const late = rebooted ? undefined : this.readExit(id)
@@ -220,7 +239,22 @@ export class JobManager {
       return this.update(id, { status: 'lost', finishedAt: new Date().toISOString() })
     }
     if (meta.deadline && Date.now() > meta.deadline) return this.kill(id, 'timeout')
+    if (this.logSize(id) > MAX_LOG_BYTES) {
+      const stopped = this.kill(id)
+      try {
+        fs.appendFileSync(this.logPath(id), `\n[languid: stopped this job: its output passed ${MAX_LOG_BYTES / 1024 ** 3} GiB]\n`)
+      } catch {}
+      return stopped
+    }
     return meta
+  }
+
+  private logSize(id: string): number {
+    try {
+      return fs.statSync(this.logPath(id)).size
+    } catch {
+      return 0
+    }
   }
 
   /** Check every running job. */

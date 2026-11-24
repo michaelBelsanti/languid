@@ -118,7 +118,8 @@ test('owners see, assign and remove their computers in the browser', { skip: ski
   html = await (await post({ action: 'invite' })).text()
   const code = html.match(/computer join \S+ ([\w-]+)<\/code>/)?.[1]
   assert.ok(code, 'the page shows a join command')
-  assert.ok(loadState().invites?.[code!], 'the code is a live invite')
+  assert.ok(loadState().invites?.[crypto.createHash('sha256').update(code!).digest('hex')], 'the code is a live invite, kept by its hash')
+  assert.ok(!loadState().invites?.[code!], 'the code itself is not stored')
 
   // An unknown computer can't be assigned.
   r = await post({ action: 'assign', name: 'nope', agent: entry.name })

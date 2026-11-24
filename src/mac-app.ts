@@ -139,7 +139,7 @@ export async function installAppRunner(executable: string, config: RunnerConfig)
     for (let i = 0; i < 50 && loaded(label); i++) await new Promise((r) => setTimeout(r, 200))
   }
 
-  fs.mkdirSync(runnersDir(), { recursive: true })
+  fs.mkdirSync(runnersDir(), { recursive: true, mode: 0o700 })
   fs.writeFileSync(path.join(runnersDir(), `${config.label}.json`), JSON.stringify(config, null, 2) + '\n', { mode: 0o600 })
 
   const old = path.join(os.homedir(), 'Library/LaunchAgents', `${config.label}.plist`)
@@ -152,7 +152,10 @@ export async function installAppRunner(executable: string, config: RunnerConfig)
   const plist = path.join(os.homedir(), 'Library/LaunchAgents', `${APP_LABEL}.plist`)
   const log = path.join(os.homedir(), 'Library/Logs/languid/app.log')
   fs.mkdirSync(path.dirname(plist), { recursive: true })
-  fs.mkdirSync(path.dirname(log), { recursive: true })
+  fs.mkdirSync(path.dirname(log), { recursive: true, mode: 0o700 })
+  // The app's own log: owner-only, like the runners'.
+  fs.closeSync(fs.openSync(log, 'a', 0o600))
+  fs.chmodSync(log, 0o600)
   fs.writeFileSync(plist, appPlist(executable, log))
   // Restart it so it runs this runner too: bootout, wait for launchd to let go, bootstrap.
   if (loaded(APP_LABEL)) {

@@ -78,7 +78,10 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 say "downloading languid…"
-curl -fsSL "$TARBALL" -o "$NEW.tgz" || fail "could not download $TARBALL"
+# An https download never follows a redirect to plain http.
+case "$TARBALL" in https://*) PROTO="--proto =https" ;; *) PROTO= ;; esac
+# shellcheck disable=SC2086
+curl $PROTO -fsSL "$TARBALL" -o "$NEW.tgz" || fail "could not download $TARBALL"
 node -e 'const fs=require("node:fs"),c=require("node:crypto");const [f,expected]=process.argv.slice(1);if(c.createHash("sha256").update(fs.readFileSync(f)).digest("hex")!==expected)process.exit(1)' "$NEW.tgz" "$RELEASE_SHA256" || fail "release checksum mismatch; nothing changed"
 mkdir "$NEW"
 tar -xzf "$NEW.tgz" -C "$NEW" --strip-components=1 || fail "could not unpack $TARBALL"
@@ -90,7 +93,7 @@ if [ -d "$APP" ]; then first=; mv "$APP" "$OLD"; SWAPPED=yes; fi
 mv "$NEW" "$APP"
 SWAPPED=yes
 say "installing its dependencies…"
-if ! (cd "$APP" && NPM_CONFIG_UPDATE_NOTIFIER=false npx --yes "pnpm@$(node -p 'require("./package.json").packageManager.split("@")[1]')" install --frozen-lockfile --reporter=silent); then
+if ! (cd "$APP" && NPM_CONFIG_UPDATE_NOTIFIER=false npx --yes "pnpm@$(node -p 'require("./package.json").packageManager.split("@")[1]')" install --frozen-lockfile --ignore-scripts --reporter=silent); then
   fail "installing dependencies failed; restoring the previous installation"
 fi
 node -e 'const fs=require("node:fs"),path=require("node:path");const [app,version,revision,sha256,service,binDir]=process.argv.slice(1);fs.writeFileSync(path.join(app,"client-install.json"),JSON.stringify({version,revision,sha256,service,binDir:path.resolve(binDir)})+"\n",{mode:0o600})' "$APP" "$RELEASE_VERSION" "$RELEASE_REVISION" "$RELEASE_SHA256" "$SERVICE" "$BIN"

@@ -155,6 +155,9 @@ function threadTitle(title: unknown): string {
 /** Body size limits: unauthenticated registration, runners and owner calls (both may carry images: pi's read attaches them). */
 const MAX_BODY = { register: 16 * 1024, runner: 16 * 1024 * 1024, owner: 16 * 1024 * 1024, chat: Math.ceil((MAX_IMAGES * MAX_IMAGE_BYTES * 4) / 3) + 64 * 1024 }
 
+/** A short single line from a computer's own description of itself: no control characters, at most `max` chars. */
+const oneLine = (s: string, max: number) => s.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, max)
+
 /** Read a request body, refusing anything over `max` bytes before buffering it. */
 async function readText(req: http.IncomingMessage, max: number): Promise<string> {
   const tooLarge = () => new XrpcHttpError(413, 'PayloadTooLarge', `request body is over ${max} bytes`)
@@ -3199,7 +3202,7 @@ export function createService(opts: ServeOptions) {
     const code = crypto.randomBytes(12).toString('base64url')
     const expiresAt = new Date(Date.now() + minutes * 60_000).toISOString()
     const fresh = Object.fromEntries(Object.entries(state.invites ?? {}).filter(([, v]) => Date.parse(v.expiresAt) > Date.now()))
-    state.invites = { ...fresh, [code]: { expiresAt, agents, owner } }
+    state.invites = { ...fresh, [hashToken(code)]: { expiresAt, agents, owner } }
     saveState(state)
     return { code, expiresAt, agents: agents.length ? agents : mine }
   }
@@ -3211,7 +3214,9 @@ export function createService(opts: ServeOptions) {
   async function registerComputer(input: any) {
     const { code, name: wanted, hostname, os: osName, capabilities } = input ?? {}
     const state = readState()
-    const invite = typeof code === 'string' && state.invites && Object.hasOwn(state.invites, code) ? state.invites[code] : undefined
+    // Invites are kept by the code's hash; ones made before that are kept by the code itself.
+    const inviteKey = typeof code !== 'string' || !state.invites ? undefined : [hashToken(code), ...(/^[0-9a-f]{64}$/.test(code) ? [] : [code])].find((k) => Object.hasOwn(state.invites!, k))
+    const invite = inviteKey ? state.invites![inviteKey] : undefined
     if (!invite || typeof invite !== 'object' || !(Date.parse(invite.expiresAt) > Date.now()) || !Array.isArray(invite.agents)) {
       throw new XrpcHttpError(403, 'InvalidInvite', 'invite code is unknown, used, or expired')
     }
@@ -3224,7 +3229,7 @@ export function createService(opts: ServeOptions) {
     const key = runnerKey(state, owner, name) ?? (Object.hasOwn(state.runners, name) ? `${name}~${hashToken(owner).slice(0, 12)}` : name)
     const token = crypto.randomBytes(32).toString('base64url')
 
-    delete state.invites![code]
+    delete state.invites![inviteKey!]
     // Re-joining under an existing name replaces its token; the old runner is cut off.
     hub.forget(key)
     state.runners[key] = { name, tokenHash: hashToken(token), registeredAt: new Date().toISOString(), owner }
@@ -3239,9 +3244,11 @@ export function createService(opts: ServeOptions) {
         const prior = s.computers.get(name)
         await s.repo.put(NSID.computer, name, {
           name,
-          hostname: host || name,
-          os: typeof osName === 'string' ? osName : 'unknown',
-          capabilities: Array.isArray(capabilities) ? capabilities.map(String) : ['posix-shell'],
+          hostname: oneLine(host, 253) || name,
+          os: (typeof osName === 'string' && oneLine(osName, 200)) || 'unknown',
+          capabilities: Array.isArray(capabilities)
+            ? capabilities.filter((c): c is string => typeof c === 'string' && /^[a-z0-9][a-z0-9:._-]{0,63}$/i.test(c)).slice(0, 32)
+            : ['posix-shell'],
           createdAt: prior?.value.createdAt ?? t,
           lastSeenAt: t,
         })
@@ -3252,6 +3259,12 @@ export function createService(opts: ServeOptions) {
   }
 
   const RUNNER_METHODS = new Set(['poll', 'result', 'jobDone', 'report'].map((m) => `/xrpc/ai.languid.runner.${m}`))
+  /** Body caps per runner method. A result may carry screenshots, so it keeps the large cap; the rest are small. */
+  const RUNNER_BODY: Record<string, number> = {
+    'ai.languid.runner.poll': 4 * 1024 * 1024,
+    'ai.languid.runner.jobDone': 256 * 1024,
+    'ai.languid.runner.report': 64 * 1024,
+  }
 
   /** Runner endpoints (poll, result, jobDone, report) authenticate with the runner's own token, not the owner's. */
   async function runnerRequest(nsid: string, req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void, ip: string) {
@@ -3265,15 +3278,16 @@ export function createService(opts: ServeOptions) {
     if (retry) return tooMany(res, retry)
     let input: any
     try {
-      input = await readJson(req, MAX_BODY.runner)
+      input = await readJson(req, RUNNER_BODY[nsid] ?? MAX_BODY.runner)
     } catch (e: any) {
       return send(e.status ?? 400, { error: e.error ?? 'InvalidRequest', message: e.message })
     }
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return send(400, { error: 'InvalidRequest', message: 'expected a JSON object' })
     if (nsid === 'ai.languid.runner.poll') {
       const closed = new AbortController()
       res.on('close', () => closed.abort())
       const wasOnline = hub.online(key)
-      const running = Array.isArray(input.running) ? input.running.map(String) : []
+      const running = Array.isArray(input.running) ? input.running.slice(0, 1000).filter((id: unknown): id is string => typeof id === 'string' && id.length <= 200) : []
       const pending = hub.poll(key, String(input.session ?? ''), running, closed.signal, input.skills, input.desktop)
       if (!wasOnline) log(`computer ${hub.label(key)} connected`)
       return send(200, await pending)
@@ -3666,7 +3680,7 @@ export function createService(opts: ServeOptions) {
     if (isActive(b?.sandbox)) {
       if (runnerKey(state, did, SANDBOX_COMPUTER)) return
       const code = crypto.randomBytes(18).toString('base64url')
-      state.invites = { ...state.invites, [code]: { expiresAt: new Date(Date.now() + 600_000).toISOString(), agents: [], owner: did } }
+      state.invites = { ...state.invites, [hashToken(code)]: { expiresAt: new Date(Date.now() + 600_000).toISOString(), agents: [], owner: did } }
       saveState(state)
       await registerComputer({ code, name: SANDBOX_COMPUTER, hostname: 'Languid cloud', os: 'Linux (cloud sandbox)', capabilities: ['posix-shell', 'os:linux'] })
       log(`cloud sandbox computer registered for ${did}`)

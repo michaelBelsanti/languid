@@ -10,7 +10,7 @@
 // may already have run.
 
 import crypto from 'node:crypto'
-import { execute, type Job, type PollResponse, type RunRequest, type RunResponse } from './runner.ts'
+import { execute, type Job, type PollResponse, type RunRequest, type RunResponse, type ToolContent } from './runner.ts'
 import type { RunnerEntry } from './state.ts'
 import { sanitizeSkills, type InstalledSkill } from './skills.ts'
 
@@ -41,6 +41,17 @@ export function inProcessRunner(name: string): RunnerPool {
     online: (n) => n === name,
     dispatch: async (n, req) => (n === name ? execute(req) : noRunners.dispatch(n, req)),
   }
+}
+
+/** A runner's tool output, keeping only well-formed text and image parts. */
+export function toolContent(parts: unknown[]): ToolContent[] {
+  return parts.slice(0, 64).flatMap((p: any): ToolContent[] => {
+    if (p?.type === 'text' && typeof p.text === 'string') return [{ type: 'text', text: p.text }]
+    if (p?.type === 'image' && typeof p.data === 'string' && typeof p.mimeType === 'string' && /^image\/[a-z0-9.+-]+$/i.test(p.mimeType)) {
+      return [{ type: 'image', data: p.data, mimeType: p.mimeType }]
+    }
+    return []
+  })
 }
 
 export const hashToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex')
@@ -249,8 +260,8 @@ export class RunnerHub implements RunnerPool {
     if (!c || !p) return false
     c.lastSeen = Date.now()
     c.inflight.delete(id)
-    const res: RunResponse = { output: String(r.output ?? ''), isError: !!r.isError }
-    if (Array.isArray(r.content)) res.content = r.content
+    const res: RunResponse = { output: typeof r.output === 'string' ? r.output : String(r.output ?? ''), isError: r.isError === true }
+    if (Array.isArray(r.content)) res.content = toolContent(r.content)
     if (r.details !== undefined) res.details = r.details
     p.resolve(res)
     return true

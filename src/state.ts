@@ -163,7 +163,7 @@ export interface State {
    */
   deletedAgents?: Record<string, DeletedAgent>
   runners: Record<string, RunnerEntry>
-  /** One-time computer invites (`languid computer invite`), by code. Empty agents = all agents. */
+  /** One-time computer invites (`languid computer invite`), by sha256 of the code. Empty agents = all agents. */
   invites?: Record<string, { expiresAt: string; agents: string[]; owner?: string }>
   /** Sessions from `languid login` and web sign-in on this service, by sha256 of the token. */
   sessions?: Record<string, SessionEntry>

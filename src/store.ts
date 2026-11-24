@@ -1816,7 +1816,7 @@ export class AgentStore {
     for (const [key, m] of this.computers) {
       const status = this.runners.online(key) ? '' : ' [offline]'
       const caps = this.runners.desktop?.(key) ? [...m.value.capabilities, 'desktop'] : m.value.capabilities
-      parts.push(`- ${key}${status}: ${m.value.hostname} (${m.value.os}), capabilities: ${caps.join(', ')}`)
+      parts.push(`- ${key}${status}: ${tagSafe(m.value.hostname)} (${tagSafe(m.value.os)}), capabilities: ${tagSafe(caps.join(', '))}`)
     }
     parts.push('</computers>')
     if (this.hasDesktop()) parts.push(`<desktop>\n${DESKTOP_INTRO}\n</desktop>`)
@@ -2160,5 +2160,8 @@ function jobLine(id: string, j: ToolJob) {
     j.status === 'running'
       ? `running for ${ago(j.startedAt)}`
       : `${j.status === 'exited' ? `exited ${j.exitCode}` : j.status} ${ago(j.finishedAt ?? j.startedAt)} ago`
-  return `- ${id} on ${j.computer} [${state}]: ${cmd} (log: ${j.logPath})`
+  return `- ${id} on ${tagSafe(j.computer)} [${state}]: ${tagSafe(cmd)} (log: ${tagSafe(j.logPath)})`
 }
+
+/** Text from a computer, made safe inside the prompt's tags: it can't open or close one. */
+export const tagSafe = (s: string) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')

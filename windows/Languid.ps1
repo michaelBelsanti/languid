@@ -121,6 +121,8 @@ function Get-Account([string]$dir) {
     if ($handles.Count) { $handle = $handles -join ', ' } elseif ($state.login.handle) { $handle = $state.login.handle }
     if ($accounts.Count -and $accounts[0].url) { $service = $accounts[0].url } elseif ($state.computer.serviceUrl) { $service = $state.computer.serviceUrl }
   } catch {}
+  # Open Languid hands it to Start-Process: a web address only, never a program or file.
+  if ($service -and -not ("$service" -match '^https?://[^\s"]+$')) { $service = $null }
   return @{ handle = $handle; service = $service }
 }
 

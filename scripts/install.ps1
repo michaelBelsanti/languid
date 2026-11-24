@@ -216,7 +216,7 @@ function Install-Languid {
       # Its output goes in the installer's output, for a problem report; npx's warnings on stderr mustn't stop the script.
       $ErrorActionPreference = 'Continue'
       try {
-        $out = & npx --yes "pnpm@$pnpm" install --frozen-lockfile --reporter=silent 2>&1
+        $out = & npx --yes "pnpm@$pnpm" install --frozen-lockfile --ignore-scripts --reporter=silent 2>&1
         $ok = $LASTEXITCODE -eq 0
       } finally { $ErrorActionPreference = 'Stop' }
       foreach ($line in @($out)) { if ("$line") { Say "$line" } }
@@ -228,8 +228,10 @@ function Install-Languid {
     @{ version=$ReleaseVersion; revision=$ReleaseRevision; sha256=$ReleaseSha256; service=$Service; binDir=[IO.Path]::GetFullPath($Bin) } | ConvertTo-Json | Set-Content -Path (Join-Path $App 'client-install.json') -Encoding UTF8
     $Wrapper = Join-Path $Bin ".languid.new.$PID.cmd"
     # Our own Node isn't on PATH ahead of an older one, so the wrapper names it.
-    $nodeCmd = if ($script:NodeExe -like "$OwnNode\*") { "`"$script:NodeExe`"" } else { 'node' }
-    Set-Content -Path $Wrapper -Encoding ASCII -Value "@echo off`r`n$nodeCmd `"$App\src\cli.ts`" %*"
+    # cmd expands %NAME% even inside quotes, so a % in a path is doubled.
+    $nodeCmd = if ($script:NodeExe -like "$OwnNode\*") { "`"$($script:NodeExe -replace '%', '%%')`"" } else { 'node' }
+    $cliPath = "$App\src\cli.ts" -replace '%', '%%'
+    Set-Content -Path $Wrapper -Encoding ASCII -Value "@echo off`r`n$nodeCmd `"$cliPath`" %*"
     Move-Item -Force $Wrapper (Join-Path $Bin 'languid.cmd')
     Copy-Item -Force (Join-Path $Bin 'languid.cmd') (Join-Path $Bin 'marshell.cmd')
     $Committed = $true

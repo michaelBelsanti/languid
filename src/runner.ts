@@ -195,8 +195,7 @@ export async function connect(opts: ConnectOptions): Promise<void> {
     lastActive = Date.now()
     const ctl = new AbortController()
     running.set(job.id, ctl)
-    const summary = job.tool === 'bash' ? job.args.command : (job.args.path ?? job.args.pattern)
-    log(`→ ${job.tool} ${summary ?? ''}`)
+    log(`→ ${callSummary(job)}`)
     const result = await execute(job, ctl.signal, jobs)
     log(`← ${job.tool} ${ctl.signal.aborted ? 'cancelled' : result.isError ? 'error' : 'ok'}`)
     // Keep trying to deliver the result; the job stays "running" until the service has it.
@@ -279,6 +278,16 @@ export async function connect(opts: ConnectOptions): Promise<void> {
     for (const id of cancel) running.get(id)?.abort()
     for (const job of jobs) if (!running.has(job.id)) void run(job)
   }
+}
+
+/**
+ * How a tool call shows in the runner's log: the tool and the file it works on, never a command
+ * (commands can carry keys and passwords) or anything a tool writes.
+ */
+export function callSummary(job: { tool: string; args?: Record<string, any> }): string {
+  const target = job.tool === 'bash' ? undefined : (job.args?.path ?? job.args?.pattern)
+  const shown = typeof target === 'string' ? target.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 200) : ''
+  return shown ? `${job.tool} ${shown}` : job.tool
 }
 
 function sleep(ms: number, signal?: AbortSignal) {

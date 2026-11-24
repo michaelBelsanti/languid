@@ -137,10 +137,26 @@ func readJSON(_ file: String) -> [String: Any]? {
   return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
 }
 
+/** Whether only this user can change a file or folder: it's theirs, and not group- or world-writable. */
+func ownedPrivately(_ path: String) -> Bool {
+  var st = stat()
+  guard lstat(path, &st) == 0 else { return false }
+  return st.st_uid == getuid() && (st.st_mode & S_IFMT) != S_IFLNK && (st.st_mode & (S_IWGRP | S_IWOTH)) == 0
+}
+
+/**
+ * The runners setup recorded. A config names the programs this app runs, so one is used only when
+ * this user wrote it (nobody else could have changed it) and its paths are absolute.
+ */
 func loadConfigs() -> [Config] {
+  guard ownedPrivately(support) else { return [] }
   let files = ((try? FileManager.default.contentsOfDirectory(atPath: support)) ?? []).filter { $0.hasSuffix(".json") }.sorted()
   return files.compactMap { f in
-    FileManager.default.contents(atPath: support + "/" + f).flatMap { try? JSONDecoder().decode(Config.self, from: $0) }
+    let file = support + "/" + f
+    guard ownedPrivately(file) else { return nil }
+    guard let c = FileManager.default.contents(atPath: file).flatMap({ try? JSONDecoder().decode(Config.self, from: $0) }) else { return nil }
+    guard [c.node, c.cli, c.home, c.log].allSatisfy({ $0.hasPrefix("/") }) else { return nil }
+    return c
   }
 }
 
@@ -159,7 +175,9 @@ final class Runner {
   init(_ config: Config) {
     self.config = config
     try? FileManager.default.createDirectory(atPath: (config.log as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-    if !FileManager.default.fileExists(atPath: config.log) { FileManager.default.createFile(atPath: config.log, contents: nil) }
+    if !FileManager.default.fileExists(atPath: config.log) { FileManager.default.createFile(atPath: config.log, contents: nil, attributes: [.posixPermissions: 0o600]) }
+    // Tool calls and errors: for this user's eyes only.
+    chmod(config.log, 0o600)
     log = FileHandle(forWritingAtPath: config.log)
     log?.seekToEndOfFile()
   }
