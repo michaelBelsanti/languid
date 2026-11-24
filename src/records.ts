@@ -140,7 +140,7 @@ export function onboardingMemory(v: { origin: string; install?: string; sandboxe
     "3. My model (optional). I run on Inkling 2 Small, paid from their Languid credit. They can switch in the chat's Model menu, or connect their own ChatGPT plan, Anthropic key or OpenRouter account on Model connections.",
     '4. Get to know them: what they want help with. I keep it in my owner block.',
     '',
-    `Docs: ${v.origin}/docs/index and ${v.origin}/docs/computers (add .md to read them myself).`,
+    `Docs: ${v.origin}/docs/quickstart and ${v.origin}/docs/computers (add .md to read them myself).`,
     '',
     "When the steps are done, or they say they don't want help, I unpin this block with block_pin (pinned: false) and stop bringing setup up. Unpinning keeps it: my owner can pin it again on my Memory page.",
   ].join('\n')

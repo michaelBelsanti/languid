@@ -1580,7 +1580,7 @@ export function accountPage(who: {
   const terminal =
     riskNotice() +
     `<pre><code>${installCommand(who.origin) ? `${esc(installCommand(who.origin)!)}\n` : ''}${esc(loginCommand(who.origin))}\nlanguid computer setup\nlanguid chat ${esc(who.agents[0] ?? '<agent>')}</code></pre>` +
-    `<p class="muted"><code>computer setup</code> lets your agents work on that computer. <a href="/docs">Docs</a></p>`
+    `<p class="muted"><code>computer setup</code> lets your agents work on that computer. <a href="/docs/quickstart">Docs</a></p>`
   return page(
     200,
     'Home · Languid',
@@ -2047,7 +2047,7 @@ export function signupDonePage(handle: string, origin: string): Page {
       `<form class="signin" method="post" action="/oauth/web/start">` +
       `<input name="handle" aria-label="Your atproto handle" value="${esc(handle)}" autocomplete="username" readonly>` +
       `<button>Sign in</button></form></section>` +
-      `<p>Then <a href="/docs">set up a terminal</a>.</p>`,
+      `<p>Then <a href="/docs/quickstart">set up a terminal</a>.</p>`,
     { formAction: toPds(origin), path: '/signup' },
   )
 }
@@ -2118,6 +2118,8 @@ export const DOCS_JS = String.raw`(() => {
       }, 1600)
     })
   }
+  // Quick start used to be /docs: send its old anchors (/docs#2-install) on to /docs/quickstart.
+  if (location.pathname === '/docs' && location.hash.length > 1 && !document.getElementById(decodeURIComponent(location.hash.slice(1)))) location.replace('/docs/quickstart' + location.hash)
   // "A turn, step by step": the steps under the map become a stepper, and each lights up its parts of the map.
   const map = document.querySelector('.turn-map')
   if (map) {
