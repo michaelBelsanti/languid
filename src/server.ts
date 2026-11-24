@@ -2478,6 +2478,9 @@ export function createService(opts: ServeOptions) {
     if (!entry || !caller.did || caller.via === 'app' || (entry.owner ?? installOwner(state)) !== caller.did) {
       throw new XrpcHttpError(404, 'AgentNotFound', 'No agent found.')
     }
+    if (operation === 'create' && isOpsAgent(state, entry.name)) {
+      throw new XrpcHttpError(403, 'Forbidden', "App passwords can't be created for the ops account.")
+    }
     const name = operation === 'list' ? undefined : appPasswordName(input)
     if (operation !== 'list' && !name) throw invalid(APP_PASSWORD_NAME_HELP)
     try {
@@ -5833,6 +5836,7 @@ export function createService(opts: ServeOptions) {
         agent: name,
         ...(readState().agents[name]?.displayName ? { displayName: readState().agents[name].displayName } : {}),
         handle: h.entry.agent.handle,
+        ...(isOpsAgent(readState(), name) ? { opsAccount: true } : {}),
         handleDomain: await handleDomain(readState().pds).catch(() => h.entry.agent.handle.slice(h.entry.agent.handle.indexOf('.'))),
         did: h.entry.agent.did,
         ...(url.searchParams.get('tab') ? { tab: url.searchParams.get('tab')! } : {}),

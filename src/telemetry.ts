@@ -307,7 +307,7 @@ export class AgentTelemetry {
         space: this.space,
         members: [
           { did: this.session.did, read: true, write: true },
-          { did: this.ownerDid, read: true, write: false },
+          ...(this.ownerDid === this.session.did ? [] : [{ did: this.ownerDid, read: true, write: false }]),
         ],
       },
     })
@@ -442,7 +442,7 @@ export class AgentTelemetry {
       if (share) throw new TelemetryError(`can't find ${handle}, who error reports would be shared with: ${e?.message ?? e}`)
       recipient = before?.recipient ?? handle
     }
-    if (share) {
+    if (share && recipient !== this.session.did) {
       await this.session.call('com.atproto.memberspace.putMembers', {
         body: { space: this.space, members: [{ did: recipient, read: true, write: false }] },
       })

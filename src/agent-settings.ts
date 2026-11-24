@@ -24,6 +24,8 @@ export interface SettingsView {
   /** The display name the owner set, if any. */
   displayName?: string
   handle: string
+  /** True for the service's ops account, which cannot mint PDS app passwords. */
+  opsAccount?: boolean
   /** The suffix every handle on its PDS has, like ".languid.ai". */
   handleDomain: string
   did: string
@@ -650,7 +652,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   const cards: Record<string, string> = {
     name: nameCard,
     handle: handleCard,
-    'app-passwords': appPasswordsCard(v.agent),
+    'app-passwords': v.opsAccount ? '' : appPasswordsCard(v.agent),
     model: modelCard,
     instructions: promptCard,
     'long-threads': compactionCard,

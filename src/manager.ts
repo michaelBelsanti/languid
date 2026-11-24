@@ -128,7 +128,7 @@ export async function purgeDeletedAgents(state: State, now = new Date()) {
   for (const [name, d] of Object.entries(state.deletedAgents ?? {})) {
     if (Date.parse(d.purgeAfter) > now.getTime()) continue
     for (const a of [d.agent, d.authority]) {
-      if (!a) continue
+      if (!a || a.did === state.ops?.did || a.did === state.owner?.did) continue
       try {
         await deleteAccount(state.pds, a.did)
       } catch (e) {
@@ -159,8 +159,8 @@ export function checkHandle(handle: string) {
 }
 
 /** Change an account's handle on its PDS (and so in its DID document). */
-export async function moveHandle(pds: string, account: Account, handle: string) {
-  checkHandle(handle)
+export async function moveHandle(pds: string, account: Account, handle: string, opts: { reserved?: boolean } = {}) {
+  if (!opts.reserved) checkHandle(handle)
   const session = await Session.login(pds, account.did, account.password)
   await session.call('com.atproto.identity.updateHandle', { body: { handle } })
   account.handle = handle
@@ -195,7 +195,7 @@ export async function rehandle(state: State, domain: string, apply: boolean) {
     if (account.handle === to) continue
     moves.push({ did: account.did, from: account.handle, to })
     if (!apply) continue
-    await moveHandle(state.pds, account, to)
+    await moveHandle(state.pds, account, to, { reserved: account.did === state.ops?.did })
     // The ops agent holds the ops account too: keep both copies on the new handle.
     const ops = state.agents[OPS_AGENT]
     if (ops && ops.agent.did === account.did) ops.agent.handle = to
@@ -378,7 +378,16 @@ export async function createAgent(
   // Check the handle before creating anything, so a clash can't leave half an agent behind.
   const domain = await handleDomain(state.pds)
   const handle = `${name}${domain}`
-  if (await resolveHandle(state.pds, handle)) {
+  const takenDid = await resolveHandle(state.pds, handle)
+  if (takenDid && state.ops?.did === takenDid) {
+    throw new Error(`can't create agent "${name}": ${handle} is this installation's reserved ops service account; choose another name`)
+  }
+  checkHandle(handle)
+  if (takenDid) {
+    const known = knownAccounts(state).some((a) => a.did === takenDid) || !!state.owners?.[takenDid]
+    if (known) {
+      throw new Error(`can't create agent "${name}": the handle ${handle} is already used by another account on this installation; choose another name`)
+    }
     throw new Error(
       `can't create agent "${name}": the handle ${handle} is already registered on ${state.pds}, but not by this installation.\n` +
         `  Use a different agent name, or see leftover accounts with: languid admin prune`,

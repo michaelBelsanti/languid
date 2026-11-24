@@ -121,6 +121,7 @@ const FLOOR_METHODS = [
   'com.atproto.admin.*',
   'com.atproto.identity.*',
   'com.atproto.space.*',
+  'com.atproto.memberspace.*',
   'com.atproto.temp.*',
   'tools.ozone.*',
 ]

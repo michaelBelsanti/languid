@@ -11,7 +11,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { machineToolNames, opsStarterMachines, permissionsFrom, toolEffect, validateMachine } from '../src/machines.ts'
 import { opsLogText, type OpsEvent } from '../src/ops.ts'
-import { DEFAULT_POLICY, narrow } from '../src/policy.ts'
+import { DEFAULT_POLICY, floor, narrow, XRPC_CALL_METHOD } from '../src/policy.ts'
 import { MAINTAINER_TOOLS } from '../src/tools.ts'
 import { skipWithoutStack } from './stack.ts'
 
@@ -85,6 +85,11 @@ test('the starter Machines are off, on the model given, and valid', () => {
   assert.equal(new Date((machines[1].trigger as any).startsAt).getUTCDay(), 1, 'the digest runs on Mondays')
 })
 
+test('memberspace management is blocked by the policy floor', () => {
+  assert.match(floor({ repo: 'self', write: true, method: 'com.atproto.memberspace.putMembers' }) ?? '', /never allowed/)
+  assert.match(floor({ repo: 'self', write: true, method: XRPC_CALL_METHOD, xrpc: 'com.atproto.memberspace.removeMembers' }) ?? '', /never allowed/)
+})
+
 const freePort = () =>
   new Promise<number>((resolve) => {
     const s = net.createServer().listen(0, '127.0.0.1', () => {
@@ -97,8 +102,10 @@ test('the ops account becomes an agent of the installation owner, once, and is k
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-ops-agent-'))
   process.env.TOGETHER_API_KEY ??= 'test-not-used'
   const { loadState, saveState } = await import('../src/state.ts')
-  const { adoptOpsAgent, createAccount, deactivateAgent, deleteAccount, ensureOwner, isOpsAgent, knownAccounts, OPS_AGENT } = await import('../src/manager.ts')
+  const { adoptOpsAgent, createAccount, createAgent, deactivateAgent, deleteAccount, ensureOwner, isOpsAgent, knownAccounts, OPS_AGENT, purgeDeletedAgents } = await import('../src/manager.ts')
   const { createService } = await import('../src/server.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+  const { AgentTelemetry, errorReport, setTelemetryRecipient } = await import('../src/telemetry.ts')
   const { SpaceRepo } = await import('../src/atproto/space.ts')
   const { Session } = await import('../src/atproto/xrpc.ts')
   const { NSID } = await import('../src/records.ts')
@@ -122,7 +129,8 @@ test('the ops account becomes an agent of the installation owner, once, and is k
   }
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
-  const svc = createService({ host: '127.0.0.1', port, token: crypto.randomBytes(16).toString('hex'), url, oauth, ops: true, wakeups: false, discord: false })
+  const token = crypto.randomBytes(16).toString('hex')
+  const svc = createService({ host: '127.0.0.1', port, token, url, oauth, ops: true, wakeups: false, discord: false })
   await svc.listen()
   t.after(async () => {
     await svc.close()
@@ -176,5 +184,33 @@ test('the ops account becomes an agent of the installation owner, once, and is k
   s = loadState()
   assert.ok(s.agents[OPS_AGENT])
   assert.equal(s.agents[OPS_AGENT].agent.handle, s.ops!.handle)
+  assert.equal((await fetch(`${pds}/xrpc/com.atproto.sync.getRepoStatus?did=${opsDid}`).then((x) => x.json())).active, true)
+
+  // App passwords can't be created for the ops account (web or XRPC), and Settings hides the card.
+  const settingsHtml = await fetch(page, { headers: { cookie } }).then((r) => r.text())
+  assert.doesNotMatch(settingsHtml, /id="app-passwords"/)
+  const appPwUrl = `${url}/api/agents/${entry.agent.handle}/app-passwords`
+  assert.equal((await fetch(appPwUrl, { method: 'POST', headers: { cookie, origin: url, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'nope' }) })).status, 403)
+  assert.equal((await fetch(appPwUrl, { headers: { cookie } })).status, 200)
+  const opsClient = new LanguidClient(url, token, OPS_AGENT)
+  await assert.rejects(opsClient.createAppPassword('nope'), { status: 403 })
+
+  // Sharing ops's own telemetry with itself never downgrades its write membership.
+  setTelemetryRecipient(s.ops!.handle)
+  const telemetry = new AgentTelemetry(session, owner.did)
+  await telemetry.setSharing(true, owner.did, pds)
+  assert.ok((await telemetry.members()).some((m) => m.did === opsDid && m.read && m.write), 'ops keeps write access to its telemetry space')
+  assert.ok(await telemetry.record(errorReport('service', new Error('still writable'))))
+
+  // Collision errors for reserved/known accounts never suggest `languid admin prune`.
+  await assert.rejects(createAgent(loadState(), 'admin'), (e: any) => /reserved/.test(e.message) && !/prune/.test(e.message))
+  await assert.rejects(createAgent(loadState(), `ops${sfx}`), (e: any) => /reserved ops service account/.test(e.message) && !/prune/.test(e.message))
+  await assert.rejects(createAgent(loadState(), `oo${sfx}`), (e: any) => /already used by another account on this installation/.test(e.message) && !/prune/.test(e.message))
+
+  // Defense in depth: purgeDeletedAgents never deletes the ops account even if it lands in deletedAgents.
+  const stale = loadState()
+  stale.deletedAgents = { ...stale.deletedAgents, staleops: { ...entry, name: 'staleops', deletedAt: new Date(0).toISOString(), purgeAfter: new Date(0).toISOString() } }
+  saveState(stale)
+  await purgeDeletedAgents(loadState(), new Date())
   assert.equal((await fetch(`${pds}/xrpc/com.atproto.sync.getRepoStatus?did=${opsDid}`).then((x) => x.json())).active, true)
 })
