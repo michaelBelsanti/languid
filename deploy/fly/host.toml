@@ -27,7 +27,7 @@ primary_region = "sjc"
   LANGUID_GUEST_MODELS = "together/deepseek-ai/,openrouter/deepseek/"
   LANGUID_GUEST_MODEL = "together/thinkingmachines/Inkling-2-Small"
   # Picked by Languid: first in the model pickers, and open to everyone on the service's keys.
-  LANGUID_HOUSE_MODELS = "together/thinkingmachines/Inkling-2-Small,together/deepseek-ai/DeepSeek-V4.1-Flash"
+  LANGUID_HOUSE_MODELS = "together/thinkingmachines/Inkling-2-Small"
 
 [http_service]
   internal_port = 2590

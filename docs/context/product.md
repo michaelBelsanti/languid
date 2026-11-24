@@ -10,7 +10,7 @@
 ## Models and credit
 
 - Managed (resold) inference is in, at about 5% markup (OpenRouter-style), for people without their own keys (2026-11-17). BYOK (ChatGPT plan, OpenRouter, provider keys) stays.
-- Hosted credit is spendable **only** on Inkling 2 Small and DeepSeek V4.1 Flash (2026-11-18). Every other model needs the owner's own key.
+- Hosted credit is spendable **only** on Inkling 2 Small on Together (Cameron, 2026-11-23). Every other model needs the owner's own key.
 - Default model for new agents, and the fallback for unavailable models: **Inkling 2 Small**, served through Together. Never show "(unavailable)" models in the picker. Models are thread-scoped; the agent's model is the default.
 - Model spend is called **credit**, never "budget". Billing lives at /billing. Custom credit amounts are $10-$500.
 - Model plan connections: ChatGPT and Grok (xAI device sign-in) on the Model connections page (`src/chatgpt.ts`). xAI may refuse some SuperGrok plans for third-party use; an xAI API key fallback isn't built.

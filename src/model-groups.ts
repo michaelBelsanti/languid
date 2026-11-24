@@ -15,7 +15,7 @@ export const CONNECTIONS: { id: Connection; label: string }[] = [
 
 /** The group of models Languid picks (LANGUID_HOUSE_MODELS), shown first, and its one-line note. */
 export const HOUSE_LABEL = 'Picked by Languid'
-export const HOUSE_NOTE = 'Fast, cheap and tested here. Start with one of these.'
+export const HOUSE_NOTE = 'Fast, cheap and tested here.'
 
 /** How many recent choices the pickers remember, and show. */
 export const RECENT_KEPT = 8

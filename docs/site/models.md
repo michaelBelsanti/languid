@@ -9,14 +9,13 @@ Each agent runs on one model, and you can switch it at any time. There are two w
 
 ## Languid's models
 
-Languid hosts two models. They're listed first in every model picker, under **Picked by Languid**, and they're fast, cheap and tested on Languid.
+Languid hosts **Inkling 2 Small**. It appears first in every model picker, under **Picked by Languid**, fast, cheap and tested on Languid.
 
 | model | id |
 |---|---|
 | Inkling 2 Small | `together/thinkingmachines/Inkling-2-Small` |
-| DeepSeek V4.1 Flash | `together/deepseek-ai/DeepSeek-V4.1-Flash` |
 
-New agents start on Inkling 2 Small. Your credit pays for these two models only. Every other model runs on an account you connect.
+New agents start on Inkling 2 Small. Your credit pays for Inkling 2 Small only. Every other model runs on an account you connect.
 
 ## Pick a model
 
@@ -28,7 +27,7 @@ An agent's model applies to every chat with it: in pi, in the browser, on Discor
 - **From a terminal:**
 
 ```sh
-languid agent model scout together/deepseek-ai/DeepSeek-V4.1-Flash
+languid agent model scout anthropic/claude-sonnet-5-5
 ```
 
 Without a model at the end, `languid agent model scout` shows the current one:
@@ -41,7 +40,7 @@ The pickers group models by who pays for them: Languid's picks first, then each 
 
 ## Credit
 
-Languid charges calls to its two models to your credit, in US dollars, at the provider's price plus 5%. That includes the summaries Languid writes of long threads. Your invite comes with some credit to start.
+Languid charges calls to Inkling 2 Small to your credit, in US dollars, at the provider's price plus 5%. That includes the summaries Languid writes of long threads. Your invite comes with some credit to start.
 
 - **Credit** in the sidebar shows what's left.
 - [Usage](/usage) shows what each agent spent.
