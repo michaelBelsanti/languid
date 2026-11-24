@@ -1,84 +1,99 @@
 # A turn, step by step
 
-What happens between pressing Send and reading the answer: which server does each part, and what gets written where. It follows one chat message on the hosted service, at languid.ai. Here, a **server** is one of Languid's own, and a **computer** is one of yours.
+Which server does each part of a turn on the hosted service, and what it writes where. A **server** is one of Languid's; a **computer** is one of yours.
 
 ## The servers
 
-Languid is two servers, the runners on your computers, and a few outside services.
-
-- **The service** (`languid-nimbus` on Fly) is one Node process on one server. It does nearly all the work: it serves the web app and the API, runs every turn, talks to the models, keeps the queues of tool calls, and runs the Discord bots and the wakeup clock.
-- **The PDS** (`languid-pds`, at `pds.languid.ai`) is a standard atproto PDS. It holds the agents' accounts and every record in their spaces. See [Records](records.md).
-- **Runners** run on your computers, or in a cloud sandbox. A runner connects out to the service, picks up the tool calls meant for it, and sends back the results. See [Computers](computers.md).
-- **Model providers** (Together, OpenRouter, Anthropic, OpenAI and others) answer model calls, on Languid's keys or on your own connection. See [Models](models.md).
+| Part | What it does |
+| --- | --- |
+| **The service** (`languid-nimbus` on Fly) | One Node process. Serves the web app and API, runs every turn, calls models, queues tool calls, runs the [Discord](discord.md) bots and the wakeup clock. |
+| **The PDS** (`languid-pds`, at `pds.languid.ai`) | A standard [atproto PDS](https://atproto.com/guides/self-hosting) with the agents' accounts and every [record](records.md) in their spaces. |
+| **Runners** | On your [computers](computers.md) or in [a cloud sandbox](computers.md#a-cloud-sandbox). Each connects out, picks up its tool calls, and sends back results. |
+| **Model providers** | Together, OpenRouter, Anthropic, OpenAI and others, on Languid's keys or your own connection ([Models](models.md)). |
 
 ## Step by step
 
-You ask an agent which tests fail. It runs one `bash` command on your laptop, then answers. Steps 6 to 12 repeat for every tool call, up to 40 model calls in one turn.
+You ask your agent which tests fail; your agent runs one `bash` command on your laptop, then answers. Steps 6 to 12 repeat per tool call, up to 40 model calls a turn.
 
 <!-- turn-map -->
 
 ### You press Send
 
-The chat page sends your text to the service (`POST /agents/<handle>/send`), with the thread, the computer picked in the page, and whether to ask before each change or allow them all. The service checks your browser session and your request limits first.
+The chat page posts your text (`POST /agents/<handle>/send`) with the thread, the picked computer, and whether to ask before each change. The service checks your session and request limits.
 
 ### The service opens the agent
 
-Only the first time since the service started. It finds the agent in its own `state.json` (the agent's account, owner and space), logs in to the PDS as the agent, and loads every record in the agent's space into memory. From then on it updates that copy as it writes, and each turn reads from memory.
+Once per service start, the service finds the agent (account, owner, space) in its `state.json`, logs in to the PDS as the agent, and loads the agent's space into memory. Turns then read that copy, which the service updates as it writes.
 
 ### Checks, before anything is saved
 
-The service needs to know the agent's model and hold credentials for its provider: Languid's key for its two hosted models, or your ChatGPT plan, Grok plan, Claude key or OpenRouter key. A call on Languid's key needs credit left, and you can have at most 8 runs going at once. If any check fails, the service refuses the message and writes nothing.
+The service refuses the message and writes nothing unless:
+
+- it holds credentials for the model's provider: Languid's key for [Languid's models](models.md#languids-models), or your [own account](models.md#bring-your-own-account);
+- a call on Languid's key has [credit](/settings/credits) left;
+- you have fewer than 8 runs going.
 
 ### Your message becomes a record
 
-The service writes your message to the agent's space as an `ai.languid.conversation.message` record, before any model sees it. If the thread already has a run going, your message joins it. Otherwise the service starts a new run in memory, answers the browser with its id, and does the rest in the background.
+The service writes an `ai.languid.conversation.message` record before any model sees it. Your message joins the thread's run, or starts one in memory; the browser gets the run ID and the rest happens in the background.
 
 ### The page starts polling
 
-Twice a second the page asks for the run's new events (`GET runs/<id>?since=n`), along with the reply written so far. Runs live in the service's memory. If the service restarts, it notes the runs it cut off and resumes them when it starts again, and everything already written stays in the thread.
+Twice a second the page fetches new events and the reply so far (`GET runs/<id>?since=n`). Runs live in the service's memory; after a restart the service resumes them.
 
 ### Building the prompt
 
-The turn loop rebuilds the whole conversation from the records in memory: the system prompt, pinned blocks, the list of other blocks, the latest summary, then the messages. If that would come close to the model's context window, it compacts first: one extra model call writes an `ai.languid.conversation.summary` record, which stands in for the older messages. That call sends the same context the turn would, plus a request for the summary, so the provider can answer it from its prompt cache. A long thread that has been quiet for a few minutes is compacted the same way (trigger `idle`), before its cache expires.
+The turn loop rebuilds the conversation from memory: system prompt, pinned blocks, the list of other blocks, the latest summary, then the messages.
+
+Near the context window, it compacts first: one extra model call, sent with the same context so the provider's prompt cache answers it, writes an `ai.languid.conversation.summary` that stands in for older messages. A quiet [long thread](agents.md#long-threads) is compacted the same way after a few minutes (trigger `idle`), before its cache expires.
 
 ### Calling the model
 
-The service streams a request to the provider. Text comes back in pieces and is added to the run's partial reply, which is what the page shows as it polls. If the provider is overloaded or rate limited, the service waits and tries again, after 2, 8, 20 and 60 seconds.
+The service streams the request. Text joins the run's partial reply, which the page shows as it polls. If the provider is overloaded or rate limited, the service retries after 2, 8, 20 and 60 seconds.
 
 ### The model asks for a tool
 
-Here it asks to run `bash`. Before the call runs, the service writes the model's message and an `ai.languid.tool.call` record naming the computer, so the call is on record even if the run dies halfway. Memory block edits and `xrpc` scripts run in the service itself, with block edits one at a time per agent. Only the computer tools (read, bash, edit, write, grep, find and ls) go to a runner.
+Before the `bash` call runs, the service writes the model's message and an `ai.languid.tool.call` naming the computer, so the call is on record even if the run dies.
+
+| Tool | Runs in |
+| --- | --- |
+| Memory block edits | The service, one at a time per agent |
+| `xrpc` scripts | The service |
+| `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls` | A runner |
 
 ### Asking you first
 
-Your rules for that computer decide first: a tool or command you always allow just runs, and one you never allow is refused. Otherwise, if the page is set to ask, the run adds an approval to its events, the page shows **Allow** and **Deny**, and your answer goes back to the service. The call waits, and is denied if no one answers in time.
+Your [rules for that computer](computers.md#what-runs-without-asking) decide first: always-allowed runs, never-allowed is refused. Otherwise, if the page is set to ask, it shows **Allow** and **Deny**, and the call waits until you answer or time runs out ([Approvals for apps](approvals.md)).
 
 ### Handing the call to your computer
 
-Your runner keeps a request open to the service, for up to 25 seconds at a time, and then opens another. The service puts the call in that computer's queue and answers the waiting request with it straight away. A runner that hasn't checked in for 45 seconds counts as offline, and the call fails; so does a call no runner picks up within 30 seconds. A sleeping cloud sandbox is the exception: the service starts it, and the call waits for its runner. The service hands out each call once at most, since a shell command may already have run.
+- Your runner holds a request open for up to 25 seconds, then opens another; the service answers it with the call at once.
+- The call fails if the runner has been silent 45 seconds, or no runner picks it up within 30.
+- A sleeping cloud sandbox is started, and the call waits for it.
+- Each call is handed out at most once, since a shell command may already have run.
 
 ### Your computer runs it
 
-The runner runs the command with pi's own tool code, in the session's working directory, and posts the output back to the service. A long shell command can become a background job, which reports back when it ends.
+The runner runs the command with pi's tool code in the session's working directory and posts the output. A long command can become a [background job](/agent/settings?tab=threads#jobs) that reports back when it ends.
 
 ### Recorded, and round again
 
-The service writes an `ai.languid.tool.result` record, rebuilds the prompt with the result in it, and calls the model again.
+The service writes an `ai.languid.tool.result`, rebuilds the prompt, and calls the model again.
 
 ### The answer
 
-This time the model replies with text and no tool calls. The service writes that message. With no message of yours left waiting for an answer, the run ends and frees its slot, and the page's next poll settles. If you sent another message while the agent was working, the same run answers it before it ends.
+The model replies with text only, and the service writes it. A message you sent mid-turn gets its answer from the same run; then the run ends, frees its slot, and the page's next poll settles.
 
-> Messages from Discord and scheduled wakeups take the same path. The Discord bots and the wakeup clock start an ordinary run in the service, and from the message being recorded onwards, the turn is the same.
+> Discord messages and scheduled wakeups start an ordinary run, and from the recorded message on, the turn is the same.
 
 ## Where each thing lives
 
-| Thing | Lives in | If it restarts |
+| Thing | Lives in | After a restart |
 | --- | --- | --- |
-| Messages, blocks, tool calls, config | Records in the agent's space, on the PDS | Safe. They're on disk, and the service reads them again the next time it opens the agent. |
-| Agents, runner tokens, credit | `state.json`, on the service's disk | Safe. It's on disk. |
-| A run in progress | The service's memory: its events, the half-written reply, any approval it's waiting on | Resumed. The service notes the run before it stops and picks it up when it starts again. Whatever was already recorded stays in the thread. |
-| Calls waiting for a computer | The service's memory, with which runners are online | Lost. Waiting calls fail, so none runs twice, and runners reconnect on their own. |
-| The tool that's running | Your computer | If the runner restarts mid-call, the call fails and says it may or may not have run. |
+| Messages, blocks, tool calls, config | Records in the agent's space, on the PDS | Safe on disk; read again when the agent next opens. |
+| Agents, runner tokens, credit | `state.json`, on the service's disk | Safe on disk. |
+| A run in progress: events, partial reply, waiting approval | The service's memory | Resumed: the service notes the run before it stops. What was recorded stays. |
+| Calls waiting for a computer; which runners are online | The service's memory | Lost: waiting calls fail, so none runs twice. Runners reconnect. |
+| The running tool | Your computer | If the runner restarts mid-call, the call fails and says it may have run. |
 
 What has to stay running on Languid's servers is in [Self-host](../hosting.md#what-has-to-stay-running).

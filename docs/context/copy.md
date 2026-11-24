@@ -15,6 +15,8 @@
 
 Every page has one intended audience and one purpose. Every piece of text answers only what that reader came for; anything else is cut or becomes a link. No filler, marketing ledes or asides. Before editing a page, name its audience and intent and check each sentence against them. /docs/models is titled "Models"; /docs/mcp is "Languid MCP" (Claude and ChatGPT are only example clients).
 
+Scannable and linked (Cameron, 2026-11-24): short sections, bullets, tables and numbered steps over paragraphs, and every page links each page, setting and concept it names the first time it names it. Link settings as [Settings → Tools](/agent/settings?tab=tools#mcp): `/agent/<page>` sends the reader to the agent they last opened. `test/docs-links.test.ts` fails on any docs link, or /docs link in `src/`, that lands on no page or heading.
+
 ## What's new
 
 Add an entry for every user-facing change at the top of `NEWS` in `src/news-page.ts` (next `n`, YYYY-MM-DD date). Every entry needs an `href` to a docs section or app page ("all of these need links out", 2026-11-20); if no docs section fits, write one. A test checks docs anchors. Seen state is a browser cookie only.

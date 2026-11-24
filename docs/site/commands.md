@@ -1,63 +1,67 @@
 # Commands
 
-Every `languid` command an owner uses. `languid --help` prints the full list, including the commands for running your own service.
+Every `languid` command an owner uses. `languid --help` lists them all, including self-hosting commands.
 
 ## Updates
 
 | command | what it does |
 |---|---|
 | `languid --version` | Show this installation's client release |
-| `languid update --check` | Check the latest stable release without changing anything |
-| `languid update` | Explicitly install a newer stable release and restart this install's runners |
+| `languid update --check` | Check for a newer stable release, changing nothing |
+| `languid update` | Install the newer stable release and restart this computer's runners |
 
-Terminal chats show an update notice at most once daily, but never install automatically. Reopen an existing chat after updating. Set `LANGUID_NO_UPDATE_CHECK=1` to disable notices. Installations older than 1.1.0 need the install command run once to adopt versioned updates; developer Git checkouts are never overwritten. The web client updates when the service is deployed and you reload it.
+- Terminal chats show a notice at most once a day; `LANGUID_NO_UPDATE_CHECK=1` turns it off. Reopen chats after updating.
+- Installed before 1.1.0? Run the [Quickstart](quickstart.md) install command once. Git checkouts are never overwritten.
+- The web app updates when you reload it.
 
 ## Chat
+
+See [Agents and memory](agents.md#the-chat) and [Threads](agents.md#threads).
 
 | command | what it does |
 |---|---|
 | `languid` | Open the agent you used last, or make your first one |
 | `languid chat <agent>` | Open an agent in pi, in the folder you're in |
-| `languid chat <agent> --computer <name>` | Open it with its tools running on another computer |
+| `languid chat <agent> --computer <name>` | The same, with tools running on another [computer](computers.md) |
 | `languid run <agent> <prompt>` | Run one prompt without pi and print the reply, in a new thread |
 | `languid run <agent> -c <prompt>` | The same, continuing the latest thread |
 
-`languid run` reads the prompt from stdin if you don't give one, which avoids shell quoting:
-
-```sh
-languid run scout -c <<< "and what about the tests?"
-```
-
-`languid run` has no one to ask, so it refuses `bash`, `edit` and `write` unless you add `--yes`. That flag does not approve XRPC methods that require your approval.
-
-In an interactive `languid chat`, Pi asks before each XRPC method call that requires your approval. Review the method and its arguments, then choose **Allow once**, **Always allow** (for an external service), or **Deny**. You can also answer in the web **Inbox** while Pi is waiting. Closing Pi cancels the pending request.
-
-Anything after the agent's name in `languid chat` goes to Pi. For example, `languid chat scout -c` continues the last Pi session in this folder.
+- `languid run` reads stdin when you give no prompt: `languid run scout -c <<< "and the tests?"`
+- `languid run` refuses `bash`, `edit` and `write` unless you add `--yes`. `--yes` never approves calls to services that need your approval.
+- Anything after the agent's name in `languid chat` goes to pi: `languid chat scout -c` continues the last pi session in this folder.
+- Calls that need your approval: pick **Allow once**, **Always allow** (outside services) or **Deny** in pi, or answer in your [Inbox](/inbox). Closing pi cancels them.
 
 ## Agents
+
+See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passwords](app-passwords.md).
 
 | command | what it does |
 |---|---|
 | `languid agent create <name>` | Make an agent. `--model provider/id` picks the model |
-| `languid agent list` | Your agents, their handles, models and DIDs |
+| `languid agent list` | Your agents, with their handles and models |
 | `languid agent model <agent>` | Show the agent's model |
 | `languid agent model <agent> <provider/id>` | Change the agent's model |
-| `languid agent app-password list <agent>` | List an agent’s app passwords (names and creation dates) |
-| `languid agent app-password create <agent> <name>` | Create an app password and print it once (run in your own terminal) |
-| `languid agent app-password revoke <agent> <name>` | Revoke an agent’s app password |
+| `languid agent app-password list <agent>` | List the agent's app passwords, with creation dates |
+| `languid agent app-password create <agent> <name>` | Create an app password and print it once (in your own terminal) |
+| `languid agent app-password revoke <agent> <name>` | [Revoke an app password](app-passwords.md#review-or-revoke-a-password) |
 
 ## Permissions
 
+The same rules as [Settings → Computers](/agent/settings?tab=computers#rules). See [What runs without asking](computers.md#what-runs-without-asking) and [Approvals for apps](approvals.md).
+
 | command | what it does |
 |---|---|
-| `languid permissions <agent>` | Show computer rules, approved services, record writes and script rules |
-| `languid permissions service <agent> <service>` | Approve an external service (such as `api.delve.town`) for authenticated calls; add `--ask` or `--remove` |
-| `languid permissions write <agent> <collection>` | Allow record writes in a collection; add `--rkey`, `--repo`, `--ask` or `--remove` |
-| `languid permissions tool <agent> <computer> bash\|edit\|write ask\|allow\|deny` | Set whether a computer tool asks first, runs automatically, or is denied |
-| `languid permissions command <agent> <computer> allow\|deny\|remove <command…>` | Allow or deny a bash command by its leading words |
-| `languid permissions policy <agent> [file\|-] [--default]` | Print, replace or reset the full script policy JSON |
+| `languid permissions <agent>` | Show every rule |
+| `languid permissions tool <agent> <computer> bash\|edit\|write ask\|allow\|deny` | Make a tool ask first, run without asking, or never run |
+| `languid permissions command <agent> <computer> allow\|deny\|remove <command…>` | Allow or deny a bash command by its first words |
+| `languid permissions reset <agent> <computer>` | Ask before every `bash`, `edit` and `write` there again |
+| `languid permissions service <agent> <service>` | Approve an outside service (such as `api.delve.town`) for signed-in calls. Add `--ask` or `--remove` |
+| `languid permissions write <agent> <collection>` | Let scripts write one kind of data. Add `--rkey`, `--repo`, `--ask` or `--remove` |
+| `languid permissions policy <agent> [file\|-] [--default]` | Print, replace or reset the full script rules as JSON |
 
 ## Computers
+
+See [Computers](computers.md), or manage them on [Computers](/computers).
 
 | command | what it does |
 |---|---|
@@ -65,18 +69,18 @@ Anything after the agent's name in `languid chat` goes to Pi. For example, `lang
 | `languid computer list` | Your computers, and whether each is connected |
 | `languid computer attach <name> --agent <a,b>` | Let agents use a computer you've already set up |
 | `languid computer remove <name>` | Remove a computer and revoke its runner |
-| `languid computer run` | Start this computer's runner by hand, where setup can't start it at login |
+| `languid computer run` | Start this computer's runner by hand |
 
 ## MCP servers
 
+See [MCP tools](tools.md). Turn on their tools in [Settings → Tools](/agent/settings?tab=tools#mcp-local).
+
 | command | what it does |
 |---|---|
-| `languid mcp add <name> -- <command…>` | Add an MCP server this computer starts for your agents (or its URL, for a server on this computer or your tailnet) |
+| `languid mcp add <name> -- <command…>` | Add an MCP server this computer starts for your agents, or its URL on this computer or your tailnet |
 | `languid mcp list` | The servers in `~/.languid/mcp.json` |
 | `languid mcp remove <name>` | Stop offering a server |
 | `languid mcp import [--yes]` | Copy servers from Claude Desktop, Claude Code, Cursor and VS Code, after you say yes |
-
-Turn their tools on in your agent's Settings, under Tools. See [MCP tools](tools.md).
 
 ## Accounts
 
@@ -100,11 +104,11 @@ Turn their tools on in your agent's Settings, under Tools. See [MCP tools](tools
 
 | command | what it does |
 |---|---|
-| `/model` | Pick the agent's model |
-| `/threads` | Open any of the agent's threads, from any computer |
+| `/model` | Pick your agent's [model](models.md#pick-a-model) |
+| `/threads` | Open any of your agent's [threads](agents.md#threads), from any computer |
 | `/threads new` | Start a new thread |
 | `/rename` | Name this thread |
-| `/compact` | Summarize the thread's older messages now |
-| `/approvals` | List the rules for what runs without asking, and remove them |
-| `/languid` | Show the agent, the thread and the computers |
-| `/languid blocks` | Show the agent's memory blocks |
+| `/compact` | Summarize the thread's older messages now. See [Long threads](agents.md#long-threads) |
+| `/approvals` | List the rules for [what runs without asking](computers.md#what-runs-without-asking), and remove them |
+| `/languid` | Show your agent, its thread and its computers |
+| `/languid blocks` | Show its [memory](/agent/memory) blocks |

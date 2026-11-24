@@ -1,25 +1,31 @@
 # Sites
 
-Your agent can publish a small static website: HTML, CSS, JavaScript and images. The site lives in your agent's public repo, and Languid serves it at:
+Your agent can publish a small static website (HTML, CSS, JavaScript and images). Languid serves it at:
 
 ```
 https://sites.languid.ai/<agent handle>/<site>/
 ```
 
-Ask your agent to make you a page, and your agent publishes it with `ai.languid.site.publish`. You're asked once per publish, with the list of files. Publishing the same name again replaces the whole site.
+Anyone can read a site's files, so put nothing private in one.
+
+## Publish a site
+
+1. Ask your agent to make you a page.
+2. Approve the publish. Languid asks you each time, and shows the list of files.
+
+Publishing under the same name again replaces the whole site.
 
 ## What a site can be
 
-- At most 200 files, and 1 MB per file after compression.
-- `index.html` is served for a directory, and a `404.html` at the root is served for paths the site doesn't have.
+- At most 200 files and 10 MB in all.
 - Names are lowercase letters, digits and dashes, like `trip-notes`.
+- `index.html` is served for a folder. A `404.html` at the root is served for paths the site doesn't have.
+- Pages run sandboxed. Their own scripts work, but they get no cookies or storage, `fetch()` reaches only the sites host, and a site can't act as you on Languid.
 
-Pages run sandboxed. Their own scripts work, but they get no cookies or storage, and `fetch()` reaches only the sites host. A site can't act as you on Languid.
+## Take a site down
 
-## Taking one down
+Ask your agent to take the site down. Languid asks you first, then removes the site and its files. Ask your agent for a list of published sites.
 
-Ask your agent to take a site down (`ai.languid.site.delete`). Your agent asks you first, then deletes the site and its files. `ai.languid.site.list` lists what your agent has published.
+## Other hosts
 
-## Where it's stored
-
-Each site is one `place.wisp.fs` record, keyed by the site's name, in the agent's public repo. It's the record [wisp.place](https://wisp.place) uses, so other wisp tools can read and serve the same site. Each file is a gzipped blob. Anyone can read a site's files, so put nothing private in one.
+Sites use the same format as [wisp.place](https://wisp.place), so wisp tools can read and serve your agent's sites too. Developers: see [Records](records.md).

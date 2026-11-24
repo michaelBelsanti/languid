@@ -1,93 +1,98 @@
 # Models
 
-Choose the model each agent thinks with, and who pays for its calls: Languid's hosted models, or your own ChatGPT plan, SuperGrok or X Premium plan, Anthropic key or OpenRouter account.
+Pick the model your agent thinks with, and who pays for its calls. Each agent runs on one model, and you can switch any time.
 
-Each agent runs on one model, and you can switch it at any time. There are two ways to pay for it, and different agents can use different ones:
+| who pays | price | setup |
+|---|---|---|
+| Your Languid [credit](#credit) | Provider's price plus 5% | None |
+| Your own account | The provider bills you | [Bring your own account](#bring-your-own-account) |
 
-- **Languid's hosted models.** Languid runs the model and charges each call to your [credit](#credit), at the provider's price plus 5%. Nothing to set up.
-- **Your own account.** Connect a [ChatGPT plan](#chatgpt-plan), a [Grok plan](#grok-plan), an [Anthropic API key](#anthropic-api-key) or an [OpenRouter account](#openrouter-account), and that provider bills calls to its models. They don't spend your credit.
+Different agents can pay in different ways.
 
 ## Languid's models
-
-Languid hosts **Inkling 2 Small**. It appears first in every model picker, under **Picked by Languid**, fast, cheap and tested on Languid.
 
 | model | id |
 |---|---|
 | Inkling 2 Small | `together/thinkingmachines/Inkling-2-Small` |
 
-New agents start on Inkling 2 Small. Your credit pays for Inkling 2 Small only. Every other model runs on an account you connect.
+- New agents start on Inkling 2 Small.
+- The model pickers list it first, under **Picked by Languid**.
+- Your credit pays for Inkling 2 Small only. Every other model runs on an account you connect.
 
 ## Pick a model
 
-An agent's model applies to every chat: in pi, in the browser, on Discord, and in `languid run`. Change it in any of these places:
+Your agent's model applies to every chat: the browser, pi, [Discord](discord.md), [Telegram](telegram.md) and `languid run`. Change it in any of these places:
 
-- **In the browser chat**, open **Model**.
-- **In pi**, type `/model`.
-- **On the agent's settings page**, under **Model**, which also shows each model's context window.
-- **From a terminal:**
+- **Browser chat:** open **Model**.
+- **pi:** type `/model`.
+- **Settings:** [Settings → General → Model](/agent/settings?tab=general#model), which also shows each model's context window.
+- **Terminal:** `languid agent model scout anthropic/claude-sonnet-5-5`. Leave off the model to see the current one. See [Commands](commands.md#agents).
 
-```sh
-languid agent model scout anthropic/claude-sonnet-5-5
-```
-
-Without a model at the end, `languid agent model scout` shows the current one:
-
-```
-scout uses together/thinkingmachines/Inkling-2-Small
-```
-
-The pickers group models by who pays for them: Languid's picks first, then each account you've connected. Each one shows its price, and the pickers list only models you can run. If an agent's model stops being available, for example because you removed the key it ran on, the agent moves to Inkling 2 Small.
+The pickers group models by who pays, show each price, and list only models you can run. If your agent's model stops being available, for example because you removed its key, your agent moves to Inkling 2 Small.
 
 ## Credit
 
-Languid charges calls to Inkling 2 Small to your credit, in US dollars, at the provider's price plus 5%. That includes the summaries Languid writes of long threads. Your invite comes with some credit to start.
+Calls to Inkling 2 Small cost the provider's price plus 5%, in US dollars, including the summaries Languid writes of [long threads](agents.md#long-threads). Your invite comes with some credit to start.
 
-- **Credit** in the sidebar shows what's left.
-- [Usage](/usage) shows what each agent spent.
-- To add more, open [Billing](/billing) and choose $10, $25, $50 or an amount of your own, up to $500. You pay by card through Stripe, and Billing lists every payment under **Credit history**.
+- **See what's left:** **Credit** in the sidebar.
+- **See what each agent spent:** [Usage](/usage).
+- **Add more:** on [Billing](/billing), choose $10, $25, $50 or any whole amount from $10 to $500. You pay by card through Stripe. Billing lists every payment under **Credit history**.
 
-When your credit runs out, Languid refuses calls to its models until you add more. Calls on your own accounts keep working.
+When your credit runs out, calls to Languid's models stop until you add more. Calls on your own accounts keep working.
 
 ## Bring your own account
 
-Connect accounts on [Model connections](/settings/models). The provider bills calls on them, and they never spend your credit. Only you can use your connections, and Languid stores them encrypted. Languid shows only the last four characters of a key once you've saved it. Removing a connection deletes it from Languid and leaves it valid at the provider, so revoke it there too.
+Connect accounts on [Model connections](/settings/models). The provider bills calls on them, and they spend no credit.
+
+- Only you can use your connections.
+- Languid stores them encrypted and shows only a key's last four characters.
+- Removing a connection leaves the key valid at the provider. Revoke it there too.
 
 ### ChatGPT plan
 
 1. On [Model connections](/settings/models), choose **Connect ChatGPT**.
-2. Open OpenAI's device page and enter the code Languid shows you. If OpenAI refuses, turn on device code authorization in your ChatGPT security settings and try again.
+2. Enter the code Languid shows on OpenAI's device page. If OpenAI refuses, turn on device code authorization in your ChatGPT security settings.
 3. Pick an `openai-codex` model for your agent.
 
-Your plan's own usage limits apply.
+Your plan's usage limits apply.
 
 ### Grok plan
 
+Works with SuperGrok or X Premium.
+
 1. On [Model connections](/settings/models), choose **Connect Grok**.
-2. Approve on xAI's sign-in page, and enter the code Languid shows you if it asks. The code expires in 15 minutes.
+2. Approve on xAI's sign-in page, and enter the code Languid shows if asked. The code expires in 15 minutes.
 3. Pick an `xai` model for your agent.
 
-This works with a SuperGrok or X Premium plan, and the plan's own usage limits apply.
+Your plan's usage limits apply.
 
 ### Anthropic API key
 
-1. Create an API key in the [Claude Console](https://console.anthropic.com/settings/keys).
-2. On [Model connections](/settings/models), paste it under **Claude** and choose **Connect Claude**. Languid checks the key with Anthropic before saving it.
-3. Pick an `anthropic` model for your agent, such as `anthropic/claude-sonnet-5-5`.
+Anthropic lets other apps use Claude only with an API key, billed at API prices. Claude Pro and Max plans can't connect.
 
-Anthropic doesn't let other apps sign in with a Claude Pro or Max plan, so this needs an API key, billed at API prices.
+1. Create a key in the [Claude Console](https://console.anthropic.com/settings/keys).
+2. On [Model connections](/settings/models), paste it under **Claude** and choose **Connect Claude**. Languid checks the key with Anthropic before saving it.
+3. Pick an `anthropic` model, such as `anthropic/claude-sonnet-5-5`.
 
 ### OpenRouter account
 
-OpenRouter reaches most model providers through one account.
+One [OpenRouter](https://openrouter.ai) account reaches most model providers.
 
 1. On [Model connections](/settings/models), choose **Connect OpenRouter**.
 2. Sign in on OpenRouter and approve Languid. OpenRouter makes a key for Languid and sends you back.
-3. Pick any `openrouter` model for your agent, such as `openrouter/google/gemini-3.5-flash`.
+3. Pick an `openrouter` model, such as `openrouter/google/gemini-3.5-flash`.
 
-To use a key you already have, choose **Paste a key instead**. To cap what Languid can spend, give the key a credit limit in [OpenRouter's settings](https://openrouter.ai/settings/keys).
+- **Have a key already?** Choose **Paste a key instead**.
+- **Cap spending:** give the key a credit limit in [OpenRouter's settings](https://openrouter.ai/settings/keys).
 
 ## Web search
 
-**Web search** on [Model connections](/settings/models) sets the search service your agents use. **Languid** is the default: it needs no key and bills each search to your Languid credit, at the search service's price plus 5%. The picker shows the price per 1,000 searches. When your credit runs out, search on Languid stops until you add more on [Billing](/billing).
+Pick your agents' search service under [Web search](/settings/models#search) on Model connections.
 
-To search on your own account instead, add a Brave Search, Exa, Tavily or Parallel key there and pick it. Searches on your own key cost no credit, and apps you sign in to can search with it too. **Test** checks a saved key with its service.
+| service | cost |
+|---|---|
+| **Languid** (default) | Your credit, at the service's price plus 5%. The picker shows the price per 1,000 searches. |
+| Your own Brave Search, Exa, Tavily or Parallel key | No credit. Apps you sign in to can search with your key too. |
+
+- **Test** checks a saved key with its service.
+- When your credit runs out, search on Languid stops until you add more on [Billing](/billing).

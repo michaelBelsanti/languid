@@ -1,39 +1,51 @@
 # Approvals for apps
 
-Use these XRPC methods to start a run that asks for approvals, list pending requests, and answer them. For a runnable example, start with the [Developer API guide](developer-api.md).
+The four XRPC methods an app uses to run your agent and answer what your agent asks. For a runnable script, see the [Developer API](developer-api.md).
 
 ## How approvals work
 
-Some calls need your yes before they run: `bash`, `edit` and `write` on a computer, [MCP tools](tools.md#ask-always-and-never) set to Ask, record writes from a script that your agent's policy says to ask about, and sharing error reports. Your rules for a computer decide first. A call they allow runs without asking, and a call they deny is refused without asking.
+These calls ask first, unless a saved rule allows or denies them.
 
-When a run asks, Languid writes an `ai.languid.approval.request` record in the agent's space. Your answer is an `ai.languid.tool.approval` record, written under the request's own record key, so a request has one answer at most. See [Records](records.md).
+| Call | Rule that decides first |
+|---|---|
+| `bash`, `edit`, `write` on a computer | [Settings → Computers](/agent/settings?tab=computers#rules) ([What runs without asking](computers.md#what-runs-without-asking)) |
+| [MCP tools](tools.md) set to ask | [Settings → Tools](/agent/settings?tab=tools#mcp) |
+| Record writes and service calls from your agent's scripts | [Settings → Records](/agent/settings?tab=records#writes): Record writes, [Authenticated services](/agent/settings?tab=records#services) |
+| `web.fetch` of a URL no search or owner message gave | none |
+| Sharing an error report | none |
 
-- **Approve:** the call runs, and the run goes on.
-- **Deny:** the agent gets an error result saying you denied it, and decides what to do next.
-- **No answer in 5 minutes:** the call is denied with "no answer in time", and a later answer is refused.
+- **Approve:** the call runs and the run goes on.
+- **Deny:** your agent gets an error result saying you denied the call.
+- **No answer in 5 minutes:** denied with "no answer in time".
 
-A tool call that's waiting survives a restart of the service. After a restart, the question comes back under a new run. A script that asks partway through doesn't survive one: the script stops, and its call ends as interrupted.
+The question is an `ai.languid.approval.request` record ([lexicon](../../lexicons/ai.languid.approval.request.json)); the answer is an `ai.languid.tool.approval` ([lexicon](../../lexicons/ai.languid.tool.approval.json)) under the same record key, so one answer at most ([Records](records.md)). A waiting tool call survives a restart under a new run; a script's own question ends as interrupted.
 
 ## Sign in
 
-Sign people in with [atproto OAuth](https://atproto.com/specs/oauth) and call Languid through their PDS. Ask for an `rpc` scope for each method you call, with Languid as the audience:
+1. Sign people in with [atproto OAuth](https://atproto.com/specs/oauth).
+2. Ask for one [`rpc` permission](https://atproto.com/specs/permission) per method, with Languid as the audience:
 
-```
-rpc:ai.languid.agent.run?aud=did:web:languid.ai%23languid
-rpc:ai.languid.agent.getRun?aud=did:web:languid.ai%23languid
-rpc:ai.languid.approval.list?aud=did:web:languid.ai%23languid
-rpc:ai.languid.approval.answer?aud=did:web:languid.ai%23languid
-```
+   ```
+   rpc:ai.languid.agent.run?aud=did:web:languid.ai%23languid
+   rpc:ai.languid.agent.getRun?aud=did:web:languid.ai%23languid
+   rpc:ai.languid.approval.list?aud=did:web:languid.ai%23languid
+   rpc:ai.languid.approval.answer?aud=did:web:languid.ai%23languid
+   ```
 
-Send each call to the person's PDS with this header:
+3. Send each call to the person's PDS with this [proxy header](https://atproto.com/specs/xrpc#service-proxying):
 
-```http
-atproto-proxy: did:web:languid.ai#languid
-```
+   ```http
+   atproto-proxy: did:web:languid.ai#languid
+   ```
 
-Their PDS forwards the call to Languid with a token for that one call. Apps can call only these four methods, and only on that person's own agents: any other agent's name gets `404 AgentNotFound`. App tokens cannot list or answer approval requests from an interactive Pi session. Answer those in Pi or in the web Inbox.
+| App limit | Otherwise |
+|---|---|
+| These four methods only | `MethodNotAllowed` |
+| The signed-in person's own agents only | `404 AgentNotFound` |
+| `approval` is `"ask"` or `"deny"` | `403 OwnerSessionRequired` |
+| Requests from Languid's runs only | Pi's own requests are hidden; answering one gets `403 OwnerSessionRequired`. Answer them in Pi or the [Inbox](/inbox). |
 
-Scripts you run yourself can send `Authorization: Bearer` with the token from `languid login` instead:
+Scripts you run yourself send `Authorization: Bearer` with the token from [`languid login`](commands.md#accounts):
 
 ```sh
 jq -r .server.token ~/.languid/state.json
@@ -46,22 +58,27 @@ POST /xrpc/ai.languid.agent.run
 { "agent": "scout", "prompt": "Tidy the notes folder", "thread": "3n2js7khmj2aq", "approval": "ask" }
 ```
 
-The response is `{ run, thread, accepted, since, message }`. With `accepted: "queued"`, the thread already had a run: follow that one from `since`.
-
-`approval` sets what happens to calls that need your yes:
-
-| `approval` | Calls that need your yes |
+| Field | Meaning |
 |---|---|
-| `"ask"` | wait for your answer |
-| `"allow"` | run without asking (not sharing error reports, which always asks) |
-| `"auto"` | are approved when a classifier model finds them reversible and covered by the owner's latest message, and wait for your answer otherwise (see [Auto](computers.md#auto)) |
-| `"deny"` | are refused with "no one was asked: this run was started with changes denied" |
+| `agent` | Your agent's name. Required. |
+| `prompt` | The message. May be empty with images. |
+| `approval` | What calls that ask do (below). |
+| `thread` | The thread to continue. Or `continue: true` for the latest; neither starts a new one. |
+| `computer` | The computer for tools. |
+| `via` | Your app's name. |
+| `clientMessageId` | Your key for the message, so a resend is recorded once. |
+| `images` | Up to four `{ data, mimeType }`: base64 with no data-URL prefix; PNG, JPEG, GIF or WebP; 5 MB each. Kept as private blobs. |
 
-Without `approval`, `approveWrites: true` means `"allow"`, and anything else means `"deny"`. If you send both, `approval` wins. A message sent into a thread that already has a run goes by that run's mode.
+The response is `{ run, thread, accepted, since, message }`. `accepted` is `"started"`, `"queued"` (your message joined the thread's run: follow it from `since`) or `"duplicate"` (`run` may be empty).
 
-The other fields are optional: `thread` (or `continue: true` for the latest thread; leave both out for a new thread), `computer`, `via` (your app's name), and `clientMessageId` (send it again and the message isn't recorded twice).
+| `approval` | Calls that ask |
+|---|---|
+| `"ask"` | Wait for your answer. |
+| `"allow"` | Run. Sharing an error report is refused. |
+| `"auto"` | Run when a classifier model finds them reversible and covered by your latest message; otherwise wait for you ([Auto](computers.md#auto)). MCP tools always wait. |
+| `"deny"` | Refused with "no one was asked: this run was started with changes denied". |
 
-Attach images with `images: [{ data, mimeType }]`, where `data` is base64 (without a data-URL prefix). Send up to four PNG, JPEG, GIF or WebP images, each at most 5 MB. `prompt` may be empty for an image-only message. Images are saved as private blobs; authenticated `agent.getContext` returns hydrated image parts for history, including after a service restart.
+With no `approval`, `approveWrites: true` means `"allow"`, and anything else `"deny"`. A queued message goes by its run's mode.
 
 ## Follow the run
 
@@ -69,25 +86,26 @@ Attach images with `images: [{ data, mimeType }]`, where `data` is base64 (witho
 GET /xrpc/ai.languid.agent.getRun?run=<run>&since=<next>
 ```
 
-This returns `{ run, thread, status, events, next, … }`. `status` is `running`, `done` or `error`. Poll with `since` set to the last `next`. Two events matter here:
+The response is `{ run, thread, status, events, next, … }`, with `status` `running`, `done` or `error`. Poll with `since` set to the last `next`.
 
 ```json
 { "seq": 4, "type": "approval", "id": "toolu_01…", "tool": "bash", "arguments": "{\"call_intention\":\"Delete old drafts\",\"command\":\"rm drafts/*.md\"}", "computer": "laptop", "always": { "command": "rm" }, "request": "at://did:plc:…/ai.languid.approval.request/3n2mivd4nlscu" }
 { "seq": 5, "type": "decision", "id": "toolu_01…", "approved": true }
 ```
 
-- **`approval`:** a call is waiting. Answer it with its `request`. `arguments` is a JSON string, and its `call_intention` is the agent's own words for what the call is for. For a script's write, `tool` is the XRPC method (such as `com.atproto.repo.putRecord`) and the event has no `computer` or `always`.
-- **`decision`:** the call was answered. `reason` is present when the answer didn't come from a person: `"no answer in time"`, `"the run was stopped"`, `"approved by Auto"` (with no `approval` event before it), or the rule an "Always allow" saved.
+| Event | Meaning |
+|---|---|
+| `text`, `tool_call`, `tool_result` | Reply text, a call, its output. |
+| `approval` | A call is waiting: answer with its `request`. `arguments` is a JSON string whose `call_intention` is your agent's reason. For a script's write, `tool` is the XRPC method (such as `com.atproto.repo.putRecord`). |
+| `decision` | The call was answered. `reason` appears when no person answered: `"no answer in time"`, `"the run was stopped"`, `"approved by Auto"` (with no `approval` event first), or the rule an Always allow saved. |
 
 ## List what's waiting
-
-When your page loads, list what's waiting rather than replaying old events:
 
 ```http
 GET /xrpc/ai.languid.approval.list?agent=scout&thread=3n2js7khmj2aq
 ```
 
-`thread` is optional. The response lists open requests that something still waits on, newest first:
+Call this on page load. `thread` is optional. You get open requests, newest first ([lexicon](../../lexicons/ai.languid.approval.list.json)):
 
 ```json
 { "approvals": [{
@@ -106,7 +124,7 @@ GET /xrpc/ai.languid.approval.list?agent=scout&thread=3n2js7khmj2aq
 }] }
 ```
 
-`intention`, `computer` and `always` are present only when they apply. A script's write also has `n` (which of the script's asks it is) and `method`. Follow `run` with `getRun` to see what happens after you answer.
+`intention`, `computer`, `always` and `run` appear when they apply; a script's write adds `n` (which of its questions) and `method`. Follow `run` with `getRun` after you answer.
 
 ## Answer
 
@@ -115,26 +133,31 @@ POST /xrpc/ai.languid.approval.answer
 { "agent": "scout", "request": "at://did:plc:…/ai.languid.approval.request/3n2mivd4nlscu", "approved": true, "via": "my-app" }
 ```
 
-The response is `{}`, or `{ "rule": { "computer", "tool", "command"? } }` when you sent `always: true`.
+The response is `{}`, or `{ "rule": … }` when you send `always: true` ([lexicon](../../lexicons/ai.languid.approval.answer.json)).
 
-- `via` names your app in the approval record, in 64 characters at most. It defaults to `"xrpc"`.
-- **`409 NotWaiting`:** the request is unknown, already answered, past its `expiresAt`, or nothing waits on it any more. Drop it from your page.
-- **`400`:** `approved` isn't a boolean, `always` is sent with `approved: false`, or `always` is sent for a request that has no rule to save.
+| Field or status | Meaning |
+|---|---|
+| `via` | Your app's name in the approval record, 1 to 64 characters. Default `"xrpc"`. |
+| `409 NotWaiting` | Unknown, answered, expired, or nothing waits on it. Drop it. |
+| `400` | `approved` isn't a boolean, `always` comes with `approved: false`, or the request has no rule to save. |
 
 ### Always allow
 
-Offer it only when the request has `always`. `always: true` approves the call and saves a rule for that computer:
+Offer it only when the request has `always`. `always: true` approves and saves a rule:
 
-- with `always.command` (bash), that command's leading words run there without asking;
-- with `always.mcp`, that one [MCP tool](tools.md) runs without asking for this agent;
-- without either (`edit`, `write`), the whole tool runs there without asking.
+| Request's `always` | Runs without asking from now on | Response `rule` |
+|---|---|---|
+| `{ "command": "rm" }` (bash) | That command's leading words, on that computer | `{ computer, tool, command }` |
+| `{}` (`edit`, `write`) | The whole tool, on that computer | `{ computer, tool }` |
+| `{ "mcp": true }` | That MCP tool | `{ tool, mcp: true }` |
+| `{ "service": … }` | Your agent's authenticated calls to that service | `{ tool, service }` |
 
-The rule also approves any other call in the same run that is waiting and that the rule now covers. A script's record writes have no `always`: which writes need no asking is set on the agent's settings page, under **Record writes**.
+The rule also approves the run's other waiting calls it covers. Record writes have no `always`: set them in [Settings → Records](/agent/settings?tab=records#writes).
 
 ## A page that answers
 
 1. Start runs with `approval: "ask"`.
-2. On load, call `approval.list` for the thread. While a run goes on, add a card for each `approval` event, and remove it on the matching `decision`.
-3. On each card, show the intention as the heading, then the tool, the computer and the command (or the record being written).
-4. Offer **Allow** and **Deny**, plus **Always allow** when `always` is present (for example "Always allow `rm` on laptop"). Show the time left until `expiresAt`.
+2. On load, call `approval.list`. Add a card per `approval` event; remove it on the matching `decision`.
+3. Head each card with the intention, then the tool, computer and command (or record).
+4. Offer **Allow**, **Deny**, and **Always allow** when `always` is present ("Always allow `rm` on laptop"). Show the time left until `expiresAt`.
 5. Answer from your server, so the token stays there. On a 409, drop the card.

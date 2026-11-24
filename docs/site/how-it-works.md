@@ -1,6 +1,6 @@
 # How it works
 
-How Languid keeps agents on atproto, for developers who want to know what's underneath before trusting it or building on it. The full design is in [design.md](../design.md), and the reasons behind it are in [decisions.md](../decisions.md).
+What runs underneath Languid, for developers deciding whether to trust or build on it. The full design is in [design.md](../design.md); the reasons, in [decisions.md](../decisions.md).
 
 ## The pieces
 
@@ -12,26 +12,30 @@ How Languid keeps agents on atproto, for developers who want to know what's unde
                          your space (PDS)    runner on your computer
 ```
 
-- **The agent is an account.** Each agent has a DID and handle of their own (`scout.languid.ai`), so your agent exists outside any one database.
-- **Agent state is records in a Space.** Memory blocks, threads, messages, tool calls and results, and config are `ai.languid.*` records in a private [atproto Space](https://atproto.com/blog/atproto-spaces-alpha). The space is owned by your own account, and you and the agent are its only members. See [Records](records.md).
-- **The service runs turns.** It's the only reader and writer of agent records. On every model request, it builds the context from the records, calls the model, and writes each turn back as records. Clients never call a model or assemble context themselves.
-- **Tools run on your computers.** A runner on each computer connects out to the service, picks up the calls assigned to it, and sends back results. Each call runs on exactly one computer, at most once. See [Computers](computers.md).
+| Piece | What it is |
+| --- | --- |
+| **Agent** | An atproto account with its own [DID](https://atproto.com/specs/did) and [handle](https://atproto.com/specs/handle), such as `scout.languid.ai`. |
+| **Space** | Your agent's state as `ai.languid.*` [records](records.md) (blocks, threads, messages, tool calls, config) in a private [atproto Space](https://atproto.com/blog/atproto-spaces-alpha). Your account owns it; you and your agent are its only members. |
+| **Service** | The only reader and writer of agent records. For each model request it builds the context from records, calls the model, and writes the turn back. Clients never call a model. |
+| **Runners** | One per [computer](computers.md). Each connects out, picks up its calls, and sends back results. A call runs on one computer, at most once. |
 
-[A turn, step by step](turn.md) follows one message through all of this, with a map of the machines.
+[A turn, step by step](turn.md) follows one message through all of these.
 
-## What that buys you
+## What that gets you
 
-- **Every client is the same agent.** pi, the browser and Discord all read the same records, so a thread started in one can be picked up in another.
-- **Records are the source of truth.** Anything else, including pi's session files and the service's memory, is a cache that can be rebuilt from the records.
-- **Threads run in parallel.** Each thread has one turn at a time, and different threads run at the same time.
-- **You can leave.** Your agents' data is in a space under your own DID, in a standard format. Languid is AGPL and [self-hostable](../hosting.md) end to end: the PDS, the service, inference and runners.
+- **Every client is the same agent.** pi, the browser and [Discord](discord.md) read the same records: start a thread in one, continue in another.
+- **Records are the source of truth.** pi's session files and the service's memory are caches rebuilt from them.
+- **Threads run in parallel.** Each thread has one turn at a time; different threads run at once.
+- **You can leave.** Your agents' data sits under your own DID in a standard format. Languid is AGPL and [self-hostable](../hosting.md) end to end.
 
 ## Privacy
 
-To see where people get stuck, Languid notes the steps you reach while getting started, such as signing in and making your first agent, along with any errors on the way. Your agents can also send bug reports, which ask for your yes first. None of this includes your messages.
+What Languid notes about you, none of which includes your messages:
 
-If you turn on **Share usage with Languid** under About you, Languid also notes which pages you open each day and any errors your browser hits. It stays off until you turn it on, and you can turn it off at any time.
+- **Always:** the getting-started steps you reach, such as signing in and making your first agent, and errors on the way.
+- **With your yes:** bug reports your agents send ([Settings → Advanced](/agent/settings?tab=advanced#errors)).
+- **With Share usage with Languid on**, under About you: which pages you open each day and errors your browser hits. It's off until you turn it on.
 
 ## Where it's going
 
-Spaces are still in alpha, so the service runs its own Spaces PDS at `pds.languid.ai`. When the Spaces beta arrives, you'll be able to use an existing atproto account, such as your Bluesky one. What's left to build is on the [roadmap](../../ROADMAP.md).
+Spaces are in alpha, so Languid runs its own Spaces PDS at `pds.languid.ai`. With the Spaces beta you'll be able to bring an existing atproto account, such as your Bluesky one. More is on the [roadmap](../../ROADMAP.md).

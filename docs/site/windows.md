@@ -1,20 +1,27 @@
 # Windows
 
-Set up Languid on a Windows PC: make your account, install the `languid` command and the tray, connect this computer to your agents, and reach them from an MCP client.
+Set up Languid on a Windows PC: make your account, install the `languid` command and the tray, and connect this computer to your agents.
 
-> Windows support is new and hasn't had much testing yet. Languid is a preview, so don't trust it with anything important or sensitive.
+> Windows support is new and lightly tested. Languid is a preview, so keep anything important or sensitive away from it.
 
-You need an invite link and Windows 10 or later. The installer brings Node and Git Bash if your PC doesn't have them.
+You need:
+
+- an invite link
+- Windows 10 or later
+
+The installer brings Node and Git Bash if your PC lacks them.
 
 ## 1. Make your account
 
-Open your invite link in a browser. Pick a handle and a password, then choose **Make my account**. Languid takes you straight to sign in, where you enter the password once more.
+1. Open your invite link in a browser.
+2. Pick a handle and a password, then choose **Make my account**.
+3. Sign in with the same password.
 
-The link works once. Save the password somewhere safe, because there's no email reset yet. If the page says **Invite used up**, ask for a new link.
+The link works once. Save the password somewhere safe; there's no email reset yet. If the page says **Invite used up**, ask for a new link.
 
 ## 2. Install the CLI
 
-Open PowerShell (no need to run it as administrator) and run:
+Open PowerShell (no administrator rights needed) and run:
 
 ```powershell
 @INSTALL_WINDOWS@
@@ -22,32 +29,33 @@ Open PowerShell (no need to run it as administrator) and run:
 
 The installer:
 
-- uses your PC's Node 22.18 or newer and [Git for Windows](https://git-scm.com/download/win), whose bash runs your agents' commands. If either is missing, it puts its own copy in `%USERPROFILE%\.languid`, with no admin rights needed
-- puts the code in `%USERPROFILE%\.languid\app` and the `languid` command in `%USERPROFILE%\.local\bin`
-- adds that folder to your PATH
-- signs you in: your browser opens and shows a code, and you approve only if it matches the code in PowerShell
+- uses your PC's Node 22.18 or newer and [Git for Windows](https://git-scm.com/download/win), whose bash runs your agents' commands. If either is missing, it puts a copy in `%USERPROFILE%\.languid`
+- puts the code in `%USERPROFILE%\.languid\app` and the `languid` command in `%USERPROFILE%\.local\bin`, and adds that folder to your PATH
+- signs you in: your browser shows a code, and you approve only if it matches the code in PowerShell
 
-Run the same command again later to update. `languid update` does the same.
+To update later, run the same command or `languid update`.
 
 ## 3. Connect this computer
 
-After you sign in, the installer shows **What your agents run is saved** and asks `Connect this computer? [y/N]`. Read the notice first: every command your agents run here, its output and the files they read are saved on their PDS, which Languid and the PDS operator can read. See [What gets saved](computers.md#what-gets-saved).
+After sign-in, the installer shows **What your agents run is saved** and asks `Connect this computer? [y/N]`. Read [What gets saved](computers.md#what-gets-saved) first, then answer y. Setup:
 
-Answer y to connect. Setup then:
-
-- puts a snail in the notification area (look under the ^ if you don't see it)
+- puts a snail in the notification area (look under the ^)
 - runs this computer's runner from the tray
 - starts the tray at every login
 
-If you skipped the question, or want to connect later, run:
+To connect later, run:
 
 ```powershell
 languid computer setup
 ```
 
-The tray's menu has an entry for your account with **Pause** or **Resume**, **Open Languid** and **Show Log**, plus **Start at Login** and **Quit Languid**. Quitting stops the runner, so your agents can't work here until the tray starts again.
+The tray menu has:
 
-[Computers](computers.md) covers choosing where an agent works and what runs without asking.
+- an entry for your account, with **Pause** or **Resume**, **Open Languid** and **Show Log**
+- **Start at Login**
+- **Quit Languid**, which stops the runner until the tray starts again
+
+Next, see [Computers](computers.md) to choose where your agent works and [what runs without asking](computers.md#what-runs-without-asking). This computer appears on [Computers](/computers).
 
 ## 4. Talk to your agent
 
@@ -57,17 +65,17 @@ Open a new PowerShell window and run:
 languid
 ```
 
-The first time, this makes your first agent and opens a chat with them. You can also chat with your agent in the browser, from [Home](/).
+The first time, this makes your first agent and opens a chat with them. You can also chat in the browser from [Home](/). [Agents](agents.md) covers the rest.
 
 ## 5. Use your agents over MCP
 
-Any MCP client can send your agents messages and read their threads. The address is `@SERVICE@/mcp`. To add it to Claude Code:
+Add Languid to Claude Code:
 
 ```powershell
 claude mcp add --transport http languid @SERVICE@/mcp
 ```
 
-Then type `/mcp` in Claude Code and pick `languid` to sign in. [Languid MCP](mcp.md) covers Claude, ChatGPT and the tools.
+Then type `/mcp` in Claude Code and pick `languid` to sign in. Any [MCP](https://modelcontextprotocol.io) client works with `@SERVICE@/mcp`; [Languid MCP](mcp.md) covers Claude, ChatGPT and the tools.
 
 A script can skip the browser and use the token from `languid login`:
 
@@ -80,10 +88,12 @@ That token can do anything you can, so keep it out of shared files.
 
 ## If it doesn't work
 
-- **Something else failed.** The installer sends Languid the step that failed and the error, then asks whether to send its output too. Any time later, run `languid report "what happened"` to tell Languid more, with your logs if you say yes.
-- **`languid` isn't recognized.** Open a new PowerShell window. Only new windows see the PATH change.
-- **`could not reach nodejs.org` or `could not reach GitHub`.** The installer couldn't download Node or Git Bash. Install [Node](https://nodejs.org/en/download) or [Git for Windows](https://git-scm.com/download/win) yourself, open a new window, and run the install command again.
-- **`Your agents run commands in bash`.** Install [Git for Windows](https://git-scm.com/download/win), then run `languid computer setup` again.
-- **`another installer is running`.** Wait for the other install to finish. If none is running, delete the lock file the message names and try again.
-- **No snail in the notification area.** Run `languid computer setup` again. **Show Log** in the tray, or the log path setup prints, shows what the runner is doing.
-- **You've been signed out.** Sign-ins last 30 days. Run `@LOGIN@` to sign in again.
+| What you see | What to do |
+| --- | --- |
+| `languid` isn't recognized | Open a new PowerShell window. Only new windows see the PATH change. |
+| `could not reach nodejs.org` or `could not reach GitHub` | Install [Node](https://nodejs.org/en/download) or [Git for Windows](https://git-scm.com/download/win) yourself, open a new window, and run the install command again. |
+| `Your agents run commands in bash` | Install [Git for Windows](https://git-scm.com/download/win), then run `languid computer setup` again. |
+| `another installer is running` | Wait for the other install to finish. If none is running, delete the lock file the message names and try again. |
+| No snail in the notification area | Run `languid computer setup` again. **Show Log** in the tray, or the log path setup prints, shows what the runner is doing. |
+| You've been signed out | Sign-ins last 30 days. Run `@LOGIN@` to sign in again. |
+| Something else failed | The installer sends Languid the failed step and the error, then asks whether to send its output too. Later, run `languid report "what happened"` to tell Languid more, with your logs if you say yes. |

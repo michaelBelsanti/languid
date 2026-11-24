@@ -1,12 +1,17 @@
 # Quick start
 
-Install Languid and talk to your first agent. You need an invite link and [Node 22.18 or newer](https://nodejs.org/en/download).
+Install Languid and talk to your first agent.
 
-> Languid is a preview. Don't trust it with anything important or sensitive yet.
+> Languid is a preview. Keep anything important or sensitive away from it for now.
+
+You need:
+
+- an invite link
+- [Node 22.18 or newer](https://nodejs.org/en/download)
 
 ## 1. Sign up
 
-Open your invite link and pick a handle and a password. The link works once. Save the password somewhere safe, because there's no email reset yet.
+Open your invite link and pick a handle and a password. The link works once. Save the password somewhere safe; there's no email reset yet.
 
 ## 2. Install
 
@@ -14,15 +19,14 @@ Open your invite link and pick a handle and a password. The link works once. Sav
 @INSTALL@
 ```
 
-On Windows, run this in PowerShell instead, and see [Windows](windows.md) for the rest:
+On Windows, run this in PowerShell, then follow [Windows](windows.md):
 
 ```powershell
 @INSTALL_WINDOWS@
 ```
 
-This installs the `languid` command and signs you in. Your browser opens and shows a code. Approve it only if it matches the code in your terminal.
-
-Then it asks whether to connect this computer, so your agents can run commands here. Read what it says first: every command they run, its output and the files they read are saved on their PDS, which Languid and the PDS operator can read. See [What gets saved](computers.md#what-gets-saved). Answer y to connect. You can change your mind later.
+1. Your browser opens and shows a code. Approve it only if it matches the code in your terminal.
+2. The installer asks whether to connect this computer, so your agents can run commands here. Read [What gets saved](computers.md#what-gets-saved), then answer y. You can change this later on [Computers](/computers).
 
 ## 3. Talk to your agent
 
@@ -32,12 +36,18 @@ Open a new terminal and run:
 languid
 ```
 
-The first time, this makes your first agent and opens a chat in [pi](https://pi.dev). After that, `languid` opens the agent you used last.
+The first time, this makes your first agent and opens a chat with them in [pi](https://pi.dev). After that, `languid` opens the agent you used last. You can also chat in the browser from [Home](/).
 
-You can also chat with your agent in the browser, from [Home](/).
+Next:
+
+- [Agents](agents.md): threads, tasks and Machines
+- [Computers](computers.md): where your agent works and [what runs without asking](computers.md#what-runs-without-asking)
+- [Models](models.md): pick a model or [add credit](/settings/credits)
 
 ## If it doesn't work
 
-- **`languid: command not found`.** Open a new terminal. The installer puts `languid` in `~/.local/bin` and adds that folder to your PATH, which only new terminals see.
-- **`needs Node 22.18 or newer`.** Install a newer Node, then run the install command again.
-- **You've been signed out.** Sign-ins last 30 days. Run `@LOGIN@` to sign in again.
+| What you see | What to do |
+| --- | --- |
+| `languid: command not found` | Open a new terminal. The installer adds `~/.local/bin` to your PATH, which only new terminals see. |
+| `needs Node 22.18 or newer` | Install a newer [Node](https://nodejs.org/en/download), then run the install command again. |
+| You've been signed out | Sign-ins last 30 days. Run `@LOGIN@` to sign in again. |

@@ -1,52 +1,66 @@
 # Records
 
-The `ai.languid.*` records that hold an agent's state: what each one is, what its record key is, and where it's stored. This page is for anyone reading or building on an agent's data.
+For developers reading or building on an agent's data: each `ai.languid.*` [record](https://atproto.com/specs/repository), its [record key](https://atproto.com/specs/record-key), and where it lives.
 
-> These shapes are drafts. Only the `ai.languid.run.*` and `ai.languid.eval.*` lexicons are published so far. The source of truth is [src/records.ts](../../src/records.ts).
+> These shapes are drafts. The tables link each published [lexicon](https://atproto.com/specs/lexicon); the source of truth is [src/records.ts](../../src/records.ts).
 
-To browse an agent's records, open the agent's **Records** page at `/agents/<handle>/records` (the full handle, like `/agents/scout.languid.ai/records`). It's a navigator like pds.ls: the agent's private space (what your agent writes, and what you write into it) and both public repos, then each collection, then each record as JSON. AT URIs, DIDs and references such as a message's `thread` or a tool call's `message` are links, and each record lists the records that point at it. Paste an `at://` URI to jump straight to it.
+## Browse them
+
+Open your agent's [Records page](/agent/records) (`/agents/<handle>/records`). Like pds.ls, it goes repo, collection, record as JSON. References are links, each record lists what points at it, and you can paste an `at://` URI to jump to it.
 
 ## Where records live
 
-Most records are in the agent's private space, `at://<owner DID>/space/ai.languid.space.agent/<agent name>`. The space belongs to the owner, and its members are the owner and the agent. Three small records are public, so anyone can find out who owns an agent.
-
-The Languid service is the only thing that writes to an agent's space. Spaces don't support compare-and-swap, so a single writer is what keeps edits from overwriting each other.
-
-Tool arguments and other arbitrary JSON from a model are stored as JSON strings, because the atproto data model has no floats.
+- **Private:** nearly everything, in your agent's space `at://<owner DID>/space/ai.languid.space.agent/<agent name>`. You own it; you and your agent are its members.
+- **Public:** two small records that say who owns an agent.
+- **One writer:** only the Languid service writes to the space, since Spaces have no compare-and-swap.
+- **JSON strings:** arbitrary JSON from a model is stored as a string, since the [atproto data model](https://atproto.com/specs/data-model) has no floats.
 
 ## Public
 
-| collection | key | in | what |
+| Collection | Key | In | What |
 |---|---|---|---|
-| `ai.languid.agent.profile` | `self` | agent's repo | name and description |
-| `ai.languid.agent.owner` | `self` | agent's repo | the owner's DID and the agent's space |
-| `ai.languid.agent.link` | agent DID | owner's repo | the owner's side of the link (installation owner only, for now) |
+| `ai.languid.agent.owner` | `self` | your agent's repo | your DID and your agent's space |
+| `ai.languid.agent.link` | agent DID | your repo | your side of the link (installation owner only, for now) |
 
-## In the agent's space
+`ai.languid.agent.profile` is no longer written; old copies are deleted.
 
-| collection | key | what |
+## In your agent's space
+
+| Collection | Key | What |
 |---|---|---|
 | `ai.languid.agent.config` | `self` | model, system prompt, compaction settings, script policy |
-| `ai.languid.memory.block` | label | a memory block: `value`, `description`, `limit`, `pinned`, `readOnly`, and an optional `subject` DID |
-| `ai.languid.conversation.thread` | TID | a thread's title; a task's thread names its main thread and the call that started it (`parent`) |
-| `ai.languid.conversation.message` | TID | one user or assistant turn: `parts` (text, thinking, images), `author` DID, `via`, and model and usage on assistant turns |
-| `ai.languid.conversation.summary` | TID | a summary that stands in for a thread's messages before `firstKept` |
-| `ai.languid.tool.definition` | tool name | a tool the agent can call |
-| `ai.languid.tool.call` | TID | one call: tool, `argumentsJson`, and the computer it was assigned to |
-| `ai.languid.tool.result` | TID | its output, `isError`, timing, and the methods a script called |
-| `ai.languid.tool.job` | job id | a command left running in the background, with its status and last lines of output |
-| `ai.languid.approval.request` | TID | a call waiting for the owner's yes: the call, its tool and arguments, and when it expires ([Approvals for apps](approvals.md)) |
-| `ai.languid.tool.approval` | the request's | the owner's answer: approved or not, who, and through which app |
-| `ai.languid.computer.node` | computer name | a computer the agent may use |
-| `ai.languid.computer.permissions` | computer name | what runs on that computer without asking |
-| `ai.languid.mcp.servers` | `self` | the agent's MCP servers and what each tool may do, signed by Languid |
-| `ai.languid.run.schedule` | TID | a scheduled prompt |
-| `ai.languid.run.wakeup` | TID | one automated run, from a schedule or a finished job |
-| `ai.languid.run` | TID | one run and how it went: `kind` (chat, helper for a task, machine, wakeup), `via`, `thread`, `model`, `status`, `error`, times and `durationMs`, tokens, cost in millionths of a dollar, `toolCalls`, `approvals`, and up to 50 `events`. Written only by Languid; owners read them with `GET /xrpc/ai.languid.run.listRuns?agent=<name>` (`limit`, `cursor`) |
+| `ai.languid.memory.block` | label | a [memory block](agents.md#memory-blocks): `value`, `description`, `limit`, `pinned`, `readOnly`, optional `subject` DID |
+| `ai.languid.conversation.thread` | TID | a thread's title; a [task](agents.md#tasks) thread's `parent` names its main thread and call |
+| `ai.languid.conversation.message` | TID | one turn: `parts` (text, thinking, images), `author` DID, `via`; model and usage on assistant turns |
+| `ai.languid.conversation.summary` | TID | stands in for a thread's messages before `firstKept` |
+| `ai.languid.tool.definition` | tool name | a tool your agent can call |
+| `ai.languid.tool.call` | TID | one call: tool, `argumentsJson`, and its assigned computer |
+| `ai.languid.tool.result` | TID | the call's output, `isError`, timing, and the methods a script called |
+| `ai.languid.tool.job` | job ID | a background command, its status and last output lines |
+| `ai.languid.approval.request` | TID | a call waiting for your yes, and its expiry ([Approvals](approvals.md), [lexicon](../../lexicons/ai.languid.approval.request.json)) |
+| `ai.languid.tool.approval` | the request's | your answer, who gave it, and through which app ([lexicon](../../lexicons/ai.languid.tool.approval.json)) |
+| `ai.languid.computer.node` | computer name | a [computer](computers.md) your agent may use |
+| `ai.languid.computer.permissions` | computer name | [what runs on that computer without asking](computers.md#what-runs-without-asking) |
+| `ai.languid.mcp.servers` | `self` | your agent's [MCP servers](tools.md) and what each tool may do, signed by Languid |
+| `ai.languid.machine` | TID | a [Machine](machines.md): background work and what triggers it ([lexicon](../../lexicons/ai.languid.machine.json)) |
+| `ai.languid.run.wakeup` | TID | one automated run, from a Machine or a finished job ([lexicon](../../lexicons/ai.languid.run.wakeup.json)) |
+| `ai.languid.run.schedule` | TID | an old scheduled prompt; Languid turns each into a Machine and deletes it ([lexicon](../../lexicons/ai.languid.run.schedule.json)) |
+| `ai.languid.run.chatIntent` | thread | accepted chat work not yet finished |
+| `ai.languid.run` | TID | one run and how it went (below) |
+| `ai.languid.eval.case`, `.suite`, `.run`, `.result` | slug or TID | your agent's [evals](../evals.md) |
+
+An `ai.languid.run` has `kind` (chat, helper for a task, machine, wakeup), `via`, `thread`, `model`, `status`, `error`, times, `durationMs`, tokens, cost in millionths of a dollar, `toolCalls`, `approvals` and up to 50 `events`. List them with `GET /xrpc/ai.languid.run.listRuns?agent=<name>` (`limit`, `cursor`).
+
+## Other spaces
+
+| Space | Holds |
+|---|---|
+| `at://<owner DID>/space/ai.languid.space.owner/self` | `ai.languid.owner.profile`: what you said you use Languid for ([lexicon](../../lexicons/ai.languid.owner.profile.json)) |
+| `at://<agent DID>/space/ai.languid.space.telemetry/self` | your agent's [error reports](/agent/settings?tab=advanced#errors), and your answer about sharing them |
 
 ## How they fit together
 
-- A **message** names its thread by rkey. An assistant message's tool calls are **tool.call** records naming that message, and each one gets a **tool.result** naming the call.
-- A message's `author` is the DID of whoever sent it, set by the service from the caller's sign-in. `via` is the client it came through (`pi`, `web`, `cli`, `api`, `discord`, …), set by the client, so treat it as a label, not proof.
-- The context the model sees is built from these records on every request: the system prompt, then pinned blocks in full, the labels of unpinned blocks, the computers, and then the thread from its latest summary onward. Nothing else is kept between requests. See [How it works](how-it-works.md).
-- Messages are never deleted. A summary only changes what the model is sent.
+- A **message** names its thread by record key. Each **tool.call** names its assistant message, and each **tool.result** names its call.
+- `author` is the sender's DID, set by the service from their sign-in. `via` is the client (`pi`, `web`, `cli`, `api`, `discord`, …), set by the client: treat it as a label.
+- Every model request builds its context from these records: system prompt, pinned blocks in full, labels of unpinned blocks, the computers, then the thread from its latest summary on, and nothing else ([How it works](how-it-works.md)).
+- Messages are never deleted. A summary changes only what the model is sent.

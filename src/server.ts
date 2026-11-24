@@ -9189,6 +9189,16 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/usage') return usageRequest(url, req, res, ip)
     if (url.pathname === '/inbox') return inboxRequest(url, req, res, ip)
     if (url.pathname === '/settings/tools' && (req.method === 'GET' || req.method === 'HEAD')) return toolsSettingsRequest(req, res, ip)
+    // The docs link to "your agent's" pages (/agent/settings?tab=tools): the current agent's, as /settings/tools picks it.
+    const agentPage = /^\/agent(?:\/(settings|memory|machines|activity|records|standards))?\/?$/.exec(url.pathname)
+    if (agentPage && (req.method === 'GET' || req.method === 'HEAD')) {
+      const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
+      const retry = pageLimit(ip, who)
+      if (retry) return tooMany(res, retry)
+      const agent = who ? currentAgent(agentsOf(readState(), who.did), req.headers.cookie) : undefined
+      res.writeHead(303, { location: agent ? `${agentBase(agent)}${agentPage[1] ? `/${agentPage[1]}` : ''}${url.search}` : '/', 'cache-control': 'no-store' })
+      return res.end()
+    }
     if (url.pathname === NOTIFICATIONS_PATH || url.pathname.startsWith(`${NOTIFICATIONS_PATH}/`)) return notificationsRequest(url, req, res, ip)
     if (url.pathname === NEWS_PATH) {
       const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined

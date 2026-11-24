@@ -1,10 +1,13 @@
 # Speech, models and search API
 
-Call Languid from your own scripts and servers to turn speech into text and to run models. Each call is billed to your credit and shows on Usage under the agent you name.
+Call Languid from your own scripts and servers to turn speech into text, run models, search the web and read pages.
+
+- Each call is billed to your [credit](models.md#credit) and shows on [Usage](/usage) under the agent you name.
+- To message your agents from code, see the [Developer API](developer-api.md). To use them from an MCP client, see [Languid MCP](mcp.md).
 
 ## Sign in
 
-Send `Authorization: Bearer` with the token from `languid login`:
+Send `Authorization: Bearer` with the token from [`languid login`](commands.md#accounts):
 
 ```sh
 jq -r .server.token ~/.languid/state.json
@@ -19,7 +22,9 @@ POST /xrpc/ai.languid.voice.transcribe
 {"agent": "scout", "audio": "<base64>", "mimeType": "audio/webm"}
 ```
 
-You get `{"text": "..."}`. Send WebM, Ogg, MP4, MP3 or WAV, up to 8 MB. A minute costs $0.0015 plus 5%.
+- You get `{"text": "..."}`.
+- Send WebM, Ogg, MP4, MP3 or WAV, up to 8 MB.
+- A minute costs $0.0015 plus 5%.
 
 ## Run a model
 
@@ -43,9 +48,10 @@ With `asap` you get `text`, `usage` and `chargedUsd` right away. With `balanced`
 GET /xrpc/ai.languid.model.getCompletion?id=<id>
 ```
 
-`status` stays `queued` or `in_progress` until the answer is ready, then turns `completed` with `text`. You're billed once, when it finishes. Sail keeps the answer for 10 minutes after you first read it.
-
-Languid doesn't store your prompts or answers.
+- `status` stays `queued` or `in_progress` until the answer is ready, then turns `completed` with `text`.
+- You're billed once, when the run finishes.
+- Sail keeps the answer for 10 minutes after you first read it.
+- Languid doesn't store your prompts or answers.
 
 ## Search the web
 
@@ -53,9 +59,10 @@ Languid doesn't store your prompts or answers.
 GET /xrpc/ai.languid.web.search?q=garden+snails&count=8
 ```
 
-Apps can search with the owner's own search key. They add a Brave Search, Exa, Tavily or Parallel key on [Model connections](/settings/models), under **Web search**. You get `{"provider": "Exa", "results": [{"title", "url", "snippet", "published"}]}`. Searches on the owner's key cost no Languid credit, and show on [Usage](/usage). Add `agent` to show the search there under that agent.
-
-Without an own key, web search isn't open to outside apps yet, and you get `403 SearchUnavailable`. `GET /xrpc/ai.languid.web.listProviders` lists the services, starting with `languid` (search on Languid credit), with `ownKey` on the ones the owner has a key for.
+- Apps search with the owner's own search key: a Brave Search, Exa, Tavily or Parallel key added on [Model connections](/settings/models) under **Web search** ([how](models.md)).
+- You get `{"provider": "Exa", "results": [{"title", "url", "snippet", "published"}]}`.
+- Searches on the owner's key cost no Languid credit and show on [Usage](/usage). Add `agent` to show the search under that agent.
+- Without a key of the owner's own, you get `403 SearchUnavailable`. `GET /xrpc/ai.languid.web.listProviders` lists the services, starting with `languid` (search on Languid credit), with `ownKey` on the ones the owner has a key for.
 
 ## Read a page
 
@@ -63,11 +70,13 @@ Without an own key, web search isn't open to outside apps yet, and you get `403 
 GET /xrpc/ai.languid.web.fetch?url=https://example.org/
 ```
 
-You get the page as text, with `url` (after redirects), `status`, `title`, `contentType`, `text` and `truncated`. Reading pages is free. Languid refuses private and local addresses, checks every redirect, stops after 20 seconds or 3 MB, and returns at most 40,000 characters (`maxChars` for fewer).
+- You get the page as text, with `url` (after redirects), `status`, `title`, `contentType`, `text` and `truncated`.
+- Reading pages is free.
+- Languid refuses private and local addresses, checks every redirect, stops after 20 seconds or 3 MB, and returns at most 40,000 characters (`maxChars` for fewer).
 
 ## Errors
 
 - `402 BudgetExhausted`: add credit on [Billing](/billing).
-- `403 SearchUnavailable`: the owner has no search key of their own on Model connections.
+- `403 SearchUnavailable`: the owner has no search key of their own on [Model connections](/settings/models).
 - `429 RateLimitExceeded`: wait for the seconds in `Retry-After`.
 - `503 ProviderBusy`: the model is full at that speed; retry, or pick a slower speed.

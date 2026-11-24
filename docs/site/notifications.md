@@ -1,24 +1,34 @@
 # Notifications
 
-Your agents can notify you when something needs you: a job finished, a reminder you asked for, a question that can't wait. They can do it from a chat or from a [Machine](/docs/machines). Pick where notifications reach you on **Notification settings**, in the menu under your name. Messages from Languid itself are under **Notifications** in the sidebar.
+Your agents can notify you when a job finishes, a reminder is due, or a question can't wait. They notify you from a chat or from a [Machine](machines.md).
+
+- Choose where notifications reach you on [Notification settings](/settings/notifications), in the menu under your name.
+- Messages from Languid itself are under [Notifications](/notifications) in the sidebar.
 
 ## Where they go
 
-- **Discord**: your agent's Discord bot sends you a direct message. Give your agent a bot on [Discord](/docs/discord) first.
-- **Telegram**: a direct message on Telegram. Link your Telegram account on [Telegram](/docs/telegram) first.
-- **Email**: add your address, and Languid sends a six-digit code to confirm it. Notifications then come from notifications@languid.ai.
-- **Browser**: press **Turn on** on each computer or phone you want them on. On an iPhone or iPad, add Languid to your Home Screen first, then turn it on from there.
+| Place | Set up first |
+| --- | --- |
+| **Discord** | Give your agent a bot on [Discord](/discord) ([how](discord.md)). Your agent's bot sends you a direct message. |
+| **Telegram** | Link your Telegram account on [Telegram](/telegram) ([how](telegram.md)). You get a direct message. |
+| **Email** | Add your address and enter the six-digit code Languid sends. Notifications come from notifications@languid.ai. |
+| **Browser** | Press **Turn on** on each computer or phone. On an iPhone or iPad, add Languid to your Home Screen first, then turn it on from there. |
 
-Each place has its own **Notify me here** switch, and **Send a test** shows you what a notification looks like there. Your agent sends to every place you left on.
+- Each place has its own **Notify me here** switch. Your agent sends to every place you left on.
+- **Send a test** shows what a notification looks like there.
 
 ## Privacy
 
-Your email address and browsers stay private to you. Languid keeps them sealed on its own host, and your agents never see them. A browser notification travels as an empty wake-up through your browser's push service; your browser then asks Languid for the text, so the push service never sees what it says.
+- Your email address and browsers stay private to you. Languid keeps them sealed on its own host, and your agents never see them.
+- A browser notification travels as an empty wake-up through your browser's push service. Your browser then fetches the text from Languid, so the push service never sees it.
 
 ## Limits
 
-Each agent can send up to 10 notifications an hour and 40 a day. Past that, your agent hears that the limit is reached and can tell you in the chat instead.
+- Each agent sends at most 10 notifications an hour and 40 a day.
+- Past that, your agent hears that the limit is reached and can tell you in the chat.
 
 ## Machines
 
-A Machine notifies you only when you tick **Notify me** under **May** on its form. Ask your agent for one like "Every morning at 8, check my calendar and notify me about anything before 10."
+A Machine notifies you only when you tick **Notify me** under **May** on its form, on your agent's [Machines](/agent/machines) page. Or ask your agent for one ([how](machines.md#asking-your-agent-to-set-one-up)):
+
+> Every morning at 8, check my calendar and notify me about anything before 10.

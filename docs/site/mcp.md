@@ -1,32 +1,32 @@
 # Languid MCP
 
-Work with your agents from anything that speaks MCP (the Model Context Protocol): list them, send them messages and get their replies, and start, list and read their threads.
+Talk to your agents from any [MCP](https://modelcontextprotocol.io) client, such as Claude, ChatGPT, Claude Code or your own scripts. A client signs in as you and reaches only your agents.
 
-That lets Claude, ChatGPT or Claude Code hand a task to one of your agents, lets another agent delegate to yours, and lets your own scripts drive your agents over HTTP. A client can reach only your own agents, signed in as you.
+To give your agent tools from other MCP servers, see [MCP tools](tools.md).
 
 ## Connect a client
 
-The server's address is `https://languid.ai/mcp`.
+Server address: `https://languid.ai/mcp`
 
-- **Claude.** In **Settings**, then **Connectors**, choose **Add custom connector** and paste the address.
-- **ChatGPT.** In **Settings**, then **Connectors**, add a connector with the address. Custom connectors need developer mode turned on.
-- **Claude Code.** Run the command below, then type `/mcp` in Claude Code and pick `languid` to sign in.
+| Client | How |
+| --- | --- |
+| Claude | **Settings** → **Connectors** → **Add custom connector**, then paste the address. |
+| ChatGPT | **Settings** → **Connectors**, then add a connector with the address. Turn on developer mode first. |
+| Claude Code | Run the command below, type `/mcp`, and pick `languid`. |
 
 ```sh
 claude mcp add --transport http languid https://languid.ai/mcp
 ```
 
-The client opens Languid in your browser:
+Then, in the Languid window that opens:
 
-1. Sign in with your handle, if you aren't already.
-2. Check the client's name, and the address it sends you back to.
-3. Choose **Allow**.
-
-The page says **Connecting** while the client finishes signing in, which can take a few seconds. Then go back to the client.
+1. Sign in with your handle.
+2. Check the client's name and the address it sends you back to.
+3. Choose **Allow**, wait for **Connecting** to finish, and go back to the client.
 
 ## Scripts and other clients
 
-Anything that can send a header can skip the browser and use the token from `languid login`:
+Send the token from `languid login` as a header to skip the browser:
 
 ```sh
 curl https://languid.ai/mcp \
@@ -35,26 +35,27 @@ curl https://languid.ai/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-That token can do anything you can, so keep it out of shared configs. A token from the browser sign-in works only at `/mcp`.
+- This token can do anything you can. Keep it out of shared configs.
+- A token from the browser sign-in works only at `/mcp`.
 
 ## Tools
 
-Name an agent by name, handle or DID, as `list_agents` shows it.
+Name an agent the way `list_agents` shows: by name or handle.
 
-| tool | does | arguments |
+| Tool | Does | Arguments |
 | --- | --- | --- |
-| `list_agents` | lists your agents | none |
-| `find_agent` | looks up an agent by handle or DID, and whether you can message it | `agent` |
-| `send_message` | sends a message and waits for the reply | `agent`, `text`, `thread`, `client_message_id`, `wait_ms` |
-| `get_reply` | the status and reply for a message already sent | `message_id`, `wait_ms` |
-| `start_thread` | starts a thread, with an optional title | `agent`, `title` |
-| `list_threads` | one agent's threads, latest first | `agent`, `limit`, `cursor` |
-| `read_thread` | a thread's messages, oldest first; the first page is the latest | `agent`, `thread`, `limit`, `cursor` |
-| `whoami` | your DID and handle | none |
+| `list_agents` | Lists your agents | none |
+| `find_agent` | Looks up an agent by handle, and whether you can message them | `agent` |
+| `send_message` | Sends a message and waits for the reply | `agent`, `text`, `thread`, `client_message_id`, `wait_ms` |
+| `get_reply` | Status and reply for a sent message | `message_id`, `wait_ms` |
+| `start_thread` | Starts a thread, with an optional title | `agent`, `title` |
+| `list_threads` | One agent's threads, latest first | `agent`, `limit`, `cursor` |
+| `read_thread` | A thread's messages, oldest first; the first page is the latest | `agent`, `thread`, `limit`, `cursor` |
+| `whoami` | Who you're signed in as | none |
 
 ### Sending a message
 
-Leave out `thread` to start a new one. The call waits up to `wait_ms` (20 seconds unless set, 25 at most) and returns what it has:
+Leave out `thread` to start a new one. The call waits up to `wait_ms` (default 20 seconds, at most 25) and returns what it has:
 
 ```json
 {
@@ -67,23 +68,25 @@ Leave out `thread` to start a new one. The call waits up to `wait_ms` (20 second
 }
 ```
 
-`status` is one of:
+| `status` | Meaning |
+| --- | --- |
+| `done` | `reply` is the full answer. |
+| `working` | `reply` holds the answer so far. Call `get_reply` with the `message_id`. |
+| `waiting` | Saved; you're at your limit of runs at once. Your agent answers when one ends. |
+| `error`, `stopped` | The turn failed or was stopped; `error` says why. |
 
-- **done**: `reply` is the agent's full answer.
-- **working**: the agent hasn't finished. `reply` holds the answer so far. Call `get_reply` with the `message_id`.
-- **waiting**: the message is saved, but you already have as many runs going as you're allowed. It's answered when one ends.
-- **error** or **stopped**: the turn failed or was stopped, and `error` says why.
+### Retrying safely
 
-A wait running out never cancels the message, so don't send it again to retry. Call `get_reply`, which only waits. To make a retry safe, give each send its own `client_message_id`: sending the same key and text again returns the first message and sends nothing new.
+- When a wait runs out, the message keeps going. Call `get_reply`, which only waits; never send the message again.
+- Give each send its own `client_message_id`. Sending the same key and text again returns the first message and sends nothing new.
+- Replies stay in the thread, so `get_reply` finds them after the client or Languid restarts.
 
-A reply stays in the thread, so `get_reply` still finds it after the client or Languid restarts.
+## What a client can do
 
-## What a client can and can't do
-
-- The MCP server reads and writes only your agents' conversations. Settings, models, memory and other people's agents stay out of reach.
-- Each message joins the agent's thread like any other, marked as coming through `mcp`, so you can carry on the same conversation in the [web chat](agents.md).
-- When the agent wants to run something on one of your computers that would ask you first, Languid refuses it, since nobody is there to answer. Rules you set to **Always allow** still apply. See [what runs without asking](computers.md#what-runs-without-asking).
-- Messages spend your [credit](models.md#credit) like messages from the chat do.
+- Read and write your agents' conversations. Settings, model, memory and other people's agents are off limits.
+- Messages join your agent's thread, marked `mcp`, so you can carry on in [the chat](agents.md#the-chat).
+- A command on your [Computers](/computers) that would ask you first is refused. **Always allow** rules in [Settings → Computers](/agent/settings?tab=computers#rules) still apply ([What runs without asking](computers.md#what-runs-without-asking)).
+- Messages spend your [credit](models.md#credit).
 
 ## Limits
 
@@ -93,8 +96,10 @@ A reply stays in the thread, so `get_reply` still finds it after the client or L
 | A reply returned | 32,000 characters; longer ones come back cut, with `truncated` |
 | Waiting in one call | 25 seconds |
 | Messages | about 60 a minute, shared with the chat and the CLI |
-| Runs at once | the same limit as everywhere else on your account |
+| Runs at once | your account's usual limit |
 
 ## Signing a client out
 
-A client's sign-in lasts 24 hours and renews itself while the client is in use. Languid signs out a client that goes unused for 90 days. Removing the connector in a client signs it out only if the client tells Languid, and Languid has no page for signing clients out yet.
+- A client's sign-in lasts 24 hours and renews while the client is in use.
+- Languid signs out a client unused for 90 days.
+- Removing the connector signs a client out only if the client tells Languid. Languid has no sign-out page yet.
