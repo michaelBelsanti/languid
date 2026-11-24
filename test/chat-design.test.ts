@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ago, agentHead, agentNest, APP_NAV, appNav, chatPage, feedbackHtml, NAV_NEST, settingsNav, type ChatView } from '../src/web.ts'
+import { ago, agentHead, agentNest, APP_NAV, appNav, chatPage, feedbackHtml, NAV_JS, NAV_NEST, settingsNav, type ChatView } from '../src/web.ts'
 
 const view: ChatView = {
   agent: 'scout', handle: 'scout.test', model: 'test/model', models: [],
@@ -61,7 +61,7 @@ test('with a computer, the composer has a permissions pill that starts at Ask fi
 test('a thread with messages is named in the bar over the chat, with the agent and its details', () => {
   const html = String(chatPage({ ...view, thread: 't', items: [{ role: 'user', text: 'hi', at: '2026-11-14T00:00:00Z' }] }).body)
   assert.match(html, /<header class="thread-bar"><label[^>]+aria-label="Menu"[^>]*>[^]*?<\/label><div class="tb-main"><h1><button type="button" class="title-edit" data-thread="t"/)
-  assert.match(html, /<span class="tb-sub" title="scout\.test">scout<\/span><\/div><a class="tb-feedback" href="\/feedback\?from=%2Fagents%2Fscout" title="Send feedback" aria-label="Send feedback"><svg/)
+  assert.match(html, /<span class="tb-sub" title="scout\.test">scout<\/span><\/div><a class="tb-feedback" href="\/feedback\?from=%2Fagents%2Fscout" data-feedback aria-haspopup="dialog" aria-expanded="false" title="Send feedback" aria-label="Send feedback"><svg/)
   assert.doesNotMatch(html, /class="tb-new"/)
   assert.doesNotMatch(html, /class="empty"/)
 })
@@ -256,7 +256,7 @@ test('the sidebar is Home, Notifications, the agent and its threads, with Settin
   const foot = nav.slice(nav.indexOf('<div class="nav-foot">'))
   assert.ok(nav.indexOf('class="nav-foot"') > nav.indexOf('<ul class="threads">'))
   // Send feedback, from this page; Settings, with What's new's dot; then the avatar row with the credit, whose menu is only accounts and Sign out.
-  assert.match(foot, /^<div class="nav-foot"><a class="item" href="\/feedback\?from=%2Fagents%2Fscout"><svg[^]*?Send feedback<\/a><a class="item" href="\/settings"><svg[^]*?Settings<span class="dot"[^>]*><\/span><\/a><details class="who"><summary title="me\.test"><span class="avatar"[^>]*>M<\/span><span class="handle">me\.test<\/span><span class="bal" title="Credit">\$4\.50<\/span>/)
+  assert.match(foot, /^<div class="nav-foot"><a class="item" href="\/feedback\?from=%2Fagents%2Fscout" data-feedback aria-haspopup="dialog" aria-expanded="false"><svg[^]*?Send feedback<\/a><a class="item" href="\/settings"><svg[^]*?Settings<span class="dot"[^>]*><\/span><\/a><details class="who"><summary title="me\.test"><span class="avatar"[^>]*>M<\/span><span class="handle">me\.test<\/span><span class="bal" title="Credit">\$4\.50<\/span>/)
   assert.doesNotMatch(foot, /href="\/usage"|href="\/billing"|href="\/profile"|href="\/admin"|class="manage"/)
   assert.match(foot, /Add another account[^]*?Sign out/)
   for (const path of ['/settings/models', '/profile', '/usage', '/billing', '/computers', '/discord/123', '/whats-new', '/settings/apps']) {
@@ -293,4 +293,15 @@ test('wide, the top bar has no line under it', () => {
   const html = String(chatPage(view).body)
   assert.doesNotMatch(html, /\.thread-bar::after/)
   assert.match(html, /@media\(min-width:48rem\)\{body\.wide\{[^}]*\}html:has\(body\.wide\)\{overflow-x:clip\}\.thread-bar\{border-bottom:0\}\}/)
+})
+
+test('the megaphone opens a feedback box that sends JSON and stays on the page', () => {
+  assert.match(NAV_JS, /closest\?\.\('a\[data-feedback\]'\)/)
+  assert.match(NAV_JS, /placeholder = 'What should we know\?'/)
+  assert.match(NAV_JS, /'content-type': 'application\/json', accept: 'application\/json'/)
+  assert.match(NAV_JS, /e\.key === 'Enter' && !e\.shiftKey/)
+  assert.doesNotMatch(NAV_JS, /innerHTML/, 'all text goes in as text')
+  const html = String(chatPage(view).body)
+  assert.match(html, /\.fb-pop\{position:fixed/)
+  assert.match(html, /@media\(max-width:47\.99rem\)\{\.fb-pop\.sheet\{/)
 })

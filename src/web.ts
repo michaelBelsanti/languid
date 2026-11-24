@@ -587,7 +587,18 @@ const STYLE = [
   '.tb-sub{flex:none;font-size:.78rem;color:var(--muted);white-space:nowrap}',
   // Send feedback: a square ghost button at the bar's right end.
   '.thread-bar .tb-feedback{flex:none;display:grid;place-items:center;width:2rem;height:2rem;margin-left:auto;border-radius:8px;color:var(--muted);text-decoration:none}',
-  '.thread-bar .tb-feedback:hover{background:var(--tint);color:var(--fg)}.thread-bar .tb-feedback svg{width:18px;height:18px}',
+  '.thread-bar .tb-feedback:hover,.thread-bar .tb-feedback[aria-expanded=true]{background:var(--tint);color:var(--fg)}.thread-bar .tb-feedback svg{width:18px;height:18px}',
+  // The feedback box the megaphone opens (NAV_JS): a small panel by the button; a sheet at the bottom on phones.
+  '.fb-pop{position:fixed;z-index:40;width:min(20rem,calc(100vw - 1rem));padding:.4rem;background:var(--bg);border:1px solid var(--fg);border-radius:14px;color:var(--fg);font-size:var(--t-sm)}',
+  '.fb-pop form{display:grid;gap:.35rem;margin:0}',
+  'body .fb-pop.fb-pop textarea{display:block;width:100%;min-height:5.5rem;margin:0;padding:.45rem .55rem;border:0;border-radius:10px;background:transparent;color:var(--fg);font:inherit;font-size:var(--t-sm);line-height:1.5;resize:none;outline:0}',
+  'body .fb-pop.fb-pop textarea:is(:focus,:focus-visible,:hover){outline:0;border:0}',
+  '.fb-pop .fb-note{margin:0 .55rem;font-size:var(--t-xs);line-height:1.4;color:var(--muted)}',
+  '.fb-pop .fb-row{display:flex;align-items:center;gap:.5rem;padding:0 0 0 .55rem}.fb-pop .fb-msg{flex:1;min-width:0;font-size:var(--t-xs);color:var(--muted)}.fb-pop .fb-msg.err{color:var(--red)}',
+  '.fb-pop .fb-send{flex:none;height:var(--control-sm);margin:0;padding:0 .9rem;border:0;border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font:inherit;font-size:var(--t-xs);font-weight:var(--w-medium);cursor:pointer}',
+  '.fb-pop .fb-send:hover{background:var(--fg);color:var(--bg);opacity:.86}.fb-pop .fb-send:disabled{opacity:.5;cursor:default}.fb-pop .fb-send:focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}',
+  '.fb-pop .fb-done{margin:0;padding:.55rem;font-size:var(--t-sm)}',
+  '@media(max-width:47.99rem){.fb-pop.sheet{left:0;right:0;top:auto;bottom:0;width:auto;border-width:1px 0 0;border-radius:18px 18px 0 0;padding:.6rem max(.75rem,env(safe-area-inset-right)) calc(.6rem + env(safe-area-inset-bottom)) max(.75rem,env(safe-area-inset-left))}}',
   '.chat-meta{position:relative;flex:none;color:var(--muted);font-size:.78rem}.chat-meta summary{cursor:pointer;list-style:none}.chat-meta summary::-webkit-details-marker{display:none}.chat-meta summary:hover{color:var(--fg)}',
   '.chat-meta p{position:absolute;right:0;top:calc(100% + .6rem);width:18rem;margin:0;padding:.75rem .9rem;background:var(--glass);border:1px solid var(--hair);border-radius:12px;box-shadow:var(--shadow);line-height:1.55}',
   // With the sidebar showing, it has the agent's pages and Docs, so the bar keeps to the thread.
@@ -1092,7 +1103,104 @@ export const NAV_JS = String.raw`(() => {
     if (navOpen()?.checked && t.closest?.('.app-nav a[href]')) setOpen(false)
     if (sw && sw.open && !sw.contains(t)) sw.open = false
   })
+  // Send feedback: a small box by the megaphone (or the sidebar row), sent without leaving the page.
+  // /feedback is the page for browsers without script; sending shares that agent's feedback, as the page says.
+  let fb = null
+  const closeFb = (focus) => {
+    if (!fb) return
+    const { el, link } = fb
+    fb = null
+    el.remove()
+    link.setAttribute('aria-expanded', 'false')
+    if (focus) link.focus()
+  }
+  const placeFb = (el, link) => {
+    if (matchMedia('(max-width:47.99rem)').matches) { el.classList.add('sheet'); return }
+    const r = link.getBoundingClientRect()
+    const w = el.offsetWidth, h = el.offsetHeight
+    let left = link.closest('.app-nav') ? r.left : r.right - w
+    left = Math.max(8, Math.min(left, innerWidth - w - 8))
+    el.style.left = left + 'px'
+    // Below the button; above it when there's no room, growing upward as the line under the box appears.
+    if (r.bottom + 6 + h > innerHeight - 8 && r.top - h - 6 >= 8) { el.style.top = 'auto'; el.style.bottom = (innerHeight - r.top + 6) + 'px' }
+    else { el.style.bottom = 'auto'; el.style.top = (r.bottom + 6) + 'px' }
+  }
+  const node = (tag, cls, text) => {
+    const n = document.createElement(tag)
+    if (cls) n.className = cls
+    if (text) n.textContent = text
+    return n
+  }
+  const openFb = (link) => {
+    closeFb(false)
+    const from = location.pathname
+    const el = node('div', 'fb-pop')
+    el.setAttribute('role', 'dialog')
+    el.setAttribute('aria-label', 'Send feedback')
+    const form = node('form')
+    const box = node('textarea')
+    box.name = 'text'
+    box.maxLength = 4000
+    box.placeholder = 'What should we know?'
+    box.setAttribute('aria-label', 'What should we know?')
+    const note = node('p', 'fb-note')
+    note.hidden = true
+    const row = node('div', 'fb-row')
+    const msg = node('span', 'fb-msg')
+    msg.setAttribute('role', 'status')
+    const send = node('button', 'fb-send', 'Send')
+    send.type = 'submit'
+    row.append(msg, send)
+    form.append(box, note, row)
+    el.append(form)
+    document.body.append(el)
+    placeFb(el, link)
+    link.setAttribute('aria-expanded', 'true')
+    fb = { el, link }
+    box.focus()
+    fetch('/feedback?from=' + encodeURIComponent(from), { headers: { accept: 'application/json' }, credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!j || fb?.el !== el) return
+        if (!j.agent) { form.replaceWith(node('p', 'fb-done', 'Make an agent first, then send feedback here.')); return }
+        if (!j.shared) { note.textContent = 'Sending also shares ' + j.name + '’s feedback with Languid.'; note.hidden = false }
+      })
+      .catch(() => undefined)
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit() }
+    })
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault()
+      if (!box.value.trim()) { box.focus(); return }
+      send.disabled = true
+      msg.textContent = ''
+      msg.classList.remove('err')
+      try {
+        const r = await fetch('/feedback', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ text: box.value, from }) })
+        const j = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(j.message || 'That didn’t send. Try again.')
+        form.replaceWith(node('p', 'fb-done', 'Sent, thanks.'))
+        setTimeout(() => { if (fb?.el === el) closeFb(false) }, 1500)
+      } catch (err) {
+        msg.textContent = err.message || 'That didn’t send. Try again.'
+        msg.classList.add('err')
+        send.disabled = false
+      }
+    })
+  }
+  document.addEventListener('click', (e) => {
+    const link = e.target.closest?.('a[data-feedback]')
+    if (link && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+      e.preventDefault()
+      if (fb?.link === link) closeFb(false)
+      else openFb(link)
+      return
+    }
+    if (fb && !fb.el.contains(e.target)) closeFb(false)
+  })
+  addEventListener('resize', () => { if (fb) placeFb(fb.el, fb.link) })
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && fb) { closeFb(true); return }
     if ((e.key === 'Enter' || e.key === ' ') && e.target.closest?.('label.nav-toggle,label.nav-close')) {
       e.preventDefault()
       setOpen(!navOpen()?.checked)
@@ -1294,7 +1402,7 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
     // Messages from Languid, with a quiet count of the unopened ones.
     item('/notifications', NAV_BELL, 'Notifications').replace('</a>', v.notices ? `<span class="n" title="${v.notices} unread">${v.notices}</span></a>` : '</a>') +
     agent +
-    `<div class="nav-foot"><a class="item" href="${esc(feedbackHref(v.path))}"${v.path === '/feedback' ? ' aria-current="page"' : ''}>${ICON_FEEDBACK}Send feedback</a>${settings}${accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd })}</div>` +
+    `<div class="nav-foot"><a class="item" href="${esc(feedbackHref(v.path))}" data-feedback aria-haspopup="dialog" aria-expanded="false"${v.path === '/feedback' ? ' aria-current="page"' : ''}>${ICON_FEEDBACK}Send feedback</a>${settings}${accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd })}</div>` +
     `<script src="${NAV_JS_HREF}"></script>`
   )
 }
@@ -2961,7 +3069,7 @@ export function chatPage(v: ChatView): Page {
       `<label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
       `<div class="tb-main"><h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
       `<span class="tb-sub" title="${esc(v.handle)}">${esc(shown)}</span></div>` +
-      `<a class="tb-feedback" href="${esc(feedbackHref(base))}" title="Send feedback" aria-label="Send feedback">${ICON_FEEDBACK}</a>` +
+      `<a class="tb-feedback" href="${esc(feedbackHref(base))}" data-feedback aria-haspopup="dialog" aria-expanded="false" title="Send feedback" aria-label="Send feedback">${ICON_FEEDBACK}</a>` +
       `</header>` +
       `<div id="chat" data-agent="${esc(v.agent)}" data-base="${esc(base)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +
       (v.run ? ` data-run="${esc(v.run.id)}" data-since="${v.run.since}"` : '') +

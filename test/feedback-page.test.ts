@@ -100,57 +100,68 @@ test('owners send feedback from /feedback, saved with their agent', { skip: skip
   const cookie = back.headers.getSetCookie().find((c) => c.startsWith('languid_session='))!.split(';')[0]
   const post = (body: Record<string, string>, origin = url) =>
     fetch(`${url}/feedback`, { method: 'POST', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) })
+  const send = (body: unknown, origin = url) =>
+    fetch(`${url}/feedback`, { method: 'POST', redirect: 'manual', headers: { cookie, origin, 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body) })
   const from = `/agents/${entry.agent.handle}`
+  const re = (s: string) => s.replace(/[.?]/g, (c) => `\\${c}`)
 
-  // Signed out: back to the front page.
+  // Signed out: back to the front page. Another site's page can't send.
   assert.equal((await fetch(`${url}/feedback`, { redirect: 'manual' })).status, 303)
-  assert.equal((await post({ agent: entry.name, text: 'hi' }, 'https://evil.example')).status, 403)
+  assert.equal((await send({ text: 'hi' }, 'https://evil.example')).status, 403)
+  assert.equal((await post({ text: 'hi' }, 'https://evil.example')).status, 403)
 
-  // The page picks the agent from the page they came from, and offers to share while nothing is shared.
+  // The box asks which agent it goes with: the page's, and whether sending will share.
+  let info = await (await fetch(`${url}/feedback?from=${encodeURIComponent(`${from}?thread=t1`)}`, { headers: { cookie, accept: 'application/json' } })).json()
+  assert.deepEqual(info, { agent: entry.name, name: entry.name, shared: false })
+
+  // App pages carry the megaphone the box opens from; the fallback page is one box and Send, saying it shares.
   let html = await (await fetch(`${url}/feedback?from=${encodeURIComponent(`${from}?thread=t1`)}`, { headers: { cookie } })).text()
+  assert.match(html, /<a class="item" href="\/feedback\?from=%2Ffeedback" data-feedback aria-haspopup="dialog" aria-expanded="false" aria-current="page">/)
   assert.match(html, /<h1>Send feedback<\/h1>/)
-  assert.match(html, new RegExp(`name="from" value="${from.replace(/\./g, '\\.')}"`))
-  assert.match(html, new RegExp(`name="agent" value="${entry.name}" data-unshared`))
-  assert.match(html, /name="share" value="1" checked/)
-  assert.doesNotMatch(html, new RegExp(`x${sfx}`), "someone else's agent isn't offered")
-  // The sidebar and the chat's top bar link here.
-  assert.match(html, /href="\/feedback\?from=%2Ffeedback"[^>]*>.*Send feedback/)
-  // A bad `from` is dropped.
+  assert.match(html, new RegExp(`name="from" value="${re(from)}"`))
+  assert.match(html, new RegExp(`Sending also shares ${entry.name}’s feedback with Languid\\.`))
+  assert.doesNotMatch(html, /name="agent"|name="kind"|name="share"/)
   html = await (await fetch(`${url}/feedback?from=${encodeURIComponent('//evil.example/x')}`, { headers: { cookie } })).text()
   assert.doesNotMatch(html, /name="from"/)
 
-  // Someone else's agent: refused, and nothing saved.
-  let r = await post({ agent: `x${sfx}`, text: 'not mine', kind: 'bug' })
-  assert.equal(r.status, 303)
-  assert.match(r.headers.get('location')!, /^\/feedback\?error=/)
+  // Empty: refused.
+  let r = await send({ text: '  ', from })
+  assert.equal(r.status, 400)
+  assert.deepEqual(await r.json(), { ok: false, message: 'Write something first.' })
 
-  // Unshared, box unticked: saved, and private until shared.
-  r = await post({ agent: entry.name, text: 'The bar jumps', kind: 'bug', from: `${from}?thread=t1` })
-  assert.equal(r.status, 303)
-  const loc = r.headers.get('location')!
-  assert.match(loc, /^\/feedback\?done=Thanks.*stays\+private/)
-  assert.match(loc, new RegExp(`&from=${encodeURIComponent(from).replace(/\./g, '\\.')}$`))
-  html = await (await fetch(`${url}${loc}`, { headers: { cookie } })).text()
-  assert.match(html, /stays private until you share/)
-  assert.match(html, new RegExp(`<a href="${from.replace(/\./g, '\\.')}">Back to where you were</a>`))
-
+  // From the box: saved as the owner's with the page, and the agent's feedback is now shared.
+  r = await send({ text: 'The bar jumps', from: `${from}?thread=t1` })
+  assert.equal(r.status, 200)
+  assert.deepEqual(await r.json(), { ok: true, message: 'Sent, thanks.' })
   const sess = await Session.login(pds, entry.agent.handle, entry.agent.password)
   const tel = new AgentTelemetry(sess, alice.did)
   let saved = await tel.listFeedback()
   assert.equal(saved.length, 1)
   assert.equal(saved[0].value.text, 'The bar jumps')
-  assert.equal(saved[0].value.kind, 'bug')
+  assert.equal(saved[0].value.kind, 'other')
   assert.equal(saved[0].value.source, 'owner')
   assert.equal(saved[0].value.page, from)
-  assert.equal((await tel.isShared()).shared, false)
-
-  // Box ticked: shared with the maintainer as the feedback_share tool shares.
-  r = await post({ agent: entry.name, text: 'Love the snail', kind: 'idea', share: '1', from: '//evil.example' })
-  assert.match(r.headers.get('location')!, /^\/feedback\?done=Thanks\.\+Your\+feedback\+is\+on\+its\+way\.$/)
-  saved = await tel.listFeedback()
-  assert.equal(saved.length, 2)
-  assert.equal(saved[0].value.page, undefined, 'a bad from is never saved')
   assert.equal((await tel.isShared()).shared, true)
-  html = await (await fetch(`${url}/feedback`, { headers: { cookie } })).text()
-  assert.doesNotMatch(html, /" data-unshared/)
+  info = await (await fetch(`${url}/feedback`, { headers: { cookie, accept: 'application/json' } })).json()
+  assert.equal(info.shared, true)
+  assert.doesNotMatch(await (await fetch(`${url}/feedback`, { headers: { cookie } })).text(), /Sending also shares/)
+
+  // Someone else's agent's page: it goes with the owner's own agent instead.
+  r = await send({ text: 'From their page', from: `/agents/x${sfx}` })
+  assert.equal(r.status, 200)
+  saved = await tel.listFeedback()
+  assert.equal(saved[0].value.text, 'From their page')
+
+  // The no-script form: back to the page with the notice, and a bad from is never saved.
+  r = await post({ text: 'Love the snail', from: '//evil.example' })
+  assert.equal(r.status, 303)
+  assert.equal(r.headers.get('location'), '/feedback?done=Sent%2C+thanks.')
+  saved = await tel.listFeedback()
+  assert.equal(saved.length, 3)
+  assert.equal(saved[0].value.page, undefined)
+  r = await post({ text: 'Again', from })
+  assert.match(r.headers.get('location')!, new RegExp(`&from=${re(encodeURIComponent(from))}$`))
+  html = await (await fetch(`${url}${r.headers.get('location')}`, { headers: { cookie } })).text()
+  assert.match(html, /Sent, thanks\./)
+  assert.match(html, new RegExp(`<a href="${re(from)}">Back</a>`))
 })
