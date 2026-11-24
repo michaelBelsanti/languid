@@ -73,9 +73,14 @@ export function feedbackRoutes(ctx: PageCtx, deps: FeedbackDeps): Route[] {
       if (!out.saved) return back({ text: 'That was just sent. Try again in a minute.', error: true })
       let shared = out.shared
       if (!shared && form.get('share') === '1') {
-        await deps.shareFeedback(agent.name, who.did)
-        shared = true
-        log(`${who.handle} shared ${agent.name}'s error reports and feedback from /feedback`)
+        try {
+          await deps.shareFeedback(agent.name, who.did)
+          shared = true
+          log(`${who.handle} shared ${agent.name}'s error reports and feedback from /feedback`)
+        } catch (e) {
+          if (!(e instanceof TelemetryError)) throw e
+          log(`/feedback: sharing ${agent.name}'s feedback failed: ${e.message}`)
+        }
       }
       return back({ text: shared ? 'Thanks. Your feedback is on its way.' : `Thanks. Your feedback is saved, and stays private until you share ${agent.displayName}’s feedback in their settings.` })
     }
