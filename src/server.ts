@@ -4330,12 +4330,12 @@ export function createService(opts: ServeOptions) {
     if (retry) return tooMany(res, retry)
     if (!who || !logins) return seeOther(res, '/')
     const nextOf = (q: URLSearchParams) => (q.get('next') === '/profile' ? '/profile' : '/')
-    const state = readState()
-    const names = agentsOf(state, who.did)
+    const names = reads.agentNamesOf(who.did)
     const agentName = (() => {
       const remembered = cookie(req.headers.cookie, AGENT_COOKIE)
       const pick = remembered && names.includes(remembered) ? remembered : names[0]
-      return pick ? displayNameOf(state.agents[pick]) : 'your agent'
+      const entry = pick ? reads.agent(pick) : undefined
+      return entry ? displayNameOf(entry) : 'your agent'
     })()
     if (req.method === 'GET' || req.method === 'HEAD') {
       const q = url.searchParams
@@ -4419,7 +4419,7 @@ export function createService(opts: ServeOptions) {
     const text = ownerProfileMemory(profile)
     // Home's suggestions follow the answers: write them again.
     for (const key of homeSuggestionCache.keys()) if (key.startsWith(`${did}\0`)) homeSuggestionCache.delete(key)
-    for (const name of agentsOf(readState(), did)) {
+    for (const name of reads.agentNamesOf(did)) {
       try {
         const h = await store(name, did)
         const rec = h.blocks.get('owner')
