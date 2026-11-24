@@ -125,8 +125,8 @@ export const machineXrpcContext = (policy: Policy) => renderXrpcContext(policy, 
 
 // ---- validation -------------------------------------------------------------------------------
 
-export const MEMORY_KEEPER = {
-  name: 'Memory keeper',
+export const MEMORY_MACHINE = {
+  name: 'Memory',
   goal:
     'A conversation just went quiet. Review the new messages and update your blocks with durable facts worth keeping: ' +
     'facts about your owner and their work, decisions, preferences, commitments, and anything you were asked to remember.\n\n' +

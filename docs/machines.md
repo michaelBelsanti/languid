@@ -2,7 +2,7 @@
 
 A Machine is background work an owner sets up on one agent: a goal, a trigger, a model,
 permissions and a daily run cap. Each firing runs the agent on the goal in a thread of its own.
-The first templates are **Memory keeper** (reviews a conversation once it goes quiet and updates
+The first templates are **Memory** (reviews a conversation once it goes quiet and updates
 blocks with durable facts) and **Memory consolidator** (runs on a daily schedule to dedupe,
 resolve contradictions, and tidy blocks across threads). Owners manage them on the agent's
 Machines tab (`/agents/<name>/machines`).

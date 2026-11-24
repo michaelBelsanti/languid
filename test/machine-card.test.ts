@@ -51,9 +51,9 @@ test('the card leaves cost out on the owner\'s own key, and says what an update 
   assert.match(html, /<dd>When a conversation goes quiet for 30 minutes<\/dd>/)
   assert.match(html, /<dt>May<\/dt><dd>Only reply<\/dd>/)
   const existing = { ...quiet, dailyRuns: 50, enabled: true, authorizedBy: 'did:plc:o', createdAt: '2026-11-01T00:00:00Z', trigger: validateTrigger(quiet.trigger) }
-  const update = machineCardHtml('run1', asked('ai.languid.machine.update', { name: 'Memory keeper' }, existing), ctx(0.01))!
+  const update = machineCardHtml('run1', asked('ai.languid.machine.update', { name: 'Memory' }, existing), ctx(0.01))!
   assert.match(update, /Machine change<\/p>/)
-  assert.match(update, /<h3 class="mc-name">Memory keeper<\/h3>/)
+  assert.match(update, /<h3 class="mc-name">Memory<\/h3>/)
   assert.match(update, /<p class="mc-was">Was Keeper<\/p>/)
   assert.match(update, />Save<\/button>/)
   // A threadSettled Machine has no month to price.
@@ -116,10 +116,10 @@ test('a card the owner edited runs the method with their fields over the agent\'
 })
 
 test('the system prompt lists the agent\'s Machines and says when to suggest one, only when it may set them up', () => {
-  const machines = [{ name: 'Memory keeper', trigger: validateTrigger({ type: 'threadSettled' }), enabled: true }, { name: 'Digest', trigger: validateTrigger({ type: 'jobEnd' }), enabled: false }]
+  const machines = [{ name: 'Memory', trigger: validateTrigger({ type: 'threadSettled' }), enabled: true }, { name: 'Digest', trigger: validateTrigger({ type: 'jobEnd' }), enabled: false }]
   const text = machinesContext(DEFAULT_POLICY, machines)!
   assert.match(text, /^<machines>/)
-  assert.match(text, /- "Memory keeper": runs after a conversation goes quiet for 30 minutes\n- "Digest": runs when a background job finishes \(off\)/)
+  assert.match(text, /- "Memory": runs after a conversation goes quiet for 30 minutes\n- "Digest": runs when a background job finishes \(off\)/)
   assert.match(text, /ai\.languid\.machine\.create/)
   assert.match(text, /"every", "each morning", "whenever" or "keep an eye on"/)
   assert.match(text, /At most one suggestion per thread, and never in the middle of a task/)

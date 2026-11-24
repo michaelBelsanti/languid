@@ -94,7 +94,7 @@ Your agent can notify you on Discord, by email or in your browser, from a chat o
 
 ## Machines
 
-A Machine gives your agent work to do in the background, on a schedule or when a job ends. Start with **Memory keeper**, which reads finished conversations and keeps your agent's memory up to date. Open **Machines** in the menu under your agent’s name to add one. When a Machine needs your yes, the request waits in your [Inbox](/inbox).
+A Machine gives your agent work to do in the background, on a schedule or when a job ends. Start with **Memory**, which reads finished conversations and keeps your agent's memory up to date. Open **Machines** in the menu under your agent’s name to add one. When a Machine needs your yes, the request waits in your [Inbox](/inbox).
 
 ## Activity
 

@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 44, date: '2026-11-24', title: 'Memory Machine', body: 'The Machine that keeps your agent’s memory up to date is now called Memory. Machines you already have keep their names, and you can rename them on their page.', href: '/docs/machines' },
   { n: 43, date: '2026-11-24', title: 'Telegram threads as topics, and /stop', body: 'In your Telegram DMs, each thread is now its own topic, listed in a sidebar. Send /new for a new one and /stop to stop your agent mid-answer. New bots join groups with no BotFather settings to change, and Link Telegram works again.', href: '/docs/telegram#threads-and-topics' },
   { n: 42, date: '2026-11-24', title: 'Feels quicker on your phone', body: 'Buttons answer the moment you tap them, pages fade into each other, and a form you sent waits visibly so you never tap twice. Add Languid to your Home Screen and it opens like an app.', href: '/home' },
   { n: 41, date: '2026-11-24', title: 'Clearer notification settings', body: 'Settings, Notifications reads more plainly. Each place has a Notify me here switch, and a test message now says who it’s from and what it’s for.', href: '/docs/notifications' },
@@ -53,7 +54,7 @@ export const NEWS: NewsEntry[] = [
   { n: 9, date: '2026-11-20', title: 'Switch agents from the sidebar', body: 'The sidebar shows one agent at a time. Click its name to switch to another agent or make a new one. Languid remembers the last agent you opened.', href: '/docs/agents#make-an-agent' },
   { n: 8, date: '2026-11-20', title: 'Work carries on after updates', body: 'When Languid restarts for an update, your agent picks up where they left off.', href: '/docs/turn#where-each-thing-lives' },
   { n: 7, date: '2026-11-19', title: 'Auto approval', body: 'Choose Auto under Permissions and a small model approves the steps you asked for that can be undone. Anything else waits for you in the Inbox. Each check is billed to your credit at cost plus 5%.', href: '/docs/computers#auto' },
-  { n: 6, date: '2026-11-19', title: 'Machines', body: 'Give your agent work to do in the background, on a schedule or when a job ends. Start with Memory keeper, which reads finished conversations and keeps your agent’s memory up to date. Open Machines in the sidebar under your agent.', href: '/docs/agents#machines' },
+  { n: 6, date: '2026-11-19', title: 'Machines', body: 'Give your agent work to do in the background, on a schedule or when a job ends. Start with Memory, which reads finished conversations and keeps your agent’s memory up to date. Open Machines in the sidebar under your agent.', href: '/docs/agents#machines' },
   { n: 5, date: '2026-11-19', title: 'One Inbox for every request', body: 'The Inbox lists everything your agents are waiting on you for, from every thread, with Allow and Deny. The sidebar counts what’s waiting.', href: '/inbox' },
   { n: 4, date: '2026-11-19', title: 'Cheaper long threads', body: 'When a long thread goes quiet, Languid summarizes it while the model still has it cached, so your next message costs less. This is on for Languid’s hosted models.', href: '/docs/agents#long-threads' },
   { n: 3, date: '2026-11-19', title: 'Copy a reply', body: 'Copy any reply with the button beside 👍 and 👎.', href: '/docs/agents#the-chat' },

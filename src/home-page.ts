@@ -36,7 +36,7 @@ export interface HomeView {
   mcpUrl: string
   computers: { name: string; online: boolean }[]
   tools: { mcp: boolean; discord: boolean; telegram: boolean; models: string[] }
-  /** Whether any agent has a job its owner gave it (a Machine other than the Memory keeper every first agent gets). */
+  /** Whether any agent has a job its owner gave it (a Machine other than the Memory Machine every first agent gets). */
   ownJob: boolean
   approvals: PendingApproval[]
   /** The agent's latest thread, if it has one. */

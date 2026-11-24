@@ -12,7 +12,7 @@ import {
   mayOf,
   MAX_STEPS,
   MEMORY_CONSOLIDATOR,
-  MEMORY_KEEPER,
+  MEMORY_MACHINE,
   memoryConsolidator,
   migrateLegacy,
   NEVER_EXPIRES,
@@ -69,7 +69,7 @@ function space() {
   return { records, repo, put, all, harness }
 }
 
-const machine = (over: any = {}) => ({ ...validateMachine({ ...MEMORY_KEEPER, ...over }, OWNER), createdAt: iso(T0), ...over })
+const machine = (over: any = {}) => ({ ...validateMachine({ ...MEMORY_MACHINE, ...over }, OWNER), createdAt: iso(T0), ...over })
 const reply = (thread: string, at: number, over: any = {}) => ({ thread, role: 'assistant', author: 'did:plc:agent', parts: [{ type: 'text', text: 'ok' }], stopReason: 'stop', createdAt: iso(at), ...over })
 const ask = (thread: string, at: number) => ({ thread, role: 'user', author: OWNER, parts: [{ type: 'text', text: 'hi' }], createdAt: iso(at) })
 
@@ -438,7 +438,7 @@ test('incremental conversation watermark splits earlier context from new message
   assert.match(conv.text, /SQLite\./)
   assert.doesNotMatch(conv.text, /First topic: cats/)
 
-  const rendered = machineInput(w2.value as any, { name: 'Memory keeper', tools: true, conversation: conv })
+  const rendered = machineInput(w2.value as any, { name: 'Memory', tools: true, conversation: conv })
   assert.match(rendered, /<earlier_context>/)
   assert.match(rendered, /<new_messages>/)
   assert.match(rendered, /do not re-add facts from it/)

@@ -121,7 +121,7 @@ import { asksForMethods, specByName, takesLock } from './tools.ts'
 import { DESKTOP_TOOLS } from './desktop.ts'
 import { listWakeupInputs, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog } from './wakeups.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
-import { blockChanges, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_KEEPER, mayOf, migrateLegacy, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
+import { blockChanges, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, migrateLegacy, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { machineUsage, USAGE_DAYS } from './usage.ts'
 import { chatKind, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { tid } from './atproto/tid.ts'
@@ -4310,7 +4310,7 @@ export function createService(opts: ServeOptions) {
   async function setupFirstAgent(who: { did: string; handle: string }, name: string, display: string, prompt: string): Promise<string | undefined> {
     const h = await store(name, who.did)
     await nameAgent(h, name, display).catch((e: any) => log(`first agent ${name}: display name not set: ${e?.message ?? e}`))
-    await createMachine(h, { ...MEMORY_KEEPER }, who.did).catch((e: any) => log(`first agent ${name}: memory Machine not made: ${e?.message ?? e}`))
+    await createMachine(h, { ...MEMORY_MACHINE }, who.did).catch((e: any) => log(`first agent ${name}: memory Machine not made: ${e?.message ?? e}`))
     try {
       const started = await startRun({ did: who.did, handle: who.handle, via: 'session' }, { agent: name, prompt, via: 'web' }, 'ask')
       return started.thread
@@ -4421,7 +4421,8 @@ export function createService(opts: ServeOptions) {
         const h = await store(name, did)
         const first = h.threadList()[0]
         if (first) latest.set(name, first.updatedAt)
-        if (h.recordsOf<Machine>(NSID.machine).some((m) => m.value.name !== MEMORY_KEEPER.name)) ownJob = true
+        // Agents made before the rename still have theirs named Memory keeper.
+        if (h.recordsOf<Machine>(NSID.machine).some((m) => m.value.name !== MEMORY_MACHINE.name && m.value.name !== 'Memory keeper')) ownJob = true
       } catch (e: any) {
         log(`home: ${name} not read: ${e?.message ?? e}`)
       }
@@ -6005,7 +6006,8 @@ export function createService(opts: ServeOptions) {
       return writePage(req, res, machinePage({ ...common, machine: summary(m), runs: m.runs, ...(url.searchParams.get('delete') ? { confirm: true } : {}) }))
     }
     const rawStart = url.searchParams.get('start')
-    const start = rawStart === 'blank' || rawStart === 'consolidator' ? rawStart : 'keeper'
+    // Anything else, including old ?start=keeper links, starts from Memory.
+    const start = rawStart === 'blank' || rawStart === 'consolidator' ? rawStart : 'memory'
     return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), start }))
   }
 

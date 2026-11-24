@@ -1,9 +1,9 @@
 // An agent's Machines tab (`/agents/<name>/machines`): its Machines, each with when it fires, its
-// last run and runs today, an on/off switch, and a form for a new one (from "Memory keeper" or
+// last run and runs today, an on/off switch, and a form for a new one (from "Memory" or
 // blank). A Machine's own page (`/agents/<name>/machines/<rkey>`) edits it and lists its recent
 // runs, each linking to its thread. Plain forms, no script, like the schedules page before it.
 
-import { DEFAULT_DAILY_RUNS, DEFAULT_QUIET_MINUTES, mayOf, MEMORY_KEEPER, memoryConsolidator, type BlockChange } from './machines.ts'
+import { DEFAULT_DAILY_RUNS, DEFAULT_QUIET_MINUTES, mayOf, MEMORY_MACHINE, memoryConsolidator, type BlockChange } from './machines.ts'
 import type { Machine, MachineTrigger, Wakeup } from './records.ts'
 import { cadence, UNITS, when, zones } from './schedules-page.ts'
 import { agentBase, esc, page, type Page } from './web.ts'
@@ -46,8 +46,8 @@ export interface MachinesView {
   models: ModelOption[]
   zone: string
   now: number
-  /** Which template the new-Machine form starts from. Defaults to 'keeper'. */
-  start?: 'keeper' | 'consolidator' | 'blank'
+  /** Which template the new-Machine form starts from. Defaults to 'memory'. */
+  start?: 'memory' | 'consolidator' | 'blank'
   /** Legacy alias for start: 'blank'. */
   blank?: boolean
   notice?: Notice
@@ -179,7 +179,7 @@ function everyOf(seconds: number | undefined): { k: number; unit: string } {
 
 /** The fields of a Machine, new or to edit. Posts to `action`. */
 function machineForm(v: { agent: string; agentModel: string; models: ModelOption[]; zone: string; now: number }, action: string, m: Partial<Machine>, submit: string): string {
-  const t = m.trigger ?? MEMORY_KEEPER.trigger
+  const t = m.trigger ?? MEMORY_MACHINE.trigger
   const may = mayOf(m)
   const model = m.model ? `${m.model.provider}/${m.model.id}` : ''
   const known = new Set(v.models.map((o) => o.value))
@@ -236,13 +236,13 @@ export function machinesPage(v: MachinesView): Page {
     `<p class="name"><a href="${b}/machines/${encodeURIComponent(m.rkey)}">${esc(m.value.name)}</a></p>` +
     `<p class="meta"><span>${esc(firesWhen(m.value.trigger, v.zone))}</span>${lastRun(m, v.zone, v.agent)}<span>${n(m.runsToday)} of ${n(m.value.dailyRuns)} today</span>${madeBy(m.value, v.agent)}</p>` +
     `</div>${onOff(v.agent, m, 'list')}</li>`
-  const start = v.start ?? (v.blank ? 'blank' : 'keeper')
+  const start = v.start ?? (v.blank ? 'blank' : 'memory')
   const template: Partial<Machine> =
     start === 'blank'
-      ? { trigger: MEMORY_KEEPER.trigger, dailyRuns: DEFAULT_DAILY_RUNS }
+      ? { trigger: MEMORY_MACHINE.trigger, dailyRuns: DEFAULT_DAILY_RUNS }
       : start === 'consolidator'
         ? memoryConsolidator(v.now)
-        : { ...MEMORY_KEEPER, dailyRuns: DEFAULT_DAILY_RUNS }
+        : { ...MEMORY_MACHINE, dailyRuns: DEFAULT_DAILY_RUNS }
   return page(
     200,
     `Machines · ${v.handle} · Languid`,
@@ -256,7 +256,7 @@ export function machinesPage(v: MachinesView): Page {
       `</section>` +
       `<section class="mc" id="new"><h2>New Machine</h2>` +
       `<p class="starts">` +
-      `<a href="${b}/machines#new"${start === 'keeper' ? ' aria-current="true"' : ''}>Memory keeper</a>` +
+      `<a href="${b}/machines#new"${start === 'memory' ? ' aria-current="true"' : ''}>Memory</a>` +
       `<a href="${b}/machines?start=consolidator#new"${start === 'consolidator' ? ' aria-current="true"' : ''}>Memory consolidator</a>` +
       `<a href="${b}/machines?start=blank#new"${start === 'blank' ? ' aria-current="true"' : ''}>Blank</a>` +
       `</p>` +

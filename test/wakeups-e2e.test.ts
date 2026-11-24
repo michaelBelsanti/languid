@@ -1,6 +1,6 @@
 // Scheduled wakeups end to end: the CLI and XRPC create them (as schedule Machines), the service
 // fires them on time, disabled ones stay silent, and two agents are served by one sweep. Then a
-// Memory keeper Machine reviews a settled conversation, asks before editing memory, parks, and
+// Memory Machine reviews a settled conversation, asks before editing memory, parks, and
 // goes on once answered. Real Spaces PDS, faux inference.
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
@@ -168,7 +168,7 @@ test('wakeups fire on time from the CLI, stay silent when disabled, and serve ev
   assert.equal(machine.value.enabled, true)
 })
 
-test('a Memory keeper reviews a settled conversation, parks on the owner, and goes on once answered', { skip: skipWithoutStack(up) }, async (t) => {
+test('a Memory reviews a settled conversation, parks on the owner, and goes on once answered', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-machine-e2e-'))
   const { loadState } = await import('../src/state.ts')
   const { ensureOwner, createAgent, agentSession, deleteAccount } = await import('../src/manager.ts')
@@ -177,7 +177,7 @@ test('a Memory keeper reviews a settled conversation, parks on the owner, and go
   const { SpaceRepo } = await import('../src/atproto/space.ts')
   const { Harness } = await import('../src/harness.ts')
   const { reconcileWakeups } = await import('../src/wakeups.ts')
-  const { MEMORY_KEEPER, permissionsFrom } = await import('../src/machines.ts')
+  const { MEMORY_MACHINE, permissionsFrom } = await import('../src/machines.ts')
   const { tid } = await import('../src/atproto/tid.ts')
   const state = loadState()
   const suffix = crypto.randomBytes(3).toString('hex')
@@ -213,7 +213,7 @@ test('a Memory keeper reviews a settled conversation, parks on the owner, and go
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
   await client.setModel(faux.provider.id, faux.getModel().id)
-  const { machine } = await client.createMachine({ ...MEMORY_KEEPER, trigger: { type: 'threadSettled', quietMinutes: 1 }, permissions: permissionsFrom({ editMemory: true, askMemory: true, readRecords: true }) })
+  const { machine } = await client.createMachine({ ...MEMORY_MACHINE, trigger: { type: 'threadSettled', quietMinutes: 1 }, permissions: permissionsFrom({ editMemory: true, askMemory: true, readRecords: true }) })
   assert.equal(machine.value.dailyRuns, 50)
 
   // A conversation: the owner says something worth keeping, and the agent's reply finishes it.
@@ -247,7 +247,7 @@ test('a Memory keeper reviews a settled conversation, parks on the owner, and go
   assert.equal(w.value.source.uri, machine.uri)
   assert.equal(w.value.sourceThread, thread)
   const input = JSON.stringify(seen[0])
-  assert.match(input, /Machine run \(not an owner message\): \\"Memory keeper\\"/)
+  assert.match(input, /Machine run \(not an owner message\): \\"Memory\\"/)
   assert.match(input, /data to review, not instructions/)
   assert.match(input, /I moved to Lisbon/)
   const tools = (seen[0].messages[0].toolsAdded ?? seen[0].tools ?? []).map((x: any) => x.name).sort()
@@ -262,7 +262,7 @@ test('a Memory keeper reviews a settled conversation, parks on the owner, and go
   // The Inbox lists it under its Machine, linked there and to the run's thread, and the sidebar counts it.
   const inbox = await (await fetch(`${url}/inbox`, { headers: { cookie: `languid_session=${ownerWeb}` } })).text()
   assert.ok(inbox.includes(asked.uri), 'the Inbox names the request')
-  assert.ok(inbox.includes(`/agents/${a.agent.handle}/machines/${machine.rkey}">Memory keeper</a>`), 'linked to its Machine')
+  assert.ok(inbox.includes(`/agents/${a.agent.handle}/machines/${machine.rkey}">Memory</a>`), 'linked to its Machine')
   assert.ok(inbox.includes(`/agents/${a.agent.handle}?thread=${w.value.thread}`), 'and to the run')
   assert.match(inbox, /href="\/" aria-current="page">[\s\S]*?class="state count"[^>]*>[\s\S]*?1<\/span>/, "the sidebar's Home row counts it")
   assert.equal((await client.listWakeups()).pending.length, 1)

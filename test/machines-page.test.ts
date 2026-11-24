@@ -1,4 +1,4 @@
-// An agent's Machines tab: its owner adds Machines (from Memory keeper or blank), turns them off and
+// An agent's Machines tab: its owner adds Machines (from Memory or blank), turns them off and
 // on, edits and deletes them at /agents/<name>/machines, and sees each one's runs. The old schedules
 // page sends them here. Real Spaces PDS, faux inference.
 import assert from 'node:assert/strict'
@@ -12,7 +12,7 @@ import { skipWithoutStack } from './stack.ts'
 import { createModels, fauxProvider, fauxAssistantMessage, fauxText } from '@earendil-works/pi-ai'
 import { cadence, nextRun, zonedToIso } from '../src/schedules-page.ts'
 import { machinePage, machinesPage, type MachineRun, type MachineSummary } from '../src/machines-page.ts'
-import { MEMORY_KEEPER, validateMachine } from '../src/machines.ts'
+import { MEMORY_MACHINE, validateMachine } from '../src/machines.ts'
 
 const pds = process.env.LANGUID_PDS ?? 'http://127.0.0.1:2583'
 const up = await fetch(`${pds}/xrpc/_health`).then((r) => r.ok).catch(() => false)
@@ -35,7 +35,7 @@ test('form times read in the picked zone, cadences read plainly, next runs follo
 })
 
 test('Machines pages render source thread, changed blocks, No changes, and closing note', () => {
-  const mVal = validateMachine(MEMORY_KEEPER, 'did:plc:owner')
+  const mVal = validateMachine(MEMORY_MACHINE, 'did:plc:owner')
   const runEdited: MachineRun = {
     wakeup: { rkey: 'w1', uri: 'at://space/w/w1', value: { source: { uri: 'at://space/m/mk', cid: 'c' }, kind: 'machine', scheduledFor: '2026-11-19T10:30:00.000Z', prompt: 'Keep.', thread: 'wt1', sourceThread: 'chat1', createdAt: '2026-11-19T10:30:00.000Z' } },
     status: 'done',
@@ -142,7 +142,7 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
     return { status: r.status, location: new URL(r.headers.get('location') ?? '/', url) }
   }
   const machines = async () => (await client.listMachines()).machines
-  const keeper = { action: 'save', name: 'Memory keeper', goal: 'Keep memory current.', when: 'quiet', quiet: '30', model: '', editMemory: 'on', readRecords: 'on', dailyRuns: '50' }
+  const keeper = { action: 'save', name: 'Memory', goal: 'Keep memory current.', when: 'quiet', quiet: '30', model: '', editMemory: 'on', readRecords: 'on', dailyRuns: '50' }
 
   // The old page sends people here. Signed out: to the front page. Someone else: not found, and their forms change nothing.
   assert.equal((await view(`${url}/agents/${entry.agent.handle}/schedules`)).location, `/agents/${entry.agent.handle}/machines`)
@@ -168,8 +168,8 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   assert.equal(status, 200)
   assert.match(html, /<h1>Machines<\/h1>/)
   assert.match(html, /None yet\./)
-  // The form starts from Memory keeper; Blank starts empty.
-  assert.match(html, /name="name" required maxlength="200" value="Memory keeper"/)
+  // The form starts from Memory; Blank starts empty.
+  assert.match(html, /name="name" required maxlength="200" value="Memory"/)
   assert.match(html, /name="editMemory" checked/)
   assert.match((await view(`${list}?start=blank`)).html, /name="name" required maxlength="200" value=""/)
 
@@ -178,7 +178,7 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   assert.equal(r.status, 303)
   assert.equal(r.location.pathname, `/agents/${entry.agent.handle}/machines`)
   assert.equal(r.location.searchParams.get('done'), 'Added.')
-  const mk = (await machines()).find((m) => m.value.name === 'Memory keeper')!
+  const mk = (await machines()).find((m) => m.value.name === 'Memory')!
   assert.deepEqual(mk.value.trigger, { $type: 'ai.languid.machine#threadSettled', type: 'threadSettled', quietMinutes: 30 })
   assert.equal(mk.value.model, undefined, "the agent's model")
   assert.ok(mk.value.permissions!.rules.some((x) => x.method === 'ai.languid.memory.*Block' && x.effect === 'allow'))

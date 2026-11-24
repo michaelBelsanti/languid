@@ -8,7 +8,7 @@ Cameron (2026-11-20) wanted new users to see only a guided, full-screen flow to 
 
 1. `/` → "Pick a first job." chips (`FIRST_JOBS` in `src/web.ts`).
 2. `/?job=k` → "Name your agent.": empty name on the card, six suggested-name chips (`READY_NAMES`), live handle preview (`handleFromName`, e.g. "Basil Bot" → basil-bot.languid.ai), editable separately; availability via `GET /agents/available`. Script `/welcome.js`, name step only.
-3. `POST /agents/new` with `job` → streams the waking page ("<Name> is waking up", nothing else; Cameron cut the subline), makes the agent with exactly the typed display name, creates a Memory keeper Machine, sends the job prompt as the first message, then opens the chat.
+3. `POST /agents/new` with `job` → streams the waking page ("<Name> is waking up", nothing else; Cameron cut the subline), makes the agent with exactly the typed display name, creates a Memory Machine, sends the job prompt as the first message, then opens the chat.
 
 First jobs (v238, from usage research: recurring jobs are what stick, and agent use is about 55% personal): Start my day, Plan my week, Remind me, Build a habit, Learn something, Work on my computer. Their prompts ask the agent to set up its own schedule Machine, so the first one asks in the Inbox.
 
