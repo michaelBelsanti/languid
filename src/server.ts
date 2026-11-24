@@ -29,6 +29,7 @@ import type { ToolStreamEvent } from './tool-stream.ts'
 import type { Actor } from './atproto/space.ts'
 import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
 import { createModels, flatRate, INKLING } from './models.ts'
+import { CHECK_TRIALS, checkCostUsd, checkOutcome, standardsCheckPage, type CheckChange } from './standards-check.ts'
 import { MACHINE_CARD_TOOLS, machineCard, typicalRunCost, type MachineCardContext, type MachineLine } from './machine-card.ts'
 import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
 import { suggestTitle } from './auto-title.ts'
@@ -5485,6 +5486,33 @@ export function createService(opts: ServeOptions) {
       res.end()
     }
     const h = await store(name, who.did)
+    /** Before checking a change against the standards: how many there are and, on Languid credit, about what it costs. */
+    const checkConfirm = async (change: CheckChange) => {
+      const evals = await import('./evals.ts')
+      const cases = await evals.gateCases({ owner: await ownerActor(who.did), agent: h.session }, h.entry)
+      const section = change.kind === 'model' ? 'model' : 'instructions'
+      if (!cases.length) return back({ text: 'There are no standards to check against yet.', error: true }, section)
+      const available = await (await ownerModels(who.did)).getAvailable()
+      const tested = change.kind === 'model' ? change.value : `${h.config.provider}/${h.config.model}`
+      const m = available.find((x) => `${x.provider}/${x.id}` === tested)
+      const priced = m && connectionOf(who.did, m) === 'languid' && !flatRate(m) && m.cost && (m.cost.input || m.cost.output)
+      const steps = cases.reduce((n, c) => n + c.value.steps.length, 0)
+      const current = `${h.config.provider}/${h.config.model}`
+      return writePage(
+        req,
+        res,
+        standardsCheckPage({
+          agent: displayNameOf(h.entry),
+          base: agentBase(name),
+          handle: h.entry.agent.handle,
+          change,
+          currentModel: available.find((x) => `${x.provider}/${x.id}` === current)?.name ?? current,
+          standards: cases.length,
+          state: 'confirm',
+          ...(priced ? { costUsd: managedPrice(checkCostUsd(steps, m.cost)) } : {}),
+        }),
+      )
+    }
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
@@ -5561,6 +5589,7 @@ export function createService(opts: ServeOptions) {
           const available = await (await ownerModels(who.did)).getAvailable()
           const m = available.find((x) => x.provider === provider && x.id === model)
           if (!m) return back({ text: `This service can't call ${value}.`, error: true }, 'model')
+          if (form.get('check')) return await checkConfirm({ kind: 'model', value, name: m.name, ...(reasoning !== undefined ? { reasoning } : {}) })
           await withLock(h.entry.name, () => h.setModel(provider, model))
           if (reasoning !== undefined) await withLock(h.entry.name, () => h.setReasoning(reasoning))
           log(`${who.handle} set ${name}'s model to ${value} from settings`)
@@ -5572,6 +5601,7 @@ export function createService(opts: ServeOptions) {
           if (!prompt.trim()) return back({ text: "The instructions can't be empty.", error: true }, 'instructions')
           if (prompt.length > L.systemPrompt) return back({ text: `The instructions are over ${L.systemPrompt.toLocaleString('en-US')} characters.`, error: true }, 'instructions')
           if (prompt === h.config.systemPrompt) return back({ text: 'No change to the instructions.' }, 'instructions')
+          if (form.get('check')) return await checkConfirm({ kind: 'prompt', systemPrompt: prompt })
           await withLock(h.entry.name, () => h.updateConfig({ systemPrompt: prompt }))
           log(`${who.handle} changed ${name}'s system prompt from settings`)
           return back({ text: `Saved. ${name} follows the new instructions from the next turn.` }, 'instructions')
@@ -5814,6 +5844,81 @@ export function createService(opts: ServeOptions) {
           }
           return back(r, action === 'mcp-local-add' || (h.mcp as AgentMcp).servers().find((x) => x.slug === form.get('slug'))?.computer ? 'mcp-local' : 'mcp')
         }
+        if (action === 'check-start') {
+          // Check a model or instructions change against the agent's standards, on scratch copies of it.
+          const kind = form.get('kind')
+          const section = kind === 'prompt' ? 'instructions' : 'model'
+          let change: { model?: string; systemPrompt?: string }
+          if (kind === 'model') {
+            const value = form.get('model') ?? ''
+            const available = await (await ownerModels(who.did)).getAvailable()
+            if (!available.some((x) => `${x.provider}/${x.id}` === value)) return back({ text: `This service can't call ${value}.`, error: true }, section)
+            change = { model: value }
+          } else if (kind === 'prompt') {
+            const prompt = (form.get('systemPrompt') ?? '').replace(/\r\n/g, '\n')
+            if (!prompt.trim() || prompt.length > L.systemPrompt) return back({ text: 'Those instructions can’t be saved, so there’s nothing to check.', error: true }, section)
+            change = { systemPrompt: prompt }
+          } else return back({ text: 'Unknown action.', error: true }, 'model')
+          const evals = await import('./evals.ts')
+          const readers = { owner: await ownerActor(who.did), agent: h.session }
+          const cases = await evals.gateCases(readers, h.entry)
+          if (!cases.length) return back({ text: 'There are no standards to check against yet.', error: true }, section)
+          const budget = h.config.evals?.dailyTrials ?? evals.DEFAULT_DAILY_TRIALS
+          const used = await evals.trialsToday(h.session, h.entry)
+          const wanted = cases.length * CHECK_TRIALS
+          if (used + wanted > budget) return back({ text: `That's ${wanted} trials, and ${used} of today's ${budget} are used. Raise the limit on the Standards page, or check tomorrow.`, error: true }, section)
+          let started!: (uri: string) => void
+          let failed!: (e: unknown) => void
+          const uri = new Promise<string>((ok, no) => ((started = ok), (failed = no)))
+          void evals
+            .evalAgent(readState(), h.entry, cases, { authority: readers.owner, agent: h.session, writer: readers.owner }, {
+              models: h.models,
+              trials: CHECK_TRIALS,
+              gate: true,
+              ...(change.model ? { model: change.model } : {}),
+              ...(change.systemPrompt !== undefined ? { changes: { systemPrompt: change.systemPrompt } } : {}),
+              onStart: started,
+            })
+            .catch((e) => {
+              failed(e)
+              log(`standards check for ${name} failed: ${e?.message ?? e}`)
+            })
+          let run: string
+          try {
+            run = (await uri).split('/').pop()!
+          } catch (e: any) {
+            return back({ text: sentence(e?.message ?? 'The check could not start.'), error: true }, section)
+          }
+          log(`${who.handle} checked ${name} against ${cases.length} standard(s) with ${change.model ? `model ${change.model}` : 'new instructions'} (${run})`)
+          const reasoning = form.get('reasoning')
+          res.writeHead(303, { location: `${settingsPath()}?${new URLSearchParams({ check: run, ...(reasoning ? { reasoning } : {}) })}`, 'cache-control': 'no-store' })
+          return res.end()
+        }
+        if (action === 'check-apply') {
+          // Switch anyway: make the change a check tried, read back from its run.
+          const rkey = form.get('run') ?? ''
+          const evals = await import('./evals.ts')
+          const { runs } = await evals.runsOf({ owner: await ownerActor(who.did), agent: h.session }, h.entry)
+          const r = runs.find((x) => x.rkey === rkey && x.by === 'owner')
+          if (!r) return back({ text: 'That check is gone. Check again.', error: true }, 'model')
+          const prompt = r.value.changes?.systemPrompt
+          if (typeof prompt === 'string') {
+            await withLock(h.entry.name, () => h.updateConfig({ systemPrompt: prompt }))
+            log(`${who.handle} changed ${name}'s system prompt after a standards check (${rkey})`)
+            return back({ text: 'Saved the instructions. They apply from the next turn.' }, 'instructions')
+          }
+          const value = String(r.value.target?.model ?? '')
+          const at = value.indexOf('/')
+          const available = await (await ownerModels(who.did)).getAvailable()
+          const m = available.find((x) => `${x.provider}/${x.id}` === value)
+          if (at < 1 || !m) return back({ text: `This service can't call ${value}.`, error: true }, 'model')
+          const reasoning = reasoningOf(form.get('reasoning') ?? undefined)
+          await withLock(h.entry.name, () => h.setModel(value.slice(0, at), value.slice(at + 1)))
+          if (reasoning !== undefined) await withLock(h.entry.name, () => h.setReasoning(reasoning))
+          log(`${who.handle} set ${name}'s model to ${value} after a standards check (${rkey})`)
+          noteRecentModel(who.did, value)
+          return back({ text: `Saved: ${displayNameOf(h.entry)} now uses ${m.name}.` }, 'model')
+        }
         if (action === 'policy-default') {
           await withLock(h.entry.name, () => h.updateConfig({ policy: undefined }))
           log(`${who.handle} reset ${name}'s script policy from settings`)
@@ -5826,6 +5931,53 @@ export function createService(opts: ServeOptions) {
       }
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
+
+    const checkKey = url.searchParams.get('check')
+    if (checkKey) {
+      const evals = await import('./evals.ts')
+      const readers = { owner: await ownerActor(who.did), agent: h.session }
+      const { runs, results } = await evals.runsOf(readers, h.entry)
+      const r = runs.find((x) => x.rkey === checkKey && x.by === 'owner')
+      if (!r) return writePage(req, res, notFoundPage(url.pathname))
+      const named = new Map((await evals.agentCases(readers, h.entry)).map((c) => [c.uri, c]))
+      // A gate run lists the owner's cases it ran; held-out ones show only in its summary.
+      const tried: { uri: string }[] = (r.value.cases ?? []).filter((c: any) => evals.authorOfRef(c, h.entry) === 'owner')
+      const total = tried.length + (r.value.holdout?.cases ?? 0)
+      const available = await (await ownerModels(who.did)).getAvailable()
+      const nameOf = (value: string) => available.find((x) => `${x.provider}/${x.id}` === value)?.name ?? value
+      const reasoning = url.searchParams.get('reasoning') ?? undefined
+      const change: CheckChange =
+        typeof r.value.changes?.systemPrompt === 'string'
+          ? { kind: 'prompt', systemPrompt: r.value.changes.systemPrompt }
+          : { kind: 'model', value: String(r.value.target?.model ?? ''), name: nameOf(String(r.value.target?.model ?? '')), ...(reasoning ? { reasoning } : {}) }
+      const state = r.value.status === 'running' ? 'running' : r.value.status === 'error' ? 'error' : 'done'
+      return writePage(
+        req,
+        res,
+        standardsCheckPage({
+          agent: displayNameOf(h.entry),
+          base: agentBase(name),
+          handle: h.entry.agent.handle,
+          change,
+          currentModel: nameOf(`${h.config.provider}/${h.config.model}`),
+          standards: total,
+          state,
+          run: r.rkey,
+          ...(state === 'done'
+            ? {
+                outcome: checkOutcome(
+                  r.uri,
+                  tried.map((c) => ({ uri: c.uri, name: named.get(c.uri)?.value.name ?? c.uri.split('/').pop()! })),
+                  results,
+                  r.value.trials ?? CHECK_TRIALS,
+                  r.value.holdout,
+                ),
+              }
+            : {}),
+          ...(r.value.error ? { error: r.value.error } : {}),
+        }),
+      )
+    }
 
     await refreshRunners(h)
     const models = await keepRunnable(h, who.did)
@@ -5854,6 +6006,12 @@ export function createService(opts: ServeOptions) {
         recentModels: readState().preferences?.[who.did]?.recentModels ?? [],
         houseModels: houseModels(),
         systemPrompt: h.config.systemPrompt,
+        standards: await import('./evals.ts')
+          .then(async (evals) => (await evals.gateCases({ owner: await ownerActor(who.did), agent: h.session }, h.entry)).length)
+          .catch((e: any) => {
+            log(`${name}'s standards unreadable: ${e?.message ?? e}`)
+            return 0
+          }),
         compaction: h.config.compaction ?? {},
         idleDefault: (() => {
           try {

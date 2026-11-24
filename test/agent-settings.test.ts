@@ -140,6 +140,47 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   r = await post({ action: 'prompt', systemPrompt: '   ' })
   assert.match(r.headers.get('location')!, /error=/)
 
+  // Check against standards: offered once the agent has one, tried on a copy, then Switch anyway.
+  assert.doesNotMatch(await tabView(), /Check against standards/)
+  {
+    const evals = await import('../src/evals.ts')
+    const { SpaceRepo } = await import('../src/atproto/space.ts')
+    const { installationAuthority } = await import('../src/manager.ts')
+    const owner = await installationAuthority(state)
+    const [k] = evals.readCaseFiles([path.join(import.meta.dirname, '..', 'evals', 'cases', 'pin-block.json')])
+    await new SpaceRepo(owner, entry.space).put('ai.languid.eval.case', k.rkey, k.value)
+  }
+  assert.match(await tabView(), /<button class="small" name="check" value="1">Check against standards<\/button>/)
+  const confirm = await post({ action: 'prompt', systemPrompt: 'You are a checked agent.', check: '1' })
+  assert.equal(confirm.status, 200)
+  const confirmHtml = await confirm.text()
+  assert.match(confirmHtml, /against 1 standard\?/)
+  assert.match(confirmHtml, /name="action" value="check-start"><input type="hidden" name="kind" value="prompt"><input type="hidden" name="systemPrompt" value="You are a checked agent\.">/)
+  assert.match(await fresh(), /You are a test agent.\nBe brief.<\/textarea>/, 'nothing changes before the check')
+  r = await post({ action: 'check-start', kind: 'prompt', systemPrompt: 'You are a checked agent.' })
+  assert.equal(r.status, 303, await r.clone().text())
+  const checkAt = r.headers.get('location')!
+  assert.match(checkAt, /\/settings\?check=[a-z0-9]+$/)
+  const checkKey = new URL(checkAt, url).searchParams.get('check')!
+  // The trial runs on the dev stack's model, so it may pass or fail; either way the page says which.
+  let checked = ''
+  for (let i = 0; i < 240; i++) {
+    checked = await (await fetch(new URL(checkAt, url), { headers: { cookie, accept: 'text/html' } })).text()
+    if (!/Reload to see how it went/.test(checked)) break
+    await new Promise((res) => setTimeout(res, 250))
+  }
+  const outcome = /Passes ([01]) of 1 standard<\/b> on the new instructions\./.exec(checked)
+  assert.ok(outcome, checked.match(/<section class="card">.*?<\/section>/s)?.[0] ?? checked.slice(0, 500))
+  if (outcome[1] === '0') assert.match(checked, /Failed:<\/p><ul class="failing"><li>Pin a block<\/li>/)
+  assert.match(checked, new RegExp(`name="run" value="${checkKey}"><button class="small fill">${outcome[1] === '1' ? 'Switch' : 'Switch anyway'}</button>`))
+  assert.match(checked, /settings#instructions">Keep current<\/a>/)
+  assert.match(await fresh(), /You are a test agent.\nBe brief.<\/textarea>/, 'the check changed nothing')
+  r = await post({ action: 'check-apply', run: checkKey })
+  assert.match(r.headers.get('location')!, /done=.*#instructions$/)
+  assert.match(await fresh(), /You are a checked agent\.<\/textarea>/)
+  assert.match((await post({ action: 'check-apply', run: 'nope' })).headers.get('location')!, /error=/)
+  assert.equal((await fetch(`${page}?check=nope`, { headers: { cookie, accept: 'text/html' } })).status, 404)
+
   // Long threads: numbers saved, out-of-range refused, empty boxes back to the defaults.
   r = await post({ action: 'compaction', reserveTokens: '30,000', keepRecentTokens: '' })
   assert.match(r.headers.get('location')!, /done=/)
