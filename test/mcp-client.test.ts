@@ -107,7 +107,7 @@ test('a 401 is an auth error carrying WWW-Authenticate, never a fallback', async
   const err = await new HttpMcpClient(url).listTools().catch((e) => e)
   assert.ok(err instanceof McpError)
   assert.equal(err.kind, 'auth')
-  assert.match(err.wwwAuthenticate, /resource_metadata/)
+  assert.match(err.wwwAuthenticate ?? "", /resource_metadata/)
 })
 
 test('times out and cancels', async (t) => {

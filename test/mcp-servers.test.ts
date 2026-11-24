@@ -101,7 +101,7 @@ test('only tools the owner turned on are offered, under their modes, with call_i
   assert.match(m.prompt(), /<mcp>[\s\S]*linear \(mcp\.linear\.app, acts as your owner there\): list_issues, create_issue/)
   assert.equal(m.decide('linear__list_issues', '{}')?.effect, 'allow')
   assert.equal(m.decide('linear__create_issue', '{}')?.effect, 'ask')
-  assert.deepEqual(m.decide('linear__create_issue', '{}')?.mcp, { server: 'linear', tool: 'create_issue', where: 'mcp.linear.app' })
+  assert.deepEqual((m.decide('linear__create_issue', '{}') as any)?.mcp, { server: 'linear', tool: 'create_issue', where: 'mcp.linear.app' })
   assert.equal(m.has('linear__delete_issue'), false)
   const r = await m.call('linear__list_issues', { q: 'mine' })
   assert.match(r.text, /<untrusted_tool_output server="linear">[\s\S]*did list_issues/)

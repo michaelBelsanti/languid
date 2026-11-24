@@ -167,7 +167,7 @@ test('iss, PKCE and WWW-Authenticate details', () => {
 
 test('the SSRF guard refuses http, private and local addresses, credentials in URLs and Languid itself', async () => {
   for (const bad of ['http://example.com/mcp', 'https://127.0.0.1/mcp', 'https://10.0.0.5/mcp', 'https://[::1]/mcp', 'https://localhost/mcp', 'https://box.local/mcp', 'https://pc.tail1234.ts.net/mcp', 'https://u:p@example.com/mcp', 'https://intranet/mcp', 'ftp://example.com']) {
-    assert.throws(() => checkMcpUrl(bad), undefined, bad)
+    assert.throws(() => checkMcpUrl(bad), Error, bad)
   }
   assert.throws(() => checkMcpUrl('https://languid.ai/mcp', { selfOrigins: ['https://languid.ai'] }), /Languid itself/)
   assert.equal(checkMcpUrl('https://mcp.linear.app/mcp').host, 'mcp.linear.app')
