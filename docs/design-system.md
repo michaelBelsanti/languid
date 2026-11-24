@@ -69,6 +69,23 @@ Everything in the app is one of these.
 
 Tabs are Comfortaa labels over a hairline rail; the chosen tab gets a 2px ink underline. Switches are a thin pill with a round knob.
 
+## Page patterns
+
+Settings and app pages are lists to scan. Each fact gets a row; words go only where a row needs them. If a page reads like a paragraph, turn it into rows. The pieces live in `src/ui-kit.ts` (`KIT_CSS`, `tag()`, `section()`, `kv()`, `notice()`); build new pages from them.
+
+- **Head.** The title, one muted line under it, and the page's own actions on the right. A crumb above it on detail pages.
+- **Section.** A small uppercase label with an optional link or note at its right end. No intro paragraphs; one muted tip under the list if needed.
+- **List row.** Hairlines between rows, 56px tall: an initial or icon, a title, one muted line under it, meta on the right, then a chevron when the row opens something. The whole row is one link. Empty lists say so in one short line.
+- **Label/value list.** A 10rem muted label and its value; a value can hold a small inline form. Stacks on phones.
+- **Status tag.** A small pill with a shape: a filled dot for on, a ring for off, a cross in red text for broken. Never colour alone. Show a tag only when the state needs the owner; a healthy row needs none.
+- **Next step.** One ink-outlined box with one line and its filled button, for the single thing the owner should do next (link an account, sign in).
+- **Option tiles.** Two ways to do one thing, side by side, each with a Comfortaa title, one line and its control.
+- **Fold-away steps.** Setup that most people skip sits in a `<details>`, as numbered steps with a short form at the end.
+- **Activity log.** Time, then what happened. Errors alone use red text.
+- **Danger.** Remove and unlink sit last, under a hairline, as a quiet text button.
+
+One filled button per page.
+
 ## Icons
 
 Drawn for Languid on a 24px grid: monoline, 1.5px round strokes and joins, `currentColor`, no fills except dots (`ICON_NAV` and `icon()` in `src/web.ts`). Show them at 16, 20 or 24px. Draw new icons in the same hand; don't pull in an icon library. Memory is the shell itself; the asking icon starts as a curl of shell.

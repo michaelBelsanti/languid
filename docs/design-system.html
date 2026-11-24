@@ -472,6 +472,21 @@ td:first-child { font-family: var(--mono); font-size: .85rem; white-space: nowra
     </div>
   </section>
 
+  <section style="display:grid;gap:18px" aria-labelledby="pat-h">
+    <div class="sec-head"><span class="eyebrow">Patterns</span><h2 id="pat-h">Pages you can scan</h2><p class="muted">Settings and app pages are lists to scan, with words only where a row needs them. The pieces live in src/ui-kit.ts.</p></div>
+    <div class="nots">
+      <div><b>Head</b>The title, one muted line under it, and the page's actions on the right. A crumb above it on detail pages.</div>
+      <div><b>Section</b>A small label with an optional link at its right end. No intro paragraphs; at most one muted tip under the list.</div>
+      <div><b>List row</b>Hairlines between 56px rows: initial, title, one muted line, meta, and a chevron when the whole row opens something.</div>
+      <div><b>Label and value</b>A 10rem muted label and its value; a value can hold a small inline form. Stacks on phones.</div>
+      <div><b>Status tag</b>A small pill with a shape: filled dot for on, ring for off, a cross in red text for broken. Shown only when the state needs you.</div>
+      <div><b>Next step</b>One ink-outlined box with one line and the page's filled button, for the one thing to do next.</div>
+      <div><b>Option tiles</b>Two ways to do one thing, side by side, each with a title, one line and its control.</div>
+      <div><b>Fold-away steps</b>Setup most people skip sits in a disclosure, as numbered steps with a short form at the end.</div>
+      <div><b>Danger</b>Remove and unlink sit last, under a hairline, as a quiet text button.</div>
+    </div>
+  </section>
+
   <section style="display:grid;gap:22px" aria-labelledby="not-h">
     <div class="sec-head"><span class="eyebrow">Left out on purpose</span><h2 id="not-h">What it doesn't do</h2></div>
     <div class="nots">

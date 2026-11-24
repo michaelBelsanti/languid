@@ -7,7 +7,7 @@ To use your agents from an MCP client, see [Languid MCP](mcp.md).
 ## Add a server
 
 1. Open [Settings → Tools](/settings/tools).
-2. Under **Add an MCP server**, paste the server's https address and press **Add**.
+2. Under **MCP servers**, paste the server's https address and press **Add server**.
 3. If asked, press **Sign in** and approve Languid on the server's page.
 4. Pick [**Ask**, **Always** or **Never**](#ask-always-and-never) for each tool, then press **Save**.
 
@@ -34,7 +34,7 @@ Example servers:
 - New tools from a server start at **Never**.
 - A tool the server changes goes back to **Ask** and shows **changed**.
 - **Always allow** on a question sets that one tool to **Always**.
-- **Allow the … read-only tools** sets every tool the server marks read-only to **Always**. Check the list first: the server sets that mark.
+- **Always allow read-only** sets every tool the server marks read-only to **Always**. Check the list first: the server sets that mark.
 - [Auto](computers.md#auto) never approves an MCP call: each one waits in your [Inbox](/inbox). **Allow all** in a chat covers MCP calls for the rest of that run.
 - [Machines](machines.md) don't get MCP tools.
 
@@ -63,7 +63,7 @@ languid mcp remove notes
 - The runner starts each server on first use and reports its tools within a minute.
 - Commands, environment variables and keys stay on your computer.
 
-Then press **Add** beside the server in [Settings → Tools → MCP servers on your computers](/agent/settings?tab=tools#mcp-local), and pick a mode for each tool.
+Then press **Add** beside the server in [Settings → Tools → On your computers](/agent/settings?tab=tools#mcp-local), and pick a mode for each tool.
 
 ## What your agent sees
 

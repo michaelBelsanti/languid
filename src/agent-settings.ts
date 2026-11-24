@@ -13,6 +13,7 @@ import type { Block } from './records.ts'
 import type { TelemetryStatus } from './telemetry.ts'
 import { CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { agentBase, esc, page, type Page } from './web.ts'
+import { CHEVRON, KIT_CSS, tag } from './ui-kit.ts'
 import { DELETE_GRACE_DAYS } from './manager.ts'
 import { appPasswordsCard } from './agent-password-page.ts'
 import type { McpMode } from './mcp-config.ts'
@@ -195,6 +196,15 @@ const CSS =
   '.mcp-head h3{margin:0}.mcp-actions{display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center}' +
   '.mcp-actions form{margin:0}' +
   '.mcp-field input{flex:1 1 14rem;min-width:0}' +
+  '#mcp>.k-tip,#mcp-local>.k-tip{margin:0 0 var(--s-3)}#mcp-local>.k-tip{margin:var(--s-3) 0 0}' +
+  '.mcp-list{margin:0 0 var(--s-4)}.mcp-list>li>.k-row form{margin:0}' +
+  'details.mcp-srv>summary{list-style:none;cursor:pointer}details.mcp-srv>summary::-webkit-details-marker{display:none}' +
+  'details.mcp-srv>summary:hover{background:var(--tint)}details.mcp-srv>summary .k-chev{transition:transform var(--fast) ease-out}details.mcp-srv[open]>summary .k-chev{transform:rotate(90deg)}' +
+  '.mcp-body{padding:0 var(--s-2) var(--s-4) calc(2rem + var(--s-5))}.mcp-body .k-next{margin:var(--s-2) 0 var(--s-3)}' +
+  '.mcp-tools .t{font-size:var(--t-md)}.mcp-tools .k-tag{margin-left:var(--s-2)}' +
+  'details.mcp-other{margin:0 0 var(--s-3);font-size:var(--t-sm)}details.mcp-other>summary{cursor:pointer;color:var(--muted);width:fit-content}details.mcp-other form{margin:var(--s-2) 0 0}' +
+  '.mcp-foot{display:flex;flex-wrap:wrap;gap:var(--s-4);margin-top:var(--s-4)}.mcp-foot form{margin:0}' +
+  '@media(max-width:47.99rem){.mcp-body{padding-left:var(--s-1)}}' +
   '</style>'
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
@@ -535,107 +545,104 @@ export function agentSettingsPage(v: SettingsView): Page {
     `<dt>DID</dt><dd><code>${esc(v.did)}</code></dd>` +
     `</dl></section>`
 
-  // ---- MCP servers (Tools tab)
+  // ---- MCP servers (Tools tab): each server is one row that opens to its tools; what needs you is open already.
   const mcp = v.mcp ?? { servers: [], local: [] }
   const modeWord = { ask: 'Ask', always: 'Always', never: 'Never' } as const
-  const toolRow = (s: McpServerView, t: McpToolView) =>
-    `<li><span class="what"><code>${esc(t.name)}</code>` +
-    (t.readOnly ? '<span class="badge">read-only</span>' : '') +
-    (t.changed ? '<span class="badge ink">changed</span>' : '') +
-    (t.fresh ? '<span class="badge">new</span>' : '') +
-    (t.description ? `<small>${esc(t.description.length > 200 ? `${t.description.slice(0, 200)}…` : t.description)}</small>` : '') +
+  const toolRow = (t: McpToolView) =>
+    `<li><span class="what"><span class="t">${esc(t.title || t.name)}</span>` +
+    (t.readOnly ? tag('Read-only') : '') +
+    (t.changed ? tag('Changed', 'on') : '') +
+    (t.fresh ? tag('New', 'on') : '') +
+    (t.description ? `<small>${esc(t.description.length > 140 ? `${t.description.slice(0, 140)}…` : t.description)}</small>` : '') +
     `</span>` +
     hidden(`hash:${t.name}`, t.hash) +
-    `<span class="seg" role="radiogroup" aria-label="${esc(t.name)}">` +
+    `<span class="seg" role="radiogroup" aria-label="${esc(t.title || t.name)}">` +
     (['ask', 'always', 'never'] as const)
       .map((m) => `<label><input type="radio" name="mode:${esc(t.name)}" value="${m}"${(t.fresh ? 'never' : t.mode) === m ? ' checked' : ''}>${modeWord[m]}</label>`)
       .join('') +
     `</span></li>`
-  const signInForms = (s: McpServerView) =>
-    s.url
-      ? `<div class="mcp-actions">` +
-        form('mcp-signin', hidden('slug', s.slug) + `<button class="small fill">Sign in</button>`) +
-        `</div>` +
-        `<details><summary class="muted">Use a client ID or an API key</summary>` +
-        form(
-          'mcp-signin',
-          hidden('slug', s.slug) +
-            `<div class="field mcp-field"><input name="clientId" placeholder="Client ID" aria-label="Client ID" autocomplete="off" spellcheck="false" required>` +
-            `<input name="clientSecret" type="password" placeholder="Client secret (optional)" aria-label="Client secret" autocomplete="off"></div>` +
-            `<p><button class="small">Sign in with this client</button></p>`,
-        ) +
-        form(
-          'mcp-key',
-          hidden('slug', s.slug) +
-            `<div class="field mcp-field"><input name="key" type="password" placeholder="API key" aria-label="API key" autocomplete="off" required>` +
-            `<input name="header" placeholder="Authorization" aria-label="Header" spellcheck="false" autocapitalize="off"></div>` +
-            `<p class="muted">Sent as <code>Authorization: Bearer</code> unless you name another header.</p>` +
-            `<p><button class="small">Save key</button></p>`,
-        ) +
-        `</details>`
-      : ''
+  const signInBox = (s: McpServerView, where: string) =>
+    `<div class="k-next"><p><b>Sign in to ${where}</b><span>Your agents act as you there.</span></p>` +
+    form('mcp-signin', hidden('slug', s.slug) + `<button class="small fill">Sign in</button>`) +
+    `</div>` +
+    `<details class="mcp-other"><summary>Use a client ID or an API key</summary>` +
+    form(
+      'mcp-signin',
+      hidden('slug', s.slug) +
+        `<div class="field mcp-field"><input name="clientId" placeholder="Client ID" aria-label="Client ID" autocomplete="off" spellcheck="false" required>` +
+        `<input name="clientSecret" type="password" placeholder="Client secret (optional)" aria-label="Client secret" autocomplete="off"><button class="small">Sign in</button></div>`,
+    ) +
+    form(
+      'mcp-key',
+      hidden('slug', s.slug) +
+        `<div class="field mcp-field"><input name="key" type="password" placeholder="API key" aria-label="API key" autocomplete="off" required>` +
+        `<input name="header" placeholder="Header (Authorization)" aria-label="Header" spellcheck="false" autocapitalize="off"><button class="small">Save key</button></div>`,
+    ) +
+    `</details>`
   const serverBlock = (s: McpServerView) => {
     const readOnly = s.tools.filter((t) => t.readOnly && t.mode !== 'always').length
-    const state =
-      s.status === 'offline' ? '<span class="badge">offline</span>'
-      : s.status === 'auth' ? '<span class="badge ink">needs sign-in</span>'
-      : s.status === 'error' ? '<span class="badge ink">unreachable</span>'
-      : s.signedIn ? `<span class="badge">${s.signedIn === 'key' ? 'key saved' : 'signed in'}</span>` : ''
+    const status =
+      s.status === 'offline' ? tag('Offline')
+      : s.status === 'auth' ? tag('Needs sign-in', 'bad')
+      : s.status === 'error' ? tag('Unreachable', 'bad')
+      : s.signedIn ? tag(s.signedIn === 'key' ? 'Key saved' : 'Signed in', 'on') : ''
     const where = s.url ? esc(new URL(s.url).host) : `${esc(s.server ?? '')} on ${esc(s.computer ?? '')}`
+    const needs = s.status === 'auth' || s.status === 'error' || s.tools.some((t) => t.fresh || t.changed)
+    const count = s.tools.length ? `${s.tools.length} tool${s.tools.length === 1 ? '' : 's'}` : ''
+    const always = s.tools.filter((t) => !t.fresh && t.mode === 'always').length
     return (
-      `<div class="rules-for"><div class="mcp-head"><h3>${esc(s.slug)}${state}</h3><div class="mcp-actions">` +
-      (s.url && s.signedIn ? form('mcp-signout', hidden('slug', s.slug) + `<button class="small" title="Sign out of ${where} for all your agents">Sign out</button>`) : '') +
-      form('mcp-remove', hidden('slug', s.slug) + `<button class="small">Remove</button>`) +
-      `</div></div>` +
-      `<p class="muted">${where}${s.tools.length ? ` · ${s.tools.length} tool${s.tools.length === 1 ? '' : 's'}` : ''}${s.url ? ` · acts as you there` : ''}</p>` +
-      (s.message && s.status !== 'ok' && s.status !== 'auth' ? `<p class="muted">${esc(s.message)}</p>` : '') +
-      (s.status === 'auth' || (s.url && s.status === 'error') ? signInForms(s) : '') +
+      `<li><details class="mcp-srv"${needs ? ' open' : ''}><summary class="k-row"><span class="k-av" aria-hidden="true">${esc((s.slug.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase())}</span>` +
+      `<span class="k-main"><span class="k-title">${esc(s.slug)}</span><span class="k-sub">${where}${count ? ` · ${count}` : ''}${always ? ` · ${always} without asking` : ''}</span></span>` +
+      `${status}${CHEVRON}</summary><div class="mcp-body">` +
+      (s.message && s.status !== 'ok' && s.status !== 'auth' ? `<p class="k-tip">${esc(s.message)}</p>` : '') +
+      (s.status === 'auth' || (s.url && s.status === 'error') ? signInBox(s, where) : '') +
       (s.tools.length
         ? form(
             'mcp-tools',
             hidden('slug', s.slug) +
-              `<ul class="mcp-tools">${s.tools.map((t) => toolRow(s, t)).join('')}</ul>` +
+              `<ul class="mcp-tools">${s.tools.map(toolRow).join('')}</ul>` +
               `<div class="mcp-actions"><button class="small fill">Save</button>` +
-              (readOnly ? `<button class="small" name="readonly" value="1" title="The server labels these read-only. Check them before you allow them.">Allow the ${readOnly} read-only tool${readOnly === 1 ? '' : 's'}</button>` : '') +
+              (readOnly ? `<button class="small" name="readonly" value="1" title="The server labels these read-only. Check them before you allow them.">Always allow read-only (${readOnly})</button>` : '') +
               `</div>`,
           )
-        : '')
-      + `</div>`
+        : '') +
+      `<div class="mcp-foot">` +
+      (s.url && s.signedIn ? form('mcp-signout', hidden('slug', s.slug) + `<button class="k-quiet" title="Sign out of ${where} for all your agents">Sign out</button>`) : '') +
+      form('mcp-remove', hidden('slug', s.slug) + `<button class="k-quiet">Remove ${esc(s.slug)}</button>`) +
+      `</div></div></details></li>`
     )
   }
   const remote = mcp.servers.filter((s) => s.url)
   const mcpCard =
     `<section class="card" id="mcp"><h2>MCP servers</h2>` +
-    `<p class="muted">Tools from other services. ${esc(shown)} acts as you on each server you sign in to. Every tool asks you first unless you choose Always, and new tools start at Never.</p>` +
+    `<p class="k-tip">Tools ask you first unless you pick Always. New tools start at Never.</p>` +
     (mcp.tampered ? `<p class="notice error" role="alert">These settings weren't saved by Languid, so every server is off. Save each server's tools again to turn them back on.</p>` : '') +
-    remote.map(serverBlock).join('') +
-    (remote.length ? '<div class="rules-for">' : '<div>') +
+    (remote.length ? `<ul class="k-list mcp-list">${remote.map(serverBlock).join('')}</ul>` : '') +
     form(
       'mcp-add',
-      `<div class="num"><label for="mcp-url">Add an MCP server</label>` +
-        `<div class="field mcp-field"><input id="mcp-url" name="url" type="url" placeholder="https://mcp.example.com/mcp" spellcheck="false" autocapitalize="off" required><button class="small">Add</button></div>` +
-        `<small>The server’s https address. Sign in once and all your agents can use it.</small></div>`,
+      `<div class="k-inline mcp-add"><input id="mcp-url" name="url" type="url" placeholder="https://mcp.example.com/mcp" aria-label="MCP server address" spellcheck="false" autocapitalize="off" required><button class="small${remote.length ? '' : ' fill'}">Add server</button></div>`,
     ) +
-    `</div></section>`
+    `</section>`
   const localServers = mcp.servers.filter((s) => !s.url)
+  const available = mcp.local.flatMap((c) => c.servers.filter((x) => !x.added).map((x) => ({ c, x })))
   const mcpLocalCard =
-    `<section class="card" id="mcp-local"><h2>MCP servers on your computers</h2>` +
-    `<p class="muted">Servers a computer starts from <code>~/.languid/mcp.json</code> on that computer. Add them there with <code>languid mcp add</code> or <code>languid mcp import</code>; keys stay on that computer.</p>` +
-    localServers.map(serverBlock).join('') +
-    (mcp.local.some((c) => c.servers.some((x) => !x.added))
-      ? mcp.local
-          .flatMap((c) =>
-            c.servers
-              .filter((x) => !x.added)
-              .map(
-                (x) =>
-                  `<div class="rules-for"><div class="mcp-head"><h3>${esc(x.name)} <span class="muted">on ${esc(c.computer)}</span>${c.online ? '' : '<span class="badge">offline</span>'}</h3>` +
-                  form('mcp-local-add', hidden('computer', c.computer) + hidden('server', x.name) + `<button class="small">Add</button>`) +
-                  `</div><p class="muted">${x.error ? esc(x.error) : `${x.tools} tool${x.tools === 1 ? '' : 's'}`}</p></div>`,
-              ),
+    `<section class="card" id="mcp-local"><h2>On your computers</h2>` +
+    (localServers.length || available.length
+      ? `<ul class="k-list mcp-list">` +
+        localServers.map(serverBlock).join('') +
+        available
+          .map(
+            ({ c, x }) =>
+              `<li><div class="k-row"><span class="k-av" aria-hidden="true">${esc((x.name.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase())}</span>` +
+              `<span class="k-main"><span class="k-title">${esc(x.name)}</span><span class="k-sub">${esc(c.computer)} · ${x.error ? esc(x.error) : `${x.tools} tool${x.tools === 1 ? '' : 's'}`}</span></span>` +
+              (c.online ? '' : tag('Offline')) +
+              form('mcp-local-add', hidden('computer', c.computer) + hidden('server', x.name) + `<button class="small">Add</button>`) +
+              `</div></li>`,
           )
-          .join('')
-      : localServers.length ? '' : `<p class="muted">None reported yet.</p>`) +
+          .join('') +
+        `</ul>`
+      : `<p class="k-empty">None yet.</p>`) +
+    `<p class="k-tip">Run <code>languid mcp add</code> or <code>languid mcp import</code> on a computer. Keys stay there.</p>` +
     `</section>`
 
   // ---- delete: last, apart from the rest, and only with the handle typed out.
@@ -676,6 +683,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   return page(
     200,
     `Settings · ${shown} · Languid`,
+    KIT_CSS +
     CSS +
       `<p class="crumbs"><a href="${base}">${esc(shown)}</a> /</p>` +
       `<h1>Settings</h1>` +
