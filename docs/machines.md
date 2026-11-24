@@ -76,8 +76,8 @@ template can't be read doesn't fire). `resolveMachine` gives the Machine as it r
   inherits. Resolved again when the run starts, so a parent's tightened rules apply at once.
 - **dailyRuns**: the lowest along the chain. **model**: its own, else the nearest ancestor's.
 - **trigger** and **enabled**: always its own. A Machine without a trigger is a template: it never
-  fires, has no on/off switch, and the Machines tab says "Only through the Machines that inherit
-  from it".
+  fires, has no on/off switch, and the Machines tab says "Only as a template for other Machines"
+  (`TEMPLATE_WHEN`).
 
 Cycles, a Machine extending itself, chains deeper than 4 (`MAX_EXTENDS_DEPTH`) and missing parents
 are refused on create and update (`extendsProblem`); a chain that breaks later (a parent deleted)

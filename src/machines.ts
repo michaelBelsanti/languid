@@ -412,6 +412,9 @@ const WATCHED: Record<string, string> = {
 export const watchedWords = (t: Extract<MachineTrigger, { type: 'recordWritten' }>) =>
   `When ${WATCHED[t.collection] ?? `a new ${t.collection}`}${t.match ? ` with ${Object.entries(t.match).map(([k, v]) => `${k} ${v}`).join(', ')}` : ''} arrives`
 
+/** When a template (a Machine without a trigger) runs, in words, for the Machines tab, the chat's card and approval questions. */
+export const TEMPLATE_WHEN = 'Only as a template for other Machines'
+
 /** How many Machines a chain of `extends` may climb: a child, its parent, and up to three more. */
 export const MAX_EXTENDS_DEPTH = 4
 
@@ -461,11 +464,11 @@ export function resolveMachine(m: { uri: string; value: Machine }, machines: { u
   let cur = m.value
   while (cur.extends) {
     const ref = cur.extends
-    if (seen.has(ref.uri)) return { machine: m.value, error: 'its Machines extend each other in a loop' }
-    if (ancestors.length >= MAX_EXTENDS_DEPTH) return { machine: m.value, error: `it inherits through more than ${MAX_EXTENDS_DEPTH} Machines` }
+    if (seen.has(ref.uri)) return { machine: m.value, error: 'these Machines inherit from each other in a loop' }
+    if (ancestors.length >= MAX_EXTENDS_DEPTH) return { machine: m.value, error: `the chain of inherited Machines is more than ${MAX_EXTENDS_DEPTH} deep` }
     const local = machines.find((x) => x.uri === ref.uri)
     const value = local?.value ?? (ref.cid ? templateCache.get(templateKey(ref)) : undefined)
-    if (!value) return { machine: m.value, error: ref.cid && !local ? 'the template it extends could not be read' : 'the Machine it extends is gone' }
+    if (!value) return { machine: m.value, error: ref.cid && !local ? 'the shared template could not be read' : 'the parent Machine is gone' }
     seen.add(ref.uri)
     ancestors.push({ uri: ref.uri, value })
     cur = value
@@ -487,16 +490,16 @@ export function resolveMachine(m: { uri: string; value: Machine }, machines: { u
 /** Why `value`, saved at `uri`, can't extend what it names (resolveMachine's error), if it can't. */
 export function extendsProblem(uri: string, value: Machine, machines: { uri: string; value: Machine }[]): string | undefined {
   if (!value.extends) return undefined
-  if (value.extends.uri === uri) return 'a Machine can\'t extend itself'
+  if (value.extends.uri === uri) return 'a Machine can\'t inherit from itself'
   const others = machines.filter((x) => x.uri !== uri)
   const err = resolveMachine({ uri, value }, others).error
-  if (err && value.extends.cid && !others.some((x) => x.uri === value.extends!.uri) && err.startsWith('the template')) return undefined
+  if (err && value.extends.cid && !others.some((x) => x.uri === value.extends!.uri) && err.startsWith('the shared template')) return undefined
   return err ? `extends: ${err}` : undefined
 }
 
 /** When a Machine fires, in words (UTC), for an approval question. The Machines tab says it in the owner's zone. */
 export function triggerWords(t: MachineTrigger | undefined): string {
-  if (!t) return 'never on its own: Machines that extend it run'
+  if (!t) return 'only as a template for other Machines'
   if (t.type === 'recordWritten') return `when a new ${t.collection} lands${t.match ? ` with ${Object.entries(t.match).map(([k, v]) => `${k} ${v}`).join(', ')}` : ''}`
   if (t.type === 'threadSettled') return `after a conversation goes quiet for ${t.quietMinutes} minute${t.quietMinutes === 1 ? '' : 's'}`
   if (t.type === 'jobEnd') return 'when a background job finishes'

@@ -3,7 +3,7 @@
 // blank). A Machine's own page (`/agents/<name>/machines/<rkey>`) edits it and lists its recent
 // runs, each linking to its thread. Plain forms, no script, like the schedules page before it.
 
-import { DEFAULT_DAILY_RUNS, DEFAULT_QUIET_MINUTES, mayOf, MEMORY_MACHINE, memoryConsolidator, watchedWords, type BlockChange } from './machines.ts'
+import { DEFAULT_DAILY_RUNS, DEFAULT_QUIET_MINUTES, mayOf, MEMORY_MACHINE, memoryConsolidator, TEMPLATE_WHEN, watchedWords, type BlockChange } from './machines.ts'
 import type { Machine, MachineTrigger, Wakeup } from './records.ts'
 import { cadence, UNITS, when, zones } from './schedules-page.ts'
 import { agentBase, esc, page, type Page } from './web.ts'
@@ -127,7 +127,7 @@ const base = (agent: string) => agentBase(agent)
 
 /** When a Machine fires, in words. */
 export function firesWhen(t: MachineTrigger | undefined, zone: string): string {
-  if (!t) return 'Only through the Machines that inherit from it'
+  if (!t) return TEMPLATE_WHEN
   if (t.type === 'recordWritten') return watchedWords(t)
   if (t.type === 'threadSettled') return `After a conversation goes quiet for ${n(t.quietMinutes)} minute${t.quietMinutes === 1 ? '' : 's'}`
   if (t.type === 'jobEnd') return 'When a job finishes'
@@ -228,7 +228,7 @@ function machineForm(v: { agent: string; agentModel: string; models: ModelOption
     `<select name="repeat" aria-label="Repeats"><option value="once"${repeats ? '' : ' selected'}>Once</option><option value="every"${repeats ? ' selected' : ''}>Every</option></select>` +
     `<input type="number" name="every" min="1" value="${every.k}" aria-label="How many" style="width:5rem"><select name="unit" aria-label="Unit">${unitOptions}</select></div>` +
     `<label>${radio('job', !none && t.type === 'jobEnd')}When a job finishes</label>` +
-    `<label>${radio('none', none)}Only through the Machines that inherit from it</label>` +
+    `<label>${radio('none', none)}${TEMPLATE_WHEN}</label>` +
     `</fieldset>` +
     `<label>Model<select name="model">${modelOptions}</select></label>` +
     `<fieldset><legend>May</legend>` +
@@ -237,7 +237,7 @@ function machineForm(v: { agent: string; agentModel: string; models: ModelOption
     `<label>${box('readRecords', may.readRecords)}Read records</label>` +
     `<label>${box('searchWeb', may.searchWeb)}Search the web</label>` +
     `<label>${box('notify', may.notify)}Notify me</label>` +
-    (may.other ? `<p class="hint">It also has rules set over XRPC; saving here replaces them.</p>` : '') +
+    (may.other ? `<p class="hint">This Machine also has rules set over XRPC. Saving here replaces them.</p>` : '') +
     `</fieldset>` +
     `<label>Daily limit<span class="inline"><input type="number" name="dailyRuns" min="1" max="1000" value="${m.dailyRuns ?? DEFAULT_DAILY_RUNS}"> runs a day</span></label>` +
     `<p class="acts" style="margin:0"><button>${esc(submit)}</button></p>` +
@@ -251,7 +251,7 @@ function familyHtml(v: MachineView, b: string): string {
   const link = (x: Row<Machine>) => `<a href="${b}/machines/${encodeURIComponent(x.rkey)}">${esc(x.value.name)}</a>`
   const parts: string[] = []
   if (v.broken) parts.push(`<p class="notice error" role="alert">This Machine doesn't run: ${esc(v.broken)}.</p>`)
-  if (v.inheritedGoal) parts.push(`<p class="hint">Each run starts with the goal it inherits:</p><p class="goal">${esc(v.inheritedGoal)}</p>`)
+  if (v.inheritedGoal) parts.push(`<p class="hint">Each run starts with the inherited goal:</p><p class="goal">${esc(v.inheritedGoal)}</p>`)
   if (kids.length) parts.push(`<p class="hint">Inherited by ${kids.map(link).join(', ')}. Each gets this goal first, and may do only what this Machine allows.</p>`)
   return parts.length ? `<section class="mc" id="family">${parts.join('')}</section>` : ''
 }
@@ -296,7 +296,7 @@ export function machinesPage(v: MachinesView): Page {
     CSS +
       `<p class="crumbs"><a href="${b}">${esc(v.handle)}</a> /</p>` +
       `<h1>Machines</h1>` +
-      `<p class="lede">Background work ${esc(v.agent)} does on their own, each run in a thread of its own. ${esc(v.agent)} can set one up too when you ask, after you approve.</p>` +
+      `<p class="lede">Background work ${esc(v.agent)} does on their own, each run in a separate thread. ${esc(v.agent)} can set one up too when you ask, after you approve.</p>` +
       noticeHtml(v.notice) +
       `<section class="mc" id="list">` +
       (sorted.length ? `<ul class="rows">${listed}${loose}</ul>` : `<p class="none">None yet.</p>`) +
