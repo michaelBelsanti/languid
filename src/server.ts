@@ -72,7 +72,6 @@ import { adminFeedbackPage, adminLogsPage, adminMessagesPage, adminOwnerPage, ad
 import { OpsMessages } from './messages.ts'
 import { usagePage, USAGE_RANGES } from './usage-page.ts'
 import { inboxPage, type PendingApproval } from './inbox-page.ts'
-import { NOTIFICATIONS_PATH, notificationPage, notificationsPage } from './notifications-page.ts'
 import { AgentMcp, McpCredentials, McpHost, type McpCallInfo } from './mcp-host.ts'
 import { checkMcpUrl, guardedMcpFetch } from './mcp-net.ts'
 import { clientMetadataDocument } from './mcp-oauth.ts'
@@ -134,6 +133,7 @@ import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, opsLogText, OpsSpace,
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import type { PageCtx, Route } from './routes/ctx.ts'
+import { notificationsRoutes } from './routes/notifications.ts'
 import { notifyRoutes } from './routes/notify.ts'
 import { billingRoutes } from './routes/billing.ts'
 import { discordRoutes } from './routes/discord.ts'
@@ -7260,55 +7260,6 @@ export function createService(opts: ServeOptions) {
     return writePage(req, res, usagePage({ range, summary, credit, agentNames, markupPct: Math.round(MANAGED_MARKUP * 100) }))
   }
 
-  /**
-   * `/notifications`: messages from Languid, one list like an email inbox (src/notifications-page.ts); `?archived` lists the
-   * archived ones, `/notifications/<key>` opens one and marks it read, and POST archives (`archive`) or brings back (`restore`).
-   */
-  async function notificationsRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    const go = (location: string) => {
-      seeOther(res, location)
-    }
-    if (!who) return go('/')
-    const state = reads.view()
-    const since = state.owners?.[who.did]?.createdAt
-    if (req.method === 'POST') {
-      if (url.pathname !== NOTIFICATIONS_PATH) return writePage(req, res, notFoundPage(url.pathname))
-      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
-      const form = new URLSearchParams(await readText(req, 16 * 1024))
-      const action = form.get('action')
-      const key = form.get('message') ?? ''
-      try {
-        if (action === 'archive') await opsMessages.dismiss(who.did, key)
-        else if (action === 'restore') {
-          await opsMessages.restore(who.did, key)
-          return go(`${NOTIFICATIONS_PATH}/${encodeURIComponent(key)}`)
-        }
-      } catch (e: any) {
-        log(`notifications: ${action} for ${who.handle} failed: ${e?.message ?? e}`)
-      }
-      return go(NOTIFICATIONS_PATH)
-    }
-    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the links on the page.</p>'))
-    if (!state.ops) return writePage(req, res, notificationsPage({ messages: [], read: () => true, now: Date.now() }))
-    const one = /^\/notifications\/([A-Za-z0-9._:~-]{1,64})$/.exec(url.pathname)?.[1]
-    if (one) {
-      const m = await opsMessages.one(who.did, one, since)
-      if (!m) return writePage(req, res, notFoundPage(url.pathname))
-      const archived = (await opsMessages.archivedFor(who.did, since)).some((x) => x.rkey === one)
-      if (req.method === 'GET') await opsMessages.markRead(who.did, one).catch((e: any) => log(`notifications: marking read failed: ${e?.message ?? e}`))
-      return writePage(req, res, notificationPage(m, { archived, ...(state.ops.handle ? { from: state.ops.handle } : {}) }))
-    }
-    if (url.pathname !== NOTIFICATIONS_PATH) return writePage(req, res, notFoundPage(url.pathname))
-    const archivedList = await opsMessages.archivedFor(who.did, since)
-    const showArchived = url.searchParams.has('archived')
-    const messages = showArchived ? archivedList : await opsMessages.for(who.did, since)
-    return writePage(req, res, notificationsPage({ messages, read: (k) => opsMessages.isRead(who.did, k), archived: showArchived, archivedCount: archivedList.length, now: Date.now() }))
-  }
-
   /** `/inbox`: every call the owner's agents wait on their yes for, with Allow and Deny. */
   /** An owner's current agent off an agent's own pages: the last one opened (a cookie), else the most recently active, as Home picks (homeView). */
   function currentAgent(names: string[], cookies: string | undefined): string | undefined {
@@ -8665,6 +8616,7 @@ export function createService(opts: ServeOptions) {
     ...discordRoutes(pageCtx, { discord, agentComputers, attachComputer, detachComputer, currentAgent }),
     ...telegramRoutes(pageCtx, telegram),
     ...notifyRoutes(pageCtx, { pendingNotices, discord, telegram, channelDeps, serviceOrigin, agentsOf }),
+    ...notificationsRoutes(pageCtx, { opsMessages }),
   ]
 
   const dispatch = async (req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void) => {
@@ -8988,7 +8940,6 @@ export function createService(opts: ServeOptions) {
       const agent = who ? currentAgent(reads.agentNamesOf(who.did), req.headers.cookie) : undefined
       return seeOther(res, agent ? `${agentBase(agent)}${agentPage[1] ? `/${agentPage[1]}` : ''}${url.search}` : '/')
     }
-    if (url.pathname === NOTIFICATIONS_PATH || url.pathname.startsWith(`${NOTIFICATIONS_PATH}/`)) return notificationsRequest(url, req, res, ip)
     if (url.pathname === NEWS_PATH) {
       const who = signedInPage(req, res, ip, true)
       if (!who) return
