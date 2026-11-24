@@ -19,6 +19,8 @@ type Notice = { text: string; error?: boolean }
 export interface DiscordView {
   bots: BotRow[]
   agents: Agent[]
+  /** The agent the owner is using now (as the sidebar shows it): the Add form picks it. */
+  current?: string
   notice?: Notice
 }
 
@@ -39,7 +41,27 @@ export interface BotView {
 const CSS =
   '<style>' +
   '.k-list label.k-row{cursor:pointer;margin:0}.k-row input[type=checkbox]{flex:none;margin:0}.k-row .k-tag{flex:none}' +
-  '.dc-save{margin:var(--s-3) 0 0}.k-sec>.k-form{max-width:28rem}' +
+  '.dc-save{margin:var(--s-3) 0 0}' +
+  // Token and agent fields: control height, block corners; the token in monospace.
+  '.app-body>main input.dc-token{width:100%;max-width:28rem;height:var(--control);padding:0 var(--s-3);border-radius:var(--r-block);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--t-sm)}' +
+  '.app-body>main select.dc-agent{height:var(--control);padding-top:0;padding-bottom:0;border-radius:var(--r-block);font-size:var(--t-sm)}' +
+  '.app-body>main .k-inline input.dc-token{flex:1 1 14rem}.k-inline button,.k-kv dd form button{height:var(--control)}' +
+  // Setup: a card of three numbered steps joined by a line.
+  '.dc-card{max-width:46rem;margin:0 0 var(--s-6);padding:var(--s-5) var(--s-5) var(--s-5);border:var(--hairline) solid var(--line);border-radius:var(--r-block)}' +
+  '.app-body>main .dc-card h2{margin:0 0 var(--s-5);font-size:var(--d-sm)}' +
+  '.dc-steps{list-style:none;counter-reset:d;margin:0;padding:0}' +
+  '.dc-steps>li{counter-increment:d;position:relative;display:grid;justify-items:start;gap:var(--s-1);margin:0;padding:0 0 var(--s-5) 2.75rem;text-indent:0}.dc-steps>li:last-child{padding-bottom:0}' +
+  '.dc-steps>li::before{content:counter(d);position:absolute;left:0;top:0;width:1.75rem;height:1.75rem;display:grid;place-items:center;box-sizing:border-box;border:var(--hairline) solid var(--fg);border-radius:50%;font-size:var(--t-xs);color:var(--fg);background:var(--bg)}' +
+  '.dc-steps>li::after{content:"";position:absolute;left:calc(.875rem - .5px);top:2.1rem;bottom:.35rem;border-left:var(--hairline) solid var(--line)}.dc-steps>li:last-child::after{content:none}' +
+  '.dc-steps>li>b{font-weight:var(--w-medium);line-height:1.75rem}.dc-steps>li>span{font-size:var(--t-sm);color:var(--muted)}.dc-steps>li>a.k-btn{margin-top:var(--s-2)}' +
+  '.dc-connect{display:grid;gap:var(--s-3);width:100%;margin:var(--s-2) 0 0}' +
+  '.dc-fields{display:grid;grid-template-columns:minmax(0,1fr) minmax(9rem,13rem);gap:var(--s-3);max-width:40rem}.dc-fields label{display:grid;gap:var(--s-1);margin:0;font-size:var(--t-sm);color:var(--muted)}.dc-fields select{width:100%;max-width:none}' +
+  '.dc-connect button{justify-self:start;height:var(--control);padding:0 var(--s-4)}' +
+  // Add another: one outline button that opens the same steps.
+  '.dc-more{max-width:46rem;margin:0 0 var(--s-6)}.dc-more>summary{list-style:none;display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);font-size:var(--t-sm);cursor:pointer;user-select:none}' +
+  '.dc-more>summary::-webkit-details-marker{display:none}.dc-more>summary:hover{border-color:var(--fg);background:var(--tint2)}.dc-more>summary:focus-visible{outline:1.5px solid var(--fg);outline-offset:3px}' +
+  '.dc-more[open]>summary{margin:0 0 var(--s-4)}.dc-more>.dc-card{margin:0}' +
+  '@media(max-width:47.99rem){.dc-fields{grid-template-columns:1fr}.dc-card{padding:var(--s-4)}.dc-steps>li{padding-left:2.5rem}}' +
   '</style>'
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
@@ -47,7 +69,7 @@ const hidden = (name: string, value: string) => `<input type="hidden" name="${es
 const shownName = (a: Agent) => a.displayName ?? a.name
 
 const agentSelect = (agents: Agent[], chosen?: string, id = 'agent') =>
-  `<select name="agent" id="${esc(id)}" aria-label="Agent" required>${agents.map((a) => `<option value="${esc(a.name)}"${a.name === chosen ? ' selected' : ''}>${esc(shownName(a))}</option>`).join('')}</select>`
+  `<select name="agent" id="${esc(id)}" class="dc-agent" aria-label="Agent" required>${agents.map((a) => `<option value="${esc(a.name)}"${a.name === chosen ? ' selected' : ''}>${esc(shownName(a))}</option>`).join('')}</select>`
 
 const nameOf = (agents: Agent[], name: string) => {
   const a = agents.find((x) => x.name === name)
@@ -71,29 +93,34 @@ const answers = (b: BotRow) => (b.listen ? 'Joins in when there’s something to
 // ---- the list ----------------------------------------------------------
 
 export function discordPage(v: DiscordView): Page {
-  const list = v.bots.length
-    ? `<ul class="k-list">` +
-      v.bots
-        .map(
-          (b) =>
-            `<li><a class="k-row" href="/discord/${esc(b.appId)}"><span class="k-main"><span class="k-title">${esc(b.name)}</span>` +
-            `<span class="k-sub">${esc(nameOf(v.agents, b.agent))} · ${esc(answers(b))}</span></span>` +
-            `${b.lastActivityAt ? `<span class="k-meta">${esc(since(b.lastActivityAt))}</span>` : ''}${rowTag(b)}${CHEVRON}</a></li>`,
-        )
-        .join('') +
-      `</ul>`
-    : `<p class="k-empty">No bots yet.</p>`
-  const add = v.agents.length
-    ? `<ol class="k-steps">` +
-      `<li><span>In the ${ext(PORTAL, 'Discord developer portal')}, make a New Application with your agent’s name and picture.</span></li>` +
-      `<li><span>On its Bot tab, press Reset Token and copy the token. Turn on Message Content Intent there too.</span></li>` +
-      `<li><span>Paste the token here and pick the agent.</span></li>` +
-      `</ol>` +
-      `<form method="post" action="/discord" class="k-form">${hidden('action', 'add')}` +
-      `<label for="token">Bot token</label><input id="token" name="token" type="password" autocomplete="off" required>` +
-      `<label for="agent">Agent</label>${agentSelect(v.agents)}` +
-      `<button class="k-primary">Add bot</button></form>`
-    : `<p class="k-empty">Make an agent first.</p>`
+  const avatar = (b: BotRow) =>
+    b.avatar ? `<img class="k-av" src="${esc(b.avatar)}" alt="" width="32" height="32" loading="lazy">` : `<span class="k-av" aria-hidden="true">${esc([...b.name][0]?.toUpperCase() ?? '?')}</span>`
+  const list =
+    `<ul class="k-list">` +
+    v.bots
+      .map(
+        (b) =>
+          `<li><a class="k-row" href="/discord/${esc(b.appId)}">${avatar(b)}<span class="k-main"><span class="k-title">${esc(b.name)}</span>` +
+          `<span class="k-sub">${esc(nameOf(v.agents, b.agent))} · ${esc(answers(b))}</span></span>` +
+          `${b.lastActivityAt ? `<span class="k-meta">${esc(since(b.lastActivityAt))}</span>` : ''}${rowTag(b)}${CHEVRON}</a></li>`,
+      )
+      .join('') +
+    `</ul>`
+  const chosen = v.agents.some((a) => a.name === v.current) ? v.current : v.agents[0]?.name
+  const steps =
+    `<ol class="dc-steps">` +
+    `<li><b>Create the app</b><span>Make a New Application with your agent’s name and picture.</span><a class="k-btn" href="${PORTAL}" target="_blank" rel="noopener">Open Discord developer portal</a></li>` +
+    `<li><b>Copy the token</b><span>On the Bot tab, press Reset Token and copy it.</span><span>Turn on Message Content Intent there too, so your agent can read the channel.</span></li>` +
+    `<li><b>Connect</b><form method="post" action="/discord" class="dc-connect">${hidden('action', 'add')}<div class="dc-fields">` +
+    `<label for="token">Bot token<input id="token" name="token" class="dc-token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste bot token" required></label>` +
+    `<label for="agent">Agent${agentSelect(v.agents, chosen)}</label></div>` +
+    `<button class="k-primary">Add bot</button></form></li>` +
+    `</ol>`
+  const add = !v.agents.length
+    ? section('Add a bot', `<p class="k-empty">Make an agent first.</p>`)
+    : v.bots.length
+      ? `<details class="dc-more"><summary>Add another bot</summary><div class="dc-card">${steps}</div></details>`
+      : `<div class="dc-card"><h2>Add your first bot</h2>${steps}</div>`
   return page(
     200,
     'Discord · Languid',
@@ -101,8 +128,8 @@ export function discordPage(v: DiscordView): Page {
       CSS +
       `<div class="k-head"><div><h1>Discord</h1><p>Your agents on Discord. Each bot answers only you.</p></div></div>` +
       notice(v.notice) +
-      section('Bots', list) +
-      section('Add a bot', add),
+      (v.bots.length ? section('Bots', list) : '') +
+      add,
     { path: '/discord', app: true, settings: true },
   )
 }
@@ -118,7 +145,7 @@ export function discordBotPage(v: BotView): Page {
   // The one thing to fix first, if anything: a dead token, then no server, then the missing intent.
   const tokenForm = (primary: boolean) =>
     `<form method="post" action="${action}" class="k-inline">${hidden('action', 'token')}` +
-    `<input name="token" type="password" autocomplete="off" placeholder="Paste a new token" aria-label="New bot token" required><button${primary ? ' class="k-primary"' : ' class="small"'}>Save</button></form>`
+    `<input name="token" class="dc-token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste bot token" aria-label="New bot token" required><button${primary ? ' class="k-primary"' : ' class="small"'}>Save</button></form>`
   const next = b.error
     ? `<div class="k-next"><p><b>Reconnect ${esc(b.name)}</b><span>${esc(b.error)}. Reset the token in the ${ext(PORTAL, 'developer portal')} and paste it here.</span></p>${tokenForm(true)}</div>`
     : b.online && !v.servers.length

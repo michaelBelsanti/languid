@@ -8,7 +8,7 @@ export const KIT_CSS =
   '<style>' +
   // Head: the title, one line under it, and the page's own actions on the right.
   '.k-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:var(--s-3) var(--s-5);margin:0 0 var(--s-6)}' +
-  '.k-head h1{margin:0}.k-head p{margin:var(--s-2) 0 0;color:var(--muted);font-size:var(--t-md)}' +
+  '.app-body>main .k-head h1{margin:0;font-size:var(--d-md);line-height:1.2}.k-head p{margin:var(--s-2) 0 0;color:var(--muted);font-size:var(--t-md)}' +
   '.k-head .k-acts{display:flex;flex-wrap:wrap;gap:var(--s-2)}' +
   '.k-crumb{margin:0 0 var(--s-2);font-size:var(--t-sm);color:var(--muted)}.k-crumb a{color:inherit}' +
   // Sections: a small label, with an action at its right end.
@@ -26,7 +26,7 @@ export const KIT_CSS =
   '.k-row .k-sub{display:block;font-size:var(--t-sm);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
   '.k-row .k-meta{flex:none;font-size:var(--t-sm);color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}' +
   '.k-row .k-chev{flex:none;width:1rem;height:1rem;color:var(--faint)}' +
-  '.k-row .k-av{flex:none;width:2rem;height:2rem;display:grid;place-items:center;border:var(--hairline) solid var(--line);border-radius:50%;font-size:var(--t-sm);color:var(--muted)}' +
+  '.k-row .k-av{flex:none;width:2rem;height:2rem;display:grid;place-items:center;border:var(--hairline) solid var(--line);border-radius:50%;font-size:var(--t-sm);color:var(--muted)}.k-row img.k-av{border:0;object-fit:cover;background:var(--tint)}' +
   '.k-empty{margin:0;padding:var(--s-4) var(--s-2);border-top:var(--hairline) solid var(--hair);border-bottom:var(--hairline) solid var(--hair);color:var(--muted);font-size:var(--t-sm)}' +
   // Label and value rows; a value can hold a small form.
   '.k-kv{margin:0;border-top:var(--hairline) solid var(--hair)}' +

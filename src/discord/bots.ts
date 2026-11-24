@@ -23,6 +23,8 @@ export interface DiscordBotEntry {
   /** The bot user's name on Discord. */
   name: string
   botUserId: string
+  /** The bot user's avatar hash on Discord's CDN, when it has a picture. */
+  avatar?: string
   /** The Discord account that owns the application: the only one the bot answers. */
   discordOwner: string
   addedAt: string
@@ -66,6 +68,8 @@ export interface BotRow {
   lastActivityAt?: string
   addedAt: string
   invite: string
+  /** Where the page loads the bot's picture from (Languid's own proxy), when it has one. */
+  avatar?: string
 }
 
 /** View channels, send messages, send in threads, create public threads, read history, add reactions, embed links, attach files. */
@@ -168,6 +172,7 @@ export class DiscordBots {
           }
         },
         onDispatch: (type, data) => {
+          if (type === 'READY' && (data.user?.avatar ?? undefined) !== this.entry(appId)?.avatar) this.setAvatar(appId, data.user?.avatar ?? undefined)
           if (type === 'READY') this.note(appId, `connected as ${data.user?.username} in ${data.guilds?.length ?? 0} ${data.guilds?.length === 1 ? 'server' : 'servers'}${noContent ? ', without Message Content' : ''}`)
           if (type === 'GUILD_CREATE' || type === 'GUILD_UPDATE') live.guilds.set(data.id, data.name ?? data.id)
           if (type === 'GUILD_DELETE' && !data.unavailable) live.guilds.delete(data.id)
@@ -207,6 +212,7 @@ export class DiscordBots {
           ...(this.activity.get(e.appId)?.[0] ? { lastActivityAt: this.activity.get(e.appId)![0].at } : {}),
           addedAt: e.addedAt,
           invite: inviteUrl(e.appId),
+          ...(e.avatar ? { avatar: `/discord/${e.appId}/avatar?v=${encodeURIComponent(e.avatar)}` } : {}),
         }
       })
       .sort((a, b) => a.name.localeCompare(b.name))
@@ -234,6 +240,7 @@ export class DiscordBots {
       agent,
       name: user.username,
       botUserId: user.id,
+      ...(user.avatar ? { avatar: user.avatar } : {}),
       discordOwner,
       addedAt: taken?.addedAt ?? new Date().toISOString(),
       routes: taken?.agent === agent ? taken.routes : {},
@@ -243,6 +250,22 @@ export class DiscordBots {
     })
     this.start(app.id)
     return entry
+  }
+
+  private setAvatar(appId: string, avatar: string | undefined) {
+    this.host.update((s) => {
+      const b = s.discordBots?.[appId]
+      if (!b) return
+      if (avatar) b.avatar = avatar
+      else delete b.avatar
+    })
+  }
+
+  /** The bot's picture on Discord's CDN, for the owner's page to load through Languid. */
+  avatarUrl(owner: string, appId: string): string | undefined {
+    const e = this.entry(appId)
+    if (!e || e.owner !== owner || !e.avatar || !/^(a_)?[0-9a-f]{32}$/.test(e.avatar)) return undefined
+    return `https://cdn.discordapp.com/avatars/${e.botUserId}/${e.avatar}.png?size=64`
   }
 
   /** Point a bot at another agent. Its channels start new threads, since the old ones belong to the old agent. */

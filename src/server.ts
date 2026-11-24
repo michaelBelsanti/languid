@@ -6870,9 +6870,28 @@ export function createService(opts: ServeOptions) {
     )
   }
 
+  /** Bots' pictures from Discord's CDN, by URL (the hash is in it, so a new picture is a new key). */
+  const discordAvatars = new Map<string, { type: string; body: Buffer }>()
   async function discordRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip)
     if (!who) return
+    // A bot's picture, fetched from Discord's CDN for the owner's page (the page's CSP allows only this origin's images).
+    const pic = /^\/discord\/(\d{5,25})\/avatar$/.exec(url.pathname)?.[1]
+    if (pic && (req.method === 'GET' || req.method === 'HEAD')) {
+      const src = discord.avatarUrl(who.did, pic)
+      const cached = src ? discordAvatars.get(src) : undefined
+      const img = cached ?? (src ? await fetch(src, { signal: AbortSignal.timeout(5000) }).then(async (r) => (r.ok && /^image\//.test(r.headers.get('content-type') ?? '') ? { type: r.headers.get('content-type')!, body: Buffer.from(await r.arrayBuffer()) } : undefined)).catch(() => undefined) : undefined)
+      if (!img || img.body.length > 512_000) {
+        res.writeHead(404, { 'content-type': 'text/plain', 'cache-control': 'no-store' })
+        return res.end()
+      }
+      if (!cached) {
+        if (discordAvatars.size >= 200) discordAvatars.delete(discordAvatars.keys().next().value!)
+        discordAvatars.set(src!, img)
+      }
+      res.writeHead(200, { 'content-type': img.type, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' })
+      return res.end(req.method === 'HEAD' ? undefined : img.body)
+    }
     // /discord lists the bots; /discord/<application id> is one bot's page.
     const app = /^\/discord\/(\d{5,25})$/.exec(url.pathname)?.[1]
     if (url.pathname !== '/discord' && !app) return writePage(req, res, notFoundPage(url.pathname))
@@ -6941,7 +6960,7 @@ export function createService(opts: ServeOptions) {
     const done = takeNotice(who.did, url.pathname, 'done', url.searchParams.get('done'), consume)
     const error = takeNotice(who.did, url.pathname, 'error', url.searchParams.get('error'), consume)
     const notice = error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}
-    if (!app) return writePage(req, res, discordPage({ bots: discord.list(who.did), agents: agents(), ...notice }))
+    if (!app) return writePage(req, res, discordPage({ bots: discord.list(who.did), agents: agents(), current: currentAgent(agentsOf(readState(), who.did), req.headers.cookie), ...notice }))
     const d = await discord.detail(who.did, app)
     if (!d) return writePage(req, res, notFoundPage(url.pathname))
     return writePage(req, res, discordBotPage({ ...d, agents: agents(), computers: await agentComputers(who.did, d.bot.agent), zone: zoneOf(req), ...notice }))

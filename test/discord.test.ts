@@ -266,3 +266,22 @@ test('send_message posts where the thread talks, or to a place the bot can reach
   await settle()
   assert.equal(reminders, 1, 'a failed send with a caption does not silence the reminder')
 })
+
+test('the Discord page: setup steps when empty, a fold when not, the current agent picked, pictures through Languid', async () => {
+  const { discordPage } = await import('../src/discord/page.ts')
+  const agents = [
+    { name: 'scout', handle: 'scout.test', displayName: 'Scout' },
+    { name: 'blip', handle: 'blip.test', displayName: 'Blip' },
+  ]
+  const empty = discordPage({ bots: [], agents, current: 'blip' }).body
+  assert.match(empty, /<ol class="dc-steps">/)
+  assert.doesNotMatch(empty, /<details/)
+  assert.match(empty, /<option value="blip" selected>Blip<\/option>/)
+  assert.match(empty, /name="token" class="dc-token" type="password" autocomplete="off"/)
+  assert.match(discordPage({ bots: [], agents, current: 'gone' }).body, /<option value="scout" selected>/)
+  const row = { appId: '1234567890123', name: 'blipbot', agent: 'blip', online: true, routes: 0, listen: false, threads: true, servers: 0, addedAt: new Date().toISOString(), invite: 'x' }
+  const listed = discordPage({ bots: [row, { ...row, appId: '1234567890124', name: 'pic', avatar: '/discord/1234567890124/avatar?v=abc' }], agents, current: 'blip' }).body
+  assert.match(listed, /<details class="dc-more"><summary>Add another bot<\/summary>/)
+  assert.match(listed, /<span class="k-av" aria-hidden="true">B<\/span>/)
+  assert.match(listed, /<img class="k-av" src="\/discord\/1234567890124\/avatar\?v=abc"/)
+})
