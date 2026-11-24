@@ -105,7 +105,7 @@ export function mcpToolName(slug: string, tool: string): string {
 }
 
 /** Whether a tool name is an MCP tool's (built-in tools never have a double underscore). */
-export const isMcpName = (name: string) => name === 'mcp_tools' || name.includes('__')
+export const isMcpName = (name: string) => name === 'mcp_tools' || name === 'mcp_skill' || name.includes('__')
 
 export interface ModeState {
   mode: McpMode

@@ -391,6 +391,7 @@ export class HttpMcpClient {
   private sessionId?: string
   private negotiated = MCP_LEGACY_PROTOCOL
   private initializing?: Promise<void>
+  private discovered?: Promise<Record<string, unknown> | undefined>
 
   constructor(url: string, opts: HttpClientOptions = {}) {
     this.url = url
@@ -475,9 +476,46 @@ export class HttpMcpClient {
     return t
   }
 
+  /**
+   * What the server says it can do (server/discover), on a 2026 server; undefined on a 2025 one or
+   * when it won't say. Asked once per client.
+   */
+  async discover(signal?: AbortSignal): Promise<Record<string, unknown> | undefined> {
+    if (this.mode === 'unknown') await this.request('ping', {}, signal).catch(() => undefined)
+    if (this.mode !== '2026') return undefined
+    this.discovered ??= this.send2026('server/discover', {}, signal)
+      .then((r) => (r?.capabilities && typeof r.capabilities === 'object' ? (r.capabilities as Record<string, unknown>) : {}))
+      .catch(() => {
+        this.discovered = undefined
+        return undefined
+      })
+    return this.discovered
+  }
+
+  /** The skills a server publishes (skills/list, every page up to a bound), as it sent them. */
+  async listSkills(signal?: AbortSignal): Promise<unknown[]> {
+    const out: unknown[] = []
+    let cursor: string | undefined
+    for (let page = 0; page < 5; page++) {
+      const r = await this.send2026('skills/list', cursor ? { cursor } : {}, signal)
+      if (Array.isArray(r?.skills)) out.push(...r.skills)
+      cursor = typeof r?.nextCursor === 'string' && r.nextCursor ? r.nextCursor : undefined
+      if (!cursor || out.length >= 200) break
+    }
+    return out
+  }
+
+  /** One resource's text (resources/read); undefined if the server sent none for that URI. */
+  async readText(uri: string, signal?: AbortSignal): Promise<string | undefined> {
+    const r = await this.send2026('resources/read', { uri }, signal)
+    const c = Array.isArray(r?.contents) ? r.contents.find((x: { uri?: unknown }) => x?.uri === uri) : undefined
+    return typeof c?.text === 'string' ? c.text : undefined
+  }
+
   /** Forget the session (a sign-out, a new token). */
   reset() {
     this.sessionId = undefined
+    this.discovered = undefined
     this.mode = 'unknown'
   }
 

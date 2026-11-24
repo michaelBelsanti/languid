@@ -375,7 +375,7 @@ export interface AlwaysRule {
 /** The rule an "Always allow" on this call would save, if any: bash gets a narrow command rule, xrpc.call gets its service. */
 export function alwaysRuleFor(tool: string, argumentsJson: string, computer?: string): AlwaysRule | undefined {
   // An MCP tool: Always for that tool (not for mcp_tools, which calls many).
-  if (isMcpName(tool)) return tool === 'mcp_tools' ? undefined : { mcp: true }
+  if (isMcpName(tool)) return tool === 'mcp_tools' || tool === 'mcp_skill' ? undefined : { mcp: true }
   if (tool === XRPC_CALL_METHOD) {
     try {
       const parsed = JSON.parse(argumentsJson)

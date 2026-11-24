@@ -229,3 +229,22 @@ test('Elicitation (MRTR): declared only when asked for; input_required comes bac
   await assert.rejects(c.callTool('greet', {}), /more input/)
   assert.equal((seen[2].caps as { elicitation?: unknown }).elicitation, undefined)
 })
+
+test('Skills: server/discover says whether a server publishes skills; skills/list and resources/read follow', async (t) => {
+  const url = await serve(t, (body, req, res) => {
+    const ok = (result: unknown) => json(res, { jsonrpc: '2.0', id: body.id, result: { resultType: 'complete', ...(result as object) } })
+    if (body.method === 'ping') return ok({})
+    if (body.method === 'server/discover') return ok({ supportedVersions: ['2026-07-28'], capabilities: { tools: {}, resources: {}, extensions: { 'io.modelcontextprotocol/skills': {} } }, ttlMs: 1, cacheScope: 'public' })
+    if (body.method === 'skills/list') return ok(body.params.cursor ? { skills: [{ n: 2 }] } : { skills: [{ n: 1 }], nextCursor: 'p2' })
+    if (body.method === 'resources/read') {
+      assert.equal(req.headers['mcp-name'], body.params.uri)
+      return ok({ contents: [{ uri: body.params.uri, text: 'hello' }] })
+    }
+    json(res, { jsonrpc: '2.0', id: body.id, error: { code: -32601, message: 'no' } })
+  })
+  const c = new HttpMcpClient(url)
+  const caps = await c.discover()
+  assert.ok(caps && Object.hasOwn(caps.extensions as object, 'io.modelcontextprotocol/skills'))
+  assert.deepEqual(await c.listSkills(), [{ n: 1 }, { n: 2 }])
+  assert.equal(await c.readText('skill://x/SKILL.md'), 'hello')
+})

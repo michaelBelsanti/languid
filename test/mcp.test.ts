@@ -55,7 +55,7 @@ test('2026-07-28 requests: discover, versions, headers and the Tasks extension',
   const discover = await ask('server/discover', { _meta: meta() })
   assert.equal(discover.result.resultType, 'complete')
   assert.deepEqual(discover.result.supportedVersions, ['2026-07-28'])
-  assert.deepEqual(discover.result.capabilities.extensions, { [TASKS_EXT]: {} })
+  assert.ok(Object.hasOwn(discover.result.capabilities.extensions, TASKS_EXT))
   assert.equal(discover.result._meta['io.modelcontextprotocol/serverInfo'].name, 'languid')
   assert.equal(discover.result.instructions, 'hi')
 

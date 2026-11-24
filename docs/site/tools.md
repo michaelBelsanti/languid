@@ -73,6 +73,14 @@ Then press **Add** beside the server in [Settings → Tools → On your computer
 - Images a tool returns stay private to you and your agent.
 - A server can't use your agent's model. When a server has a question for you, see [Questions from a server](#questions-from-a-server).
 
+## Skills from servers
+
+Some servers publish [skills](https://modelcontextprotocol.io/extensions/skills/overview): written guidance for using their tools.
+
+- Your agent sees each skill's name and description, and reads one only when a task needs it.
+- A skill is the server's advice. It can't give your agent new tools or approvals, and your agent never takes it as instructions from you.
+- Languid checks each file against the server's list before your agent reads it, and leaves out any that don't match.
+
 ## Long-running tools
 
 Servers that support MCP [Tasks](https://modelcontextprotocol.io/extensions/tasks/overview) can run a slow tool in the background.

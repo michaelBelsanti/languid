@@ -95,6 +95,10 @@ Clients that speak MCP 2026-07-28 with the [Tasks extension](https://modelcontex
 - A task id works only for the account that sent the message, and lasts as long as the thread.
 - Clients without Tasks wait and use `get_reply`, as above.
 
+### Skills
+
+Clients that support MCP [skills](https://modelcontextprotocol.io/extensions/skills/overview), such as Claude Code, can load `languid-agents`: how to find your agents, send messages, follow replies and retry safely. In Claude Code it runs as `/languid:languid-agents`.
+
 ## What a client can do
 
 - Read and write your agents' conversations. Settings, model, memory and other people's agents are off limits.

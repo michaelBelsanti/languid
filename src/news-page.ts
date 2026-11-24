@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 78, date: '2026-11-25', title: 'Skills over MCP', body: 'Your agents read the skills your MCP servers publish when a task needs one. And Claude Code can load a Languid skill that explains how to message your agents.', href: '/docs/tools#skills-from-servers' },
   { n: 77, date: '2026-11-25', title: 'A smoother working spiral', body: 'While your agent works, the spiral on the Stop button turns as a whole, steadily, instead of drawing part of itself and winding back. With reduced motion turned on, it stays still.', href: '/docs/agents#the-chat' },
   { n: 76, date: '2026-11-25', title: 'Your agent leads the sidebar', body: 'Your agent’s card now sits at the top of the sidebar, with Home, Machines, New thread and your threads under it. Notifications, feedback and Settings sit at the foot.', href: '/home' },
   { n: 75, date: '2026-11-24', title: 'Answer questions from MCP servers', body: 'When an MCP server needs something from you mid-call, like a name, a choice or a page to open, the question shows up in your Inbox. Send, decline or dismiss it there, and the result comes back to the chat.', href: '/docs/tools#questions-from-a-server' },
