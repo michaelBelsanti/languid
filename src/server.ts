@@ -71,7 +71,7 @@ import { CLIENT_HEADER, parseClient, parseRetried, RETRIED_HEADER } from './clie
 import { adminFeedbackPage, adminLogsPage, adminMessagesPage, adminOwnerPage, adminPage, COHORTS, inviteQr, type AdminView } from './admin.ts'
 import { OpsMessages } from './messages.ts'
 import { usagePage, USAGE_RANGES } from './usage-page.ts'
-import { inboxPage, type PendingApproval } from './inbox-page.ts'
+import { type PendingApproval } from './inbox-page.ts'
 import { AgentMcp, McpCredentials, McpHost, type McpCallInfo } from './mcp-host.ts'
 import { checkMcpUrl, guardedMcpFetch } from './mcp-net.ts'
 import { clientMetadataDocument } from './mcp-oauth.ts'
@@ -133,6 +133,7 @@ import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, opsLogText, OpsSpace,
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import type { PageCtx, Route } from './routes/ctx.ts'
+import { inboxRoutes } from './routes/inbox.ts'
 import { notificationsRoutes } from './routes/notifications.ts'
 import { notifyRoutes } from './routes/notify.ts'
 import { billingRoutes } from './routes/billing.ts'
@@ -7277,46 +7278,6 @@ export function createService(opts: ServeOptions) {
     seeOther(res, agent ? `${agentBase(agent)}/settings?tab=tools#mcp` : '/')
   }
 
-  async function inboxRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = signedInPage(req, res, ip, true)
-    if (!who) return
-    const back = (notice: { text: string; error?: boolean }, to?: string | null) => {
-      const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
-      const path = to && to.startsWith('/') && !to.startsWith('//') && !/[\r\n]/.test(to) ? to : '/inbox'
-      const targetPath = new URL(path, 'http://x').pathname
-      issueNotice(who.did, targetPath, notice.error ? 'error' : 'done', notice.text)
-      seeOther(res, `${path}${path.includes('?') ? '&' : '?'}${q}`)
-    }
-    if (req.method === 'POST') {
-      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
-      const form = new URLSearchParams(await readText(req, 16 * 1024))
-      const agent = form.get('agent') ?? ''
-      const action = form.get('action')
-      const agents = reads.view().agents
-      const known = Object.hasOwn(agents, agent) ? agents[agent] : undefined
-      if (!known || known.owner !== who.did) return back({ text: 'No such agent.', error: true })
-      if (action !== 'allow' && action !== 'always' && action !== 'deny') return back({ text: 'Pick Allow or Deny.', error: true })
-      try {
-        const out = await answerApproval(await store(agent, who.did), form.get('request'), action !== 'deny', { ...(action === 'always' ? { always: true } : {}), by: who.did, via: 'web' })
-        log(`inbox: ${who.handle} ${action === 'deny' ? 'denied' : action === 'always' ? 'always allowed' : 'approved'} ${form.get('request')} for ${agent}`)
-        const saved = (out as any)?.rule?.service ? `Allowed, and ${serviceLabel((out as any).rule.service)} is now approved.` : action === 'deny' ? 'Denied.' : 'Allowed.'
-        return back({ text: saved }, form.get('back'))
-      } catch (e: any) {
-        if (e instanceof XrpcHttpError && e.error === 'NotWaiting') return back({ text: 'That one already has an answer, or its time ran out.', error: true }, form.get('back'))
-        if (!(e instanceof XrpcHttpError)) log(`inbox ${action} for ${agent} failed: ${e?.stack ?? e}`)
-        return back({ text: sentence(e?.message ?? 'That failed. Try again.'), error: true }, form.get('back'))
-      }
-    }
-    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the buttons on the page.</p>'))
-    const state = reads.view()
-    const items = await ownerApprovals(who.did)
-    const consume = req.method === 'GET'
-    const done = takeNotice(who.did, '/inbox', 'done', url.searchParams.get('done'), consume)
-    const error = takeNotice(who.did, '/inbox', 'error', url.searchParams.get('error'), consume)
-    return writePage(req, res, inboxPage({ items, now: Date.now(), notice: error ? { text: error, error: true } : done ? { text: done } : undefined }))
-  }
-
   /** Stripe's webhook: verified by its signature over the raw body, then applied to the credit ledger. */
   async function stripeWebhook(req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const send = (status: number, body: unknown) => {
@@ -8617,6 +8578,7 @@ export function createService(opts: ServeOptions) {
     ...telegramRoutes(pageCtx, telegram),
     ...notifyRoutes(pageCtx, { pendingNotices, discord, telegram, channelDeps, serviceOrigin, agentsOf }),
     ...notificationsRoutes(pageCtx, { opsMessages }),
+    ...inboxRoutes(pageCtx, { store, answerApproval, ownerApprovals }),
   ]
 
   const dispatch = async (req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void) => {
@@ -8929,7 +8891,6 @@ export function createService(opts: ServeOptions) {
       return seeOther(res, `/billing${url.search}`)
     }
     if (url.pathname === '/usage') return usageRequest(url, req, res, ip)
-    if (url.pathname === '/inbox') return inboxRequest(url, req, res, ip)
     if (url.pathname === '/settings/tools' && (req.method === 'GET' || req.method === 'HEAD')) return toolsSettingsRequest(req, res, ip)
     // The docs link to "your agent's" pages (/agent/settings?tab=tools): the current agent's, as /settings/tools picks it.
     const agentPage = /^\/agent(?:\/(settings|memory|machines|activity|records|standards))?\/?$/.exec(url.pathname)
