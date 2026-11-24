@@ -16,6 +16,7 @@ import type { AgentTool, ThinkingLevel } from '@earendil-works/pi-agent-core'
 import { clampThinkingLevel, createInitialSystemMessage, normalizeContext, PI_ATTRIBUTION, validateToolArguments, type AssistantMessage, type Model, type Models, type Tool, type ToolCall, type ToolResultMessage } from '@earendil-works/pi-ai'
 import { MANAGED_MARKUP } from './owners.ts'
 import { advance, directLane, StepError, type Lane } from './step.ts'
+import { explainToolError, FailureTally, invalidFields, REPEAT_STOP, REPEAT_WARN, repeatWarning, ToolLoopError, type FailureKind, type ToolFailure, type ToolLoop } from './tool-failures.ts'
 import type { Session } from './atproto/xrpc.ts'
 import {
   cachedSummaryPrompt,
@@ -108,6 +109,10 @@ export class Harness extends AgentStore {
   }
   /** Told of each summary written (the service logs it to ops). */
   onCompacted?: (e: CompactionEvent) => void
+  /** Told of each failed tool call, by tool and kind only (the service logs it to ops). */
+  onToolFailed?: (e: ToolFailure) => void
+  /** Told when a run stops because one call kept failing the same way (src/tool-failures.ts). */
+  onToolLoop?: (e: ToolLoop) => void
   declare hooks: HarnessHooks
   /** Each thread's turn loop, made on first use. */
   private turns = new Map<string, ThreadTurn>()
@@ -488,6 +493,9 @@ export class ThreadTurn {
   options: SessionOptions = {}
   private steps = 0
   private lastAssistant?: AssistantMessage
+  /** This run's failed calls (src/tool-failures.ts), and the call that stopped it, if one did. */
+  private failed = new FailureTally()
+  private loop?: ToolLoopError
   /** When the latest model request started (ms). */
   requestAt?: number
   /** The rkey of the newest message record in the latest request's context. */
@@ -538,6 +546,8 @@ export class ThreadTurn {
     this.options = options
     this.steps = 0
     this.aborted = false
+    this.failed = new FailureTally()
+    this.loop = undefined
     let failures = 0
     this.h.threadHooks.set(this.thread, this.hooks)
     try {
@@ -558,7 +568,7 @@ export class ThreadTurn {
         const last = this.lastAssistant as AssistantMessage | undefined
         // A failure that usually passes (the provider overloaded, a rate limit, a dropped connection):
         // wait and ask again. The failed message isn't part of the thread, so it's still pending.
-        if (last?.stopReason === 'error' && !this.aborted && isTransientModelError(last.errorMessage) && failures < this.retryWaits.length) {
+        if (last?.stopReason === 'error' && !this.aborted && !this.loop && isTransientModelError(last.errorMessage) && failures < this.retryWaits.length) {
           const wait = this.retryWaits[failures++]
           ;(this.h.hooksFor(this.thread) as HarnessHooks).onRetry?.(failures, last.errorMessage ?? 'unknown error', wait)
           for (const until = Date.now() + wait; Date.now() < until && !this.aborted; ) await new Promise((r) => setTimeout(r, Math.min(250, until - Date.now())))
@@ -639,9 +649,12 @@ export class ThreadTurn {
         if (message.stopReason === 'error' || message.stopReason === 'aborted') return
         const calls = message.content.filter((c): c is ToolCall => c.type === 'toolCall')
         if (calls.length) await this.runCalls(message, calls, signal)
+        // One call failed the same way REPEAT_STOP times: end the run rather than ask again.
+        if (this.loop) throw this.loop
         if (++this.steps >= MAX_TURNS_PER_RUN || !calls.length) return
       }
     } catch (e) {
+      if (e instanceof ToolLoopError) h.onToolLoop?.({ thread: this.thread, ...e.loop, provider: model?.provider, model: model?.id })
       const failure = failureMessage(model, e, signal.aborted)
       this.lastAssistant = failure
       await h.persistAssistant(this.thread, failure, this.options, { contextEnd: this.contextEnd })
@@ -664,26 +677,53 @@ export class ThreadTurn {
       ...(durationMs === undefined ? {} : { durationMs }),
       timestamp: Date.now(),
     }) as ToolResultMessage
+    // Why each failed call failed, for ops and the repeat tally (src/tool-failures.ts).
+    const kinds = new Map<string, { kind: FailureKind; fields?: string[] }>()
+    const fail = (call: ToolCall, text: string, kind: FailureKind, fields?: string[]) => {
+      kinds.set(call.id, { kind, ...(fields?.length ? { fields } : {}) })
+      return results({ ...errorResult(text), isError: true }, call)
+    }
+    // Each result is tallied before it's written: the second identical failure in the run is told
+    // so, the third ends the run (continue() throws this.loop once the reply's calls are written).
+    const persist = async (r: ToolResultMessage) => {
+      if (r.isError) {
+        const text = (r.content ?? []).map((c: any) => (c.type === 'text' ? c.text : '')).join('\n')
+        const n = this.failed.note(r.toolName, true, text)
+        const k = kinds.get(r.toolCallId) ?? { kind: 'error' as const }
+        const model = this.lastAssistant
+        this.h.onToolFailed?.({ thread: this.thread, tool: r.toolName, ...k, repeat: n, provider: model?.provider, model: model?.model })
+        if (n >= REPEAT_STOP && !this.loop && k.kind !== 'aborted') this.loop = new ToolLoopError({ tool: r.toolName, count: n, error: text })
+        else if (n >= REPEAT_WARN && k.kind !== 'aborted') r = { ...r, content: [...(r.content ?? []), { type: 'text', text: repeatWarning(r.toolName, n) }] } as ToolResultMessage
+      } else this.failed.note(r.toolName, false)
+      await this.h.persistToolResult(this.thread, r)
+    }
     // A reply cut off by the output limit may carry truncated arguments: run none of them.
     if (message.stopReason === 'length') {
       for (const call of calls) {
         const text = `Tool call "${call.name}" was not executed: the response hit the output token limit, so its arguments may be truncated. Re-issue the tool call with complete arguments.`
-        await this.h.persistToolResult(this.thread, results({ ...errorResult(text), isError: true }, call))
+        await persist(fail(call, text, 'truncated'))
       }
       return
     }
+    const routed = () => this.h.messenger?.reach?.(this.h.entry.name, this.thread)?.discordThread === true
     const prepare = async (call: ToolCall): Promise<{ tool: AgentTool<any>; args: any } | ToolResultMessage> => {
-      if (signal.aborted) return results({ ...errorResult('Operation aborted'), isError: true }, call)
+      if (signal.aborted) return fail(call, 'Operation aborted', 'aborted')
       const tool = this.tools.find((t) => t.name === call.name)
-      if (!tool) return results({ ...errorResult(`Tool ${call.name} not found`), isError: true }, call)
+      if (!tool) return fail(call, `Tool ${call.name} not found. Call only the tools you are given.`, 'unknown-tool')
+      let args: any
       try {
-        const args = validateToolArguments(tool as any, call)
+        args = validateToolArguments(tool as any, call)
+      } catch (e) {
+        const text = e instanceof Error ? e.message : String(e)
+        return fail(call, explainToolError(tool, text, { routed: routed() }), 'invalid', invalidFields(text))
+      }
+      try {
         const reason = await this.h.checkToolCall(call.id, call.name)
-        if (signal.aborted) return results({ ...errorResult('Operation aborted'), isError: true }, call)
-        if (reason) return results({ ...errorResult(reason), isError: true }, call)
+        if (signal.aborted) return fail(call, 'Operation aborted', 'aborted')
+        if (reason) return fail(call, reason, 'blocked')
         return { tool, args }
       } catch (e) {
-        return results({ ...errorResult(e instanceof Error ? e.message : String(e)), isError: true }, call)
+        return fail(call, e instanceof Error ? e.message : String(e), 'error')
       }
     }
     const execute = async (call: ToolCall, p: { tool: AgentTool<any>; args: any }): Promise<ToolResultMessage> => {
@@ -692,6 +732,7 @@ export class ThreadTurn {
         const r = await p.tool.execute(call.id, p.args, signal, () => {})
         return results(r as any, call, Math.round(performance.now() - started))
       } catch (e) {
+        kinds.set(call.id, { kind: signal.aborted ? 'aborted' : 'error' })
         return results({ ...errorResult(e instanceof Error ? e.message : String(e)), isError: true }, call, Math.round(performance.now() - started))
       }
     }
@@ -699,7 +740,7 @@ export class ThreadTurn {
     if (sequential) {
       for (const call of calls) {
         const p = await prepare(call)
-        await this.h.persistToolResult(this.thread, 'role' in p ? p : await execute(call, p))
+        await persist('role' in p ? p : await execute(call, p))
       }
       return
     }
@@ -707,9 +748,9 @@ export class ThreadTurn {
     const pending: (ToolResultMessage | (() => Promise<ToolResultMessage>))[] = []
     for (const call of calls) {
       const p = await prepare(call)
-      pending.push('role' in p ? p : () => (signal.aborted ? Promise.resolve(results({ ...errorResult('Operation aborted'), isError: true }, call)) : execute(call, p)))
+      pending.push('role' in p ? p : () => (signal.aborted ? Promise.resolve(fail(call, 'Operation aborted', 'aborted')) : execute(call, p)))
     }
     const done = await Promise.all(pending.map((x) => (typeof x === 'function' ? x() : x)))
-    for (const r of done) await this.h.persistToolResult(this.thread, r)
+    for (const r of done) await persist(r)
   }
 }

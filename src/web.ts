@@ -15,6 +15,7 @@ import { DEFAULT_SERVICE } from './state.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
 import { CONNECTION_SHOWN, CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { MANAGED_MARKUP } from './owners.ts'
+import { errorHead } from './tool-failures.ts'
 import { OWNER_WORK, ownerProfileSummary, type OwnerProfile } from './records.ts'
 import { MACHINE_CARD_CSS, machineCardHtml, machineLineHtml, type MachineCardContext, type MachineLine } from './machine-card.ts'
 
@@ -2585,12 +2586,37 @@ const failed = (calls: ChatCall[]) => {
   return n ? ` · <span class="fails">${n} failed</span>` : ''
 }
 
+/** Calls in a row of one tool that failed with the same error, as runs (each run one or more calls). */
+export function repeatedFailures(calls: ChatCall[]): ChatCall[][] {
+  const runs: ChatCall[][] = []
+  const key = (c: ChatCall) => (c.isError && c.output !== undefined && !c.activity ? `${c.tool}\n${errorHead(c.output)}` : undefined)
+  for (const c of calls) {
+    const prev = runs[runs.length - 1]
+    const k = key(c)
+    if (prev && k && key(prev[0]) === k) prev.push(c)
+    else runs.push([c])
+  }
+  return runs
+}
+
+/** A run of calls that failed the same way: one line, "failed N times", that opens to each call. */
+function repeatHtml(run: ChatCall[]): string {
+  if (run.length === 1) return callHtml(run[0])
+  const last = run[run.length - 1]
+  return (
+    `<details class="calls err repeat"><summary><span class="latest">${callLabel(last.tool, last.arguments, last.computer, 'failed')}</span>` +
+    `<span class="count"><span class="fails">failed ${run.length} times</span></span></summary><div class="list">${run.map(callHtml).join('')}</div></details>`
+  )
+}
+
 function callsHtml(calls: ChatCall[]): string {
   if (calls.length === 1) return callHtml(calls[0])
+  const runs = repeatedFailures(calls)
+  if (runs.length === 1) return repeatHtml(runs[0])
   const last = calls.findLast((c) => c.activity === 'running') ?? calls[calls.length - 1]
   return (
     `<details class="calls${callState(last)}"><summary><span class="latest">${callLabel(last.tool, last.arguments, last.computer, callStateLabel(last))}</span>` +
-    `<span class="count">${calls.length} calls${failed(calls)}</span></summary><div class="list">${calls.map(callHtml).join('')}</div></details>`
+    `<span class="count">${calls.length} calls${failed(calls)}</span></summary><div class="list">${runs.map(repeatHtml).join('')}</div></details>`
   )
 }
 

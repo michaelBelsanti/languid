@@ -479,7 +479,18 @@ export function threadToolSpecs(reach: { bot: boolean; discordThread: boolean })
           description:
             'Post a message somewhere on Discord: a channel or thread your bot is in, or a DM to your owner. Replies there come back to this thread. ' +
             'You can attach images returned by read in this thread. Not for answering here: in this conversation your plain text is the answer.',
-          parameters: { ...(s.parameters as any), required: [CALL_INTENTION, 'text', 'to'] },
+          parameters: {
+            ...(s.parameters as any),
+            properties: {
+              ...(s.parameters as any).properties,
+              to: {
+                ...(s.parameters as any).properties.to,
+                description:
+                  'Where to send it (required: this conversation is not on Discord or Telegram). On Discord: a channel or thread you can reach, as #name or its id, or "dm" for a direct message to your owner. On Telegram: "telegram" for a direct message to your owner, or "telegram:<chat>" for a chat your bot talks in. discord_channels lists them. Replies there come back to this thread.',
+              },
+            },
+            required: [CALL_INTENTION, 'text', 'to'],
+          },
         },
   )
 }

@@ -436,6 +436,16 @@ export function createService(opts: ServeOptions) {
       void opsMessages.send({ title: 'The service stalled', body: `${text}\n\nThe numbers are on the control room (/admin/control); every stall is in /admin/logs?kind=stall.`, to }).catch((e) => log(`stall alert not sent: ${e?.message ?? e}`))
     },
   })
+  // A run stopped by a repeating tool failure: a note in the installation owner's Inbox, at most hourly.
+  let toolLoopAlertAt = 0
+  const toolLoopAlert = (agent: string, tool: string, count: number, model: string) => {
+    const to = installOwner(readState())
+    if (!to || !readState().ops || Date.now() - toolLoopAlertAt < 60 * 60_000) return
+    toolLoopAlertAt = Date.now()
+    void opsMessages
+      .send({ title: 'A run stopped on a repeating tool failure', body: `${agent}: ${tool} failed ${count} times in a row the same way on ${model}, so the run was stopped.\n\nEvery failed tool call is in /admin/logs?kind=tool.`, to })
+      .catch((e) => log(`tool loop alert not sent: ${e?.message ?? e}`))
+  }
   const feedbackTriage = new FeedbackTriageJournal(() => opsSpace.open())
   const approvalTimeout = opts.approvalTimeoutMs ?? APPROVAL_TIMEOUT_MS
   const getModels = opts.models ?? createModels
@@ -1069,6 +1079,17 @@ export function createService(opts: ServeOptions) {
           const message = `${e.trigger} compaction of thread ${e.thread} on ${e.provider}/${e.model} (${e.via === 'context' ? 'cached request' : 'transcript fallback'}): ${e.tokensBefore} -> ${e.tokensAfter} tokens, ${e.messages} messages summarized; input ${e.usage.input}, cache read ${e.usage.cacheRead}, cache write ${e.usage.cacheWrite}, output ${e.usage.output}`
           log(`${entry.name}: ${message}`)
           ops.event({ level: 'info', kind: 'compaction', subject: entry.name, message })
+        }
+        // Failed tool calls: tool, kind and rejected argument names only, never arguments or results.
+        st.onToolFailed = (e) => {
+          const fields = e.fields?.length ? ` (${e.fields.join(', ')})` : ''
+          ops.event({ level: 'info', kind: 'tool', subject: entry.name, message: `${e.tool} failed: ${e.kind}${fields}${e.repeat > 1 ? `, ${e.repeat} in a row` : ''} on ${e.provider ?? '?'}/${e.model ?? '?'}` })
+        }
+        st.onToolLoop = (e) => {
+          const message = `run stopped: ${e.tool} failed ${e.count} times in a row the same way on ${e.provider ?? '?'}/${e.model ?? '?'}`
+          log(`${entry.name}: ${message} (thread ${e.thread})`)
+          ops.event({ level: 'warn', kind: 'tool', subject: entry.name, message })
+          toolLoopAlert(entry.name, e.tool, e.count, `${e.provider ?? '?'}/${e.model ?? '?'}`)
         }
         st.webHost = {
           search: async (agent, query, count, signal) => {

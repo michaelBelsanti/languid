@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 54, date: '2026-11-24', title: 'Fewer failed tool calls', body: 'When your agent calls a tool the wrong way, it’s told what each missing argument is for. If the same call fails the same way three times, the turn stops instead of spending more credit, and repeats show in the chat as one line.', href: '/docs/agents#the-chat' },
   { n: 53, date: '2026-11-24', title: 'Everything in its place', body: 'Your agent’s name in the sidebar opens their page, with tabs for Memory, Machines, Activity, Standards, Records and Settings; the button beside it switches agents. Settings, at the foot of the sidebar, holds your account: models, computers, Discord, apps, usage and billing. Permissions now stay with your agent in every browser.', href: '/settings' },
   { n: 52, date: '2026-11-24', title: 'Clearer tool server settings', body: 'Each MCP server in Settings → Tools is now one row you can open to its tools. Servers that need you, to sign in or to set a new tool, open on their own.', href: '/docs/tools' },
   { n: 51, date: '2026-11-24', title: 'Tray shows connected again', body: 'The menu-bar and tray apps no longer stay on Reconnecting after the service has a brief error; they show Connected as soon as your computer is back. Run languid update on each computer.', href: '/docs/computers#the-snail-menu' },
