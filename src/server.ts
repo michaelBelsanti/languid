@@ -81,8 +81,7 @@ import { isMcpName, MAX_SERVERS as MAX_MCP_SERVERS, MCP_MODES, modeOf, slugFor, 
 import type { McpFetch, McpTool as RemoteTool } from './mcp-client.ts'
 import { LATEST_NEWS, NEWS_COOKIE, NEWS_PATH, newsPage, newsUnread } from './news-page.ts'
 import { recordUsage, summarizeUsage } from './usage.ts'
-import { applyStripeEvent, COMP, CREDIT_MAX, CREDIT_MIN, createCreditCheckout, creditAmount, createPortalSession, createSubscriptionCheckout, customerOf, isComp, grantCredit, grantsOf, isActive, isPlan, PLANS, setCancelAtPeriodEnd, stripeConfig, subscriptionEventOwner, verifyStripeSignature, type BillingEntry } from './billing.ts'
-import { billingPage } from './billing-page.ts'
+import { applyStripeEvent, COMP, isComp, grantCredit, isActive, isPlan, PLANS, stripeConfig, subscriptionEventOwner, verifyStripeSignature, type BillingEntry } from './billing.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
@@ -136,6 +135,7 @@ import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, opsLogText, OpsSpace,
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import type { PageCtx, Route } from './routes/ctx.ts'
+import { billingRoutes } from './routes/billing.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
@@ -7584,110 +7584,6 @@ export function createService(opts: ServeOptions) {
     return writePage(req, res, await view(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}))
   }
 
-  /**
-   * `/billing`: model credit and the monthly plans (cloud sandbox, volume). Credit and subscriptions
-   * change only when Stripe's webhook says so, so coming back from Stripe just says it's on its way.
-   */
-  async function billingRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = signedInPage(req, res, ip)
-    if (!who) return
-    const stripe = stripeConfig()
-    const origin = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
-    const back = (text: string, error = false) => {
-      seeOtherWithNotice(res, who.did, '/billing', { text, error })
-    }
-    const checkout = (url: string) => {
-      seeOther(res, url)
-    }
-    if (req.method === 'POST') {
-      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-      const form = new URLSearchParams(await readText(req, MAX_BODY.register))
-      const action = form.get('action')
-      const state = readState()
-      if (!stripe) return back('Buying isn\'t open yet.', true)
-      try {
-        if (action === 'credit') {
-          const usd = creditAmount(form.get('usd'))
-          const o = state.owners?.[who.did]
-          if (!o) return back("Can't buy that.", true)
-          if (usd === undefined) return back(`Pick a whole amount from $${CREDIT_MIN} to $${CREDIT_MAX}.`, true)
-          const session = await createCreditCheckout(stripe, { did: who.did, handle: who.handle, usd, origin, customer: customerOf(state, who.did) })
-          log(`${who.handle} started a $${usd} credit checkout (${session.id})`)
-          return checkout(session.url)
-        }
-        if (action === 'portal') {
-          const customer = customerOf(state, who.did)
-          if (!customer) return back('Nothing to manage yet: you haven\'t paid by card here.', true)
-          return checkout(await createPortalSession(stripe, customer, `${origin}/billing`))
-        }
-        const plan = form.get('plan')
-        if (!isPlan(plan)) return back('Unknown plan.', true)
-        const b = state.billing?.[who.did]
-        const live = b?.[plan]
-        if (action === 'subscribe') {
-          if (!sandboxes) return back("Cloud sandboxes aren't offered here.", true)
-          if (isActive(live)) return back(`You already have ${PLANS[plan].name.replace(/^Languid /, 'a ')}.`, true)
-          if (plan === 'volume' && !isActive(b?.sandbox)) return back('A volume needs a cloud sandbox.', true)
-          const session = await createSubscriptionCheckout(stripe, { did: who.did, handle: who.handle, plan, origin, customer: customerOf(state, who.did) })
-          log(`${who.handle} started a ${plan} subscription checkout (${session.id})`)
-          return checkout(session.url)
-        }
-        if (action === 'cancel' || action === 'resume') {
-          if (!live || !isActive(live)) return back('Nothing to change.', true)
-          if (isComp(live)) return back('Languid gave you this; nothing to cancel.', true)
-          const cancel = action === 'cancel'
-          await setCancelAtPeriodEnd(stripe, live.id, cancel)
-          const after = readState()
-          const entry = after.billing?.[who.did]?.[plan]
-          if (entry) entry.cancelAtPeriodEnd = cancel
-          saveState(after)
-          log(`${who.handle} ${cancel ? 'cancelled' : 'kept'} their ${plan} subscription`)
-          return back(cancel ? `It stops ${live.periodEnd ? `on ${new Date(live.periodEnd).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' })}` : 'at the end of this month'}.` : 'It renews as before.')
-        }
-        return back('Unknown action.', true)
-      } catch (e: any) {
-        log(`billing for ${who.handle} failed: ${e?.message ?? e}`)
-        return back(`Stripe didn't take that: ${e?.message ?? e}`, true)
-      }
-    } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
-    const state = readState()
-    const o = state.owners?.[who.did]
-    const b = state.billing?.[who.did]
-    const key = runnerKey(state, who.did, SANDBOX_COMPUTER)
-    const consume = req.method === 'GET'
-    const done = takeNotice(who.did, '/billing', 'done', url.searchParams.get('done'), consume)
-    const error = takeNotice(who.did, '/billing', 'error', url.searchParams.get('error'), consume)
-    const subscribed = url.searchParams.get('subscribed')
-    const notice = error
-      ? { text: error, error: true }
-      : done
-        ? { text: done }
-        : url.searchParams.get('paid')
-          ? { text: 'Paid. Your credit shows here once Stripe confirms it, usually within a few seconds.' }
-          : isPlan(subscribed)
-            ? { text: `Subscribed. It shows here once Stripe confirms it, usually within a few seconds.` }
-            : undefined
-    return writePage(
-      req,
-      res,
-      billingPage({
-        notice,
-        stripe: !!stripe,
-        tax: !!stripe?.tax,
-        credit: o?.budgetUsd === undefined ? undefined : { left: Math.max(0, o.budgetUsd - (o.spentUsd ?? 0)), budget: o.budgetUsd, spent: o.spentUsd ?? 0 },
-        markupPct: Math.round(MANAGED_MARKUP * 100),
-        grants: grantsOf(state, who.did),
-        sandboxes: !!sandboxes,
-        sandbox: b?.sandbox
-          ? { ...b.sandbox, hoursUsed: sandboxHours(b), hoursIncluded: INCLUDED_HOURS, state: sandboxStarting.has(who.did) ? 'starting' : key && hub.online(key) ? 'running' : 'asleep' }
-          : undefined,
-        volume: b?.volume,
-        portal: !!customerOf(state, who.did),
-        zone: zoneOf(req),
-      }),
-    )
-  }
-
   /** `/usage`: the signed-in owner's model calls over the last 7, 30 or 90 days. */
   function usageRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip)
@@ -9102,7 +8998,9 @@ export function createService(opts: ServeOptions) {
     handleOf,
   }
   /** Pages served by modules in src/routes/, tried in order before the if-chain in dispatch. */
-  const routes: Route[] = []
+  const routes: Route[] = [
+    ...billingRoutes(pageCtx, { sandboxes, sandboxStarting, sandboxHours, runnerKey, hub }),
+  ]
 
   const dispatch = async (req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void) => {
     const url = new URL(req.url ?? '/', 'http://localhost')
@@ -9417,7 +9315,6 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/settings/credits') {
       return seeOther(res, `/billing${url.search}`)
     }
-    if (url.pathname === '/billing') return billingRequest(url, req, res, ip)
     if (url.pathname === '/usage') return usageRequest(url, req, res, ip)
     if (url.pathname === '/inbox') return inboxRequest(url, req, res, ip)
     if (url.pathname === '/settings/tools' && (req.method === 'GET' || req.method === 'HEAD')) return toolsSettingsRequest(req, res, ip)
