@@ -273,6 +273,8 @@ export async function connect(opts: ConnectOptions): Promise<void> {
     if (res.status === 401) throw new RunnerRevoked('the service no longer accepts this runner\'s token; join again with a new invite')
     if (!res.ok) {
       log(`poll failed: HTTP ${res.status}; retrying`)
+      // The trays show "Reconnecting" on this line, so the next good poll must say "connected to" again.
+      connected = false
       await sleep(backoff, opts.signal)
       backoff = Math.min(backoff * 2, 30_000)
       continue
