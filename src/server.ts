@@ -84,7 +84,7 @@ import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
 import { chargeSearch, checkSearchKey, languidSearch, SEARCH_PROVIDERS, FETCH_MAX_CHARS, FetchError, ownSearchKey, ownSearchKeys, pickableById, providerById, providersFor, removeSearchKey, saveSearchKey, SearchError, SearchKeyError, searchProviderFor, searchRefusal, webFetch, webSearch, type SearchResult } from './web-search.ts'
-import { addPushDevice, CHANNELS, comailConfig, deliver, emailOf, emailVerified, finishEmailVerification, isOn, notice, NotifyLimiter, PendingNotices, pushEndpoints, removeEmail, removePushDevice, sendEmail, setOn, settingsOf, startEmailVerification, validEmail, vapidKeys, type ChannelDeps, type ChannelId } from './notify.ts'
+import { addPushDevice, CHANNELS, comailConfig, deliver, emailOf, emailVerified, finishEmailVerification, isOn, notice, NotifyLimiter, PendingNotices, pushEndpoints, pushKey, removeEmail, removePushDevice, sendEmail, setOn, settingsOf, startEmailVerification, validEmail, vapidKeys, type ChannelDeps, type ChannelId } from './notify.ts'
 import { NOTIFY_JS, notifyPage, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS, webSearchSection } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
@@ -6736,7 +6736,7 @@ export function createService(opts: ServeOptions) {
         setOn(state, who.did, 'push', true)
         saveState(state)
         log(`${who.handle} turned on browser notifications (${d.label})`)
-        return sendJson(res, 200, { notice: `Turned on for ${d.label}.` })
+        return sendJson(res, 200, { notice: `Notifications on for ${d.label}.` })
       } catch (e: any) {
         return sendJson(res, 400, { error: 'InvalidRequest', message: `Couldn't turn it on: ${e?.message ?? e}` })
       }
@@ -6746,7 +6746,9 @@ export function createService(opts: ServeOptions) {
       res.writeHead(303, { location: `${url.pathname}?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}${anchor ? `#${anchor}` : ''}`, 'cache-control': 'no-store' })
       res.end()
     }
-    const bots = () => discord.list(who.did).map((b) => ({ agent: handleOf(b.agent), name: b.name, key: b.agent }))
+    /** An agent's display name, for the page and the tests; never the handle. */
+    const nameOf = (agent: string) => { const e = readState().agents[agent]; return e ? displayNameOf(e) : '' }
+    const bots = () => discord.list(who.did).map((b) => ({ agent: b.agent, name: nameOf(b.agent) || b.name, key: b.agent }))
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
@@ -6785,17 +6787,17 @@ export function createService(opts: ServeOptions) {
           setOn(state, who.did, 'email', true)
           saveState(state)
           log(`${who.handle} verified an email address for notifications`)
-          return back({ text: 'Verified. Your agents can email you now.' })
+          return back({ text: 'Email confirmed.' })
         }
         if (action === 'email-remove') {
           removeEmail(state, who.did)
           saveState(state)
-          return back({ text: 'Removed your email address.' })
+          return back({ text: 'Email removed.' })
         }
         if (action === 'push-remove') {
           const removed = removePushDevice(state, who.did, form.get('device') ?? '')
           saveState(state)
-          return back(removed ? { text: 'Removed that browser.' } : { text: 'That browser was already gone.', error: true })
+          return back(removed ? { text: 'Browser removed.' } : { text: 'That browser is already removed.', error: true })
         }
         if (action === 'test') {
           const ch = form.get('channel') as ChannelId
@@ -6804,8 +6806,14 @@ export function createService(opts: ServeOptions) {
           const agent = ch === 'discord' ? bots()[0]?.key ?? '' : ch === 'telegram' ? (telegram.list(who.did).find((b) => b.linked)?.agent ?? '') : agentsOf(state, who.did)[0] ?? ''
           const deps = channelDeps(who.did, agent)
           if (!channel.attached(deps)) return back({ text: `Set up ${channel.name} first.`, error: true })
-          await channel.send(deps, notice(agent, 'Languid', 'Test notification', 'Notifications reach you here.', `${serviceOrigin()}/settings/notifications`))
-          return back({ text: `Sent a test to ${channel.name}.` })
+          const name = nameOf(agent) || 'Languid'
+          const settingsUrl = `${serviceOrigin()}/settings/notifications`
+          if (ch === 'email') {
+            const to = emailOf(settingsOf(deps.state, who.did))!
+            await sendEmail(comailConfig()!, { to, subject: 'Languid can reach you here', text: 'When something needs you, your agents will email this address.\n\nLanguid' }, opts.notifyFetch ?? fetch)
+          } else if (ch === 'push') await channel.send(deps, notice(agent, name, '', 'When something needs you, your agents will reach you here.', settingsUrl))
+          else await channel.send(deps, notice(agent, name, `${name} here.`, "When something needs you, I'll message you here.", settingsUrl))
+          return back({ text: `Test sent. Check ${ch === 'email' ? 'your inbox' : ch === 'push' ? 'this device' : channel.name}.` })
         }
         return back({ text: 'Unknown action.', error: true })
       } catch (e: any) {
@@ -6824,9 +6832,9 @@ export function createService(opts: ServeOptions) {
       res,
       notifyPage({
         discord: { bots: bots(), on: isOn(settings, 'discord') },
-        telegram: { linked: telegram.list(who.did).filter((b) => b.linked).map((b) => ({ agent: handleOf(b.agent), name: b.username })), on: isOn(settings, 'telegram') },
+        telegram: { linked: telegram.list(who.did).filter((b) => b.linked).map((b) => ({ agent: b.agent, name: nameOf(b.agent) || b.username })), on: isOn(settings, 'telegram') },
         email: { configured: !!comailConfig(), address: emailOf(settings), verified: emailVerified(settings), pending: !!settings?.email?.codeHash, on: isOn(settings, 'email') },
-        push: { configured: !!vk, publicKey: vk?.publicKey, devices: (settings?.push ?? []).map((d) => ({ id: d.id, label: d.label, createdAt: d.createdAt })), on: isOn(settings, 'push') },
+        push: { configured: !!vk, publicKey: vk?.publicKey, devices: (settings?.push ?? []).map((d) => ({ id: d.id, label: d.label, createdAt: d.createdAt, key: pushKey(settings, d.id) })), on: isOn(settings, 'push') },
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
     )

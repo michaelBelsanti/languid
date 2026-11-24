@@ -7,9 +7,9 @@ Your agents can notify you when something needs you: a job finished, a reminder 
 - **Discord**: your agent's Discord bot sends you a direct message. Give your agent a bot on [Discord](/docs/discord) first.
 - **Telegram**: a direct message on Telegram. Link your Telegram account on [Telegram](/docs/telegram) first.
 - **Email**: add your address, and Languid sends a six-digit code to confirm it. Notifications then come from notifications@languid.ai.
-- **Browser**: press **Turn on in this browser** on each computer or phone you want them on. On an iPhone or iPad, add Languid to your Home Screen first, then turn it on from there.
+- **Browser**: press **Turn on** on each computer or phone you want them on. On an iPhone or iPad, add Languid to your Home Screen first, then turn it on from there.
 
-Each place has its own On and Off, and **Send a test** shows you what a notification looks like there. Your agent sends to every place you left on.
+Each place has its own **Notify me here** switch, and **Send a test** shows you what a notification looks like there. Your agent sends to every place you left on.
 
 ## Privacy
 

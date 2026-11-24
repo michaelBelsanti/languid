@@ -194,6 +194,11 @@ export function removePushDevice(state: State, did: string, id: string): boolean
   return before !== (s.push?.length ?? 0)
 }
 
+/** A short hash of a device's push endpoint: the settings page's script compares its own against it. */
+export function pushKey(s: NotifySettings | undefined, id: string): string | undefined {
+  const p = pushEndpoints(s).find((x) => x.id === id)
+  return p ? crypto.createHash('sha256').update(p.endpoint).digest('hex').slice(0, 16) : undefined
+}
 export const pushEndpoints = (s?: NotifySettings) => (s?.push ?? []).map((d) => ({ id: d.id, endpoint: parseSubscription(reveal(d.subscription)).endpoint }))
 
 export interface VapidKeys {
