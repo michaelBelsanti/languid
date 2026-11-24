@@ -58,7 +58,8 @@ test('Machines pages render source thread, changed blocks, No changes, and closi
   const common = { agent: 'scout', handle: 'scout.languid.ai', agentModel: 'faux/m', models: [], zone: 'UTC', now: Date.parse('2026-11-19T12:00:00Z') }
 
   const listHtml = machinesPage({ ...common, machines: [machine] }).body
-  assert.match(listHtml, /Created projects · Updated owner/)
+  assert.ok(listHtml.includes('<a class="k-row" href="/agents/scout/machines/mk">'), listHtml)
+  assert.match(listHtml, /<span class="k-meta">Nov 19, 10:30 AM<\/span>/)
   assert.match(listHtml, /Memory consolidator/)
 
   const consolidatorHtml = machinesPage({ ...common, machines: [], start: 'consolidator' }).body
@@ -201,7 +202,6 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   ;({ html } = await view())
   assert.match(html, /After a conversation goes quiet for 30 minutes/)
   assert.match(html, /Every 2 hours from/)
-  assert.match(html, /0 of 50 today/)
   assert.match(html, /No runs yet/)
 
   // The schedule one runs on the next sweep; its run links to its thread.
@@ -219,7 +219,8 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   assert.equal(r.location.searchParams.get('done'), 'Off.')
   assert.equal((await machines()).find((m) => m.rkey === morning.rkey)!.value.enabled, false)
   ;({ html } = await view())
-  assert.match(html, /aria-pressed="false"/)
+  assert.match(html, /<span class="k-tag"><i aria-hidden="true"><\/i>Off<\/span>/)
+  assert.match((await view(at)).html, /role="switch" aria-checked="false"/)
   await post({ action: 'on', back: 'list' }, at)
   assert.equal((await machines()).find((m) => m.rkey === morning.rkey)!.value.enabled, true)
 

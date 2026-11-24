@@ -46,7 +46,7 @@ A Machine can inherit from another of your agent's Machines, the parent. For the
 A Machine can do only what your agent may do, and only what you allow under **May**:
 
 - **Edit memory**, with or without **Ask me first**
-- **Read records**: read what your agent can read
+- **Read what your agent can read**
 - **Search the web**, reading only pages its own searches found
 - **Notify me**, where you chose in [Notification settings](/settings/notifications) (see [Notifications](notifications.md))
 

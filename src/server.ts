@@ -6317,7 +6317,11 @@ export function createService(opts: ServeOptions) {
     const done = takeNotice(who.did, url.pathname, 'done', url.searchParams.get('done'), consume)
     const error = takeNotice(who.did, url.pathname, 'error', url.searchParams.get('error'), consume)
     const notice = error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}
-    const common = { agent: name, handle: h.entry.agent.handle, agentModel: `${h.config.provider}/${h.config.model}`, models, zone, now: Date.now(), ...notice }
+    let agentModel = h.config.model
+    try {
+      agentModel = h.models.getModel(h.config.provider as any, h.config.model)?.name || agentModel
+    } catch {}
+    const common = { agent: name, handle: h.entry.agent.handle, agentModel, models, zone, now: Date.now(), ...notice }
     if (rkey) {
       const m = machines.find((x) => x.rkey === rkey)
       if (!m) return writePage(req, res, notFoundPage(url.pathname))
