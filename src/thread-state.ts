@@ -102,4 +102,13 @@ export class ThreadState<Q extends { id: string }> {
   readonly deliveringTasks = new BusyKeys()
   /** Approval requests being answered right now, by URI, so two answers can't both be written. */
   readonly answering = new BusyKeys()
+  /** Set when the service starts stopping: runs cut off then are picked up, not reported as ended. */
+  shuttingDown = false
+  /** Set when the service closes: chat recovery after a restart stops sweeping. */
+  closing = false
+
+  /** Stopping or closing: no new runs start, and none is picked up or retired. */
+  get stopping(): boolean {
+    return this.shuttingDown || this.closing
+  }
 }

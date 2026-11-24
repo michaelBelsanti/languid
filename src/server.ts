@@ -681,9 +681,6 @@ export function createService(opts: ServeOptions) {
   const threadState = new ThreadState<Queued>()
   const { queues, sending, pickingUp, drivingTasks, deliveringTasks, answering } = threadState
   let chatRecoveryTimer: ReturnType<typeof setTimeout> | undefined
-  let closingChatRecovery = false
-  /** Set when the service starts stopping: runs cut off then are picked up, not reported as ended. */
-  let shuttingDown = false
   /** Approval request URI -> the run and call waiting on it. The records are the truth; this wakes the waiter. */
   const approvalWaiters = new Map<string, { run: string; callId: string }>()
   /** Only wakes the specific method invocation on its live external tool stream. */
@@ -1375,7 +1372,7 @@ export function createService(opts: ServeOptions) {
       return await withLock(name, async () => {
         const seen = duplicate()
         if (seen) return seen
-        if (shuttingDown || closingChatRecovery) throw new XrpcHttpError(503, 'ShuttingDown', 'the service is restarting')
+        if (threadState.stopping) throw new XrpcHttpError(503, 'ShuttingDown', 'the service is restarting')
         if (th) requireThread(h, th)
         const key = th ? runKey(name, th) : undefined
         const active = th ? runs.activeFor(name, th) : undefined
@@ -1692,7 +1689,7 @@ export function createService(opts: ServeOptions) {
           }
           const finished = await withLock(name, async () => {
             if (answered && !stopped && (h.pending(th) || queues.count(key))) return false
-            if (o.durable && !shuttingDown && !closingChatRecovery) await h.retireChatIntent(th)
+            if (o.durable && !threadState.stopping) await h.retireChatIntent(th)
             releaseThread()
             run.status = 'done'
             return true
@@ -1702,7 +1699,7 @@ export function createService(opts: ServeOptions) {
       } catch (e: any) {
         await withLock(name, async () => {
           // A terminal run error is visible to the caller. A shutdown is not a terminal outcome.
-          if (o.durable && !shuttingDown && !closingChatRecovery) await h.retireChatIntent(th).catch((err) => log(`run ${run.id}: could not retire chat intent: ${err?.message ?? err}`))
+          if (o.durable && !threadState.stopping) await h.retireChatIntent(th).catch((err) => log(`run ${run.id}: could not retire chat intent: ${err?.message ?? err}`))
           releaseThread()
           run.status = stopped ? 'done' : 'error'
         })
@@ -1831,7 +1828,7 @@ export function createService(opts: ServeOptions) {
     const affected = new Map<string, Harness>()
     const sweep = async () => {
       for (const [name, space] of undiscovered) {
-        if (closingChatRecovery || shuttingDown) return
+        if (threadState.stopping) return
         const state = reads.view()
         const entry = state.agents[name]
         if (!entry || entry.space !== space) {
@@ -1860,7 +1857,7 @@ export function createService(opts: ServeOptions) {
         }
       }
       for (const [name, h] of affected) {
-        if (closingChatRecovery || shuttingDown) return
+        if (threadState.stopping) return
         const intents = h.recordsOf<ChatIntent>(NSID.chatIntent).filter((r) => h.isChatAdmitted(r))
         if (!intents.length || reads.agent(name)?.space !== h.entry.space) {
           affected.delete(name)
@@ -1871,7 +1868,7 @@ export function createService(opts: ServeOptions) {
           log(`${name}/${intent.rkey}: chat recovery deferred: ${e?.message ?? e}`)
         })
       }
-      if (!closingChatRecovery && !shuttingDown && (undiscovered.size || affected.size)) chatRecoveryTimer = setTimeout(() => void sweep(), 30_000).unref()
+      if (!threadState.stopping && (undiscovered.size || affected.size)) chatRecoveryTimer = setTimeout(() => void sweep(), 30_000).unref()
     }
     await sweep()
   }
@@ -1880,7 +1877,7 @@ export function createService(opts: ServeOptions) {
     const name = h.entry.name
     const th = intent.rkey
     const key = runKey(name, th)
-    if (runs.busy(name, th) || shuttingDown || closingChatRecovery || !pickingUp.claim(key)) return
+    if (runs.busy(name, th) || threadState.stopping || !pickingUp.claim(key)) return
     let release: (() => void) | undefined
     try {
       const checkpoint = h.chatCheckpoint(intent)
@@ -1890,7 +1887,7 @@ export function createService(opts: ServeOptions) {
       }
       if (checkpoint.toolReply) {
         if (h.chatParkedCalls(th, checkpoint.toolReply).some((c) => c.value.assignedComputer)) await refreshRunners(h)
-        if (closingChatRecovery || shuttingDown) return
+        if (threadState.stopping) return
         const parked = adoptParked(h, th, intent, checkpoint.toolReply)
         if (parked) return parked
       }
@@ -1900,7 +1897,7 @@ export function createService(opts: ServeOptions) {
       release = end
       const runSession = { ...sessionOf(h, value), from: value.from }
       return await withLock(name, async () => {
-        if (closingChatRecovery || shuttingDown || runs.busy(name, th) || !h.chatIntent(th)) return
+        if (threadState.stopping || runs.busy(name, th) || !h.chatIntent(th)) return
         const current = h.chatCheckpoint(intent)
         if (!current) { await h.retireChatIntent(th); return }
         if (current.toolReply) await h.closeUnknownChatCalls(th, current.toolReply)
@@ -2083,7 +2080,7 @@ export function createService(opts: ServeOptions) {
     for (const th of threads) {
       if (runs.busy(h.entry.name, th) || pickingUp.has(runKey(h.entry.name, th))) continue
       const intent = h.chatIntent(th)
-      if (intent && !closingChatRecovery && !shuttingDown) {
+      if (intent && !threadState.stopping) {
         const checkpoint = h.chatCheckpoint(intent)
         if (checkpoint?.toolReply) adoptParked(h, th, intent, checkpoint.toolReply)
       }
@@ -2157,7 +2154,7 @@ export function createService(opts: ServeOptions) {
     let launched = false
     try {
       for (const [callId, outcome] of outcomes) {
-        if (toolReply && (shuttingDown || closingChatRecovery)) return
+        if (toolReply && threadState.stopping) return
         const call = approvedCalls.get(callId)
         if (!call || h.getCall(callId) !== call || h.results.some((r) => r.value.call === call.rkey)) continue
         let output: string
@@ -2189,7 +2186,7 @@ export function createService(opts: ServeOptions) {
         push({ type: 'tool_result', id: callId, tool: call.value.tool, output, isError })
         await withLock(name, () => h.persistToolResult(th, { role: 'toolResult', toolCallId: callId, toolName: call.value.tool, content: content ?? [{ type: 'text', text: output }], isError, timestamp: Date.now() }))
       }
-      if (stopped || run.stopped || shuttingDown || closingChatRecovery) return
+      if (stopped || run.stopped || threadState.stopping) return
       const caller: Caller = { did: run.owner, via: 'session' }
       const intent = toolReply ? h.chatIntent(th)?.value : undefined
       const runSession = intent ? { ...sessionOf(h, intent), from: intent.from } : { ...sessionOf(h, {}), from: senderOf(caller, 'web') }
@@ -2204,7 +2201,7 @@ export function createService(opts: ServeOptions) {
         end()
         throw e
       }
-      if (run.stopped || shuttingDown || closingChatRecovery) { end(); return }
+      if (run.stopped || threadState.stopping) { end(); return }
       runs.release(name, th)
       runs.dropControls(run.id)
       launchRun(h, caller, th, { model, auth, approval: intent ? (h.recoveredChatApproval(th) ?? 'deny') : 'ask', via: intent?.from.via ?? 'web', runSession, release: end, resume: true, run, durable: !!intent })
@@ -3575,7 +3572,7 @@ export function createService(opts: ServeOptions) {
     if (!call || call.uri !== recorded?.uri || call.cid !== recorded?.cid || !asksForMethods(call.value.tool)) {
       throw invalid('record a method tool call before starting its interactive execution')
     }
-    const current = () => !shuttingDown && h.getCall(callId) === call && h.liveMessages(call.value.thread).at(-1)?.rkey === call.value.message
+    const current = () => !threadState.shuttingDown && h.getCall(callId) === call && h.liveMessages(call.value.thread).at(-1)?.rkey === call.value.message
       && !h.results.some((r) => r.value.call === call.rkey) && !runs.busy(h.entry.name, call.value.thread)
     if (!current()) throw new XrpcHttpError(409, 'ToolNotCurrent', 'this recorded tool call is no longer current')
     const blocked = h.callProblem(callId, call.value.tool)
@@ -7792,7 +7789,7 @@ export function createService(opts: ServeOptions) {
   async function deliverTask(agent: string, child: string, failure?: string) {
     const key = runKey(agent, child)
     // A restart cut the run off: the next boot picks it up and delivers it then.
-    if (shuttingDown || deliveringTasks.has(key)) return
+    if (threadState.shuttingDown || deliveringTasks.has(key)) return
     const t = taskEntry(agent, child)
     if (!t) return
     deliveringTasks.claim(key)
@@ -8983,7 +8980,7 @@ export function createService(opts: ServeOptions) {
      * an error report for each one still going, saying why. Waits at most `ms` for the writes.
      */
     interruptRuns: async (reason: string, ms = 4000) => {
-      shuttingDown = true
+      threadState.shuttingDown = true
       const going = runs.list().filter((r) => r.status === 'running')
       // Note the chat runs so the next boot picks them up (wakeup runs resume from their own records).
       const pickups = going.flatMap((r) => {
@@ -9013,7 +9010,7 @@ export function createService(opts: ServeOptions) {
     /** The ops log (src/ops.ts), for the process's own crash handlers. */
     ops,
     close: async () => {
-      closingChatRecovery = true
+      threadState.closing = true
       if (chatRecoveryTimer) clearTimeout(chatRecoveryTimer)
       ops.stop()
       health.stop()

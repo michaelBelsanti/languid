@@ -76,3 +76,14 @@ test("a thread's state keeps each kind of work apart", () => {
   assert.ok(s.deliveringTasks.claim('a/t'), 'delivering is not driving')
   assert.equal(s.pickingUp.has('a/t'), false)
 })
+
+test('stopping covers a shutdown and a close', () => {
+  const a = new ThreadState<M>()
+  assert.equal(a.stopping, false)
+  a.shuttingDown = true
+  assert.ok(a.stopping)
+  const b = new ThreadState<M>()
+  b.closing = true
+  assert.ok(b.stopping)
+  assert.equal(b.shuttingDown, false, 'a close alone is not a shutdown')
+})
