@@ -34,6 +34,7 @@ A thread is one conversation: each pi session, browser chat, and Discord channel
 
 - **Threads run at the same time.** Your agent can work in one while you talk in another.
 - **One turn at a time per thread.** Messages you send while your agent works wait under the chat; edit or remove them until the next step. **Stop** ends the run and puts waiting messages back in the message box.
+- **Named for you.** A new chat gets a short title from its first message, written by Inkling 2 Small on your credit. Turn off **Auto-title chats** in [Settings → Models](/settings/models) to keep the first message as its name, and use `/rename` to name one yourself.
 - **Pick up anywhere.** In pi, `/threads` lists every thread, from any computer or the browser; `/threads new` starts one.
 
 Memory carries across threads.

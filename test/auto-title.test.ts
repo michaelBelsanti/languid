@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cleanTitle, suggestTitle, TITLE_MODEL } from '../src/auto-title.ts'
+import { backfillCandidates, cleanTitle, suggestTitle, TITLE_MAX_TOKENS, TITLE_MODEL } from '../src/auto-title.ts'
 import { AgentStore } from '../src/store.ts'
 import { NSID } from '../src/records.ts'
 
@@ -14,7 +14,7 @@ test("a model's answer becomes a short title: no quotes, prefix or trailing punc
 })
 
 /** Models that answer every call with `text`, recording what they were asked. */
-function fakeModels(text: string | Error, auth = true) {
+function fakeModels(text: string | Error, auth = true, stopReason = 'stop') {
   const calls: any[] = []
   const models: any = {
     getModel: (provider: string, id: string) => ({ provider, id }),
@@ -22,17 +22,27 @@ function fakeModels(text: string | Error, auth = true) {
     streamSimple: (model: any, context: any, options: any) => {
       calls.push({ model, context, options })
       if (text instanceof Error) throw text
-      return { result: async () => ({ stopReason: 'stop', content: [{ type: 'text', text }] }) }
+      return { result: async () => ({ stopReason, content: text ? [{ type: 'text', text }] : [{ type: 'thinking', thinking: 'hmm' }], usage: { output: 64 } }) }
     },
   }
   return { models, calls }
 }
 
-test('the title comes from Inkling 2 Small, without reasoning, and failures are silent', async () => {
+test('the title comes from Inkling 2 Small, with room for its reasoning, and failures say why', async () => {
   const ok = fakeModels('Weekend hiking plans')
   assert.equal(await suggestTitle(ok.models, 'help me plan a hike this weekend'), 'Weekend hiking plans')
   assert.equal(`${ok.calls[0].model.provider}/${ok.calls[0].model.id}`, TITLE_MODEL)
   assert.equal(ok.calls[0].options.reasoning, 'off')
+  // Inkling reasons anyway; 64 tokens went on thinking and left no title at all.
+  assert.ok(ok.calls[0].options.maxTokens >= 400 && ok.calls[0].options.maxTokens === TITLE_MAX_TOKENS)
+  // The first reply goes along when there is one.
+  const withReply = fakeModels('Weekend hiking plans')
+  await suggestTitle(withReply.models, 'hike?', { reply: 'Sure,\n  where to?' })
+  assert.match(withReply.calls[0].context.messages[0].content, /Reply:\nSure, where to\?/)
+  const misses: string[] = []
+  assert.equal(await suggestTitle(fakeModels('', true, 'length').models, 'hi', { onMiss: (r) => misses.push(r) }), undefined)
+  assert.equal(await suggestTitle(fakeModels(new Error('you have used your $5')).models, 'hi', { onMiss: (r) => misses.push(r) }), undefined)
+  assert.deepEqual(misses, ['no text (stop length, 64 tokens out)', 'you have used your $5'])
   // No credit (the metered models refuse the call), no key, or nothing to go on: no title.
   assert.equal(await suggestTitle(fakeModels(new Error('you have used your $5')).models, 'hi'), undefined)
   assert.equal(await suggestTitle(fakeModels('x', false).models, 'hi'), undefined)
@@ -60,4 +70,29 @@ test('an automatic title never replaces a name, and a name given by hand replace
   assert.equal(renamed.value.title, 'Hikes')
   assert.equal(renamed.value.named, true)
   assert.equal(renamed.value.autoTitled, undefined)
+})
+
+test('the backfill names unnamed listed threads with words in them, most recently active first', () => {
+  const t = (rkey: string, value: any = {}) => ({ rkey, value })
+  const m = (thread: string, role: string, text: string) => ({ value: { thread, role, parts: [{ type: 'text', text }] } })
+  const threads = [t('old'), t('named', { named: true }), t('task', { parent: { thread: 'old', call: 'c' } }), t('oneoff', { ephemeral: true }), t('machine'), t('recent'), t('quiet'), t('image')]
+  const messages = [
+    m('old', 'user', 'plan a hike'),
+    m('old', 'assistant', 'Sure, where?'),
+    m('named', 'user', 'hi'),
+    m('task', 'user', 'do it'),
+    m('oneoff', 'user', 'fix'),
+    m('machine', 'user', 'tick'),
+    m('image', 'user', '/var/folders/ab/T/languid-paste-1.png'),
+    m('recent', 'assistant', 'Morning!'),
+    m('recent', 'user', 'what is on today'),
+    m('old', 'user', 'and the weather?'),
+  ]
+  const got = backfillCandidates(threads, messages, new Set(['machine']))
+  // 'old' was active last; 'recent' has no reply after its first message; 'quiet' has no messages.
+  assert.deepEqual(got, [
+    { thread: 'old', message: 'plan a hike', reply: 'Sure, where?' },
+    { thread: 'recent', message: 'what is on today' },
+  ])
+  assert.equal(backfillCandidates(threads, messages, new Set(['machine']), 1).length, 1)
 })

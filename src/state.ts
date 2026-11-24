@@ -41,6 +41,8 @@ export interface AgentEntry {
   controlSigned?: boolean
   /** Its config, Machine and tool.approval records carry the service's proof (store.ts adoptUnsignedRecords). */
   recordsSigned?: boolean
+  /** Its unnamed threads from before auto-titling worked have been given titles once (server.ts backfillTitles). */
+  titlesBackfilled?: boolean
   /** After `admin migrate-authority`: the old spaces, left in place (records and all) until deleted by hand. */
   previousSpaces?: string[]
   /** As `previousSpaces`, from when an agent could only have moved once. */

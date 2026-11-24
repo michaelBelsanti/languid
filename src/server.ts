@@ -32,7 +32,7 @@ import { createModels, flatRate, INKLING } from './models.ts'
 import { CHECK_TRIALS, checkCostUsd, checkOutcome, standardsCheckPage, type CheckChange } from './standards-check.ts'
 import { MACHINE_CARD_TOOLS, machineCard, typicalRunCost, type MachineCardContext, type MachineLine } from './machine-card.ts'
 import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
-import { suggestTitle } from './auto-title.ts'
+import { backfillCandidates, suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT, XAI } from './chatgpt.ts'
@@ -1167,6 +1167,8 @@ export function createService(opts: ServeOptions) {
           }
         }
         await importSavedRules(st)
+        // Older threads from before auto-titling worked get names once, a little after the load.
+        if (!readState().agents[agent]?.titlesBackfilled) setTimeout(() => void backfillTitles(st).catch((e: any) => log(`title backfill ${agent} failed: ${e?.message ?? e}`)), 15_000).unref()
         return st
       })()
       stores.set(agent, s)
@@ -1447,13 +1449,48 @@ export function createService(opts: ServeOptions) {
     if (readState().preferences?.[owner]?.autoTitle === false) return undefined
     if (h.messages.filter((m) => m.value.thread === th && m.value.role === 'user').length !== 1) return undefined
     const name = h.entry.name
-    return suggestTitle(h.models, text)
+    return suggestTitle(h.models, text, { onMiss: (why) => log(`auto-titling ${name}/${th} got nothing: ${why}`) })
       .then(async (title) => {
         if (!title) return
         const rec = await withLock(name, () => h.exclusive(() => h.autoTitleThread(th, title)))
         if (rec) log(`auto-titled ${name}/${th}`)
       })
       .catch((e: any) => log(`auto-titling ${name}/${th} failed: ${e?.message ?? e}`))
+  }
+
+  /**
+   * Name an agent's existing unnamed threads once (auto-title.ts backfillCandidates): one call at a
+   * time, in the background, on the owner's credit like auto-titling. It stops at the first failure
+   * (no credit or key) and tries again the next time the agent loads; once it gets through, the agent
+   * is marked done and it never runs again.
+   */
+  async function backfillTitles(h: Harness) {
+    const name = h.entry.name
+    if (readState().agents[name]?.titlesBackfilled) return
+    if (readState().preferences?.[h.entry.owner ?? installOwner(readState()) ?? '']?.autoTitle === false) return
+    const automated = new Set(h.recordsOf<Wakeup>(NSID.wakeup).map((r) => r.value.thread))
+    const todo = backfillCandidates(h.threads, h.messages, automated)
+    let titled = 0
+    for (const c of todo) {
+      if (stores.get(name) === undefined) return
+      let why: string | undefined
+      const title = await suggestTitle(h.models, c.message, { reply: c.reply, onMiss: (r) => (why = r) })
+      if (!title) {
+        if (why) {
+          log(`title backfill ${name} stopped at ${c.thread}: ${why}`)
+          return
+        }
+        continue
+      }
+      const rec = await withLock(name, () => h.exclusive(() => h.autoTitleThread(c.thread, title)))
+      if (rec) titled++
+    }
+    const fresh = readState()
+    if (fresh.agents[name]) {
+      fresh.agents[name].titlesBackfilled = true
+      saveState(fresh)
+    }
+    log(`title backfill ${name}: ${titled} of ${todo.length} threads titled`)
   }
 
   /** Write a run's record in the background; one that can't be written is logged and dropped. */
