@@ -53,6 +53,21 @@ test('chat health makes a single request on success', async (t) => {
   assert.equal(server.requests(), 1)
 })
 
+for (const [code, message] of [
+  ['ENOTFOUND', 'could not resolve languid.test; check your internet connection and the service address, then try again'],
+  ['ENETUNREACH', 'this computer has no network route to https://languid.test; check your network connection and try again'],
+  ['ECONNREFUSED', 'the languid service at https://languid.test is not answering after 2 attempts (connection failed: ECONNREFUSED)'],
+]) {
+  test(`chat health reports ${code} without probing another service`, async (t) => {
+    const fetch = t.mock.method(globalThis, 'fetch', async (endpoint: URL) => {
+      assert.equal(endpoint.href, 'https://languid.test/xrpc/_health')
+      throw new TypeError('fetch failed', { cause: { code } })
+    })
+    await assert.rejects(requireChatService('https://languid.test'), { message })
+    assert.equal(fetch.mock.callCount(), 2)
+  })
+}
+
 test('chat health rejects URLs containing credentials without printing them', async () => {
   await assert.rejects(requireChatService('https://user:secret@example.test'), { message: 'languid service URL must not contain credentials' })
 })

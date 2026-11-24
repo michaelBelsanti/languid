@@ -27,7 +27,7 @@ import { JobManager } from './jobs.ts'
 import { createService, localClientUrl } from './server.ts'
 import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient } from './client.ts'
-import { requireChatService } from './service-health.ts'
+import { connectivityGuidance, requireChatService } from './service-health.ts'
 import { languidVersion, scrub } from './telemetry.ts'
 import { clientUpdateNotice, installedClient } from './client-update.ts'
 import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
@@ -751,7 +751,12 @@ async function loginCommand(state: ReturnType<typeof loadState>, handleArg: stri
   // Without a handle, the browser asks, so `languid login` can add another account as easily as renew this one.
   const handle = handleArg ?? state.owner?.handle
   const post = async (p: string, body: unknown) => {
-    const res = await fetch(new URL(p, url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    const endpoint = new URL(p, url)
+    const res = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch((error: unknown) => {
+      const guidance = connectivityGuidance(error, endpoint)
+      if (guidance) throw new Error(guidance, { cause: error })
+      throw error
+    })
     const data: any = await res.json().catch(() => ({}))
     if (!res.ok) throw new Error(data.message ?? `${p}: HTTP ${res.status}`)
     return data

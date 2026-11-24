@@ -4,7 +4,26 @@ import { cliLedger } from './client-retry.ts'
 const TIMEOUT_MS = 3000
 const RETRY_DELAY_MS = 250
 
-type HealthResult = { ok: true } | { ok: false; detail: string; retryable: boolean }
+type HealthResult = { ok: true } | { ok: false; detail: string; retryable: boolean; guidance?: string }
+
+function connectionCode(error: unknown): string | undefined {
+  const cause = error instanceof Error ? error.cause : undefined
+  const code = cause && typeof cause === 'object' && 'code' in cause ? cause.code : undefined
+  return typeof code === 'string' && /^[A-Z0-9_]+$/.test(code) ? code : undefined
+}
+
+/** Explain what the OS reported without assuming a DNS failure proves we're offline. */
+export function connectivityGuidance(error: unknown, endpoint: URL): string | undefined {
+  switch (connectionCode(error)) {
+    case 'ENETDOWN':
+    case 'ENETUNREACH':
+    case 'EHOSTUNREACH':
+      return `this computer has no network route to ${endpoint.origin}; check your network connection and try again`
+    case 'ENOTFOUND':
+    case 'EAI_AGAIN':
+      return `could not resolve ${endpoint.hostname}; check your internet connection and the service address, then try again`
+  }
+}
 
 async function probe(endpoint: URL): Promise<HealthResult> {
   try {
@@ -17,10 +36,9 @@ async function probe(endpoint: URL): Promise<HealthResult> {
     if (error instanceof Error && error.name === 'TimeoutError') {
       return { ok: false, detail: `health check timed out after ${TIMEOUT_MS / 1000}s`, retryable: true }
     }
-    const cause = error instanceof Error ? error.cause : undefined
-    const code = cause && typeof cause === 'object' && 'code' in cause ? cause.code : undefined
-    const detail = typeof code === 'string' && /^[A-Z0-9_]+$/.test(code) ? `connection failed: ${code}` : 'connection failed'
-    return { ok: false, detail, retryable: true }
+    const code = connectionCode(error)
+    const detail = code ? `connection failed: ${code}` : 'connection failed'
+    return { ok: false, detail, retryable: true, guidance: connectivityGuidance(error, endpoint) }
   }
 }
 
@@ -48,6 +66,7 @@ export async function requireChatService(url: string): Promise<void> {
     if (result.ok) return
     if (result.retryable) ledger?.failed('_health')
   }
+  if (result.guidance) throw new Error(result.guidance)
   const retried = attempts > 1 ? ` after ${attempts} attempts` : ''
   throw new Error(`the languid service at ${endpoint.origin} is not answering${retried} (${result.detail})`)
 }

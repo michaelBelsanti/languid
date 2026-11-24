@@ -31,6 +31,22 @@ test('logged-out client help omits admin commands but explicit admin help remain
   assert.match(admin.stdout, /languid admin publish-lexicon/)
 })
 
+test('languid login explains a DNS failure before opening a browser', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-login-dns-'))
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  const preload = path.join(home, 'dns-failure.mjs')
+  fs.writeFileSync(preload, `globalThis.fetch = async (endpoint, options) => {
+    if (endpoint.href !== 'https://languid.test/oauth/login/start' || options.method !== 'POST') throw new Error('unexpected request')
+    throw new TypeError('fetch failed', { cause: { code: 'ENOTFOUND' } })
+  }`)
+  const result = spawnSync(process.execPath, ['--import', preload, cli, 'login', '--url', 'https://languid.test'], {
+    encoding: 'utf8', env: { ...process.env, LANGUID_HOME: home, LANGUID_NO_BROWSER: '1' },
+  })
+  assert.equal(result.status, 1, result.stderr)
+  assert.match(result.stderr, /could not resolve languid\.test; check your internet connection and the service address, then try again/)
+  assert.doesNotMatch(result.stdout, /Open this to sign in/)
+})
+
 test('languid feedback passes --status and --limit to the service and checks them', async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-feedback-cli-'))
   t.after(() => fs.rmSync(home, { recursive: true, force: true }))
