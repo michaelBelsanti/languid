@@ -39,6 +39,8 @@ export interface AgentEntry {
   authority?: Account
   /** Its computer.node and computer.permissions records carry the service's proof (store.ts adoptUnsignedControl). */
   controlSigned?: boolean
+  /** Its config, Machine and tool.approval records carry the service's proof (store.ts adoptUnsignedRecords). */
+  recordsSigned?: boolean
   /** After `admin migrate-authority`: the old spaces, left in place (records and all) until deleted by hand. */
   previousSpaces?: string[]
   /** As `previousSpaces`, from when an agent could only have moved once. */

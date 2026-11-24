@@ -1155,11 +1155,14 @@ export function createService(opts: ServeOptions) {
         }
         // Computer records from before they carried the service's proof are proven once (store.ts).
         st.adoptUnsignedControl = !readState().agents[agent]?.controlSigned
+        // So are its config, Machines and approval answers (adopted on a later pass, so separately).
+        st.adoptUnsignedRecords = !readState().agents[agent]?.recordsSigned
         await st.load()
-        if (st.adoptUnsignedControl) {
+        if (st.adoptUnsignedControl || st.adoptUnsignedRecords) {
           const fresh = readState()
           if (fresh.agents[agent]) {
             fresh.agents[agent].controlSigned = true
+            fresh.agents[agent].recordsSigned = true
             saveState(fresh)
           }
         }
@@ -1471,6 +1474,8 @@ export function createService(opts: ServeOptions) {
     o: { model: ReturnType<Harness['model']>; auth: { source?: string }; approval: ApprovalMode; via: unknown; runSession: SessionOptions; release: () => void; resume?: boolean; run?: Run; title?: Promise<void>; computer?: unknown; durable?: boolean },
   ): Run {
     const { model, auth, via, runSession } = o
+    // Runs an app or an MCP client started don't get the owner's standing allow rules (approve, below).
+    const standingRules = caller.via !== 'app' && via !== 'mcp'
     /** The run's model stream, given back when it ends. */
     let stream: (() => void) | undefined = o.release
     let approval = o.approval
@@ -1639,7 +1644,10 @@ export function createService(opts: ServeOptions) {
         if (h.mcp?.has(call.tool)) return approval === 'allow' ? true : approval === 'deny' ? NO_ONE_ASKED : ask(call)
         const rule = h.decideCall(call)
         if (rule.effect === 'deny') return `not allowed: ${rule.reason} (the owner's rules)`
-        if (rule.effect === 'allow' || approval === 'allow') return true
+        // The owner's standing allow rules are for their own chats: a run an app or an MCP client
+        // started goes by its mode (asking, or refusing when there's no one to ask).
+        if (rule.effect === 'allow' && standingRules) return true
+        if (approval === 'allow') return true
         if (approval === 'auto') return (await autoReview(call)) ? true : ask(call)
         // Nobody said no: the client started the run with nobody to ask. Say so, rather than "the owner denied it".
         return approval === 'ask' ? ask(call) : NO_ONE_ASKED
@@ -5878,7 +5886,8 @@ export function createService(opts: ServeOptions) {
   async function migrated(h: Store) {
     const schedules = await h.repo.list<Schedule>(NSID.schedule)
     if (schedules.length || h.config.wakeOnJobEnd !== undefined) await migrateLegacy(h, schedules)
-    const machines = await h.repo.list<Machine>(NSID.machine)
+    // Only Machines the service wrote (store.ts trustSignedRecords).
+    const machines = (await h.repo.list<Machine>(NSID.machine)).filter((m) => h.controlTrusted(m))
     h.remember(machines)
     return machines
   }
@@ -5896,7 +5905,7 @@ export function createService(opts: ServeOptions) {
       const key = tid()
       const problem = extendsProblem(`${h.repo.space}/${h.repo.repo}/${NSID.machine}/${key}`, value, await migrated(h))
       if (problem) throw invalid(problem)
-      await h.repo.create(NSID.machine, { $type: NSID.machine, ...value }, key)
+      await h.repo.create(NSID.machine, { $type: NSID.machine, ...h.seal(NSID.machine, key, value) }, key)
       const record = await h.repo.get<Machine>(NSID.machine, key)
       if (record) h.remember([record])
       return { machine: record }
@@ -5908,13 +5917,14 @@ export function createService(opts: ServeOptions) {
     return withLock(h.entry.name, async () => {
       await migrated(h)
       const m = await h.repo.get<Machine>(NSID.machine, rkey)
-      if (!m) throw new XrpcHttpError(404, notFound, 'no such Machine')
+      if (!m || !h.controlTrusted(m)) throw new XrpcHttpError(404, notFound, 'no such Machine')
       let value: Machine
       try { value = validateMachine(input, owner, m.value) } catch (e: any) { throw invalid(e.message) }
       const problem = extendsProblem(m.uri, value, h.recordsOf<Machine>(NSID.machine))
       if (problem) throw invalid(problem)
-      const ref = await h.repo.put(NSID.machine, rkey, { $type: NSID.machine, ...value })
-      const record = { ...m, ...ref, value }
+      const sealed = h.seal(NSID.machine, rkey, value)
+      const ref = await h.repo.put(NSID.machine, rkey, { $type: NSID.machine, ...sealed })
+      const record = { ...m, ...ref, value: sealed }
       h.remember([record])
       return { machine: record }
     })

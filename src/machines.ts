@@ -718,6 +718,8 @@ interface MigrationHost {
   entry: { owner: string }
   remember(records: SpaceRecord<any>[]): void
   forget(collection: string, rkey: string): void
+  /** The value with the service's proof (store.ts seal). Absent: written as it is. */
+  seal?<T extends object>(collection: string, rkey: string, value: T): T
   updateConfig?(patch: Partial<AgentConfig>): Promise<unknown>
   configRecord?(): StrongRef | undefined
 }
@@ -744,7 +746,7 @@ export async function migrateLegacy(h: MigrationHost, schedules?: SpaceRecord<Sc
         migratedFrom: ref(s),
         createdAt: s.value.createdAt,
       }
-      await h.repo.create(NSID.machine, { $type: NSID.machine, ...value }, s.rkey)
+      await h.repo.create(NSID.machine, { $type: NSID.machine, ...(h.seal ? h.seal(NSID.machine, s.rkey, value) : value) }, s.rkey)
       const rec = await h.repo.get<Machine>(NSID.machine, s.rkey)
       if (rec) {
         machines.push(rec)
@@ -769,7 +771,7 @@ export async function migrateLegacy(h: MigrationHost, schedules?: SpaceRecord<Sc
         createdAt: now(),
       }
       const key = tid()
-      await h.repo.create(NSID.machine, { $type: NSID.machine, ...value }, key)
+      await h.repo.create(NSID.machine, { $type: NSID.machine, ...(h.seal ? h.seal(NSID.machine, key, value) : value) }, key)
       const rec = await h.repo.get<Machine>(NSID.machine, key)
       if (rec) {
         machines.push(rec)
@@ -801,7 +803,7 @@ export interface MachineHost {
   executeTool(name: string, toolCallId: string, params: any, signal?: AbortSignal, policy?: Policy): Promise<{ text: string; isError: boolean }>
   requestFor(callRkey: string, n?: number): SpaceRecord<{ machine?: StrongRef }> | undefined
   approvalOf(requestRkey: string): SpaceRecord<{ approved: boolean }> | undefined
-  writeApprovalRequest(value: any): Promise<unknown>
+  writeApprovalRequest(value: any, attest?: boolean): Promise<unknown>
   turnRecords(toolCallId: string): Set<string>
   /** Set when the agent can send feedback (and, with inbox, read the maintainer's). */
   feedback?: MachineFeedback
@@ -893,7 +895,7 @@ export async function performMachine(h: MachineHost, wakeup: SpaceRecord<Wakeup>
           ...(machine ? { machine: ref(machine) } : {}),
           expiresAt: NEVER_EXPIRES,
           createdAt: now(),
-        })
+        }, true)
         currentRun()?.note('asked', c.value.tool)
         waiting = true
         continue
