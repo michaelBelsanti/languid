@@ -60,41 +60,42 @@ The computer takes its hostname as its name; pass `--name` to choose another. Na
 
 ## Add many computers
 
-For servers, or any computer where you won't sign in, use a reusable join code. Make one under **A reusable code for many computers** on [Computers](/computers), or run:
+One reusable code joins as many computers as you like, such as a set of servers.
 
-```sh
-languid computer invite --uses 10 --ttl 7d --label env=prod --label role=web
-```
+1. Make a reusable code on [Computers](/computers), or run:
 
-- `--uses` is how many computers may join, or `unlimited`. Leave it out for a code that works once.
-- `--ttl` takes minutes (`15`), hours (`12h`) or days (`7d`), up to 30 days. A plain code lasts 15 minutes.
-- `--label` tags every computer that joins with the code. Your agents see the labels and can pick computers by them.
+   ```sh
+   languid computer invite --uses 10 --ttl 7d
+   ```
 
-Then run the line it prints on each computer. It installs Languid and joins in one step, without asking:
+2. Run this on each computer:
 
-```sh
-curl -fsSL @SERVICE@/install | sh -s -- --join <code>
-```
+   ```sh
+   curl -fsSL @SERVICE@/install | sh -s -- --join <code>
+   ```
 
-Add `--name <name>` after the code to choose a name. When the name is taken, the new computer gets a number after it (`web-2`, `web-3`), and the computer already using the name keeps running. Set `LANGUID_JOIN_CODE` instead of `--join` to keep the code off the command line.
+| Option | What it does | Example |
+| --- | --- | --- |
+| `--uses` | How many computers may join | `10`, `unlimited` |
+| `--ttl` | How long the code works, up to 30 days | `15`, `12h`, `7d` |
+| `--label` | Tags each computer; agents can pick by tag | `env=prod` |
 
-On a Linux server with systemd, the runner becomes a service that starts at boot:
+### On a Linux server
 
-- **As root**, Languid installs to `/opt/languid` and runs the runner as a `languid` user it creates. If that can't work, the runner runs as the user who ran `sudo`, then as root.
-- **As another user**, the runner runs as you. With no login session, Languid asks systemd to keep your services running after you log out. If that's refused, ask an administrator to run `sudo loginctl enable-linger <you>`, then run `languid computer service`.
+The runner starts at boot.
 
-To keep the runner in your terminal instead, add `--foreground` to `languid computer join`.
+| You run it as | The runner runs as |
+| --- | --- |
+| root | a new `languid` user |
+| yourself | you, even after you log out |
 
-### Codes you've made
+If the runner stops when you log out, ask an administrator to run `sudo loginctl enable-linger <you>`, then run `languid computer service`.
 
-[Computers](/computers) lists your open reusable codes, with how many computers joined and when each ends. **Revoke** stops a code at once; computers that already joined keep working. From a terminal:
+### Revoke a code
 
-```sh
-languid computer tokens
-languid computer tokens revoke <id>
-```
+Choose **Revoke** next to the code on [Computers](/computers), or run `languid computer tokens revoke <id>`. Computers that already joined keep working.
 
-Languid keeps only a hash of each code, so a lost code can't be shown again. Make a new one.
+> Add `--name web` after the code to name the computer; a taken name gets a number (`web-2`). Set `LANGUID_JOIN_CODE` instead of `--join` to keep the code out of your shell history.
 
 ## A cloud sandbox
 
