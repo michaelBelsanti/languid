@@ -69,7 +69,7 @@ import { maybeProfileBoot } from './boot-profile.ts'
 import { alertFileStore, Health } from './health.ts'
 import { observeRest } from './discord/gateway.ts'
 import { CLIENT_HEADER, parseClient, parseRetried, RETRIED_HEADER } from './client-retry.ts'
-import { adminFeedbackPage, adminLogsPage, adminMessagesPage, adminOwnerPage, adminPage, COHORTS, inviteQr, type AdminView } from './admin.ts'
+import { adminOwnerPage, adminPage, COHORTS, inviteQr, type AdminView } from './admin.ts'
 import { OpsMessages } from './messages.ts'
 import { type PendingApproval } from './inbox-page.ts'
 import { AgentMcp, McpCredentials, McpHost, type McpCallInfo } from './mcp-host.ts'
@@ -129,10 +129,11 @@ import { tid } from './atproto/tid.ts'
 import { CLIENT_ERRORS_JS, CLIENT_ERRORS_PATH, clientErrorEvent } from './client-errors.ts'
 import { routeTemplate, Visits, type Visit } from './visits.ts'
 import { failedSignups, firstSessionOf, Funnel, funnelRows, signupOwner, type FunnelEvent, type FunnelStep } from './funnel.ts'
-import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, opsLogText, OpsSpace, reportEvent } from './ops.ts'
+import { computerEvent, errorEvent, OpsLog, opsLogText, OpsSpace, reportEvent } from './ops.ts'
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import type { PageCtx, Route } from './routes/ctx.ts'
+import { adminOpsRoutes } from './routes/admin-ops.ts'
 import { usageRoutes } from './routes/usage.ts'
 import { inboxRoutes } from './routes/inbox.ts'
 import { notificationsRoutes } from './routes/notifications.ts'
@@ -6983,20 +6984,6 @@ export function createService(opts: ServeOptions) {
     return writePage(req, res, page(200, 'Error reports · Languid', `${css}<h1>Error reports</h1>${intro}${feedbackRows}${feedback.length ? '<h2>Errors</h2>' : ''}${rows}`, { app: true, path: '/errors' }))
   }
 
-  /** `/admin/logs`: the ops events, for the installation owner only (everyone else gets not-found). */
-  async function adminLogsRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    const install = reads.installOwner()
-    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
-    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows logs.</p>'))
-    const level = url.searchParams.get('level') ?? undefined
-    const kind = url.searchParams.get('kind') ?? undefined
-    const { events, fromMemory } = await ops.list()
-    return writePage(req, res, adminLogsPage({ events, fromMemory, ...(level && (LEVELS as readonly string[]).includes(level) ? { level } : {}), ...(kind && (KINDS as readonly string[]).includes(kind) ? { kind } : {}) }))
-  }
-
   /**
    * `/admin/owners/<handle>`: one owner's funnel, ops events about them or their agents, sessions,
    * spend and credit, from the ops space and state. Installation owner only; never their agents' spaces.
@@ -7082,87 +7069,6 @@ export function createService(opts: ServeOptions) {
         health: { minutes: health.minutes(), current: health.current(), recent: health.recent(), thresholds: health.t },
       }),
     )
-  }
-
-  /** `/admin/feedback`: what agents sent the maintainer, from every agent whose owner shares it. Installation owner only. */
-  async function adminFeedbackRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    const install = reads.installOwner()
-    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
-    const kind = url.searchParams.get('kind') ?? undefined
-    let status: string | undefined
-    try { status = triageFilter(url.searchParams.get('status') ?? undefined) }
-    catch { return writePage(req, res, simplePage(400, 'Bad request', '<p>Status must be open, resolved, or all.</p>')) }
-    // Only feedback with no reply to the agent yet.
-    const open = url.searchParams.get('open') === '1'
-    const view = async (notice?: { text: string; error?: boolean }) => {
-      const agents = await sharedWith(maintainerDids(), Number.MAX_SAFE_INTEGER)
-      const feedback = await feedbackItems({ limit: 500 }, agents)
-      const notSharing = Object.keys(reads.view().agents).length - agents.length
-      return adminFeedbackPage({ feedback, sharing: agents.length, notSharing, destination: TELEMETRY_RECIPIENT(), kind, status, notice, ...(open ? { open } : {}) })
-    }
-    if (req.method === 'POST') {
-      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', '<p>Use the form on this service.</p>'))
-      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
-      const form = new URLSearchParams(await readText(req, 16 * 1024))
-      try {
-        await triageFeedback({ feedback: form.get('feedback'), status: form.get('status'), note: form.get('note') ?? '', fix: form.get('fix') ?? '' }, who.did)
-        issueNotice(who.did, '/admin/feedback', 'done', 'Private triage saved. No message was sent.')
-        const back = new URLSearchParams({ ...(kind ? { kind } : {}), ...(status ? { status } : {}), ...(open ? { open: '1' } : {}), done: 'Private triage saved. No message was sent.' })
-        return seeOther(res, `/admin/feedback?${back}`)
-      } catch (e: any) { return writePage(req, res, await view({ text: e.message ?? 'Triage could not be saved.', error: true })) }
-    }
-    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the feedback page.</p>'))
-    const notice = takeNotice(who.did, '/admin/feedback', 'done', url.searchParams.get('done'), req.method === 'GET')
-    return writePage(req, res, await view(notice ? { text: notice } : undefined))
-  }
-
-  /** `/admin/messages`: send a message to owners' Inboxes from the ops account, or delete one. Installation owner only. */
-  async function adminMessagesRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    const install = reads.installOwner()
-    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
-    const view = async (notice?: { text: string; error?: boolean }) => {
-      const state = reads.view()
-      const owners = Object.entries(state.owners ?? {}).map(([did, o]) => ({ did, handle: o.handle }))
-      if (state.owner && !owners.some((o) => o.did === state.owner!.did)) owners.push({ did: state.owner.did, handle: state.owner.handle })
-      owners.sort((a, b) => a.handle.localeCompare(b.handle))
-      const messages = await opsMessages.all()
-      return adminMessagesPage({ messages, dismissed: opsMessages.dismissals(), owners, from: reads.ops()?.handle, ...(notice ? { notice } : {}) })
-    }
-    if (req.method === 'POST') {
-      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
-      const form = new URLSearchParams(await readText(req, 64 * 1024))
-      const action = form.get('action')
-      try {
-        if (action === 'send') {
-          const to = form.get('to') || undefined
-          const state = reads.view()
-          if (to && !state.owners?.[to] && state.owner?.did !== to) return writePage(req, res, await view({ text: 'Pick someone who has signed up.', error: true }))
-          const title = form.get('title') ?? '', body = form.get('body') ?? ''
-          if (!title.trim() || !body.trim()) return writePage(req, res, await view({ text: 'Write a title and a message.', error: true }))
-          if (!state.ops) await opsAuthority(readState)
-          const m = await opsMessages.send({ title, body, ...(to ? { to } : {}) })
-          log(`messages: sent ${m.rkey} to ${to ?? 'everyone'}`)
-          return writePage(req, res, await view({ text: to ? `Sent to ${state.owners?.[to]?.handle ?? state.owner?.handle ?? to}.` : 'Sent to everyone.' }))
-        }
-        if (action === 'delete') {
-          await opsMessages.remove(form.get('message') ?? '')
-          return writePage(req, res, await view({ text: 'Deleted.' }))
-        }
-      } catch (e: any) {
-        log(`messages: ${action} failed: ${e?.stack ?? e}`)
-        return writePage(req, res, await view({ text: sentence(e?.message ?? 'That failed. Try again.'), error: true }))
-      }
-      return writePage(req, res, await view({ text: 'Pick Send or Delete.', error: true }))
-    }
-    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the form on the page.</p>'))
-    return writePage(req, res, await view())
   }
 
   /**
@@ -8655,6 +8561,7 @@ export function createService(opts: ServeOptions) {
     ...notificationsRoutes(pageCtx, { opsMessages }),
     ...inboxRoutes(pageCtx, { store, answerApproval, ownerApprovals }),
     ...usageRoutes(pageCtx, { agentsOf }),
+    ...adminOpsRoutes(pageCtx, { ops, opsMessages, feedbackItems, triageFeedback, maintainerDids, sharedWith }),
   ]
 
   const dispatch = async (req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void) => {
@@ -8960,10 +8867,7 @@ export function createService(opts: ServeOptions) {
     }
     if (url.pathname === '/computers' || url.pathname.startsWith('/computers/')) return computersRequest(url, req, res, ip)
     if (url.pathname === '/admin') return adminRequest(url, req, res, ip)
-    if (url.pathname === '/admin/logs') return adminLogsRequest(url, req, res, ip)
     if (url.pathname === '/admin/control') return adminControlRequest(url, req, res, ip)
-    if (url.pathname === '/admin/feedback') return adminFeedbackRequest(url, req, res, ip)
-    if (url.pathname === '/admin/messages') return adminMessagesRequest(url, req, res, ip)
     if (url.pathname.startsWith('/admin/owners/')) return adminOwnerRequest(url, req, res, ip)
     if (url.pathname === '/settings/credits') {
       return seeOther(res, `/billing${url.search}`)
