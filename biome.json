@@ -1,0 +1,37 @@
+{
+	"$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+	"vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+	"files": {
+		"includes": [
+			"src/**/*.ts",
+			"test/**/*.ts",
+			"scripts/**/*.ts",
+			"packages/*/src/**/*.ts",
+			"packages/*/*.ts",
+			"evals/**/*.ts",
+			"!**/node_modules",
+			"!**/.dev",
+			"!**/dist",
+			"!**/build",
+			"!**/vendor",
+			"!**/*.generated.*",
+			"!**/*.d.ts"
+		]
+	},
+	"formatter": { "enabled": false },
+	"assist": { "enabled": false },
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"preset": "none",
+			"correctness": {
+				"noUnusedImports": "warn",
+				"noUnusedVariables": "warn"
+			},
+			"suspicious": {
+				"noExplicitAny": "warn",
+				"noEmptyBlockStatements": "warn"
+			}
+		}
+	}
+}

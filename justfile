@@ -10,10 +10,19 @@ label := "git-" + `git rev-parse --short=12 HEAD`
 default:
     @just --list --unsorted
 
-# Typecheck and run every test; fails if the dev stack isn't up (just dev-up)
+# Typecheck, lint and run every test; fails if the dev stack isn't up (just dev-up)
 check:
     npx tsc -p .
+    node scripts/lint-ratchet.ts
     LANGUID_REQUIRE_STACK=1 npm test
+
+# Biome lint ratchet: fails if any rule's warning count rises above lint-baseline.json
+lint:
+    node scripts/lint-ratchet.ts
+
+# Rewrite lint-baseline.json from the current code (run after removing warnings)
+lint-baseline:
+    node scripts/lint-ratchet.ts --update
 
 # Run eval cases on a model, within the dev stack's eval agent: just eval xai/grok-4.7 [--trials 5] [evals/cases/pin-block.json]
 eval model *args:

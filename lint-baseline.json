@@ -1,0 +1,663 @@
+{
+  "rules": {
+    "correctness/noUnusedImports": 6,
+    "correctness/noUnusedVariables": 20,
+    "suspicious/noEmptyBlockStatements": 265,
+    "suspicious/noExplicitAny": 1515
+  },
+  "files": {
+    "packages/pi-languid/index.ts": {
+      "suspicious/noEmptyBlockStatements": 5,
+      "suspicious/noExplicitAny": 19
+    },
+    "scripts/eval.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "scripts/factory.ts": {
+      "suspicious/noExplicitAny": 4
+    },
+    "scripts/loadtest.ts": {
+      "suspicious/noEmptyBlockStatements": 3,
+      "suspicious/noExplicitAny": 1
+    },
+    "scripts/model-check.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 3
+    },
+    "src/atproto/identity.ts": {
+      "suspicious/noExplicitAny": 7
+    },
+    "src/atproto/service-proxy.ts": {
+      "suspicious/noExplicitAny": 6
+    },
+    "src/atproto/space.ts": {
+      "suspicious/noExplicitAny": 4
+    },
+    "src/atproto/xrpc.ts": {
+      "suspicious/noExplicitAny": 7
+    },
+    "src/auto-approve.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "src/auto-title.ts": {
+      "suspicious/noExplicitAny": 7
+    },
+    "src/billing.ts": {
+      "suspicious/noExplicitAny": 12
+    },
+    "src/boot-profile.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "src/chatgpt.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "src/cli.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "src/client-errors.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "src/client-retry.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 2
+    },
+    "src/client-update.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 2
+    },
+    "src/client.ts": {
+      "suspicious/noExplicitAny": 7
+    },
+    "src/codemode.ts": {
+      "suspicious/noExplicitAny": 5
+    },
+    "src/compaction.ts": {
+      "suspicious/noExplicitAny": 13
+    },
+    "src/computer-report.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 1
+    },
+    "src/dbus.ts": {
+      "suspicious/noExplicitAny": 8
+    },
+    "src/desktop.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 9
+    },
+    "src/discord/bots.ts": {
+      "suspicious/noEmptyBlockStatements": 5,
+      "suspicious/noExplicitAny": 13
+    },
+    "src/discord/gateway.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 7
+    },
+    "src/evals.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 48
+    },
+    "src/factory.ts": {
+      "suspicious/noExplicitAny": 13
+    },
+    "src/funnel.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 1
+    },
+    "src/harness.ts": {
+      "correctness/noUnusedImports": 1,
+      "suspicious/noEmptyBlockStatements": 4,
+      "suspicious/noExplicitAny": 38
+    },
+    "src/health.ts": {
+      "suspicious/noEmptyBlockStatements": 4
+    },
+    "src/home-page.ts": {
+      "suspicious/noEmptyBlockStatements": 1
+    },
+    "src/home-suggest.ts": {
+      "suspicious/noExplicitAny": 8
+    },
+    "src/hub.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "src/images.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 1
+    },
+    "src/jobs.ts": {
+      "suspicious/noEmptyBlockStatements": 5,
+      "suspicious/noExplicitAny": 1
+    },
+    "src/machine-card.ts": {
+      "suspicious/noEmptyBlockStatements": 1
+    },
+    "src/machines-page.ts": {
+      "suspicious/noEmptyBlockStatements": 1
+    },
+    "src/machines.ts": {
+      "suspicious/noEmptyBlockStatements": 4,
+      "suspicious/noExplicitAny": 29
+    },
+    "src/main.ts": {
+      "suspicious/noEmptyBlockStatements": 6,
+      "suspicious/noExplicitAny": 38
+    },
+    "src/manager.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 1
+    },
+    "src/mcp-client.ts": {
+      "suspicious/noEmptyBlockStatements": 8,
+      "suspicious/noExplicitAny": 20
+    },
+    "src/mcp-config.ts": {
+      "suspicious/noEmptyBlockStatements": 1
+    },
+    "src/mcp-host.ts": {
+      "correctness/noUnusedImports": 1,
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 6
+    },
+    "src/mcp-local.ts": {
+      "suspicious/noEmptyBlockStatements": 3,
+      "suspicious/noExplicitAny": 6
+    },
+    "src/mcp-net.ts": {
+      "suspicious/noExplicitAny": 6
+    },
+    "src/mcp-oauth.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "src/mcp.ts": {
+      "suspicious/noExplicitAny": 3
+    },
+    "src/messages.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 1
+    },
+    "src/methods.ts": {
+      "suspicious/noExplicitAny": 25
+    },
+    "src/migrate.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "src/model-keys.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 1
+    },
+    "src/notify.ts": {
+      "suspicious/noExplicitAny": 6
+    },
+    "src/oauth.ts": {
+      "suspicious/noEmptyBlockStatements": 6,
+      "suspicious/noExplicitAny": 7
+    },
+    "src/ops-issues.ts": {
+      "suspicious/noExplicitAny": 4
+    },
+    "src/ops.ts": {
+      "correctness/noUnusedImports": 1,
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 9
+    },
+    "src/owners.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 3
+    },
+    "src/pi-approval.ts": {
+      "suspicious/noEmptyBlockStatements": 1
+    },
+    "src/provider-diagnostics.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 4
+    },
+    "src/records-page.ts": {
+      "suspicious/noExplicitAny": 4
+    },
+    "src/records.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "src/runner.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 7
+    },
+    "src/runs.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "src/sail.ts": {
+      "suspicious/noExplicitAny": 7
+    },
+    "src/sandboxes.ts": {
+      "suspicious/noEmptyBlockStatements": 4
+    },
+    "src/sealed-credentials.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 1
+    },
+    "src/sensitive-paths.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "src/server.ts": {
+      "correctness/noUnusedImports": 2,
+      "correctness/noUnusedVariables": 2,
+      "suspicious/noEmptyBlockStatements": 33,
+      "suspicious/noExplicitAny": 209
+    },
+    "src/service-auth.ts": {
+      "suspicious/noExplicitAny": 3
+    },
+    "src/service-health.ts": {
+      "suspicious/noEmptyBlockStatements": 1
+    },
+    "src/sites.ts": {
+      "suspicious/noExplicitAny": 8
+    },
+    "src/skills.ts": {
+      "suspicious/noEmptyBlockStatements": 1
+    },
+    "src/state.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 2
+    },
+    "src/step.ts": {
+      "suspicious/noExplicitAny": 16
+    },
+    "src/store.ts": {
+      "suspicious/noEmptyBlockStatements": 3,
+      "suspicious/noExplicitAny": 24
+    },
+    "src/strict-tools.ts": {
+      "suspicious/noExplicitAny": 5
+    },
+    "src/tailscale.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "src/telegram/bots.ts": {
+      "suspicious/noEmptyBlockStatements": 8,
+      "suspicious/noExplicitAny": 20
+    },
+    "src/telemetry.ts": {
+      "suspicious/noExplicitAny": 3
+    },
+    "src/tool-failures.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "src/tools.ts": {
+      "suspicious/noExplicitAny": 4
+    },
+    "src/transcribe.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "src/tray.ts": {
+      "suspicious/noEmptyBlockStatements": 9,
+      "suspicious/noExplicitAny": 4
+    },
+    "src/visits.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 2
+    },
+    "src/wakeups.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 3
+    },
+    "src/web-search.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 10
+    },
+    "src/web.ts": {
+      "correctness/noUnusedImports": 1,
+      "correctness/noUnusedVariables": 16
+    },
+    "src/work-index.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "test/accounts.test.ts": {
+      "suspicious/noExplicitAny": 6
+    },
+    "test/agent-machines.test.ts": {
+      "suspicious/noExplicitAny": 6
+    },
+    "test/agent-settings.test.ts": {
+      "suspicious/noEmptyBlockStatements": 3,
+      "suspicious/noExplicitAny": 1
+    },
+    "test/agents.test.ts": {
+      "correctness/noUnusedVariables": 1,
+      "suspicious/noEmptyBlockStatements": 4,
+      "suspicious/noExplicitAny": 30
+    },
+    "test/anthropic.test.ts": {
+      "suspicious/noEmptyBlockStatements": 6,
+      "suspicious/noExplicitAny": 15
+    },
+    "test/app-passwords.test.ts": {
+      "suspicious/noEmptyBlockStatements": 2
+    },
+    "test/approval-records.test.ts": {
+      "suspicious/noEmptyBlockStatements": 3,
+      "suspicious/noExplicitAny": 27
+    },
+    "test/approvals.test.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "test/authority.test.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 1
+    },
+    "test/auto-approve.test.ts": {
+      "suspicious/noExplicitAny": 3
+    },
+    "test/auto-title-e2e.test.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 1
+    },
+    "test/auto-title.test.ts": {
+      "suspicious/noExplicitAny": 10
+    },
+    "test/billing.test.ts": {
+      "suspicious/noExplicitAny": 4
+    },
+    "test/chat-lane.test.ts": {
+      "suspicious/noExplicitAny": 3
+    },
+    "test/chat.test.ts": {
+      "suspicious/noEmptyBlockStatements": 5,
+      "suspicious/noExplicitAny": 40
+    },
+    "test/chatgpt.test.ts": {
+      "suspicious/noEmptyBlockStatements": 4,
+      "suspicious/noExplicitAny": 8
+    },
+    "test/client-update-e2e.test.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "test/client-update.test.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "test/clipboard-images-e2e.test.ts": {
+      "suspicious/noEmptyBlockStatements": 3,
+      "suspicious/noExplicitAny": 2
+    },
+    "test/clipboard-images.test.ts": {
+      "suspicious/noEmptyBlockStatements": 6,
+      "suspicious/noExplicitAny": 5
+    },
+    "test/code-copy.test.ts": {
+      "suspicious/noEmptyBlockStatements": 1
+    },
+    "test/compaction.test.ts": {
+      "suspicious/noExplicitAny": 13
+    },
+    "test/computer-attach.test.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "test/computer-cli.test.ts": {
+      "correctness/noUnusedVariables": 1
+    },
+    "test/computer-rename.test.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "test/computers-page.test.ts": {
+      "suspicious/noEmptyBlockStatements": 3
+    },
+    "test/computers.test.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 5
+    },
+    "test/control-records.test.ts": {
+      "suspicious/noExplicitAny": 3
+    },
+    "test/control-room.test.ts": {
+      "suspicious/noExplicitAny": 3
+    },
+    "test/desktop.test.ts": {
+      "suspicious/noExplicitAny": 5
+    },
+    "test/discord.test.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 13
+    },
+    "test/e2e.test.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "test/eval-lexicons.test.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "test/evals.test.ts": {
+      "suspicious/noEmptyBlockStatements": 3,
+      "suspicious/noExplicitAny": 18
+    },
+    "test/factory.test.ts": {
+      "suspicious/noEmptyBlockStatements": 1
+    },
+    "test/feedback-triage.test.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "test/forms-busy.test.ts": {
+      "suspicious/noExplicitAny": 3
+    },
+    "test/funnel.test.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "test/grok.test.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 3
+    },
+    "test/home-page.test.ts": {
+      "suspicious/noExplicitAny": 5
+    },
+    "test/identity.test.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "test/inference-xrpc.test.ts": {
+      "suspicious/noExplicitAny": 19
+    },
+    "test/intention.test.ts": {
+      "suspicious/noExplicitAny": 3
+    },
+    "test/jobs.test.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 12
+    },
+    "test/limits.test.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 6
+    },
+    "test/machine-card.test.ts": {
+      "suspicious/noExplicitAny": 9
+    },
+    "test/machine-extends.test.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 17
+    },
+    "test/machines-page.test.ts": {
+      "suspicious/noEmptyBlockStatements": 3,
+      "suspicious/noExplicitAny": 2
+    },
+    "test/machines.test.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 47
+    },
+    "test/mcp-client.test.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 4
+    },
+    "test/mcp-oauth.test.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "test/mcp-servers.test.ts": {
+      "suspicious/noExplicitAny": 12
+    },
+    "test/mcp.test.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 12
+    },
+    "test/messages.test.ts": {
+      "suspicious/noEmptyBlockStatements": 5,
+      "suspicious/noExplicitAny": 2
+    },
+    "test/model-favorites.test.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 2
+    },
+    "test/model-keys.test.ts": {
+      "suspicious/noExplicitAny": 3
+    },
+    "test/model-retry.test.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "test/model-search.test.ts": {
+      "suspicious/noEmptyBlockStatements": 3,
+      "suspicious/noExplicitAny": 5
+    },
+    "test/oauth.test.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 5
+    },
+    "test/ops-agent.test.ts": {
+      "suspicious/noEmptyBlockStatements": 4,
+      "suspicious/noExplicitAny": 7
+    },
+    "test/ops.test.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 1
+    },
+    "test/owner-profile.test.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "test/owners.test.ts": {
+      "suspicious/noEmptyBlockStatements": 3,
+      "suspicious/noExplicitAny": 23
+    },
+    "test/peek-state.test.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "test/pi-compat.test.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 6
+    },
+    "test/pick-agent.test.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 1
+    },
+    "test/policy.test.ts": {
+      "suspicious/noExplicitAny": 3
+    },
+    "test/queue.test.ts": {
+      "suspicious/noEmptyBlockStatements": 3,
+      "suspicious/noExplicitAny": 14
+    },
+    "test/records-page.test.ts": {
+      "suspicious/noEmptyBlockStatements": 2
+    },
+    "test/resume-after-restart.test.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "test/runner-reconnect.test.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 1
+    },
+    "test/sandboxes.test.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 7
+    },
+    "test/secrets.test.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "test/server.test.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 24
+    },
+    "test/service-auth.test.ts": {
+      "suspicious/noExplicitAny": 2
+    },
+    "test/sites.test.ts": {
+      "suspicious/noExplicitAny": 8
+    },
+    "test/skills.test.ts": {
+      "suspicious/noExplicitAny": 6
+    },
+    "test/strict-tools.test.ts": {
+      "suspicious/noExplicitAny": 46
+    },
+    "test/telegram-link.test.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "test/telegram.test.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 4
+    },
+    "test/telemetry.test.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 7
+    },
+    "test/terminal-login.test.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 2
+    },
+    "test/thread-names.test.ts": {
+      "suspicious/noExplicitAny": 7
+    },
+    "test/thread-tools.test.ts": {
+      "suspicious/noExplicitAny": 4
+    },
+    "test/tool-failures.test.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "test/tool-images.test.ts": {
+      "suspicious/noExplicitAny": 16
+    },
+    "test/tray.test.ts": {
+      "suspicious/noExplicitAny": 4
+    },
+    "test/usage.test.ts": {
+      "suspicious/noExplicitAny": 3
+    },
+    "test/visits.test.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 1
+    },
+    "test/voice-xrpc.test.ts": {
+      "suspicious/noExplicitAny": 3
+    },
+    "test/wakeups-e2e.test.ts": {
+      "suspicious/noEmptyBlockStatements": 3,
+      "suspicious/noExplicitAny": 13
+    },
+    "test/wakeups-server.test.ts": {
+      "suspicious/noExplicitAny": 6
+    },
+    "test/wakeups.test.ts": {
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 32
+    },
+    "test/web-notify.test.ts": {
+      "suspicious/noEmptyBlockStatements": 1,
+      "suspicious/noExplicitAny": 27
+    },
+    "test/web.test.ts": {
+      "suspicious/noEmptyBlockStatements": 5,
+      "suspicious/noExplicitAny": 12
+    },
+    "test/work-index-e2e.test.ts": {
+      "suspicious/noEmptyBlockStatements": 1
+    },
+    "test/work-index.test.ts": {
+      "suspicious/noExplicitAny": 7
+    },
+    "test/work.test.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "test/working-message.test.ts": {
+      "suspicious/noExplicitAny": 1
+    },
+    "test/xrpc-auth.test.ts": {
+      "suspicious/noEmptyBlockStatements": 3,
+      "suspicious/noExplicitAny": 15
+    },
+    "test/xrpc.test.ts": {
+      "suspicious/noExplicitAny": 10
+    }
+  }
+}

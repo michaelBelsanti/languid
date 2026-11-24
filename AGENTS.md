@@ -24,7 +24,9 @@ Clean it up once your work is merged and pushed (`git worktree remove ../languid
 
 ## Checks
 
-`just check` typechecks and runs the tests. The tests need the local dev stack running (`just dev-up`).
+`just check` typechecks, lints and runs the tests. The tests need the local dev stack running (`just dev-up`).
+
+Lint is [Biome](https://biomejs.dev) with a ratchet (`just lint`): new code must not raise any rule's warning count over `lint-baseline.json` (unused imports and variables, explicit `any`, empty blocks). After removing warnings, run `just lint-baseline` and commit the lower baseline. The formatter is off; don't reformat files.
 
 ## Shared feedback
 

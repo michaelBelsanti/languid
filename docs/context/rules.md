@@ -13,6 +13,7 @@ Cameron's standing rules for anyone (person or agent) working on Languid. They a
 - Remove your worktree (`git worktree remove`) once your work is merged to main. Leave none behind (Cameron, 2026-11-19: about 18 stale worktrees and 1.4 GiB had piled up).
 - Commit only your own hunks. Other agents work in parallel; on 2026-11-17 a stray hunk from another task crashed the host on startup.
 - Run `just check` before pushing or deploying.
+- Biome lint runs in `just check` (alone: `just lint`). New code must not raise any rule's warning count over `lint-baseline.json`; after removing warnings, run `just lint-baseline` and commit the lower baseline. Don't run `biome format` or `biome check --write` across the repo (Cameron, 2026-11-24: lint is warnings-first, no mass reformatting).
 - Never use, create or point Cameron at a `~/code/languid-launch` checkout ("don't do that ever", 2026-11-17).
 - Commands you give Cameron run from `~/code/languid`, never from a worktree path.
 - The repo uses TypeScript `erasableSyntaxOnly`: no parameter properties, enums or namespaces.
