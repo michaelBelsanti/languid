@@ -1,7 +1,7 @@
-// Web search and fetch for agents and outside clients. Search goes to a provider the owner picks
-// (Brave first; Exa and Tavily when their keys are set) on Languid's key, billed to the owner's
-// credit at the provider's price plus 5%, like transcription, or on the owner's own key for that
-// provider (sealed in state, free on Languid's side). Fetch runs on the service host: it
+// Web search and fetch for agents and outside clients. Search goes to "Languid" by default: Languid's
+// own key for the best provider whose terms let us serve our users (Tavily, then Parallel), billed to
+// the owner's credit at the provider's price plus 5%, like transcription. Owners can instead add their
+// own key for Brave Search, Exa, Tavily or Parallel (sealed in state, free on Languid's side) and pick it. Fetch runs on the service host: it
 // refuses private, loopback, link-local, tailnet and Fly 6PN addresses (checked as the socket
 // connects, so a DNS answer can't change in between), checks every redirect hop the same way, caps
 // time and size, and turns HTML into plain text with links. What comes back is web text: untrusted.
@@ -17,7 +17,7 @@ import { canSeal, isSealed, seal, unseal } from './secrets.ts'
 import type { State } from './state.ts'
 import { recordUsage } from './usage.ts'
 
-export type SearchProviderId = 'brave' | 'exa' | 'tavily'
+export type SearchProviderId = 'languid' | 'brave' | 'exa' | 'tavily' | 'parallel'
 
 export interface SearchResult {
   title: string
@@ -34,12 +34,21 @@ interface SearchProvider {
   env: string
   /** What one query costs at the provider, in US dollars. */
   priceUsd: number
+  /** What a query that returned `results` results costs, when that isn't always `priceUsd`. */
+  costFor?(results: number): number
   blurb: string
   /**
    * Whether its terms let us pass results on to outside parties (apps calling
    * ai.languid.web.search). Agents' own searches on our host may use any provider.
    */
   resale: boolean
+  /**
+   * Whether its terms let us run it on our key for the people using Languid (end users of our app).
+   * Only these can back the Languid option.
+   */
+  endUserApp: boolean
+  /** For the Languid option: the provider behind it. Kept out of what owners see. */
+  backing?: SearchProviderId
   search(key: string, query: string, count: number, f: typeof fetch, signal: AbortSignal): Promise<SearchResult[]>
 }
 
@@ -47,7 +56,10 @@ const clean = (s: unknown, n = 600) => (typeof s === 'string' ? s.replace(/<[^>]
 
 async function json(r: Response, who: string) {
   const j: any = await r.json().catch(() => ({}))
-  if (!r.ok) throw new SearchError(r.status, `${who} answered ${r.status}${j?.error?.detail ?? j?.message ?? j?.error ? `: ${clean(j?.error?.detail ?? j?.message ?? j?.error, 200)}` : ''}`)
+  if (!r.ok) {
+    const why = [j?.error?.detail, j?.error?.message, j?.message, j?.error].find((x) => typeof x === 'string' && x.trim())
+    throw new SearchError(r.status, `${who} answered ${r.status}${why ? `: ${clean(why, 200)}` : ''}`)
+  }
   return j
 }
 
@@ -68,6 +80,8 @@ export const SEARCH_PROVIDERS: SearchProvider[] = [
     blurb: 'An independent index. Fast and cheap.',
     // Brave Search API terms 3(b)(xii): no redistributing or reselling results.
     resale: false,
+    // Same clause: results are for our own use, not for serving to others.
+    endUserApp: false,
     async search(key, query, count, f, signal) {
       const u = new URL('https://api.search.brave.com/res/v1/web/search')
       u.searchParams.set('q', query)
@@ -84,6 +98,8 @@ export const SEARCH_PROVIDERS: SearchProvider[] = [
     blurb: 'Neural search: good at finding pages like a description.',
     // Exa terms 4.2(e): no reselling the service without written consent.
     resale: false,
+    // Exa terms 4.2(e) again: offering it to our users would need their written consent.
+    endUserApp: false,
     async search(key, query, count, f, signal) {
       const r = await f('https://api.exa.ai/search', {
         method: 'POST',
@@ -103,6 +119,9 @@ export const SEARCH_PROVIDERS: SearchProvider[] = [
     blurb: 'Search tuned for agents, with longer snippets.',
     // Tavily terms 2 and 3.2: use limited to internal business purposes.
     resale: false,
+    // Tavily terms 3.2 carves out integration into Customer Applications for their end users, with
+    // no condition on storing results.
+    endUserApp: true,
     async search(key, query, count, f, signal) {
       const r = await f('https://api.tavily.com/search', {
         method: 'POST',
@@ -114,15 +133,58 @@ export const SEARCH_PROVIDERS: SearchProvider[] = [
       return (j?.results ?? []).map((x: any) => ({ title: clean(x.title, 300), url: String(x.url ?? ''), snippet: clean(x.content), ...(x.published_date ? { published: String(x.published_date) } : {}) }))
     },
   },
+  {
+    id: 'parallel',
+    name: 'Parallel',
+    env: 'PARALLEL_API_KEY',
+    // `fast` mode: $1 per 1,000 requests of up to 10 results, plus $1 per 1,000 results past the
+    // first 10 (docs.parallel.ai/getting-started/pricing).
+    priceUsd: 0.001,
+    costFor: (results) => 0.001 + 0.001 * Math.max(0, results - 10),
+    blurb: 'Search built for agents, with page excerpts.',
+    // Parallel Customer Terms §2(b) and §2(c)(iv): output is for one end customer only, with no
+    // resale or redistribution.
+    resale: false,
+    // Parallel Customer Terms §2(b) allows Customer Applications for End Customers. §2(b)(i) bars
+    // copying, caching or storing one query's output, and agents keep results in their threads, so
+    // it backs the Languid option only after Tavily.
+    endUserApp: true,
+    async search(key, query, count, f, signal) {
+      const r = await f('https://api.parallel.ai/v1/search', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': key },
+        body: JSON.stringify({ objective: query, search_queries: [query], mode: 'fast', max_chars_total: Math.min(20_000, count * 1500), advanced_settings: { max_results: count } }),
+        signal,
+      })
+      const j = await json(r, 'Parallel')
+      return (j?.results ?? []).map((x: any) => ({ title: clean(x.title, 300), url: String(x.url ?? ''), snippet: clean((x.excerpts ?? []).join(' ')), ...(x.publish_date ? { published: String(x.publish_date) } : {}) }))
+    },
+  },
 ]
 
-export const DEFAULT_SEARCH_PROVIDER: SearchProviderId = 'brave'
+export const DEFAULT_SEARCH_PROVIDER: SearchProviderId = 'languid'
 export const MAX_RESULTS = 20
 
-/** The providers this service has keys for, in order. */
-export const searchProviders = (env: NodeJS.ProcessEnv = process.env) => SEARCH_PROVIDERS.filter((p) => !!env[p.env]?.trim())
+/** What can sit behind the Languid option, best first. Each must have `endUserApp`. */
+export const LANGUID_BACKING: SearchProviderId[] = ['tavily', 'parallel']
+/** The env vars that turn the Languid option on, best first. */
+export const LANGUID_BACKING_ENV = LANGUID_BACKING.map((id) => SEARCH_PROVIDERS.find((p) => p.id === id)!.env)
 
 export const providerById = (id: unknown) => SEARCH_PROVIDERS.find((p) => p.id === id)
+
+/**
+ * The Languid option: Languid's key for the first provider in LANGUID_BACKING that this service has
+ * a key for, billed to the owner's credit. Undefined when there is none. It keeps that provider's
+ * `resale`, so outside apps get it only if those terms allow.
+ */
+export function languidSearch(env: NodeJS.ProcessEnv = process.env): SearchProvider | undefined {
+  const b = LANGUID_BACKING.map(providerById).find((p) => p?.endUserApp && !!env[p.env]?.trim())
+  if (!b) return undefined
+  return { ...b, id: 'languid', name: 'Languid', blurb: 'Paid from your Languid credit. No key needed.', backing: b.id }
+}
+
+/** A provider owners can pick, by id: the Languid option or one of SEARCH_PROVIDERS. */
+export const pickableById = (id: unknown, env: NodeJS.ProcessEnv = process.env) => (id === 'languid' ? languidSearch(env) : providerById(id))
 
 // ---- owners' own keys -------------------------------------------------------------------------
 
@@ -182,9 +244,11 @@ export function removeSearchKey(state: State, did: string, id: SearchProviderId)
   return true
 }
 
-/** The providers `did` can search with: those this service has a key for, or they do. */
-export const providersFor = (state: State, did: string, env: NodeJS.ProcessEnv = process.env) =>
-  SEARCH_PROVIDERS.filter((p) => !!env[p.env]?.trim() || !!state.searchKeys?.[did]?.[p.id])
+/** The providers `did` can search with: the Languid option when it's set up, then those they have their own key for. */
+export const providersFor = (state: State, did: string, env: NodeJS.ProcessEnv = process.env): SearchProvider[] => {
+  const languid = languidSearch(env)
+  return [...(languid ? [languid] : []), ...SEARCH_PROVIDERS.filter((p) => !!state.searchKeys?.[did]?.[p.id])]
+}
 
 /**
  * The provider `did` searches with: their pick if the service or they have its key, else the
@@ -201,7 +265,9 @@ export function searchProviderFor(state: State, did: string, env: NodeJS.Process
 /** Why `did` may not search now, or undefined if they may. */
 export function searchRefusal(state: State, did: string): string | undefined {
   const left = budgetLeft(state, did)
-  return left !== undefined && left <= 0 ? "your owner's Languid credit has run out, so web search is off until they add more (Billing)" : undefined
+  return left !== undefined && left <= 0
+    ? "your owner's Languid credit has run out, so web search on Languid is off until they add credit on Billing (/billing) or add their own search key under Web search on Model connections (/settings/models)"
+    : undefined
 }
 
 /** Search the web with `provider`. */
@@ -218,8 +284,8 @@ export async function webSearch(provider: SearchProvider, query: string, count =
 }
 
 /** Charge `did` for one query with `provider` and add it to their usage. Returns what they were charged: nothing on their own key. */
-export function chargeSearch(state: State, did: string, agent: string, provider: SearchProvider, now = new Date(), ownKey = false): number {
-  const cost = provider.priceUsd
+export function chargeSearch(state: State, did: string, agent: string, provider: SearchProvider, now = new Date(), ownKey = false, results?: number): number {
+  const cost = results !== undefined && provider.costFor ? provider.costFor(results) : provider.priceUsd
   const o = state.owners?.[did]
   const charged = o && !ownKey ? managedPrice(cost) : 0
   if (ownKey) {

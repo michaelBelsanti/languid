@@ -73,7 +73,7 @@ import { billingPage } from './billing-page.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
-import { chargeSearch, checkSearchKey, SEARCH_PROVIDERS, FETCH_MAX_CHARS, FetchError, ownSearchKey, ownSearchKeys, providerById, providersFor, removeSearchKey, saveSearchKey, SearchError, SearchKeyError, searchProviderFor, searchRefusal, webFetch, webSearch, type SearchResult } from './web-search.ts'
+import { chargeSearch, checkSearchKey, languidSearch, SEARCH_PROVIDERS, FETCH_MAX_CHARS, FetchError, ownSearchKey, ownSearchKeys, pickableById, providerById, providersFor, removeSearchKey, saveSearchKey, SearchError, SearchKeyError, searchProviderFor, searchRefusal, webFetch, webSearch, type SearchResult } from './web-search.ts'
 import { addPushDevice, CHANNELS, comailConfig, deliver, emailOf, emailVerified, finishEmailVerification, isOn, notice, NotifyLimiter, PendingNotices, pushEndpoints, removeEmail, removePushDevice, sendEmail, setOn, settingsOf, startEmailVerification, validEmail, vapidKeys, type ChannelDeps, type ChannelId } from './notify.ts'
 import { NOTIFY_JS, notifyPage, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS, webSearchSection } from './search-settings.ts'
@@ -2367,11 +2367,11 @@ export function createService(opts: ServeOptions) {
     if (refusal) throw new XrpcHttpError(402, 'BudgetExhausted', refusal)
     const results = await (opts.webSearch ?? webSearch)(provider, query, count, process.env, fetch, signal, own).catch((e: any) => {
       if (e instanceof SearchError && e.status === 400) throw invalid(e.message)
-      log(`search for ${agent} on ${provider.id}${own ? ' (own key)' : ''} failed: ${e?.message ?? e}`)
+      log(`search for ${agent} on ${provider.backing ? `languid (${provider.backing})` : provider.id}${own ? ' (own key)' : ''} failed: ${e?.message ?? e}`)
       throw new XrpcHttpError(502, 'SearchFailed', own && e instanceof SearchError && (e.status === 401 || e.status === 403) ? `${provider.name} refused your own key; check it under Web search on Model connections (/settings/models)` : 'the search failed; try again')
     })
     const state = readState()
-    chargeSearch(state, owner, agent, provider, new Date(), !!own)
+    chargeSearch(state, owner, agent, provider, new Date(), !!own, results.length)
     saveState(state)
     return { provider: provider.name, results }
   }
@@ -7037,6 +7037,8 @@ export function createService(opts: ServeOptions) {
       const search = webSearchSection({
         providers: providersFor(state, who.did).map((p) => ({ id: p.id, name: p.name, blurb: p.blurb, priceUsd: managedPrice(p.priceUsd) })),
         selected: searchProviderFor(state, who.did)?.id,
+        languidUnavailable: !languidSearch(),
+        creditOut: searchProviderFor(state, who.did)?.id === 'languid' && !!searchRefusal(state, who.did),
         all: SEARCH_PROVIDERS.map((p) => ({ id: p.id, name: p.name, hosted: !!process.env[p.env]?.trim() })),
         own: ownSearchKeys(state, who.did),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
@@ -7054,11 +7056,12 @@ export function createService(opts: ServeOptions) {
       const p = providerById(form.get('provider'))
       try {
         if (action === 'search-provider') {
-          if (!p || !providersFor(state, who.did).includes(p)) return back({ text: 'Pick a search service.', error: true })
+          const picked = pickableById(form.get('provider'))
+          if (!picked || !providersFor(state, who.did).some((x) => x.id === picked.id)) return back({ text: 'Pick a search service.', error: true })
           state.preferences ??= {}
-          state.preferences[who.did] = { ...state.preferences[who.did], searchProvider: p.id }
+          state.preferences[who.did] = { ...state.preferences[who.did], searchProvider: picked.id }
           saveState(state)
-          return back({ text: `Your agents search with ${p.name} now.` })
+          return back({ text: picked.id === 'languid' ? 'Your agents search on your Languid credit now.' : `Your agents search with your ${picked.name} key now.` })
         }
         if (!p) return back({ text: 'Pick a search service.', error: true })
         if (action === 'search-key-remove') {

@@ -53,9 +53,9 @@ Languid doesn't store your prompts or answers.
 GET /xrpc/ai.languid.web.search?q=garden+snails&count=8
 ```
 
-Apps can search with the owner's own search key. They add a Brave Search, Exa or Tavily key on [Model connections](/settings/models), under **Web search**. You get `{"provider": "Exa", "results": [{"title", "url", "snippet", "published"}]}`. Searches on the owner's key cost no Languid credit, and show on [Usage](/usage). Add `agent` to show the search there under that agent.
+Apps can search with the owner's own search key. They add a Brave Search, Exa, Tavily or Parallel key on [Model connections](/settings/models), under **Web search**. You get `{"provider": "Exa", "results": [{"title", "url", "snippet", "published"}]}`. Searches on the owner's key cost no Languid credit, and show on [Usage](/usage). Add `agent` to show the search there under that agent.
 
-Without an own key, web search isn't open to outside apps yet, and you get `403 SearchUnavailable`. `GET /xrpc/ai.languid.web.listProviders` lists the services with `ownKey` on the ones the owner has a key for.
+Without an own key, web search isn't open to outside apps yet, and you get `403 SearchUnavailable`. `GET /xrpc/ai.languid.web.listProviders` lists the services, starting with `languid` (search on Languid credit), with `ownKey` on the ones the owner has a key for.
 
 ## Read a page
 

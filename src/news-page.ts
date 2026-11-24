@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 35, date: '2026-11-24', title: 'Web search on your Languid credit', body: 'Your agents now search on your Languid credit by default, with no key to set up. You can still pick your own Brave Search, Exa, Tavily or now Parallel key under Web search on Model connections.', href: '/settings/models#search' },
   { n: 34, date: '2026-11-24', title: 'Your agent can use your desktop', body: 'Install Cua Driver on a connected computer and your agent can see its screen, open apps, click, type and scroll. Every step asks you first, and password managers, System Settings and Languid itself stay off limits.', href: '/docs/computers#see-the-screen-and-use-apps' },
   { n: 33, date: '2026-11-24', title: 'Windows installs Node and Git Bash for you', body: 'The Windows installer now brings Node and Git Bash when your PC doesn’t have them, with no admin rights needed. One PowerShell command sets up everything.', href: '/docs/windows#2-install-the-cli' },
   { n: 32, date: '2026-11-24', title: 'Web search moved to Model connections', body: 'Pick your search service and add your own Brave Search, Exa or Tavily key on Model connections, next to your model keys. Notifications now covers only where your agents reach you.', href: '/settings/models#search' },

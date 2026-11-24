@@ -88,4 +88,6 @@ To use a key you already have, choose **Paste a key instead**. To cap what Langu
 
 ## Web search
 
-**Web search** on [Model connections](/settings/models) sets the search service your agents use. Languid's key bills each search to your credit. To search on your own account instead, add a Brave Search, Exa or Tavily key there; searches on it cost no credit, and apps you sign in to can search with it too. **Test** checks a saved key with its service.
+**Web search** on [Model connections](/settings/models) sets the search service your agents use. **Languid** is the default: it needs no key and bills each search to your Languid credit, at the search service's price plus 5%. The picker shows the price per 1,000 searches. When your credit runs out, search on Languid stops until you add more on [Billing](/billing).
+
+To search on your own account instead, add a Brave Search, Exa, Tavily or Parallel key there and pick it. Searches on your own key cost no credit, and apps you sign in to can search with it too. **Test** checks a saved key with its service.

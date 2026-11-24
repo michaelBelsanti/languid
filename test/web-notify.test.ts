@@ -8,7 +8,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { decodeEntities, fetchableUrl, FetchError, guardedWebGet, htmlToText, ownSearchKey, ownSearchKeys, providersFor, removeSearchKey, sameUrlKey, saveSearchKey, SEARCH_PROVIDERS, searchProviderFor, untrusted, urlsIn, webFetch } from '../src/web-search.ts'
+import { chargeSearch, decodeEntities, languidSearch, fetchableUrl, FetchError, guardedWebGet, htmlToText, ownSearchKey, ownSearchKeys, providersFor, removeSearchKey, sameUrlKey, saveSearchKey, SEARCH_PROVIDERS, searchProviderFor, untrusted, urlsIn, webFetch } from '../src/web-search.ts'
 import { isSealed } from '../src/secrets.ts'
 import { notifyPage } from '../src/notify-page.ts'
 import { webSearchSection } from '../src/search-settings.ts'
@@ -177,8 +177,8 @@ test('deliver sends to attached channels the owner left on', async () => {
 test('ai.languid.web.search bills the owner at cost plus 5%', async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-search-'))
   process.env.LANGUID_HOME = home
-  const prev = process.env.BRAVE_SEARCH_API_KEY
-  process.env.BRAVE_SEARCH_API_KEY = 'k'
+  const prev = process.env.TAVILY_API_KEY
+  process.env.TAVILY_API_KEY = 'k'
   const { createService } = await import('../src/server.ts')
   const me = 'did:plc:owner'
   const state: any = {
@@ -204,47 +204,89 @@ test('ai.languid.web.search bills the owner at cost plus 5%', async (t) => {
   const url = `http://127.0.0.1:${((await svc.listen()).address() as any).port}`
   t.after(async () => {
     await svc.close()
-    if (prev === undefined) delete process.env.BRAVE_SEARCH_API_KEY
-    else process.env.BRAVE_SEARCH_API_KEY = prev
+    if (prev === undefined) delete process.env.TAVILY_API_KEY
+    else process.env.TAVILY_API_KEY = prev
     fs.rmSync(home, { recursive: true, force: true })
   })
   const get = async (q: string) => {
     const r = await fetch(`${url}/xrpc/ai.languid.web.search?${q}`, { headers: { authorization: 'Bearer tok' } })
     return { status: r.status, body: (await r.json()) as any }
   }
-  // Brave's terms don't allow passing results on, so outside callers get no search.
+  // Languid runs on Tavily here, whose terms don't allow passing results on, so outside callers get no search.
   const refused = await get('q=snails&agent=scout')
   assert.equal(refused.status, 403)
   assert.deepEqual(refused.body, { error: 'SearchUnavailable', message: 'Outside apps can search only with your own key. Add one under Web search on Model connections (/settings/models).' })
   assert.deepEqual(asked, [])
   assert.equal(state.owners[me].spentUsd, 0)
   const providers = await (await fetch(`${url}/xrpc/ai.languid.web.listProviders`, { headers: { authorization: 'Bearer tok' } })).json()
-  assert.deepEqual((providers as any).providers.map((p: any) => [p.id, p.selected, p.resale]), [['brave', true, false]])
+  assert.deepEqual((providers as any).providers.map((p: any) => [p.id, p.selected, p.resale]), [['languid', true, false]])
   // A provider that allows it answers outside callers, billed at cost plus 5%.
-  const brave = SEARCH_PROVIDERS.find((p) => p.id === 'brave')!
-  brave.resale = true
+  const tavily = SEARCH_PROVIDERS.find((p) => p.id === 'tavily')!
+  tavily.resale = true
   t.after(() => {
-    brave.resale = false
+    tavily.resale = false
   })
   const r = await get('q=snails&agent=scout')
   assert.equal(r.status, 200, JSON.stringify(r.body))
-  assert.deepEqual(r.body, { provider: 'Brave Search', results: [{ title: 'Snails', url: 'https://snails.test/', snippet: 'Slow.' }] })
-  assert.deepEqual(asked, ['brave:snails'])
-  assert.ok(Math.abs(state.owners[me].spentUsd - 0.005 * 1.05) < 1e-12)
-  assert.equal(state.usage[me].recent[0].model, 'search/brave')
+  assert.deepEqual(r.body, { provider: 'Languid', results: [{ title: 'Snails', url: 'https://snails.test/', snippet: 'Slow.' }] })
+  assert.deepEqual(asked, ['languid:snails'])
+  assert.ok(Math.abs(state.owners[me].spentUsd - 0.008 * 1.05) < 1e-12)
+  assert.equal(state.usage[me].recent[0].model, 'search/languid')
   assert.equal((await get('q=')).status, 400)
   state.owners[me].spentUsd = 5
   assert.equal((await get('q=snails')).status, 402)
 })
 
-test('agents search with any provider; outside callers only with resale ones', () => {
-  assert.deepEqual(SEARCH_PROVIDERS.map((p) => [p.id, p.resale]), [['brave', false], ['exa', false], ['tavily', false]])
-  const env = { BRAVE_SEARCH_API_KEY: 'k', EXA_API_KEY: 'k' }
-  const state: any = { preferences: { 'did:a': { searchProvider: 'exa' } } }
-  assert.equal(searchProviderFor(state, 'did:a', env)?.id, 'exa')
-  assert.equal(searchProviderFor(state, 'did:b', env)?.id, 'brave')
-  assert.equal(searchProviderFor(state, 'did:a', env, true), undefined)
+test('Parallel: request shape, excerpts as snippets, and per-result pricing', async () => {
+  const parallel = SEARCH_PROVIDERS.find((p) => p.id === 'parallel')!
+  let sent: any
+  const f = (async (url: any, init: any) => {
+    sent = { url: String(url), headers: init.headers, body: JSON.parse(init.body) }
+    return new Response(JSON.stringify({ search_id: 's', session_id: 's', results: [{ url: 'https://snails.test/', title: 'Snails', publish_date: '2026-01-02', excerpts: ['Slow.', 'Very slow.'] }, { url: 'https://x.test/', title: null, publish_date: null, excerpts: [] }] }), { status: 200 })
+  }) as typeof fetch
+  const r = await parallel.search('k', 'garden snails', 12, f, AbortSignal.timeout(1000))
+  assert.equal(sent.url, 'https://api.parallel.ai/v1/search')
+  assert.equal(sent.headers['x-api-key'], 'k')
+  assert.deepEqual(sent.body.search_queries, ['garden snails'])
+  assert.equal(sent.body.advanced_settings.max_results, 12)
+  assert.deepEqual(r, [{ title: 'Snails', url: 'https://snails.test/', snippet: 'Slow. Very slow.', published: '2026-01-02' }, { title: '', url: 'https://x.test/', snippet: '' }])
+  const bad = (async () => new Response(JSON.stringify({ type: 'error', error: { ref_id: 'r', message: 'Invalid API key' } }), { status: 401 })) as unknown as typeof fetch
+  await assert.rejects(parallel.search('k', 'q', 1, bad, AbortSignal.timeout(1000)), /Parallel answered 401: Invalid API key/)
+  const state: any = { owners: { 'did:a': { spentUsd: 0 } } }
+  chargeSearch(state, 'did:a', 'scout', parallel, new Date(), false, 12)
+  assert.ok(Math.abs(state.owners['did:a'].spentUsd - 0.003 * 1.05) < 1e-12)
+  chargeSearch(state, 'did:a', 'scout', parallel, new Date(), false, 5)
+  assert.ok(Math.abs(state.owners['did:a'].spentUsd - 0.004 * 1.05) < 1e-12)
+})
+
+test('Languid search: Tavily then Parallel behind it, default for everyone, never Brave or Exa', () => {
+  assert.deepEqual(SEARCH_PROVIDERS.map((p) => [p.id, p.resale, p.endUserApp]), [['brave', false, false], ['exa', false, false], ['tavily', false, true], ['parallel', false, true]])
+  assert.equal(languidSearch({ BRAVE_SEARCH_API_KEY: 'k', EXA_API_KEY: 'k' }), undefined)
+  assert.equal(languidSearch({ PARALLEL_API_KEY: 'k' })?.backing, 'parallel')
+  const both = languidSearch({ PARALLEL_API_KEY: 'k', TAVILY_API_KEY: 'k' })!
+  assert.deepEqual([both.id, both.name, both.backing, both.env], ['languid', 'Languid', 'tavily', 'TAVILY_API_KEY'])
+  const env = { TAVILY_API_KEY: 'k', BRAVE_SEARCH_API_KEY: 'k' }
+  const state: any = { preferences: { 'did:a': { searchProvider: 'brave' } }, searchKeys: { 'did:c': { exa: { key: 'x', hint: 'x', addedAt: '' } } } }
+  // A hosted Brave key isn't offered: Languid is, as everyone's default.
+  assert.deepEqual(providersFor(state, 'did:a', env).map((p) => p.id), ['languid'])
+  assert.equal(searchProviderFor(state, 'did:a', env)?.id, 'languid')
+  assert.equal(searchProviderFor(state, 'did:b', env)?.id, 'languid')
+  assert.deepEqual(providersFor(state, 'did:c', env).map((p) => p.id), ['languid', 'exa'])
+  // Outside callers: Languid follows its provider's resale flag; their own key works.
   assert.equal(searchProviderFor(state, 'did:b', env, true), undefined)
+  assert.equal(searchProviderFor(state, 'did:c', env, true)?.id, 'exa')
+  assert.equal(searchProviderFor(state, 'did:b', {}), undefined)
+})
+
+test('Web search section: Languid unavailable, and a Billing link when credit runs out', () => {
+  const all = SEARCH_PROVIDERS.map((p) => ({ id: p.id, name: p.name, hosted: false }))
+  const off = webSearchSection({ providers: [], all, own: {}, languidUnavailable: true })
+  assert.match(off, /value="languid" disabled/)
+  assert.match(off, /not available/)
+  const out = webSearchSection({ providers: [{ id: 'languid', name: 'Languid', blurb: '', priceUsd: 0.0084 }], selected: 'languid', all, own: {}, creditOut: true })
+  assert.match(out, /href="\/billing"/)
+  assert.match(out, /\$8\.40 per 1,000 searches/)
+  assert.doesNotMatch(out, /Tavily ·|Parallel ·/)
 })
 
 test('own search keys: sealed, checked, free, and open to outside callers', async (t) => {
