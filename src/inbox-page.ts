@@ -91,13 +91,16 @@ export function messageBody(text: string): string {
     .join('')
 }
 
-/** The messages, each under the handle of the account that sent it (the ops account, `from`). */
-function messagesList(messages: InboxMessage[], now: number, from?: string): string {
+/**
+ * The messages, each under the handle of the account that sent it (the ops account, `from`). Dismiss posts to the Inbox, which
+ * sends them `back` (Home lists them too). Home leaves out the heading.
+ */
+export function messagesList(messages: InboxMessage[], now: number, from?: string, o: { back?: string; heading?: boolean } = {}): string {
   if (!messages.length) return ''
   const row = (m: InboxMessage) =>
     `<li><p class="from">${from ? `${esc(from)} · ` : ''}<time datetime="${esc(m.createdAt)}">${esc(ago(m.createdAt, now))}</time></p><h3>${esc(m.title)}</h3>${messageBody(m.body)}` +
-    `<form method="post" action="/inbox"><input type="hidden" name="action" value="dismiss"><input type="hidden" name="message" value="${esc(m.rkey)}"><button class="small">Dismiss</button></form></li>`
-  return `<h2>Messages</h2><ul class="messages">${messages.map(row).join('')}</ul>`
+    `<form method="post" action="/inbox"><input type="hidden" name="action" value="dismiss"><input type="hidden" name="message" value="${esc(m.rkey)}">${o.back ? `<input type="hidden" name="back" value="${esc(o.back)}">` : ''}<button class="small">Dismiss</button></form></li>`
+  return CSS + `${o.heading === false ? '' : '<h2>Messages</h2>'}<ul class="messages">${messages.map(row).join('')}</ul>`
 }
 
 export function inboxPage(v: { items: PendingApproval[]; messages?: InboxMessage[]; from?: string; now: number; notice?: Notice }): Page {

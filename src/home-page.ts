@@ -1,10 +1,11 @@
-// Home (`/`) for an owner with agents: what gets them more out of Languid, in the order they need it.
-// Until setup is done, a three-step card leads (connect a computer, connect tools, give an agent a
-// job); each step folds to a check, and the card goes once all three are done or they hide it.
-// Then the same order every day: what needs them, a composer, where they left off, their agents'
-// jobs, and what their agents did today. Plain forms; /docs.js only reveals the copy buttons.
+// Home (`/`) for an owner with agents, about one agent: the one the sidebar shows. Everything waiting on the owner comes
+// first (approvals from every agent and Machine, and messages from Languid; the Inbox has the full list), then the agent's
+// latest thread as one block to pick back up, then a box to start something new. Until setup is done, a quiet line under
+// the box opens into the three steps (connect a computer, connect tools, give the agent a job). Plain forms; /docs.js only
+// reveals the copy buttons.
 
-import { approvalsList, type PendingApproval } from './inbox-page.ts'
+import { approvalsList, messagesList, type PendingApproval } from './inbox-page.ts'
+import type { InboxMessage } from './messages.ts'
 import { agentBase, ago, COPY_INNER, esc, riskNotice, shellGlyph, type AgentState } from './web.ts'
 
 export type HomeOs = 'mac' | 'linux' | 'windows'
@@ -17,22 +18,14 @@ export function osOf(userAgent: string | undefined): HomeOs {
   return 'mac'
 }
 
+/** The agent's latest thread, as Home's Continue block shows it. */
 export interface HomeThread {
-  agent: string
   rkey: string
   name: string
-  preview: string
+  /** Its latest words: the agent's last reply, else its last message. */
+  last: string
   updatedAt: string
   state?: AgentState
-}
-
-export interface HomeJob {
-  agent: string
-  rkey: string
-  name: string
-  /** When it fires, in words (firesWhen). */
-  when: string
-  enabled: boolean
 }
 
 export interface HomeView {
@@ -45,17 +38,16 @@ export interface HomeView {
   tools: { mcp: boolean; discord: boolean; models: string[] }
   /** Whether any agent has a job its owner gave it (a Machine other than the Memory keeper every first agent gets). */
   ownJob: boolean
-  jobs: HomeJob[]
   approvals: PendingApproval[]
-  threads: HomeThread[]
-  /** Per agent, the last 24 hours. */
-  today: { agent: string; runs: number; toolCalls: number; failed: number }[]
+  /** Messages from Languid they haven't dismissed, and the account that sent them. */
+  messages: InboxMessage[]
+  from?: string
+  /** The agent's latest thread, if it has one. */
+  latest?: HomeThread
   /** They hid the setup card. */
   setupHidden: boolean
   now: number
 }
-
-const n = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`
 
 const CHECK = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.5l2.3 2.2L9.5 3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 
@@ -64,17 +56,39 @@ const cmd = (text: string, label = 'Copy command') =>
 
 export const HOME_STYLE =
   '<style>' +
-  '.home{display:flex;flex-direction:column;gap:var(--s-6);max-width:46rem}' +
-  '.home>section>h2,.home .hd{display:flex;align-items:baseline;gap:var(--s-2);margin:0 0 var(--s-2);font-size:var(--d-sm)}' +
-  '.home .hd a{margin-left:auto;font-family:inherit;font-size:var(--t-xs);color:var(--muted)}' +
-  '.home .lede{margin:var(--s-1) 0 0}' +
-  // Setup.
-  '.setup{border:1px solid var(--line);border-radius:var(--r-block);overflow:hidden}' +
-  '.setup>header{display:flex;align-items:center;gap:var(--s-3);padding:var(--s-3) var(--s-4);border-bottom:1px solid var(--hair)}' +
-  '.setup>header h2{margin:0;font-size:var(--d-sm)}.setup>header .of{font-size:var(--t-sm);color:var(--muted)}' +
-  '.setup .meter{display:flex;gap:3px}.setup .meter i{width:1.4rem;height:4px;border-radius:2px;background:var(--line)}.setup .meter i.f{background:var(--fg)}' +
-  '.setup>header form{margin:0 0 0 auto}.setup>header form button{all:unset;cursor:pointer;font-size:var(--t-xs);color:var(--muted)}.setup>header form button:hover{color:var(--fg)}' +
-  '.step{border-top:1px solid var(--hair)}.step:first-of-type{border-top:0}' +
+  '.home{display:flex;flex-direction:column;gap:var(--s-6);max-width:35rem;padding-top:var(--s-4)}' +
+  '.home>section{margin:0}' +
+  // Section labels: the one label style, with a quiet link at the right.
+  '.home .hd{display:flex;align-items:baseline;gap:var(--s-2);margin:0 0 var(--s-2);font-family:inherit;font-size:var(--t-xs);font-weight:var(--w-medium);line-height:1.4;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
+  '.home .hd a{margin-left:auto;font-weight:400;letter-spacing:0;text-transform:none;color:var(--muted)}.home .hd a:hover{color:var(--fg)}' +
+  '.home .notice{margin:0}' +
+  // Waiting on you: the approval cards and messages, no frame of its own (Foot and shell: no double frames).
+  '.home .waiting .inbox{margin-top:0}.home .waiting .messages{margin-top:var(--s-4)}.home .waiting .inbox+.messages{margin-top:var(--s-5)}' +
+  // Continue: the latest thread as one block.
+  '.home .last{display:flex;flex-direction:column;gap:var(--s-1);padding:var(--s-4) var(--s-5);border:1px solid var(--line);border-radius:var(--r-panel);color:var(--fg);text-decoration:none}' +
+  '.home .last:hover{border-color:var(--fg)}.home .last:focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}' +
+  `.home .last .tn{font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-size:var(--d-sm);line-height:1.3;overflow-wrap:anywhere}` +
+  '.home .last .tp{color:var(--ink2);font-size:var(--t-sm);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}' +
+  '.home .last .m{display:flex;align-items:center;gap:var(--s-2);margin-top:var(--s-2);font-size:var(--t-xs);color:var(--muted)}' +
+  '.home .last .m .shell{height:14px;width:auto;flex:none;color:var(--fg)}' +
+  '.home .last .go{margin-left:auto;display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-4);border-radius:var(--r-pill);background:var(--fg);color:var(--bg);font-size:var(--t-sm);line-height:1}' +
+  '.home .last:hover .go{opacity:.86}' +
+  // The composer.
+  '.ask{display:flex;flex-direction:column;gap:var(--s-2);border:1px solid var(--line);border-radius:var(--r-panel);padding:var(--s-3) var(--s-3) var(--s-3) var(--s-4)}' +
+  '.ask:focus-within{border-color:var(--fg)}' +
+  '.ask textarea{all:unset;display:block;min-height:1.5em;max-height:14rem;overflow-y:auto;field-sizing:content;font-size:var(--t-md);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}.ask textarea::placeholder{color:var(--faint)}' +
+  '.ask .bar{display:flex;align-items:center;gap:var(--s-2)}' +
+  '.ask button{margin-left:auto;height:var(--control-sm);padding:0 var(--s-4);border-radius:var(--r-pill);background:var(--fg);color:var(--bg);border-color:var(--fg);font-size:var(--t-sm)}.ask button:hover{opacity:.86}' +
+  '.ask .error{margin:0;font-size:var(--t-sm)}' +
+  // Setup: one quiet line that opens into the steps.
+  '.setup{border-top:1px solid var(--hair)}' +
+  '.setup>summary{display:flex;align-items:center;gap:var(--s-3);min-height:var(--control-sm);padding:var(--s-3) 0;cursor:pointer;list-style:none;font-size:var(--t-sm);color:var(--muted)}.setup>summary::-webkit-details-marker{display:none}' +
+  '.setup>summary:hover{color:var(--fg)}.setup>summary .chev{margin-left:auto;font-size:var(--t-xs)}.setup[open]>summary .chev{display:none}' +
+  '.setup .meter{display:flex;gap:3px;flex:none}.setup .meter i{width:1.1rem;height:3px;border-radius:2px;background:var(--line)}.setup .meter i.f{background:var(--fg)}' +
+  '.setup[open]{border:1px solid var(--line);border-radius:var(--r-block);overflow:hidden}.setup[open]>summary{padding:var(--s-3) var(--s-4);border-bottom:1px solid var(--hair)}' +
+  '.setup .hide{display:flex;justify-content:flex-end;margin:0;padding:var(--s-2) var(--s-4);border-top:1px solid var(--hair)}' +
+  '.setup .hide button{all:unset;cursor:pointer;font-size:var(--t-xs);color:var(--muted)}.setup .hide button:hover{color:var(--fg)}' +
+  '.step{border-top:1px solid var(--hair)}.setup>summary+.step{border-top:0}' +
   '.step>summary{display:flex;align-items:center;gap:var(--s-3);padding:var(--s-3) var(--s-4);cursor:pointer;list-style:none}.step>summary::-webkit-details-marker{display:none}' +
   '.step .ck{flex:none;display:grid;place-items:center;width:1.1rem;height:1.1rem;border-radius:50%;border:1.5px solid var(--line)}' +
   '.step .ck svg{width:.65rem;height:.65rem}.step.done .ck{background:var(--fg);border-color:var(--fg);color:var(--bg)}' +
@@ -97,40 +111,15 @@ export const HOME_STYLE =
   '.tool p{margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
   '.chips{display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-2) 0 0}' +
   '.chips a{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-3);border:1px solid var(--line);border-radius:999px;font-size:var(--t-sm);text-decoration:none;color:var(--ink2);background:var(--bg)}.chips a:hover{border-color:var(--fg);color:var(--fg)}' +
-  // Needs you: no outer box around the approval card (Foot and shell: no double frames).
-  '.needs-you{padding:0}.needs-you .inbox{margin-top:var(--s-2)}' +
-  // Composer.
-  '.ask{display:flex;flex-direction:column;gap:var(--s-2);border:1px solid var(--line);border-radius:18px;padding:var(--s-3) var(--s-3) var(--s-2) var(--s-4)}' +
-  '.ask:focus-within{border-color:var(--fg)}' +
-  '.ask textarea{all:unset;display:block;min-height:3.2rem;font-size:var(--t-md);line-height:1.5;white-space:pre-wrap}.ask textarea::placeholder{color:var(--faint)}' +
-  '.ask .bar{display:flex;align-items:center;gap:var(--s-2)}' +
-  '.ask select{height:var(--control-sm);padding:0 .8rem;font-size:var(--t-sm)}' +
-  '.ask button{margin-left:auto;height:var(--control-sm);padding:0 var(--s-4);border-radius:999px;background:var(--fg);color:var(--bg);border-color:var(--fg);font-size:var(--t-sm)}.ask button:hover{opacity:.86}' +
-  // Lists.
-  '.list{list-style:none;margin:0;padding:0}' +
-  '.list li{display:flex;align-items:center;gap:var(--s-3);padding:var(--s-2) 0;text-indent:0;border-top:1px solid var(--hair);min-width:0}.list li::before{content:none}.list li:first-child{border-top:0}' +
-  `.list .who{flex:none;width:4.5rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-size:var(--t-sm);color:var(--muted)}` +
-  '.list .what{flex:1;min-width:0;display:flex;flex-direction:column;text-decoration:none}.list a.what:hover .tn{text-decoration:underline}' +
-  '.list .tn,.list .tp{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.list .tp{font-size:var(--t-xs);color:var(--muted)}' +
-  '.list .st{flex:none;display:inline-flex;align-items:center;gap:.35rem;font-size:var(--t-xs);color:var(--muted)}.list .st .shell{height:14px;width:auto}.list .st.waiting,.list .st.running{color:var(--fg)}' +
-  '.list .when{flex:none;font-size:var(--t-xs);color:var(--faint);white-space:nowrap}' +
-  '.list li.off .tn{color:var(--muted)}' +
-  '.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:var(--s-6)}' +
-  '.feed{list-style:none;margin:0;padding:0;display:grid;gap:var(--s-1);font-size:var(--t-sm);color:var(--ink2)}.feed li{padding:0;text-indent:0}.feed li::before{content:none}.feed .faint{color:var(--muted)}' +
-  '.empty-line{margin:0;font-size:var(--t-sm);color:var(--muted)}' +
-  // Footer: the agents, setup status, money.
-  '.home .foot{display:flex;flex-direction:column;gap:var(--s-2);padding-top:var(--s-4);border-top:1px solid var(--hair);font-size:var(--t-sm);color:var(--muted)}' +
-  '.home .foot p{margin:0}.home .foot a{color:inherit}.home .foot a:hover{color:var(--fg)}' +
-  '.home .foot .dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--fg);margin:0 .3rem 1px 0}.home .foot .dot.off{background:none;box-shadow:inset 0 0 0 1px var(--muted)}' +
-  '.home .foot details{display:inline}.home .foot summary{display:inline;cursor:pointer;list-style:none}.home .foot summary::-webkit-details-marker{display:none}.home .foot summary:hover{color:var(--fg)}' +
-  '.home .foot form.new{display:flex;gap:var(--s-2);margin:var(--s-2) 0 0;max-width:24rem}.home .foot form.new input{flex:1;min-width:0;height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}.home .foot form.new button{height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}' +
-  '.home .foot .error{color:var(--fg)}' +
+  // New agent: shown only when the switcher's New agent row (or a name that didn't work) points here.
+  '.home .new-agent{display:none}.home .new-agent:has(:target){display:block}' +
+  '.home .new-agent form.new{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2);margin:0}' +
+  '.home .new-agent label{flex-basis:100%;font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
+  '.home .new-agent input{flex:1;min-width:0;height:var(--control-sm);padding:0 var(--s-3);font-size:var(--t-sm)}.home .new-agent button{height:var(--control-sm);padding:0 var(--s-4);font-size:var(--t-sm)}' +
   '@media (max-width:40rem){' +
-    '.setup>header{flex-wrap:wrap;gap:var(--s-2)}.step .body{padding-left:var(--s-4)}' +
-    '.ask select,.ask button{height:2.25rem}' +
-    '.list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.15rem var(--s-2);padding:var(--s-3) 0;align-items:baseline}' +
-    '.list .what{grid-column:1;grid-row:1}.list .when{grid-column:2;grid-row:1;justify-self:end}' +
-    '.list .who{grid-column:1;grid-row:2;width:auto;font-size:var(--t-xs)}.list .st{grid-column:2;grid-row:2;justify-self:end}' +
+    '.home{padding-top:var(--s-2);gap:var(--s-5)}.home .last{padding:var(--s-4)}' +
+    '.step .body{padding-left:var(--s-4)}' +
+    '.ask button,.home .last .go{height:2.25rem}' +
   '}' +
   '</style>'
 
@@ -190,98 +179,68 @@ function jobStep(agent: string, label: string, open: boolean, done: boolean): st
 
 const STATE_LABEL: Partial<Record<AgentState, string>> = { running: 'Working', waiting: 'Needs you', done: 'Done', failed: 'Failed' }
 
-/** Home's main column. `agents` are the owner's agents, most recently active first; `names` maps them to display names. */
-export function homeMain(
-  v: HomeView,
-  o: { agents: string[]; names: Record<string, string>; lede: string; notice?: string; error?: string; money: string; newAgent: string; showSetup?: boolean },
-): string {
-  const name = (a: string) => o.names[a] ?? a
-  const first = o.agents[0]
-  // Machine asks don't show in an agent's state, so the count comes from the approvals themselves.
-  const k = v.approvals.length
-  const lede = k && !o.lede ? (k === 1 ? 'One thing needs you.' : `${k} things need you.`) : o.lede
+/** How many waiting items Home shows before it points to the Inbox. */
+export const HOME_WAITING = 3
+
+/** Home's main column, about `agent` (the one the sidebar shows), called `name`. */
+export function homeMain(v: HomeView, o: { agent: string; name: string; notice?: string; error?: string; sendError?: string; newAgent: string; showSetup?: boolean }): string {
+  // Waiting on them: approvals first, then messages from Languid, three in all; the Inbox has the rest.
+  const total = v.approvals.length + v.messages.length
+  const asks = v.approvals.slice(0, HOME_WAITING)
+  const notes = v.messages.slice(0, HOME_WAITING - asks.length)
+  const waiting = total
+    ? `<section class="waiting" aria-label="Waiting on you"><h2 class="hd">Waiting on you${total > HOME_WAITING ? `<a href="/inbox">See all ${total}</a>` : ''}</h2>` +
+      (asks.length ? approvalsList(asks, { action: '/inbox', now: v.now, back: '/' }) : '') +
+      messagesList(notes, v.now, v.from, { back: '/', heading: false }) +
+      `</section>`
+    : ''
+
+  const t = v.latest
+  const label = t?.state ? STATE_LABEL[t.state] : undefined
+  const when = t ? ago(t.updatedAt, v.now) : ''
+  const whenText = when === 'now' ? 'just now' : /^\d/.test(when) ? `${when} ago` : when
+  const latest = t
+    ? `<section aria-label="Continue"><h2 class="hd">Continue</h2>` +
+      `<a class="last" href="${agentBase(o.agent)}?thread=${encodeURIComponent(t.rkey)}">` +
+      `<span class="tn">${esc(t.name)}</span>` +
+      (t.last && t.last !== t.name ? `<span class="tp">${esc(t.last)}</span>` : '') +
+      `<span class="m">${shellGlyph(t.state ?? 'idle')}<span>${label ? `${label} · ` : ''}${esc(whenText)}</span><span class="go">Continue</span></span>` +
+      `</a></section>`
+    : ''
+
+  const ask =
+    `<section aria-label="Start something new"><h2 class="hd">Start something new</h2>` +
+    `<form class="ask" method="post" action="/home"><input type="hidden" name="action" value="send"><input type="hidden" name="agent" value="${esc(o.agent)}">` +
+    `<textarea name="text" rows="1" aria-label="Message" placeholder="Ask ${esc(o.name)} anything" required maxlength="20000"></textarea>` +
+    `<div class="bar"><button>Start a thread</button></div>${o.sendError ? `<p class="error" role="alert">${esc(o.sendError)}</p>` : ''}</form></section>`
+
   const steps = setupSteps(v)
   const doneCount = Number(steps.computer) + Number(steps.tools) + Number(steps.job)
   const showSetup = doneCount < 3 && (!v.setupHidden || o.showSetup)
   const openStep = !steps.computer ? 'computer' : !steps.tools ? 'tools' : 'job'
+  const next = openStep === 'computer' ? 'Connect this computer' : openStep === 'tools' ? 'Connect your tools' : `Give ${o.name} a job`
   const setup = showSetup
-    ? `<section class="setup" aria-label="Set up Languid"><header><h2>Set up Languid</h2><span class="of">${doneCount} of 3</span>` +
+    ? `<details class="setup"${o.showSetup ? ' open' : ''}><summary aria-label="Set up Languid">` +
       `<span class="meter" aria-hidden="true">${[0, 1, 2].map((i) => `<i${i < doneCount ? ' class="f"' : ''}></i>`).join('')}</span>` +
-      `<form method="post" action="/home"><input type="hidden" name="action" value="hide-setup"><button>Hide</button></form></header>` +
+      `<span>Setup: <span class="of">${doneCount} of 3</span> · ${esc(next)}</span><span class="chev">Show</span></summary>` +
       computerStep(v, openStep === 'computer', steps.computer) +
       toolsStep(v, openStep === 'tools', steps.tools) +
-      jobStep(first, name(first), openStep === 'job', steps.job) +
-      `</section>`
+      jobStep(o.agent, o.name, openStep === 'job', steps.job) +
+      `<form class="hide" method="post" action="/home"><input type="hidden" name="action" value="hide-setup"><button>Hide setup</button></form>` +
+      `</details>`
     : ''
-
-  const needs = v.approvals.length
-    ? `<section class="needs-you" aria-label="Needs you"><h2 class="hd">Needs you${v.approvals.length > 3 ? `<a href="/inbox">All ${v.approvals.length} in Inbox</a>` : '<a href="/inbox">Inbox</a>'}</h2>` +
-      approvalsList(v.approvals.slice(0, 3), { action: '/inbox', now: v.now, back: '/' }) +
-      `</section>`
-    : ''
-
-  const ask =
-    `<form class="ask" method="post" action="/home"><input type="hidden" name="action" value="send">` +
-    `<textarea name="text" rows="2" aria-label="Message" placeholder="Ask ${esc(name(first))} anything" required maxlength="20000"></textarea>` +
-    `<div class="bar">` +
-    (o.agents.length > 1
-      ? `<select name="agent" aria-label="Agent">${o.agents.map((a) => `<option value="${esc(a)}">${esc(name(a))}</option>`).join('')}</select>`
-      : `<input type="hidden" name="agent" value="${esc(first)}">`) +
-    `<button>Start a thread</button></div>${o.error ? `<p class="error" role="alert">${esc(o.error)}</p>` : ''}</form>`
-
-  const threads = v.threads.length
-    ? `<section aria-label="Continue"><h2 class="hd">Continue</h2><ul class="list">${v.threads
-        .map((t) => {
-          const label = t.state ? STATE_LABEL[t.state] : undefined
-          return (
-            `<li><span class="who">${esc(name(t.agent))}</span>` +
-            `<a class="what" href="${agentBase(t.agent)}?thread=${encodeURIComponent(t.rkey)}"><span class="tn">${esc(t.name)}</span>${t.preview && t.preview !== t.name ? `<span class="tp">${esc(t.preview)}</span>` : ''}</a>` +
-            (label ? `<span class="st ${t.state}">${shellGlyph(t.state!)}${label}</span>` : '') +
-            `<span class="when">${esc(ago(t.updatedAt, v.now))}</span></li>`
-          )
-        })
-        .join('')}</ul></section>`
-    : ''
-
-  const jobs = v.jobs.length
-    ? `<section aria-label="Jobs"><h2 class="hd">Jobs</h2><ul class="list">${v.jobs
-        .slice(0, 5)
-        .map(
-          (j) =>
-            `<li${j.enabled ? '' : ' class="off"'}><a class="what" href="${agentBase(j.agent)}/machines/${encodeURIComponent(j.rkey)}"><span class="tn">${esc(j.name)}</span><span class="tp">${esc(name(j.agent))} · ${esc(j.enabled ? j.when : 'Off')}</span></a></li>`,
-        )
-        .join('')}</ul></section>`
-    : `<section aria-label="Jobs"><h2 class="hd">Jobs</h2><p class="empty-line">None yet. <a href="${agentBase(first)}/machines#new">Give ${esc(name(first))} a job</a></p></section>`
-
-  const busy = v.today.filter((d) => d.runs > 0)
-  const today =
-    `<section aria-label="Today"><h2 class="hd">Today<a href="${agentBase(busy[0]?.agent ?? first)}/activity">Activity</a></h2>` +
-    (busy.length
-      ? `<ul class="feed">${busy
-          .map((d) => `<li>${esc(name(d.agent))} ran ${n(d.runs, 'time')}${d.toolCalls ? `, ${n(d.toolCalls, 'tool call')}` : ''}${d.failed ? `, ${d.failed} failed` : ''}</li>`)
-          .join('')}${o.money ? `<li class="faint">${o.money}</li>` : ''}</ul>`
-      : `<p class="empty-line">Quiet so far.${o.money ? ` ${o.money}` : ''}</p>`) +
-    `</section>`
-
-  const computers = v.computers.length
-    ? `<a href="/computers">${v.computers.map((c) => `<span class="dot${c.online ? '' : ' off'}"></span>${esc(c.name)}`).join(' &nbsp;')}</a>`
-    : `<a href="/computers">No computer connected</a>`
-  const tools = [v.tools.mcp ? 'MCP' : '', v.tools.discord ? 'Discord' : '', ...v.tools.models].filter(Boolean)
-  const foot =
-    `<footer class="foot">` +
-    `<p>${computers} · ${tools.length ? `<a href="/settings/models">${esc(tools.join(', '))}</a>` : '<a href="/?setup=show">Connect your tools</a>'}${doneCount < 3 && !showSetup ? ' · <a href="/?setup=show">Finish setup</a>' : ''}</p>` +
-    `<p>${o.agents.map((a) => `<a href="${agentBase(a)}">${esc(name(a))}</a>`).join(' · ')} · ${o.newAgent}</p>` +
-    `</footer>`
 
   return (
     HOME_STYLE +
-    `<div class="home"><div><h1>Home</h1>${o.notice ? `<p class="notice" role="status">${esc(o.notice)}</p>` : ''}${lede ? `<p class="lede">${lede}</p>` : ''}</div>` +
-    setup +
-    needs +
+    `<div class="home">` +
+    (o.notice ? `<p class="notice" role="status">${esc(o.notice)}</p>` : '') +
+    (o.error ? `<p class="notice error" role="alert">${esc(o.error)}</p>` : '') +
+    waiting +
+    latest +
     ask +
-    threads +
-    `<div class="pair">${jobs}${today}</div>` +
-    foot +
+    setup +
+    // New agent (the switcher's last row links here): out of the way until asked for.
+    `<section class="new-agent" aria-label="New agent">${o.newAgent}</section>` +
     `</div>`
   )
 }

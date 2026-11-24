@@ -144,7 +144,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   const switcher = home.match(/<details[^>]*id="agent-switch"[^>]*>.*?<\/details>/)?.[0]
   assert.ok(switcher?.includes(`href="/agents/${entry.agent.handle}"`), 'agent switcher links to the chat')
   const composer = home.match(/<form class="ask"[^>]*>.*?<\/form>/)?.[0]
-  assert.ok(composer?.includes(`<option value="${entry.name}">${entry.name}</option>`), 'Home composer offers the agent')
+  assert.ok(composer?.includes(`<input type="hidden" name="agent" value="${entry.name}">`), "Home's composer is for the sidebar's agent")
 
   // Signed out: the page sends you home, and its calls are refused.
   const out = await page('', null)

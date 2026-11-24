@@ -264,7 +264,7 @@ test('a Memory keeper reviews a settled conversation, parks on the owner, and go
   assert.ok(inbox.includes(asked.uri), 'the Inbox names the request')
   assert.ok(inbox.includes(`/agents/${a.agent.handle}/machines/${machine.rkey}">Memory keeper</a>`), 'linked to its Machine')
   assert.ok(inbox.includes(`/agents/${a.agent.handle}?thread=${w.value.thread}`), 'and to the run')
-  assert.match(inbox, /href="\/inbox" aria-current="page">[\s\S]*?class="state count"[^>]*>[\s\S]*?1<\/span>/, 'the sidebar counts it')
+  assert.match(inbox, /href="\/" aria-current="page">[\s\S]*?class="state count"[^>]*>[\s\S]*?1<\/span>/, "the sidebar's Home row counts it")
   assert.equal((await client.listWakeups()).pending.length, 1)
   // Swept again while waiting: nothing new happens.
   await svc.tickWakeups()

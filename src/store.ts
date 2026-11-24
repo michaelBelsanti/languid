@@ -12,6 +12,7 @@
 import type { RunRecord } from './runs.ts'
 import { validChatProof, type ChatProof } from './chat-proof.ts'
 import os from 'node:os'
+import { hasTempPath, PASTED_IMAGE, stripTempPaths } from './thread-names.ts'
 import { skillsContext } from './skills.ts'
 import {
   createInitialSystemMessage,
@@ -931,29 +932,33 @@ export class AgentStore {
     return usage
   }
 
-  /** Every thread, most recently active first, with enough to tell them apart in a picker. */
-  threadList() {
-    const text = (m: Rec<Message>) =>
+  /**
+   * Every thread, most recently active first, with enough to tell them apart in a picker. Machine runs' threads (those a
+   * wakeup made) are left out unless `runs`: they live under Machines and Activity.
+   */
+  threadList(o: { runs?: boolean } = {}) {
+    const raw = (m: Rec<Message>) =>
       m.value.parts
         .filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text')
         .map((p) => p.text)
         .join(' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 80)
+    const automated = o.runs ? undefined : new Set(this.recordsOf<Wakeup>(NSID.wakeup).map((r) => r.value.thread))
     return this.threads
       // Task threads (tasks, one-offs) are kept, but lists leave them out.
-      .filter((t) => !t.value.ephemeral && !t.value.parent)
+      .filter((t) => !t.value.ephemeral && !t.value.parent && !automated?.has(t.rkey))
       .map((t) => {
         const msgs = this.messages.filter((m) => m.value.thread === t.rkey)
         const first = msgs.find((m) => m.value.role === 'user')
-        const preview = first ? text(first) : ''
-        const named = t.value.named === true
+        const firstText = first ? raw(first) : ''
+        const preview = stripTempPaths(firstText).slice(0, 80)
+        const pasted = !preview && (hasTempPath(firstText) || !!first?.value.parts.some((p) => p.type === 'image'))
+        // An auto-title written from a pasted image's path doesn't count as a name.
+        const named = t.value.named === true && !(t.value.autoTitled && hasTempPath(t.value.title))
         return {
           rkey: t.rkey,
           title: t.value.title,
           // A name the owner set wins over the first message; otherwise the preview does.
-          name: named ? t.value.title : preview || t.value.title,
+          name: named ? t.value.title : preview || (pasted ? PASTED_IMAGE : t.value.title),
           named,
           createdAt: t.value.createdAt,
           updatedAt: msgs.at(-1)?.value.createdAt ?? t.value.createdAt,
@@ -962,6 +967,16 @@ export class AgentStore {
         }
       })
       .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
+  }
+
+  /** A thread's latest words, as Home shows them: the agent's last reply with text, else its last message's text. */
+  lastText(rkey: string, max = 280): string {
+    const text = (m: Rec<Message>) => stripTempPaths(m.value.parts.filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text').map((p) => p.text).join(' '))
+    const msgs = this.messages.filter((m) => m.value.thread === rkey)
+    let said = ''
+    for (let i = msgs.length - 1; i >= 0 && !said; i--) if (msgs[i].value.role === 'assistant') said = text(msgs[i])
+    for (let i = msgs.length - 1; i >= 0 && !said; i--) said = text(msgs[i])
+    return said.length > max ? `${said.slice(0, max - 1).trimEnd()}…` : said
   }
 
   async refreshComputers() {

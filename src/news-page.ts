@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 31, date: '2026-11-24', title: 'A simpler Home and sidebar', body: 'Home now shows everything waiting on you, then your latest thread to pick up, then a box to start something new. The sidebar is New thread, Home and your threads; your agent’s pages are in the menu under their name, and the full Inbox is a click away from Home.', href: '/home' },
   { n: 30, date: '2026-11-23', title: 'Inkling 2 Small is Languid’s hosted model', body: 'Picked by Languid now focuses on Inkling 2 Small. Connect ChatGPT, Grok, Claude or OpenRouter on Model connections to run any other model.', href: '/docs/models#languids-models' },
   { n: 29, date: '2026-11-23', title: 'Billing is live', body: 'Buy model credit ($10 to $500) and subscribe to a cloud sandbox or volume on Billing. Stripe handles checkout, receipts, and payment methods.', href: '/billing' },
   { n: 28, date: '2026-11-23', title: 'Languid CLI 1.2.0', body: 'Run languid update to get agent app-password commands, authenticated service permissions, problem reports, and clearer approval prompts in Pi.', href: '/docs/commands#updates' },

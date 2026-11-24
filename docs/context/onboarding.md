@@ -21,7 +21,11 @@ Open gaps: Machine messages reaching owners outside the app, time zones for sche
 
 ## Home (owners with agents)
 
-"Setup, then today" (direction A, live v245, `src/home-page.ts`): a Setup card (connect this computer, connect your tools, give an agent a job) that hides at 3/3 or via Hide; then Needs you (top approvals), a composer that starts a thread, Continue, Jobs (Machines), Today (24 h runs), and a foot line.
+"Pick up where you left off" (direction C, Cameron, 2026-11-24; `src/home-page.ts`). Home is about one agent, the one the sidebar shows (the `languid_agent` cookie, else the most recently active), and has no big heading. In order: Waiting on you (approvals from every agent and Machine plus Languid's messages, three at most, then "See all N" to /inbox); Continue (the agent's latest thread as one block with a Continue pill); Start something new (a one-row composer for that agent, no agent picker); then setup as one quiet line ("Setup: 2 of 3 · Give scout a job") that opens into the three steps, hidden at 3/3 or via Hide setup (`/?setup=show` brings it back). Jobs, Today and the foot line are gone; New agent is a form shown only at `/#new-agent`.
+
+Home and Inbox are merged (Cameron, 2026-11-24): the sidebar has no Inbox row, Home's row carries the waiting count, and /inbox stays as the full list.
+
+The sidebar (`appNav`, `agentNest` in `src/web.ts`): the agent switcher at the top, then New thread, Home, a Threads label and the threads. The agent's pages (Memory, Records, Evals, Machines, Activity, Settings) are the first rows of the switcher's menu; on one of them the switcher row shows its name. Thread lists leave out Machine runs' threads (threads a wakeup record made) and name threads started from a pasted image "Pasted image".
 
 ## Testing onboarding
 

@@ -46,7 +46,7 @@ import { APP_PASSWORD_JS, APP_PASSWORD_JS_HREF } from './agent-password-page.ts'
 import { correctionPrompt, MEMORY_JS, memoryPage } from './memory-page.ts'
 import { UNITS, validZone, zonedToIso } from './schedules-page.ts'
 import { firesWhen, machinePage, machinesPage } from './machines-page.ts'
-import { osOf, type HomeThread, type HomeView } from './home-page.ts'
+import { osOf, type HomeView } from './home-page.ts'
 import { ACTIVITY_PAGE_SIZE, activityPage, matches, parseFilter } from './activity-page.ts'
 import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, refTarget, repoOf, repoPage, uriHref, type Listing, type Members, type RecordRow, type RepoRef, type Where } from './records-page.ts'
 import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
@@ -2166,7 +2166,7 @@ export function createService(opts: ServeOptions) {
       }
     },
     // The agent's threads, most recently active first (pi's /threads).
-    'ai.languid.thread.list': async ({ agent }, caller) => ({ threads: (await store(agent, caller.did)).threadList() }),
+    'ai.languid.thread.list': async ({ agent }, caller) => ({ threads: (await store(agent, caller.did)).threadList({ runs: true }) }),
     // Models this service can call (it has credentials for their provider). Clients offer these
     // for an agent's model; calls themselves go through ai.languid.model.stream.
     // Registered computers and whether their runners are connected.
@@ -3689,7 +3689,9 @@ export function createService(opts: ServeOptions) {
         let here: string | undefined
         try { here = m ? agentNameOf(state, decodeURIComponent(m[1])) : undefined } catch {}
         const remembered = cookie(req.headers.cookie, AGENT_COOKIE)
-        const agent = here && names.includes(here) ? here : remembered && names.includes(remembered) ? remembered : names[0]
+        // With none remembered, the most recently active, as Home picks (homeView).
+        const recent = () => [...names].sort((a, b) => (loadedStores.get(b)?.threadList()[0]?.updatedAt ?? '').localeCompare(loadedStores.get(a)?.threadList()[0]?.updatedAt ?? ''))[0]
+        const agent = here && names.includes(here) ? here : remembered && names.includes(remembered) ? remembered : recent()
         if (agent && agent !== remembered) {
           const set = `${AGENT_COOKIE}=${encodeURIComponent(agent)}; Path=/; Max-Age=${365 * 86400}; HttpOnly; SameSite=Lax${isHttps ? '; Secure' : ''}`
           const prev = headers['set-cookie']
@@ -4246,60 +4248,59 @@ export function createService(opts: ServeOptions) {
 
   const SETUP_HIDDEN_COOKIE = 'languid_setup_hidden'
 
-  /** Home's next actions for an owner with agents (src/home-page.ts). Agents come back most recently active first. */
-  async function homeView(req: http.IncomingMessage, did: string, names: string[], origin: string): Promise<{ view: HomeView; order: string[] }> {
+  /**
+   * Home (src/home-page.ts) for an owner with agents, about one agent: the one the sidebar shows (the last one opened, else
+   * the most recently active). Agents come back most recently active first.
+   */
+  async function homeView(req: http.IncomingMessage, did: string, names: string[], origin: string): Promise<{ view: HomeView; order: string[]; agent: string }> {
     const state = readState()
     const now = Date.now()
-    const dayAgo = new Date(now - 86_400_000).toISOString()
     const hourAgo = now - 3600_000
-    const cookieZone = /(?:^|;\s*)languid_tz=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
-    let zone = 'UTC'
-    try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) zone = decodeURIComponent(cookieZone) } catch {}
-    // Each thread's state: live runs (waiting when one asks), else how a run ended in the last hour.
-    const threadState = new Map<string, AgentState>()
-    for (const r of runs.values()) {
-      if (r.status === 'running' || !r.finishedAt || Date.parse(r.finishedAt) < hourAgo) continue
-      threadState.set(`${r.agent}/${r.thread}`, r.status === 'error' && !r.stopped ? 'failed' : r.status === 'done' ? 'done' : 'idle')
-    }
-    for (const [key, id] of activeRuns) threadState.set(key, (runControls.get(id)?.approvals.size ?? 0) > 0 ? 'waiting' : 'running')
-    const threads: HomeThread[] = []
-    const jobs: HomeView['jobs'] = []
-    const today: HomeView['today'] = []
     const latest = new Map<string, string>()
     let ownJob = false
     for (const name of names) {
       try {
         const h = await store(name, did)
-        const list = h.threadList()
-        if (list[0]) latest.set(name, list[0].updatedAt)
-        for (const t of list.slice(0, 6)) {
-          const st = threadState.get(`${name}/${t.rkey}`)
-          threads.push({ agent: name, rkey: t.rkey, name: t.name, preview: t.preview, updatedAt: t.updatedAt, ...(st && st !== 'idle' ? { state: st } : {}) })
-        }
-        for (const m of h.recordsOf<Machine>(NSID.machine)) {
-          const rkey = m.uri.slice(m.uri.lastIndexOf('/') + 1)
-          if (m.value.name !== MEMORY_KEEPER.name) ownJob = true
-          jobs.push({ agent: name, rkey, name: m.value.name, when: firesWhen(m.value.trigger, zone), enabled: m.value.enabled === true })
-        }
-        const recent = h.runRecords().filter((r) => r.value.startedAt >= dayAgo)
-        today.push({ agent: name, runs: recent.length, toolCalls: recent.reduce((k, r) => k + (r.value.toolCalls ?? 0), 0), failed: recent.filter((r) => r.value.status === 'error').length })
+        const first = h.threadList()[0]
+        if (first) latest.set(name, first.updatedAt)
+        if (h.recordsOf<Machine>(NSID.machine).some((m) => m.value.name !== MEMORY_KEEPER.name)) ownJob = true
       } catch (e: any) {
         log(`home: ${name} not read: ${e?.message ?? e}`)
       }
     }
-    // Live and waiting threads first, then the newest.
-    const rank = (t: HomeThread) => (t.state === 'waiting' || t.state === 'running' ? 1 : 0)
-    threads.sort((a, b) => rank(b) - rank(a) || b.updatedAt.localeCompare(a.updatedAt))
-    jobs.sort((a, b) => Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name))
+    const order = [...names].sort((a, b) => (latest.get(b) ?? '').localeCompare(latest.get(a) ?? ''))
+    const remembered = cookie(req.headers.cookie, AGENT_COOKIE)
+    const agent = remembered && names.includes(remembered) ? remembered : order[0]
+    // Its latest thread, and how it stands: a live run (waiting when one asks), else how a run ended in the last hour.
+    let thread: HomeView['latest']
+    try {
+      const h = await store(agent, did)
+      const t = h.threadList()[0]
+      if (t) {
+        const key = `${agent}/${t.rkey}`
+        const id = activeRuns.get(key)
+        let st: AgentState | undefined = id ? ((runControls.get(id)?.approvals.size ?? 0) > 0 ? 'waiting' : 'running') : undefined
+        if (!st) {
+          for (const r of runs.values()) {
+            if (r.agent !== agent || r.thread !== t.rkey || r.status === 'running' || !r.finishedAt || Date.parse(r.finishedAt) < hourAgo) continue
+            st = r.status === 'error' && !r.stopped ? 'failed' : r.status === 'done' ? 'done' : undefined
+          }
+        }
+        thread = { rkey: t.rkey, name: t.name, last: h.lastText(t.rkey), updatedAt: t.updatedAt, ...(st ? { state: st } : {}) }
+      }
+    } catch (e: any) {
+      log(`home: ${agent}'s latest thread not read: ${e?.message ?? e}`)
+    }
     const computers = Object.entries(state.runners)
       .filter(([key]) => runnerOwner(state, key) === did)
       .map(([key, r]) => ({ name: r.name, online: hub.online(key) }))
       .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name))
     const models = [chatgpt.has(did, CODEX) ? 'ChatGPT plan' : '', chatgpt.has(did, XAI) ? 'Grok plan' : '', claude.has(did) ? 'Claude' : '', openrouter.has(did) ? 'OpenRouter' : ''].filter(Boolean)
     const mcp = Object.values(state.sessions ?? {}).some((x) => x.did === did && (x.kind === 'mcp' || x.kind === 'mcp-refresh'))
-    const order = [...names].sort((a, b) => (latest.get(b) ?? '').localeCompare(latest.get(a) ?? ''))
+    const messages = state.ops ? await opsMessages.for(did, state.owners?.[did]?.createdAt).catch(() => []) : []
     return {
       order,
+      agent,
       view: {
         os: osOf(req.headers['user-agent']),
         install: { sh: installCommand(origin), ps1: installCommandWindows(origin) },
@@ -4307,10 +4308,10 @@ export function createService(opts: ServeOptions) {
         computers,
         tools: { mcp, discord: discord.list(did).length > 0, models },
         ownJob,
-        jobs,
         approvals: await ownerApprovals(did),
-        threads: threads.slice(0, 6),
-        today: order.map((a) => today.find((d) => d.agent === a)).filter((d): d is HomeView['today'][number] => !!d),
+        messages,
+        ...(state.ops?.handle ? { from: state.ops.handle } : {}),
+        ...(thread ? { latest: thread } : {}),
         setupHidden: cookie(req.headers.cookie, SETUP_HIDDEN_COOKIE) !== undefined,
         now,
       },
@@ -4440,8 +4441,11 @@ export function createService(opts: ServeOptions) {
       if (req.method === 'GET' && !step && !names.length) funnelStep('first-agent-form-opened', who.did, { when: until('first-agent') })
       const sendError = takeNotice(who.did, '/home', 'error', query.get('senderror')?.slice(0, 200), consume)
       const home = names.length ? await homeView(req, who.did, names, signIn.origin) : undefined
+      // What an answer from Home's waiting list (posted to the Inbox, sent back here) did.
+      const done = takeNotice(who.did, '/', 'done', query.get('done')?.slice(0, 200), consume)
       return writePage(req, res, accountPage({
-        ...(home ? { home: home.view, showSetup: query.get('setup') === 'show', ...(sendError ? { sendError } : {}) } : {}),
+        ...(home ? { home: home.view, homeAgent: home.agent, showSetup: query.get('setup') === 'show', ...(sendError ? { sendError } : {}) } : {}),
+        ...(done && !deleted ? { notice: done } : {}),
         ...(step ? { about: aboutYouCard({ step, next: '/', current: profile ?? undefined, firstAgent: !names.length }) } : {}),
         handle: who.handle, did: who.did, agents: home?.order ?? names, origin: signIn.origin, budget,
         ...(deleted ? { notice: `Deleted ${deleted}. Its account can be restored for ${DELETE_GRACE_DAYS} days; ask the Languid maintainer.` } : {}),
@@ -5424,7 +5428,7 @@ export function createService(opts: ServeOptions) {
     const [wakeups, messages] = await Promise.all([h.repo.list<Wakeup>(NSID.wakeup), h.repo.list<Message>(NSID.message)])
     h.remember([...wakeups])
     const pending = new Set(pendingWakeups(wakeups, messages).map((w) => w.uri))
-    const threadNames = new Map(h.threadList().map((t) => [t.rkey, t.name]))
+    const threadNames = new Map(h.threadList({ runs: true }).map((t) => [t.rkey, t.name]))
     const runOf = (m: SpaceRecord<Machine>, w: SpaceRecord<Wakeup>) => {
       const status = (!pending.has(w.uri) ? 'done' : parked(h, w.value.thread) ? 'waiting' : 'pending') as 'done' | 'waiting' | 'pending'
       const sourceTitle = w.value.sourceThread ? threadNames.get(w.value.sourceThread) : undefined
@@ -6919,8 +6923,8 @@ export function createService(opts: ServeOptions) {
       const action = form.get('action')
       if (action === 'dismiss') {
         try {
-          if (!(await opsMessages.dismiss(who.did, form.get('message') ?? ''))) return back({ text: 'No such message.', error: true })
-          return back({ text: 'Dismissed.' })
+          if (!(await opsMessages.dismiss(who.did, form.get('message') ?? ''))) return back({ text: 'No such message.', error: true }, form.get('back'))
+          return back({ text: 'Dismissed.' }, form.get('back'))
         } catch (e: any) {
           log(`inbox: dismissing a message for ${who.handle} failed: ${e?.message ?? e}`)
           return back({ text: 'That failed. Try again.', error: true })
@@ -7674,7 +7678,7 @@ export function createService(opts: ServeOptions) {
         const limitN = int(args, 'limit', 1, 100, 25)
         const from = Number(str(args, 'cursor') ?? 0)
         if (!Number.isInteger(from) || from < 0) throw new McpToolError('cursor is not one this tool gave')
-        const all = (await store(entry.name, caller.did)).threadList()
+        const all = (await store(entry.name, caller.did)).threadList({ runs: true })
         return {
           threads: all.slice(from, from + limitN).map((t) => ({ thread: t.rkey, title: t.name, messages: t.messages, updated_at: t.updatedAt })),
           ...(from + limitN < all.length ? { next_cursor: String(from + limitN) } : {}),

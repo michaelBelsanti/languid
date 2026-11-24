@@ -380,23 +380,18 @@ const SYSTEM = [
   // The sidebar is one column that doesn't scroll: Home and Inbox, the agent and its menu stay put, its threads scroll in the
   // height that's left, and the account keeps to the bottom. Every row has Home's shape, and nothing nests.
   '.app-nav>*{flex:none}.app-nav>.nest{display:contents}.app-nav .nest>:not(.threads){flex:none}',
-  // The agent's pages: two to a row under the switcher, quiet and short, the page you're on filled in.
-  '.app-nav .agent-menu{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 .2rem;margin:0 0 var(--s-1)}',
-  '.app-nav .agent-menu a.item.sub{gap:.45rem;height:1.75rem;padding:0 .25rem 0 .6rem;font-size:var(--t-xs);color:var(--muted)}',
-  '.app-nav .agent-menu a.item.sub:hover,.app-nav .agent-menu a.item.sub[aria-current]{color:var(--fg)}.app-nav .agent-menu a.item.sub svg{width:15px;height:15px}',
-  '.app-nav .agent-menu a.item.sub:hover svg,.app-nav .agent-menu a.item.sub[aria-current] svg{color:var(--fg)}',
   '.app-nav .nest a.item .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}',
-  '.app-nav .nest a.item.new{height:auto;margin-top:var(--s-2);border:0;font-size:inherit}',
+  '.app-nav .nest a.item.new{height:auto;border:0;font-size:inherit}',
   '.app-nav .nest>.threads{flex:1 1 0;min-height:0;overflow-y:auto;display:block;margin:0 -.75rem var(--s-2);padding:0 .75rem}',
   '.app-nav .nest .threads li{position:relative}.app-nav .nest .threads li.group{display:none}',
-  // A thread's name lines up with the labels above it, and its age sits at the right, faint, until the pencil takes its place.
-  '.app-nav .nest .threads a{display:flex;align-items:baseline;gap:.5rem;padding:.42rem .6rem .42rem calc(1.15rem + 17px);border-radius:var(--r-pill);color:var(--fg);font-weight:400;text-decoration:none;white-space:nowrap}',
+  // A thread's name lines up with the Threads label above it, and its age sits at the right, faint, until the pencil takes its place.
+  '.app-nav .nest .threads a{display:flex;align-items:baseline;gap:.5rem;padding:.42rem .6rem;border-radius:var(--r-pill);color:var(--fg);font-weight:400;text-decoration:none;white-space:nowrap}',
   '.app-nav .nest .threads a:hover{background:var(--tint);color:var(--fg)}.app-nav .nest .threads li.on a{background:var(--tint2);font-weight:500}',
   '.app-nav .nest .threads .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}',
   '.app-nav .nest .threads time{flex:none;margin-left:auto;font-size:var(--t-xs);color:var(--faint);font-variant-numeric:tabular-nums}',
   '.app-nav .nest .threads li:is(:hover,:focus-within) time{visibility:hidden}',
   '@media(hover:none){.app-nav .nest .threads a{padding-right:2.1rem}}',
-  '.app-nav .nest .threads li.more{padding:.42rem .6rem .42rem calc(1.15rem + 17px);font-size:var(--t-xs);color:var(--faint)}',
+  '.app-nav .nest .threads li.more{padding:.42rem .6rem;font-size:var(--t-xs);color:var(--faint)}',
   // Manage: the account menu's first rows, the same shape as its others.
   '.app-nav .who .manage{display:flex;flex-direction:column}',
   '.app-nav .who .manage a.item{gap:.55rem;padding:.42rem .55rem;border-radius:10px;font-size:.84rem;font-weight:400}.app-nav .who .manage a.item:hover{background:var(--tint2)}',
@@ -404,7 +399,7 @@ const SYSTEM = [
   '.app-nav .who .manage .bal{margin-left:auto;font-weight:500;font-variant-numeric:tabular-nums}',
   '.app-nav .nav-foot{margin-top:auto;padding-top:var(--s-1);border-top:1px solid var(--hair)}',
   // The agent switcher: the current agent's row opens a menu of every agent, a check by the current one, and New agent.
-  '.app-nav .switch{position:relative;margin:var(--s-4) 0 var(--s-1)}',
+  '.app-nav .switch{position:relative;margin:0 0 var(--s-1)}',
   '.app-nav .switch>summary{list-style:none;display:flex;align-items:center;gap:.55rem;padding:.325rem .6rem;border-radius:var(--r-pill);cursor:pointer;color:var(--fg)}',
   '.app-nav .switch>summary::-webkit-details-marker{display:none}.app-nav .switch>summary:hover{background:var(--tint)}.app-nav .switch[open]>summary{background:var(--tint2)}',
   '.app-nav .switch>summary:focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
@@ -418,6 +413,9 @@ const SYSTEM = [
   '.app-nav .switch :is(.acct,.act):hover{background:var(--tint2);color:var(--fg)}.app-nav .switch :is(.acct,.act):focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
   '.app-nav .switch .acct .name{font-size:.95rem}.app-nav .switch .acct>svg:not(.shell){width:15px;height:15px;flex:none;margin-left:auto;color:var(--fg)}.app-nav .switch .acct .state+svg{margin-left:0}',
   '.app-nav .switch .act svg{width:15px;height:15px;flex:none;color:var(--muted)}.app-nav .switch .acct[aria-current]{font-weight:500}',
+  // The agent's pages, first in its menu: the one you're on filled in, and named quietly on the switcher's row.
+  '.app-nav .switch .pages{display:flex;flex-direction:column}.app-nav .switch .act.sub[aria-current]{background:var(--tint2);font-weight:500}.app-nav .switch .act.sub[aria-current] svg{color:var(--fg)}',
+  '.app-nav .switch>summary.here{background:var(--tint)}.app-nav .switch .page{flex:none;font-size:var(--t-xs);color:var(--muted);white-space:nowrap}',
   // A section after the wordmark, like /docs, is part of the lockup: same face and size, quieter.
   `.mark .path{font-family:${DISPLAY};font-size:var(--d-sm);font-weight:var(--w-regular);color:var(--faint);margin-left:.35rem}`,
   // Notices: one shape.
@@ -887,12 +885,12 @@ const STYLE = [
     '.app-nav .nav-close{display:inline-grid;place-items:center;position:absolute;top:calc(.55rem + env(safe-area-inset-top));right:.5rem;z-index:2;width:2.5rem;height:2.5rem;margin:0;padding:0;border:0;border-radius:var(--r-pill);background:transparent;color:var(--muted);cursor:pointer}' +
     '.app-nav .nav-close:hover{background:var(--tint2);color:var(--fg)}.app-nav .nav-close svg{width:18px;height:18px}' +
     '.app-nav>.mark{padding-right:3rem}' +
-    '.app-nav a.item{min-height:2.5rem}.app-nav .agent-menu a.item.sub{min-height:2.25rem;height:auto}.app-nav .nest .threads a{min-height:2.25rem;align-items:center}' +
+    '.app-nav a.item{min-height:2.5rem}.app-nav .switch .act{min-height:2.25rem}.app-nav .nest .threads a{min-height:2.25rem;align-items:center}' +
     '.app-nav .nav-foot{position:sticky;bottom:calc(max(1rem,env(safe-area-inset-bottom)) * -1);margin:auto -.75rem calc(max(1rem,env(safe-area-inset-bottom)) * -1);padding:var(--s-2) .75rem max(1rem,env(safe-area-inset-bottom))}' +
     '.app-nav .who .menu{max-height:min(24rem,60dvh)}' +
     '.nav-toggle{display:inline-grid;place-items:center;position:relative;flex:none;width:2.5rem;height:2.5rem;margin:0;padding:0;border:0;border-radius:var(--r-pill);background:transparent;color:var(--fg);cursor:pointer}' +
     '.nav-toggle:hover{background:var(--tint2);color:var(--fg)}.nav-toggle svg{width:20px;height:20px}' +
-    'body.wide:has(.app-nav a[href="/inbox"] .state.count) .thread-bar .nav-toggle::after{content:"";position:absolute;top:6px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--fg);box-shadow:0 0 0 2px var(--bg)}' +
+    'body.wide:has(.app-nav a[href="/"] .state.count) .thread-bar .nav-toggle::after{content:"";position:absolute;top:6px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--fg);box-shadow:0 0 0 2px var(--bg)}' +
     '.app-top .m-inbox{display:inline-flex;align-items:center;gap:.25rem;flex:none;margin-left:auto;height:2rem;padding:0 .65rem;border:1px solid var(--fg);border-radius:var(--r-pill);font-size:var(--t-xs);font-weight:var(--w-medium);color:var(--fg);text-decoration:none;white-space:nowrap}' +
     '.app-top .m-inbox:hover{background:var(--tint2)}.app-top .m-inbox svg{width:15px;height:15px;flex:none}' +
     '.app-top{position:sticky;top:0;z-index:20;height:auto;min-height:calc(3.25rem + env(safe-area-inset-top));display:flex;align-items:center;justify-content:flex-start;gap:var(--s-2);' +
@@ -994,8 +992,8 @@ export const NAV_JS = String.raw`(() => {
     if (open) document.querySelector('.app-nav .nav-close')?.focus()
   }
   const syncInbox = () => {
-    const count = document.querySelector('.app-nav a[href="/inbox"] .state.count')
-    const onInbox = location.pathname === '/inbox'
+    const count = document.querySelector('.app-nav a[href="/"] .state.count')
+    const onInbox = location.pathname === '/' || location.pathname === '/inbox'
     for (const b of toggles()) b.classList.toggle('has-needs', !!count)
     for (const link of document.querySelectorAll('.m-inbox')) {
       if (!count || onInbox) { link.hidden = true; continue }
@@ -1042,8 +1040,6 @@ export const COPY_INNER =
   `<span class="c-idle">${ICON_COPY}Copy</span>` +
   `<span class="c-done">${ICON_COPIED}Copied</span>`
 const NAV_HOME = ICON_NAV('<path d="M4.5 10.5 12 4.5l7.5 6V19a.5.5 0 0 1-.5.5h-4.5v-5h-5v5H5a.5.5 0 0 1-.5-.5z"/>')
-/** Inbox: a tray. */
-const NAV_INBOX = ICON_NAV('<path d="M4.5 13.5 7 5.5h10l2.5 8V18a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5z"/><path d="M4.5 13.5H9l1 2h4l1-2h4.5"/>')
 const NAV_CHAT = ICON_NAV('<path d="M5 6.5c0-1.1.9-2 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10l-4 3.5v-3.5H7a2 2 0 0 1-2-2z"/>')
 const NAV_COMPUTER = ICON_NAV('<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>')
 const NAV_BELL = ICON_NAV('<path d="M6.5 16v-5a5.5 5.5 0 0 1 11 0v5l1.5 2h-14z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>')
@@ -1103,10 +1099,16 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
   const cur = v.agents.find((a) => v.path === agentBase(a.name) || v.path.startsWith(`${agentBase(a.name)}/`)) ?? v.agents.find((a) => a.name === v.agent) ?? v.agents[0]
   const shown = (a: { name: string; displayName?: string }) => esc(a.displayName ?? a.name)
   const needs = (a: { state?: AgentState }) => (a.state === 'waiting' ? '<span class="state">Needs you</span>' : '')
+  // The agent's pages (Memory, Settings and the rest) open from its switcher; on one of them, the switcher says which.
+  const pages = cur ? markSub(agentPages(cur.name), v.path) : ''
+  const here = /<a class="act sub" href="[^"]+" aria-current="page">[^]*?<span class="t">([^<]+)<\/span>/.exec(pages)?.[1]
+  // The current agent's New thread and threads: the chat page sends its own (with the thread it shows marked); other pages get the server's.
+  const [newRow, threads = ''] = (cur ? (v.nest ?? agentNest(cur.name, [], null)) : '').split(NEST_SPLIT)
   const agents = cur
-    ? `<details class="switch" id="agent-switch"><summary class="agent ${cur.state ?? 'idle'}" title="Switch agent">` +
-      `<span class="name">${shown(cur)}</span>${needs(cur)}<span class="chev">${NAV_CHEVRON}</span></summary>` +
+    ? `<details class="switch" id="agent-switch"><summary class="agent ${cur.state ?? 'idle'}${here ? ' here' : ''}" title="Switch agent"${here ? ' aria-current="page"' : ''}>` +
+      `<span class="name">${shown(cur)}</span>${here ? `<span class="page">${here}</span>` : ''}${needs(cur)}<span class="chev">${NAV_CHEVRON}</span></summary>` +
       `<div class="menu">` +
+      `<nav class="pages" aria-label="Agent pages">${pages}</nav><hr>` +
       v.agents
         .map((a) => {
           const on = a === cur
@@ -1115,14 +1117,15 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
         .join('') +
       `<hr><a class="act" href="/#new-agent">${NAV_PLUS}New agent</a>` +
       `</div></details>` +
-      // The current agent's menu and threads: the chat page sends its own (with the thread it shows marked); other pages get the server's.
-      `<div class="nest" id="nav-nest">${markSub(v.nest ?? agentNest(cur.name, [], null), v.path)}</div><script src="${NAV_JS_HREF}"></script>`
-    : `<p class="empty-note">No agents yet.</p><a class="item" href="/#new-agent">${NAV_PLUS}New agent</a>`
+      `<div class="nest" id="nav-nest">${newRow}</div>`
+    : ''
+  // Under the switcher: New thread, Home, then the agent's threads in the height that's left.
   return (
     `<label for="nav-open" class="nav-close" role="button" tabindex="0" aria-label="Close menu">${NAV_CLOSE}</label>` +
-    item('/', NAV_HOME, 'Home', true) +
-    item('/inbox', NAV_INBOX, 'Inbox').replace('</a>', waiting ? `<span class="state count" title="${waiting} waiting on you">${ICON_NEEDS_YOU}${waiting}</span></a>` : '</a>') +
     agents +
+    // Home lists what's waiting on them (the Inbox has the full list), so its row carries the count.
+    item('/', NAV_HOME, 'Home', true).replace('"/">', v.path === '/inbox' ? '"/" aria-current="page">' : '"/">').replace('</a>', waiting ? `<span class="state count" title="${waiting} waiting on you">${ICON_NEEDS_YOU}${waiting}</span></a>` : '</a>') +
+    (cur ? `<div class="nest">${threads}</div><script src="${NAV_JS_HREF}"></script>` : `<p class="empty-note">No agents yet.</p><a class="item" href="/#new-agent">${NAV_PLUS}New agent</a>`) +
     // Who's signed in, with what's left of their credit; the places to manage things are in its menu, so the threads keep the height.
     `<div class="nav-foot">` +
     accountMenu(v.handle, v.accounts ?? [], {
@@ -1145,7 +1148,7 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
 
 /** Marks the agent's page this is (Memory, Settings and the rest) in its menu. */
 function markSub(nest: string, path: string): string {
-  return nest.replace(/<a class="item sub" href="([^"]+)"/g, (m, href: string) => (path === href || path.startsWith(href + '/') ? `${m} aria-current="page"` : m))
+  return nest.replace(/<a class="act sub" href="([^"]+)"/g, (m, href: string) => (path === href || path.startsWith(href + '/') ? `${m} aria-current="page"` : m))
 }
 
 const NAV_CHEVRON = ICON_NAV('<path d="m8 10 4-4 4 4M8 14l4 4 4-4"/>')
@@ -1209,7 +1212,7 @@ export function page(
         `<div class="app-body"><header class="app-top"><label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
         `<a class="mark app-mark" href="/">${LOGO}<b>Languid</b></a>` +
         `<b class="app-crumb${isHome ? ' is-home' : ''}">${esc(isHome ? 'Home' : crumb)}</b>` +
-        `<a class="m-inbox" href="/inbox" hidden aria-label="Inbox"></a><nav>${opts.nav ?? NAV}</nav></header>` +
+        `<a class="m-inbox" href="/" hidden aria-label="Waiting on you"></a><nav>${opts.nav ?? NAV}</nav></header>` +
         `<main>${main}</main></div></html>`,
     }
   }
@@ -1405,6 +1408,8 @@ export function accountPage(who: {
   about?: string
   /** Home's next actions (src/home-page.ts), for an owner with agents. */
   home?: HomeView
+  /** The agent Home is about: the one the sidebar shows. */
+  homeAgent?: string
   /** Show the setup card even though they hid it (`/?setup=show`). */
   showSetup?: boolean
   /** Why Home's composer didn't start a thread. */
@@ -1471,16 +1476,14 @@ export function accountPage(who: {
   ].filter(Boolean)
   const moneyLine = money.length ? `<p class="money">${money.join(' · ')} · <a href="/usage">Usage</a>${who.budget ? ' · <a href="/billing">Add credit</a>' : ''}</p>` : ''
   if (who.agents.length && who.home) {
-    const moneyText = money.length ? `${money.join(' · ')} · <a href="/usage">Usage</a>${who.budget ? ' · <a href="/billing">Add credit</a>' : ''}` : ''
+    const agent = who.homeAgent && who.agents.includes(who.homeAgent) ? who.homeAgent : who.agents[0]
     const newForm =
-      `<details${who.error ? ' open' : ''}><summary>New agent</summary><form class="new" id="new-agent" method="post" action="/agents/new">` +
-      `<input id="new-name" name="name" placeholder="name" aria-label="New agent's name" autocomplete="off" spellcheck="false" required><button>Make</button></form>` +
-      (who.error ? `<p class="error" role="alert">${esc(who.error)}</p>` : '') +
-      `</details>`
+      `<form class="new" id="new-agent" method="post" action="/agents/new"><label for="new-name">New agent</label>` +
+      `<input id="new-name" name="name" placeholder="name" autocomplete="off" spellcheck="false" required><button>Make</button></form>`
     return page(
       200,
       'Home · Languid',
-      homeMain(who.home, { agents: who.agents, names: Object.fromEntries(who.agents.map((a) => [a, nameOf(a)])), lede, notice: who.notice, money: moneyText, newAgent: newForm, showSetup: who.showSetup, error: who.sendError }) +
+      homeMain(who.home, { agent, name: nameOf(agent), notice: who.notice, error: who.error, sendError: who.sendError, newAgent: newForm, showSetup: who.showSetup }) +
         `<script src="${DOCS_JS_HREF}" defer></script>`,
       { app: true, script: 'only' },
     )
@@ -2621,9 +2624,26 @@ export function ago(iso: string, now = Date.now()): string {
   return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }), timeZone: 'UTC' })
 }
 
+/** Between the sidebar's New thread row and the agent's threads, which sit under Home and Inbox (appNav splits the nest here). */
+export const NEST_SPLIT = '<!--languid:threads-->'
+
+/** An agent's pages, as rows of its switcher's menu. */
+export function agentPages(agent: string): string {
+  const base = agentBase(agent)
+  const sub = (href: string, glyph: string, label: string) => `<a class="act sub" href="${href}">${glyph}<span class="t">${label}</span></a>`
+  return (
+    sub(`${base}/memory`, ICON_MEMORY, 'Memory') +
+    sub(`${base}/records`, ICON_RECORDS, 'Records') +
+    sub(`${base}/evals`, ICON_EVALS, 'Evals') +
+    sub(`${base}/machines`, ICON_SCHEDULES, 'Machines') +
+    sub(`${base}/activity`, ICON_ACTIVITY, 'Activity') +
+    sub(`${base}/settings`, NAV_GEAR, 'Settings')
+  )
+}
+
 /**
- * The current agent's part of the sidebar: its pages, rows like Home's, then New thread and its latest threads, which scroll on their
- * own. thread is the one shown, on the chat page; undefined there means a new one, and null means no thread is open (another page).
+ * The current agent's part of the sidebar: New thread, then (after NEST_SPLIT) its latest threads, which scroll on their own.
+ * thread is the one shown, on the chat page; undefined there means a new one, and null means no thread is open (another page).
  */
 export function agentNest(agent: string, threads: { rkey: string; name: string; updatedAt: string }[], thread?: string | null, now = Date.now()): string {
   const base = agentBase(agent)
@@ -2631,22 +2651,14 @@ export function agentNest(agent: string, threads: { rkey: string; name: string; 
   const on = (rkey: string) => (rkey === thread ? ' class="on"' : '')
   const renameButton = (t: { rkey: string; name: string }) =>
     `<button type="button" class="rename" data-thread="${esc(t.rkey)}" data-name="${esc(t.name)}" aria-label="Rename thread: ${esc(t.name)}" title="Rename">${ICON_RENAME}</button>`
-  // The agent's pages, named, two to a row in short rows, so the threads keep the height.
-  const sub = (href: string, glyph: string, label: string) => `<a class="item sub" href="${href}">${glyph}<span class="t">${label}</span></a>`
   const threadItem = (t: { rkey: string; name: string; updatedAt: string }) =>
     `<li${on(t.rkey)}><a href="${threadHref(t.rkey)}"${t.rkey === thread ? ' aria-current="page"' : ''} title="${esc(t.name)}">` +
     `<span class="t">${esc(t.name)}</span><time datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time></a>${renameButton(t)}</li>`
   const fresh = thread === undefined
   return (
-    `<nav class="agent-menu" aria-label="Agent pages">` +
-    sub(`${base}/memory`, ICON_MEMORY, 'Memory') +
-    sub(`${base}/records`, ICON_RECORDS, 'Records') +
-    sub(`${base}/evals`, ICON_EVALS, 'Evals') +
-    sub(`${base}/machines`, ICON_SCHEDULES, 'Machines') +
-    sub(`${base}/activity`, ICON_ACTIVITY, 'Activity') +
-    sub(`${base}/settings`, NAV_GEAR, 'Settings') +
-    `</nav>` +
     `<a class="item new${fresh ? ' on' : ''}" href="${base}?new"${fresh ? ' aria-current="page"' : ''}>${ICON_PLUS}New thread</a>` +
+    NEST_SPLIT +
+    (threads.length ? '<h2>Threads</h2>' : '') +
     `<ul class="threads">${threads.slice(0, PANEL_THREADS).map(threadItem).join('')}` +
     (threads.length > PANEL_THREADS ? `<li class="more">${threads.length - PANEL_THREADS} older threads aren't listed.</li>` : '') +
     `</ul>`

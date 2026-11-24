@@ -5,6 +5,7 @@
 
 import type { Models } from '@earendil-works/pi-ai'
 import { INKLING } from './models.ts'
+import { stripTempPaths } from './thread-names.ts'
 
 /** The model that writes titles: the house Inkling 2 Small. */
 export const TITLE_MODEL = INKLING
@@ -35,7 +36,8 @@ export function cleanTitle(raw: string): string | undefined {
  * when there's no model for it, no credit, or the call fails. Never throws.
  */
 export async function suggestTitle(models: Models, message: string, reply?: string, timeoutMs = 20_000): Promise<string | undefined> {
-  const text = message.replace(/\s+/g, ' ').trim()
+  // A pasted image's temp path says nothing about the thread; a message that was only that keeps "Pasted image".
+  const text = stripTempPaths(message)
   if (!text) return undefined
   try {
     const slash = TITLE_MODEL.indexOf('/')

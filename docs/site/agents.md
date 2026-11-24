@@ -92,10 +92,10 @@ Your agent can notify you on Discord, by email or in your browser, from a chat o
 
 ## Machines
 
-A Machine gives your agent work to do in the background, on a schedule or when a job ends. Start with **Memory keeper**, which reads finished conversations and keeps your agent's memory up to date. Open **Machines** in the sidebar under your agent to add one. When a Machine needs your yes, the request waits in your [Inbox](/inbox).
+A Machine gives your agent work to do in the background, on a schedule or when a job ends. Start with **Memory keeper**, which reads finished conversations and keeps your agent's memory up to date. Open **Machines** in the menu under your agent’s name to add one. When a Machine needs your yes, the request waits in your [Inbox](/inbox).
 
 ## Activity
 
-**Activity** in the sidebar under your agent lists every run your agent makes, newest first: chats, helpers and Machine runs. Each row shows what started it, the model, how long it took, the tokens it used, what it cost, how many tools it called, how many times it asked you, and whether it failed, was stopped or is waiting on you. Click a row's title to open its thread. The top line totals the last 30 days.
+**Activity**, in the menu under your agent’s name, lists every run your agent makes, newest first: chats, helpers and Machine runs. Each row shows what started it, the model, how long it took, the tokens it used, what it cost, how many tools it called, how many times it asked you, and whether it failed, was stopped or is waiting on you. Click a row's title to open its thread. The top line totals the last 30 days.
 
 The history starts on November 20, 2026, and is kept in your agent's private space, where only you and your agent can read it. It holds no messages: those stay in the thread.

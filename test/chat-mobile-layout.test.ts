@@ -263,12 +263,12 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
             {
               os: 'mac', install: {}, mcpUrl: 'https://languid.test/mcp',
               computers: [{ name: 'clipper', online: true }], tools: { mcp: true, discord: false, models: [] }, ownJob: true,
-              jobs: [{ agent: 'scout', rkey: 'j1', name: 'Morning digest', when: 'Every day', enabled: true }],
               approvals: [{ uri: 'at://x/ai.languid.approval.request/a1', agent: 'scout', agentName: 'scout', thread: 't1', threadTitle: 'Clean up old checkpoints in ~/runs', tool: 'bash', arguments: '{"command":"ls"}', computer: 'clipper', createdAt: iso }],
-              threads: [{ agent: 'scout', rkey: 't1', name: 'Clean up old checkpoints in ~/runs', preview: 'Check ~/runs', updatedAt: iso, state: 'waiting' }],
-              today: [], setupHidden: true, now,
+              messages: [],
+              latest: { rkey: 't1', name: 'Clean up old checkpoints in ~/runs', last: 'Check ~/runs', updatedAt: iso, state: 'waiting' },
+              setupHidden: true, now,
             },
-            { agents: ['scout', 'blip'], names: { scout: 'scout', blip: 'blip' }, lede: '', money: '$10 left', newAgent: '' },
+            { agent: 'scout', name: 'scout', newAgent: '' },
           ),
         { app: true },
       ).body,
@@ -304,7 +304,7 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
     return route.fulfill({ status: 404 })
   })
 
-  // Home: single-row bar with Inbox pill, slide-over drawer with agent pages, no stray dash bullets, no double border.
+  // Home: single-row bar (no Inbox pill: Home lists what's waiting), slide-over drawer with agent pages, no double border.
   await page.goto('http://mobile.test/')
   await page.evaluate(() => document.fonts.ready)
   for (const width of [393, 320]) {
@@ -312,27 +312,31 @@ test('mobile app shell uses a single-row bar and slide-over drawer across Home a
     const homeState = await page.evaluate(() => {
       const top = document.querySelector<HTMLElement>('.app-top')!.getBoundingClientRect()
       const inbox = document.querySelector<HTMLElement>('.app-top .m-inbox')!
-      const needs = document.querySelector<HTMLElement>('.needs-you')!
-      const li = document.querySelector<HTMLElement>('.list li')!
+      const needs = document.querySelector<HTMLElement>('.waiting')!
+      const last = document.querySelector<HTMLElement>('.last')!.getBoundingClientRect()
       return {
         docWidth: document.documentElement.scrollWidth,
         topHeight: top.height,
-        inboxVisible: !inbox.hidden && inbox.textContent?.trim() === '2',
+        inboxHidden: inbox.hidden,
+        homeCount: document.querySelector('.app-nav a[href="/"] .state.count')?.textContent?.trim(),
         needsBorder: getComputedStyle(needs).borderTopWidth,
-        liBullet: getComputedStyle(li, '::before').content,
+        lastFits: last.right <= innerWidth,
       }
     })
     assert.ok(homeState.docWidth <= width, `Home overflowed at ${width}px: ${homeState.docWidth}`)
     assert.ok(homeState.topHeight <= 60, `Home top bar wrapped to ${homeState.topHeight}px at ${width}px`)
-    assert.equal(homeState.inboxVisible, true, 'Home mobile top bar shows Inbox count pill')
-    assert.equal(homeState.needsBorder, '0px', 'Needs you section does not double-wrap the approval card')
-    assert.equal(homeState.liBullet, 'none', 'Continue list rows have no stray dash bullet')
+    assert.equal(homeState.inboxHidden, true, 'Home itself lists what is waiting, so the top bar has no count pill')
+    assert.equal(homeState.homeCount, '2', "the sidebar's Home row carries the count")
+    assert.equal(homeState.needsBorder, '0px', 'the waiting section does not double-wrap the approval card')
+    assert.equal(homeState.lastFits, true, 'the Continue block fits the screen')
   }
 
-  // Drawer opens on tap, shows agent pages & threads, and closes on Escape.
+  // Drawer opens on tap; the agent's pages are in its switcher; Escape closes the menu, then the drawer.
   await page.locator('.app-top .nav-toggle').tap()
+  await page.locator('#agent-switch > summary').tap()
   assert.equal(await page.locator('.app-nav a[href="/agents/scout/memory"]').isVisible(), true)
   assert.equal(await page.locator('.app-nav a[href="/agents/scout/settings"]').isVisible(), true)
+  await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   assert.equal(await page.locator('#nav-open').isChecked(), false)
 

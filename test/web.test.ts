@@ -205,10 +205,10 @@ test('landing page and web sign-in', async (t) => {
   assert.equal(mine.status, 200)
   const mineHtml = await mine.text()
   assert.ok(mineHtml.includes('alice.test'), 'the sidebar says who is signed in')
-  // Home leads with setup (a computer first), then a composer, and names each agent at the foot with New agent.
-  assert.match(mineHtml, /<section class="setup" aria-label="Set up Languid">.*?<details class="step" open><summary><span class="ck"><\/span><span class="t">Connect this computer<\/span>/s)
-  assert.match(mineHtml, /<form class="ask" method="post" action="\/home">/)
-  assert.match(mineHtml, /<a href="\/agents\/scout\.test">scout<\/a>/)
+  // Home is about the agent the sidebar shows: a composer for it, then setup (a computer first), and New agent out of the way.
+  assert.match(mineHtml, /<form class="ask" method="post" action="\/home"><input type="hidden" name="action" value="send"><input type="hidden" name="agent" value="scout">/)
+  assert.match(mineHtml, /<details class="setup"><summary aria-label="Set up Languid">.*?<details class="step" open><summary><span class="ck"><\/span><span class="t">Connect this computer<\/span>/s)
+  assert.ok(mineHtml.indexOf('class="ask"') < mineHtml.indexOf('class="setup"'))
   assert.match(mineHtml, /<form class="new" id="new-agent" method="post" action="\/agents\/new">/)
   // New agent: only from this service's own page, and a name that's taken comes back as a line under the form.
   const make = (name: string, origin?: string) =>
@@ -288,7 +288,7 @@ test('landing page and web sign-in', async (t) => {
   const logout = (cookie: string, origin?: string) =>
     fetch(`${url}/oauth/web/logout`, { method: 'POST', redirect: 'manual', headers: { cookie, ...(origin ? { origin } : {}) } })
   assert.equal((await logout(session, 'https://evil.example')).status, 403)
-  assert.match(await (await home(session)).text(), /<h1>Home<\/h1>/)
+  assert.match(await (await home(session)).text(), /<form class="ask"/)
   const out = await logout(session, url)
   assert.equal(out.status, 303)
   assert.equal(out.headers.get('location'), '/')
