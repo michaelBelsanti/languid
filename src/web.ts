@@ -1276,7 +1276,7 @@ export function page(
   opts: { headers?: Record<string, string | string[]>; formAction?: string; path?: string; nav?: string; script?: boolean | 'only'; microphone?: boolean; wide?: boolean; bodyClass?: string; footer?: boolean; app?: boolean; style?: string } = {},
 ): Page {
   const head =
-    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">` +
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">` +
     `<meta name="theme-color" content="#faf9f6" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#131210" media="(prefers-color-scheme:dark)">` +
     `<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">` +
     `<title>${esc(title)}</title><meta name="description" content="${esc(DESCRIPTION)}">` +
@@ -1306,7 +1306,7 @@ export function page(
     status,
     headers: { ...headers(opts.formAction, opts.script, opts.microphone), ...opts.headers },
     body:
-      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">` +
+      `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">` +
       `<meta name="theme-color" content="#faf9f6" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#131210" media="(prefers-color-scheme:dark)">` +
       `<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">` +
       `<title>${esc(title)}</title><meta name="description" content="${esc(DESCRIPTION)}">` +
@@ -1923,7 +1923,7 @@ export function welcomePage(v: {
 }
 
 const welcomeHead = () =>
-  `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">` +
+  `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">` +
   `<title>Welcome · Languid</title><meta name="description" content="${esc(DESCRIPTION)}">` +
   `<link rel="icon" href="${FAVICON_HREF}" type="image/svg+xml">${PRELOAD}<style>${STYLE}${WELCOME_STYLE}</style><body class="welcome">`
 
