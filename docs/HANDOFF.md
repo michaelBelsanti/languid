@@ -33,7 +33,7 @@ TypeScript on Node 22.18+ (run directly, `node src/cli.ts`), pnpm. Key files:
 | `src/web.ts` | the web app's HTML: landing, chat (`/agents/<name>`), docs, sign-up, shared `page()` shell with sidebar |
 | `src/cli.ts` | the `languid` CLI (`init`, `agent`, `run`, `serve`, `login`, `account`, `computer`, `models`, `admin`, `chat`, `records`, `blocks`, `wakeups`) |
 | `src/store.ts`, `src/records.ts` | the record store over a Space, and record shapes |
-| `src/harness.ts`, `src/compaction.ts` | context compilation, turns on pi-agent-core, transient-error retry, summaries |
+| `src/harness.ts`, `src/compaction.ts` | context compilation, turns stepping through `advance()` and lanes (`src/step.ts`), transient-error retry, summaries |
 | `src/manager.ts` | creating agents (accounts on the PDS); `DEFAULT_MODEL` is anthropic `claude-haiku-5-5` |
 | `src/owners.ts`, `src/admin.ts` | invites, budgets, the `/admin` page |
 | `src/agent-settings.ts` | `/agents/<name>/settings`: model, instructions, compaction, jobs, computers, blocks, script policy |

@@ -27,7 +27,7 @@ worked out again. Machine and schedule runs have latency `soon`; everything else
 
 `advance()` in `src/step.ts` takes a thread's compiled context and makes at most one model call. It
 returns the reply to write and what comes next (`done`, `continue` when the reply called tools, or
-`deferred` when the lane answers later). It writes nothing and waits on nothing. Machine runs use it.
+`deferred` when the lane answers later). It writes nothing and waits on nothing. Every run on the service steps through it: chat turns and task threads (`ThreadTurn` in `src/harness.ts`, latency `now`), Machine runs and old schedule wakeups (latency `soon`). Chat passes an `onEvent` callback so text and thinking deltas stream to the page; a failed call comes back as a `StepError` carrying the failed reply, which chat records.
 
 ## Lanes
 

@@ -36,7 +36,8 @@ export interface Lane {
   id: string
   /** What the owner pays on this lane for the model, or undefined if the lane doesn't serve it. */
   price(model: PricedModel): Price | undefined
-  stream(model: any, context: any, options: StreamOptions): { result(): Promise<any> }
+  /** pi-ai's event stream: iterable for deltas, and result() for the finished message. */
+  stream(model: any, context: any, options: StreamOptions): { result(): Promise<any>; [Symbol.asyncIterator]?(): AsyncIterator<any> }
 }
 
 /** The most any lane may charge for a model: its list price plus `markup`. Undefined for a model with no price. */
@@ -85,9 +86,14 @@ export interface StepInput {
   model: PricedModel & Record<string, any>
   /** The compiled request: what the model sees. */
   context: any
-  maxTokens: number
+  /** Omitted: the provider's default. */
+  maxTokens?: number
   reasoning?: string
   signal?: AbortSignal
+  /** More options for the lane's stream call (request identity, transport). */
+  options?: Record<string, unknown>
+  /** Each streamed event (text and thinking deltas), as it arrives. */
+  onEvent?: (event: any) => void
 }
 
 export type StepNext = 'done' | 'continue' | { deferred: unknown }
@@ -101,19 +107,32 @@ export interface StepOutput {
   lane: string
 }
 
-/** One step. Throws on a failed or aborted model call: nothing is written and the work stays pending. */
+/** A failed or aborted model call. `output` is the message the lane returned, for a caller that records failures. */
+export class StepError extends Error {
+  output: any
+  constructor(output: any) {
+    super(output.errorMessage ?? output.stopReason)
+    this.output = output
+  }
+}
+
+/**
+ * One step. Throws on a failed or aborted model call (a StepError when the lane answered with one):
+ * nothing is written and the work stays pending.
+ */
 export async function advance(input: StepInput, lanes: Lane[], markup: number): Promise<StepOutput> {
   const lane = pickLane(lanes, input.model, markup, input.latency)
   input.signal?.throwIfAborted()
-  const message = await lane
-    .stream(input.model, input.context, {
-      ...(input.signal ? { signal: input.signal } : {}),
-      maxTokens: input.maxTokens,
-      ...(input.reasoning && input.reasoning !== 'off' ? { reasoning: input.reasoning } : {}),
-    })
-    .result()
+  const stream = lane.stream(input.model, input.context, {
+    ...input.options,
+    ...(input.signal ? { signal: input.signal } : {}),
+    ...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
+    ...(input.reasoning && input.reasoning !== 'off' ? { reasoning: input.reasoning } : {}),
+  })
+  if (input.onEvent && stream[Symbol.asyncIterator]) for await (const event of stream as AsyncIterable<any>) input.onEvent(event)
+  const message = await stream.result()
+  if (message.stopReason === 'error' || message.stopReason === 'aborted') throw new StepError(message)
   input.signal?.throwIfAborted()
-  if (message.stopReason === 'error' || message.stopReason === 'aborted') throw new Error(message.errorMessage ?? message.stopReason)
   if (message.stopReason === 'deferred') return { message, next: { deferred: message.deferred }, lane: lane.id }
   const calls = (message.content ?? []).some((p: any) => p.type === 'toolCall')
   return { message, next: calls ? 'continue' : 'done', lane: lane.id }

@@ -1,20 +1,21 @@
-// Harness: runs an agent headlessly on pi-agent-core, over an AgentStore.
+// Harness: runs an agent headlessly over an AgentStore.
 //
-// Threads are the unit of concurrency: each thread's turn (ThreadTurn) has its own pi-agent-core
-// Agent, and an agent's threads run at the same time over one shared store. pi-agent-core owns
-// each loop (model calls, tool execution, abort). The store owns the state:
+// Threads are the unit of concurrency: each thread's turn (ThreadTurn) has its own loop, and an
+// agent's threads run at the same time over one shared store. Each model call is a step through a
+// lane (src/step.ts), as Machine runs take theirs. The store owns the state:
 //   - user messages are records before a turn sees them. A turn runs while its thread is pending
 //     (its transcript ends in a user message), so a message sent into a running thread is answered
 //     by that turn: it's in the context of the next model request (steering), or, if it arrived
 //     during the last one, the turn goes round again.
-//   - prepareRequest rebuilds the whole transcript from records before every model call,
+//   - each step rebuilds the whole transcript from records before its model call,
 //     compacting the thread first when it nears the model's context window (see src/compaction.ts).
-//   - message_end listeners persist each assistant turn (plus one tool.call record per call) and
-//     tool result. Agent listeners are awaited, so a call's record exists before the call runs.
-// pi-agent-core's in-memory transcript is only scratch.
+//   - each reply is written (plus one tool.call record per call) before its calls run, and each
+//     tool result once its call ends. Nothing is held in memory between steps but the records.
 
-import { Agent, type AgentEvent, type AgentTool, type ThinkingLevel } from '@earendil-works/pi-agent-core'
-import { clampThinkingLevel, createInitialSystemMessage, normalizeContext, PI_ATTRIBUTION, type AssistantMessage, type Model, type Models, type Tool } from '@earendil-works/pi-ai'
+import type { AgentTool, ThinkingLevel } from '@earendil-works/pi-agent-core'
+import { clampThinkingLevel, createInitialSystemMessage, normalizeContext, PI_ATTRIBUTION, validateToolArguments, type AssistantMessage, type Model, type Models, type Tool, type ToolCall, type ToolResultMessage } from '@earendil-works/pi-ai'
+import { MANAGED_MARKUP } from './owners.ts'
+import { advance, directLane, StepError, type Lane } from './step.ts'
 import type { Session } from './atproto/xrpc.ts'
 import {
   cachedSummaryPrompt,
@@ -100,6 +101,11 @@ export interface CompactionEvent {
 
 export class Harness extends AgentStore {
   models: Models
+  /** Where model calls go (src/step.ts); unset, the model's own provider at the price cap. */
+  lanes?: Lane[]
+  lanesFor(): Lane[] {
+    return this.lanes ?? [directLane(this.models, MANAGED_MARKUP)]
+  }
   /** Told of each summary written (the service logs it to ops). */
   onCompacted?: (e: CompactionEvent) => void
   declare hooks: HarnessHooks
@@ -448,14 +454,34 @@ export class Harness extends AgentStore {
   }
 }
 
+/** The roles a provider request carries (the rest of a transcript is the service's own). */
+const LLM_ROLES = new Set(['system', 'user', 'assistant', 'toolResult'])
+
+/** An assistant message standing for a step that failed before or around its model call. */
+function failureMessage(model: Model<any> | undefined, error: unknown, aborted: boolean): AssistantMessage {
+  return {
+    role: 'assistant',
+    content: [{ type: 'text', text: '' }],
+    api: model?.api ?? 'unknown',
+    provider: model?.provider ?? 'unknown',
+    model: model?.id ?? 'unknown',
+    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+    stopReason: aborted ? 'aborted' : 'error',
+    errorMessage: error instanceof Error ? error.message : String(error),
+    timestamp: Date.now(),
+  } as AssistantMessage
+}
+
+const errorResult = (text: string) => ({ content: [{ type: 'text' as const, text }], details: {} })
+
 /**
- * One thread's turn loop: a pi-agent-core Agent of its own over the agent's shared store, so an
- * agent's threads run at the same time. A thread runs one turn at a time.
+ * One thread's turn loop over the agent's shared store, so an agent's threads run at the same time.
+ * A thread runs one turn at a time. Each model call is a step (src/step.ts) through a lane; the
+ * reply and its calls are written, the calls run, their results are written, and it goes round.
  */
 export class ThreadTurn {
   readonly thread: string
   private h: Harness
-  private _agent?: Agent
   /** Hooks for this thread's events, over the agent-wide ones; the service's runs set them. */
   hooks: HarnessHooks = {}
   /** Session options for the current run (e.g. the computer it works on, who sent it). */
@@ -469,16 +495,13 @@ export class ThreadTurn {
   /** Writes into this thread that the next model request must see. */
   private writes = new Set<Promise<unknown>>()
   private active = false
+  /** The tools the current run offers. */
+  private tools: AgentTool<any>[] = []
+  private controller?: AbortController
 
   constructor(h: Harness, thread: string) {
     this.h = h
     this.thread = thread
-  }
-
-  /** The pi-agent-core Agent, built on first use (so loading works even if the model isn't available). */
-  get agent(): Agent {
-    this._agent ??= this.buildAgent()
-    return this._agent
   }
 
   get running() {
@@ -494,7 +517,7 @@ export class ThreadTurn {
 
   abort() {
     this.aborted = true
-    this._agent?.abort()
+    this.controller?.abort()
   }
 
   private aborted = false
@@ -517,10 +540,10 @@ export class ThreadTurn {
     this.aborted = false
     let failures = 0
     this.h.threadHooks.set(this.thread, this.hooks)
-    // Which tools apply can change between turns (a Discord channel starts talking in this thread).
-    await this.h.prepareMcp()
-    if (this._agent) this._agent.state.tools = this.h.agentTools(this.thread)
     try {
+      // Which tools apply can change between turns (a Discord channel starts talking in this thread).
+      await this.h.prepareMcp()
+      this.tools = this.h.agentTools(this.thread)
       await this.deliver()
       const notices = await this.h.turnNotices(this.thread)
       if (notices.length) this.options = { ...options, notices }
@@ -528,11 +551,10 @@ export class ThreadTurn {
         resume = false
         if (this.steps >= MAX_TURNS_PER_RUN) return false
         this.lastAssistant = undefined
-        this.agent.state.model = this.h.model(this.thread)
-        this.agent.state.thinkingLevel = this.h.reasoning(this.thread)
         await this.h.loadImages(this.thread)
-        this.agent.state.messages = this.h.compileMessages(this.thread)
-        await this.agent.continue()
+        this.controller = new AbortController()
+        if (this.aborted) this.controller.abort()
+        await this.continue(this.controller.signal)
         const last = this.lastAssistant as AssistantMessage | undefined
         // A failure that usually passes (the provider overloaded, a rate limit, a dropped connection):
         // wait and ask again. The failed message isn't part of the thread, so it's still pending.
@@ -554,8 +576,7 @@ export class ThreadTurn {
     } finally {
       this.h.threadHooks.delete(this.thread)
       this.active = false
-      // The transcript is rebuilt from records each time; don't hold an idle thread's copy.
-      if (this._agent) this._agent.state.messages = []
+      this.controller = undefined
     }
   }
 
@@ -569,48 +590,126 @@ export class ThreadTurn {
     await this.settle()
   }
 
-  private buildAgent(): Agent {
+  /**
+   * Steps until a reply calls no tools, a step fails, or the run's step limit. Each failure, in the
+   * model call or around it, is written as a failed reply (it isn't part of the transcript).
+   */
+  private async continue(signal: AbortSignal) {
     const h = this.h
-    const agent = new Agent({
-      initialState: { model: h.model(this.thread), thinkingLevel: h.reasoning(this.thread), tools: h.agentTools(this.thread), messages: [] },
-      streamFn: h.models.streamSimple.bind(h.models),
-      toolExecution: 'parallel',
-      prepareRequest: async ({ context }, signal) => {
+    let model: Model<any> | undefined
+    try {
+      while (true) {
         await this.deliver()
         await h.compactIfNeeded(this.thread, signal, this.options.contextWindow)
         const live = h.liveMessages(this.thread)
         // The provider caches this request's prompt from now: idle compaction counts its quiet from here.
         this.requestAt = Date.now()
         this.contextEnd = live.reduce<string | undefined>((max, m) => (max === undefined || m.rkey > max ? m.rkey : max), undefined)
-        return { context: { ...context, messages: h.compileTranscript(this.thread, this.agent.state.tools, this.options) } }
-      },
-      beforeToolCall: async ({ toolCall }) => {
-        const reason = await h.checkToolCall(toolCall.id, toolCall.name)
-        return reason ? { block: true, reason } : undefined
-      },
-      finishTurn: async ({ message }) => {
+        model = h.model(this.thread)
+        const level = h.reasoning(this.thread)
+        const messages = h.compileTranscript(this.thread, this.tools, this.options).filter((m: any) => LLM_ROLES.has(m.role))
+        const hooks = () => h.hooksFor(this.thread) as HarnessHooks
+        let message: AssistantMessage
+        try {
+          const step = await advance(
+            {
+              thread: this.thread,
+              latency: 'now',
+              model,
+              context: normalizeContext({ messages } as any),
+              reasoning: level,
+              signal,
+              options: { identity: { attribution: PI_ATTRIBUTION }, transport: 'auto' },
+              onEvent: (e) => {
+                if (e.type === 'text_delta') hooks().onTextDelta?.(e.delta)
+                else if (e.type === 'thinking_delta') hooks().onThinkingDelta?.(e.delta)
+              },
+            },
+            h.lanesFor(),
+            MANAGED_MARKUP,
+          )
+          message = step.message
+        } catch (e) {
+          if (!(e instanceof StepError)) throw e
+          message = e.output
+        }
+        Object.assign(message, { thinkingLevel: level })
+        this.lastAssistant = message
+        await h.persistAssistant(this.thread, message, this.options, { contextEnd: this.contextEnd })
         if (message.stopReason === 'error' || message.stopReason === 'aborted') return
-        if (++this.steps >= MAX_TURNS_PER_RUN) return { action: 'end' as const }
-      },
-    })
-    agent.subscribe((event) => this.onEvent(event))
-    return agent
+        const calls = message.content.filter((c): c is ToolCall => c.type === 'toolCall')
+        if (calls.length) await this.runCalls(message, calls, signal)
+        if (++this.steps >= MAX_TURNS_PER_RUN || !calls.length) return
+      }
+    } catch (e) {
+      const failure = failureMessage(model, e, signal.aborted)
+      this.lastAssistant = failure
+      await h.persistAssistant(this.thread, failure, this.options, { contextEnd: this.contextEnd })
+    }
   }
 
-  private async onEvent(event: AgentEvent) {
-    const hooks = this.h.hooksFor(this.thread) as HarnessHooks
-    if (event.type === 'message_update') {
-      const e = event.assistantMessageEvent
-      if (e.type === 'text_delta') hooks.onTextDelta?.(e.delta)
-      else if (e.type === 'thinking_delta') hooks.onThinkingDelta?.(e.delta)
+  /**
+   * Run a reply's tool calls and write their results, in call order. All at once, unless one of them
+   * takes the agent's lock (block edits): then one after another. Each is checked first (intention,
+   * placement, the owner's approval); a blocked or failed call gets an error result.
+   */
+  private async runCalls(message: AssistantMessage, calls: ToolCall[], signal: AbortSignal) {
+    const results = (r: { content?: any[]; details?: any; isError?: boolean }, call: ToolCall, durationMs?: number): ToolResultMessage => ({
+      role: 'toolResult',
+      toolCallId: call.id,
+      toolName: call.name,
+      content: r.content ?? [],
+      details: r.details,
+      isError: r.isError === true,
+      ...(durationMs === undefined ? {} : { durationMs }),
+      timestamp: Date.now(),
+    }) as ToolResultMessage
+    // A reply cut off by the output limit may carry truncated arguments: run none of them.
+    if (message.stopReason === 'length') {
+      for (const call of calls) {
+        const text = `Tool call "${call.name}" was not executed: the response hit the output token limit, so its arguments may be truncated. Re-issue the tool call with complete arguments.`
+        await this.h.persistToolResult(this.thread, results({ ...errorResult(text), isError: true }, call))
+      }
       return
     }
-    if (event.type !== 'message_end') return
-    // User messages are records before a turn sees them; only the agent's own output is written here.
-    const msg = event.message
-    if (msg.role === 'assistant') {
-      this.lastAssistant = msg
-      await this.h.persistAssistant(this.thread, msg, this.options, { contextEnd: this.contextEnd })
-    } else if (msg.role === 'toolResult') await this.h.persistToolResult(this.thread, msg)
+    const prepare = async (call: ToolCall): Promise<{ tool: AgentTool<any>; args: any } | ToolResultMessage> => {
+      if (signal.aborted) return results({ ...errorResult('Operation aborted'), isError: true }, call)
+      const tool = this.tools.find((t) => t.name === call.name)
+      if (!tool) return results({ ...errorResult(`Tool ${call.name} not found`), isError: true }, call)
+      try {
+        const args = validateToolArguments(tool as any, call)
+        const reason = await this.h.checkToolCall(call.id, call.name)
+        if (signal.aborted) return results({ ...errorResult('Operation aborted'), isError: true }, call)
+        if (reason) return results({ ...errorResult(reason), isError: true }, call)
+        return { tool, args }
+      } catch (e) {
+        return results({ ...errorResult(e instanceof Error ? e.message : String(e)), isError: true }, call)
+      }
+    }
+    const execute = async (call: ToolCall, p: { tool: AgentTool<any>; args: any }): Promise<ToolResultMessage> => {
+      const started = performance.now()
+      try {
+        const r = await p.tool.execute(call.id, p.args, signal, () => {})
+        return results(r as any, call, Math.round(performance.now() - started))
+      } catch (e) {
+        return results({ ...errorResult(e instanceof Error ? e.message : String(e)), isError: true }, call, Math.round(performance.now() - started))
+      }
+    }
+    const sequential = calls.some((c) => this.tools.find((t) => t.name === c.name)?.executionMode === 'sequential')
+    if (sequential) {
+      for (const call of calls) {
+        const p = await prepare(call)
+        await this.h.persistToolResult(this.thread, 'role' in p ? p : await execute(call, p))
+      }
+      return
+    }
+    // Checked one by one (an approval asks the owner), then run together; results written in order.
+    const pending: (ToolResultMessage | (() => Promise<ToolResultMessage>))[] = []
+    for (const call of calls) {
+      const p = await prepare(call)
+      pending.push('role' in p ? p : () => (signal.aborted ? Promise.resolve(results({ ...errorResult('Operation aborted'), isError: true }, call)) : execute(call, p)))
+    }
+    const done = await Promise.all(pending.map((x) => (typeof x === 'function' ? x() : x)))
+    for (const r of done) await this.h.persistToolResult(this.thread, r)
   }
 }
