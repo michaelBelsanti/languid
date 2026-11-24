@@ -6,7 +6,9 @@
 // message names the wakeup; until then the records are the whole state, so a run picks up where it
 // left off after a restart, and a call waiting on the owner parks the run without holding anything.
 
+import { MANAGED_MARKUP } from './owners.ts'
 import { currentRun } from './runs.ts'
+import { advance, directLane, type Lane } from './step.ts'
 import { createHash } from 'node:crypto'
 import type { Tool } from '@earendil-works/pi-ai'
 import type { SpaceRecord } from './atproto/space.ts'
@@ -570,7 +572,11 @@ export interface MachineHost {
   feedback?: MachineFeedback
   /** Notes the agent hasn't been told yet (src/store.ts), taken once. */
   takeNotices?(): Promise<string[]>
+  /** Where model calls go (src/step.ts). Absent: the model's own provider, at the price cap. */
+  lanes?: Lane[]
 }
+
+const lanesOf = (h: MachineHost): Lane[] => h.lanes ?? [directLane(h.models, MANAGED_MARKUP)]
 
 /** The calls of the thread's latest reply that have no result yet. */
 function openCalls(h: MachineHost, thread: string): SpaceRecord<ToolCall>[] {
@@ -607,11 +613,9 @@ export async function performMachine(h: MachineHost, wakeup: SpaceRecord<Wakeup>
   if (!tools.length) {
     const abort = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(60_000)])
     abort.throwIfAborted()
-    const response = await h.models.streamSimple(h.model(thread), { messages: h.compileTranscript(thread, [], session) }, { signal: abort, maxTokens: 1024 }).result()
-    abort.throwIfAborted()
-    if (response.stopReason === 'error' || response.stopReason === 'aborted') throw new Error(response.errorMessage ?? response.stopReason)
-    if (response.content.some((p: any) => p.type === 'toolCall')) throw new Error('wakeup worker does not execute tools')
-    await h.persistAssistant(thread, response, {}, { wakeup: ref(wakeup) })
+    const step = await advance({ thread, latency: 'soon', model: h.model(thread), context: { messages: h.compileTranscript(thread, [], session) }, maxTokens: 1024, signal: abort }, lanesOf(h), MANAGED_MARKUP)
+    if (step.next !== 'done') throw new Error('wakeup worker does not execute tools')
+    await h.persistAssistant(thread, step.message, {}, { wakeup: ref(wakeup) })
     return 'done'
   }
   const abort = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(DEADLINE_MS)])
@@ -687,15 +691,15 @@ export async function performMachine(h: MachineHost, wakeup: SpaceRecord<Wakeup>
       await h.persistAssistant(thread, stepLimitMessage(h.model(thread)), {}, { wakeup: ref(wakeup) })
       return 'done'
     }
-    const model = h.model(thread)
-    const reasoning = h.reasoning?.(thread)
-    const response = await h.models
-      .streamSimple(model, { messages: h.compileTranscript(thread, tools, session) }, { signal: abort, maxTokens: 4096, ...(reasoning && reasoning !== 'off' ? { reasoning } : {}) })
-      .result()
-    abort.throwIfAborted()
-    if (response.stopReason === 'error' || response.stopReason === 'aborted') throw new Error(response.errorMessage ?? response.stopReason)
-    const final = !response.content.some((p: any) => p.type === 'toolCall')
-    await h.persistAssistant(thread, response, {}, final ? { wakeup: ref(wakeup) } : {})
+    // One step (src/step.ts): a model call through a lane, then its output written here.
+    const step = await advance(
+      { thread, latency: 'soon', model: h.model(thread), context: { messages: h.compileTranscript(thread, tools, session) }, maxTokens: 4096, reasoning: h.reasoning?.(thread), signal: abort },
+      lanesOf(h),
+      MANAGED_MARKUP,
+    )
+    if (typeof step.next === 'object') throw new Error('deferred answers are not supported for Machine runs yet')
+    const final = step.next === 'done'
+    await h.persistAssistant(thread, step.message, {}, final ? { wakeup: ref(wakeup) } : {})
     if (final) return 'done'
   }
 }

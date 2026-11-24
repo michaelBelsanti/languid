@@ -186,10 +186,9 @@ export interface Sender {
  * assistant message that recorded its context, just after the newest message in that context.
  * TIDs are fixed-length, so "~" (after every TID character) puts it after that message's key.
  */
-export function transcriptKey(m: { rkey: string; value: Message }): string {
-  if (m.value.role === 'assistant' && m.value.contextEnd && m.value.contextEnd < m.rkey) return `${m.value.contextEnd}~${m.rkey}`
-  return m.rkey
-}
+/** Transcript order (src/work.ts): an assistant message sorts right after the newest message its context had. */
+import { transcriptKey } from './work.ts'
+export { transcriptKey }
 
 /** Keep the newest formatted messages that fit within `maxChars`, cutting on message boundaries. */
 export function fitConversationLines(items: string[], maxChars: number): string {

@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import type { SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import type { Harness } from './harness.ts'
+import { openWakeups } from './work.ts'
 import { jobKey, jobPrompt, migrateLegacy, runsToday, settledConversations, settledKey } from './machines.ts'
 import { NSID, now, type Machine, type Message, type Schedule, type StrongRef, type Thread, type ToolJob, type Wakeup } from './records.ts'
 
@@ -30,11 +31,9 @@ export function validateSchedule(input: any, owner: string): Schedule {
   return { prompt: input.prompt.trim(), startsAt: new Date(input.startsAt).toISOString(), ...(input.intervalSeconds === undefined ? {} : { intervalSeconds: input.intervalSeconds }), enabled: input.enabled ?? true, authorizedBy: owner, createdAt: now() }
 }
 
-export function pendingWakeups(wakeups: SpaceRecord<Wakeup>[], messages: SpaceRecord<Message>[]) {
-  const completed = new Set(messages.filter((m) => m.value.role === 'assistant' && !['error', 'aborted'].includes(m.value.stopReason ?? '') && m.value.wakeup)
-    .map((m) => JSON.stringify([m.value.wakeup!.uri, m.value.wakeup!.cid])))
-  return wakeups.filter((w) => !completed.has(JSON.stringify([w.uri, w.cid])))
-    .sort((a, b) => a.value.createdAt.localeCompare(b.value.createdAt) || a.rkey.localeCompare(b.rkey))
+/** Wakeups whose run hasn't finished: the "not done" rule's (src/work.ts). */
+export function pendingWakeups(wakeups: SpaceRecord<Wakeup>[], messages: SpaceRecord<Message>[]): SpaceRecord<Wakeup>[] {
+  return openWakeups(wakeups, messages)
 }
 
 /** The records reconcileWakeups reads, listed before the agent lock (listWakeupInputs). */
