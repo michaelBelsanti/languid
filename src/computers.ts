@@ -2,7 +2,8 @@
 // only when one needs the owner), how to add one, and the cloud sandbox; `/computers/<name>` is one
 // computer: details, the agents it works for, and Disconnect last. Built on the page kit (src/ui-kit.ts).
 
-import { esc, page, riskNotice, type Page } from './web.ts'
+import { COPY_INNER, DOCS_JS_HREF, esc, page, type Page } from './web.ts'
+import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
 import { CHEVRON, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
 import { shortWhen } from './activity-page.ts'
 import { installCommand, labelText, type JoinToken, type Labels } from './enroll.ts'
@@ -71,10 +72,31 @@ const CSS =
   '<style>' +
   '.k-row .k-tag{flex:none}.k-list label.k-row{cursor:pointer;margin:0}.k-row input[type=checkbox]{flex:none;margin:0}' +
   '.cm-save{margin:var(--s-3) 0 0}' +
-  '.k-opt pre{margin:0;overflow-x:auto}.k-opt>p code{font-size:.92em}' +
-  '.k-opt form.k-form{display:grid;margin:var(--s-2) 0 0}.k-opt form.k-form :is(input,select){width:100%}.k-opt details[open]>summary{margin-bottom:var(--s-1)}' +
-  '.k-opt pre code{white-space:pre-wrap;word-break:break-all}' +
   '.k-row form{flex:none;margin:0}' +
+  // Head: one quiet Docs link.
+  '.app-body>main a.cm-docs{font-size:var(--t-sm);color:var(--muted)}.app-body>main a.cm-docs:hover{color:var(--fg)}' +
+  // Add a computer: the command, then the other ways as rows. With no computers yet, a card with the steps.
+  '.cm-add .cmd{max-width:none;margin:var(--s-3) 0 0}.cm-add .k-tip code,.k-steps code{font-size:.92em}' +
+  '.cm-first{padding:var(--s-5);border:var(--hairline) solid var(--fg);border-radius:var(--r-block)}' +
+  '.cm-lede{margin:0 0 var(--s-3)}.cm-lede b{display:block;font-weight:var(--w-medium);font-size:var(--t-md)}.cm-lede span{font-size:var(--t-sm);color:var(--muted)}' +
+  '.cm-first .k-steps{margin:var(--s-4) 0 0}' +
+  // The notice, folded to one muted line; More opens the full wording.
+  '.cm-risk{margin:0 0 var(--s-1);font-size:var(--t-sm);color:var(--muted)}' +
+  '.cm-risk>summary{display:flex;align-items:flex-start;gap:var(--s-2);list-style:none;cursor:pointer;width:fit-content}.cm-risk>summary::-webkit-details-marker{display:none}' +
+  '.cm-risk>summary svg{flex:none;margin-top:.15em}.cm-risk>summary u{text-decoration:underline;text-underline-offset:2px;color:var(--fg)}.cm-risk[open]>summary u{display:none}' +
+  '.cm-risk .risk{margin:var(--s-3) 0 var(--s-2) calc(16px + var(--s-2));font-size:var(--t-sm);color:var(--muted)}.cm-risk .risk h3{font-size:var(--t-sm);color:var(--fg)}' +
+  '.cm-or{margin:var(--s-5) 0 var(--s-2);font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}' +
+  '.cm-ways form{margin:0}' +
+  '.app-body>main button.cm-way{all:unset;box-sizing:border-box;width:100%;cursor:pointer}' +
+  '.app-body>main :is(button,summary).cm-way{display:flex;align-items:center;gap:var(--s-3);min-height:3.5rem;padding:var(--s-2);color:var(--fg)}' +
+  '.cm-way:hover{background:var(--tint)}.cm-way:focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}' +
+  'summary.cm-way{list-style:none;cursor:pointer}summary.cm-way::-webkit-details-marker{display:none}' +
+  '.cm-reuse[open] .k-chev{transform:rotate(90deg)}.cm-reuse .k-chev{transition:transform .15s}' +
+  '.cm-reuse form.k-form{max-width:24rem;margin:0;padding:var(--s-1) var(--s-2) var(--s-4)}' +
+  '.cm-invite{margin:var(--s-5) 0 0;padding:var(--s-4) var(--s-5);border:var(--hairline) solid var(--line);border-radius:var(--r-block)}' +
+  '.app-body>main .cm-invite h3{margin:0 0 var(--s-2);font-size:var(--t-md);font-weight:var(--w-medium)}' +
+  '.cm-invite p{margin:var(--s-3) 0 0;font-size:var(--t-sm);color:var(--muted)}.cm-invite .cmd{max-width:none;margin:var(--s-2) 0 0}' +
+  '@media(max-width:47.99rem){.k-row .k-meta:has(+.k-tag){display:none}.cm-first{padding:var(--s-4)}.cm-invite{padding:var(--s-4)}}' +
   '</style>'
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
@@ -106,29 +128,54 @@ function lastSeen(c: ComputerRow, zone: string): string {
 
 const worksFor = (c: ComputerRow, names: Record<string, string> = {}) => (c.agents.length ? `For ${c.agents.map((a) => names[a] ?? a).join(', ')}` : 'For no agents')
 
+/** The system's icon for a row's k-av: a laptop for macOS, a window for Windows, a prompt for Linux, a cloud for the sandbox. */
+function osIcon(os?: string): string {
+  const svg = (d: string) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`
+  if (/cloud sandbox/i.test(os ?? '')) return svg('<path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.5 4.25 4.25 0 0 0 7 18Z"/>')
+  if (/^Darwin\b/i.test(os ?? '')) return svg('<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2.5 19h19"/>')
+  if (/^Windows/i.test(os ?? '')) return svg('<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M3.5 9h17"/>')
+  if (/^Linux\b/i.test(os ?? '')) return svg('<rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="m7.5 10 2.5 2-2.5 2M12.5 14.5h4"/>')
+  return svg('<rect x="3.5" y="4.5" width="17" height="12" rx="1.5"/><path d="M9 20h6M12 16.5V20"/>')
+}
+
+/** A command on its own line, with the house Copy button (docs.js reveals it). */
+const cmd = (text: string, label = 'Copy command') =>
+  `<div class="cmd"><pre><code>${esc(text)}</code></pre><button type="button" class="copy" aria-label="${esc(label)}" hidden>${COPY_INNER}</button></div>`
+
+const SHIELD = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 5 6v5.5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6l-7-2.5Z"/></svg>'
+
+/** What connecting a computer saves: one muted line, with the full notice (src/computer-risk.ts) folded under More. */
+const riskLine = () =>
+  `<details class="cm-risk"><summary>${SHIELD}<span>Commands, output and screenshots are saved to your private space. Keep secrets out of reach. <u>More</u></span></summary>` +
+  `<aside class="risk" aria-label="${esc(RISK_TITLE)}"><h3>${esc(RISK_TITLE)}</h3><p>${RISK_LINES.map(esc).join(' ')} <a href="${RISK_DOCS}">What gets saved</a></p></aside></details>`
+
 function inviteBlock(inv: Invite, zone: string): string {
   const mins = Math.max(1, Math.round((Date.parse(inv.expiresAt) - Date.now()) / 60_000))
   const until = inv.reusable ? `until ${shortWhen(inv.expiresAt, zone)}` : `within ${mins} minutes`
   const works = inv.reusable ? (inv.uses === undefined ? 'It works for any number of computers' : `It works for ${inv.uses} computer${inv.uses === 1 ? '' : 's'}`) : 'The code works once'
   const labels = labelText(inv.labels)
   return (
+    `<div class="cm-invite"><h3>${inv.reusable ? 'Your reusable code' : 'Your join code'}</h3>` +
     `<p>Run this on ${inv.reusable ? 'each' : 'the'} new computer ${esc(until)}. ${works}${labels ? `, and labels each one ${esc(labels)}` : ''}. This page shows the code once.</p>` +
-    `<pre><code>${esc(installCommand(inv.url, inv.code))}</code></pre>` +
+    cmd(installCommand(inv.url, inv.code)) +
     `<p>With Languid installed already:</p>` +
-    `<pre><code>languid computer join ${esc(inv.url)} ${esc(inv.code)}</code></pre>` +
-    `<p>Add <code>--name</code> to pick a name other than the hostname.${inv.reusable ? ' A computer whose name is taken gets a number after it.' : ''}</p>`
+    cmd(`languid computer join ${inv.url} ${inv.code}`) +
+    `<p>Add <code>--name</code> to pick a name other than the hostname.${inv.reusable ? ' A computer whose name is taken gets a number after it.' : ''}</p></div>`
   )
 }
 
-function joinForms(hasComputers: boolean): string {
+/** The other ways in, as rows: a one-time join code, and a reusable code for many computers. */
+function otherWays(): string {
   return (
-    `<p>For a computer where you won’t sign in.</p><form method="post" action="/computers">${hidden('action', 'invite')}<button${hasComputers ? ' class="small"' : ' class="k-primary"'}>Get a join code</button></form>` +
-    `<details><summary>A reusable code for many computers</summary>` +
+    `<ul class="k-list cm-ways">` +
+    `<li><form method="post" action="/computers">${hidden('action', 'invite')}<button class="k-row cm-way"><span class="k-main"><span class="k-title">Get a join code</span><span class="k-sub">For a computer where you won’t sign in</span></span>${CHEVRON}</button></form></li>` +
+    `<li><details class="cm-reuse"><summary class="k-row cm-way"><span class="k-main"><span class="k-title">A reusable code for many computers</span><span class="k-sub">Up to 30 days, with labels for each computer that joins</span></span>${CHEVRON}</summary>` +
     `<form method="post" action="/computers" class="k-form">${hidden('action', 'invite')}${hidden('reusable', '1')}` +
     `<label for="cm-uses">How many computers</label><input id="cm-uses" name="uses" type="number" min="1" max="100000" inputmode="numeric" placeholder="Any number">` +
     `<label for="cm-ttl">Works for</label><select id="cm-ttl" name="ttl"><option value="1d">1 day</option><option value="7d" selected>7 days</option><option value="30d">30 days</option></select>` +
     `<label for="cm-labels">Labels</label><input id="cm-labels" name="labels" type="text" autocomplete="off" spellcheck="false" placeholder="env=prod role=db">` +
-    `<button class="small">Get a reusable code</button></form></details>`
+    `<button class="small">Get a reusable code</button></form></details></li>` +
+    `</ul>`
   )
 }
 
@@ -149,25 +196,28 @@ function tokensSection(tokens: JoinToken[], zone: string): string {
 
 export function computersPage(v: ComputersView): Page {
   const zone = v.zone ?? 'UTC'
-  const list = v.computers.length
-    ? `<ul class="k-list">${v.computers
-        .map((c) => {
-          const meta = lastSeen(c, zone)
-          const sub = [osLabel(c.os), worksFor(c, v.names), labelText(c.labels)].filter(Boolean).join(' · ')
-          return (
-            `<li><a class="k-row" href="${href(c.name)}"><span class="k-main"><span class="k-title">${esc(c.name)}</span><span class="k-sub">${esc(sub)}</span></span>` +
-            `${meta ? `<span class="k-meta">${esc(meta)}</span>` : ''}${stateTag(c)}${CHEVRON}</a></li>`
-          )
-        })
-        .join('')}</ul>`
-    : `<p class="k-empty">No computers yet.</p>`
-  const join = v.invite ? inviteBlock(v.invite, zone) : joinForms(v.computers.length > 0)
+  const none = v.computers.length === 0
+  const list = `<ul class="k-list">${v.computers
+    .map((c) => {
+      const meta = lastSeen(c, zone)
+      const sub = [osLabel(c.os), worksFor(c, v.names), labelText(c.labels)].filter(Boolean).join(' · ')
+      return (
+        `<li><a class="k-row" href="${href(c.name)}"><span class="k-av" aria-hidden="true">${osIcon(c.os)}</span><span class="k-main"><span class="k-title">${esc(c.name)}</span><span class="k-sub">${esc(sub)}</span></span>` +
+        `${meta ? `<span class="k-meta">${esc(meta)}</span>` : ''}${stateTag(c)}${CHEVRON}</a></li>`
+      )
+    })
+    .join('')}</ul>`
+  const setup =
+    riskLine() +
+    (none
+      ? `<ol class="k-steps"><li><span>Install Languid and run <code>languid login</code>. <a href="/docs/quickstart">Quick start</a></span></li><li><span>Run this, then pick the agents who may use the computer:</span></li></ol>` + cmd('languid computer setup')
+      : cmd('languid computer setup') + `<p class="k-tip">Run this on a computer where you’ve run <code>languid login</code>.</p>`)
   const add =
-    riskNotice() +
-    `<div class="k-opts">` +
-    `<div class="k-opt"><h3>Signed in</h3><p>On a computer where you ran <code>languid login</code>:</p><pre><code>languid computer setup</code></pre></div>` +
-    `<div class="k-opt"><h3>With a join code</h3>${join}</div>` +
-    `</div>`
+    `<div class="cm-add${none ? ' cm-first' : ''}">` +
+    (none ? `<div class="cm-lede"><b>No computers yet</b><span>Add one so your agents can read files and run commands there.</span></div>` : '') +
+    setup +
+    `</div>` +
+    (v.invite ? inviteBlock(v.invite, zone) : `<p class="cm-or">Other ways</p>${otherWays()}`)
   const c = v.cloud
   const cloud = !c
     ? ''
@@ -180,19 +230,18 @@ export function computersPage(v: ComputersView): Page {
               ['Plan', `<span>$${c.usd} a month</span><a class="k-note" href="/billing">Billing</a>`],
             ])
           : `<div class="k-next"><p><b>A computer in the cloud</b><span>Linux that wakes when your agents use it and sleeps after 5 idle minutes. ${c.hours} hours a month.</span></p><a class="k-btn" href="/billing">Get a cloud sandbox · $${c.usd}/month</a></div>`,
-        `<a href="/docs/computers#a-cloud-sandbox">Docs</a>`,
       )
   return page(
     200,
     'Computers · Languid',
     KIT_CSS +
       CSS +
-      `<div class="k-head"><div><h1>Computers</h1><p>Where your agents read files and run commands.</p></div><div class="k-acts"><a class="k-btn" href="/docs/computers">Docs</a></div></div>` +
+      `<div class="k-head"><div><h1>Computers</h1><p>Where your agents read files and run commands.</p></div><div class="k-acts"><a class="cm-docs" href="/docs/computers">Docs</a></div></div>` +
       notice(v.notice) +
-      section('Your computers', list) +
-      section('Add a computer', add) +
+      (none ? section('Add a computer', add) : section('Your computers', list) + section('Add a computer', add)) +
       tokensSection(v.tokens ?? [], zone) +
-      cloud,
+      cloud +
+      `<script src="${DOCS_JS_HREF}" defer></script>`,
     { path: '/computers', app: true, settings: true },
   )
 }

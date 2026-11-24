@@ -426,12 +426,12 @@ const SYSTEM = [
   '.set-nav a{display:flex;align-items:center;gap:.4rem;padding:.3rem .6rem;border-radius:var(--r-pill);color:var(--ink2);text-decoration:none;white-space:nowrap}',
   '.set-nav a:hover{background:var(--tint);color:var(--fg)}.set-nav a[aria-current]{background:var(--tint2);color:var(--fg)}',
   '.set-nav a .dot{width:6px;height:6px;border-radius:50%;background:var(--fg);margin-left:auto}.set-nav a svg.ext{margin-left:.2rem}',
-  '.set-nav a.finish{margin:0 0 var(--s-2);border:1px solid var(--fg);justify-content:center;color:var(--fg)}',
+  // Finish setup, while setup isn't done: a row like the others, marked with the same dot as What's new.
+  '.set-nav a.finish{margin:0 0 var(--s-1);color:var(--fg)}.set-nav a.finish::after{content:"";width:6px;height:6px;border-radius:50%;background:var(--fg);margin-left:auto}',
   '.set-pane{min-width:0}.app-body>main .set-pane>h1:first-child{margin-top:0;font-size:var(--d-lg)}',
-  '.set-nav a.finish{height:var(--control-sm);padding:0 var(--s-3)}',
   // Page titles on a phone: about 32px, so a title doesn't take a sixth of the screen.
   '@media(max-width:47.99rem){.app-body>main h1{font-size:2rem}}',
-  '@media(max-width:47.99rem){.settings-shell{display:block}.set-nav{position:static;flex-direction:row;align-items:center;gap:2px;margin:0 calc(var(--s-4) * -1) var(--s-4);padding:0 var(--s-4) var(--s-2);overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--hair)}.set-nav::-webkit-scrollbar{display:none}.app-body>main .set-nav h2{display:none}.set-nav a{flex:none}.set-nav a.finish{margin:0 var(--s-2) 0 0}.app-body>main .set-pane>h1:first-child{font-size:var(--d-md)}}',
+  '@media(max-width:47.99rem){.settings-shell{display:block}.set-nav{position:static;flex-direction:row;align-items:center;gap:2px;margin:0 calc(var(--s-4) * -1) var(--s-4);padding:0 var(--s-4) var(--s-2);overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--hair)}.set-nav::-webkit-scrollbar{display:none}.app-body>main .set-nav h2{display:none}.set-nav a{flex:none}.set-nav a.finish{margin:0}.set-nav a.finish::after{margin-left:.1rem}.app-body>main .set-pane>h1:first-child{font-size:var(--d-md)}}',
   // An agent's page: its name and handle, then the tab rail over its six pages (Foot and shell tabs: Comfortaa over a hairline, the current one underlined in ink).
   '.agent-head{margin:0 0 var(--s-3)}.app-body>main .agent-head h1{margin:0;font-size:var(--d-md);line-height:1.2}',
   '.agent-head .meta{margin:var(--s-1) 0 0;font-size:var(--t-xs);color:var(--muted)}',

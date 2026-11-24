@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 71, date: '2026-11-24', title: 'A quicker Computers page', body: 'Computers leads with one command to copy, with join codes and reusable codes as rows under it. What gets saved is one line now, and More opens the full notice. Each computer shows an icon for its system.', href: '/computers' },
   { n: 70, date: '2026-11-24', title: 'Getting to know you', body: 'A few quick questions tell your agents what you want help with, how technical to be and how to check in. Your answers reach every agent you have, steer Home’s suggestions, and you can change them any time in Settings, About you.', href: '/about' },
   { n: 69, date: '2026-11-24', title: 'Send feedback from anywhere', body: 'Tell Languid what works, what breaks and what you’d like. Click the megaphone at the top of a chat, or Send feedback in the sidebar, type and press Enter. You stay on the page you’re on.', href: '/feedback' },
   { n: 68, date: '2026-11-24', title: 'Use your Claude plan through Claude Code', body: 'Your agent can hand work to Claude Code on your own computer, signed in with your own Claude plan. Install it, sign in once, and ask your agent to run claude -p for coding work.', href: '/docs/claude-code' },
