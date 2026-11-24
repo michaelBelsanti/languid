@@ -4073,6 +4073,25 @@ export function createService(opts: ServeOptions) {
     return browserSession(cookie(cookieHeader, SESSION_COOKIE))
   }
 
+  /**
+   * The signed-in owner for a page, after the per-owner (or per-address) page limit. Without a session
+   * it has already answered: 429 when over the limit, else a 303 to `/`. `withOrigin` counts a session
+   * only when sign-in runs here with an origin, as the agent pages do.
+   */
+  function signedInPage(req: http.IncomingMessage, res: http.ServerResponse, ip: string, withOrigin = false) {
+    const who = (withOrigin ? logins && 'origin' in signIn : logins) ? webSession(req.headers.cookie) : undefined
+    const retry = pageLimit(ip, who)
+    if (retry) return void tooMany(res, retry)
+    if (!who) return void seeOther(res, '/')
+    return who
+  }
+
+  /** Remember `notice` for `path`, then 303 there with it as `?done=` or `?error=`, and `suffix` (an anchor) after. */
+  function seeOtherWithNotice(res: http.ServerResponse, did: string, path: string, notice: { text: string; error?: boolean }, suffix = '') {
+    issueNotice(did, path, notice.error ? 'error' : 'done', notice.text)
+    return seeOther(res, `${path}?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}${suffix}`)
+  }
+
   /** A live browser session for a token (web sign-in only), with its state key. */
   function browserSession(token: string | undefined) {
     if (!token || !/^lgs_[A-Za-z0-9_-]{43}$/.test(token)) return undefined
@@ -5172,12 +5191,8 @@ export function createService(opts: ServeOptions) {
    * back, except a new join code, which is shown once on the page the POST returns.
    */
   async function computersRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    if (!who) {
-      return seeOther(res, '/')
-    }
+    const who = signedInPage(req, res, ip)
+    if (!who) return
     // `/computers/<name>`: one computer's page. Its forms post to /computers like the list's, with back=computer.
     let detail: string | undefined
     try {
@@ -5190,9 +5205,8 @@ export function createService(opts: ServeOptions) {
       return (e && displayNameOf(e)) || agent
     }
     const back = (notice?: { text: string; error?: boolean }, to = '/computers') => {
-      if (notice) issueNotice(who.did, to, notice.error ? 'error' : 'done', notice.text)
-      const q = notice ? `?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}` : ''
-      seeOther(res, `${to}${q}`)
+      if (notice) seeOtherWithNotice(res, who.did, to, notice)
+      else seeOther(res, to)
     }
     let invite: { code: string; expiresAt: string; url: string; agents: string[] } | undefined
     if (req.method === 'POST') {
@@ -5566,12 +5580,8 @@ export function createService(opts: ServeOptions) {
    * back with what happened. Only the agent's owner gets either; anyone else gets "not found".
    */
   async function agentSettingsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    if (!who) {
-      return seeOther(res, '/')
-    }
+    const who = signedInPage(req, res, ip, true)
+    if (!who) return
     const known = readState().agents[name]
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
     // Read again when going back: changing its handle moves the page.
@@ -6233,12 +6243,8 @@ export function createService(opts: ServeOptions) {
 
   /** `/agents/<name>/activity`: the Activity tab, the agent's runs from its ai.languid.run records. */
   async function activityRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    if (!who) {
-      return seeOther(res, '/')
-    }
+    const who = signedInPage(req, res, ip, true)
+    if (!who) return
     const known = readState().agents[name]
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows.</p>'))
@@ -6277,12 +6283,8 @@ export function createService(opts: ServeOptions) {
 
   /** `/agents/<name>/machines` and `/agents/<name>/machines/<rkey>`: the Machines tab, and one Machine. */
   async function machinesRequest(name: string, rkey: string | undefined, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    if (!who) {
-      return seeOther(res, '/')
-    }
+    const who = signedInPage(req, res, ip, true)
+    if (!who) return
     const known = readState().agents[name]
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
     const list = `${agentBase(name)}/machines`
@@ -6411,19 +6413,13 @@ export function createService(opts: ServeOptions) {
 
   /** `/agents/<name>/memory`: the agent's blocks, to read, to pin or unpin, and to correct. */
   async function memoryRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    if (!who) {
-      return seeOther(res, '/')
-    }
+    const who = signedInPage(req, res, ip, true)
+    if (!who) return
     const known = readState().agents[name]
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
     const path = `${agentBase(name)}/memory`
     const back = (notice: { text: string; error?: boolean }, label?: string) => {
-      issueNotice(who.did, path, notice.error ? 'error' : 'done', notice.text)
-      const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
-      seeOther(res, `${path}?${q}${label ? `#block-${encodeURIComponent(label)}` : ''}`)
+      seeOtherWithNotice(res, who.did, path, notice, label ? `#block-${encodeURIComponent(label)}` : '')
     }
     const h = await store(name, who.did)
     if (req.method === 'POST') {
@@ -6528,12 +6524,8 @@ export function createService(opts: ServeOptions) {
    * agent's records, in its space (each member's repo, read as that member) and in both public repos.
    */
   async function recordsRequest(name: string, rest: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    if (!who) {
-      return seeOther(res, '/')
-    }
+    const who = signedInPage(req, res, ip, true)
+    if (!who) return
     const known = readState().agents[name]
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only reads.</p>'))
@@ -6659,12 +6651,8 @@ export function createService(opts: ServeOptions) {
    * and starting a run or the gate. Runs go in the background, written as the owner.
    */
   async function evalsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string, caseKey?: string) {
-    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    if (!who) {
-      return seeOther(res, '/')
-    }
+    const who = signedInPage(req, res, ip, true)
+    if (!who) return
     const known = readState().agents[name]
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
     const path = `${agentBase(name)}/standards`
@@ -6886,19 +6874,14 @@ export function createService(opts: ServeOptions) {
   }
 
   async function discordRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    if (!who) {
-      return seeOther(res, '/')
-    }
+    const who = signedInPage(req, res, ip)
+    if (!who) return
     // /discord lists the bots; /discord/<application id> is one bot's page.
     const app = /^\/discord\/(\d{5,25})$/.exec(url.pathname)?.[1]
     if (url.pathname !== '/discord' && !app) return writePage(req, res, notFoundPage(url.pathname))
     // After an action, back to the page it came from, saying what happened.
     const back = (notice: { text: string; error?: boolean }, to = app ? `/discord/${app}` : '/discord') => {
-      issueNotice(who.did, to, notice.error ? 'error' : 'done', notice.text)
-      seeOther(res, `${to}?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}`)
+      seeOtherWithNotice(res, who.did, to, notice)
     }
     const agents = () => {
       const st = readState()
@@ -6989,12 +6972,8 @@ export function createService(opts: ServeOptions) {
   }
 
   async function telegramRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    if (!who) {
-      return seeOther(res, '/')
-    }
+    const who = signedInPage(req, res, ip)
+    if (!who) return
     // /telegram/link?agent=<name> and /telegram/<key>/link: mint a one-time code and go to t.me. Plain
     // links, not forms: the page's form-action 'self' would block a form's redirect to t.me.
     const linkSeg = url.pathname === '/telegram/link' ? '' : /^\/telegram\/([\w-]{1,40})\/link$/.exec(url.pathname)?.[1]
@@ -7031,8 +7010,7 @@ export function createService(opts: ServeOptions) {
     if (url.pathname !== '/telegram' && !key) return writePage(req, res, notFoundPage(url.pathname))
     const here = key ? url.pathname : '/telegram'
     const back = (notice: { text: string; error?: boolean }, to = here) => {
-      issueNotice(who.did, to, notice.error ? 'error' : 'done', notice.text)
-      seeOther(res, `${to}?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}`)
+      seeOtherWithNotice(res, who.did, to, notice)
     }
     const agents = () => agentsOf(readState(), who.did).map((name) => ({ name, handle: handleOf(name) }))
     if (req.method === 'POST') {
@@ -7123,8 +7101,7 @@ export function createService(opts: ServeOptions) {
       }
     }
     const back = (notice: { text: string; error?: boolean }, anchor?: string) => {
-      issueNotice(who.did, url.pathname, notice.error ? 'error' : 'done', notice.text)
-      seeOther(res, `${url.pathname}?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}${anchor ? `#${anchor}` : ''}`)
+      seeOtherWithNotice(res, who.did, url.pathname, notice, anchor ? `#${anchor}` : '')
     }
     /** An agent's display name, for the page and the tests; never the handle. */
     const nameOf = (agent: string) => { const e = readState().agents[agent]; return e ? displayNameOf(e) : '' }
@@ -7228,12 +7205,8 @@ export function createService(opts: ServeOptions) {
    */
   /** /errors: the error reports owners shared with whoever is signed in. */
   async function sharedErrorsRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    if (!who) {
-      return seeOther(res, '/')
-    }
+    const who = signedInPage(req, res, ip)
+    if (!who) return
     // The maintainer's page: everyone else gets not-found, as on /admin.
     const owner = installOwner(readState())
     if (!owner || who.did !== owner) return writePage(req, res, notFoundPage(url.pathname))
@@ -7544,8 +7517,7 @@ export function createService(opts: ServeOptions) {
       })
     }
     const back = (text: string, error = false) => {
-      issueNotice(who.did, '/admin', error ? 'error' : 'done', text)
-      seeOther(res, `/admin?${new URLSearchParams(error ? { error: text } : { done: text })}`)
+      seeOtherWithNotice(res, who.did, '/admin', { text, error })
     }
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
@@ -7632,17 +7604,12 @@ export function createService(opts: ServeOptions) {
    * change only when Stripe's webhook says so, so coming back from Stripe just says it's on its way.
    */
   async function billingRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    if (!who) {
-      return seeOther(res, '/')
-    }
+    const who = signedInPage(req, res, ip)
+    if (!who) return
     const stripe = stripeConfig()
     const origin = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
     const back = (text: string, error = false) => {
-      issueNotice(who.did, '/billing', error ? 'error' : 'done', text)
-      seeOther(res, `/billing?${new URLSearchParams(error ? { error: text } : { done: text })}`)
+      seeOtherWithNotice(res, who.did, '/billing', { text, error })
     }
     const checkout = (url: string) => {
       seeOther(res, url)
@@ -7738,12 +7705,8 @@ export function createService(opts: ServeOptions) {
 
   /** `/usage`: the signed-in owner's model calls over the last 7, 30 or 90 days. */
   function usageRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    if (!who) {
-      return seeOther(res, '/')
-    }
+    const who = signedInPage(req, res, ip)
+    if (!who) return
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page is only for reading.</p>'))
     const asked = Number(url.searchParams.get('days'))
     const range = (USAGE_RANGES as readonly number[]).includes(asked) ? asked : 30
@@ -7822,12 +7785,8 @@ export function createService(opts: ServeOptions) {
   }
 
   async function inboxRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    if (!who) {
-      return seeOther(res, '/')
-    }
+    const who = signedInPage(req, res, ip, true)
+    if (!who) return
     const back = (notice: { text: string; error?: boolean }, to?: string | null) => {
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
       const path = to && to.startsWith('/') && !to.startsWith('//') && !/[\r\n]/.test(to) ? to : '/inbox'
@@ -7905,12 +7864,8 @@ export function createService(opts: ServeOptions) {
    * OPENROUTER_CALLBACK. Pages never carry a credential, only a key's last four characters.
    */
   async function modelConnectionsRequest(req: http.IncomingMessage, res: http.ServerResponse, ip: string, url: URL) {
-    const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    if (!who) {
-      return seeOther(res, '/')
-    }
+    const who = signedInPage(req, res, ip)
+    if (!who) return
     const view = async (status = 200, claudeError?: string, openrouterError?: string, pasted = false) => {
       const connection = await chatgpt.status(who.did)
       const form = (action: string, label: string) => `<form method="post" action="/settings/models"><input type="hidden" name="action" value="${action}"><button>${label}</button></form>`
@@ -7970,8 +7925,7 @@ export function createService(opts: ServeOptions) {
     /** The Web search section's forms. Each answers with a notice above the section. */
     const searchSettings = async (action: string, form: URLSearchParams) => {
       const back = (notice: { text: string; error?: boolean }) => {
-        issueNotice(who.did, '/settings/models', notice.error ? 'error' : 'done', notice.text)
-        seeOther(res, `/settings/models?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}#search`)
+        seeOtherWithNotice(res, who.did, '/settings/models', notice, '#search')
       }
       const state = readState()
       const p = providerById(form.get('provider'))
@@ -9415,12 +9369,8 @@ export function createService(opts: ServeOptions) {
       return seeOther(res, '/settings/models')
     }
     if (url.pathname === '/settings/apps') {
-      const who = logins ? webSession(req.headers.cookie) : undefined
-      const retry = pageLimit(ip, who)
-      if (retry) return tooMany(res, retry)
-      if (!who) {
-        return seeOther(res, '/')
-      }
+      const who = signedInPage(req, res, ip)
+      if (!who) return
       const origin = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
       return writePage(req, res, appsPage(`${origin}/mcp`))
     }
@@ -9468,12 +9418,8 @@ export function createService(opts: ServeOptions) {
     }
     if (url.pathname === NOTIFICATIONS_PATH || url.pathname.startsWith(`${NOTIFICATIONS_PATH}/`)) return notificationsRequest(url, req, res, ip)
     if (url.pathname === NEWS_PATH) {
-      const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
-      const retry = pageLimit(ip, who)
-      if (retry) return tooMany(res, retry)
-      if (!who) {
-        return seeOther(res, '/')
-      }
+      const who = signedInPage(req, res, ip, true)
+      if (!who) return
       const p = newsPage()
       p.headers = { ...p.headers, 'set-cookie': `${NEWS_COOKIE}=${LATEST_NEWS}; Path=/; Max-Age=${365 * 86400}; HttpOnly; SameSite=Lax${isHttps ? '; Secure' : ''}` }
       return writePage(req, res, p)
