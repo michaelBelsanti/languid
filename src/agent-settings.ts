@@ -180,9 +180,10 @@ const CSS =
   '.mcp-tools li{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-3);align-items:center;justify-content:space-between;padding:var(--s-3) 0;border-bottom:var(--hairline) solid var(--hair);text-indent:0;padding-left:0}' +
   '.mcp-tools li::before{content:none}.mcp-tools li:last-child{border-bottom:none}' +
   '.mcp-tools .what{flex:1 1 16rem;min-width:0}.mcp-tools .what small{display:block;color:var(--muted);font-size:var(--t-sm);overflow-wrap:anywhere}' +
-  '.seg{display:inline-flex;flex:none;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);height:var(--control-sm);overflow:hidden}' +
+  '.seg{display:inline-flex;flex:none;border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);height:var(--control);box-sizing:border-box;overflow:hidden}' +
   '.seg label{display:flex;align-items:center;padding:0 var(--s-3);font-size:var(--t-sm);cursor:pointer;color:var(--muted)}' +
-  '.seg label+label{border-left:var(--hairline) solid var(--muted)}' +
+  '.seg label+label{border-left:var(--hairline) solid var(--muted)}.seg label:first-child{border-radius:var(--r-pill) 0 0 var(--r-pill)}.seg label:last-child{border-radius:0 var(--r-pill) var(--r-pill) 0}' +
+  'button.fill{background:var(--fg);border-color:var(--fg);color:var(--bg)}button.fill:hover{background:var(--fg);color:var(--bg);opacity:.86}' +
   '.seg input{position:absolute;opacity:0;width:1px;height:1px}' +
   '.seg label:has(input:checked){background:var(--fg);color:var(--bg)}' +
   '.seg label:has(input:focus-visible){outline:var(--stroke) solid var(--fg);outline-offset:-4px}' +
@@ -551,7 +552,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   const signInForms = (s: McpServerView) =>
     s.url
       ? `<div class="mcp-actions">` +
-        form('mcp-signin', hidden('slug', s.slug) + `<button class="small">Sign in</button>`) +
+        form('mcp-signin', hidden('slug', s.slug) + `<button class="small fill">Sign in</button>`) +
         `</div>` +
         `<details><summary class="muted">Use a client ID or an API key</summary>` +
         form(
@@ -584,15 +585,15 @@ export function agentSettingsPage(v: SettingsView): Page {
       (s.url && s.signedIn ? form('mcp-signout', hidden('slug', s.slug) + `<button class="small" title="Sign out of ${where} for all your agents">Sign out</button>`) : '') +
       form('mcp-remove', hidden('slug', s.slug) + `<button class="small">Remove</button>`) +
       `</div></div>` +
-      `<p class="muted">${where} · ${s.tools.length} tool${s.tools.length === 1 ? '' : 's'}${s.url ? ` · acts as you on ${where}` : ''}</p>` +
-      (s.message && s.status !== 'ok' ? `<p class="muted">${esc(s.message)}</p>` : '') +
+      `<p class="muted">${where}${s.tools.length ? ` · ${s.tools.length} tool${s.tools.length === 1 ? '' : 's'}` : ''}${s.url ? ` · acts as you there` : ''}</p>` +
+      (s.message && s.status !== 'ok' && s.status !== 'auth' ? `<p class="muted">${esc(s.message)}</p>` : '') +
       (s.status === 'auth' || (s.url && s.status === 'error') ? signInForms(s) : '') +
       (s.tools.length
         ? form(
             'mcp-tools',
             hidden('slug', s.slug) +
               `<ul class="mcp-tools">${s.tools.map((t) => toolRow(s, t)).join('')}</ul>` +
-              `<div class="mcp-actions"><button class="small">Save</button>` +
+              `<div class="mcp-actions"><button class="small fill">Save</button>` +
               (readOnly ? `<button class="small" name="readonly" value="1" title="The server marks these as read-only; that's its say, so check them">Allow the ${readOnly} read-only tool${readOnly === 1 ? '' : 's'}</button>` : '') +
               `</div>`,
           )
@@ -606,13 +607,14 @@ export function agentSettingsPage(v: SettingsView): Page {
     `<p class="muted">Tools from other services. ${esc(shown)} acts as you on each server you sign in to. Every tool asks you first unless you choose Always, and new tools start at Never.</p>` +
     (mcp.tampered ? `<p class="notice error" role="alert">These settings weren't saved by Languid, so every server is off. Save each server's tools again to turn them back on.</p>` : '') +
     remote.map(serverBlock).join('') +
+    (remote.length ? '<div class="rules-for">' : '<div>') +
     form(
       'mcp-add',
       `<div class="num"><label for="mcp-url">Add an MCP server</label>` +
         `<div class="field mcp-field"><input id="mcp-url" name="url" type="url" placeholder="https://mcp.example.com/mcp" spellcheck="false" autocapitalize="off" required><button class="small">Add</button></div>` +
         `<small>Its https address. Sign in once and every agent of yours can use it.</small></div>`,
     ) +
-    `</section>`
+    `</div></section>`
   const localServers = mcp.servers.filter((s) => !s.url)
   const mcpLocalCard =
     `<section class="card" id="mcp-local"><h2>MCP servers on your computers</h2>` +

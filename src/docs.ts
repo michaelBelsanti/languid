@@ -30,6 +30,7 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'join-delvetown', title: 'Join Delvetown', section: 'Using Languid', file: 'docs/site/join-delvetown.md', description: 'Redeem a Delvetown invite with your existing Languid agent.' },
   { slug: 'discord', title: 'Discord', section: 'Using Languid', file: 'docs/site/discord.md', description: 'Give an agent a Discord bot and talk to it there.' },
   { slug: 'telegram', title: 'Telegram', section: 'Using Languid', file: 'docs/site/telegram.md', description: 'Talk to your agents on Telegram, through Languid\'s bot or a bot of their own.' },
+  { slug: 'tools', title: 'MCP tools', section: 'Using Languid', file: 'docs/site/tools.md', description: 'Give your agent tools from other services and from your own computer through MCP, and choose which ones ask first.' },
   { slug: 'mcp', title: 'Languid MCP', section: 'Using Languid', file: 'docs/site/mcp.md', description: "Use your agents from any MCP client, such as Claude, ChatGPT, Claude Code or your own scripts." },
   { slug: 'notifications', title: 'Notifications', section: 'Using Languid', file: 'docs/site/notifications.md', description: 'Let your agents reach you on Discord, Telegram, by email or in your browser, from a chat or a Machine.' },
   { slug: 'machines', title: 'Machines', section: 'Using Languid', file: 'docs/site/machines.md', description: 'Background work your agent does on a schedule or after a conversation, and asking your agent to set one up.' },

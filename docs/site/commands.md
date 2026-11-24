@@ -67,6 +67,17 @@ Anything after the agent's name in `languid chat` goes to Pi. For example, `lang
 | `languid computer remove <name>` | Remove a computer and revoke its runner |
 | `languid computer run` | Start this computer's runner by hand, where setup can't start it at login |
 
+## MCP servers
+
+| command | what it does |
+|---|---|
+| `languid mcp add <name> -- <command…>` | Add an MCP server this computer starts for your agents (or its URL, for a server on this computer or your tailnet) |
+| `languid mcp list` | The servers in `~/.languid/mcp.json` |
+| `languid mcp remove <name>` | Stop offering a server |
+| `languid mcp import [--yes]` | Copy servers from Claude Desktop, Claude Code, Cursor and VS Code, after you say yes |
+
+Turn their tools on in your agent's Settings, under Tools. See [MCP tools](tools.md).
+
 ## Accounts
 
 | command | what it does |
