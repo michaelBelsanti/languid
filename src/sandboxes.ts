@@ -193,7 +193,7 @@ export class ModalSandboxes implements SandboxProvider {
       await sb.stdin.writeText(`${opts.token}\n`)
       await sb.stdin.close()
     } catch (e) {
-      await sb.terminate().catch(() => {})
+      await sb.terminate().catch(() => undefined)
       throw e
     }
     const startedAt = Date.now()
