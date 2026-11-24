@@ -134,6 +134,7 @@ import { routeTemplate, Visits, type Visit } from './visits.ts'
 import { failedSignups, firstSessionOf, Funnel, funnelRows, signupOwner, type FunnelEvent, type FunnelStep } from './funnel.ts'
 import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, opsLogText, OpsSpace, reportEvent } from './ops.ts'
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
+import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
@@ -143,17 +144,7 @@ const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'm
 const OPENROUTER_CALLBACK = '/settings/models/openrouter'
 const OPENROUTER_STATE_COOKIE = 'languid_openrouter_state'
 
-export class XrpcHttpError extends Error {
-  status: number
-  error: string
-  constructor(status: number, error: string, message: string) {
-    super(message)
-    this.status = status
-    this.error = error
-  }
-}
-const invalid = (message: string) => new XrpcHttpError(400, 'InvalidRequest', message)
-const notWaiting = (why: string) => new XrpcHttpError(409, 'NotWaiting', `that call is not waiting for an answer: ${why}`)
+export { XrpcHttpError }
 
 /** A thread title as it is stored: one line, trimmed, at most 200 characters. */
 function threadTitle(title: unknown): string {
@@ -541,6 +532,7 @@ export function createService(opts: ServeOptions) {
   const inbox = feedbackInbox({ shared: () => sharedWith(maintainerDids(), Number.MAX_SAFE_INTEGER), journal: feedbackTriage })
   const feedbackItems = inbox.items
   const feedbackInboxText = inbox.text
+  const triageFeedback = inbox.triage
   /** Listings recordWritten Machines watch, by agent and collection: read at most every WATCH_MS, so the 30-second sweep stays cheap. */
   const watchCache = new Map<string, { at: number; records: Promise<WatchedRecord[]> }>()
   const WATCH_MS = 2 * 60_000
@@ -2730,16 +2722,6 @@ export function createService(opts: ServeOptions) {
     const owners = Object.entries(state.owners ?? {}).map(([did, o]) => ({ ...ownerSummary(did, o), agents: agentsOf(state, did) }))
     const invites = Object.values(state.ownerInvites ?? {}).filter((v) => Date.parse(v.expiresAt) > Date.now())
     return { owners, openInvites: invites.length }
-  }
-
-  async function triageFeedback(input: any, actor: string) {
-    // Resolve only from the current sharing context, not a caller-supplied DID or handle.
-    const shared = await sharedWith(maintainerDids(), Number.MAX_SAFE_INTEGER)
-    const original = shared.flatMap((a) => a.feedback).find((f) => f.uri === input.feedback)
-    if (!original) throw new XrpcHttpError(404, 'FeedbackNotFound', 'feedback is not currently shared with the maintainer')
-    if (input.reply !== undefined) throw invalid('triage notes are private and never sent; answer the agent with ai.languid.telemetry.replyFeedback (languid feedback reply)')
-    try { return await feedbackTriage.record(original, actor, input) }
-    catch (e: any) { throw invalid(e.message) }
   }
 
   const procedures: Record<string, Handler> = {

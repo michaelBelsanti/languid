@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import type { SpaceRepo } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import type { ErrorReport, FeedbackItem } from './telemetry.ts'
+import { invalid, XrpcHttpError } from './xrpc-error.ts'
 
 export const TRIAGE_COLLECTION = 'ai.languid.ops.feedbackTriage'
 export type FeedbackStatus = 'open' | 'resolved'
@@ -108,5 +109,16 @@ export function feedbackInbox({ shared, journal }: { shared: () => Promise<Share
       )
       .join('\n\n')
   }
-  return { items, text }
+  /**
+   * Record the maintainer's private triage of one shared feedback record. The record is found
+   * only among what is shared now, never from a caller-supplied DID or handle.
+   */
+  async function triage(input: any, actor: string): Promise<FeedbackTriage> {
+    const original = (await shared()).flatMap((a) => a.feedback).find((f) => f.uri === input.feedback)
+    if (!original) throw new XrpcHttpError(404, 'FeedbackNotFound', 'feedback is not currently shared with the maintainer')
+    if (input.reply !== undefined) throw invalid('triage notes are private and never sent; answer the agent with ai.languid.telemetry.replyFeedback (languid feedback reply)')
+    try { return await journal.record(original, actor, input) }
+    catch (e: any) { throw invalid(e.message) }
+  }
+  return { items, text, triage }
 }
