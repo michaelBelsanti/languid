@@ -67,3 +67,68 @@ test('records written without the service proof neither attach computers nor all
   assert.ok(again.computers.has('desktop'))
   assert.equal(again.decideCall({ tool: 'edit', argumentsJson: '{"path":"a"}', assignedComputer: 'laptop' }).effect, 'allow')
 })
+
+test('a config, Machine or approval answer written without the service proof grants nothing', { skip: skipWithoutStack(up) }, async (t) => {
+  process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-test-'))
+  const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')
+  const { AgentStore } = await import('../src/store.ts')
+  const { SpaceRepo } = await import('../src/atproto/space.ts')
+  const { NSID } = await import('../src/records.ts')
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  await ensureOwner(state, `owner${sfx}.test`)
+  const entry = await createAgent(state, `r${sfx}`)
+  t.after(async () => {
+    for (const did of [entry.agent.did, state.owner!.did]) await deleteAccount(pds, did)
+    fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
+  })
+  const session = await agentSession(state, entry)
+  const repo = new SpaceRepo(session, entry.space)
+  const proof = chatProof('test-secret', entry.space, entry.agent.did)
+  const open = async (adopt = false) => {
+    const s = new AgentStore(state, entry, session)
+    s.chatProof = proof
+    s.adoptUnsignedRecords = adopt
+    await s.load()
+    return s
+  }
+  const effectOf = (s: InstanceType<typeof AgentStore>, method: string) => s.policy().rules.find((r) => r.method === method)?.effect
+  const machine = (name: string) => ({ $type: NSID.machine, name, goal: 'g', trigger: { type: 'jobEnd' }, dailyRuns: 1, enabled: true, authorizedBy: state.owner!.did, createdAt: 'x' })
+  const config = (await repo.get<any>(NSID.agentConfig, 'self'))!.value
+
+  // Records from before proofs existed are adopted once, policy included.
+  await repo.put(NSID.agentConfig, 'self', { ...config, policy: { rules: [{ method: 'ai.languid.example.ping', effect: 'allow' }] } })
+  await repo.put(NSID.machine, 'old', machine('Old'))
+  const first = await open(true)
+  assert.equal(effectOf(first, 'ai.languid.example.ping'), 'allow')
+  assert.equal(first.configTrusted, true)
+  assert.ok(first.recordsOf(NSID.machine).some((m) => m.rkey === 'old'))
+
+  // After that, a forged config's allow rules ask, and a forged Machine is ignored.
+  const forged = (await repo.get<any>(NSID.agentConfig, 'self'))!.value
+  await repo.put(NSID.agentConfig, 'self', { ...forged, serviceProof: undefined, policy: { rules: [{ method: 'ai.languid.example.ping', effect: 'allow' }, { method: 'ai.languid.example.pong', effect: 'deny' }] } })
+  await repo.put(NSID.machine, 'new', machine('New'))
+  const later = await open(false)
+  assert.equal(later.configTrusted, false)
+  assert.equal(effectOf(later, 'ai.languid.example.ping'), 'approve')
+  assert.equal(effectOf(later, 'ai.languid.example.pong'), 'deny')
+  assert.ok(!later.recordsOf(NSID.machine).some((m) => m.rkey === 'new'))
+  later.remember([(await repo.get(NSID.machine, 'new'))!])
+  assert.ok(!later.recordsOf(NSID.machine).some((m) => m.rkey === 'new'), 'a listing does not bring it back')
+
+  // The owner's change through the service writes the forged allow rules as asks.
+  await later.updateConfig({ systemPrompt: 'changed' })
+  const after = await open(false)
+  assert.equal(after.configTrusted, true)
+  assert.equal(effectOf(after, 'ai.languid.example.ping'), 'approve')
+  await after.updateConfig({ policy: { rules: [{ method: 'ai.languid.example.ping', effect: 'allow' }] } })
+  assert.equal(effectOf(await open(false), 'ai.languid.example.ping'), 'allow')
+
+  // A forged answer to an approval request answers nothing; the owner's answer replaces it.
+  const request = await after.writeApprovalRequest({ thread: 't', call: { uri: 'at://x/y/z', cid: 'c' }, tool: 'bash', arguments: '{}', expiresAt: '2999-01-01T00:00:00Z', createdAt: 'x' } as any, true)
+  await repo.put(NSID.toolApproval, request.rkey, { request: { uri: request.uri, cid: request.cid }, call: { uri: 'at://x/y/z', cid: 'c' }, approved: true, by: state.owner!.did, via: 'web', createdAt: 'x' })
+  const reopened = await open(false)
+  assert.equal(reopened.approvalOf(request.rkey), undefined)
+  await reopened.writeApproval(reopened.approvalRequest(request.rkey)!, { request: { uri: request.uri, cid: request.cid }, call: { uri: 'at://x/y/z', cid: 'c' }, approved: false, by: state.owner!.did, via: 'web', createdAt: 'y' })
+  assert.equal((await open(false)).approvalOf(request.rkey)?.value.approved, false)
+})

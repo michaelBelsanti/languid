@@ -65,6 +65,12 @@ export const KIT_CSS =
   '.k-log>li{display:grid;grid-template-columns:8rem minmax(0,1fr);gap:var(--s-3);margin:0;padding:var(--s-2) var(--s-2);text-indent:0;border-bottom:var(--hairline) solid var(--hair);font-size:var(--t-sm)}.k-log>li::before{content:none}' +
   '.k-log time{color:var(--muted);font-variant-numeric:tabular-nums}.k-log .err{color:var(--red)}' +
   '.k-inline{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2);margin:0;max-width:46rem}.k-inline input{flex:1 1 14rem;min-width:0}' +
+  // A switch: a one-button form that flips a setting (role=switch, aria-checked).
+  '.app-body>main button.k-sw{display:inline-flex;align-items:center;gap:var(--s-2);height:auto;padding:0;background:transparent;border:0;color:var(--fg);font-size:var(--t-sm);cursor:pointer}.app-body>main button.k-sw:hover{background:transparent;color:var(--fg)}' +
+  '.k-sw .track{position:relative;flex:none;width:2.25rem;height:1.25rem;border-radius:var(--r-pill);border:var(--hairline) solid var(--fg);background:transparent;transition:background .15s}' +
+  '.k-sw .track::after{content:"";position:absolute;top:50%;left:.2rem;width:.8rem;height:.8rem;margin-top:-.4rem;border-radius:50%;background:var(--fg);transition:left .15s,background .15s}' +
+  '.k-sw[aria-checked=true] .track{background:var(--fg)}.k-sw[aria-checked=true] .track::after{left:calc(100% - 1rem);background:var(--bg)}.k-sw[aria-checked=false] .lbl{color:var(--muted)}' +
+  '.k-sw:focus-visible{outline:1.5px solid var(--fg);outline-offset:3px;border-radius:var(--r-pill)}' +
   '.k-danger{max-width:46rem;margin:var(--s-7) 0 0;padding-top:var(--s-4);border-top:var(--hairline) solid var(--hair)}.k-danger form{margin:0}' +
   '</style>'
 

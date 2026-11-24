@@ -1184,8 +1184,8 @@ export const FORMS_JS = String.raw`(() => {
       const verb = VERBS[(label.split(/\s+/)[0] || '').toLowerCase()]
       b.style.minWidth = b.offsetWidth + 'px'
       b.setAttribute('aria-busy', 'true')
-      // Only buttons with words change; an icon button keeps its icon and just says it's busy.
-      if (label) {
+      // Only buttons with words change; an icon button or a switch keeps its look and just says it's busy.
+      if (label && b.getAttribute('role') !== 'switch') {
         b.dataset.label = b.innerHTML
         b.innerHTML = SPIRAL + (verb ? verb + '…' : b.innerHTML)
       }
@@ -2058,7 +2058,7 @@ export function signupDonePage(handle: string, origin: string): Page {
       `<form class="signin" method="post" action="/oauth/web/start">` +
       `<input name="handle" aria-label="Your atproto handle" value="${esc(handle)}" autocomplete="username" readonly>` +
       `<button>Sign in</button></form></section>` +
-      `<p>Then <a href="/docs">set up a terminal</a>.</p>`,
+      `<p>Then <a href="/docs/quickstart">set up a terminal</a>.</p>`,
     { formAction: toPds(origin), path: '/signup' },
   )
 }
@@ -2129,6 +2129,8 @@ export const DOCS_JS = String.raw`(() => {
       }, 1600)
     })
   }
+  // Quick start used to be /docs: send its old anchors (/docs#2-install) on to /docs/quickstart.
+  if (location.pathname === '/docs' && location.hash.length > 1 && !document.getElementById(decodeURIComponent(location.hash.slice(1)))) location.replace('/docs/quickstart' + location.hash)
   // "A turn, step by step": the steps under the map become a stepper, and each lights up its parts of the map.
   const map = document.querySelector('.turn-map')
   if (map) {

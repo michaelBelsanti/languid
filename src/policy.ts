@@ -106,6 +106,16 @@ export const DEFAULT_POLICY: Policy = {
   ],
 }
 
+/**
+ * A policy whose allow rules ask instead: what a config record the service didn't write may say,
+ * since it can then only ask the owner or take away (store.ts configTrusted). Left as it is when malformed.
+ */
+export function askInsteadOfAllow<T>(policy: T): T {
+  const rules = (policy as { rules?: unknown })?.rules
+  if (!Array.isArray(rules)) return policy
+  return { ...policy, rules: rules.map((r) => (r && typeof r === 'object' && (r as { effect?: unknown }).effect === 'allow' ? { ...r, effect: 'approve' } : r)) } as T
+}
+
 export function withBuiltins(policy: Policy): Policy {
   const missing = BUILTIN_RULES.filter((b) => !policy.rules.some((r) => glob(r.method, b.method.replace('*', 'search')) || glob(b.method, r.method)))
   return missing.length ? { ...policy, rules: [...policy.rules, ...missing] } : policy

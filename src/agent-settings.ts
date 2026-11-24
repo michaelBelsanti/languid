@@ -43,6 +43,8 @@ export interface SettingsView {
   /** The models Languid picks (LANGUID_HOUSE_MODELS), first in the menu. */
   houseModels?: string[]
   systemPrompt: string
+  /** How many standards (gate cases) a model or instructions change can be checked against first; none hides the button. */
+  standards?: number
   compaction: { reserveTokens?: number; keepRecentTokens?: number; idle?: { enabled?: boolean; minutes?: number; minTokens?: number } }
   /** Whether the agent's model runs on Languid's credit, so quiet conversations are compacted unless the owner turns it off. */
   idleDefault?: boolean
@@ -241,6 +243,9 @@ export function agentSettingsPage(v: SettingsView): Page {
     ) +
     `</section>`
 
+  // A second submit for the model and instructions forms: try the change on a copy first.
+  const checkButton = v.standards ? ` <button class="small" name="check" value="1">Check against standards</button>` : ''
+
   // ---- model
   // Recent choices first, then every model under the connection that pays for it. Saving picks one value,
   // so a model listed twice is selected once: in Recent when it's there.
@@ -265,7 +270,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     form('model', `<div class="field"><select name="model" aria-label="Model">${modelOptions}</select>` +
       `<select name="reasoning" aria-label="Reasoning" title="Reasoning, for models that can">` +
       ['off', 'low', 'medium', 'high'].map((k) => `<option value="${k}"${k === (v.reasoning ?? 'medium') ? ' selected' : ''}>${k === 'off' ? 'No reasoning' : `${k.charAt(0).toUpperCase()}${k.slice(1)} reasoning`}</option>`).join('') +
-      `</select><button class="small">Save</button></div>`) +
+      `</select><button class="small">Save</button>${checkButton}</div>`) +
     `</section>`
 
   // ---- instructions
@@ -274,8 +279,8 @@ export function agentSettingsPage(v: SettingsView): Page {
     `<p class="muted">What ${esc(shown)} reads at the start of every turn. Up to ${n(SETTINGS_LIMITS.systemPrompt)} characters.</p>` +
     form(
       'prompt',
-      `<textarea name="systemPrompt" rows="14" maxlength="${SETTINGS_LIMITS.systemPrompt}" aria-label="Instructions" required>${esc(v.systemPrompt)}</textarea>` +
-        `<p><button class="small">Save</button> <span class="muted">${n(v.systemPrompt.length)} characters now</span></p>`,
+      `<textarea name="systemPrompt" rows="14" maxlength="${SETTINGS_LIMITS.systemPrompt}" aria-label="System prompt" required>${esc(v.systemPrompt)}</textarea>` +
+        `<p><button class="small">Save</button>${checkButton} <span class="muted">${n(v.systemPrompt.length)} characters now</span></p>`,
     ) +
     `</section>`
 

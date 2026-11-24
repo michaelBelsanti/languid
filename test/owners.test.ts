@@ -163,7 +163,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.equal(owner?.budgetUsd, 10)
   assert.deepEqual(owner?.model, { provider: 'openrouter', model: 'deepseek/deepseek-v4-flash' })
   // The docs: linked from every page's header, with this service's own URL in the commands.
-  const docs = await fetch(`${url}/docs`)
+  const docs = await fetch(`${url}/docs/quickstart`)
   assert.equal(docs.status, 200)
   const docsHtml = await docs.text()
   // Another service than languid.ai: its URL, and no handle (the browser asks).
