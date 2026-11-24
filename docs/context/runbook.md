@@ -2,8 +2,8 @@
 
 ## Where things run
 
-- Cameron's machine is a Mac; the repo lives at `~/code/languid`. Checks, deploys and load tests run there. Linux arm64 sandboxes can't run the native `tsc` 7 binary, so run `just check` on the Mac.
-- Worktree tests need `.dev/pds.env` (gitignored) symlinked from the main checkout. Remove the symlink before `just deploy-host`.
+- Cameron's machine is a Mac; the repo lives at `~/code/languid`. Checks, deploys (from a fresh worktree of `origin/main`) and load tests run there. Linux arm64 sandboxes can't run the native `tsc` 7 binary, so run `just check` on the Mac.
+- Worktree tests need `.dev/pds.env` (gitignored) symlinked from the main checkout. Never commit the symlink.
 - If `just check` fails about 27 PDS tests with 401, the local dev stack was started from another checkout with a different PDS admin password. Run the check against that checkout's `.dev/pds.env`, or restart the stack from `~/code/languid` once nobody else is using it.
 - `git worktree repair` with no arguments can crash; pass it the worktree path. Worktrees created from another machine or sandbox need a repair before use.
 - If `node_modules` lags the lockfile, run `pnpm install --frozen-lockfile` before deploying.

@@ -7,7 +7,7 @@ Notes for coding agents, and people, working in this repo. The design is in [doc
 **Read [docs/context/README.md](docs/context/README.md) and [docs/context/rules.md](docs/context/rules.md) before starting any task.** They hold the maintainer's standing rules, product and architecture decisions, and open questions, so you don't re-ask settled things or undo decisions. Keep them current when something changes. The short version:
 
 - Ship fast: if you have faith in the code, commit, push and deploy without asking.
-- Never deploy anything but `origin/main`, and remove your worktree once merged.
+- Deploy only from a fresh worktree of `origin/main`, and remove your worktrees once merged.
 - Never start paid GPUs or per-hour compute without asking first.
 - The PDS is the source of truth; everything except agent/owner links and agent identity stays private.
 - Show visual results as a hosted HTML page, never screenshots or local paths.

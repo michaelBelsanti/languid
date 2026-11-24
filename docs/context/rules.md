@@ -19,7 +19,7 @@ Cameron's standing rules for anyone (person or agent) working on Languid. They a
 
 ## Deploying
 
-- Production runs exactly what is on `origin/main`. Never deploy from a branch (Cameron, 2026-11-18). Use the `just` recipes as [AGENTS.md](../../AGENTS.md) describes.
+- Production runs exactly what is on `origin/main`. Deploy only from a fresh worktree of `origin/main` (Cameron, 2026-11-24: "From a fresh worktree only"): never from the main checkout, a branch or your task worktree. Use the `just` recipes exactly as [AGENTS.md](../../AGENTS.md#deploying) describes, and remove the deploy worktree afterwards.
 - Before asking Cameron to deploy, check whether someone else's deploy of main already shipped your commit (`fly releases -a languid-nimbus --image`).
 - Never deploy during a demo: a deploy drops in-flight requests.
 - On Cameron's computer, Claude Code allow rules cover only the bare commands `git push origin *`, `git push`, `just deploy-host` and `git pull --ff-only*`. Run them alone, with no `cd &&` chaining or piped output, or auto mode blocks them. There is no allow rule for `git merge`. If auto mode still blocks a deploy, push or merge, Cameron has to type the go-ahead himself; a request relayed from another agent doesn't count.
