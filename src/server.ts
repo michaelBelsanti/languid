@@ -3388,8 +3388,7 @@ export function createService(opts: ServeOptions) {
    * Single-use unless `uses` is given (a number, or undefined in `reusable` for unlimited); see src/enroll.ts.
    */
   function inviteComputer(owner: string, agents: string[], minutes: number, more: { reusable?: boolean; uses?: number; labels?: Labels } = {}) {
-    const state = readState()
-    const mine = agentsOf(state, owner)
+    const mine = reads.agentNamesOf(owner)
     for (const a of agents) if (!mine.includes(a)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${a}"`)
     if (!(Number.isFinite(minutes) && minutes > 0 && minutes <= MAX_TTL_MINUTES)) throw invalid(`ttlMinutes is 1-${MAX_TTL_MINUTES} (30 days)`)
     const code = crypto.randomBytes(more.reusable ? 18 : 12).toString('base64url')
@@ -3405,8 +3404,9 @@ export function createService(opts: ServeOptions) {
       ...(labels ? { labels } : {}),
     }
     const hash = hashToken(code)
-    state.invites = { ...openInvites(state), [hash]: entry }
-    saveState(state)
+    editInvites((invites) => {
+      invites[hash] = entry
+    })
     return {
       code,
       id: inviteId(hash),
@@ -3419,19 +3419,26 @@ export function createService(opts: ServeOptions) {
 
   /** The invites still usable now: expired and used-up ones are dropped whenever invites are written. */
   const openInvites = (state: State) => Object.fromEntries(Object.entries(state.invites ?? {}).filter(([, v]) => inviteOpen(v)))
+  /** Change the join codes on disk: the one read-modify-write for making and revoking them. Drops spent ones. */
+  const editInvites = (change: (invites: Record<string, InviteEntry>) => void) => {
+    const state = readState()
+    state.invites = openInvites(state)
+    change(state.invites)
+    saveState(state)
+  }
 
   /** An owner's open reusable join codes, newest first, for `languid computer tokens` and /computers. */
   function joinTokens(owner: string): JoinToken[] {
-    return Object.entries(readState().invites ?? {})
-      .filter(([, v]) => v.owner === owner && v.reusable && !v.sandbox && inviteOpen(v))
+    return Object.entries(reads.view().invites ?? {})
+      .filter(([, v]) => v.owner === owner && v.reusable && !v.sandbox && inviteOpen(v as InviteEntry))
       .map(([hash, v]) => ({
         id: inviteId(hash),
         expiresAt: v.expiresAt,
         ...(v.createdAt ? { createdAt: v.createdAt } : {}),
         used: v.used ?? 0,
         ...(v.usesLeft !== undefined ? { usesLeft: v.usesLeft } : {}),
-        agents: v.agents,
-        labels: v.labels ?? {},
+        agents: [...v.agents],
+        labels: { ...v.labels },
       }))
       .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
   }
@@ -3439,12 +3446,13 @@ export function createService(opts: ServeOptions) {
   /** Revoke one of the owner's join codes by its id. It stops working at once. */
   function revokeJoinToken(owner: string, id: string) {
     if (typeof id !== 'string' || !/^[0-9a-f]{6,64}$/.test(id)) throw invalid('id is the hex id from languid computer tokens')
-    const state = readState()
-    const hits = Object.keys(state.invites ?? {}).filter((h) => h.startsWith(id) && state.invites![h].owner === owner && !state.invites![h].sandbox)
+    const invites = reads.view().invites ?? {}
+    const hits = Object.keys(invites).filter((h) => h.startsWith(id) && invites[h].owner === owner && !invites[h].sandbox)
     if (!hits.length) throw new XrpcHttpError(404, 'TokenNotFound', `no join code with id ${id}`)
     if (hits.length > 1) throw invalid(`more than one join code starts with ${id}; give more of the id`)
-    delete state.invites![hits[0]]
-    saveState(state)
+    editInvites((all) => {
+      delete all[hits[0]]
+    })
     return { id: inviteId(hits[0]) }
   }
 
