@@ -87,7 +87,7 @@ import { NOTIFY_JS, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS, webSearchSection } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { ago, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, APP_MANIFEST, suggestedAgentBase, toPds, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep } from './web.ts'
+import { ago, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, APP_MANIFEST, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -4434,8 +4434,6 @@ export function createService(opts: ServeOptions) {
     }
   }
 
-  /** Deduplicates double-clicks on Home's onboarding buttons while the first agent is being created. */
-  const firstChatInFlight = new Map<string, Promise<string>>()
 
   /** Web-friendly error message when makeAgent fails from a browser form. */
   function webAgentCreateError(e: unknown, ownerHandle: string, name?: string): string {
@@ -4466,42 +4464,7 @@ export function createService(opts: ServeOptions) {
     return raw
   }
 
-  /**
-   * Where onboarding goes next: an owner with no agent yet gets one, named after them, and lands in
-   * its chat, so the first thing they see is their agent rather than an empty Home. Anyone with an
-   * agent, or when making one fails, goes Home (with the reason, by the New agent form).
-   */
-  function firstChat(who: { did: string; handle: string }): Promise<string> {
-    const running = firstChatInFlight.get(who.did)
-    if (running) return running
-    const task = (async () => {
-      if (reads.agentNamesOf(who.did).length) return '/'
-      const base = suggestedAgentBase(who.handle)
-      let last: unknown
-      for (const name of [`${base}-agent`, ...[2, 3, 4].map((n) => `${base}-agent-${n}`)]) {
-        const state = reads.view()
-        if (Object.hasOwn(state.agents, name) || (state.deletedAgents && Object.hasOwn(state.deletedAgents, name))) continue
-        try {
-          await makeAgent(who, name)
-          return agentBase(name)
-        } catch (e: any) {
-          last = e
-          // A name someone else's account holds: try the next one. Anything else won't be fixed by another name.
-          if (!(e instanceof XrpcHttpError && (e.error === 'AgentNameTaken' || /already registered|already has a space/.test(e.message)))) break
-        }
-      }
-      const message = last ? webAgentCreateError(last, who.handle) : 'Make your first agent below.'
-      log(`first agent for ${who.handle} wasn't made: ${message}`)
-      funnelStep('first-agent-failed', who.did, { detail: `automatic: ${failureText(last ?? message)}`, when: until('first-agent') })
-      const shown = message.slice(0, 200)
-      issueNotice(who.did, '/', 'error', shown)
-      return `/?error=${encodeURIComponent(shown)}#new-agent`
-    })().finally(() => {
-      if (firstChatInFlight.get(who.did) === task) firstChatInFlight.delete(who.did)
-    })
-    firstChatInFlight.set(who.did, task)
-    return task
-  }
+
 
   /** Short words a first agent is offered as its name, before the owner picks their own. */
   const READY_NAMES = ['fern', 'wren', 'moss', 'juniper', 'pip', 'sorrel', 'basil', 'hazel', 'clover', 'rowan', 'olive', 'ivy', 'sage', 'linden', 'aster', 'briar', 'finch', 'heron', 'maple', 'willow', 'tansy', 'yarrow', 'kestrel', 'birch']
