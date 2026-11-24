@@ -415,6 +415,7 @@ export class AgentStore {
     await this.migrateConfig()
     await this.migrateBlocks()
     await this.migrateComputers(of<ComputerNode>(NSID.legacyMachine))
+    await this.trustControlRecords()
     const dids = [this.entry.owner, ...this.messages.map((m) => m.value.author), ...[...this.blocks.values()].flatMap((b) => b.value.subject ?? [])]
     await Promise.all([...new Set(dids)].map((did) => this.learnHandle(did)))
   }
@@ -437,6 +438,54 @@ export class AgentStore {
   }
 
   /**
+   * Which computers the agent has and what runs on them unasked are the service's to write: anyone
+   * holding the agent's account (an agent app password, an app) can write records to its space, and
+   * a computer.permissions record saying "bash always runs" would be a shell on the owner's computer.
+   * So these records carry the service's proof (as chat recovery records do), and the service
+   * ignores the ones without: an unproven computer isn't the agent's, and an unproven record's allow
+   * rules don't count (its deny rules still do; they only take away). Records from before proofs
+   * existed are proven once, when `adoptUnsignedControl` says this agent hasn't been through it yet.
+   */
+  adoptUnsignedControl = false
+
+  /** A computer.node or computer.permissions record the service wrote (always, without a proof key: local use). */
+  controlTrusted(rec: Rec<object>): boolean {
+    return !this.chatProof || validChatProof(this.chatProof, rec.collection, rec.rkey, rec.value as { serviceProof?: string })
+  }
+
+  private sealControl<T extends object>(collection: string, rkey: string, value: T): T {
+    const { serviceProof: _p, $type: _t, ...body } = value as T & { serviceProof?: string; $type?: string }
+    return this.chatProof ? { ...body, serviceProof: this.chatProof(collection, rkey, body) } as T : (body as T)
+  }
+
+  /** Write a computer.node record for one of the owner's computers, with the service's proof. */
+  async putComputer(name: string, node: ComputerNode) {
+    const value = this.sealControl(NSID.computer, name, node)
+    const ref = await this.repo.put(NSID.computer, name, { ...value })
+    this.computers.set(name, { ...ref, collection: NSID.computer, rkey: name, value })
+  }
+
+  private async trustControlRecords() {
+    const adopt = this.adoptUnsignedControl && !!this.chatProof
+    for (const rec of [...this.computers.values()]) {
+      if (rec.collection !== NSID.computer || this.controlTrusted(rec)) continue
+      if (adopt && !(rec.value as { serviceProof?: string }).serviceProof) await this.putComputer(rec.rkey, rec.value)
+      else {
+        this.computers.delete(rec.rkey)
+        console.error(`${this.entry.name}: ignoring ${NSID.computer}/${rec.rkey}: the service didn't write it`)
+      }
+    }
+    for (const rec of [...this.permissions.values()]) {
+      if (this.controlTrusted(rec)) continue
+      if (adopt && !(rec.value as { serviceProof?: string }).serviceProof) {
+        const value = this.sealControl(NSID.computerPermissions, rec.rkey, rec.value)
+        const { uri, cid } = await this.repo.put(NSID.computerPermissions, rec.rkey, { ...value })
+        this.permissions.set(rec.rkey, { uri, cid, collection: NSID.computerPermissions, rkey: rec.rkey, value })
+      } else console.error(`${this.entry.name}: ${NSID.computerPermissions}/${rec.rkey} has no proof from the service; its allow rules don't count`)
+    }
+  }
+
+  /**
    * ai.languid.machine.node became ai.languid.computer.node (Nov 15). Move each old record to the new
    * collection under the same key: copy, then delete, so a failure part way loses nothing and the
    * next load finishes the move. If it fails (a space declaration not yet republished with the new
@@ -447,8 +496,7 @@ export class AgentStore {
       try {
         if (!this.computers.has(old.rkey)) {
           const { $type: _t, ...value } = old.value as ComputerNode & { $type?: string }
-          const ref = await this.repo.put(NSID.computer, old.rkey, { ...value })
-          this.computers.set(old.rkey, { ...ref, collection: NSID.computer, rkey: old.rkey, value })
+          await this.putComputer(old.rkey, value)
         }
         await this.repo.delete(NSID.legacyMachine, old.rkey)
       } catch (e: any) {
@@ -759,9 +807,12 @@ export class AgentStore {
 
   /** The owner's rules for this computer (permissions.ts). */
   rulesFor(computer: string): ComputerRules {
-    const v = this.permissions.get(computer)?.value
+    const rec = this.permissions.get(computer)
+    const v = rec?.value
     if (!v) return NO_RULES
-    return { allow: v.alwaysAllow ?? [], deny: v.deny ?? [], allowCommands: v.allowCommands ?? [], denyCommands: v.denyCommands ?? [] }
+    // A record the service didn't write can only take away (controlTrusted).
+    const trusted = this.controlTrusted(rec)
+    return { allow: trusted ? v.alwaysAllow ?? [] : [], deny: v.deny ?? [], allowCommands: trusted ? v.allowCommands ?? [] : [], denyCommands: v.denyCommands ?? [] }
   }
 
   /** What the owner's rules say about a call: allow, deny, or ask. A call with no computer asks. */
@@ -834,8 +885,9 @@ export class AgentStore {
     if (rules.deny.length) value.deny = rules.deny
     if (rules.allowCommands.length) value.allowCommands = rules.allowCommands
     if (rules.denyCommands.length) value.denyCommands = rules.denyCommands
-    const { uri, cid } = await this.repo.put(NSID.computerPermissions, computer, { ...value })
-    this.permissions.set(computer, { uri, cid, collection: NSID.computerPermissions, rkey: computer, value })
+    const sealed = this.sealControl(NSID.computerPermissions, computer, value)
+    const { uri, cid } = await this.repo.put(NSID.computerPermissions, computer, { ...sealed })
+    this.permissions.set(computer, { uri, cid, collection: NSID.computerPermissions, rkey: computer, value: sealed })
   }
 
   async newThread(title: string, opts: { ephemeral?: boolean; named?: boolean; parent?: Thread['parent'] } = {}) {
@@ -992,7 +1044,7 @@ export class AgentStore {
     const fresh = await this.repo.list<ComputerNode>(NSID.computer)
     // Old records that couldn't be moved yet keep standing in (migrateComputers).
     const standIns = [...this.computers.values()].filter((r) => r.collection === NSID.legacyMachine)
-    this.computers = new Map([...standIns, ...fresh].map((m) => [m.rkey, m]))
+    this.computers = new Map([...standIns, ...fresh.filter((m) => this.controlTrusted(m))].map((m) => [m.rkey, m]))
   }
 
   /** Delete a computer's record, under either collection name. True if there was one. */

@@ -966,6 +966,10 @@ export function createService(opts: ServeOptions) {
     return next
   }
 
+  /** How much each approval mode lets run without asking (deny and ask: nothing; ask only asks the owner). */
+  const APPROVAL_RANK: Record<ApprovalMode, number> = { deny: 0, ask: 0, auto: 1, allow: 2 }
+  /** Recorded tool calls ai.languid.tool.execute is running (or just ran), by URI. */
+  const executingCalls = new Set<string>()
   /** The owner of things recorded before sign-in existed. */
   const installOwner = (state: State) => state.owner?.did ?? ''
   /** Set when an owner skips Home's What brings you to Languid? step. */
@@ -1149,7 +1153,16 @@ export function createService(opts: ServeOptions) {
           update: (rkey, input) => updateMachine(st, rkey, input, machineOwner()),
           delete: (rkey) => deleteMachine(st, rkey),
         }
+        // Computer records from before they carried the service's proof are proven once (store.ts).
+        st.adoptUnsignedControl = !readState().agents[agent]?.controlSigned
         await st.load()
+        if (st.adoptUnsignedControl) {
+          const fresh = readState()
+          if (fresh.agents[agent]) {
+            fresh.agents[agent].controlSigned = true
+            saveState(fresh)
+          }
+        }
         await importSavedRules(st)
         return st
       })()
@@ -1371,6 +1384,12 @@ export function createService(opts: ServeOptions) {
         const key = th ? runKey(name, th) : undefined
         const active = key ? runs.get(activeRuns.get(key) ?? '') : undefined
         if (th && ((!active && h.chatIntent(th)) || active?.stopped)) throw recoveringThread(th)
+        // A message never joins a run that lets more run unasked than its sender may (an app's or an MCP
+        // client's message into a chat on Allow all).
+        const activeMode = active ? runControls.get(active.id)?.mode?.() : undefined
+        if (activeMode && APPROVAL_RANK[activeMode] > APPROVAL_RANK[approval]) {
+          throw new XrpcHttpError(409, 'ThreadBusy', 'this thread is running with more permissions than this request has; try again when it finishes')
+        }
         if (th && key && input.queue && active) {
           const q = queues.get(key) ?? []
           if (q.length >= MAX_QUEUED) throw new XrpcHttpError(429, 'QueueFull', `at most ${MAX_QUEUED} queued messages a thread`)
@@ -2950,12 +2969,26 @@ export function createService(opts: ServeOptions) {
         if (rule.effect === 'deny') return { output: `not allowed: ${rule.reason} (the owner's rules)`, isError: true }
         if (approved !== true && rule.effect !== 'allow') return { output: 'the owner did not approve this tool call', isError: true }
       }
+      // The rules and the owner's approval were about the recorded call: run exactly that, once.
+      let recordedArgs: Record<string, unknown>
+      try {
+        recordedArgs = JSON.parse(call.value.argumentsJson ?? '{}') ?? {}
+      } catch {
+        throw invalid(`tool call ${callId} has unreadable recorded arguments`)
+      }
+      void args // older clients send the arguments too; the record decides
+      if (s.results.some((r) => r.value.call === call.rkey) || executingCalls.has(call.uri)) {
+        throw new XrpcHttpError(409, 'ToolAlreadyRan', `tool call ${callId} already ran`)
+      }
+      executingCalls.add(call.uri)
       const run = async () => {
         try {
-          const r = await s.executeTool(tool, callId, args ?? {}, undefined, undefined, null)
+          const r = await s.executeTool(tool, callId, recordedArgs, undefined, undefined, null)
           return { output: r.text, isError: r.isError, computer: r.computer, machine: r.computer, content: r.content, details: r.details }
         } catch (e: any) {
           return { output: e.message, isError: true }
+        } finally {
+          setTimeout(() => executingCalls.delete(call.uri), 60_000).unref?.()
         }
       }
       // Block edits write records, so they take the lock; computer tools and xrpc scripts (which lock
@@ -2970,6 +3003,10 @@ export function createService(opts: ServeOptions) {
     // default) refuses them. Older clients pass approveWrites: true for "allow"; `approval` wins.
     'ai.languid.agent.run': async ({ agent, prompt, thread, continue: latest, approveWrites, approval, computer, cwd, via, clientMessageId, images }, caller) => {
       if (approval !== undefined && !APPROVAL_MODES.includes(approval)) throw invalid('approval must be "ask", "allow", "auto" or "deny"')
+      // An app signed in with OAuth may start runs, but only its owner can let computer tools run unasked.
+      if (caller.via === 'app' && (approval === 'allow' || approval === 'auto' || approveWrites === true)) {
+        throw new XrpcHttpError(403, 'OwnerSessionRequired', 'apps can start runs with approval "ask" or "deny" only')
+      }
       return startRun(caller, { agent, prompt, thread, continue: latest, computer, cwd, via, clientMessageId, images }, approval ?? (approveWrites === true ? 'allow' : 'deny'))
     },
     // The owner answers a call waiting for their yes: writes their ai.languid.tool.approval and
@@ -3277,8 +3314,9 @@ export function createService(opts: ServeOptions) {
     for (const agent of names) {
       const s = await store(agent, owner)
       await withLock(s.entry.name, async () => {
-        if (!(await s.repo.get(NSID.computer, name))) {
-          await s.repo.put(NSID.computer, name, { ...node! })
+        const had = await s.repo.get(NSID.computer, name)
+        if (!had || !s.controlTrusted({ ...had, collection: NSID.computer, rkey: name } as any)) {
+          await s.putComputer(name, { ...node! })
           attachedTo++
         }
         await s.refreshComputers()
@@ -3350,6 +3388,8 @@ export function createService(opts: ServeOptions) {
     const host = typeof hostname === 'string' ? hostname : ''
     const name = typeof wanted === 'string' && wanted ? wanted : host.toLowerCase().split('.')[0].replace(/[^a-z0-9-]/g, '-')
     if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) throw invalid('computer name: lowercase letters, digits, dashes (max 40)')
+    // The cloud sandbox's name is the service's to give (ensureSandbox), never a joining computer's.
+    if (name === SANDBOX_COMPUTER && !invite.sandbox) throw invalid(`${SANDBOX_COMPUTER} is reserved; pick another name`)
     const owner = invite.owner ?? installOwner(state)
     // Names are unique per owner. Another owner's computer by this name keeps its key, and this one
     // gets the name and a suffix from the owner's DID.
@@ -3357,7 +3397,9 @@ export function createService(opts: ServeOptions) {
     const token = crypto.randomBytes(32).toString('base64url')
 
     delete state.invites![inviteKey!]
-    // Re-joining under an existing name replaces its token; the old runner is cut off.
+    // Re-joining under an existing name replaces its token; the old runner is cut off. The joining
+    // computer may not be the one the owner's rules were for, so its rules start over (asking).
+    const rejoined = !!state.runners[key]?.tokenHash
     hub.forget(key)
     state.runners[key] = { name, tokenHash: hashToken(token), registeredAt: new Date().toISOString(), owner }
     saveState(state)
@@ -3365,11 +3407,17 @@ export function createService(opts: ServeOptions) {
     const mine = agentsOf(state, owner)
     const agents = invite.agents.length ? invite.agents.filter((a) => mine.includes(a)) : mine
     const t = new Date().toISOString()
+    if (rejoined) {
+      for (const agent of mine) {
+        const s = await store(agent, null)
+        await withLock(s.entry.name, () => s.forgetRules(name))
+      }
+    }
     for (const agent of agents) {
       const s = await store(agent, null)
       await withLock(s.entry.name, async () => {
         const prior = s.computers.get(name)
-        await s.repo.put(NSID.computer, name, {
+        await s.putComputer(name, {
           name,
           hostname: oneLine(host, 253) || name,
           os: (typeof osName === 'string' && oneLine(osName, 200)) || 'unknown',
@@ -3808,7 +3856,7 @@ export function createService(opts: ServeOptions) {
     if (isActive(b?.sandbox)) {
       if (runnerKey(state, did, SANDBOX_COMPUTER)) return
       const code = crypto.randomBytes(18).toString('base64url')
-      state.invites = { ...state.invites, [hashToken(code)]: { expiresAt: new Date(Date.now() + 600_000).toISOString(), agents: [], owner: did } }
+      state.invites = { ...state.invites, [hashToken(code)]: { expiresAt: new Date(Date.now() + 600_000).toISOString(), agents: [], owner: did, sandbox: true } }
       saveState(state)
       await registerComputer({ code, name: SANDBOX_COMPUTER, hostname: 'Languid cloud', os: 'Linux (cloud sandbox)', capabilities: ['posix-shell', 'os:linux'] })
       log(`cloud sandbox computer registered for ${did}`)

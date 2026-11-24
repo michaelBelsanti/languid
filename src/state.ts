@@ -37,6 +37,8 @@ export interface AgentEntry {
    * until it is deleted by hand.
    */
   authority?: Account
+  /** Its computer.node and computer.permissions records carry the service's proof (store.ts adoptUnsignedControl). */
+  controlSigned?: boolean
   /** After `admin migrate-authority`: the old spaces, left in place (records and all) until deleted by hand. */
   previousSpaces?: string[]
   /** As `previousSpaces`, from when an agent could only have moved once. */
@@ -163,8 +165,8 @@ export interface State {
    */
   deletedAgents?: Record<string, DeletedAgent>
   runners: Record<string, RunnerEntry>
-  /** One-time computer invites (`languid computer invite`), by sha256 of the code. Empty agents = all agents. */
-  invites?: Record<string, { expiresAt: string; agents: string[]; owner?: string }>
+  /** One-time computer invites (`languid computer invite`), by sha256 of the code. Empty agents = all agents. `sandbox`: made by the service for its cloud sandbox, the only invite that may use that name. */
+  invites?: Record<string, { expiresAt: string; agents: string[]; owner?: string; sandbox?: boolean }>
   /** Sessions from `languid login` and web sign-in on this service, by sha256 of the token. */
   sessions?: Record<string, SessionEntry>
   /** MCP apps that registered themselves at /mcp/register (Claude, ChatGPT, …), by client id. */

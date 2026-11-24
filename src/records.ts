@@ -475,6 +475,8 @@ export interface Summary {
 
 export interface ComputerNode {
   name: string
+  /** The service's proof that it wrote this record (store.ts controlTrusted). */
+  serviceProof?: string
   hostname: string
   os: string
   capabilities: string[]
@@ -489,6 +491,8 @@ export interface ComputerNode {
  * deletes it, so a name used again later doesn't inherit it.
  */
 export interface ComputerPermissions {
+  /** The service's proof that it wrote this record (store.ts controlTrusted). */
+  serviceProof?: string
   /** Computer tools that run here without asking the owner (of bash, edit and write). */
   alwaysAllow: string[]
   /** Computer tools that never run here. */

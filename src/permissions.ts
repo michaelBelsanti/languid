@@ -124,8 +124,23 @@ export function suggestCommand(command: string): string | undefined {
   if (!parts || parts.length !== 1) return undefined
   const [program, sub] = words(parts[0])
   if (!program || /^[A-Za-z_][A-Za-z0-9_]*=/.test(program)) return undefined
-  return sub && /^[A-Za-z][\w:-]*$/.test(sub) ? `${program} ${sub}` : program
+  // A program that runs whatever comes after it (a shell, an interpreter, a wrapper) as a rule would
+  // allow every command; one named by a path or with quotes isn't the program a rule can match.
+  if (RUNS_ANYTHING.has(program.replace(/^.*\//, '').toLowerCase()) || /[\/"'\\$]/.test(program)) return undefined
+  if (sub && /^[A-Za-z][\w:-]*$/.test(sub)) return `${program} ${sub}`
+  // `git -c x status` would give `git`, which allows `git push` too.
+  if (sub?.startsWith('-') && SUBCOMMAND_TOOLS.has(program.toLowerCase())) return undefined
+  return program
 }
+
+/** Programs whose arguments are another command or a program to run: never suggested as a rule. */
+const RUNS_ANYTHING = new Set([
+  ...WRAPPERS, 'sh', 'bash', 'zsh', 'fish', 'dash', 'ksh', 'csh', 'tcsh', 'pwsh', 'powershell', 'cmd', 'eval', 'source', '.',
+  'python', 'python3', 'python2', 'node', 'deno', 'bun', 'bunx', 'npx', 'pnpx', 'ruby', 'perl', 'php', 'lua', 'osascript',
+  'timeout', 'watch', 'nohup', 'su', 'ssh', 'script', 'parallel', 'uvx', 'pipx',
+])
+/** Programs with subcommands, where a leading option hides which one runs. */
+const SUBCOMMAND_TOOLS = new Set(['git', 'npm', 'pnpm', 'yarn', 'docker', 'kubectl', 'cargo', 'go', 'gh', 'fly', 'flyctl', 'brew', 'apt', 'apt-get', 'pip', 'pip3', 'just', 'systemctl', 'launchctl', 'terraform', 'helm', 'aws', 'gcloud', 'az'])
 
 /** A list of command rules from a form, one per line. Throws, saying which line, on anything that can't be a rule. */
 export function parseCommands(text: string, label: string): string[] {

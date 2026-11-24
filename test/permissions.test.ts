@@ -59,7 +59,9 @@ test('suggested command rules are narrow, and only for one plain command', () =>
   assert.equal(suggestCommand('npm test'), 'npm test')
   assert.equal(suggestCommand('ls -la /tmp'), 'ls')
   assert.equal(suggestCommand('touch /tmp/x'), 'touch')
-  assert.equal(suggestCommand('python3 script.py'), 'python3')
+  // Shells, interpreters and wrappers run anything: no rule is offered for them.
+  for (const c of ['python3 script.py', 'env FOO=1 ls', 'bash -c ls', 'xargs rm', 'npx something', '/bin/ls', 'sudo ls']) assert.equal(suggestCommand(c), undefined, c)
+  assert.equal(suggestCommand('git -c core.pager=x status'), undefined)
   assert.equal(suggestCommand('cd x && npm test'), undefined)
   assert.equal(suggestCommand('ls $(pwd)'), undefined)
   assert.equal(suggestCommand('FOO=1 npm test'), undefined)

@@ -158,7 +158,10 @@ test('a computer joins with an invite and runs tools for the service', { skip: s
   let rerun = cli(computerHome, ['computer', 'run'])
   children.push(rerun)
   await waitFor(rerun, /connected to/)
-  const again = await client.executeTool('t1', 'ls', { call_intention: 'Test the tool', path: dir })
+  // A recorded call runs once, so the restarted runner gets a fresh one.
+  const lsAgain = { call_intention: 'Test the tool', path: dir }
+  await client.recordMessage(thread, { ...msg, content: [{ type: 'toolCall', id: 't1-again', name: 'ls', arguments: lsAgain }], timestamp: Date.now() })
+  const again = await client.executeTool('t1-again', 'ls', lsAgain)
   assert.match(again.output, /on-the-computer\.txt/)
 
   // A long bash command becomes a background job: the call returns its id, <jobs> lists it, and

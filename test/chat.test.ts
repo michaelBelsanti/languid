@@ -513,11 +513,13 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   } as any, { computer: 'box' })
   assert.equal(mint.calls![0].needsApproval, false)
   assert.match(mint.calls![0].blocked ?? '', /temporarily blocked for security/)
-  for (const id of ['pi-mint-1', 'pi-bash-1']) {
-    const result = await client.executeTool(id, 'bash', mintArgs, true)
-    assert.equal(result.isError, true)
-    assert.match(result.output, /tell us what you’re trying to do/)
-  }
+  const minted = await client.executeTool('pi-mint-1', 'bash', mintArgs, true)
+  assert.equal(minted.isError, true)
+  assert.match(minted.output, /tell us what you’re trying to do/)
+  // Another call's arguments don't ride on an approved call: it runs what was recorded (`true`).
+  const swapped = await client.executeTool('pi-bash-1', 'bash', mintArgs, true)
+  assert.equal(swapped.isError, false, swapped.output)
+  assert.doesNotMatch(swapped.output, /password/i)
   await client.revokeTool('box', 'bash')
   // The web chat lists what pi saved.
   assert.match(await (await page()).text(), /<div class="rule" data-computer="box" data-tool="write">/)

@@ -77,7 +77,7 @@ export async function execute(
     const { computer: _c, machine: _m, ...params } = args ?? {}
     const dir = await workingDir(cwd)
     // Read-only tools run without asking: they never open credentials (src/sensitive-paths.ts).
-    const secret = readProblem(tool, params, dir)
+    const secret = readProblem(tool, params, dir, os.homedir(), jobs.dir)
     if (secret) return { output: secret, isError: true, content: [{ type: 'text', text: secret }] }
     const def =
       tool === 'bash'

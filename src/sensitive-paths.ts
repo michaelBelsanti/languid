@@ -57,6 +57,9 @@ const SECRET_DIRS = [
 /** Files anywhere whose names say they hold secrets. */
 const SECRET_FILE = /^(\.env(\..+)?|\.netrc|_netrc|\.npmrc|\.pypirc|\.git-credentials|\.pgpass|\.my\.cnf|credentials(\.json)?|id_(rsa|dsa|ecdsa|ed25519)(\.pub)?|.*\.(pem|key|p12|pfx|keystore|jks|kdbx))$/i
 
+/** Another process's environment (a sandbox runner's token) or memory. */
+const PROC_SECRET = /^\/proc\/(\d+|self|thread-self)(\/task\/\d+)?\/(environ|mem|cmdline|auxv)$/
+
 /** A languid home (~/.languid, or another one a Mac app runner uses, like ~/.languid-work): its sign-in, not its job logs. */
 const LANGUID_HOME = /^\.languid[\w.-]*$/
 
@@ -84,23 +87,27 @@ function secretDirs(home: string): string[] {
 }
 
 /** Why `target` (absolute) is a credential read tools don't open, or undefined. */
-export function secretPath(target: string, home = os.homedir()): string | undefined {
+export function secretPath(target: string, home = os.homedir(), jobsDir?: string): string | undefined {
   const t = real(path.resolve(target))
   const h = real(home)
+  // This runner's own job logs, which agents are told to read: never another account's.
+  if (jobsDir && inside(t, real(jobsDir)) && !SECRET_FILE.test(path.basename(t))) return undefined
+  if (PROC_SECRET.test(t)) return "it holds a process's environment or memory"
   if (SECRET_FILE.test(path.basename(t))) return 'its name says it holds credentials'
   for (const d of secretDirs(home)) if (inside(t, d)) return 'it holds credentials or sign-ins'
   // A languid home's own files (its sign-in), but not the job logs agents are told to read.
   const rel = path.relative(h, t)
   const [first, second] = rel.split(path.sep)
-  if (!rel.startsWith('..') && first && LANGUID_HOME.test(first) && second !== 'jobs') return "it holds Languid's sign-in on this computer"
+  if (!rel.startsWith('..') && first && LANGUID_HOME.test(first) && (jobsDir || second !== 'jobs')) return "it holds Languid's sign-in and other accounts' files on this computer"
   return undefined
 }
 
 /** Why searching `root` (absolute) would read credentials: it is one, or a folder that holds one. */
-export function secretSearch(root: string, home = os.homedir()): string | undefined {
+export function secretSearch(root: string, home = os.homedir(), jobsDir?: string): string | undefined {
   const r = real(path.resolve(root))
-  const own = secretPath(r, home)
+  const own = secretPath(r, home, jobsDir)
   if (own) return own
+  if (inside(r, '/proc') || r === '/') return 'it includes other processes\' environments'
   const h = real(home)
   if (inside(h, r)) return 'it includes the whole home folder, where keys and sign-ins live'
   for (const d of secretDirs(home)) if (inside(d, r)) return 'it includes folders that hold credentials or sign-ins'
@@ -111,7 +118,7 @@ export function secretSearch(root: string, home = os.homedir()): string | undefi
  * Why a read-only tool call would open credentials, or undefined. `dir` is the call's working
  * directory. Only read and grep look inside files; find and ls list names.
  */
-export function readProblem(tool: string, params: Record<string, any>, dir: string, home = os.homedir()): string | undefined {
+export function readProblem(tool: string, params: Record<string, any>, dir: string, home = os.homedir(), jobsDir?: string): string | undefined {
   const rel = (p: unknown) => {
     const s = typeof p === 'string' && p ? p : '.'
     const expanded = s === '~' ? home : s.startsWith('~/') ? path.join(home, s.slice(2)) : s
@@ -119,8 +126,8 @@ export function readProblem(tool: string, params: Record<string, any>, dir: stri
   }
   let why: string | undefined
   let target = ''
-  if (tool === 'read') why = secretPath((target = rel(params.path ?? params.file_path)), home)
-  else if (tool === 'grep') why = secretSearch((target = rel(params.path)), home)
+  if (tool === 'read') why = secretPath((target = rel(params.path ?? params.file_path)), home, jobsDir)
+  else if (tool === 'grep') why = secretSearch((target = rel(params.path)), home, jobsDir)
   if (!why) return undefined
   return `${tool} won't open ${target}: ${why}. Search or read inside a project folder instead. If you really need this, use bash, which asks your owner first.`
 }
