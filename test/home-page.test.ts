@@ -9,7 +9,7 @@ const view = (over: Partial<HomeView> = {}): HomeView => ({
   install: { sh: 'curl -fsSL https://languid.ai/install | sh', ps1: 'irm https://languid.ai/install.ps1 | iex' },
   mcpUrl: 'https://languid.ai/mcp',
   computers: [],
-  tools: { mcp: false, discord: false, models: [] },
+  tools: { mcp: false, discord: false, telegram: false, models: [] },
   ownJob: false,
   approvals: [],
   setupHidden: false,
@@ -48,9 +48,9 @@ test('the next open step follows what is done, and the line goes once all three 
   const some = homeMain(view({ computers: [{ name: 'clipper', online: true }] }), opts)
   assert.match(some, /<details class="step" open><summary><span class="ck"><\/span><span class="t">Connect your tools/)
   assert.match(some, /1 of 3<\/span> · Connect your tools/)
-  const job = homeMain(view({ computers: [{ name: 'clipper', online: true }], tools: { mcp: true, discord: false, models: [] } }), opts)
+  const job = homeMain(view({ computers: [{ name: 'clipper', online: true }], tools: { mcp: true, discord: false, telegram: false, models: [] } }), opts)
   assert.match(job, /2 of 3<\/span> · Give Scout a job/)
-  const done = homeMain(view({ computers: [{ name: 'clipper', online: true }], tools: { mcp: true, discord: false, models: [] }, ownJob: true }), opts)
+  const done = homeMain(view({ computers: [{ name: 'clipper', online: true }], tools: { mcp: true, discord: false, telegram: false, models: [] }, ownJob: true }), opts)
   assert.doesNotMatch(done, /class="setup"/)
   assert.doesNotMatch(done, new RegExp(esc(RISK_TITLE)))
   assert.doesNotMatch(homeMain(view({ setupHidden: true }), opts), /class="setup"/)

@@ -49,7 +49,12 @@ Cameron's decisions (2026-11-19/20):
 
 - Agent tools `web_search`/`web_fetch` and XRPC `ai.languid.web.{search,fetch,listProviders}`. Default is the Languid option (Languid's key, Tavily then Parallel behind it, on the owner's credit; Cameron, 2026-11-24). Own-key providers: Brave, Exa, Tavily, Parallel; billed at cost + 5%. Fetch is host-side with an SSRF guard. Owners pick the search service and add their own search keys under Web search on Model connections (/settings/models).
 - The public `web.search` endpoint only serves providers whose terms allow resale (none yet; see [research.md](research.md#web-search-resale)).
-- `notify` tool: Discord DM, web push, email (comail). Not Bluesky DMs. Settings at /settings/notifications.
+- `notify` tool: Discord DM, Telegram DM, web push, email (comail). Not Bluesky DMs. Settings at /settings/notifications.
+
+## Telegram
+
+- Owners talk to agents on Telegram (Cameron asked 2026-11-24). Two ways, same code (src/telegram/): Languid's shared bot (host env `TELEGRAM_BOT_TOKEN`), which an owner links to one agent with a one-time `t.me/<bot>?start=<code>` link (15 minutes, `/agent` switches agents); or an owner's own BotFather bot (token pasted on /telegram, sealed at rest, claimed with the same kind of code). A bot answers only the linked Telegram account.
+- Webhooks only, no polling: `/telegram/hook/<languid|bot id>`, checked by the secret token header. Each DM, group or forum topic is a Languid thread (via "telegram"); groups answer only mentions and replies. Images go through the normal chat path. Approvals use inline buttons through the same answerCall as the web chat. `send_message` reaches Telegram with `to: "telegram"` or `telegram:<chat>`. Docs: /docs/telegram.
 
 ## Other features
 

@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 39, date: '2026-11-24', title: 'Talk to your agents on Telegram', body: 'Link your Telegram account to an agent and chat in DMs or groups, with images and Allow and Deny buttons for anything that needs your OK. Give an agent its own bot from BotFather for its own name, and get notifications on Telegram too.', href: '/docs/telegram' },
   { n: 38, date: '2026-11-24', title: 'Smoother on phones and tablets', body: 'Tapping a field on iPhone no longer zooms the page. Menus show their full label, tables in chat scroll sideways instead of breaking words, and the app lays out properly on a 768px-wide tablet. Code blocks in chat keep Copy in their corner instead of a row of their own.', href: '/docs' },
   { n: 37, date: '2026-11-24', title: 'Suggested Machines in the chat', body: 'When work repeats, your agent suggests a Machine right in the thread: what it does, when it runs, what it may do and about what it costs. Set it up, edit it first, or say not now. Afterwards the thread shows its next run, latest runs and cost.', href: '/docs/machines#suggested-machines' },
   { n: 36, date: '2026-11-24', title: 'Safer file reads and Auto', body: 'Your agent’s file tools no longer open keys, tokens or sign-ins on your computers, or search your whole home folder. Auto now asks you about network requests, commands it can’t read plainly, and changes to startup files. Run languid update on each computer.', href: '/docs/computers#what-runs-without-asking' },

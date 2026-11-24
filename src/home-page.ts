@@ -35,7 +35,7 @@ export interface HomeView {
   /** The Languid MCP address. */
   mcpUrl: string
   computers: { name: string; online: boolean }[]
-  tools: { mcp: boolean; discord: boolean; models: string[] }
+  tools: { mcp: boolean; discord: boolean; telegram: boolean; models: string[] }
   /** Whether any agent has a job its owner gave it (a Machine other than the Memory keeper every first agent gets). */
   ownJob: boolean
   approvals: PendingApproval[]
@@ -122,7 +122,7 @@ export const HOME_STYLE =
 
 /** The three setup steps, and whether each is done. */
 export function setupSteps(v: Pick<HomeView, 'computers' | 'tools' | 'ownJob'>) {
-  return { computer: v.computers.length > 0, tools: v.tools.mcp || v.tools.discord || v.tools.models.length > 0, job: v.ownJob }
+  return { computer: v.computers.length > 0, tools: v.tools.mcp || v.tools.discord || v.tools.telegram || v.tools.models.length > 0, job: v.ownJob }
 }
 
 function computerStep(v: HomeView, open: boolean, done: boolean): string {
@@ -159,6 +159,7 @@ function toolsStep(v: HomeView, open: boolean, done: boolean): string {
     `<p>Hand tasks to your agents from any app that speaks MCP. In Claude or ChatGPT, add a custom connector with this address:</p>${cmd(v.mcpUrl, 'Copy address')}` +
     `<p>In Claude Code:</p>${cmd(`claude mcp add --transport http languid ${v.mcpUrl}`)}</div>` +
     `<div class="tool"><h3>Discord ${mark(t.discord)}<a href="/discord">${t.discord ? 'Manage' : 'Add a bot'}</a></h3><p>Talk to your agents in your servers and DMs.</p></div>` +
+    `<div class="tool"><h3>Telegram ${mark(t.telegram)}<a href="/telegram">${t.telegram ? 'Manage' : 'Connect'}</a></h3><p>Talk to your agents in Telegram chats and groups.</p></div>` +
     `<div class="tool"><h3>Your model plans ${mark(t.models.length > 0, esc(t.models.join(', ')))}<a href="/settings/models">${t.models.length ? 'Manage' : 'Connect'}</a></h3><p>Use your ChatGPT or Grok plan, or a Claude or OpenRouter key.</p></div>` +
     `</div></details>`
   )

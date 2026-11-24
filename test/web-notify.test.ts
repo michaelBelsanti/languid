@@ -361,6 +361,7 @@ test('own search keys: sealed, checked, free, and open to outside callers', asyn
   // Notifications covers only notification channels now.
   const notify = notifyPage({
     discord: { bots: [], on: false },
+    telegram: { linked: [], on: false },
     email: { configured: false, verified: false, pending: false, on: false },
     push: { configured: false, devices: [], on: false },
   }).body

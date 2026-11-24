@@ -58,6 +58,8 @@ import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looks
 import { decide, DEFAULT_POLICY, isServiceRule, isWriteRule, parsePolicy, serviceRule, writeRule, XRPC_CALL_METHOD } from './policy.ts'
 import { SITE_HEADERS, SiteHost, sitesHostname } from './sites.ts'
 import { DiscordBots, UserError } from './discord/bots.ts'
+import { TelegramBots } from './telegram/bots.ts'
+import { keyFromPath, telegramBotPage, telegramPage } from './telegram/page.ts'
 import { discordBotPage, discordPage } from './discord/page.ts'
 import { controlRoomPage } from './control-room.ts'
 import { Health } from './health.ts'
@@ -242,6 +244,8 @@ export interface ServeOptions {
   ops?: boolean
   /** Connect the Discord bots owners added on /discord (on by default; tests turn it off). */
   discord?: boolean
+  /** Point Telegram's webhooks at this service (on by default; tests turn it off). */
+  telegram?: boolean
   /** Cloud sandboxes (sandboxes.ts). Defaults to Modal when MODAL_TOKEN_ID and MODAL_TOKEN_SECRET are set; tests pass a fake. */
   sandboxes?: SandboxProvider
   /** How long a run waits for the owner's answer (default APPROVAL_TIMEOUT_MS; tests shorten it). */
@@ -988,9 +992,22 @@ export function createService(opts: ServeOptions) {
         }
         st.notifyHost = { send: (agent, title, text) => notifyOwner(agent, title, text) }
         st.messenger = {
-          send: (agent, thread, text, to, attachments) => discord.deliver(agent, thread, text, to, attachments),
-          destinations: (agent) => discord.destinations(agent),
-          reach: (agent, thread) => discord.reach(agent, thread),
+          // Telegram when `to` names it or the thread talks there, else Discord (see telegram/bots.ts).
+          send: (agent, thread, text, to, attachments) => {
+            const tg = telegram.reach(agent, thread)
+            if (to ? TelegramBots.names(to) || (/^dm$/i.test(to) && tg.bot && !discord.reach(agent, '').bot) : tg.thread) return telegram.deliver(agent, thread, text, to && /^dm$/i.test(to) ? 'telegram' : to, attachments)
+            return discord.deliver(agent, thread, text, to, attachments)
+          },
+          destinations: async (agent) => {
+            const d = discord.reach(agent, '').bot ? await discord.destinations(agent) : ''
+            const t = telegram.reach(agent, '').bot ? await telegram.destinations(agent) : ''
+            return [d, t].filter(Boolean).join('\n') || 'You have no Discord or Telegram bot.'
+          },
+          reach: (agent, thread) => {
+            const d = discord.reach(agent, thread)
+            const t = telegram.reach(agent, thread)
+            return { bot: d.bot || t.bot, discordThread: d.discordThread || t.thread }
+          },
         }
         if (opts.telemetry !== false) {
           st.feedback = {
@@ -2444,6 +2461,7 @@ export function createService(opts: ServeOptions) {
     env: process.env,
     hasDiscord: !!agent && discord.reach(agent, '').bot,
     discordDm: agent ? (text) => discord.dmOwner(agent, text) : undefined,
+    telegramDm: telegram.canNotify(did, agent) ? (from, title, text) => telegram.dmOwner(did, agent, from, title, text) : undefined,
     pending: pendingNotices,
     fetch: opts.notifyFetch ?? fetch,
     dropDevice: (id) => {
@@ -2459,7 +2477,7 @@ export function createService(opts: ServeOptions) {
     const deps = channelDeps(owner, agent)
     const s = settingsOf(deps.state, owner)
     if (!CHANNELS.some((c) => isOn(s, c.id) && c.attached(deps))) {
-      return { sent: [], note: 'Not sent: your owner has no notification channels set up. They can add Discord, email or their browser on Settings, Notifications. Tell them in conversation instead.' }
+      return { sent: [], note: 'Not sent: your owner has no notification channels set up. They can add Discord, Telegram, email or their browser on Settings, Notifications. Tell them in conversation instead.' }
     }
     const limited = notifyLimiter.take(agent)
     if (limited) return { sent: [], note: `Not sent: ${limited}.` }
@@ -4363,7 +4381,7 @@ export function createService(opts: ServeOptions) {
         install: { sh: installCommand(origin), ps1: installCommandWindows(origin) },
         mcpUrl: `${origin}/mcp`,
         computers,
-        tools: { mcp, discord: discord.list(did).length > 0, models },
+        tools: { mcp, discord: discord.list(did).length > 0, telegram: telegram.list(did).some((b) => b.linked), models },
         ownJob,
         approvals: await ownerApprovals(did),
         ...(thread ? { latest: thread } : {}),
@@ -5006,6 +5024,50 @@ export function createService(opts: ServeOptions) {
   })
   observeRest((kind, what) => health.discordApi(kind, what))
 
+  /**
+   * Telegram (see telegram/bots.ts): Languid's own bot (TELEGRAM_BOT_TOKEN) and owners' own bots. A
+   * message is a run, sent as the owner (a bot answers only the account they linked) with via
+   * "telegram", in the chat's own thread. Approvals go through the same answerCall as everywhere.
+   */
+  const telegram = new TelegramBots({
+    load: readState,
+    update: (change) => {
+      const s = readState()
+      change(s)
+      saveState(s)
+    },
+    send: async (e, input, beforeRun) => {
+      const caller: Caller = { did: e.owner, via: 'session' }
+      const retry = limit('model', e.owner)
+      if (retry) throw new Error(`Too many messages; try again in ${retry}s.`)
+      if (!agentsOf(readState(), e.owner).includes(e.agent)) throw new Error('That agent is gone.')
+      const h = await store(e.agent, e.owner)
+      let thread = input.thread && h.threads.some((t) => t.rkey === input.thread) ? input.thread : undefined
+      thread ??= await withLock(e.agent, async () => (await h.newThread(input.title)).rkey)
+      beforeRun?.(thread)
+      const started = await startRun(caller, { agent: e.agent, prompt: input.text, thread, via: 'telegram', clientMessageId: input.clientMessageId, images: input.images }, 'ask')
+      log(`telegram: ${e.username} -> ${e.agent} (run ${started.run || 'none'}, ${started.accepted})`)
+      return started
+    },
+    run: (id) => runs.get(id),
+    answer: async (run, callId, approved, always) => {
+      const r = runs.get(run)
+      if (!r || !runControls.get(run)?.approvals.has(callId)) return false
+      try {
+        const { rule } = await answerCall(await store(r.agent, r.owner), r, callId, approved, !!always && approved, { by: r.owner, via: 'telegram' })
+        if (rule) log(`telegram: always allowed ${rule.service ? serviceLabel(rule.service) : `${rule.command ? `\`${rule.command}\`` : rule.tool} on ${rule.computer}`} for ${r.agent} (run ${r.id})`)
+        return true
+      } catch (e: any) {
+        if (e instanceof XrpcHttpError && e.status === 409) return false
+        throw e
+      }
+    },
+    agents: (owner) => agentsOf(readState(), owner).map((name) => ({ name, label: handleOf(name) })),
+    log,
+    origin: () => serviceOrigin(),
+    sharedToken: () => process.env.TELEGRAM_BOT_TOKEN || undefined,
+  })
+
   /** The owner's computers (joined, or named by one of their agents), and whether `agent` may use each. */
   async function agentComputers(owner: string, agent: string) {
     const state = readState()
@@ -5352,6 +5414,7 @@ export function createService(opts: ServeOptions) {
             for (const r of runs.values()) if (r.agent === name && r.status === 'running') await runControls.get(r.id)?.stop(true)
             const { purgeAfter } = await deactivateAgent(readState(), name)
             discord.forgetAgent(name)
+            telegram.forgetAgent(name)
             stores.delete(name)
             storeSpaces.delete(name)
             telemetries.delete(name)
@@ -6258,6 +6321,103 @@ export function createService(opts: ServeOptions) {
   }
 
 
+  /** Telegram's webhook: updates for Languid's bot (/telegram/hook/languid) or an owner's own bot, checked by their secret. */
+  async function telegramHook(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const send = (status: number) => {
+      res.writeHead(status, { 'content-type': 'text/plain', 'cache-control': 'no-store' })
+      res.end()
+    }
+    if (req.method !== 'POST') return send(405)
+    const bot = /^\/telegram\/hook\/(languid|\d{5,15})$/.exec(url.pathname)?.[1]
+    if (!bot) return send(404)
+    const raw = await readText(req, 256 * 1024).catch(() => undefined)
+    if (raw === undefined) return send(413)
+    const header = req.headers['x-telegram-bot-api-secret-token']
+    if (!telegram.hook(bot, typeof header === 'string' ? header : undefined, raw)) {
+      const retry = limit('oauth', ip)
+      if (retry) return tooMany(res, retry)
+      return send(401)
+    }
+    return send(200)
+  }
+
+  async function telegramRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins ? webSession(req.headers.cookie) : undefined
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    if (!who) {
+      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
+      return res.end()
+    }
+    // /telegram lists the links and bots; /telegram/<key> is one of them.
+    const seg = /^\/telegram\/([\w-]{1,40})$/.exec(url.pathname)?.[1]
+    const key = seg ? keyFromPath(seg) : undefined
+    if (url.pathname !== '/telegram' && !key) return writePage(req, res, notFoundPage(url.pathname))
+    const here = key ? url.pathname : '/telegram'
+    const back = (notice: { text: string; error?: boolean }, to = here) => {
+      issueNotice(who.did, to, notice.error ? 'error' : 'done', notice.text)
+      res.writeHead(303, { location: `${to}?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}`, 'cache-control': 'no-store' })
+      res.end()
+    }
+    const agents = () => agentsOf(readState(), who.did).map((name) => ({ name, handle: handleOf(name) }))
+    if (req.method === 'POST') {
+      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
+      const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+      const action = form.get('action')
+      const agent = form.get('agent') ?? ''
+      const mine = agentsOf(readState(), who.did)
+      try {
+        if (!key) {
+          if (action === 'link') {
+            if (!mine.includes(agent)) return back({ text: `You have no agent named ${agent}.`, error: true })
+            res.writeHead(303, { location: telegram.linkUrl(who.did, agent), 'cache-control': 'no-store' })
+            return res.end()
+          }
+          if (action !== 'add') return back({ text: 'Unknown action.', error: true })
+          if (!mine.includes(agent)) return back({ text: `You have no agent named ${agent}.`, error: true })
+          const bot = await telegram.add(who.did, form.get('token') ?? '', agent)
+          log(`${who.handle} added Telegram bot ${bot.username} for ${agent}`)
+          return back({ text: `Added ${bot.username} as ${handleOf(agent)}. Next: link your Telegram account.` }, `/telegram/${bot.key}`)
+        }
+        const current = telegram.list(who.did).find((b) => b.key === key)
+        if (!current) return back({ text: 'There is no such bot.', error: true }, '/telegram')
+        if (action === 'link') {
+          res.writeHead(303, { location: telegram.linkUrl(who.did, current.agent, key), 'cache-control': 'no-store' })
+          return res.end()
+        }
+        if (action === 'agent') {
+          if (!mine.includes(agent)) return back({ text: `You have no agent named ${agent}.`, error: true })
+          const changed = telegram.setAgent(who.did, key, agent)
+          return back({ text: changed ? `Saved: it's ${handleOf(agent)} in new threads.` : 'No change.' })
+        }
+        if (action === 'token' && !current.shared) {
+          const bot = await telegram.add(who.did, form.get('token') ?? '', current.agent)
+          if (bot.key !== key) return back({ text: `That token is for ${bot.username}, another bot; it's added as its own.`, error: true }, `/telegram/${bot.key}`)
+          return back({ text: 'Saved the new token.' })
+        }
+        if (action === 'remove') {
+          const gone = telegram.remove(who.did, key)
+          if (gone) log(`${who.handle} removed Telegram ${current.shared ? 'link' : 'bot'} ${gone.username}`)
+          return back({ text: gone ? (current.shared ? 'Unlinked.' : `Removed ${gone.username}.`) : 'There was no such bot.' }, '/telegram')
+        }
+        return back({ text: 'Unknown action.', error: true })
+      } catch (e: any) {
+        if (!(e instanceof UserError)) log(`/telegram ${action} failed: ${e?.stack ?? e}`)
+        return back({ text: e instanceof UserError ? e.message : 'That failed. Try again.', error: true })
+      }
+    } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
+    const consume = req.method === 'GET'
+    const done = takeNotice(who.did, url.pathname, 'done', url.searchParams.get('done'), consume)
+    const error = takeNotice(who.did, url.pathname, 'error', url.searchParams.get('error'), consume)
+    const notice = error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}
+    const shared = telegram.sharedBot()
+    if (!key) return writePage(req, res, telegramPage({ rows: telegram.list(who.did), agents: agents(), ...(shared ? { shared } : {}), ...notice }))
+    const d = telegram.detail(who.did, key)
+    if (!d) return writePage(req, res, notFoundPage(url.pathname))
+    return writePage(req, res, telegramBotPage({ ...d, agents: agents(), ...notice }))
+  }
+
   /** /settings/notifications: where the owner's agents notify them. */
   async function notifyRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const sendJson = (r: http.ServerResponse, status: number, body: unknown) => {
@@ -6316,11 +6476,11 @@ export function createService(opts: ServeOptions) {
       try {
         if (action === 'toggle') {
           const ch = form.get('channel') as ChannelId
-          if (!['discord', 'email', 'push'].includes(ch)) return back({ text: 'Unknown channel.', error: true })
+          if (!['discord', 'telegram', 'email', 'push'].includes(ch)) return back({ text: 'Unknown channel.', error: true })
           const on = form.get('on') === 'on'
           setOn(state, who.did, ch, on)
           saveState(state)
-          const name = ch === 'push' ? 'Browser' : ch === 'email' ? 'Email' : 'Discord'
+          const name = ch === 'push' ? 'Browser' : ch === 'email' ? 'Email' : ch === 'telegram' ? 'Telegram' : 'Discord'
           return back({ text: `${name} notifications ${on ? 'on' : 'off'}.` })
         }
         if (action === 'email-add') {
@@ -6356,7 +6516,7 @@ export function createService(opts: ServeOptions) {
           const ch = form.get('channel') as ChannelId
           const channel = CHANNELS.find((c) => c.id === ch)
           if (!channel) return back({ text: 'Unknown channel.', error: true })
-          const agent = ch === 'discord' ? bots()[0]?.key ?? '' : agentsOf(state, who.did)[0] ?? ''
+          const agent = ch === 'discord' ? bots()[0]?.key ?? '' : ch === 'telegram' ? (telegram.list(who.did).find((b) => b.linked)?.agent ?? '') : agentsOf(state, who.did)[0] ?? ''
           const deps = channelDeps(who.did, agent)
           if (!channel.attached(deps)) return back({ text: `Set up ${channel.name} first.`, error: true })
           await channel.send(deps, notice(agent, 'Languid', 'Test notification', 'Notifications reach you here.', `${serviceOrigin()}/settings/notifications`))
@@ -6379,6 +6539,7 @@ export function createService(opts: ServeOptions) {
       res,
       notifyPage({
         discord: { bots: bots(), on: isOn(settings, 'discord') },
+        telegram: { linked: telegram.list(who.did).filter((b) => b.linked).map((b) => ({ agent: handleOf(b.agent), name: b.username })), on: isOn(settings, 'telegram') },
         email: { configured: !!comailConfig(), address: emailOf(settings), verified: emailVerified(settings), pending: !!settings?.email?.codeHash, on: isOn(settings, 'email') },
         push: { configured: !!vk, publicKey: vk?.publicKey, devices: (settings?.push ?? []).map((d) => ({ id: d.id, label: d.label, createdAt: d.createdAt })), on: isOn(settings, 'push') },
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
@@ -6644,6 +6805,7 @@ export function createService(opts: ServeOptions) {
             if (!entry || !readState().owners?.[entry.owner]?.test) return
             for (const a of [entry.agent, entry.authority]) if (a) await gone(a.did)
             discord.forgetAgent(name)
+            telegram.forgetAgent(name)
             stores.delete(name)
             storeSpaces.delete(name)
             telemetries.delete(name)
@@ -8548,6 +8710,8 @@ export function createService(opts: ServeOptions) {
     }
     if (url.pathname === '/computers') return computersRequest(url, req, res, ip)
     if (url.pathname === '/discord' || url.pathname.startsWith('/discord/')) return discordRequest(url, req, res, ip)
+    if (url.pathname.startsWith('/telegram/hook/')) return telegramHook(url, req, res, ip)
+    if (url.pathname === '/telegram' || url.pathname.startsWith('/telegram/')) return telegramRequest(url, req, res, ip)
     if (url.pathname === '/admin') return adminRequest(url, req, res, ip)
     if (url.pathname === '/admin/logs') return adminLogsRequest(url, req, res, ip)
     if (url.pathname === '/admin/control') return adminControlRequest(url, req, res, ip)
@@ -8794,6 +8958,7 @@ export function createService(opts: ServeOptions) {
       // Seal any secrets state.json still holds in plain text, now that there's a key (see secrets.ts).
       if (process.env.LANGUID_SECRET_KEY && !opts.state) saveState(loadState())
       if (opts.discord !== false) discord.startAll()
+      if (opts.telegram !== false) void telegram.startAll()
       if (opts.ops) {
         ops.start()
         ops.event({ level: 'info', kind: 'boot', message: `started${process.env.FLY_MACHINE_ID ? ` on ${process.env.FLY_MACHINE_ID}` : ''}` })

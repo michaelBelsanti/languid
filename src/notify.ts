@@ -1,5 +1,5 @@
 // Notifications: an agent tells its owner something through whichever channels the owner attached
-// on /settings/notifications: their agent's Discord bot (a DM), email (sent through comail, to an
+// on /settings/notifications: their agent's Discord bot (a DM), Telegram (a DM), email (sent through comail, to an
 // address the owner verified), and web push to browsers they turned it on in. More channels slot in
 // as entries of CHANNELS.
 //
@@ -12,7 +12,7 @@ import crypto from 'node:crypto'
 import { isSealed, seal, unseal } from './secrets.ts'
 import type { State } from './state.ts'
 
-export type ChannelId = 'discord' | 'email' | 'push'
+export type ChannelId = 'discord' | 'telegram' | 'email' | 'push'
 
 export interface PushDevice {
   id: string
@@ -289,6 +289,8 @@ export interface ChannelDeps {
   /** The agent's Discord bot, when it has one: sends a DM to its owner. */
   discordDm?: (text: string) => Promise<string>
   hasDiscord: boolean
+  /** The owner's linked Telegram account, when there is one: sends a DM there. */
+  telegramDm?: (from: string, title: string, text: string) => Promise<string>
   pending: PendingNotices
   fetch: typeof fetch
   /** Save state after removing an expired push subscription. */
@@ -310,6 +312,14 @@ export const CHANNELS: Channel[] = [
     attached: (d) => d.hasDiscord && !!d.discordDm,
     async send(d, n) {
       await d.discordDm!(`**${n.title}**\n${n.text}`)
+    },
+  },
+  {
+    id: 'telegram',
+    name: 'Telegram',
+    attached: (d) => !!d.telegramDm,
+    async send(d, n) {
+      await d.telegramDm!(n.from, n.title, n.text)
     },
   },
   {

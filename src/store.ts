@@ -1059,14 +1059,14 @@ export class AgentStore {
       }
     }
     if (name === 'send_message' || name === 'discord_channels') {
-      if (name === 'discord_channels') return { text: this.messenger ? await this.messenger.destinations(this.entry.name) : 'You have no Discord bot.', isError: false }
+      if (name === 'discord_channels') return { text: this.messenger ? await this.messenger.destinations(this.entry.name) : 'You have no Discord or Telegram bot.', isError: false }
       const text = typeof params?.text === 'string' ? params.text : ''
       const to = typeof params?.to === 'string' && params.to.trim() ? params.to.trim() : undefined
       const thread = this.callsById.get(toolCallId)?.value.thread ?? ''
       try {
         const attachments = await this.messageAttachments(thread, params?.attachments)
         if (!text.trim() && !attachments.length) return { text: 'Give text or an image attachment. Nothing was sent.', isError: true }
-        if (attachments.length && !this.messenger) throw new Error('there is no Discord connector to send attachments from here')
+        if (attachments.length && !this.messenger) throw new Error('there is no Discord or Telegram connector to send attachments from here')
         // Without a messenger, or for an unrouted conversation, plain text is just the call shown by its client.
         const done = this.messenger ? await this.messenger.send(this.entry.name, thread, text, to, attachments) : to ? 'there is nowhere else to send messages from here' : 'sent'
         return { text: done, isError: false }

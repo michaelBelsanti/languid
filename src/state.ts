@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { DiscordBotEntry } from './discord/bots.ts'
+import type { TelegramEntry } from './telegram/bots.ts'
 import { seal, unseal } from './secrets.ts'
 
 export interface Account {
@@ -191,6 +192,8 @@ export interface State {
   evalJudge?: string
   /** On the service host: Discord bots owners added on /discord, by application id. Their tokens are secrets. */
   discordBots?: Record<string, DiscordBotEntry>
+  /** On the service host: Telegram bots owners added and links to Languid's bot, by key (telegram/bots.ts). Tokens and webhook secrets are secrets. */
+  telegramBots?: Record<string, TelegramEntry>
   /** On the service host: every grant of model credit (Stripe payments, /admin's Add, invites, refunds), by an id from what paid for it. See billing.ts. */
   creditGrants?: Record<string, import('./billing.ts').CreditGrant>
   /** On the service host: what each owner's model calls used, by day, agent and model (usage.ts). */
@@ -243,6 +246,10 @@ function mapSecrets(state: State, f: (v: string) => string): State {
   }
   for (const a of Object.values(s.authorities ?? {})) account(a)
   for (const b of Object.values(s.discordBots ?? {})) if (b.token) b.token = f(b.token)
+  for (const b of Object.values(s.telegramBots ?? {})) {
+    if (b.token) b.token = f(b.token)
+    if (b.secret) b.secret = f(b.secret)
+  }
   if (s.serviceToken) s.serviceToken = f(s.serviceToken)
   if (s.server?.token) s.server.token = f(s.server.token)
   if (s.computer?.token) s.computer.token = f(s.computer.token)

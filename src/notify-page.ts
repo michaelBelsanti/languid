@@ -9,6 +9,7 @@ type Notice = { text: string; error?: boolean }
 
 export interface NotifyView {
   discord: { bots: { agent: string; name: string }[]; on: boolean }
+  telegram: { linked: { agent: string; name: string }[]; on: boolean }
   email: { configured: boolean; address?: string; verified: boolean; pending: boolean; on: boolean }
   push: { configured: boolean; publicKey?: string; devices: { id: string; label: string; createdAt: string }[]; on: boolean }
   notice?: Notice
@@ -53,6 +54,14 @@ export function notifyPage(v: NotifyView): Page {
       : `<p class="muted">Give your agent a Discord bot first, on <a href="/discord">Discord</a>.</p>`) +
     `</section>`
 
+  const tg = v.telegram
+  const telegramCard =
+    `<section class="card"><h2>Telegram${tg.linked.length ? toggle('telegram', tg.on) : ''}</h2>` +
+    (tg.linked.length
+      ? `<p class="muted">A direct message on Telegram from ${tg.linked.map((b) => `${esc(b.name)} (${esc(b.agent)})`).join(', ')}.</p>${tg.on ? test('telegram') : ''}`
+      : `<p class="muted">Link your Telegram account first, on <a href="/telegram">Telegram</a>.</p>`) +
+    `</section>`
+
   const e = v.email
   let emailBody: string
   if (!e.configured) emailBody = `<p class="muted">Email isn't available on this service yet.</p>`
@@ -94,6 +103,7 @@ export function notifyPage(v: NotifyView): Page {
       `<p class="muted">Your agents can notify you from a chat or a Machine. Pick where those reach you.</p>` +
       (v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : '') +
       discordCard +
+      telegramCard +
       emailCard +
       pushCard +
       `<script src="/notify.js" defer></script>`,

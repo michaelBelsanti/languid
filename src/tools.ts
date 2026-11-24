@@ -239,7 +239,7 @@ export const TOOL_SPECS: Spec[] = [
     executor: 'harness',
     locks: false,
     description:
-      'Post a message on Discord. Messages that came through Discord (via="discord") only ever see what you send with this tool: your plain text there is private notes. Answer every message addressed to you there with send_message, or call dismiss if no answer is needed. Each call is posted as it happens, so you can send several. ' +
+      'Post a message on Discord or Telegram. Messages that came through Discord or Telegram (via="discord" or "telegram") only ever see what you send with this tool: your plain text there is private notes. Answer every message addressed to you there with send_message, or call dismiss if no answer is needed. Each call is posted as it happens, so you can send several. ' +
       'You can attach images returned by read in this thread. In the web chat and the terminal, never use it to answer: your plain text is the answer.',
     parameters: obj(
       {
@@ -249,7 +249,7 @@ export const TOOL_SPECS: Spec[] = [
           items: obj({ ref: str('The image attachment reference shown by read'), filename: str('Optional display filename, such as mockup.png') }, ['ref']),
         },
         to: str(
-          'Where to send it. Omit to answer in this conversation. On Discord: a channel or thread you can reach, as #name or its id, or "dm" for a direct message to your owner; discord_channels lists them. Replies there come back to this thread.',
+          'Where to send it. Omit to answer in this conversation. On Discord: a channel or thread you can reach, as #name or its id, or "dm" for a direct message to your owner. On Telegram: "telegram" for a direct message to your owner, or "telegram:<chat>" for a chat your bot talks in. discord_channels lists them. Replies there come back to this thread.',
         ),
       },
       ['text'],
@@ -266,7 +266,7 @@ export const TOOL_SPECS: Spec[] = [
     name: 'discord_channels',
     executor: 'harness',
     locks: false,
-    description: 'List the Discord places you can send to with send_message: the servers your bot is in, their channels and active threads, and your owner\'s DMs.',
+    description: 'List the places you can send to with send_message: on Discord, the servers your bot is in, their channels and active threads, and your owner\'s DMs; on Telegram, your owner\'s DMs and the chats your bot talks in.',
     parameters: obj({}, []),
   },
   {
