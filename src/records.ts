@@ -71,7 +71,7 @@ const OWNER_SPACE_COLLECTIONS: string[] = [NSID.ownerProfile]
 /** An owner's own space: at://<owner DID>/space/ai.languid.space.owner/self. */
 export const ownerSpaceRef = (ownerDid: string) => `at://${ownerDid}/space/${NSID.spaceOwner}/self`
 
-/** The kinds of work the onboarding step offers, by the value stored in ai.languid.owner.profile's `work`. */
+/** The kinds of work the old onboarding step offered, by the value its records stored in `work`. Read only, for old profiles. */
 export const OWNER_WORK = {
   product: 'Product management',
   design: 'Design',
@@ -82,36 +82,139 @@ export const OWNER_WORK = {
 } as const
 export type OwnerWork = keyof typeof OWNER_WORK
 
-/** ai.languid.owner.profile, rkey `self`: what the owner said they use Languid for, so new agents can pitch their language. */
+/** Getting to know you (/about), question one: what they want help with first, with a muted line under each. */
+export const ABOUT_GOALS = {
+  job: ['My job', 'Get work done faster'],
+  biz: ['A business or side project', 'Build or run something of your own'],
+  home: ['Life at home', 'Plans, money, health, family'],
+  learn: ['Learning something', 'A language, a skill, a subject'],
+  look: ['Just looking around', 'See what agents can do'],
+} as const
+export type AboutGoal = keyof typeof ABOUT_GOALS
+
+/** Question two, per goal: its question, its chips, whether several may be picked, and a text field if it has one. */
+export const ABOUT_FOLLOW: Record<AboutGoal, { q: string; picks: string[]; multi: boolean; text?: string }> = {
+  job: { q: 'What do you do?', picks: ['Engineering', 'Product', 'Design', 'Research and data', 'Writing and content', 'Sales and customers', 'Operations and admin', 'Something else'], multi: true, text: 'Something else? Say what' },
+  biz: { q: 'Where is it at?', picks: ['Just an idea', 'Building it', 'Running it', 'Growing it'], multi: false, text: 'What is it, in a line?' },
+  home: { q: 'What would help most?', picks: ['Plans and errands', 'Money', 'Health and habits', 'Family and home', 'Creative projects'], multi: true },
+  learn: { q: 'What are you learning?', picks: ['A language', 'Coding', 'A school subject', 'A skill or hobby'], multi: true, text: 'Anything specific?' },
+  look: { q: 'What caught your eye?', picks: ['Agents that work while I’m away', 'Owning my data', 'Lots of small AI jobs, cheaply', 'Building on Languid'], multi: true },
+}
+
+/** Question three: how technical the agent should be with them. */
+export const ABOUT_TECH = {
+  plain: ['Plain words, please', 'Skip the jargon'],
+  some: ['Some technical is fine', 'Explain new terms'],
+  full: ['Go fully technical', 'I write code'],
+} as const
+export type AboutTech = keyof typeof ABOUT_TECH
+
+/** Question four: how the agent should check in. */
+export const ABOUT_PACE = {
+  ask: ['Ask me before doing much', 'Check in often'],
+  go: ['Get on with it', 'Report back when done'],
+} as const
+export type AboutPace = keyof typeof ABOUT_PACE
+
+/** The longest "anything else" and follow-up text the flow keeps. */
+export const ABOUT_LIMITS = { text: 120, more: 500 }
+
+/**
+ * ai.languid.owner.profile, rkey `self`: what the owner told Languid in Getting to know you, so their agents start out
+ * knowing it. Old records have only `use` (and `work`); `skippedAt` alone means they skipped the questions.
+ */
 export interface OwnerProfile {
-  use: 'personal' | 'work'
-  /** With `use: work`: what kind of work. */
+  goal?: AboutGoal
+  /** The chips they picked on question two (their labels). */
+  picks?: string[]
+  /** Question two's text field. */
+  text?: string
+  tech?: AboutTech
+  pace?: AboutPace
+  /** Anything else, in their words. */
+  more?: string
+  /** They skipped the questions, at this time. */
+  skippedAt?: string
+  /** From the old Personal/Work step. */
+  use?: 'personal' | 'work'
   work?: OwnerWork
-  /** With `work: other`: their own words for it. */
   workOther?: string
   createdAt: string
   updatedAt: string
 }
 
-/** The profile as the owner would say it, for the settings page: "Work: Product management". */
-export function ownerProfileSummary(p: OwnerProfile): string {
-  if (p.use === 'personal') return 'Personal use'
-  const kind = p.work === 'other' ? p.workOther?.trim() || undefined : p.work && Object.hasOwn(OWNER_WORK, p.work) ? OWNER_WORK[p.work] : undefined
-  return kind ? `Work: ${kind}` : 'Work'
+/** The answers as the flow uses them: the new fields, or the old Personal/Work ones mapped to them. Undefined when there are none. */
+export function aboutAnswers(p: OwnerProfile | null | undefined): { goal: AboutGoal; picks: string[]; text?: string; tech?: AboutTech; pace?: AboutPace; more?: string } | undefined {
+  if (!p) return undefined
+  if (p.goal) return { goal: p.goal, picks: p.picks ?? [], ...(p.text ? { text: p.text } : {}), ...(p.tech ? { tech: p.tech } : {}), ...(p.pace ? { pace: p.pace } : {}), ...(p.more ? { more: p.more } : {}) }
+  if (p.use === 'personal') return { goal: 'home', picks: [] }
+  if (p.use === 'work') {
+    const pick = ({ product: 'Product', design: 'Design', engineering: 'Engineering', research: 'Research and data', writing: 'Writing and content', other: 'Something else' } as const)[p.work ?? ('' as never)] as string | undefined
+    return { goal: 'job', picks: pick ? [pick] : [], ...(p.work === 'other' && p.workOther ? { text: p.workOther } : {}), ...(p.work === 'engineering' ? { tech: 'full' as const } : {}) }
+  }
+  return undefined
 }
 
-/** What a new agent's owner block starts with: what the owner chose, and how to talk to them because of it. */
+/** Whether they've answered (or skipped) Getting to know you, so it isn't asked again. */
+export const aboutSettled = (p: OwnerProfile | null | undefined) => !!p && (!!p.skippedAt || !!aboutAnswers(p))
+
+/** The answers in a line, for Settings: "A business or side project · Running it". */
+export function ownerProfileSummary(p: OwnerProfile): string {
+  const a = aboutAnswers(p)
+  if (!a) return p.skippedAt ? 'You skipped the questions' : ''
+  return [ABOUT_GOALS[a.goal][0], ...a.picks.filter((x) => x !== 'Something else'), ...(a.text ? [a.text] : [])].join(' · ')
+}
+
+/** Where the answers start in an agent's owner block, so they can be found and replaced when they change. */
+export const OWNER_ANSWERS_HEAD = 'What my owner told Languid about themselves:'
+
+/**
+ * What an agent's owner block says about the owner from Getting to know you, in the agent's voice. The technical answer
+ * sets how the agent writes; the check-in answer sets how much the agent asks first.
+ */
 export function ownerProfileMemory(p: OwnerProfile): string {
-  const said = 'When they signed up, my owner said'
-  if (p.use === 'personal') {
-    return `${said} they use Languid mainly for personal things, not work. I use plain, everyday words and don't assume a technical background; when a technical term is unavoidable, I explain it.`
-  }
-  if (p.work === 'engineering') return `${said} they use Languid mainly for work, as a software engineer. Technical language is fine with them.`
-  const kind = p.work === 'other' ? p.workOther?.trim() : p.work && Object.hasOwn(OWNER_WORK, p.work) ? OWNER_WORK[p.work].toLowerCase() : undefined
-  return (
-    `${said} they use Languid mainly for work${kind ? `, in ${kind}` : ''}. ` +
-    `I use the language of their work, not software engineering: words like sandbox, repo or deploy get a plain explanation, or a plain word instead, unless they use them first.`
-  )
+  const a = aboutAnswers(p)
+  if (!a) return ''
+  const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
+  const list = (xs: string[]) => xs.map(lower).join(', ')
+  const picks = a.picks.filter((x) => x !== 'Something else')
+  const lines = [`- They want help first with ${lower(ABOUT_GOALS[a.goal][0])}.`]
+  if (picks.length)
+    lines.push(
+      {
+        job: `- They work in ${list(picks)}.`,
+        biz: `- Their project is at the “${lower(picks[0])}” stage.`,
+        home: `- At home, they'd like help with ${list(picks)}.`,
+        learn: `- They're learning ${list(picks)}.`,
+        look: `- What caught their eye: ${list(picks)}.`,
+      }[a.goal],
+    )
+  if (a.text) lines.push(`- In their words: “${a.text}”`)
+  if (a.tech)
+    lines.push(
+      {
+        plain: '- I use plain, everyday words. I avoid jargon, and I explain any technical step simply, as I go.',
+        some: '- Some technical language is fine. I explain a new term the first time I use it.',
+        full: '- I can be fully technical: code, commands and jargon are welcome.',
+      }[a.tech],
+    )
+  if (a.pace) lines.push({ ask: '- I check in before doing anything big.', go: '- I get on with things and report back when I’m done.' }[a.pace])
+  if (a.more) lines.push(`- They added: ${a.more}`)
+  return `${OWNER_ANSWERS_HEAD}\n${lines.join('\n')}`
+}
+
+/**
+ * An owner block with the owner's answers in it: the old answers (this section, or the old "When they signed up" lines)
+ * replaced by the new, the agent's own notes kept after them. `answers` empty takes them out.
+ */
+export function withOwnerAnswers(block: string, answers: string, limit = 5000): string {
+  const rest = block
+    .split(/\n{2,}/)
+    .filter((para) => !para.startsWith(OWNER_ANSWERS_HEAD) && !para.startsWith('When they signed up, my owner said'))
+    .join('\n\n')
+    .trim()
+  const out = [answers, rest].filter(Boolean).join('\n\n')
+  return out.length > limit ? out.slice(0, limit) : out
 }
 
 /** The block an owner's first agent starts with, to walk them through setup. The agent unpins it when they're done. */
@@ -148,13 +251,31 @@ export function onboardingMemory(v: { origin: string; install?: string; sandboxe
 
 /** A profile from a stored record, or undefined if it isn't one. */
 export function parseOwnerProfile(v: any): OwnerProfile | undefined {
-  if (!v || (v.use !== 'personal' && v.use !== 'work')) return undefined
-  const work = typeof v.work === 'string' && Object.hasOwn(OWNER_WORK, v.work) ? (v.work as OwnerWork) : undefined
-  const workOther = typeof v.workOther === 'string' ? v.workOther.slice(0, 100) : undefined
+  if (!v || typeof v !== 'object') return undefined
+  const str = (x: unknown, n: number) => (typeof x === 'string' && x.trim() ? x.trim().slice(0, n) : undefined)
+  const goal = typeof v.goal === 'string' && Object.hasOwn(ABOUT_GOALS, v.goal) ? (v.goal as AboutGoal) : undefined
+  const use = v.use === 'personal' || v.use === 'work' ? (v.use as 'personal' | 'work') : undefined
+  const skippedAt = str(v.skippedAt, 40)
+  if (!goal && !use && !skippedAt) return undefined
+  const work = use === 'work' && typeof v.work === 'string' && Object.hasOwn(OWNER_WORK, v.work) ? (v.work as OwnerWork) : undefined
+  const workOther = work === 'other' ? str(v.workOther, 100) : undefined
+  const allowed = goal ? ABOUT_FOLLOW[goal].picks : []
+  const picks: string[] = goal && Array.isArray(v.picks) ? [...new Set<string>(v.picks.filter((x: unknown): x is string => typeof x === 'string' && allowed.includes(x)))] : []
+  const text = goal ? str(v.text, ABOUT_LIMITS.text) : undefined
+  const tech = typeof v.tech === 'string' && Object.hasOwn(ABOUT_TECH, v.tech) ? (v.tech as AboutTech) : undefined
+  const pace = typeof v.pace === 'string' && Object.hasOwn(ABOUT_PACE, v.pace) ? (v.pace as AboutPace) : undefined
+  const more = str(v.more, ABOUT_LIMITS.more)
   return {
-    use: v.use,
-    ...(v.use === 'work' && work ? { work } : {}),
-    ...(v.use === 'work' && work === 'other' && workOther ? { workOther } : {}),
+    ...(goal ? { goal } : {}),
+    ...(picks.length ? { picks } : {}),
+    ...(text ? { text } : {}),
+    ...(tech ? { tech } : {}),
+    ...(pace ? { pace } : {}),
+    ...(more ? { more } : {}),
+    ...(skippedAt ? { skippedAt } : {}),
+    ...(use ? { use } : {}),
+    ...(work ? { work } : {}),
+    ...(workOther ? { workOther } : {}),
     createdAt: typeof v.createdAt === 'string' ? v.createdAt : '',
     updatedAt: typeof v.updatedAt === 'string' ? v.updatedAt : '',
   }

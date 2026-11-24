@@ -93,7 +93,7 @@ test('owners see, assign and remove their computers in the browser', { skip: ski
 
   // Signed out: back to the front page. The account page links here.
   assert.equal((await fetch(`${url}/computers`, { redirect: 'manual' })).status, 303)
-  assert.match(await (await fetch(`${url}/`, { headers: { cookie } })).text(), /href="\/computers"/)
+  assert.match(await (await fetch(`${url}/`, { headers: { cookie: `${cookie}; languid_about_skip=1` } })).text(), /href="\/computers"/)
 
   // The computer, online, working for the agent: a row on the list, and its own page with the agents.
   let html = await view()

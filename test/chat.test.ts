@@ -138,7 +138,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   }
 
   // Home links to her chat in the agent switcher, and its composer can start a thread with her agent.
-  const homeResponse = await fetch(`${url}/`, { headers: { cookie } })
+  const homeResponse = await fetch(`${url}/`, { headers: { cookie: `${cookie}; languid_about_skip=1` } })
   assert.equal(homeResponse.status, 200)
   const home = await homeResponse.text()
   const switcher = home.match(/<details[^>]*id="agent-switch"[^>]*>.*?<\/details>/)?.[0]

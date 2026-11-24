@@ -53,6 +53,8 @@ export interface HomeView {
   model?: string
   /** The agent's Permissions mode, for images sent from the box. */
   approval?: 'ask' | 'allow' | 'auto'
+  /** They asked for plain words (Getting to know you): setup leads with the steps that need no terminal. */
+  plain?: boolean
   /** They hid the setup line. */
   setupHidden: boolean
   now: number
@@ -225,14 +227,15 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
   const steps = setupSteps(v)
   const doneCount = Number(steps.computer) + Number(steps.tools) + Number(steps.job)
   const showSetup = doneCount < 3 && (!v.setupHidden || o.showSetup)
-  const openStep = !steps.computer ? 'computer' : !steps.tools ? 'tools' : 'job'
+  const openStep = v.plain ? (!steps.tools ? 'tools' : !steps.computer ? 'computer' : 'job') : !steps.computer ? 'computer' : !steps.tools ? 'tools' : 'job'
   const next = openStep === 'computer' ? 'Connect this computer' : openStep === 'tools' ? 'Connect your tools' : `Give ${o.name} a job`
   const setup = showSetup
     ? `<details class="setup"${o.showSetup ? ' open' : ''}><summary aria-label="Set up Languid">` +
       `<span class="meter" aria-hidden="true">${[0, 1, 2].map((i) => `<i${i < doneCount ? ' class="f"' : ''}></i>`).join('')}</span>` +
       `<span>Setup: <span class="of">${doneCount} of 3</span> · ${esc(next)}</span><span class="chev">Show</span></summary>` +
-      computerStep(v, openStep === 'computer', steps.computer) +
-      toolsStep(v, openStep === 'tools', steps.tools) +
+      (v.plain
+        ? toolsStep(v, openStep === 'tools', steps.tools) + computerStep(v, openStep === 'computer', steps.computer)
+        : computerStep(v, openStep === 'computer', steps.computer) + toolsStep(v, openStep === 'tools', steps.tools)) +
       jobStep(o.agent, o.name, openStep === 'job', steps.job) +
       `<form class="hide" method="post" action="/home"><input type="hidden" name="action" value="hide-setup"><button>Hide setup</button></form>` +
       `</details>`

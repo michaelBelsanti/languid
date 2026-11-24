@@ -42,7 +42,7 @@ test('three suggestions, one a Machine that opens New Machine filled in, the oth
   assert.equal(rows.length, 3)
   assert.match(rows[0], /^\/\?draft=Pick\+up/)
   assert.match(html, /data-draft="Pick up “Billing page screenshot”"/)
-  assert.match(rows[1], /^\/agents\/scout\/machines\?start=suggested&#38;name=Morning\+note&#38;goal=[^"]+&#38;every=day&#38;hour=8#new$/)
+  assert.match(rows[1], /^\/agents\/scout\/machines\?start=suggested&#38;name=Overnight\+report&#38;goal=[^"]+&#38;every=day&#38;hour=8#new$/)
   assert.match(html, /Set up as a Machine<\/small>/)
   assert.equal(machineHref('scout', { name: 'Digest', goal: 'Sum up.', every: 'week', hour: 9, weekday: 1 }), '/agents/scout/machines?start=suggested&name=Digest&goal=Sum+up.&every=week&hour=9&weekday=1#new')
 })

@@ -26,6 +26,11 @@ export const FUNNEL_STEPS = [
   'signed-in',
   'onboarding-opened',
   'onboarding-step',
+  // Getting to know you (/about), which replaced the onboarding step: opened, each screen, then done or skipped (with the goal).
+  'about-opened',
+  'about-step',
+  'about-done',
+  'about-skipped',
   'onboarded',
   'first-agent-form-opened',
   'first-agent-failed',
@@ -38,7 +43,7 @@ export type FunnelStep = (typeof FUNNEL_STEPS)[number]
 /** Steps that can happen more than once; the rest are recorded the first time only. */
 const REPEATED: ReadonlySet<FunnelStep> = new Set(['sign-up-failed', 'sign-in-started', 'sign-in-failed', 'first-agent-failed', 'first-chat-failed'])
 /** Steps recorded once per detail (each onboarding screen once). */
-const PER_DETAIL: ReadonlySet<FunnelStep> = new Set(['onboarding-step'])
+const PER_DETAIL: ReadonlySet<FunnelStep> = new Set(['onboarding-step', 'about-step'])
 const REPEAT_GAP_MS = 10 * 60_000
 
 /** When the funnel began recording (Nov 19): owners who signed up before may have reached steps it never saw. */
@@ -198,7 +203,11 @@ export function funnelRows(owners: FunnelOwner[], events: FunnelEvent[]): Funnel
       row[failure] = { at: e.createdAt, ...(e.detail ? { detail: e.detail } : {}) }
       continue
     }
-    if (e.step === 'onboarding-step') {
+    if (e.step === 'about-opened') {
+      row.onboardingOpened ??= e.createdAt
+      continue
+    }
+    if (e.step === 'onboarding-step' || e.step === 'about-step') {
       if (e.detail && !row.screens?.includes(e.detail)) row.screens = [...(row.screens ?? []), e.detail]
       continue
     }

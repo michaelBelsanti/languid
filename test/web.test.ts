@@ -95,7 +95,8 @@ test('landing page and web sign-in', async (t) => {
     const back = await fetch(`${url}/oauth/callback?state=${st}&code=x`, { redirect: 'manual', headers: { cookie: flowCookie } })
     return { back, st, flowCookie }
   }
-  const home = (cookie?: string) => fetch(`${url}/`, { headers: cookie ? { cookie } : {} })
+  // Home as an owner who has answered Getting to know you (its cookie), unless `about` is false.
+  const home = (cookie?: string, about = true) => fetch(`${url}/`, { headers: cookie ? { cookie: about ? `${cookie}; languid_about_skip=1` : cookie } : {} })
 
   // Signed out: the landing page with the sign-in form. Its form may redirect off-site (to the PDS).
   const landing = await home()
@@ -201,6 +202,8 @@ test('landing page and web sign-in', async (t) => {
   assert.ok(!JSON.stringify(loadState()).includes(token))
 
   // Signed in: her page, with her agents.
+  // Getting to know you is its own page.
+  assert.match(await (await fetch(`${url}/about`, { headers: { cookie: session } })).text(), /What do you want help with first\?/)
   const mine = await home(session)
   assert.equal(mine.status, 200)
   const mineHtml = await mine.text()
@@ -553,7 +556,7 @@ test('C1, H1, M9, M11, and L6 server security regressions (no dev stack)', async
   } as any)
 
   const { XrpcError } = await import('../src/atproto/xrpc.ts')
-  let savedProfile: any
+  let savedProfile: any = undefined as any
   const oauth = {
     metadata: () => ({ client_id: 'fake' }),
     authorize: async () => new URL('https://pds.invalid/'),
@@ -660,15 +663,42 @@ test('C1, H1, M9, M11, and L6 server security regressions (no dev stack)', async
   })
   assert.equal(job.status, 404)
 
-  const prof = await fetch(`${url}/profile`, {
+  // Before answering Getting to know you, Home sends them there once (a cookie remembers it in this browser).
+  const toAbout = await fetch(`${url}/`, { redirect: 'manual', headers: { cookie: `languid_session=${bobToken}` } })
+  assert.equal(toAbout.status, 303)
+  assert.equal(toAbout.headers.get('location'), '/about')
+  assert.match(toAbout.headers.get('set-cookie') ?? '', /languid_about_skip=1/)
+  const prof = await fetch(`${url}/about`, {
     method: 'POST',
     redirect: 'manual',
     headers: { cookie: `languid_session=${bobToken}`, origin: url, 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ next: '/profile', use: 'work', work: 'constructor' }),
+    body: new URLSearchParams([['action', 'save'], ['next', '/profile'], ['goal', 'constructor'], ['pick', '__proto__']]),
   })
   assert.equal(prof.status, 303)
-  assert.equal(savedProfile?.use, 'work')
-  assert.equal(savedProfile?.work, undefined, 'prototype key must not be persisted as OWNER_WORK')
+  assert.equal(savedProfile as unknown, undefined, 'a prototype key is no goal, so nothing is saved')
+  const ok = await fetch(`${url}/about`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { cookie: `languid_session=${bobToken}`, origin: url, 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams([['action', 'save'], ['next', '/profile'], ['goal', 'job'], ['pick', 'constructor'], ['pick', 'Design'], ['tech', 'toString']]),
+  })
+  assert.equal(ok.status, 303)
+  assert.equal(savedProfile?.goal, 'job')
+  assert.deepEqual(savedProfile?.picks, ['Design'], 'only the question’s own chips are kept')
+  assert.equal(savedProfile?.tech, undefined)
+  // Skip is kept in the profile (answers before it stay), so Home doesn't send them back, in any browser.
+  const skipped = await fetch(`${url}/about`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { cookie: `languid_session=${bobToken}`, origin: url, 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ action: 'skip' }),
+  })
+  assert.equal(skipped.status, 303)
+  assert.equal(skipped.headers.get('location'), '/')
+  assert.ok(savedProfile?.skippedAt, 'skip is saved in the profile')
+  assert.equal(savedProfile?.goal, 'job')
+  const afterSkip = await fetch(`${url}/`, { redirect: 'manual', headers: { cookie: `languid_session=${bobToken}` } })
+  assert.notEqual(afterSkip.headers.get('location'), '/about')
 })
 
 test('M9: createAgent deletes newly created PDS account if openAgentSpace fails', async (t) => {

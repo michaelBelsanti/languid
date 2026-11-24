@@ -5,6 +5,7 @@
 
 import type { Models } from '@earendil-works/pi-ai'
 import { TITLE_MODEL } from './auto-title.ts'
+import type { AboutGoal } from './records.ts'
 
 export interface Suggestion {
   /** One line, in the owner's words to the agent. */
@@ -21,24 +22,53 @@ const clip = (s: string, n: number) => {
   return t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t
 }
 
-/** The static ones: picking up the latest thread, a morning Machine, and telling the agent about a project. Starters with no threads. */
-export function staticSuggestions(o: { name: string; latest?: { name: string; ago: string } }): Suggestion[] {
-  const machine: Suggestion = {
+/** The Machine Home suggests first, by what they want help with (Getting to know you). */
+export const GOAL_MACHINES: Record<AboutGoal, Suggestion> = {
+  job: {
+    text: 'Every weekday morning, brief me on my day',
+    sub: 'Set up as a Machine',
+    machine: { name: 'Morning brief', goal: 'Write me a short brief for the workday ahead: what I asked you to keep track of, what’s due, and anything waiting on me. Keep it to a few lines.', every: 'day', hour: 8 },
+  },
+  biz: {
+    text: 'Every Monday at 9, check in on how my project is going',
+    sub: 'Set up as a Machine',
+    machine: { name: 'Weekly progress check', goal: 'Look back at the past week of my project with me: what moved, what’s stuck, and the one next step that matters most. Ask me what changed if you don’t know.', every: 'week', hour: 9, weekday: 1 },
+  },
+  home: {
+    text: 'Every Sunday evening, plan the week ahead with me',
+    sub: 'Set up as a Machine',
+    machine: { name: 'Week ahead', goal: 'Help me plan the week ahead: what’s coming up, errands, bills and anything I asked you to remember. Keep it short and practical.', every: 'week', hour: 18, weekday: 0 },
+  },
+  learn: {
+    text: 'Every evening, give me something short to practice',
+    sub: 'Set up as a Machine',
+    machine: { name: 'Daily practice', goal: 'Give me one short practice exercise for what I’m learning, a little harder than last time, and tell me how yesterday’s went if I answered.', every: 'day', hour: 19 },
+  },
+  look: {
     text: 'Every morning, tell me what you did overnight',
     sub: 'Set up as a Machine',
-    machine: { name: 'Morning note', goal: 'Write me a short note on what you did since yesterday morning: threads, Machine runs and anything waiting on me.', every: 'day', hour: 8 },
-  }
-  if (!o.latest)
-    return [
-      { text: 'What can you help me with?', sub: `A good first question for ${o.name}` },
-      machine,
-      { text: 'Here’s a project I’m working on…', sub: `Tell ${o.name} what you’re up to` },
-    ]
-  return [
-    { text: `Pick up “${clip(o.latest.name, 60)}”`, sub: `From ${o.latest.ago}` },
-    machine,
-    { text: 'Here’s a project I’m working on…', sub: `Tell ${o.name} what you’re up to` },
-  ]
+    machine: { name: 'Overnight report', goal: 'Write me a short note on what you did since yesterday morning: threads, Machine runs and anything waiting on me.', every: 'day', hour: 8 },
+  },
+}
+
+/** A first idea for each goal, when there's no thread to pick up yet. */
+const GOAL_STARTERS: Record<AboutGoal, Suggestion> = {
+  job: { text: 'Here’s what I’m working on this week…', sub: 'Start with your week' },
+  biz: { text: 'Here’s my project and where it’s at…', sub: 'Start with your project' },
+  home: { text: 'Help me plan this week', sub: 'Errands, money, family' },
+  learn: { text: 'Make me a short study plan', sub: 'For what you’re learning' },
+  look: { text: 'What can you do that I might not expect?', sub: 'A quick tour' },
+}
+
+/**
+ * The static ones: picking up the latest thread (or a starter for what they want help with), a Machine for their goal,
+ * and telling the agent about a project. Starters with no threads.
+ */
+export function staticSuggestions(o: { name: string; latest?: { name: string; ago: string }; goal?: AboutGoal }): Suggestion[] {
+  const machine: Suggestion = GOAL_MACHINES[o.goal ?? 'look']
+  const project: Suggestion = { text: 'Here’s a project I’m working on…', sub: `Tell ${o.name} what you’re up to` }
+  if (!o.latest) return [o.goal ? GOAL_STARTERS[o.goal] : { text: 'What can you help me with?', sub: `A good first question for ${o.name}` }, machine, o.goal ? { text: 'What can you help me with?', sub: `A good first question for ${o.name}` } : project]
+  return [{ text: `Pick up “${clip(o.latest.name, 60)}”`, sub: `From ${o.latest.ago}` }, machine, o.goal ? GOAL_STARTERS[o.goal] : project]
 }
 
 /** Three suggestions with exactly one Machine, filled from `fallback` where the model's are missing or malformed. */
@@ -88,15 +118,15 @@ const SYSTEM =
   'Base them on what the agent remembers and the recent threads; be specific, never generic. No markdown, no emoji.'
 
 /** Three suggestions from the agent's memory and recent thread titles, or undefined when there's no model, no credit, or the call fails. Never throws. */
-export async function writeSuggestions(models: Models, o: { agent: string; memory: string; titles: string[] }, timeoutMs = 25_000): Promise<Suggestion[] | undefined> {
-  if (!o.memory.trim() && !o.titles.length) return undefined
+export async function writeSuggestions(models: Models, o: { agent: string; memory: string; titles: string[]; owner?: string }, timeoutMs = 25_000): Promise<Suggestion[] | undefined> {
+  if (!o.memory.trim() && !o.titles.length && !o.owner) return undefined
   try {
     const slash = TITLE_MODEL.indexOf('/')
     const model = models.getModel(TITLE_MODEL.slice(0, slash) as any, TITLE_MODEL.slice(slash + 1))
     if (!model) return undefined
     if (!(await models.getAuth(model.provider as any).catch(() => undefined))) return undefined
     const prompt =
-      `The agent is called ${o.agent}.\n\nWhat the agent remembers:\n${o.memory.slice(0, 4000) || '(nothing yet)'}\n\n` +
+      `The agent is called ${o.agent}.\n\n${o.owner ? `What the owner told Languid about themselves (match their goal, and their technical level in the wording):\n${o.owner}\n\n` : ''}What the agent remembers:\n${o.memory.slice(0, 4000) || '(nothing yet)'}\n\n` +
       `Recent threads, newest first:\n${o.titles.slice(0, 12).map((t) => `- ${t}`).join('\n') || '(none yet)'}`
     const res = await models
       .streamSimple(model, { systemPrompt: SYSTEM, messages: [{ role: 'user', content: prompt, timestamp: Date.now() }] } as any, { maxTokens: 600, reasoning: 'off', signal: AbortSignal.timeout(timeoutMs) } as any)

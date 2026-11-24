@@ -219,11 +219,21 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   const chat = await (await fetch(`${url}/agents/${entry.agent.handle}`, { headers: { cookie, accept: 'text/html' } })).text()
   // The sidebar's row for it carries the name, with the handle as its title.
   assert.match(chat, new RegExp(`title="${entry.agent.handle.replace(/\./g, '\\.')}"[^>]*>(?:(?!</a>).)*<span class="name">Scout the Second</span>`))
-  const homeResponse = await fetch(`${url}/`, { headers: { cookie } })
+  const homeResponse = await fetch(`${url}/`, { headers: { cookie: `${cookie}; languid_about_skip=1` } })
   assert.equal(homeResponse.status, 200)
   const home = await homeResponse.text()
   const composer = home.match(/<form class="ask"[^>]*>.*?<\/form>/)?.[0]
   assert.ok(composer?.includes('placeholder="What should Scout the Second work on?"'), 'Home composer addresses the renamed agent')
+
+  // Getting to know you: saving the answers teaches every existing agent, in its owner block.
+  const about = await fetch(`${url}/about`, {
+    method: 'POST', redirect: 'manual',
+    headers: { cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams([['action', 'save'], ['goal', 'home'], ['pick', 'Money'], ['tech', 'plain'], ['pace', 'ask']]),
+  })
+  assert.equal(about.status, 303)
+  const taught = await (await fetch(`${url}/agents/${entry.agent.handle}/memory`, { headers: { cookie, accept: 'text/html' } })).text()
+  assert.match(taught, /What my owner told Languid about themselves:[^]*?At home, they&#39;d like help with money\.[^]*?I use plain, everyday words/)
   assert.match(home, /<span class="name">Scout the Second<\/span>/)
   r = await post({ action: 'name', displayName: 'x'.repeat(65) })
   assert.match(r.headers.get('location')!, /error=/)

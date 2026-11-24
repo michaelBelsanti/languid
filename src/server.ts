@@ -37,7 +37,7 @@ import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT, XAI } from './chatgpt.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
-import { isVia, now, NSID, onboardingMemory, ownerProfileMemory, parseOwnerProfile, OWNER_WORK, type OwnerProfile, type OwnerWork, type ApprovalRequest, type ChatIntent, type ComputerNode, type Message, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
+import { isVia, now, NSID, onboardingMemory, aboutAnswers, aboutSettled, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ChatIntent, type ComputerNode, type Message, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, type PendingPickup, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
 import { moveRules } from './approvals.ts'
@@ -87,7 +87,7 @@ import { NOTIFY_JS, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS, webSearchSection } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { ago, aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, APP_MANIFEST, suggestedAgentBase, toPds, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab } from './web.ts'
+import { ago, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, APP_MANIFEST, suggestedAgentBase, toPds, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -4232,35 +4232,7 @@ export function createService(opts: ServeOptions) {
     }
   }
 
-  /** Save what the owner chose to ai.languid.owner.profile in their private owner space. Throws LoginError 403 when their sign-in lacks the permission. */
-  async function saveOwnerProfile(did: string, choice: { use: 'personal' | 'work'; work?: OwnerWork; workOther?: string }): Promise<OwnerProfile> {
-    const prev = await ownerProfileOf(did)
-    const t = now()
-    // Choosing Work again keeps the kind of work they already gave.
-    const work = choice.use === 'work' ? (choice.work ?? (prev?.use === 'work' ? prev.work : undefined)) : undefined
-    const workOther = work === 'other' ? (choice.work === 'other' ? choice.workOther : prev?.workOther) : undefined
-    const record = {
-      $type: NSID.ownerProfile,
-      use: choice.use,
-      ...(work ? { work } : {}),
-      ...(workOther ? { workOther: workOther.trim().slice(0, 100) } : {}),
-      createdAt: prev?.createdAt || t,
-      updatedAt: t,
-    }
-    const owner = await ownerActor(did)
-    try {
-      await writeOwnerProfile(owner, record)
-      if (DELETE_PUBLIC_PROFILES) await deletePublicProfile(owner).catch((e) => log(`owner profile of ${did}: public copy not deleted: ${e?.message ?? e}`))
-    } catch (e: any) {
-      if (e instanceof XrpcError && (e.status === 401 || e.status === 403)) throw new LoginError(403, e.message)
-      throw e
-    }
-    const saved = parseOwnerProfile(record)!
-    ownerProfiles.set(did, saved)
-    ownerProfileRetry.delete(did)
-    log(`owner profile of ${did}: ${saved.use}${saved.work ? ` (${saved.work})` : ''}`)
-    return saved
-  }
+
 
   /**
    * Records that used to be public and aren't any more (FORMERLY_PUBLIC): delete each agent's
@@ -4316,20 +4288,19 @@ export function createService(opts: ServeOptions) {
     return done()
   }
 
-  /** Home's and About you's form: save the choice, or (Home only) skip it, then go back. */
+  /** Settings, About you: their answers and what their agents know, a way to redo them (/about), and Share usage. */
   async function profileRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = logins ? webSession(req.headers.cookie) : undefined
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
-    if (!who || !logins) {
-      return seeOther(res, '/')
-    }
+    if (!who || !logins) return seeOther(res, '/')
     const origin = 'origin' in signIn ? signIn.origin : undefined
-    const step = url.searchParams.get('about') === 'work' ? 'work' : 'use'
     if (req.method === 'GET' || req.method === 'HEAD') {
+      // Old links to the Personal/Work step land on the questions.
+      if (url.searchParams.has('about')) return seeOther(res, '/about?next=/profile')
       const current = (await ownerProfileOf(who.did)) ?? undefined
       const saved = url.searchParams.has('saved')
-      return writePage(req, res, aboutYouPage({ card: aboutYouCard({ step, next: '/profile', current }), current, sharing: sharesUsage(who.did), ...(saved ? { notice: 'Saved.' } : {}), origin }))
+      return writePage(req, res, aboutYouPage({ current, sharing: sharesUsage(who.did), ...(saved ? { notice: 'Saved. Your agents know this now.' } : {}), origin }))
     }
     if (req.method !== 'POST') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the form on this page.</p>'))
     if (!logins.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
@@ -4345,36 +4316,121 @@ export function createService(opts: ServeOptions) {
       log(`${who.handle} turned usage sharing ${on ? 'on' : 'off'}`)
       return seeOther(res, '/profile?saved#sharing')
     }
-    const next = form.get('next') === '/profile' ? '/profile' : '/'
-    const use = form.get('use')
-    if (use === 'skip') {
-      const secure = 'origin' in signIn && signIn.origin.startsWith('https:')
-      funnelStep('onboarded', who.did, { detail: 'skipped' })
-      res.writeHead(303, { location: next === '/' ? await firstChat(who) : '/', 'set-cookie': `${ABOUT_SKIP_COOKIE}=1; Path=/; Max-Age=${365 * 86400}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`, 'cache-control': 'no-store' })
-      return res.end()
+    return seeOther(res, '/about?next=/profile')
+  }
+
+  /**
+   * Getting to know you (/about): one question per screen (src/web.ts aboutFlowPage). GET shows a screen from the answers in
+   * the query; POST saves them (`save`) or the skip (`skip`) in their profile, updates every agent's owner block, and goes on
+   * to `next` (Home, which opens the welcome flow when they have no agent yet).
+   */
+  async function aboutRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = logins ? webSession(req.headers.cookie) : undefined
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    if (!who || !logins) return seeOther(res, '/')
+    const nextOf = (q: URLSearchParams) => (q.get('next') === '/profile' ? '/profile' : '/')
+    const state = readState()
+    const names = agentsOf(state, who.did)
+    const agentName = (() => {
+      const remembered = cookie(req.headers.cookie, AGENT_COOKIE)
+      const pick = remembered && names.includes(remembered) ? remembered : names[0]
+      return pick ? displayNameOf(state.agents[pick]) : 'your agent'
+    })()
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const q = url.searchParams
+      const rawStep = q.get('s')
+      const step = (ABOUT_STEPS as readonly string[]).includes(rawStep ?? '') ? (rawStep as AboutStep) : 'goal'
+      const st = aboutStateFrom(q)
+      // A follow-up with nothing picked can't go on: back to it, with a word.
+      const needsPick = step !== 'goal' && step !== 'follow' && st.goal && !st.picks.length && !st.text
+      if (req.method === 'GET') {
+        if (step === 'goal' && !q.has('goal')) funnelStep('about-opened', who.did, { when: until('onboarded') })
+        funnelStep('about-step', who.did, { detail: needsPick ? 'follow' : step, when: until('onboarded') })
+      }
+      return writePage(req, res, aboutFlowPage({ step: needsPick ? 'follow' : step, state: st, agent: agentName, next: nextOf(q), ...(needsPick ? { error: 'Pick one to go on.' } : {}) }))
     }
-    if (use !== 'personal' && use !== 'work') return writePage(req, res, simplePage(400, 'Pick one', '<p>Pick personal or work. <a href="/profile">Back</a></p>'))
-    const workRaw = form.get('work') ?? undefined
-    const work = workRaw && Object.hasOwn(OWNER_WORK, workRaw) ? (workRaw as OwnerWork) : undefined
-    const workOther = work === 'other' ? (form.get('workOther') ?? '').trim().slice(0, 100) : undefined
-    const firstAgent = next === '/' && reads.agentNamesOf(who.did).length === 0
-    const back = (card: string) =>
-      next === '/profile'
-        ? writePage(req, res, aboutYouPage({ card, current: ownerProfiles.get(who.did) ?? undefined, sharing: sharesUsage(who.did), origin }))
-        : writePage(req, res, simplePage(400, 'About you', card, {}, origin ? { formAction: toPds(origin) } : {}))
-    if (work === 'other' && !workOther) return back(aboutYouCard({ step: 'work', next, current: ownerProfiles.get(who.did) ?? undefined, error: 'Say what kind of work, or pick one of the others.', firstAgent }))
+    if (req.method !== 'POST') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the buttons on the page.</p>'))
+    if (!logins.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
+    const form = new URLSearchParams(await readText(req, MAX_BODY.register))
+    const next = nextOf(form)
+    const secure = 'origin' in signIn && signIn.origin.startsWith('https:')
+    const seen = `${ABOUT_SKIP_COOKIE}=1; Path=/; Max-Age=${365 * 86400}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
     try {
-      const saved = await saveOwnerProfile(who.did, { use, ...(work ? { work } : {}), ...(workOther ? { workOther } : {}) })
-      // Work without a kind yet: on to the second tap.
-      const more = saved.use === 'work' && !work
-      if (!more) funnelStep('onboarded', who.did, { detail: saved.use === 'work' ? `work: ${saved.work ?? ''}` : saved.use })
-      const location = more ? `${next}?about=work#about` : next === '/profile' ? '/profile?saved' : await firstChat(who)
-      return seeOther(res, location)
+      if (form.get('action') === 'skip') {
+        const saved = await saveOwnerAnswers(who.did, 'skip')
+        funnelStep('about-skipped', who.did, { detail: saved.goal ?? '', when: until('onboarded') })
+        funnelStep('onboarded', who.did, { detail: 'skipped' })
+        res.writeHead(303, { location: next, 'set-cookie': seen, 'cache-control': 'no-store' })
+        return res.end()
+      }
+      const st = aboutStateFrom(form)
+      if (!st.goal) return seeOther(res, `/about${next === '/' ? '' : '?next=/profile'}`)
+      const saved = await saveOwnerAnswers(who.did, st)
+      funnelStep('about-done', who.did, { detail: st.goal, when: until('onboarded') })
+      funnelStep('onboarded', who.did, { detail: st.goal })
+      await teachAgents(who.did, saved)
+      res.writeHead(303, { location: next === '/profile' ? '/profile?saved' : next, 'set-cookie': seen, 'cache-control': 'no-store' })
+      return res.end()
     } catch (e: any) {
-      const current = ownerProfiles.get(who.did) ?? undefined
-      if (e instanceof LoginError) return back(aboutYouCard({ step: use === 'work' && work ? 'work' : 'use', next, current, signInAgain: who.handle, firstAgent }))
-      log(`owner profile save for ${who.did} failed: ${e?.message ?? e}`)
-      return back(aboutYouCard({ step: 'use', next, current, error: "Your PDS didn't save that. Try again in a minute.", firstAgent }))
+      const st = aboutStateFrom(form)
+      const error = e instanceof LoginError ? 'Sign out and sign in again to save this: Languid needs one more permission from your account.' : "That didn't save. Try again in a minute."
+      if (!(e instanceof LoginError)) log(`owner answers for ${who.did} not saved: ${e?.message ?? e}`)
+      return writePage(req, res, aboutFlowPage({ step: form.get('action') === 'skip' ? 'goal' : 'review', state: st, agent: agentName, next, error }))
+    }
+  }
+
+  /** Save their answers (or that they skipped, keeping any answers they gave before) to their profile in their owner space. */
+  async function saveOwnerAnswers(did: string, answers: AboutState | 'skip'): Promise<OwnerProfile> {
+    const prev = await ownerProfileOf(did)
+    const t = now()
+    const keep = prev ? { ...prev } : undefined
+    const record =
+      answers === 'skip'
+        ? { $type: NSID.ownerProfile, ...(keep ?? {}), skippedAt: t, createdAt: prev?.createdAt || t, updatedAt: t }
+        : {
+            $type: NSID.ownerProfile,
+            goal: answers.goal,
+            ...(answers.picks.length ? { picks: answers.picks } : {}),
+            ...(answers.text ? { text: answers.text } : {}),
+            ...(answers.tech ? { tech: answers.tech } : {}),
+            ...(answers.pace ? { pace: answers.pace } : {}),
+            ...(answers.more ? { more: answers.more } : {}),
+            createdAt: prev?.createdAt || t,
+            updatedAt: t,
+          }
+    const owner = await ownerActor(did)
+    try {
+      await writeOwnerProfile(owner, record)
+      if (DELETE_PUBLIC_PROFILES) await deletePublicProfile(owner).catch((e) => log(`owner profile of ${did}: public copy not deleted: ${e?.message ?? e}`))
+    } catch (e: any) {
+      if (e instanceof XrpcError && (e.status === 401 || e.status === 403)) throw new LoginError(403, e.message)
+      throw e
+    }
+    const saved = parseOwnerProfile(record)!
+    ownerProfiles.set(did, saved)
+    ownerProfileRetry.delete(did)
+    log(`owner profile of ${did}: ${answers === 'skip' ? 'skipped' : `${saved.goal}${saved.tech ? `, ${saved.tech}` : ''}`}`)
+    return saved
+  }
+
+  /** Every agent of the owner's learns their answers: the answers part of each owner block is replaced, the agent's own notes kept. */
+  async function teachAgents(did: string, profile: OwnerProfile) {
+    const text = ownerProfileMemory(profile)
+    // Home's suggestions follow the answers: write them again.
+    for (const key of homeSuggestionCache.keys()) if (key.startsWith(`${did}\0`)) homeSuggestionCache.delete(key)
+    for (const name of agentsOf(readState(), did)) {
+      try {
+        const h = await store(name, did)
+        const rec = h.blocks.get('owner')
+        if (!rec || rec.value.readOnly) continue
+        const value = withOwnerAnswers(rec.value.value, text, rec.value.limit)
+        if (value === rec.value.value) continue
+        await withLock(name, () => h.exclusive(() => h.rewriteBlock('owner', value)))
+        log(`${name}'s owner block now has ${did}'s answers`)
+      } catch (e: any) {
+        log(`${name}'s owner block not updated: ${e?.message ?? e}`)
+      }
     }
   }
 
@@ -4663,7 +4719,8 @@ export function createService(opts: ServeOptions) {
     const threads = h.threadList()
     const first = threads[0]
     const age = first ? ago(first.updatedAt, now) : ''
-    const fallback = staticSuggestions({ name, ...(first ? { latest: { name: first.name, ago: age === 'now' ? 'just now' : /^\d/.test(age) ? `${age} ago` : age } } : {}) })
+    const answers = aboutAnswers(ownerProfiles.get(did))
+    const fallback = staticSuggestions({ name, ...(answers ? { goal: answers.goal } : {}), ...(first ? { latest: { name: first.name, ago: age === 'now' ? 'just now' : /^\d/.test(age) ? `${age} ago` : age } } : {}) })
     let day = new Date(now).toISOString().slice(0, 10)
     try { day = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date(now)) } catch {}
     const key = `${did}\0${h.entry.name}`
@@ -4674,7 +4731,8 @@ export function createService(opts: ServeOptions) {
     const memory = [...h.blocks.values()]
       .map((b) => `${b.value.label}: ${b.value.value}`)
       .join('\n')
-    void writeSuggestions(h.models, { agent: name, memory, titles: threads.slice(0, 12).map((t) => t.name) })
+    const owner = ownerProfiles.get(did)
+    void writeSuggestions(h.models, { agent: name, memory, titles: threads.slice(0, 12).map((t) => t.name), ...(owner && aboutAnswers(owner) ? { owner: ownerProfileMemory(owner) } : {}) })
       .then((items) => homeSuggestionCache.set(key, { day, ...(items ? { items } : {}) }))
       .catch(() => homeSuggestionCache.set(key, { day }))
     return fallback
@@ -4682,6 +4740,8 @@ export function createService(opts: ServeOptions) {
 
   async function homeView(req: http.IncomingMessage, did: string, handle: string, names: string[], origin: string): Promise<{ view: HomeView; order: string[]; agent: string }> {
     const state = reads.view()
+    // Their answers (Getting to know you) shape the suggestions and setup: read them into the cache first.
+    await ownerProfileOf(did).catch(() => undefined)
     const now = Date.now()
     const latest = new Map<string, string>()
     let ownJob = false
@@ -4735,6 +4795,7 @@ export function createService(opts: ServeOptions) {
         suggestions,
         ...(model ? { model } : {}),
         ...(approval ? { approval } : {}),
+        ...(aboutAnswers(ownerProfiles.get(did))?.tech === 'plain' ? { plain: true } : {}),
         setupHidden: cookie(req.headers.cookie, SETUP_HIDDEN_COOKIE) !== undefined,
         now,
       },
@@ -4809,6 +4870,16 @@ export function createService(opts: ServeOptions) {
       const deleted = takeNotice(who.did, '/', 'deleted', query.get('deleted')?.slice(0, 80), consume)
       const failed = takeNotice(who.did, '/', 'error', query.get('error')?.slice(0, 200), consume)
       const names = agentsOf(state, who.did)
+      // Getting to know you comes first: new owners land there after sign-in, and owners who never answered or skipped
+      // are sent there once (a cookie remembers it in this browser; answering or skipping is kept in their profile).
+      if (req.method === 'GET' && ![...query.keys()].length && cookie(req.headers.cookie, ABOUT_SKIP_COOKIE) === undefined) {
+        const profile = await ownerProfileOf(who.did)
+        if (profile !== undefined && !aboutSettled(profile)) {
+          const secure = signIn.origin.startsWith('https:')
+          res.writeHead(303, { location: '/about', 'set-cookie': `${ABOUT_SKIP_COOKIE}=1; Path=/; Max-Age=${365 * 86400}; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`, 'cache-control': 'no-store' })
+          return res.end()
+        }
+      }
       // No agent yet: only the welcome flow, full screen, to a first agent and its first chat.
       if (!names.length) {
         const rawJob = query.get('job')
@@ -4824,8 +4895,10 @@ export function createService(opts: ServeOptions) {
         }
         const model = await defaultModelFor(who.did, state).catch(() => undefined)
         const label = model ? (await (await ownerModels(who.did)).getAvailable()).find((m) => m.provider === model.provider && m.id === model.model)?.name : undefined
+        const goal = aboutAnswers(await ownerProfileOf(who.did).catch(() => undefined))?.goal
         return writePage(req, res, welcomePage({
           step, name, handle, domain, suggestions: suggestedNames(state),
+          ...(goal ? { goal } : {}),
           ...(job ? { job } : {}),
           ...(task ? { task } : {}),
           ...(label ? { model: label } : {}),
@@ -8405,6 +8478,7 @@ export function createService(opts: ServeOptions) {
     }
     // Home's New agent form: make one for the signed-in owner, then open its chat.
     if (url.pathname === '/profile') return profileRequest(url, req, res, ip)
+    if (url.pathname === '/about') return aboutRequest(url, req, res, ip)
     if (url.pathname === '/agents/new' && req.method === 'POST' && logins) {
       const who = webSession(req.headers.cookie)
       const retry = pageLimit(ip, who)

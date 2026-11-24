@@ -1,5 +1,5 @@
-// What an owner says they use Languid for (ai.languid.owner.profile): the record, what a new agent's
-// owner block starts with, the onboarding step, and that agents can't write it. No dev stack needed.
+// Getting to know you (ai.languid.owner.profile): the record, what agents' owner blocks say, the flow's screens, Settings,
+// what the answers steer, and that agents can't write it. No dev stack needed.
 
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -7,57 +7,117 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { Lexicons } from '@atproto/lexicon'
 import { decide, DEFAULT_POLICY, parsePolicy } from '../src/policy.ts'
-import { ownerProfileMemory, ownerProfileSummary, parseOwnerProfile } from '../src/records.ts'
-import { aboutYouCard, aboutYouPage, signupPage } from '../src/web.ts'
+import { aboutAnswers, aboutSettled, ownerProfileMemory, ownerProfileSummary, parseOwnerProfile, withOwnerAnswers } from '../src/records.ts'
+import { staticSuggestions } from '../src/home-suggest.ts'
+import { aboutFlowPage, aboutStateFrom, aboutYouPage, jobsFor, signupPage } from '../src/web.ts'
 
 const t = '2026-11-18T21:00:00.000Z'
 
-test('the lexicon takes what the onboarding step saves', () => {
+test('the lexicon takes what Getting to know you saves, and old Personal/Work records', () => {
   const lex = new Lexicons([JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../lexicons/ai.languid.owner.profile.json'), 'utf8'))])
+  lex.assertValidRecord('ai.languid.owner.profile', { $type: 'ai.languid.owner.profile', goal: 'biz', picks: ['Running it'], text: 'A bakery', tech: 'plain', pace: 'go', more: 'I’m Larry.', createdAt: t, updatedAt: t })
+  lex.assertValidRecord('ai.languid.owner.profile', { $type: 'ai.languid.owner.profile', skippedAt: t, createdAt: t, updatedAt: t })
   lex.assertValidRecord('ai.languid.owner.profile', { $type: 'ai.languid.owner.profile', use: 'work', work: 'other', workOther: 'Nursing', createdAt: t, updatedAt: t })
-  lex.assertValidRecord('ai.languid.owner.profile', { $type: 'ai.languid.owner.profile', use: 'personal', createdAt: t, updatedAt: t })
 })
 
-test("a new agent's owner block says what they chose, and keeps engineering words out unless they're an engineer", () => {
-  const pm = ownerProfileMemory({ use: 'work', work: 'product', createdAt: t, updatedAt: t })
-  assert.match(pm, /mainly for work, in product management/)
-  assert.match(pm, /sandbox/)
-  assert.match(ownerProfileMemory({ use: 'personal', createdAt: t, updatedAt: t }), /personal things/)
-  assert.match(ownerProfileMemory({ use: 'work', work: 'engineering', createdAt: t, updatedAt: t }), /Technical language is fine/)
-  assert.match(ownerProfileMemory({ use: 'work', work: 'other', workOther: 'nursing', createdAt: t, updatedAt: t }), /in nursing/)
-  assert.equal(ownerProfileSummary({ use: 'work', work: 'design', createdAt: t, updatedAt: t }), 'Work: Design')
+test('old Personal/Work answers map onto the new questions', () => {
+  assert.deepEqual(aboutAnswers({ use: 'personal', createdAt: t, updatedAt: t }), { goal: 'home', picks: [] })
+  assert.deepEqual(aboutAnswers({ use: 'work', work: 'design', createdAt: t, updatedAt: t }), { goal: 'job', picks: ['Design'] })
+  assert.deepEqual(aboutAnswers({ use: 'work', work: 'engineering', createdAt: t, updatedAt: t }), { goal: 'job', picks: ['Engineering'], tech: 'full' })
+  assert.deepEqual(aboutAnswers({ use: 'work', work: 'other', workOther: 'Nursing', createdAt: t, updatedAt: t }), { goal: 'job', picks: ['Something else'], text: 'Nursing' })
+  assert.equal(aboutAnswers({ skippedAt: t, createdAt: t, updatedAt: t }), undefined)
+  assert.equal(aboutSettled({ skippedAt: t, createdAt: t, updatedAt: t }), true)
+  assert.equal(aboutSettled({ use: 'personal', createdAt: t, updatedAt: t }), true)
+  assert.equal(aboutSettled(null), false)
+})
+
+test("the owner block says what they told Languid, in the agent's voice, with language rules from the technical answer", () => {
+  const biz = ownerProfileMemory({ goal: 'biz', picks: ['Running it'], text: 'A two-person bakery in Portland', tech: 'plain', pace: 'go', more: 'I’m Larry.', createdAt: t, updatedAt: t })
+  assert.equal(
+    biz,
+    'What my owner told Languid about themselves:\n- They want help first with a business or side project.\n- Their project is at the “running it” stage.\n- In their words: “A two-person bakery in Portland”\n- I use plain, everyday words. I avoid jargon, and I explain any technical step simply, as I go.\n- I get on with things and report back when I’m done.\n- They added: I’m Larry.',
+  )
+  assert.match(ownerProfileMemory({ goal: 'job', picks: ['Engineering', 'Product'], tech: 'full', pace: 'ask', createdAt: t, updatedAt: t }), /They work in engineering, product\.\n- I can be fully technical[^\n]*\n- I check in before doing anything big\./)
+  assert.match(ownerProfileMemory({ goal: 'home', picks: ['Money'], tech: 'some', createdAt: t, updatedAt: t }), /At home, they'd like help with money\.\n- Some technical language is fine\. I explain a new term the first time I use it\./)
+  assert.match(ownerProfileMemory({ goal: 'learn', picks: ['A language'], text: 'Japanese', createdAt: t, updatedAt: t }), /They're learning a language\.\n- In their words: “Japanese”/)
+  assert.match(ownerProfileMemory({ goal: 'look', picks: ['Owning my data'], createdAt: t, updatedAt: t }), /What caught their eye: owning my data\./)
+  // Old answers still say something.
+  assert.match(ownerProfileMemory({ use: 'personal', createdAt: t, updatedAt: t }), /life at home/)
+  assert.equal(ownerProfileMemory({ skippedAt: t, createdAt: t, updatedAt: t }), '')
+  for (const text of [biz, ownerProfileMemory({ goal: 'job', picks: ['Design'], tech: 'plain', createdAt: t, updatedAt: t })]) assert.doesNotMatch(text.replace('running it', ''), /\b(it|its|record|records|atproto)\b/i)
+  assert.equal(ownerProfileSummary({ goal: 'biz', picks: ['Running it'], text: 'A bakery', createdAt: t, updatedAt: t }), 'A business or side project · Running it · A bakery')
+})
+
+test("an agent's owner block gets the new answers in place of the old, and keeps the agent's own notes", () => {
+  const answers = ownerProfileMemory({ goal: 'home', picks: ['Money'], createdAt: t, updatedAt: t })
+  const old = 'When they signed up, my owner said they use Languid mainly for personal things, not work. I use plain words.\n\nPrefers mornings. Has a cat called Miso.'
+  assert.equal(withOwnerAnswers(old, answers), `${answers}\n\nPrefers mornings. Has a cat called Miso.`)
+  const again = ownerProfileMemory({ goal: 'job', picks: ['Design'], createdAt: t, updatedAt: t })
+  assert.equal(withOwnerAnswers(withOwnerAnswers(old, answers), again), `${again}\n\nPrefers mornings. Has a cat called Miso.`)
+  assert.equal(withOwnerAnswers('', answers), answers)
+  assert.equal(withOwnerAnswers(`${answers}\n\nNotes.`, ''), 'Notes.')
 })
 
 test('a stored record is read defensively', () => {
   assert.equal(parseOwnerProfile({ use: 'hobby' }), undefined)
   assert.deepEqual(parseOwnerProfile({ use: 'personal', work: 'design', createdAt: t, updatedAt: t }), { use: 'personal', createdAt: t, updatedAt: t })
   assert.equal(parseOwnerProfile({ use: 'work', work: 'astrology', createdAt: t, updatedAt: t })?.work, undefined)
+  assert.deepEqual(parseOwnerProfile({ goal: 'home', picks: ['Money', 'Coding', 5], tech: 'loud', createdAt: t, updatedAt: t }), { goal: 'home', picks: ['Money'], createdAt: t, updatedAt: t })
   for (const protoKey of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
     assert.equal(parseOwnerProfile({ use: 'work', work: protoKey, createdAt: t, updatedAt: t })?.work, undefined, protoKey)
-    assert.equal(ownerProfileSummary({ use: 'work', work: protoKey as any, createdAt: t, updatedAt: t }), 'Work', protoKey)
-    assert.match(ownerProfileMemory({ use: 'work', work: protoKey as any, createdAt: t, updatedAt: t }), /mainly for work\./, protoKey)
+    assert.equal(parseOwnerProfile({ goal: protoKey, createdAt: t, updatedAt: t }), undefined, protoKey)
   }
 })
 
-test('the step is a couple of taps, skippable on Home', () => {
-  const first = aboutYouCard({ step: 'use', next: '/' })
-  assert.match(first, /name="use" value="personal"/)
-  assert.match(first, /name="use" value="work"/)
-  assert.match(first, /value="skip"/)
-  assert.doesNotMatch(aboutYouCard({ step: 'use', next: '/profile' }), /value="skip"/)
-  const second = aboutYouCard({ step: 'work', next: '/', current: { use: 'work', work: 'design', createdAt: t, updatedAt: t } })
-  assert.match(second, /name="work" value="product"/)
-  assert.match(second, /value="design" class="on"/)
-  assert.match(second, /name="workOther"/)
-  // With no agent yet, the card makes clear that picking or skipping opens the first agent.
-  const intro = aboutYouCard({ step: 'use', next: '/', firstAgent: true })
-  assert.match(intro, /make your first agent/)
-  assert.match(intro, /Skip and make an agent/)
-  // Pages that can redirect a form POST to the PDS must widen form-action in CSP.
-  const reauth = aboutYouPage({ card: aboutYouCard({ step: 'use', next: '/profile', signInAgain: 'a.languid.ai' }), origin: 'https://languid.ai' })
+test('the flow works without a script: each screen is a form that carries the answers so far', () => {
+  const q = (pairs: [string, string][]) => aboutStateFrom(new URLSearchParams(pairs))
+  const page = (step: any, state: any, agent = 'your agent') => String(aboutFlowPage({ step, state, agent, next: '/' }).body)
+  const goal = page('goal', { picks: [] })
+  assert.match(goal, /<h1>What do you want help with first\?<\/h1>/)
+  assert.match(goal, /<form method="get" action="\/about"><input type="hidden" name="s" value="follow"><div class="opts"><button name="goal" value="job"><b>My job<\/b><span>Get work done faster<\/span><\/button>/)
+  assert.match(goal, /<form class="ab-skip" method="post" action="\/about"><input type="hidden" name="action" value="skip"><button>Skip<\/button><\/form>/)
+  assert.doesNotMatch(goal, /class="app-nav"/)
+  // Question two for a business: radio chips (one), and a line of text.
+  const st = q([['goal', 'biz'], ['pick', 'Running it'], ['pick', 'Building it'], ['text', ' A bakery '], ['pick', 'Coding']])
+  assert.deepEqual(st, { goal: 'biz', picks: ['Running it'], text: 'A bakery' })
+  const follow = page('follow', st)
+  assert.match(follow, /<input type="radio" name="pick" value="Running it" checked>Running it/)
+  assert.match(follow, /<input type="hidden" name="s" value="tech"><input type="hidden" name="goal" value="biz">/)
+  assert.match(follow, /<a href="\/about\?s=goal&#38;goal=biz&#38;pick=Running\+it&#38;text=A\+bakery">Back<\/a>/)
+  assert.match(page('follow', { goal: 'job', picks: [] }), /<input type="checkbox" name="pick" value="Engineering">/)
+  assert.match(page('tech', st, 'Basil'), /How technical should Basil be with you\?[^]*<button name="tech" value="plain"><b>Plain words, please<\/b>/)
+  assert.match(page('pace', { ...st, tech: 'plain' }, 'Basil'), /How should Basil check in\?[^]*name="pace" value="go"/)
+  assert.match(page('more', st), /<textarea name="more" aria-label="Anything else" maxlength="500">/)
+  // The last screen shows exactly what the agent will know, and saves with a POST.
+  const review = page('review', { ...st, tech: 'plain', pace: 'go' }, 'Basil')
+  assert.match(review, /Here’s what Basil will know\./)
+  assert.match(review, /<div class="knows">What my owner told Languid about themselves:\n- They want help first with a business or side project\./)
+  assert.match(review, /<form method="post" action="\/about"><input type="hidden" name="action" value="save"><input type="hidden" name="goal" value="biz">/)
+  // A screen past the first without a goal starts over.
+  assert.match(page('tech', { picks: [] }), /What do you want help with first\?/)
+})
+
+test('Settings, About you shows the answers, what agents know, and a way to change them', () => {
+  const html = String(aboutYouPage({ current: { goal: 'learn', picks: ['A language'], tech: 'some', createdAt: t, updatedAt: t } }).body)
+  assert.match(html, /<p class="lede">Learning something · A language<\/p><h2>What your agents know<\/h2><div class="knows">What my owner told Languid/)
+  assert.match(html, /<a class="btn-link" href="\/about\?next=%2Fprofile&#38;goal=learn&#38;pick=A\+language&#38;tech=some">Change answers<\/a>/)
+  assert.doesNotMatch(html, /agents you already have/)
+  assert.match(String(aboutYouPage({}).body), /Answer the questions/)
+  assert.match(String(aboutYouPage({ current: { skippedAt: t, createdAt: t, updatedAt: t } }).body), /You skipped the questions\./)
+  const reauth = aboutYouPage({ origin: 'https://languid.ai' })
   assert.match(String(reauth.headers['content-security-policy']), /form-action 'self' https:/)
   const signup = signupPage('code', '.languid.ai', 'https://languid.ai')
   assert.match(String(signup.headers['content-security-policy']), /form-action 'self' https:/)
+})
+
+test('the answers steer Home and the first jobs', () => {
+  assert.deepEqual(jobsFor('learn').slice(0, 2), ['learn', 'habit'])
+  assert.equal(jobsFor().length, jobsFor('home').length)
+  assert.equal(staticSuggestions({ name: 'Basil', goal: 'biz' })[1].machine!.name, 'Weekly progress check')
+  assert.equal(staticSuggestions({ name: 'Basil', goal: 'home' })[1].machine!.weekday, 0)
+  assert.equal(staticSuggestions({ name: 'Basil', goal: 'job' })[1].text, 'Every weekday morning, brief me on my day')
+  assert.equal(staticSuggestions({ name: 'Basil', goal: 'learn' })[1].machine!.name, 'Daily practice')
+  assert.equal(staticSuggestions({ name: 'Basil', goal: 'look' })[1].machine!.name, 'Overnight report')
 })
 
 test("agents can't write it, whatever their policy says", () => {

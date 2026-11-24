@@ -68,6 +68,8 @@ Your first agent also has `onboarding`: the setup steps, starting with connectin
 - **Pinned:** your agent sees the whole block every turn, in every thread.
 - **Unpinned:** your agent sees the label and description, and reads the block when needed, saving context.
 
+Your answers in Getting to know you (what you want help with, how technical to be, how to check in) start the `owner` block of every agent you have, and change there when you change them in [About you](/profile).
+
 To add something, tell your agent: "Remember that I deploy from a worktree." To read blocks, or pin and unpin them, open [Memory](/agent/memory).
 
 ## Instructions

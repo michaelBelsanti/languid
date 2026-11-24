@@ -231,7 +231,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const back = await fetch(`${url}/oauth/callback?state=${st}&code=x`, { redirect: 'manual', headers: { cookie: started.headers.get('set-cookie')!.split(';')[0] } })
   assert.equal(back.status, 303)
   const session = back.headers.getSetCookie()[1].split(';')[0]
-  const account = await (await fetch(`${url}/`, { headers: { cookie: session } })).text()
+  const account = await (await fetch(`${url}/`, { headers: { cookie: `${session}; languid_about_skip=1` } })).text()
   // No agent yet: Home is the full-screen welcome, with the credit on the new agent's card.
   assert.match(account, /Pick a first job\./, 'a new owner gets the welcome page')
   assert.ok(!account.includes('<aside class="app-nav"'), 'the welcome page has no sidebar')
