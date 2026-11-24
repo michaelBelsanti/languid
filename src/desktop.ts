@@ -6,12 +6,12 @@
 // exits. On macOS that process hands the work to CuaDriver.app, so the Accessibility and Screen
 // Recording permissions belong to Cua Driver, not to Languid. Telemetry is switched off.
 
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { RunResponse, ToolContent } from './runner.ts'
+import { StdioMcpClient, type McpResult } from './mcp-client.ts'
 
 /** Where Cua Driver's installer puts the command, besides PATH (Languid.app starts the runner with a short PATH). */
 function candidates(): string[] {
@@ -39,148 +39,7 @@ export function findCuaDriver(): string | undefined {
 /** The environment cua-driver runs with: no telemetry. */
 export const CUA_ENV = { DO_NOT_TRACK: '1', CUA_TELEMETRY: 'off', CUA_TELEMETRY_ENABLED: '0', CUA_DRIVER_RS_TELEMETRY_ENABLED: '0' }
 
-export interface McpContent {
-  type: string
-  text?: string
-  data?: string
-  mimeType?: string
-}
-export interface McpResult {
-  content?: McpContent[]
-  isError?: boolean
-  structuredContent?: unknown
-}
-
-const PROTOCOL = '2025-06-18'
-const CALL_MS = 120_000
-
-/**
- * A minimal MCP client for one stdio server: started on the first call, kept running, and started
- * again on the next call after it exits. Messages are newline-delimited JSON-RPC.
- */
-export class StdioMcpClient {
-  private proc?: ChildProcessWithoutNullStreams
-  private ready?: Promise<void>
-  private nextId = 0
-  private pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>()
-  private command: string
-  private args: string[]
-  private env: Record<string, string>
-  private timeoutMs: number
-
-  constructor(command: string, args: string[], opts: { env?: Record<string, string>; timeoutMs?: number } = {}) {
-    this.command = command
-    this.args = args
-    this.env = opts.env ?? {}
-    this.timeoutMs = opts.timeoutMs ?? CALL_MS
-  }
-
-  /** Call one tool. Rejects if the server can't be started, exits, or doesn't answer in time. */
-  async callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<McpResult> {
-    await this.start()
-    return this.request('tools/call', { name, arguments: args }, signal)
-  }
-
-  async listTools(): Promise<{ name: string; description?: string; inputSchema?: unknown }[]> {
-    await this.start()
-    return (await this.request('tools/list', {})).tools ?? []
-  }
-
-  close() {
-    this.proc?.kill()
-  }
-
-  private start(): Promise<void> {
-    if (this.ready) return this.ready
-    const ready = (this.ready = (async () => {
-      const proc = spawn(this.command, this.args, { env: { ...process.env, ...this.env }, stdio: ['pipe', 'pipe', 'pipe'] })
-      this.proc = proc
-      let buf = ''
-      proc.stdout.setEncoding('utf8')
-      proc.stdout.on('data', (chunk: string) => {
-        buf += chunk
-        let i: number
-        while ((i = buf.indexOf('\n')) >= 0) {
-          const line = buf.slice(0, i).trim()
-          buf = buf.slice(i + 1)
-          if (line) this.receive(line)
-        }
-      })
-      proc.stderr.on('data', () => {}) // drain: cua-driver logs here
-      const gone = (why: string) => {
-        if (this.proc !== proc) return
-        this.proc = undefined
-        this.ready = undefined
-        for (const p of this.pending.values()) p.reject(new Error(why))
-        this.pending.clear()
-      }
-      proc.on('error', (e) => gone(`couldn't start ${path.basename(this.command)}: ${e.message}`))
-      proc.on('exit', (code, sig) => gone(`${path.basename(this.command)} exited (${sig ?? code})`))
-      proc.stdin.on('error', () => {})
-      await this.request('initialize', { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: 'languid-runner', version: '1' } })
-      this.send({ jsonrpc: '2.0', method: 'notifications/initialized' })
-    })())
-    ready.catch(() => {
-      if (this.ready === ready) this.ready = undefined
-      this.proc?.kill()
-    })
-    return ready
-  }
-
-  private send(msg: unknown) {
-    this.proc?.stdin.write(JSON.stringify(msg) + '\n')
-  }
-
-  private receive(line: string) {
-    let msg: any
-    try {
-      msg = JSON.parse(line)
-    } catch {
-      return
-    }
-    // A request from the server: answer pings, and refuse anything else (no sampling, no roots).
-    if (msg.method && msg.id !== undefined) {
-      if (msg.method === 'ping') this.send({ jsonrpc: '2.0', id: msg.id, result: {} })
-      else this.send({ jsonrpc: '2.0', id: msg.id, error: { code: -32601, message: `${msg.method} is not supported` } })
-      return
-    }
-    if (msg.id === undefined) return // a notification
-    const p = this.pending.get(msg.id)
-    if (!p) return
-    this.pending.delete(msg.id)
-    if (msg.error) p.reject(new Error(msg.error.message ?? 'MCP error'))
-    else p.resolve(msg.result)
-  }
-
-  private request(method: string, params: unknown, signal?: AbortSignal): Promise<any> {
-    if (!this.proc) return Promise.reject(new Error(`${path.basename(this.command)} isn't running`))
-    const id = ++this.nextId
-    return new Promise((resolve, reject) => {
-      const done = () => {
-        clearTimeout(timer)
-        signal?.removeEventListener('abort', onAbort)
-      }
-      const timer = setTimeout(() => {
-        this.pending.delete(id)
-        done()
-        reject(new Error(`no answer to ${method} in ${this.timeoutMs / 1000}s`))
-      }, this.timeoutMs)
-      const onAbort = () => {
-        this.pending.delete(id)
-        done()
-        this.send({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason: 'cancelled' } })
-        reject(new Error('cancelled'))
-      }
-      if (signal?.aborted) return onAbort()
-      signal?.addEventListener('abort', onAbort, { once: true })
-      this.pending.set(id, {
-        resolve: (v) => (done(), resolve(v)),
-        reject: (e) => (done(), reject(e)),
-      })
-      this.send({ jsonrpc: '2.0', id, method, params })
-    })
-  }
-}
+export { StdioMcpClient, type McpContent, type McpResult } from './mcp-client.ts'
 
 // ---- which apps an agent may touch ---------------------------------------------------------------
 //
