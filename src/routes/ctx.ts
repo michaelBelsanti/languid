@@ -44,5 +44,5 @@ export interface PageCtx {
 /** One route: a path it serves, and its handler. The dispatcher tries these in order before its if-chain. */
 export interface Route {
   match: (url: URL) => boolean
-  handle: (url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) => Promise<void> | void
+  handle: (url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) => unknown
 }
