@@ -47,7 +47,7 @@ test('the page: credit, totals, a bar a day, breakdowns and the latest calls', (
   assert.match(html, /Scout the First/)
   assert.match(html, /deepseek-v4-flash/)
   assert.match(html, /Your key/)
-  assert.doesNotMatch(html, /<script/)
+  assert.doesNotMatch(html.replace(/<script src="\/forms\.js[^"]*" defer><\/script>/, ""), /<script/, "no script but the shared forms.js")
   const empty = usagePage({ range: 30, summary: summarizeUsage({} as any, 'did:x', 30), agentNames: {}, markupPct: 5 }).body
   assert.match(empty, /No model calls in the last 30 days/)
   assert.match(empty, /No limit/)

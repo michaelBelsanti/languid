@@ -1,8 +1,9 @@
 // The Telegram pages. `/telegram` links the owner's Telegram account to an agent through Languid's
 // bot, lists their links and own bots, and adds an own bot from BotFather; `/telegram/<key>` is one
-// bot or link: its agent, its health, where it talks and what it did lately. Plain forms, no script.
+// bot or link: the agent that answers, health, chats and recent activity. Plain forms and links.
 
 import { agentBase, ago, esc, page, type Page } from '../web.ts'
+import { shortWhen } from '../activity-page.ts'
 import type { Activity, PlaceRow, TelegramRow } from './bots.ts'
 
 export interface Agent {
@@ -25,6 +26,8 @@ export interface TelegramBotView {
   agents: Agent[]
   places: PlaceRow[]
   activity: Activity[]
+  /** The viewer's time zone, for the activity times. */
+  zone?: string
   notice?: Notice
 }
 
@@ -51,10 +54,14 @@ const CSS =
   '.checks li,.places li,.log li{padding-left:0;text-indent:0;margin:.35rem 0}' +
   '.checks li::before,.places li::before,.log li::before{content:none}' +
   '.ok{color:var(--green)}.no{color:#dc2626}.maybe{color:var(--muted)}' +
-  '.log li{font-size:.88rem}.log time{color:var(--muted);margin-right:.5rem;font-variant-numeric:tabular-nums}.log .err{color:#dc2626}' +
+  '.log li{font-size:.88rem;display:flex;gap:.75rem}.log time{color:var(--muted);flex:none;min-width:7.5rem;font-variant-numeric:tabular-nums}.log .err{color:#dc2626}' +
   'ol.steps{padding-left:1.25rem}ol.steps li{margin:.35rem 0;padding-left:0;text-indent:0}ol.steps li::before{content:none}' +
   '.add label{display:block;margin:.6rem 0 .25rem;font-size:.9rem}' +
   '.crumbs{font-size:.88rem;margin:1rem 0 0}' +
+  '.card.next p{margin:.25rem 0 .75rem}' +
+  // Link Telegram is a link (see linkButton) drawn as a small button; the next step is filled.
+  '.app-body>main a.tg-btn{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-3);border:1px solid var(--muted);border-radius:var(--r-pill);font-size:var(--t-sm);line-height:1;color:var(--fg);text-decoration:none}' +
+  '.app-body>main a.tg-btn:hover{border-color:var(--fg)}.app-body>main a.tg-btn.primary{background:var(--fg);border-color:var(--fg);color:var(--bg)}' +
   '</style>'
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
@@ -77,26 +84,28 @@ export const keyFromPath = (seg: string) => (/^languid-\d{1,20}$/.test(seg) ? se
 
 function statusHtml(b: TelegramRow): string {
   if (b.error) return `<span class="status bad"><span class="dot"></span>${esc(b.error)}</span>`
-  if (!b.linked) return `<span class="status"><span class="dot"></span>not linked yet</span>`
-  return `<span class="status up"><span class="dot"></span>linked</span>`
+  if (!b.linked) return `<span class="status"><span class="dot"></span>Not linked</span>`
+  return `<span class="status up"><span class="dot"></span>Linked</span>`
 }
 
 /** Link Telegram: a plain link (a GET that mints a one-time code and redirects to t.me), since the page's CSP won't let a form redirect off-site. */
-const linkButton = (href: string, label: string) => `<a class="btn" href="${esc(href)}" rel="noreferrer">${esc(label)}</a>`
+const linkButton = (href: string, label: string, primary = false) => `<a class="tg-btn${primary ? ' primary' : ''}" href="${esc(href)}" rel="noreferrer">${esc(label)}</a>`
 
 /** Open Telegram through Languid's bot: a GET form to /telegram/link, so the agent picker goes along. */
 const sharedLinkForm = (agents: Agent[]) =>
   `<form method="get" action="/telegram/link" class="field">${agentSelect(agents, undefined, 'link-agent')}<button class="small">Open Telegram</button></form>`
 
+const at = (username: string) => `@${username}`
+
 // ---- the list ----------------------------------------------------------
 
 export function telegramPage(v: TelegramView): Page {
   const rows = v.rows.length
-    ? `<table class="bots"><thead><tr><th>Bot</th><th>Agent</th><th>Telegram account</th><th>Status</th><th>Last active</th></tr></thead><tbody>` +
+    ? `<table class="bots"><thead><tr><th>Bot</th><th>Agent</th><th>Your Telegram</th><th>Status</th><th>Last active</th></tr></thead><tbody>` +
       v.rows
         .map(
           (b) =>
-            `<tr><td><a class="name" href="${keyPath(b.key)}">${esc(b.username)}</a></td>` +
+            `<tr><td><a class="name" href="${keyPath(b.key)}">${esc(at(b.username))}</a></td>` +
             `<td>${esc(handleOf(v.agents, b.agent))}</td><td class="muted">${esc(b.userName ?? '—')}</td><td>${statusHtml(b)}</td>` +
             `<td class="muted nw">${b.lastActivityAt ? esc(since(b.lastActivityAt)) : '—'}</td></tr>`,
         )
@@ -106,32 +115,33 @@ export function telegramPage(v: TelegramView): Page {
   const shared = v.shared
     ? `<section class="card"><h2>Talk through Languid’s bot</h2>` +
       (v.agents.length
-        ? `<p>Pick an agent and open Telegram. Press <b>Start</b> there, and your Telegram account talks to that agent through <b>${esc(v.shared.username)}</b>.</p>` +
+        ? `<p>Pick an agent, then press <b>Start</b> in Telegram. Your Telegram account then talks to that agent through <b>${esc(at(v.shared.username))}</b>.</p>` +
           sharedLinkForm(v.agents)
-        : `<p class="muted">You need an agent first.</p>`) +
-      `<p class="muted">The link works once, for 15 minutes. Send /agent in Telegram to switch agents.</p></section>`
+        : `<p class="muted">Make an agent first.</p>`) +
+      `<p class="muted">Send /agent in Telegram to switch agents.</p></section>`
     : ''
   const add = v.agents.length
     ? `<form method="post" action="/telegram" class="add">${hidden('action', 'add')}` +
       `<label for="token">Bot token</label><input id="token" name="token" type="password" autocomplete="off" required>` +
       `<label for="agent">Agent</label>${agentSelect(v.agents)}` +
       `<p><button>Add bot</button></p></form>`
-    : `<p class="muted">You need an agent first.</p>`
+    : `<p class="muted">Make an agent first.</p>`
   return page(
     200,
     'Telegram · Languid',
     CSS +
       `<h1>Telegram</h1>` +
-      `<p class="muted">Talk to your agents in Telegram DMs and groups. They answer only you.</p>` +
+      `<p class="muted">Talk to your agents in Telegram chats and groups. Only you can talk to them there.</p>` +
       noticeHtml(v.notice) +
       rows +
       shared +
-      `<section class="card"><h2>${v.shared ? 'Or give an agent its own bot' : 'Give an agent its own bot'}</h2>` +
-      `<p class="muted">Your agent gets its own name and picture on Telegram.</p>` +
+      `<section class="card"><h2>${v.shared ? 'Or make a bot for one agent' : 'Make a bot for one agent'}</h2>` +
+      `<p class="muted">The bot shows your agent’s name and picture on Telegram.</p>` +
       `<ol class="steps">` +
-      `<li>In Telegram, open <a href="https://t.me/BotFather" target="_blank" rel="noopener">BotFather</a> and send <code>/newbot</code>. Give it your agent’s name.</li>` +
-      `<li>Copy the token BotFather sends back.</li>` +
-      `<li>Paste it here and pick the agent. Then link your Telegram account on the bot’s page.</li>` +
+      `<li>In Telegram, open <a href="https://t.me/BotFather" target="_blank" rel="noopener">BotFather</a> and send <code>/newbot</code>. Use your agent’s name.</li>` +
+      `<li>Copy the token BotFather sends you.</li>` +
+      `<li>Paste the token here and pick the agent.</li>` +
+      `<li>On the next page, tap <b>Link Telegram</b>.</li>` +
       `</ol>` +
       add +
       `</section>`,
@@ -144,57 +154,73 @@ export function telegramPage(v: TelegramView): Page {
 export function telegramBotPage(v: TelegramBotView): Page {
   const b = v.bot
   const action = keyPath(b.key)
+  const bot = at(b.username)
+  const agent = handleOf(v.agents, b.agent)
   const check = (state: 'ok' | 'no' | 'maybe', text: string) => `<li><span class="${state}">${state === 'ok' ? '✓' : state === 'no' ? '✗' : '?'}</span> ${text}</li>`
+
+  // Not linked yet: that's the one thing left to do, so it comes first.
+  const next =
+    !b.shared && !b.linked
+      ? `<section class="card next"><h2>Next: link your Telegram account</h2>` +
+        `<p>Tap <b>Link Telegram</b>, then press <b>Start</b> in Telegram. ${esc(bot)} answers only the account you link.</p>${linkButton(`${action}/link`, 'Link Telegram', true)}</section>`
+      : ''
+
   const health =
     `<section class="card"><h2>Health</h2><ul class="checks">` +
-    (b.error ? check('no', `Telegram can’t reach Languid: ${esc(b.error)}.${b.shared ? '' : ' Paste the token again below.'}`) : check('ok', 'Telegram delivers messages here')) +
-    (b.linked ? check('ok', `Answers ${esc(b.userName ?? 'your Telegram account')}`) : check('no', 'Not linked to your Telegram account yet. Use <b>Link Telegram</b> below.')) +
-    check('maybe', `In a group, it answers when you mention ${esc(b.username)} or reply to it.`) +
+    (b.error ? check('no', `Telegram can’t reach Languid: ${esc(b.error)}.${b.shared ? '' : ' Paste the token again below.'}`) : check('ok', `Telegram delivers messages for ${esc(bot)} to Languid`)) +
+    (b.linked ? check('ok', `${esc(bot)} answers ${esc(b.userName ?? 'your Telegram account')}`) : check('no', `${esc(bot)} isn’t linked to your Telegram account yet`)) +
+    check('maybe', `In groups, ${esc(bot)} answers when you mention ${esc(bot)} or reply to ${esc(bot)}.`) +
     `</ul></section>`
 
-  const link =
-    `<section class="card"><h2>Your Telegram account</h2>` +
-    (b.shared
-      ? `<p class="muted">To link another Telegram account, open Telegram from the <a href="/telegram">Telegram</a> page while signed in to it.</p>`
-      : `<p>${b.linked ? `Linked to <b>${esc(b.userName ?? 'your account')}</b>. Link again to move it to another Telegram account.` : 'Open Telegram and press <b>Start</b> to link your account.'}</p>${linkButton(`${action}/link`, b.linked ? 'Link again' : 'Link Telegram')}`) +
-    `</section>`
+  const link = b.shared
+    ? `<section class="card"><h2>Your Telegram account</h2><p class="muted">Linked to <b>${esc(b.userName ?? 'your account')}</b>. To link another Telegram account, open Telegram from the <a href="/telegram">Telegram</a> page while you’re signed in to that account.</p></section>`
+    : b.linked
+      ? `<section class="card"><h2>Your Telegram account</h2><p>Linked to <b>${esc(b.userName ?? 'your account')}</b>. To use a different Telegram account, link again from that account.</p>${linkButton(`${action}/link`, 'Link again')}</section>`
+      : ''
 
   const agentForm =
     `<section class="card"><h2>Agent</h2>` +
     `<form method="post" action="${action}" class="field">${hidden('action', 'agent')}${agentSelect(v.agents, b.agent)}<button class="small">Save</button></form>` +
-    `<p class="muted">Changing it starts new threads.</p></section>`
+    `<p class="muted">After a change, new messages to ${esc(bot)} start new threads with the agent you picked.</p></section>`
 
   const places = v.places.length
-    ? `<ul class="places">${v.places.map((r) => `<li><b>${esc(r.name)}</b> · <a href="${agentBase(b.agent)}?thread=${encodeURIComponent(r.thread)}">open the thread</a></li>`).join('')}</ul>`
-    : `<p class="muted">Nowhere yet. Send it a message.</p>`
+    ? `<ul class="places">${v.places.map((r) => `<li><b>${esc(r.name)}</b> · <a href="${agentBase(b.agent)}?thread=${encodeURIComponent(r.thread)}">Open thread</a></li>`).join('')}</ul>`
+    : `<p class="muted">No chats yet. Message ${esc(bot)} on Telegram to start one.</p>`
 
+  const zone = v.zone ?? 'UTC'
   const log = v.activity.length
     ? `<ul class="log">${v.activity
-        .map((a) => `<li><time datetime="${esc(a.at)}">${esc(new Date(a.at).toISOString().slice(11, 16))}</time><span${a.error ? ' class="err"' : ''}>${esc(a.text)}</span></li>`)
+        .map((a) => `<li><time datetime="${esc(a.at)}">${esc(shortWhen(a.at, zone))}</time><span${a.error ? ' class="err"' : ''}>${esc(a.text)}</span></li>`)
         .join('')}</ul>`
-    : `<p class="muted">Nothing since the service started.</p>`
+    : `<p class="muted">Nothing since Languid last restarted.</p>`
 
   const token = b.shared
     ? ''
-    : `<section class="card"><h2>Token</h2><form method="post" action="${action}" class="field">${hidden('action', 'token')}` +
-      `<input name="token" type="password" autocomplete="off" placeholder="Paste a new token" aria-label="New bot token" required><button class="small">Save</button></form>` +
-      `<p class="muted">After you send /revoke to BotFather.</p></section>`
+    : `<section class="card"><h2>Bot token</h2><form method="post" action="${action}" class="field">${hidden('action', 'token')}` +
+      `<input name="token" type="password" autocomplete="off" placeholder="New token from BotFather" aria-label="New bot token" required><button class="small">Save</button></form>` +
+      `<p class="muted">If you revoked the token in BotFather, paste the new one here.</p></section>`
 
   return page(
     200,
-    `${b.username} · Telegram · Languid`,
+    `${bot} · Telegram · Languid`,
     CSS +
       `<p class="crumbs"><a href="/telegram">Telegram</a> /</p>` +
-      `<h1>${esc(b.username)} ${statusHtml(b)}</h1>` +
-      `<p class="muted">${esc(handleOf(v.agents, b.agent))} on Telegram, added ${esc(since(b.addedAt))}. <a href="https://t.me/${esc(b.username)}" target="_blank" rel="noopener">Open in Telegram</a></p>` +
+      `<h1>${esc(bot)} ${statusHtml(b)}</h1>` +
+      `<p>${
+        b.shared
+          ? `You talk to ${esc(agent)} through Languid’s bot, ${esc(bot)}. Here you pick the agent and see your chats.`
+          : `${esc(bot)} is ${esc(agent)} on Telegram. Here you link your Telegram account, pick which agent answers, and see your chats.`
+      }</p>` +
+      `<p class="muted">Added ${esc(since(b.addedAt))}. <a href="https://t.me/${esc(b.username)}" target="_blank" rel="noopener">Open ${esc(bot)} in Telegram</a></p>` +
       noticeHtml(v.notice) +
-      health +
+      next +
       link +
       agentForm +
-      `<section class="card"><h2>Where it talks</h2>${places}</section>` +
-      `<section class="card"><h2>Recent activity <span class="muted" style="font-weight:400;font-size:.8rem">(UTC)</span></h2>${log}</section>` +
+      `<section class="card"><h2>Chats</h2>${places}</section>` +
+      health +
+      `<section class="card"><h2>Recent activity</h2>${log}</section>` +
       token +
-      `<form method="post" action="${action}">${hidden('action', 'remove')}<button class="small danger" title="Disconnect it. The agent keeps its threads.">${b.shared ? 'Unlink' : `Remove ${esc(b.username)}`}</button></form>`,
+      `<form method="post" action="${action}">${hidden('action', 'remove')}<button class="small danger" title="${esc(`${agent} keeps the threads.`)}">${b.shared ? 'Unlink Telegram' : `Remove ${esc(bot)}`}</button></form>`,
     { path: '/telegram', app: true },
   )
 }

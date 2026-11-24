@@ -71,7 +71,7 @@ test('Link Telegram is a link that redirects to t.me with a fresh code, for the 
 test('the pages link instead of posting, and only /telegram may send a form to t.me', () => {
   const bot = { key: '222222222', shared: false, username: 'first_bot', name: 'First', agent: 'first', linked: false, routes: 0, addedAt: new Date().toISOString() }
   const page = telegramBotPage({ bot, agents: [{ name: 'first', handle: 'first.test' }], places: [], activity: [] })
-  assert.match(String(page.body), /<a class="btn" href="\/telegram\/222222222\/link"/)
+  assert.match(String(page.body), /<a class="tg-btn primary" href="\/telegram\/222222222\/link"/)
   assert.doesNotMatch(String(page.body), /name="action" value="link"/)
   assert.match(String(page.headers['content-security-policy']), /form-action 'self';/)
   const list = telegramPage({ rows: [], agents: [{ name: 'first', handle: 'first.test' }], shared: { username: 'LanguidBot' } })

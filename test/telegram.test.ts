@@ -15,7 +15,8 @@ test('markdownToHtml turns common marks into Telegram HTML and escapes the rest'
   for (const p of splitText('word '.repeat(2000))) assert.ok(p.length <= 3800)
 })
 
-function setup() {
+function setup(o: { run?: string } = {}) {
+  let stopped = false
   let state = { agents: { a1: { owner: 'did:plc:owner' } } } as unknown as State
   const calls: { method: string; body: any }[] = []
   const sent: any[] = []
@@ -26,6 +27,7 @@ function setup() {
     const result =
       method === 'getMe' ? (String(url).includes('bot111:') ? { id: 111, username: 'LanguidBot', first_name: 'Languid' } : { id: 222, username: 'my_agent_bot', first_name: 'My agent' })
       : method === 'sendMessage' ? { message_id: calls.length }
+      : method === 'createForumTopic' ? { message_thread_id: 77, name: body.name, icon_color: 7322096 }
       : true
     return new Response(JSON.stringify({ ok: true, result }), { status: 200 })
   }) as unknown as typeof fetch
@@ -39,10 +41,15 @@ function setup() {
     send: async (e, input, beforeRun) => {
       beforeRun?.('thread1')
       sent.push({ e, input })
-      return { run: '', thread: 'thread1', accepted: 'queued', since: 0 }
+      return { run: o.run ?? '', thread: 'thread1', accepted: 'queued', since: 0 }
     },
-    run: () => undefined,
+    run: (id) => (o.run && id === o.run ? { status: stopped ? 'done' : 'running', events: [], ...(stopped ? { stopped: true } : {}) } : undefined),
     answer: async () => true,
+    stop: async (id) => {
+      if (id !== o.run || stopped) return false
+      stopped = true
+      return true
+    },
     agents: () => [{ name: 'a1', label: 'agent.one' }],
     log: () => {},
     origin: () => 'https://languid.example',
@@ -129,4 +136,72 @@ test('an own bot answers no one until its owner claims it', async () => {
   await wait()
   assert.equal(sent.length, 1)
   await assert.rejects(bots.add('did:plc:other', '222222222:' + 'b'.repeat(35), 'a1'), /someone else/)
+})
+
+test('bots set themselves up: groups, privacy mode, and topics in DMs with a sidebar', async () => {
+  const { bots, calls } = setup()
+  await bots.add('did:plc:owner', '222222222:' + 'b'.repeat(35), 'a1')
+  const settings = calls.find((c) => c.method === 'setMySettings')!.body
+  assert.deepEqual(settings, { can_join_groups: true, can_read_all_group_messages: false, has_topics_enabled: true, allows_users_to_create_topics: true, has_topic_sidebar: true })
+  assert.ok(calls.find((c) => c.method === 'setMyCommands')!.body.commands.some((c: any) => c.command === 'stop'))
+})
+
+test('in DMs, /new opens a topic, each topic is its own thread, and /stop stops the run', async () => {
+  const { bots, calls, sent, state } = setup({ run: 'run1' })
+  await bots.add('did:plc:owner', '222222222:' + 'b'.repeat(35), 'a1')
+  const secret = state().telegramBots!['222'].secret!
+  const say = (text: string, extra: Record<string, unknown> = {}) =>
+    bots.hook('222', secret, JSON.stringify({ message: { message_id: calls.length + 100, from: { id: 42, first_name: 'Cam' }, chat: { id: 42, type: 'private' }, text, ...extra } }))
+
+  // Unlinked: the bot introduces itself as the agent and points at its own page.
+  say('hi')
+  await wait()
+  const hello = calls.filter((c) => c.method === 'sendMessage').at(-1)!.body.text
+  assert.match(hello, /^Hi! I'm agent\.one\. If you're my owner, open https:\/\/languid\.example\/telegram\/222 and tap Link Telegram/)
+  assert.doesNotMatch(hello, /\bits?\b/i)
+  say(`/start ${new URL(bots.linkUrl('did:plc:owner', 'a1', '222')).searchParams.get('start')}`)
+  await wait()
+
+  say('/new')
+  await wait()
+  const topic = calls.find((c) => c.method === 'createForumTopic')!
+  assert.deepEqual(topic.body, { chat_id: 42, name: 'New thread' })
+  const welcome = calls.filter((c) => c.method === 'sendMessage').at(-1)!.body
+  assert.equal(welcome.message_thread_id, 77)
+
+  say('in the topic', { is_topic_message: true, message_thread_id: 77, reply_to_message: { message_id: 1, forum_topic_created: { name: 'Groceries' } } })
+  await wait()
+  assert.equal(sent.at(-1).input.title, 'Telegram: Groceries')
+  assert.equal(state().telegramBots!['222'].routes!['42:77'], 'thread1')
+  assert.equal(state().telegramBots!['222'].chats!['42:77'], 'Groceries')
+
+  // /stop in the topic stops that run; a second /stop has nothing to stop.
+  say('/stop', { is_topic_message: true, message_thread_id: 77 })
+  await wait()
+  assert.equal(calls.filter((c) => c.method === 'sendMessage').at(-1)!.body.text, 'Stopped.')
+  say('/stop', { is_topic_message: true, message_thread_id: 77 })
+  await wait()
+  assert.match(calls.filter((c) => c.method === 'sendMessage').at(-1)!.body.text, /not working on anything/)
+})
+
+test('a link made before a restart still works after it, once, and only its hash is kept', async () => {
+  const first = setup()
+  await first.bots.add('did:plc:owner', '222222222:' + 'b'.repeat(35), 'a1')
+  const code = new URL(first.bots.linkUrl('did:plc:owner', 'a1', '222')).searchParams.get('start')!
+  assert.ok(!JSON.stringify(first.state().telegramCodes).includes(code), 'the code itself is not stored')
+  // A new process over the same state, as after a deploy.
+  const saved = first.state()
+  const second = setup()
+  const { bots, calls, state } = second
+  Object.assign(state(), saved)
+  const secret = saved.telegramBots!['222'].secret!
+  const start = () => bots.hook('222', secret, JSON.stringify({ message: { message_id: 1, from: { id: 42, first_name: 'Cam' }, chat: { id: 42, type: 'private' }, text: `/start ${code}` } }))
+  start()
+  await wait()
+  assert.equal(state().telegramBots!['222'].user, 42)
+  assert.match(calls.filter((c) => c.method === 'sendMessage').at(-1)!.body.text, /^Hi, I'm agent\.one! You're all set/)
+  assert.deepEqual(state().telegramCodes, {})
+  start()
+  await wait()
+  assert.match(calls.filter((c) => c.method === 'sendMessage').at(-1)!.body.text, /^That link has expired/)
 })

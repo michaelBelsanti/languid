@@ -149,6 +149,8 @@ const FOOT_AND_SHELL = [
   '.shell.running path{stroke-dasharray:100;animation:wind 1.6s ease-in-out infinite alternate}@keyframes wind{from{stroke-dashoffset:64}to{stroke-dashoffset:0}}',
 
   '.app-nav .shell{width:15px}.app-nav .shell.waiting{width:auto}',
+  // A submitted form's button (forms.js): the running spiral and what it's doing, at the same size, until the next page.
+  "button[aria-busy=true]{cursor:progress}button[aria-busy=true] .shell{height:1em}",
   // Idle is the same spiral as the rest, faint and still, so every agent wears one mark.
   '.shell.idle{color:var(--faint)}',
   // Bold is for a word or two, and in the dark it glares: semibold on paper, medium on ink.
@@ -951,7 +953,7 @@ const STYLE = [
     ':is(button,summary,[role=button],input[type=submit]):active:not(:disabled){opacity:.7;transition:none}' +
     ':is(.app-nav a,.threads a):active{background:var(--tint2);transition:none}' +
     // A form that was sent waits visibly, so nobody taps twice (nav.js sets aria-busy).
-    'form[aria-busy=true] :is(button,input[type=submit]){opacity:.55;cursor:progress}',
+    'form[aria-busy=true] :is(button,input[type=submit]):not([aria-busy]){opacity:.55;cursor:progress}',
   // Moving between pages: a 120ms cross-fade, with the sidebar held still, in browsers that do it.
   '@view-transition{navigation:auto}::view-transition-old(root),::view-transition-new(root){animation-duration:120ms;animation-timing-function:ease-out}' +
     '@media(min-width:48rem){.app-nav{view-transition-name:sidebar}}' +
@@ -1060,6 +1062,7 @@ export const NAV_JS = String.raw`(() => {
 })()`
 export const NAV_JS_HREF = `/nav.js?v=${crypto.createHash('sha256').update(NAV_JS).digest('hex').slice(0, 10)}`
 
+
 /** Languid's icons: a 24px grid and the mark's round line (see the Foot and shell design). */
 const ICON_NAV = (body: string) =>
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
@@ -1112,6 +1115,48 @@ export function shellGlyph(state: AgentState): string {
   if (state === 'waiting') return svg('8 19 50 37', `${spiral}<path d="M26 54 H44 Q53 54 53 45 C53 39 50 35 49 30"/><path d="M53 45 C53 39 56 35 57 31"/>`)
   return svg('8 19 31 37', spiral)
 }
+
+/**
+ * Every app page: a plain form's button shows it's working the moment it's pressed (the running
+ * spiral and "Adding…", at least as wide as before), and a second press doesn't send it again.
+ * Forms a script handles itself (it prevents the default) and forms with data-no-busy are left alone.
+ * Coming back with the back button puts the buttons back.
+ */
+export const FORMS_JS = String.raw`(() => {
+  const SPIRAL = ${JSON.stringify(shellGlyph('running').replace(/ role="img" aria-label="[^"]*"/, ' aria-hidden="true"'))}
+  const VERBS = { add: 'Adding', save: 'Saving', remove: 'Removing', delete: 'Deleting', unlink: 'Unlinking', link: 'Linking', connect: 'Connecting', disconnect: 'Disconnecting', send: 'Sending', open: 'Opening', create: 'Creating', update: 'Updating', buy: 'Opening checkout', subscribe: 'Opening checkout', pay: 'Opening checkout', cancel: 'Cancelling', invite: 'Inviting', allow: 'Allowing', deny: 'Denying', start: 'Starting', stop: 'Stopping', restore: 'Restoring', rename: 'Renaming', test: 'Testing', check: 'Checking', import: 'Importing', upload: 'Uploading', reply: 'Sending', approve: 'Approving', revoke: 'Revoking', turn: 'Saving', change: 'Saving', set: 'Saving', sign: 'Signing in', continue: 'Continuing', join: 'Joining', make: 'Making', mark: 'Saving', retry: 'Retrying', run: 'Starting', reset: 'Resetting', clear: 'Clearing', archive: 'Archiving' }
+  const reset = (form) => {
+    delete form.dataset.busy
+    for (const b of form.querySelectorAll('button[aria-busy=true]')) {
+      if (b.dataset.label !== undefined) b.innerHTML = b.dataset.label
+      delete b.dataset.label
+      b.removeAttribute('aria-busy')
+      b.style.minWidth = ''
+    }
+  }
+  document.addEventListener('submit', (e) => {
+    const form = e.target
+    if (!(form instanceof HTMLFormElement) || e.defaultPrevented || form.target === '_blank' || form.hasAttribute('data-no-busy')) return
+    if (form.dataset.busy) return e.preventDefault()
+    form.dataset.busy = '1'
+    const b = e.submitter instanceof HTMLButtonElement ? e.submitter : form.querySelector('button:not([type=button]):not([type=reset])')
+    if (b) {
+      const label = b.textContent.trim()
+      const verb = VERBS[(label.split(/\s+/)[0] || '').toLowerCase()]
+      b.style.minWidth = b.offsetWidth + 'px'
+      b.setAttribute('aria-busy', 'true')
+      // Only buttons with words change; an icon button keeps its icon and just says it's busy.
+      if (label) {
+        b.dataset.label = b.innerHTML
+        b.innerHTML = SPIRAL + (verb ? verb + '…' : b.innerHTML)
+      }
+    }
+    // A download or a response that doesn't leave the page: give the button back after a while.
+    setTimeout(() => reset(form), 20000)
+  })
+  addEventListener('pageshow', (e) => { if (e.persisted) for (const f of document.querySelectorAll('form[data-busy]')) reset(f) })
+})()`
+export const FORMS_JS_HREF = `/forms.js?v=${crypto.createHash('sha256').update(FORMS_JS).digest('hex').slice(0, 10)}`
 
 /** The cookie that remembers which agent the sidebar shows (the last one opened). */
 export const AGENT_COOKIE = 'languid_agent'
@@ -1252,7 +1297,7 @@ export function page(
         `<a class="mark app-mark" href="/">${LOGO}<b>Languid</b></a>` +
         `<b class="app-crumb${isHome ? ' is-home' : ''}">${esc(isHome ? 'Home' : crumb)}</b>` +
         `<a class="m-inbox" href="/" hidden aria-label="Waiting on you"></a><nav>${opts.nav ?? NAV}</nav></header>` +
-        `<main>${main}</main></div></html>`,
+        `<main>${main}</main></div><script src="${FORMS_JS_HREF}" defer></script></html>`,
     }
   }
   return {

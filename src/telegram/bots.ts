@@ -56,6 +56,8 @@ export interface TelegramHost {
   run(id: string): { status: 'running' | 'done' | 'error'; error?: string; events: any[]; stopped?: boolean } | undefined
   /** Answer a waiting call; `always` also saves the rule its approval offers. False if it isn't waiting. */
   answer(run: string, callId: string, approved: boolean, always?: boolean): Promise<boolean>
+  /** Stop a running run, as the web chat's Stop does. False if it isn't running. */
+  stop?(run: string): Promise<boolean>
   /** The owner's agents, with the names people see. */
   agents(owner: string): { name: string; label: string }[]
   log(line: string): void
@@ -122,10 +124,10 @@ export class TelegramBots {
   private readonly f: typeof fetch
   /** Languid's own bot, once getMe has answered. */
   private shared?: { id: number; username: string; name: string }
-  /** Link codes, by code: who made it, for which agent, on which bot ('languid' or an own bot's key). */
-  private codes = new Map<string, { owner: string; agent: string; bot: string; expires: number }>()
   /** Runs being followed, so a message that joins a run doesn't get a second follower. */
   private following = new Set<string>()
+  /** The run each chat is waiting on, by `<entry key>|<place key>`, for /stop. */
+  private current = new Map<string, string>()
   /** Approval buttons, by the short id in their callback data. */
   private buttons = new Map<string, { key: string; run: string; callId: string; place: Place; message?: number; html: string }>()
   /** What each bot did lately, newest first, since the service started. */
@@ -214,6 +216,18 @@ export class TelegramBots {
     }
   }
 
+  /**
+   * What BotFather would otherwise have to be told by hand: groups allowed, privacy mode on (in a group
+   * the bot sees only what's addressed to it), and topics in private chats, listed in a sidebar, so each
+   * Languid thread can be its own topic in the DM. Older Bot APIs refuse it; that's fine.
+   */
+  private async configure(bot: string, token: string) {
+    await this.api(token, 'setMyCommands', { commands: COMMANDS }).catch(() => {})
+    await this.api(token, 'setMySettings', { can_join_groups: true, can_read_all_group_messages: false, has_topics_enabled: true, allows_users_to_create_topics: true, has_topic_sidebar: true }).catch((err) =>
+      this.host.log(`telegram ${bot}: couldn't apply the bot settings: ${err?.message ?? err}`),
+    )
+  }
+
   /** Point every bot's webhook here, and learn Languid's own bot's name. Webhooks persist on Telegram's side, so this is cheap. */
   async startAll() {
     const shared = this.host.sharedToken?.()
@@ -222,13 +236,17 @@ export class TelegramBots {
         const me = await this.api(shared, 'getMe')
         this.shared = { id: me.id, username: me.username, name: me.first_name ?? me.username }
         await this.setWebhook(SHARED, shared)
-        await this.api(shared, 'setMyCommands', { commands: COMMANDS }).catch(() => {})
+        await this.configure(SHARED, shared)
       } catch (err: any) {
         this.errors.set(SHARED, err?.message ?? String(err))
         this.host.log(`telegram: Languid's bot didn't start: ${err?.message ?? err}`)
       }
     }
-    for (const e of Object.values(this.entries())) if (e.token) await this.setWebhook(e.key, e.token)
+    for (const e of Object.values(this.entries())) {
+      if (!e.token) continue
+      await this.setWebhook(e.key, e.token)
+      await this.configure(e.key, e.token)
+    }
   }
 
   /** Languid's own bot, if this service has one. */
@@ -278,16 +296,20 @@ export class TelegramBots {
       bot = SHARED
     }
     const now = Date.now()
-    for (const [c, v] of this.codes) if (v.expires < now) this.codes.delete(c)
     const code = crypto.randomBytes(12).toString('base64url')
-    this.codes.set(code, { owner, agent, bot, expires: now + CODE_TTL })
+    // Kept in state, by hash, so a deploy between this and pressing Start doesn't lose it.
+    this.host.update((s) => {
+      const codes = Object.fromEntries(Object.entries(s.telegramCodes ?? {}).filter(([, v]) => v.expires > now))
+      codes[codeHash(code)] = { owner, agent, bot, expires: now + CODE_TTL }
+      s.telegramCodes = codes
+    })
     return `https://t.me/${username}?start=${code}`
   }
 
   /** Check a pasted BotFather token with Telegram, and set the bot up for `agent`. Pasting a new token for a bot replaces its old one. */
   async add(owner: string, token: string, agent: string): Promise<TelegramEntry> {
     token = token.trim()
-    if (!/^\d{5,15}:[\w-]{30,60}$/.test(token)) throw new UserError("That doesn't look like a bot token. BotFather sends it when you make the bot; it looks like 123456789:AA…")
+    if (!/^\d{5,15}:[\w-]{30,60}$/.test(token)) throw new UserError("That doesn't look like a bot token. BotFather sends one when you make a bot, like 123456789:AA…")
     let me: any
     try {
       me = await this.api(token, 'getMe')
@@ -298,7 +320,7 @@ export class TelegramBots {
     if (this.shared && me.id === this.shared.id) throw new UserError("That's Languid's own bot.")
     const key = String(me.id)
     const taken = this.entry(key)
-    if (taken && taken.owner !== owner) throw new UserError('That bot is already in use by someone else here.')
+    if (taken && taken.owner !== owner) throw new UserError(`@${me.username} is already connected to someone else's Languid account.`)
     const entry: TelegramEntry = {
       key,
       token,
@@ -317,8 +339,8 @@ export class TelegramBots {
       s.telegramBots = { ...(s.telegramBots ?? {}), [key]: entry }
     })
     await this.setWebhook(key, token)
-    await this.api(token, 'setMyCommands', { commands: COMMANDS }).catch(() => {})
-    this.note(key, 'added')
+    await this.configure(key, token)
+    this.note(key, `You added @${entry.username} for ${this.agentLabel(entry)}.`)
     return entry
   }
 
@@ -384,7 +406,7 @@ export class TelegramBots {
         const place = Object.entries(e.routes ?? {}).find(([, t]) => t === thread)?.[0]
         if (!place) continue
         await this.post(e, parsePlace(place), text, undefined, undefined, attachments)
-        this.note(e.key, 'sent a message')
+        this.note(e.key, `${this.agentLabel(e)} sent a message in ${e.chats?.[place] ?? 'a chat'}.`)
         return 'sent'
       }
       return 'sent'
@@ -404,7 +426,7 @@ export class TelegramBots {
           }
         })
       }
-      this.note(e.key, `sent a message to ${e.chats?.[key] ?? (key === String(e.user) ? 'your DMs' : key)}`)
+      this.note(e.key, `${this.agentLabel(e)} sent a message in ${key === String(e.user) ? 'your direct messages' : (e.chats?.[key] ?? 'a chat')}.`)
       return `sent to ${key === String(e.user) ? 'your owner on Telegram' : (e.chats?.[key] ?? key)}`
     }
     throw new Error(`no Telegram chat "${to}" that your bot talks in; see discord_channels`)
@@ -438,7 +460,7 @@ export class TelegramBots {
     if (!e) throw new Error('no linked Telegram account')
     const head = e.agent === agent ? title : `${from}: ${title}`
     await this.post(e, { chat: e.user! }, `**${head}**\n${text}`)
-    this.note(e.key, 'sent a notification')
+    this.note(e.key, `${this.agentLabel(e)} sent you a notification.`)
     return 'sent'
   }
 
@@ -476,10 +498,19 @@ export class TelegramBots {
     return e && e.user === user ? e : undefined
   }
 
+  /** What a bot says to a Telegram account it doesn't answer yet: who it is, and where its owner links it. */
+  private hello(bot: string): string {
+    if (bot === SHARED) return `Hi! I'm Languid's bot. To talk to one of your agents here, open ${this.host.origin()}/telegram and tap Open Telegram.`
+    const e = this.entry(bot)
+    const me = e ? this.agentLabel(e) : 'an agent on Languid'
+    return `Hi! I'm ${me}. If you're my owner, open ${this.host.origin()}${botPath(bot)} and tap Link Telegram, then I'll answer you here.`
+  }
+
   /** A plain reply from a bot that may not be linked yet. */
   private async say(bot: string, chat: number, text: string) {
     const token = this.botToken(bot)
-    if (token) await this.api(token, 'sendMessage', { chat_id: chat, text, link_preview_options: { is_disabled: true } }).catch(() => {})
+    if (!token) return this.host.log(`telegram ${bot}: no token to reply with`)
+    await this.api(token, 'sendMessage', { chat_id: chat, text, link_preview_options: { is_disabled: true } }).catch((err) => this.host.log(`telegram ${bot}: couldn't reply: ${err?.message ?? err}`))
   }
 
   private async onMessage(bot: string, m: any) {
@@ -493,11 +524,16 @@ export class TelegramBots {
     const command = /^\/(\w+)(?:@(\w+))?(?:\s+(.*))?$/s.exec(text.trim())
     // A command for another bot in a group.
     if (command?.[2] && command[2].toLowerCase() !== info.username.toLowerCase()) return
-    if (priv && command?.[1] === 'start' && command[3]?.trim()) return this.claim(bot, command[3].trim(), from, chat.id)
+    if (priv && command?.[1] === 'start' && command[3]?.trim()) {
+      return this.claim(bot, command[3].trim(), from, chat.id).catch(async (err) => {
+        this.host.log(`telegram ${bot}: linking failed: ${err?.stack ?? err}`)
+        await this.say(bot, chat.id, "Sorry, I couldn't finish linking. Tap Link Telegram on Languid and try again.")
+      })
+    }
 
     const e = this.entryFor(bot, from.id)
     if (!e) {
-      if (priv) await this.say(bot, chat.id, bot === SHARED ? `This Telegram account isn't linked to an agent yet. Link it on Languid: ${this.host.origin()}/telegram` : `This bot answers only its owner. Its owner links it on Languid: ${this.host.origin()}/telegram`)
+      if (priv) await this.say(bot, chat.id, this.hello(bot))
       return
     }
     const place: Place = { chat: chat.id, ...(m.is_topic_message && m.message_thread_id ? { topic: m.message_thread_id } : {}) }
@@ -511,16 +547,21 @@ export class TelegramBots {
       text = text.replace(new RegExp(`@${info.username}\\b`, 'gi'), '').trim()
     }
 
+    // A topic's name, from the service message that opened it (the first message in a topic replies to it).
+    const topicName: string | undefined = m.forum_topic_created?.name ?? m.forum_topic_edited?.name ?? m.reply_to_message?.forum_topic_created?.name
+    if (m.forum_topic_created || m.forum_topic_edited) {
+      if (topicName && e.routes?.[key]) this.host.update((s) => {
+        const b = s.telegramBots?.[e.key]
+        if (b) b.chats = { ...(b.chats ?? {}), [key]: priv ? topicName : `${chat.title ?? 'Group'}: ${topicName}` }
+      })
+      return
+    }
+
     if (command) {
       const name = command[1].toLowerCase()
-      if (name === 'start' || name === 'help') return this.post(e, place, HELP(this.agentLabel(e)))
-      if (name === 'new') {
-        this.host.update((s) => {
-          const b = s.telegramBots?.[e.key]
-          if (b?.routes) delete b.routes[key]
-        })
-        return this.post(e, place, 'Started a new thread. Your next message begins it.')
-      }
+      if (name === 'start' || name === 'help') return this.post(e, place, HELP(this.agentLabel(e), e.key.startsWith(SHARED_PREFIX)))
+      if (name === 'new') return this.newThread(e, place, priv)
+      if (name === 'stop') return this.stopHere(e, place)
       if (name === 'agent') return this.chooseAgent(e, place)
     }
 
@@ -545,10 +586,12 @@ export class TelegramBots {
     if (m.voice || m.audio) notes.push('[a voice message or audio, not readable here]')
     if (m.video || m.video_note) notes.push('[a video, not readable here]')
     const body = [text.trim(), ...notes].filter(Boolean).join('\n')
-    if (!body) return this.note(e.key, `ignored a message with no text${m.sticker ? ' (a sticker)' : ''}`)
+    if (!body) return this.note(e.key, `Skipped a message with no text${m.sticker ? ' (a sticker)' : ''}.`)
 
-    const title = priv ? 'Telegram DM' : `Telegram ${chat.title ?? 'group'}`
-    const placeName = priv ? 'Direct messages' : `${chat.title ?? 'group'}${place.topic ? ' (topic)' : ''}`
+    const known = e.chats?.[key]
+    const topic = place.topic ? (topicName ?? (known && known !== 'Direct messages' ? known.replace(/^[^:]*: /, '') : undefined) ?? 'Topic') : undefined
+    const title = priv ? (topic ? `Telegram: ${topic}` : 'Telegram DM') : `Telegram ${chat.title ?? 'group'}${topic ? `: ${topic}` : ''}`
+    const placeName = priv ? (topic ?? 'Direct messages') : `${chat.title ?? 'Group'}${topic ? `: ${topic}` : ''}`
     let sent
     try {
       sent = await this.host.send(e, { thread: e.routes?.[key], title, text: body, clientMessageId: `telegram:${e.botId}:${chat.id}:${m.message_id}`, ...(images.length ? { images } : {}) }, (thread) => {
@@ -561,11 +604,12 @@ export class TelegramBots {
         })
       })
     } catch (err: any) {
-      this.note(e.key, `couldn't send a message to the agent: ${err?.message ?? err}`, true)
+      this.note(e.key, `Couldn't pass your message to ${this.agentLabel(e)}: ${err?.message ?? err}`, true)
       await this.post(e, place, `⚠️ ${err?.message ?? err}`, m.message_id).catch(() => {})
       return
     }
-    this.note(e.key, `got a message in ${placeName}`)
+    this.note(e.key, `You sent a message in ${placeName}.`)
+    if (sent.run) this.current.set(`${e.key}|${key}`, sent.run)
     if (sent.run && sent.accepted !== 'duplicate' && !this.following.has(sent.run)) void this.follow(e.key, sent.run, place, sent.since, { thread: sent.thread, title, about: body })
   }
 
@@ -589,13 +633,16 @@ export class TelegramBots {
 
   /** /start <code>: link the Telegram account that sent it. */
   private async claim(bot: string, code: string, from: any, chat: number) {
-    const c = this.codes.get(code)
-    this.codes.delete(code)
-    if (!c || c.expires < Date.now() || c.bot !== bot) return this.say(bot, chat, `That link has expired. Make a new one on Languid: ${this.host.origin()}/telegram`)
+    if (bot === SHARED && !this.shared) return this.say(bot, chat, "I'm still starting up. Tap Start again in a minute.")
+    const hash = codeHash(code)
+    const c = this.host.load().telegramCodes?.[hash]
+    if (c) this.host.update((s) => {
+      if (s.telegramCodes) delete s.telegramCodes[hash]
+    })
+    if (!c || c.expires < Date.now() || c.bot !== bot) return this.say(bot, chat, `That link has expired. Get a new one at ${this.host.origin()}${bot === SHARED ? '/telegram' : botPath(bot)} and tap ${bot === SHARED ? 'Open Telegram' : 'Link Telegram'} again.`)
     const userName = [from.first_name, from.last_name].filter(Boolean).join(' ') || (from.username ? `@${from.username}` : String(from.id))
     let key: string
-    if (bot === SHARED) {
-      if (!this.shared) return
+    if (bot === SHARED && this.shared) {
       key = `${SHARED_PREFIX}${from.id}`
       const old = this.entry(key)
       const same = old?.owner === c.owner && old.agent === c.agent
@@ -618,7 +665,7 @@ export class TelegramBots {
     } else {
       key = bot
       const e = this.entry(key)
-      if (!e || e.owner !== c.owner) return this.say(bot, chat, 'That link has expired.')
+      if (!e || e.owner !== c.owner) return this.say(bot, chat, `That link has expired. Get a new one at ${this.host.origin()}${botPath(bot)}.`)
       const same = e.user === from.id
       this.host.update((s) => {
         const b = s.telegramBots?.[key]
@@ -626,17 +673,49 @@ export class TelegramBots {
       })
     }
     const e = this.entry(key)!
-    this.note(key, `linked to ${userName}`)
-    await this.post(e, { chat }, `Linked. You're talking to ${this.agentLabel(e)}. Send a message to start.\n\n${COMMAND_HELP}`)
+    this.note(key, `Linked to ${userName} on Telegram.`)
+    await this.post(e, { chat }, `Hi, I'm ${this.agentLabel(e)}! You're all set. Send me a message to start.\n\n${commandHelp(bot === SHARED)}`)
+  }
+
+  /** /new: in a DM, a new topic (its own thread, in the sidebar); elsewhere, the next message starts a new thread here. */
+  private async newThread(e: TelegramEntry, place: Place, priv: boolean) {
+    if (priv) {
+      const topic = await this.api(this.tokenOf(e), 'createForumTopic', { chat_id: place.chat, name: 'New thread' }).catch(() => undefined)
+      if (topic?.message_thread_id) {
+        const at = { chat: place.chat, topic: topic.message_thread_id as number }
+        this.host.update((s) => {
+          const b = s.telegramBots?.[e.key]
+          if (b) b.chats = { ...(b.chats ?? {}), [placeKey(at)]: 'New thread' }
+        })
+        return this.post(e, at, "New thread. What's on your mind?")
+      }
+    }
+    this.host.update((s) => {
+      const b = s.telegramBots?.[e.key]
+      if (b?.routes) delete b.routes[placeKey(place)]
+    })
+    return this.post(e, place, 'New thread started. Your next message begins it.')
+  }
+
+  /** /stop: stop the run this chat is waiting on, as the web chat's Stop does. */
+  private async stopHere(e: TelegramEntry, place: Place) {
+    const here = `${e.key}|${placeKey(place)}`
+    const run = this.current.get(here)
+    const stopped = run && this.host.stop ? await this.host.stop(run).catch(() => false) : false
+    if (stopped) {
+      this.current.delete(here)
+      this.note(e.key, `You stopped ${this.agentLabel(e)}.`)
+    }
+    return this.post(e, place, stopped ? 'Stopped.' : "I'm not working on anything here right now.")
   }
 
   /** /agent: buttons to switch which agent this link talks to (Languid's bot only; an own bot is one agent). */
   private async chooseAgent(e: TelegramEntry, place: Place) {
-    if (!e.key.startsWith(SHARED_PREFIX)) return this.post(e, place, `This bot is ${this.agentLabel(e)}. Change its agent on its page on Languid.`)
+    if (!e.key.startsWith(SHARED_PREFIX)) return this.post(e, place, `I'm ${this.agentLabel(e)}. To have another agent answer as @${e.username}, pick one at ${this.host.origin()}${botPath(e.key)}.`)
     const agents = this.host.agents(e.owner).slice(0, 20)
-    if (agents.length < 2) return this.post(e, place, `You're talking to ${this.agentLabel(e)}, your only agent.`)
+    if (agents.length < 2) return this.post(e, place, `You're talking to me, ${this.agentLabel(e)}. I'm your only agent.`)
     const rows = agents.map((a, i) => [{ text: `${a.name === e.agent ? '✓ ' : ''}${a.label}`.slice(0, 60), callback_data: `g:${i}:${crypto.createHash('sha256').update(a.name).digest('base64url').slice(0, 10)}` }])
-    await this.api(this.tokenOf(e), 'sendMessage', { chat_id: place.chat, ...(place.topic ? { message_thread_id: place.topic } : {}), text: 'Which agent?', reply_markup: { inline_keyboard: rows } })
+    await this.api(this.tokenOf(e), 'sendMessage', { chat_id: place.chat, ...(place.topic ? { message_thread_id: place.topic } : {}), text: 'Which agent should answer you here?', reply_markup: { inline_keyboard: rows } })
   }
 
   // ---- talking -----------------------------------------------------------
@@ -689,7 +768,7 @@ export class TelegramBots {
             if (!ev.isError) replied = true
           } else if (ev.type === 'tool_call' && ev.tool === 'dismiss') {
             replied = true
-            this.note(key, 'chose not to answer')
+            this.note(key, `${this.agentLabel(e)} chose not to answer.`)
           } else if (ev.type === 'approval') await this.ask(e, runId, place, ev)
           else if (ev.type === 'decision') await this.decided(e, runId, ev.id, ev.approved, ev.reason)
         }
@@ -698,17 +777,17 @@ export class TelegramBots {
             if (!o.reminded) {
               const reminder = await this.host
                 .send(e, { thread: o.thread, title: o.title, text: reminderText(o.about), clientMessageId: `telegram:remind:${runId}` })
-                .catch((err) => (this.note(key, `couldn't remind the agent: ${err?.message ?? err}`, true), undefined))
+                .catch((err) => (this.note(key, `Couldn't remind ${this.agentLabel(e)} to answer: ${err?.message ?? err}`, true), undefined))
               if (reminder?.run && !this.following.has(reminder.run)) {
-                this.note(key, 'the agent ended its turn without answering or dismissing; reminded it once')
+                this.note(key, `${this.agentLabel(e)} finished without answering and got one reminder.`)
                 this.following.delete(runId)
                 return void this.follow(key, reminder.run, place, reminder.since, { ...o, reminded: true })
               }
-            } else this.note(key, 'the agent neither answered nor dismissed, even after a reminder', true)
+            } else this.note(key, `${this.agentLabel(e)} didn't answer, even after a reminder.`, true)
           }
           if (r.status === 'error' && !r.stopped) {
-            this.note(key, `the run failed: ${r.error ?? 'unknown error'}`, true)
-            await this.post(e, place, isTransientModelError(r.error) ? '⚠️ The model provider is busy right now, even after a few tries. Try again in a few minutes.' : "⚠️ Something went wrong answering that. Try again, or see the bot's page on Languid.")
+            this.note(key, `${this.agentLabel(e)} couldn't answer: ${r.error ?? 'unknown error'}`, true)
+            await this.post(e, place, isTransientModelError(r.error) ? '⚠️ My model provider is busy right now, even after a few tries. Try again in a few minutes.' : `⚠️ Something went wrong while I was answering. Try again, or check ${this.host.origin()}${e.key.startsWith(SHARED_PREFIX) ? '/telegram' : botPath(e.key)}.`)
           }
           return
         }
@@ -720,9 +799,11 @@ export class TelegramBots {
         await new Promise((res) => setTimeout(res, 700))
       }
     } catch (err: any) {
-      this.note(key, `couldn't post the agent's answer: ${err?.message ?? err}`, true)
+      this.note(key, `Couldn't post an answer on Telegram: ${err?.message ?? err}`, true)
     } finally {
       this.following.delete(runId)
+      const here = `${key}|${placeKey(place)}`
+      if (this.current.get(here) === runId) this.current.delete(here)
     }
   }
 
@@ -731,7 +812,7 @@ export class TelegramBots {
     const intention = callIntention(ev.arguments)
     const detail = callDetail(ev.tool, ev.arguments)
     const shown = detail.length > 1500 ? `${detail.slice(0, 1500)}\n…` : detail
-    const html = `<b>${escHtml(ev.tool)}</b>${ev.machine ? ` on ${escHtml(ev.machine)}` : ''} needs your OK${intention ? `: ${escHtml(intention)}` : ''}\n<pre>${escHtml(shown)}</pre>`
+    const html = `May I use <b>${escHtml(ev.tool)}</b>${ev.machine ? ` on ${escHtml(ev.machine)}` : ''}?${intention ? ` ${escHtml(intention)}` : ''}\n<pre>${escHtml(shown)}</pre>`
     this.buttons.set(id, { key: e.key, run, callId: ev.id, place, html })
     const row = [
       { text: 'Allow', callback_data: `l:${id}:y` },
@@ -765,19 +846,19 @@ export class TelegramBots {
     const data = String(q.data ?? '')
     const agentPick = /^g:(\d+):([\w-]+)$/.exec(data)
     if (agentPick) {
-      if (!e || !e.key.startsWith(SHARED_PREFIX)) return reply("Only this link's owner can switch agents.")
+      if (!e || !e.key.startsWith(SHARED_PREFIX)) return reply('Only my owner can switch agents.')
       const a = this.host.agents(e.owner)[Number(agentPick[1])]
       if (!a || crypto.createHash('sha256').update(a.name).digest('base64url').slice(0, 10) !== agentPick[2]) return reply('That list is out of date. Send /agent again.')
       const changed = this.setAgent(e.owner, e.key, a.name)
       await reply()
-      if (q.message) await this.api(token, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text: changed ? `Now talking to ${a.label}. New messages start new threads.` : `Still talking to ${a.label}.` }).catch(() => {})
+      if (q.message) await this.api(token, 'editMessageText', { chat_id: q.message.chat.id, message_id: q.message.message_id, text: changed ? `You're now talking to ${a.label}. Your next message starts a new thread.` : `You're already talking to ${a.label}.` }).catch(() => {})
       return
     }
     const m = /^l:([\w-]+):([yna])$/.exec(data)
     if (!m) return reply()
     const b = this.buttons.get(m[1])
     // Only the account the button's bot answers, on the same bot that asked.
-    if (!e || (b && b.key !== e.key)) return reply("Only the agent's owner can answer this.")
+    if (!e || (b && b.key !== e.key)) return reply('Only my owner can answer this.')
     const approved = m[2] !== 'n'
     const always = m[2] === 'a'
     let waiting = false
@@ -790,25 +871,33 @@ export class TelegramBots {
     }
     if (!b || !waiting) {
       if (b) this.buttons.delete(m[1])
-      await reply('No longer waiting.')
+      await reply('This was already answered.')
       if (q.message) await this.api(token, 'editMessageReplyMarkup', { chat_id: q.message.chat.id, message_id: q.message.message_id }).catch(() => {})
       return
     }
     this.buttons.delete(m[1])
     await reply()
-    if (b.message) await this.edit(e, b.place, b.message, `${b.html}\n${always ? "✅ Allowed, and from now on without asking (change it on the agent's settings page)" : approved ? '✅ Allowed' : '❌ Denied'}`)
+    if (b.message) await this.edit(e, b.place, b.message, `${b.html}\n${always ? "✅ Allowed. I won't ask again for this; you can change that in my settings on Languid." : approved ? '✅ Allowed' : '❌ Denied'}`)
   }
 }
 
 const COMMANDS = [
   { command: 'new', description: 'Start a new thread' },
+  { command: 'stop', description: 'Stop what I’m doing' },
   { command: 'agent', description: 'Switch which agent you talk to' },
   { command: 'help', description: 'How this works' },
 ]
 
-const COMMAND_HELP = '/new starts a new thread. /agent switches agents.'
+/** How a link code is kept: only its hash, so state never holds a code someone could use. */
+const codeHash = (code: string) => crypto.createHash('sha256').update(code).digest('base64url')
 
-const HELP = (agent: string) => `You're talking to ${agent}. Every chat is a thread you can also open on Languid. Send text or images.\n\n${COMMAND_HELP}`
+/** An own bot's page on Languid. */
+const botPath = (key: string) => `/telegram/${key}`
+
+const commandHelp = (shared: boolean) => `/new starts a new thread. /stop stops what I'm doing.${shared ? ' /agent switches agents.' : ''}`
+
+const HELP = (agent: string, shared: boolean) =>
+  `I'm ${agent}. Each topic here is its own thread, which you can also open on Languid. Send me text or images, and add me to a group to talk there too.\n\n${commandHelp(shared)}`
 
 /** The one reminder an agent gets when it ends a turn without answering a message addressed to it. */
 export function reminderText(about: string): string {

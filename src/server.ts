@@ -89,7 +89,7 @@ import { NOTIFY_JS, notifyPage, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS, webSearchSection } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
-import { aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, APP_MANIFEST, suggestedAgentBase, toPds, type ChatCall, type ChatItem, installCommandWindows } from './web.ts'
+import { aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, APP_MANIFEST, suggestedAgentBase, toPds, type ChatCall, type ChatItem, installCommandWindows } from './web.ts'
 import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MANAGED_MARKUP, MAX_INVITE_USES, openInviteUses, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, houseModels, findOwnerDid, findOwnerInvite, parseDollars, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
@@ -5144,6 +5144,12 @@ export function createService(opts: ServeOptions) {
         throw e
       }
     },
+    stop: async (run) => {
+      const r = runs.get(run)
+      if (!r || r.status !== 'running') return false
+      await runControls.get(run)?.stop()
+      return true
+    },
     agents: (owner) => agentsOf(readState(), owner).map((name) => ({ name, label: handleOf(name) })),
     log,
     origin: () => serviceOrigin(),
@@ -6667,24 +6673,24 @@ export function createService(opts: ServeOptions) {
           if (!mine.includes(agent)) return back({ text: `You have no agent named ${agent}.`, error: true })
           const bot = await telegram.add(who.did, form.get('token') ?? '', agent)
           log(`${who.handle} added Telegram bot ${bot.username} for ${agent}`)
-          return back({ text: `Added ${bot.username} as ${handleOf(agent)}. Next: link your Telegram account.` }, `/telegram/${bot.key}`)
+          return back({ text: `Added @${bot.username} for ${handleOf(agent)}. Next, tap Link Telegram to connect your Telegram account.` }, `/telegram/${bot.key}`)
         }
         const current = telegram.list(who.did).find((b) => b.key === key)
         if (!current) return back({ text: 'There is no such bot.', error: true }, '/telegram')
         if (action === 'agent') {
           if (!mine.includes(agent)) return back({ text: `You have no agent named ${agent}.`, error: true })
           const changed = telegram.setAgent(who.did, key, agent)
-          return back({ text: changed ? `Saved: it's ${handleOf(agent)} in new threads.` : 'No change.' })
+          return back({ text: changed ? `Saved. ${handleOf(agent)} answers new messages to @${current.username} now.` : `${handleOf(agent)} already answers @${current.username}.` })
         }
         if (action === 'token' && !current.shared) {
           const bot = await telegram.add(who.did, form.get('token') ?? '', current.agent)
-          if (bot.key !== key) return back({ text: `That token is for ${bot.username}, another bot; it's added as its own.`, error: true }, `/telegram/${bot.key}`)
-          return back({ text: 'Saved the new token.' })
+          if (bot.key !== key) return back({ text: `That token belongs to @${bot.username}, a different bot, so Languid added @${bot.username} separately.`, error: true }, `/telegram/${bot.key}`)
+          return back({ text: `Saved the new token for @${bot.username}.` })
         }
         if (action === 'remove') {
           const gone = telegram.remove(who.did, key)
           if (gone) log(`${who.handle} removed Telegram ${current.shared ? 'link' : 'bot'} ${gone.username}`)
-          return back({ text: gone ? (current.shared ? 'Unlinked.' : `Removed ${gone.username}.`) : 'There was no such bot.' }, '/telegram')
+          return back({ text: gone ? (current.shared ? `Unlinked your Telegram account from @${gone.username}.` : `Removed @${gone.username}.`) : 'There was no such bot.' }, '/telegram')
         }
         return back({ text: 'Unknown action.', error: true })
       } catch (e: any) {
@@ -6700,7 +6706,7 @@ export function createService(opts: ServeOptions) {
     if (!key) return writePage(req, res, telegramPage({ rows: telegram.list(who.did), agents: agents(), ...(shared ? { shared } : {}), ...notice }))
     const d = telegram.detail(who.did, key)
     if (!d) return writePage(req, res, notFoundPage(url.pathname))
-    return writePage(req, res, telegramBotPage({ ...d, agents: agents(), ...notice }))
+    return writePage(req, res, telegramBotPage({ ...d, agents: agents(), zone: zoneOf(req), ...notice }))
   }
 
   /** /settings/notifications: where the owner's agents notify them. */
@@ -8959,6 +8965,14 @@ export function createService(opts: ServeOptions) {
       return res.end(req.method === 'HEAD' ? undefined : CLIENT_ERRORS_JS)
     }
     if (url.pathname === CLIENT_ERRORS_PATH && req.method === 'POST' && logins) return clientErrorsRequest(req, res)
+    if (url.pathname === '/forms.js' && (req.method === 'GET' || req.method === 'HEAD')) {
+      res.writeHead(200, {
+        'content-type': 'text/javascript; charset=utf-8',
+        'cache-control': 'public, max-age=86400',
+        'x-content-type-options': 'nosniff',
+      })
+      return res.end(req.method === 'HEAD' ? undefined : FORMS_JS)
+    }
     if (url.pathname === '/nav.js' && (req.method === 'GET' || req.method === 'HEAD')) {
       res.writeHead(200, {
         'content-type': 'text/javascript; charset=utf-8',

@@ -194,6 +194,8 @@ export interface State {
   discordBots?: Record<string, DiscordBotEntry>
   /** On the service host: Telegram bots owners added and links to Languid's bot, by key (telegram/bots.ts). Tokens and webhook secrets are secrets. */
   telegramBots?: Record<string, TelegramEntry>
+  /** Telegram link codes not used yet, by the code's sha256 (telegram/bots.ts), so a restart between making a link and pressing Start doesn't lose them. */
+  telegramCodes?: Record<string, { owner: string; agent: string; bot: string; expires: number }>
   /** On the service host: every grant of model credit (Stripe payments, /admin's Add, invites, refunds), by an id from what paid for it. See billing.ts. */
   creditGrants?: Record<string, import('./billing.ts').CreditGrant>
   /** On the service host: what each owner's model calls used, by day, agent and model (usage.ts). */

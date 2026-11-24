@@ -306,7 +306,7 @@ export function mcpConsentPage(client: McpClient, req: AuthRequest, who: { handl
     `<h2>Connect ${esc(client.name)}</h2>` +
       `<p><b>${esc(client.name)}</b> wants to message your agents as <b>${esc(who.handle)}</b>: send them messages, read their replies and see their threads.</p>` +
       `<p class="muted">It can't change their settings or memory, and anything that needs your approval on a computer is refused. It sends you back to ${esc(redirectHost)}.</p>` +
-      `<form method="post" action="/mcp/authorize">` +
+      `<form method="post" action="/mcp/authorize" data-no-busy>` +
       hidden('client_id', req.clientId) +
       hidden('redirect_uri', req.redirectUri) +
       hidden('state', req.state) +
