@@ -36,8 +36,16 @@ deploy: _clean check deploy-host deploy-runner restart-local-runner
 deploy-host: _clean _preflight
     deploy/fly/locked.sh fly deploy . -a {{host_app}} --config deploy/fly/host.toml --image-label {{label}} --depot=true
 
-# Deploy a Fly runner (default: the "fly" computer)
-deploy-runner app=runner_app: _clean _preflight
+# Deploy the Fly runner. It stays suspended for cost: this skips the deploy unless a runner machine is already started, or you pass start=yes (deploying creates and starts a machine).
+deploy-runner app=runner_app start="no": _clean _preflight
+    #!/usr/bin/env sh
+    set -eu
+    started=$(fly machine list -a {{app}} --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s||"[]").filter(m=>m.state==="started").length))')
+    if [ "$started" = 0 ] && [ "{{start}}" != "yes" ]; then
+      echo "Skipped the Fly runner {{app}}: it's suspended to save money, and deploying would start it."
+      echo "To deploy and start it anyway: just deploy-runner start=yes"
+      exit 0
+    fi
     deploy/fly/locked.sh fly deploy . -a {{app}} --config deploy/fly/runner.toml --image-label {{label}} --depot=true
 
 # Deploy the PDS (rarely needed: it doesn't run languid code)

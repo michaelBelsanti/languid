@@ -8,6 +8,7 @@
 - `git worktree repair` with no arguments can crash; pass it the worktree path. Worktrees created from another machine or sandbox need a repair before use.
 - If `node_modules` lags the lockfile, run `pnpm install --frozen-lockfile` before deploying.
 - Check what's live: `fly releases -a languid-nimbus --image`.
+- The Fly runner (nimbus-runner-4167fc) stays suspended for cost (Cameron, 2026-11-22). `just deploy-runner` skips it while no machine is started; pass `start=yes` only when Cameron asks to run it.
 
 ## Secrets
 
