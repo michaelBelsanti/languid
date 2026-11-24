@@ -38,11 +38,12 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'developer-api', title: 'Developer API', section: 'Using Languid', file: 'docs/site/developer-api.md', description: 'Send messages to an agent, follow runs, and answer approvals from your own code.' },
   { slug: 'approvals', title: 'Approvals for apps', section: 'Using Languid', file: 'docs/site/approvals.md', description: "Run your agents from your own app, and answer the calls they ask you about." },
   { slug: 'api', title: 'Speech and models API', section: 'Using Languid', file: 'docs/site/api.md', description: 'Turn speech into text and run models from your own code, billed to your credit.' },
-  { slug: 'evals', title: 'Evals', section: 'Using Languid', file: 'docs/evals.md', description: 'Test your agent before you change anything, let your agent improve against cases they can\'t game, and keep every trial as training data.' },
+  { slug: 'standards', title: 'Standards', section: 'Using Languid', file: 'docs/site/standards.md', description: 'Save what good looks like from a conversation, and check your agent against it before you change anything.' },
   { slug: 'commands', title: 'Commands', section: 'Using Languid', file: 'docs/site/commands.md', description: 'Every languid command an owner uses, and what it does.' },
   { slug: 'self-host', title: 'Self-host', section: 'Self-hosting', file: 'docs/hosting.md', description: 'Run your own Languid on Fly.io: the PDS, the service and runners.' },
   { slug: 'how-it-works', title: 'How it works', section: 'How it works', file: 'docs/site/how-it-works.md', description: 'How Languid keeps agents on atproto: accounts, Spaces, records and the service.' },
   { slug: 'turn', title: 'A turn, step by step', section: 'How it works', file: 'docs/site/turn.md', description: 'What happens between Send and the answer: which machine does each part, what is written where, and what has to stay running.' },
+  { slug: 'evals', title: 'Evals', section: 'How it works', file: 'docs/evals.md', description: 'How standards work underneath: the case format, graders, runs, the gate, and every trial kept as training data.' },
   { slug: 'records', title: 'Records', section: 'How it works', file: 'docs/site/records.md', description: "The ai.languid.* records that hold an agent's state, and where each one lives." },
 ]
 

@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 50, date: '2026-11-24', title: 'Standards', body: 'Evals are now called Standards: what you expect from your agent. Click 👍 or 👎 under a reply and Save as a standard, then check your agent against them from Standards in your agent’s menu.', href: '/docs/standards' },
   { n: 49, date: '2026-11-24', title: 'MCP tools docs with links', body: 'The MCP tools page now links to each place it names, lists example servers to add, and opens your agent’s Tools settings from /settings/tools.', href: '/docs/tools' },
   { n: 48, date: '2026-11-24', title: 'Tidier Telegram pages', body: 'The Telegram pages are now lists you can scan, with your agents shown by name. In chat, web searches, fetched pages, tasks and notifications show what they looked up or sent.', href: '/docs/telegram' },
   { n: 47, date: '2026-11-24', title: 'Plainer wording', body: 'Settings, Memory, Discord, approvals and the docs now call your agent by name and read more plainly.', href: '/docs/agents' },

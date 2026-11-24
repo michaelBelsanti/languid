@@ -1,5 +1,5 @@
-// An agent's evals page (`/agents/<name>/evals`, docs/evals.md): the cases it's held to (the
-// owner's, its own, and how many are held out), its recent runs with pass^k, one run trial by
+// An agent's Standards page (`/agents/<name>/standards`, evals in the code, docs/evals.md): the
+// cases it's held to (the owner's, its own, and how many are held out), its recent runs with pass^k, one run trial by
 // trial, and its eval settings. Plain forms, no script, like the settings page.
 
 import { agentBase, esc, page, type Page } from './web.ts'
@@ -119,32 +119,32 @@ function summaryLine(r: EvalRunRow): string {
 
 export function evalsPage(v: EvalsView): Page {
   const base = agentBase(v.agent)
-  const action = `${base}/evals`
+  const action = `${base}/standards`
   const form = (act: string, body: string) => `<form method="post" action="${action}">${hidden('action', act)}${body}</form>`
 
   const visible = v.cases.filter((c) => c.author !== 'holdout')
   const held = v.cases.filter((c) => c.author === 'holdout')
   const caseHref = (c: EvalCaseRow) => `${action}/cases/${encodeURIComponent(c.rkey)}${c.author === 'owner' ? '' : `?by=${c.author}`}`
   const caseRow = (c: EvalCaseRow) =>
-    `<li><span class="what"><a href="${caseHref(c)}">${esc(c.name)}</a>${c.author === 'agent' ? '<span class="tag">by the agent</span>' : ''}${c.author === 'owner' && !c.gated ? '<span class="tag">advisory</span>' : ''}</span>` +
+    `<li><span class="what"><a href="${caseHref(c)}">${esc(c.name)}</a>${c.author === 'agent' ? `<span class="tag">by ${esc(v.agent)}</span>` : ''}${c.author === 'owner' && !c.gated ? '<span class="tag">advisory</span>' : ''}</span>` +
     (c.last
       ? `<span class="nums"><b class="${c.last.passed === c.last.trials ? 'pass' : 'fail'}">${c.last.passed}/${c.last.trials}</b> <span class="muted">${esc(c.last.when.slice(5, 10))}</span></span>`
       : '<span class="muted nums">not run</span>') +
     `</li>`
   const casesCard =
-    `<section class="card" id="cases"><h2>Cases</h2>` +
-    `<p class="muted">Add one with 👍 or 👎 under a reply, or <code>languid eval add ${esc(v.agent)} &lt;case.json&gt;</code>. The gate counts only yours and held-out ones.</p>` +
-    (visible.length ? `<ul class="rows">${visible.map(caseRow).join('')}</ul>` : '<p>No cases yet.</p>') +
-    (held.length ? `<p class="muted">Held out, so the agent can't read ${held.length === 1 ? 'it' : 'them'}:</p><ul class="rows">${held.map(caseRow).join('')}</ul>` : '<p class="muted">No held-out cases.</p>') +
+    `<section class="card" id="cases"><h2>Your standards</h2>` +
+    `<p class="muted">Add one with 👍 or 👎 under a reply, or with <code>languid eval add ${esc(v.agent)} &lt;case.json&gt;</code>. The gate counts only yours and the held-out ones.</p>` +
+    (visible.length ? `<ul class="rows">${visible.map(caseRow).join('')}</ul>` : '<p>No standards yet.</p>') +
+    (held.length ? `<p class="muted">Held out, so ${esc(v.agent)} can't read ${held.length === 1 ? 'this one' : 'these'}:</p><ul class="rows">${held.map(caseRow).join('')}</ul>` : '<p class="muted">No held-out standards.</p>') +
     `<div class="field">` +
-    form('run', `<label for="trials">Trials per case</label><input type="number" id="trials" name="trials" min="1" max="10" value="3"> <button class="small"${visible.length ? '' : ' disabled'}>Run all</button>`) +
+    form('run', `<label for="trials">Trials per standard</label><input type="number" id="trials" name="trials" min="1" max="10" value="3"> <button class="small"${visible.length ? '' : ' disabled'}>Check all</button>`) +
     form('gate', `<button class="small"${visible.length || held.length ? '' : ' disabled'}>Run the gate</button>`) +
     `</div><p class="muted">Runs spend model credit.</p></section>`
 
   const runRow = (r: EvalRunRow) =>
     `<li><span class="what"><a href="${action}?run=${encodeURIComponent(r.rkey)}">${esc(when(r.createdAt))}</a>` +
-    `${r.gate ? '<span class="tag">gate</span>' : ''}${r.by === 'agent' ? '<span class="tag">by the agent</span>' : ''}${r.changes?.length ? '<span class="tag">with changes</span>' : ''}` +
-    `<small>${esc(r.model)} · ${r.trials} trial${r.trials === 1 ? '' : 's'} per case${r.summary ? ` · ${r.summary.cases} case${r.summary.cases === 1 ? '' : 's'}` : ''}${r.error ? ` · ${esc(r.error.slice(0, 160))}` : ''}</small></span>` +
+    `${r.gate ? '<span class="tag">gate</span>' : ''}${r.by === 'agent' ? `<span class="tag">by ${esc(v.agent)}</span>` : ''}${r.changes?.length ? '<span class="tag">with changes</span>' : ''}` +
+    `<small>${esc(r.model)} · ${r.trials} trial${r.trials === 1 ? '' : 's'} per standard${r.summary ? ` · ${r.summary.cases} standard${r.summary.cases === 1 ? '' : 's'}` : ''}${r.error ? ` · ${esc(r.error.slice(0, 160))}` : ''}</small></span>` +
     summaryLine(r) +
     `</li>`
   const runsCard =
@@ -194,7 +194,7 @@ export function evalsPage(v: EvalsView): Page {
     const caseRow = (ts: EvalTrialRow[]) => {
       const t0 = ts[0]
       const passed = ts.filter((t) => t.passed).length
-      const name = t0.heldOut ? '<span class="muted">A held-out case</span>' : `<a href="${action}/cases/${encodeURIComponent(t0.case)}${t0.author === 'agent' ? '?by=agent' : ''}">${esc(t0.caseName ?? t0.case)}</a>`
+      const name = t0.heldOut ? '<span class="muted">A held-out standard</span>' : `<a href="${action}/cases/${encodeURIComponent(t0.case)}${t0.author === 'agent' ? '?by=agent' : ''}">${esc(t0.caseName ?? t0.case)}</a>`
       return (
         `<li><span class="what">${name}</span><span class="marks">${ts.map(mark).join('')} <span class="muted nums">${passed} of ${ts.length}</span></span>` +
         (t0.heldOut ? '' : why(ts) + detail(ts)) +
@@ -208,21 +208,21 @@ export function evalsPage(v: EvalsView): Page {
     const trialsPassed = visibleTrials.filter((t) => t.passed).length
     const casesPassed = visibleGroups.filter(allPassed).length
     const headline = visibleTrials.length
-      ? `${casesPassed} of ${n(visibleGroups.length, 'case')} passed every trial. ${trialsPassed} of ${n(visibleTrials.length, 'trial')} passed in all.`
+      ? `${casesPassed} of ${n(visibleGroups.length, 'standard')} passed every trial. ${trialsPassed} of ${n(visibleTrials.length, 'trial')} passed in all.`
       : r.status === 'running'
         ? 'Running. Reload to see trials as they finish.'
         : r.results.length
-          ? 'Only held-out cases ran.'
+          ? 'Only held-out standards ran.'
           : 'No trials finished.'
-    const gateLine = r.gate && s ? `<p><b class="${s.passed ? 'pass' : 'fail'}">${s.passed ? 'The gate passed.' : 'The gate failed.'}</b> It needs every trial of your gated cases and the held-out ones to pass.</p>` : ''
+    const gateLine = r.gate && s ? `<p><b class="${s.passed ? 'pass' : 'fail'}">${s.passed ? 'The gate passed.' : 'The gate failed.'}</b> It needs every trial of your gated standards and the held-out ones to pass.</p>` : ''
     const heldGroups = groups.filter((g) => g[0].heldOut)
-    const heldLine = heldGroups.length ? `<p class="muted">Held out: ${heldGroups.filter(allPassed).length} of ${n(heldGroups.length, 'case')} passed every trial.</p>` : ''
+    const heldLine = heldGroups.length ? `<p class="muted">Held out: ${heldGroups.filter(allPassed).length} of ${n(heldGroups.length, 'standard')} passed every trial.</p>` : ''
     runCard =
       `<section class="card" id="run"><h2>Run of ${esc(when(r.createdAt))}</h2>` +
       `<p class="headline">${headline}</p>` +
       gateLine +
       heldLine +
-      `<p class="muted">${esc(r.model)}, ${n(r.trials, 'trial')} a case${r.status === 'running' ? ', still running' : r.status === 'error' ? `, stopped by an error${r.error ? `: ${esc(r.error.slice(0, 200))}` : ''}` : ''}${r.by === 'agent' ? ', started by the agent' : ''}${r.changes?.length ? `, trying changes to ${esc(r.changes.join(', '))}` : ''}.</p>` +
+      `<p class="muted">${esc(r.model)}, ${n(r.trials, 'trial')} a standard${r.status === 'running' ? ', still running' : r.status === 'error' ? `, stopped by an error${r.error ? `: ${esc(r.error.slice(0, 200))}` : ''}` : ''}${r.by === 'agent' ? `, started by ${esc(v.agent)}` : ''}${r.changes?.length ? `, trying changes to ${esc(r.changes.join(', '))}` : ''}.</p>` +
       (groups.length ? `<ul class="rows run">${groups.map(caseRow).join('')}</ul>` : '') +
       `</section>`
   }
@@ -237,28 +237,29 @@ export function evalsPage(v: EvalsView): Page {
       `<div class="field"><label for="judge">Judge model</label><select id="judge" name="judge">${judgeOptions}</select></div>` +
         `<p class="muted">Grades judged checks. Never the model under test.</p>` +
         `<div class="field"><label for="daily">Trials a day</label><input type="number" id="daily" name="dailyTrials" min="0" max="1000" value="${v.dailyTrials}"> <span class="muted">${v.usedToday} used today</span></div>` +
-        `<p class="muted">Trials the agent may start on their own each UTC day. Yours don't count.</p>` +
+        `<p class="muted">Trials ${esc(v.agent)} may start on their own each UTC day. Yours don't count.</p>` +
         `<p><button class="small">Save</button></p>`,
     ) +
     `</section>`
 
   return page(
     200,
-    `Evals · ${v.handle} · Languid`,
+    `Standards · ${v.handle} · Languid`,
     CSS +
       `<p class="crumbs"><a href="${base}">${esc(v.handle)}</a> /</p>` +
-      `<h1>Evals</h1>` +
+      `<h1>Standards</h1>` +
+      `<p class="lede">What you expect from ${esc(v.agent)}. Check them before you change ${esc(v.agent)}’s model or instructions.</p>` +
       noticeHtml(v.notice) +
       runCard +
       casesCard +
       runsCard +
       settingsCard +
       `<p><a href="${base}">Back to the chat</a> · <a href="${base}/settings">Settings</a></p>`,
-    { path: `${base}/evals`, app: true },
+    { path: `${base}/standards`, app: true },
   )
 }
 
-// ---- one case: /agents/<name>/evals/cases/<rkey> ---------------------------------
+// ---- one case: /agents/<name>/standards/cases/<rkey> ---------------------------------
 
 export interface CaseCheckView {
   id: string
@@ -335,7 +336,7 @@ function transcriptHtml(t: CaseTrialView['transcript']): string {
 
 export function casePage(v: CaseView): Page {
   const base = agentBase(v.agent)
-  const evalsHref = `${base}/evals`
+  const evalsHref = `${base}/standards`
   const passed = v.trials.filter((t) => t.passed).length
 
   const about =
@@ -343,8 +344,8 @@ export function casePage(v: CaseView): Page {
     (v.description ? `<div class="prose">${esc(v.description)}</div>` : '') +
     `<dl class="kv">` +
     `<dt>Key</dt><dd><code>${esc(v.rkey)}</code></dd>` +
-    `<dt>Written by</dt><dd>${v.author === 'agent' ? 'the agent' : v.author === 'holdout' ? 'you, held out (the agent can’t read it)' : 'you'}</dd>` +
-    `<dt>Counts for the gate</dt><dd>${v.author === 'agent' ? 'no: written by the agent' : v.gated ? 'yes' : 'no: every check is advisory'}</dd>` +
+    `<dt>Written by</dt><dd>${v.author === 'agent' ? esc(v.agent) : v.author === 'holdout' ? `you, held out (${esc(v.agent)} can’t read it)` : 'you'}</dd>` +
+    `<dt>Counts for the gate</dt><dd>${v.author === 'agent' ? `no: written by ${esc(v.agent)}` : v.gated ? 'yes' : 'no: every check is advisory'}</dd>` +
     (v.tags.length ? `<dt>Tags</dt><dd>${v.tags.map(esc).join(', ')}</dd>` : '') +
     (v.limits ? `<dt>Limits</dt><dd>${[v.limits.seconds ? `${v.limits.seconds}s a step` : '', v.limits.toolCalls ? `${v.limits.toolCalls} tool calls a step` : ''].filter(Boolean).join(', ') || 'defaults'}</dd>` : '') +
     (v.trials.length ? `<dt>Trials so far</dt><dd>${passed} of ${v.trials.length} passed</dd>` : '') +
@@ -354,14 +355,14 @@ export function casePage(v: CaseView): Page {
     ? `<section class="card"><h2>Where it came from</h2>` +
       `<p>Saved from ${v.origin.thread ? `<a href="${base}?thread=${encodeURIComponent(v.origin.thread)}">a conversation</a>` : 'a conversation'}, marked <b>${esc(v.origin.verdict ?? '')}</b>.</p>` +
       (v.origin.note ? `<div class="prose">${esc(v.origin.note)}</div>` : '') +
-      (v.origin.changedBlocks?.length ? `<p class="muted">Blocks changed since that reply: ${esc(v.origin.changedBlocks.join(', '))}. The case runs on their current values.</p>` : '') +
+      (v.origin.changedBlocks?.length ? `<p class="muted">Blocks changed since that reply: ${esc(v.origin.changedBlocks.join(', '))}. The standard runs on their current values.</p>` : '') +
       `</section>`
     : ''
 
   const setup =
     v.seed.length || v.history.length
       ? `<section class="card"><h2>Starting point</h2>` +
-        (v.seed.length ? `<p class="muted">The copy of the agent starts with ${v.seed.map((s) => `${s.count} <code>${esc(s.collection)}</code>`).join(', ')}.</p>` : '') +
+        (v.seed.length ? `<p class="muted">The copy of ${esc(v.agent)} starts with ${v.seed.map((s) => `${s.count} <code>${esc(s.collection)}</code>`).join(', ')}.</p>` : '') +
         (v.history.length ? `<details class="tx"><summary>The conversation so far (${v.history.length} message${v.history.length === 1 ? '' : 's'})</summary>${transcriptHtml(v.history)}</details>` : '') +
         `</section>`
       : ''
@@ -404,10 +405,10 @@ export function casePage(v: CaseView): Page {
 
   return page(
     200,
-    `${v.name} · Evals · ${v.handle} · Languid`,
+    `${v.name} · Standards · ${v.handle} · Languid`,
     CSS +
       CASE_CSS +
-      `<p class="crumbs"><a href="${base}">${esc(v.handle)}</a> / <a href="${evalsHref}">Evals</a> /</p>` +
+      `<p class="crumbs"><a href="${base}">${esc(v.handle)}</a> / <a href="${evalsHref}">Standards</a> /</p>` +
       `<h1>${esc(v.name)}</h1>` +
       noticeHtml(v.notice) +
       run +
@@ -416,7 +417,7 @@ export function casePage(v: CaseView): Page {
       setup +
       steps +
       trials +
-      `<p><a href="${evalsHref}">All evals</a></p>`,
-    { path: `${base}/evals/cases/${encodeURIComponent(v.rkey)}`, app: true },
+      `<p><a href="${evalsHref}">All standards</a></p>`,
+    { path: `${base}/standards/cases/${encodeURIComponent(v.rkey)}`, app: true },
   )
 }

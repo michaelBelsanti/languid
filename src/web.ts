@@ -2633,12 +2633,12 @@ const resumeHtml = (agent: string, pending: boolean) =>
 const THUMB_UP = 'M7 11v9H4v-9zM7 11l4-8a2 2 0 0 1 3 2l-1 5h6a2 2 0 0 1 2 2.3l-1.3 6A2 2 0 0 1 17.7 20H7'
 const THUMB_DOWN = 'M7 13V4H4v9zM7 13l4 8a2 2 0 0 0 3-2l-1-5h6a2 2 0 0 0 2-2.3l-1.3-6A2 2 0 0 0 17.7 4H7'
 
-/** 👍/👎 under a reply: either one saves this moment as an eval case (docs/evals.md). Then copy, for the reply's text. chat.js makes the same for live replies. */
+/** 👍/👎 under a reply: either one saves this moment as a standard, an eval case (docs/evals.md). Then copy, for the reply's text. chat.js makes the same for live replies. */
 export function feedbackHtml(rkey: string): string {
   return (
     `<div class="feedback" data-message="${esc(rkey)}">` +
-    `<button type="button" data-verdict="good" aria-label="Good reply: save as an eval case" title="Good: save as an eval case">${ICON_UP}</button>` +
-    `<button type="button" data-verdict="bad" aria-label="Wrong reply: save as an eval case" title="Wrong: save as an eval case">${ICON_DOWN}</button>` +
+    `<button type="button" data-verdict="good" aria-label="Good reply: save as a standard" title="Good: save as a standard">${ICON_UP}</button>` +
+    `<button type="button" data-verdict="bad" aria-label="Wrong reply: save as a standard" title="Wrong: save as a standard">${ICON_DOWN}</button>` +
     `<button type="button" data-copy aria-label="Copy reply" title="Copy">${ICON_COPY}</button></div>`
   )
 }
@@ -2744,7 +2744,7 @@ export function agentPages(agent: string): string {
   return (
     sub(`${base}/memory`, ICON_MEMORY, 'Memory') +
     sub(`${base}/records`, ICON_RECORDS, 'Records') +
-    sub(`${base}/evals`, ICON_EVALS, 'Evals') +
+    sub(`${base}/standards`, ICON_EVALS, 'Standards') +
     sub(`${base}/machines`, ICON_SCHEDULES, 'Machines') +
     sub(`${base}/activity`, ICON_ACTIVITY, 'Activity') +
     sub(`${base}/settings`, NAV_GEAR, 'Settings')
@@ -2927,7 +2927,7 @@ export function chatPage(v: ChatView): Page {
       `<label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
       `<div class="tb-main"><h1><button type="button" class="title-edit" data-thread="${esc(v.thread ?? '')}" data-name="${esc(threadName)}" title="Rename">${esc(threadName)}</button></h1>` +
       `<span class="tb-sub" title="${esc(v.handle)}">${esc(shown)}</span></div>` +
-      `<details class="chat-meta"><summary aria-label="Agent settings" title="Agent settings">${ICON_CHAT_SETTINGS}</summary><p>${budget ? budget.slice(3) + '<br>' : ''}Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/records">Records</a> · <a href="${base}/evals">Evals</a> · <a href="${base}/machines">Machines</a> · <a href="${base}/activity">Activity</a></p></details>` +
+      `<details class="chat-meta"><summary aria-label="Agent settings" title="Agent settings">${ICON_CHAT_SETTINGS}</summary><p>${budget ? budget.slice(3) + '<br>' : ''}Computers: ${computers}<br><a href="${base}/settings">Settings</a> · <a href="${base}/memory">Memory</a> · <a href="${base}/records">Records</a> · <a href="${base}/standards">Standards</a> · <a href="${base}/machines">Machines</a> · <a href="${base}/activity">Activity</a></p></details>` +
       `</header>` +
       `<details class="thread-nav"><summary>Threads <span aria-hidden="true">· ${v.threads.length}</span></summary>${threads}</details>` +
       `<div id="chat" data-agent="${esc(v.agent)}" data-base="${esc(base)}" data-name="${esc(shown)}" data-handle="${esc(v.handle)}" data-thread="${esc(v.thread ?? '')}"` +
@@ -3900,13 +3900,13 @@ export const CHAT_JS = String.raw`(() => {
   function feedbackNode(rkey) {
     const d = el('div', 'feedback')
     d.dataset.message = rkey
-    for (const [verdict, shape, label] of [['good', UP, 'Good reply: save as an eval case'], ['bad', DOWN, 'Wrong reply: save as an eval case']]) {
+    for (const [verdict, shape, label] of [['good', UP, 'Good reply: save as a standard'], ['bad', DOWN, 'Wrong reply: save as a standard']]) {
       const b = d.appendChild(el('button'))
       b.type = 'button'
       b.dataset.verdict = verdict
       b.appendChild(thumb(shape))
       b.setAttribute('aria-label', label)
-      b.title = verdict === 'good' ? 'Good: save as an eval case' : 'Wrong: save as an eval case'
+      b.title = verdict === 'good' ? 'Good: save as a standard' : 'Wrong: save as a standard'
     }
     const c = d.appendChild(el('button'))
     c.type = 'button'
@@ -3957,7 +3957,7 @@ export const CHAT_JS = String.raw`(() => {
     const check = hold.appendChild(el('input'))
     check.type = 'checkbox'
     check.name = 'holdout'
-    hold.append(' Hold out, so the agent never sees this case')
+    hold.append(' Hold out, so your agent never sees this standard')
     const cancel = row.appendChild(el('button', 'quiet', 'Cancel'))
     cancel.type = 'button'
     cancel.addEventListener('click', () => {
@@ -3965,7 +3965,7 @@ export const CHAT_JS = String.raw`(() => {
       box.classList.remove('open')
       for (const x of box.querySelectorAll(':scope > button[data-verdict]')) x.setAttribute('aria-pressed', 'false')
     })
-    const save = row.appendChild(el('button', 'primary', 'Save as a case'))
+    const save = row.appendChild(el('button', 'primary', 'Save as a standard'))
     save.type = 'submit'
     save.style.marginLeft = '0'
     f.addEventListener('submit', async (sub) => {
@@ -3976,9 +3976,9 @@ export const CHAT_JS = String.raw`(() => {
         f.remove()
         box.classList.remove('open')
         const said = box.appendChild(el('span', 'said'))
-        said.append('Saved as ' + (r.holdout ? 'a held-out case. ' : 'a case. '))
-        const a = said.appendChild(el('a', '', 'See evals'))
-        a.href = base + '/evals'
+        said.append('Saved as ' + (r.holdout ? 'a held-out standard. ' : 'a standard. '))
+        const a = said.appendChild(el('a', '', 'See standards'))
+        a.href = base + '/standards'
         if (r.changedBlocks && r.changedBlocks.length) said.append(' Blocks changed since this reply: ' + r.changedBlocks.join(', ') + '.')
       } catch (err) {
         save.disabled = false

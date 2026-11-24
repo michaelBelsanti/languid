@@ -6393,7 +6393,7 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
-   * `/agents/<name>/evals`: the agent's cases and runs, one run trial by trial, its eval settings,
+   * `/agents/<name>/standards` (evals in the code): the agent's cases and runs, one run trial by trial, its eval settings,
    * and starting a run or the gate. Runs go in the background, written as the owner.
    */
   async function evalsRequest(name: string, url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string, caseKey?: string) {
@@ -6406,7 +6406,7 @@ export function createService(opts: ServeOptions) {
     }
     const known = readState().agents[name]
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
-    const path = `${agentBase(name)}/evals`
+    const path = `${agentBase(name)}/standards`
     let backTo = path
     const back = (notice: { text: string; error?: boolean }, extra: Record<string, string> = {}) => {
       issueNotice(who.did, backTo, notice.error ? 'error' : 'done', notice.text)
@@ -6437,7 +6437,7 @@ export function createService(opts: ServeOptions) {
           const next = { ...(judge ? { judge } : {}), ...(daily !== evals.DEFAULT_DAILY_TRIALS ? { dailyTrials: daily } : {}) }
           await withLock(h.entry.name, () => h.updateConfig({ evals: Object.keys(next).length ? next : undefined }))
           log(`${who.handle} set ${name}'s eval settings to ${JSON.stringify(next)}`)
-          return back({ text: 'Saved the eval settings.' })
+          return back({ text: 'Saved the settings.' })
         }
         if (action === 'run' || action === 'gate') {
           const trials = Number(form.get('trials') ?? 3)
@@ -6445,7 +6445,7 @@ export function createService(opts: ServeOptions) {
           const only = form.get('case')
           const gate = action === 'gate'
           const cases = gate ? await evals.gateCases(readers, h.entry) : await evals.agentCases(readers, h.entry, { only: only ? [only] : [] })
-          if (!cases.length) return back({ text: gate ? 'There are no gated or held-out cases to run.' : 'There are no cases to run.', error: true })
+          if (!cases.length) return back({ text: gate ? 'There are no gated or held-out standards to check.' : 'There are no standards to check.', error: true })
           let started!: (uri: string) => void
           let failed!: (e: unknown) => void
           const uri = new Promise<string>((ok, no) => ((started = ok), (failed = no)))
@@ -6457,7 +6457,7 @@ export function createService(opts: ServeOptions) {
             })
           const run = (await uri).split('/').pop()!
           log(`${who.handle} started ${gate ? 'the gate' : `a run of ${cases.length} case(s)`} for ${name} (${run})`)
-          return back({ text: `Started: ${cases.length} case${cases.length === 1 ? '' : 's'}, ${trials} trial${trials === 1 ? '' : 's'} each. Reload to see results.` }, { run })
+          return back({ text: `Started: ${cases.length} standard${cases.length === 1 ? '' : 's'}, ${trials} trial${trials === 1 ? '' : 's'} each. Reload to see results.` }, { run })
         }
         return back({ text: 'Unknown action.', error: true })
       } catch (e: any) {
@@ -9277,7 +9277,13 @@ export function createService(opts: ServeOptions) {
       } catch {}
       return recordsRequest(name, (recordsOf[2] ?? '').replace(/\/+$/, ''), url, req, res, ip)
     }
-    const evalsOf = /^\/agents\/([^/]+)\/evals(?:\/cases\/([^/]+))?$/.exec(url.pathname)
+    // Evals are Standards to owners: the old /evals pages (not /evals/save, the chat's API) move to /standards.
+    const oldEvals = /^(\/agents\/[^/]+\/)evals((?:\/cases\/[^/]+)?)$/.exec(url.pathname)
+    if (oldEvals) {
+      res.writeHead(308, { location: `${oldEvals[1]}standards${oldEvals[2]}${url.search}`, 'cache-control': 'no-store' })
+      return res.end()
+    }
+    const evalsOf = /^\/agents\/([^/]+)\/standards(?:\/cases\/([^/]+))?$/.exec(url.pathname)
     if (evalsOf) {
       let name = ''
       let rkey: string | undefined

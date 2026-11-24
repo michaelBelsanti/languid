@@ -255,7 +255,7 @@ test('the sidebar is the switcher, New thread, Home and the threads; the agentâ€
   const nav = appNav({ handle: 'me.test', agents, path: '/agents/scout/activity', creditUsd: 4.5, admin: true, news: true, nest, inbox: 2, notices: 3 })
   // Six pages in the switcher's menu, each with its icon and its name, the page you're on marked.
   const menu = /<nav class="pages" aria-label="Agent pages">([^]*?)<\/nav>/.exec(nav)?.[1] ?? ''
-  assert.deepEqual([...menu.matchAll(/<span class="t">([^<]+)<\/span>/g)].map((m) => m[1]), ['Memory', 'Records', 'Evals', 'Machines', 'Activity', 'Settings'])
+  assert.deepEqual([...menu.matchAll(/<span class="t">([^<]+)<\/span>/g)].map((m) => m[1]), ['Memory', 'Records', 'Standards', 'Machines', 'Activity', 'Settings'])
   assert.match(menu, /href="\/agents\/scout\/activity" aria-current="page"><svg/)
   assert.doesNotMatch(String(chatPage(view).body), /agent-menu/)
   // Under the switcher: New thread, Home (decisions counted), Notifications (unread counted), then the Threads label and the threads. No Inbox row.

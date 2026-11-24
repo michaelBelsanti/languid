@@ -259,7 +259,7 @@ function familyHtml(v: MachineView, b: string): string {
 const noticeHtml = (notice?: Notice) => (notice ? `<p class="notice${notice.error ? ' error' : ''}" role="${notice.error ? 'alert' : 'status'}">${esc(notice.text)}</p>` : '')
 const footer = (agent: string) => {
   const b = base(agent)
-  return `<p style="margin-top:3rem"><a href="${b}">Back to the chat</a> · <a href="${b}/settings">Settings</a> · <a href="${b}/memory">Memory</a> · <a href="${b}/records">Records</a> · <a href="${b}/evals">Evals</a></p>`
+  return `<p style="margin-top:3rem"><a href="${b}">Back to the chat</a> · <a href="${b}/settings">Settings</a> · <a href="${b}/memory">Memory</a> · <a href="${b}/records">Records</a> · <a href="${b}/standards">Standards</a></p>`
 }
 
 export function machinesPage(v: MachinesView): Page {
