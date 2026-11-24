@@ -280,3 +280,87 @@ export function findImports(files = importFiles()): ImportSource[] {
 
 /** What a server runs, for a checklist: its command line or URL, never its environment or headers. */
 export const describeEntry = (e: LocalServerEntry) => (e.command ? [e.command, ...(e.args ?? [])].join(' ') : e.url ?? '')
+
+// ---- languid mcp ---------------------------------------------------------------------------------
+
+export interface CliIO {
+  log: (s: string) => void
+  error: (s: string) => void
+  /** Ask a yes/no question; undefined when there's no terminal to ask on. */
+  ask?: (q: string) => Promise<string>
+  file?: string
+  imports?: ImportSource[]
+}
+
+/** `languid mcp add|list|remove|import`. Returns the exit code. */
+export async function mcpCli(args: string[], o: { yes?: boolean; json?: boolean }, io: CliIO): Promise<number> {
+  const file = io.file ?? mcpConfigPath()
+  const [sub, name, ...rest] = args
+  const servers = readMcpConfig(file)
+  if (sub === 'list') {
+    if (o.json) {
+      io.log(JSON.stringify(Object.keys(servers).map((n) => ({ name: n, runs: describeEntry(servers[n]) })), null, 2))
+      return 0
+    }
+    if (!Object.keys(servers).length) io.log(`No MCP servers in ${file}. Add one with: languid mcp add <name> -- <command…>`)
+    for (const [n, e] of Object.entries(servers)) io.log(`${n}  ${describeEntry(e)}`)
+    return 0
+  }
+  if (sub === 'add') {
+    if (!name || !SERVER_NAME.test(name)) {
+      io.error('usage: languid mcp add <name> -- <command…> | <url>   (name: letters, digits, - and _)')
+      return 2
+    }
+    if (!rest.length) {
+      io.error('give the command that starts the server after --, or its URL')
+      return 2
+    }
+    const entry: LocalServerEntry = rest.length === 1 && /^https?:\/\//.test(rest[0]) ? { url: rest[0] } : { command: rest[0], ...(rest.length > 1 ? { args: rest.slice(1) } : {}) }
+    const had = name in servers
+    writeMcpConfig({ ...servers, [name]: entry }, file)
+    io.log(`${had ? 'Replaced' : 'Added'} ${name}: ${describeEntry(entry)}`)
+    io.log('Your runner picks it up within a minute. Turn its tools on in the agent\'s settings, under Tools.')
+    return 0
+  }
+  if (sub === 'remove') {
+    if (!name || !(name in servers)) {
+      io.error(name ? `no server named ${name} in ${file}` : 'usage: languid mcp remove <name>')
+      return 1
+    }
+    const { [name]: _gone, ...left } = servers
+    writeMcpConfig(left, file)
+    io.log(`Removed ${name}.`)
+    return 0
+  }
+  if (sub === 'import') {
+    const found = (io.imports ?? findImports()).map((src) => ({ ...src, servers: Object.fromEntries(Object.entries(src.servers).filter(([n]) => !(n in servers))) })).filter((src) => Object.keys(src.servers).length)
+    const picked: Record<string, LocalServerEntry> = {}
+    for (const src of found) for (const [n, e] of Object.entries(src.servers)) if (!(n in picked)) picked[n] = e
+    if (!Object.keys(picked).length) {
+      io.log('No new MCP servers found in Claude Desktop, Claude Code, Cursor or VS Code.')
+      return 0
+    }
+    io.log(`These servers would be added to ${file}, and your computer's runner would start them for your agents:`)
+    for (const src of found) {
+      io.log(`  ${src.app} (${src.file})`)
+      for (const [n, e] of Object.entries(src.servers)) if (picked[n] === e) io.log(`    [x] ${n}  ${describeEntry(e)}`)
+    }
+    io.log('Their environment variables and headers are copied too and stay on this computer.')
+    if (!o.yes) {
+      if (!io.ask) {
+        io.error('nothing imported: run again with --yes to add them')
+        return 1
+      }
+      const a = (await io.ask('Add them? [y/N] ')).trim().toLowerCase()
+      if (a !== 'y' && a !== 'yes') {
+        io.log('Nothing imported.')
+        return 0
+      }
+    }
+    writeMcpConfig({ ...servers, ...picked }, file)
+    io.log(`Added ${Object.keys(picked).length} server${Object.keys(picked).length === 1 ? '' : 's'}. Turn their tools on in each agent's settings, under Tools.`)
+    return 0
+  }
+  io.error(sub ? `unknown subcommand "mcp ${sub}"` : 'usage: languid mcp add|list|remove|import')
+  return 2
+}

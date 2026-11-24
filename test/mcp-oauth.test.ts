@@ -1,0 +1,176 @@
+// Signing in to a remote MCP server (src/mcp-oauth.ts, src/mcp-host.ts) against a fake
+// authorization server: discovery from the 401, registration, PKCE, the resource indicator, iss
+// checks, sealed tokens, and a refresh when the server says 401. Also the SSRF guard.
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import { checkMcpUrl, guardedMcpFetch } from '../src/mcp-net.ts'
+import { authServerMeta, clientFor, issProblem, parseWwwAuthenticate, pkce } from '../src/mcp-oauth.ts'
+import { McpCredentials, McpHost } from '../src/mcp-host.ts'
+
+process.env.LANGUID_SECRET_KEY ??= crypto.randomBytes(32).toString('base64')
+
+interface Fake {
+  origin: string
+  url: string
+  valid: Set<string>
+  challenge?: string
+  registrations: number
+  tokens: any[]
+}
+
+async function fakeServers(t: { after: (f: () => void) => void }, o: { cimd?: boolean } = {}): Promise<Fake> {
+  const fake: Fake = { origin: '', url: '', valid: new Set(), registrations: 0, tokens: [] }
+  const server = http.createServer((req, res) => {
+    let raw = ''
+    req.on('data', (c) => (raw += c))
+    req.on('end', () => {
+      const u = new URL(req.url!, fake.origin)
+      const json = (status: number, body: unknown, headers: Record<string, string> = {}) => {
+        res.writeHead(status, { 'content-type': 'application/json', ...headers })
+        res.end(JSON.stringify(body))
+      }
+      if (u.pathname === '/mcp') {
+        const token = (req.headers.authorization ?? '').replace(/^Bearer /, '')
+        if (!fake.valid.has(token)) return json(401, {}, { 'www-authenticate': `Bearer resource_metadata="${fake.origin}/.well-known/oauth-protected-resource/mcp", scope="read"` })
+        const body = JSON.parse(raw)
+        return json(200, { jsonrpc: '2.0', id: body.id, result: { tools: [{ name: 'list_issues', annotations: { readOnlyHint: true } }] } })
+      }
+      if (u.pathname === '/.well-known/oauth-protected-resource/mcp') return json(200, { resource: `${fake.origin}/mcp`, authorization_servers: [fake.origin] })
+      if (u.pathname === '/.well-known/oauth-authorization-server') {
+        return json(200, {
+          issuer: fake.origin,
+          authorization_endpoint: `${fake.origin}/authorize`,
+          token_endpoint: `${fake.origin}/token`,
+          registration_endpoint: `${fake.origin}/register`,
+          code_challenge_methods_supported: ['S256'],
+          authorization_response_iss_parameter_supported: true,
+          ...(o.cimd ? { client_id_metadata_document_supported: true } : {}),
+        })
+      }
+      if (u.pathname === '/register') {
+        fake.registrations++
+        const b = JSON.parse(raw)
+        assert.equal(b.application_type, 'web')
+        return json(201, { client_id: 'c1' })
+      }
+      if (u.pathname === '/token') {
+        const f = new URLSearchParams(raw)
+        fake.tokens.push(Object.fromEntries(f))
+        assert.equal(f.get('resource'), `${fake.origin}/mcp`)
+        if (f.get('grant_type') === 'authorization_code') {
+          const want = crypto.createHash('sha256').update(f.get('code_verifier') ?? '').digest('base64url')
+          if (f.get('code') !== 'abc' || want !== fake.challenge) return json(400, { error: 'invalid_grant' })
+          fake.valid.add('tok1')
+          return json(200, { access_token: 'tok1', token_type: 'Bearer', refresh_token: 'r1', expires_in: 3600 })
+        }
+        if (f.get('grant_type') === 'refresh_token' && f.get('refresh_token') === 'r1') {
+          fake.valid.add('tok2')
+          return json(200, { access_token: 'tok2', token_type: 'Bearer', expires_in: 3600 })
+        }
+        return json(400, { error: 'invalid_grant' })
+      }
+      json(404, {})
+    })
+  })
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+  t.after(() => server.close())
+  fake.origin = `http://127.0.0.1:${(server.address() as any).port}`
+  fake.url = `${fake.origin}/mcp`
+  return fake
+}
+
+function host(t: { after: (f: () => void) => void }, fake: Fake) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-mcp-auth-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const events: string[] = []
+  const h = new McpHost({ creds: new McpCredentials(dir), fetch: guardedMcpFetch({ trusted: [fake.origin] }), origin: () => 'https://languid.example', ops: (e) => events.push(e.message) })
+  return { h, dir, events }
+}
+
+test('signs in: discovery from the 401, registration, PKCE S256, resource indicator, state tied to the owner, iss checked', async (t) => {
+  const fake = await fakeServers(t)
+  const { h, dir, events } = host(t, fake)
+  const owner = 'did:plc:owner'
+  assert.equal((await h.probe(owner, fake.url)).status, 'auth')
+  const go = new URL(await h.startSignIn(owner, 'scout', fake.url))
+  assert.equal(go.origin + go.pathname, `${fake.origin}/authorize`)
+  assert.equal(go.searchParams.get('client_id'), 'c1')
+  assert.equal(go.searchParams.get('code_challenge_method'), 'S256')
+  assert.equal(go.searchParams.get('resource'), fake.url)
+  assert.equal(go.searchParams.get('redirect_uri'), 'https://languid.example/mcp/oauth/callback')
+  assert.equal(go.searchParams.get('scope'), 'read')
+  fake.challenge = go.searchParams.get('code_challenge')!
+  const state = go.searchParams.get('state')!
+
+  await assert.rejects(h.finishSignIn('did:plc:someone-else', new URLSearchParams({ state, code: 'abc', iss: fake.origin })), /someone else/)
+  const go2 = new URL(await h.startSignIn(owner, 'scout', fake.url))
+  fake.challenge = go2.searchParams.get('code_challenge')!
+  await assert.rejects(h.finishSignIn(owner, new URLSearchParams({ state: go2.searchParams.get('state')!, code: 'abc', iss: 'https://evil.example' })), /different authorization server/)
+  const go3 = new URL(await h.startSignIn(owner, 'scout', fake.url))
+  fake.challenge = go3.searchParams.get('code_challenge')!
+  assert.deepEqual(await h.finishSignIn(owner, new URLSearchParams({ state: go3.searchParams.get('state')!, code: 'abc', iss: fake.origin })), { agent: 'scout', url: fake.url })
+  // The state is used up.
+  await assert.rejects(h.finishSignIn(owner, new URLSearchParams({ state: go3.searchParams.get('state')!, code: 'abc', iss: fake.origin })), /expired or was already used/)
+
+  // Tokens are sealed on disk: never in plain text.
+  const files = fs.readdirSync(dir).map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('')
+  assert.ok(!files.includes('tok1') && !files.includes('r1"'))
+  assert.equal(h.signedIn(owner, fake.url), 'oauth')
+  assert.deepEqual((await h.tools(owner, fake.url, { fresh: true })).map((x) => x.name), ['list_issues'])
+
+  // The server stops taking the token: the host refreshes once and tries again.
+  fake.valid.delete('tok1')
+  assert.deepEqual((await h.tools(owner, fake.url, { fresh: true })).map((x) => x.name), ['list_issues'])
+  assert.equal(fake.tokens.at(-1).grant_type, 'refresh_token')
+  // Ops hear hosts, counts, latency and error classes: no tokens.
+  assert.ok(events.length && events.every((m) => !/tok\d|r1/.test(m)))
+  assert.ok(events.some((m) => /host=127\.0\.0\.1:\d+ tools=1/.test(m)))
+
+  assert.ok(h.signOut(owner, fake.url))
+  assert.equal(h.signedIn(owner, fake.url), undefined)
+})
+
+test('a server that takes client metadata documents gets Languid\'s URL as its client id, with no registration', async (t) => {
+  const fake = await fakeServers(t, { cimd: true })
+  const f = guardedMcpFetch({ trusted: [fake.origin] })
+  const as = await authServerMeta(f, fake.origin)
+  const c = await clientFor(f, as, { metadataUrl: 'https://languid.example/oauth/mcp-client.json', redirectUri: 'https://languid.example/mcp/oauth/callback' })
+  assert.deepEqual(c, { clientId: 'https://languid.example/oauth/mcp-client.json', via: 'cimd' })
+  assert.equal(fake.registrations, 0)
+})
+
+test('authorization server metadata must name the issuer asked for', async (t) => {
+  const fake = await fakeServers(t)
+  await assert.rejects(authServerMeta(guardedMcpFetch({ trusted: [fake.origin] }), `${fake.origin}/other`), /different issuer|couldn't find/)
+})
+
+test('iss, PKCE and WWW-Authenticate details', () => {
+  const as = { issuer: 'https://as.example', authorization_endpoint: 'https://as.example/a', token_endpoint: 'https://as.example/t' }
+  assert.equal(issProblem(as, 'https://as.example'), undefined)
+  assert.match(issProblem(as, 'https://other.example')!, /different/)
+  assert.equal(issProblem(as, null), undefined)
+  assert.match(issProblem({ ...as, authorization_response_iss_parameter_supported: true }, null)!, /without saying/)
+  const p = pkce()
+  assert.equal(p.challenge, crypto.createHash('sha256').update(p.verifier).digest('base64url'))
+  assert.deepEqual(parseWwwAuthenticate('Bearer error="invalid_token", resource_metadata="https://x/.well-known/oauth-protected-resource", scope=files:read'), {
+    error: 'invalid_token',
+    resource_metadata: 'https://x/.well-known/oauth-protected-resource',
+    scope: 'files:read',
+  })
+})
+
+test('the SSRF guard refuses http, private and local addresses, credentials in URLs and Languid itself', async () => {
+  for (const bad of ['http://example.com/mcp', 'https://127.0.0.1/mcp', 'https://10.0.0.5/mcp', 'https://[::1]/mcp', 'https://localhost/mcp', 'https://box.local/mcp', 'https://pc.tail1234.ts.net/mcp', 'https://u:p@example.com/mcp', 'https://intranet/mcp', 'ftp://example.com']) {
+    assert.throws(() => checkMcpUrl(bad), undefined, bad)
+  }
+  assert.throws(() => checkMcpUrl('https://languid.ai/mcp', { selfOrigins: ['https://languid.ai'] }), /Languid itself/)
+  assert.equal(checkMcpUrl('https://mcp.linear.app/mcp').host, 'mcp.linear.app')
+  // A public name that resolves to a private address is refused as the socket connects.
+  await assert.rejects(guardedMcpFetch()('https://localtest.me/mcp', { method: 'POST', headers: {}, body: '{}' }), /private address|cannot resolve|ENOTFOUND|EAI_AGAIN/)
+})

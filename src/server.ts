@@ -4392,6 +4392,7 @@ export function createService(opts: ServeOptions) {
             arguments: r.value.arguments,
             ...(r.value.computer ? { computer: r.value.computer } : {}),
             ...(r.value.always ? { always: r.value.always } : {}),
+            ...(r.value.mcp ? { mcp: r.value.mcp } : {}),
             createdAt: r.value.createdAt,
           })
         }

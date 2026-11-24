@@ -248,6 +248,13 @@ const COMMANDS: Record<string, string[]> = {
     'languid computer attach <name> --agent a,b          let existing agents use a registered computer',
     'languid computer remove <name>                     forget a computer: its record in every agent and its token',
   ],
+  mcp: [
+    'languid mcp add <name> -- <command…>         a local MCP server this computer starts for your agents (or a URL on this computer or tailnet)',
+    'languid mcp list                              the servers in ~/.languid/mcp.json',
+    'languid mcp remove <name>                     stop offering a server',
+    'languid mcp import [--yes]                    copy servers from Claude Desktop, Claude Code, Cursor and VS Code (asks first)',
+    '    turn their tools on in the agent\'s settings, under Tools',
+  ],
   wakeups: [
     'languid wakeups add <agent> --at ISO-time [--every seconds] <prompt…>   schedule one bounded, tool-free review',
     'languid wakeups list <agent>                       schedules and wakeup records as JSON',
@@ -1600,6 +1607,28 @@ async function main() {
 
     case 'computer':
       return computerCommand(state, rest, values)
+
+    case 'mcp': {
+      const { mcpCli } = await import('./mcp-local.ts')
+      const tty = process.stdin.isTTY && process.stdout.isTTY
+      process.exitCode = await mcpCli(rest, { yes: values.yes, json: values.json }, {
+        log: (l) => console.log(l),
+        error: (l) => console.error(c.yellow(l)),
+        ...(tty
+          ? {
+              ask: async (q: string) => {
+                const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+                try {
+                  return await rl.question(q)
+                } finally {
+                  rl.close()
+                }
+              },
+            }
+          : {}),
+      })
+      return
+    }
 
     case 'wakeups': {
       const [action, name, ...args] = rest

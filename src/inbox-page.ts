@@ -4,7 +4,7 @@
 // Below them, messages from Languid (src/messages.ts), each with Dismiss.
 
 import type { InboxMessage } from './messages.ts'
-import { agentBase, argsHtml, callIntention, esc, ICON_NEEDS_YOU, lowerFirst, page, type Page } from './web.ts'
+import { agentBase, argsHtml, callIntention, esc, ICON_NEEDS_YOU, lowerFirst, mcpSub, page, type Page } from './web.ts'
 
 /** One waiting call, as the Inbox shows it. */
 export interface PendingApproval {
@@ -19,7 +19,9 @@ export interface PendingApproval {
   arguments: string
   computer?: string
   /** The rule "Always allow" would save, when one fits (e.g. approving an ATProto service once). */
-  always?: { command?: string; service?: string }
+  always?: { command?: string; service?: string; mcp?: boolean }
+  /** An MCP tool's call: its server, tool, and where it acts. */
+  mcp?: { server: string; tool: string; where: string; local?: boolean }
   /** A Machine's ask: the Machine (its record key and name) whose run waits on it, with no time limit. */
   machine?: { rkey: string; name?: string }
   createdAt: string
@@ -66,12 +68,12 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
     const where = a.machine
       ? `${esc(a.agentName)} · <a href="${esc(`${base}/machines/${encodeURIComponent(a.machine.rkey)}`)}">${esc(a.machine.name || 'Machine')}</a> · <a href="${esc(thread)}">Open the run</a>`
       : `<a href="${esc(thread)}">${esc(a.agentName)} · ${esc(a.threadTitle || 'Untitled thread')}</a>`
-    const always = a.always?.service ? form(a, 'always', `Always allow <code>${esc(serviceDisplay(a.always.service))}</code>`) : ''
+    const always = a.always?.service ? form(a, 'always', `Always allow <code>${esc(serviceDisplay(a.always.service))}</code>`) : a.always?.mcp ? form(a, 'always', 'Always allow') : ''
     return (
       `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
       `<p class="where">${where} · <time datetime="${esc(a.createdAt)}">${esc(ago(a.createdAt, o.now))}</time></p>` +
       `<p class="q">${esc(a.agentName)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +
-      `<p class="sub">${esc(a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}</p>` +
+      `<p class="sub">${a.mcp ? mcpSub(a.mcp) : `${esc(a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}`}</p>` +
       argsHtml(a.tool, a.arguments) +
       `<div class="buttons">${form(a, 'allow', 'Allow', 'yes')}${always}${form(a, 'deny', 'Deny')}</div></div></li>`
     )
