@@ -44,7 +44,6 @@ export const FAVICON =
 export const APP_ICON = fs.readFileSync(new URL('./icons/app-icon.png', import.meta.url))
 export const APP_MANIFEST = JSON.stringify({
   name: 'Languid', short_name: 'Languid', start_url: '/', scope: '/', display: 'standalone',
-  background_color: '#faf9f6', theme_color: '#faf9f6',
   icons: [{ src: '/icon.png', sizes: '512x512', type: 'image/png', purpose: 'any' }],
 })
 
@@ -951,7 +950,8 @@ const STYLE = [
   '@media(prefers-color-scheme:dark) and (max-width:47.99rem){.nav-scrim{background:rgb(0 0 0/.55)}}',
   '@media(prefers-reduced-motion:reduce){:is(body.app,body.wide) .app-nav{transition:none}}',
   // Taps: no grey flash from the browser, and every control answers the instant it's pressed (opacity, so the size never changes).
-  'html{-webkit-tap-highlight-color:transparent}' +
+  // The page's own colour on the root too, so what iOS paints behind the keyboard and past the edges matches the theme.
+  'html{-webkit-tap-highlight-color:transparent;background:var(--bg)}' +
     ':is(button,summary,[role=button],input[type=submit]):active:not(:disabled){opacity:.7;transition:none}' +
     ':is(.app-nav a,.threads a):active{background:var(--tint2);transition:none}' +
     // A form that was sent waits visibly, so nobody taps twice (nav.js sets aria-busy).
