@@ -29,6 +29,8 @@ export interface PageCtx {
   pageLimit: (ip: string, who: { did: string } | undefined) => number
   tooMany: (res: http.ServerResponse, retry: number, message?: string) => void
   readText: (req: http.IncomingMessage, max: number) => Promise<string>
+  /** A JSON body ({} when empty); a 400 InvalidRequest when it isn't JSON. */
+  readJson: (req: http.IncomingMessage, max: number) => Promise<Record<string, unknown>>
   /** Body size limits, as server.ts's MAX_BODY. */
   maxBody: { register: number; runner: number; owner: number; chat: number }
   writePage: (req: http.IncomingMessage, res: http.ServerResponse, p: Page) => void

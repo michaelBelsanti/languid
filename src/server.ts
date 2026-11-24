@@ -49,7 +49,7 @@ import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
 import { APP_PASSWORD_JS, APP_PASSWORD_JS_HREF } from './agent-password-page.ts'
 import { correctionPrompt, MEMORY_JS, memoryPage } from './memory-page.ts'
 import { UNITS, validZone, zonedToIso } from './schedules-page.ts'
-import { firesWhen, machinePage, machinesPage } from './machines-page.ts'
+import { machinePage, machinesPage } from './machines-page.ts'
 import { HOME_JS, osOf, ownerName, partOfDay, type HomeView } from './home-page.ts'
 import { settle, staticSuggestions, writeSuggestions, type Suggestion } from './home-suggest.ts'
 import { ACTIVITY_PAGE_SIZE, activityPage, matches, parseFilter } from './activity-page.ts'
@@ -85,8 +85,8 @@ import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
 import { chargeSearch, checkSearchKey, languidSearch, SEARCH_PROVIDERS, FETCH_MAX_CHARS, FetchError, ownSearchKey, ownSearchKeys, pickableById, providerById, providersFor, removeSearchKey, saveSearchKey, SearchError, SearchKeyError, searchProviderFor, searchRefusal, webFetch, webSearch, type SearchResult } from './web-search.ts'
-import { addPushDevice, CHANNELS, comailConfig, deliver, emailOf, emailVerified, finishEmailVerification, isOn, notice, NotifyLimiter, PendingNotices, pushEndpoints, pushKey, removeEmail, removePushDevice, sendEmail, setOn, settingsOf, startEmailVerification, validEmail, vapidKeys, type ChannelDeps, type ChannelId } from './notify.ts'
-import { NOTIFY_JS, notifyPage, SW_JS } from './notify-page.ts'
+import { CHANNELS, deliver, isOn, notice, NotifyLimiter, PendingNotices, removePushDevice, settingsOf, type ChannelDeps } from './notify.ts'
+import { NOTIFY_JS, SW_JS } from './notify-page.ts'
 import { SEARCH_ACTIONS, webSearchSection } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
@@ -134,6 +134,7 @@ import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, opsLogText, OpsSpace,
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import type { PageCtx, Route } from './routes/ctx.ts'
+import { notifyRoutes } from './routes/notify.ts'
 import { billingRoutes } from './routes/billing.ts'
 import { discordRoutes } from './routes/discord.ts'
 import { telegramRoutes } from './routes/telegram.ts'
@@ -6843,137 +6844,6 @@ export function createService(opts: ServeOptions) {
   }
 
 
-  /** /settings/notifications: where the owner's agents notify them. */
-  async function notifyRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const who = logins ? webSession(req.headers.cookie) : undefined
-    const retry = pageLimit(ip, who)
-    if (retry) return tooMany(res, retry)
-    const json = url.pathname !== '/settings/notifications'
-    if (!who) {
-      if (json) return sendJson(res, 401, { error: 'AuthRequired', message: 'Sign in first.' })
-      return seeOther(res, '/')
-    }
-    // The service worker asks what to show when a push arrives.
-    if (url.pathname === '/notifications/pending') {
-      if (req.method !== 'GET') return sendJson(res, 405, { error: 'MethodNotAllowed' })
-      const since = Number(url.searchParams.get('since')) || 0
-      const list = pendingNotices.since(who.did, Math.max(since, Date.now() - 10 * 60_000))
-      return sendJson(res, 200, { notifications: list.map(({ id, from, title, text, url, at }) => ({ id, from, title, text, url, at })) })
-    }
-    if (url.pathname === '/settings/notifications/push') {
-      if (req.method !== 'POST') return sendJson(res, 405, { error: 'MethodNotAllowed' })
-      if (!logins!.sameOrigin(req.headers.origin)) return sendJson(res, 403, { error: 'Forbidden', message: "This request didn't come from this service's own page." })
-      if (!vapidKeys()) return sendJson(res, 501, { error: 'NotConfigured', message: "Browser notifications aren't available on this service yet." })
-      const body = await readJson(req, MAX_BODY.register).catch(() => undefined)
-      const state = readState()
-      try {
-        const d = addPushDevice(state, who.did, body?.subscription, typeof body?.label === 'string' ? body.label : '')
-        setOn(state, who.did, 'push', true)
-        saveState(state)
-        log(`${who.handle} turned on browser notifications (${d.label})`)
-        return sendJson(res, 200, { notice: `Notifications on for ${d.label}.` })
-      } catch (e: any) {
-        return sendJson(res, 400, { error: 'InvalidRequest', message: `Couldn't turn it on: ${e?.message ?? e}` })
-      }
-    }
-    const back = (notice: { text: string; error?: boolean }, anchor?: string) => {
-      seeOtherWithNotice(res, who.did, url.pathname, notice, anchor ? `#${anchor}` : '')
-    }
-    /** An agent's display name, for the page and the tests; never the handle. */
-    const nameOf = (agent: string) => { const e = reads.agent(agent); return e ? displayNameOf(e) : '' }
-    const bots = () => discord.list(who.did).map((b) => ({ agent: b.agent, name: nameOf(b.agent) || b.name, key: b.agent }))
-    if (req.method === 'POST') {
-      if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
-      const form = new URLSearchParams(await readText(req, MAX_BODY.register))
-      const action = form.get('action')
-      // Web search moved to Model connections; forms from an old copy of this page go there.
-      if (action && SEARCH_ACTIONS.includes(action)) {
-        res.writeHead(307, { location: '/settings/models', 'cache-control': 'no-store' })
-        return res.end()
-      }
-      const state = readState()
-      try {
-        if (action === 'toggle') {
-          const ch = form.get('channel') as ChannelId
-          if (!['discord', 'telegram', 'email', 'push'].includes(ch)) return back({ text: 'Unknown channel.', error: true })
-          const on = form.get('on') === 'on'
-          setOn(state, who.did, ch, on)
-          saveState(state)
-          const name = ch === 'push' ? 'Browser' : ch === 'email' ? 'Email' : ch === 'telegram' ? 'Telegram' : 'Discord'
-          return back({ text: `${name} notifications ${on ? 'on' : 'off'}.` })
-        }
-        if (action === 'email-add') {
-          const cfg = comailConfig()
-          if (!cfg) return back({ text: "Email isn't available on this service yet.", error: true })
-          const address = (form.get('email') ?? '').trim()
-          if (!validEmail(address)) return back({ text: "That doesn't look like an email address.", error: true })
-          const code = startEmailVerification(state, who.did, address)
-          await sendEmail(cfg, { to: address, subject: `Your Languid code: ${code}`, text: `Your code is ${code}. Enter it on ${serviceOrigin()}/settings/notifications to get your agents' notifications by email. It expires in 15 minutes.\n\nIf you didn't ask for this, ignore this email.`, category: 'verification' }, opts.notifyFetch ?? fetch)
-          saveState(state)
-          return back({ text: `Sent a code to ${address}.` })
-        }
-        if (action === 'email-verify') {
-          const err = finishEmailVerification(state, who.did, form.get('code') ?? '')
-          saveState(state)
-          if (err) return back({ text: err, error: true })
-          setOn(state, who.did, 'email', true)
-          saveState(state)
-          log(`${who.handle} verified an email address for notifications`)
-          return back({ text: 'Email confirmed.' })
-        }
-        if (action === 'email-remove') {
-          removeEmail(state, who.did)
-          saveState(state)
-          return back({ text: 'Email removed.' })
-        }
-        if (action === 'push-remove') {
-          const removed = removePushDevice(state, who.did, form.get('device') ?? '')
-          saveState(state)
-          return back(removed ? { text: 'Browser removed.' } : { text: 'That browser is already removed.', error: true })
-        }
-        if (action === 'test') {
-          const ch = form.get('channel') as ChannelId
-          const channel = CHANNELS.find((c) => c.id === ch)
-          if (!channel) return back({ text: 'Unknown channel.', error: true })
-          const agent = ch === 'discord' ? bots()[0]?.key ?? '' : ch === 'telegram' ? (telegram.list(who.did).find((b) => b.linked)?.agent ?? '') : agentsOf(state, who.did)[0] ?? ''
-          const deps = channelDeps(who.did, agent)
-          if (!channel.attached(deps)) return back({ text: `Set up ${channel.name} first.`, error: true })
-          const name = nameOf(agent) || 'Languid'
-          const settingsUrl = `${serviceOrigin()}/settings/notifications`
-          if (ch === 'email') {
-            const to = emailOf(settingsOf(deps.state, who.did))!
-            await sendEmail(comailConfig()!, { to, subject: 'Languid can reach you here', text: 'When something needs you, your agents will email this address.\n\nLanguid' }, opts.notifyFetch ?? fetch)
-          } else if (ch === 'push') await channel.send(deps, notice(agent, name, '', 'When something needs you, your agents will reach you here.', settingsUrl))
-          else await channel.send(deps, notice(agent, name, 'Test notification from Languid', 'Notifications from your agents arrive here.', settingsUrl))
-          return back({ text: `Test sent. Check ${ch === 'email' ? 'your inbox' : ch === 'push' ? 'this device' : channel.name}.` })
-        }
-        return back({ text: 'Unknown action.', error: true })
-      } catch (e: any) {
-        log(`${who.handle} /settings/notifications ${action} failed: ${e?.message ?? e}`)
-        return back({ text: String(e?.message ?? e), error: true })
-      }
-    } else if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
-    const consume = req.method === 'GET'
-    const done = takeNotice(who.did, url.pathname, 'done', url.searchParams.get('done'), consume)
-    const error = takeNotice(who.did, url.pathname, 'error', url.searchParams.get('error'), consume)
-    const state = readState()
-    const settings = settingsOf(state, who.did)
-    const vk = vapidKeys()
-    return writePage(
-      req,
-      res,
-      notifyPage({
-        discord: { bots: bots(), on: isOn(settings, 'discord') },
-        telegram: { linked: telegram.list(who.did).filter((b) => b.linked).map((b) => ({ agent: b.agent, name: nameOf(b.agent) || b.username })), on: isOn(settings, 'telegram') },
-        email: { configured: !!comailConfig(), address: emailOf(settings), verified: emailVerified(settings), pending: !!settings?.email?.codeHash, on: isOn(settings, 'email') },
-        push: { configured: !!vk, publicKey: vk?.publicKey, devices: (settings?.push ?? []).map((d) => ({ id: d.id, label: d.label, createdAt: d.createdAt, key: pushKey(settings, d.id) })), on: isOn(settings, 'push') },
-        zone: zoneOf(req),
-        ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
-      }),
-    )
-  }
-
   /**
    * `/admin`: owners' model budgets and new invites, for the installation owner only. Anyone else,
    * signed in or not, gets the not-found page, so the page doesn't say it exists. Changes are
@@ -8778,6 +8648,7 @@ export function createService(opts: ServeOptions) {
     pageLimit,
     tooMany,
     readText,
+    readJson,
     maxBody: MAX_BODY,
     writePage,
     seeOther,
@@ -8793,6 +8664,7 @@ export function createService(opts: ServeOptions) {
     ...billingRoutes(pageCtx, { sandboxes, sandboxStarting, sandboxHours, runnerKey, hub }),
     ...discordRoutes(pageCtx, { discord, agentComputers, attachComputer, detachComputer, currentAgent }),
     ...telegramRoutes(pageCtx, telegram),
+    ...notifyRoutes(pageCtx, { pendingNotices, discord, telegram, channelDeps, serviceOrigin, agentsOf }),
   ]
 
   const dispatch = async (req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void) => {
@@ -9085,7 +8957,6 @@ export function createService(opts: ServeOptions) {
       res.writeHead(301, { location: '/settings/models' + url.search })
       return res.end()
     }
-    if (url.pathname === '/settings/notifications' || url.pathname === '/settings/notifications/push' || url.pathname === '/notifications/pending') return notifyRequest(url, req, res, ip)
     if ((url.pathname === '/notify.js' || url.pathname === '/sw.js') && (req.method === 'GET' || req.method === 'HEAD')) {
       res.writeHead(200, {
         'content-type': 'text/javascript; charset=utf-8',
