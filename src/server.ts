@@ -133,7 +133,7 @@ import { CLIENT_ERRORS_JS, CLIENT_ERRORS_PATH, clientErrorEvent } from './client
 import { routeTemplate, Visits, type Visit } from './visits.ts'
 import { failedSignups, firstSessionOf, Funnel, funnelRows, signupOwner, type FunnelEvent, type FunnelStep } from './funnel.ts'
 import { computerEvent, errorEvent, KINDS, LEVELS, OpsLog, opsLogText, OpsSpace, reportEvent } from './ops.ts'
-import { FeedbackTriageJournal, triageFilter, type FeedbackTriage } from './feedback-triage.ts'
+import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, languidVersion, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
@@ -537,50 +537,10 @@ export function createService(opts: ServeOptions) {
   }
   /** Who the installation owner reads shared feedback as: themselves (old shares) and the ops account. */
   const maintainerDids = () => [installOwner(readState()), readState().ops?.did].filter((d): d is string => !!d)
-  /**
-   * One shared feedback record, with the agent it came from, the maintainer's private triage, and
-   * the latest reply sent to the agent (replyStatus: its status, or 'open' until there is one).
-   */
-  type InboxItem = FeedbackItem & { uri: string; cid: string; agent: string; handle: string; replyStatus: string; triage?: FeedbackTriage }
-  /**
-   * Every feedback record shared with the maintainer, newest first: of one kind, by triage status
-   * (open, resolved or all), or only those with no reply yet (open). Filtered before the limit.
-   */
-  async function feedbackItems(
-    { kind, open, status, limit }: { kind?: string; open?: boolean; status?: string; limit?: number },
-    agents?: Awaited<ReturnType<typeof sharedWith>>,
-  ): Promise<InboxItem[]> {
-    const filter = triageFilter(status)
-    const n = Math.min(500, Math.max(1, limit || 30))
-    agents ??= await sharedWith(maintainerDids(), Number.MAX_SAFE_INTEGER)
-    const triage = agents.some((a) => a.feedback.length) ? await feedbackTriage.latest() : new Map<string, FeedbackTriage>()
-    return agents
-      .flatMap((a) => a.feedback.map((f) => ({ ...f, agent: a.agent, handle: a.handle, replyStatus: f.reply?.status ?? 'open', triage: triage.get(f.uri) })))
-      .filter((f) => (!kind || f.kind === kind) && (!open || !f.reply) && (!filter || (f.triage?.status ?? 'open') === filter))
-      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
-      .slice(0, n)
-  }
-  /** The feedback inbox: every shared report or feedback, newest first, as text for an agent. */
-  async function feedbackInboxText({ kind, limit, status, open }: { kind?: string; limit?: number; status?: string; open?: boolean }): Promise<string> {
-    const n = Math.min(200, Math.max(1, limit || 30))
-    const agents = await sharedWith(maintainerDids(), Number.MAX_SAFE_INTEGER)
-    const when = (s: string) => `${s.replace('T', ' ').slice(0, 16)} UTC`
-    if (kind === 'errors') {
-      const rows = agents.flatMap((a) => a.reports.map((r) => ({ ...r, handle: a.handle }))).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).slice(0, n)
-      if (!rows.length) return `No error reports shared (${agents.length} agent(s) share).`
-      return rows.map((r) => `- ${when(r.createdAt)} ${r.handle} [${r.source}] ${r.name}: ${r.message}${r.method ? ` (${r.method})` : ''}${r.version ? ` @${r.version.slice(0, 7)}` : ''}`).join('\n')
-    }
-    const rows = await feedbackItems({ kind, open, status, limit: n }, agents)
-    if (!rows.length) return `No ${open ? 'unanswered ' : ''}feedback${kind ? ` of kind ${kind}` : ''} yet, from ${agents.length} agent(s) that share.`
-    const reply = (f: InboxItem) => (f.reply ? `${f.reply.status}${f.reply.version ? ` (${f.reply.version})` : ''}: ${f.reply.text}` : 'none yet')
-    return rows
-      .map(
-        (f) =>
-          `## ${f.kind} from ${f.handle}, ${when(f.createdAt)}${f.model ? ` (${f.provider}/${f.model})` : ''}${f.version ? ` @${f.version.slice(0, 7)}` : ''}\nReference: ${f.uri}\nCID: ${f.cid}\nAgent: ${f.agent}, rkey ${f.rkey}\nStatus: ${f.triage?.status ?? 'open'}\nReply: ${reply(f)}\n${f.text}` +
-          `${f.triage?.note ? `\nInternal note (not sent): ${f.triage.note}` : ''}${f.triage?.fix ? `\nFix: ${f.triage.fix}` : ''}`,
-      )
-      .join('\n\n')
-  }
+  /** The maintainer's feedback inbox (src/feedback-triage.ts): shared feedback with its triage, as items or text. */
+  const inbox = feedbackInbox({ shared: () => sharedWith(maintainerDids(), Number.MAX_SAFE_INTEGER), journal: feedbackTriage })
+  const feedbackItems = inbox.items
+  const feedbackInboxText = inbox.text
   /** Listings recordWritten Machines watch, by agent and collection: read at most every WATCH_MS, so the 30-second sweep stays cheap. */
   const watchCache = new Map<string, { at: number; records: Promise<WatchedRecord[]> }>()
   const WATCH_MS = 2 * 60_000
