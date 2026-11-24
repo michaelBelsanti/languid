@@ -4,11 +4,13 @@ How an agent is put together, so you know what it remembers, where your conversa
 
 An agent is its own atproto account, with a handle like `scout.languid.ai`. Languid keeps its memory, conversations and settings in a private space that belongs to you. pi, the browser chat, Discord and `languid run` all open that same space, so the agent is the same agent wherever you talk to it.
 
-Every agent has a settings page at `/agents/<handle>/settings` (its full handle, like `scout.languid.ai`), linked from the chat's header. It covers the display name, model, instructions, long threads, background jobs, which computers the agent may use, [what runs without asking](computers.md#what-runs-without-asking), and what its scripts may read.
+Every agent has a settings page at `/agents/<handle>/settings` (its full handle, like `scout.languid.ai`), in the menu under your agent's name at the top of the sidebar. Its tabs cover the display name, handle, app passwords, model and instructions; long threads, background jobs and task threads; which computers the agent may use and [what runs without asking](computers.md#what-runs-without-asking); and the services and records your agent's scripts may use.
 
 Give it a display name, like "Scout", on its settings page under **Name**. Languid shows the display name with the handle under it, and saves it to the agent's public atproto profile, so Bluesky shows it too. The handle stays the same.
 
 ## Make an agent
+
+In the browser, click your agent's name at the top of the sidebar and choose **New agent**. From a terminal:
 
 ```sh
 languid agent create scout
@@ -56,7 +58,7 @@ Your first agent also starts with `onboarding`, the setup steps it walks you thr
 
 A **pinned** block is shown to the agent in full on every turn, in every thread. An **unpinned** block shows up only as its label and description, and the agent reads it when it needs it. Pinning keeps important things in front of the agent. Unpinning saves room in its context window.
 
-The agent creates, edits, pins and unpins its own blocks. If you want it to remember something, tell it. "Remember that I deploy from a worktree" is enough. You can read its blocks, and pin or unpin them, on the agent's **Memory** page at `/agents/<handle>/memory`, linked from the chat beside Settings and Evals.
+The agent creates, edits, pins and unpins its own blocks. If you want it to remember something, tell it. "Remember that I deploy from a worktree" is enough. You can read its blocks, and pin or unpin them, on the agent's **Memory** page at `/agents/<handle>/memory`, in the menu under your agent's name.
 
 ## Instructions
 
@@ -96,6 +98,6 @@ A Machine gives your agent work to do in the background, on a schedule or when a
 
 ## Activity
 
-**Activity**, in the menu under your agent’s name, lists every run your agent makes, newest first: chats, helpers and Machine runs. Each row shows what started it, the model, how long it took, the tokens it used, what it cost, how many tools it called, how many times it asked you, and whether it failed, was stopped or is waiting on you. Click a row's title to open its thread. The top line totals the last 30 days.
+**Activity**, in the menu under your agent’s name, lists every run your agent makes, newest first: chats, tasks and Machine runs. Each row shows what started it, the model, how long it took, the tokens it used, what it cost, how many tools it called, how many times it asked you, and whether it failed, was stopped or is waiting on you. Click a row's title to open its thread. The top line totals the last 30 days.
 
 The history starts on November 20, 2026, and is kept in your agent's private space, where only you and your agent can read it. It holds no messages: those stay in the thread.

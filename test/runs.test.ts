@@ -55,7 +55,7 @@ test('the Activity tab reads each run in words', () => {
   assert.equal(costText(rec({ chargedUsdMicros: 0 })), undefined)
   const machines = new Map([['k1', 'Memory keeper']])
   assert.equal(startedBy(rec({ kind: 'machine', machine: 'k1' }), machines), 'Machine: Memory keeper')
-  assert.equal(startedBy(rec({ kind: 'helper', via: 'agent' }), machines), 'Helper')
+  assert.equal(startedBy(rec({ kind: 'helper', via: 'agent' }), machines), 'Task')
   assert.equal(startedBy(rec({ via: 'discord' }), machines), 'Discord')
   assert.equal(parseFilter('nope'), 'all')
   assert.ok(matches(rec({ status: 'error' }), 'failed'))

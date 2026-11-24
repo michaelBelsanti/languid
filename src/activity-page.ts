@@ -48,7 +48,7 @@ const VIA: Record<string, string> = { web: 'Chat', discord: 'Discord', mcp: 'MCP
 
 /** What started a run, in words. */
 export function startedBy(r: RunRecord, machines: Map<string, string>): string {
-  if (r.kind === 'helper') return 'Helper'
+  if (r.kind === 'helper') return 'Task'
   if (r.kind === 'wakeup') return 'Scheduled'
   if (r.kind === 'machine') return r.machine && machines.has(r.machine) ? `Machine: ${machines.get(r.machine)}` : 'Machine'
   return VIA[r.via ?? ''] ?? 'App'

@@ -34,7 +34,7 @@ languid
 
 The first time, this makes your first agent and opens a chat with it in [pi](https://pi.dev). After that, `languid` opens the agent you used last.
 
-You can also chat in the browser. [Your page](/) lists your agents, and each one has its own chat.
+You can also chat with your agent in the browser, from [Home](/).
 
 ## If it doesn't work
 

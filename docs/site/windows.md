@@ -57,7 +57,7 @@ Open a new PowerShell window and run:
 languid
 ```
 
-The first time, this makes your first agent and opens a chat with them. You can also chat in the browser: [your page](/) lists your agents.
+The first time, this makes your first agent and opens a chat with them. You can also chat with your agent in the browser, from [Home](/).
 
 ## 5. Use your agents over MCP
 

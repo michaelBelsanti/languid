@@ -10,7 +10,7 @@ Every `languid` command an owner uses. `languid --help` prints the full list, in
 | `languid update --check` | Check the latest stable release without changing anything |
 | `languid update` | Explicitly install a newer stable release and restart this install's runners |
 
-Terminal chats show an update notice at most once daily, but never install automatically. Reopen an existing chat after updating. Set `LANGUID_NO_UPDATE_CHECK=1` to disable notices. Older installations need the installer run once to adopt versioned updates; developer Git checkouts are never overwritten. The web client updates when the service is deployed and you reload it.
+Terminal chats show an update notice at most once daily, but never install automatically. Reopen an existing chat after updating. Set `LANGUID_NO_UPDATE_CHECK=1` to disable notices. Installations older than 1.1.0 need the install command run once to adopt versioned updates; developer Git checkouts are never overwritten. The web client updates when the service is deployed and you reload it.
 
 ## Chat
 
@@ -78,6 +78,13 @@ Anything after the agent's name in `languid chat` goes to Pi. For example, `lang
 | `languid account use <handle>` | Switch to another signed-in account |
 | `languid --as <handle> <command>` | Run one command as another account, without switching |
 
+## Problems
+
+| command | what it does |
+|---|---|
+| `languid report ["what went wrong"]` | Send Languid a problem report from this computer |
+| `languid report --logs` | The same, with this computer's Languid logs if you say yes |
+
 ## In pi
 
 | command | what it does |
@@ -90,11 +97,3 @@ Anything after the agent's name in `languid chat` goes to Pi. For example, `lang
 | `/approvals` | List the rules for what runs without asking, and remove them |
 | `/languid` | Show the agent, its thread and its computers |
 | `/languid blocks` | Show its memory blocks |
-
-## Updating
-
-Run the install command again. It updates Languid and restarts this computer's runner:
-
-```sh
-@INSTALL@
-```

@@ -36,6 +36,7 @@ Cameron's decisions (2026-11-19/20):
 - Agents can make Machines too (v213): `ai.languid.machine.{listMachines,create,update,delete}`. Listing is allowed; changes ask, as one Inbox question that describes the Machine in words. Shows "Set up by <agent>".
 - Pitch line: "Machines, a new way to build AI systems at scale." Machines also cover fine-tuning and the software factory; don't present those separately.
 - `languid machines` CLI is not built.
+- **Machines in chat** (Cameron, 2026-11-24): he picked option A, an inline "Suggested Machine" card in the chat when the agent sees recurring work. Being built; update this line when it ships.
 
 ## Approvals
 
