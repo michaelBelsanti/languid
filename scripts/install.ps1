@@ -1,6 +1,7 @@
 # Installs the languid CLI on Windows, or updates it: irm https://languid.ai/install.ps1 | iex
 #
-# Needs Node 22.18 or newer, and Git for Windows for the bash your agents run commands in. The code
+# Uses this PC's Node 22.18+ and Git for Windows (for the bash your agents run commands in), or gets
+# its own copies of both under ~\.languid when they're missing. The code
 # goes in ~\.languid\app and a `languid` command in ~\.local\bin, which joins your PATH. Running it
 # again updates both and restarts the Languid tray. Then, on a first install, it signs you in
 # (LANGUID_NO_LOGIN=1 skips that).
@@ -36,8 +37,8 @@ function Post-LanguidReport($body) {
 function Send-LanguidReport($err, [string]$step, [string]$level = 'error') {
   if ($env:LANGUID_NO_REPORTS) { return }
   $msg = if ($err -is [System.Management.Automation.ErrorRecord]) { $err.Exception.Message } else { "$err" }
-  $nodeVersion = $(try { "$(& node --version 2>$null)" } catch { '' })
-  $hasBash = [bool](@("$env:ProgramFiles\Git\bin\bash.exe", "${env:ProgramFiles(x86)}\Git\bin\bash.exe") | Where-Object { $_ -and (Test-Path $_) })
+  $nodeVersion = $(try { "$(& $(if ($script:NodeExe) { $script:NodeExe } else { 'node' }) --version 2>$null)" } catch { '' })
+  $hasBash = [bool](Find-GitBash)
   $body = [ordered]@{
     step = $step; level = $level; message = (Hide-Private $msg)
     platform = "win32/$env:PROCESSOR_ARCHITECTURE"; os = [Environment]::OSVersion.VersionString
@@ -74,15 +75,108 @@ if ($ReleaseVersion -cnotmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$' -or 
 $App = if ($env:LANGUID_APP_DIR) { $env:LANGUID_APP_DIR } else { Join-Path $HOME '.languid\app' }
 $Bin = if ($env:LANGUID_BIN_DIR) { $env:LANGUID_BIN_DIR } else { Join-Path $HOME '.local\bin' }
 
+# MARK: Node and Git Bash. When this PC has no Node 22.18+ or no Git for Windows, the installer gets
+# its own copies under ~\.languid (no admin, nothing system-wide): Node's official zip from
+# nodejs.org and Git for Windows' PortableGit from its GitHub release, each checked against its
+# published SHA-256. LANGUID_NO_TOOLS=1 skips this and fails as before.
+$Tools = if ($env:LANGUID_HOME) { $env:LANGUID_HOME } else { Join-Path $HOME '.languid' }
+$OwnNode = Join-Path $Tools 'node'
+$OwnGit = Join-Path $Tools 'git'
+$Arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or $env:PROCESSOR_ARCHITEW6432 -eq 'ARM64') { 'arm64' } else { 'x64' }
+
+function Test-NodeOk([string]$exe) {
+  if (-not $exe -or -not (Test-Path $exe)) { return $false }
+  & $exe -e "const [a, b] = process.versions.node.split('.').map(Number); process.exit(a > 22 || (a === 22 && b >= 18) ? 0 : 1)" 2>$null
+  return $LASTEXITCODE -eq 0
+}
+function Find-GitBash {
+  @("$env:ProgramFiles\Git\bin\bash.exe", "${env:ProgramFiles(x86)}\Git\bin\bash.exe", (Join-Path $OwnGit 'bin\bash.exe')) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+}
+function Get-Verified([string]$url, [string]$out, [string]$sha256) {
+  try { Invoke-WebRequest -Uri $url -OutFile $out -UseBasicParsing } catch { Fail "could not download ${url}: $($_.Exception.Message)" }
+  if ((Get-FileHash -Path $out -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sha256.ToLowerInvariant()) { Remove-Item -Force $out -ErrorAction SilentlyContinue; Fail "checksum mismatch for $url" }
+}
+function Install-OwnNode {
+  Say 'getting Node (this PC has no Node 22.18 or newer)…'
+  $dist = 'https://nodejs.org/dist'
+  try { $index = Invoke-RestMethod -Uri "$dist/index.json" -UseBasicParsing } catch { Fail "could not reach nodejs.org: $($_.Exception.Message)" }
+  $release = $index | Where-Object { $_.lts -and ($_.files -contains "win-$Arch-zip") } | Select-Object -First 1
+  if (-not $release) { Fail "found no Node LTS for Windows $Arch on nodejs.org" }
+  $name = "node-$($release.version)-win-$Arch"
+  $sums = (Invoke-WebRequest -Uri "$dist/$($release.version)/SHASUMS256.txt" -UseBasicParsing).Content
+  $line = ($sums -split "`n") | Where-Object { $_ -match "\s$([regex]::Escape("$name.zip"))\s*$" } | Select-Object -First 1
+  if (-not $line) { Fail "nodejs.org has no checksum for $name.zip" }
+  $zip = Join-Path $Tools "$name.$PID.zip"
+  $tmp = "$OwnNode.new.$PID"
+  New-Item -ItemType Directory -Force -Path $Tools | Out-Null
+  try {
+    Get-Verified "$dist/$($release.version)/$name.zip" $zip ($line -split '\s+')[0]
+    Expand-Archive -Path $zip -DestinationPath $tmp -Force
+    if (Test-Path $OwnNode) { Remove-Item -Recurse -Force $OwnNode }
+    Move-Item (Join-Path $tmp $name) $OwnNode
+  } finally {
+    Remove-Item -Force $zip -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+  }
+  Say "installed Node $($release.version) in $OwnNode"
+}
+function Install-OwnGit {
+  Say 'getting Git Bash for your agents'' commands (this PC has no Git for Windows)…'
+  try { $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/git-for-windows/git/releases/latest' -UseBasicParsing -Headers @{ 'User-Agent' = 'languid-installer' } } catch { Fail "could not reach GitHub for Git for Windows: $($_.Exception.Message)" }
+  $suffix = if ($Arch -eq 'arm64') { 'arm64' } else { '64-bit' }
+  $asset = $rel.assets | Where-Object { $_.name -match "^PortableGit-.+-$suffix\.7z\.exe$" } | Select-Object -First 1
+  if (-not $asset) { Fail "found no PortableGit for Windows $Arch in Git for Windows $($rel.tag_name)" }
+  $sha = if ($asset.digest -match '^sha256:([a-f0-9]{64})$') { $Matches[1] } elseif ($rel.body -match "$([regex]::Escape($asset.name))\s*\|\s*([a-fA-F0-9]{64})") { $Matches[1] } else { $null }
+  if (-not $sha) { Fail "Git for Windows publishes no checksum for $($asset.name)" }
+  $exe = Join-Path $Tools "$($asset.name).$PID"
+  $tmp = "$OwnGit.new.$PID"
+  New-Item -ItemType Directory -Force -Path $Tools | Out-Null
+  try {
+    Get-Verified $asset.browser_download_url "$exe.exe" $sha
+    $p = Start-Process -FilePath "$exe.exe" -ArgumentList @("-o`"$tmp`"", '-y') -Wait -PassThru -WindowStyle Hidden
+    if ($p.ExitCode -ne 0 -or -not (Test-Path (Join-Path $tmp 'bin\bash.exe'))) { Fail "could not unpack $($asset.name) (exit $($p.ExitCode))" }
+    if (Test-Path $OwnGit) { Remove-Item -Recurse -Force $OwnGit }
+    Move-Item $tmp $OwnGit
+  } finally {
+    Remove-Item -Force "$exe.exe" -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+  }
+  Say "installed Git Bash ($($rel.tag_name)) in $OwnGit"
+}
+
 # MARK: The install, as a function so a failing step can be reported (and nothing leaks into the session).
 function Install-Languid {
-  if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Fail 'needs Node 22.18 or newer: https://nodejs.org' }
-  if (-not (Get-Command npx -ErrorAction SilentlyContinue)) { Fail 'needs npx, which comes with Node: https://nodejs.org' }
   if (-not (Get-Command tar -ErrorAction SilentlyContinue)) { Fail 'needs tar, which comes with Windows 10 and later' }
-  & node -e "const [a, b] = process.versions.node.split('.').map(Number); process.exit(a > 22 || (a === 22 && b >= 18) ? 0 : 1)"
-  if ($LASTEXITCODE -ne 0) { Fail "needs Node 22.18 or newer (this is $(node --version)): https://nodejs.org" }
-  $gitBash = @("$env:ProgramFiles\Git\bin\bash.exe", "${env:ProgramFiles(x86)}\Git\bin\bash.exe") | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
-  if (-not $gitBash) { Say 'Your agents run commands in bash, which comes with Git for Windows: https://git-scm.com/download/win' Yellow }
+  # Node: this PC's own if it's new enough, else ours (kept from an earlier install, or fetched now).
+  $script:NodeExe = $null
+  $pathNode = (Get-Command node -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+  if (Test-NodeOk $pathNode) { $script:NodeExe = $pathNode }
+  else {
+    $own = Join-Path $OwnNode 'node.exe'
+    if (-not (Test-NodeOk $own)) {
+      if ($env:LANGUID_NO_TOOLS) { Fail 'needs Node 22.18 or newer: https://nodejs.org' }
+      $script:LanguidStep = 'tools'
+      Install-OwnNode
+      if (-not (Test-NodeOk $own)) { Fail "the Node in $OwnNode doesn't run" }
+    }
+    $script:NodeExe = $own
+    # Ours goes first in this session, so npx below is ours too.
+    $env:Path = "$OwnNode;$env:Path"
+  }
+  if (-not (Find-GitBash)) {
+    if ($env:LANGUID_NO_TOOLS) { Say 'Your agents run commands in bash, which comes with Git for Windows: https://git-scm.com/download/win' Yellow }
+    else {
+      $script:LanguidStep = 'tools'
+      try { Install-OwnGit } catch {
+        # Languid itself still installs; only your agents' commands need bash.
+        Say "$($_.Exception.Message)" Yellow
+        Send-LanguidReport $_ 'tools' 'warn'
+        Say 'Your agents run commands in bash, which comes with Git for Windows: https://git-scm.com/download/win' Yellow
+      }
+    }
+  }
+  $script:LanguidStep = 'check'
+  if (-not (Get-Command npx -ErrorAction SilentlyContinue)) { Fail 'needs npx, which comes with Node: https://nodejs.org' }
 
   $script:LanguidStep = 'download'
   New-Item -ItemType Directory -Force -Path (Split-Path $App), $Bin | Out-Null
@@ -133,7 +227,9 @@ function Install-Languid {
     $script:LanguidStep = 'wrapper'
     @{ version=$ReleaseVersion; revision=$ReleaseRevision; sha256=$ReleaseSha256; service=$Service; binDir=[IO.Path]::GetFullPath($Bin) } | ConvertTo-Json | Set-Content -Path (Join-Path $App 'client-install.json') -Encoding UTF8
     $Wrapper = Join-Path $Bin ".languid.new.$PID.cmd"
-    Set-Content -Path $Wrapper -Encoding ASCII -Value "@echo off`r`nnode `"$App\src\cli.ts`" %*"
+    # Our own Node isn't on PATH ahead of an older one, so the wrapper names it.
+    $nodeCmd = if ($script:NodeExe -like "$OwnNode\*") { "`"$script:NodeExe`"" } else { 'node' }
+    Set-Content -Path $Wrapper -Encoding ASCII -Value "@echo off`r`n$nodeCmd `"$App\src\cli.ts`" %*"
     Move-Item -Force $Wrapper (Join-Path $Bin 'languid.cmd')
     Copy-Item -Force (Join-Path $Bin 'languid.cmd') (Join-Path $Bin 'marshell.cmd')
     $Committed = $true

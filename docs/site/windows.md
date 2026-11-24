@@ -4,12 +4,7 @@ Set up Languid on a Windows PC: make your account, install the `languid` command
 
 > Windows support is new and hasn't had much testing yet. Languid is a preview, so don't trust it with anything important or sensitive.
 
-You need:
-
-- an invite link
-- [Node](https://nodejs.org/en/download) 22.18 or newer
-- [Git for Windows](https://git-scm.com/download/win), whose bash runs your agents' commands
-- Windows 10 or later, for its built-in `tar`
+You need an invite link and Windows 10 or later. The installer brings Node and Git Bash if your PC doesn't have them.
 
 ## 1. Make your account
 
@@ -27,6 +22,7 @@ Open PowerShell (no need to run it as administrator) and run:
 
 The installer:
 
+- uses your PC's Node 22.18 or newer and [Git for Windows](https://git-scm.com/download/win), whose bash runs your agents' commands. If either is missing, it puts its own copy in `%USERPROFILE%\.languid`, with no admin rights needed
 - puts the code in `%USERPROFILE%\.languid\app` and the `languid` command in `%USERPROFILE%\.local\bin`
 - adds that folder to your PATH
 - signs you in: your browser opens and shows a code, and you approve only if it matches the code in PowerShell
@@ -86,8 +82,8 @@ That token can do anything you can, so keep it out of shared files.
 
 - **Something else failed.** The installer sends Languid the step that failed and the error, then asks whether to send its output too. Any time later, run `languid report "what happened"` to tell Languid more, with your logs if you say yes.
 - **`languid` isn't recognized.** Open a new PowerShell window. Only new windows see the PATH change.
-- **`needs Node 22.18 or newer`.** Install a newer Node, open a new window, and run the install command again.
-- **`Your agents run commands in bash`.** Install Git for Windows, then run `languid computer setup` again.
+- **`could not reach nodejs.org` or `could not reach GitHub`.** The installer couldn't download Node or Git Bash. Install [Node](https://nodejs.org/en/download) or [Git for Windows](https://git-scm.com/download/win) yourself, open a new window, and run the install command again.
+- **`Your agents run commands in bash`.** Install [Git for Windows](https://git-scm.com/download/win), then run `languid computer setup` again.
 - **`another installer is running`.** Wait for the other install to finish. If none is running, delete the lock file the message names and try again.
 - **No snail in the notification area.** Run `languid computer setup` again. **Show Log** in the tray, or the log path setup prints, shows what the runner is doing.
 - **You've been signed out.** Sign-ins last 30 days. Run `@LOGIN@` to sign in again.

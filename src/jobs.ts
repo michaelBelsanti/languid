@@ -15,6 +15,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { getShellConfig } from '@earendil-works/pi-coding-agent'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { home } from './state.ts'
 
@@ -78,6 +79,18 @@ const readBootId = () => {
 
 // Windows has no process groups: the wrapper's pid stands for the job, and taskkill /T takes its tree.
 const WINDOWS = process.platform === 'win32'
+
+/**
+ * Windows' bash: Git for Windows' if it's installed, else the PortableGit that install.ps1 puts in
+ * ~\.languid\git when it isn't, else whatever pi finds on PATH. Ours comes before PATH, where WSL's
+ * System32\bash.exe would otherwise win.
+ */
+export function windowsBash(env: NodeJS.ProcessEnv = process.env, exists: (p: string) => boolean = fs.existsSync): string {
+  const installed = [env.ProgramFiles, env['ProgramFiles(x86)']].filter(Boolean).map((d) => path.win32.join(d!, 'Git', 'bin', 'bash.exe'))
+  const ours = path.win32.join(env.LANGUID_HOME ?? path.win32.join(env.USERPROFILE ?? os.homedir(), '.languid'), 'git', 'bin', 'bash.exe')
+  const found = [...installed, ours].find((p) => exists(p))
+  return found ?? getShellConfig().shell
+}
 
 const alive = (pgid: number) => {
   try {
@@ -163,7 +176,7 @@ export class JobManager {
     fs.mkdirSync(path.join(this.dir, id), { mode: 0o700 })
     fs.writeFileSync(this.logPath(id), '', { mode: 0o600 })
     // On Windows, bash is Git Bash, found the way pi finds it.
-    const child = spawn(WINDOWS ? getShellConfig().shell : 'bash', ['-c', WRAPPER], {
+    const child = spawn(WINDOWS ? windowsBash() : 'bash', ['-c', WRAPPER], {
       cwd,
       env: {
         ...(opts.env ?? process.env),

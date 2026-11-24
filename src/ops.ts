@@ -156,9 +156,9 @@ export function computerEvent(report: any, owner: string | undefined, computer: 
 }
 
 /** Where a problem report comes from: the installer's steps, sign-in, computer setup, or `languid report`. */
-export const REPORT_STEPS = ['check', 'download', 'unpack', 'dependencies', 'wrapper', 'path', 'login', 'setup', 'tray', 'runner', 'report'] as const
+export const REPORT_STEPS = ['check', 'tools', 'download', 'unpack', 'dependencies', 'wrapper', 'path', 'login', 'setup', 'tray', 'runner', 'report'] as const
 
-const INSTALL_STEPS = ['check', 'download', 'unpack', 'dependencies', 'wrapper', 'path']
+const INSTALL_STEPS = ['check', 'tools', 'download', 'unpack', 'dependencies', 'wrapper', 'path']
 
 /**
  * An ops event from ai.languid.ops.report: a person's computer hit a problem before (or without) a

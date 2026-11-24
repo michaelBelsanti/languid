@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 33, date: '2026-11-24', title: 'Windows installs Node and Git Bash for you', body: 'The Windows installer now brings Node and Git Bash when your PC doesn’t have them, with no admin rights needed. One PowerShell command sets up everything.', href: '/docs/windows#2-install-the-cli' },
   { n: 32, date: '2026-11-24', title: 'Web search moved to Model connections', body: 'Pick your search service and add your own Brave Search, Exa or Tavily key on Model connections, next to your model keys. Notifications now covers only where your agents reach you.', href: '/settings/models#search' },
   { n: 31, date: '2026-11-24', title: 'A simpler Home and sidebar', body: 'Home now shows everything waiting on you, then your latest thread to pick up, then a box to start something new. The sidebar is New thread, Home and your threads; your agent’s pages are in the menu under their name, and the full Inbox is a click away from Home.', href: '/home' },
   { n: 30, date: '2026-11-23', title: 'Inkling 2 Small is Languid’s hosted model', body: 'Picked by Languid now focuses on Inkling 2 Small. Connect ChatGPT, Grok, Claude or OpenRouter on Model connections to run any other model.', href: '/docs/models#languids-models' },
