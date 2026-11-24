@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 61, date: '2026-11-24', title: 'Home greets you in your own time', body: 'Home’s Morning, Afternoon or Evening now follows your own clock, and Machines you set up from Home start at the hour you expect.', href: '/home' },
   { n: 60, date: '2026-11-24', title: 'A steadier chat', body: 'The top bar and the message box stay put when you scroll past the start or end of a thread, and the line under the top bar is gone.', href: '/docs/agents#the-chat' },
   { n: 59, date: '2026-11-24', title: 'A warmer Home', body: 'Home now greets you and opens on one big box: tell your agent what to work on and press Enter. Under it are three ideas from what your agent knows, one of them a Machine you can set up in a click, and a line when something needs you.', href: '/home' },
   { n: 58, date: '2026-11-24', title: 'Tidier Machines pages', body: 'Machines are now a list to scan: when each one runs, on which model, and when it last ran, with a tag only when one is off, broken or waiting on you. A Machine’s page puts the switch at the top, then details, recent runs and settings, with Delete last. Times show in your time zone, and models show by name.', href: '/docs/machines' },

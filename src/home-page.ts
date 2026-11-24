@@ -243,7 +243,7 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
     `<div class="home">` +
     (o.notice ? `<p class="notice" role="status">${esc(o.notice)}</p>` : '') +
     (o.error ? `<p class="notice error" role="alert">${esc(o.error)}</p>` : '') +
-    `<div class="greet">${LOGO}<h1>${esc(v.greeting)}</h1></div>` +
+    `<div class="greet">${LOGO}<h1 data-greet>${esc(v.greeting)}</h1></div>` +
     ask +
     needs +
     suggestions +
@@ -257,6 +257,18 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
  * through the agent's send endpoint (the plain form can't carry them) before opening the new thread.
  */
 export const HOME_JS = String.raw`(() => {
+  // The greeting by this browser's clock: the server only knows the owner's zone once a page has told it (the languid_tz
+  // cookie), so before that it guesses UTC. Tell it now, for the next visit and for Machines.
+  const greet = document.querySelector('.home [data-greet]')
+  if (greet) {
+    const h = new Date().getHours()
+    const word = h >= 4 && h < 12 ? 'Morning' : h >= 12 && h < 18 ? 'Afternoon' : 'Evening'
+    greet.textContent = greet.textContent.replace(/^(Morning|Afternoon|Evening)/, word)
+  }
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+    if (tz && !/(?:^|;\s*)languid_tz=/.test(document.cookie)) document.cookie = 'languid_tz=' + encodeURIComponent(tz) + '; Path=/; Max-Age=31536000; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '')
+  } catch {}
   const form = document.querySelector('.home form.ask')
   if (!form) return
   const box = form.querySelector('textarea')
