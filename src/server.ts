@@ -190,6 +190,18 @@ function tooMany(res: http.ServerResponse, retry: number, message = `too many re
   res.end(JSON.stringify({ error: 'RateLimitExceeded', message }))
 }
 
+/** A 303 See Other to `location`, never cached. */
+function seeOther(res: http.ServerResponse, location: string) {
+  res.writeHead(303, { location, 'cache-control': 'no-store' })
+  return res.end()
+}
+
+/** A JSON answer, never cached. `extra` adds headers after the usual two. */
+function sendJson(res: http.ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra })
+  return res.end(JSON.stringify(body))
+}
+
 const withRetry = (p: Page, retry: number): Page => ({ ...p, headers: { ...p.headers, 'retry-after': String(retry) } })
 
 async function readJson(req: http.IncomingMessage, max: number): Promise<any> {
@@ -4248,8 +4260,7 @@ export function createService(opts: ServeOptions) {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who || !logins) {
-      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, '/')
     }
     const origin = 'origin' in signIn ? signIn.origin : undefined
     const step = url.searchParams.get('about') === 'work' ? 'work' : 'use'
@@ -4270,8 +4281,7 @@ export function createService(opts: ServeOptions) {
       else delete prefs.telemetry
       saveState(state)
       log(`${who.handle} turned usage sharing ${on ? 'on' : 'off'}`)
-      res.writeHead(303, { location: '/profile?saved#sharing', 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, '/profile?saved#sharing')
     }
     const next = form.get('next') === '/profile' ? '/profile' : '/'
     const use = form.get('use')
@@ -4297,8 +4307,7 @@ export function createService(opts: ServeOptions) {
       const more = saved.use === 'work' && !work
       if (!more) funnelStep('onboarded', who.did, { detail: saved.use === 'work' ? `work: ${saved.work ?? ''}` : saved.use })
       const location = more ? `${next}?about=work#about` : next === '/profile' ? '/profile?saved' : await firstChat(who)
-      res.writeHead(303, { location, 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, location)
     } catch (e: any) {
       const current = ownerProfiles.get(who.did) ?? undefined
       if (e instanceof LoginError) return back(aboutYouCard({ step: use === 'work' && work ? 'work' : 'use', next, current, signInAgain: who.handle, firstAgent }))
@@ -4436,8 +4445,7 @@ export function createService(opts: ServeOptions) {
       return `/?${new URLSearchParams({ job, ...(task ? { task } : {}), ...(display ? { name: display } : {}), ...(name ? { handle: name } : {}), error: shown })}`
     }
     const redirect = (location: string) => {
-      res.writeHead(303, { location, 'cache-control': 'no-store' })
-      res.end()
+      seeOther(res, location)
     }
     if (agentsOf(readState(), who.did).length || !prompt) return redirect('/')
     if (!display) return redirect(back('Give your agent a name.'))
@@ -4884,8 +4892,7 @@ export function createService(opts: ServeOptions) {
     }
     if (!who) {
       if (isPage) {
-        res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-        return res.end()
+        return seeOther(res, '/')
       }
       return send(401, { error: 'AuthRequired', message: 'sign in again: your browser session has ended' })
     }
@@ -5169,8 +5176,7 @@ export function createService(opts: ServeOptions) {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
-      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, '/')
     }
     // `/computers/<name>`: one computer's page. Its forms post to /computers like the list's, with back=computer.
     let detail: string | undefined
@@ -5186,8 +5192,7 @@ export function createService(opts: ServeOptions) {
     const back = (notice?: { text: string; error?: boolean }, to = '/computers') => {
       if (notice) issueNotice(who.did, to, notice.error ? 'error' : 'done', notice.text)
       const q = notice ? `?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}` : ''
-      res.writeHead(303, { location: `${to}${q}`, 'cache-control': 'no-store' })
-      res.end()
+      seeOther(res, `${to}${q}`)
     }
     let invite: { code: string; expiresAt: string; url: string; agents: string[] } | undefined
     if (req.method === 'POST') {
@@ -5549,8 +5554,7 @@ export function createService(opts: ServeOptions) {
       const text = `Signed in to ${new URL(done.url).host}. Choose what each tool may do, then save.`
       issueNotice(who.did, path, 'done', text)
       log(`${who.handle} signed in to MCP server ${new URL(done.url).host}`)
-      res.writeHead(303, { location: `${path}?tab=tools&${new URLSearchParams({ done: text })}#mcp`, 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, `${path}?tab=tools&${new URLSearchParams({ done: text })}#mcp`)
     } catch (e: any) {
       log(`${who.handle}: MCP sign-in failed: ${e?.message ?? e}`)
       return writePage(req, res, simplePage(400, 'Sign-in failed', `<p>${esc(sentence(String(e?.message ?? e)))}</p><p><a href="/">Back to Languid</a></p>`))
@@ -5566,8 +5570,7 @@ export function createService(opts: ServeOptions) {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
-      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, '/')
     }
     const known = readState().agents[name]
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
@@ -5578,8 +5581,7 @@ export function createService(opts: ServeOptions) {
       const path = settingsPath()
       issueNotice(who.did, path, notice.error ? 'error' : 'done', notice.text)
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
-      res.writeHead(303, { location: `${path}?tab=${tabOf(section)}&${q}#${section}`, 'cache-control': 'no-store' })
-      res.end()
+      seeOther(res, `${path}?tab=${tabOf(section)}&${q}#${section}`)
     }
     const h = await store(name, who.did)
     /** Before checking a change against the standards: how many there are and, on Languid credit, about what it costs. */
@@ -5919,14 +5921,12 @@ export function createService(opts: ServeOptions) {
           const deletedName = displayNameOf(h.entry).slice(0, 80)
           issueNotice(who.did, '/', 'deleted', deletedName)
           const q = new URLSearchParams({ deleted: deletedName })
-          res.writeHead(303, { location: `/?${q}`, 'cache-control': 'no-store' })
-          return res.end()
+          return seeOther(res, `/?${q}`)
         }
         if (action.startsWith('mcp-')) {
           const r = await mcpAction(h, who.did, action, form)
           if ('redirect' in r) {
-            res.writeHead(303, { location: r.redirect, 'cache-control': 'no-store' })
-            return res.end()
+            return seeOther(res, r.redirect)
           }
           return back(r, action === 'mcp-local-add' || (h.mcp as AgentMcp).servers().find((x) => x.slug === form.get('slug'))?.computer ? 'mcp-local' : 'mcp')
         }
@@ -5977,8 +5977,7 @@ export function createService(opts: ServeOptions) {
           }
           log(`${who.handle} checked ${name} against ${cases.length} standard(s) with ${change.model ? `model ${change.model}` : 'new instructions'} (${run})`)
           const reasoning = form.get('reasoning')
-          res.writeHead(303, { location: `${settingsPath()}?${new URLSearchParams({ check: run, ...(reasoning ? { reasoning } : {}) })}`, 'cache-control': 'no-store' })
-          return res.end()
+          return seeOther(res, `${settingsPath()}?${new URLSearchParams({ check: run, ...(reasoning ? { reasoning } : {}) })}`)
         }
         if (action === 'check-apply') {
           // Switch anyway: make the change a check tried, read back from its run.
@@ -6238,8 +6237,7 @@ export function createService(opts: ServeOptions) {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
-      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, '/')
     }
     const known = readState().agents[name]
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
@@ -6283,8 +6281,7 @@ export function createService(opts: ServeOptions) {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
-      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, '/')
     }
     const known = readState().agents[name]
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
@@ -6418,8 +6415,7 @@ export function createService(opts: ServeOptions) {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
-      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, '/')
     }
     const known = readState().agents[name]
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
@@ -6427,8 +6423,7 @@ export function createService(opts: ServeOptions) {
     const back = (notice: { text: string; error?: boolean }, label?: string) => {
       issueNotice(who.did, path, notice.error ? 'error' : 'done', notice.text)
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
-      res.writeHead(303, { location: `${path}?${q}${label ? `#block-${encodeURIComponent(label)}` : ''}`, 'cache-control': 'no-store' })
-      res.end()
+      seeOther(res, `${path}?${q}${label ? `#block-${encodeURIComponent(label)}` : ''}`)
     }
     const h = await store(name, who.did)
     if (req.method === 'POST') {
@@ -6537,8 +6532,7 @@ export function createService(opts: ServeOptions) {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
-      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, '/')
     }
     const known = readState().agents[name]
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
@@ -6576,8 +6570,7 @@ export function createService(opts: ServeOptions) {
         if (jump !== null) {
           const href = uriHref(m, jump)
           if (href) {
-            res.writeHead(303, { location: href, 'cache-control': 'no-store' })
-            return res.end()
+            return seeOther(res, href)
           }
         }
         const repos = await Promise.all(
@@ -6670,8 +6663,7 @@ export function createService(opts: ServeOptions) {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
-      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, '/')
     }
     const known = readState().agents[name]
     if (!known || known.owner !== who.did) return writePage(req, res, notFoundPage(url.pathname))
@@ -6680,8 +6672,7 @@ export function createService(opts: ServeOptions) {
     const back = (notice: { text: string; error?: boolean }, extra: Record<string, string> = {}) => {
       issueNotice(who.did, backTo, notice.error ? 'error' : 'done', notice.text)
       const q = new URLSearchParams({ ...extra, ...(notice.error ? { error: notice.text } : { done: notice.text }) })
-      res.writeHead(303, { location: `${backTo}?${q}`, 'cache-control': 'no-store' })
-      res.end()
+      seeOther(res, `${backTo}?${q}`)
     }
     const evals = await import('./evals.ts')
     const h = await store(name, who.did)
@@ -6899,8 +6890,7 @@ export function createService(opts: ServeOptions) {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
-      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, '/')
     }
     // /discord lists the bots; /discord/<application id> is one bot's page.
     const app = /^\/discord\/(\d{5,25})$/.exec(url.pathname)?.[1]
@@ -6908,8 +6898,7 @@ export function createService(opts: ServeOptions) {
     // After an action, back to the page it came from, saying what happened.
     const back = (notice: { text: string; error?: boolean }, to = app ? `/discord/${app}` : '/discord') => {
       issueNotice(who.did, to, notice.error ? 'error' : 'done', notice.text)
-      res.writeHead(303, { location: `${to}?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}`, 'cache-control': 'no-store' })
-      res.end()
+      seeOther(res, `${to}?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}`)
     }
     const agents = () => {
       const st = readState()
@@ -7004,8 +6993,7 @@ export function createService(opts: ServeOptions) {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
-      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, '/')
     }
     // /telegram/link?agent=<name> and /telegram/<key>/link: mint a one-time code and go to t.me. Plain
     // links, not forms: the page's form-action 'self' would block a form's redirect to t.me.
@@ -7025,8 +7013,7 @@ export function createService(opts: ServeOptions) {
           const agent = url.searchParams.get('agent') ?? ''
           if (!agentsOf(readState(), who.did).includes(agent)) {
             issueNotice(who.did, from, 'error', 'Pick one of your agents.')
-            res.writeHead(303, { location: `${from}?error=${encodeURIComponent('Pick one of your agents.')}`, 'cache-control': 'no-store' })
-            return res.end()
+            return seeOther(res, `${from}?error=${encodeURIComponent('Pick one of your agents.')}`)
           }
           to = telegram.linkUrl(who.did, agent)
         }
@@ -7035,8 +7022,7 @@ export function createService(opts: ServeOptions) {
       } catch (e: any) {
         const text = e instanceof UserError ? e.message : 'That failed. Try again.'
         issueNotice(who.did, from, 'error', text)
-        res.writeHead(303, { location: `${from}?error=${encodeURIComponent(text)}`, 'cache-control': 'no-store' })
-        return res.end()
+        return seeOther(res, `${from}?error=${encodeURIComponent(text)}`)
       }
     }
     // /telegram lists the links and bots; /telegram/<key> is one of them.
@@ -7046,8 +7032,7 @@ export function createService(opts: ServeOptions) {
     const here = key ? url.pathname : '/telegram'
     const back = (notice: { text: string; error?: boolean }, to = here) => {
       issueNotice(who.did, to, notice.error ? 'error' : 'done', notice.text)
-      res.writeHead(303, { location: `${to}?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}`, 'cache-control': 'no-store' })
-      res.end()
+      seeOther(res, `${to}?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}`)
     }
     const agents = () => agentsOf(readState(), who.did).map((name) => ({ name, handle: handleOf(name) }))
     if (req.method === 'POST') {
@@ -7106,18 +7091,13 @@ export function createService(opts: ServeOptions) {
 
   /** /settings/notifications: where the owner's agents notify them. */
   async function notifyRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
-    const sendJson = (r: http.ServerResponse, status: number, body: unknown) => {
-      r.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-      r.end(JSON.stringify(body))
-    }
     const who = logins ? webSession(req.headers.cookie) : undefined
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     const json = url.pathname !== '/settings/notifications'
     if (!who) {
       if (json) return sendJson(res, 401, { error: 'AuthRequired', message: 'Sign in first.' })
-      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, '/')
     }
     // The service worker asks what to show when a push arrives.
     if (url.pathname === '/notifications/pending') {
@@ -7144,8 +7124,7 @@ export function createService(opts: ServeOptions) {
     }
     const back = (notice: { text: string; error?: boolean }, anchor?: string) => {
       issueNotice(who.did, url.pathname, notice.error ? 'error' : 'done', notice.text)
-      res.writeHead(303, { location: `${url.pathname}?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}${anchor ? `#${anchor}` : ''}`, 'cache-control': 'no-store' })
-      res.end()
+      seeOther(res, `${url.pathname}?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}${anchor ? `#${anchor}` : ''}`)
     }
     /** An agent's display name, for the page and the tests; never the handle. */
     const nameOf = (agent: string) => { const e = readState().agents[agent]; return e ? displayNameOf(e) : '' }
@@ -7253,8 +7232,7 @@ export function createService(opts: ServeOptions) {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
-      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, '/')
     }
     // The maintainer's page: everyone else gets not-found, as on /admin.
     const owner = installOwner(readState())
@@ -7423,8 +7401,7 @@ export function createService(opts: ServeOptions) {
         await triageFeedback({ feedback: form.get('feedback'), status: form.get('status'), note: form.get('note') ?? '', fix: form.get('fix') ?? '' }, who.did)
         issueNotice(who.did, '/admin/feedback', 'done', 'Private triage saved. No message was sent.')
         const back = new URLSearchParams({ ...(kind ? { kind } : {}), ...(status ? { status } : {}), ...(open ? { open: '1' } : {}), done: 'Private triage saved. No message was sent.' })
-        res.writeHead(303, { location: `/admin/feedback?${back}`, 'cache-control': 'no-store' })
-        return res.end()
+        return seeOther(res, `/admin/feedback?${back}`)
       } catch (e: any) { return writePage(req, res, await view({ text: e.message ?? 'Triage could not be saved.', error: true })) }
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the feedback page.</p>'))
@@ -7568,8 +7545,7 @@ export function createService(opts: ServeOptions) {
     }
     const back = (text: string, error = false) => {
       issueNotice(who.did, '/admin', error ? 'error' : 'done', text)
-      res.writeHead(303, { location: `/admin?${new URLSearchParams(error ? { error: text } : { done: text })}`, 'cache-control': 'no-store' })
-      res.end()
+      seeOther(res, `/admin?${new URLSearchParams(error ? { error: text } : { done: text })}`)
     }
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
@@ -7660,19 +7636,16 @@ export function createService(opts: ServeOptions) {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
-      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, '/')
     }
     const stripe = stripeConfig()
     const origin = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
     const back = (text: string, error = false) => {
       issueNotice(who.did, '/billing', error ? 'error' : 'done', text)
-      res.writeHead(303, { location: `/billing?${new URLSearchParams(error ? { error: text } : { done: text })}`, 'cache-control': 'no-store' })
-      res.end()
+      seeOther(res, `/billing?${new URLSearchParams(error ? { error: text } : { done: text })}`)
     }
     const checkout = (url: string) => {
-      res.writeHead(303, { location: url, 'cache-control': 'no-store' })
-      res.end()
+      seeOther(res, url)
     }
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
@@ -7769,8 +7742,7 @@ export function createService(opts: ServeOptions) {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
-      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, '/')
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page is only for reading.</p>'))
     const asked = Number(url.searchParams.get('days'))
@@ -7792,8 +7764,7 @@ export function createService(opts: ServeOptions) {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     const go = (location: string) => {
-      res.writeHead(303, { location, 'cache-control': 'no-store' })
-      res.end()
+      seeOther(res, location)
     }
     if (!who) return go('/')
     const state = readState()
@@ -7847,8 +7818,7 @@ export function createService(opts: ServeOptions) {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     const agent = who ? currentAgent(agentsOf(readState(), who.did), req.headers.cookie) : undefined
-    res.writeHead(303, { location: agent ? `${agentBase(agent)}/settings?tab=tools#mcp` : '/', 'cache-control': 'no-store' })
-    res.end()
+    seeOther(res, agent ? `${agentBase(agent)}/settings?tab=tools#mcp` : '/')
   }
 
   async function inboxRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
@@ -7856,16 +7826,14 @@ export function createService(opts: ServeOptions) {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
-      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, '/')
     }
     const back = (notice: { text: string; error?: boolean }, to?: string | null) => {
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
       const path = to && to.startsWith('/') && !to.startsWith('//') && !/[\r\n]/.test(to) ? to : '/inbox'
       const targetPath = new URL(path, 'http://x').pathname
       issueNotice(who.did, targetPath, notice.error ? 'error' : 'done', notice.text)
-      res.writeHead(303, { location: `${path}${path.includes('?') ? '&' : '?'}${q}`, 'cache-control': 'no-store' })
-      res.end()
+      seeOther(res, `${path}${path.includes('?') ? '&' : '?'}${q}`)
     }
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
@@ -7941,8 +7909,7 @@ export function createService(opts: ServeOptions) {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     if (!who) {
-      res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, '/')
     }
     const view = async (status = 200, claudeError?: string, openrouterError?: string, pasted = false) => {
       const connection = await chatgpt.status(who.did)
@@ -8004,8 +7971,7 @@ export function createService(opts: ServeOptions) {
     const searchSettings = async (action: string, form: URLSearchParams) => {
       const back = (notice: { text: string; error?: boolean }) => {
         issueNotice(who.did, '/settings/models', notice.error ? 'error' : 'done', notice.text)
-        res.writeHead(303, { location: `/settings/models?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}#search`, 'cache-control': 'no-store' })
-        res.end()
+        seeOther(res, `/settings/models?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}#search`)
       }
       const state = readState()
       const p = providerById(form.get('provider'))
@@ -8103,8 +8069,7 @@ export function createService(opts: ServeOptions) {
           return res.end()
         } else if (action === 'openrouter-remove') await openrouter.remove(who.did, await chatgpt.runtime(who.did))
         else throw invalid('unknown action')
-        res.writeHead(303, { location: '/settings/models', 'cache-control': 'no-store' })
-        return res.end()
+        return seeOther(res, '/settings/models')
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the connection form.</p>'))
       if (url.pathname === OPENROUTER_CALLBACK) {
@@ -9017,8 +8982,7 @@ export function createService(opts: ServeOptions) {
         const parsed = parseAuthRequest(params, clients)
         if ('page' in parsed) return writePage(req, res, mcpErrorPage(parsed.page))
         if ('redirect' in parsed) {
-          res.writeHead(303, { location: parsed.redirect, 'cache-control': 'no-store' })
-          return res.end()
+          return seeOther(res, parsed.redirect)
         }
         const ar = parsed.ok
         const client = clients![ar.clientId]
@@ -9035,8 +8999,7 @@ export function createService(opts: ServeOptions) {
             ? authRedirect(ar, origin, { code: mcpCodes.issue(ar, { did: who.did, handle: who.handle }) })
             : authRedirect(ar, origin, { error: 'access_denied', description: 'the owner said no' })
         if (params.get('decision') === 'allow') log(`mcp app approved: ${client.name} (${ar.clientId}) by ${who.handle}`)
-        res.writeHead(303, { location: to, 'cache-control': 'no-store' })
-        return res.end()
+        return seeOther(res, to)
       }
       return json(404, { error: 'not_found' })
     } catch (e: any) {
@@ -9105,8 +9068,7 @@ export function createService(opts: ServeOptions) {
         const others = otherAccounts(req.headers.cookie)
         const to = others.find((s) => s.did === did)
         if (!to) {
-          res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-          return res.end()
+          return seeOther(res, '/')
         }
         log(`switch account (web): ${who?.handle ?? 'none'} to ${to.handle} (${to.did})`)
         res.writeHead(303, { location: '/', 'set-cookie': accountCookies(to, [...(who ? [who] : []), ...others.filter((s) => s !== to)]), 'cache-control': 'no-store' })
@@ -9236,8 +9198,7 @@ export function createService(opts: ServeOptions) {
       const retry = pageLimit(ip, who)
       if (retry) return tooMany(res, retry)
       if (!who) {
-        res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-        return res.end()
+        return seeOther(res, '/')
       }
       if (!logins.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       const form = new URLSearchParams(await readText(req, MAX_BODY.register))
@@ -9258,15 +9219,13 @@ export function createService(opts: ServeOptions) {
         issueNotice(who.did, own ? '/agents/new' : '/', 'error', shown)
         location = own ? `/agents/new?error=${encodeURIComponent(shown)}` : `/?error=${encodeURIComponent(shown)}#new-agent`
       }
-      res.writeHead(303, { location, 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, location)
     }
     // New agent, from the switcher's last row: its own page with one field.
     if (url.pathname === '/agents/new' && (req.method === 'GET' || req.method === 'HEAD') && logins) {
       const who = webSession(req.headers.cookie)
       if (!who) {
-        res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-        return res.end()
+        return seeOther(res, '/')
       }
       const error = takeNotice(who.did, '/agents/new', 'error', url.searchParams.get('error')?.slice(0, 200), req.method === 'GET')
       return writePage(req, res, newAgentPage(error))
@@ -9276,10 +9235,7 @@ export function createService(opts: ServeOptions) {
       const who = webSession(req.headers.cookie)
       const retry = pageLimit(ip, who)
       if (retry) return tooMany(res, retry)
-      const json = (status: number, body: unknown) => {
-        res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
-        return res.end(JSON.stringify(body))
-      }
+      const json = (status: number, body: unknown) => sendJson(res, status, body, { 'x-content-type-options': 'nosniff' })
       if (!who) return json(401, { error: 'AuthRequired', message: 'sign in first' })
       const h = (url.searchParams.get('handle') ?? '').trim().toLowerCase()
       if (!handleShapeOk(h)) return json(200, { available: false })
@@ -9456,16 +9412,14 @@ export function createService(opts: ServeOptions) {
     }
     if (url.pathname === '/settings' || url.pathname === '/settings/') {
       // The sidebar's Settings row opens on Models, the first Connections section.
-      res.writeHead(303, { location: '/settings/models', 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, '/settings/models')
     }
     if (url.pathname === '/settings/apps') {
       const who = logins ? webSession(req.headers.cookie) : undefined
       const retry = pageLimit(ip, who)
       if (retry) return tooMany(res, retry)
       if (!who) {
-        res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-        return res.end()
+        return seeOther(res, '/')
       }
       const origin = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
       return writePage(req, res, appsPage(`${origin}/mcp`))
@@ -9497,8 +9451,7 @@ export function createService(opts: ServeOptions) {
     if (url.pathname === '/admin/messages') return adminMessagesRequest(url, req, res, ip)
     if (url.pathname.startsWith('/admin/owners/')) return adminOwnerRequest(url, req, res, ip)
     if (url.pathname === '/settings/credits') {
-      res.writeHead(303, { location: `/billing${url.search}`, 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, `/billing${url.search}`)
     }
     if (url.pathname === '/billing') return billingRequest(url, req, res, ip)
     if (url.pathname === '/usage') return usageRequest(url, req, res, ip)
@@ -9511,8 +9464,7 @@ export function createService(opts: ServeOptions) {
       const retry = pageLimit(ip, who)
       if (retry) return tooMany(res, retry)
       const agent = who ? currentAgent(agentsOf(readState(), who.did), req.headers.cookie) : undefined
-      res.writeHead(303, { location: agent ? `${agentBase(agent)}${agentPage[1] ? `/${agentPage[1]}` : ''}${url.search}` : '/', 'cache-control': 'no-store' })
-      return res.end()
+      return seeOther(res, agent ? `${agentBase(agent)}${agentPage[1] ? `/${agentPage[1]}` : ''}${url.search}` : '/')
     }
     if (url.pathname === NOTIFICATIONS_PATH || url.pathname.startsWith(`${NOTIFICATIONS_PATH}/`)) return notificationsRequest(url, req, res, ip)
     if (url.pathname === NEWS_PATH) {
@@ -9520,8 +9472,7 @@ export function createService(opts: ServeOptions) {
       const retry = pageLimit(ip, who)
       if (retry) return tooMany(res, retry)
       if (!who) {
-        res.writeHead(303, { location: '/', 'cache-control': 'no-store' })
-        return res.end()
+        return seeOther(res, '/')
       }
       const p = newsPage()
       p.headers = { ...p.headers, 'set-cookie': `${NEWS_COOKIE}=${LATEST_NEWS}; Path=/; Max-Age=${365 * 86400}; HttpOnly; SameSite=Lax${isHttps ? '; Secure' : ''}` }
