@@ -57,6 +57,7 @@ import {
 } from './records.ts'
 import { resolveRepo, verifiedHandle } from './atproto/identity.ts'
 import { estimateContext, PRESSURE_NOTE, summaryMessage, type CompactionSettings } from './compaction.ts'
+import { labelText } from './enroll.ts'
 import { noRunners, type RunnerPool } from './hub.ts'
 import { loadImage, IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import type { JobReport } from './jobs.ts'
@@ -2013,7 +2014,8 @@ export class AgentStore {
     for (const [key, m] of this.computers) {
       const status = this.runners.online(key) ? '' : ' [offline]'
       const caps = this.runners.desktop?.(key) ? [...m.value.capabilities, 'desktop'] : m.value.capabilities
-      parts.push(`- ${key}${status}: ${tagSafe(m.value.hostname)} (${tagSafe(m.value.os)}), capabilities: ${tagSafe(caps.join(', '))}`)
+      const labels = labelText(m.value.labels)
+      parts.push(`- ${key}${status}: ${tagSafe(m.value.hostname)} (${tagSafe(m.value.os)}), capabilities: ${tagSafe(caps.join(', '))}${labels ? `, labels: ${tagSafe(labels)}` : ''}`)
     }
     parts.push('</computers>')
     if (this.hasDesktop()) parts.push(`<desktop>\n${DESKTOP_INTRO}\n</desktop>`)

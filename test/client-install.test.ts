@@ -45,3 +45,47 @@ test('Windows installer verifies before extraction and records the same installa
   assert.match(ps1, /client-install\.json/); assert.match(ps1, /\$Swapped -and -not \$Committed/)
   assert.doesNotMatch(ps1, /@(VERSION|SHA256|REVISION|SERVICE|TARBALL)@/)
 })
+test('Unix installer takes --join, --name and LANGUID_JOIN_CODE, and joins with the code in the environment', { skip: process.platform === 'win32' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-install-join-'))
+  try {
+    const home = path.join(dir, 'home'), bin = path.join(home, 'bin'), app = path.join(home, 'app'), mocks = path.join(dir, 'mocks'), source = path.join(dir, 'source', 'package'), archive = path.join(dir, 'release.tgz'), out = path.join(dir, 'joined.json')
+    fs.mkdirSync(path.join(source, 'src'), { recursive: true }); fs.mkdirSync(mocks); fs.mkdirSync(home)
+    // The fixture CLI writes down how it was run.
+    fs.writeFileSync(path.join(source, 'src/cli.ts'), `require('node:fs').writeFileSync(process.env.JOIN_OUT, JSON.stringify({ argv: process.argv.slice(2), code: process.env.LANGUID_JOIN_CODE ?? null }))\n`)
+    fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({ packageManager: 'pnpm@10.20.0' }))
+    assert.equal(spawnSync('tar', ['-czf', archive, '-C', path.dirname(source), 'package']).status, 0)
+    for (const [name, script] of Object.entries({
+      curl: '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do if [ "$1" = -o ]; then cp "$FIXTURE_ARCHIVE" "$2"; exit; fi; shift; done\nexit 1\n',
+      npx: '#!/bin/sh\nexit 0\n', systemctl: '#!/bin/sh\nexit 0\n', pkill: '#!/bin/sh\nexit 1\n', uname: '#!/bin/sh\necho Linux\n',
+    })) fs.writeFileSync(path.join(mocks, name), script, { mode: 0o755 })
+    const release = { version: '1.2.3', revision: 'a'.repeat(40), sha256: createHash('sha256').update(fs.readFileSync(archive)).digest('hex'), tarball: 'https://example.test/archive/' + 'a'.repeat(40) }
+    const script = path.join(dir, 'install.sh')
+    fs.writeFileSync(script, renderClientInstaller(template, 'https://example.test', release))
+    const env = { ...process.env, PATH: `${mocks}${path.delimiter}${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH}`, HOME: home, LANGUID_APP_DIR: app, LANGUID_BIN_DIR: bin, FIXTURE_ARCHIVE: archive, JOIN_OUT: out, LANGUID_JOIN_CODE: '', LANGUID_COMPUTER_NAME: '' }
+    const run = (args: string[], extra = {}) => {
+      fs.rmSync(out, { force: true })
+      return spawnSync('/bin/sh', ['-s', '--', ...args], { input: fs.readFileSync(script), env: { ...env, ...extra }, encoding: 'utf8' })
+    }
+    const joined = () => JSON.parse(fs.readFileSync(out, 'utf8'))
+
+    const a = run(['--join', 'Code_1-x', '--name', 'web'])
+    assert.equal(a.status, 0, a.stderr)
+    assert.deepEqual(joined(), { argv: ['computer', 'join', 'https://example.test', '--yes', '--name', 'web'], code: 'Code_1-x' })
+    const b = run(['--join=Code2'])
+    assert.equal(b.status, 0, b.stderr)
+    assert.deepEqual(joined(), { argv: ['computer', 'join', 'https://example.test', '--yes'], code: 'Code2' })
+    const c = run([], { LANGUID_JOIN_CODE: 'FromEnv' })
+    assert.equal(c.status, 0, c.stderr)
+    assert.equal(joined().code, 'FromEnv')
+    // Without a code: no join (and no sign-in without a terminal).
+    const d = run([])
+    assert.equal(d.status, 0, d.stderr)
+    assert.ok(!fs.existsSync(out))
+    // Refused before anything is downloaded.
+    for (const [args, why] of [[['--join'], /needs a code/], [['--bogus'], /unknown option/], [['--join', 'a;rm -rf'], /characters/], [['--join', 'x', '--name', 'Bad Name'], /--name/]] as const) {
+      const r = run([...args])
+      assert.notEqual(r.status, 0, args.join(' '))
+      assert.match(r.stderr, why)
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})

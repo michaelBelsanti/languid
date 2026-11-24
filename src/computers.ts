@@ -5,6 +5,7 @@
 import { esc, page, riskNotice, type Page } from './web.ts'
 import { CHEVRON, KIT_CSS, kv, notice, section, tag } from './ui-kit.ts'
 import { shortWhen } from './activity-page.ts'
+import { installCommand, labelText, type JoinToken, type Labels } from './enroll.ts'
 
 export interface ComputerRow {
   name: string
@@ -21,6 +22,8 @@ export interface ComputerRow {
   /** What the runner said it runs on when it joined, like "Darwin 25.1.0 arm64". */
   os?: string
   hostname?: string
+  /** Labels from the join code it used (env=prod, role=db). */
+  labels?: Labels
 }
 
 type Notice = { text: string; error?: boolean }
@@ -35,12 +38,24 @@ export interface ComputersView {
   names?: Record<string, string>
   /** The viewer's time zone, for last-seen times. */
   zone?: string
-  /** A fresh join code, right after the owner asked for one. */
-  invite?: { code: string; expiresAt: string; url: string; agents: string[] }
+  /** A fresh join code, right after the owner asked for one. `reusable`: many computers may join with it, `uses` of them (absent: no limit). */
+  invite?: Invite
+  /** The owner's open reusable join codes, to see and revoke. */
+  tokens?: JoinToken[]
   /** What the last action did, or why it failed. */
   notice?: Notice
   /** Cloud sandboxes: whether they're offered here, and whether this owner has one. */
   cloud?: { active: boolean; state: 'running' | 'starting' | 'asleep'; usd: number; hours: number; used?: number }
+}
+
+export interface Invite {
+  code: string
+  expiresAt: string
+  url: string
+  agents: string[]
+  reusable?: boolean
+  uses?: number
+  labels?: Labels
 }
 
 export interface ComputerView {
@@ -57,6 +72,9 @@ const CSS =
   '.k-row .k-tag{flex:none}.k-list label.k-row{cursor:pointer;margin:0}.k-row input[type=checkbox]{flex:none;margin:0}' +
   '.cm-save{margin:var(--s-3) 0 0}' +
   '.k-opt pre{margin:0;overflow-x:auto}.k-opt>p code{font-size:.92em}' +
+  '.k-opt form.k-form{display:grid;margin:var(--s-2) 0 0}.k-opt form.k-form :is(input,select){width:100%}.k-opt details[open]>summary{margin-bottom:var(--s-1)}' +
+  '.k-opt pre code{white-space:pre-wrap;word-break:break-all}' +
+  '.k-row form{flex:none;margin:0}' +
   '</style>'
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
@@ -88,13 +106,54 @@ function lastSeen(c: ComputerRow, zone: string): string {
 
 const worksFor = (c: ComputerRow, names: Record<string, string> = {}) => (c.agents.length ? `For ${c.agents.map((a) => names[a] ?? a).join(', ')}` : 'For no agents')
 
+function inviteBlock(inv: Invite, zone: string): string {
+  const mins = Math.max(1, Math.round((Date.parse(inv.expiresAt) - Date.now()) / 60_000))
+  const until = inv.reusable ? `until ${shortWhen(inv.expiresAt, zone)}` : `within ${mins} minutes`
+  const works = inv.reusable ? (inv.uses === undefined ? 'It works for any number of computers' : `It works for ${inv.uses} computer${inv.uses === 1 ? '' : 's'}`) : 'The code works once'
+  const labels = labelText(inv.labels)
+  return (
+    `<p>Run this on ${inv.reusable ? 'each' : 'the'} new computer ${esc(until)}. ${works}${labels ? `, and labels each one ${esc(labels)}` : ''}. This page shows the code once.</p>` +
+    `<pre><code>${esc(installCommand(inv.url, inv.code))}</code></pre>` +
+    `<p>With Languid installed already:</p>` +
+    `<pre><code>languid computer join ${esc(inv.url)} ${esc(inv.code)}</code></pre>` +
+    `<p>Add <code>--name</code> to pick a name other than the hostname.${inv.reusable ? ' A computer whose name is taken gets a number after it.' : ''}</p>`
+  )
+}
+
+function joinForms(hasComputers: boolean): string {
+  return (
+    `<p>For a computer where you won’t sign in.</p><form method="post" action="/computers">${hidden('action', 'invite')}<button${hasComputers ? ' class="small"' : ' class="k-primary"'}>Get a join code</button></form>` +
+    `<details><summary>A reusable code for many computers</summary>` +
+    `<form method="post" action="/computers" class="k-form">${hidden('action', 'invite')}${hidden('reusable', '1')}` +
+    `<label for="cm-uses">How many computers</label><input id="cm-uses" name="uses" type="number" min="1" max="100000" inputmode="numeric" placeholder="Any number">` +
+    `<label for="cm-ttl">Works for</label><select id="cm-ttl" name="ttl"><option value="1d">1 day</option><option value="7d" selected>7 days</option><option value="30d">30 days</option></select>` +
+    `<label for="cm-labels">Labels</label><input id="cm-labels" name="labels" type="text" autocomplete="off" spellcheck="false" placeholder="env=prod role=db">` +
+    `<button class="small">Get a reusable code</button></form></details>`
+  )
+}
+
+function tokensSection(tokens: JoinToken[], zone: string): string {
+  if (!tokens.length) return ''
+  const rows = tokens
+    .map((t) => {
+      const uses = t.usesLeft === undefined ? `${t.used} joined` : `${t.used} joined, ${t.usesLeft} left`
+      const sub = [uses, `Ends ${shortWhen(t.expiresAt, zone)}`].join(' · ')
+      return (
+        `<li><div class="k-row"><span class="k-main"><span class="k-title">${esc(labelText(t.labels) || 'No labels')}</span><span class="k-sub">${esc(sub)}</span></span>` +
+        `<form method="post" action="/computers">${hidden('action', 'revoke')}${hidden('id', t.id)}<button class="small" title="Computers can no longer join with this code. Ones that joined stay.">Revoke</button></form></div></li>`
+      )
+    })
+    .join('')
+  return section('Reusable join codes', `<ul class="k-list">${rows}</ul>`)
+}
+
 export function computersPage(v: ComputersView): Page {
   const zone = v.zone ?? 'UTC'
   const list = v.computers.length
     ? `<ul class="k-list">${v.computers
         .map((c) => {
           const meta = lastSeen(c, zone)
-          const sub = [osLabel(c.os), worksFor(c, v.names)].filter(Boolean).join(' · ')
+          const sub = [osLabel(c.os), worksFor(c, v.names), labelText(c.labels)].filter(Boolean).join(' · ')
           return (
             `<li><a class="k-row" href="${href(c.name)}"><span class="k-main"><span class="k-title">${esc(c.name)}</span><span class="k-sub">${esc(sub)}</span></span>` +
             `${meta ? `<span class="k-meta">${esc(meta)}</span>` : ''}${stateTag(c)}${CHEVRON}</a></li>`
@@ -102,12 +161,7 @@ export function computersPage(v: ComputersView): Page {
         })
         .join('')}</ul>`
     : `<p class="k-empty">No computers yet.</p>`
-  const mins = v.invite ? Math.max(1, Math.round((Date.parse(v.invite.expiresAt) - Date.now()) / 60_000)) : 0
-  const join = v.invite
-    ? `<p>Run this on the new computer within ${mins} minutes. The code works once.</p>` +
-      `<pre><code>bun run languid computer join ${esc(v.invite.url)} ${esc(v.invite.code)}</code></pre>` +
-      `<p>Add <code>--name</code> to pick a name other than the hostname.</p>`
-    : `<p>For a computer where you won’t sign in.</p><form method="post" action="/computers">${hidden('action', 'invite')}<button${v.computers.length ? ' class="small"' : ' class="k-primary"'}>Get a join code</button></form>`
+  const join = v.invite ? inviteBlock(v.invite, zone) : joinForms(v.computers.length > 0)
   const add =
     riskNotice() +
     `<div class="k-opts">` +
@@ -137,6 +191,7 @@ export function computersPage(v: ComputersView): Page {
       notice(v.notice) +
       section('Your computers', list) +
       section('Add a computer', add) +
+      tokensSection(v.tokens ?? [], zone) +
       cloud,
     { path: '/computers', app: true, settings: true },
   )
@@ -152,6 +207,7 @@ export function computerPage(v: ComputerView): Page {
   if (c.os) rows.push(['System', `<span>${esc(osLabel(c.os))}</span><span class="k-note">${esc(c.os)}</span>`])
   if (c.hostname && c.hostname !== c.name) rows.push(['Hostname', `<span>${esc(c.hostname)}</span>`])
   if (c.registeredAt) rows.push(['Joined', `<span>${esc(shortWhen(c.registeredAt, zone))}</span>`])
+  if (c.labels && Object.keys(c.labels).length) rows.push(['Labels', `<span>${esc(labelText(c.labels))}</span>`])
 
   const agents = v.agents.length
     ? `<form method="post" action="/computers">${hidden('action', 'assign')}${hidden('name', c.name)}${hidden('back', 'computer')}<ul class="k-list">` +

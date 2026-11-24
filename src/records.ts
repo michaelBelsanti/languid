@@ -470,6 +470,8 @@ export interface ComputerNode {
   hostname: string
   os: string
   capabilities: string[]
+  /** Labels from the join code it used (env=prod, role=db), so agents can pick computers by them. */
+  labels?: Record<string, string>
   createdAt: string
   lastSeenAt: string
 }

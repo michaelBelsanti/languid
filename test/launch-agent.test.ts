@@ -69,6 +69,16 @@ test('systemdUnit validates computer name, rejects newlines/control chars, and q
   assert.match(basic, /^ExecStart="\/usr\/bin\/node" "\/home\/me\/\.languid\/app\/src\/cli\.ts" computer run$/m)
   assert.match(basic, /^Environment="LANGUID_HOME=\/home\/me\/\.languid"$/m)
   assert.match(basic, /^RestartPreventExitStatus=3$/m)
+  assert.doesNotMatch(basic, /^User=/m)
+  assert.match(basic, /^WantedBy=default\.target$/m)
+
+  // A system unit for a server without a login session: runs as its own user, starts at boot after the network.
+  const system = systemdUnit({ name: 'db-2', serviceUrl: 'https://languid.ai', home: '/var/lib/languid/.languid', execPath: '/usr/bin/node', cli: '/opt/languid/app/src/cli.ts', revoked: 3, user: 'languid' })
+  assert.match(system, /^User=languid$/m)
+  assert.match(system, /^WorkingDirectory=~$/m)
+  assert.match(system, /^After=network-online\.target$/m)
+  assert.match(system, /^WantedBy=multi-user\.target$/m)
+  assert.throws(() => systemdUnit({ name: 'x', serviceUrl: 'https://languid.ai', home: '/h', execPath: '/n', cli: '/c', user: 'root\nExecStartPre=/bin/evil' }), /invalid user/)
 
   // Paths with spaces, quotes, backslashes, % specifiers, and $ env expansion are safely escaped.
   const quoted = systemdUnit({

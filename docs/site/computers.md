@@ -58,6 +58,44 @@ Run the install command on that computer and answer y when it asks to connect:
 
 The computer takes its hostname as its name; pass `--name` to choose another. Names are yours alone, so two people can each have a `laptop`.
 
+## Add many computers
+
+For servers, or any computer where you won't sign in, use a reusable join code. Make one under **A reusable code for many computers** on [Computers](/computers), or run:
+
+```sh
+languid computer invite --uses 10 --ttl 7d --label env=prod --label role=web
+```
+
+- `--uses` is how many computers may join, or `unlimited`. Leave it out for a code that works once.
+- `--ttl` takes minutes (`15`), hours (`12h`) or days (`7d`), up to 30 days. A plain code lasts 15 minutes.
+- `--label` tags every computer that joins with the code. Your agents see the labels and can pick computers by them.
+
+Then run the line it prints on each computer. It installs Languid and joins in one step, without asking:
+
+```sh
+curl -fsSL @SERVICE@/install | sh -s -- --join <code>
+```
+
+Add `--name <name>` after the code to choose a name. When the name is taken, the new computer gets a number after it (`web-2`, `web-3`), and the computer already using the name keeps running. Set `LANGUID_JOIN_CODE` instead of `--join` to keep the code off the command line.
+
+On a Linux server with systemd, the runner becomes a service that starts at boot:
+
+- **As root**, Languid installs to `/opt/languid` and runs the runner as a `languid` user it creates. If that can't work, the runner runs as the user who ran `sudo`, then as root.
+- **As another user**, the runner runs as you. With no login session, Languid asks systemd to keep your services running after you log out. If that's refused, ask an administrator to run `sudo loginctl enable-linger <you>`, then run `languid computer service`.
+
+To keep the runner in your terminal instead, add `--foreground` to `languid computer join`.
+
+### Codes you've made
+
+[Computers](/computers) lists your open reusable codes, with how many computers joined and when each ends. **Revoke** stops a code at once; computers that already joined keep working. From a terminal:
+
+```sh
+languid computer tokens
+languid computer tokens revoke <id>
+```
+
+Languid keeps only a hash of each code, so a lost code can't be shown again. Make a new one.
+
 ## A cloud sandbox
 
 A Linux computer Languid runs for your agents. Subscribe on [Billing](/billing), which lists two items:

@@ -44,7 +44,8 @@ import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { hashToken, RunnerHub } from './hub.ts'
 import { ACCOUNTS_COOKIE, atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
-import { computerPage, computersPage, type ComputerRow } from './computers.ts'
+import { computerPage, computersPage, type ComputerRow, type Invite } from './computers.ts'
+import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, parseLabels, parseTtl, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
 import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
 import { APP_PASSWORD_JS, APP_PASSWORD_JS_HREF } from './agent-password-page.ts'
 import { correctionPrompt, MEMORY_JS, memoryPage } from './memory-page.ts'
@@ -2435,9 +2436,12 @@ export function createService(opts: ServeOptions) {
         lastSeenAt: hub.lastSeen(key),
         registeredAt: r.registeredAt,
         legacy: !r.tokenHash || undefined,
+        ...(r.labels ? { labels: r.labels } : {}),
       }))
       return { computers, machines: computers } // `machines` for clients from before the rename
     },
+    // The owner's open reusable join codes: id, uses, expiry, labels. Never the codes themselves.
+    'ai.languid.computer.tokens': async (_input, caller) => ({ tokens: joinTokens(caller.did) }),
     'ai.languid.model.list': async (_input, caller) => {
       const models = await (await ownerModels(caller.did)).getAvailable()
       return {
@@ -3060,12 +3064,21 @@ export function createService(opts: ServeOptions) {
       return out.rule ? { rule: out.rule } : {}
     },
     // A one-time code a new computer passes to ai.languid.computer.register (`languid computer join`).
-    'ai.languid.computer.invite': async ({ agents, ttlMinutes }, caller) => {
+    // With `uses` (a number, or "unlimited"), a reusable code for many computers, up to 30 days, with optional `labels`.
+    'ai.languid.computer.invite': async ({ agents, ttlMinutes, uses, labels }, caller) => {
       const names: string[] = Array.isArray(agents) ? agents.map(String) : []
-      const inv = inviteComputer(caller.did, names, ttlMinutes === undefined ? 15 : Number(ttlMinutes))
+      let more: { reusable?: boolean; uses?: number; labels?: Labels }
+      try {
+        more = { ...(uses !== undefined && uses !== 1 ? { reusable: true, uses: parseUses(uses) } : {}), labels: parseLabels(labels) }
+      } catch (e: any) {
+        throw invalid(e.message)
+      }
+      const inv = inviteComputer(caller.did, names, ttlMinutes === undefined ? 15 : Number(ttlMinutes), more)
       // The service's own address, for the join command: the caller may reach it under a local one.
       return { ...inv, ...(opts.url ? { url: opts.url } : {}) }
     },
+    // Stop one of the owner's join codes working, by the id ai.languid.computer.tokens lists.
+    'ai.languid.computer.revokeToken': async ({ id }, caller) => revokeJoinToken(caller.did, id),
     // Grant existing agents access without re-registering the runner or rotating its token.
     'ai.languid.computer.attach': async ({ name, agents }, caller) => {
       if (typeof name !== 'string' || !name) throw invalid('name is required')
@@ -3394,18 +3407,69 @@ export function createService(opts: ServeOptions) {
     return { removedFrom, hadRunner: !!key }
   }
 
-  /** A one-time code a new computer passes to ai.languid.computer.register. No agents: all of the owner's. */
-  function inviteComputer(owner: string, agents: string[], minutes: number) {
+  /**
+   * A code a new computer passes to ai.languid.computer.register. No agents: all of the owner's.
+   * Single-use unless `uses` is given (a number, or undefined in `reusable` for unlimited); see src/enroll.ts.
+   */
+  function inviteComputer(owner: string, agents: string[], minutes: number, more: { reusable?: boolean; uses?: number; labels?: Labels } = {}) {
     const state = readState()
     const mine = agentsOf(state, owner)
     for (const a of agents) if (!mine.includes(a)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${a}"`)
-    if (!(minutes > 0 && minutes <= 24 * 60)) throw invalid('ttlMinutes is 1-1440')
-    const code = crypto.randomBytes(12).toString('base64url')
-    const expiresAt = new Date(Date.now() + minutes * 60_000).toISOString()
-    const fresh = Object.fromEntries(Object.entries(state.invites ?? {}).filter(([, v]) => Date.parse(v.expiresAt) > Date.now()))
-    state.invites = { ...fresh, [hashToken(code)]: { expiresAt, agents, owner } }
+    if (!(Number.isFinite(minutes) && minutes > 0 && minutes <= MAX_TTL_MINUTES)) throw invalid(`ttlMinutes is 1-${MAX_TTL_MINUTES} (30 days)`)
+    const code = crypto.randomBytes(more.reusable ? 18 : 12).toString('base64url')
+    const now = new Date()
+    const expiresAt = new Date(now.getTime() + minutes * 60_000).toISOString()
+    const labels = more.labels && Object.keys(more.labels).length ? more.labels : undefined
+    const entry: InviteEntry = {
+      expiresAt,
+      agents,
+      owner,
+      createdAt: now.toISOString(),
+      ...(more.reusable ? { reusable: true, used: 0, ...(more.uses !== undefined ? { usesLeft: more.uses } : {}) } : {}),
+      ...(labels ? { labels } : {}),
+    }
+    const hash = hashToken(code)
+    state.invites = { ...openInvites(state), [hash]: entry }
     saveState(state)
-    return { code, expiresAt, agents: agents.length ? agents : mine }
+    return {
+      code,
+      id: inviteId(hash),
+      expiresAt,
+      agents: agents.length ? agents : mine,
+      ...(more.reusable ? { reusable: true, ...(more.uses !== undefined ? { uses: more.uses } : {}) } : {}),
+      ...(labels ? { labels } : {}),
+    }
+  }
+
+  /** The invites still usable now: expired and used-up ones are dropped whenever invites are written. */
+  const openInvites = (state: State) => Object.fromEntries(Object.entries(state.invites ?? {}).filter(([, v]) => inviteOpen(v)))
+
+  /** An owner's open reusable join codes, newest first, for `languid computer tokens` and /computers. */
+  function joinTokens(owner: string): JoinToken[] {
+    return Object.entries(readState().invites ?? {})
+      .filter(([, v]) => v.owner === owner && v.reusable && !v.sandbox && inviteOpen(v))
+      .map(([hash, v]) => ({
+        id: inviteId(hash),
+        expiresAt: v.expiresAt,
+        ...(v.createdAt ? { createdAt: v.createdAt } : {}),
+        used: v.used ?? 0,
+        ...(v.usesLeft !== undefined ? { usesLeft: v.usesLeft } : {}),
+        agents: v.agents,
+        labels: v.labels ?? {},
+      }))
+      .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
+  }
+
+  /** Revoke one of the owner's join codes by its id. It stops working at once. */
+  function revokeJoinToken(owner: string, id: string) {
+    if (typeof id !== 'string' || !/^[0-9a-f]{6,64}$/.test(id)) throw invalid('id is the hex id from languid computer tokens')
+    const state = readState()
+    const hits = Object.keys(state.invites ?? {}).filter((h) => h.startsWith(id) && state.invites![h].owner === owner && !state.invites![h].sandbox)
+    if (!hits.length) throw new XrpcHttpError(404, 'TokenNotFound', `no join code with id ${id}`)
+    if (hits.length > 1) throw invalid(`more than one join code starts with ${id}; give more of the id`)
+    delete state.invites![hits[0]]
+    saveState(state)
+    return { id: inviteId(hits[0]) }
   }
 
   /**
@@ -3418,26 +3482,30 @@ export function createService(opts: ServeOptions) {
     // Invites are kept by the code's hash; ones made before that are kept by the code itself.
     const inviteKey = typeof code !== 'string' || !state.invites ? undefined : [hashToken(code), ...(/^[0-9a-f]{64}$/.test(code) ? [] : [code])].find((k) => Object.hasOwn(state.invites!, k))
     const invite = inviteKey ? state.invites![inviteKey] : undefined
-    if (!invite || typeof invite !== 'object' || !(Date.parse(invite.expiresAt) > Date.now()) || !Array.isArray(invite.agents)) {
+    if (!invite || !inviteOpen(invite)) {
       throw new XrpcHttpError(403, 'InvalidInvite', 'invite code is unknown, used, or expired')
     }
     const host = typeof hostname === 'string' ? hostname : ''
-    const name = typeof wanted === 'string' && wanted ? wanted : host.toLowerCase().split('.')[0].replace(/[^a-z0-9-]/g, '-')
-    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name)) throw invalid('computer name: lowercase letters, digits, dashes (max 40)')
+    const asked = typeof wanted === 'string' && wanted ? wanted : host.toLowerCase().split('.')[0].replace(/[^a-z0-9-]/g, '-').replace(/^-+/, '').slice(0, 40)
+    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(asked)) throw invalid('computer name: lowercase letters, digits, dashes (max 40)')
     // The cloud sandbox's name is the service's to give (ensureSandbox), never a joining computer's.
-    if (name === SANDBOX_COMPUTER && !invite.sandbox) throw invalid(`${SANDBOX_COMPUTER} is reserved; pick another name`)
+    if (asked === SANDBOX_COMPUTER && !invite.sandbox) throw invalid(`${SANDBOX_COMPUTER} is reserved; pick another name`)
     const owner = invite.owner ?? installOwner(state)
+    // A reusable code joins many computers, often with the same hostname: each gets a name of its own
+    // (web, web-2, web-3…) and never replaces one that joined before. A single-use code rejoins.
+    const name = invite.reusable ? freeName(asked, (n) => n === SANDBOX_COMPUTER || !!runnerKey(state, owner, n)) : asked
+    const labels = invite.labels && Object.keys(invite.labels).length ? { ...invite.labels } : undefined
     // Names are unique per owner. Another owner's computer by this name keeps its key, and this one
     // gets the name and a suffix from the owner's DID.
     const key = runnerKey(state, owner, name) ?? (Object.hasOwn(state.runners, name) ? `${name}~${hashToken(owner).slice(0, 12)}` : name)
     const token = crypto.randomBytes(32).toString('base64url')
 
-    delete state.invites![inviteKey!]
+    if (spendInvite(invite)) delete state.invites![inviteKey!]
     // Re-joining under an existing name replaces its token; the old runner is cut off. The joining
     // computer may not be the one the owner's rules were for, so its rules start over (asking).
     const rejoined = !!state.runners[key]?.tokenHash
     hub.forget(key)
-    state.runners[key] = { name, tokenHash: hashToken(token), registeredAt: new Date().toISOString(), owner }
+    state.runners[key] = { name, tokenHash: hashToken(token), registeredAt: new Date().toISOString(), owner, ...(labels ? { labels } : {}) }
     saveState(state)
 
     const mine = agentsOf(state, owner)
@@ -3460,6 +3528,7 @@ export function createService(opts: ServeOptions) {
           capabilities: Array.isArray(capabilities)
             ? capabilities.filter((c): c is string => typeof c === 'string' && /^[a-z0-9][a-z0-9:._-]{0,63}$/i.test(c)).slice(0, 32)
             : ['posix-shell'],
+          ...(labels ? { labels } : {}),
           createdAt: prior?.value.createdAt ?? t,
           lastSeenAt: t,
         })
@@ -5179,7 +5248,7 @@ export function createService(opts: ServeOptions) {
       if (notice) seeOtherWithNotice(res, who.did, to, notice)
       else seeOther(res, to)
     }
-    let invite: { code: string; expiresAt: string; url: string; agents: string[] } | undefined
+    let invite: Invite | undefined
     if (req.method === 'POST') {
       if (!logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
@@ -5203,9 +5272,28 @@ export function createService(opts: ServeOptions) {
           log(`${who.handle} removed computer ${name}`)
           return back({ text: r.hadRunner || r.removedFrom ? `Removed ${name}.` : `There was no computer named ${name}.` })
         }
+        if (action === 'revoke') {
+          const r = revokeJoinToken(who.did, form.get('id') ?? '')
+          log(`${who.handle} revoked join code ${r.id}`)
+          return back({ text: 'Revoked. Computers can no longer join with that code.' })
+        }
         if (action === 'invite') {
-          invite = { ...inviteComputer(who.did, [], 15), url: opts.url ?? (signIn as { origin: string }).origin }
-          log(`${who.handle} made a computer join code from the web`)
+          const url = opts.url ?? (signIn as { origin: string }).origin
+          if (form.get('reusable')) {
+            let more: { reusable: true; uses?: number; labels: Labels }
+            const minutes = parseTtl(form.get('ttl') ?? '7d')
+            try {
+              const uses = (form.get('uses') ?? '').trim()
+              more = { reusable: true, uses: uses ? parseUses(uses) : undefined, labels: parseLabels(form.get('labels') ?? '') }
+            } catch (e: any) {
+              return back({ text: sentence(e.message), error: true })
+            }
+            invite = { ...inviteComputer(who.did, [], minutes, more), url }
+            log(`${who.handle} made a reusable computer join code ${(invite as { id?: string }).id} from the web`)
+          } else {
+            invite = { ...inviteComputer(who.did, [], 15), url }
+            log(`${who.handle} made a computer join code from the web`)
+          }
         } else return back({ text: 'Unknown action.', error: true })
       } catch (e: any) {
         if (!(e instanceof XrpcHttpError)) log(`/computers ${action} failed: ${e?.stack ?? e}`)
@@ -5225,6 +5313,7 @@ export function createService(opts: ServeOptions) {
         registeredAt: r.registeredAt,
         registered: true,
         ...(r.tokenHash ? {} : { legacy: true }),
+        ...(r.labels ? { labels: r.labels } : {}),
         agents: [],
       })
     }
@@ -5258,6 +5347,7 @@ export function createService(opts: ServeOptions) {
       names,
       zone: zoneOf(req),
       ...(invite ? { invite } : {}),
+      tokens: joinTokens(who.did),
       ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       ...(sandboxes
         ? (() => {
@@ -8691,6 +8781,8 @@ export function createService(opts: ServeOptions) {
         log(`ai.languid.computer.register ${result.name} for ${result.agents.join(', ')}`)
         return send(200, result)
       } catch (e: any) {
+        // A wrong code counts against the address like a wrong token, so codes can't be guessed. Never log the code.
+        if (e instanceof XrpcHttpError && e.error === 'InvalidInvite') limit('authFailures', ip)
         if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
         log(`ai.languid.computer.register failed: ${e?.stack ?? e}`)
         return send(500, { error: 'InternalServerError', message: e?.message ?? String(e) })

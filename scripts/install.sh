@@ -3,8 +3,12 @@
 #
 # Needs Node 22.18 or newer, curl and tar. No git, no pnpm: the code comes as a tarball, and
 # the pinned pnpm runs through npx. The code goes in ~/.languid/app, a `languid` command in
-# ~/.local/bin. Running it again updates both. Then, on a first install from a terminal, it
-# signs you in (LANGUID_NO_LOGIN=1 skips that).
+# ~/.local/bin (as root: /opt/languid/app and /usr/local/bin). Running it again updates both.
+# Then, on a first install from a terminal, it signs you in (LANGUID_NO_LOGIN=1 skips that).
+#
+# With a join code it joins this computer instead of signing in, without asking:
+#   curl -fsSL https://languid.ai/install | sh -s -- --join <code> [--name <name>]
+# (or LANGUID_JOIN_CODE=<code>). On a systemd server the runner becomes a service.
 #
 # The service fills in @SERVICE@ and @TARBALL@ when it serves this file.
 set -eu
@@ -14,11 +18,38 @@ TARBALL="${LANGUID_TARBALL:-@TARBALL@}"
 RELEASE_VERSION="${LANGUID_RELEASE_VERSION:-@VERSION@}"
 RELEASE_REVISION="${LANGUID_RELEASE_REVISION:-@REVISION@}"
 RELEASE_SHA256="${LANGUID_RELEASE_SHA256:-@SHA256@}"
-APP="${LANGUID_APP_DIR:-$HOME/.languid/app}"
-BIN="${LANGUID_BIN_DIR:-$HOME/.local/bin}"
+if [ "$(id -u)" = 0 ]; then
+  # As root, somewhere an unprivileged runner user can read: the runner needn't run as root.
+  APP="${LANGUID_APP_DIR:-/opt/languid/app}"
+  BIN="${LANGUID_BIN_DIR:-/usr/local/bin}"
+else
+  APP="${LANGUID_APP_DIR:-$HOME/.languid/app}"
+  BIN="${LANGUID_BIN_DIR:-$HOME/.local/bin}"
+fi
 
 say() { printf '%s\n' "$@"; }
 fail() { printf 'languid install: %s\n' "$*" >&2; exit 1; }
+
+# Options after `sh -s --`. The code may also come in LANGUID_JOIN_CODE, which keeps it out of `ps`.
+JOIN_CODE="${LANGUID_JOIN_CODE:-}"
+JOIN_NAME="${LANGUID_COMPUTER_NAME:-}"
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --join) [ "$#" -ge 2 ] || fail "--join needs a code"; JOIN_CODE=$2; shift 2 ;;
+    --join=*) JOIN_CODE=${1#--join=}; shift ;;
+    --name) [ "$#" -ge 2 ] || fail "--name needs a computer name"; JOIN_NAME=$2; shift 2 ;;
+    --name=*) JOIN_NAME=${1#--name=}; shift ;;
+    -h|--help) say "usage: curl -fsSL <service>/install | sh [-s -- --join <code> [--name <name>]]"; exit 0 ;;
+    *) fail "unknown option: $1 (expected --join <code> or --name <name>)" ;;
+  esac
+done
+unset LANGUID_JOIN_CODE
+case "$JOIN_CODE" in
+  ''|*[!A-Za-z0-9_-]*) [ -z "$JOIN_CODE" ] || fail "that join code has characters a code never has; copy it again" ;;
+esac
+case "$JOIN_NAME" in
+  ''|*[!a-z0-9-]*) [ -z "$JOIN_NAME" ] || fail "--name: lowercase letters, digits and dashes" ;;
+esac
 sh_quote() {
   _sq_in=$1
   _sq_out="'"
@@ -55,7 +86,9 @@ node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.ex
   fail "needs Node 22.18 or newer (this is $(node --version)): https://nodejs.org"
 
 node -e 'const [v,r,s]=process.argv.slice(1);if(!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(v)||!/^[a-f0-9]{40}$/.test(r)||!/^[a-f0-9]{64}$/.test(s))process.exit(1)' "$RELEASE_VERSION" "$RELEASE_REVISION" "$RELEASE_SHA256" || fail "missing or invalid versioned release metadata"
-mkdir -p "$(dirname "$APP")" "$BIN" && chmod 700 "$(dirname "$APP")"
+mkdir -p "$(dirname "$APP")" "$BIN"
+# A per-user install stays private; root's in /opt is readable by the runner's own user.
+if [ "$(id -u)" = 0 ] && [ -z "${LANGUID_APP_DIR:-}" ]; then chmod 755 "$(dirname "$APP")"; else chmod 700 "$(dirname "$APP")"; fi
 LOCK="$APP.install.lock"
 mkdir "$LOCK" 2>/dev/null || fail "another installer is running (lock: $LOCK)"
 NEW="$APP.new.$$"
@@ -125,6 +158,13 @@ if [ -z "$first" ]; then
       systemctl --user cat "$unit" 2>/dev/null | grep -qF -- "$APP/src/cli.ts" &&
         systemctl --user restart "$unit" && say "restarted this computer's runner ($unit)"
     done
+    # A server's system service (installed by a join as root).
+    if [ "$(id -u)" = 0 ]; then
+      for unit in $(systemctl list-units --plain --no-legend 'languid-runner*' 2>/dev/null | awk '{ print $1 }'); do
+        systemctl cat "$unit" 2>/dev/null | grep -qF -- "$APP/src/cli.ts" &&
+          systemctl restart "$unit" && say "restarted this computer's runner ($unit)"
+      done
+    fi
     # The tray (src/tray.ts) runs the old code until it restarts too.
     if pkill -f "$APP/src/cli.ts computer tray" 2>/dev/null && { [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; }; then
       sleep 1
@@ -156,7 +196,18 @@ esac
 
 newshell=
 [ -n "$onpath" ] || newshell="open a new terminal (or run: export PATH=$BIN_Q:\"\$PATH\"), then "
-if [ -z "$first" ]; then
+if [ -n "$JOIN_CODE" ]; then
+  # Join instead of signing in. --yes: this one-liner is the owner's go-ahead. The code goes in the
+  # environment, never on a command line. stdin is the rest of this script when piped, so not theirs.
+  say "" "joining this computer to $SERVICE…"
+  # Without a systemd service the runner stays in the foreground; another install mustn't wait on it.
+  rmdir "$LOCK" 2>/dev/null || true
+  if [ -n "$JOIN_NAME" ]; then
+    LANGUID_JOIN_CODE=$JOIN_CODE "$BIN/languid" computer join "$SERVICE" --yes --name "$JOIN_NAME" </dev/null || fail "joining failed; the error is above"
+  else
+    LANGUID_JOIN_CODE=$JOIN_CODE "$BIN/languid" computer join "$SERVICE" --yes </dev/null || fail "joining failed; the error is above"
+  fi
+elif [ -z "$first" ]; then
   say "updated"
 elif [ -z "${LANGUID_NO_LOGIN:-}" ] && [ -t 1 ] && (: </dev/tty) 2>/dev/null; then
   say ""

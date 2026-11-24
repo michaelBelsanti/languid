@@ -33,7 +33,7 @@ Never in the repo, never in records. Keep one source for every app: a Bitwarden 
 | `*_API_KEY` (`OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `RADIUS_API_KEY`, …) | service | model provider keys |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | service | optional: selling credit and plans on `/billing` (see [Credit and billing](#credit-and-billing)) |
 | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | service | optional: cloud sandboxes on Modal |
-| `LANGUID_SERVICE_URL`, `LANGUID_JOIN_CODE` | runners | set by hand per runner (see Runners); the code works once |
+| `LANGUID_SERVICE_URL`, `LANGUID_JOIN_CODE` | runners | set by hand per runner (see [Runners on Fly](#6-runners-on-fly)); a plain code works once, a reusable one (`--uses`) for many runners |
 
 To add a key without it passing through anyone else: `echo 'OPENROUTER_API_KEY=…' >> ~/.config/languid/hosted.env`.
 
@@ -142,7 +142,21 @@ fly secrets set -a <runner-app> --stage LANGUID_SERVICE_URL=<service URL> LANGUI
 fly deploy . -a <runner-app> --config deploy/fly/runner.toml
 ```
 
-The runner joins once: its registration and tailnet node live on its volume, so restarts and redeploys need no new invite. To re-join (after `computer remove`, say), delete `/data/nimbus/state.json` on it and set a new code.
+The runner joins once: its registration and tailnet node live on its volume, so restarts and redeploys need no new invite. To re-join (after `computer remove`, say), delete `/data/nimbus/state.json` on it and set a new code. In a container the runner stays in the foreground (`--foreground`).
+
+### 7. A fleet of runners
+
+One reusable code joins many computers: `languid computer invite --uses <n|unlimited> --ttl 30d --label env=prod` (or **A reusable code for many computers** on `/computers`). Each server then runs:
+
+```sh
+curl -fsSL https://<host>/install | sh -s -- --join <code>   # or LANGUID_JOIN_CODE=<code>
+```
+
+- The service keeps only the code's hash, counts its uses down, and drops it when they run out or it expires. `languid computer tokens` lists open codes; `languid computer tokens revoke <id>` (or **Revoke** on `/computers`) stops one at once.
+- A runner joining with a reusable code never replaces another: a taken name gets `-2`, `-3`… A single-use code still rejoins under a taken name and cuts the old runner off.
+- The code's labels go on every runner that joins with it, on `/computers` and in each agent's `<computers>` context.
+- Registration is rate-limited per address, and a wrong code counts as a failed sign-in. Codes never appear in logs.
+- As root on systemd, the install goes to `/opt/languid/app` and `/usr/local/bin`, and the join installs a system unit (`languid-runner.service`) running as a `languid` system user with its token in `/var/lib/languid/.languid`. As another user without a login session, it turns on lingering for a user unit; `languid computer service` installs the unit later for a computer that joined in a terminal.
 
 ## Owners, invites and credit
 

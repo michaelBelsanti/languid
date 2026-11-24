@@ -5,6 +5,7 @@ import { APP_PASSWORD_NSIDS, type AppPasswordInfo, type CreatedAppPassword } fro
 import type { RunRecord } from './runs.ts'
 import type { ComputerRules } from './permissions.ts'
 import type { Policy } from './policy.ts'
+import type { JoinToken } from './enroll.ts'
 import {
   createAssistantMessageEventStream,
   type AssistantMessage,
@@ -112,6 +113,8 @@ export interface ComputerStatus {
   registeredAt?: string
   /** Registered by an older version (tailnet runner); can't connect until it joins again. */
   legacy?: boolean
+  /** Labels from the join code it used (env=prod, role=db). */
+  labels?: Record<string, string>
 }
 
 export interface ThreadInfo {
@@ -585,8 +588,25 @@ export class LanguidClient {
     return xrpc<OwnerSummary>(this.url, 'ai.languid.admin.setBudget', { body: { owner, budgetUsd }, headers: this.headers, ledger: this.ledger })
   }
 
-  inviteComputer(agents?: string[], ttlMinutes?: number) {
-    return this.post<{ code: string; expiresAt: string; agents: string[]; url?: string }>('ai.languid.computer.invite', { agents, ttlMinutes })
+  /**
+   * A join code for a new computer; no agents means all of them. Single-use unless `uses` is given
+   * (a number, or "unlimited"): then many computers may join with it, each getting `labels`.
+   */
+  inviteComputer(agents?: string[], ttlMinutes?: number, more: { uses?: number | 'unlimited'; labels?: Record<string, string> } = {}) {
+    return this.post<{ code: string; id: string; expiresAt: string; agents: string[]; url?: string; reusable?: boolean; uses?: number; labels?: Record<string, string> }>(
+      'ai.languid.computer.invite',
+      { agents, ttlMinutes, ...more },
+    )
+  }
+
+  /** The owner's open reusable join codes (ids, uses, labels; never the codes). */
+  async listJoinTokens() {
+    return (await this.get<{ tokens: JoinToken[] }>('ai.languid.computer.tokens')).tokens
+  }
+
+  /** Stop a join code working, by its id from listJoinTokens. */
+  revokeJoinToken(id: string) {
+    return this.post<{ id: string }>('ai.languid.computer.revokeToken', { id })
   }
 
   async listComputers() {

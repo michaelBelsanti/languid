@@ -5,6 +5,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import type { InviteEntry, Labels } from './enroll.ts'
 import type { DiscordBotEntry } from './discord/bots.ts'
 import type { TelegramEntry } from './telegram/bots.ts'
 import { seal, unseal } from './secrets.ts'
@@ -67,6 +68,8 @@ export interface RunnerEntry {
   registeredAt: string
   /** DID of the owner who registered it. Absent on entries from before sign-in: the installation owner. */
   owner?: string
+  /** Labels from the join code it used (env=prod, role=db): shown on /computers and in its agents' <computers>. */
+  labels?: Labels
 }
 
 /** A signed-in client (`languid login`) or browser (web sign-in), keyed in state by the sha256 of its token. */
@@ -169,8 +172,8 @@ export interface State {
    */
   deletedAgents?: Record<string, DeletedAgent>
   runners: Record<string, RunnerEntry>
-  /** One-time computer invites (`languid computer invite`), by sha256 of the code. Empty agents = all agents. `sandbox`: made by the service for its cloud sandbox, the only invite that may use that name. */
-  invites?: Record<string, { expiresAt: string; agents: string[]; owner?: string; sandbox?: boolean }>
+  /** Computer join codes (`languid computer invite`), by sha256 of the code: single-use, or reusable (src/enroll.ts). */
+  invites?: Record<string, InviteEntry>
   /** Sessions from `languid login` and web sign-in on this service, by sha256 of the token. */
   sessions?: Record<string, SessionEntry>
   /** MCP apps that registered themselves at /mcp/register (Claude, ChatGPT, …), by client id. */

@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 67, date: '2026-11-24', title: 'Join many computers with one code', body: 'A reusable join code lets many servers join for up to 30 days, as many times as you allow. One line installs Languid and joins, and on a Linux server the runner starts at boot as a service. Labels like env=prod go on every computer that joins, so your agents can pick computers by them. Computers lists your open codes, and Revoke stops one at once.', href: '/docs/computers#add-many-computers' },
   { n: 66, date: '2026-11-24', title: 'Home stays in one column', body: 'Home no longer asks what brings you to Languid; answer that anytime in Settings, About you. Home keeps your greeting, the box and its suggestions together in the middle of the page.', href: '/profile' },
   { n: 65, date: '2026-11-24', title: 'Discord bots in three steps', body: 'Adding a bot is now three numbered steps: create the app, copy the token, connect. The form picks the agent you’re using, and each bot shows its Discord picture.', href: '/discord' },
   { n: 64, date: '2026-11-24', title: 'Chats get their titles again', body: 'New chats are named from their first message again, instead of showing the message itself. Recent chats that never got a name get one too, once.', href: '/docs/agents#threads' },

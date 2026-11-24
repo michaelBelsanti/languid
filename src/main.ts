@@ -10,6 +10,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline/promises'
+import { installCommand, labelText, MAX_TTL_MINUTES, parseLabels, parseTtl, parseUses } from './enroll.ts'
 import { parseArgs } from 'node:util'
 import { SpaceRepo } from './atproto/space.ts'
 import { Session, XrpcError, xrpc } from './atproto/xrpc.ts'
@@ -151,7 +152,10 @@ export function systemdUnit(opts: {
   cli: string
   log?: string
   revoked?: number
+  /** A system unit (/etc/systemd/system) that runs the runner as this user, for a server with no login session. */
+  user?: string
 }): string {
+  if (opts.user !== undefined && !/^[a-z_][a-z0-9_-]{0,31}\$?$/i.test(opts.user)) throw new Error(`invalid user name "${opts.user}"`)
   if (!COMPUTER_NAME_RE.test(opts.name)) {
     throw new Error(`invalid computer name "${opts.name}": must match ${COMPUTER_NAME_RE}`)
   }
@@ -170,19 +174,20 @@ export function systemdUnit(opts: {
   const execCli = systemdQuote(opts.cli, 'CLI path', { escapeDollar: true })
   const envHome = systemdQuote(`LANGUID_HOME=${opts.home}`, 'LANGUID_HOME')
   const logLines = opts.log !== undefined ? `StandardOutput=append:${opts.log.replace(/%/g, '%%')}\nStandardError=append:${opts.log.replace(/%/g, '%%')}\n` : ''
+  const system = opts.user !== undefined
   return `[Unit]
 Description=languid runner "${opts.name}" (runs agent tools for ${descUrl}, from ${descHome})
-
+${system ? 'Wants=network-online.target\nAfter=network-online.target\n' : ''}
 [Service]
-ExecStart=${execNode} ${execCli} computer run
+${system ? `User=${opts.user}\n` : ''}ExecStart=${execNode} ${execCli} computer run
 Environment=${envHome}
-WorkingDirectory=%h
+WorkingDirectory=${system ? '~' : '%h'}
 ${logLines}Restart=always
 RestartSec=5
 RestartPreventExitStatus=${revoked}
 
 [Install]
-WantedBy=default.target
+WantedBy=${system ? 'multi-user.target' : 'default.target'}
 `
 }
 
@@ -241,7 +246,11 @@ const COMMANDS: Record<string, string[]> = {
   computer: [
     'languid computer setup [--name n] [--agent a,b] [--yes]    make this computer run tools: register it and start its runner at login (macOS/Linux); --yes accepts what that saves without asking',
     'languid computer invite [--agent a,b] [--ttl 15]   one-time join command for a computer without the owner token',
-    'languid computer join <service-url> [code] [--name n] [--yes]   (new computer) register and start its runner (or set LANGUID_JOIN_CODE); --yes without a terminal',
+    '    --uses <n|unlimited> [--ttl 7d] [--label env=prod]…   a reusable code for many computers (up to 30d); each gets the labels',
+    'languid computer tokens [revoke <id>]               list your reusable join codes, or stop one working',
+    'languid computer join <service-url> [code] [--name n] [--yes] [--foreground]   (new computer) register and start its runner (or set LANGUID_JOIN_CODE)',
+    '    on a systemd server it installs a service (a system unit as root); --foreground keeps it in this terminal',
+    'languid computer service                           (joined Linux computer) run its runner as a systemd service',
     'languid computer run                               (joined computer) start its runner again',
     'languid computer tray                              (Linux desktop) show the tray icon; setup starts it, and the desktop at login',
     'languid computer list                              registered computers and whether they are connected',
@@ -1308,6 +1317,8 @@ async function main() {
       tailnet: { type: 'boolean', default: false },
       agent: { type: 'string' },
       ttl: { type: 'string', default: '15' },
+      label: { type: 'string', multiple: true },
+      foreground: { type: 'boolean', default: false },
       days: { type: 'string' },
       at: { type: 'string' },
       every: { type: 'string' },
@@ -1993,15 +2004,52 @@ async function computerCommand(state: ReturnType<typeof loadState>, rest: string
     // Same notice as setup. Without a terminal to ask in, it refuses unless --yes (deploy/fly passes it).
     if (!(await confirmConnect(serviceUrl, values.yes))) return console.log(c.dim('this computer is not connected'))
     const res = await register(serviceUrl, code, values.name)
+    const reg = { name: res.name, token: res.token, serviceUrl }
+    console.log(`registered "${res.name}" for ${res.agents.join(', ') || 'no agents'}`)
+    // As root on a systemd server: a system unit running as an unprivileged user, with the token in that user's home.
+    if (!values.foreground && systemdInit() && process.getuid?.() === 0) {
+      try {
+        return installSystemRunner(reg)
+      } catch (e) {
+        await reportComputerError('setup', e, { level: 'warn' })
+        console.log(c.yellow(`couldn't install the runner as a system service: ${(e as Error).message}`))
+      }
+    }
     // Re-read: register just wrote the runner token to this same file. Saving the
     // copy loaded at startup would put the invite back and delete that token.
     const current = loadState()
-    current.computer = { name: res.name, token: res.token, serviceUrl }
+    current.computer = reg
     saveState(current)
-    console.log(`registered "${res.name}" for ${res.agents.join(', ') || 'no agents'}`)
+    // On a systemd server: a user unit that keeps going after logout (lingering), else this terminal.
+    if (!values.foreground && systemdInit()) {
+      try {
+        if (await userSystemd()) {
+          const { unit, log } = installUserRunner(res.name, serviceUrl)
+          console.log(`runner "${res.name}" runs in the background and starts at boot (${unit})`)
+          console.log(c.dim(`logs: tail -f ${JSON.stringify(log)}    stop: systemctl --user disable --now ${unit}`))
+          return
+        }
+      } catch (e) {
+        await reportComputerError('setup', e, { level: 'warn' })
+        console.log(c.yellow(`couldn't install the runner as a service: ${(e as Error).message}`))
+      }
+      console.log(c.yellow(noLingerHint()))
+    }
     return runComputer(current)
   }
   if (sub === 'run') return runComputer(state)
+  if (sub === 'service') {
+    // Install the background service for a computer that already joined (after `join` ran it in a terminal).
+    if (process.platform !== 'linux' || !systemdInit()) throw new Error('computer service installs a systemd unit on Linux; elsewhere use languid computer setup')
+    const reg = state.computer
+    if (!reg) throw new Error('this computer has not joined with a code; run: languid computer join <service-url> <code>')
+    if (process.getuid?.() === 0) return installSystemRunner({ ...reg, serviceUrl: reg.serviceUrl })
+    if (!(await userSystemd())) throw new Error(noLingerHint())
+    const { unit, log } = installUserRunner(reg.name, reg.serviceUrl)
+    console.log(`runner "${reg.name}" runs in the background and starts at boot (${unit})`)
+    console.log(c.dim(`logs: tail -f ${JSON.stringify(log)}    stop: systemctl --user disable --now ${unit}`))
+    return
+  }
   if (sub === 'setup') {
     try {
       return await setupComputer(state, values)
@@ -2028,15 +2076,50 @@ async function computerCommand(state: ReturnType<typeof loadState>, rest: string
   const client = clientFromState(state, '')
   if (sub === 'invite') {
     const agents = values.agent ? String(values.agent).split(',').map((a: string) => a.trim()).filter(Boolean) : undefined
-    const minutes = Number(values.ttl)
-    if (!(minutes > 0 && minutes <= 24 * 60)) throw new UsageError('--ttl is minutes, 1-1440', 'computer')
-    const inv = await client.inviteComputer(agents, minutes)
+    const minutes = parseTtl(values.ttl)
+    if (!(minutes > 0 && minutes <= MAX_TTL_MINUTES)) throw new UsageError('--ttl is minutes (15), hours (12h) or days (7d), up to 30d', 'computer')
+    let uses: number | 'unlimited' | undefined
+    let labels: Record<string, string>
+    try {
+      if (values.uses !== undefined) uses = parseUses(values.uses) ?? 'unlimited'
+      labels = parseLabels(values.label ?? [])
+    } catch (e: any) {
+      throw new UsageError(e.message, 'computer')
+    }
+    const inv = await client.inviteComputer(agents, minutes, { ...(uses !== undefined && uses !== 1 ? { uses } : {}), ...(Object.keys(labels).length ? { labels } : {}) })
     const joinUrl = inv.url ?? client.url
     const host = new URL(joinUrl).hostname
-    console.log(`On the new computer (with languid checked out), run within ${minutes} minutes:\n`)
-    console.log(`  bun run languid computer join ${joinUrl} ${inv.code}\n`)
-    console.log(c.dim(`registers it for ${inv.agents.join(', ') || 'no agents'}; the code works once`))
+    const until = minutes >= 1440 ? `until ${new Date(inv.expiresAt).toLocaleString()}` : `within ${minutes} minutes`
+    if (inv.reusable) {
+      console.log(`On each new computer, run ${until}:\n`)
+      console.log(`  ${installCommand(joinUrl, inv.code)}\n`)
+      console.log(`or, with languid installed:\n`)
+      console.log(`  languid computer join ${joinUrl} ${inv.code}\n`)
+      const many = inv.uses === undefined ? 'any number of computers' : `${inv.uses} computer${inv.uses === 1 ? '' : 's'}`
+      console.log(c.dim(`registers ${many} for ${inv.agents.join(', ') || 'no agents'}${inv.labels ? `, labelled ${labelText(inv.labels)}` : ''}; a taken name gets a number after it`))
+      console.log(c.dim(`id ${inv.id}; list with languid computer tokens, stop it with: languid computer tokens revoke ${inv.id}`))
+    } else {
+      console.log(`On the new computer (with languid checked out), run ${until}:\n`)
+      console.log(`  bun run languid computer join ${joinUrl} ${inv.code}\n`)
+      console.log(c.dim(`registers it for ${inv.agents.join(', ') || 'no agents'}; the code works once`))
+    }
     if (host === '127.0.0.1' || host === 'localhost') console.log(c.dim(`${joinUrl} is only reachable from this computer; for other computers use languid serve --url`))
+    return
+  }
+  if (sub === 'tokens') {
+    if (rest[1] === 'revoke') {
+      if (!rest[2]) throw new UsageError('usage: computer tokens revoke <id>', 'computer')
+      const r = await client.revokeJoinToken(rest[2])
+      return console.log(`revoked join code ${r.id}; computers that already joined keep working`)
+    }
+    if (rest[1]) throw new UsageError(`unknown subcommand "computer tokens ${rest[1]}"`, 'computer')
+    const tokens = await client.listJoinTokens()
+    if (values.json) return console.log(JSON.stringify(tokens, null, 2))
+    if (!tokens.length) return console.log(c.dim('no reusable join codes; make one with: languid computer invite --uses <n|unlimited>'))
+    for (const t of tokens) {
+      const uses = t.usesLeft === undefined ? `${t.used} joined` : `${t.used} joined, ${t.usesLeft} left`
+      console.log(`${c.cyan(t.id)}  ${uses.padEnd(20)} ${c.dim(`until ${t.expiresAt}`)}  ${labelText(t.labels)}`)
+    }
     return
   }
   if (sub === 'list') {
@@ -2045,7 +2128,8 @@ async function computerCommand(state: ReturnType<typeof loadState>, rest: string
     for (const m of computers) {
       const status = m.legacy ? c.red('old ') : m.online ? c.cyan('up  ') : c.red('down')
       const note = m.legacy ? 'registered over the tailnet; remove it and join again' : m.lastSeenAt ? `last seen ${m.lastSeenAt}` : 'not connected since the service started'
-      console.log(`${m.name.padEnd(16)} ${status} ${c.dim(note)}`)
+      const labels = labelText(m.labels)
+      console.log(`${m.name.padEnd(16)} ${status} ${c.dim(note)}${labels ? `  ${labels}` : ''}`)
     }
     return
   }
@@ -2166,38 +2250,129 @@ async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
     console.log(c.dim(`logs: ${log}    stop: Quit Languid in the notification area`))
     return
   }
-  if (process.platform !== 'linux' || spawnSync('systemctl', ['--user', 'show-environment'], { stdio: 'ignore' }).status !== 0) {
-    console.log(c.dim('no systemd user session here; keep the runner going yourself with: languid computer run'))
+  if (process.platform !== 'linux' || !(await userSystemd())) {
+    console.log(c.dim(process.platform === 'linux' && systemdInit() ? noLingerHint() : 'no systemd user session here; keep the runner going yourself with: languid computer run'))
     return
   }
-  const dir = path.join(os.homedir(), '.config/systemd/user')
-  // The log is a file, so the tray's Show Log opens it the way Languid.app's does.
-  const log = path.join(linuxLogDir(), names.log)
-  privateLog(log)
-  const unit = systemdUnit({
-    name: computer!.name,
-    serviceUrl: client.url,
-    home: home(),
-    execPath: process.execPath,
-    cli: path.join(ROOT, 'src/cli.ts'),
-    log,
-    revoked: EXIT_REVOKED,
-  })
-  fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, RUNNER_UNIT), unit, { mode: 0o600 })
-  const systemctl = (...args: string[]) => {
-    const r = spawnSync('systemctl', ['--user', ...args], { encoding: 'utf8' })
-    if (r.status !== 0) throw new Error(`systemctl --user ${args.join(' ')} failed: ${(r.stderr || r.stdout).trim()}`)
-  }
-  systemctl('daemon-reload')
-  systemctl('enable', RUNNER_UNIT)
-  systemctl('restart', RUNNER_UNIT)
+  const { log } = installUserRunner(computer!.name, client.url)
   // The unit is up once the service sees the runner's first poll.
   const online = await waitForRunner(client, computer!.name)
   const tray = await startTray()
   console.log(online ? `runner "${computer!.name}" is connected; it starts at login (${RUNNER_UNIT})` : c.yellow(`runner started but not connected yet; check: ${log}`))
   if (tray) console.log(tray)
   console.log(c.dim(`logs: tail -f ${JSON.stringify(log)}    stop: ${tray ? 'Quit Languid in the tray, or ' : ''}systemctl --user disable --now ${RUNNER_UNIT}`))
+}
+
+/** Whether systemd runs this computer (it's PID 1): false in most containers, where the runner runs in the foreground. */
+function systemdInit() {
+  return process.platform === 'linux' && fs.existsSync('/run/systemd/system')
+}
+
+/**
+ * Whether `systemctl --user` works here. Without a login session (a server reached over SSH by a
+ * script, cloud-init), it asks logind to let this user linger: their systemd starts at boot and
+ * stays after logout, so a user unit keeps running.
+ */
+async function userSystemd(): Promise<boolean> {
+  const ok = () => spawnSync('systemctl', ['--user', 'show-environment'], { stdio: 'ignore' }).status === 0
+  if (ok()) return true
+  if (!systemdInit()) return false
+  const uid = process.getuid!()
+  const runtime = `/run/user/${uid}`
+  const user = os.userInfo().username
+  const linger = spawnSync('loginctl', ['enable-linger', user], { stdio: 'ignore' })
+  if (linger.status !== 0) return false
+  // logind starts user@<uid>.service; wait for its bus.
+  for (let i = 0; i < 40 && !fs.existsSync(`${runtime}/bus`); i++) await new Promise((r) => setTimeout(r, 250))
+  process.env.XDG_RUNTIME_DIR ??= runtime
+  process.env.DBUS_SESSION_BUS_ADDRESS ??= `unix:path=${runtime}/bus`
+  return ok()
+}
+
+/** What to do when neither a user session nor lingering is available. */
+function noLingerHint() {
+  const user = os.userInfo().username
+  return (
+    `no systemd user session here, and lingering couldn't be turned on for ${user}. ` +
+    `To keep the runner going after you log out, have an administrator run: sudo loginctl enable-linger ${user}, then run: languid computer service. ` +
+    `Or run the join as root to install a system service.`
+  )
+}
+
+/** Write, enable and (re)start this home's systemd user unit for the runner. */
+function installUserRunner(name: string, serviceUrl: string) {
+  const names = runnerService(home(), path.join(os.homedir(), '.languid'))
+  const dir = path.join(os.homedir(), '.config/systemd/user')
+  // The log is a file, so the tray's Show Log opens it the way Languid.app's does.
+  const log = path.join(linuxLogDir(), names.log)
+  privateLog(log)
+  const unit = systemdUnit({ name, serviceUrl, home: home(), execPath: process.execPath, cli: path.join(ROOT, 'src/cli.ts'), log, revoked: EXIT_REVOKED })
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, names.unit), unit, { mode: 0o600 })
+  const systemctl = (...args: string[]) => {
+    const r = spawnSync('systemctl', ['--user', ...args], { encoding: 'utf8' })
+    if (r.status !== 0) throw new Error(`systemctl --user ${args.join(' ')} failed: ${(r.stderr || r.stdout).trim()}`)
+  }
+  systemctl('daemon-reload')
+  systemctl('enable', names.unit)
+  systemctl('restart', names.unit)
+  return { unit: names.unit, log }
+}
+
+/** The user the system runner runs as: its home, and whether it can run this installation's node and code. */
+function runnerUser(user: string): { user: string; home: string } | undefined {
+  const pw = spawnSync('getent', ['passwd', user], { encoding: 'utf8' })
+  const dir = pw.status === 0 ? pw.stdout.trim().split(':')[5] : undefined
+  if (!dir) return
+  const cli = path.join(ROOT, 'src/cli.ts')
+  const can = spawnSync('runuser', ['-u', user, '--', 'sh', '-c', 'test -x "$0" && test -r "$1"', process.execPath, cli], { stdio: 'ignore' })
+  return can.status === 0 ? { user, home: dir } : undefined
+}
+
+/**
+ * As root on a systemd server: run the runner as a system service, as the unprivileged `languid`
+ * user (made here when missing), or else the user who ran sudo, or root as a last resort. The
+ * runner token goes in that user's languid home, never root's.
+ */
+function installSystemRunner(reg: { name: string; token: string; serviceUrl: string }) {
+  const SYSTEM_USER = 'languid'
+  if (spawnSync('id', ['-u', SYSTEM_USER], { stdio: 'ignore' }).status !== 0) {
+    const shell = ['/usr/sbin/nologin', '/sbin/nologin', '/bin/false'].find((p) => fs.existsSync(p)) ?? '/bin/false'
+    spawnSync('useradd', ['--system', '--create-home', '--home-dir', '/var/lib/languid', '--shell', shell, SYSTEM_USER], { stdio: 'ignore' })
+  }
+  const sudoUser = process.env.SUDO_USER && process.env.SUDO_USER !== 'root' ? process.env.SUDO_USER : undefined
+  const who = runnerUser(SYSTEM_USER) ?? (sudoUser ? runnerUser(sudoUser) : undefined) ?? { user: 'root', home: os.homedir() }
+  if (who.user === 'root') {
+    console.log(c.yellow(`the runner runs as root: no other user can read ${ROOT}. Agents' commands there run as root. To run it as "${SYSTEM_USER}", install Languid as root (it goes in /opt/languid) and join again.`))
+  }
+  const runnerHome = path.join(who.home, '.languid')
+  const before = process.env.LANGUID_HOME
+  process.env.LANGUID_HOME = runnerHome
+  try {
+    const st = loadState()
+    st.computer = reg
+    saveState(st)
+  } finally {
+    if (before === undefined) delete process.env.LANGUID_HOME
+    else process.env.LANGUID_HOME = before
+  }
+  if (who.user !== 'root') {
+    const r = spawnSync('chown', ['-R', `${who.user}:`, runnerHome], { encoding: 'utf8' })
+    if (r.status !== 0) throw new Error(`chown ${runnerHome} failed: ${(r.stderr || r.stdout).trim()}`)
+  }
+  const names = runnerService(runnerHome, runnerHome)
+  const file = path.join('/etc/systemd/system', names.unit)
+  const unit = systemdUnit({ name: reg.name, serviceUrl: reg.serviceUrl, home: runnerHome, execPath: process.execPath, cli: path.join(ROOT, 'src/cli.ts'), revoked: EXIT_REVOKED, user: who.user })
+  fs.writeFileSync(file, unit, { mode: 0o644 })
+  const systemctl = (...args: string[]) => {
+    const r = spawnSync('systemctl', args, { encoding: 'utf8' })
+    if (r.status !== 0) throw new Error(`systemctl ${args.join(' ')} failed: ${(r.stderr || r.stdout).trim()}`)
+  }
+  systemctl('daemon-reload')
+  systemctl('enable', names.unit)
+  systemctl('restart', names.unit)
+  console.log(`runner "${reg.name}" runs as ${who.user} in the background and starts at boot (${names.unit})`)
+  console.log(c.dim(`logs: journalctl -u ${names.unit} -f    stop: systemctl disable --now ${names.unit}`))
 }
 
 /**
