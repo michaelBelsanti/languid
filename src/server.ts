@@ -4790,20 +4790,7 @@ export function createService(opts: ServeOptions) {
         }))
       }
       // The onboarding step: until they say what they use Languid for (or skip it), and whenever they come back to it.
-      const asked = query.get('about')
-      const profile = await ownerProfileOf(who.did)
-      const skipped = cookie(req.headers.cookie, ABOUT_SKIP_COOKIE) !== undefined
-      const step: 'use' | 'work' | undefined =
-        asked === 'work' || asked === 'use' ? asked
-        : skipped ? undefined
-        : profile === null ? 'use'
-        : profile?.use === 'work' && !profile.work ? 'work'
-        : undefined
-      if (req.method === 'GET' && step) {
-        funnelStep('onboarding-opened', who.did, { when: until('onboarded') })
-        funnelStep('onboarding-step', who.did, { detail: step, when: until('onboarded') })
-      }
-      if (req.method === 'GET' && !step && !names.length) funnelStep('first-agent-form-opened', who.did, { when: until('first-agent') })
+      // What they use Languid for is asked in About you (/profile), never on Home: a card here broke the centered column.
       const sendError = takeNotice(who.did, '/home', 'error', query.get('senderror')?.slice(0, 200), consume)
       const home = await homeView(req, who.did, who.handle, names, signIn.origin)
       // What an answer from Home's waiting list (posted to the Inbox, sent back here) did.
@@ -4811,7 +4798,6 @@ export function createService(opts: ServeOptions) {
       return writePage(req, res, accountPage({
         home: home.view, homeAgent: home.agent, showSetup: query.get('setup') === 'show', ...(sendError ? { sendError } : {}), ...(query.get('draft') ? { draft: query.get('draft')!.slice(0, 2000) } : {}),
         ...(done && !deleted ? { notice: done } : {}),
-        ...(step ? { about: aboutYouCard({ step, next: '/', current: profile ?? undefined, firstAgent: false }) } : {}),
         handle: who.handle, did: who.did, agents: home.order,
         ...(deleted ? { notice: `Deleted ${deleted}. Its account can be restored for ${DELETE_GRACE_DAYS} days; ask the Languid maintainer.` } : {}),
         ...(failed ? { error: failed } : {}),

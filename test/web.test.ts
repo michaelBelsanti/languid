@@ -209,6 +209,8 @@ test('landing page and web sign-in', async (t) => {
   assert.match(mineHtml, /<form class="ask" method="post" action="\/home" data-base="[^"]+" data-approval="ask"><input type="hidden" name="action" value="send"><input type="hidden" name="agent" value="scout">/)
   assert.match(mineHtml, /<details class="setup"><summary aria-label="Set up Languid">.*?<details class="step" open><summary><span class="ck"><\/span><span class="t">Connect this computer<\/span>/s)
   assert.ok(mineHtml.indexOf('class="ask"') < mineHtml.indexOf('class="setup"'))
+  // What they use Languid for is asked in About you, never on Home, which stays one centered column.
+  assert.doesNotMatch(mineHtml, /What brings you to Languid|class="about"/)
   // New agent has its own page, from the switcher.
   assert.match(mineHtml, /<a class="act" href="\/agents\/new">/)
   assert.match(await (await fetch(`${url}/agents/new`, { headers: { cookie: session } })).text(), /<form class="new" id="new-agent" method="post" action="\/agents\/new"/)

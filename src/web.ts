@@ -212,6 +212,8 @@ const FOOT_AND_SHELL = [
   '.cards-ag:has(>.ag.new:only-child) .ag.new button{background:var(--fg);color:var(--bg);border-color:var(--fg)}.cards-ag:has(>.ag.new:only-child) .ag.new button:hover{opacity:.86}',
   '.ag.new .error{margin:var(--s-2) 0 0;font-size:var(--t-xs)}',
   // About you: Home's onboarding step, and its page.
+  // Home's greeting is the page's heading, so the top bar doesn't say Home too.
+  '.app-crumb.is-home{visibility:hidden}',
   '.app-body>main .about{margin:var(--s-5) 0 0;padding:var(--s-4);border:1px solid var(--hair);border-radius:var(--r-block);max-width:40rem}',
   '.app-body>main .about h2{margin:0;padding:0;font-size:var(--d-sm)}.app-body>main .about p{margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--muted)}.app-body>main .about p.error{color:var(--fg)}',
   '.app-body>main .about .choices{display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-3) 0 0}.app-body>main .about button{margin:0}',
@@ -1597,8 +1599,6 @@ export function accountPage(who: {
   notice?: string
   /** An error a form sent back here. */
   error?: string
-  /** The onboarding step asking what they use Languid for (aboutYouCard), until they answer or skip it. */
-  about?: string
   /** Home's next actions (src/home-page.ts). */
   home: HomeView
   /** The agent Home is about: the one the sidebar shows. */
@@ -1615,8 +1615,7 @@ export function accountPage(who: {
   return page(
     200,
     'Home · Languid',
-    (who.about ?? '') +
-      homeMain(who.home, { agent, name: nameOf(agent), notice: who.notice, error: who.error, sendError: who.sendError, showSetup: who.showSetup, ...(who.draft ? { draft: who.draft } : {}) }) +
+    homeMain(who.home, { agent, name: nameOf(agent), notice: who.notice, error: who.error, sendError: who.sendError, showSetup: who.showSetup, ...(who.draft ? { draft: who.draft } : {}) }) +
       `<script src="${DOCS_JS_HREF}" defer></script><script src="${HOME_JS_HREF}" defer></script>`,
     { app: true, script: 'only' },
   )

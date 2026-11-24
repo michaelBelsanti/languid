@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 66, date: '2026-11-24', title: 'Home stays in one column', body: 'Home no longer asks what brings you to Languid; answer that anytime in Settings, About you. Home keeps your greeting, the box and its suggestions together in the middle of the page.', href: '/profile' },
   { n: 65, date: '2026-11-24', title: 'Discord bots in three steps', body: 'Adding a bot is now three numbered steps: create the app, copy the token, connect. The form picks the agent you’re using, and each bot shows its Discord picture.', href: '/discord' },
   { n: 64, date: '2026-11-24', title: 'Chats get their titles again', body: 'New chats are named from their first message again, instead of showing the message itself. Recent chats that never got a name get one too, once.', href: '/docs/agents#threads' },
   { n: 63, date: '2026-11-24', title: 'Tidier Discord, Notifications, Computers and Billing', body: 'These pages are now lists to scan, with a tag only when something needs you. Discord bots show which agent answers and how, with any fix at the top. Notifications puts each place on one row with its switch. Each computer has its own page with its system, when it was last seen and the agents it works for, and Disconnect last. Billing shows credit, plans and payments as rows, with one box at the top when something needs paying. Times show in your time zone.', href: '/computers' },
