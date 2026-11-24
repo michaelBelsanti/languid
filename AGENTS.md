@@ -49,4 +49,6 @@ Production runs exactly what is on `origin/main`, and nothing else.
   cd - && just wt-remove ../languid-deploy
   ```
 
+  Ignored files such as `node_modules` and `.dev` don't block removal. If `wt-remove` refuses over untracked or modified files, look at `git -C ../languid-deploy status` first; `just wt-remove ../languid-deploy --force` discards them.
+
 - **Check what's live** with `fly releases -a <app> --image`. Each image is labelled `git-<commit>` with the commit it was built from.

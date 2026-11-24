@@ -1,7 +1,7 @@
 {
   "rules": {
     "correctness/noUnusedImports": 4,
-    "correctness/noUnusedVariables": 19,
+    "correctness/noUnusedVariables": 18,
     "suspicious/noEmptyBlockStatements": 265,
     "suspicious/noExplicitAny": 1515
   },
@@ -263,7 +263,6 @@
       "suspicious/noExplicitAny": 1
     },
     "src/server.ts": {
-      "correctness/noUnusedVariables": 1,
       "suspicious/noEmptyBlockStatements": 33,
       "suspicious/noExplicitAny": 192
     },

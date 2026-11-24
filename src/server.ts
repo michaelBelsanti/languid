@@ -4683,7 +4683,6 @@ export function createService(opts: ServeOptions) {
   async function homeView(req: http.IncomingMessage, did: string, handle: string, names: string[], origin: string): Promise<{ view: HomeView; order: string[]; agent: string }> {
     const state = reads.view()
     const now = Date.now()
-    const hourAgo = now - 3600_000
     const latest = new Map<string, string>()
     let ownJob = false
     for (const name of names) {
