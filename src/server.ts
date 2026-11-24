@@ -95,6 +95,12 @@ import { AgentStore, needsApproval, transcriptKey, type AgentLink, type RunningW
 import {
   ACCESS_TTL_MS,
   answerRpc,
+  headerMismatch,
+  httpStatusFor,
+  INSTRUCTIONS,
+  mcpTaskId,
+  mcpTaskRef,
+  type McpTasks,
   AuthCodes,
   authorizationServerMetadata,
   authRedirect,
@@ -7591,6 +7597,59 @@ export function createService(opts: ServeOptions) {
     }
   }
 
+  /** send_message's send: the message is saved and a run started (or queued) before this returns. */
+  async function mcpSend(args: Record<string, unknown>, caller: Caller) {
+    const entry = mcpAgent(args.agent, caller)
+    const text = str(args, 'text', { required: true, max: 16000 })!
+    const retry = limit('model', caller.did)
+    if (retry) throw new McpToolError(`too many messages; try again in ${retry}s`)
+    const sent = await startRun(
+      caller,
+      { agent: entry.name, prompt: text, thread: str(args, 'thread', { max: 64 }), via: 'mcp', clientMessageId: str(args, 'client_message_id', { max: 128 }) },
+      'deny',
+    )
+    return { agent: entry.name, rkey: sent.message.split('/').pop()!, accepted: sent.accepted }
+  }
+
+  /**
+   * MCP Tasks (docs/mcp.md#tasks): a task is one sent message. Its id is the message id with a MAC
+   * binding it to the caller, so nothing is stored: status and result are read from the thread's
+   * records and the run answering it, the same as get_reply.
+   */
+  const mcpTasks: McpTasks<McpCtx> = {
+    async get(taskId, { caller }) {
+      const { h, rkey } = await mcpTaskMessage(taskId, caller)
+      const r = mcpReply(h, rkey)
+      const sent = h.messages.find((m) => m.rkey === rkey)!
+      const times = h.messages.filter((m) => m.value.thread === sent.value.thread && m.value.createdAt >= sent.value.createdAt).map((m) => m.value.createdAt)
+      const lastUpdatedAt = r.status === 'working' ? new Date().toISOString() : times.sort().at(-1) ?? sent.value.createdAt
+      const base = { createdAt: sent.value.createdAt, lastUpdatedAt }
+      if (r.status === 'working') return { ...base, status: 'working', statusMessage: 'the agent is working on its reply' }
+      if (r.status === 'waiting') return { ...base, status: 'working', statusMessage: 'saved, and waiting for a run to free up' }
+      if (r.status === 'stopped') return { ...base, status: 'cancelled', statusMessage: 'the run was stopped before it finished' }
+      return { ...base, status: 'completed', result: r }
+    },
+    async cancel(taskId, { caller }) {
+      const { h, rkey } = await mcpTaskMessage(taskId, caller)
+      const thread = h.messages.find((m) => m.rkey === rkey)!.value.thread
+      if (mcpReply(h, rkey).status !== 'working') return
+      const run = runs.activeFor(h.entry.name, thread)
+      if (run?.status === 'running') await runs.controls(run.id)?.stop()
+    },
+  }
+
+  /** The message a task id names, if the caller was given that id. */
+  async function mcpTaskMessage(taskId: string, caller: Caller) {
+    const ref = mcpTaskRef(recoverySecret, caller.did, taskId)
+    const at = ref?.lastIndexOf('/') ?? -1
+    if (!ref || at <= 0) throw new McpToolError('Task not found')
+    const entry = mcpAgent(ref.slice(0, at), caller)
+    const h = await store(entry.name, caller.did)
+    const rkey = ref.slice(at + 1)
+    if (!h.messages.some((m) => m.rkey === rkey && m.value.role === 'user')) throw new McpToolError('Task not found')
+    return { h, rkey }
+  }
+
   // ---- tasks (docs/agents.md) ----------------------------------------------------------------
 
   /** The first message of a task's thread: what it is, then the job. */
@@ -7919,18 +7978,14 @@ export function createService(opts: ServeOptions) {
         required: ['agent', 'text'],
       },
       run: async (args, { caller, signal }) => {
-        const entry = mcpAgent(args.agent, caller)
-        const text = str(args, 'text', { required: true, max: 16000 })!
-        const retry = limit('model', caller.did)
-        if (retry) throw new McpToolError(`too many messages; try again in ${retry}s`)
-        const sent = await startRun(
-          caller,
-          { agent: entry.name, prompt: text, thread: str(args, 'thread', { max: 64 }), via: 'mcp', clientMessageId: str(args, 'client_message_id', { max: 128 }) },
-          'deny',
-        )
-        const rkey = sent.message.split('/').pop()!
-        const reply = await mcpWaitReply(entry.name, rkey, caller, int(args, 'wait_ms', 0, MCP_MAX_WAIT_MS, 20_000), signal)
+        const sent = await mcpSend(args, caller)
+        const reply = await mcpWaitReply(sent.agent, sent.rkey, caller, int(args, 'wait_ms', 0, MCP_MAX_WAIT_MS, 20_000), signal)
         return { ...reply, accepted: sent.accepted }
+      },
+      // Tasks extension: the same send, answered at once with a task over the message and its run.
+      startTask: async (args, { caller }) => {
+        const sent = await mcpSend(args, caller)
+        return mcpTaskId(recoverySecret, caller.did, mcpMessageId(sent.agent, sent.rkey))
       },
     },
     {
@@ -7997,7 +8052,7 @@ export function createService(opts: ServeOptions) {
   const MCP_CORS = {
     'access-control-allow-origin': '*',
     'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
-    'access-control-allow-headers': 'authorization, content-type, mcp-protocol-version, mcp-session-id, last-event-id',
+    'access-control-allow-headers': 'authorization, content-type, mcp-protocol-version, mcp-session-id, mcp-method, mcp-name, last-event-id',
     'access-control-expose-headers': 'www-authenticate, mcp-session-id',
     'access-control-max-age': '86400',
   }
@@ -8078,12 +8133,17 @@ export function createService(opts: ServeOptions) {
       }
       const abort = new AbortController()
       res.on('close', () => abort.abort())
-      const answer = await answerRpc(body, mcpTools, { caller, signal: abort.signal }, log)
+      const mismatch = headerMismatch(body, (n) => {
+        const v = req.headers[n]
+        return Array.isArray(v) ? v[0] : v
+      })
+      if (mismatch) return json(400, { jsonrpc: '2.0', id: (body as { id?: unknown })?.id ?? null, error: { code: -32020, message: mismatch } })
+      const answer = await answerRpc(body, mcpTools, { caller, signal: abort.signal }, log, { instructions: INSTRUCTIONS, tasks: mcpTasks })
       if (answer === undefined) {
         res.writeHead(202, MCP_CORS)
         return res.end()
       }
-      return json(200, answer)
+      return json(httpStatusFor(answer), answer)
     }
 
     // The rest is the authorization server, which needs sign-in.

@@ -11,8 +11,22 @@ import { esc, page, shellGlyph } from './web.ts'
 import type { Page } from './oauth.ts'
 import type { DeepReadonly } from './state-access.ts'
 
-/** Protocol versions this server answers in, newest first. */
+/** What every client is told about the tools (2025 initialize, 2026 server/discover). */
+export const INSTRUCTIONS =
+  'Talk to Languid agents. list_agents shows the agents you can message. send_message sends text into a thread and waits up to wait_ms for the reply; ' +
+  'if the reply is not ready, call get_reply with the message_id it returned. A wait running out never cancels a send, so never send the same text again ' +
+  'to retry: poll get_reply instead. Reuse client_message_id only for an identical send.'
+
+/** Protocol versions this server answers with the 2025 initialize handshake, newest first. */
 export const MCP_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05']
+/** The stateless revision: no initialize, each request carries its version and capabilities in _meta. */
+export const MCP_MODERN = '2026-07-28'
+export const META_VERSION = 'io.modelcontextprotocol/protocolVersion'
+export const META_CAPABILITIES = 'io.modelcontextprotocol/clientCapabilities'
+export const META_SERVER = 'io.modelcontextprotocol/serverInfo'
+/** The Tasks extension (tasks.extensions.modelcontextprotocol.io, 2026-07-28). */
+export const TASKS_EXT = 'io.modelcontextprotocol/tasks'
+const SERVER_INFO = { name: 'languid', title: 'Languid', version: '1.0.0' }
 
 export interface McpTool<C> {
   name: string
@@ -21,15 +35,86 @@ export interface McpTool<C> {
   inputSchema: Record<string, unknown>
   annotations?: Record<string, unknown>
   run(args: Record<string, unknown>, ctx: C): Promise<unknown>
+  /**
+   * Start the same work as `run`, but return at once with a task id (Tasks extension) instead of
+   * waiting. Only offered to clients that declare the extension on the request.
+   */
+  startTask?(args: Record<string, unknown>, ctx: C): Promise<string>
 }
 
 /** A refusal a tool reports to the model as a tool error, not a protocol error. */
 export class McpToolError extends Error {}
 
-const INSTRUCTIONS =
-  'Talk to Languid agents. list_agents shows the agents you can message. send_message sends text into a thread and waits up to wait_ms for the reply; ' +
-  'if the reply is not ready, call get_reply with the message_id it returned. A wait running out never cancels a send, so never send the same text again ' +
-  'to retry: poll get_reply instead. Reuse client_message_id only for an identical send.'
+/** A task as the Tasks extension reports it. `result` is what the tool's run would have returned. */
+export interface McpTaskView {
+  status: 'working' | 'input_required' | 'completed' | 'failed' | 'cancelled'
+  statusMessage?: string
+  createdAt: string
+  lastUpdatedAt: string
+  result?: unknown
+}
+
+/**
+ * Where tasks come from. There is no task store: an id names work that already has records (a
+ * message and the run answering it), and its status is read from them each time.
+ */
+export interface McpTasks<C> {
+  /** The task's state. Throws McpToolError for an id this caller can't see. */
+  get(taskId: string, ctx: C): Promise<McpTaskView>
+  /** Ask the work to stop. Cooperative: get() reports what actually happened. */
+  cancel(taskId: string, ctx: C): Promise<void>
+}
+
+export interface McpServerOptions<C> {
+  instructions: string
+  tasks?: McpTasks<C>
+  /** How often a client should poll a task, in milliseconds. */
+  pollIntervalMs?: number
+}
+
+/** A tool's output as a CallToolResult. */
+const toolResult = (out: unknown) => ({ content: [{ type: 'text', text: JSON.stringify(out, null, 2) }], structuredContent: out, isError: false })
+
+/** The 2026 per-request facts, from params._meta; undefined for a 2025 (session) request. */
+export function modernMeta(params: unknown): { version: string; capabilities: ClientCapabilities } | undefined {
+  const meta = params && typeof params === 'object' ? (params as { _meta?: unknown })._meta : undefined
+  if (!meta || typeof meta !== 'object') return undefined
+  const version = (meta as Record<string, unknown>)[META_VERSION]
+  if (typeof version !== 'string') return undefined
+  const caps = (meta as Record<string, unknown>)[META_CAPABILITIES]
+  return { version, capabilities: caps && typeof caps === 'object' ? (caps as ClientCapabilities) : {} }
+}
+
+type ClientCapabilities = { extensions?: unknown; [key: string]: unknown }
+
+const declares = (caps: ClientCapabilities, ext: string) => !!caps.extensions && typeof caps.extensions === 'object' && Object.hasOwn(caps.extensions, ext)
+
+/**
+ * Check the 2026 Streamable HTTP headers against the body (MCP-Protocol-Version, Mcp-Method,
+ * Mcp-Name). A mismatch is HTTP 400 with JSON-RPC -32020. Requests without modern _meta pass.
+ */
+export function headerMismatch(body: unknown, header: (name: string) => string | undefined): string | undefined {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return undefined
+  const m = body as Rpc
+  const modern = modernMeta(m.params)
+  if (!modern || typeof m.method !== 'string') return undefined
+  const check = (name: string, want: string) => {
+    let got = header(name)
+    const b64 = got?.match(/^=\?base64\?(.*)\?=$/)
+    if (b64) got = Buffer.from(b64[1], 'base64').toString('utf8')
+    if (got === undefined) return `the ${name} header is missing`
+    return got === want ? undefined : `Header mismatch: ${name} header value '${got.slice(0, 100)}' does not match body value '${want.slice(0, 100)}'`
+  }
+  const named = m.method === 'tools/call' || m.method === 'prompts/get' ? m.params?.name : m.method === 'resources/read' ? m.params?.uri : undefined
+  return check('mcp-protocol-version', modern.version) ?? check('mcp-method', m.method) ?? (typeof named === 'string' ? check('mcp-name', named) : undefined)
+}
+
+/** The HTTP status for an answer: the 2026 transport maps some JSON-RPC errors to 4xx. */
+export function httpStatusFor(answer: unknown): number {
+  const code = answer && typeof answer === 'object' && !Array.isArray(answer) ? (answer as { error?: { code?: unknown } }).error?.code : undefined
+  if (code === -32020 || code === -32021 || code === -32022) return 400
+  return 200
+}
 
 type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: any }
 
@@ -37,18 +122,18 @@ type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; par
  * Answer one JSON-RPC message or a batch. Returns undefined when nothing needs an answer
  * (notifications and responses), which the transport sends as 202.
  */
-export async function answerRpc<C>(body: unknown, tools: McpTool<C>[], ctx: C, log: (s: string) => void): Promise<unknown> {
+export async function answerRpc<C>(body: unknown, tools: McpTool<C>[], ctx: C, log: (s: string) => void, opts: McpServerOptions<C> = { instructions: '' }): Promise<unknown> {
   if (Array.isArray(body)) {
-    const out = (await Promise.all(body.map((m) => answerOne(m, tools, ctx, log)))).filter((r) => r !== undefined)
+    const out = (await Promise.all(body.map((m) => answerOne(m, tools, ctx, log, opts)))).filter((r) => r !== undefined)
     return out.length ? out : undefined
   }
-  return answerOne(body, tools, ctx, log)
+  return answerOne(body, tools, ctx, log, opts)
 }
 
-async function answerOne<C>(msg: unknown, tools: McpTool<C>[], ctx: C, log: (s: string) => void): Promise<unknown> {
+async function answerOne<C>(msg: unknown, tools: McpTool<C>[], ctx: C, log: (s: string) => void, opts: McpServerOptions<C>): Promise<unknown> {
   const m = (msg && typeof msg === 'object' ? msg : {}) as Rpc
   const id = m.id ?? null
-  const error = (code: number, message: string) => ({ jsonrpc: '2.0', id, error: { code, message } })
+  const error = (code: number, message: string, data?: unknown) => ({ jsonrpc: '2.0', id, error: { code, message, ...(data === undefined ? {} : { data }) } })
   if (m.jsonrpc !== '2.0' || typeof m.method !== 'string') {
     // A response from the client (to a request we never send) or junk: nothing to answer for the former.
     if (m.jsonrpc === '2.0' && m.id !== undefined && !('method' in m)) return undefined
@@ -56,21 +141,58 @@ async function answerOne<C>(msg: unknown, tools: McpTool<C>[], ctx: C, log: (s: 
   }
   const notification = m.id === undefined
   if (notification) return undefined
-  const result = (r: unknown) => ({ jsonrpc: '2.0', id, result: r })
+  // 2026-07-28 requests carry their version in _meta; `initialize` (or no _meta) is the 2025 session form.
+  const modern = m.method === 'initialize' ? undefined : modernMeta(m.params)
+  if (modern && modern.version !== MCP_MODERN) {
+    return error(-32022, 'Unsupported protocol version', { supported: [MCP_MODERN, ...MCP_VERSIONS], requested: modern.version.slice(0, 40) })
+  }
+  const tasksOn = !!(modern && opts.tasks && declares(modern.capabilities, TASKS_EXT))
+  const result = (r: Record<string, unknown>) => ({ jsonrpc: '2.0', id, result: modern ? { resultType: 'complete', ...r } : r })
+  /** A list result: 2026 adds how long it may be cached and by whom. */
+  const cacheable = (r: Record<string, unknown>) => result(modern ? { ...r, ttlMs: 300_000, cacheScope: 'public' } : r)
+  const pollIntervalMs = opts.pollIntervalMs ?? 2000
+  const taskFields = (taskId: string, v: McpTaskView) => ({
+    taskId,
+    status: v.status,
+    ...(v.statusMessage ? { statusMessage: v.statusMessage } : {}),
+    createdAt: v.createdAt,
+    lastUpdatedAt: v.lastUpdatedAt,
+    // The records outlive any poll, so a task never expires on this side.
+    ttlMs: null,
+    pollIntervalMs,
+  })
+  const taskId = () => {
+    const t = m.params?.taskId
+    return typeof t === 'string' && t.length <= 300 ? t : undefined
+  }
   switch (m.method) {
     case 'initialize': {
       const asked = m.params?.protocolVersion
       return result({
         protocolVersion: MCP_VERSIONS.includes(asked) ? asked : MCP_VERSIONS[0],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'languid', title: 'Languid', version: '1.0.0' },
-        instructions: INSTRUCTIONS,
+        serverInfo: SERVER_INFO,
+        instructions: opts.instructions,
       })
     }
+    case 'server/discover':
+      return {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          resultType: 'complete',
+          supportedVersions: [MCP_MODERN],
+          capabilities: { tools: {}, ...(opts.tasks ? { extensions: { [TASKS_EXT]: {} } } : {}) },
+          instructions: opts.instructions,
+          ttlMs: 3_600_000,
+          cacheScope: 'public',
+          _meta: { [META_SERVER]: SERVER_INFO },
+        },
+      }
     case 'ping':
       return result({})
     case 'tools/list':
-      return result({
+      return cacheable({
         tools: tools.map((t) => ({
           name: t.name,
           ...(t.title ? { title: t.title } : {}),
@@ -85,8 +207,12 @@ async function answerOne<C>(msg: unknown, tools: McpTool<C>[], ctx: C, log: (s: 
       if (!tool) return error(-32602, `unknown tool: ${String(name)}`)
       const args = m.params?.arguments && typeof m.params.arguments === 'object' ? m.params.arguments : {}
       try {
-        const out = await tool.run(args, ctx)
-        return result({ content: [{ type: 'text', text: JSON.stringify(out, null, 2) }], structuredContent: out, isError: false })
+        if (tasksOn && tool.startTask && opts.tasks) {
+          const started = await tool.startTask(args, ctx)
+          const view = await opts.tasks.get(started, ctx)
+          return { jsonrpc: '2.0', id, result: { resultType: 'task', ...taskFields(started, view) } }
+        }
+        return result(toolResult(await tool.run(args, ctx)))
       } catch (e: any) {
         // Refusals the caller can act on go back to the model as a failed call, with the reason.
         const known = e instanceof McpToolError || typeof e?.status === 'number'
@@ -95,13 +221,60 @@ async function answerOne<C>(msg: unknown, tools: McpTool<C>[], ctx: C, log: (s: 
         return result({ content: [{ type: 'text', text: message }], isError: true })
       }
     }
+    case 'tasks/get':
+    case 'tasks/update':
+    case 'tasks/cancel': {
+      if (!modern || !opts.tasks) return error(-32601, `method not found: ${m.method}`)
+      if (!tasksOn) return error(-32021, 'Missing required client capability', { requiredCapabilities: { extensions: { [TASKS_EXT]: {} } } })
+      const t = taskId()
+      if (!t) return error(-32602, 'taskId is required')
+      try {
+        if (m.method === 'tasks/cancel') {
+          await opts.tasks.cancel(t, ctx)
+          return result({})
+        }
+        const view = await opts.tasks.get(t, ctx)
+        // Nothing here asks for input mid-task, so an update has nothing to answer: acknowledge it.
+        if (m.method === 'tasks/update') return result({})
+        return result({
+          ...taskFields(t, view),
+          ...(view.status === 'completed' ? { result: toolResult(view.result) } : {}),
+          ...(view.status === 'failed' ? { error: { code: -32603, message: view.statusMessage ?? 'the work failed' } } : {}),
+        })
+      } catch (e) {
+        if (e instanceof McpToolError) return error(-32602, `Failed to retrieve task: ${e.message}`)
+        log(`mcp ${m.method} failed: ${e instanceof Error ? e.stack : String(e)}`)
+        return error(-32603, 'the task could not be read')
+      }
+    }
     case 'resources/list':
-      return result({ resources: [] })
+      return cacheable({ resources: [] })
     case 'prompts/list':
-      return result({ prompts: [] })
+      return cacheable({ prompts: [] })
     default:
       return error(-32601, `method not found: ${m.method}`)
   }
+}
+
+// ---- task ids ---------------------------------------------------------------------------------
+
+const taskKey = (secret: string) => crypto.createHmac('sha256', secret).update('languid/mcp-task/v1').digest()
+const taskMac = (secret: string, caller: string, ref: string) => crypto.createHmac('sha256', taskKey(secret)).update(`${caller}\n${ref}`).digest('base64url').slice(0, 22)
+
+/**
+ * A task id for work the caller started: the work's own reference (a message id) and a MAC that
+ * binds it to the caller, so ids are unguessable and useless to anyone else, with nothing stored.
+ */
+export const mcpTaskId = (secret: string, caller: string, ref: string) => `${ref}~${taskMac(secret, caller, ref)}`
+
+/** The reference inside a task id, if this caller was given it; otherwise undefined. */
+export function mcpTaskRef(secret: string, caller: string, taskId: string): string | undefined {
+  const at = taskId.lastIndexOf('~')
+  if (at <= 0) return undefined
+  const ref = taskId.slice(0, at)
+  const mac = Buffer.from(taskId.slice(at + 1))
+  const want = Buffer.from(taskMac(secret, caller, ref))
+  return mac.length === want.length && crypto.timingSafeEqual(mac, want) ? ref : undefined
 }
 
 // ---- argument checks --------------------------------------------------------

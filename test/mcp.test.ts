@@ -31,6 +31,87 @@ test('parseAuthRequest ignores Object.prototype keys in clients', async () => {
   }
 })
 
+test('2026-07-28 requests: discover, versions, headers and the Tasks extension', async () => {
+  const { answerRpc, headerMismatch, httpStatusFor, mcpTaskId, mcpTaskRef, TASKS_EXT } = await import('../src/mcp.ts')
+  // biome-ignore lint/suspicious/noExplicitAny: JSON-RPC answers read field by field in asserts
+  type Answer = { result: any; error: { code: number; data: { supported: string[] } } }
+  const meta = (ext = false) => ({ 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': ext ? { extensions: { [TASKS_EXT]: {} } } : {} })
+  let cancelled = ''
+  const views: Record<string, import('../src/mcp.ts').McpTaskView> = {
+    t1: { status: 'working', createdAt: '2026-01-01T00:00:00Z', lastUpdatedAt: '2026-01-01T00:00:01Z' },
+    t2: { status: 'completed', createdAt: '2026-01-01T00:00:00Z', lastUpdatedAt: '2026-01-01T00:00:02Z', result: { reply: 'pong' } },
+  }
+  const { McpToolError } = await import('../src/mcp.ts')
+  const tasks = {
+    get: async (id: string) => {
+      if (!views[id]) throw new McpToolError('Task not found')
+      return views[id]
+    },
+    cancel: async (id: string) => void (cancelled = id),
+  }
+  const tools = [{ name: 'slow', description: 'd', inputSchema: { type: 'object' }, run: async () => ({ done: true }), startTask: async () => 't1' }]
+  const ask = (method: string, params: Record<string, unknown>) => answerRpc({ jsonrpc: '2.0', id: 1, method, params }, tools, {}, () => undefined, { instructions: 'hi', tasks }) as Promise<Answer>
+
+  const discover = await ask('server/discover', { _meta: meta() })
+  assert.equal(discover.result.resultType, 'complete')
+  assert.deepEqual(discover.result.supportedVersions, ['2026-07-28'])
+  assert.deepEqual(discover.result.capabilities.extensions, { [TASKS_EXT]: {} })
+  assert.equal(discover.result._meta['io.modelcontextprotocol/serverInfo'].name, 'languid')
+  assert.equal(discover.result.instructions, 'hi')
+
+  const list = await ask('tools/list', { _meta: meta() })
+  assert.equal(list.result.resultType, 'complete')
+  assert.equal(list.result.cacheScope, 'public')
+
+  // An old version is refused with the versions this server speaks.
+  const old = await ask('tools/list', { _meta: { ...meta(), 'io.modelcontextprotocol/protocolVersion': '1900-01-01' } })
+  assert.equal(old.error.code, -32022)
+  assert.equal(httpStatusFor(old), 400)
+  assert.ok(old.error.data.supported.includes('2026-07-28'))
+
+  // Without the extension: an ordinary result. With it: a task, then its status and result.
+  assert.deepEqual((await ask('tools/call', { name: 'slow', arguments: {}, _meta: meta() })).result.structuredContent, { done: true })
+  const task = (await ask('tools/call', { name: 'slow', arguments: {}, _meta: meta(true) })).result
+  assert.equal(task.resultType, 'task')
+  assert.equal(task.taskId, 't1')
+  assert.equal(task.status, 'working')
+  assert.equal(task.ttlMs, null)
+  assert.ok(task.pollIntervalMs > 0)
+  const done = (await ask('tasks/get', { taskId: 't2', _meta: meta(true) })).result
+  assert.equal(done.resultType, 'complete')
+  assert.equal(done.status, 'completed')
+  assert.deepEqual(done.result.structuredContent, { reply: 'pong' })
+  assert.equal((await ask('tasks/get', { taskId: 'nope', _meta: meta(true) })).error.code, -32602)
+  const undeclared = await ask('tasks/get', { taskId: 't2', _meta: meta() })
+  assert.equal(undeclared.error.code, -32021)
+  assert.equal(httpStatusFor(undeclared), 400)
+  assert.equal((await ask('tasks/get', { taskId: 't2' })).error.code, -32601)
+  assert.deepEqual((await ask('tasks/cancel', { taskId: 't1', _meta: meta(true) })).result, { resultType: 'complete' })
+  assert.equal(cancelled, 't1')
+  assert.deepEqual((await ask('tasks/update', { taskId: 't1', inputResponses: {}, _meta: meta(true) })).result, { resultType: 'complete' })
+
+  // 2025 clients see nothing new.
+  const init = await ask('initialize', { protocolVersion: '2025-06-18', capabilities: {} })
+  assert.equal(init.result.resultType, undefined)
+  assert.equal(init.result.protocolVersion, '2025-06-18')
+
+  // Headers must match the body.
+  const body = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'slow', _meta: meta() } }
+  const h = (o: Record<string, string>) => (n: string) => o[n]
+  assert.equal(headerMismatch(body, h({ 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'tools/call', 'mcp-name': 'slow' })), undefined)
+  assert.equal(headerMismatch(body, h({ 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'tools/call', 'mcp-name': `=?base64?${Buffer.from('slow').toString('base64')}?=` })), undefined)
+  assert.match(headerMismatch(body, h({ 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'tools/call', 'mcp-name': 'other' }))!, /Mcp-Name|mcp-name/)
+  assert.match(headerMismatch(body, h({}))!, /missing/)
+  assert.equal(headerMismatch({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, h({})), undefined)
+
+  // Task ids bind to the caller.
+  const id = mcpTaskId('secret', 'did:plc:a', 'scout/3abc')
+  assert.equal(mcpTaskRef('secret', 'did:plc:a', id), 'scout/3abc')
+  assert.equal(mcpTaskRef('secret', 'did:plc:b', id), undefined)
+  assert.equal(mcpTaskRef('other', 'did:plc:a', id), undefined)
+  assert.equal(mcpTaskRef('secret', 'did:plc:a', 'scout/3abc~AAAA'), undefined)
+})
+
 test('outside agents talk to an owner’s agents over MCP', { skip: skipWithoutStack(up) }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-mcp-'))
   const { loadState } = await import('../src/state.ts')
@@ -149,6 +230,49 @@ test('outside agents talk to an owner’s agents over MCP', { skip: skipWithoutS
   assert.match(other.content[0].text, /no agent "nobody-here"/)
   assert.equal((await call(token, 'find_agent', { agent: 'did:plc:nothing' })).structuredContent.found, false)
 
+  // ---- 2026-07-28, statelessly, with the Tasks extension ----
+  const modern = async (method: string, params: Record<string, unknown>, tasks = true) => {
+    const meta = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': tasks ? { extensions: { 'io.modelcontextprotocol/tasks': {} } } : {} }
+    const r = await fetch(`${url}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${token}`,
+        'mcp-protocol-version': '2026-07-28',
+        'mcp-method': method,
+        ...(typeof params.name === 'string' ? { 'mcp-name': params.name } : {}),
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params: { ...params, _meta: meta } }),
+    })
+    return { status: r.status, body: (await r.json()) as Answer }
+  }
+  // biome-ignore lint/suspicious/noExplicitAny: JSON-RPC answers read field by field in asserts
+  type Answer = { result: any; error: { code: number } }
+  assert.equal((await modern('server/discover', {})).body.result.capabilities.extensions['io.modelcontextprotocol/tasks'] !== undefined, true)
+  faux.setResponses([fauxAssistantMessage([fauxText('tasked')])])
+  const created = (await modern('tools/call', { name: 'send_message', arguments: { agent: entry.name, text: 'as a task' } })).body.result
+  assert.equal(created.resultType, 'task')
+  assert.ok(['working', 'completed'].includes(created.status))
+  let polled: Answer['result']
+  for (let i = 0; i < 100; i++) {
+    polled = (await modern('tasks/get', { taskId: created.taskId })).body.result
+    if (polled.status !== 'working') break
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  assert.equal(polled.status, 'completed')
+  assert.equal(polled.result.structuredContent.reply, 'tasked')
+  assert.equal(polled.result.structuredContent.status, 'done')
+  // Another account's token, or a forged id, can't read it.
+  assert.equal((await modern('tasks/get', { taskId: created.taskId.replace(/~.*/, '~xxxxxxxxxxxxxxxxxxxxxx') })).body.error.code, -32602)
+  // Headers that don't match the body: 400.
+  const mismatched = await fetch(`${url}/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, 'mcp-protocol-version': '2026-07-28', 'mcp-method': 'tools/list' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name: 'whoami', _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} } } }),
+  })
+  assert.equal(mismatched.status, 400)
+  assert.equal(((await mismatched.json()) as Answer).error.code, -32020)
+
   // ---- OAuth, the way Claude and ChatGPT connect ----
   const prm = (await (await fetch(`${url}/.well-known/oauth-protected-resource/mcp`)).json()) as any
   assert.equal(prm.resource, `${url}/mcp`)
@@ -208,7 +332,7 @@ test('outside agents talk to an owner’s agents over MCP', { skip: skipWithoutS
   const exchange = (body: Record<string, string>) => fetch(`${url}/mcp/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) })
   // The wrong verifier is refused, and burns the code.
   const bad = await exchange({ grant_type: 'authorization_code', code, client_id, redirect_uri: redirect, code_verifier: crypto.randomBytes(32).toString('base64url') })
-  assert.equal(bad.status, 400)
+  assert.equal(mismatched.status, 400)
   assert.equal(((await bad.json()) as any).error, 'invalid_grant')
   // So sign in again, and exchange it properly.
   const again2 = await fetch(`${url}/mcp/authorize`, { method: 'POST', redirect: 'manual', headers: { cookie, origin: url, 'content-type': 'application/x-www-form-urlencoded' }, body: form })

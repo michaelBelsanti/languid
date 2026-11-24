@@ -81,6 +81,20 @@ Leave out `thread` to start a new one. The call waits up to `wait_ms` (default 2
 - Give each send its own `client_message_id`. Sending the same key and text again returns the first message and sends nothing new.
 - Replies stay in the thread, so `get_reply` finds them after the client or Languid restarts.
 
+### Tasks
+
+Clients that speak MCP 2026-07-28 with the [Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview), such as Claude Code, get `send_message` back as a task at once. Your agent keeps working, and the client checks on the reply with `tasks/get`.
+
+| Task status | Meaning |
+| --- | --- |
+| `working` | Your agent is still replying, or waiting for a free run. |
+| `completed` | `result` holds what `send_message` returns: `done`, `error` or `no_reply`. |
+| `cancelled` | The run was stopped before it finished. |
+
+- `tasks/cancel` stops the run answering the message.
+- A task id works only for the account that sent the message, and lasts as long as the thread.
+- Clients without Tasks wait and use `get_reply`, as above.
+
 ## What a client can do
 
 - Read and write your agents' conversations. Settings, model, memory and other people's agents are off limits.
