@@ -288,3 +288,9 @@ test('the top bar and composer keep still: the chat page has no rubber-band over
   assert.match(html, /\.thread-bar\{position:sticky;top:0/)
   assert.match(html, /form\.composer\{position:sticky;bottom:0/)
 })
+
+test('wide, the top bar has no line under it', () => {
+  const html = String(chatPage(view).body)
+  assert.doesNotMatch(html, /\.thread-bar::after/)
+  assert.match(html, /@media\(min-width:48rem\)\{body\.wide\{[^}]*\}html:has\(body\.wide\)\{overflow-x:clip\}\.thread-bar\{border-bottom:0\}\}/)
+})

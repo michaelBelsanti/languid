@@ -915,10 +915,9 @@ const STYLE = [
   CHAT,
   MACHINE_CARD_CSS,
   // Wide, the conversation sits in the middle of the space right of the sidebar, so the gutters either side match at every width.
-  // The top bar's hairline runs the width of that space, from the sidebar to the window's edge.
+  // The top bar has no line under it: its background alone keeps messages from showing through (Cameron, 2026-11-24).
   '@media(min-width:48rem){body.wide{margin-left:calc(16rem + max(0rem,(100% - 16rem - 43rem)/2))}'+
-    'html:has(body.wide){overflow-x:clip}.thread-bar{border-bottom:0}'+
-    '.thread-bar::after{content:"";position:absolute;left:calc(max(0rem,(100vw - 16rem - 43rem)/2) * -1);right:calc(max(0rem,(100vw - 16rem - 43rem)/2) * -1);bottom:0;border-bottom:var(--hairline) solid var(--hair);pointer-events:none}}',
+    'html:has(body.wide){overflow-x:clip}.thread-bar{border-bottom:0}}',
   '[hidden]{display:none!important}',
   // Mobile app view (<=48rem): unified slide-over drawer (works with pure CSS via #nav-open, enhanced by /nav.js),
   // single-row sticky header on Home/app pages and Chat, touch-sized controls, safe-area insets and visualViewport alignment.
