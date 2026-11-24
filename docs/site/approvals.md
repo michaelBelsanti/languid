@@ -126,6 +126,8 @@ Call this on page load. `thread` is optional. You get open requests, newest firs
 
 `intention`, `computer`, `always` and `run` appear when they apply; a script's write adds `n` (which of its questions) and `method`. Follow `run` with `getRun` after you answer.
 
+A request with `elicitation` is an MCP server's question ([Questions from a server](tools.md#questions-from-a-server)): `mode` is `form` (fields in `schema`, as JSON) or `url` (a link in `url`). `approved: true` answers a `url` question as done; a form needs its fields, sent from the [Inbox](/inbox). `approved: false` declines.
+
 ## Answer
 
 ```http

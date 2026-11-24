@@ -5,12 +5,13 @@ import { inboxPage, type PendingApproval } from '../inbox-page.ts'
 import { sentence, simplePage } from '../web.ts'
 import { XrpcHttpError } from '../xrpc-error.ts'
 import type { Harness } from '../harness.ts'
+import { formContent, formFields, type ElicitAction } from '../mcp-elicit.ts'
 import type { PageCtx, Route } from './ctx.ts'
 
 /** What /inbox needs from createService besides PageCtx. */
 export interface InboxDeps {
   store: (agent: unknown, owner: string | null) => Promise<Harness>
-  answerApproval: (h: Harness, requestUri: unknown, approved: boolean, o: { always?: boolean; by: string; via: string }) => Promise<unknown>
+  answerApproval: (h: Harness, requestUri: unknown, approved: boolean, o: { always?: boolean; by: string; via: string; elicit?: { action: ElicitAction; content?: Record<string, unknown> } }) => Promise<unknown>
   ownerApprovals: (did: string) => Promise<PendingApproval[]>
 }
 
@@ -37,6 +38,7 @@ export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
       const agents = reads.view().agents
       const known = Object.hasOwn(agents, agent) ? agents[agent] : undefined
       if (!known || known.owner !== who.did) return back({ text: 'No such agent.', error: true })
+      if (action === 'accept' || action === 'decline' || action === 'cancel') return answerQuestion(form, agent, action, back)
       if (action !== 'allow' && action !== 'always' && action !== 'deny') return back({ text: 'Pick Allow or Deny.', error: true })
       try {
         const out = await answerApproval(await store(agent, who.did), form.get('request'), action !== 'deny', { ...(action === 'always' ? { always: true } : {}), by: who.did, via: 'web' })
@@ -47,6 +49,30 @@ export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
         if (e instanceof XrpcHttpError && e.error === 'NotWaiting') return back({ text: 'That one already has an answer, or its time ran out.', error: true }, form.get('back'))
         if (!(e instanceof XrpcHttpError)) log(`inbox ${action} for ${agent} failed: ${e?.stack ?? e}`)
         return back({ text: sentence(e?.message ?? 'That failed. Try again.'), error: true }, form.get('back'))
+      }
+    }
+    async function answerQuestion(form: URLSearchParams, agent: string, action: ElicitAction, back: (n: { text: string; error?: boolean }, to?: string | null) => void) {
+      try {
+        const h = await store(agent, who!.did)
+        const uri = form.get('request') ?? ''
+        const req = h.approvalRequest(uri.slice(uri.lastIndexOf('/') + 1))
+        const e = req?.uri === uri ? req.value.elicitation : undefined
+        if (!e) return back({ text: 'That one already has an answer, or its time ran out.', error: true }, form.get('back'))
+        let content: Record<string, unknown> | undefined
+        if (action === 'accept' && e.mode === 'form') {
+          const fields = formFields(JSON.parse(e.schema ?? '{}'))
+          if (typeof fields === 'string') return back({ text: 'Languid can’t show this form. Decline it instead.', error: true }, form.get('back'))
+          const got = formContent(fields, form)
+          if ('problem' in got) return back({ text: sentence(got.problem), error: true }, form.get('back'))
+          content = got.content
+        }
+        await answerApproval(h, uri, action === 'accept', { by: who!.did, via: 'web', elicit: { action, ...(content ? { content } : {}) } })
+        log(`inbox: ${who!.handle} answered a question (${action}) for ${agent}`)
+        return back({ text: action === 'accept' ? 'Sent.' : action === 'decline' ? 'Declined.' : 'Dismissed.' }, form.get('back'))
+      } catch (e) {
+        if (e instanceof XrpcHttpError && e.error === 'NotWaiting') return back({ text: 'That one already has an answer, or its time ran out.', error: true }, form.get('back'))
+        if (!(e instanceof XrpcHttpError)) log(`inbox answer for ${agent} failed: ${e instanceof Error ? e.stack : String(e)}`)
+        return back({ text: sentence(e instanceof Error ? e.message : 'That failed. Try again.'), error: true }, form.get('back'))
       }
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the buttons on the page.</p>'))

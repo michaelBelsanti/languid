@@ -76,6 +76,10 @@
           "mcp": {
             "type": "ref",
             "ref": "#mcpCall"
+          },
+          "elicitation": {
+            "type": "ref",
+            "ref": "#elicitation"
           }
         }
       }
@@ -139,6 +143,44 @@
         },
         "local": {
           "type": "boolean"
+        }
+      }
+    },
+    "elicitation": {
+      "type": "object",
+      "description": "An MCP server's question for the owner (elicitation/create) about the call: answered in the Inbox. Form mode asks for the fields in schema; URL mode asks the owner to open url. Written by the service from what the server sent: untrusted text.",
+      "required": [
+        "key",
+        "mode",
+        "message"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The server's key for the question in its inputRequests."
+        },
+        "mode": {
+          "type": "string",
+          "knownValues": [
+            "form",
+            "url"
+          ]
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "schema": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "Form mode: the requested schema, as JSON."
+        },
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "maxLength": 2000,
+          "description": "URL mode: the address to open."
         }
       }
     }

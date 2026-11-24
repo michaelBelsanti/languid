@@ -3,6 +3,7 @@
 // `approvalsList` draws the list alone, so other pages (an agent's settings, a computer) can embed it.
 // Messages from Languid live on Notifications (src/notifications-page.ts).
 
+import { formFields, formHtml } from './mcp-elicit.ts'
 import { agentBase, argsHtml, callIntention, esc, ICON_NEEDS_YOU, lowerFirst, mcpSub, page, type Page } from './web.ts'
 
 /** One waiting call, as the Inbox shows it. */
@@ -23,6 +24,8 @@ export interface PendingApproval {
   mcp?: { server: string; tool: string; where: string; local?: boolean }
   /** A Machine's ask: the Machine (its record key and name) whose run waits on it, with no time limit. */
   machine?: { rkey: string; name?: string }
+  /** An MCP server's question about the call (src/mcp-elicit.ts): a form to fill, or a link to open. */
+  elicitation?: { mode: 'form' | 'url'; message: string; schema?: string; url?: string }
   createdAt: string
 }
 
@@ -34,6 +37,17 @@ const CSS =
   '.inbox .approval .where{margin:0 0 .45rem;font-size:var(--t-xs);color:var(--muted)}.inbox .approval .where a{color:inherit}' +
   '.inbox .approval .buttons form{margin:0}' +
     '.inbox li{padding:0;text-indent:0}.inbox li::before{content:none}' +
+  '.inbox .said{margin:.5rem 0;padding:.5rem .75rem;border-left:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}' +
+  '.inbox .ask-form{display:flex;flex-direction:column;gap:.4rem;max-width:32rem;margin:.75rem 0 0}' +
+  '.inbox .ask-form label:not(.check),.inbox .ask-form legend{font-size:var(--t-xs);font-weight:var(--w-medium);text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin-top:.35rem}' +
+  '.inbox .ask-form .hint{font-size:var(--t-xs);color:var(--muted)}' +
+  '.inbox .ask-form fieldset{border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:.25rem}' +
+  '.inbox .ask-form input:not([type=checkbox]),.inbox .ask-form select{flex:none;width:100%;max-width:24rem;height:var(--control)}' +
+  '.inbox .ask-form .check{display:flex;align-items:center;justify-content:flex-start;gap:.5rem;font-size:var(--t-sm);margin:0}' +
+  '.inbox .ask-form .check input{flex:none;width:auto;height:auto;margin:0}' +
+  '.inbox .ask-form input[type=number]{max-width:10rem}' +
+  '.inbox .ask-form .buttons{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.5rem}' +
+  '.inbox .link-out{overflow-wrap:anywhere}' +
   '</style>'
 
 const ago = (iso: string, now: number) => {
@@ -56,7 +70,42 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
     `<form method="post" action="${esc(o.action)}">${hidden('request', a.uri)}${hidden('agent', a.agent)}${hidden('action', act)}${o.back ? hidden('back', o.back) : ''}` +
     `<button${cls ? ` class="${cls}"` : ''}>${inner}</button></form>`
   const serviceDisplay = (s: string) => (s === 'pds' ? 'your agent’s own account' : s.startsWith('did:web:') ? s.slice('did:web:'.length) : s)
+  /** A server's question: its message (escaped, marked as the server's), then the form or the link. Answers go to /inbox. */
+  const question = (a: PendingApproval) => {
+    const e = a.elicitation!
+    const server = a.mcp?.where ?? a.tool
+    const id = `ask-${a.uri.slice(a.uri.lastIndexOf('/') + 1).replace(/[^\w-]/g, '')}`
+    const head = `<input type="hidden" name="request" value="${esc(a.uri)}">${hidden('agent', a.agent)}${o.back ? hidden('back', o.back) : ''}`
+    const answer = (act: string, label: string, cls = '', skip = false) => `<button name="action" value="${act}"${cls ? ` class="${cls}"` : ''}${skip ? ' formnovalidate' : ''}>${label}</button>`
+    let body: string
+    if (e.mode === 'url' && e.url) {
+      const host = new URL(e.url).host
+      body =
+        `<p class="sub">Open <b>${esc(host)}</b> to go on. The full address:</p><p class="link-out"><a href="${esc(e.url)}" target="_blank" rel="noopener noreferrer">${esc(e.url)}</a></p>` +
+        `<form class="ask-form" method="post" action="/inbox">${head}<div class="buttons">${answer('accept', 'I’m done', 'yes')}${answer('decline', 'Decline')}${answer('cancel', 'Dismiss')}</div></form>`
+    } else {
+      let fields: ReturnType<typeof formFields> = 'no form'
+      try {
+        fields = formFields(JSON.parse(e.schema ?? '{}'))
+      } catch {
+        fields = 'no form'
+      }
+      body =
+        typeof fields === 'string'
+          ? `<form class="ask-form" method="post" action="/inbox">${head}<p class="sub">Languid can’t show this form.</p><div class="buttons">${answer('decline', 'Decline')}</div></form>`
+          : `<form class="ask-form" method="post" action="/inbox">${head}${formHtml(fields, id)}<div class="buttons">${answer('accept', 'Send', 'yes')}${answer('decline', 'Decline', '', true)}${answer('cancel', 'Dismiss', '', true)}</div></form>`
+    }
+    return (
+      `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
+      `<p class="where"><a href="${esc(`${agentBase(a.agent)}?thread=${encodeURIComponent(a.thread)}`)}">${esc(a.agentName)} · ${esc(a.threadTitle || 'Untitled thread')}</a> · <time datetime="${esc(a.createdAt)}">${esc(ago(a.createdAt, o.now))}</time></p>` +
+      `<p class="q">${esc(server)} asks you, for ${esc(a.agentName)}’s call to ${esc(a.mcp?.tool ?? a.tool)}:</p>` +
+      `<p class="said">${esc(e.message)}</p>` +
+      body +
+      `</div></li>`
+    )
+  }
   const row = (a: PendingApproval) => {
+    if (a.elicitation) return question(a)
     const intention = callIntention(a.arguments)
     const base = agentBase(a.agent)
     const thread = `${base}?thread=${encodeURIComponent(a.thread)}`
@@ -93,7 +142,7 @@ export function inboxPage(v: { items: PendingApproval[]; now: number; notice?: N
     200,
     'Inbox · Languid',
     `<h1>Inbox</h1>` +
-      `<p class="lede">Allow or deny what your agents ask to do.</p>` +
+      `<p class="lede">Allow or deny what your agents ask to do, and answer what their tools ask you.</p>` +
       (v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : '') +
       (v.items.length ? approvalsList(v.items, { action: '/inbox', now: v.now }) : '<p class="muted">Nothing is waiting on you.</p>'),
     { path: '/inbox', app: true },

@@ -121,7 +121,7 @@ import {
   str,
   type McpTool,
 } from './mcp.ts'
-import { asksForMethods, specByName, takesLock } from './tools.ts'
+import { asksForMethods, specByName, takesLock, withoutIntention } from './tools.ts'
 import { DESKTOP_TOOLS } from './desktop.ts'
 import { listWakeupInputs, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog, type RecordWatch } from './wakeups.ts'
 import { issueAction } from './ops-issues.ts'
@@ -131,6 +131,7 @@ import { machineUsage, USAGE_DAYS } from './usage.ts'
 import { chatKind, runKey, Runs, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { ThreadState } from './thread-state.ts'
 import { McpTaskWatch, type ParkedMcpTask } from './mcp-tasks.ts'
+import type { ElicitAction } from './mcp-elicit.ts'
 import { tid } from './atproto/tid.ts'
 import { CLIENT_ERRORS_JS, CLIENT_ERRORS_PATH, clientErrorEvent } from './client-errors.ts'
 import { routeTemplate, Visits } from './visits.ts'
@@ -1980,7 +1981,7 @@ export function createService(opts: ServeOptions) {
    * request is unknown, already answered, past its expiry, or nothing waits on it any more. `always`
    * also saves the request's always-allow rule, which can answer the run's other waiting calls too.
    */
-  async function answerApproval(h: Harness, requestUri: unknown, approved: boolean, o: { always?: boolean; by: string; via: string; edits?: Record<string, unknown>; notNow?: boolean }) {
+  async function answerApproval(h: Harness, requestUri: unknown, approved: boolean, o: { always?: boolean; by: string; via: string; edits?: Record<string, unknown>; notNow?: boolean; elicit?: { action: ElicitAction; content?: Record<string, unknown> } }) {
     if (typeof requestUri !== 'string' || !requestUri) throw invalid('request is required')
     adoptAllParked(h)
     const rkey = requestUri.slice(requestUri.lastIndexOf('/') + 1)
@@ -1988,6 +1989,20 @@ export function createService(opts: ServeOptions) {
     if (!req || req.uri !== requestUri) throw notWaiting(`no approval request ${requestUri}`)
     if (h.approvalOf(rkey) || answering.has(requestUri)) throw notWaiting('it was already answered')
     if (Date.parse(req.value.expiresAt) <= Date.now()) throw notWaiting('it expired with no answer')
+    if (req.value.elicitation) {
+      // An MCP server's question (src/mcp-tasks.ts): the answer is the record, and the watcher sends it back.
+      if (o.always) throw invalid("there's no rule to save for a question")
+      const action = o.elicit?.action ?? (approved ? 'accept' : 'decline')
+      const form = req.value.elicitation.mode === 'form'
+      if (action === 'accept' && form && !o.elicit?.content) throw invalid('answer the form in the Inbox')
+      const content = action === 'accept' && form ? JSON.stringify(o.elicit!.content) : undefined
+      if (content && content.length > 40_000) throw invalid('those answers are too long')
+      await answering.during(requestUri, () =>
+        h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved: action === 'accept', by: o.by, via: o.via, elicitation: { action, ...(content ? { content } : {}) }, createdAt: now() }),
+      )
+      mcpTaskWatch.wake(h.entry.name)
+      return {}
+    }
     if (req.value.machine) {
       // A Machine run parked on it: the answer is the record, and the next sweep goes on from it.
       if (o.always) throw invalid("there's no rule to save for this call")
@@ -2079,7 +2094,7 @@ export function createService(opts: ServeOptions) {
   /** Threads of the agent with calls parked on an open request and no run: give each a parked run. */
   function adoptAllParked(h: Harness) {
     // A Machine run's asks aren't a chat run's: its worker picks the thread up once they're answered.
-    const threads = new Set(h.approvalRequests().filter((r) => r.value.n === undefined && !r.value.machine && h.requestOpen(r)).map((r) => r.value.thread))
+    const threads = new Set(h.approvalRequests().filter((r) => r.value.n === undefined && !r.value.machine && !r.value.elicitation && h.requestOpen(r)).map((r) => r.value.thread))
     for (const th of threads) {
       if (runs.busy(h.entry.name, th) || pickingUp.has(runKey(h.entry.name, th))) continue
       const intent = h.chatIntent(th)
@@ -2229,7 +2244,7 @@ export function createService(opts: ServeOptions) {
     return h
       .approvalRequests()
       // A Machine's asks wait with no run: its thread is the run, parked until they're answered.
-      .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && (approvalWaiters.waiting(r.uri) || !!r.value.machine))
+      .filter((r) => (thread === undefined || r.value.thread === thread) && h.requestOpen(r) && (approvalWaiters.waiting(r.uri) || !!r.value.machine || !!r.value.elicitation))
       .reverse()
   }
 
@@ -2437,6 +2452,7 @@ export function createService(opts: ServeOptions) {
           ...(r.value.computer ? { computer: r.value.computer } : {}),
           ...(r.value.always ? { always: r.value.always } : {}),
           ...(r.value.machine ? { machine: r.value.machine } : {}),
+          ...(r.value.elicitation ? { elicitation: r.value.elicitation } : {}),
           expiresAt: r.value.expiresAt,
           createdAt: r.value.createdAt,
           ...(approvalWaiters.run(r.uri) ? { run: approvalWaiters.run(r.uri)!.run } : {}),
@@ -2608,6 +2624,8 @@ export function createService(opts: ServeOptions) {
    * MCP calls parked on a server's task (src/mcp-tasks.ts): polled on the wakeup tick, and each
    * result delivered into its thread as a message that wakes the agent.
    */
+  /** How long the owner has to answer an MCP server's question before the server hears "cancel". */
+  const MCP_QUESTION_MS = 24 * 60 * 60_000
   const mcpTaskWatch = new McpTaskWatch({
     list: () => (reads.view().mcpTasks ?? []) as readonly ParkedMcpTask[],
     update: (change) => {
@@ -2617,8 +2635,57 @@ export function createService(opts: ServeOptions) {
       else delete st.mcpTasks
       saveState(st)
     },
-    poll: (t, signal) => mcpHost().task(t.owner, t.url, t.taskId, signal),
-    cancel: (t, signal) => mcpHost().cancelTask(t.owner, t.url, t.taskId, signal),
+    poll: (t, signal) => mcpHost().task(t.owner, t.url, t.taskId ?? '', signal),
+    cancel: (t, signal) => (t.taskId ? mcpHost().cancelTask(t.owner, t.url, t.taskId, signal) : Promise.resolve()),
+    respond: (t, answers, signal) => mcpHost().updateTask(t.owner, t.url, t.taskId ?? '', answers, signal),
+    retry: async (t, answers, signal) => {
+      const h = await store(t.agent, null)
+      const call = h.calls.find((c) => c.rkey === t.call)
+      if (!call) throw new Error('the call is gone from the thread')
+      if (!h.mcp?.has(call.value.tool)) await h.prepareMcp()
+      const target = h.mcp?.callTarget?.(call.value.tool, withoutIntention(JSON.parse(call.value.argumentsJson || '{}')))
+      if (!target || target.slug !== t.slug || target.tool !== t.tool) throw new Error(`${t.slug}/${t.tool} is no longer one of the agent's tools`)
+      return mcpHost().call(t.owner, t.url, t.tool, target.args, signal, t.agent, 0, { elicitation: true, inputResponses: answers, ...(t.requestState !== undefined ? { requestState: t.requestState } : {}) })
+    },
+    ask: async (t, key, e) => {
+      const h = await store(t.agent, null)
+      const call = h.calls.find((c) => c.rkey === t.call)
+      if (!call) throw new Error('the call is gone from the thread')
+      const rec = await h.writeApprovalRequest(
+        {
+          thread: t.thread,
+          call: { uri: call.uri, cid: call.cid },
+          tool: call.value.tool,
+          arguments: call.value.argumentsJson,
+          mcp: { server: t.slug, tool: t.tool, where: t.where },
+          elicitation: e.mode === 'form' ? { key, mode: 'form', message: e.message, schema: e.schema } : { key, mode: 'url', message: e.message, url: e.url },
+          expiresAt: new Date(Date.now() + MCP_QUESTION_MS).toISOString(),
+          createdAt: now(),
+        },
+        true,
+      )
+      const name = displayNameOf(h.entry)
+      void notifyOwner(t.agent, `${t.where} has a question`, `${name}'s call to ${t.tool} on ${t.where} waits on your answer. Answer it in your Inbox: ${serviceOrigin()}/inbox`).catch((err) =>
+        log(`${t.agent}: question from ${t.slug} not sent to channels: ${err instanceof Error ? err.message : String(err)}`),
+      )
+      return rec.rkey
+    },
+    answer: async (t, request) => {
+      const h = await store(t.agent, null)
+      const req = h.approvalRequest(request)
+      if (!req) return { action: 'cancel' }
+      const a = h.approvalOf(request)
+      if (!a) return Date.parse(req.value.expiresAt) <= Date.now() ? { action: 'cancel' } : undefined
+      const el = a.value.elicitation
+      if (!el) return { action: a.value.approved ? 'accept' : 'decline' }
+      let content: Record<string, unknown> | undefined
+      try {
+        content = el.content ? JSON.parse(el.content) : undefined
+      } catch {
+        content = undefined
+      }
+      return { action: el.action, ...(el.action === 'accept' && content ? { content } : {}) }
+    },
     threadExists: async (t) => !!reads.agent(t.agent) && (await store(t.agent, null)).threads.some((x) => x.rkey === t.thread),
     deliver: async (t, text) => {
       const h = await store(t.agent, null)
@@ -4642,6 +4709,7 @@ export function createService(opts: ServeOptions) {
             ...(r.value.computer ? { computer: r.value.computer } : {}),
             ...(r.value.always ? { always: r.value.always } : {}),
             ...(r.value.mcp ? { mcp: r.value.mcp } : {}),
+            ...(r.value.elicitation ? { elicitation: r.value.elicitation } : {}),
             createdAt: r.value.createdAt,
           })
         }

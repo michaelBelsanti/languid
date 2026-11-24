@@ -35,6 +35,21 @@ const META_CLIENT = 'io.modelcontextprotocol/clientInfo'
 export const TASKS_EXT = 'io.modelcontextprotocol/tasks'
 /** What this client declares on every 2026 request. */
 const CLIENT_CAPABILITIES = { extensions: { [TASKS_EXT]: {} } }
+/** Declared only on calls whose questions reach the owner and come back (src/mcp-tasks.ts). */
+const WITH_ELICITATION = { ...CLIENT_CAPABILITIES, elicitation: { form: {}, url: {} } }
+
+/** A server's questions for the owner (2026 input_required), and the state to echo when answering. */
+export interface McpInputRequired {
+  inputRequests: Record<string, { method: string; params?: Record<string, unknown> }>
+  requestState?: string
+}
+
+/** How to send one tools/call: whether the owner can be asked, and the answers to a server's questions. */
+export interface CallOptions {
+  elicitation?: boolean
+  inputResponses?: Record<string, unknown>
+  requestState?: string
+}
 
 export interface McpContent {
   type: string
@@ -395,14 +410,28 @@ export class HttpMcpClient {
   async callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<McpResult> {
     const r = await this.startTool(name, args, signal)
     if ('result' in r) return r.result
+    if ('input' in r) throw new McpError('input_required', 'the server asked for more input')
     const t = await this.waitTask(r.task, { signal })
     return taskResult(t)
   }
 
-  /** Call one tool: its result, or the task the server started for it. */
-  async startTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<{ result: McpResult } | { task: McpTaskState }> {
-    const r = await this.request('tools/call', { name, arguments: args }, signal)
+  /**
+   * Call one tool: its result, the task the server started for it, or (with `elicitation`) the
+   * questions it asks the owner first. `inputResponses` and `requestState` answer those (MRTR).
+   */
+  async startTool(name: string, args: Record<string, unknown>, signal?: AbortSignal, o: CallOptions = {}): Promise<{ result: McpResult } | { task: McpTaskState } | { input: McpInputRequired }> {
+    const params: Record<string, unknown> = { name, arguments: args }
+    if (o.inputResponses) params.inputResponses = o.inputResponses
+    if (o.requestState !== undefined) params.requestState = o.requestState
+    const r = await this.request('tools/call', params, signal, o.elicitation ? WITH_ELICITATION : undefined)
     if (r?.resultType === 'task' && this.mode === '2026') return { task: readTask(r) }
+    if (o.elicitation && this.mode === '2026' && (r?.resultType === 'input_required' || r?.resultType === 'inputRequired')) {
+      const inputs = r.inputRequests && typeof r.inputRequests === 'object' && !Array.isArray(r.inputRequests) ? r.inputRequests : {}
+      const state = typeof r.requestState === 'string' ? r.requestState : undefined
+      if (!Object.keys(inputs).length && state === undefined) throw new McpError('protocol', 'the server asked for input but sent no questions')
+      if (state && state.length > 64_000) throw new McpError('protocol', 'the server sent more request state than Languid keeps (64 KB)')
+      return { input: { inputRequests: inputs, ...(state !== undefined ? { requestState: state } : {}) } }
+    }
     return { result: checkComplete(r) }
   }
 
@@ -453,11 +482,11 @@ export class HttpMcpClient {
   }
 
   /** One request, in whichever protocol the server speaks, settling that on the first. */
-  async request(method: string, params: Record<string, unknown> = {}, signal?: AbortSignal): Promise<any> {
-    if (this.mode === '2026') return this.send2026(method, params, signal)
+  async request(method: string, params: Record<string, unknown> = {}, signal?: AbortSignal, caps?: object): Promise<any> {
+    if (this.mode === '2026') return this.send2026(method, params, signal, caps)
     if (this.mode === '2025') return this.send2025(method, params, signal)
     try {
-      const r = await this.send2026(method, params, signal)
+      const r = await this.send2026(method, params, signal, caps)
       this.mode = '2026'
       return r
     } catch (e) {
@@ -468,8 +497,8 @@ export class HttpMcpClient {
     return this.send2025(method, params, signal)
   }
 
-  private send2026(method: string, params: Record<string, unknown>, signal?: AbortSignal) {
-    const meta = { ...((params._meta as object) ?? {}), [META_VERSION]: MCP_PROTOCOL, [META_CAPABILITIES]: CLIENT_CAPABILITIES, [META_CLIENT]: CLIENT_INFO }
+  private send2026(method: string, params: Record<string, unknown>, signal?: AbortSignal, caps: object = CLIENT_CAPABILITIES) {
+    const meta = { ...((params._meta as object) ?? {}), [META_VERSION]: MCP_PROTOCOL, [META_CAPABILITIES]: caps, [META_CLIENT]: CLIENT_INFO }
     // Mcp-Name: the tool, the resource, or the task the request is about.
     const named = method === 'tools/call' || method === 'prompts/get' ? params.name : method === 'resources/read' ? params.uri : method.startsWith('tasks/') ? params.taskId : undefined
     const name = typeof named === 'string' ? mcpHeaderValue(named) : undefined

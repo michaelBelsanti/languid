@@ -12,7 +12,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { formatResult, type FormattedResult, HttpMcpClient, McpError, taskDone, taskResult, type McpFetch, type McpResult, type McpTaskState, type McpTool } from './mcp-client.ts'
+import { formatResult, type CallOptions, type FormattedResult, HttpMcpClient, McpError, taskDone, taskResult, type McpFetch, type McpInputRequired, type McpResult, type McpTaskState, type McpTool } from './mcp-client.ts'
 import {
   decideMcp,
   isMcpName,
@@ -252,10 +252,14 @@ export class McpHost {
    * Call a tool. A server that answers with a task (Tasks extension) is polled for up to `waitMs`;
    * a task still going after that comes back as `task`, for the caller to park on. Throws McpError.
    */
-  async call(owner: string, url: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal, subject?: string, waitMs = TASK_INLINE_MS): Promise<{ result: McpResult } | { task: McpTaskState }> {
+  async call(owner: string, url: string, tool: string, args: Record<string, unknown>, signal?: AbortSignal, subject?: string, waitMs = TASK_INLINE_MS, o: CallOptions = {}): Promise<{ result: McpResult } | { task: McpTaskState } | { input: McpInputRequired }> {
     const started = Date.now()
     try {
-      const r = await this.withAuth(owner, url, (c) => c.startTool(tool, args, signal))
+      const r = await this.withAuth(owner, url, (c) => c.startTool(tool, args, signal, o))
+      if ('input' in r) {
+        this.event('info', url, 'call', started, 'input=required', subject)
+        return r
+      }
       if ('task' in r) {
         const t = await this.withAuth(owner, url, (c) => c.waitTask(r.task, { signal, maxWaitMs: waitMs }))
         if (!taskDone(t)) {
@@ -400,7 +404,10 @@ export interface McpParkedTask {
   url: string
   tool: string
   where: string
-  task: McpTaskState
+  /** The server's task, still going (or waiting on input). */
+  task?: McpTaskState
+  /** Or: the server's questions for the owner before it runs the call at all. */
+  input?: McpInputRequired
 }
 
 /** The model's tool for many MCP tools at once (more than MAX_DIRECT_TOOLS). */
@@ -417,6 +424,8 @@ export interface McpProvider {
   prompt(): string
   /** Save Always for one tool ("Always allow" on an approval card). */
   allowAlways(name: string): Promise<boolean>
+  /** The server tool and arguments a recorded call targets, for answering a server's questions about it. */
+  callTarget?(name: string, params: Record<string, unknown>): { slug: string; tool: string; args: Record<string, unknown> } | undefined
 }
 
 /** What an approval card says about an MCP call. */
@@ -592,9 +601,9 @@ export class AgentMcp implements McpProvider {
     if (s.url) {
       try {
         const park = this.d.park && from ? this.d.park : undefined
-        const out = await this.d.host.call(this.d.owner, s.url, t.tool, args, signal, this.d.subject, park ? TASK_INLINE_MS : Number.POSITIVE_INFINITY)
-        if ('task' in out) {
-          const text = await park!(from!, { slug: t.slug, url: s.url, tool: t.tool, where: t.where, task: out.task })
+        const out = await this.d.host.call(this.d.owner, s.url, t.tool, args, signal, this.d.subject, park ? TASK_INLINE_MS : Number.POSITIVE_INFINITY, { elicitation: !!park })
+        if ('task' in out || 'input' in out) {
+          const text = await park!(from!, { slug: t.slug, url: s.url, tool: t.tool, where: t.where, ...out })
           return { text, isError: false }
         }
         const r = formatResult(t.slug, out.result)
@@ -608,6 +617,25 @@ export class AgentMcp implements McpProvider {
     if (res.isError && !res.content?.length) return { text: res.output, isError: true }
     const r = formatResult(t.slug, { content: res.content as any, isError: res.isError })
     return { text: r.text, isError: r.isError, content: r.content }
+  }
+
+  /**
+   * The server-side tool and arguments a recorded call targets (through mcp_tools, the one it
+   * names), for answering a server's questions about that call. Undefined if it no longer resolves.
+   */
+  callTarget(name: string, params: Record<string, unknown>): { slug: string; tool: string; args: Record<string, unknown> } | undefined {
+    const x = this.target(name, JSON.stringify(params ?? {}))
+    if (!x.t || x.search) return undefined
+    let args: unknown = params
+    if (name === MCP_TOOLS_TOOL) {
+      try {
+        args = JSON.parse(x.args)
+      } catch {
+        return undefined
+      }
+    }
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return undefined
+    return { slug: x.t.slug, tool: x.t.tool, args: args as Record<string, unknown> }
   }
 
   private search(query: string): string {

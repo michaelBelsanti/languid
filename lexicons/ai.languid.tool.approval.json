@@ -46,6 +46,10 @@
           "createdAt": {
             "type": "string",
             "format": "datetime"
+          },
+          "elicitation": {
+            "type": "ref",
+            "ref": "#elicitAnswer"
           }
         }
       }
@@ -65,6 +69,28 @@
         "cid": {
           "type": "string",
           "format": "cid"
+        }
+      }
+    },
+    "elicitAnswer": {
+      "type": "object",
+      "description": "The owner's answer to an MCP server's question: accept (with the form's content), decline, or cancel (dismissed, or no answer in time). approved is true only for accept.",
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "type": "string",
+          "knownValues": [
+            "accept",
+            "decline",
+            "cancel"
+          ]
+        },
+        "content": {
+          "type": "string",
+          "maxLength": 40000,
+          "description": "Form mode: the answers, as a JSON object."
         }
       }
     }

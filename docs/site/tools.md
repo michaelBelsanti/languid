@@ -71,7 +71,7 @@ Then press **Add** beside the server in [Settings → Tools → On your computer
 - With more than 20 tools on, your agent gets one `mcp_tools` tool, which finds and calls the rest.
 - Your agent never follows instructions in tool descriptions or results.
 - Images a tool returns stay private to you and your agent.
-- A server can't use your agent's model. A call stops if the server asks for more input.
+- A server can't use your agent's model. When a server has a question for you, see [Questions from a server](#questions-from-a-server).
 
 ## Long-running tools
 
@@ -87,3 +87,16 @@ Servers that support MCP [Tasks](https://modelcontextprotocol.io/extensions/task
 - A task still going after 24 hours is cancelled.
 - You can have 20 tasks waiting at once.
 - Tasks work with servers you add by address. Servers on your computer don't run tasks yet.
+
+## Questions from a server
+
+A server you add by address can ask you for input mid-call, such as a choice, a name, or a page to open ([MCP elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation)).
+
+1. The question goes to your [Inbox](/inbox), and to Telegram or your other [notification channels](notifications.md) as a link.
+2. Answer the form and press **Send**, or open the link, finish there, and press **I'm done**.
+3. **Decline** says no. **Dismiss** leaves it unanswered.
+4. Languid sends your answer to the server, and the result arrives in the same chat.
+
+- Your agent never answers for you, and never sees the form before you send it.
+- The question's text comes from the server. Check the address before you open a link.
+- With no answer in 24 hours, the server hears you dismissed it.

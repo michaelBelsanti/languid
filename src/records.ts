@@ -653,6 +653,8 @@ export interface ApprovalRequest {
   mcp?: { server: string; tool: string; where: string; local?: boolean }
   /** A Machine run's ask: the Machine. Such requests wait until answered (expiresAt is far off). */
   machine?: StrongRef
+  /** An MCP server's question for the owner about the call (src/mcp-elicit.ts). Untrusted text. */
+  elicitation?: { key: string; mode: 'form' | 'url'; message: string; schema?: string; url?: string }
   expiresAt: string
   createdAt: string
 }
@@ -673,6 +675,8 @@ export interface ToolApproval {
   by: string
   /** Where they answered: web, discord, or the XRPC client's name. */
   via: string
+  /** The answer to an MCP server's question: content is the form's answers as JSON. */
+  elicitation?: { action: 'accept' | 'decline' | 'cancel'; content?: string }
   createdAt: string
 }
 

@@ -209,3 +209,23 @@ test('Tasks: failed and cancelled tasks are tool errors; a task from a 2025 serv
   })
   await assert.rejects(new HttpMcpClient(url).callTool('x', {}), /did not ask for one/)
 })
+
+test('Elicitation (MRTR): declared only when asked for; input_required comes back, and the retry carries the answers', async (t) => {
+  const seen: { caps: unknown; params: Record<string, unknown> }[] = []
+  const url = await serve(t, (body, _req, res) => {
+    seen.push({ caps: body.params?._meta?.['io.modelcontextprotocol/clientCapabilities'], params: body.params })
+    if (body.params.inputResponses) return json(res, { jsonrpc: '2.0', id: body.id, result: { resultType: 'complete', content: [{ type: 'text', text: `hi ${body.params.inputResponses.login.content.name}` }] } })
+    json(res, { jsonrpc: '2.0', id: body.id, result: { resultType: 'input_required', inputRequests: { login: { method: 'elicitation/create', params: { message: 'Login?', requestedSchema: { type: 'object', properties: { name: { type: 'string' } } } } } }, requestState: 'st8' } })
+  })
+  const c = new HttpMcpClient(url)
+  const first = await c.startTool('greet', {}, undefined, { elicitation: true })
+  assert.ok('input' in first)
+  assert.equal(first.input.requestState, 'st8')
+  assert.deepEqual((seen[0].caps as { elicitation?: unknown }).elicitation, { form: {}, url: {} })
+  const again = await c.startTool('greet', {}, undefined, { elicitation: true, inputResponses: { login: { action: 'accept', content: { name: 'octo' } } }, requestState: 'st8' })
+  assert.ok('result' in again && again.result.content?.[0].text === 'hi octo')
+  assert.equal(seen[1].params.requestState, 'st8')
+  // Without it, the call still fails as before.
+  await assert.rejects(c.callTool('greet', {}), /more input/)
+  assert.equal((seen[2].caps as { elicitation?: unknown }).elicitation, undefined)
+})

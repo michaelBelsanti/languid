@@ -108,6 +108,11 @@
           "type": "ref",
           "ref": "ai.languid.approval.request#strongRef",
           "description": "A Machine run's ask: the Machine. It doesn't expire."
+        },
+        "elicitation": {
+          "type": "ref",
+          "ref": "ai.languid.approval.request#elicitation",
+          "description": "An MCP server's question for the owner. approved: true accepts a URL-mode question; a form needs its fields, answered in the Inbox. approved: false declines."
         }
       }
     }

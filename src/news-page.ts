@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 75, date: '2026-11-24', title: 'Answer questions from MCP servers', body: 'When an MCP server needs something from you mid-call, like a name, a choice or a page to open, the question shows up in your Inbox. Send, decline or dismiss it there, and the result comes back to the chat.', href: '/docs/tools#questions-from-a-server' },
   { n: 74, date: '2026-11-24', title: 'Slow MCP tools run in the background', body: 'When an MCP server runs a tool as a task, your agent carries on with other work. The result arrives in the same chat when the task ends, and your agent picks up from there.', href: '/docs/tools#long-running-tools' },
   { n: 73, date: '2026-11-24', title: 'Clear all notifications', body: 'Clear all on Notifications archives every notification at once. They stay under Archived, and approvals on Home stay as they are.', href: '/notifications' },
   { n: 72, date: '2026-11-24', title: 'Long replies as MCP tasks', body: 'MCP clients that support tasks, like Claude Code, get send_message back at once as a task, and check on your agent’s reply while doing other work. Cancelling the task stops the run.', href: '/docs/mcp#tasks' },
