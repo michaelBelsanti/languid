@@ -1,7 +1,7 @@
 // /settings/notifications: where an owner's agents reach them. Discord (their agents' bots), email
 // through comail, and web push in the browsers they turn it on in. Plain forms, plus /notify.js for
 // the one thing a form can't do: subscribe this browser to push. Also /sw.js, the service worker that
-// shows a push, and the web search provider choice, which sits on the same settings page.
+// shows a push. Web search settings live on Model connections (src/search-settings.ts).
 
 import { esc, page, type Page } from './web.ts'
 
@@ -11,14 +11,6 @@ export interface NotifyView {
   discord: { bots: { agent: string; name: string }[]; on: boolean }
   email: { configured: boolean; address?: string; verified: boolean; pending: boolean; on: boolean }
   push: { configured: boolean; publicKey?: string; devices: { id: string; label: string; createdAt: string }[]; on: boolean }
-  search: {
-    providers: { id: string; name: string; blurb: string; priceUsd: number }[]
-    selected?: string
-    /** Every provider, and whether this service has its key. */
-    all: { id: string; name: string; hosted: boolean }[]
-    /** The owner's own keys, by provider. */
-    own: Partial<Record<string, { hint: string; addedAt: string }>>
-  }
   notice?: Notice
 }
 
@@ -38,9 +30,6 @@ const CSS =
   '.notice.error{border-color:#dc2626}' +
   'ul.devices{margin:.5rem 0;padding:0}ul.devices li{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:.35rem 0;border-bottom:1px solid var(--line);text-indent:0}' +
   'ul.devices li::before{content:none}' +
-  '.choice{display:flex;gap:.6rem;align-items:flex-start;margin:.5rem 0;cursor:pointer;font-weight:400}' +
-  '.choice input{flex:none;width:auto;margin:.3rem 0 0;accent-color:var(--green)}' +
-  '.choice small{display:block;color:var(--muted)}' +
   '[hidden]{display:none!important}' +
   '</style>'
 
@@ -97,51 +86,6 @@ export function notifyPage(v: NotifyView): Page {
       `<p class="muted" id="push-status" role="status" hidden></p>`
   const pushCard = `<section class="card"><h2>Browser${p.devices.length ? toggle('push', p.on) : ''}</h2>${pushBody}</section>`
 
-  const s = v.search
-  const price = (x: { id: string; priceUsd: number }) =>
-    s.own[x.id] ? 'your key' : `$${(x.priceUsd * 1000).toFixed(2)} per 1,000 searches`
-  const ownList = s.all.filter((x) => s.own[x.id])
-  const addable = s.all.filter((x) => !s.own[x.id])
-  const inline = (html: string) => html.replace('class=""', 'style="display:inline"')
-  const keysBody =
-    `<h3 id="search-keys">Your own keys</h3>` +
-    `<p class="muted">Searches on your own key cost no Languid credit, and apps you sign in to can search with it too.</p>` +
-    (ownList.length
-      ? `<ul class="devices">${ownList
-          .map(
-            (x) =>
-              `<li><span>${esc(x.name)} <span class="muted">· ends ${esc(s.own[x.id]!.hint)} · added ${esc(s.own[x.id]!.addedAt.slice(0, 10))}</span></span><span>` +
-              inline(form('search-key-test', `${hidden('provider', x.id)}<button class="small">Test</button>`, '')) +
-              ' ' +
-              inline(form('search-key-remove', `${hidden('provider', x.id)}<button class="small danger">Remove</button>`, '')) +
-              `</span></li>`,
-          )
-          .join('')}</ul>`
-      : '') +
-    (addable.length
-      ? form(
-          'search-key-add',
-          `<select name="provider" aria-label="Search service">${addable.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select>` +
-            `<input type="password" name="key" autocomplete="off" required maxlength="500" aria-label="API key" placeholder="API key"><button class="small">Add key</button>`,
-        )
-      : '')
-  const searchCard =
-    `<section class="card" id="search"><h2>Web search</h2>` +
-    (s.providers.length
-      ? form(
-          'search-provider',
-          `<div>${s.providers
-            .map(
-              (x) =>
-                `<label class="choice"><input type="radio" name="provider" value="${esc(x.id)}"${x.id === s.selected ? ' checked' : ''}><span>${esc(x.name)} <span class="muted">· ${price(x)}</span><small>${esc(x.blurb)}</small></span></label>`,
-            )
-            .join('')}<p><button class="small">Save</button></p></div>`,
-          '',
-        ) + `<p class="muted">Your agents search with this. Searches on Languid's key are paid from your Languid credit.</p>`
-      : `<p class="muted">Add a key below to turn on web search.</p>`) +
-    keysBody +
-    `</section>`
-
   return page(
     200,
     'Notifications · Languid',
@@ -152,7 +96,6 @@ export function notifyPage(v: NotifyView): Page {
       discordCard +
       emailCard +
       pushCard +
-      searchCard +
       `<script src="/notify.js" defer></script>`,
     { path: ACTION, app: true, script: true },
   )
@@ -160,6 +103,8 @@ export function notifyPage(v: NotifyView): Page {
 
 /** Subscribes this browser to push on the page's button. */
 export const NOTIFY_JS = `(() => {
+  // Web search moved to Model connections; old links to its section land there.
+  if (location.hash === '#search' || location.hash === '#search-keys') return location.replace('/settings/models' + location.hash)
   const btn = document.getElementById('push-on')
   const status = document.getElementById('push-status')
   if (!btn) return

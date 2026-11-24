@@ -45,7 +45,7 @@ Cameron's decisions (2026-11-19/20):
 
 ## Web search, fetch and notifications (v239)
 
-- Agent tools `web_search`/`web_fetch` and XRPC `ai.languid.web.{search,fetch,listProviders}`. Providers: Brave (default), Exa, Tavily; billed at cost + 5%. Fetch is host-side with an SSRF guard. Owners can add their own search key.
+- Agent tools `web_search`/`web_fetch` and XRPC `ai.languid.web.{search,fetch,listProviders}`. Providers: Brave (default), Exa, Tavily; billed at cost + 5%. Fetch is host-side with an SSRF guard. Owners pick the search service and add their own search keys under Web search on Model connections (/settings/models).
 - The public `web.search` endpoint only serves providers whose terms allow resale (none yet; see [research.md](research.md#web-search-resale)).
 - `notify` tool: Discord DM, web push, email (comail). Not Bluesky DMs. Settings at /settings/notifications.
 

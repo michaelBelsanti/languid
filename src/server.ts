@@ -76,6 +76,7 @@ import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoA
 import { chargeSearch, checkSearchKey, SEARCH_PROVIDERS, FETCH_MAX_CHARS, FetchError, ownSearchKey, ownSearchKeys, providerById, providersFor, removeSearchKey, saveSearchKey, SearchError, SearchKeyError, searchProviderFor, searchRefusal, webFetch, webSearch, type SearchResult } from './web-search.ts'
 import { addPushDevice, CHANNELS, comailConfig, deliver, emailOf, emailVerified, finishEmailVerification, isOn, notice, NotifyLimiter, PendingNotices, pushEndpoints, removeEmail, removePushDevice, sendEmail, setOn, settingsOf, startEmailVerification, validEmail, vapidKeys, type ChannelDeps, type ChannelId } from './notify.ts'
 import { NOTIFY_JS, notifyPage, SW_JS } from './notify-page.ts'
+import { SEARCH_ACTIONS, webSearchSection } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
 import { aboutYouCard, aboutYouPage, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, suggestedAgentBase, toPds, type ChatCall, type ChatItem, installCommandWindows } from './web.ts'
@@ -2358,7 +2359,7 @@ export function createService(opts: ServeOptions) {
   // the owner's own key.
   async function searchFor(owner: string, agent: string, query: string, count: number, signal?: AbortSignal, outside = false): Promise<{ provider: string; results: SearchResult[] }> {
     const provider = searchProviderFor(readState(), owner, process.env, outside)
-    if (!provider && outside && providersFor(readState(), owner).length) throw new XrpcHttpError(403, 'SearchUnavailable', "Web search isn't available to outside apps yet. Add your own search key on Notifications to use it here.")
+    if (!provider && outside && providersFor(readState(), owner).length) throw new XrpcHttpError(403, 'SearchUnavailable', "Outside apps can search only with your own key. Add one under Web search on Model connections (/settings/models).")
     if (!provider) throw new XrpcHttpError(501, 'NotConfigured', 'web search is not set up on this service')
     const own = ownSearchKey(readState(), owner, provider.id)
     const refusal = own ? undefined : searchRefusal(readState(), owner)
@@ -2366,7 +2367,7 @@ export function createService(opts: ServeOptions) {
     const results = await (opts.webSearch ?? webSearch)(provider, query, count, process.env, fetch, signal, own).catch((e: any) => {
       if (e instanceof SearchError && e.status === 400) throw invalid(e.message)
       log(`search for ${agent} on ${provider.id}${own ? ' (own key)' : ''} failed: ${e?.message ?? e}`)
-      throw new XrpcHttpError(502, 'SearchFailed', own && e instanceof SearchError && (e.status === 401 || e.status === 403) ? `${provider.name} refused your own key; check it on Notifications` : 'the search failed; try again')
+      throw new XrpcHttpError(502, 'SearchFailed', own && e instanceof SearchError && (e.status === 401 || e.status === 403) ? `${provider.name} refused your own key; check it under Web search on Model connections (/settings/models)` : 'the search failed; try again')
     })
     const state = readState()
     chargeSearch(state, owner, agent, provider, new Date(), !!own)
@@ -6224,7 +6225,7 @@ export function createService(opts: ServeOptions) {
   }
 
 
-  /** /settings/notifications: where the owner's agents notify them, and which web search they use. */
+  /** /settings/notifications: where the owner's agents notify them. */
   async function notifyRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const sendJson = (r: http.ServerResponse, status: number, body: unknown) => {
       r.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
@@ -6273,6 +6274,11 @@ export function createService(opts: ServeOptions) {
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
       const form = new URLSearchParams(await readText(req, MAX_BODY.register))
       const action = form.get('action')
+      // Web search moved to Model connections; forms from an old copy of this page go there.
+      if (action && SEARCH_ACTIONS.includes(action)) {
+        res.writeHead(307, { location: '/settings/models', 'cache-control': 'no-store' })
+        return res.end()
+      }
       const state = readState()
       try {
         if (action === 'toggle') {
@@ -6313,41 +6319,6 @@ export function createService(opts: ServeOptions) {
           saveState(state)
           return back(removed ? { text: 'Removed that browser.' } : { text: 'That browser was already gone.', error: true })
         }
-        if (action === 'search-provider') {
-          const p = providerById(form.get('provider'))
-          if (!p || !providersFor(state, who.did).includes(p)) return back({ text: 'Pick a search service.', error: true })
-          state.preferences ??= {}
-          state.preferences[who.did] = { ...state.preferences[who.did], searchProvider: p.id }
-          saveState(state)
-          return back({ text: `Your agents search with ${p.name} now.` })
-        }
-        if (action === 'search-key-add' || action === 'search-key-test' || action === 'search-key-remove') {
-          const p = providerById(form.get('provider'))
-          if (!p) return back({ text: 'Pick a search service.', error: true })
-          if (action === 'search-key-remove') {
-            const had = removeSearchKey(state, who.did, p.id)
-            saveState(state)
-            if (had) log(`${who.handle} removed their own ${p.id} search key`)
-            return back(had ? { text: `Removed your ${p.name} key.` } : { text: `You have no ${p.name} key here.`, error: true }, 'search')
-          }
-          if (action === 'search-key-test') {
-            const key = ownSearchKey(state, who.did, p.id)
-            if (!key) return back({ text: `You have no ${p.name} key here.`, error: true }, 'search')
-            const r = await checkSearchKey(p, key, opts.searchKeyFetch ?? fetch)
-            return back(r === 'ok' ? { text: `Your ${p.name} key works.` } : { text: r === 'invalid' ? `${p.name} didn't accept your key.` : `Couldn't reach ${p.name}. Try again in a minute.`, error: true }, 'search')
-          }
-          try {
-            await saveSearchKey(state, who.did, p, form.get('key') ?? '', opts.searchKeyFetch ?? fetch)
-          } catch (e) {
-            if (e instanceof SearchKeyError) return back({ text: e.message, error: true }, 'search')
-            throw e
-          }
-          state.preferences ??= {}
-          state.preferences[who.did] = { ...state.preferences[who.did], searchProvider: p.id }
-          saveState(state)
-          log(`${who.handle} added their own ${p.id} search key`)
-          return back({ text: `Saved your ${p.name} key. Your agents search with it now, at no cost to your credit.` }, 'search')
-        }
         if (action === 'test') {
           const ch = form.get('channel') as ChannelId
           const channel = CHANNELS.find((c) => c.id === ch)
@@ -6370,7 +6341,6 @@ export function createService(opts: ServeOptions) {
     const state = readState()
     const settings = settingsOf(state, who.did)
     const vk = vapidKeys()
-    const chosen = searchProviderFor(state, who.did)
     return writePage(
       req,
       res,
@@ -6378,12 +6348,6 @@ export function createService(opts: ServeOptions) {
         discord: { bots: bots(), on: isOn(settings, 'discord') },
         email: { configured: !!comailConfig(), address: emailOf(settings), verified: emailVerified(settings), pending: !!settings?.email?.codeHash, on: isOn(settings, 'email') },
         push: { configured: !!vk, publicKey: vk?.publicKey, devices: (settings?.push ?? []).map((d) => ({ id: d.id, label: d.label, createdAt: d.createdAt })), on: isOn(settings, 'push') },
-        search: {
-          providers: providersFor(state, who.did).map((p) => ({ id: p.id, name: p.name, blurb: p.blurb, priceUsd: managedPrice(p.priceUsd) })),
-          selected: chosen?.id,
-          all: SEARCH_PROVIDERS.map((p) => ({ id: p.id, name: p.name, hosted: !!process.env[p.env]?.trim() })),
-          own: ownSearchKeys(state, who.did),
-        },
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       }),
     )
@@ -7016,7 +6980,8 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
-   * Model connections: the owner's own ChatGPT plan, SuperGrok / X plan, Claude (Anthropic API) key and OpenRouter account.
+   * Model connections: the owner's own ChatGPT plan, SuperGrok / X plan, Claude (Anthropic API) key and OpenRouter account,
+   * and Web search: which search service their agents use, and their own search keys.
    * Website only: a web session and same-origin forms, plus OpenRouter's sign-in coming back to
    * OPENROUTER_CALLBACK. Pages never carry a credential, only a key's last four characters.
    */
@@ -7064,7 +7029,66 @@ export function createService(opts: ServeOptions) {
         `<form method="post" action="/settings/models"><input type="hidden" name="action" value="openrouter-save">` +
         `<label for="openrouter-key">OpenRouter API key</label><input id="openrouter-key" type="password" name="key" autocomplete="off" spellcheck="false" placeholder="sk-or-…" required>` +
         `<p><button>Save key</button></p></form></details>`
-      return writePage(req, res, page(status, 'Model connections · Languid', `<h1>Model connections</h1><h2>ChatGPT</h2>${gpt}<h2>Grok</h2>${grok}<h2>Claude</h2>${cl}<h2>OpenRouter</h2>${or}`, { app: true, headers: connection.status === 'pending' || grokConnection.status === 'pending' ? { refresh: '3; url=/settings/models' } : {} }))
+      const consume = req.method === 'GET'
+      const done = takeNotice(who.did, '/settings/models', 'done', url.searchParams.get('done'), consume)
+      const error = takeNotice(who.did, '/settings/models', 'error', url.searchParams.get('error'), consume)
+      const state = readState()
+      const search = webSearchSection({
+        providers: providersFor(state, who.did).map((p) => ({ id: p.id, name: p.name, blurb: p.blurb, priceUsd: managedPrice(p.priceUsd) })),
+        selected: searchProviderFor(state, who.did)?.id,
+        all: SEARCH_PROVIDERS.map((p) => ({ id: p.id, name: p.name, hosted: !!process.env[p.env]?.trim() })),
+        own: ownSearchKeys(state, who.did),
+        ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
+      })
+      return writePage(req, res, page(status, 'Model connections · Languid', `<h1>Model connections</h1><h2>ChatGPT</h2>${gpt}<h2>Grok</h2>${grok}<h2>Claude</h2>${cl}<h2>OpenRouter</h2>${or}${search}`, { app: true, headers: connection.status === 'pending' || grokConnection.status === 'pending' ? { refresh: '3; url=/settings/models' } : {} }))
+    }
+    /** The Web search section's forms. Each answers with a notice above the section. */
+    const searchSettings = async (action: string, form: URLSearchParams) => {
+      const back = (notice: { text: string; error?: boolean }) => {
+        issueNotice(who.did, '/settings/models', notice.error ? 'error' : 'done', notice.text)
+        res.writeHead(303, { location: `/settings/models?${new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })}#search`, 'cache-control': 'no-store' })
+        res.end()
+      }
+      const state = readState()
+      const p = providerById(form.get('provider'))
+      try {
+        if (action === 'search-provider') {
+          if (!p || !providersFor(state, who.did).includes(p)) return back({ text: 'Pick a search service.', error: true })
+          state.preferences ??= {}
+          state.preferences[who.did] = { ...state.preferences[who.did], searchProvider: p.id }
+          saveState(state)
+          return back({ text: `Your agents search with ${p.name} now.` })
+        }
+        if (!p) return back({ text: 'Pick a search service.', error: true })
+        if (action === 'search-key-remove') {
+          const had = removeSearchKey(state, who.did, p.id)
+          saveState(state)
+          if (had) log(`${who.handle} removed their own ${p.id} search key`)
+          return back(had ? { text: `Removed your ${p.name} key.` } : { text: `You have no ${p.name} key here.`, error: true })
+        }
+        if (action === 'search-key-test') {
+          const key = ownSearchKey(state, who.did, p.id)
+          if (!key) return back({ text: `You have no ${p.name} key here.`, error: true })
+          const r = await checkSearchKey(p, key, opts.searchKeyFetch ?? fetch)
+          return back(r === 'ok' ? { text: `Your ${p.name} key works.` } : { text: r === 'invalid' ? `${p.name} didn't accept your key.` : `Couldn't reach ${p.name}. Try again in a minute.`, error: true })
+        }
+        const retry = limit('signIn', who.did)
+        if (retry) return tooMany(res, retry)
+        try {
+          await saveSearchKey(state, who.did, p, form.get('key') ?? '', opts.searchKeyFetch ?? fetch)
+        } catch (e) {
+          if (e instanceof SearchKeyError) return back({ text: e.message, error: true })
+          throw e
+        }
+        state.preferences ??= {}
+        state.preferences[who.did] = { ...state.preferences[who.did], searchProvider: p.id }
+        saveState(state)
+        log(`${who.handle} added their own ${p.id} search key`)
+        return back({ text: `Saved your ${p.name} key. Your agents search with it now, at no cost to your credit.` })
+      } catch (e: any) {
+        log(`${who.handle} /settings/models ${action} failed: ${e?.message ?? e}`)
+        return back({ text: 'Could not save that. Try again.', error: true })
+      }
     }
     try {
       if (req.method === 'POST') {
@@ -7072,6 +7096,7 @@ export function createService(opts: ServeOptions) {
         if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) throw invalid('send a form')
         const form = new URLSearchParams(await readText(req, MAX_BODY.register))
         const action = form.get('action')
+        if (action && SEARCH_ACTIONS.includes(action)) return await searchSettings(action, form)
         if (action === 'connect') {
           const retry = limit('signIn', who.did)
           if (retry) return tooMany(res, retry)

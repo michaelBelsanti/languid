@@ -53,7 +53,7 @@ Languid doesn't store your prompts or answers.
 GET /xrpc/ai.languid.web.search?q=garden+snails&count=8
 ```
 
-Apps can search with the owner's own search key. They add a Brave Search, Exa or Tavily key on [Notifications](/settings/notifications), under **Web search**. You get `{"provider": "Exa", "results": [{"title", "url", "snippet", "published"}]}`. Searches on the owner's key cost no Languid credit, and show on [Usage](/usage). Add `agent` to show the search there under that agent.
+Apps can search with the owner's own search key. They add a Brave Search, Exa or Tavily key on [Model connections](/settings/models), under **Web search**. You get `{"provider": "Exa", "results": [{"title", "url", "snippet", "published"}]}`. Searches on the owner's key cost no Languid credit, and show on [Usage](/usage). Add `agent` to show the search there under that agent.
 
 Without an own key, web search isn't open to outside apps yet, and you get `403 SearchUnavailable`. `GET /xrpc/ai.languid.web.listProviders` lists the services with `ownKey` on the ones the owner has a key for.
 
@@ -68,6 +68,6 @@ You get the page as text, with `url` (after redirects), `status`, `title`, `cont
 ## Errors
 
 - `402 BudgetExhausted`: add credit on [Billing](/billing).
-- `403 SearchUnavailable`: the owner has no search key of their own on Notifications.
+- `403 SearchUnavailable`: the owner has no search key of their own on Model connections.
 - `429 RateLimitExceeded`: wait for the seconds in `Retry-After`.
 - `503 ProviderBusy`: the model is full at that speed; retry, or pick a slower speed.

@@ -11,6 +11,7 @@ import { test } from 'node:test'
 import { decodeEntities, fetchableUrl, FetchError, guardedWebGet, htmlToText, ownSearchKey, ownSearchKeys, providersFor, removeSearchKey, sameUrlKey, saveSearchKey, SEARCH_PROVIDERS, searchProviderFor, untrusted, urlsIn, webFetch } from '../src/web-search.ts'
 import { isSealed } from '../src/secrets.ts'
 import { notifyPage } from '../src/notify-page.ts'
+import { webSearchSection } from '../src/search-settings.ts'
 import {
   addPushDevice,
   deliver,
@@ -214,7 +215,7 @@ test('ai.languid.web.search bills the owner at cost plus 5%', async (t) => {
   // Brave's terms don't allow passing results on, so outside callers get no search.
   const refused = await get('q=snails&agent=scout')
   assert.equal(refused.status, 403)
-  assert.deepEqual(refused.body, { error: 'SearchUnavailable', message: "Web search isn't available to outside apps yet. Add your own search key on Notifications to use it here." })
+  assert.deepEqual(refused.body, { error: 'SearchUnavailable', message: 'Outside apps can search only with your own key. Add one under Web search on Model connections (/settings/models).' })
   assert.deepEqual(asked, [])
   assert.equal(state.owners[me].spentUsd, 0)
   const providers = await (await fetch(`${url}/xrpc/ai.languid.web.listProviders`, { headers: { authorization: 'Bearer tok' } })).json()
@@ -310,15 +311,18 @@ test('own search keys: sealed, checked, free, and open to outside callers', asyn
   assert.doesNotMatch(JSON.stringify(list), /secret|1234/)
 
   // The settings page shows the key's hint, never the key.
-  const html = notifyPage({
-    discord: { bots: [], on: false },
-    email: { configured: false, verified: false, pending: false, on: false },
-    push: { configured: false, devices: [], on: false },
-    search: { providers: [{ id: 'exa', name: 'Exa', blurb: '', priceUsd: 0.005 }], selected: 'exa', all: SEARCH_PROVIDERS.map((p) => ({ id: p.id, name: p.name, hosted: false })), own: ownSearchKeys(state, me) },
-  }).body
+  const html = webSearchSection({ providers: [{ id: 'exa', name: 'Exa', blurb: '', priceUsd: 0.005 }], selected: 'exa', all: SEARCH_PROVIDERS.map((p) => ({ id: p.id, name: p.name, hosted: false })), own: ownSearchKeys(state, me) })
   assert.match(html, /ends 1234/)
   assert.doesNotMatch(html, /exa-secret/)
   assert.match(html, /search-key-add/)
+  assert.match(html, /action="\/settings\/models"/)
+  // Notifications covers only notification channels now.
+  const notify = notifyPage({
+    discord: { bots: [], on: false },
+    email: { configured: false, verified: false, pending: false, on: false },
+    push: { configured: false, devices: [], on: false },
+  }).body
+  assert.doesNotMatch(notify, /Web search|search-key/)
 
   assert.equal(removeSearchKey(state, me, 'exa'), true)
   assert.equal(state.searchKeys[me], undefined)

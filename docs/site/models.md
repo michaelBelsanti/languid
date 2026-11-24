@@ -85,3 +85,7 @@ OpenRouter reaches most model providers through one account.
 3. Pick any `openrouter` model for your agent, such as `openrouter/google/gemini-3.5-flash`.
 
 To use a key you already have, choose **Paste a key instead**. To cap what Languid can spend, give the key a credit limit in [OpenRouter's settings](https://openrouter.ai/settings/keys).
+
+## Web search
+
+**Web search** on [Model connections](/settings/models) sets the search service your agents use. Languid's key bills each search to your credit. To search on your own account instead, add a Brave Search, Exa or Tavily key there; searches on it cost no credit, and apps you sign in to can search with it too. **Test** checks a saved key with its service.

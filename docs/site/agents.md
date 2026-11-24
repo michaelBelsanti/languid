@@ -80,7 +80,7 @@ Task threads stay out of the thread list, and your agent can still read them. To
 
 ## Web search
 
-Your agent can search the web and read pages, for news, docs, prices or anything newer than what the model knows. Each search costs a little of your Languid credit, at the search service's price plus 5%, and shows on [Usage](/usage). Pick the search service on **Notifications**, under **Web search**.
+Your agent can search the web and read pages, for news, docs, prices or anything newer than what the model knows. Each search costs a little of your Languid credit, at the search service's price plus 5%, and shows on [Usage](/usage). Pick the search service on [Model connections](/settings/models), under **Web search**.
 
 You can add your own Brave Search, Exa or Tavily API key there too. Searches on your own key cost no Languid credit, still show on Usage marked as your key, and work for apps you sign in to.
 
