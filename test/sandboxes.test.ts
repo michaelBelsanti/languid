@@ -113,10 +113,10 @@ test('Modal names come from the DID without showing it', () => {
 test('imageCommands validates serviceUrl and single-quotes it in RUN', () => {
   const cmds = imageCommands('https://languid.ai/', 'git-abc123')
   const run = cmds.find((c) => c.includes('/install'))!
-  assert.equal(run, "RUN curl -fsSL 'https://languid.ai/install' | LANGUID_NO_LOGIN=1 LANGUID_SERVER='https://languid.ai' sh")
+  assert.equal(run, "RUN curl -fsSL 'https://languid.ai/install' | LANGUID_NO_LOGIN=1 LANGUID_SERVER='https://languid.ai' LANGUID_APP_DIR=/opt/languid LANGUID_BIN_DIR=/usr/local/bin sh")
 
   const local = imageCommands('http://127.0.0.1:4321', 'dev').find((c) => c.includes('/install'))!
-  assert.equal(local, "RUN curl -fsSL 'http://127.0.0.1:4321/install' | LANGUID_NO_LOGIN=1 LANGUID_SERVER='http://127.0.0.1:4321' sh")
+  assert.equal(local, "RUN curl -fsSL 'http://127.0.0.1:4321/install' | LANGUID_NO_LOGIN=1 LANGUID_SERVER='http://127.0.0.1:4321' LANGUID_APP_DIR=/opt/languid LANGUID_BIN_DIR=/usr/local/bin sh")
 
   for (const bad of [
     'https://languid.ai; id',
@@ -133,4 +133,17 @@ test('imageCommands validates serviceUrl and single-quotes it in RUN', () => {
   ]) {
     assert.throws(() => imageCommands(bad, 'rev'), /invalid sandbox serviceUrl|must be http|must not contain/, bad)
   }
+})
+
+test('the sandbox gets its runner token on stdin, never in an environment, and runs tools as a non-root user', async () => {
+  const { command, AGENT_UID, TOKEN_FILE } = await import('../src/sandboxes.ts')
+  const script = command(true).join(' ')
+  assert.match(script, /IFS= read -r token/)
+  assert.doesNotMatch(script, /export token|LANGUID_RUNNER_TOKEN=/)
+  assert.match(script, new RegExp(`setpriv --reuid=${AGENT_UID} --regid=${AGENT_UID} --clear-groups`))
+  assert.match(script, new RegExp(`chown ${AGENT_UID}:${AGENT_UID} ${TOKEN_FILE}`))
+  assert.match(script, /no-new-privs languid computer run; sync \/workspace/)
+  const cmds = imageCommands('https://languid.ai', 'rev')
+  assert.ok(cmds.some((c) => c.includes(`useradd --uid ${AGENT_UID}`)))
+  assert.ok(!cmds.some((c) => c.includes('/root/.local')), 'languid is installed where the agent user can read it')
 })

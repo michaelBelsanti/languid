@@ -4,9 +4,11 @@
 // The sandbox is an ordinary computer to the rest of languid: a runner registered under
 // SANDBOX_COMPUTER for its owner. It isn't kept running. When a tool call is sent to it while it's
 // offline, the hub asks the service to wake it (hub.ts, Waker); the service gives its runner a fresh
-// token and starts a Modal Sandbox that runs `languid computer run` with that token in its
-// environment. The runner stops itself after IDLE_EXIT_S with nothing to do, and the sandbox ends with
-// it. RUN_LIMIT_MS caps one run.
+// token and starts a Modal Sandbox that runs `languid computer run`. The token goes in on the
+// sandbox's stdin, never its environment: the entrypoint puts it in a file only the runner's user can
+// read, and the runner deletes the file once it has read it. The runner, and so every tool call, runs
+// as an unprivileged user (AGENT_USER), not root. The runner stops itself after IDLE_EXIT_S with
+// nothing to do, and the sandbox ends with it. RUN_LIMIT_MS caps one run.
 //
 // A sandbox's files are gone when it stops, unless its owner has a volume: a Modal Volume (VolumeFS
 // v2) mounted at /workspace, synced every minute and when the runner stops.
@@ -20,6 +22,13 @@ import { ModalClient, type App, type Image } from 'modal'
 export const SANDBOX_COMPUTER = 'languid-cloud'
 export const MODAL_APP = 'languid-sandboxes'
 export const WORKSPACE = '/workspace'
+/** The user tools run as, and its uid: not root. */
+export const AGENT_USER = 'agent'
+export const AGENT_UID = 10001
+/** Where the entrypoint leaves the runner token for the runner, which deletes it after reading. */
+export const TOKEN_FILE = '/run/languid/runner-token'
+/** Where languid is installed in the image: readable by AGENT_USER (root's home isn't). */
+const APP_DIR = '/opt/languid'
 /** Minutes with no tool calls before a sandbox stops. */
 export const IDLE_EXIT_S = 5 * 60
 /** The longest one run may last. */
@@ -83,16 +92,41 @@ export function imageCommands(serviceUrl: string, rev: string) {
   return [
     'RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git ripgrep fd-find python3 python3-pip build-essential && rm -rf /var/lib/apt/lists/*',
     `ENV LANGUID_REV=${rev.replace(/[^A-Za-z0-9._:/-]/g, '')}`,
-    `RUN curl -fsSL '${url}/install' | LANGUID_NO_LOGIN=1 LANGUID_SERVER='${url}' sh`,
-    'ENV PATH=/root/.local/bin:$PATH',
+    `RUN useradd --uid ${AGENT_UID} --user-group --no-create-home --home-dir ${WORKSPACE} --shell /bin/bash ${AGENT_USER}`,
+    `RUN curl -fsSL '${url}/install' | LANGUID_NO_LOGIN=1 LANGUID_SERVER='${url}' LANGUID_APP_DIR=${APP_DIR} LANGUID_BIN_DIR=/usr/local/bin sh`,
+    // The installer keeps its folder private; AGENT_USER reads it, and can't change it.
+    `RUN chmod 755 ${APP_DIR.slice(0, APP_DIR.lastIndexOf('/'))} && chmod -R a+rX ${APP_DIR}`,
   ]
 }
 
-/** The sandbox's main process: the runner, with the volume synced while it runs and when it stops. */
-function command(volume: boolean): string[] {
+/**
+ * The sandbox's main process, as root: read the runner token from stdin into a file only AGENT_USER
+ * can read, give AGENT_USER the workspace (a volume's files from before were root's), then run the
+ * runner as AGENT_USER, with the volume synced while it runs and when it stops.
+ */
+export function command(volume: boolean, run = 'languid computer run'): string[] {
   const sync = volume ? `(while sleep 60; do sync ${WORKSPACE}; done) & ` : ''
   const after = volume ? `; sync ${WORKSPACE}` : ''
-  return ['sh', '-c', `mkdir -p ${WORKSPACE} && cd ${WORKSPACE} && ${sync}languid computer run${after}`]
+  const dir = TOKEN_FILE.slice(0, TOKEN_FILE.lastIndexOf('/'))
+  const script = [
+    'set -e',
+    'umask 077',
+    `mkdir -p ${dir} ${WORKSPACE}`,
+    `chown ${AGENT_UID}:${AGENT_UID} ${dir}`,
+    // One line on stdin: the token. It stays in this shell's memory and the file, never an environment.
+    'IFS= read -r token',
+    `printf %s "$token" > ${TOKEN_FILE}`,
+    'token=',
+    `chown ${AGENT_UID}:${AGENT_UID} ${TOKEN_FILE}`,
+    // The workspace may be a link to the volume's mount: look at, and change, what it points to.
+    `[ "$(stat -L -c %u ${WORKSPACE})" = ${AGENT_UID} ] || chown -R ${AGENT_UID}:${AGENT_UID} ${WORKSPACE}/`,
+    `cd ${WORKSPACE}`,
+    // Files the tools make get the usual permissions.
+    'umask 022',
+    'set +e',
+    `${sync}setpriv --reuid=${AGENT_UID} --regid=${AGENT_UID} --clear-groups --inh-caps=-all --bounding-set=-all --no-new-privs ${run}${after}`,
+  ].join('\n')
+  return ['sh', '-c', script]
 }
 
 export class ModalSandboxes implements SandboxProvider {
@@ -148,12 +182,20 @@ export class ModalSandboxes implements SandboxProvider {
         HOME: WORKSPACE,
         LANGUID_HOME: `${WORKSPACE}/.languid`,
         LANGUID_SERVICE_URL: opts.serviceUrl,
-        LANGUID_RUNNER_TOKEN: opts.token,
+        LANGUID_RUNNER_TOKEN_FILE: TOKEN_FILE,
         LANGUID_RUNNER_NAME: SANDBOX_COMPUTER,
         LANGUID_RUNNER_IDLE_EXIT: String(IDLE_EXIT_S),
       },
       ...(volumes ? { volumes } : {}),
     })
+    // The token, on stdin (see command()).
+    try {
+      await sb.stdin.writeText(`${opts.token}\n`)
+      await sb.stdin.close()
+    } catch (e) {
+      await sb.terminate().catch(() => {})
+      throw e
+    }
     const startedAt = Date.now()
     const done = sb.wait().then(
       () => {},

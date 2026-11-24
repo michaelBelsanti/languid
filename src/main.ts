@@ -2436,11 +2436,24 @@ async function waitForRunner(client: LanguidClient, name: string) {
   return false
 }
 
+/** A cloud sandbox's runner token, from the file its entrypoint wrote: read once, then deleted. */
+function readTokenFile(file: string | undefined): string | undefined {
+  if (!file) return undefined
+  try {
+    const token = fs.readFileSync(file, 'utf8').trim()
+    fs.rmSync(file, { force: true })
+    return token || undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Serve every registration on this computer (registrations in state.ts): each account's, in one process. */
 async function runComputer(state: ReturnType<typeof loadState>) {
   const env = process.env
-  const runnerToken = env.LANGUID_RUNNER_TOKEN
+  const runnerToken = env.LANGUID_RUNNER_TOKEN || readTokenFile(env.LANGUID_RUNNER_TOKEN_FILE)
   delete env.LANGUID_RUNNER_TOKEN
+  delete env.LANGUID_RUNNER_TOKEN_FILE
   delete env.LANGUID_JOIN_CODE
   const regs = registrations(state)
   // A cloud sandbox gets its runner token in the environment instead of joining with an invite.
