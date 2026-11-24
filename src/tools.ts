@@ -23,6 +23,7 @@ import {
 import { DESKTOP_SPECS } from './desktop.ts'
 import { now, type ToolDefinition } from './records.ts'
 import { KINDS } from './ops.ts'
+import { ISSUE_AREAS, ISSUE_SEVERITIES, ISSUE_STATUSES } from './ops-issues.ts'
 
 type Schema = Record<string, unknown>
 const str = (description: string): Schema => ({ type: 'string', description })
@@ -375,6 +376,31 @@ export const TOOL_SPECS: Spec[] = [
     ),
   },
   {
+    name: 'ops_issue',
+    executor: 'harness',
+    locks: false,
+    description:
+      'Keep the list of known problems with Languid, in the private ops space. action "list" shows issues, newest first (filter by status). ' +
+      'action "create" saves one: title, area, severity, summary, and sources, the strong refs ({ uri, cid }) of the feedback and ops events it came from. ' +
+      'When a report repeats an open issue, set duplicateOf to that issue\'s URI (status becomes duplicate) or update the open issue\'s sources. action "update" changes an issue by rkey. ' +
+      'Never put message content, secrets or personal details in an issue. Only the Languid maintainer\'s own agents have this tool.',
+    parameters: obj(
+      {
+        action: { type: 'string', enum: ['list', 'create', 'update'], description: 'list (default), create or update' },
+        rkey: str('update: the issue\'s rkey, from list'),
+        title: str('A short title, up to 200 characters'),
+        area: { type: 'string', enum: [...ISSUE_AREAS], description: 'The part of Languid it belongs to' },
+        severity: { type: 'string', enum: [...ISSUE_SEVERITIES], description: 'critical: data loss or everyone blocked; high: a feature broken for many; medium: broken with a workaround; low: rough edges' },
+        summary: str('What goes wrong, where and since when, up to 4000 characters'),
+        sources: { type: 'array', items: { type: 'object', properties: { uri: { type: 'string' }, cid: { type: 'string' } }, required: ['uri', 'cid'] }, description: 'The feedback and ops events it came from, as { uri, cid }' },
+        duplicateOf: str('The URI of the issue this one repeats'),
+        status: { type: 'string', enum: [...ISSUE_STATUSES], description: 'open, duplicate, fixed or wontfix; list: filter by it' },
+        limit: { type: 'number', description: 'list: how many (default 50, at most 200)' },
+      },
+      [],
+    ),
+  },
+  {
     name: 'feedback_share',
     executor: 'harness',
     locks: false,
@@ -435,7 +461,7 @@ export const DISCORD_TOOLS = new Set(['send_message', 'dismiss', 'discord_channe
 export const HELPER_EXCLUDED = new Set(['task', 'send_message', 'dismiss', 'discord_channels'])
 
 /** Tools only the Languid maintainer's own agents are offered (the harness has a feedback inbox). */
-export const MAINTAINER_TOOLS = new Set(['feedback_inbox', 'feedback_triage', 'ops_log'])
+export const MAINTAINER_TOOLS = new Set(['feedback_inbox', 'feedback_triage', 'ops_log', 'ops_issue'])
 
 /**
  * The tools one thread's turns are offered. Without a Discord bot there are no Discord tools. In a

@@ -163,7 +163,7 @@ test('wakeups fire on time from the CLI, stay silent when disabled, and serve ev
   assert.equal(spare.value.enabled, false)
   await ca.setScheduleEnabled(spare.rkey, true)
   const machine = (await ca.listMachines()).machines.find((m) => m.rkey === spare.rkey)!
-  assert.equal(machine.value.trigger.type, 'schedule')
+  assert.equal(machine.value.trigger!.type, 'schedule')
   assert.equal(machine.value.permissions, undefined, 'no tools, as schedules had')
   assert.equal(machine.value.enabled, true)
 })

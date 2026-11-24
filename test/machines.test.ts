@@ -240,7 +240,7 @@ test('memoryConsolidator produces a valid daily schedule Machine with memory rea
   const c = memoryConsolidator(T0)
   const valid = validateMachine(c, OWNER)
   assert.equal(valid.name, MEMORY_CONSOLIDATOR.name)
-  assert.equal(valid.trigger.type, 'schedule')
+  assert.equal(valid.trigger!.type, 'schedule')
   assert.equal((valid.trigger as any).intervalSeconds, 86_400)
   assert.equal(valid.dailyRuns, 5)
   const p = machinePolicy(DEFAULT_POLICY, valid)

@@ -782,13 +782,17 @@ const machineName = (store: AgentStore, rkey: unknown) => {
 }
 
 const triggerSchema: Schema = {
-  type: 'object',
+  type: ['object', 'null'],
   description:
     'When it runs. { type: "threadSettled", quietMinutes } after a conversation of yours goes quiet (default 30 minutes); ' +
     '{ type: "schedule", startsAt, intervalSeconds? } once at startsAt (ISO time with a timezone), or every intervalSeconds (60 or more) from it; ' +
-    '{ type: "jobEnd" } when one of your background jobs finishes.',
+    '{ type: "jobEnd" } when one of your background jobs finishes; ' +
+    '{ type: "recordWritten", collection, match? } once for each new record of that collection in your space (made after the Machine), optionally only those whose top-level text fields equal match. ' +
+    'null: a template that never runs on its own; Machines that extend it do.',
   properties: {
-    type: { type: 'string', enum: ['threadSettled', 'schedule', 'jobEnd'] },
+    type: { type: 'string', enum: ['threadSettled', 'schedule', 'jobEnd', 'recordWritten'] },
+    collection: str('recordWritten: the collection NSID to watch'),
+    match: { type: 'object', description: 'recordWritten: up to 4 top-level fields and the text each must equal' },
     quietMinutes: int('threadSettled: minutes of quiet', 1, 10080, 30),
     startsAt: str('schedule: first run, ISO time with a timezone'),
     intervalSeconds: int('schedule: seconds between runs; omit to run once', 60, 31622400),
@@ -808,6 +812,14 @@ const machineFields: Record<string, Schema> = {
       'Search the web: allow ai.languid.web.* (runs read only pages their searches found). Notify your owner: allow ai.languid.notify.send. Runs never get computers, Discord messages or helpers, and a script in a run that needs approval is refused, since nobody watches runs live.',
     properties: { rules: { type: 'array', items: { type: 'object' } } },
     required: ['rules'],
+  },
+  extends: {
+    type: ['object', 'null'],
+    description:
+      'The Machine it inherits from: { uri } of another of your Machines (or { uri, cid } of a template another account publishes). Each run gets that Machine\'s goal before its own, may do only what both allow, ' +
+      'runs at most the lower of their daily limits, and uses its own model or else the inherited one. A change to the parent applies to every child on its next run. At most 4 levels. null stops inheriting.',
+    properties: { uri: { type: 'string' }, cid: { type: 'string' } },
+    required: ['uri'],
   },
   dailyRuns: int('Most runs it may start per UTC day', 1, 1000, 50),
   enabled: { type: 'boolean', description: 'Off: it keeps its settings and doesn\'t run. Default on.' },

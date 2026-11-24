@@ -119,9 +119,10 @@ import {
 } from './mcp.ts'
 import { asksForMethods, specByName, takesLock } from './tools.ts'
 import { DESKTOP_TOOLS } from './desktop.ts'
-import { listWakeupInputs, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog } from './wakeups.ts'
+import { listWakeupInputs, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog, type RecordWatch } from './wakeups.ts'
+import { issueAction } from './ops-issues.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
-import { blockChanges, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, migrateLegacy, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
+import { blockChanges, extendsProblem, maintainerMachines, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, migrateLegacy, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { machineUsage, USAGE_DAYS } from './usage.ts'
 import { chatKind, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { tid } from './atproto/tid.ts'
@@ -551,6 +552,39 @@ export function createService(opts: ServeOptions) {
       )
       .join('\n\n')
   }
+  /** Listings recordWritten Machines watch, by agent and collection: read at most every WATCH_MS, so the 30-second sweep stays cheap. */
+  const watchCache = new Map<string, { at: number; records: Promise<WatchedRecord[]> }>()
+  const WATCH_MS = 2 * 60_000
+  /**
+   * The records of `collection` a recordWritten Machine on `h` can fire on: the agent's own space, and
+   * for the maintainer's agents the ops space (ai.languid.ops.*) and every feedback shared with Languid.
+   */
+  function watchedRecords(h: { entry: { name: string }; repo: { list(c: string): Promise<SpaceRecord[]> } }, collection: string, maintainer: boolean): Promise<WatchedRecord[]> {
+    const key = `${h.entry.name}|${collection}`
+    const hit = watchCache.get(key)
+    // Shared feedback means reading every sharing agent's space: every 5 minutes, not 2.
+    if (hit && Date.now() - hit.at < (collection === NSID.telemetryFeedback ? 5 * 60_000 : WATCH_MS)) return hit.records
+    const records = (async (): Promise<WatchedRecord[]> => {
+      if (maintainer && collection.startsWith('ai.languid.ops.')) return (await (await opsSpace.open()).list(collection)).map((r) => ({ uri: r.uri, cid: r.cid, value: r.value }))
+      if (maintainer && collection === NSID.telemetryFeedback) {
+        const agents = await sharedWith(maintainerDids(), 200)
+        return agents.flatMap((a) => a.feedback.map(({ uri, cid, reply: _r, rkey: _k, ...value }) => ({ uri, cid, value: { ...value, agent: a.handle } })))
+      }
+      return (await h.repo.list(collection)).map((r) => ({ uri: r.uri, cid: r.cid, value: r.value }))
+    })()
+    watchCache.set(key, { at: Date.now(), records })
+    records.catch(() => watchCache.delete(key))
+    return records
+  }
+  /** A record in a public repo (a Machine template another account publishes), with its CID. */
+  async function publicRecord(uri: string): Promise<{ value: any; cid: string } | undefined> {
+    const m = /^at:\/\/(did:[a-z]+:[A-Za-z0-9._:%-]+)\/([A-Za-z0-9.-]+)\/([A-Za-z0-9._:~-]+)$/.exec(uri)
+    if (!m) return undefined
+    const pds = readState().pds
+    const at = await resolveRepo(m[1], pds)
+    const r = await guardedFetch(xrpcUrl(at.pds, 'com.atproto.repo.getRecord', { repo: at.did, collection: m[2], rkey: m[3] }), [new URL(pds).origin])
+    return typeof r?.cid === 'string' ? { value: r.value, cid: r.cid } : undefined
+  }
   /** The ops log as text, for the maintainer's agents' ops_log tool (src/ops.ts opsLogText). */
   async function opsLogFor(query: Parameters<typeof opsLogText>[0]): Promise<string> {
     if (query.mode === 'funnel') return opsLogText(query, { events: [], fromMemory: false }, await funnel.list())
@@ -575,6 +609,24 @@ export function createService(opts: ServeOptions) {
     for (const m of opsStarterMachines(model)) {
       await createMachine(h, m, owner.did).catch((e: any) => log(`ops agent: Machine "${m.name}" not made: ${e?.message ?? e}`))
     }
+  }
+  /**
+   * The ops agent's maintainer family (maintainerMachines): the "Languid maintainer" template and
+   * Triage and Error triage extending it, switched off. Once: skipped when any of them is there.
+   */
+  async function ensureMaintainerMachines() {
+    const owner = readState().owner
+    if (!owner || !readState().agents[OPS_AGENT]) return
+    const h = await store(OPS_AGENT, owner.did)
+    const { parent, children } = maintainerMachines({ provider: INKLING.slice(0, INKLING.indexOf('/')), id: INKLING.slice(INKLING.indexOf('/') + 1) })
+    const names = new Set([parent.name, ...children('at://x/ai.languid.machine/x').map((c) => c.name)])
+    if ((await withLock(OPS_AGENT, () => migrated(h))).some((m) => names.has(m.value.name))) return
+    // Inkling 2 Small when the owner can run it; otherwise the agent's own model.
+    const make = (input: any) => createMachine(h, input, owner.did).catch(() => createMachine(h, { ...input, model: undefined }, owner.did))
+    const made = (await make(parent)).machine
+    if (!made) return
+    for (const c of children(made.uri)) await make(c).catch((e: any) => log(`ops agent: Machine "${c.name}" not made: ${e?.message ?? e}`))
+    log(`ops agent: made the ${parent.name} template with Triage and Error triage (off)`)
   }
   function telemetryOf(agent: string): Promise<AgentTelemetry> {
     let t = telemetries.get(agent)
@@ -715,7 +767,9 @@ export function createService(opts: ServeOptions) {
           const work = async () => {
             try {
               if (limit('model', h.entry.owner)) throw new Error('owner model rate limit reached')
-              const machine = w.value.kind === 'machine' ? h.recordsOf<Machine>(NSID.machine).find((m) => m.uri === w.value.source.uri) : undefined
+              const own = w.value.kind === 'machine' ? h.recordsOf<Machine>(NSID.machine).find((m) => m.uri === w.value.source.uri) : undefined
+              // With what it inherits, read now: a parent's rules changed since the firing apply to this run.
+              const machine = own && { ...own, value: resolveMachine(own, h.recordsOf<Machine>(NSID.machine)).machine }
               if (w.value.kind === 'machine') {
                 // As a chat turn: the model must have credentials, and Languid's credit pays only for its picks.
                 const model = h.model(w.value.thread)
@@ -1069,7 +1123,7 @@ export function createService(opts: ServeOptions) {
             // The maintainer's replies, told once on the agent's next turn.
             replies: async (agent) => (await telemetryOf(agent)).takeReplies(),
             // The maintainer's own agents read what everyone shared.
-            ...((entry.owner ?? installOwner(state)) === installOwner(state) && installOwner(state) ? { inbox: feedbackInboxText, opsLog: opsLogFor, triage: async (input) => { await triageFeedback(input, entry.agent.did); return 'Triage saved. Internal notes were not sent; to answer the agent, use: languid feedback reply' } } : {}),
+            ...((entry.owner ?? installOwner(state)) === installOwner(state) && installOwner(state) ? { inbox: feedbackInboxText, opsLog: opsLogFor, issues: async (input: any) => issueAction(await opsSpace.open(), entry.agent.did, input), triage: async (input) => { await triageFeedback(input, entry.agent.did); return 'Triage saved. Internal notes were not sent; to answer the agent, use: languid feedback reply' } } : {}),
           }
         }
         st.agents = agentLink()
@@ -1080,6 +1134,13 @@ export function createService(opts: ServeOptions) {
           models,
           background: (task) => void task().catch((e) => log(`eval run for ${agent} failed: ${e?.message ?? e}`)),
         }
+        // What recordWritten Machines watch: the agent's own space, and for the maintainer's agents the
+        // ops space and the feedback shared with Languid. Templates other repos publish, read once each.
+        const maintainer = (entry.owner ?? installOwner(state)) === installOwner(state) && !!installOwner(state)
+        Object.assign(st, {
+          watchRecords: (collection: string) => watchedRecords(st, collection, maintainer),
+          fetchTemplate: (uri: string) => publicRecord(uri),
+        } satisfies RecordWatch)
         // The agent's own Machines (ai.languid.machine.* in scripts): the owner's checks, once they approved.
         const machineOwner = () => readState().agents[agent]?.owner ?? entry.owner ?? installOwner(readState())
         st.machineHost = {
@@ -2261,11 +2322,11 @@ export function createService(opts: ServeOptions) {
       const machines = await withLock(h.entry.name, () => migrated(h))
       const [wakeups, messages] = await Promise.all([h.repo.list(NSID.wakeup), h.repo.list(NSID.message)])
       return {
-        schedules: machines.filter((m) => m.value.trigger.type === 'schedule').map(asSchedule),
+        schedules: machines.filter((m) => m.value.trigger?.type === 'schedule').map(asSchedule),
         machines,
         wakeups,
         pending: pendingWakeups(wakeups, messages).map(ref),
-        wakeOnJobEnd: machines.some((m) => m.value.trigger.type === 'jobEnd' && m.value.enabled),
+        wakeOnJobEnd: machines.some((m) => m.value.trigger?.type === 'jobEnd' && m.value.enabled),
       }
     },
     // The agent's runs, newest first (src/runs.ts): `cursor` is the last rkey of the page before.
@@ -5744,7 +5805,7 @@ export function createService(opts: ServeOptions) {
           }
         })(),
         limits: h.compactionSettings(),
-        wakeOnJobEnd: (await withLock(h.entry.name, () => migrated(h))).some((m) => m.value.trigger.type === 'jobEnd' && m.value.enabled),
+        wakeOnJobEnd: (await withLock(h.entry.name, () => migrated(h))).some((m) => m.value.trigger?.type === 'jobEnd' && m.value.enabled),
         autoTitle: readState().preferences?.[who.did]?.autoTitle !== false,
         computers,
         rules: computers.filter((c) => c.allowed).map((c) => ({ computer: c.name, rules: h.rulesFor(c.name) })),
@@ -5783,6 +5844,8 @@ export function createService(opts: ServeOptions) {
     await checkMachineModel(owner, value.model)
     return withLock(h.entry.name, async () => {
       const key = tid()
+      const problem = extendsProblem(`${h.repo.space}/${h.repo.repo}/${NSID.machine}/${key}`, value, await migrated(h))
+      if (problem) throw invalid(problem)
       await h.repo.create(NSID.machine, { $type: NSID.machine, ...value }, key)
       const record = await h.repo.get<Machine>(NSID.machine, key)
       if (record) h.remember([record])
@@ -5798,6 +5861,8 @@ export function createService(opts: ServeOptions) {
       if (!m) throw new XrpcHttpError(404, notFound, 'no such Machine')
       let value: Machine
       try { value = validateMachine(input, owner, m.value) } catch (e: any) { throw invalid(e.message) }
+      const problem = extendsProblem(m.uri, value, h.recordsOf<Machine>(NSID.machine))
+      if (problem) throw invalid(problem)
       const ref = await h.repo.put(NSID.machine, rkey, { $type: NSID.machine, ...value })
       const record = { ...m, ...ref, value }
       h.remember([record])
@@ -5857,7 +5922,7 @@ export function createService(opts: ServeOptions) {
   }
   /** ai.languid.run.setJobWakeups: turn job review Machines on (making one if there's none) or off. */
   async function setJobWakeups(h: Store, enabled: boolean, owner: string) {
-    const jobMachines = (await withLock(h.entry.name, () => migrated(h))).filter((m) => m.value.trigger.type === 'jobEnd')
+    const jobMachines = (await withLock(h.entry.name, () => migrated(h))).filter((m) => m.value.trigger?.type === 'jobEnd')
     if (enabled && !jobMachines.length) return createMachine(h, { name: 'Job review', goal: JOB_REVIEW_GOAL, trigger: { type: 'jobEnd' } }, owner)
     for (const m of jobMachines) if (m.value.enabled !== enabled) await updateMachine(h, m.rkey, { enabled }, owner)
     return {}
@@ -5943,6 +6008,9 @@ export function createService(opts: ServeOptions) {
           let tz: Record<string, string> = {}
           if (when === 'quiet') trigger = { type: 'threadSettled', quietMinutes: Number(form.get('quiet')) }
           else if (when === 'job') trigger = { type: 'jobEnd' }
+          // Kept as it is: a trigger the form can't make (set over XRPC).
+          else if (when === 'keep' && rkey) trigger = undefined
+          else if (when === 'none') trigger = null
           else if (when === 'schedule') {
             const picked = form.get('zone') ?? ''
             if (!validZone(picked)) return back({ text: 'Pick a time zone.', error: true }, path, rkey ? 'edit' : 'new')
@@ -5960,7 +6028,7 @@ export function createService(opts: ServeOptions) {
           const input = {
             name: form.get('name') ?? '',
             goal: form.get('goal') ?? '',
-            trigger,
+            ...(trigger === undefined ? {} : { trigger }),
             model: model && slash > 0 ? { provider: model.slice(0, slash), id: model.slice(slash + 1) } : null,
             permissions: permissionsFrom({ editMemory: form.has('editMemory'), askMemory: form.has('askMemory'), readRecords: form.has('readRecords'), searchWeb: form.has('searchWeb'), notify: form.has('notify') }) ?? null,
             dailyRuns: Number(form.get('dailyRuns') || DEFAULT_DAILY_RUNS),
@@ -6003,7 +6071,9 @@ export function createService(opts: ServeOptions) {
     if (rkey) {
       const m = machines.find((x) => x.rkey === rkey)
       if (!m) return writePage(req, res, notFoundPage(url.pathname))
-      return writePage(req, res, machinePage({ ...common, machine: summary(m), runs: m.runs, ...(url.searchParams.get('delete') ? { confirm: true } : {}) }))
+      const { machine: eff, error: broken } = resolveMachine(m, machines)
+      const inheritedGoal = eff.parents?.length ? eff.goal.slice(0, eff.goal.length - m.value.goal.length).trim() : undefined
+      return writePage(req, res, machinePage({ ...common, machine: summary(m), runs: m.runs, family: machines, ...(inheritedGoal ? { inheritedGoal } : {}), ...(broken ? { broken } : {}), ...(url.searchParams.get('delete') ? { confirm: true } : {}) }))
     }
     const rawStart = url.searchParams.get('start')
     // Anything else, including old ?start=keeper links, starts from Memory.
@@ -9287,7 +9357,9 @@ export function createService(opts: ServeOptions) {
         ops.event({ level: 'info', kind: 'boot', message: `started${process.env.FLY_MACHINE_ID ? ` on ${process.env.FLY_MACHINE_ID}` : ''}` })
         void ops.flush()
         if (readState().owner) void backfillSignIns().catch((e) => log(`funnel: sign-in backfill failed: ${e?.message ?? e}`))
-        void ensureOpsAgent().catch((e) => log(`ops agent not set up: ${e?.message ?? e}`))
+        void ensureOpsAgent()
+          .then(ensureMaintainerMachines)
+          .catch((e) => log(`ops agent not set up: ${e?.message ?? e}`))
       }
       // Tasks after the runs picked up, so a task already going again isn't started twice.
       void discoverChats().catch((e: any) => log(`chat recovery discovery failed: ${e?.message ?? e}`))

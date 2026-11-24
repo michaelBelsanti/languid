@@ -188,7 +188,7 @@ export class Harness extends AgentStore {
   agentTools(thread?: string): AgentTool<any>[] {
     const all = thread === undefined ? TOOL_SPECS : threadToolSpecs(this.messenger?.reach?.(this.entry.name, thread) ?? { bot: false, discordThread: false })
     // The feedback inbox and ops log only for the maintainer's own agents (the service gives their harness them).
-    let specs = all.filter((s) => !MAINTAINER_TOOLS.has(s.name) || (s.name === 'ops_log' ? !!this.feedback?.opsLog : !!this.feedback?.inbox))
+    let specs = all.filter((s) => !MAINTAINER_TOOLS.has(s.name) || (s.name === 'ops_log' ? !!this.feedback?.opsLog : s.name === 'ops_issue' ? !!this.feedback?.issues : !!this.feedback?.inbox))
     // Helpers get fewer tools (docs/agents.md).
     const excluded = thread === undefined ? undefined : this.excludedTools(thread)
     if (excluded) specs = specs.filter((s) => !excluded.has(s.name))

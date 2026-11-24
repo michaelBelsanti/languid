@@ -1,0 +1,116 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.ops.issue",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A known problem with Languid, kept by the maintainer's agents in the private ops space: what goes wrong, where, how serious, the shared feedback and ops events it came from, and the issue it repeats. Written only by the service, through the ops_issue tool of the maintainer's agents.",
+      "record": {
+        "type": "object",
+        "required": [
+          "title",
+          "area",
+          "severity",
+          "summary",
+          "sources",
+          "status",
+          "by",
+          "createdAt"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "area": {
+            "type": "string",
+            "maxLength": 64,
+            "knownValues": [
+              "chat",
+              "machines",
+              "memory",
+              "models",
+              "billing",
+              "computers",
+              "cli",
+              "onboarding",
+              "web",
+              "docs",
+              "ops",
+              "other"
+            ]
+          },
+          "severity": {
+            "type": "string",
+            "knownValues": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "sources": {
+            "type": "array",
+            "maxLength": 50,
+            "items": {
+              "type": "ref",
+              "ref": "#strongRef"
+            },
+            "description": "The shared feedback (ai.languid.telemetry.feedback) and ops events (ai.languid.ops.event) it came from."
+          },
+          "duplicateOf": {
+            "type": "string",
+            "format": "at-uri",
+            "description": "The issue this one repeats."
+          },
+          "status": {
+            "type": "string",
+            "knownValues": [
+              "open",
+              "duplicate",
+              "fixed",
+              "wontfix"
+            ]
+          },
+          "by": {
+            "type": "string",
+            "format": "did",
+            "description": "The agent that wrote it."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    },
+    "strongRef": {
+      "type": "object",
+      "required": [
+        "uri",
+        "cid"
+      ],
+      "properties": {
+        "uri": {
+          "type": "string",
+          "format": "at-uri"
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid"
+        }
+      }
+    }
+  }
+}

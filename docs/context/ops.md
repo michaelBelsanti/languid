@@ -14,6 +14,7 @@ Rule (Cameron, 2026-11-19): Languid bugs always go to the ops log. He wants tele
 - It can't be deleted or moved to another handle (settings refuse; `deactivateAgent` throws): that would deactivate or rename the ops account and stop ops logging and messages from Languid. Its display name, model and instructions can change.
 - `ops_log` (maintainer tool, read-only) reads `ai.languid.ops.event` by level, kind and age, problem reports (mode `reports`) and a funnel summary (mode `funnel`). The installation owner's other agents get it too, like `feedback_inbox`; so do their Machines with tools.
 - Three starter Machines are made on adoption, all switched off: Bug triage (daily), Feedback digest (weekly), Stall watch (hourly). Each may edit memory and notify. Turn them on from the agent's Machines page; nothing runs or costs anything until then.
+- The maintainer family (2026-11-24) is made once at boot: the template **Languid maintainer** (read, and write `ai.languid.ops.issue` with `ops_issue`; nothing else) with **Triage** (each new shared feedback) and **Error triage** (each new ops event of level error) extending it. Both children are made **off**: ops volume and the cost of a run per item weren't measured yet. Turn Triage on first; Error triage can fire often while the ops log is noisy. Issues live in the ops space. **Not decided**: whether Triage replaces the Bug triage starter.
 
 ## Telemetry
 

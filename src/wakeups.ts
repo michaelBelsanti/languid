@@ -8,7 +8,7 @@ import { tid } from './atproto/tid.ts'
 import type { Harness } from './harness.ts'
 import { openWakeups } from './work.ts'
 import type { WorkIndex } from './work-index.ts'
-import { jobKey, jobPrompt, migrateLegacy, runsToday, settledConversations, settledKey } from './machines.ts'
+import { jobKey, jobPrompt, loadTemplates, migrateLegacy, recordFires, recordKey, recordPrompt, resolveMachine, runsToday, settledConversations, settledKey, type WatchedRecord } from './machines.ts'
 import { NSID, now, type Machine, type Message, type Schedule, type StrongRef, type Thread, type ToolJob, type Wakeup } from './records.ts'
 
 export const ref = (r: SpaceRecord): StrongRef => ({ uri: r.uri, cid: r.cid })
@@ -49,6 +49,36 @@ export interface WakeupListing {
   removed: number
   /** Record in the work index how far this listing read, once the harness has taken it in. */
   saveRev?: () => void
+  /** For recordWritten Machines: the records of each collection they watch, by collection. */
+  watched?: Map<string, WatchedRecord[]>
+}
+
+/**
+ * Where a harness finds the records recordWritten Machines watch, and the templates in other repos
+ * they extend. The service sets these (the agent's own space, plus the ops space and shared feedback
+ * for the maintainer's agents); without them, only the agent's own space is watched and no template
+ * in another repo can be read.
+ */
+export interface RecordWatch {
+  watchRecords?(collection: string): Promise<WatchedRecord[]>
+  fetchTemplate?(uri: string): Promise<{ value: any; cid: string } | undefined>
+}
+
+/** The collections the agent's enabled recordWritten Machines watch. */
+const watchedCollections = (machines: SpaceRecord<Machine>[]) =>
+  [...new Set(machines.filter((m) => m.value.enabled === true && m.value.trigger?.type === 'recordWritten').map((m) => (m.value.trigger as { collection: string }).collection))]
+
+/** Read what recordWritten Machines watch, and fetch the templates Machines extend. Best effort: a collection that can't be read is left out. */
+async function watchInputs(h: Harness, machines: SpaceRecord<Machine>[]): Promise<Map<string, WatchedRecord[]>> {
+  const w = h as unknown as RecordWatch
+  if (w.fetchTemplate && machines.some((m) => m.value.extends?.cid)) await loadTemplates(machines, w.fetchTemplate.bind(w)).catch(() => {})
+  const out = new Map<string, WatchedRecord[]>()
+  for (const c of watchedCollections(machines)) {
+    try {
+      out.set(c, w.watchRecords ? await w.watchRecords(c) : (await h.repo.list(c)).map((r) => ({ uri: r.uri, cid: r.cid, value: r.value })))
+    } catch {}
+  }
+  return out
 }
 
 /** How often the service re-reads a whole history to repair a harness's cache after writes whose response was lost. */
@@ -83,7 +113,8 @@ export async function listWakeupInputs(h: Harness, full?: boolean, opLog?: OpLog
     whole ? (async () => (full !== true && opLog ? await changedHistory(h, opLog) : undefined) ?? (await wholeHistory(h, opLog)))() : {},
   ])
   if (whole) fullListedAt.set(h, Date.now())
-  return { schedules, machines, wakeups, ...history, removed }
+  const watched = await watchInputs(h, machines)
+  return { schedules, machines, wakeups, ...history, removed, ...(watched.size ? { watched } : {}) }
 }
 
 /** The whole history, and (with an op log) the rev it reads up to: taken first, so nothing after it is missed. */
@@ -153,13 +184,15 @@ function merged(h: Harness, l: WakeupListing) {
  */
 export async function reconcileWakeups(h: Harness, time = Date.now(), listing?: WakeupListing, opLog?: OpLog) {
   let schedules: SpaceRecord<Schedule>[], machines: SpaceRecord<Machine>[], wakeups: SpaceRecord<Wakeup>[], messages: SpaceRecord<Message>[], threads: SpaceRecord<Thread>[]
+  let watched: Map<string, WatchedRecord[]> | undefined
   if (listing) {
     ;({ machines, wakeups, messages, threads } = merged(h, listing))
+    watched = listing.watched
     // Old schedules are rare; read them again under the lock before migrating any.
     schedules = listing.schedules.length ? await h.repo.list<Schedule>(NSID.schedule) : []
   } else {
     const l = await listWakeupInputs(h, true, opLog)
-    ;({ schedules, machines, wakeups } = l)
+    ;({ schedules, machines, wakeups, watched } = l)
     messages = l.messages!
     threads = l.threads!
     h.remember([...machines, ...wakeups, ...messages, ...threads])
@@ -210,12 +243,23 @@ export async function reconcileWakeups(h: Harness, time = Date.now(), listing?: 
   for (const m of [...machines].sort((a, b) => a.rkey.localeCompare(b.rkey))) {
     if (m.value.enabled !== true) continue
     if (m.value.authorizedBy !== h.entry.owner) continue
-    let left = (m.value.dailyRuns ?? 50) - runsToday(m, wakeups, time)
-    if (left <= 0) continue
-    const goal = m.value.goal
-    const extra = { title: m.value.name, ...(m.value.model ? { model: { provider: m.value.model.provider, id: m.value.model.id } } : {}) }
+    // A template (no trigger) never runs on its own. A Machine runs with what it inherits, read now,
+    // so a changed parent changes its children's next runs; one whose chain is broken doesn't run.
     const trigger = m.value.trigger
-    if (trigger.type === 'schedule') {
+    if (!trigger) continue
+    const { machine: eff, error } = resolveMachine(m, machines)
+    if (error) continue
+    let left = (eff.dailyRuns ?? 50) - runsToday(m, wakeups, time)
+    if (left <= 0) continue
+    const goal = eff.goal
+    const extra = { title: m.value.name, ...(eff.model ? { model: { provider: eff.model.provider, id: eff.model.id } } : {}) }
+    if (trigger.type === 'recordWritten') {
+      const records = (watched?.get(trigger.collection) ?? []).filter((r) => recordFires(trigger, r, m.value.createdAt))
+      for (const r of records.sort((a, b) => String(a.value.createdAt).localeCompare(String(b.value.createdAt)))) {
+        if (left <= 0) break
+        if (await materialize(recordKey(m.uri, r.uri), m, 'machine', new Date(r.value.createdAt).toISOString(), recordPrompt(goal, trigger.collection, r), { ...extra, subject: { uri: r.uri, cid: r.cid } })) left--
+      }
+    } else if (trigger.type === 'schedule') {
       const at = dueAt({ prompt: goal, startsAt: trigger.startsAt, intervalSeconds: trigger.intervalSeconds, enabled: true, authorizedBy: m.value.authorizedBy, createdAt: m.value.createdAt }, time)
       if (!at) continue
       const sources = [m.value.migratedFrom?.uri, m.uri].filter(Boolean) as string[]

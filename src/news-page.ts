@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 45, date: '2026-11-24', title: 'Machines that inherit', body: 'A Machine can now inherit from another: each run starts with the parent’s goal, may do only what both allow, and follows any change to the parent on its next run. A parent that never runs on its own works as a template, and the Machines tab shows each family as a tree. Machines can also run once for each new item your agent can read.', href: '/docs/machines#machines-that-inherit' },
   { n: 44, date: '2026-11-24', title: 'Memory Machine', body: 'The Machine that keeps your agent’s memory up to date is now called Memory. Machines you already have keep their names, and you can rename them on their page.', href: '/docs/machines' },
   { n: 43, date: '2026-11-24', title: 'Telegram threads as topics, and /stop', body: 'In your Telegram DMs, each thread is now its own topic, listed in a sidebar. Send /new for a new one and /stop to stop your agent mid-answer. New bots join groups with no BotFather settings to change, and Link Telegram works again.', href: '/docs/telegram#threads-and-topics' },
   { n: 42, date: '2026-11-24', title: 'Feels quicker on your phone', body: 'Buttons answer the moment you tap them, pages fade into each other, and a form you sent waits visibly so you never tap twice. Add Languid to your Home Screen and it opens like an app.', href: '/home' },

@@ -302,6 +302,8 @@ export type MachineTrigger =
   | { $type?: 'ai.languid.machine#schedule'; type: 'schedule'; startsAt: string; intervalSeconds?: number }
   /** A background job ends. */
   | { $type?: 'ai.languid.machine#jobEnd'; type: 'jobEnd' }
+  /** A new record of `collection` lands in a space the agent can read; `match` filters on its top-level text fields. */
+  | { $type?: 'ai.languid.machine#recordWritten'; type: 'recordWritten'; collection: string; match?: Record<string, string> }
 
 /**
  * A background worker on one agent: each firing runs the agent on `goal` in a thread of its own,
@@ -311,7 +313,10 @@ export type MachineTrigger =
 export interface Machine {
   name: string
   goal: string
-  trigger: MachineTrigger
+  /** Absent: a template. It never runs; Machines that extend it do. */
+  trigger?: MachineTrigger
+  /** The Machine it inherits from: another of this agent's (by URI), or a template in another repo pinned by CID. */
+  extends?: { uri: string; cid?: string }
   /** Absent: the agent's model. */
   model?: { provider: string; id: string }
   /** Policy rules, as an agent config's, that narrow the agent's policy. Absent: no tools. */

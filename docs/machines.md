@@ -21,7 +21,8 @@ The policy floor still refuses generic record writes to `ai.languid.*`.
 | --- | --- |
 | `name` | 1-200 characters |
 | `goal` | 1-8000 UTF-8 bytes |
-| `trigger` | `threadSettled { quietMinutes }`, `schedule { startsAt, intervalSeconds? }` or `jobEnd` |
+| `trigger` | `threadSettled { quietMinutes }`, `schedule { startsAt, intervalSeconds? }`, `jobEnd` or `recordWritten { collection, match? }`. Absent: a template that never fires; Machines that extend it do |
+| `extends` | `{ uri, cid? }`: the Machine it inherits from (see [Inheritance](#inheritance)) |
 | `model` | `{ provider, id }`; absent, the agent's model. Languid's credit pays only for Languid's picks, as in chat |
 | `permissions` | `{ rules }`, policy rules as in the agent config. They only **narrow** the agent's policy. Absent: no tools |
 | `dailyRuns` | runs it may start per UTC day, default 50 |
@@ -46,7 +47,56 @@ The policy floor still refuses generic record writes to `ai.languid.*`.
 - **jobEnd**: a background job finishes after the Machine was made. Key: sha256 of
   `[machine.uri, job.uri, job.cid, finishedAt]`.
 
+- **recordWritten**: a new record of `collection` lands in a space the agent can read: its own
+  space, and for the installation owner's agents also the ops space (`ai.languid.ops.*`) and the
+  feedback shared with Languid (`ai.languid.telemetry.feedback`, read across every sharing agent's
+  telemetry space). `match` (up to 4 top-level fields) keeps only records whose fields equal the
+  given text, like `{ level: "error" }`. Once per record: key sha256 of `[machine.uri, record.uri]`, so
+  a record rewritten under the same key (an ops event whose count goes up) never fires again. No
+  backfill: only records whose `createdAt` is at or after the Machine's. The wakeup's subject is the
+  record, and its prompt is the goal followed by the record's JSON (12 KB at most), labeled untrusted.
+  Listings come from `listWakeupInputs`, outside the agent lock, through the store's
+  `watchRecords` (set by the service; cached 2 minutes, 5 for shared feedback); without it, the
+  agent's own space. No Spaces write notifications are used yet: the 30-second sweep is the trigger.
+
 The cap counts the Machine's wakeups made since UTC midnight; what's left waits for tomorrow.
+
+## Inheritance
+
+`extends` names a parent: another of the agent's Machines by at-uri (read live, so a change to the
+parent applies to every child's next run), or a template in another repo as a strong ref pinned by
+CID (fetched once with a public `getRecord` through `loadTemplates`, then cached; a child whose
+template can't be read doesn't fire). `resolveMachine` gives the Machine as it runs:
+
+- **goal**: each ancestor's goal, root first, then its own, joined by a blank line. Fixed into the
+  wakeup's prompt when it fires.
+- **rules**: the intersection. `machinePolicy` narrows the agent's policy by each ancestor's rules,
+  root first, then the child's own, so a child can never do more than its parent, and an ancestor
+  without permissions leaves no tools. A child with no permissions of its own gets exactly what it
+  inherits. Resolved again when the run starts, so a parent's tightened rules apply at once.
+- **dailyRuns**: the lowest along the chain. **model**: its own, else the nearest ancestor's.
+- **trigger** and **enabled**: always its own. A Machine without a trigger is a template: it never
+  fires, has no on/off switch, and the Machines tab says "Only through the Machines that inherit
+  from it".
+
+Cycles, a Machine extending itself, chains deeper than 4 (`MAX_EXTENDS_DEPTH`) and missing parents
+are refused on create and update (`extendsProblem`); a chain that breaks later (a parent deleted)
+stops the child from firing, and its page says why. The Machines tab draws each family as a tree,
+with "Inherits from <name>" on each child, and a Machine's page shows the goal it inherits and who
+inherits from it. The form keeps `extends`, and keeps a recordWritten trigger as it is.
+
+## The maintainer family
+
+On the ops agent (ops.<handle domain>), `ensureMaintainerMachines` makes, once at boot, a template
+**Languid maintainer** (no trigger; rules: read records and `ai.languid.ops.putIssue`, nothing
+else; Inkling 2 Small) and two children, both made off: **Triage** (recordWritten on shared
+feedback, 30 a day) and **Error triage** (recordWritten on `ai.languid.ops.event` with
+`match: { level: "error" }`, 20 a day). They write `ai.languid.ops.issue` records (lexicon in
+`lexicons/`, `src/ops-issues.ts`) to the ops space with the maintainer tool `ops_issue`
+(list, create, update; title, area, severity, summary, sources as strong refs, duplicateOf,
+status). `ops_issue` is offered only to the installation owner's agents, and in a Machine run only
+when the Machine's own rules (with its ancestors', leaving out the agent's policy, which names no
+such method) allow `ai.languid.ops.putIssue`.
 
 ## Runs
 
@@ -107,8 +157,8 @@ Owner bearer token; every agent lookup is owner-scoped.
 
 | method | |
 | --- | --- |
-| `ai.languid.machine.create` | agent, name, goal, trigger, model?, permissions?, dailyRuns?, enabled? |
-| `ai.languid.machine.update` | agent, rkey, any of those; `model: null` / `permissions: null` clear |
+| `ai.languid.machine.create` | agent, name, goal, trigger (null for a template), extends?, model?, permissions?, dailyRuns?, enabled? |
+| `ai.languid.machine.update` | agent, rkey, any of those; `model: null` / `permissions: null` / `extends: null` clear |
 | `ai.languid.machine.delete` | agent, rkey; runs already made stay work |
 | `ai.languid.machine.listMachines` | agent; each with `runsToday` and `lastRun` |
 

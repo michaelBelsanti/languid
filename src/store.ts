@@ -60,7 +60,7 @@ import { estimateContext, PRESSURE_NOTE, summaryMessage, type CompactionSettings
 import { noRunners, type RunnerPool } from './hub.ts'
 import { loadImage, IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import type { JobReport } from './jobs.ts'
-import { machineInput, machinePolicy, machinesContext, machineToolNames } from './machines.ts'
+import { machineInput, machinePolicy, machinesContext, machineToolNames, resolveMachine } from './machines.ts'
 import type { ToolContent } from './runner.ts'
 import type { AgentEntry, State } from './state.ts'
 import { sameUrlKey, untrusted, type FetchedPage, type SearchResult } from './web-search.ts'
@@ -108,6 +108,8 @@ export interface FeedbackSink {
   opsLog?(query: { mode?: string; level?: string; kind?: string; since?: string | number; limit?: number; stack?: boolean }): Promise<string>
   /** The maintainer's replies to the agent's feedback it hasn't seen yet, as notes; marked delivered as they're taken. */
   replies?(agent: string): Promise<string[]>
+  /** Issues in the ops space (src/ops-issues.ts issueAction), as text: only on the maintainer's own agents. */
+  issues?(input: any): Promise<string>
 }
 
 /**
@@ -1036,6 +1038,14 @@ export class AgentStore {
         return { text: await this.feedback.opsLog({ mode: str(params?.mode), level: str(params?.level), kind: str(params?.kind), since, limit: Number(params?.limit) || undefined, stack: params?.stack === true }), isError: false }
       } catch (e: any) {
         return { text: `ops log not read: ${e?.message ?? e}`, isError: true }
+      }
+    }
+    if (name === 'ops_issue') {
+      if (!this.feedback?.issues) return { text: 'Only the Languid maintainer\'s agents can keep issues.', isError: true }
+      try {
+        return { text: await this.feedback.issues(params), isError: false }
+      } catch (e: any) {
+        return { text: `issue not saved: ${e?.message ?? e}`, isError: true }
       }
     }
     if (name === 'feedback' || name === 'feedback_share' || name === 'feedback_inbox' || name === 'feedback_triage') {
@@ -2016,7 +2026,7 @@ export class AgentStore {
           const machine = this.recordsOf<Machine>(NSID.machine).find((m) => m.uri === w.source.uri)
           const after = this.previousReviewedSubject(r as Rec<Wakeup>)
           const conversation = w.subject?.uri.includes(`/${NSID.message}/`) ? this.conversationText(w.subject, { after }) : undefined
-          const tools = !!machine && machineToolNames(machinePolicy(this.policy(), machine.value), this.feedback).length > 0
+          const tools = !!machine && machineToolNames(machinePolicy(this.policy(), resolveMachine(machine, this.recordsOf<Machine>(NSID.machine)).machine), this.feedback).length > 0
           out.push({ role: 'user', content: machineInput(w, { name: machine?.value.name, tools, ...(conversation ? { conversation } : {}) }), timestamp: Date.parse(w.createdAt) })
           continue
         }

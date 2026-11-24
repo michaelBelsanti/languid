@@ -9,6 +9,7 @@ Open **Machines** from your agent’s menu (click its name at the top of the sid
 - After a conversation goes quiet for a while (30 minutes unless you change it).
 - On a schedule: once, or every so often.
 - When a background job finishes.
+- When something new arrives that your agent can read, such as shared feedback for Languid's own agents. Your agent sets this one up; each new item gets one run.
 
 Each Machine starts at most 50 runs a day unless you change it.
 
@@ -25,6 +26,12 @@ Your agent also suggests a Machine when you ask for the same kind of work again,
 - **Not now** leaves it, and your agent won't suggest another Machine in that thread.
 
 Once a Machine is set up, the thread keeps a line for it where the card was: when it runs next, how many runs it has made, what they have cost so far, its last two runs, and **Open** for its page. Your agent suggests at most one Machine per thread, never in the middle of a task, and never one you already have.
+
+## Machines that inherit
+
+A Machine can inherit from another of your agent's Machines. Each run starts with the parent's goal, then its own. It may do only what both allow, starts no more runs a day than either one's limit, and uses its own model or else the parent's. Change the parent, and every Machine that inherits from it works the new way on its next run.
+
+A parent that never runs on its own works as a template: set its **When** to **Only through the Machines that inherit from it** and put the rules every child shares in it. On the Machines tab, each Machine sits under the one it inherits from, and its page shows the goal it inherits. A chain goes at most four Machines up.
 
 ## What a Machine may do
 
