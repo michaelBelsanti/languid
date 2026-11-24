@@ -52,7 +52,7 @@ Principles that constrain changes: the service is the only reader and writer of 
 Three Fly apps, configs in `deploy/fly/`, all region `sjc`:
 
 - `languid-nimbus`: the service, public at https://languid.ai and on the tailnet as `nimbus-host`. State in `/data/nimbus/state.json` on its volume. `just remote <args>` runs a CLI command there.
-- `nimbus-runner-4167fc`: a Fly runner (the "fly" computer).
+- `nimbus-runner-4167fc`: formerly the Fly runner (the "fly" computer). No longer run (Cameron, 2026-11-24): its machine was destroyed and the app is empty. Cloud sandboxes run on Modal.
 - `languid-pds`: the Spaces-alpha PDS at `pds.languid.ai`, on the real plc.directory. Volume snapshots are its only backup.
 
 Also a local runner on clipper as a systemd user unit (`just restart-local-runner`). `just status` and `just logs host|runner|pds|local` cover the rest.

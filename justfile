@@ -1,7 +1,6 @@
 # languid tasks. `just` lists them. Deploys ship exactly what's pushed to origin/main (see AGENTS.md).
 
 host_app := "languid-nimbus"
-runner_app := "nimbus-runner-4167fc"
 pds_app := "languid-pds"
 # Each image is tagged with the commit it was built from: fly releases -a <app> --image
 # Images build on Depot (--depot=true), never on a builder app in our Fly account: that app keeps a 50 GB disk billed all month.
@@ -28,25 +27,13 @@ factory model *args:
 dev-up:
     ./dev/stack up
 
-# Ship languid code everywhere: check, then the service, the Fly runner and this computer's runner
-deploy: _clean check deploy-host deploy-runner restart-local-runner
+# Ship languid code everywhere: check, then the service and this computer's runner
+deploy: _clean check deploy-host restart-local-runner
     @echo "deployed $(git rev-parse --short HEAD)"
 
 # Deploy the languid service (Fly, tailnet only)
 deploy-host: _clean _preflight
     deploy/fly/locked.sh fly deploy . -a {{host_app}} --config deploy/fly/host.toml --image-label {{label}} --depot=true
-
-# Deploy the Fly runner. It stays suspended for cost: this skips the deploy unless a runner machine is already started, or you pass start=yes (deploying creates and starts a machine).
-deploy-runner app=runner_app start="no": _clean _preflight
-    #!/usr/bin/env sh
-    set -eu
-    started=$(fly machine list -a {{app}} --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s||"[]").filter(m=>m.state==="started").length))')
-    if [ "$started" = 0 ] && [ "{{start}}" != "yes" ]; then
-      echo "Skipped the Fly runner {{app}}: it's suspended to save money, and deploying would start it."
-      echo "To deploy and start it anyway: just deploy-runner start=yes"
-      exit 0
-    fi
-    deploy/fly/locked.sh fly deploy . -a {{app}} --config deploy/fly/runner.toml --image-label {{label}} --depot=true
 
 # Deploy the PDS (rarely needed: it doesn't run languid code)
 deploy-pds: _clean
@@ -60,19 +47,17 @@ restart-local-runner:
 # The service, runners and computers at a glance
 status:
     fly status -a {{host_app}}
-    fly status -a {{runner_app}}
     systemctl --user is-active languid-runner
     node src/cli.ts computer list
 
-# Follow logs: host, runner, pds or local
+# Follow logs: host, pds or local
 logs which="host":
     #!/usr/bin/env sh
     case "{{which}}" in
       host) exec fly logs -a {{host_app}} ;;
-      runner) exec fly logs -a {{runner_app}} ;;
       pds) exec fly logs -a {{pds_app}} ;;
       local) exec journalctl --user -u languid-runner -f ;;
-      *) echo "logs: host, runner, pds or local" >&2; exit 1 ;;
+      *) echo "logs: host, pds or local" >&2; exit 1 ;;
     esac
 
 # Run a languid command on the hosted service, e.g. just remote agent list
