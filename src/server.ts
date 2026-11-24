@@ -108,6 +108,7 @@ import {
   type McpTool,
 } from './mcp.ts'
 import { asksForMethods, specByName, takesLock } from './tools.ts'
+import { DESKTOP_TOOLS } from './desktop.ts'
 import { listWakeupInputs, pendingWakeups, performWakeup, reconcileWakeups, ref } from './wakeups.ts'
 import { blockChanges, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, MEMORY_KEEPER, mayOf, migrateLegacy, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine } from './machines.ts'
 import { machineUsage } from './usage.ts'
@@ -3224,7 +3225,7 @@ export function createService(opts: ServeOptions) {
       res.on('close', () => closed.abort())
       const wasOnline = hub.online(key)
       const running = Array.isArray(input.running) ? input.running.map(String) : []
-      const pending = hub.poll(key, String(input.session ?? ''), running, closed.signal, input.skills)
+      const pending = hub.poll(key, String(input.session ?? ''), running, closed.signal, input.skills, input.desktop)
       if (!wasOnline) log(`computer ${hub.label(key)} connected`)
       return send(200, await pending)
     }
@@ -3370,7 +3371,7 @@ export function createService(opts: ServeOptions) {
         log(`compaction of ${s.entry.name} thread ${thread} failed: ${e?.message ?? e}`)
       }
       // Tools added to the server after client 1.1.0; omitted when an older client does not send input.tools.
-      const POST_1_1_0_TOOLS = new Set(['web_search', 'web_fetch', 'notify', 'feedback_triage', 'ops_log'])
+      const POST_1_1_0_TOOLS = new Set(['web_search', 'web_fetch', 'notify', 'feedback_triage', 'ops_log', ...DESKTOP_TOOLS])
       const offered = s.agentTools(thread)
       let tools = offered
       if (input.tools !== undefined) {

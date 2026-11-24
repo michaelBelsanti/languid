@@ -20,6 +20,7 @@ import {
   createReadToolDefinition,
   createWriteToolDefinition,
 } from '@earendil-works/pi-coding-agent'
+import { DESKTOP_SPECS } from './desktop.ts'
 import { now, type ToolDefinition } from './records.ts'
 import { KINDS } from './ops.ts'
 
@@ -87,6 +88,8 @@ interface Spec {
   executor: 'harness' | 'computer'
   /** Computer tools that only read are dispatched without asking for approval. */
   readOnly?: boolean
+  /** Desktop tools (src/desktop.ts): offered only when one of the agent's computers has desktop control. */
+  desktop?: boolean
   /**
    * Harness tools only: false runs the tool without the agent's write lock and alongside other
    * tools. xrpc takes the lock per write instead, so a slow network read doesn't hold up block edits.
@@ -105,6 +108,10 @@ export const BLOCK_READ_HINT =
   "Blocks listed under <unpinned_blocks> are shown by label only. To read one, call block_read (or xrpc getRecord). Pin a block with block_pin only if you need it every turn; reading it once doesn't need pinning. Everything else in your space (threads, messages, tool results) can be looked up with xrpc; see <xrpc>."
 /** The system prompt's sentence about computer tools. */
 export const COMPUTERS_INTRO = "You can act on your owner's computers (listed in <computers>) with the computer tools."
+/** What the context says when one of the agent's computers has desktop control (src/desktop.ts). */
+export const DESKTOP_INTRO =
+  'Computers with the desktop capability let you see the screen and use apps with the desktop_ tools. Look first with desktop_screenshot, act, then take another screenshot to check the result. ' +
+  'Prefer shell and file tools when they can do the job; use the desktop for apps that have no other way in. Your owner may be using that computer: say what you are about to do, and never type passwords or approve payments.'
 /** Earlier versions of those sentences, and what replaces each. */
 export const PROMPT_MIGRATIONS: [string, string][] = [
   ['Blocks listed under <available_blocks> are not loaded; use block_load to read one.', BLOCK_READ_HINT],
@@ -157,6 +164,21 @@ function computerSpecs(): Spec[] {
       readOnly: t.readOnly,
       description: [def.description, ...guidelines].join(' '),
       parameters: { ...params, properties: { ...params.properties, computer: computerParam } },
+    }
+  })
+}
+
+/** The desktop tools, as computer tools that take a `computer`. */
+function desktopSpecs(): Spec[] {
+  return DESKTOP_SPECS.map((d) => {
+    const params = d.parameters as { properties?: Record<string, Schema> }
+    return {
+      name: d.name,
+      executor: 'computer' as const,
+      readOnly: d.readOnly,
+      desktop: true,
+      description: d.description,
+      parameters: { ...d.parameters, properties: { ...params.properties, computer: computerParam } },
     }
   })
 }
@@ -386,6 +408,7 @@ export const TOOL_SPECS: Spec[] = [
     parameters: obj({ job: str('Job id, e.g. job_3fa9c1d2e0') }, ['job']),
   },
   ...computerSpecs(),
+  ...desktopSpecs(),
 ]
 
 for (const spec of TOOL_SPECS) {
@@ -446,7 +469,7 @@ export function toolDefinitionRecords(): ToolDefinition[] {
     description: s.description,
     parametersJson: JSON.stringify(s.parameters),
     executor: s.executor,
-    capabilities: s.executor === 'computer' ? ['posix-shell'] : [],
+    capabilities: s.desktop ? ['desktop'] : s.executor === 'computer' ? ['posix-shell'] : [],
     createdAt: t,
   }))
 }

@@ -192,6 +192,8 @@ export class Harness extends AgentStore {
     // Helpers get fewer tools (docs/agents.md).
     const excluded = thread === undefined ? undefined : this.excludedTools(thread)
     if (excluded) specs = specs.filter((s) => !excluded.has(s.name))
+    // Desktop tools only when one of the agent's computers has desktop control.
+    if (!this.hasDesktop()) specs = specs.filter((s) => !s.desktop)
     // web_search, web_fetch and notify only where the service provides them and the policy shows their method.
     specs = specs.filter((s) => {
       const nsid = METHOD_TOOLS[s.name]

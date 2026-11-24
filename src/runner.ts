@@ -15,6 +15,7 @@ import { clientLabel, RetryLedger, tracked } from './client-retry.ts'
 import { discoverSkills, type InstalledSkill } from './skills.ts'
 import { JobManager, JobYielded, jobBashOperations, type JobReport } from './jobs.ts'
 import { PI_TOOLS, type PiToolName } from './tools.ts'
+import { DESKTOP_TOOLS, findCuaDriver, runDesktop } from './desktop.ts'
 
 export interface RunRequest {
   tool: string
@@ -59,6 +60,10 @@ export async function execute(
   jobs: JobManager = jobManager(),
 ): Promise<RunResponse> {
   if (tool === 'job_stop') return stopJob(jobs, String(args?.job ?? ''))
+  if (DESKTOP_TOOLS.has(tool)) {
+    const { computer: _c, machine: _m, ...params } = args ?? {}
+    return runDesktop(tool, params, signal)
+  }
   const t = PI_TOOLS[tool as PiToolName]
   if (!t) return { output: `runner does not implement tool "${tool}"`, isError: true }
   try {
@@ -230,6 +235,8 @@ export async function connect(opts: ConnectOptions): Promise<void> {
   let backoff = 1000
   let connected = false
   let skills: InstalledSkill[] = []
+  // Whether Cua Driver is installed here, so the service offers this computer's agents the desktop tools.
+  let desktop = false
   let skillsCheckedAt = 0
   while (!opts.signal?.aborted) {
     if (background.running().length) lastActive = Date.now()
@@ -242,9 +249,10 @@ export async function connect(opts: ConnectOptions): Promise<void> {
     try {
       if (Date.now() - skillsCheckedAt > 60_000) {
         skills = await discoverSkills()
+        desktop = !!findCuaDriver()
         skillsCheckedAt = Date.now()
       }
-      res = await post('ai.languid.runner.poll', { session, running: [...running.keys()], skills }, 60_000)
+      res = await post('ai.languid.runner.poll', { session, running: [...running.keys()], skills, desktop }, 60_000)
     } catch (e: any) {
       if (opts.signal?.aborted) break
       if (connected) log(`lost the service (${e.cause?.code ?? e.message}); retrying`)

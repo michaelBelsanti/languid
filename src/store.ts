@@ -68,7 +68,7 @@ import { callMethod, renderXrpcContext, runScript } from './codemode.ts'
 import { SPACE_COLLECTIONS } from './methods.ts'
 import { DEFAULT_POLICY, parsePolicy, withBuiltins, type Policy } from './policy.ts'
 import { agentShellProblem, decideCall, emptyRules, NO_RULES, type CallDecision, type ComputerRules } from './permissions.ts'
-import { HELPER_EXCLUDED, intentionProblem, METHOD_TOOLS, piTools, PROMPT_MIGRATIONS, specByName, takesLock, withoutIntention } from './tools.ts'
+import { DESKTOP_INTRO, HELPER_EXCLUDED, intentionProblem, METHOD_TOOLS, piTools, PROMPT_MIGRATIONS, specByName, takesLock, withoutIntention } from './tools.ts'
 
 /** How send_message reaches people outside the thread's own client (the Discord bots). */
 export interface WebHost {
@@ -1311,6 +1311,12 @@ export class AgentStore {
     return this.placementProblem(toolCallId, toolName)
   }
 
+  /** Whether one of the agent's computers has desktop control, so its turns get the desktop tools. */
+  hasDesktop(): boolean {
+    for (const key of this.computers?.keys() ?? []) if (this.runners?.desktop?.(key)) return true
+    return false
+  }
+
   /** Why a computer tool call can't be placed, if it can't. */
   placementProblem(toolCallId: string, toolName: string): string | undefined {
     if (specByName.get(toolName)?.executor !== 'computer') return undefined
@@ -1792,9 +1798,11 @@ export class AgentStore {
     if (this.computers.size === 0) parts.push('No computers registered. Computer tools will fail.')
     for (const [key, m] of this.computers) {
       const status = this.runners.online(key) ? '' : ' [offline]'
-      parts.push(`- ${key}${status}: ${m.value.hostname} (${m.value.os}), capabilities: ${m.value.capabilities.join(', ')}`)
+      const caps = this.runners.desktop?.(key) ? [...m.value.capabilities, 'desktop'] : m.value.capabilities
+      parts.push(`- ${key}${status}: ${m.value.hostname} (${m.value.os}), capabilities: ${caps.join(', ')}`)
     }
     parts.push('</computers>')
+    if (this.hasDesktop()) parts.push(`<desktop>\n${DESKTOP_INTRO}\n</desktop>`)
     const skills = skillsContext(this.computers.keys(), (computer) => this.runners.skills?.(computer) ?? [])
     if (skills) parts.push(skills)
     const jobs = this.visibleJobs()

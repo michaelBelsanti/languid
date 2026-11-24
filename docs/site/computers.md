@@ -6,7 +6,7 @@ A computer runs a small program called a runner. The runner asks Languid for wor
 
 ## What gets saved
 
-Every tool call is a record in the agent's space on its PDS. That includes each command an agent runs, its output, and the contents of every file it reads or writes.
+Every tool call is a record in the agent's space on its PDS. That includes each command an agent runs, its output, the contents of every file it reads or writes, and every screenshot it takes with [desktop control](#see-the-screen-and-use-apps).
 
 The space is private: only you and the agent are members. It is not end-to-end encrypted, though. The PDS operator can read it, Languid's service reads it to run your agent, and your model provider sees whatever the agent sends it.
 
@@ -111,6 +111,21 @@ languid computer attach laptop --agent scout
 ```
 
 `languid` offers to do this for you when you open a chat with that agent.
+
+## See the screen and use apps
+
+With [Cua Driver](https://cua.ai/docs/cua-driver) installed, your agents can see a computer's screen and use its apps: take screenshots, list windows, open apps, click, type, press keys and scroll. Install it on the computer:
+
+```sh
+CUA_DRIVER_NO_CONNECT=1 /bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"
+cua-driver telemetry disable
+```
+
+On a Mac, run `cua-driver permissions grant` and switch on **Cua Driver** under **Accessibility** and **Screen Recording** in System Settings. Within a minute the runner notices Cua Driver, and agents working on that computer get the desktop tools.
+
+Every desktop call asks you first, screenshots included, and **Auto** always leaves them to you. Every screenshot is saved with the call, like a file an agent reads, so close anything private before you allow one.
+
+Agents never drive password managers, Keychain Access, System Settings, Cua Driver or Languid itself, including a browser window showing Languid. They can look at a terminal but never type or press keys in one, and never open a terminal or script runner: commands go through `bash` and its rules. To limit agents to a few apps, list them in `~/.languid/desktop-apps`, one app name or bundle ID per line.
 
 ## What runs without asking
 
