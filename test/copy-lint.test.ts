@@ -27,7 +27,7 @@ function files(): string[] {
 }
 
 /** Being rewritten in another change; take a file off this list once it passes. */
-const PENDING = new Set<string>(['src/telegram/page.ts', 'docs/site/telegram.md'])
+const PENDING = new Set<string>([])
 
 /** Phrases that call an agent or bot "it". */
 const RULES: { why: string; re: RegExp }[] = [
