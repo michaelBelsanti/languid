@@ -296,7 +296,7 @@ export function machinesPage(v: MachinesView): Page {
     CSS +
       `<p class="crumbs"><a href="${b}">${esc(v.handle)}</a> /</p>` +
       `<h1>Machines</h1>` +
-      `<p class="lede">Background work ${esc(v.agent)} does on its own, each run in its own thread. ${esc(v.agent)} can set one up too when you ask, after you approve.</p>` +
+      `<p class="lede">Background work ${esc(v.agent)} does on their own, each run in a thread of its own. ${esc(v.agent)} can set one up too when you ask, after you approve.</p>` +
       noticeHtml(v.notice) +
       `<section class="mc" id="list">` +
       (sorted.length ? `<ul class="rows">${listed}${loose}</ul>` : `<p class="none">None yet.</p>`) +

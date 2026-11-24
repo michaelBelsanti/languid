@@ -4,7 +4,7 @@ The `ai.languid.*` records that hold an agent's state: what each one is, what it
 
 > These shapes are drafts. Only the `ai.languid.run.*` and `ai.languid.eval.*` lexicons are published so far. The source of truth is [src/records.ts](../../src/records.ts).
 
-To browse an agent's records, open its **Records** page at `/agents/<handle>/records` (its full handle, like `/agents/scout.languid.ai/records`). It's a navigator like pds.ls: the agent's private space (what it writes, and what you write into it) and both public repos, then each collection, then each record as JSON. AT URIs, DIDs and references such as a message's `thread` or a tool call's `message` are links, and each record lists the records that point at it. Paste an `at://` URI to jump straight to it.
+To browse an agent's records, open the agent's **Records** page at `/agents/<handle>/records` (the full handle, like `/agents/scout.languid.ai/records`). It's a navigator like pds.ls: the agent's private space (what your agent writes, and what you write into it) and both public repos, then each collection, then each record as JSON. AT URIs, DIDs and references such as a message's `thread` or a tool call's `message` are links, and each record lists the records that point at it. Paste an `at://` URI to jump straight to it.
 
 ## Where records live
 

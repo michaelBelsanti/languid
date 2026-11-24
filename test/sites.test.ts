@@ -252,7 +252,7 @@ test('an agent publishes a site with one approval, and the host serves it from t
   assert.match(published.value.url, new RegExp(`/${entry.agent.handle.replace(/\./g, '\\.')}/hello/$`))
   assert.equal(asked.length, 1, 'one question for the whole site')
   const shown = JSON.parse(asked[0].argumentsJson)
-  assert.equal(shown.call_intention, 'publish the site "hello" (3 files) in its public repo')
+  assert.equal(shown.call_intention, 'publish the site "hello" (3 files)')
   assert.deepEqual(shown.files.map((f: string) => f.split(' ')[0]), ['index.html', 'css/site.css', 'dot.png'])
 
   // The record is wisp.place's, in the agent's public repo.
@@ -288,7 +288,7 @@ test('an agent publishes a site with one approval, and the host serves it from t
   // Taking it down asks once, and the host stops serving it at once.
   const deleted = await run(`return await tools.ai_languid_site_delete({ site: 'hello' })`)
   assert.equal(deleted.isError, false, deleted.text)
-  assert.equal(JSON.parse(asked.at(-1).argumentsJson).call_intention, 'take down the site "hello" from its public repo')
+  assert.equal(JSON.parse(asked.at(-1).argumentsJson).call_intention, 'take down the site "hello"')
   assert.equal((await fetch(`${base}/`)).status, 404)
   assert.deepEqual((await run(`return await tools.ai_languid_site_list({})`)).value?.sites, [])
 

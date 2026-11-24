@@ -283,7 +283,7 @@ test('xrpc scripts read records and edit blocks under the agent policy', { skip:
   assert.deepEqual(approved.calls.map((c) => c.status), ['ok', 'denied'])
   assert.deepEqual(asked.map((c) => c.callId), [`${xrpcCall.value.callId}.1`, `${xrpcCall.value.callId}.2`])
   assert.equal(asked[0].tool, 'com.atproto.repo.createRecord')
-  assert.equal(JSON.parse(asked[0].argumentsJson).call_intention, 'create a com.example.ask record in its own space')
+  assert.equal(JSON.parse(asked[0].argumentsJson).call_intention, 'create a com.example.ask record in the private space')
   delete fresh.hooks.approve
 
   // Agents created before the xrpc tool have the block_load hint in their prompt; loading updates it.

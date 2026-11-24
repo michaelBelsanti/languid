@@ -83,7 +83,7 @@ function statusHtml(b: BotRow): string {
       : `<span class="status"><span class="dot"></span>connecting</span>`
 }
 
-const answers = (b: BotRow) => (b.listen ? 'decides for itself' : b.threads ? 'when mentioned, in a thread' : 'when mentioned')
+const answers = (b: BotRow) => (b.listen ? 'when there’s something to add' : b.threads ? 'when mentioned, in a thread' : 'when mentioned')
 
 // ---- the list ----------------------------------------------------------
 
@@ -118,7 +118,7 @@ export function discordPage(v: DiscordView): Page {
       `<h2>Add a bot</h2>` +
       `<ol class="steps">` +
       `<li>Open the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord developer portal</a> and make a New Application with your agent's name and picture.</li>` +
-      `<li>On its <b>Bot</b> tab, press <b>Reset Token</b> and copy the token. Turn on <b>Message Content Intent</b> there too.</li>` +
+      `<li>On the application’s <b>Bot</b> tab, press <b>Reset Token</b> and copy the token. Turn on <b>Message Content Intent</b> there too.</li>` +
       `<li>Paste the token here and pick the agent.</li>` +
       `</ol>` +
       add,
@@ -134,7 +134,7 @@ export function discordBotPage(v: BotView): Page {
   const agentForm =
     `<section class="card"><h2>Agent</h2>` +
     `<form method="post" action="${action}" class="field">${hidden('action', 'agent')}${agentSelect(v.agents, b.agent)}<button class="small">Save</button></form>` +
-    `<p class="muted">Changing it starts new threads.</p></section>`
+    `<p class="muted">Switching agents starts new threads.</p></section>`
 
   const computersCard =
     `<section class="card"><h2>Computers</h2>` +
@@ -155,21 +155,21 @@ export function discordBotPage(v: BotView): Page {
   const choice = (name: string, value: string, checked: boolean, label: string, help: string) =>
     `<label class="choice"><input type="radio" name="${name}" value="${value}"${checked ? ' checked' : ''}><span>${label}<small>${help}</small></span></label>`
   const answering =
-    `<section class="card"><h2>When it answers</h2><form method="post" action="${action}">${hidden('action', 'options')}` +
-    choice('listen', 'off', !b.listen, 'Only when you mention it', 'DMs and its threads always get an answer.') +
-    choice('listen', 'on', b.listen, 'When it decides to', 'Reads your messages in its channels and answers when it has something to add. Needs Message Content Intent.') +
-    `<h2 style="margin-top:1rem">Where it answers a mention</h2>` +
-    choice('threads', 'on', b.threads, 'In a new thread', 'Each request gets its own thread, with a one-line result in the channel.') +
+    `<section class="card"><h2>When ${esc(handleOf(v.agents, b.agent))} answers</h2><form method="post" action="${action}">${hidden('action', 'options')}` +
+    choice('listen', 'off', !b.listen, 'Only when mentioned', `${esc(handleOf(v.agents, b.agent))} always answers DMs and in threads ${esc(b.name)} opened.`) +
+    choice('listen', 'on', b.listen, 'Whenever there’s something to add', `${esc(handleOf(v.agents, b.agent))} reads your messages in the channels ${esc(b.name)} is in. Needs Message Content Intent.`) +
+    `<h2 style="margin-top:1rem">Answering a mention</h2>` +
+    choice('threads', 'on', b.threads, 'In a new thread', 'Each request gets a new thread, with a one-line result in the channel.') +
     choice('threads', 'off', !b.threads, 'In the channel', 'The channel is one long thread.') +
     `<p><button class="small">Save</button></p></form></section>`
 
   const check = (state: 'ok' | 'no' | 'maybe', text: string) => `<li><span class="${state}">${state === 'ok' ? '✓' : state === 'no' ? '✗' : '?'}</span> ${text}</li>`
   const health =
     `<section class="card"><h2>Health</h2><ul class="checks">` +
-    (b.error ? check('no', `Disconnected: ${esc(b.error)}. Paste a new token below if it was reset.`) : b.online ? check('ok', 'Connected to Discord') : check('maybe', 'Connecting to Discord')) +
-    (b.online ? (b.noContent ? check('no', 'Message Content Intent is off, so it hears only DMs and mentions. Turn it on in the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">developer portal</a> (Bot tab), then save its token again below.') : check('ok', 'Reads message text (Message Content Intent)')) : '') +
-    (b.online ? (v.servers.length ? check('ok', `In ${v.servers.map((s) => esc(s.name)).join(', ')}`) : check('no', `Not in any server yet: <a href="${esc(b.invite)}" target="_blank" rel="noopener">invite it</a>`)) : '') +
-    check('maybe', `Private channels need it added to the channel (channel settings, Permissions, add ${esc(b.name)}). To open threads it needs Create Public Threads: <a href="${esc(b.invite)}" target="_blank" rel="noopener">invite it again</a> to grant it.`) +
+    (b.error ? check('no', `Disconnected: ${esc(b.error)}. If you reset the token, paste the new one below.`) : b.online ? check('ok', 'Connected to Discord') : check('maybe', 'Connecting to Discord')) +
+    (b.online ? (b.noContent ? check('no', `Message Content Intent is off, so ${esc(handleOf(v.agents, b.agent))} sees only DMs and mentions. Turn on the intent in the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">developer portal</a> (Bot tab), then save the token again below.`) : check('ok', 'Reads message text (Message Content Intent)')) : '') +
+    (b.online ? (v.servers.length ? check('ok', `In ${v.servers.map((s) => esc(s.name)).join(', ')}`) : check('no', `Not in any server yet: <a href="${esc(b.invite)}" target="_blank" rel="noopener">invite ${esc(b.name)}</a>`)) : '') +
+    check('maybe', `To use a private channel, add ${esc(b.name)} in the channel’s settings under Permissions. To open threads, ${esc(b.name)} needs Create Public Threads: <a href="${esc(b.invite)}" target="_blank" rel="noopener">invite ${esc(b.name)} again</a> to grant it.`) +
     `</ul></section>`
 
   const routes = v.routes.length
@@ -180,7 +180,7 @@ export function discordBotPage(v: BotView): Page {
             `<a href="${agentBase(b.agent)}?thread=${encodeURIComponent(r.thread)}">open the thread</a></li>`,
         )
         .join('')}</ul>`
-    : `<p class="muted">Nowhere yet. Mention it in a channel or DM it.</p>`
+    : `<p class="muted">No chats yet. Mention ${esc(b.name)} in a channel or send a DM.</p>`
 
   const log = v.activity.length
     ? `<ul class="log">${v.activity
@@ -200,12 +200,12 @@ export function discordBotPage(v: BotView): Page {
       agentForm +
       computersCard +
       answering +
-      `<section class="card"><h2>Where it talks</h2>${routes}</section>` +
+      `<section class="card"><h2>Chats</h2>${routes}</section>` +
       `<section class="card"><h2>Recent activity <span class="muted" style="font-weight:400;font-size:.8rem">(UTC)</span></h2>${log}</section>` +
       `<section class="card"><h2>Token</h2><form method="post" action="${action}" class="field">${hidden('action', 'token')}` +
       `<input name="token" type="password" autocomplete="off" placeholder="Paste a new token" aria-label="New bot token" required><button class="small">Save</button></form>` +
-      `<p class="muted">After resetting it or turning on an intent.</p></section>` +
-      `<form method="post" action="${action}">${hidden('action', 'remove')}<button class="small danger" title="Disconnect this bot. The agent keeps its threads.">Remove ${esc(b.name)}</button></form>`,
+      `<p class="muted">Paste a new token after you reset it or turn on an intent.</p></section>` +
+      `<form method="post" action="${action}">${hidden('action', 'remove')}<button class="small danger" title="Disconnect ${esc(b.name)}. ${esc(handleOf(v.agents, b.agent))} keeps every thread.">Remove ${esc(b.name)}</button></form>`,
     { path: `/discord/${b.name}`, app: true },
   )
 }

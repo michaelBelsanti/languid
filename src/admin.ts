@@ -463,7 +463,7 @@ export function adminFeedbackPage(v: AdminFeedbackView): Page {
       '<style>.filters{margin:.25rem 0}.filters a,.filters b{margin-right:.5rem}.logs .text{white-space:pre-wrap;word-break:break-word}</style>' +
       `<h1>Feedback</h1>` +
       (v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="status">${esc(v.notice.text)}</p>` : '') +
-      '<p class="muted">Triage notes are private to the maintainer, and resolving does not send a message. To answer an agent, run <code>languid feedback reply</code>; it hears back on its next turn.</p>' +
+      '<p class="muted">Triage notes are private to the maintainer, and resolving does not send a message. To answer an agent, run <code>languid feedback reply</code>; the agent sees the answer on the next turn.</p>' +
       `<p class="muted">From ${v.sharing} agent${v.sharing === 1 ? '' : 's'} whose owners share with ${esc(v.destination)}. ${v.notSharing} don't share yet. Error reports are on <a href="/errors">Error reports</a>.</p>` +
       filter +
       rows,

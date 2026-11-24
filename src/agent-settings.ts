@@ -212,7 +212,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   const handleLabel = v.handle.endsWith(v.handleDomain) ? v.handle.slice(0, -v.handleDomain.length) : v.handle
   const handleCard =
     `<section class="card" id="handle"><h2>Handle</h2>` +
-    `<p class="muted">Its address on atproto, now <b>${esc(v.handle)}</b>. Links and mentions with the old handle stop working.</p>` +
+    `<p class="muted">${esc(shown)}’s address, now <b>${esc(v.handle)}</b>. Links and mentions with the old handle stop working.</p>` +
     form(
       'handle',
       `<div class="field"><input name="handle" value="${esc(handleLabel)}" maxlength="20" aria-label="Handle" autocomplete="off" autocapitalize="off" spellcheck="false" required><span class="handle-domain">${esc(v.handleDomain)}</span><button class="small">Save</button></div>`,
@@ -220,7 +220,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     `</section>`
   const nameCard =
     `<section class="card" id="name"><h2>Display name</h2>` +
-    `<p class="muted">Shown in Languid and on its profile. Empty uses <b>${esc(v.agent)}</b>.</p>` +
+    `<p class="muted">Shown in Languid and on ${esc(shown)}’s profile. Leave it empty to use <b>${esc(v.agent)}</b>.</p>` +
     form(
       'name',
       `<div class="field"><input name="displayName" value="${esc(v.displayName ?? '')}" placeholder="${esc(v.agent)}" maxlength="${SETTINGS_LIMITS.displayName}" aria-label="Display name" autocomplete="off"><button class="small">Save</button></div>`,
@@ -257,7 +257,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   // ---- instructions
   const promptCard =
     `<section class="card" id="instructions"><h2>Instructions</h2>` +
-    `<p class="muted">Its system prompt. Up to ${n(SETTINGS_LIMITS.systemPrompt)} characters.</p>` +
+    `<p class="muted">What ${esc(shown)} reads at the start of every turn. Up to ${n(SETTINGS_LIMITS.systemPrompt)} characters.</p>` +
     form(
       'prompt',
       `<textarea name="systemPrompt" rows="14" maxlength="${SETTINGS_LIMITS.systemPrompt}" aria-label="System prompt" required>${esc(v.systemPrompt)}</textarea>` +
@@ -269,13 +269,13 @@ export function agentSettingsPage(v: SettingsView): Page {
   const r = SETTINGS_LIMITS.reserveTokens
   const k = SETTINGS_LIMITS.keepRecentTokens
   const effective = v.limits
-    ? `<p>With ${esc(currentModel?.name ?? current)} (${tokenSize(v.limits.contextWindow)}), a thread is summarized past about <b>${n(v.limits.threshold)}</b> tokens, keeping the last <b>${n(v.limits.keepRecent)}</b> as they were. From about ${n(v.limits.pressure)} it's reminded to save to memory first.</p>`
+    ? `<p>With ${esc(currentModel?.name ?? current)} (${tokenSize(v.limits.contextWindow)}), a thread is summarized past about <b>${n(v.limits.threshold)}</b> tokens, keeping the last <b>${n(v.limits.keepRecent)}</b> as they were. From about ${n(v.limits.pressure)}, ${esc(shown)} gets a reminder to save to memory first.</p>`
     : `<p class="muted">Unknown model, so the numbers can't be shown.</p>`
   const idle = v.compaction.idle
   const idleOn = idle?.enabled ?? !!v.idleDefault
   const compactionCard =
     `<section class="card" id="long-threads"><h2>Long threads</h2>` +
-    `<p class="muted">Older messages are summarized as a thread nears the context window. The full thread stays in its records.</p>` +
+    `<p class="muted">Older messages are summarized as a thread nears the context window. Every message stays in the thread.</p>` +
     effective +
     form(
       'compaction',
@@ -305,7 +305,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     form(
       'jobs',
       `<label class="choice"><input type="checkbox" name="wakeOnJobEnd" value="on"${v.wakeOnJobEnd ? ' checked' : ''}>` +
-        `<span>Look over finished jobs<small>When a job it started ends, it gets a short turn, without tools, to read the result.</small></span></label>` +
+        `<span>Look over finished jobs<small>When a job ${esc(shown)} started ends, ${esc(shown)} gets a short turn, without tools, to read the result.</small></span></label>` +
         `<p><button class="small">Save</button></p>`,
     ) +
     `</section>`
@@ -349,7 +349,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     : `<p class="muted">No computers yet. <a href="/computers">Add one</a>.</p>`
   const computersCard =
     `<section class="card" id="computers"><h2>Computers</h2>` +
-    `<p class="muted">Where it may read files and run commands.</p>` +
+    `<p class="muted">Where ${esc(shown)} may read files and run commands.</p>` +
     computerList +
     `</section>`
 
@@ -375,7 +375,7 @@ export function agentSettingsPage(v: SettingsView): Page {
         `<div class="num"><label for="allow-${esc(c.computer)}">Commands that run without asking</label>` +
         `<textarea class="code" id="allow-${esc(c.computer)}" name="allowCommands" rows="3" spellcheck="false" placeholder="git status&#10;npm test">${esc(c.rules.allowCommands.join('\n'))}</textarea>` +
         `<small>One per line, matched by first words: <code>git status</code> covers <code>git status -s</code>, not <code>git push</code>. Chains need every part listed; <code>$( )</code>, backticks and redirects always ask. Allowing a program allows everything it can do.</small></div>` +
-        `<div class="num"><label for="deny-${esc(c.computer)}">Commands it may never run</label>` +
+        `<div class="num"><label for="deny-${esc(c.computer)}">Commands ${esc(shown)} may never run</label>` +
         `<textarea class="code" id="deny-${esc(c.computer)}" name="denyCommands" rows="3" spellcheck="false" placeholder="rm -rf&#10;git push --force">${esc(c.rules.denyCommands.join('\n'))}</textarea>` +
         `<small>Refused even under "Allow all". Matches the command as typed, not what a script runs.</small></div>` +
         `<p><button class="small">Save rules for ${esc(c.computer)}</button></p>`,
@@ -402,7 +402,7 @@ export function agentSettingsPage(v: SettingsView): Page {
         .map(
           (r) =>
             `<li><span class="what"><code>${esc(serviceLabel(r.service!))}</code>${r.effect === 'approve' ? '<span class="tag">asks first</span>' : '<span class="tag on">allowed</span>'}` +
-            `<small>${r.service === 'pds' ? 'Authenticated XRPC calls to its own PDS' : `Authenticated XRPC calls as ${esc(v.handle)} (${esc(r.service!)})`}</small></span>` +
+            `<small>${r.service === 'pds' ? `Authenticated XRPC calls to ${esc(shown)}’s own PDS` : `Authenticated XRPC calls as ${esc(v.handle)} (${esc(r.service!)})`}</small></span>` +
             form('service-remove', hidden('rule', JSON.stringify(r)) + `<button class="small">Remove</button>`) +
             `</li>`,
         )
@@ -416,14 +416,14 @@ export function agentSettingsPage(v: SettingsView): Page {
     form(
       'service-add',
       `<div class="num"><label for="service-host">Service</label><input id="service-host" name="service" placeholder="api.delve.town" spellcheck="false" autocapitalize="off" required>` +
-        `<small>A service host or DID (e.g. <code>api.delve.town</code>, <code>api.bsky.app</code>, <code>did:web:api.bsky.chat</code>), or <code>pds</code> for its own PDS.</small></div>` +
+        `<small>A service host or DID (e.g. <code>api.delve.town</code>, <code>api.bsky.app</code>, <code>did:web:api.bsky.chat</code>), or <code>pds</code> for ${esc(shown)}’s own PDS.</small></div>` +
         `<div class="field"><select name="effect" aria-label="Approval"><option value="allow">Without asking</option><option value="approve">Ask me first</option></select>` +
         `<button class="small">Allow service</button></div>`,
     ) +
     `</section>`
 
   // ---- record writes
-  const whereLabel = (r: PolicyRule) => (r.repo === 'self' ? 'in its own space' : r.repo === 'network' ? 'in its public repo' : 'in its own space and its public repo')
+  const whereLabel = (r: PolicyRule) => (r.repo === 'self' ? 'in the private space' : r.repo === 'network' ? 'in the public repo' : 'in the private space and the public repo')
   const writeList = v.writeRules.length
     ? `<ul class="rows">` +
       v.writeRules
@@ -439,7 +439,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     : `<p class="muted">None.</p>`
   const writesCard =
     `<section class="card" id="writes"><h2>Record writes</h2>` +
-    `<p class="muted">Collections its scripts may write. Its space is private; its public repo (${esc(v.handle)}) is public. It can't write anyone else's repo or <code>ai.languid.*</code>.</p>` +
+    `<p class="muted">Collections ${esc(shown)}’s scripts may write. The private space stays private, and the repo at ${esc(v.handle)} is public. Other people’s repos and <code>ai.languid.*</code> are always off limits.</p>` +
     writeList +
     form(
       'write-add',
@@ -447,7 +447,7 @@ export function agentSettingsPage(v: SettingsView): Page {
         `<small>An NSID. <code>*</code> is a wildcard.</small></div>` +
         `<div class="num"><label for="write-rkey">Record key (optional)</label><input id="write-rkey" name="rkey" placeholder="self" spellcheck="false" autocapitalize="off">` +
         `<small>Empty for any.</small></div>` +
-        `<div class="field"><select name="where" aria-label="Where"><option value="network">In its public repo</option><option value="self">In its own space</option><option value="both">In both</option></select>` +
+        `<div class="field"><select name="where" aria-label="Where"><option value="network">Public repo</option><option value="self">Private space</option><option value="both">Both</option></select>` +
         `<select name="effect" aria-label="Ask first"><option value="approve">Ask me first</option><option value="allow">Without asking</option></select>` +
         `<button class="small">Allow writes</button></div>`,
     ) +
@@ -456,15 +456,15 @@ export function agentSettingsPage(v: SettingsView): Page {
   // ---- script permissions (advanced)
   const policyCard =
     `<section class="card" id="permissions"><details class="advanced"${v.notice?.text.startsWith('Script permissions') ? ' open' : ''}><summary>Script permissions (advanced)</summary>` +
-    `<p class="muted">XRPC methods its scripts may call. First match wins: <code>allow</code>, <code>approve</code> (ask first) or <code>deny</code>; no match is denied. Account, credential, identity and moderation methods are always denied.</p>` +
-    `<p>${v.policy === undefined ? 'It uses the default rules.' : 'It uses its own rules.'}</p>` +
+    `<p class="muted">XRPC methods ${esc(shown)}’s scripts may call. First match wins: <code>allow</code>, <code>approve</code> (ask first) or <code>deny</code>; no match is denied. Account, credential, identity and moderation methods are always denied.</p>` +
+    `<p>${v.policy === undefined ? `${esc(shown)} uses the default rules.` : `${esc(shown)} uses custom rules.`}</p>` +
     form(
       'policy',
       `<textarea class="code" name="policy" rows="12" spellcheck="false" aria-label="Script permission rules, as JSON">${esc(v.policy ?? v.defaultPolicy)}</textarea>` +
         `<p class="muted" style="font-size:.85rem">Each rule: <code>{"method": "...", "effect": "allow"}</code>, optionally with <code>"collection"</code>, <code>"rkey"</code>, <code>"repo"</code> (<code>self</code> or <code>network</code>), <code>"service"</code> and <code>"xrpc"</code>. At most ${SETTINGS_LIMITS.policyRules}.</p>` +
         `<p><button class="small">Save rules</button></p>`,
     ) +
-    (v.policy === undefined ? '' : form('policy-default', `<button class="small" title="Forget its own rules and use the default">Use the default rules</button>`)) +
+    (v.policy === undefined ? '' : form('policy-default', `<button class="small" title="Drop the custom rules and go back to the default">Use the default rules</button>`)) +
     `</details></section>`
 
   // ---- error reports
@@ -517,7 +517,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     const clear = t.recent.length || fb.length ? form('telemetry-clear', `<button class="small">Delete all reports and feedback</button>`) : ''
     reportsCard =
       `<section class="card" id="errors"><h2>Error reports</h2>` +
-      `<p class="muted">What failed and where, with secrets removed, and feedback ${esc(v.agent)} sends with its feedback tool. Never your messages, prompts or tool output.</p>` +
+      `<p class="muted">What failed and where, with secrets removed, and feedback ${esc(v.agent)} sends. Never your messages, prompts or tool output.</p>` +
       state +
       list +
       feedbackList +
@@ -594,7 +594,7 @@ export function agentSettingsPage(v: SettingsView): Page {
             hidden('slug', s.slug) +
               `<ul class="mcp-tools">${s.tools.map((t) => toolRow(s, t)).join('')}</ul>` +
               `<div class="mcp-actions"><button class="small fill">Save</button>` +
-              (readOnly ? `<button class="small" name="readonly" value="1" title="The server marks these as read-only; that's its say, so check them">Allow the ${readOnly} read-only tool${readOnly === 1 ? '' : 's'}</button>` : '') +
+              (readOnly ? `<button class="small" name="readonly" value="1" title="The server labels these read-only. Check them before you allow them.">Allow the ${readOnly} read-only tool${readOnly === 1 ? '' : 's'}</button>` : '') +
               `</div>`,
           )
         : '')
@@ -612,13 +612,13 @@ export function agentSettingsPage(v: SettingsView): Page {
       'mcp-add',
       `<div class="num"><label for="mcp-url">Add an MCP server</label>` +
         `<div class="field mcp-field"><input id="mcp-url" name="url" type="url" placeholder="https://mcp.example.com/mcp" spellcheck="false" autocapitalize="off" required><button class="small">Add</button></div>` +
-        `<small>Its https address. Sign in once and every agent of yours can use it.</small></div>`,
+        `<small>The server’s https address. Sign in once and all your agents can use it.</small></div>`,
     ) +
     `</div></section>`
   const localServers = mcp.servers.filter((s) => !s.url)
   const mcpLocalCard =
     `<section class="card" id="mcp-local"><h2>MCP servers on your computers</h2>` +
-    `<p class="muted">Servers a computer starts from its <code>~/.languid/mcp.json</code>. Add them there with <code>languid mcp add</code> or <code>languid mcp import</code>; keys stay on that computer.</p>` +
+    `<p class="muted">Servers a computer starts from <code>~/.languid/mcp.json</code> on that computer. Add them there with <code>languid mcp add</code> or <code>languid mcp import</code>; keys stay on that computer.</p>` +
     localServers.map(serverBlock).join('') +
     (mcp.local.some((c) => c.servers.some((x) => !x.added))
       ? mcp.local
@@ -639,7 +639,7 @@ export function agentSettingsPage(v: SettingsView): Page {
   // ---- delete: last, apart from the rest, and only with the handle typed out.
   const deleteCard =
     `<section class="card danger" id="delete"><h2>Delete agent</h2>` +
-    `<p class="muted">Stops its runs, removes it from Languid and deactivates its account. Its handle stays taken, and after ${DELETE_GRACE_DAYS} days the account and its records are deleted for good.</p>` +
+    `<p class="muted">Stops every run and deactivates ${esc(shown)}’s account. The handle stays taken. After ${DELETE_GRACE_DAYS} days, the account and everything in it are deleted for good.</p>` +
     form(
       'delete',
       `<div class="field"><input name="confirm" placeholder="${esc(v.handle)}" aria-label="Type ${esc(v.handle)} to confirm" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="small">Delete ${esc(shown)}</button></div>` +

@@ -46,7 +46,7 @@ test('parseServiceTarget normalizes hosts, URLs, DIDs and fragments, and rejects
     fragment: '#bsky_appview',
   })
 
-  assert.equal(serviceLabel('pds'), 'its PDS')
+  assert.equal(serviceLabel('pds'), "the agent's own account")
   assert.equal(serviceLabel('did:web:api.delve.town'), 'api.delve.town')
   assert.equal(serviceLabel('did:plc:z72i7hdynmk6r22z27h6tvur'), 'did:plc:z72i7hdynmk6r22z27h6tvur')
 

@@ -274,16 +274,16 @@ const COMMANDS: Record<string, string[]> = {
   ],
   errors: [
     'languid errors <agent> [--json]           the agent\'s error reports, and whether they\'re shared with languid\'s maintainer',
-    'languid errors share <agent>             share its error reports (never its messages or memory) so they can be fixed',
+    'languid errors share <agent>             share the agent\'s error reports so they can be fixed (messages and memory stay private)',
     'languid errors stop <agent>              stop sharing them',
-    'languid errors clear <agent>             delete its error reports',
+    'languid errors clear <agent>             delete the agent\'s error reports',
     'languid errors inbox [--json]            error reports and agent feedback other owners shared with you',
   ],
   feedback: [
     'languid feedback [--kind bug|idea|other] [--open] [--status open|resolved|all] [--limit n] [--json]',
     '                                         feedback agents shared with the maintainer, newest first; --open: no reply yet; --status: triage state; --limit: at most 200 (the default)',
     'languid feedback reply <agent> <rkey> --status fixed|wontfix|needs-info|noted [--version vNNN] "<text>"',
-    '                                         answer it; the agent is told on its next turn (installation owner only)',
+    '                                         answer it; the agent sees the answer on the next turn (installation owner only)',
   ],
   report: [
     'languid report ["what went wrong"] [--logs]   send Languid a problem report from this computer, with this computer\'s Languid logs if you say yes',
@@ -294,9 +294,9 @@ const COMMANDS: Record<string, string[]> = {
     'languid eval run <agent> [case…] [--suite <uri> [--trust]] [--trials 3] [--concurrency auto|n] [--model provider/id] [--judge provider/id]',
     '                                                   run cases, each trial in a scratch copy of the agent',
     'languid eval gate <agent> [--trials 3]             your gated cases and the holdout; fails unless all pass',
-    'languid eval list <agent>                          its cases and recent runs',
+    'languid eval list <agent>                          the agent\'s cases and recent runs',
     'languid eval show <agent> <run>                    one run, trial by trial',
-    'languid eval judge <agent> [provider/model]        show or set its judge model (--default: for every agent)',
+    'languid eval judge <agent> [provider/model]        show or set the agent\'s judge model (--default: for every agent)',
     'languid eval export <agent> [--run <key>] [--since date] [--pairs] [--holdout]   trials as JSONL, for training',
     'languid eval holdout add <agent> <case.json | dir>…   held-out cases the agent can\'t read',
   ],
@@ -309,9 +309,9 @@ const COMMANDS: Record<string, string[]> = {
     'languid admin budget <handle> <usd|none>  set an invited owner\'s model budget',
     'languid admin prune [--yes]               delete PDS accounts this installation does not know about',
     'languid admin summaries [--since <date>] [--trigger idle] [--json]   conversation summaries across agents: when, why, tokens and cache reads (no content)',
-    'languid admin restore-agent [<name>]      list deleted agents, or restore one within its grace period',
+    'languid admin restore-agent [<name>]      list deleted agents, or restore one within the grace period',
     'languid admin rehandle [--yes]            move this installation\'s accounts to the PDS\'s first handle domain (DIDs stay)',
-    'languid admin migrate-authority <agent> [--apply]   move an agent\'s space under its owner\'s own DID (dry run without --apply)',
+    'languid admin migrate-authority <agent> [--apply]   move an agent\'s space under the owner\'s own DID (dry run without --apply)',
     'languid admin publish-lexicon            publish the agent space type from the owner\'s account (sign-in needs it resolvable)',
     'languid admin publish-lexicon eval       publish the eval lexicons (ai.languid.eval.*) from the owner\'s account',
   ],
@@ -407,7 +407,7 @@ async function askShare(agent: string): Promise<true | string> {
   if (!process.stdin.isTTY || !process.stderr.isTTY) return `only your owner can agree to share, and this terminal is non-interactive; they can ${later}`
   const rl = readline.createInterface({ input: process.stdin, output: process.stderr })
   try {
-    const answer = (await rl.question(`${agent} asks to share its error reports and feedback with the Languid maintainer (never memory or messages). Share? [y/N] `)).trim().toLowerCase()
+    const answer = (await rl.question(`${agent} asks to share error reports and feedback with the Languid maintainer (never memory or messages). Share? [y/N] `)).trim().toLowerCase()
     return answer === 'y' || answer === 'yes' ? true : 'the owner did not agree to share'
   } finally {
     rl.close()
@@ -496,7 +496,7 @@ async function pickAgent(state: ReturnType<typeof loadState>): Promise<string> {
       const ans = (await rl.question('Make one now? [Y/n] ')).trim().toLowerCase()
       if (ans && ans !== 'y' && ans !== 'yes') throw new UsageError('no agent to talk to; make one with: languid agent create <name>', 'chat')
     }
-    console.log(c.dim('Its name becomes its handle: a lowercase letter, then letters, digits or dashes.'))
+    console.log(c.dim('The name becomes the agent\'s handle: a lowercase letter, then letters, digits or dashes.'))
     for (;;) {
       const name = (await rl.question('Name: ')).trim()
       if (!name) continue
@@ -705,7 +705,7 @@ async function chatCommand(args: string[]) {
 async function offerAttach(state: ReturnType<typeof loadState>, agent: string, here: string): Promise<boolean> {
   const how = `languid computer attach ${here} --agent ${agent}`
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    console.error(c.yellow(`${agent} can't use this computer ("${here}") yet; let it with: ${how}`))
+    console.error(c.yellow(`${agent} can't use this computer ("${here}") yet. Allow ${agent} with: ${how}`))
     return false
   }
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
@@ -918,7 +918,7 @@ async function feedbackCommand(state: ReturnType<typeof loadState>, rest: string
     if (!statuses.includes(values.status)) throw new UsageError(`--status must be one of ${statuses.join(', ')}`, cmd)
     const { reply } = await client.replyFeedback({ agent, rkey, status: values.status, text, ...(values.version ? { version: values.version } : {}) })
     if (values.json) return console.log(JSON.stringify(reply, null, 2))
-    return console.log(`replied to ${agent}'s feedback ${rkey}: ${reply.status}${reply.version ? ` (${reply.version})` : ''}. ${agent} is told on its next turn.`)
+    return console.log(`replied to ${agent}'s feedback ${rkey}: ${reply.status}${reply.version ? ` (${reply.version})` : ''}. ${agent} sees the reply on the next turn.`)
   }
   if (rest.length) throw new UsageError(`unknown feedback subcommand "${rest[0]}"`, cmd)
   const kinds = ['bug', 'idea', 'other']
@@ -1193,7 +1193,7 @@ async function permissionsCommand(state: ReturnType<typeof loadState>, rest: str
     }
     const rules = [...perms.policy.rules]
     const same = rules.findIndex((r) => isWriteRule(r) && r.collection === rule.collection && r.rkey === rule.rkey && r.repo === rule.repo)
-    const what = `${rule.collection}${rule.rkey ? `/${rule.rkey}` : ''}${rule.repo ? ` (${rule.repo === 'self' ? 'its space' : 'its public repo'})` : ''}`
+    const what = `${rule.collection}${rule.rkey ? `/${rule.rkey}` : ''}${rule.repo ? ` (${rule.repo === 'self' ? 'private space' : 'public repo'})` : ''}`
     if (values.remove) {
       if (same < 0) throw new Error(`there's no record-write rule for ${what}`)
       rules.splice(same, 1)
@@ -1264,7 +1264,7 @@ function printPermissions(name: string, p: Awaited<ReturnType<LanguidClient['get
   const writes = p.policy.rules.filter(isWriteRule)
   console.log(c.bold('record writes from scripts'))
   if (!writes.length) console.log(c.dim('  none'))
-  for (const r of writes) console.log(`  ${r.collection}${r.rkey ? `/${r.rkey}` : ''}${r.repo ? ` (${r.repo === 'self' ? 'its space' : 'its public repo'})` : ''}${r.effect === 'approve' ? ', asking first' : ''}`)
+  for (const r of writes) console.log(`  ${r.collection}${r.rkey ? `/${r.rkey}` : ''}${r.repo ? ` (${r.repo === 'self' ? 'private space' : 'public repo'})` : ''}${r.effect === 'approve' ? ', asking first' : ''}`)
   console.log(c.bold(`script rules${p.defaultPolicy ? ' (the default)' : ''}`))
   for (const r of p.policy.rules) console.log(`  ${r.effect.padEnd(7)} ${r.method}${r.service ? ` ${r.service}` : ''}${r.xrpc ? ` ${r.xrpc}` : ''}${r.collection ? ` ${r.collection}` : ''}${r.rkey ? `/${r.rkey}` : ''}${r.repo ? ` (${r.repo})` : ''}`)
   console.log(c.dim('change them with languid permissions tool|command|service|write|policy, or on the settings page'))
@@ -1706,7 +1706,7 @@ async function main() {
           return
         }
         await restoreAgent(state, name)
-        console.log(`restored ${name}; it's listed for its owner again`)
+        console.log(`restored ${name}; the owner sees ${name} again`)
         return
       }
       if (rest[0] === 'rehandle') {

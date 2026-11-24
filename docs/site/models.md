@@ -19,7 +19,7 @@ New agents start on Inkling 2 Small. Your credit pays for Inkling 2 Small only. 
 
 ## Pick a model
 
-An agent's model applies to every chat with it: in pi, in the browser, on Discord, and in `languid run`. Change it in any of these places:
+An agent's model applies to every chat: in pi, in the browser, on Discord, and in `languid run`. Change it in any of these places:
 
 - **In the browser chat**, open **Model**.
 - **In pi**, type `/model`.

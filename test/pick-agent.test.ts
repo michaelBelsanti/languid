@@ -90,7 +90,7 @@ test('languid chat without an agent lists yours or says how to make one', { skip
   let out = ''
   child.stdout.on('data', (d) => (out += d))
   child.stderr.on('data', (d) => (out += d))
-  const hint = `pka${sfx} can't use this computer ("box") yet; let it with: languid computer attach box --agent pka${sfx}`
+  const hint = `pka${sfx} can't use this computer ("box") yet. Allow pka${sfx} with: languid computer attach box --agent pka${sfx}`
   for (let i = 0; i < 200 && !out.includes(hint) && child.exitCode === null; i++) await new Promise((r) => setTimeout(r, 50))
   child.kill()
   assert.ok(out.includes(hint), out)

@@ -53,7 +53,7 @@ export function describeCall(req: PolicyRequest): string {
   const what = req.collection ? `${req.collection}${req.rkey ? `/${req.rkey}` : ''}` : ''
   const verb = verbs[req.method]
   if (!verb) return `call ${req.method}${what ? ` on ${what}` : ''}`
-  return `${verb} a ${what} record in ${req.repo === 'self' ? 'its own space' : 'its public repo'}`
+  return `${verb} a ${what} record in ${req.repo === 'self' ? 'the private space' : 'the public repo'}`
 }
 
 function sandboxTool(m: Method, store: AgentStore, getPolicy: () => Policy, calls: NestedCall[], turn: Set<string> | undefined, signal: AbortSignal | undefined, callId: string | undefined, asked: { n: number }, approve?: ScriptApproval | null): CodemodeTool {

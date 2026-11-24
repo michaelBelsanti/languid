@@ -5361,13 +5361,13 @@ export function createService(opts: ServeOptions) {
       log(`${h.entry.name}: added MCP server ${url.host} as ${slug} (${p.status})`)
       if (p.status === 'ok') return { text: `Added ${slug} with ${p.tools.length} tool${p.tools.length === 1 ? '' : 's'}. Choose what each may do, then save.` }
       if (p.status === 'auth') return { text: `Added ${slug}. Sign in to see its tools.` }
-      return { text: `Added ${slug}, but it didn't answer: ${p.message}`, error: true }
+      return { text: `Added ${slug}, but the server didn't answer: ${p.message}`, error: true }
     }
     if (action === 'mcp-local-add') {
       const computer = form.get('computer') ?? ''
       const server = form.get('server') ?? ''
       await h.refreshComputers()
-      if (!h.computers.has(computer)) return { text: `It may not use a computer named ${computer}.`, error: true }
+      if (!h.computers.has(computer)) return { text: `This agent may not use a computer named ${computer}.`, error: true }
       if (!h.runners.mcp?.(computer)?.some((x) => x.name === server)) return { text: `${computer} doesn't report a server named ${server}.`, error: true }
       if (servers.some((s) => s.computer === computer && s.server === server)) return { text: 'That server is already here.', error: true }
       if (servers.length >= MAX_MCP_SERVERS) return { text: `At most ${MAX_MCP_SERVERS} servers.`, error: true }
@@ -5507,7 +5507,7 @@ export function createService(opts: ServeOptions) {
           if (wanted) h.entry.displayName = wanted
           else delete h.entry.displayName
           log(`${who.handle} named ${name} "${wanted}" from settings`)
-          return back({ text: wanted ? `Saved: it's called ${wanted} now.` : `Saved: it's called ${name} again.` }, 'name')
+          return back({ text: wanted ? `Saved. ${wanted} is the new name.` : `Saved. The name is back to ${name}.` }, 'name')
         }
         if (action === 'handle') {
           if (isOpsAgent(readState(), name)) return back({ text: OPS_AGENT_KEPT, error: true }, 'handle')
@@ -5538,7 +5538,7 @@ export function createService(opts: ServeOptions) {
             h.entry.agent.handle = handle
             h.handles.set(h.entry.agent.did, handle)
             log(`${who.handle} moved ${name} from ${before} to ${handle} from settings`)
-            return back({ text: `Saved: its handle is ${handle} now.` }, 'handle')
+            return back({ text: `Saved. The handle is ${handle} now.` }, 'handle')
           })
         }
         if (action === 'model') {
@@ -5556,7 +5556,7 @@ export function createService(opts: ServeOptions) {
           if (reasoning !== undefined) await withLock(h.entry.name, () => h.setReasoning(reasoning))
           log(`${who.handle} set ${name}'s model to ${value} from settings`)
           noteRecentModel(who.did, value)
-          return back({ text: `Saved: it now uses ${m.name}.` }, 'model')
+          return back({ text: `Saved. ${name} uses ${m.name} now.` }, 'model')
         }
         if (action === 'prompt') {
           const prompt = (form.get('systemPrompt') ?? '').replace(/\r\n/g, '\n')
@@ -5565,7 +5565,7 @@ export function createService(opts: ServeOptions) {
           if (prompt === h.config.systemPrompt) return back({ text: 'No change to the instructions.' }, 'instructions')
           await withLock(h.entry.name, () => h.updateConfig({ systemPrompt: prompt }))
           log(`${who.handle} changed ${name}'s system prompt from settings`)
-          return back({ text: 'Saved the instructions. They apply from its next turn.' }, 'instructions')
+          return back({ text: `Saved. ${name} follows the new instructions from the next turn.` }, 'instructions')
         }
         if (action === 'compaction') {
           const read = (field: string, label: string, bounds: { min: number; max: number }) => {
@@ -5646,12 +5646,12 @@ export function createService(opts: ServeOptions) {
           if (!computer || !tool) return back({ text: 'Which rule?', error: true }, 'computers')
           await h.askAgain(computer, tool)
           log(`${who.handle} removed always-allow ${tool} on ${computer} for ${name} from settings`)
-          return back({ text: `It will ask before ${tool} on ${computer} again.` }, 'computers')
+          return back({ text: `${name} will ask before ${tool} on ${computer} again.` }, 'computers')
         }
         if (action === 'rules') {
           const computer = form.get('computer') ?? ''
           await refreshRunners(h)
-          if (!h.computers.has(computer)) return back({ text: `It may not use a computer named ${computer}.`, error: true }, 'rules')
+          if (!h.computers.has(computer)) return back({ text: `${name} may not use a computer named ${computer}.`, error: true }, 'rules')
           const rules: ComputerRules = { allow: [], deny: [], allowCommands: [], denyCommands: [] }
           for (const tool of RULE_TOOLS) {
             const mode = form.get(`tool:${tool}`) ?? 'ask'
@@ -5702,7 +5702,7 @@ export function createService(opts: ServeOptions) {
                 if (same >= 0) rules.splice(same, 1)
                 rules.unshift(rule)
                 if (rules.length > L.policyRules) throw new Error(`at most ${L.policyRules} rules`)
-                message = `Saved: its scripts may call ${serviceLabel(rule.service!)}${rule.effect === 'approve' ? ', asking you first' : ''}.`
+                message = `Saved. ${name}'s scripts may call ${serviceLabel(rule.service!)}${rule.effect === 'approve' ? ', asking you first' : ''}.`
               } else {
                 const i = rules.findIndex((r) => isServiceRule(r) && sameRule(r, form.get('rule')))
                 if (i < 0) throw new Error('that rule is already gone')
@@ -5808,7 +5808,7 @@ export function createService(opts: ServeOptions) {
         if (action === 'policy-default') {
           await withLock(h.entry.name, () => h.updateConfig({ policy: undefined }))
           log(`${who.handle} reset ${name}'s script policy from settings`)
-          return back({ text: 'Script permissions saved: it uses the default rules.' }, 'permissions')
+          return back({ text: `Script permissions saved. ${name} uses the default rules.` }, 'permissions')
         }
         return back({ text: 'Unknown action.', error: true }, 'model')
       } catch (e: any) {
@@ -6665,7 +6665,7 @@ export function createService(opts: ServeOptions) {
         if (action === 'agent') {
           if (!mine.includes(agent)) return back({ text: `You have no agent named ${agent}.`, error: true })
           const changed = discord.setAgent(who.did, app, agent)
-          return back({ text: changed ? `Saved: it's ${handleOf(agent)} in new threads.` : 'No change.' })
+          return back({ text: changed ? `Saved. New threads use ${handleOf(agent)}.` : 'No change.' })
         }
         if (action === 'computers') {
           const wanted = new Set(form.getAll('computer'))
@@ -6684,7 +6684,7 @@ export function createService(opts: ServeOptions) {
         }
         if (action === 'token') {
           const bot = await discord.add(who.did, form.get('token') ?? '', current.agent)
-          if (bot.appId !== app) return back({ text: `That token is for ${bot.name}, another bot; it's added as its own.`, error: true }, `/discord/${bot.appId}`)
+          if (bot.appId !== app) return back({ text: `That token belongs to ${bot.name}, so Languid added ${bot.name} as a separate bot.`, error: true }, `/discord/${bot.appId}`)
           return back({ text: 'Saved the new token and reconnected.' })
         }
         if (action === 'remove') {

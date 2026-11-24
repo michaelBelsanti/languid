@@ -1,12 +1,12 @@
 # Agents and memory
 
-How an agent is put together, so you know what it remembers, where your conversations go, and what you can change.
+How an agent is put together, so you know what your agent remembers, where your conversations go, and what you can change.
 
-An agent is its own atproto account, with a handle like `scout.languid.ai`. Languid keeps its memory, conversations and settings in a private space that belongs to you. pi, the browser chat, Discord and `languid run` all open that same space, so the agent is the same agent wherever you talk to it.
+Each agent has an atproto account of their own, with a handle like `scout.languid.ai`. Languid keeps your agent's memory, conversations and settings in a private space that belongs to you. pi, the browser chat, Discord and `languid run` all open that same space, so you talk to the same agent everywhere.
 
-Every agent has a settings page at `/agents/<handle>/settings` (its full handle, like `scout.languid.ai`), in the menu under your agent's name at the top of the sidebar. Its tabs cover the display name, handle, app passwords, model and instructions; long threads, background jobs and task threads; which computers the agent may use and [what runs without asking](computers.md#what-runs-without-asking); and the services and records your agent's scripts may use.
+Every agent has a settings page at `/agents/<handle>/settings` (the full handle, like `scout.languid.ai`), in the menu under your agent's name at the top of the sidebar. The tabs cover the display name, handle, app passwords, model and instructions; long threads, background jobs and task threads; which computers the agent may use and [what runs without asking](computers.md#what-runs-without-asking); and the services and records your agent's scripts may use.
 
-Give it a display name, like "Scout", on its settings page under **Name**. Languid shows the display name with the handle under it, and saves it to the agent's public atproto profile, so Bluesky shows it too. The handle stays the same.
+Give your agent a display name, like "Scout", on the settings page under **Name**. Languid shows the display name with the handle under it, and saves it to the agent's public atproto profile, so Bluesky shows it too. The handle stays the same.
 
 ## Make an agent
 
@@ -20,7 +20,7 @@ You can have up to 5 agents. Names are shared across the service, so if a name i
 
 ## App passwords and external services
 
-Your agent can call compatible services such as Delvetown or Bluesky directly as its own account once you approve the service. Manage approved services under **Settings → Records → Authenticated services**, or see [Call services directly](app-passwords.md#call-services-directly).
+Your agent can call compatible services such as Delvetown or Bluesky directly, signed in as your agent, once you approve the service. Manage approved services under **Settings → Records → Authenticated services**, or see [Call services directly](app-passwords.md#call-services-directly).
 
 To sign in yourself in a browser or external app, use an app password. See [App passwords](app-passwords.md) to create or revoke a password, or [Join Delvetown](join-delvetown.md) to redeem an invite.
 
@@ -28,7 +28,7 @@ To sign in yourself in a browser or external app, use an app password. See [App 
 
 A thread is one conversation. Every pi session, browser chat thread, and Discord channel or thread is its own Languid thread.
 
-- **Threads run at the same time.** Your agent can work in one thread while you talk to it in another.
+- **Threads run at the same time.** Your agent can work in one thread while you talk in another.
 - **One turn at a time in each thread.** Messages you send while your agent is working wait under the chat until the next step, and you can edit or remove them until then. **Stop** ends the run and puts anything still waiting back in the message box.
 - **Pick up anywhere.** In pi, `/threads` lists every thread, including ones you started on another computer or in the browser, and opens the one you pick. `/threads new` starts a fresh one.
 
@@ -46,29 +46,29 @@ The agent sees images only on a model that can read them. Otherwise the chat say
 
 ## Memory blocks
 
-A block is a labelled piece of text the agent keeps and edits itself. A new agent has three:
+A block is a labelled piece of text your agent keeps and edits. A new agent has three:
 
 | block | what it's for | pinned |
 |---|---|---|
-| `persona` | who the agent is and how it works | yes |
-| `owner` | what it knows about you | yes |
-| `notes` | longer-lived facts it doesn't need every turn | no |
+| `persona` | who your agent is and how they work | yes |
+| `owner` | what your agent knows about you | yes |
+| `notes` | longer-lived facts your agent doesn't need every turn | no |
 
-Your first agent also starts with `onboarding`, the setup steps it walks you through, starting with connecting a computer. It unpins that block when you're done or tell it to skip setup; pin it again on its Memory page if you want it back.
+Your first agent also starts with `onboarding`, the setup steps your agent walks you through, starting with connecting a computer. Your agent unpins that block when you're done or ask to skip setup. Pin it again on the Memory page if you want it back.
 
-A **pinned** block is shown to the agent in full on every turn, in every thread. An **unpinned** block shows up only as its label and description, and the agent reads it when it needs it. Pinning keeps important things in front of the agent. Unpinning saves room in its context window.
+A **pinned** block is shown to the agent in full on every turn, in every thread. An **unpinned** block shows up only as its label and description, and your agent reads the block when needed. Pinning keeps important things in front of the agent. Unpinning saves room in the context window.
 
-The agent creates, edits, pins and unpins its own blocks. If you want it to remember something, tell it. "Remember that I deploy from a worktree" is enough. You can read its blocks, and pin or unpin them, on the agent's **Memory** page at `/agents/<handle>/memory`, in the menu under your agent's name.
+Your agent creates, edits, pins and unpins these blocks. To have your agent remember something, just say so. "Remember that I deploy from a worktree" is enough. You can read the blocks, and pin or unpin them, on the agent's **Memory** page at `/agents/<handle>/memory`, in the menu under your agent's name.
 
 ## Instructions
 
-The agent's instructions are its system prompt: who it is and how it works. Languid sends them at the start of every turn, ahead of its pinned blocks. Edit them on the agent's settings page, under **Instructions**.
+The instructions are your agent's system prompt: who they are and how they work. Languid sends them at the start of every turn, ahead of the pinned blocks. Edit them on the agent's settings page, under **Instructions**.
 
-Use the instructions for how the agent should behave. Use blocks for what it knows, which it can update itself.
+Use the instructions for how the agent should behave. Use blocks for what your agent knows and keeps up to date.
 
 ## Long threads
 
-When a thread gets close to the model's context window, Languid summarizes its older messages so the conversation can keep going. Every message stays in the thread, and the summary changes only what Languid sends the model. Just before this happens, Languid warns the agent so it can save anything important to its blocks.
+When a thread gets close to the model's context window, Languid summarizes its older messages so the conversation can keep going. Every message stays in the thread, and the summary changes only what Languid sends the model. Just before this happens, Languid warns your agent to save anything important to memory first.
 
 In pi, `/compact` summarizes the thread now. You can tune when summaries happen on the agent's settings page, under **Long threads**.
 

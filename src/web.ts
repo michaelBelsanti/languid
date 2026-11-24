@@ -1537,7 +1537,7 @@ export function accountPage(who: {
     const meta = [c.model ? esc(c.model) : '', t ? since(t.updatedAt) : 'no threads yet'].filter(Boolean).join(' · ')
     const thread = t
       ? `<a class="last" href="${href(a)}?thread=${encodeURIComponent(t.rkey)}"><span class="tn">${esc(t.name)}</span>${t.preview && t.preview !== t.name ? `<span class="tp">${esc(t.preview)}</span>` : ''}</a>`
-      : `<p class="last none">Say hello to start its first thread.</p>`
+      : `<p class="last none">Say hello to start your first thread.</p>`
     return (
       `<article class="ag ${st}">` +
       `<div class="top">${shellGlyph(st)}<a class="nm" href="${href(a)}" title="${esc(who.handles?.[a] ?? a)}">${esc(nameOf(a))}</a>${label ? `<span class="st">${label}</span>` : ''}</div>` +
@@ -1624,7 +1624,7 @@ export function aboutYouCard(v: {
   const skip = v.next === '/' ? `<button name="use" value="skip">${v.firstAgent ? 'Skip and make an agent' : 'Skip for now'}</button>` : ''
   if (v.step === 'use') {
     const note = v.firstAgent
-      ? 'Pick one to make your first agent; it starts out knowing this.'
+      ? 'Pick one to make your first agent. Your agent starts out knowing what you picked.'
       : 'Languid will give this information to your agents so they can work with you better.'
     return (
       `<section class="about" id="about" aria-label="About you"><h2>What brings you to Languid?</h2>` +
@@ -2360,7 +2360,7 @@ export function callDetail(tool: string, args: string): string {
   if (tool === 'bash' && typeof a.command === 'string') return a.command
   if (tool === 'send_message' && typeof a.text === 'string') return a.text
   if (tool === 'feedback' && typeof a.text === 'string') return a.text
-  if (tool === 'feedback_share') return 'Lets the Languid maintainer read this agent\'s error reports and feedback, never its memory or messages. Stop any time in its settings.'
+  if (tool === 'feedback_share') return 'Lets the Languid maintainer read this agent\'s error reports and feedback. Memory and messages stay private. Stop sharing any time in the agent\'s settings.'
   const { call_intention: _i, ...rest } = a
   // A Machine question's card fields are for the chat's card; elsewhere it reads as words.
   if (rest.kind === 'machine') {
@@ -2578,7 +2578,7 @@ function callsHtml(calls: ChatCall[]): string {
 
 /** The question about one call: the agent's intention in its own words, where it runs, and the exact command. chat.js renders the same markup. */
 /** "Always allow": this call, and from now on the rule it offers (a bash command, tool on a computer, or ATProto service). */
-const serviceDisplay = (s: string) => (s === 'pds' ? 'its PDS' : s.startsWith('did:web:') ? s.slice('did:web:'.length) : s)
+const serviceDisplay = (s: string) => (s === 'pds' ? 'your agent’s own account' : s.startsWith('did:web:') ? s.slice('did:web:'.length) : s)
 const alwaysButton = (agent: string, tool: string, computer: string | undefined, always: { command?: string; service?: string; mcp?: boolean }) => {
   if (always.mcp) return `<button type="button" data-approve="always" title="${esc(`Allow, and from now on let ${agent} run ${tool} without asking`)}">Always allow</button>`
   if (always.service) {
@@ -2775,7 +2775,7 @@ export function chatPage(v: ChatView): Page {
   const base = agentBase(v.agent)
   const computers = v.computers.length
     ? v.computers.map((m) => `${esc(m.name)}${m.online ? '' : ' (offline)'}`).join(', ')
-    : 'None yet: <a href="/docs/computers">languid computer setup</a> lets it use a computer'
+    : 'None yet: <a href="/docs/computers">languid computer setup</a> connects one'
   const threadHref = (rkey: string) => `${base}?thread=${encodeURIComponent(rkey)}`
   const on = (rkey: string) => (rkey === v.thread ? ' class="on"' : '')
   const renameButton = (t: { rkey: string; name: string }) =>
@@ -2875,11 +2875,11 @@ export function chatPage(v: ChatView): Page {
   // Where computer tools run: "any" lets the service place each call; chat.js remembers the choice per agent.
   const computerPill = v.computers.length
     ? `<button type="button" role="menuitem" class="row" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value="" ` +
-      `title="Where its tools run">${ICON_COMPUTER}<b>Computer</b><span>Any computer</span>${ICON_CHEVRON}</button>`
+      `title="Where tools run">${ICON_COMPUTER}<b>Computer</b><span>Any computer</span>${ICON_CHEVRON}</button>`
     : ''
   const computerMenu = v.computers.length
     ? `<div class="menu" id="computer-menu" role="listbox" aria-label="Works on" hidden>` +
-      `<div class="menu-head"><b>Works on</b><span>where its tools run</span></div>` +
+      `<div class="menu-head"><b>Works on</b><span>where tools run</span></div>` +
       option('', 'Any computer', true, '<span class="mdot on"></span>', 'the service picks') +
       v.computers.map((m) => option(m.name, m.name, false, `<span class="mdot${m.online ? ' on' : ''}"></span>`, m.online ? '' : 'offline')).join('') +
       `</div>`
@@ -2888,7 +2888,7 @@ export function chatPage(v: ChatView): Page {
   // applies to the next run; chat.js remembers it per agent in this browser. Only computers run them.
   const approvalPill = v.computers.length
     ? `<button type="button" role="menuitem" class="row" id="approval" aria-haspopup="listbox" aria-expanded="false" aria-controls="approval-menu" data-value="ask" ` +
-      `title="Whether it asks before bash, edit and write">${ICON_SHIELD}<b>Permissions</b><span>Ask first</span>${ICON_CHEVRON}</button>`
+      `title="Ask before bash, edit and write, or not">${ICON_SHIELD}<b>Permissions</b><span>Ask first</span>${ICON_CHEVRON}</button>`
     : ''
   const rules = v.alwaysAllowed ?? []
   // A saved rule, as chat.js's ruleNode draws one.
@@ -3476,7 +3476,7 @@ export const CHAT_JS = String.raw`(() => {
       await api('/approvals/revoke', { computer: row.dataset.computer, tool: row.dataset.tool })
       row.remove()
       rules.hidden = !ruleRows().length
-      status.textContent = 'It asks before ' + row.dataset.tool + ' on ' + row.dataset.computer + ' again'
+      status.textContent = 'Back to asking before ' + row.dataset.tool + ' on ' + row.dataset.computer
       if (!approvalMenu.hidden) (rules.querySelector('.rule-remove') || approvalMenu.querySelector('[role=option][aria-selected=true]'))?.focus()
     } catch (err) {
       b.disabled = false
@@ -3943,7 +3943,7 @@ export const CHAT_JS = String.raw`(() => {
     const f = box.appendChild(el('form'))
     const note = f.appendChild(el('textarea'))
     note.name = 'note'
-    note.placeholder = verdict === 'good' ? 'What was good about it? (optional)' : 'What should it have done?'
+    note.placeholder = verdict === 'good' ? 'What was good about it? (optional)' : 'What would a better reply do?'
     note.setAttribute('aria-label', note.placeholder)
     note.maxLength = 2000
     const row = f.appendChild(el('div', 'row'))
@@ -3951,7 +3951,7 @@ export const CHAT_JS = String.raw`(() => {
     const check = hold.appendChild(el('input'))
     check.type = 'checkbox'
     check.name = 'holdout'
-    hold.append(' Hold out (the agent can\'t see it)')
+    hold.append(' Hold out, so the agent never sees this case')
     const cancel = row.appendChild(el('button', 'quiet', 'Cancel'))
     cancel.type = 'button'
     cancel.addEventListener('click', () => {
@@ -4146,7 +4146,7 @@ export const CHAT_JS = String.raw`(() => {
       if (e.always.mcp) {
         always.title = 'Allow, and from now on let ' + agentName + ' run ' + e.tool + ' without asking'
       } else if (e.always.service) {
-        const label = e.always.service === 'pds' ? 'its PDS' : e.always.service.startsWith('did:web:') ? e.always.service.slice(8) : e.always.service
+        const label = e.always.service === 'pds' ? 'your agent’s own account' : e.always.service.startsWith('did:web:') ? e.always.service.slice(8) : e.always.service
         always.textContent = 'Always allow '
         always.appendChild(el('code', null, label))
         always.title = 'Allow, and from now on let ' + agentName + ' make authenticated XRPC calls to ' + label + ' without asking'
@@ -4650,7 +4650,7 @@ export const CHAT_JS = String.raw`(() => {
         done(r.text)
       } catch (err) {
         save.disabled = false
-        status.textContent = err.status === 409 ? 'Too late to edit: ' + agentName + ' has it already' : upper(err.message)
+        status.textContent = err.status === 409 ? 'Too late to edit: ' + agentName + ' already started on this' : upper(err.message)
         if (err.status === 409) done(shown.textContent)
       }
     })
@@ -4676,7 +4676,7 @@ export const CHAT_JS = String.raw`(() => {
       queuedBox.hidden = !queuedBox.children.length
     } catch (err) {
       b.disabled = false
-      status.textContent = err.status === 409 ? 'Too late to remove: ' + agentName + ' has it already' : upper(err.message)
+      status.textContent = err.status === 409 ? 'Too late to remove: ' + agentName + ' already started on this' : upper(err.message)
     }
   })
   async function queueMessage(text) {

@@ -12,8 +12,8 @@ How Languid keeps agents on atproto, for developers who want to know what's unde
                          your space (PDS)    runner on your computer
 ```
 
-- **The agent is an account.** Each agent has its own DID and handle (`scout.languid.ai`). It isn't a row in someone's database.
-- **Its state is records in a Space.** Memory blocks, threads, messages, tool calls and results, and config are `ai.languid.*` records in a private [atproto Space](https://atproto.com/blog/atproto-spaces-alpha). The space is owned by your own account, and you and the agent are its only members. See [Records](records.md).
+- **The agent is an account.** Each agent has a DID and handle of their own (`scout.languid.ai`), so your agent exists outside any one database.
+- **Agent state is records in a Space.** Memory blocks, threads, messages, tool calls and results, and config are `ai.languid.*` records in a private [atproto Space](https://atproto.com/blog/atproto-spaces-alpha). The space is owned by your own account, and you and the agent are its only members. See [Records](records.md).
 - **The service runs turns.** It's the only reader and writer of agent records. On every model request, it builds the context from the records, calls the model, and writes each turn back as records. Clients never call a model or assemble context themselves.
 - **Tools run on your computers.** A runner on each computer connects out to the service, picks up the calls assigned to it, and sends back results. Each call runs on exactly one computer, at most once. See [Computers](computers.md).
 

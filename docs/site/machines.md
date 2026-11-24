@@ -2,7 +2,7 @@
 
 A Machine is background work your agent does on their own: a goal, and when to run it. Each run happens in a thread of its own and costs what a conversation would.
 
-Open **Machines** from your agent’s menu (click its name at the top of the sidebar) to see them, turn them on or off, or add one. **Memory** reviews each conversation once it goes quiet and keeps your agent's memory up to date.
+Open **Machines** from your agent’s menu (click your agent’s name at the top of the sidebar) to see them, turn them on or off, or add one. **Memory** reviews each conversation once it goes quiet and keeps your agent's memory up to date.
 
 ## When a Machine runs
 

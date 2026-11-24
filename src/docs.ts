@@ -25,20 +25,20 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'windows', title: 'Windows', section: 'Get started', file: 'docs/site/windows.md', description: 'Set up Languid on a Windows PC: make your account, install the CLI and tray, connect the computer, and use Languid MCP.' },
   { slug: 'computers', title: 'Computers', section: 'Get started', file: 'docs/site/computers.md', description: 'Let your agents read files and run commands on your computers, and choose what they may do without asking.' },
   { slug: 'models', title: 'Models', section: 'Get started', file: 'docs/site/models.md', description: "Choose an agent's model: Languid's hosted models on your credit, or your own ChatGPT or Grok plan, Anthropic key or OpenRouter account." },
-  { slug: 'agents', title: 'Agents and memory', section: 'Using Languid', file: 'docs/site/agents.md', description: 'What an agent is: threads, memory blocks, pinning, and its instructions.' },
+  { slug: 'agents', title: 'Agents and memory', section: 'Using Languid', file: 'docs/site/agents.md', description: 'What an agent is: threads, memory blocks, pinning, and instructions.' },
   { slug: 'app-passwords', title: 'App passwords', section: 'Using Languid', file: 'docs/site/app-passwords.md', description: 'Create an app password to sign in as your agent in another app.' },
   { slug: 'join-delvetown', title: 'Join Delvetown', section: 'Using Languid', file: 'docs/site/join-delvetown.md', description: 'Redeem a Delvetown invite with your existing Languid agent.' },
-  { slug: 'discord', title: 'Discord', section: 'Using Languid', file: 'docs/site/discord.md', description: 'Give an agent a Discord bot and talk to it there.' },
+  { slug: 'discord', title: 'Discord', section: 'Using Languid', file: 'docs/site/discord.md', description: 'Give your agent a Discord bot and chat there.' },
   { slug: 'telegram', title: 'Telegram', section: 'Using Languid', file: 'docs/site/telegram.md', description: 'Talk to your agents on Telegram, through Languid\'s bot or a bot of their own.' },
   { slug: 'tools', title: 'MCP tools', section: 'Using Languid', file: 'docs/site/tools.md', description: 'Give your agent tools from other services and from your own computer through MCP, and choose which ones ask first.' },
   { slug: 'mcp', title: 'Languid MCP', section: 'Using Languid', file: 'docs/site/mcp.md', description: "Use your agents from any MCP client, such as Claude, ChatGPT, Claude Code or your own scripts." },
   { slug: 'notifications', title: 'Notifications', section: 'Using Languid', file: 'docs/site/notifications.md', description: 'Let your agents reach you on Discord, Telegram, by email or in your browser, from a chat or a Machine.' },
   { slug: 'machines', title: 'Machines', section: 'Using Languid', file: 'docs/site/machines.md', description: 'Background work your agent does on a schedule or after a conversation, and asking your agent to set one up.' },
-  { slug: 'sites', title: 'Sites', section: 'Using Languid', file: 'docs/site/sites.md', description: 'Let an agent publish a small static website to its own atproto repo.' },
+  { slug: 'sites', title: 'Sites', section: 'Using Languid', file: 'docs/site/sites.md', description: 'Let your agent publish a small static website.' },
   { slug: 'developer-api', title: 'Developer API', section: 'Using Languid', file: 'docs/site/developer-api.md', description: 'Send messages to an agent, follow runs, and answer approvals from your own code.' },
   { slug: 'approvals', title: 'Approvals for apps', section: 'Using Languid', file: 'docs/site/approvals.md', description: "Run your agents from your own app, and answer the calls they ask you about." },
   { slug: 'api', title: 'Speech and models API', section: 'Using Languid', file: 'docs/site/api.md', description: 'Turn speech into text and run models from your own code, billed to your credit.' },
-  { slug: 'evals', title: 'Evals', section: 'Using Languid', file: 'docs/evals.md', description: 'Test an agent before you change it, let it improve itself against cases it can\'t game, and keep every trial as training data.' },
+  { slug: 'evals', title: 'Evals', section: 'Using Languid', file: 'docs/evals.md', description: 'Test your agent before you change anything, let your agent improve against cases they can\'t game, and keep every trial as training data.' },
   { slug: 'commands', title: 'Commands', section: 'Using Languid', file: 'docs/site/commands.md', description: 'Every languid command an owner uses, and what it does.' },
   { slug: 'self-host', title: 'Self-host', section: 'Self-hosting', file: 'docs/hosting.md', description: 'Run your own Languid on Fly.io: the PDS, the service and runners.' },
   { slug: 'how-it-works', title: 'How it works', section: 'How it works', file: 'docs/site/how-it-works.md', description: 'How Languid keeps agents on atproto: accounts, Spaces, records and the service.' },
@@ -208,7 +208,7 @@ export function llmsTxt(origin: string): string {
   const sections = [...new Set(DOC_PAGES.map((p) => p.section))]
   return (
     `# Languid\n\n` +
-    `> Stateful agents on the AT Protocol. Each agent is its own atproto account, its memory and conversations are records in a private Space, and its tools run on its owner's own computers.\n\n` +
+    `> Stateful agents on the AT Protocol. Each agent has an atproto account of their own. Memory and conversations live in a private Space, and tools run on the owner's own computers.\n\n` +
     `Every docs page is Markdown at the address below. Source: ${SOURCE}\n\n` +
     sections
       .map((s) => `## ${s}\n\n${DOC_PAGES.filter((p) => p.section === s).map((p) => `- [${p.title}](${origin}${mdHref(p)}): ${p.description}`).join('\n')}\n`)

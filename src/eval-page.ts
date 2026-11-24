@@ -237,7 +237,7 @@ export function evalsPage(v: EvalsView): Page {
       `<div class="field"><label for="judge">Judge model</label><select id="judge" name="judge">${judgeOptions}</select></div>` +
         `<p class="muted">Grades judged checks. Never the model under test.</p>` +
         `<div class="field"><label for="daily">Trials a day</label><input type="number" id="daily" name="dailyTrials" min="0" max="1000" value="${v.dailyTrials}"> <span class="muted">${v.usedToday} used today</span></div>` +
-        `<p class="muted">Trials the agent may start itself per UTC day. Yours don't count.</p>` +
+        `<p class="muted">Trials the agent may start on their own each UTC day. Yours don't count.</p>` +
         `<p><button class="small">Save</button></p>`,
     ) +
     `</section>`

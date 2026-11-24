@@ -555,7 +555,7 @@ const publishSite: Method = {
     const files = Array.isArray(args?.files) ? args.files : []
     const paths = files.slice(0, 50).map((f: any) => `${typeof f?.path === 'string' ? f.path.slice(0, 200) : '?'} (${typeof f?.data === 'string' ? f.data.length : 0} chars)`)
     if (files.length > 50) paths.push(`… and ${files.length - 50} more`)
-    return { intention: `publish the site "${String(args?.site).slice(0, 63)}" (${files.length} file${files.length === 1 ? '' : 's'}) in its public repo`, args: { site: args?.site, files: paths } }
+    return { intention: `publish the site "${String(args?.site).slice(0, 63)}" (${files.length} file${files.length === 1 ? '' : 's'})`, args: { site: args?.site, files: paths } }
   },
   async run(args, ctx) {
     const site = siteNameOf(args?.site)
@@ -595,7 +595,7 @@ const deleteSite: Method = {
   output: obj({ deleted: { type: 'boolean' } }, ['deleted']),
   target: siteTarget,
   shape: { collection: true, repos: ['network'] },
-  approval: (args) => ({ intention: `take down the site "${String(args?.site).slice(0, 63)}" from its public repo`, args: { site: args?.site } }),
+  approval: (args) => ({ intention: `take down the site "${String(args?.site).slice(0, 63)}"`, args: { site: args?.site } }),
   async run(args, ctx) {
     const site = siteNameOf(args?.site)
     await publicWrite(ctx, 'com.atproto.repo.deleteRecord', { collection: SITE_NSID, rkey: site })

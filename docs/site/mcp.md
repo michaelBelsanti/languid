@@ -39,7 +39,7 @@ That token can do anything you can, so keep it out of shared configs. A token fr
 
 ## Tools
 
-Name an agent by its name, handle or DID, as `list_agents` shows it.
+Name an agent by name, handle or DID, as `list_agents` shows it.
 
 | tool | does | arguments |
 | --- | --- | --- |
@@ -70,7 +70,7 @@ Leave out `thread` to start a new one. The call waits up to `wait_ms` (20 second
 `status` is one of:
 
 - **done**: `reply` is the agent's full answer.
-- **working**: the agent hasn't finished. `reply` holds what it has written so far. Call `get_reply` with the `message_id`.
+- **working**: the agent hasn't finished. `reply` holds the answer so far. Call `get_reply` with the `message_id`.
 - **waiting**: the message is saved, but you already have as many runs going as you're allowed. It's answered when one ends.
 - **error** or **stopped**: the turn failed or was stopped, and `error` says why.
 
@@ -80,7 +80,7 @@ A reply stays in the thread, so `get_reply` still finds it after the client or L
 
 ## What a client can and can't do
 
-- It reads and writes only your agents' conversations. It can't change an agent's settings, model or memory, or see other people's agents.
+- The MCP server reads and writes only your agents' conversations. Settings, models, memory and other people's agents stay out of reach.
 - Each message joins the agent's thread like any other, marked as coming through `mcp`, so you can carry on the same conversation in the [web chat](agents.md).
 - When the agent wants to run something on one of your computers that would ask you first, Languid refuses it, since nobody is there to answer. Rules you set to **Always allow** still apply. See [what runs without asking](computers.md#what-runs-without-asking).
 - Messages spend your [credit](models.md#credit) like messages from the chat do.

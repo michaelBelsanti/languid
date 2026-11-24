@@ -478,7 +478,7 @@ export class DiscordBots {
     if (m.guild_id && !inThread && !overheard && e.threads !== false) {
       const name = threadName(text)
       const t = await rest(e.token, 'POST', `/channels/${m.channel_id}/messages/${m.id}/threads`, { name, auto_archive_duration: 1440 }).catch((err) => {
-        this.note(appId, `couldn't open a thread in ${where} (does it have Create Public Threads?), answering in the channel: ${err?.message ?? err}`, true)
+        this.note(appId, `couldn't open a thread in ${where} (does the bot have Create Public Threads?), answering in the channel: ${err?.message ?? err}`, true)
         return undefined
       })
       if (t?.id) {
@@ -609,7 +609,7 @@ export class DiscordBots {
                 .send(e, { thread: o.thread, title: o.title, text: reminderText(o.about), clientMessageId: `discord:remind:${runId}` })
                 .catch((err) => (this.note(appId, `couldn't remind the agent: ${err?.message ?? err}`, true), undefined))
               if (reminder?.run && !this.following.has(reminder.run)) {
-                this.note(appId, 'the agent ended its turn without answering or dismissing; reminded it once')
+                this.note(appId, 'the agent ended a turn without answering, so Languid sent one reminder')
                 this.following.delete(runId)
                 return void this.follow(appId, reminder.run, channel, reminder.since, { ...o, reminded: true, timing })
               }
@@ -635,7 +635,7 @@ export class DiscordBots {
         await new Promise((res) => setTimeout(res, 700))
       }
     } catch (err: any) {
-      this.note(appId, `couldn't post the agent's answer (can it send messages there?): ${err?.message ?? err}`, true)
+      this.note(appId, `couldn't post the agent's answer (does the bot have Send Messages there?): ${err?.message ?? err}`, true)
     } finally {
       this.following.delete(runId)
     }
@@ -686,7 +686,7 @@ export class DiscordBots {
     if (!m) return
     const reply = (body: unknown) => rest(e.token, 'POST', `/interactions/${i.id}/${i.token}/callback`, body)
     const who = i.member?.user?.id ?? i.user?.id
-    if (who !== e.discordOwner) return reply({ type: 4, data: { content: `Only the bot's owner can answer this.`, flags: 64 } })
+    if (who !== e.discordOwner) return reply({ type: 4, data: { content: `Only my owner can answer this.`, flags: 64 } })
     const b = this.buttons.get(m[1])
     const approved = m[2] !== 'n'
     const always = m[2] === 'a'
@@ -700,11 +700,11 @@ export class DiscordBots {
     }
     if (!b || !waiting) {
       if (b) this.buttons.delete(m[1])
-      return reply({ type: 7, data: { content: `${i.message?.content ?? ''}\n(no longer waiting)`.slice(0, 2000), components: [] } })
+      return reply({ type: 7, data: { content: `${i.message?.content ?? ''}\n(Already answered.)`.slice(0, 2000), components: [] } })
     }
     // The run's decision event takes the buttons away too; doing it here answers the click at once.
     this.buttons.delete(m[1])
-    const note = always ? `✅ Allowed, and from now on without asking (change it on the agent's settings page)` : approved ? '✅ Allowed' : '❌ Denied'
+    const note = always ? `✅ Allowed, and from now on without asking (change this on the agent’s settings page)` : approved ? '✅ Allowed' : '❌ Denied'
     await reply({ type: 7, data: { content: `${b.text}\n${note}`.slice(0, 2000), components: [] } })
   }
 }
@@ -712,7 +712,7 @@ export class DiscordBots {
 /** The "Always allow" button's label: what it will let run without asking. Discord caps labels at 80 characters. */
 export function alwaysLabel(tool: string, computer?: string, command?: string, service?: string): string {
   if (service) {
-    const label = service === 'pds' ? 'its PDS' : service.startsWith('did:web:') ? service.slice('did:web:'.length) : service
+    const label = service === 'pds' ? "your agent's account" : service.startsWith('did:web:') ? service.slice('did:web:'.length) : service
     return `Always allow ${label}`.slice(0, 80)
   }
   const what = command ? (command.length > 40 ? `${command.slice(0, 39)}…` : command) : tool

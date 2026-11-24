@@ -156,7 +156,7 @@ export const MEMORY_JS = String.raw`(() => {
         const body = await res.json().catch(() => ({}))
         if (!res.ok) throw new Error(body.message || 'That failed. Try again.')
         const agent = form.dataset.agent
-        say(agent + ' is updating its memory…')
+        say(agent + ' is updating memory…')
         let since = 0
         const replies = []
         for (;;) {
@@ -200,7 +200,7 @@ export function memoryPage(v: MemoryView): Page {
   const pinnedChars = pinned.reduce((sum, b) => sum + b.value.length, 0)
 
   const correct = (b: Block) =>
-    `<details class="correct"><summary title="Tell ${esc(v.agent)} what's wrong in ${esc(b.label)}; it fixes it now">${ICON_PEN}Correct</summary>` +
+    `<details class="correct"><summary title="Tell ${esc(v.agent)} what's wrong in ${esc(b.label)}, and ${esc(v.agent)} fixes it now">${ICON_PEN}Correct</summary>` +
     `<form method="post" action="${action}" data-agent="${esc(v.agent)}" data-base="${esc(base)}">${hidden('action', 'correct')}${hidden('label', b.label)}${hidden('selection', '')}` +
     `<blockquote class="quoted" hidden></blockquote>` +
     `<label for="correct-${esc(b.label)}">What should it say instead?</label>` +
@@ -214,11 +214,11 @@ export function memoryPage(v: MemoryView): Page {
     const text = b.value ? `<div class="text">${esc(b.value)}</div>` : `<div class="text empty">Nothing written yet.</div>`
     return (
       `<li id="block-${esc(b.label)}" data-label="${esc(b.label)}">` +
-      `<div class="bh"><h3>${esc(b.label)}</h3>${b.readOnly ? '<span class="tag" title="The agent can read this block but not change it">read-only</span>' : ''}` +
+      `<div class="bh"><h3>${esc(b.label)}</h3>${b.readOnly ? '<span class="tag" title="Read only: ${esc(v.agent)} can read this block and can’t change it">read-only</span>' : ''}` +
       `<form method="post" action="${action}">${hidden('action', 'pin')}${hidden('label', b.label)}${hidden('pinned', b.pinned ? 'off' : 'on')}` +
       (b.pinned
-        ? `<button title="It stops seeing ${esc(b.label)} every turn, and reads it when it needs it">${ICON_UNPIN}Unpin</button>`
-        : `<button title="It sees ${esc(b.label)} in full at the start of every turn">${ICON_PIN}Pin</button>`) +
+        ? `<button title="${esc(v.agent)} stops seeing ${esc(b.label)} every turn, and reads the block when needed">${ICON_UNPIN}Unpin</button>`
+        : `<button title="${esc(v.agent)} sees ${esc(b.label)} in full at the start of every turn">${ICON_PIN}Pin</button>`) +
       `</form></div>` +
       (b.description ? `<p class="desc">${esc(b.description)}</p>` : '') +
       `<p class="meta"><span>${n(b.value.length)} of ${n(b.limit)} characters</span>` +
@@ -232,7 +232,7 @@ export function memoryPage(v: MemoryView): Page {
   }
 
   const tally = v.blocks.length
-    ? `<p class="tally">${n(v.blocks.length)} block${v.blocks.length === 1 ? '' : 's'} · ${n(pinned.length)} pinned, ${n(pinnedChars)} characters in front of it every turn</p>`
+    ? `<p class="tally">${n(v.blocks.length)} block${v.blocks.length === 1 ? '' : 's'} · ${n(pinned.length)} pinned, ${n(pinnedChars)} characters in front of ${esc(v.agent)} every turn</p>`
     : ''
 
   const body =
@@ -241,7 +241,7 @@ export function memoryPage(v: MemoryView): Page {
     (pinned.length ? `<ul class="blocks">${pinned.map(block).join('')}</ul>` : `<p class="none">Nothing pinned.</p>`) +
     `</section>` +
     `<section class="mem" id="unpinned"><h2>Not pinned</h2>` +
-    `<p class="why">Listed by name and description; it reads one when needed.</p>` +
+    `<p class="why">Listed by name and description. ${esc(v.agent)} reads one when needed.</p>` +
     (rest.length ? `<ul class="blocks">${rest.map(block).join('')}</ul>` : `<p class="none">${v.blocks.length ? 'Every block is pinned.' : 'No blocks yet.'}</p>`) +
     `</section>`
 
@@ -251,7 +251,7 @@ export function memoryPage(v: MemoryView): Page {
     CSS +
       `<p class="crumbs"><a href="${base}">${esc(v.handle)}</a> /</p>` +
       `<h1>Memory</h1>` +
-      `<p class="lede">What ${esc(v.agent)} remembers across threads. It writes these; you choose what's pinned.</p>` +
+      `<p class="lede">What ${esc(v.agent)} remembers across threads. ${esc(v.agent)} writes these blocks, and you choose which are pinned.</p>` +
       tally +
       (v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : '') +
       body +

@@ -10,7 +10,7 @@
   <a href="https://languid.ai/docs/self-host">Self-host</a>
 </p>
 
-Each agent is its own atproto account, and its memory, conversations and settings are records in a private Space that belongs to you. No host or app owns your agent: the terminal, the browser, Discord, Claude and ChatGPT all talk to the same one.
+Each agent has an atproto account of their own, and your agent's memory, conversations and settings live in a private Space that belongs to you. No host or app owns your agent: the terminal, the browser, Discord, Claude and ChatGPT all talk to the same one.
 
 > Languid is a preview built on the atproto Spaces alpha. Don't trust it with anything important or sensitive yet.
 

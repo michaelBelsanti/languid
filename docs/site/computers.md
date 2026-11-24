@@ -6,9 +6,9 @@ A computer runs a small program called a runner. The runner asks Languid for wor
 
 ## What gets saved
 
-Every tool call is a record in the agent's space on its PDS. That includes each command an agent runs, its output, the contents of every file it reads or writes, and every screenshot it takes with [desktop control](#see-the-screen-and-use-apps).
+Languid saves every tool call in your agent's private space. That includes each command your agent runs, the output, the contents of every file your agent reads or writes, and every screenshot your agent takes with [desktop control](#see-the-screen-and-use-apps).
 
-The space is private: only you and the agent are members. It is not end-to-end encrypted, though. The PDS operator can read it, Languid's service reads it to run your agent, and your model provider sees whatever the agent sends it.
+The space is private: only you and your agent are members. Nothing in it is end-to-end encrypted, so whoever hosts your agent's account can read it, Languid reads it to run your agent, and your model provider sees whatever your agent sends.
 
 So keep keys, passwords and private files out of your agents' reach. Don't connect a computer whose files you wouldn't share with them, and deny calls that would read secrets. You can see every saved call on the agent's **Records** page.
 
@@ -104,7 +104,7 @@ languid chat scout --computer laptop
 
 In the browser chat, pick the computer under **Works on**. An agent can also name a computer for a single call, and every call runs on exactly one computer.
 
-An agent can only use computers it has been given. Computers you add are given to your existing agents. To give one to an agent you made later:
+Each agent can use only the computers you give them. Computers you add are given to your existing agents. To give one to an agent you made later:
 
 ```sh
 languid computer attach laptop --agent scout
@@ -131,7 +131,7 @@ Agents never drive password managers, Keychain Access, System Settings, Cua Driv
 
 Reading files never asks, but your agent's file tools won't open keys and sign-ins: SSH keys, cloud and CLI tokens, browser profiles, `.env` files, and Languid's own sign-in. They also won't search your whole home folder. If your agent really needs one of those, it uses `bash`, which asks you first.
 
-Before an agent runs a command (`bash`), edits a file (`edit`) or writes one (`write`), it asks you, in pi, in the browser chat or on Discord. You can answer:
+Before running a command (`bash`), editing a file (`edit`) or writing one (`write`), your agent asks you, in pi, in the browser chat or on Discord. You can answer:
 
 - **Allow** runs this one call.
 - **Always allow** runs it, and saves a rule so calls like it stop asking. For a command, the rule is as narrow as it can be: allowing `git status` doesn't allow `git push`.
@@ -162,7 +162,7 @@ These always come to you, and the classifier never sees them:
 - calls whose arguments are too long for the classifier to read in full
 - record writes from your agent's scripts, sharing error reports, and any tool Auto doesn't recognise
 
-For the rest, Languid sends the classifier the tool's name, its arguments (up to 8,000 characters) and your latest message in the thread. Nothing else from the conversation goes, and no tool output. The classifier is Tev1 4B on Together. If it answers anything but two clear yeses, takes longer than 5 seconds, or fails, the call comes to you.
+For the rest, Languid sends the classifier the tool's name, its arguments (up to 8,000 characters) and your latest message in the thread. Nothing else from the conversation goes, and no tool output. The classifier is Tev1 4B on Together. If the classifier answers anything but two clear yeses, takes longer than 5 seconds, or fails, the call comes to you.
 
 Your rules still decide first: a call they allow runs, and a call they deny is refused.
 
@@ -170,7 +170,7 @@ Each check costs a small amount of credit, about $0.008 per 1,000 checks: what T
 
 ## Long-running commands
 
-A command that takes longer than 10 seconds keeps running in the background. The agent gets the output so far, and sees the result on its next turn. A background job survives the runner restarting.
+A command that takes longer than 10 seconds keeps running in the background. Your agent gets the output so far, and sees the result on the next turn. A background job survives the runner restarting.
 
 ## Check and remove computers
 

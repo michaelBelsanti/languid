@@ -71,7 +71,7 @@ const repoTitle = (r: RepoRef) => (r.where === 'space' ? `${r.role === 'agent' ?
 const repoWhy = (r: RepoRef) =>
   r.where === 'space'
     ? r.role === 'agent'
-      ? 'Private. Its memory, threads and tool calls.'
+      ? 'Private. Memory, threads and tool calls.'
       : 'Private. What you write here, like eval cases.'
     : r.role === 'agent'
       ? 'Public. Anyone can read these.'

@@ -104,7 +104,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   assert.match(html, new RegExp(`${entry.agent.handle.replace(/\./g, '\\.')}`))
   assert.match(html, /name="computer" value="box" checked/)
   assert.match(html, new RegExp(`\\d+ blocks, \\d+ pinned\\. <a href="/agents/${entry.agent.handle}/memory">`))
-  assert.match(html, /It uses the default rules/)
+  assert.match(html, /uses the default rules/)
   // Tabs: General by default, the others one link away.
   const general = await tabView()
   assert.match(general, /<nav class="tabs"[^>]*>.*aria-current="page">General</)
@@ -257,9 +257,9 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   assert.match(r.headers.get('location')!, /error=/)
   r = await post({ action: 'policy', policy: JSON.stringify({ rules: [{ method: 'com.atproto.repo.getRecord', effect: 'allow' }] }) })
   assert.match(r.headers.get('location')!, /done=/)
-  assert.match(await fresh(), /It uses its own rules/)
+  assert.match(await fresh(), /uses custom rules/)
   await post({ action: 'policy-default' })
-  assert.match(await fresh(), /It uses the default rules/)
+  assert.match(await fresh(), /uses the default rules/)
 
   // Record writes: the default asks before any collection; add one (first, so it decides), see it listed, refuse languid's own, remove it.
   assert.match(await fresh(), /id="writes"[^]*?<code>\*<\/code><span class="tag">asks first<\/span>/)
@@ -267,8 +267,8 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   assert.match(new URL(r.headers.get('location')!, url).searchParams.get('done')!, /may write app\.bsky\.feed\.post, asking you first/)
   assert.match(r.headers.get('location')!, /#writes$/)
   html = await fresh()
-  assert.match(html, /<code>app\.bsky\.feed\.post<\/code><span class="tag">asks first<\/span><small>Create, replace and delete these records in its public repo/)
-  assert.match(html, /It uses its own rules/)
+  assert.match(html, /<code>app\.bsky\.feed\.post<\/code><span class="tag">asks first<\/span><small>Create, replace and delete these records in the public repo/)
+  assert.match(html, /uses custom rules/)
   r = await post({ action: 'write-add', collection: 'ai.languid.agent.config', where: 'self', effect: 'allow' })
   assert.match(new URL(r.headers.get('location')!, url).searchParams.get('error')!, /ai\.languid/)
   r = await post({ action: 'write-add', collection: 'app.bsky.feed.post', where: 'network', effect: 'allow' })
@@ -278,7 +278,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   const rule = JSON.stringify({ method: 'com.atproto.repo.*Record', collection: 'app.bsky.feed.post', repo: 'network', effect: 'allow' })
   r = await post({ action: 'write-remove', rule })
   assert.match(new URL(r.headers.get('location')!, url).searchParams.get('done')!, /no longer write app\.bsky\.feed\.post/)
-  assert.match(await fresh(), /It uses the default rules/, 'back to the default')
+  assert.match(await fresh(), /uses the default rules/, 'back to the default')
 
   // Handle: a new label under the same domain; the DID stays, and the agent still signs in.
   const oldHandle = entry.agent.handle
@@ -289,7 +289,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   r = await post({ action: 'handle', handle: oldHandle.slice(0, -domain.length) })
   assert.match(new URL(r.headers.get('location')!, url).searchParams.get('done')!, /No change/)
   r = await post({ action: 'handle', handle: label })
-  assert.equal(new URL(r.headers.get('location')!, url).searchParams.get('done'), `Saved: its handle is ${label}${domain} now.`)
+  assert.equal(new URL(r.headers.get('location')!, url).searchParams.get('done'), `Saved. The handle is ${label}${domain} now.`)
   // Its pages moved with it.
   assert.equal(new URL(r.headers.get('location')!, url).pathname, `/agents/${label}${domain}/settings`)
   page = `${url}/agents/${label}${domain}/settings`
@@ -297,7 +297,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   const resolved = await fetch(`${pds}/xrpc/com.atproto.identity.resolveHandle?handle=${label}${domain}`).then((x) => x.json())
   assert.equal(resolved.did, entry.agent.did)
   r = await post({ action: 'handle', handle: oldHandle.slice(0, -domain.length) })
-  assert.match(new URL(r.headers.get('location')!, url).searchParams.get('done')!, /Saved: its handle is/)
+  assert.match(new URL(r.headers.get('location')!, url).searchParams.get('done')!, /Saved\. The handle is/)
   page = `${url}/agents/${oldHandle}/settings`
 
   // Deleting: only with the handle typed out; then gone from Languid, its account deactivated, restorable.

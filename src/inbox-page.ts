@@ -60,7 +60,7 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
   const form = (a: PendingApproval, act: 'allow' | 'always' | 'deny', inner: string, cls = '') =>
     `<form method="post" action="${esc(o.action)}">${hidden('request', a.uri)}${hidden('agent', a.agent)}${hidden('action', act)}${o.back ? hidden('back', o.back) : ''}` +
     `<button${cls ? ` class="${cls}"` : ''}>${inner}</button></form>`
-  const serviceDisplay = (s: string) => (s === 'pds' ? 'its PDS' : s.startsWith('did:web:') ? s.slice('did:web:'.length) : s)
+  const serviceDisplay = (s: string) => (s === 'pds' ? 'your agent’s own account' : s.startsWith('did:web:') ? s.slice('did:web:'.length) : s)
   const row = (a: PendingApproval) => {
     const intention = callIntention(a.arguments)
     const base = agentBase(a.agent)

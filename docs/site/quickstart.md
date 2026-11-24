@@ -32,7 +32,7 @@ Open a new terminal and run:
 languid
 ```
 
-The first time, this makes your first agent and opens a chat with it in [pi](https://pi.dev). After that, `languid` opens the agent you used last.
+The first time, this makes your first agent and opens a chat in [pi](https://pi.dev). After that, `languid` opens the agent you used last.
 
 You can also chat with your agent in the browser, from [Home](/).
 

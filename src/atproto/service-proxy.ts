@@ -92,7 +92,7 @@ export function parseServiceTarget(raw: unknown): ServiceTarget {
 
 /** Human-readable name for a canonical service key ("api.delve.town" for did:web:api.delve.town). */
 export function serviceLabel(canonical: string): string {
-  if (canonical === 'pds') return 'its PDS'
+  if (canonical === 'pds') return "the agent's own account"
   if (canonical.startsWith('did:web:')) return canonical.slice('did:web:'.length)
   return canonical
 }

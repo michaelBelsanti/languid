@@ -38,10 +38,10 @@ Anything after the agent's name in `languid chat` goes to Pi. For example, `lang
 
 | command | what it does |
 |---|---|
-| `languid agent create <name>` | Make an agent. `--model provider/id` picks its model |
+| `languid agent create <name>` | Make an agent. `--model provider/id` picks the model |
 | `languid agent list` | Your agents, their handles, models and DIDs |
-| `languid agent model <agent>` | Show its model |
-| `languid agent model <agent> <provider/id>` | Change its model |
+| `languid agent model <agent>` | Show the agent's model |
+| `languid agent model <agent> <provider/id>` | Change the agent's model |
 | `languid agent app-password list <agent>` | List an agent’s app passwords (names and creation dates) |
 | `languid agent app-password create <agent> <name>` | Create an app password and print it once (run in your own terminal) |
 | `languid agent app-password revoke <agent> <name>` | Revoke an agent’s app password |
@@ -106,5 +106,5 @@ Turn their tools on in your agent's Settings, under Tools. See [MCP tools](tools
 | `/rename` | Name this thread |
 | `/compact` | Summarize the thread's older messages now |
 | `/approvals` | List the rules for what runs without asking, and remove them |
-| `/languid` | Show the agent, its thread and its computers |
-| `/languid blocks` | Show its memory blocks |
+| `/languid` | Show the agent, the thread and the computers |
+| `/languid blocks` | Show the agent's memory blocks |

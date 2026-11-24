@@ -90,7 +90,10 @@ Drawn for Languid on a 24px grid: monoline, 1.5px round strokes and joins, `curr
 ## Copy
 
 - Active voice, addressed to the reader ("you", "your agent").
-- Never call the agent "it" in public copy; say "your agent", use its name, or rephrase.
+- Never call an agent or a bot "it" or "its", anywhere a person reads: pages, settings, bot messages, emails, notifications, the CLI, installers and docs. Use the agent's name or handle where the page knows it ("Where Scout may run commands"), "your agent" where it doesn't, and "they" when a pronoun reads better. When an agent speaks for themselves, they use a warm first person ("I only answer my owner").
+- `test/copy-lint.test.ts` fails on the common slips ("it answers", "its owner", "send it a message"). Fix the copy; don't widen the exceptions.
+- Plain, short sentences. Headings and labels are ordinary words a person would say ("Chats", "Answering a mention"), never stilted status phrases ("Where it talks").
+- Notices say what changed in a full sentence ("Saved. New threads use scout."), never "Saved: it's …".
 - No contrastive constructions ("X, not Y", "Yours, not an app's").
 - Don't mention records, atproto, PDSes, DIDs, lexicons or other internals in user-facing copy. They are the backend; nobody came for them.
 - Cut every sentence the reader lacks the context to care about. No filler.
