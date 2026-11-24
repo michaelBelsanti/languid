@@ -18,6 +18,7 @@
 
 import crypto from 'node:crypto'
 import http from 'node:http'
+import path from 'node:path'
 import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
 import { DEFAULT_REASONING, Harness } from './harness.ts'
 import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
@@ -113,7 +114,8 @@ import {
 } from './mcp.ts'
 import { asksForMethods, specByName, takesLock } from './tools.ts'
 import { DESKTOP_TOOLS } from './desktop.ts'
-import { listWakeupInputs, pendingWakeups, performWakeup, reconcileWakeups, ref } from './wakeups.ts'
+import { listWakeupInputs, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog } from './wakeups.ts'
+import { indexAgent, WorkIndex } from './work-index.ts'
 import { blockChanges, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_KEEPER, mayOf, migrateLegacy, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { machineUsage, USAGE_DAYS } from './usage.ts'
 import { chatKind, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
@@ -403,6 +405,12 @@ export function createService(opts: ServeOptions) {
     log,
   })
   const ops = new OpsLog(() => opsSpace.open(), log)
+  // Which threads have work left, and how far each space's op log was read: pointers only (docs/work.md#index).
+  const workIndex = new WorkIndex(path.join(home(), 'work-index.sqlite'))
+  const opLogFor = (name: string): OpLog => ({
+    index: workIndex,
+    onFallback: (reason, { ops: n }) => ops.event({ level: 'info', kind: 'work-index', message: `op log check fell back to a full listing (${reason}, ${n} ops)`, subject: name }),
+  })
   /** Messages from Languid in owners' Inboxes (src/messages.ts), kept in the ops space. */
   const opsMessages = new OpsMessages(() => opsSpace.open(), log)
   // Stall signals (src/health.ts): ops events, and a note in the installation owner's Inbox at most hourly.
@@ -651,6 +659,9 @@ export function createService(opts: ServeOptions) {
             log(`deleted agent ${name}'s account for good: its grace period is over`)
             ops.event({ level: 'info', kind: 'purge', message: `deleted agent ${name}'s account for good`, subject: name })
           }
+          // The work index keeps only current agents' spaces: deleted or moved ones go.
+          const live = new Set(Object.values(readState().agents).map((a) => a.space))
+          for (const space of workIndex.spaces()) if (!live.has(space)) workIndex.purge(space)
         } catch (e: any) {
           log(`purging deleted agents failed: ${e?.message ?? e}`)
           ops.event(errorEvent('warn', 'purge', e, { message: 'purging deleted agents failed' }))
@@ -663,12 +674,14 @@ export function createService(opts: ServeOptions) {
         try {
           // Reading the space is slow; do it before taking the lock chat turns wait on.
           const before = await store(name, null)
-          const listing = await listWakeupInputs(before)
+          const opLog = opLogFor(name)
+          const listing = await listWakeupInputs(before, undefined, opLog)
           const claimed = await withLock(name, async () => {
             const h = await store(name, null)
             // After a restart, calls still waiting on the owner's answer get a run that waits with them.
             adoptAllParked(h)
-            const pending = await reconcileWakeups(h, Date.now(), h === before ? listing : undefined)
+            const pending = await reconcileWakeups(h, Date.now(), h === before ? listing : undefined, opLog)
+            indexAgent(workIndex, h)
             // The first one that can go: not running already, and not waiting on the owner's answer.
             const w = pending.find((p) => !activeRuns.has(runKey(name, p.value.thread)) && !(p.value.kind === 'machine' && parked(h, p.value.thread)))
             // Reserve only a real step, with no await between the check and the reservation.
@@ -744,6 +757,7 @@ export function createService(opts: ServeOptions) {
             void p.finally(() => machineRuns.delete(p))
           } else await work()
         } catch (e: any) {
+          if (e instanceof XrpcError && (e.error === 'SpaceDeleted' || e.error === 'SpaceNotFound')) workIndex.purge(readState().agents[name]?.space ?? '')
           const failures = (wakeupRetry.get(name)?.failures ?? 0) + 1
           wakeupRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
           log(`wakeup for ${name} remains pending: ${e?.message ?? e}`)
@@ -5427,6 +5441,7 @@ export function createService(opts: ServeOptions) {
             // Stop its runs first, so nothing writes while its account goes.
             for (const r of runs.values()) if (r.agent === name && r.status === 'running') await runControls.get(r.id)?.stop(true)
             const { purgeAfter } = await deactivateAgent(readState(), name)
+            workIndex.purge(h.entry.space)
             discord.forgetAgent(name)
             telegram.forgetAgent(name)
             stores.delete(name)
@@ -9058,6 +9073,7 @@ export function createService(opts: ServeOptions) {
       await sailReconciling
       // Machine runs stop at the abort; their records say where to go on after a restart.
       await Promise.all([...machineRuns])
+      workIndex.close()
       await chatgpt.close()
       hub.close()
       if (volumeSweep) clearInterval(volumeSweep)

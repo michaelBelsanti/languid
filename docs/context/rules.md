@@ -28,6 +28,7 @@ Cameron's standing rules for anyone (person or agent) working on Languid. They a
 ## Money
 
 - Never start, warm or leave running paid GPUs or other per-hour compute (Modal etc.) without asking Cameron first, and never override a scale-to-zero plan on your own judgment. (2026-11-18: a warm Inkling container on Modal cost about $30 and he was upset.)
+- Self-hosted GPU inference nodes are worth starting only when current traffic is enough to break even on them, which may be some time off (Cameron, 2026-11-24).
 - Cameron is cost-sensitive. Keep infra lean and cheap; prefer services that scale to zero. Fly has no spend cap.
 - Background work on the host must stay far below its shared-CPU baseline ([architecture.md](architecture.md#host)).
 

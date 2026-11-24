@@ -41,3 +41,26 @@ Today there is one lane, `direct`, the model's own provider at the cap.
 the item. Completing is refused if the lease lapsed or the thread's head moved (a new message came),
 and the item runs again. That's safe for model steps, whose output is written only when they finish.
 Tool calls stay at-most-once.
+
+## Index
+
+`src/work-index.ts` keeps, per agent, which threads are unfinished and how far the service has read the
+space's op log. It lives in `work-index.sqlite` next to `state.json`.
+
+- **Stored:** space URI, the member repo's DID, the synced rev and when it was last checked; per
+  unfinished thread its rkey, kind, head rkey, latency and when that verdict last changed.
+- **Never stored:** record values, text, titles, config, prompts or anything else from inside a record.
+- **Derived:** every row comes from the PDS and is rebuilt from it. Deleting the file is safe: the next
+  tick lists each history once and starts again. A file that won't open is replaced.
+- **Purged:** a space's rows go when its agent is deleted, when a read says the space is gone, and in
+  the hourly sweep for any space no current agent uses (a migrated or purged agent).
+
+The wakeup tick uses it to repair a harness's cache cheaply. Every `FULL_LIST_MS` it reads the op log
+(`com.atproto.space.listRepoOps`, without values) since the stored rev. No ops: nothing else is read.
+Some ops: only created or changed messages and threads are fetched with `getRecord` and added where the
+harness lacks them; a delete needs nothing, since a listing only ever adds. The rev moves only once the
+harness took the records in (not when a deletion made the listing stale). With no rev yet, an op-log
+error, or more than `OPLOG_MAX_FETCH` changed records, it lists the whole history as before and takes
+the rev from `getLatestCommit`, read first. Fallbacks are logged as ops events of kind `work-index`,
+with counts only. After each tick the agent's `unfinished()` verdicts are written, when its records
+changed or ten minutes passed.

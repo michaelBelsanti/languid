@@ -3,10 +3,11 @@
 // Machines (src/machines.ts) fire through here too: each firing is a wakeup of kind "machine".
 // The tool-free worker below runs old schedule and job wakeups; Machine wakeups go to performMachine.
 import { createHash } from 'node:crypto'
-import type { SpaceRecord } from './atproto/space.ts'
+import type { SpaceOp, SpaceRecord, SpaceRepo } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import type { Harness } from './harness.ts'
 import { openWakeups } from './work.ts'
+import type { WorkIndex } from './work-index.ts'
 import { jobKey, jobPrompt, migrateLegacy, runsToday, settledConversations, settledKey } from './machines.ts'
 import { NSID, now, type Machine, type Message, type Schedule, type StrongRef, type Thread, type ToolJob, type Wakeup } from './records.ts'
 
@@ -41,30 +42,89 @@ export interface WakeupListing {
   schedules: SpaceRecord<Schedule>[]
   machines: SpaceRecord<Machine>[]
   wakeups: SpaceRecord<Wakeup>[]
+  /** All of them after a full listing; after an op-log check, only those created or changed since. */
   messages?: SpaceRecord<Message>[]
   threads?: SpaceRecord<Thread>[]
   /** The harness's `removed` count when the listing started: a record deleted since makes it stale. */
   removed: number
+  /** Record in the work index how far this listing read, once the harness has taken it in. */
+  saveRev?: () => void
 }
 
 /** How often the service re-reads a whole history to repair a harness's cache after writes whose response was lost. */
 export const FULL_LIST_MS = 10 * 60_000
 const fullListedAt = new WeakMap<object, number>()
 
+/** More changed records than this since the last check: list the whole history instead of reading them one by one. */
+export const OPLOG_MAX_FETCH = 100
+const OPLOG_MAX_OPS = 1000
+/** The collections the repair reads: the harness keeps its own writes to everything else, or lists it each tick. */
+const REPAIRED = new Set<string>([NSID.message, NSID.thread])
+
+/** Reading a space's op log since the last check instead of its whole history (docs/work.md#index). */
+export interface OpLog {
+  index: WorkIndex
+  /** An op-log check that fell back to a full listing: why, and counts only. */
+  onFallback?: (reason: 'error' | 'too-many', counts: { ops: number }) => void
+}
+
 /**
  * Read what reconcileWakeups needs, without the agent lock (network only). The small collections are
  * read every time. Messages and threads, an agent's whole history, only on a harness's first call and
  * then every FULL_LIST_MS (or with `full`): the harness loaded them and keeps them up to date itself.
+ * With an op log, a timed repair reads only what changed since the rev the index holds, and lists the
+ * whole history only when there is no rev yet or the log can't answer.
  */
-export async function listWakeupInputs(h: Harness, full?: boolean): Promise<WakeupListing> {
+export async function listWakeupInputs(h: Harness, full?: boolean, opLog?: OpLog): Promise<WakeupListing> {
   const whole = full ?? Date.now() - (fullListedAt.get(h) ?? 0) >= FULL_LIST_MS
   const removed = (h as { removed?: number }).removed ?? 0
-  const [schedules, machines, wakeups, messages, threads] = await Promise.all([
+  const [schedules, machines, wakeups, history] = await Promise.all([
     h.repo.list<Schedule>(NSID.schedule), h.repo.list<Machine>(NSID.machine), h.repo.list<Wakeup>(NSID.wakeup),
-    whole ? h.repo.list<Message>(NSID.message) : undefined, whole ? h.repo.list<Thread>(NSID.thread) : undefined,
+    whole ? (async () => (full !== true && opLog ? await changedHistory(h, opLog) : undefined) ?? (await wholeHistory(h, opLog)))() : {},
   ])
   if (whole) fullListedAt.set(h, Date.now())
-  return { schedules, machines, wakeups, ...(messages && threads ? { messages, threads } : {}), removed }
+  return { schedules, machines, wakeups, ...history, removed }
+}
+
+/** The whole history, and (with an op log) the rev it reads up to: taken first, so nothing after it is missed. */
+async function wholeHistory(h: Harness, opLog?: OpLog): Promise<Pick<WakeupListing, 'messages' | 'threads' | 'saveRev'>> {
+  const repo = h.repo
+  const commit = opLog && typeof repo.latestCommit === 'function' ? await repo.latestCommit().catch(() => undefined) : undefined
+  const [messages, threads] = await Promise.all([repo.list<Message>(NSID.message), repo.list<Thread>(NSID.thread)])
+  return { messages, threads, ...(commit && opLog ? { saveRev: () => opLog.index.setRev(repo.space, repo.repo, commit.rev) } : {}) }
+}
+
+/** What changed since the index's rev, or undefined when only a full listing will do. */
+async function changedHistory(h: Harness, opLog: OpLog): Promise<Pick<WakeupListing, 'messages' | 'threads' | 'saveRev'> | undefined> {
+  const repo = h.repo
+  const since = opLog.index.rev(repo.space, repo.repo)
+  if (!since || typeof repo.opsSince !== 'function') return
+  let read: Awaited<ReturnType<SpaceRepo['opsSince']>>
+  try {
+    read = await repo.opsSince(since, { excludeValues: true, max: OPLOG_MAX_OPS })
+  } catch {
+    opLog.onFallback?.('error', { ops: 0 })
+    return
+  }
+  const { ops, commit, complete } = read
+  if (!ops.length) {
+    opLog.index.touch(repo.space, repo.repo)
+    return {}
+  }
+  // The latest op per record. A delete needs nothing: a listing only ever adds what the harness lacks.
+  const latest = new Map<string, SpaceOp>()
+  for (const op of ops) if (REPAIRED.has(op.collection)) latest.set(`${op.collection}/${op.rkey}`, op)
+  const changed = [...latest.values()].filter((op) => op.cid)
+  if (!complete || changed.length > OPLOG_MAX_FETCH) {
+    opLog.onFallback?.('too-many', { ops: ops.length })
+    return
+  }
+  const records = (await Promise.all(changed.map((op) => repo.get(op.collection, op.rkey)))).filter((r): r is SpaceRecord => !!r)
+  return {
+    messages: records.filter((r) => r.collection === NSID.message),
+    threads: records.filter((r) => r.collection === NSID.thread),
+    saveRev: () => opLog.index.setRev(repo.space, repo.repo, commit.rev),
+  }
 }
 
 /** What the harness holds, merged with a listing taken before the lock (see reconcileWakeups). */
@@ -72,7 +132,10 @@ function merged(h: Harness, l: WakeupListing) {
   // The harness loaded every record and keeps its own writes; a listing only adds what it is missing
   // (a write whose response was lost). Never replace: a listing is older than an edit made since.
   // Records deleted since it was taken would come back: skip it then, and repair on a later scan.
-  if (l.removed === h.removed) h.remember([...l.machines, ...l.wakeups, ...(l.messages ?? []), ...(l.threads ?? [])], { missingOnly: true })
+  if (l.removed === h.removed) {
+    h.remember([...l.machines, ...l.wakeups, ...(l.messages ?? []), ...(l.threads ?? [])], { missingOnly: true })
+    l.saveRev?.()
+  }
   return {
     machines: [...h.recordsOf<Machine>(NSID.machine)],
     wakeups: [...h.recordsOf<Wakeup>(NSID.wakeup)],
@@ -88,18 +151,19 @@ function merged(h: Harness, l: WakeupListing) {
  * Old schedules and `wakeOnJobEnd` become Machines first (src/machines.ts migrateLegacy); then each
  * enabled Machine's due firings become wakeups, within its daily cap.
  */
-export async function reconcileWakeups(h: Harness, time = Date.now(), listing?: WakeupListing) {
+export async function reconcileWakeups(h: Harness, time = Date.now(), listing?: WakeupListing, opLog?: OpLog) {
   let schedules: SpaceRecord<Schedule>[], machines: SpaceRecord<Machine>[], wakeups: SpaceRecord<Wakeup>[], messages: SpaceRecord<Message>[], threads: SpaceRecord<Thread>[]
   if (listing) {
     ;({ machines, wakeups, messages, threads } = merged(h, listing))
     // Old schedules are rare; read them again under the lock before migrating any.
     schedules = listing.schedules.length ? await h.repo.list<Schedule>(NSID.schedule) : []
   } else {
-    const l = await listWakeupInputs(h, true)
+    const l = await listWakeupInputs(h, true, opLog)
     ;({ schedules, machines, wakeups } = l)
     messages = l.messages!
     threads = l.threads!
     h.remember([...machines, ...wakeups, ...messages, ...threads])
+    l.saveRev?.()
   }
   if (schedules.length || h.config.wakeOnJobEnd !== undefined) await migrateLegacy(h as any, schedules, machines)
   const known = new Set(wakeups.map((w) => w.rkey))

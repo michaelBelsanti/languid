@@ -21,6 +21,24 @@ export interface SpaceRecord<T = any> {
   value: T
 }
 
+export interface SpaceCommit {
+  ver?: number
+  repo: string
+  space: string
+  rev: string
+  data?: string
+}
+
+/** One write in a repo's op log (com.atproto.space.listRepoOps). A null cid is a delete. */
+export interface SpaceOp {
+  rev: string
+  collection: string
+  rkey: string
+  cid: string | null
+  prev?: string | null
+  value?: unknown
+}
+
 export class SpaceRepo {
   session: Actor
   space: string
@@ -76,6 +94,34 @@ export class SpaceRepo {
     await this.session.call('com.atproto.space.deleteRecord', {
       body: { space: this.space, repo: this.repo, collection, rkey },
     })
+  }
+
+  /** The repo's latest commit in this space (com.atproto.space.getLatestCommit). */
+  async latestCommit(): Promise<SpaceCommit> {
+    const r = await this.session.call<{ commit: SpaceCommit }>('com.atproto.space.getLatestCommit', { params: { space: this.space, repo: this.repo } })
+    return r.commit
+  }
+
+  /**
+   * Every op since `since` (a rev), oldest first, and the first page's commit: an op newer than it
+   * is read again next time, never skipped. Ops sharing a rev were one commit; a null
+   * cid is a delete. Throws if the log no longer reaches back to `since` (compacted, or the repo
+   * moved): read the whole repo instead. Stops early once more than `max` ops were read.
+   */
+  async opsSince(since: string, opts: { excludeValues?: boolean; max?: number } = {}): Promise<{ ops: SpaceOp[]; commit: SpaceCommit; complete: boolean }> {
+    const ops: SpaceOp[] = []
+    let cursor: string | undefined
+    let commit: SpaceCommit | undefined
+    do {
+      const page = await this.session.call<{ ops: SpaceOp[]; commit: SpaceCommit; cursor?: string }>('com.atproto.space.listRepoOps', {
+        params: { space: this.space, repo: this.repo, since, limit: 1000, cursor, ...(opts.excludeValues ? { excludeValues: true } : {}) },
+      })
+      ops.push(...page.ops)
+      commit ??= page.commit
+      cursor = page.ops.length ? page.cursor : undefined
+      if (cursor && opts.max !== undefined && ops.length > opts.max) return { ops, commit, complete: false }
+    } while (cursor)
+    return { ops, commit: commit!, complete: true }
   }
 
   /**
