@@ -6269,12 +6269,6 @@ export function createService(opts: ServeOptions) {
         recentModels: [...(reads.preferences(who.did)?.recentModels ?? [])],
         houseModels: houseModels(),
         systemPrompt: h.config.systemPrompt,
-        standards: await import('./evals.ts')
-          .then(async (evals) => (await evals.gateCases({ owner: await ownerActor(who.did), agent: h.session }, h.entry)).length)
-          .catch((e: any) => {
-            log(`${name}'s standards unreadable: ${e?.message ?? e}`)
-            return 0
-          }),
         compaction: h.config.compaction ?? {},
         idleDefault: (() => {
           try {

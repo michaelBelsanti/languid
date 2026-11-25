@@ -28,14 +28,6 @@ Each standard's page shows what the standard asks, how it's graded, and every tr
 - A judge model grades the checks that need judgment. Pick the judge under **Settings** on the [Standards](/agent/standards) page.
 - **Trials a day** caps how many trials your agent may start without you.
 
-## Before you change the model or instructions
-
-In **Settings**, next to **Save** for the model and the instructions, **Check against standards** tries the change first. On Languid credit, you see about what the check costs before it runs. Each standard then runs once on a copy of your agent with the new model or instructions, while your agent keeps working as before.
-
-When the check is done, you see how many standards pass and which ones failed. **Switch anyway** (or **Switch**, when every one passes) makes the change; **Keep current** leaves your agent as it is. **See every check** opens the run on the Standards page.
-
-The button shows once your agent has a standard of yours or a held-out one. A check runs only while your agent has trials left for the day; set how many under **Settings** on the Standards page.
-
 ## For developers
 
 Standards are evals in the code and the [command line](commands.md): `languid eval add`, `languid eval run` and the `ai.languid.eval.*` lexicons. [Evals](../evals.md) covers the case format, graders, runs and the training corpus.

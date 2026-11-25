@@ -1,10 +1,10 @@
 // Checking a model or instructions change against the agent's standards from settings
-// (src/standards-check.ts): what it costs, how a run's results become "Passes N of M", and the page
+// (src/standards-check.ts, no button in Settings for now): what it costs, how a run's results become "Passes N of M", and the page
 // at each step, with Switch anyway and Keep current.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { agentSettingsPage, type SettingsView } from '../src/agent-settings.ts'
+import { agentSettingsPage } from '../src/agent-settings.ts'
 import { TYPICAL_RUN } from '../src/machine-card.ts'
 import { CHECK_TRIALS, checkCostUsd, checkOutcome, standardsCheckPage, type CheckView } from '../src/standards-check.ts'
 
@@ -80,27 +80,25 @@ test('running, stopped, and done with Switch anyway, Keep current and every chec
   assert.doesNotMatch(passed, /Failed:/)
 })
 
-test('settings offers Check against standards beside Save only when the agent has standards', () => {
-  const base: SettingsView = {
-    agent: 'ada',
-    handle: 'ada.test',
-    handleDomain: '.test',
-    did: 'did:plc:ada',
-    tab: 'general',
-    model: { provider: 'languid', id: 'inkling' },
-    models: [{ provider: 'languid', id: 'inkling', name: 'Inkling' }],
-    systemPrompt: 'Be kind.',
-    compaction: {},
-    wakeOnJobEnd: false,
-    computers: [],
-    rules: [],
-    blocks: [],
-    defaultPolicy: '{}',
-    writeRules: [],
-  }
-  const html = (standards?: number) => String(agentSettingsPage({ ...base, ...(standards === undefined ? {} : { standards }) }).body)
-  const withThem = html(3)
-  assert.equal(withThem.match(/<button class="small" name="check" value="1">Check against standards<\/button>/g)?.length, 2)
-  assert.doesNotMatch(html(0), /Check against standards/)
-  assert.doesNotMatch(html(), /Check against standards/)
+test('settings has no Check against standards button', () => {
+  const html = String(
+    agentSettingsPage({
+      agent: 'ada',
+      handle: 'ada.test',
+      handleDomain: '.test',
+      did: 'did:plc:ada',
+      tab: 'general',
+      model: { provider: 'languid', id: 'inkling' },
+      models: [{ provider: 'languid', id: 'inkling', name: 'Inkling' }],
+      systemPrompt: 'Be kind.',
+      compaction: {},
+      wakeOnJobEnd: false,
+      computers: [],
+      rules: [],
+      blocks: [],
+      defaultPolicy: '{}',
+      writeRules: [],
+    }).body,
+  )
+  assert.doesNotMatch(html, /Check against standards|name="check"/)
 })

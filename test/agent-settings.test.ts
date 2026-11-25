@@ -138,8 +138,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   r = await post({ action: 'prompt', systemPrompt: '   ' })
   assert.match(r.headers.get('location')!, /error=/)
 
-  // Check against standards: offered once the agent has one, tried on a copy, then Switch anyway.
-  assert.doesNotMatch(await tabView(), /Check against standards/)
+  // Checking a change against the standards (no button in Settings; the routes stay): tried on a copy, then Switch anyway.
   {
     const evals = await import('../src/evals.ts')
     const { SpaceRepo } = await import('../src/atproto/space.ts')
@@ -148,7 +147,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
     const [k] = evals.readCaseFiles([path.join(import.meta.dirname, '..', 'evals', 'cases', 'pin-block.json')])
     await new SpaceRepo(owner, entry.space).put('ai.languid.eval.case', k.rkey, k.value)
   }
-  assert.match(await tabView(), /<button class="small" name="check" value="1">Check against standards<\/button>/)
+  assert.doesNotMatch(await tabView(), /Check against standards/)
   const confirm = await post({ action: 'prompt', systemPrompt: 'You are a checked agent.', check: '1' })
   assert.equal(confirm.status, 200)
   const confirmHtml = await confirm.text()
