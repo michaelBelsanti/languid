@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 82, date: '2026-11-25', title: 'A sturdier Windows setup', body: 'Setup starts the Windows tray the way Windows does at login, waits longer for a first start, and the tray keeps its own log. Running the installer again over a running tray works, `languid` works when your user folder’s name has accents, and `languid computer tray` starts the tray on Windows too.', href: '/docs/windows#if-it-doesnt-work' },
   { n: 81, date: '2026-11-25', title: 'Install on a fresh Windows PC', body: 'The Windows installer no longer stops at “installing its dependencies” on a PC that doesn’t allow PowerShell scripts, which is how Windows comes. When it fetches its own Node, it also puts Node on your PATH, so node and npx work in new terminals.', href: '/docs/windows#2-install-the-cli' },
   { n: 80, date: '2026-11-25', title: 'The Windows installer downloads the right file', body: 'Installing on Windows stopped with “release checksum mismatch”, because the source host sent PowerShell a zip instead of the release. The installer now asks for the release by its exact name. Run the install command again.', href: '/docs/windows#2-install-the-cli' },
   { n: 79, date: '2026-11-25', title: 'Ultrafast GPT-6.2 on your ChatGPT plan', body: 'GPT-6.2 Sol and GPT-6.2 Astra now come in Fast and Ultrafast versions in the model menu, under ChatGPT plan. They answer faster and use up your plan’s limits faster. Ultrafast needs a Pro plan.', href: '/docs/models#chatgpt-plan' },

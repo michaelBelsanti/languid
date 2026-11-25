@@ -252,7 +252,7 @@ const COMMANDS: Record<string, string[]> = {
     '    on a systemd server it installs a service (a system unit as root); --foreground keeps it in this terminal',
     'languid computer service                           (joined Linux computer) run its runner as a systemd service',
     'languid computer run                               (joined computer) start its runner again',
-    'languid computer tray                              (Linux desktop) show the tray icon; setup starts it, and the desktop at login',
+    'languid computer tray                              show the tray icon (Linux desktop, Windows); setup starts it, and login starts it again',
     'languid computer list                              registered computers and whether they are connected',
     'languid computer attach <name> --agent a,b          let existing agents use a registered computer',
     'languid computer remove <name>                     forget a computer: its record in every agent and its token',
@@ -2243,13 +2243,16 @@ async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
     const config = { label: names.label, node: process.execPath, cli: path.join(ROOT, 'src/cli.ts'), home: home(), log, path: process.env.PATH ?? '' }
     fs.writeFileSync(path.join(dir, 'runners', `${names.label}.json`), JSON.stringify(config, null, 2) + '\n')
     fs.writeFileSync(path.join(dir, 'snail.json'), JSON.stringify(snailPaths(ROOT)))
-    const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', path.join(ROOT, 'windows', 'Languid.ps1')]
-    const reg = spawnSync('reg', ['add', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'Languid', '/t', 'REG_SZ', '/d', `powershell.exe ${args.map((a) => (a.includes(' ') ? `"${a}"` : a)).join(' ')}`, '/f'], { encoding: 'utf8', windowsHide: true })
+    const reg = spawnSync('reg', ['add', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'Languid', '/t', 'REG_SZ', '/d', `powershell.exe ${windowsTrayArgs(ROOT)}`, '/f'], { encoding: 'utf8', windowsHide: true })
     if (reg.status !== 0) throw new Error(`couldn't add Languid to the login items: ${(reg.stderr || reg.stdout).trim()}`)
     // A tray that's already running picks up the new runner within a few seconds; a second one exits.
-    spawn('powershell.exe', args, { detached: true, stdio: 'ignore', windowsHide: true }).unref()
-    const online = await waitForRunner(client, computer!.name)
-    console.log(online ? `runner "${computer!.name}" is connected; Languid starts it at login` : c.yellow(`runner started but not connected yet; check: ${log}`))
+    startWindowsTray()
+    const trayLog = path.join(path.dirname(log), 'tray.log')
+    const online = await waitForRunner(client, computer!.name, { seconds: 45, trayLog })
+    console.log(online
+      ? `runner "${computer!.name}" is connected; Languid starts it at login`
+      : c.yellow(`runner started but not connected yet; check: ${log} and ${trayLog}`))
+    if (online) console.log(c.dim('the snail in the notification area pauses and shows the runner; if it isn\'t there, it may be under the ^ arrow'))
     console.log(c.dim(`logs: ${log}    stop: Quit Languid in the notification area`))
     return
   }
@@ -2413,9 +2416,30 @@ async function startTray(): Promise<string | undefined> {
   }
 }
 
-/** languid computer tray: the Linux tray (src/tray.ts). Setup starts it, and the desktop at login. */
+/** Arguments for powershell.exe that run the Windows tray, as one command line (the Run key's too). */
+function windowsTrayArgs(root: string): string {
+  return `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${path.join(root, 'windows', 'Languid.ps1')}"`
+}
+
+/**
+ * Starts the Windows tray the way Windows does at login: Start-Process, which gives it a console of
+ * its own to hide. (A detached spawn from node gives powershell.exe no console at all.) A tray that's
+ * already running makes the new one exit.
+ */
+function startWindowsTray() {
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'Start-Process -WindowStyle Hidden -FilePath powershell.exe -ArgumentList $env:LANGUID_TRAY_ARGS'], {
+    encoding: 'utf8', windowsHide: true, env: { ...process.env, LANGUID_TRAY_ARGS: windowsTrayArgs(ROOT) },
+  })
+  if (r.error || r.status !== 0) throw new Error(`couldn't start the Languid tray: ${r.error?.message ?? (r.stderr || r.stdout).trim()}`)
+}
+
+/** languid computer tray: the Linux tray (src/tray.ts), or on Windows, starts the Languid tray. Setup starts it, and the desktop at login. */
 async function trayComputer() {
-  if (process.platform !== 'linux') throw new Error(process.platform === 'darwin' ? 'on a Mac, Languid.app is the tray: languid computer setup' : 'the tray runs on Linux desktops')
+  if (process.platform === 'win32') {
+    startWindowsTray()
+    return console.log('started the Languid tray: the snail in the notification area (it may be under the ^ arrow)')
+  }
+  if (process.platform !== 'linux') throw new Error('on a Mac, Languid.app is the tray: languid computer setup')
   const report = (e: unknown) => void reportComputerError('tray', e)
   const crash = async (e: unknown) => {
     console.error(e)
@@ -2428,13 +2452,19 @@ async function trayComputer() {
   await runTray({ snail: snailPaths(ROOT), log: (s) => console.log(stamp(), s), report })
 }
 
-async function waitForRunner(client: LanguidClient, name: string) {
-  for (let i = 0; i < 20; i++) {
+async function waitForRunner(client: LanguidClient, name: string, opts: { seconds?: number; trayLog?: string } = {}) {
+  const seconds = opts.seconds ?? 10
+  for (let i = 0; i < seconds * 2; i++) {
     await new Promise((r) => setTimeout(r, 500))
     if ((await client.listComputers()).some((m) => m.name === name && m.online)) return true
   }
   // Most often the tray or service didn't start the runner; its log says why (languid report sends it).
-  await reportComputerError('setup', new Error(`the runner did not connect within 10 seconds of setup on ${process.platform}`), { level: 'warn' })
+  // On Windows the tray starts the runner, so the end of the tray's log goes along (it holds no tool calls).
+  let tray = ''
+  if (opts.trayLog) {
+    try { tray = `; tray log: ${fs.readFileSync(opts.trayLog, 'utf8').slice(-600)}` } catch { tray = '; no tray log: the tray never started' }
+  }
+  await reportComputerError('setup', new Error(`the runner did not connect within ${seconds} seconds of setup on ${process.platform}${tray}`), { level: 'warn' })
   reportHint()
   return false
 }

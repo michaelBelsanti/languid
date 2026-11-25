@@ -91,9 +91,11 @@ That token can do anything you can, so keep it out of shared files.
 | What you see | What to do |
 | --- | --- |
 | `languid` isn't recognized | Open a new PowerShell window. Only new windows see the PATH change. |
+| `couldn't replace ... because a program still has files in it open` | Close any `languid` chats in other windows, then run the install command again. |
 | `could not reach nodejs.org` or `could not reach GitHub` | Install [Node](https://nodejs.org/en/download) or [Git for Windows](https://git-scm.com/download/win) yourself, open a new window, and run the install command again. |
 | `Your agents run commands in bash` | Install [Git for Windows](https://git-scm.com/download/win), then run `languid computer setup` again. |
 | `another installer is running` | Wait for the other install to finish. If none is running, delete the lock file the message names and try again. |
-| No snail in the notification area | Run `languid computer setup` again. **Show Log** in the tray, or the log path setup prints, shows what the runner is doing. |
+| No snail in the notification area | Look under the ^ first: Windows hides new icons there. If it isn't there, run `languid computer tray`. The tray's own log, `%LOCALAPPDATA%\Languid\Logs\tray.log`, says whether it started and why it stopped. |
+| `runner started but not connected yet` | Wait a minute and check [Computers](/computers): the first start can be slow while Windows scans the new files. If it stays offline, run `languid report "runner won't connect" --logs`. |
 | You've been signed out | Sign-ins last 30 days. Run `@LOGIN@` to sign in again. |
 | Something else failed | The installer sends Languid the failed step and the error, then asks whether to send its output too. Later, run `languid report "what happened"` to tell Languid more, with your logs if you say yes. |

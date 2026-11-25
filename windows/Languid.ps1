@@ -7,6 +7,20 @@
 #
 # Windows PowerShell 5.1 and WinForms, which come with Windows: nothing to build or install.
 $ErrorActionPreference = 'Stop'
+
+# The tray's own log, next to the runners': what it started and anything that stopped it. Setup
+# sends its end along when a runner doesn't connect (src/main.ts waitForRunner).
+$LogDir = Join-Path $(if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $HOME 'AppData\Local' }) 'Languid\Logs'
+$TrayLog = Join-Path $LogDir 'tray.log'
+function Write-TrayLog([string]$line) {
+  try {
+    New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
+    Add-Content -Path $TrayLog -Value "$((Get-Date).ToString('s')) $line" -Encoding UTF8
+  } catch {}
+}
+Write-TrayLog "tray $PID starting (PowerShell $($PSVersionTable.PSVersion))"
+trap { Write-TrayLog "stopped: $_ $($_.ScriptStackTrace -replace '\r?\n', ' | ')"; break }
+
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
 $Root = Join-Path $env:APPDATA 'Languid'
@@ -17,13 +31,13 @@ $TrayScript = $PSCommandPath
 
 $created = $false
 $mutex = New-Object System.Threading.Mutex($true, 'Local\ai.languid.Tray', [ref]$created)
-if (-not $created) { exit 0 }
+if (-not $created) { Write-TrayLog "tray $PID exiting: another tray is running"; exit 0 }
 
 # MARK: Error reports: crashes go to the ops log through the CLI (src/computer-report.ts).
 # Sends the message, the exception's type and the script frames; never runner output.
 function Report-Error($err, [string]$level = 'error', $cfg = $null, [string]$source = 'tray') {
   try {
-    if (-not $cfg) { $cfg = Get-ChildItem $RunnersDir -Filter *.json -ErrorAction SilentlyContinue | Select-Object -First 1 | Get-Content -Raw | ConvertFrom-Json }
+    if (-not $cfg) { $cfg = Get-ChildItem $RunnersDir -Filter *.json -ErrorAction SilentlyContinue | Select-Object -First 1 | Get-Content -Raw -Encoding UTF8 | ConvertFrom-Json }
     if ($cfg) {
       $msg = "$err"
       if ($msg.Length -gt 900) { $msg = $msg.Substring(0, 900) }
@@ -86,7 +100,7 @@ function New-SnailIcon($path, [int]$size, [bool]$dim) {
 }
 
 $snailFile = Join-Path $Root 'snail.json'
-$snail = if (Test-Path $snailFile) { Get-Content -Raw $snailFile | ConvertFrom-Json } else { @() }
+$snail = if (Test-Path $snailFile) { Get-Content -Raw -Encoding UTF8 $snailFile | ConvertFrom-Json } else { @() }
 $snailPath = New-SnailPath ([string[]]$snail)
 $iconSize = [System.Windows.Forms.SystemInformation]::SmallIconSize.Width
 $brightIcon = New-SnailIcon $snailPath $iconSize $false
@@ -115,7 +129,7 @@ $runners = [ordered]@{}
 function Get-Account([string]$dir) {
   $handle = Split-Path $dir -Leaf; $service = $null
   try {
-    $state = Get-Content -Raw (Join-Path $dir 'state.json') | ConvertFrom-Json
+    $state = Get-Content -Raw -Encoding UTF8 (Join-Path $dir 'state.json') | ConvertFrom-Json
     $accounts = @($state.accounts | Where-Object { $_.runner })
     $handles = @($accounts | ForEach-Object { $_.handle } | Where-Object { $_ })
     if ($handles.Count) { $handle = $handles -join ', ' } elseif ($state.login.handle) { $handle = $state.login.handle }
@@ -149,8 +163,11 @@ function Start-Runner($r) {
     $p.BeginErrorReadLine()
     $r.process = $p
     $r.status = 'starting'
+    Write-TrayLog "started runner $($r.config.label) (pid $($p.Id))"
   } catch {
     $r.status = "Stopped: can't start node at $($r.config.node)"
+    Write-TrayLog "couldn't start runner $($r.config.label) with $($r.config.node): $($_.Exception.Message)"
+    Report-Error $_ 'error' $r.config
   }
 }
 
@@ -166,7 +183,7 @@ function Stop-Runner($r) {
 function Sync-Runners {
   $files = @(Get-ChildItem $RunnersDir -Filter *.json -ErrorAction SilentlyContinue)
   foreach ($f in $files) {
-    try { $config = Get-Content -Raw $f.FullName | ConvertFrom-Json } catch { continue }
+    try { $config = Get-Content -Raw -Encoding UTF8 $f.FullName | ConvertFrom-Json } catch { Write-TrayLog "skipped $($f.Name): $($_.Exception.Message)"; continue }
     if (-not $runners.Contains($config.label)) {
       $runners[$config.label] = @{ config = $config; process = $null; paused = $false; stopping = $false; status = 'starting'; lastCall = $null; account = (Get-Account $config.home) }
       Start-Runner $runners[$config.label]
@@ -189,6 +206,7 @@ function Write-Log($r, [string]$line) {
 function On-Exit($r, $code) {
   $r.process = $null
   if ($r.stopping) { $r.stopping = $false; return }
+  Write-TrayLog "runner $($r.config.label) exited with code $code"
   if ($code -eq $ExitRevoked) { $r.status = 'signedOut'; return }
   # A runner that dies before its own handler runs (a broken install, a missing module) says
   # nothing itself; report the first exit per run of the tray, not every 5-second restart.
@@ -209,9 +227,9 @@ function Get-StatusLine($r) {
   $hostName = 'Languid'
   try { if ($r.account.service) { $hostName = ([Uri]$r.account.service).Host } } catch {}
   switch ($r.status) {
-    'starting' { return 'Starting…' }
+    'starting' { return 'Starting...' }
     'connected' { return "Connected to $hostName" }
-    'reconnecting' { return "Reconnecting to $hostName…" }
+    'reconnecting' { return "Reconnecting to $hostName..." }
     'paused' { return 'Paused' }
     'signedOut' { return 'Signed out. Run: languid computer setup' }
     default { return $r.status }
@@ -303,11 +321,13 @@ $timer.add_Tick({
 try {
   New-Item -ItemType Directory -Force -Path $RunnersDir | Out-Null
   Sync-Runners
+  Write-TrayLog "tray $PID running with $($runners.Count) runner(s)"
   Update-Menu
   $tray.Visible = $true
   $timer.Start()
   [System.Windows.Forms.Application]::Run()
 } catch {
+  Write-TrayLog "stopped: $_ $($_.ScriptStackTrace -replace '\r?\n', ' | ')"
   Report-Error $_
   throw
 } finally {

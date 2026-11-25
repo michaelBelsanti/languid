@@ -91,3 +91,10 @@ test('Unix installer takes --join, --name and LANGUID_JOIN_CODE, and joins with 
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
+
+test('the Windows scripts are ASCII: Windows PowerShell 5.1 reads a .ps1 without a BOM as ANSI', () => {
+  for (const f of ['../scripts/install.ps1', '../windows/Languid.ps1']) {
+    const text = fs.readFileSync(new URL(f, import.meta.url), 'utf8')
+    assert.doesNotMatch(text, /[^\x00-\x7f]/, f)
+  }
+})

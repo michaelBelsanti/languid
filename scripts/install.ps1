@@ -7,8 +7,12 @@
 # (LANGUID_NO_LOGIN=1 skips that).
 #
 # The service fills in @SERVICE@ and @TARBALL@ when it serves this file.
+# Under `irm | iex` these land in the person's own PowerShell window: put them back at the end.
+$LanguidSaved = @{ ErrorAction = $ErrorActionPreference; Progress = $ProgressPreference; Tls = [Net.ServicePointManager]::SecurityProtocol }
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+# Windows PowerShell 5.1 on an older .NET may not offer TLS 1.2, which nodejs.org and GitHub require.
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 # Belt and braces for any .ps1 a tool brings along (npx.ps1 is why: r-jt6iaa). Only this PowerShell
 # window; Group Policy can forbid it, and then the install goes on without it.
 try { Set-ExecutionPolicy Bypass -Scope Process -Force -ErrorAction Stop } catch {}
@@ -100,7 +104,7 @@ function Get-Verified([string]$url, [string]$out, [string]$sha256) {
   if ((Get-FileHash -Path $out -Algorithm SHA256).Hash.ToLowerInvariant() -cne $sha256.ToLowerInvariant()) { Remove-Item -Force $out -ErrorAction SilentlyContinue; Fail "checksum mismatch for $url" }
 }
 function Install-OwnNode {
-  Say 'getting Node (this PC has no Node 22.18 or newer)…'
+  Say 'getting Node (this PC has no Node 22.18 or newer)...'
   $dist = 'https://nodejs.org/dist'
   try { $index = Invoke-RestMethod -Uri "$dist/index.json" -UseBasicParsing } catch { Fail "could not reach nodejs.org: $($_.Exception.Message)" }
   $release = $index | Where-Object { $_.lts -and ($_.files -contains "win-$Arch-zip") } | Select-Object -First 1
@@ -114,7 +118,10 @@ function Install-OwnNode {
   New-Item -ItemType Directory -Force -Path $Tools | Out-Null
   try {
     Get-Verified "$dist/$($release.version)/$name.zip" $zip ($line -split '\s+')[0]
-    Expand-Archive -Path $zip -DestinationPath $tmp -Force
+    # Windows' own tar reads zips in seconds; Expand-Archive on PowerShell 5.1 takes minutes.
+    New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+    & tar -xf $zip -C $tmp 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $tmp "$name\node.exe"))) { Expand-Archive -Path $zip -DestinationPath $tmp -Force }
     if (Test-Path $OwnNode) { Remove-Item -Recurse -Force $OwnNode }
     Move-Item (Join-Path $tmp $name) $OwnNode
   } finally {
@@ -124,7 +131,7 @@ function Install-OwnNode {
   Say "installed Node $($release.version) in $OwnNode"
 }
 function Install-OwnGit {
-  Say 'getting Git Bash for your agents'' commands (this PC has no Git for Windows)…'
+  Say 'getting Git Bash for your agents'' commands (this PC has no Git for Windows)...'
   try { $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/git-for-windows/git/releases/latest' -UseBasicParsing -Headers @{ 'User-Agent' = 'languid-installer' } } catch { Fail "could not reach GitHub for Git for Windows: $($_.Exception.Message)" }
   $suffix = if ($Arch -eq 'arm64') { 'arm64' } else { '64-bit' }
   $asset = $rel.assets | Where-Object { $_.name -match "^PortableGit-.+-$suffix\.7z\.exe$" } | Select-Object -First 1
@@ -145,6 +152,22 @@ function Install-OwnGit {
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
   }
   Say "installed Git Bash ($($rel.tag_name)) in $OwnGit"
+}
+
+# Appends a folder to the user's PATH in the registry as it's stored, so entries like
+# %USERPROFILE%\AppData\Local\Microsoft\WindowsApps stay unexpanded (.NET's SetEnvironmentVariable
+# would write them back expanded), then has .NET announce the change so new terminals see it.
+function Add-UserPath([string]$dir) {
+  $key = Get-Item 'HKCU:\Environment'
+  $raw = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
+  if (-not (($raw -split ';') -contains $dir)) {
+    $kind = if ($raw -and $key.GetValueKind('Path') -eq 'String') { 'String' } else { 'ExpandString' }
+    Set-ItemProperty -Path 'HKCU:\Environment' -Name 'Path' -Type $kind -Value ($(if ($raw) { "$($raw.TrimEnd(';'));" } else { '' }) + $dir)
+    [Environment]::SetEnvironmentVariable('LANGUID_PATH_CHANGED', '1', 'User')
+    [Environment]::SetEnvironmentVariable('LANGUID_PATH_CHANGED', $null, 'User')
+    Say "added $dir to your PATH"
+  }
+  if (-not (($env:Path -split ';') -contains $dir)) { $env:Path = "$env:Path;$dir" }
 }
 
 # MARK: The install, as a function so a failing step can be reported (and nothing leaks into the session).
@@ -195,7 +218,7 @@ function Install-Languid {
   $LockPath = "$App.install.lock"
   try { $Lock = [IO.File]::Open($LockPath, 'CreateNew', 'Write', 'None') } catch { Fail "another installer is running (lock: $LockPath)" }
   try {
-    Say 'downloading languid…'
+    Say 'downloading languid...'
     try { Invoke-WebRequest -Uri $Tarball -OutFile $Tgz -UseBasicParsing } catch { Fail "could not download ${Tarball}: $($_.Exception.Message)" }
     if ((Get-FileHash -Path $Tgz -Algorithm SHA256).Hash.ToLowerInvariant() -cne $ReleaseSha256) { Fail 'release checksum mismatch; nothing changed' }
     $script:LanguidStep = 'unpack'
@@ -208,13 +231,24 @@ function Install-Languid {
     # The tray holds files in the old copy open; stop it before the swap, and start it again after.
     $tray = Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | Where-Object { $_.CommandLine -like "*$App\windows\Languid.ps1*" }
     $tray | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    # Its runners (node, running this copy's cli.ts) exit when the tray goes; don't wait on them.
+    Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Object { $_.CommandLine -like "*$App\src\cli.ts*computer run*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
     # Swap it in before installing: pnpm writes absolute paths into node_modules\.bin.
     $first = -not (Test-Path $App)
-    if (-not $first) { Move-Item $App $Old; $Swapped = $true }
+    if (-not $first) {
+      # Windows won't rename a folder while a file in it is open: give exiting processes a moment.
+      for ($try = 1; ; $try++) {
+        try { Move-Item $App $Old -ErrorAction Stop; break } catch {
+          if ($try -ge 10) { Fail "couldn't replace $App because a program still has files in it open. Close any open languid chats and try again" }
+          Start-Sleep -Milliseconds 500
+        }
+      }
+      $Swapped = $true
+    }
     Move-Item $New $App
     $Swapped = $true
-    Say 'installing its dependencies…'
+    Say 'installing its dependencies...'
     Push-Location $App
     try {
       $pnpm = (& $script:NodeExe -p "require('./package.json').packageManager.split('@')[1]")
@@ -236,8 +270,16 @@ function Install-Languid {
     $Wrapper = Join-Path $Bin ".languid.new.$PID.cmd"
     # Our own Node isn't on PATH ahead of an older one, so the wrapper names it.
     # cmd expands %NAME% even inside quotes, so a % in a path is doubled.
-    $nodeCmd = if ($script:NodeExe -like "$OwnNode\*") { "`"$($script:NodeExe -replace '%', '%%')`"" } else { 'node' }
-    $cliPath = "$App\src\cli.ts" -replace '%', '%%'
+    # Paths under your user folder are written as %USERPROFILE%, which cmd expands itself: the file is
+    # ASCII, and a user folder with a name like Jose with an accent would otherwise come out as '?'.
+    function ConvertTo-CmdPath([string]$p) {
+      $p = $p -replace '%', '%%'
+      $h = $env:USERPROFILE -replace '%', '%%'
+      if ($p.StartsWith("$h\", [StringComparison]::OrdinalIgnoreCase)) { $p = '%USERPROFILE%' + $p.Substring($h.Length) }
+      return $p
+    }
+    $nodeCmd = if ($script:NodeExe -like "$OwnNode\*") { "`"$(ConvertTo-CmdPath $script:NodeExe)`"" } else { 'node' }
+    $cliPath = ConvertTo-CmdPath "$App\src\cli.ts"
     Set-Content -Path $Wrapper -Encoding ASCII -Value "@echo off`r`n$nodeCmd `"$cliPath`" %*"
     Move-Item -Force $Wrapper (Join-Path $Bin 'languid.cmd')
     Copy-Item -Force (Join-Path $Bin 'languid.cmd') (Join-Path $Bin 'marshell.cmd')
@@ -264,22 +306,10 @@ function Install-Languid {
     Say 'restarted the Languid tray'
   }
 
-  # Put ~\.local\bin on the user's PATH, once.
-  $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-  if (-not (($userPath -split ';') -contains $Bin)) {
-    [Environment]::SetEnvironmentVariable('Path', ($(if ($userPath) { "$userPath;" } else { '' }) + $Bin), 'User')
-    Say "added $Bin to your PATH"
-  }
-  if (-not (($env:Path -split ';') -contains $Bin)) { $env:Path = "$env:Path;$Bin" }
-  # Our own Node goes on the user's PATH too (last, so it never shadows another), so node and npx
-  # work in new terminals and for MCP servers your agents start with npx.
-  if ($script:NodeExe -like "$OwnNode\*") {
-    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-    if (-not (($userPath -split ';') -contains $OwnNode)) {
-      [Environment]::SetEnvironmentVariable('Path', ($(if ($userPath) { "$userPath;" } else { '' }) + $OwnNode), 'User')
-      Say "added $OwnNode to your PATH"
-    }
-  }
+  # Put ~\.local\bin on the user's PATH, once; and our own Node too (last, so it never shadows
+  # another), so node and npx work in new terminals and for MCP servers your agents start with npx.
+  Add-UserPath $Bin
+  if ($script:NodeExe -like "$OwnNode\*") { Add-UserPath $OwnNode }
 
   if (-not $first) {
     Write-Host 'updated'
@@ -306,4 +336,8 @@ try {
   Write-Host $(if ($m -like 'languid install:*') { $m } else { "languid install: $m" }) -ForegroundColor Red
   Send-LanguidReport $_ $script:LanguidStep
   if (-not [Environment]::UserInteractive) { throw }
+} finally {
+  $ErrorActionPreference = $LanguidSaved.ErrorAction
+  $ProgressPreference = $LanguidSaved.Progress
+  try { [Net.ServicePointManager]::SecurityProtocol = $LanguidSaved.Tls } catch {}
 }
