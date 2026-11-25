@@ -15,6 +15,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { getAgentDir, ModelRuntime } from '@earendil-works/pi-coding-agent'
+import { codexSpeeds } from './codex-speeds.ts'
 
 /**
  * Models served by a built-in provider that pi's bundled catalog doesn't have yet, as models.json
@@ -83,6 +84,7 @@ export function mergedModelsPath(extra = EXTRA_MODELS, source = path.join(getAge
 let runtime: Promise<ModelRuntime> | undefined
 
 export function createModels(): Promise<ModelRuntime> {
-  runtime ??= ModelRuntime.create({ modelsPath: mergedModelsPath() })
+  // The ChatGPT plan's Fast and Ultrafast speeds as models of their own (codex-speeds.ts).
+  runtime ??= ModelRuntime.create({ modelsPath: mergedModelsPath() }).then(codexSpeeds)
   return runtime
 }

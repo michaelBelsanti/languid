@@ -56,6 +56,8 @@ Connect accounts on [Model connections](/settings/models). The provider bills ca
 
 Your plan's usage limits apply.
 
+GPT-6.2 Sol and GPT-6.2 Astra also come in Fast and Ultrafast versions, such as `gpt-6.2-sol-ultrafast`. They answer faster and use up your plan's limits faster. Ultrafast needs a Pro plan.
+
 ### Grok plan
 
 Works with SuperGrok or X Premium.

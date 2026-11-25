@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 79, date: '2026-11-25', title: 'Ultrafast GPT-6.2 on your ChatGPT plan', body: 'GPT-6.2 Sol and GPT-6.2 Astra now come in Fast and Ultrafast versions in the model menu, under ChatGPT plan. They answer faster and use up your plan’s limits faster. Ultrafast needs a Pro plan.', href: '/docs/models#chatgpt-plan' },
   { n: 78, date: '2026-11-25', title: 'Skills over MCP', body: 'Your agents read the skills your MCP servers publish when a task needs one. And Claude Code can load a Languid skill that explains how to message your agents.', href: '/docs/tools#skills-from-servers' },
   { n: 77, date: '2026-11-25', title: 'A smoother working spiral', body: 'While your agent works, the spiral on the Stop button turns as a whole, steadily, instead of drawing part of itself and winding back. With reduced motion turned on, it stays still.', href: '/docs/agents#the-chat' },
   { n: 76, date: '2026-11-25', title: 'Your agent leads the sidebar', body: 'Your agent’s card now sits at the top of the sidebar, with Home, Machines, New thread and your threads under it. Notifications, feedback and Settings sit at the foot.', href: '/home' },

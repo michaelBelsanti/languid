@@ -36,6 +36,7 @@ import { backfillCandidates, suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT, XAI } from './chatgpt.ts'
+import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
 import { isVia, now, NSID, onboardingMemory, aboutAnswers, aboutSettled, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ChatIntent, type ComputerNode, type Message, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, type PendingPickup, type PendingTask, type State } from './state.ts'
@@ -504,7 +505,8 @@ export function createService(opts: ServeOptions) {
     for (const k of keyConnections) await k.apply(did, owner)
     // Preserve pi credentials for the installation owner, never for invited owners.
     const install = () => did === peekState().owner?.did
-    const models = withOwnerChatGPT(host, owner, () => install() && !owner.hasConfiguredAuth(CODEX), () => ownKeys(did))
+    // The owner's own ChatGPT runtime lists no speed models of its own: add them (codex-speeds.ts).
+    const models = codexSpeeds(withOwnerChatGPT(host, owner, () => install() && !owner.hasConfiguredAuth(CODEX), () => ownKeys(did)))
     // Everyone else is offered only the models they may run (LANGUID_GUEST_MODELS, or their own connections).
     return new Proxy(models, {
       get(target, prop) {
