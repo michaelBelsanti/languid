@@ -73,9 +73,9 @@ Tabs are Comfortaa labels over a hairline rail; the chosen tab gets a 2px ink un
 
 Everything is sorted by whom it's about: you, your agent, or Languid (Cameron, 2026-11-24, "layout A").
 
-- **Sidebar**, top to bottom: Home (counts what needs a decision), Notifications (counts unread messages from Languid), the "Agent" label, the agent row, New thread, the agent's threads. At the foot: Settings, then the avatar row with handle and credit.
-- **The agent row** is two targets in one row: the name opens the agent's page, and a small switch button opens a menu of only agents, then New agent. No other options go in that menu.
-- **An agent's page** has one heading: the agent's name in Comfortaa with the handle under it, then the tab rail (Memory, Machines, Activity, Evals, Records, Settings). Deeper pages keep the rail and add a small trail and a smaller title. No footer link rows.
+- **Sidebar**, top to bottom (Cameron, 2026-11-25, "agent on top"): the agent card right under the mark, then everything that's this agent's: Home (counts what needs a decision), Machines (counts the ones on), New thread, a faint Threads label and the threads. At the foot, what covers every agent: Notifications (counts unread messages from Languid), Send feedback, Settings, then the avatar row with handle and credit. With no agent, the card is New agent.
+- **The agent card** is a quiet bordered card (the agent's state glyph, name in Comfortaa, switch button) with two targets: the name opens the agent's page, and a small switch button opens a menu of only agents, then New agent. No other options go in that menu.
+- **An agent's page** has one heading: the agent's name in Comfortaa with the handle under it, then the tab rail (Memory, Machines, Activity, Standards, Records, Settings). Deeper pages keep the rail and add a small trail and a smaller title. No footer link rows.
 - **Settings** (`/settings`) is one page for the account, with a sub-nav in groups: Account, Connections, Money, Languid. Existing addresses (`/usage`, `/billing`, `/computers`, …) render inside it.
 - **The avatar menu** holds only who's signed in: switch account, add an account, sign out.
 - The top bar names the page and nothing else.

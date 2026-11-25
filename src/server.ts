@@ -4141,7 +4141,9 @@ export function createService(opts: ServeOptions) {
         }
         // Pages other than its chat list its latest threads too, when its records are loaded.
         const sideNest = nest ?? (agent ? agentNest(agent, loadedStores.get(agent)?.threadList() ?? [], null) : undefined)
-        nav = appNav({ handle: who.handle, agents, path, agent, admin, nest: sideNest, creditUsd, accounts, inbox, notices, news })
+        // The Machines row's count: the agent's Machines that are on, when its records are loaded.
+        const machines = agent ? (loadedStores.get(agent)?.recordsOf<Machine>(NSID.machine).filter((m) => m.value.enabled === true && m.value.trigger).length ?? 0) : 0
+        nav = appNav({ handle: who.handle, agents, path, agent, admin, nest: sideNest, creditUsd, accounts, inbox, notices, news, machines })
         // An account Settings page gets its sub-nav, with Finish setup while setup isn't done.
         if (body.includes(SETTINGS_NAV)) body = body.replace(SETTINGS_NAV, () => settingsNav(path, { admin, news, setup: !setupDone(state, who.did, names) }))
         // An agent's page gets its head: name, handle, computers and the tab rail.

@@ -440,6 +440,13 @@ const SYSTEM = [
   // The agent switcher: the current agent's row opens a menu of every agent, a check by the current one, and New agent.
   // The agent's row: its name opens its page, and the small button at the right opens the switcher (agents only). One row, two targets.
   '.app-nav .agent-row{position:relative;display:flex;align-items:center;gap:2px;margin:0 0 var(--s-1)}',
+  // The agent card: a quiet bordered card under the mark with the agent's state, name and switch button.
+  '.app-nav .agent-card{margin:0 0 var(--s-2);padding:.15rem .15rem .15rem .55rem;border:1px solid var(--line);border-radius:12px;background:var(--box)}',
+  '.app-nav .agent-card>.shell{flex:none;width:16px;height:16px;color:var(--fg)}.app-nav .agent-card>.shell.waiting{width:auto}',
+  '.app-nav .agent-card .agent-name{padding:0 .4rem;border-radius:9px}.app-nav .agent-card .switch>summary{border-radius:9px}',
+  '.app-nav a.agent-card.new{display:flex;align-items:center;gap:.55rem;height:2.5rem;padding:0 .75rem;color:var(--fg);text-decoration:none}.app-nav a.agent-card.new:hover{border-color:var(--fg)}',
+  `.app-nav a.agent-card.new svg{width:16px;height:16px;color:var(--ink2)}.app-nav a.agent-card.new .name{font-family:${DISPLAY};font-size:1rem}`,
+  '.app-nav .agent-card .switch .menu{left:-1px;right:-1px}',
   '.app-nav .agent-name{flex:1;min-width:0;display:flex;align-items:center;gap:.55rem;height:2.1rem;padding:0 .6rem;border-radius:var(--r-pill);color:var(--fg);text-decoration:none}',
   '.app-nav .agent-name:hover{background:var(--tint);color:var(--fg)}.app-nav .agent-name[aria-current]{background:var(--tint2)}.app-nav .agent-name:focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
   `.app-nav .agent-name .name{flex:0 1 auto;min-width:0;font-family:${DISPLAY};font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`,
@@ -1379,12 +1386,12 @@ export function agentTabOf(path: string, agent: string): AgentTab | undefined {
 }
 
 /**
- * The sidebar of an app page, sorted by whom things are about (Cameron, 2026-11-24, layout A): Home and Notifications, which
- * are about the owner; then the agent (its name opens its page, a small button beside it switches agents), New thread and
- * its threads; and at the foot, Settings for the account and the avatar for who's signed in. The current agent is the one
- * whose page this is, or the last one opened (agent), or the first.
+ * The sidebar of an app page (Cameron, 2026-11-25, "agent on top"): the agent's card right under the mark (its name opens
+ * its page, a small button beside it switches agents), then what's this agent's: Home, Machines, New thread and its threads;
+ * and at the foot what covers every agent: Notifications, Send feedback, Settings and who's signed in. The current agent is
+ * the one whose page this is, or the last one opened (agent), or the first.
  */
-export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; agent?: string; admin?: boolean; nest?: string; creditUsd?: number; accounts?: { did: string; handle: string }[]; inbox?: number; notices?: number; news?: boolean }): string {
+export function appNav(v: { handle: string; agents: { name: string; displayName?: string; handle: string; state?: AgentState }[]; path: string; agent?: string; admin?: boolean; nest?: string; creditUsd?: number; accounts?: { did: string; handle: string }[]; inbox?: number; notices?: number; news?: boolean; machines?: number }): string {
   const current = (href: string, exact = false) => (exact ? v.path === href : v.path === href || v.path.startsWith(href + '/')) ? ' aria-current="page"' : ''
   const waiting = v.inbox ?? 0
   const item = (href: string, icon: string, label: string, exact = false) => `<a class="item" href="${esc(href)}"${current(href, exact)}>${icon}${esc(label)}</a>`
@@ -1393,9 +1400,15 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
   const needs = (a: { state?: AgentState }) => (a.state === 'waiting' ? '<span class="state">Needs you</span>' : '')
   // The current agent's New thread and threads: the chat page sends its own (with the thread it shows marked); other pages get the server's.
   const [newRow, threads = ''] = (cur ? (v.nest ?? agentNest(cur.name, [], null)) : '').split(NEST_SPLIT)
-  const onPage = cur ? agentTabOf(v.path, cur.name) !== undefined : false
+  const tab = cur ? agentTabOf(v.path, cur.name) : undefined
+  // Machines has its own row, so on a Machines page that row is the one marked.
+  const onPage = tab !== undefined && tab !== 'machines'
+  const machines = cur
+    ? `<a class="item" href="${agentBase(cur.name)}/machines"${tab === 'machines' ? ' aria-current="page"' : ''}>${NAV_MACHINES}Machines${v.machines ? `<span class="n" title="${v.machines} on">${v.machines}</span>` : ''}</a>`
+    : ''
+  // The agent card, right under the mark: everything under it (Home, New thread, threads) is this agent's.
   const agent = cur
-    ? `<h2>Agent</h2><div class="agent-row">` +
+    ? `<div class="agent-row agent-card">${shellGlyph(cur.state ?? 'idle')}` +
       `<a class="agent-name ${cur.state ?? 'idle'}" href="${agentBase(cur.name)}/memory" title="${esc(cur.handle)}"${onPage ? ' aria-current="page"' : ''}><span class="name">${shown(cur)}</span>${needs(cur)}</a>` +
       `<details class="switch" id="agent-switch"><summary title="Switch agent" aria-label="Switch agent">${NAV_CHEVRON}</summary>` +
       `<div class="menu">` +
@@ -1406,19 +1419,20 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
         })
         .join('') +
       `<hr><a class="act" href="/agents/new">${NAV_PLUS}New agent</a>` +
-      `</div></details></div>` +
-      `<div class="nest" id="nav-nest">${newRow}</div>` +
-      `<div class="nest">${threads}</div>`
-    : `<h2>Agent</h2><p class="empty-note">No agents yet.</p><a class="item" href="/agents/new">${NAV_PLUS}New agent</a>`
+      `</div></details></div>`
+    : `<a class="agent-card new" href="/agents/new">${NAV_PLUS}<span class="name">New agent</span></a>`
   const settings = `<a class="item" href="/settings"${isSettingsPath(v.path) ? ' aria-current="page"' : ''}>${NAV_GEAR}Settings${v.news ? '<span class="dot" title="Something new on What’s new"></span>' : ''}</a>`
   return (
     `<label for="nav-open" class="nav-close" role="button" tabindex="0" aria-label="Close menu">${NAV_CLOSE}</label>` +
+    agent +
     // Home lists what needs their decision (the Inbox has the full list), so its row carries that count.
     item('/', NAV_HOME, 'Home', true).replace('"/">', v.path === '/inbox' ? '"/" aria-current="page">' : '"/">').replace('</a>', waiting ? `<span class="state count" title="${waiting} waiting on you">${ICON_NEEDS_YOU}${waiting}</span></a>` : '</a>') +
-    // Messages from Languid, with a quiet count of the unopened ones.
+    machines +
+    (cur ? `<div class="nest" id="nav-nest">${newRow}</div>` + (threads.includes('<li') ? `<h2>Threads</h2>` : '') + `<div class="nest">${threads}</div>` : '') +
+    // At the foot, what covers every agent: messages from Languid, feedback, Settings and who's signed in.
+    `<div class="nav-foot">` +
     item('/notifications', NAV_BELL, 'Notifications').replace('</a>', v.notices ? `<span class="n" title="${v.notices} unread">${v.notices}</span></a>` : '</a>') +
-    agent +
-    `<div class="nav-foot"><a class="item" href="${esc(feedbackHref(v.path))}" data-feedback aria-haspopup="dialog" aria-expanded="false"${v.path === '/feedback' ? ' aria-current="page"' : ''}>${ICON_FEEDBACK}Send feedback</a>${settings}${accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd })}</div>` +
+    `<a class="item" href="${esc(feedbackHref(v.path))}" data-feedback aria-haspopup="dialog" aria-expanded="false"${v.path === '/feedback' ? ' aria-current="page"' : ''}>${ICON_FEEDBACK}Send feedback</a>${settings}${accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd })}</div>` +
     `<script src="${NAV_JS_HREF}"></script>`
   )
 }
@@ -1486,6 +1500,8 @@ export function agentHead(agent: string, tab: AgentTab, o: { displayName?: strin
   )
 }
 
+/** Machines: a clock, as on the agent's Machines tab. */
+const NAV_MACHINES = ICON_NAV('<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2.5"/>')
 const NAV_CHEVRON = ICON_NAV('<path d="m8 10 4-4 4 4M8 14l4 4 4-4"/>')
 const NAV_CHECK = ICON_NAV('<path d="m5.5 12.5 4 4 9-9"/>')
 const NAV_PLUS = ICON_NAV('<path d="M12 5.5v13M5.5 12h13"/>')
