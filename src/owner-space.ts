@@ -11,6 +11,7 @@ import type { Actor } from './atproto/space.ts'
 import { SpaceRepo } from './atproto/space.ts'
 import { XrpcError } from './atproto/xrpc.ts'
 import { NSID, ownerSpaceRef, parseOwnerProfile, type OwnerProfile } from './records.ts'
+import { sameSpaceUri } from './space-uri.ts'
 
 export type FoundProfile = { profile: OwnerProfile; where: 'space' | 'public'; raw: Record<string, unknown> }
 
@@ -28,7 +29,7 @@ export async function openOwnerSpace(owner: Actor): Promise<string> {
       const created = await owner.call('com.atproto.space.createSpace', {
         body: { spaceType: NSID.spaceOwner, skey: 'self', policy: { $type: 'com.atproto.memberspace.policy' } },
       })
-      if (created.space !== space) throw new Error(`createSpace returned ${created.space}, expected ${space}`)
+      if (!sameSpaceUri(created.space, space)) throw new Error(`createSpace returned ${created.space}, expected ${space}`)
     } catch (e) {
       if (!(e instanceof XrpcError && e.error === 'SpaceAlreadyExists')) throw e
     }

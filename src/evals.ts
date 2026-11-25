@@ -25,6 +25,7 @@ import type { AgentEntry, State } from './state.ts'
 import type { AgentStore } from './store.ts'
 import { piTools, withoutIntention } from './tools.ts'
 import type { StateView } from './state-access.ts'
+import { parseSpaceUri } from './space-uri.ts'
 
 const DEFS = 'ai.languid.eval.defs'
 
@@ -752,10 +753,10 @@ export async function trialsToday(agent: Actor, entry: AgentEntry): Promise<numb
 
 /** Who wrote a case, from its ref: public, the holdout space, or the owner's or agent's repo in the agent's space. */
 export function authorOfRef(ref: { $type?: string; uri: string }, entry: AgentEntry): CaseAuthor {
-  if (ref.$type === 'com.atproto.repo.strongRef' || !ref.uri.includes('/space/')) return 'public'
-  const parts = ref.uri.split('/') // at: '' authority space type skey member collection rkey
-  if (parts[5]?.endsWith('.holdout')) return 'holdout'
-  return parts[6] === entry.agent.did ? 'agent' : 'owner'
+  const p = ref.$type === 'com.atproto.repo.strongRef' ? undefined : parseSpaceUri(ref.uri)
+  if (!p) return 'public'
+  if (p.skey.endsWith('.holdout')) return 'holdout'
+  return p.authorDid === entry.agent.did ? 'agent' : 'owner'
 }
 
 export interface CorpusOptions {
@@ -787,7 +788,7 @@ export async function corpus(readers: Readers, entry: AgentEntry, opts: CorpusOp
         case: v.case.uri,
         caseCid: v.case.cid,
         caseAuthor: authorOfRef(v.case, entry),
-        resultAuthor: r.uri.split('/')[6] === entry.agent.did ? 'agent' : 'owner',
+        resultAuthor: parseSpaceUri(r.uri)?.authorDid === entry.agent.did ? 'agent' : 'owner',
         // The agent's config as the run found it: each fork's own config CID differs when --model rewrites it.
         config: run?.target?.config?.cid ?? v.configCid,
         model: run?.target?.model,

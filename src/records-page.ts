@@ -5,6 +5,7 @@
 // that point back at it are listed under it. Read-only, no script.
 
 import { AGENT_HEAD, agentBase, esc, page, type Page } from './web.ts'
+import { inSpace, parseSpaceUri } from './space-uri.ts'
 
 /** Where a repo lives: in the agent's space, or a member's public repo. */
 export type Where = 'space' | 'repo'
@@ -292,7 +293,7 @@ export function recordPage(v: RecordView): Page {
 /** The members' repos, both in the space and public. */
 export interface Members {
   agent: string
-  /** The space's AT URI: at://<owner>/space/<type>/<key>. */
+  /** The space's URI: at://<owner>/space/<type>/<key>, or at:space/<owner>/<type>/<key>. */
   space: string
   agentRepo: { did: string; handle: string }
   ownerRepo: { did: string; handle: string }
@@ -313,8 +314,10 @@ export function uriHref(m: Members, uri: string): string | undefined {
   const s = uri.trim()
   const byName = (id: string) =>
     id === m.agentRepo.handle || `@${m.agentRepo.handle}` === id ? m.agentRepo.did : id === m.ownerRepo.handle || `@${m.ownerRepo.handle}` === id ? m.ownerRepo.did : id
-  if (s === m.space || s.startsWith(`${m.space}/`)) {
-    const [repo, collection, rkey] = s.slice(m.space.length + 1).split('/')
+  const sp = parseSpaceUri(s)
+  if (sp) {
+    if (!inSpace(m.space, s)) return undefined
+    const { authorDid: repo, collection, rkey } = sp
     if (!repo) return `${agentBase(m.agent)}/records`
     const r = repoOf(m, 'space', byName(repo))
     return r ? navHref(m.agent, r, collection || undefined, rkey || undefined) : undefined

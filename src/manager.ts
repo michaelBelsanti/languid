@@ -20,6 +20,7 @@ import { NSID, now, ONBOARDING_DESCRIPTION, ONBOARDING_LABEL, type AgentConfig, 
 import { type Account, type AgentEntry, type State, saveState, updateState } from './state.ts'
 import { BLOCK_READ_HINT, BLOCKS_INTRO, COMPUTERS_INTRO, toolDefinitionRecords } from './tools.ts'
 import type { AgentView, StateView } from './state-access.ts'
+import { sameSpaceUri, spaceDidOf } from './space-uri.ts'
 
 export const DEFAULT_MODEL = { provider: 'anthropic', model: 'claude-haiku-5-5' }
 
@@ -290,7 +291,7 @@ export function checkAgentName(name: string) {
 export const agentSpaceRef = (authorityDid: string, name: string) => `at://${authorityDid}/space/${NSID.spaceAgent}/${name}`
 
 /** The authority DID a space ref is anchored on. */
-export const spaceAuthorityDid = (space: string) => space.split('/')[2]
+export const spaceAuthorityDid = (space: string) => spaceDidOf(space)
 
 /** An account acting as the authority of its own spaces. */
 export interface Authority {
@@ -344,7 +345,7 @@ export async function openAgentSpace(authority: Authority, name: string, members
     const created = await authority.call('com.atproto.space.createSpace', {
       body: { spaceType: NSID.spaceAgent, skey: name, policy: { $type: 'com.atproto.memberspace.policy' } },
     })
-    if (created.space !== space) throw new Error(`createSpace returned ${created.space}, expected ${space}`)
+    if (!sameSpaceUri(created.space, space)) throw new Error(`createSpace returned ${created.space}, expected ${space}`)
   }
   await authority.call('com.atproto.memberspace.putMembers', {
     body: { space, members: members.map((did) => ({ did, read: true, write: true })) },

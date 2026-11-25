@@ -28,6 +28,14 @@ test('AT URIs go to the space, the public repos, or nowhere', () => {
   assert.equal(uriHref(m, 'at://did:plc:owner/space/ai.languid.space.agent/other/did:plc:agent/x/y'), undefined)
 })
 
+test('at:space/ URIs of the same space link the same way', () => {
+  const s = 'at:space/did:plc:owner/ai.languid.space.agent/pal'
+  assert.equal(uriHref(m, `${s}/did:plc:agent/ai.languid.memory.block/persona`), '/agents/pal/records/space/did%3Aplc%3Aagent/ai.languid.memory.block/persona')
+  assert.equal(uriHref(m, `${s}/pal.test`), '/agents/pal/records/space/did%3Aplc%3Aagent')
+  assert.equal(uriHref(m, s), '/agents/pal/records')
+  assert.equal(uriHref(m, 'at:space/did:plc:owner/ai.languid.space.agent/other/did:plc:agent/x/y'), undefined)
+})
+
 test('rkey fields link to their records, and records list what points at them', () => {
   const agent = { where: 'space' as const, did: 'did:plc:agent', handle: 'pal.test', role: 'agent' as const }
   const listing: Listing = [

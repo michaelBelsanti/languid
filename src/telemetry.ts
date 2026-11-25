@@ -25,6 +25,7 @@ import { tid } from './atproto/tid.ts'
 import { XrpcError, type Session } from './atproto/xrpc.ts'
 import { resolveRepo } from './atproto/identity.ts'
 import { NSID, now } from './records.ts'
+import { sameSpaceUri } from './space-uri.ts'
 
 let defaultRecipient = 'ops.languid.ai'
 /** The service sets this to its ops account's handle once it knows it (another handle domain in dev). */
@@ -308,7 +309,7 @@ export class AgentTelemetry {
         const created = await this.session.call('com.atproto.space.createSpace', {
           body: { spaceType: NSID.spaceTelemetry, skey: 'self', policy: { $type: 'com.atproto.memberspace.policy' } },
         })
-        if (created.space !== this.space) throw new Error(`createSpace returned ${created.space}, expected ${this.space}`)
+        if (!sameSpaceUri(created.space, this.space)) throw new Error(`createSpace returned ${created.space}, expected ${this.space}`)
       } catch (e) {
         // Another process made it first.
         if (!(e instanceof XrpcError && e.error === 'SpaceAlreadyExists')) throw e

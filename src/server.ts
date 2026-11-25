@@ -151,6 +151,7 @@ import { notifyRoutes } from './routes/notify.ts'
 import { billingRoutes } from './routes/billing.ts'
 import { discordRoutes } from './routes/discord.ts'
 import { telegramRoutes } from './routes/telegram.ts'
+import { isSpaceUri } from './space-uri.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
@@ -6787,7 +6788,7 @@ export function createService(opts: ServeOptions) {
         return res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ uri: record.uri, cid: record.cid, value: record.value }, null, 2))
       }
       const resolve = (s: string, key?: string): string | undefined => {
-        if (s.startsWith('at://')) return uriHref(m, s)
+        if (s.startsWith('at://') || isSpaceUri(s)) return uriHref(m, s)
         const member = repoOf(m, repo.where, s)
         if (member) return navHref(name, member)
         if (all && key) {
