@@ -9,6 +9,9 @@
 # The service fills in @SERVICE@ and @TARBALL@ when it serves this file.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+# Belt and braces for any .ps1 a tool brings along (npx.ps1 is why: r-jt6iaa). Only this PowerShell
+# window; Group Policy can forbid it, and then the install goes on without it.
+try { Set-ExecutionPolicy Bypass -Scope Process -Force -ErrorAction Stop } catch {}
 
 function Fail($msg) { throw "languid install: $msg" }
 
