@@ -88,9 +88,12 @@ export function adminRoutes(ctx: PageCtx, deps: AdminDeps): Route[] {
         return back(failed.length ? `Deleted ${deleted}. Couldn't delete ${failed.join(', ')}; see the logs.` : `Deleted ${deleted} test account${deleted === 1 ? '' : 's'}.`, failed.length > 0)
       }
       if (action === 'invite') {
+        // A blank budget is unlimited spend on the service's keys, so it has to be asked for.
+        const unlimited = !!form.get('unlimited')
         const typed = (form.get('usd') ?? '').trim()
-        const budgetUsd = typed ? parseDollars(typed) : undefined
-        if (typed && budgetUsd === undefined) return back('The budget must be a dollar amount, like 10 or 7.50.', true)
+        if (!unlimited && !typed) return back('Type a budget, or tick Unlimited.', true)
+        const budgetUsd = unlimited ? undefined : parseDollars(typed)
+        if (!unlimited && budgetUsd === undefined) return back('The budget must be a dollar amount, like 10 or 7.50.', true)
         const days = Number((form.get('days') ?? '').trim() || '7')
         if (!Number.isInteger(days) || days < 1 || days > 90) return back('The link can last 1 to 90 days.', true)
         const uses = Number((form.get('uses') ?? '').trim() || '1')

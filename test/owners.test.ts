@@ -310,7 +310,12 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.match(roomHtml, /href="data:image\/png;base64,[^"]+" download="languid-invite\.png"/)
   assert.match(roomHtml, /href="data:image\/svg\+xml;base64,[^"]+" download="languid-invite\.svg"/)
   const room = new URL(/<code>([^<]*\/signup\?code=[A-Za-z0-9_-]{24})<\/code>/.exec(roomHtml)![1]).searchParams.get('code')!
-  assert.match((await adminPost(aliceCookie, { action: 'invite', uses: '0' })).headers.get('location')!, /error=/)
+  assert.match((await adminPost(aliceCookie, { action: 'invite', usd: '5', uses: '0' })).headers.get('location')!, /error=/)
+  // A blank budget is refused unless Unlimited is ticked, which wins over a typed amount.
+  const openInvites = Object.keys(loadState().ownerInvites ?? {}).length
+  assert.equal(new URL((await adminPost(aliceCookie, { action: 'invite', usd: ' ' })).headers.get('location')!, url).searchParams.get('error'), 'Type a budget, or tick Unlimited.')
+  assert.equal(Object.keys(loadState().ownerInvites ?? {}).length, openInvites)
+  assert.match(await (await adminPost(aliceCookie, { action: 'invite', usd: '5', unlimited: 'on' })).text(), /New invite<\/b> \(unlimited,/)
   for (const handle of ['Room-A.languid.test', 'room-b']) assert.equal((await signup({ ...good, code: room, handle })).status, 303)
   assert.match(roomHtml, /<h2[^>]*>Funnel<\/h2>/)
   assert.equal((await signup({ ...good, code: room, handle: 'room-c' })).status, 410)

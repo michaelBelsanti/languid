@@ -150,6 +150,7 @@ export const ADMIN_CSS =
   '.muted{color:var(--muted)}.small{font-size:.8rem}.filters{margin:.25rem 0}.filters a,.filters b{margin-right:.5rem}.did{font-size:.75rem;white-space:nowrap}' +
   '.notice{border-left:3px solid var(--green);padding:.25rem .75rem;margin:1rem 0}.notice.error{border-color:#dc2626}' +
   '.invite label{display:block;margin:.6rem 0 .25rem;font-size:.9rem}.invite input{max-width:12rem}' +
+  '.invite label.check{display:flex;gap:.5rem;align-items:center;margin:.4rem 0 0}.invite label.check input{width:auto;margin:0}' +
   '.link{word-break:break-all;user-select:all}' +
   '.counts{display:flex;flex-wrap:wrap;gap:.25rem 1.25rem;list-style:none;padding:0;margin:.5rem 0}.counts li::before{content:none}.funnel td{white-space:nowrap}' +
   '.qr{margin:1rem 0}.qr .code{display:block;width:min(100%,70vh);background:#fff;border:1px solid var(--line)}.qr .code svg{display:block;width:100%;height:auto}' +
@@ -221,7 +222,8 @@ export function adminPage(v: AdminView): Page {
       (v.funnel ? funnelSection(v.funnel, v.cohort, v.failedSignups) : `<h2>Funnel</h2><p class="muted">The funnel couldn't be read from the PDS just now.</p>`) +
       `<h2>Invite someone</h2>` +
       `<form method="post" action="/admin" class="invite">${hidden('action', 'invite')}` +
-      `<label for="invite-usd">Budget in dollars (empty for unlimited)</label><input id="invite-usd" type="text" name="usd" inputmode="decimal" placeholder="10.00" value="5">` +
+      `<label for="invite-usd">Budget in dollars</label><input id="invite-usd" type="text" name="usd" inputmode="decimal" placeholder="10.00" value="5">` +
+      `<label class="check"><input type="checkbox" name="unlimited" value="on">Unlimited</label>` +
       `<label for="invite-uses">People it signs up</label><input id="invite-uses" type="text" name="uses" inputmode="numeric" value="1">` +
       `<label for="invite-days">Link good for (days)</label><input id="invite-days" type="text" name="days" inputmode="numeric" value="7">` +
       `<p><button>Make invite link</button></p></form>` +
