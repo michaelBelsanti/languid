@@ -1,17 +1,45 @@
 // Fleet enrollment: reusable join codes (uses, expiry, revoke, labels) and names for computers that
 // join with one. Needs no PDS: the owner has no agents, so joining writes only the service's state.
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { freeName, parseLabels, parseTtl, parseUses, spendInvite } from '../src/enroll.ts'
+import { freeName, joinCodeArgv, newJoinCode, parseLabels, parseTtl, parseUses, spendInvite } from '../src/enroll.ts'
 import { computersPage } from '../src/computers.ts'
 import { hashToken, RunnerHub } from '../src/hub.ts'
 import { Harness } from '../src/harness.ts'
 import { createModels } from '../src/models.ts'
 import { createService } from '../src/server.ts'
 import { loadState, saveState } from '../src/state.ts'
+
+test('join codes never start with "-", and one that does still joins', () => {
+  // The first draw starts with "-" (0xfb encodes as "-"); the code comes from the second.
+  const draws = [Buffer.alloc(12, 0xfb), Buffer.alloc(12, 0x41)]
+  const code = newJoinCode(12, () => draws.shift()!)
+  assert.equal(code, Buffer.alloc(12, 0x41).toString('base64url'))
+  for (let i = 0; i < 2000; i++) assert.ok(!newJoinCode(i % 2 ? 18 : 12).startsWith('-'))
+
+  // A code issued before that, which starts with "-", moves after `--` so it isn't read as options.
+  const old = Buffer.alloc(12, 0xfb).toString('base64url')
+  assert.ok(old.startsWith('-'))
+  assert.deepEqual(joinCodeArgv(['computer', 'join', 'https://x', old, '--name', 'n']), ['computer', 'join', 'https://x', '--name', 'n', '--', old])
+  assert.deepEqual(joinCodeArgv(['computer', 'join', 'https://x', 'abc', '--insecure-http']), ['computer', 'join', 'https://x', 'abc', '--insecure-http'])
+  assert.deepEqual(joinCodeArgv(['computer', 'join', 'https://x', '--', old]), ['computer', 'join', 'https://x', '--', old])
+  assert.deepEqual(joinCodeArgv(['login', old]), ['login', old])
+
+  // The real CLI parses it: without --yes or a terminal it gets as far as asking, then declines.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-dashcode-'))
+  const run = spawnSync(process.execPath, [path.join(import.meta.dirname, '../src/cli.ts'), 'computer', 'join', 'http://127.0.0.1:9', old, '--name', 'dash'], {
+    env: { ...process.env, LANGUID_HOME: home },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    encoding: 'utf8',
+  })
+  fs.rmSync(home, { recursive: true, force: true })
+  assert.doesNotMatch(run.stderr, /unknown option/)
+  assert.match(run.stdout, /this computer is not connected/)
+})
 
 test('labels, TTLs and uses parse, and refuse what they must', () => {
   assert.deepEqual(parseLabels(['env=prod', 'role=db,zone=us-east-1']), { env: 'prod', role: 'db', zone: 'us-east-1' })

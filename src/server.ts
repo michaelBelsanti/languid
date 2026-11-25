@@ -45,7 +45,7 @@ import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRu
 import { hashToken, RunnerHub } from './hub.ts'
 import { ACCOUNTS_COOKIE, atprotoProtocol, cookie, LoginError, Logins, oauthOrigin, SESSION_COOKIE, type OAuthProtocol, type Page } from './oauth.ts'
 import { computerPage, computersPage, type ComputerRow, type Invite } from './computers.ts'
-import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, parseLabels, parseTtl, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
+import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseTtl, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
 import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
 import { APP_PASSWORD_JS, APP_PASSWORD_JS_HREF } from './agent-password-page.ts'
 import { correctionPrompt, MEMORY_JS, memoryPage } from './memory-page.ts'
@@ -3479,7 +3479,7 @@ export function createService(opts: ServeOptions) {
     const mine = reads.agentNamesOf(owner)
     for (const a of agents) if (!mine.includes(a)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${a}"`)
     if (!(Number.isFinite(minutes) && minutes > 0 && minutes <= MAX_TTL_MINUTES)) throw invalid(`ttlMinutes is 1-${MAX_TTL_MINUTES} (30 days)`)
-    const code = crypto.randomBytes(more.reusable ? 18 : 12).toString('base64url')
+    const code = newJoinCode(more.reusable ? 18 : 12)
     const now = new Date()
     const expiresAt = new Date(now.getTime() + minutes * 60_000).toISOString()
     const labels = more.labels && Object.keys(more.labels).length ? more.labels : undefined
@@ -4032,7 +4032,7 @@ export function createService(opts: ServeOptions) {
     const b = state.billing?.[did]
     if (isActive(b?.sandbox)) {
       if (runnerKey(state, did, SANDBOX_COMPUTER)) return
-      const code = crypto.randomBytes(18).toString('base64url')
+      const code = newJoinCode(18)
       state.invites = { ...state.invites, [hashToken(code)]: { expiresAt: new Date(Date.now() + 600_000).toISOString(), agents: [], owner: did, sandbox: true } }
       saveState(state)
       await registerComputer({ code, name: SANDBOX_COMPUTER, hostname: 'Languid cloud', os: 'Linux (cloud sandbox)', capabilities: ['posix-shell', 'os:linux'] })

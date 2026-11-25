@@ -3,6 +3,8 @@
 // may carry labels (env=prod, role=db) that every computer joining with it gets. The service keeps
 // only the code's hash (state.invites). The pure parts live here so tests need no service.
 
+import crypto from 'node:crypto'
+
 /** Longest a join code lives: 30 days, in minutes. */
 export const MAX_TTL_MINUTES = 30 * 24 * 60
 /** At most this many labels on a code or computer. */
@@ -129,6 +131,32 @@ export interface JoinToken {
   usesLeft?: number
   agents: string[]
   labels: Labels
+}
+
+/**
+ * A new join code: base64url, but never starting with "-", which a command line would read as an
+ * option (`languid computer join <url> -g…` failed with "unknown option '-g'").
+ */
+export function newJoinCode(bytes: number, random: (n: number) => Buffer = crypto.randomBytes): string {
+  for (;;) {
+    const code = random(bytes).toString('base64url')
+    if (!code.startsWith('-')) return code
+  }
+}
+
+/** A code issued before codes avoided a leading "-": 12 or 18 random bytes in base64url. */
+const DASH_CODE = /^-(?:[A-Za-z0-9_-]{15}|[A-Za-z0-9_-]{23})$/
+
+/**
+ * `computer join <url> -abc…`: move a join code that starts with "-" after a `--`, so the option
+ * parser takes it as the code and not as options. Other arguments are left alone.
+ */
+export function joinCodeArgv(argv: string[]): string[] {
+  const at = argv.findIndex((a, i) => (a === 'computer' || a === 'machine') && argv[i + 1] === 'join')
+  if (at < 0 || argv.includes('--')) return argv
+  const i = argv.findIndex((a, j) => j > at + 1 && DASH_CODE.test(a) && !/^--[a-z-]+$/.test(a))
+  if (i < 0) return argv
+  return [...argv.slice(0, i), ...argv.slice(i + 1), '--', argv[i]]
 }
 
 /** The command that installs Languid and joins with a code, for a computer that has neither. */

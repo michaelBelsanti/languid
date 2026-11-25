@@ -10,7 +10,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import readline from 'node:readline/promises'
-import { installCommand, labelText, MAX_TTL_MINUTES, parseLabels, parseTtl, parseUses } from './enroll.ts'
+import { installCommand, joinCodeArgv, labelText, MAX_TTL_MINUTES, parseLabels, parseTtl, parseUses } from './enroll.ts'
 import { parseArgs } from 'node:util'
 import { SpaceRepo } from './atproto/space.ts'
 import { Session, XrpcError, xrpc } from './atproto/xrpc.ts'
@@ -1295,7 +1295,7 @@ async function main() {
   let parsed
   try {
     parsed = parseArgs({
-    args: argv,
+    args: joinCodeArgv(argv),
     allowPositionals: true,
     options: {
       model: { type: 'string' },
