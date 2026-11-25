@@ -140,6 +140,7 @@ import { computerEvent, errorEvent, OpsLog, opsLogText, OpsSpace, reportEvent } 
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import type { PageCtx, Route } from './routes/ctx.ts'
+import type { ApprovalAnswerInput, ApprovalListParams, GetCompletionParams, VoiceTranscribeInput, WebFetchParams, WebSearchParams } from './lexicon-input.ts'
 import { adminRoutes } from './routes/admin.ts'
 import { adminOpsRoutes } from './routes/admin-ops.ts'
 import { adminControlRoutes } from './routes/admin-control.ts'
@@ -2436,7 +2437,7 @@ export function createService(opts: ServeOptions) {
     // Status and events of a service-side run, from event `since` on.
     'ai.languid.agent.getRun': async ({ run, since }, caller) => runStatus(ownRun(run, caller), since),
     // Calls waiting for the owner's yes: open requests something still waits on, newest first.
-    'ai.languid.approval.list': async ({ agent, thread }, caller) => {
+    'ai.languid.approval.list': async ({ agent, thread }: ApprovalListParams, caller) => {
       const h = await store(agent, caller.did)
       if (thread !== undefined && typeof thread !== 'string') throw invalid('thread must be a thread record key')
       const approvals = pendingRequests(h, thread as string | undefined)
@@ -2556,7 +2557,7 @@ export function createService(opts: ServeOptions) {
    * Shared by the chat's POST /agents/<name>/transcribe and ai.languid.voice.transcribe; both callers
    * take the model rate limit first.
    */
-  async function transcribeFor(agent: string, caller: Caller, input: any): Promise<{ text: string }> {
+  async function transcribeFor(agent: string, caller: Caller, input: VoiceTranscribeInput | undefined): Promise<{ text: string }> {
     if (!canTranscribe()) throw new XrpcHttpError(501, 'NotConfigured', 'voice messages are not set up on this service')
     const { audio, mimeType, seconds: heard } = input ?? {}
     const type = audioType(mimeType)
@@ -2607,13 +2608,14 @@ export function createService(opts: ServeOptions) {
       throw new XrpcHttpError(502, 'FetchFailed', `couldn't read that page: ${e?.message ?? e}`)
     }
   }
-  queries['ai.languid.web.search'] = async ({ q, query, count, agent }, caller) => {
+  // `query` is q's older name, still read for clients that send it.
+  queries['ai.languid.web.search'] = async ({ q, query, count, agent }: WebSearchParams & { query?: unknown }, caller) => {
     const name = agent ? ownAgent(agent, caller) : '(api)'
     const text = typeof (q ?? query) === 'string' ? String(q ?? query) : ''
     if (!text.trim()) throw invalid('q is required')
     return searchFor(caller.did, name, text, Number(count) || 8, undefined, true)
   }
-  queries['ai.languid.web.fetch'] = async ({ url, maxChars }) => fetchFor(String(url ?? ''), Number(maxChars) || FETCH_MAX_CHARS)
+  queries['ai.languid.web.fetch'] = async ({ url, maxChars }: WebFetchParams) => fetchFor(String(url ?? ''), Number(maxChars) || FETCH_MAX_CHARS)
   queries['ai.languid.web.listProviders'] = async (_input, caller) => {
     const state = reads.view()
     const chosen = searchProviderFor(state, caller.did)
@@ -3115,7 +3117,7 @@ export function createService(opts: ServeOptions) {
     },
     // The owner answers a call waiting for their yes: writes their ai.languid.tool.approval and
     // wakes the run. 409 NotWaiting when it was answered, expired, or nothing waits on it.
-    'ai.languid.approval.answer': async ({ agent, request, approved, always, via }, caller) => {
+    'ai.languid.approval.answer': async ({ agent, request, approved, always, via }: ApprovalAnswerInput, caller) => {
       const h = await store(agent, caller.did)
       if (typeof approved !== 'boolean') throw invalid('approved must be true or false')
       if (always !== undefined && typeof always !== 'boolean') throw invalid('always must be true or false')
@@ -3381,10 +3383,10 @@ export function createService(opts: ServeOptions) {
     }
   }
 
-  queries['ai.languid.model.getCompletion'] = async ({ id }, caller) => {
+  queries['ai.languid.model.getCompletion'] = async ({ id }: GetCompletionParams, caller) => {
     const completions = reads.view().completions ?? {}
     const job = typeof id === 'string' && Object.hasOwn(completions, id) ? completions[id] : undefined
-    if (!job || job.owner !== caller.did) throw new XrpcHttpError(404, 'CompletionNotFound', 'no such call of yours, or it has expired')
+    if (!job || typeof id !== 'string' || job.owner !== caller.did) throw new XrpcHttpError(404, 'CompletionNotFound', 'no such call of yours, or it has expired')
     const r = await sail.get(job.sail).catch((e) => {
       if (e instanceof SailError && e.status === 404) throw new XrpcHttpError(404, 'CompletionNotFound', 'its answer has expired at the provider (answers last 10 minutes after the first read)')
       return sailFailed(e)
