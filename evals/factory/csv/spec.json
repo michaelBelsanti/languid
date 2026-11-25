@@ -5,7 +5,7 @@
   "checks": [
     { "id": "entry", "kind": "files", "require": ["csv.mjs"] },
     { "id": "own_tests", "kind": "command", "run": "test -n \"$(find . -name '*.test.*' -not -path './.tmp/*')\" && node --test" },
-    { "id": "acceptance", "kind": "command", "overlay": "accept", "run": "node --test accept/" },
+    { "id": "acceptance", "kind": "command", "overlay": "accept", "run": "node --test accept/*.test.*" },
     { "id": "small", "kind": "files", "maxFiles": 12, "maxBytes": 60000 },
     { "id": "fit", "kind": "judge", "advisory": true, "rubric": "1.0: a real character-level parser (not split on commas), exactly the brief's edge cases, tests cover quotes, escaped quotes, line breaks in fields, CRLF, short and long rows. 0.5: works with gaps. 0: misses the brief." }
   ]

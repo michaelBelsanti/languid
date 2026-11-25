@@ -96,7 +96,7 @@ test('the workspace computer keeps tools in its directory, off the network and a
   r = await run('bash', { command: `echo no > ${outside}/y.txt; echo no > escape/z.txt; ls ${os.homedir()}; echo "secret=[$FACTORY_TEST_SECRET]"` })
   assert.deepEqual(fs.readdirSync(outside), [])
   assert.match(r.output, /secret=\[\]/)
-  assert.match(r.output, /not permitted|Permission denied/)
+  assert.match(r.output, /not permitted|Permission denied|Read-only file system/)
   r = await run('bash', { command: `node -e "fetch('https://example.com').then(() => console.log('reached'), (e) => console.log('blocked', e.cause?.code ?? e.message))"` })
   assert.doesNotMatch(r.output, /reached/)
   assert.match(r.output, /blocked/)

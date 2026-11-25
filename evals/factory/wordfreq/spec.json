@@ -5,7 +5,7 @@
   "checks": [
     { "id": "entry", "kind": "files", "description": "The tool is where the brief says.", "require": ["wordfreq.js"] },
     { "id": "own_tests", "kind": "command", "description": "The agent wrote tests, and they pass.", "run": "test -n \"$(find . -name '*.test.*' -not -path './.tmp/*')\" && node --test" },
-    { "id": "acceptance", "kind": "command", "description": "Hidden acceptance tests pass.", "overlay": "accept", "run": "node --test accept/" },
+    { "id": "acceptance", "kind": "command", "description": "Hidden acceptance tests pass.", "overlay": "accept", "run": "node --test accept/*.test.*" },
     { "id": "small", "kind": "files", "description": "A small tool stays small.", "maxFiles": 12, "maxBytes": 60000 },
     { "id": "fit", "kind": "judge", "advisory": true, "rubric": "1.0: does exactly what the brief asks, clear code, tests cover counting, ties, --top and the error case. 0.5: works but with gaps in tests or awkward code. 0: misses the brief." }
   ]

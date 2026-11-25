@@ -12,7 +12,7 @@
 
 ## Secrets
 
-Hosted secrets live in a Bitwarden Secrets Manager project, the one source for every machine and app; each computer signs in once with `just secrets setup` and its own machine-account token, and never holds a copy of the values ([../hosting.md](../hosting.md#bitwarden)). Change a value with `just secrets set KEY`, never by editing a file. Sync them to Fly with `just secrets host languid-nimbus`. Run commands that need them with `just secrets run -- <cmd>`. Never print values.
+Hosted secrets live in a Bitwarden Secrets Manager project, the one source for every machine and app; each computer signs in once with `just secrets setup` and its own machine-account token, and never holds a copy of the values ([../hosting.md](../hosting.md#bitwarden)). Change a value with `just secrets set KEY`, never by editing a file. Sync them to Fly with `just secrets host languid-nimbus`. Run commands that need them with `just secrets run -- <cmd>`. Never print values. Setup is done on both of Cameron's deploying computers (the Mac and cumulus) and the old `hosted.env` and `inkling-modal.key` files are deleted (2026-11-25); cumulus also has `fly` and `modal` (a `uv tool`) logged in, so it can deploy and run the Inkling demo script.
 
 ## Load testing
 

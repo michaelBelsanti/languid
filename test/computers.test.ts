@@ -83,7 +83,7 @@ test('a computer joins with an invite and runs tools for the service', { skip: s
   assert.match(declined.out, /What your agents run is saved/)
   assert.match(declined.out, /not connected: run again with --yes/)
   assert.ok(!fs.existsSync(path.join(tmp, 'declined', 'state.json')) || !JSON.parse(fs.readFileSync(path.join(tmp, 'declined', 'state.json'), 'utf8')).computer)
-  const joiner = cli(computerHome, ['computer', 'join', serviceUrl, code, '--name', 'joined', '--yes'])
+  const joiner = cli(computerHome, ['computer', 'join', serviceUrl, code, '--name', 'joined', '--yes', '--foreground'])
   children.push(joiner)
   const joined = await waitFor(joiner, /connected to/)
   assert.match(joined, new RegExp(`registered "joined" for ${entry.name}`))

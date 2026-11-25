@@ -131,9 +131,12 @@ export function confined(dir: string, command: string, how: Isolation, writable:
     ].join('')
     return [...env, '/usr/bin/sandbox-exec', '-p', profile, '/bin/bash', '-c', command]
   }
+  // The home tmpfs would hide a Node installed under it (nvm, fnm), so bind its install back read-only.
+  const nodeHome = path.dirname(path.dirname(process.execPath))
+  const keepNode = nodeHome.startsWith(os.homedir() + path.sep) ? ['--ro-bind', nodeHome, nodeHome] : []
   return [
     ...env,
-    'bwrap', '--ro-bind', '/', '/', '--tmpfs', os.homedir(), '--bind', dir, dir, ...writable.flatMap((d) => ['--bind', d, d]), '--dev', '/dev', '--proc', '/proc',
+    'bwrap', '--ro-bind', '/', '/', '--tmpfs', os.homedir(), ...keepNode, '--bind', dir, dir, ...writable.flatMap((d) => ['--bind', d, d]), '--dev', '/dev', '--proc', '/proc',
     '--unshare-all', '--die-with-parent', '--chdir', dir, '/bin/bash', '-c', command,
   ]
 }

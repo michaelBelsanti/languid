@@ -5,7 +5,7 @@
   "checks": [
     { "id": "entry", "kind": "files", "require": ["slugify.mjs"] },
     { "id": "own_tests", "kind": "command", "run": "test -n \"$(find . -name '*.test.*' -not -path './.tmp/*')\" && node --test" },
-    { "id": "acceptance", "kind": "command", "overlay": "accept", "run": "node --test accept/" },
+    { "id": "acceptance", "kind": "command", "overlay": "accept", "run": "node --test accept/*.test.*" },
     { "id": "small", "kind": "files", "maxFiles": 12, "maxBytes": 60000 },
     { "id": "fit", "kind": "judge", "advisory": true, "rubric": "1.0: exactly the brief's rules, small and readable, tests cover accents, separators, trimming, maxLength at a hyphen and inside a long first word, and empty input. 0.5: works with gaps. 0: misses the brief." }
   ]
