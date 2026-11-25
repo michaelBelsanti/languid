@@ -106,9 +106,12 @@ test('owner invites, sign-up, and budgets', async (t) => {
 
   const admin = new LanguidClient(url, 'install-token', '')
   // Only the installation owner invites.
-  await assert.rejects(new LanguidClient(url, bobToken, '').inviteOwner({}), /only the installation owner/)
-  await assert.rejects(admin.inviteOwner({ model: { provider: 'nope', model: 'x' } }), /unknown model nope\/x/)
+  await assert.rejects(new LanguidClient(url, bobToken, '').inviteOwner({ unlimited: true }), /only the installation owner/)
+  await assert.rejects(admin.inviteOwner({ budgetUsd: 1, model: { provider: 'nope', model: 'x' } }), /unknown model nope\/x/)
   await assert.rejects(admin.inviteOwner({ budgetUsd: -1 }), /budgetUsd must be a number/)
+  // No budget is unlimited spend, so it has to be asked for, and not alongside an amount.
+  await assert.rejects(admin.inviteOwner({}), /budgetUsd is required; pass unlimited: true/)
+  await assert.rejects(admin.inviteOwner({ budgetUsd: 5, unlimited: true }), /not both/)
   const inv = await admin.inviteOwner({ budgetUsd: 10, model: { provider: 'openrouter', model: 'deepseek/deepseek-v4-flash' } })
   assert.equal(inv.url, `${url}/signup?code=${inv.code}`)
   assert.equal(inv.budgetUsd, 10)
@@ -200,7 +203,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.equal(pds.accounts.has('robin2.languid.test'), false)
 
   // Two invites racing for one handle: the second gets "taken", and keeps its invite.
-  const inv2 = await admin.inviteOwner({})
+  const inv2 = await admin.inviteOwner({ unlimited: true })
   const taken = await fetch(`${url}/signup`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url },
@@ -256,7 +259,10 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.equal(list.openInvites, 1)
   await assert.rejects(new LanguidClient(url, bobToken, '').listOwners(), /only the installation owner/)
   assert.equal((await admin.setBudget('robin.languid.test', 5)).budgetUsd, 5)
-  assert.equal((await admin.setBudget(made.did, undefined)).budgetUsd, undefined)
+  assert.equal((await admin.setBudget(made.did, 'unlimited')).budgetUsd, undefined)
+  const noAmount = await fetch(`${url}/xrpc/ai.languid.admin.setBudget`, { method: 'POST', headers: { authorization: 'Bearer install-token', 'content-type': 'application/json' }, body: JSON.stringify({ owner: made.did }) })
+  assert.equal(noAmount.status, 400)
+  assert.match(await noAmount.text(), /budgetUsd is required/)
   await assert.rejects(admin.setBudget('nobody.languid.test', 1), /no invited owner/)
 
   // /admin: the installation owner's page. Everyone else gets not-found, and can't post to it.
@@ -321,8 +327,8 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.equal((await signup({ ...good, code: room, handle: 'room-c' })).status, 410)
   const roomOwners = Object.values(loadState().owners!).filter((o) => o.handle.startsWith('room-'))
   assert.deepEqual(roomOwners.map((o) => o.budgetUsd), [5, 5])
-  await assert.rejects(admin.inviteOwner({ uses: 1000 }), /uses must be a whole number/)
-  assert.equal((await admin.inviteOwner({ uses: 3 })).uses, 3)
+  await assert.rejects(admin.inviteOwner({ uses: 1000, budgetUsd: 1 }), /uses must be a whole number/)
+  assert.equal((await admin.inviteOwner({ uses: 3, budgetUsd: 1 })).uses, 3)
   // /admin/owners/<handle>: one owner's page, for the installation owner only.
   assert.equal((await fetch(`${url}/admin/owners/robin.languid.test`, { headers: { cookie: bobCookie } })).status, 404)
   assert.equal((await fetch(`${url}/admin/owners/nobody.languid.test`, { headers: { cookie: aliceCookie } })).status, 404)

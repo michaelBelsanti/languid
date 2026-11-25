@@ -313,9 +313,9 @@ const COMMANDS: Record<string, string[]> = {
   records: ['languid records <agent> [collection] [--json] [--public]'],
   blocks: ['languid blocks <agent>'],
   admin: [
-    'languid admin invite-owner [--budget usd] [--uses 1] [--model provider/id] [--days 7]   sign-up link for new owners (--uses: how many)',
+    'languid admin invite-owner --budget <usd> | --unlimited [--uses 1] [--model provider/id] [--days 7]   sign-up link for new owners (--uses: how many)',
     'languid admin owners                     invited owners, their agents, and what their model calls have cost',
-    'languid admin budget <handle> <usd|none>  set an invited owner\'s model budget',
+    'languid admin budget <handle> <usd|unlimited>  set an invited owner\'s model budget',
     'languid admin prune [--yes]               delete PDS accounts this installation does not know about',
     'languid admin summaries [--since <date>] [--trigger idle] [--json]   conversation summaries across agents: when, why, tokens and cache reads (no content)',
     'languid admin restore-agent [<name>]      list deleted agents, or restore one within the grace period',
@@ -878,14 +878,16 @@ const dollars = (v: string, flag: string) => {
 }
 
 /** `languid admin invite-owner | owners | budget`: through the service, as the installation owner. */
-async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], values: { budget?: string; model?: string; days?: string; uses?: string }) {
+async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], values: { budget?: string; unlimited?: boolean; model?: string; days?: string; uses?: string }) {
   const client = clientFromState(state, '')
   if (rest[0] === 'invite-owner') {
     const slash = values.model?.indexOf('/') ?? -1
     if (values.model && slash < 1) throw new UsageError('--model is provider/id, e.g. openrouter/deepseek/deepseek-v4-flash', 'admin')
+    // No budget is unlimited spend on the service's keys, so it has to be asked for.
+    if (!values.budget === !values.unlimited) throw new UsageError('pass --budget <usd>, or --unlimited for no budget', 'admin')
     const inv = await client.inviteOwner({
       ttlDays: values.days ? Number(values.days) : undefined,
-      budgetUsd: values.budget ? dollars(values.budget, '--budget') : undefined,
+      ...(values.unlimited ? { unlimited: true } : { budgetUsd: dollars(values.budget!, '--budget') }),
       model: values.model ? { provider: values.model.slice(0, slash), model: values.model.slice(slash + 1) } : undefined,
       uses: values.uses ? Number(values.uses) : undefined,
     })
@@ -909,8 +911,8 @@ async function ownerAdmin(state: ReturnType<typeof loadState>, rest: string[], v
     return
   }
   const [, who, amount] = rest
-  if (!who || !amount) throw new UsageError('languid admin budget <handle> <usd|none>', 'admin')
-  const o = await client.setBudget(who, amount === 'none' ? undefined : dollars(amount, 'the budget'))
+  if (!who || !amount) throw new UsageError('languid admin budget <handle> <usd|unlimited>', 'admin')
+  const o = await client.setBudget(who, amount === 'unlimited' ? 'unlimited' : dollars(amount, 'the budget'))
   console.log(`${o.handle}: ${o.budgetUsd !== undefined ? `$${o.spentUsd.toFixed(2)} of $${o.budgetUsd}` : 'no budget'}`)
 }
 
@@ -1323,6 +1325,7 @@ async function main() {
       at: { type: 'string' },
       every: { type: 'string' },
       budget: { type: 'string' },
+      unlimited: { type: 'boolean' },
       uses: { type: 'string' },
       limit: { type: 'string' },
       new: { type: 'boolean', default: false },

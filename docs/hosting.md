@@ -167,7 +167,7 @@ Make invites on `/admin`, signed in as the installation owner, or from the servi
 ```sh
 languid admin invite-owner --budget 10 --uses 1 --days 7   # prints the link
 languid admin owners                                        # who signed up, their agents, and what they've spent
-languid admin budget alice.<domain> 20                      # set someone's credit; none makes it unlimited
+languid admin budget alice.<domain> 20                      # set someone's credit; unlimited removes the cap
 ```
 
 - `--budget` is the credit, in US dollars, that the invite gives each person. Leave it out for unlimited use of your keys.

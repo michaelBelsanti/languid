@@ -147,7 +147,7 @@ The installation owner invites people. Each invite is a one-time link to the ser
 ```sh
 languid admin invite-owner --budget 10 --model openrouter/deepseek/deepseek-v4-flash   # prints the link; --days 7 by default, --uses 20 for a room
 languid admin owners                      # who signed up, their agents, and what their model calls have cost
-languid admin budget alice.languid.ai 20  # change a budget; `none` removes it
+languid admin budget alice.languid.ai 20  # change a budget; `unlimited` removes it
 ```
 
 - The service keeps only a hash of each invite code. A link works once; if making the account fails (the handle is taken, the PDS is down), the link still works.

@@ -570,7 +570,8 @@ export class LanguidClient {
 
   /** A one-time join code for a new computer; no agents means all of them. */
   /** A one-time sign-up link for a new owner (installation owner only). */
-  inviteOwner(opts: { ttlDays?: number; budgetUsd?: number; model?: { provider: string; model: string }; uses?: number }) {
+  /** budgetUsd is required unless unlimited is true: no budget means unlimited spend. */
+  inviteOwner(opts: { ttlDays?: number; budgetUsd?: number; unlimited?: boolean; model?: { provider: string; model: string }; uses?: number }) {
     return xrpc<{ code: string; url?: string; expiresAt: string; budgetUsd?: number; model?: { provider: string; model: string }; uses?: number }>(
       this.url,
       'ai.languid.admin.inviteOwner',
@@ -583,9 +584,10 @@ export class LanguidClient {
     return xrpc<{ owners: OwnerSummary[]; openInvites: number }>(this.url, 'ai.languid.admin.listOwners', { headers: this.headers, ledger: this.ledger })
   }
 
-  /** Set (or with undefined, remove) an invited owner's model budget, in US dollars (installation owner only). */
-  setBudget(owner: string, budgetUsd: number | undefined) {
-    return xrpc<OwnerSummary>(this.url, 'ai.languid.admin.setBudget', { body: { owner, budgetUsd }, headers: this.headers, ledger: this.ledger })
+  /** Set an invited owner's model budget in US dollars, or remove it with 'unlimited' (installation owner only). */
+  setBudget(owner: string, budget: number | 'unlimited') {
+    const body = budget === 'unlimited' ? { owner, unlimited: true } : { owner, budgetUsd: budget }
+    return xrpc<OwnerSummary>(this.url, 'ai.languid.admin.setBudget', { body, headers: this.headers, ledger: this.ledger })
   }
 
   /**

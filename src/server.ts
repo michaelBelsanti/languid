@@ -2489,6 +2489,16 @@ export function createService(opts: ServeOptions) {
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100_000) throw invalid(`${what} must be a number of US dollars`)
     return v
   }
+  /** An owner's budget: dollars, or undefined only when asked for in so many words, since no budget means unlimited spend on the service's keys. */
+  const budgetOrUnlimited = (budgetUsd: unknown, unlimited: unknown) => {
+    const amount = usd(budgetUsd, 'budgetUsd')
+    if (unlimited === true) {
+      if (amount !== undefined) throw invalid('pass budgetUsd or unlimited, not both')
+      return undefined
+    }
+    if (amount === undefined) throw invalid('budgetUsd is required; pass unlimited: true for no budget')
+    return amount
+  }
   // Error reports (src/telemetry.ts). The owner sees and decides about their agents' reports; the
   // recipient sees the reports owners shared with them, and only those.
   const ownAgent = (agent: unknown, caller: Caller) => {
@@ -2929,29 +2939,29 @@ export function createService(opts: ServeOptions) {
       log(`${caller.handle ?? caller.did} set ${s.entry.name}'s script policy (${next ? `${next.rules.length} rules` : 'default'})`)
       return { policy: s.policy(), defaultPolicy: next === undefined }
     },
-    'ai.languid.admin.inviteOwner': async ({ ttlDays, budgetUsd, model, uses }, caller) => {
+    'ai.languid.admin.inviteOwner': async ({ ttlDays, budgetUsd, unlimited, model, uses }, caller) => {
       requireInstallOwner(caller)
+      const budget = budgetOrUnlimited(budgetUsd, unlimited)
       if (uses !== undefined && (!Number.isInteger(uses) || uses < 1 || uses > MAX_INVITE_USES)) throw invalid(`uses must be a whole number from 1 to ${MAX_INVITE_USES}`)
       const days = ttlDays === undefined ? 7 : Number(ttlDays)
       if (!Number.isFinite(days) || days <= 0 || days > 90) throw invalid('ttlDays must be between 0 and 90')
       if (model !== undefined && (typeof model?.provider !== 'string' || typeof model?.model !== 'string')) throw invalid('model must be { provider, model }')
       if (model && !(await getModels()).getModel(model.provider as any, model.model)) throw invalid(`unknown model ${model.provider}/${model.model}`)
       const state = readState()
-      const { code, invite } = newOwnerInvite(state, { ttlDays: days, budgetUsd: usd(budgetUsd, 'budgetUsd'), model, uses })
+      const { code, invite } = newOwnerInvite(state, { ttlDays: days, budgetUsd: budget, model, uses })
       saveState(state)
       log(`owner invite made (expires ${invite.expiresAt}${invite.budgetUsd !== undefined ? `, budget $${invite.budgetUsd}` : ''})`)
       const base = 'origin' in where ? where.origin : opts.url
       return { code, url: base ? `${base}/signup?code=${code}` : undefined, ...invite }
     },
-    'ai.languid.admin.setBudget': async ({ owner, budgetUsd }, caller) => {
+    'ai.languid.admin.setBudget': async ({ owner, budgetUsd, unlimited }, caller) => {
       requireInstallOwner(caller)
+      const amount = budgetOrUnlimited(budgetUsd, unlimited)
       const state = readState()
       const did = findOwnerDid(state, owner)
       if (!did) throw new XrpcHttpError(404, 'OwnerNotFound', `no invited owner ${owner}`)
       const entry = state.owners![did]
-      const amount = usd(budgetUsd, 'budgetUsd')
-      if (amount === undefined) entry.budgetUsd = undefined
-      else entry.budgetUsd = amount
+      entry.budgetUsd = amount
       saveState(state)
       log(`budget for ${entry.handle}: ${amount === undefined ? 'none' : `$${amount}`}`)
       return ownerSummary(did, entry)
