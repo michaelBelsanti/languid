@@ -56,11 +56,11 @@ Read 2026-11-17 from its docs; treat as a snapshot.
 
 ### Turning it on
 
-Both secrets must be set, or `/billing` says buying isn't open and the webhook answers 404. Like every Fly secret, they live in `~/.config/languid/hosted.env`.
+Both secrets must be set, or `/billing` says buying isn't open and the webhook answers 404. Like every Fly secret, they live in the secrets source ([hosting.md](hosting.md#secrets)).
 
-1. In the Stripe dashboard, Developers → API keys: make a **restricted key** with `Checkout Sessions: Write`, `Subscriptions: Write`, `Customer Portal: Write` (and `Webhook Endpoints: Write` if creating the webhook via CLI). Test mode first, then live mode. Set `STRIPE_SECRET_KEY=rk_…` in `~/.config/languid/hosted.env` (replace any prior line, don't append duplicates).
-2. Make the webhook endpoint for `https://languid.ai/stripe/webhook` with all 7 events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded`, `charge.dispute.created`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`), and set `STRIPE_WEBHOOK_SECRET=whsec_…` in `~/.config/languid/hosted.env`.
-3. Push only the Stripe keys to the host: `grep -E '^STRIPE_' ~/.config/languid/hosted.env | fly secrets import -a languid-nimbus`. This restarts the app. (`just secrets host languid-nimbus` stages every host key for the next deploy.)
+1. In the Stripe dashboard, Developers → API keys: make a **restricted key** with `Checkout Sessions: Write`, `Subscriptions: Write`, `Customer Portal: Write` (and `Webhook Endpoints: Write` if creating the webhook via CLI). Test mode first, then live mode. Set it with `just secrets set STRIPE_SECRET_KEY`.
+2. Make the webhook endpoint for `https://languid.ai/stripe/webhook` with all 7 events (`checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded`, `charge.dispute.created`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`), and set it with `just secrets set STRIPE_WEBHOOK_SECRET`.
+3. `just secrets host languid-nimbus` stages every host key, Stripe's included, for the next deploy (`fly secrets deploy -a languid-nimbus` applies them now, restarting the app).
 4. Buy a $10 pack on /settings/credits with card `4242 4242 4242 4242`, and check the grant appears. Then repeat with live-mode values.
 
 ## The credit system

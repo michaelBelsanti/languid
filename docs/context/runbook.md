@@ -12,7 +12,7 @@
 
 ## Secrets
 
-Hosted secrets are managed with `just secrets` ([../hosting.md](../hosting.md#secrets)). Sync them to Fly with `just secrets host languid-nimbus`. Run commands that need them with `just secrets run -- <cmd>`. Never print values.
+Hosted secrets live in a Bitwarden Secrets Manager project, the one source for every machine and app; each computer signs in once with `just secrets setup` and its own machine-account token, and never holds a copy of the values ([../hosting.md](../hosting.md#bitwarden)). Change a value with `just secrets set KEY`, never by editing a file. Sync them to Fly with `just secrets host languid-nimbus`. Run commands that need them with `just secrets run -- <cmd>`. Never print values.
 
 ## Load testing
 

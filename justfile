@@ -105,7 +105,7 @@ remote +args:
 read-feedback *args:
     @node src/cli.ts feedback --open --json "$@"
 
-# Hosted secrets from Bitwarden (hosted.env as fallback): pds|host|runner <app> [--dry-run], modal, check [app], import, run -- <cmd>, names
+# Hosted secrets from Bitwarden (hosted.env as fallback): setup, pds|host|runner <app> [--dry-run], modal, check [app], import [--from-fly <app>], set|unset|get KEY, run -- <cmd>, names
 [positional-arguments]
 secrets *args:
     @deploy/secrets.sh "$@"

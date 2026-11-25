@@ -23,7 +23,7 @@ Making this one image and one command is on the [roadmap](../ROADMAP.md).
 
 ## Secrets
 
-Never in the repo, never in records. Keep one source for every app: a Bitwarden Secrets Manager project (below), or the file `~/.config/languid/hosted.env` (mode 0600, `KEY=value` lines). `just secrets <pds|host|runner> <app>` stages the keys each app needs, so every value is entered once. Fly secrets are per-app and can't be read back, so apps can't share them directly.
+Never in the repo, never in records. One source holds every value: a Bitwarden Secrets Manager project, which every machine you deploy from reads with its own access token, so nothing is copied between machines. Without it, the file `~/.config/languid/hosted.env` (mode 0600, `KEY=value` lines) on one machine is the source. `just secrets <pds|host|runner> <app>` stages the keys each app needs on Fly, so every value is entered once. Fly secrets are per-app and can't be read back, so apps can't share them directly.
 
 | secret | app | what |
 |---|---|---|
@@ -35,27 +35,42 @@ Never in the repo, never in records. Keep one source for every app: a Bitwarden 
 | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | service | optional: cloud sandboxes on Modal |
 | `LANGUID_SERVICE_URL`, `LANGUID_JOIN_CODE` | runners | set by hand per runner (see [Runners on Fly](#6-runners-on-fly)); a plain code works once, a reusable one (`--uses`) for many runners |
 
-To add a key without it passing through anyone else: `echo 'OPENROUTER_API_KEY=…' >> ~/.config/languid/hosted.env`.
+To add or change a key without it passing through anyone else: `just secrets set OPENROUTER_API_KEY` (it asks for the value without echoing it, or reads it from a pipe).
 
 ### Bitwarden
 
-With Bitwarden Secrets Manager set up, the project is the source and `hosted.env` is only the fallback. Install `bws` from Bitwarden's [releases](https://github.com/bitwarden/sdk-sm/releases) (it isn't in Homebrew), make a machine account with access to one project, then:
+Bitwarden Secrets Manager's free plan is enough: one project, and one machine account per computer, so a lost computer's token can be revoked alone.
 
-```sh
-security add-generic-password -U -s languid-bws -a "$USER" -w    # paste the access token at the prompt
-echo 'BWS_PROJECT_ID=<project id>' > ~/.config/languid/bws.env && chmod 600 ~/.config/languid/bws.env
-just secrets import    # hosted.env and inkling-modal.key into the project; rerun any time, it only changes what differs
-just secrets check     # key names in Bitwarden, hosted.env and Fly side by side
-```
+1. In the Bitwarden web app, switch to **Secrets Manager** (an organization, the free one is fine). Make a project, say `languid`, and copy its id.
+2. Make a machine account for each computer (say `clipper`, `cumulus`), give it **Can read, write** on the project, and make an access token for it.
+3. On each computer, from the repo:
+
+   ```sh
+   just secrets setup     # installs bws (pinned version, checksum checked), asks for the project id and this computer's token
+   ```
+
+   macOS keeps the token in the Keychain (`languid-bws`); Linux uses the keyring through `secret-tool` when there is one, else `~/.config/languid/bws.env` (0600). The project id goes in `bws.env`.
+4. Once, on the computer that has the old copies:
+
+   ```sh
+   just secrets import                            # hosted.env and inkling-modal.key into the project; rerun any time, it only changes what differs
+   just secrets import --from-fly languid-nimbus  # keys that only Fly had, read from the running machine
+   just secrets import --from-fly languid-pds
+   just secrets check                             # key names in Bitwarden, hosted.env and Fly side by side
+   ```
+
+   Then delete `hosted.env` and `inkling-modal.key`, so no stale copy is left behind.
 
 | command | does |
 |---|---|
 | `just secrets host languid-nimbus [--dry-run]` | stage the host's keys on Fly (also `pds`, `runner`); they take effect on the next deploy |
 | `just secrets modal [--dry-run]` | set the Modal secret `inkling-api-key` from `INKLING_API_KEY` |
-| `just secrets run -- <cmd>` | run a command with every secret in its environment, instead of pasting `hosted.env` |
+| `just secrets set KEY`, `unset KEY …` | change the source |
+| `just secrets run -- <cmd>` | run a command with every secret in its environment |
+| `just secrets get KEY` | one value on stdout, for scripts |
 | `just secrets names` | which source is in use, and its key names |
 
-Every command says when it fell back to `hosted.env`. If Bitwarden is configured but unreachable, it stops rather than using a file that may be stale. `LANGUID_SECRETS_SOURCE=hosted.env` forces the file. Fly-only keys set by hand (`NIMBUS_*`, `OPENROUTER_API_KEY`, `RADIUS_API_KEY`, `TS_AUTHKEY`, `LANGUID_SERVER_TOKEN` on `languid-nimbus`) can't be read back from Fly; add them to the project with `bws secret create` to make it complete.
+Every command says when it fell back to `hosted.env`. If Bitwarden is configured but unreachable, it stops rather than using a file that may be stale. `LANGUID_SECRETS_SOURCE=hosted.env` forces the file. `NIMBUS_*` on `languid-nimbus` are unused leftovers and aren't imported.
 
 The PLC rotation key can rewrite every account's DID document. Keep a copy somewhere safe, such as a password manager: Fly secrets can't be read back.
 

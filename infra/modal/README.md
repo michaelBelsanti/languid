@@ -19,13 +19,13 @@ B300:4 costs roughly $25–30 an hour while it's up, whether or not anyone is us
 - `download.py`: the weights (~394 GB) into the `inkling-weights` volume, already done. To run it again: `modal run --detach infra/modal/download.py`. It also strips the ModelOpt `quantization_config` from `config.json` (see below).
 - `inkling.py`: the server, app `inkling`. Deploy it with `MODAL_IMAGE_BUILDER_VERSION=2025.06 modal deploy infra/modal/inkling.py`. The workspace's default image builder is too old for the vLLM image. `INKLING_MIN=1` keeps a container up, and `INKLING_GPU` picks the GPUs (default `B300:4`).
 - `demo.sh`: the switch above.
-- The API key is in the Modal secret `inkling-api-key` and in `~/.config/languid/inkling-modal.key`.
+- The API key is in the Modal secret `inkling-api-key` and is `INKLING_API_KEY` in the secrets source (`just secrets get INKLING_API_KEY`).
 
 Endpoint: `https://cpfiffer--inkling-serve.us-east.modal.run/v1`. It's OpenAI-compatible, with the model `thinkingmachines/Inkling-2-Small`, reasoning returned separately, tool calls, and a 131k context.
 
 ## Languid
 
-Two host secrets switch it on: `LANGUID_INKLING_BASE_URL` and `LANGUID_INKLING_API_KEY`. `demo.sh` writes them to `~/.config/languid/hosted.env` and syncs them with `deploy/fly/secrets.sh`. The model keeps its id (`together/thinkingmachines/Inkling-2-Small`), so agents and the default model don't change, and calls to it are recorded at $0 and never refused for budget. See `selfHostedInkling` and `flatRate` in `src/models.ts`.
+Two host secrets switch it on: `LANGUID_INKLING_BASE_URL` and `LANGUID_INKLING_API_KEY`. `demo.sh` sets them in the secrets source with `just secrets set` and stages them on the host. The model keeps its id (`together/thinkingmachines/Inkling-2-Small`), so agents and the default model don't change, and calls to it are recorded at $0 and never refused for budget. See `selfHostedInkling` and `flatRate` in `src/models.ts`.
 
 To switch back to Together by hand:
 
