@@ -37,7 +37,7 @@ import type { AgentEntry, State } from './state.ts'
 import { AgentStore, type SessionOptions, type StoreHooks } from './store.ts'
 import { strictModels } from './strict-tools.ts'
 import { visible } from './policy.ts'
-import { CALL_INTENTION_GUIDANCE, HELPER_EXCLUDED, MAINTAINER_TOOLS, METHOD_TOOLS, takesLock, threadToolSpecs, TOOL_SPECS, withIntention } from './tools.ts'
+import { CALL_INTENTION_GUIDANCE, MAINTAINER_TOOLS, METHOD_TOOLS, takesLock, threadToolSpecs, TOOL_SPECS, withIntention } from './tools.ts'
 
 export type HarnessHooks = StoreHooks & {
   onTextDelta?: (delta: string) => void

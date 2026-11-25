@@ -18,7 +18,6 @@ import { SpaceRepo, type Actor } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
 import { XrpcError } from './atproto/xrpc.ts'
 import { languidVersion, scrub } from './telemetry.ts'
-import { now } from './records.ts'
 
 export const OPS_SPACE_TYPE = 'ai.languid.space.ops'
 export const FUNNEL_COLLECTION = 'ai.languid.ops.funnel'

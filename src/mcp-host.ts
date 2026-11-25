@@ -32,7 +32,6 @@ import {
 import { authorizeUrl, canonicalResource, clientFor, discover, exchangeCode, issProblem, OAuthError, pkce, refreshTokens, type AuthServerMeta } from './mcp-oauth.ts'
 import { seal, unseal } from './secrets.ts'
 import type { RunnerPool } from './hub.ts'
-import type { LocalReport } from './mcp-local.ts'
 
 // ---- credentials ---------------------------------------------------------------------------------
 
