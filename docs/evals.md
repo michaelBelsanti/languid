@@ -114,10 +114,10 @@ These act as the installation owner, so on a hosted service they run there (`jus
 
 `eval run` writes a run record, then runs every trial of every case, many at once. A trial mostly waits on its model, so `--concurrency auto` (the default) starts at 4 trials and adds one each time a trial finishes cleanly, up to what the machine can take (half its memory at 256 MB a trial, four per core, at most 64). A model call that's rate-limited halves it. `--concurrency n` fixes the number. Each trial:
 
-1. **Copies the agent** into a scratch space, `<agent>.eval.<run>-<trial>-<case hash>`, with its config, blocks and tool definitions. No account or DID is made. Conversations, eval records and computers aren't copied, so the trial starts with no history, can't read the case it's tested on, and can't reach a real computer.
+1. **Copies the agent** into a scratch space, `<agent>.eval.<run>-<trial>-<case hash>`, with its config, blocks, tool definitions and Machines (rewriting local Machine inheritance URIs to the scratch space). No account or DID is made. Conversations, eval records and computers aren't copied, so the trial starts with no history, can't read the case it's tested on, and can't reach a real computer.
 2. **Seeds** the case's starting records. `--model` switches the copy's model and leaves the agent's own alone.
-3. **Runs each step.** Tools that need approval are denied, since nobody is there to approve them. A step that goes past `limits.seconds` or `limits.toolCalls` is stopped, and the trial ends as `timeout`.
-4. **Grades the checks**, writes a result with the transcript, and deletes the scratch space. The run and its results are written by whoever started it, in their own repo: you, or the agent.
+3. **Runs each step.** A step either sends chat `turns` or runs a real Machine (`machine: { rkey | name, thread?, afterMessage?, record?, job?, prompt? }`) through `performMachine`, with the Machine's resolved inheritance, narrowed policy and tools, and wakeup input. Tools that need approval are denied in chat steps (or park cleanly as approval requests in Machine steps). A step that goes past `limits.seconds` or `limits.toolCalls` is stopped, and the trial ends as `timeout`.
+4. **Grades the checks**, writes a result with the transcript, and deletes the scratch space. The run and its results are written by whoever started it, in their own repo: you, or the agent. Completed runs also record a top-level `verdict` (`pass`/`fail` for baseline runs, `candidate-pass`/`candidate-fail` when testing `changes` or another model).
 
 When every trial is done, the run gets its summary:
 
@@ -129,25 +129,29 @@ The command prints a line per trial and exits 1 unless pass^k is 100%, so it wor
 
 ## The agent evaluating itself
 
-The agent has the same tools you do, through methods it calls from its scripts:
+The agent has the same tools you do, through methods it calls from its scripts (plus the `eval_propose` tool):
 
 | Method | Does |
 | --- | --- |
 | `ai.languid.eval.listCases` | Lists its cases and the owner's (never the held-out ones) |
+| `ai.languid.eval.getCase` | Reads one owner or agent case in full (seed, steps and checks); never the holdout |
 | `ai.languid.eval.putCase` | Writes a case in the agent's own repo, checked against the lexicon |
-| `ai.languid.eval.startRun` | Starts a run on itself in the background and returns the run's URI. `changes` tries a different system prompt or block values on the copies only. `gate: true` runs the gate. |
-| `ai.languid.eval.getRun` | Reads a run's summary and its results, without transcripts |
+| `ai.languid.eval.deleteCase` | Deletes one of the agent's own cases (never the owner's or held-out ones) |
+| `ai.languid.eval.listRuns` | Lists recent runs (owner and agent), newest first, with summaries and tested changes |
+| `ai.languid.eval.startRun` | Starts a run on itself in the background and returns the run's URI (or waits up to 120s with `wait: true`). `changes` tries a different system prompt, reasoning level, blocks (edit or create) or Machine settings on the copies only, and `model` tries another model. `gate: true` runs the gate. |
+| `ai.languid.eval.getRun` | Reads a run's summary and visible trial results, including clipped transcripts for failed trials by default (or all trials with `includeTranscript: true`). Never returns held-out results. |
+| `ai.languid.eval.proposeChange` | Proposes applying the exact verified changes recorded on a completed eval run (also exposed as the `eval_propose` tool). Always asks the owner with service-verified proof and diff previews. |
 
-The default policy allows all four, in the agent's own space. The agent can't edit or delete the owner's cases, because those are in the owner's repo. It can read them, so it knows what it's held to, but it never sees the holdout. A trial has no way to start evals of its own: the methods work only through the service, and a trial isn't one of its agents.
+The default policy allows reading, writing own cases and running evals in the agent's own space, and requires owner approval (`approve`) for `proposeChange`. The agent can't edit or delete the owner's cases, because those are in the owner's repo. It can read them, so it knows what it's held to, but it never sees the holdout. A trial has no way to start evals of its own: the methods work only through the service, and a trial isn't one of its agents.
 
 Self-runs spend the owner's model credit. Each agent has a daily trial budget on its Evals page, 50 by default, counted from midnight UTC. Past it, `startRun` is refused, and the agent can ask you to run it or to raise the budget.
 
 ### The improvement loop
 
-1. The agent spots a weakness, or you mark one with 👎, and a case gets written.
-2. The agent runs it, reads the failing results, and works out a change to its system prompt or a block.
-3. It runs the case again with `changes`, on copies that have the change, and runs the gate with the same `changes`.
-4. If both pass, it makes the change to its blocks, or asks you to change its system prompt, with the run's results to show for it.
+1. The agent spots a weakness, or you mark one with 👎, and a case gets written (or the **Case writer** Machine drafts a deterministic companion case).
+2. A failing baseline run (`verdict: "fail"`) can wake the **Fixer** Machine, or you can ask the agent directly. It calls `getRun` and `getCase` to inspect the failing checks and clipped transcripts, and works out a change to its system prompt, blocks or Machines.
+3. It runs the failing cases with `changes` (and `wait: true`) on scratch copies, then runs the gate (`gate: true`) with the same `changes` (or `model`).
+4. When the gate passes, it calls `eval_propose` (`ai.languid.eval.proposeChange`) with that run's URI and a short summary. You see a **Proposed change** card in chat or your **Inbox** with the service-verified gate and holdout counts, a link to inspect the run, and the exact diff. Clicking **Apply change** applies the exact changes recorded on that run.
 
 ## The holdout and the gate
 

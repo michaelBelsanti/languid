@@ -40,14 +40,20 @@ export const READ_RECORDS = ['com.atproto.repo.getRecord', 'com.atproto.repo.lis
 export const SEARCH_WEB = 'ai.languid.web.*'
 /** "Notify me": the owner's notification channels. */
 export const NOTIFY = 'ai.languid.notify.send'
+/** Proposing verified changes from an eval run (the eval_propose tool; always asks the owner). */
+export const EVAL_PROPOSE_METHOD = 'ai.languid.eval.proposeChange'
+/** Eval read/write/run methods (everything except proposeChange, which asks). */
+export const EVAL_RUN_METHODS = ['ai.languid.eval.listCases', 'ai.languid.eval.getCase', 'ai.languid.eval.putCase', 'ai.languid.eval.deleteCase', 'ai.languid.eval.listRuns', 'ai.languid.eval.startRun', 'ai.languid.eval.getRun']
 
 /** What the form's "May" checkboxes mean, as rules. */
-export function permissionsFrom(may: { editMemory?: boolean; askMemory?: boolean; readRecords?: boolean; searchWeb?: boolean; notify?: boolean }): Machine['permissions'] {
+export function permissionsFrom(may: { editMemory?: boolean; askMemory?: boolean; readRecords?: boolean; searchWeb?: boolean; notify?: boolean; runEvals?: boolean; proposeChanges?: boolean }): Machine['permissions'] {
   const rules: PolicyRule[] = []
   if (may.editMemory) rules.push({ method: EDIT_MEMORY, effect: may.askMemory ? 'approve' : 'allow' })
   if (may.readRecords) for (const method of READ_RECORDS) rules.push({ method, effect: 'allow' })
   if (may.searchWeb) rules.push({ method: SEARCH_WEB, effect: 'allow' })
   if (may.notify) rules.push({ method: NOTIFY, effect: 'allow' })
+  if (may.proposeChanges) rules.push({ method: EVAL_PROPOSE_METHOD, repo: 'self', effect: 'approve' })
+  if (may.runEvals) for (const method of EVAL_RUN_METHODS) rules.push({ method, repo: 'self', effect: 'allow' })
   return rules.length ? { rules } : undefined
 }
 
@@ -59,8 +65,26 @@ export function mayOf(m: Pick<Machine, 'permissions'>) {
   const plain = (r: PolicyRule, method: string) => r.method === method && r.effect === 'allow' && !r.collection && !r.rkey && !r.repo
   const web = rules.find((r) => plain(r, SEARCH_WEB))
   const notify = rules.find((r) => plain(r, NOTIFY))
-  const known = (r: PolicyRule) => r === memory || r === web || r === notify || (reads && READ_RECORDS.includes(r.method) && r.effect === 'allow' && !r.collection && !r.rkey && !r.repo)
-  return { editMemory: !!memory && memory.effect !== 'deny', askMemory: memory?.effect === 'approve', readRecords: reads, searchWeb: !!web, notify: !!notify, other: rules.some((r) => !known(r)) }
+  const evalRule = (r: PolicyRule, method: string) => r.method === method && r.effect === 'allow' && !r.collection && !r.rkey && (!r.repo || r.repo === 'self')
+  const runEvals = EVAL_RUN_METHODS.every((method) => rules.some((r) => evalRule(r, method)))
+  const propose = rules.find((r) => r.method === EVAL_PROPOSE_METHOD && r.effect !== 'deny' && !r.collection && !r.rkey && (!r.repo || r.repo === 'self'))
+  const known = (r: PolicyRule) =>
+    r === memory ||
+    r === web ||
+    r === notify ||
+    r === propose ||
+    (reads && READ_RECORDS.includes(r.method) && r.effect === 'allow' && !r.collection && !r.rkey && !r.repo) ||
+    (runEvals && EVAL_RUN_METHODS.includes(r.method) && evalRule(r, r.method))
+  return {
+    editMemory: !!memory && memory.effect !== 'deny',
+    askMemory: memory?.effect === 'approve',
+    readRecords: reads,
+    searchWeb: !!web,
+    notify: !!notify,
+    runEvals,
+    proposeChanges: !!propose,
+    other: rules.some((r) => !known(r)),
+  }
 }
 
 /**
@@ -103,6 +127,8 @@ export const BLOCK_TOOLS: Record<string, string> = {
   block_create: 'ai.languid.memory.createBlock',
   block_pin: 'ai.languid.memory.pinBlock',
 }
+const evalProposeRequest = { method: EVAL_PROPOSE_METHOD, repo: 'self' as const, collection: NSID.evalRun, write: true }
+
 const blockRequest = (method: string) => ({ method, repo: 'self' as const, collection: NSID.block, write: true })
 const blockReadRequest = { method: 'com.atproto.repo.getRecord', repo: 'self' as const, collection: NSID.block, write: false }
 const BLOCK_SHAPE = { collection: true, repos: ['self' as const] }
@@ -113,7 +139,8 @@ export type MachineFeedback = { inbox?: unknown; opsLog?: unknown; issues?: unkn
 /**
  * The tools a run may see under `policy`: block tools whose method it allows (or asks about),
  * block_read when getRecord on blocks is allowed, and xrpc when it allows some method that isn't a
- * block edit, and web_search, web_fetch and notify when it allows their method. Never computers, messages or Discord.
+ * block edit, web_search, web_fetch and notify when it allows their method, and eval_propose when
+ * the policy permits ai.languid.eval.proposeChange. Never computers, messages or Discord.
  * A run with tools also gets feedback when the agent has it (it only saves to the agent's own
  * space), and feedback_inbox and ops_log (both read-only) on the maintainer's agents; a Machine
  * granted nothing stays tool-free.
@@ -123,8 +150,12 @@ export function machineToolNames(policy: Policy, feedback?: MachineFeedback): st
   const out = Object.entries(BLOCK_TOOLS).filter(([, method]) => visible(policy, method, BLOCK_SHAPE)).map(([name]) => name)
   if (decide(policy, blockReadRequest).effect !== 'deny') out.push('block_read')
   const blockMethods = new Set(Object.values(BLOCK_TOOLS))
-  if (visibleMethods(policy).some((m) => !blockMethods.has(m.nsid))) out.push('xrpc')
-  for (const [tool, nsid] of Object.entries(METHOD_TOOLS)) if (visible(policy, nsid, { collection: false, repos: ['network'] })) out.push(tool)
+  if (visibleMethods(policy).some((m) => !blockMethods.has(m.nsid) && m.nsid !== EVAL_PROPOSE_METHOD)) out.push('xrpc')
+  for (const [tool, nsid] of Object.entries(METHOD_TOOLS)) {
+    if (tool === 'eval_propose') {
+      if (decide(policy, evalProposeRequest).effect !== 'deny') out.push(tool)
+    } else if (visible(policy, nsid, { collection: false, repos: ['network'] })) out.push(tool)
+  }
   if (out.length && feedback) out.push('feedback')
   if (out.length && feedback?.inbox) out.push('feedback_inbox')
   if (out.length && feedback?.opsLog) out.push('ops_log')
@@ -141,6 +172,8 @@ export function machineTools(policy: Policy, feedback?: MachineFeedback): Tool[]
 export function toolEffect(policy: Policy, tool: string, feedback?: MachineFeedback): Effect {
   if (tool === 'block_read') return decide(policy, blockReadRequest).effect
   if (tool === 'xrpc') return machineToolNames(policy).includes('xrpc') ? 'allow' : 'deny'
+  // Proposing a change from an eval run always asks the owner, never auto-applies in a Machine run.
+  if (tool === 'eval_propose') return decide(policy, evalProposeRequest).effect === 'deny' ? 'deny' : 'approve'
   if (METHOD_TOOLS[tool]) return machineToolNames(policy).includes(tool) ? 'allow' : 'deny'
   if (tool === 'feedback' || tool === 'feedback_inbox' || tool === 'ops_log') return machineToolNames(policy, feedback).includes(tool) ? 'allow' : 'deny'
   if (tool === 'ops_issue') return machineToolNames(policy, feedback).includes(tool) ? machineRulesEffect(policy, opsIssueRequest) : 'deny'
@@ -439,12 +472,96 @@ export function validateExtends(x: any): { uri: string; cid?: string } {
   return { uri, ...(typeof v.cid === 'string' ? { cid: v.cid } : {}) }
 }
 
+/**
+ * Improvement Machine starter templates (Case writer, Fixer, Gatekeeper, Model scout): owner-added
+ * background workers that turn standards and eval runs into verified, owner-approved improvements.
+ */
+export function improvementTemplate(kind: 'case-writer' | 'fixer' | 'gatekeeper' | 'model-scout', nowMs = Date.now()): Partial<Machine> {
+  const evalReadRun: PolicyRule[] = [
+    ...READ_RECORDS.map((method) => ({ method, effect: 'allow' as const })),
+    ...EVAL_RUN_METHODS.map((method) => ({ method, repo: 'self' as const, effect: 'allow' as const })),
+  ]
+  if (kind === 'case-writer') {
+    return {
+      name: 'Case writer',
+      goal:
+        'A new standard (eval case) was just saved and follows below. Review it.\n\n' +
+        'Rules:\n' +
+        '- Only act on owner-saved standards with a failure note (origin.verdict "bad"), or standards that rely solely on a judge check when a deterministic check would catch the rule cleanly.\n' +
+        '- Read the full case with ai.languid.eval.getCase and check existing cases with ai.languid.eval.listCases so you do not duplicate coverage.\n' +
+        '- When a concrete mechanical rule can be tested (formatting, conciseness, tool usage, memory hygiene, or a Machine behavior), write a focused companion case in your own repo with ai.languid.eval.putCase (use a slug prefixed with "auto-") and run it once with ai.languid.eval.startRun({ cases: [rkey], trials: 1, wait: true }) to verify it is valid and catches the issue.\n' +
+        '- If the saved standard is already sharp or purely subjective, change nothing.\n' +
+        '- Close with one line saying what case you wrote and how it ran, or why nothing.',
+      trigger: { type: 'recordWritten', collection: NSID.evalCase } as MachineTrigger,
+      permissions: { rules: evalReadRun },
+      dailyRuns: 10,
+    }
+  }
+  if (kind === 'fixer') {
+    return {
+      name: 'Fixer',
+      goal:
+        'An eval run just finished with failures and follows below. Diagnose the failure and propose a verified fix.\n\n' +
+        'Rules:\n' +
+        '- Skip runs that already tested candidate changes or passed every standard.\n' +
+        '- Call ai.languid.eval.getRun to read the failing checks and clipped transcripts, and ai.languid.eval.getCase to inspect each failing standard. Read your current config (ai.languid.agent.config/self), blocks, and Machines as needed.\n' +
+        '- Design the smallest, cleanest change (to your systemPrompt, a memory block, or a Machine goal/permissions) that fixes the root cause without overfitting to one example.\n' +
+        '- First test the change against the failing cases with ai.languid.eval.startRun({ cases: [...], changes, trials: 2, wait: true }).\n' +
+        '- If those pass, run the full gate with the exact same changes: ai.languid.eval.startRun({ gate: true, changes, trials: 3, wait: true }).\n' +
+        '- Only if the gate passes completely (summary.passed === true, including any held-out standards), call eval_propose with that passing gate run URI and a concise 1-2 sentence summary so your owner can review and apply it.\n' +
+        '- Never guess, never propose an unverified change, and never edit live blocks or config directly. If you cannot pass the gate cleanly, close with a short diagnosis.',
+      trigger: { type: 'recordWritten', collection: NSID.evalRun, match: { status: 'completed', verdict: 'fail' } } as MachineTrigger,
+      permissions: { rules: [{ method: EVAL_PROPOSE_METHOD, repo: 'self', effect: 'approve' }, ...evalReadRun] },
+      dailyRuns: 5,
+    }
+  }
+  if (kind === 'gatekeeper') {
+    return {
+      name: 'Gatekeeper',
+      goal:
+        'Run the full standards gate to check for regressions or model drift.\n\n' +
+        'Rules:\n' +
+        '- Call ai.languid.eval.startRun({ gate: true, trials: 3, wait: true }).\n' +
+        '- If the run is still in progress after waiting, note the run key and stop.\n' +
+        '- If the gate passes (summary.passed === true), do not notify your owner; close with one short line.\n' +
+        '- If the gate fails, call notify with a brief summary of which visible standards failed (and whether held-out standards failed, without guessing their contents) and the run key.',
+      trigger: { type: 'schedule', startsAt: nextUtc(nowMs, 14), intervalSeconds: 86_400 } as MachineTrigger,
+      permissions: {
+        rules: [
+          { method: 'ai.languid.eval.listCases', repo: 'self', effect: 'allow' },
+          { method: 'ai.languid.eval.listRuns', repo: 'self', effect: 'allow' },
+          { method: 'ai.languid.eval.startRun', repo: 'self', effect: 'allow' },
+          { method: 'ai.languid.eval.getRun', repo: 'self', effect: 'allow' },
+          { method: NOTIFY, effect: 'allow' },
+        ],
+      },
+      dailyRuns: 2,
+    }
+  }
+  return {
+    name: 'Model scout',
+    goal:
+      'Test a candidate model against your standards gate.\n\n' +
+      'Rules:\n' +
+      '- Edit this goal to name the candidate provider/model you want to evaluate (for example, "Candidate model: anthropic/claude-sonnet-5-5"). If no candidate model is named here, do nothing and close.\n' +
+      '- Call ai.languid.eval.listRuns first to avoid repeating a recent gate run on the same model.\n' +
+      '- Run ai.languid.eval.startRun({ gate: true, model: "<provider/model>", trials: 3, wait: true }).\n' +
+      '- Only if the gate passes completely (summary.passed === true), call eval_propose with that gate run URI and a concise summary comparing the result so your owner can choose whether to switch.\n' +
+      '- If the candidate fails the gate, do not propose a switch; close with which standards failed.',
+    trigger: { type: 'schedule', startsAt: nextUtc(nowMs, 15, 1), intervalSeconds: 7 * 86_400 } as MachineTrigger,
+    permissions: { rules: [{ method: EVAL_PROPOSE_METHOD, repo: 'self', effect: 'approve' }, ...evalReadRun] },
+    dailyRuns: 2,
+  }
+}
+
 /** What a recordWritten Machine watches, in words, for the Machines tab and the chat's card. */
 const WATCHED: Record<string, string> = {
   'ai.languid.telemetry.feedback': 'new shared feedback',
   'ai.languid.telemetry.error': 'a new shared error report',
   'ai.languid.ops.event': 'a new ops event',
   'ai.languid.ops.issue': 'a new issue',
+  'ai.languid.eval.case': 'a new standard',
+  'ai.languid.eval.run': 'a completed standards run',
 }
 export const watchedWords = (t: Extract<MachineTrigger, { type: 'recordWritten' }>) =>
   `When ${WATCHED[t.collection] ?? `a new ${t.collection}`}${t.match ? ` with ${Object.entries(t.match).map(([k, v]) => `${k} ${v}`).join(', ')}` : ''} arrives`
@@ -550,7 +667,14 @@ export function triggerWords(t: MachineTrigger | undefined): string {
 export function permissionWords(p: Machine['permissions']): { may: string; rules?: unknown[] } {
   if (!p?.rules.length) return { may: 'nothing: no tools' }
   const may = mayOf({ permissions: p })
-  const words = [...(may.editMemory ? [`edit memory${may.askMemory ? ' (asks you first)' : ''}`] : []), ...(may.readRecords ? ['read records'] : []), ...(may.searchWeb ? ['search the web'] : []), ...(may.notify ? ['notify you'] : [])]
+  const words = [
+    ...(may.editMemory ? [`edit memory${may.askMemory ? ' (asks you first)' : ''}`] : []),
+    ...(may.readRecords ? ['read records'] : []),
+    ...(may.searchWeb ? ['search the web'] : []),
+    ...(may.notify ? ['notify you'] : []),
+    ...(may.runEvals ? ['run standards'] : []),
+    ...(may.proposeChanges ? ['propose verified changes (asks you first)'] : []),
+  ]
   return { may: words.join(', ') || 'only the rules below', ...(may.other ? { rules: p.rules } : {}) }
 }
 
@@ -847,6 +971,8 @@ export interface MachineHost {
   turnRecords(toolCallId: string): Set<string>
   /** Set when the agent can send feedback (and, with inbox, read the maintainer's). */
   feedback?: MachineFeedback
+  /** Set when the service provides evals (for eval_propose evidence and applying approved changes). */
+  evalHost?: import('./store.ts').EvalHost
   /** Notes the agent hasn't been told yet (src/store.ts), taken once. */
   takeNotices?(): Promise<string[]>
   /** Where model calls go (src/step.ts). Absent: the model's own provider, at the price cap. */
@@ -922,10 +1048,43 @@ export async function performMachine(h: MachineHost, wakeup: SpaceRecord<Wakeup>
         continue
       }
       if (effect === 'approve') {
-        let intention: unknown
+        let parsed: Record<string, unknown> = {}
         try {
-          intention = JSON.parse(c.value.argumentsJson)?.call_intention
+          parsed = JSON.parse(c.value.argumentsJson) as Record<string, unknown>
         } catch {}
+        if (c.value.tool === 'eval_propose') {
+          const runRef = typeof parsed?.run === 'string' ? parsed.run.trim() : ''
+          const summary = typeof parsed?.summary === 'string' ? parsed.summary.trim() : ''
+          if (!runRef || !summary) {
+            await result('run and summary are required.', true)
+            continue
+          }
+          if (!h.evalHost?.runEvidence) {
+            await result('proposing changes works only on the Languid service.', true)
+            continue
+          }
+          let evidence: import('./evals.ts').RunEvidence
+          try {
+            evidence = await h.evalHost.runEvidence(runRef.split('/').pop()!)
+          } catch (e: unknown) {
+            await result(`Cannot propose change: ${e instanceof Error ? e.message : String(e)}`, true)
+            continue
+          }
+          await h.writeApprovalRequest({
+            thread,
+            call: ref(c),
+            tool: c.value.tool,
+            arguments: JSON.stringify({ kind: 'eval-change', run: evidence.runKey, summary: summary.slice(0, 1000), evidence }),
+            intention: `apply ${evidence.changeLabels.join(', ')} (tested in eval run ${evidence.runKey})`,
+            ...(machine ? { machine: ref(machine) } : {}),
+            expiresAt: NEVER_EXPIRES,
+            createdAt: now(),
+          }, true)
+          currentRun()?.note('asked', c.value.tool)
+          waiting = true
+          continue
+        }
+        const intention = parsed?.call_intention
         await h.writeApprovalRequest({
           thread,
           call: ref(c),
@@ -951,11 +1110,18 @@ export async function performMachine(h: MachineHost, wakeup: SpaceRecord<Wakeup>
       }
       currentRun()?.tool()
       try {
-        const r =
-          c.value.tool === 'xrpc'
-            ? await runScript(h as any, args?.code, abort, h.turnRecords(c.value.callId), c.value.callId, policy)
-            : await h.executeTool(c.value.tool, c.value.callId, args, abort, policy)
-        await result(r.text, r.isError)
+        if (c.value.tool === 'eval_propose') {
+          if (!h.evalHost?.applyChange) throw new Error('applying changes works only on the Languid service')
+          const runKey = String(args?.run ?? '').split('/').pop()!
+          const applied = await h.evalHost.applyChange(runKey)
+          await result(`Applied from run ${applied.run}: ${applied.applied.join(', ')}.`, false)
+        } else {
+          const r =
+            c.value.tool === 'xrpc'
+              ? await runScript(h as unknown as import('./store.ts').AgentStore, args?.code, abort, h.turnRecords(c.value.callId), c.value.callId, policy)
+              : await h.executeTool(c.value.tool, c.value.callId, args, abort, policy)
+          await result(r.text, r.isError)
+        }
       } catch (e: any) {
         abort.throwIfAborted()
         await result(`Error: ${e?.message ?? e}`, true)

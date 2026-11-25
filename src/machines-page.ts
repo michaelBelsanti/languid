@@ -4,7 +4,7 @@
 // switch, details, recent runs (each linking to its thread), its settings, and delete last.
 // Built on the page kit (src/ui-kit.ts). Plain forms, no script.
 
-import { DEFAULT_DAILY_RUNS, DEFAULT_QUIET_MINUTES, mayOf, MEMORY_MACHINE, memoryConsolidator, resolveMachine, TEMPLATE_WHEN, watchedWords, type BlockChange } from './machines.ts'
+import { DEFAULT_DAILY_RUNS, DEFAULT_QUIET_MINUTES, improvementTemplate, mayOf, MEMORY_MACHINE, memoryConsolidator, resolveMachine, TEMPLATE_WHEN, watchedWords, type BlockChange } from './machines.ts'
 import type { Machine, MachineTrigger, Wakeup } from './records.ts'
 import { cadence, UNITS, when, zones } from './schedules-page.ts'
 import { shortWhen } from './activity-page.ts'
@@ -52,7 +52,7 @@ export interface MachinesView {
   zoneKnown?: boolean
   now: number
   /** Which template the new-Machine form starts from. Defaults to 'memory'. */
-  start?: 'memory' | 'consolidator' | 'blank'
+  start?: 'memory' | 'consolidator' | 'case-writer' | 'fixer' | 'gatekeeper' | 'model-scout' | 'blank'
   /** Legacy alias for start: 'blank'. */
   blank?: boolean
   /** What New Machine starts from instead of a template, such as a Machine Home suggested. */
@@ -217,7 +217,12 @@ function machineForm(v: { agentModel: string; models: ModelOption[]; zone: strin
   const opt = (label: string, sub = '') => `<div class="m-opt"><label>${label}</label>${sub}</div>`
   const whenRows =
     `<div class="m-choices m-when" role="radiogroup" aria-label="When">` +
-    (keep ? opt(`${radio('keep', true)}${esc(watchedWords(keep))}`) : '') +
+    (keep
+      ? opt(
+          `${radio('keep', true)}${esc(watchedWords(keep))}`,
+          hidden('recordCollection', keep.collection) + (keep.match ? hidden('recordMatch', JSON.stringify(keep.match)) : ''),
+        )
+      : '') +
     opt(
       `${radio('quiet', !none && !keep && t.type === 'threadSettled')}After a conversation goes quiet`,
       `<div class="m-sub">for <input type="number" name="quiet" min="1" max="10080" value="${t.type === 'threadSettled' ? t.quietMinutes : DEFAULT_QUIET_MINUTES}" aria-label="Minutes"> minutes</div>`,
@@ -240,6 +245,8 @@ function machineForm(v: { agentModel: string; models: ModelOption[]; zone: strin
     opt(`${box('readRecords', may.readRecords)}Read what your agent can read`) +
     opt(`${box('searchWeb', may.searchWeb)}Search the web`) +
     opt(`${box('notify', may.notify)}Notify me`) +
+    opt(`${box('runEvals', may.runEvals)}Run standards and write cases`) +
+    opt(`${box('proposeChanges', may.proposeChanges)}Propose verified changes (asks you first)`) +
     (may.other ? `<p class="k-note">This Machine also has rules set outside this page. Saving here replaces them.</p>` : '') +
     `</div>`
   return (
@@ -305,11 +312,17 @@ export function machinesPage(v: MachinesView): Page {
       ? { trigger: MEMORY_MACHINE.trigger, dailyRuns: DEFAULT_DAILY_RUNS }
       : start === 'consolidator'
         ? memoryConsolidator(v.now)
-        : { ...MEMORY_MACHINE, dailyRuns: DEFAULT_DAILY_RUNS })
+        : start === 'case-writer' || start === 'fixer' || start === 'gatekeeper' || start === 'model-scout'
+          ? improvementTemplate(start, v.now)
+          : { ...MEMORY_MACHINE, dailyRuns: DEFAULT_DAILY_RUNS })
   const starts =
     `<p class="starts" aria-label="Start from">` +
     `<a href="${b}/machines#new"${start === 'memory' ? ' aria-current="true"' : ''}>Memory</a>` +
     `<a href="${b}/machines?start=consolidator#new"${start === 'consolidator' ? ' aria-current="true"' : ''}>Memory consolidator</a>` +
+    `<a href="${b}/machines?start=case-writer#new"${start === 'case-writer' ? ' aria-current="true"' : ''}>Case writer</a>` +
+    `<a href="${b}/machines?start=fixer#new"${start === 'fixer' ? ' aria-current="true"' : ''}>Fixer</a>` +
+    `<a href="${b}/machines?start=gatekeeper#new"${start === 'gatekeeper' ? ' aria-current="true"' : ''}>Gatekeeper</a>` +
+    `<a href="${b}/machines?start=model-scout#new"${start === 'model-scout' ? ' aria-current="true"' : ''}>Model scout</a>` +
     `<a href="${b}/machines?start=blank#new"${start === 'blank' ? ' aria-current="true"' : ''}>Blank</a>` +
     `</p>`
   return page(

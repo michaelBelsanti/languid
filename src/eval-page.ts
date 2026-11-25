@@ -299,7 +299,7 @@ export interface CaseView {
   /** Records the trial starts from, by collection, and the conversation they replay. */
   seed: { collection: string; count: number }[]
   history: { role: string; text: string }[]
-  steps: { thread?: string; turns: string[]; checks: CaseCheckView[] }[]
+  steps: { thread?: string; turns: string[]; machine?: { rkey?: string; name?: string; thread?: string; afterMessage?: string; record?: { collection: string; rkey: string }; prompt?: string }; checks: CaseCheckView[] }[]
   /** Saved from a conversation: which, and what the owner said. */
   origin?: { thread?: string; verdict?: string; note?: string; changedBlocks?: string[] }
   trials: CaseTrialView[]
@@ -372,11 +372,18 @@ export function casePage(v: CaseView): Page {
     (k.fields.filter((f) => !f.long).length ? `<dl class="kv">${k.fields.filter((f) => !f.long).map((f) => `<dt>${esc(f.name)}</dt><dd><code>${esc(f.value)}</code></dd>`).join('')}</dl>` : '') +
     k.fields.filter((f) => f.long).map((f) => `<div class="muted" style="font-size:.8rem;margin-top:.35rem">${esc(f.name)}</div><pre class="code">${esc(f.value)}</pre>`).join('') +
     `</div>`
+  const machineStepHtml = (m: NonNullable<CaseView['steps'][number]['machine']>) =>
+    `<dl class="kv">` +
+    `<dt>Machine</dt><dd><code>${esc(m.rkey ?? m.name ?? '')}</code></dd>` +
+    (m.thread ? `<dt>Conversation</dt><dd><code>${esc(m.thread)}</code>${m.afterMessage ? ` <span class="muted">(after <code>${esc(m.afterMessage)}</code>)</span>` : ''}</dd>` : '') +
+    (m.record ? `<dt>Trigger record</dt><dd><code>${esc(`${m.record.collection}/${m.record.rkey}`)}</code></dd>` : '') +
+    `</dl>` +
+    (m.prompt ? `<div class="turn"><div class="who">Prompt override</div><div class="prose">${esc(m.prompt)}</div></div>` : '')
   const steps = v.steps
     .map(
       (s, i) =>
-        `<section class="card"><h2>${v.steps.length > 1 ? `Step ${i + 1}` : 'What it asks'}${s.thread === 'new' ? ' <span class="tag">new thread</span>' : ''}</h2>` +
-        s.turns.map((t) => `<div class="turn"><div class="who">Message</div><div class="prose">${esc(t)}</div></div>`).join('') +
+        `<section class="card"><h2>${v.steps.length > 1 ? `Step ${i + 1}` : s.machine ? 'What runs' : 'What it asks'}${s.thread === 'new' ? ' <span class="tag">new thread</span>' : ''}${s.machine ? ' <span class="tag">Machine</span>' : ''}</h2>` +
+        (s.machine ? machineStepHtml(s.machine) : s.turns.map((t) => `<div class="turn"><div class="who">Message</div><div class="prose">${esc(t)}</div></div>`).join('')) +
         (s.checks.length ? `<h2 style="margin-top:1rem">Checks</h2>${s.checks.map(checkHtml).join('')}` : '<p class="muted">No checks in this step.</p>') +
         `</section>`,
     )

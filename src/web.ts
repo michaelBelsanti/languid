@@ -16,6 +16,7 @@ import { RISK_DOCS, RISK_LINES, RISK_TITLE } from './computer-risk.ts'
 import { CONNECTION_SHOWN, CONNECTIONS, type Connection, HOUSE_LABEL, makerOf, RECENT_SHOWN } from './model-groups.ts'
 import { errorHead } from './tool-failures.ts'
 import { ABOUT_FOLLOW, ABOUT_GOALS, ABOUT_LIMITS, ABOUT_PACE, ABOUT_TECH, aboutAnswers, ownerProfileMemory, ownerProfileSummary, type AboutGoal, type AboutPace, type AboutTech, type OwnerProfile } from './records.ts'
+import { CHANGE_CARD_CSS, CHANGE_CARD_TOOLS, changeCardHtml } from './change-card.ts'
 import { MACHINE_CARD_CSS, machineCardHtml, machineLineHtml, type MachineCardContext, type MachineLine } from './machine-card.ts'
 
 export interface Page {
@@ -954,6 +955,7 @@ const STYLE = [
   SYSTEM,
   CHAT,
   MACHINE_CARD_CSS,
+  CHANGE_CARD_CSS,
   // Wide, the conversation sits in the middle of the space right of the sidebar, so the gutters either side match at every width.
   // The top bar has no line under it: its background alone keeps messages from showing through (Cameron, 2026-11-24).
   '@media(min-width:48rem){body.wide{margin-left:calc(16rem + max(0rem,(100% - 16rem - 43rem)/2))}'+
@@ -2915,14 +2917,17 @@ const alwaysButton = (agent: string, tool: string, computer: string | undefined,
 export const mcpSub = (m: { server: string; tool: string; where: string; local?: boolean }) =>
   m.local ? `${esc(m.tool)} · MCP server ${esc(m.where)}` : `${esc(m.server)} · ${esc(m.tool)} · acts as you on ${esc(m.where)}`
 
-/** "Allow all": this call, every other waiting, and the rest of the run without asking; the composer's Permissions turns to Allow all. Never for sharing. */
+/** "Allow all": this call, every other waiting, and the rest of the run without asking; the composer's Permissions turns to Allow all. Never for sharing or eval proposals. */
 const allowAllButton = (tool: string) =>
-  tool === 'feedback_share' ? '' : `<button type="button" data-approve="all" title="Allow this and every other call for the rest of this run, and set Permissions to Allow all">Allow all</button>`
+  tool === 'feedback_share' || CHANGE_CARD_TOOLS.has(tool) ? '' : `<button type="button" data-approve="all" title="Allow this and every other call for the rest of this run, and set Permissions to Allow all">Allow all</button>`
 
-export function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string; service?: string; mcp?: boolean }; mcp?: { server: string; tool: string; where: string; local?: boolean } }, machine?: MachineCardContext): string {
+export function approvalHtml(run: string, agent: string, a: { id: string; tool: string; arguments: string; computer?: string; always?: { command?: string; service?: string; mcp?: boolean }; mcp?: { server: string; tool: string; where: string; local?: boolean } }, machine?: MachineCardContext, base?: string): string {
   // An agent's Machine create or update is a Machine card (src/machine-card.ts).
   const card = machine && machineCardHtml(run, a, machine)
   if (card) return card
+  // An eval-verified change proposal is a Change card with service-verified proof (src/change-card.ts).
+  const change = changeCardHtml(run, base ?? agentBase(agent), a)
+  if (change) return change
   const intention = callIntention(a.arguments)
   return (
     `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
@@ -3093,7 +3098,7 @@ export function chatPage(v: ChatView): Page {
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
     (fresh ? welcome : itemsHtml(v.items, v.run?.calls, (call) => (v.machineLines ?? []).filter((m) => m.call === call).map((m) => machineLineHtml(m, base, v.machineCard?.zone ?? 'UTC', v.machineCard?.now ?? Date.now())).join(''))) +
-    (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, shown, a, v.machineCard)).join('') : '') +
+    (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, shown, a, v.machineCard, base)).join('') : '') +
     (v.interrupted ? resumeHtml(shown, v.interrupted === 'pending') : '')
   // The agent's model. The menu opens short: Languid's picks, recent choices and favorites, then the
   // first few models of each account the owner connected. Everything else (all of Languid's catalog)

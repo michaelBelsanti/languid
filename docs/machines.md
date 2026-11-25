@@ -130,8 +130,20 @@ Machine too (`usage.machines`), shown as cost on the Machine's page.
 The form's "May" checkboxes: **Edit memory** (`ai.languid.memory.*Block`, allow, or approve with
 "Ask me first"), **Read records** (getRecord, listRecords, describeRepo, searchRecords),
 **Search the web** (`ai.languid.web.*`, which gives the `web_search` and `web_fetch` tools; a run's
-fetch of a URL that no search returned would ask, so it is refused) and **Notify me**
-(`ai.languid.notify.send`, the `notify` tool).
+fetch of a URL that no search returned would ask, so it is refused), **Notify me**
+(`ai.languid.notify.send`, the `notify` tool), **Run standards and write cases** (`ai.languid.eval.{listCases,getCase,putCase,deleteCase,listRuns,startRun,getRun}`),
+and **Propose verified changes (asks you first)** (`ai.languid.eval.proposeChange`, exposed as the
+`eval_propose` tool, which always parks an approval-with-evidence card in the owner's Inbox).
+
+## Improvement templates
+
+The Machines tab also offers four starter templates (`improvementTemplate` in `src/machines.ts`)
+for self-improvement loops backed by Standards (`docs/evals.md`):
+
+- **Case writer**: `recordWritten` on `ai.languid.eval.case` (watches owner and agent standards, never the holdout). Turns owner-saved 👎 standards into focused deterministic regression cases and checks that they reproduce.
+- **Fixer**: `recordWritten` on `ai.languid.eval.run` with `match: { status: "completed", verdict: "fail" }` (never wakes on passing runs or candidate trials). Inspects failing transcripts, verifies a minimal fix on the failing cases and the full gate, and calls `eval_propose` to park an evidence-backed proposal in the Inbox.
+- **Gatekeeper**: daily schedule running the full standards gate and notifying only on failure.
+- **Model scout**: weekly schedule testing a candidate model against the standards gate and proposing a switch via `eval_propose` only when the gate passes.
 
 ## Approvals
 

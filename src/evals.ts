@@ -13,14 +13,16 @@ import type { Model } from '@earendil-works/pi-ai'
 import { Lexicons } from '@atproto/lexicon'
 import { guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { SpaceRepo, type Actor, type SpaceRecord } from './atproto/space.ts'
+import { tid } from './atproto/tid.ts'
 import { XrpcError, type Session } from './atproto/xrpc.ts'
 import { runScript } from './codemode.ts'
 import { Harness } from './harness.ts'
+import { jobPrompt, performMachine, recordPrompt, resolveMachine } from './machines.ts'
 import { isRateLimit, Limiter, runPool } from './pool.ts'
 import { agentSpaceRef, openAgentSpace } from './manager.ts'
 import { METHODS } from './methods.ts'
-import type { Policy } from './policy.ts'
-import { NSID, type Message } from './records.ts'
+import { parsePolicy, type Policy, type PolicyRule } from './policy.ts'
+import { NSID, now, type Machine, type Message, type StrongRef, type Thread, type Wakeup } from './records.ts'
 import type { AgentEntry, State } from './state.ts'
 import type { AgentStore } from './store.ts'
 import { piTools, withoutIntention } from './tools.ts'
@@ -36,9 +38,26 @@ export interface Check {
   weight?: number
   grader: { $type: string; [k: string]: any }
 }
+export interface MachineStep {
+  /** Machine rkey in the agent's space (including seeded or forked Machines). */
+  rkey?: string
+  /** Machine name in the agent's space (when rkey is omitted). */
+  name?: string
+  /** For threadSettled Machines: rkey of a seeded conversation thread to review. */
+  thread?: string
+  /** For threadSettled watermark tests: rkey of the last message already reviewed by this Machine. */
+  afterMessage?: string
+  /** For recordWritten Machines: seeded record that fired the Machine. */
+  record?: { collection: string; rkey: string }
+  /** For jobEnd Machines: job outcome snapshot. */
+  job?: { status?: string; exitCode?: number; computer?: string; logPath?: string; tail?: string; command?: string }
+  /** Optional wakeup prompt override instead of the Machine's resolved goal. */
+  prompt?: string
+}
 export interface Step {
   thread?: 'continue' | 'new' | (string & {})
-  turns: string[]
+  turns?: string[]
+  machine?: MachineStep
   checks?: Check[]
 }
 export interface EvalCase {
@@ -91,8 +110,17 @@ export function transcriptOf(store: AgentStore, threads: Set<string>, skip: Set<
   const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n)}…` : t)
   const results = new Map(store.results.map((r) => [r.value.callId, r.value]))
   const out: TranscriptEntry[] = []
+  const wakeupEmitted = new Set<string>()
+  const emitWakeup = (thread: string) => {
+    if (wakeupEmitted.has(thread)) return
+    wakeupEmitted.add(thread)
+    if (!store.wakeupOf(thread)) return
+    const first = store.compileMessages(thread)[0]
+    if (first && first.role === 'user' && typeof first.content === 'string') out.push({ role: 'user', text: clip(first.content, TRANSCRIPT_TEXT) })
+  }
   for (const m of store.messages) {
     if (!threads.has(m.value.thread) || skip.has(m.rkey)) continue
+    emitWakeup(m.value.thread)
     const calls = store.calls
       .filter((c) => c.value.message === m.rkey)
       .map((c) => {
@@ -103,6 +131,7 @@ export function transcriptOf(store: AgentStore, threads: Set<string>, skip: Set<
     const text = clip(m.value.parts.filter((p) => p.type === 'text').map((p: any) => p.text).join('\n'), TRANSCRIPT_TEXT)
     out.push({ role: m.value.role, text, ...(calls.length ? { calls } : {}) })
   }
+  for (const t of threads) emitWakeup(t)
   return out.slice(-TRANSCRIPT_ENTRIES)
 }
 
@@ -281,12 +310,29 @@ const JUDGE_SYSTEM = `You grade one step of an AI agent's conversation against a
 export async function gradeJudge(g: any, h: Harness, judge: Model<any> | undefined, run: StepRun, after: Snapshot): Promise<Graded> {
   if (!judge) return unscored('no judge model (--judge)')
   const msgs = new Set(run.messages)
-  const transcript = h.messages
-    .filter((m) => msgs.has(m.rkey))
-    .map((m) => `[${m.value.role}]: ${m.value.parts.filter((p) => p.type === 'text').map((p: any) => p.text).join('\n')}`)
-  const calls = stepCalls(h, run).map((c) => `[call] ${c.name}(${show(c.args, 300)})`)
+  const results = new Map(h.results.map((r) => [r.value.callId, r.value]))
+  const lines: string[] = []
+  if (h.wakeupOf(run.thread)) {
+    const first = h.compileMessages(run.thread)[0]
+    if (first && first.role === 'user' && typeof first.content === 'string') lines.push(`[machine_input]: ${show(first.content, 4000)}`)
+  }
+  for (const m of h.messages) {
+    if (!msgs.has(m.rkey)) continue
+    const text = m.value.parts.filter((p): p is { type: 'text'; text: string } => p.type === 'text').map((p) => p.text).join('\n')
+    if (text) lines.push(`[${m.value.role}]: ${text}`)
+    for (const c of h.calls.filter((x) => x.value.message === m.rkey)) {
+      let args: unknown = c.value.argumentsJson
+      try {
+        args = withoutIntention(JSON.parse(c.value.argumentsJson))
+      } catch {
+        // Keep raw JSON when unparseable.
+      }
+      const r = results.get(c.value.callId)
+      lines.push(`[call] ${c.value.tool}(${show(args, 300)})${r ? ` -> ${r.isError ? 'ERROR: ' : ''}${show(r.output, 300)}` : ''}`)
+    }
+  }
   const records = (g.records ?? []).map((k: string) => `[record ${k}]: ${show(after.get(k)?.value, 3000)}`)
-  const prompt = [`Rubric:\n${g.rubric}`, `Transcript:\n${[...transcript, ...calls].join('\n')}`, ...(records.length ? [`Records after the step:\n${records.join('\n')}`] : [])].join('\n\n')
+  const prompt = [`Rubric:\n${g.rubric}`, `Transcript:\n${lines.join('\n')}`, ...(records.length ? [`Records after the step:\n${records.join('\n')}`] : [])].join('\n\n')
   try {
     const res = await h.models
       .streamSimple(judge, { systemPrompt: JUDGE_SYSTEM, messages: [{ role: 'user', content: prompt, timestamp: Date.now() }] } as any, { maxTokens: 1000 } as any)
@@ -320,6 +366,8 @@ export interface TrialOptions {
   judge?: Model<any>
   /** Cases from someone you don't trust: their scriptChecks are left unscored. */
   untrustedScripts?: boolean
+  /** True when the caller forced a specific model for the run, overriding a Machine's own model. */
+  overrideModel?: boolean
 }
 
 /**
@@ -349,30 +397,161 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
       skip(status === 'completed' ? 'an earlier gate failed' : `the trial ended: ${status}`)
       continue
     }
-    if (step.thread && step.thread !== 'new' && step.thread !== 'continue') {
-      // A thread the seed wrote: carry on that conversation.
-      if (!h.threads.some((t) => t.rkey === step.thread)) throw new Error(`step ${i + 1} names thread ${step.thread}, which the seed didn't write`)
-      thread = step.thread
-    } else if (!thread || step.thread === 'new') thread = (await h.newThread(`eval step ${i + 1}`)).rkey
-    threads.add(thread)
-    const before = snapshot(h)
-    const [m0, c0, r0] = [h.messages.length, h.calls.length, h.results.length]
-    let limit: 'timeout' | undefined
-    const timer = setTimeout(() => ((limit = 'timeout'), h.abort(thread)), seconds * 1000)
-    const watch = setInterval(() => h.calls.length - c0 > maxCalls && ((limit = 'timeout'), h.abort(thread)), 250)
-    try {
-      for (const turn of step.turns) {
-        await h.prompt(thread, turn, { from: { did: h.entry.owner, via: 'api' } })
-        if (limit) break
+
+    let before: Snapshot
+    let m0: number
+    let c0: number
+    let r0: number
+    if (step.machine) {
+      // Real Machine step: resolve the Machine (including inheritance), materialize a wakeup and run performMachine.
+      const ms = step.machine
+      const allMachines = h.recordsOf<Machine>(NSID.machine)
+      const target = ms.rkey
+        ? allMachines.find((m) => m.rkey === ms.rkey)
+        : allMachines.find((m) => m.value.name === ms.name) ?? allMachines.find((m) => m.value.name.toLowerCase() === ms.name?.toLowerCase())
+      if (!target) {
+        status = 'error'
+        error = `step ${i + 1}: Machine ${ms.rkey ?? ms.name ?? '(unnamed)'} not found`
+        skip(`the step ended: error (${show(error, 200)})`)
+        stopped = true
+        continue
       }
-    } catch (e: any) {
-      if (!limit) ((status = 'error'), (error = e?.message ?? String(e)))
-    } finally {
-      clearTimeout(timer)
-      clearInterval(watch)
+      const resolved = resolveMachine(target, allMachines)
+      if (resolved.error) {
+        status = 'error'
+        error = `step ${i + 1}: Machine ${target.rkey}: ${resolved.error}`
+        skip(`the step ended: error (${show(error, 200)})`)
+        stopped = true
+        continue
+      }
+      let subject: StrongRef | undefined
+      let sourceThread: string | undefined
+      let prompt = ms.prompt ?? resolved.machine.goal
+      try {
+        if (ms.thread) {
+          const tMsgs = h.messages.filter((m) => m.value.thread === ms.thread).sort((a, b) => (a.rkey < b.rkey ? -1 : 1))
+          if (!tMsgs.length) throw new Error(`step ${i + 1}: seeded thread ${ms.thread} has no messages`)
+          if (ms.afterMessage) {
+            const prevMsg = tMsgs.find((m) => m.rkey === ms.afterMessage)
+            if (!prevMsg) throw new Error(`step ${i + 1}: afterMessage ${ms.afterMessage} not found in thread ${ms.thread}`)
+            // Seed a completed prior wakeup pointing at afterMessage so previousReviewedSubject triggers watermark splitting.
+            const prevThread = tid()
+            const prevWakeupKey = tid()
+            const prevAt = prevMsg.value.createdAt
+            const prevWakeup: Wakeup = {
+              source: { uri: target.uri, cid: target.cid },
+              kind: 'machine',
+              scheduledFor: prevAt,
+              prompt: resolved.machine.goal,
+              thread: prevThread,
+              sourceThread: ms.thread,
+              subject: { uri: prevMsg.uri, cid: prevMsg.cid },
+              createdAt: prevAt,
+            }
+            await h.repo.applyWrites([
+              { op: 'create', collection: NSID.thread, rkey: prevThread, value: { $type: NSID.thread, title: `prior eval machine: ${resolved.machine.name}`, createdAt: prevAt } },
+              { op: 'create', collection: NSID.wakeup, rkey: prevWakeupKey, value: { $type: NSID.wakeup, ...prevWakeup } },
+            ])
+            const pw = await h.repo.get<Wakeup>(NSID.wakeup, prevWakeupKey)
+            const prevReplyKey = tid()
+            await h.repo.put(NSID.message, prevReplyKey, {
+              $type: NSID.message,
+              thread: prevThread,
+              role: 'assistant',
+              author: h.entry.agent.did,
+              parts: [{ type: 'text', text: 'Reviewed.' }],
+              stopReason: 'stop',
+              wakeup: { uri: pw!.uri, cid: pw!.cid },
+              createdAt: prevAt,
+            })
+            await h.load()
+            seeded.add(prevReplyKey)
+          }
+          const lastMsg = tMsgs.at(-1)!
+          subject = { uri: lastMsg.uri, cid: lastMsg.cid }
+          sourceThread = ms.thread
+        } else if (ms.record) {
+          const rec = await h.repo.get(ms.record.collection, ms.record.rkey)
+          if (!rec) throw new Error(`step ${i + 1}: seeded record ${ms.record.collection}/${ms.record.rkey} not found`)
+          subject = { uri: rec.uri, cid: rec.cid }
+          if (!ms.prompt) prompt = recordPrompt(resolved.machine.goal, rec.collection, rec)
+        } else if (ms.job && !ms.prompt) {
+          prompt = jobPrompt(resolved.machine.goal, ms.job)
+        }
+      } catch (e: unknown) {
+        status = 'error'
+        error = e instanceof Error ? e.message : String(e)
+        skip(`the step ended: error (${show(error, 200)})`)
+        stopped = true
+        continue
+      }
+
+      before = snapshot(h)
+      ;[m0, c0, r0] = [h.messages.length, h.calls.length, h.results.length]
+      const wKey = tid()
+      const tKey = tid()
+      const createdAt = now()
+      const wakeupVal: Wakeup = {
+        source: { uri: target.uri, cid: target.cid },
+        kind: 'machine',
+        scheduledFor: createdAt,
+        prompt,
+        thread: tKey,
+        ...(sourceThread ? { sourceThread } : {}),
+        ...(subject ? { subject } : {}),
+        createdAt,
+      }
+      const threadModel = !opts.overrideModel && resolved.machine.model && h.models.getModel(resolved.machine.model.provider as never, resolved.machine.model.id) ? resolved.machine.model : undefined
+      const threadVal: Thread = { title: `eval machine: ${resolved.machine.name}`, createdAt, ...(threadModel ? { model: threadModel } : {}) }
+      await h.repo.applyWrites([
+        { op: 'create', collection: NSID.thread, rkey: tKey, value: { $type: NSID.thread, ...threadVal } },
+        { op: 'create', collection: NSID.wakeup, rkey: wKey, value: { $type: NSID.wakeup, ...wakeupVal } },
+      ])
+      const [wRec, tRec] = await Promise.all([h.repo.get<Wakeup>(NSID.wakeup, wKey), h.repo.get<Thread>(NSID.thread, tKey)])
+      h.remember([wRec!, tRec!])
+      thread = tKey
+      threads.add(tKey)
+
+      const controller = new AbortController()
+      let limit: 'timeout' | undefined
+      const timer = setTimeout(() => ((limit = 'timeout'), controller.abort()), seconds * 1000)
+      const watch = setInterval(() => h.calls.length - c0 > maxCalls && ((limit = 'timeout'), controller.abort()), 250)
+      try {
+        await performMachine(h, wRec!, { ...target, value: resolved.machine }, controller.signal)
+      } catch (e: unknown) {
+        if (!limit) ((status = 'error'), (error = e instanceof Error ? e.message : String(e)))
+      } finally {
+        clearTimeout(timer)
+        clearInterval(watch)
+      }
+      if (limit) status = limit
+    } else {
+      if (step.thread && step.thread !== 'new' && step.thread !== 'continue') {
+        // A thread the seed wrote: carry on that conversation.
+        if (!h.threads.some((t) => t.rkey === step.thread)) throw new Error(`step ${i + 1} names thread ${step.thread}, which the seed didn't write`)
+        thread = step.thread
+      } else if (!thread || step.thread === 'new') thread = (await h.newThread(`eval step ${i + 1}`)).rkey
+      threads.add(thread)
+      before = snapshot(h)
+      ;[m0, c0, r0] = [h.messages.length, h.calls.length, h.results.length]
+      let limit: 'timeout' | undefined
+      const timer = setTimeout(() => ((limit = 'timeout'), h.abort(thread)), seconds * 1000)
+      const watch = setInterval(() => h.calls.length - c0 > maxCalls && ((limit = 'timeout'), h.abort(thread)), 250)
+      try {
+        for (const turn of step.turns ?? []) {
+          await h.prompt(thread, turn, { from: { did: h.entry.owner, via: 'api' } })
+          if (limit) break
+        }
+      } catch (e: unknown) {
+        if (!limit) ((status = 'error'), (error = e instanceof Error ? e.message : String(e)))
+      } finally {
+        clearTimeout(timer)
+        clearInterval(watch)
+      }
+      if (limit) status = limit
     }
-    if (limit) status = limit
-    const t = thread
+
+    const t = thread!
     const messages = h.messages.slice(m0).filter((m) => m.value.thread === t)
     const last = messages.filter((m) => m.value.role === 'assistant').at(-1)
     const run: StepRun = {
@@ -427,8 +606,8 @@ export function summarize(byCase: boolean[][], trials: number) {
   }
 }
 
-/** What a trial starts from: the agent as it is, without its conversations, results or computers. */
-export const FORKED: string[] = [NSID.agentConfig, NSID.block, NSID.toolDefinition]
+/** What a trial starts from: the agent as it is (config, blocks, tools, Machines), without its conversations, results or computers. */
+export const FORKED: string[] = [NSID.agentConfig, NSID.block, NSID.toolDefinition, NSID.machine]
 
 /** A scratch space holding a fork of the agent, for one trial. */
 export interface Trial {
@@ -437,10 +616,30 @@ export interface Trial {
   close(): Promise<void>
 }
 
-/** Changes to try on the fork, not on the agent: a different system prompt, different block values. */
+export interface BlockForkChange {
+  label: string
+  value: string
+  description?: string
+  pinned?: boolean
+}
+
+export interface MachineForkChange {
+  rkey: string
+  goal?: string
+  permissions?: { rules: PolicyRule[] } | null
+  model?: { provider: string; id: string } | null
+}
+
+/** Changes to try on the fork, not on the agent: system prompt, reasoning, blocks (edit or create), or Machine settings. */
 export interface ForkChanges {
   systemPrompt?: string
-  blocks?: { label: string; value: string }[]
+  reasoning?: string
+  blocks?: BlockForkChange[]
+  machines?: MachineForkChange[]
+}
+
+export function hasForkChanges(c?: ForkChanges): boolean {
+  return !!c && (c.systemPrompt !== undefined || c.reasoning !== undefined || !!c.blocks?.length || !!c.machines?.length)
 }
 
 /**
@@ -457,17 +656,59 @@ export async function openTrial(authority: Actor, entry: AgentEntry, session: Se
   try {
     const from = new SpaceRepo(session, entry.space)
     const to = new SpaceRepo(session, space)
+    const copiedBlocks = new Set<string>()
+    const copiedMachines = new Set<string>()
+    const oldSpacePrefix = `${entry.space}/`
     for (const c of FORKED) {
       for (const r of await from.list(c)) {
-        let value = r.value as Record<string, unknown>
-        if (c === NSID.agentConfig && changes.systemPrompt !== undefined) value = { ...value, systemPrompt: changes.systemPrompt }
-        const b = c === NSID.block ? changes.blocks?.find((x) => x.label === r.rkey) : undefined
-        if (b) value = { ...value, value: b.value }
+        let value = { ...(r.value as Record<string, unknown>) }
+        if (c === NSID.agentConfig) {
+          if (changes.systemPrompt !== undefined) value = { ...value, systemPrompt: changes.systemPrompt }
+          if (changes.reasoning !== undefined) value = { ...value, reasoning: changes.reasoning }
+        } else if (c === NSID.block) {
+          copiedBlocks.add(r.rkey)
+          const b = changes.blocks?.find((x) => x.label === r.rkey)
+          if (b) {
+            value = {
+              ...value,
+              value: b.value,
+              ...(b.description !== undefined ? { description: b.description } : {}),
+              ...(b.pinned !== undefined ? { pinned: b.pinned } : {}),
+            }
+          }
+        } else if (c === NSID.machine) {
+          copiedMachines.add(r.rkey)
+          // Rewrite local inheritance URIs so child Machines still find their parent in the scratch space.
+          const ext = value.extends as { uri?: string; cid?: string } | undefined
+          if (ext?.uri?.startsWith(oldSpacePrefix)) value = { ...value, extends: { ...ext, uri: `${space}/${ext.uri.slice(oldSpacePrefix.length)}` } }
+          const m = changes.machines?.find((x) => x.rkey === r.rkey)
+          if (m) {
+            if (m.goal !== undefined) value.goal = m.goal
+            if (m.permissions === null) delete value.permissions
+            else if (m.permissions !== undefined) value.permissions = { rules: parsePolicy(m.permissions).rules }
+            if (m.model === null) delete value.model
+            else if (m.model !== undefined) value.model = m.model
+          }
+        }
         await to.put(c, r.rkey, value)
       }
     }
+    // New blocks in changes.blocks are created on the fork so agents can test adding a block too.
     for (const b of changes.blocks ?? []) {
-      if (!(await from.get(NSID.block, b.label))) throw new Error(`no block "${b.label}" to change; changes can only edit existing blocks`)
+      if (copiedBlocks.has(b.label)) continue
+      await to.put(NSID.block, b.label, {
+        $type: NSID.block,
+        label: b.label,
+        description: b.description ?? b.label,
+        value: b.value,
+        limit: Math.max(5000, b.value.length),
+        readOnly: false,
+        pinned: b.pinned ?? false,
+        updatedAt: now(),
+      })
+    }
+    for (const m of changes.machines ?? []) {
+      if (!copiedMachines.has(m.rkey)) throw new Error(`no Machine "${m.rkey}" to change`)
     }
   } catch (e) {
     await close().catch(() => {})
@@ -691,7 +932,7 @@ export async function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[
     ...(opts.suite ? { suite: { $type: 'com.atproto.repo.strongRef', ...opts.suite } } : { cases: visible.map(caseRef) }),
     trials: opts.trials,
     ...(opts.gate ? { gate: true } : {}),
-    ...(opts.changes && (opts.changes.systemPrompt !== undefined || opts.changes.blocks?.length) ? { changes: opts.changes } : {}),
+    ...(hasForkChanges(opts.changes) ? { changes: opts.changes } : {}),
     status: 'running',
     createdAt: new Date().toISOString(),
   }
@@ -712,7 +953,7 @@ export async function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[
         const h = new Harness(state, t.entry, actors.agent, opts.models, { approve: async () => false, onRetry: (_n, error) => isRateLimit(error) && slowDown(error) })
         await h.load()
         if (model !== ownModel) await h.setModel(provider, id)
-        outcome = await runTrial(h, c.value, { judge, untrustedScripts: opts.untrustedScripts === true || (c.author === 'public' && opts.trustSuite !== true) })
+        outcome = await runTrial(h, c.value, { judge, untrustedScripts: opts.untrustedScripts === true || (c.author === 'public' && opts.trustSuite !== true), overrideModel: opts.model !== undefined })
       } catch (e: any) {
         outcome = { status: 'error', error: show(e?.message ?? String(e), 4000), passed: false, checks: [], usage: { inputTokens: 0, outputTokens: 0, toolCalls: 0, durationMs: 0 } }
       } finally {
@@ -732,7 +973,12 @@ export async function evalAgent(state: State, entry: AgentEntry, cases: CaseRef[
   const of = (cs: CaseRef[]) => summarize(cs.map((c) => verdicts.get(c) ?? []), opts.trials)
   run.summary = of(opts.gate ? visible.filter((c) => c.author === 'owner') : visible)
   if (held.length) run.holdout = of(held)
-  if (opts.gate) run.summary.passed = run.status === 'completed' && run.summary.passAll === 1000 && (!held.length || run.holdout.passAll === 1000)
+  const allPassed = run.status === 'completed' && run.summary.passAll === 1000 && (!held.length || run.holdout.passAll === 1000)
+  if (opts.gate) run.summary.passed = allPassed
+  if (run.status === 'completed') {
+    const isCandidate = hasForkChanges(opts.changes) || model !== ownModel
+    run.verdict = isCandidate ? (allPassed ? 'candidate-pass' : 'candidate-fail') : allPassed ? 'pass' : 'fail'
+  }
   run.finishedAt = new Date().toISOString()
   await home.put(NSID.evalRun, runKey, run)
   return { uri: runRef.uri, run, results }
@@ -801,7 +1047,7 @@ export async function corpus(readers: Readers, entry: AgentEntry, opts: CorpusOp
         ...(v.score !== undefined ? { score: v.score } : {}),
         checks: v.checks,
         transcript: v.transcript ?? [],
-        createdAt: v.createdAt,
+        createdAt: v.createdAt ?? '',
       }
     })
     .filter((l) => opts.holdout || l.caseAuthor !== 'holdout')
@@ -923,12 +1169,171 @@ export function readCaseFiles(paths: string[]): { rkey: string; value: EvalCase 
   })
 }
 
-/** Throw unless `value` is a valid case: the lexicon, and unique check ids. */
+/** Clip a trial's transcript for agent self-debugging (getRun), keeping failures readable without blowing context. */
+export function clipTranscriptForAgent(entries: TranscriptEntry[] | undefined): TranscriptEntry[] {
+  if (!entries?.length) return []
+  const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s)
+  return entries.slice(-30).map((e) => ({
+    role: e.role,
+    text: clip(e.text, 1500),
+    ...(e.calls?.length
+      ? {
+          calls: e.calls.slice(0, 15).map((c) => ({
+            tool: c.tool,
+            arguments: clip(c.arguments, 600),
+            ...(c.output !== undefined ? { output: clip(c.output, 600) } : {}),
+            ...(c.isError ? { isError: true } : {}),
+          })),
+        }
+      : {}),
+  }))
+}
+
+/** Find a single eval run by URI or rkey across the agent's and owner's repos (never the holdout). */
+export async function findRun(readers: Readers, entry: AgentEntry, runRef: string): Promise<(SpaceRecord<Record<string, unknown>> & { by: 'owner' | 'agent' }) | undefined> {
+  const key = runRef.split('/').pop()!
+  for (const { author, repo } of evalRepos(readers, entry)) {
+    const rec = await repo.get<Record<string, unknown>>(NSID.evalRun, key)
+    if (rec) return { ...rec, by: author }
+  }
+  return undefined
+}
+
+export interface VerifiedSummary {
+  cases: number
+  passedCases: number
+  passAll: number
+  passAny: number
+  mean: number
+  passed?: boolean
+}
+
+export interface RunEvidence {
+  runKey: string
+  runUri: string
+  by: 'owner' | 'agent'
+  createdAt: string
+  finishedAt?: string
+  gate: boolean
+  gatePassed?: boolean
+  trials: number
+  model: string
+  currentModel: string
+  configDrifted: boolean
+  summary?: VerifiedSummary
+  holdout?: VerifiedSummary
+  changes: {
+    systemPrompt?: string
+    reasoning?: string
+    blocks?: BlockForkChange[]
+    machines?: MachineForkChange[]
+    model?: string
+  }
+  /** Human-readable descriptions of each change this run tested. */
+  changeLabels: string[]
+}
+
+const verifiedSummary = (s: unknown): VerifiedSummary | undefined => {
+  if (!s || typeof s !== 'object') return undefined
+  const o = s as { cases?: unknown; passAll?: unknown; passAny?: unknown; mean?: unknown; passed?: unknown }
+  if (typeof o.cases !== 'number') return undefined
+  const passAll = typeof o.passAll === 'number' ? o.passAll : 0
+  return {
+    cases: o.cases,
+    passedCases: Math.round((passAll * o.cases) / 1000),
+    passAll,
+    passAny: typeof o.passAny === 'number' ? o.passAny : 0,
+    mean: typeof o.mean === 'number' ? o.mean : 0,
+    ...(o.passed !== undefined ? { passed: o.passed === true } : {}),
+  }
+}
+
+/**
+ * Service-verified evidence from a completed ai.languid.eval.run record, for proposing and applying
+ * changes backed by eval proof. Throws unless the run completed and tested at least one change.
+ */
+export function evalRunEvidence(
+  run: SpaceRecord<Record<string, unknown>> & { by: 'owner' | 'agent' },
+  currentModel: string,
+  currentConfigCid?: string,
+  machineNames?: Map<string, string>,
+): RunEvidence {
+  const v = run.value as {
+    status?: string
+    target?: { model?: string; config?: { cid?: string } }
+    changes?: ForkChanges
+    summary?: unknown
+    holdout?: unknown
+    gate?: boolean
+    trials?: number
+    createdAt?: string
+    finishedAt?: string
+  }
+  if (!v || v.status !== 'completed') throw new Error(`run ${run.rkey} is ${v?.status ?? 'not completed'}; wait for it to finish before proposing its changes`)
+  const model = typeof v.target?.model === 'string' ? v.target.model : currentModel
+  const changes: RunEvidence['changes'] = {}
+  const labels: string[] = []
+  if (v.changes?.systemPrompt !== undefined) {
+    changes.systemPrompt = v.changes.systemPrompt
+    labels.push('instructions')
+  }
+  if (v.changes?.reasoning !== undefined) {
+    changes.reasoning = v.changes.reasoning
+    labels.push(`reasoning to ${v.changes.reasoning}`)
+  }
+  if (model && model !== currentModel) {
+    changes.model = model
+    labels.push(`model to ${model}`)
+  }
+  if (Array.isArray(v.changes?.blocks) && v.changes.blocks.length) {
+    changes.blocks = v.changes.blocks
+    for (const b of v.changes.blocks) labels.push(`memory block ${b.label}`)
+  }
+  if (Array.isArray(v.changes?.machines) && v.changes.machines.length) {
+    changes.machines = v.changes.machines
+    for (const m of v.changes.machines) {
+      const name = machineNames?.get(m.rkey)
+      labels.push(name ? `Machine "${name}"` : `Machine ${m.rkey}`)
+    }
+  }
+  if (!labels.length) throw new Error(`run ${run.rkey} did not test any changes to instructions, model, reasoning, blocks, or Machines`)
+  const summary = verifiedSummary(v.summary)
+  const holdout = verifiedSummary(v.holdout)
+  const gate = v.gate === true
+  const configDrifted = !!(v.target?.config?.cid && currentConfigCid && v.target.config.cid !== currentConfigCid)
+  return {
+    runKey: run.rkey,
+    runUri: run.uri,
+    by: run.by,
+    createdAt: v.createdAt ?? '',
+    ...(v.finishedAt ? { finishedAt: v.finishedAt } : {}),
+    gate,
+    ...(gate ? { gatePassed: summary?.passed === true } : {}),
+    trials: v.trials ?? 1,
+    model,
+    currentModel,
+    configDrifted,
+    ...(summary ? { summary } : {}),
+    ...(holdout ? { holdout } : {}),
+    changes,
+    changeLabels: labels,
+  }
+}
+
+/** Throw unless `value` is a valid case: the lexicon, each step has turns or a machine, and unique check ids. */
 export function checkCase(value: any, where: string, lex = lexicons()) {
   try {
     lex.assertValidRecord(NSID.evalCase, value)
   } catch (e: any) {
     throw new Error(`${where}: not a valid ${NSID.evalCase}: ${e.message}`)
+  }
+  for (let i = 0; i < value.steps.length; i++) {
+    const st = value.steps[i] as Step
+    const hasTurns = Array.isArray(st.turns) && st.turns.length > 0
+    const hasMachine = !!st.machine
+    if (!hasTurns && !hasMachine) throw new Error(`${where}: step ${i + 1} needs turns or a machine`)
+    if (hasTurns && hasMachine) throw new Error(`${where}: step ${i + 1} cannot have both turns and a machine`)
+    if (hasMachine && !st.machine!.rkey && !st.machine!.name) throw new Error(`${where}: step ${i + 1} machine needs rkey or name`)
   }
   const ids = value.steps.flatMap((st: Step) => (st.checks ?? []).map((k) => k.id))
   if (new Set(ids).size !== ids.length) throw new Error(`${where}: check ids must be unique`)

@@ -30,6 +30,7 @@ import type { Actor } from './atproto/space.ts'
 import { XrpcError, type PdsCall } from './atproto/xrpc.ts'
 import { createModels, flatRate, INKLING } from './models.ts'
 import { CHECK_TRIALS, checkCostUsd, checkOutcome, standardsCheckPage, type CheckChange } from './standards-check.ts'
+import { CHANGE_CARD_TOOLS, changeCard } from './change-card.ts'
 import { MACHINE_CARD_TOOLS, machineCard, typicalRunCost, type MachineCardContext, type MachineLine } from './machine-card.ts'
 import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, estimateReservationUsd, inferenceRefusal, MAX_PENDING_COMPLETIONS, newCompletionId, pendingCompletions, pruneCompletions, Sail, SAIL_MODELS, SailError, SPEEDS, type Completion as SailCompletion, type Speed as SailSpeed } from './sail.ts'
 import { backfillCandidates, suggestTitle } from './auto-title.ts'
@@ -574,11 +575,13 @@ export function createService(opts: ServeOptions) {
   /** Listings recordWritten Machines watch, by agent and collection: read at most every WATCH_MS, so the 30-second sweep stays cheap. */
   const watchCache = new Map<string, { at: number; records: Promise<WatchedRecord[]> }>()
   const WATCH_MS = 2 * 60_000
+  const invalidateWatch = (agentName: string, collection: string) => watchCache.delete(`${agentName}|${collection}`)
   /**
-   * The records of `collection` a recordWritten Machine on `h` can fire on: the agent's own space, and
-   * for the maintainer's agents the ops space (ai.languid.ops.*) and every feedback shared with Languid.
+   * The records of `collection` a recordWritten Machine on `h` can fire on: the agent's own space
+   * (including owner-written eval cases and runs in that space, never the holdout), and for the
+   * maintainer's agents the ops space (ai.languid.ops.*) and every feedback shared with Languid.
    */
-  function watchedRecords(h: { entry: { name: string }; repo: { list(c: string): Promise<SpaceRecord[]> } }, collection: string, maintainer: boolean): Promise<WatchedRecord[]> {
+  function watchedRecords(h: { entry: { name: string; owner: string; space: string }; repo: { list(c: string): Promise<SpaceRecord[]> } }, collection: string, maintainer: boolean): Promise<WatchedRecord[]> {
     const key = `${h.entry.name}|${collection}`
     const hit = watchCache.get(key)
     // Shared feedback means reading every sharing agent's space: every 5 minutes, not 2.
@@ -589,7 +592,15 @@ export function createService(opts: ServeOptions) {
         const agents = await sharedWith(maintainerDids(), 200)
         return agents.flatMap((a) => a.feedback.map(({ uri, cid, reply: _r, rkey: _k, ...value }) => ({ uri, cid, value: { ...value, agent: a.handle } })))
       }
-      return (await h.repo.list(collection)).map((r) => ({ uri: r.uri, cid: r.cid, value: r.value }))
+      const own = (await h.repo.list(collection)).map((r) => ({ uri: r.uri, cid: r.cid, value: r.value }))
+      if (collection === NSID.evalCase || collection === NSID.evalRun) {
+        const owner = await ownerActor(h.entry.owner).catch(() => undefined)
+        if (owner) {
+          const fromOwner = (await new SpaceRepo(owner, h.entry.space, h.entry.owner).list(collection).catch(() => [])).map((r) => ({ uri: r.uri, cid: r.cid, value: r.value }))
+          return [...fromOwner, ...own]
+        }
+      }
+      return own
     })()
     watchCache.set(key, { at: Date.now(), records })
     records.catch(() => watchCache.delete(key))
@@ -1130,10 +1141,61 @@ export function createService(opts: ServeOptions) {
         st.agents = agentLink()
         st.runners = hub.forOwner(entry.owner ?? installOwner(state), (r) => r.owner ?? installOwner(peekState()))
         // The agent's own evals: trials run on scratch copies the owner makes, in the background.
+        const evalOwner = () => reads.agent(agent)?.owner ?? entry.owner ?? reads.installOwner()
+        const runEvidenceFor = async (runKey: string) => {
+          const evals = await import('./evals.ts')
+          const owner = await ownerActor(evalOwner())
+          const runRec = await evals.findRun({ owner, agent: st.session }, st.entry, runKey)
+          if (!runRec) throw new Error(`no eval run ${runKey}`)
+          const machineNames = new Map(st.recordsOf<Machine>(NSID.machine).map((m) => [m.rkey, m.value.name]))
+          return evals.evalRunEvidence(runRec, `${st.config.provider}/${st.config.model}`, st.configRecord()?.cid, machineNames)
+        }
         st.evalHost = {
-          authority: () => ownerActor(entry.owner ?? installOwner(state)),
+          authority: () => ownerActor(evalOwner()),
           models,
-          background: (task) => void task().catch((e) => log(`eval run for ${agent} failed: ${e?.message ?? e}`)),
+          background: (task) =>
+            void task()
+              .catch((e) => log(`eval run for ${agent} failed: ${e?.message ?? e}`))
+              .finally(() => invalidateWatch(agent, NSID.evalRun)),
+          availableModels: async () => (await (await ownerModels(evalOwner())).getAvailable()).map((m) => `${m.provider}/${m.id}`),
+          runEvidence: runEvidenceFor,
+          applyChange: async (runKey: string) => {
+            const ownerDid = evalOwner()
+            return withLock(st.entry.name, async () => {
+              const ev = await runEvidenceFor(runKey)
+              const { splitModel } = await import('./evals.ts')
+              if (ev.changes.model) {
+                const available = await (await ownerModels(ownerDid)).getAvailable()
+                if (!available.some((m) => `${m.provider}/${m.id}` === ev.changes.model)) throw new Error(`model ${ev.changes.model} is not available for this owner`)
+                const { provider, model } = splitModel(ev.changes.model)
+                await st.setModel(provider, model)
+              }
+              if (ev.changes.systemPrompt !== undefined) await st.updateConfig({ systemPrompt: ev.changes.systemPrompt })
+              if (ev.changes.reasoning !== undefined) await st.setReasoning(ev.changes.reasoning)
+              for (const b of ev.changes.blocks ?? []) {
+                if (st.blocks.has(b.label)) {
+                  await st.rewriteBlock(b.label, b.value)
+                  if (b.pinned !== undefined) await st.pinBlock(b.label, b.pinned)
+                } else {
+                  await st.createBlock(b.label, b.description ?? b.label, b.value, b.pinned ?? false)
+                }
+              }
+              for (const m of ev.changes.machines ?? []) {
+                await updateMachine(
+                  st,
+                  m.rkey,
+                  {
+                    ...(m.goal !== undefined ? { goal: m.goal } : {}),
+                    ...(m.permissions !== undefined ? { permissions: m.permissions } : {}),
+                    ...(m.model !== undefined ? { model: m.model } : {}),
+                  },
+                  ownerDid,
+                )
+              }
+              log(`applied eval-verified changes for ${agent} from run ${ev.runKey}: ${ev.changeLabels.join(', ')}`)
+              return { applied: ev.changeLabels, run: ev.runKey }
+            })
+          },
         }
         // What recordWritten Machines watch: the agent's own space, and for the maintainer's agents the
         // ops space and the feedback shared with Languid. Templates other repos publish, read once each.
@@ -5256,6 +5318,7 @@ export function createService(opts: ServeOptions) {
         const owner = await ownerActor(caller.did)
         const space = holdout === true ? await evals.openHoldout(owner, h.entry) : h.entry.space
         await new SpaceRepo(owner, space).put(NSID.evalCase, saved.rkey, saved.value)
+        if (holdout !== true) invalidateWatch(name, NSID.evalCase)
         log(`chat: ${who.handle} saved ${name}'s message ${message} as ${holdout === true ? 'a held-out ' : 'a '}case (${verdict})`)
         return send(200, { case: saved.rkey, holdout: holdout === true, changedBlocks: saved.changedBlocks })
       }
@@ -5280,7 +5343,10 @@ export function createService(opts: ServeOptions) {
           const cardCtx = asksMachine ? await machineCardContext(await store(name, caller.did), caller.did, zoneOf(req, url.searchParams.get('tz'))) : undefined
           const events = st.events.map((e) => {
             const change = e.type === 'tool_call' || e.type === 'approval' ? callChange(e.tool, e.arguments) : undefined
-            const card = cardCtx && e.type === 'approval' ? machineCard(r.id, e, cardCtx) : undefined
+            const card =
+              e.type === 'approval'
+                ? (cardCtx ? machineCard(r.id, e, cardCtx) : undefined) ?? changeCard(r.id, agentBase(name), e)
+                : undefined
             return change || card ? { ...e, ...(change ? { change } : {}), ...(card ? { card } : {}) } : e
           })
           // The thread's name, once it has one, so a rename during the run (the agent's) shows at once.
@@ -5309,7 +5375,7 @@ export function createService(opts: ServeOptions) {
             const h = await store(name, caller.did)
             for (const id of [...control.approvals.keys()]) {
               const asked = r.events.findLast((e) => e.type === 'approval' && e.id === id) as Extract<RunEvent, { type: 'approval' }> | undefined
-              if (asked?.tool === 'feedback_share') continue
+              if (asked?.tool === 'feedback_share' || (asked?.tool && CHANGE_CARD_TOOLS.has(asked.tool))) continue
               try {
                 await answerCall(h, r, id, true, false, { by: caller.did, via: 'web' })
                 allowed++
@@ -6480,8 +6546,22 @@ export function createService(opts: ServeOptions) {
           let tz: Record<string, string> = {}
           if (when === 'quiet') trigger = { type: 'threadSettled', quietMinutes: Number(form.get('quiet')) }
           else if (when === 'job') trigger = { type: 'jobEnd' }
-          // Kept as it is: a trigger the form can't make (set over XRPC).
+          // Kept as it is: a trigger the form can't make (set over XRPC, or a recordWritten starter template).
           else if (when === 'keep' && rkey) trigger = undefined
+          else if (when === 'keep' && !rkey && form.get('recordCollection')) {
+            const col = form.get('recordCollection')!
+            if (col !== NSID.evalCase && col !== NSID.evalRun) return back({ text: 'Pick when it runs.', error: true }, path, 'new')
+            let match: Record<string, string> | undefined
+            const rawMatch = form.get('recordMatch')
+            if (rawMatch) {
+              try {
+                match = JSON.parse(rawMatch)
+              } catch {
+                return back({ text: 'Invalid trigger filter.', error: true }, path, 'new')
+              }
+            }
+            trigger = { type: 'recordWritten', collection: col, ...(match ? { match } : {}) }
+          }
           else if (when === 'none') trigger = null
           else if (when === 'schedule') {
             const picked = form.get('zone') ?? ''
@@ -6502,7 +6582,16 @@ export function createService(opts: ServeOptions) {
             goal: form.get('goal') ?? '',
             ...(trigger === undefined ? {} : { trigger }),
             model: model && slash > 0 ? { provider: model.slice(0, slash), id: model.slice(slash + 1) } : null,
-            permissions: permissionsFrom({ editMemory: form.has('editMemory'), askMemory: form.has('askMemory'), readRecords: form.has('readRecords'), searchWeb: form.has('searchWeb'), notify: form.has('notify') }) ?? null,
+            permissions:
+              permissionsFrom({
+                editMemory: form.has('editMemory'),
+                askMemory: form.has('askMemory'),
+                readRecords: form.has('readRecords'),
+                searchWeb: form.has('searchWeb'),
+                notify: form.has('notify'),
+                runEvals: form.has('runEvals'),
+                proposeChanges: form.has('proposeChanges'),
+              }) ?? null,
             dailyRuns: Number(form.get('dailyRuns') || DEFAULT_DAILY_RUNS),
           }
           if (rkey) {
@@ -6559,7 +6648,10 @@ export function createService(opts: ServeOptions) {
       return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), start: 'blank', template }))
     }
     // Anything else, including old ?start=keeper links, starts from Memory.
-    const start = rawStart === 'blank' || rawStart === 'consolidator' ? rawStart : 'memory'
+    const start =
+      rawStart === 'blank' || rawStart === 'consolidator' || rawStart === 'case-writer' || rawStart === 'fixer' || rawStart === 'gatekeeper' || rawStart === 'model-scout'
+        ? rawStart
+        : 'memory'
     return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), start }))
   }
 
@@ -6871,6 +6963,7 @@ export function createService(opts: ServeOptions) {
               failed(e)
               log(`eval run for ${name} failed: ${e?.message ?? e}`)
             })
+            .finally(() => invalidateWatch(name, NSID.evalRun))
           const run = (await uri).split('/').pop()!
           log(`${who.handle} started ${gate ? 'the gate' : `a run of ${cases.length} case(s)`} for ${name} (${run})`)
           return back({ text: `Started: ${cases.length} standard${cases.length === 1 ? '' : 's'}, ${trials} trial${trials === 1 ? '' : 's'} each. Reload to see results.` }, { run })
@@ -6887,7 +6980,14 @@ export function createService(opts: ServeOptions) {
     const { runs: runRecs, results: allResults } = await evals.runsOf(readers, h.entry)
     const row = (r: { uri: string; rkey: string; value: any; by: 'owner' | 'agent' }): EvalRunRow => {
       const v = r.value
-      const changes = v.changes ? [...(v.changes.systemPrompt !== undefined ? ['the system prompt'] : []), ...(v.changes.blocks ?? []).map((b: any) => `block ${b.label}`)] : undefined
+      const changes = v.changes
+        ? [
+            ...(v.changes.systemPrompt !== undefined ? ['the system prompt'] : []),
+            ...(v.changes.reasoning !== undefined ? [`reasoning (${v.changes.reasoning})`] : []),
+            ...(v.changes.blocks ?? []).map((b: { label: string }) => `block ${b.label}`),
+            ...(v.changes.machines ?? []).map((m: { rkey: string }) => `Machine ${m.rkey}`),
+          ]
+        : undefined
       return {
         rkey: r.rkey,
         by: r.by,
@@ -6970,6 +7070,7 @@ export function createService(opts: ServeOptions) {
           steps: c.steps.map((st: any) => ({
             ...(st.thread ? { thread: st.thread } : {}),
             turns: st.turns ?? [],
+            ...(st.machine ? { machine: st.machine } : {}),
             checks: (st.checks ?? []).map((x: any) => {
               const { $type, ...rest } = x.grader ?? {}
               return {

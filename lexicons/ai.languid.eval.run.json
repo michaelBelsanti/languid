@@ -53,6 +53,16 @@
             ],
             "description": "`completed`: every trial of every case wrote a result, whatever its status. A run that stays `running` was interrupted; its missing trials count as failed."
           },
+          "verdict": {
+            "type": "string",
+            "knownValues": [
+              "pass",
+              "fail",
+              "candidate-pass",
+              "candidate-fail"
+            ],
+            "description": "Outcome once completed: `pass`/`fail` for baseline runs, `candidate-pass`/`candidate-fail` for runs testing proposed changes or another model."
+          },
           "error": {
             "type": "string",
             "maxLength": 5000
@@ -132,12 +142,24 @@
           "type": "string",
           "maxLength": 100000
         },
+        "reasoning": {
+          "type": "string",
+          "maxLength": 32
+        },
         "blocks": {
           "type": "array",
           "maxLength": 50,
           "items": {
             "type": "ref",
             "ref": "#blockChange"
+          }
+        },
+        "machines": {
+          "type": "array",
+          "maxLength": 50,
+          "items": {
+            "type": "ref",
+            "ref": "#machineChange"
           }
         }
       }
@@ -156,6 +178,37 @@
         "value": {
           "type": "string",
           "maxLength": 100000
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "pinned": {
+          "type": "boolean"
+        }
+      }
+    },
+    "machineChange": {
+      "type": "object",
+      "required": [
+        "rkey"
+      ],
+      "properties": {
+        "rkey": {
+          "type": "string",
+          "format": "record-key"
+        },
+        "goal": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "permissions": {
+          "type": "unknown",
+          "description": "Policy object { rules } to try on the fork, or null for no tools."
+        },
+        "model": {
+          "type": "unknown",
+          "description": "{ provider, id } to try on the fork, or null to use the agent's model."
         }
       }
     }

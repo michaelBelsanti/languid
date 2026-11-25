@@ -3,6 +3,7 @@
 // `approvalsList` draws the list alone, so other pages (an agent's settings, a computer) can embed it.
 // Messages from Languid live on Notifications (src/notifications-page.ts).
 
+import { CHANGE_CARD_CSS, changeEvidenceHtml } from './change-card.ts'
 import { formFields, formHtml } from './mcp-elicit.ts'
 import { agentBase, argsHtml, callIntention, esc, ICON_NEEDS_YOU, lowerFirst, mcpSub, page, type Page } from './web.ts'
 
@@ -48,6 +49,7 @@ const CSS =
   '.inbox .ask-form input[type=number]{max-width:10rem}' +
   '.inbox .ask-form .buttons{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.5rem}' +
   '.inbox .link-out{overflow-wrap:anywhere}' +
+  CHANGE_CARD_CSS +
   '</style>'
 
 const ago = (iso: string, now: number) => {
@@ -112,6 +114,15 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
     const where = a.machine
       ? `${esc(a.agentName)} · <a href="${esc(`${base}/machines/${encodeURIComponent(a.machine.rkey)}`)}">${esc(a.machine.name || 'Machine')}</a> · <a href="${esc(thread)}">Open the run</a>`
       : `<a href="${esc(thread)}">${esc(a.agentName)} · ${esc(a.threadTitle || 'Untitled thread')}</a>`
+    const evidence = changeEvidenceHtml(a.tool, a.arguments, base)
+    if (evidence) {
+      return (
+        `<li><div class="approval ccard"><p class="need">${ICON_NEEDS_YOU}Proposed change</p>` +
+        `<p class="where">${where} · <time datetime="${esc(a.createdAt)}">${esc(ago(a.createdAt, o.now))}</time></p>` +
+        evidence +
+        `<div class="buttons">${form(a, 'allow', 'Apply change', 'yes')}${form(a, 'deny', 'Decline')}</div></div></li>`
+      )
+    }
     const always = a.always?.service ? form(a, 'always', `Always allow <code>${esc(serviceDisplay(a.always.service))}</code>`) : a.always?.mcp ? form(a, 'always', 'Always allow') : ''
     return (
       `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +

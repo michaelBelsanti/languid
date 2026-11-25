@@ -267,6 +267,12 @@ export interface EvalHost {
   models: Models
   /** Run a task after the call returns; errors are the host's to log. */
   background(task: () => Promise<unknown>): void
+  /** Models the owner can run (provider/id), for validating `model` on startRun. */
+  availableModels?(): Promise<string[]>
+  /** Service-verified evidence from a completed eval run, for proposing changes with proof. */
+  runEvidence?(runKey: string): Promise<import('./evals.ts').RunEvidence>
+  /** Apply the exact verified changes recorded on a completed eval run (only after owner approval). */
+  applyChange?(runKey: string): Promise<{ applied: string[]; run: string }>
 }
 
 /** How much image data (base64 characters) an agent keeps in memory. */
@@ -1295,10 +1301,17 @@ export class AgentStore {
     return files
   }
 
-  /** web_search, web_fetch and notify: their method, under the policy (a Machine's, in a run). Web text comes back marked untrusted. */
+  /** web_search, web_fetch, notify and eval_propose: their method, under the policy (a Machine's, in a run). Web text comes back marked untrusted. */
   private async runMethodTool(name: string, toolCallId: string, params: any, signal?: AbortSignal, policy: Policy = this.policy(), approve?: ScriptApproval | null): Promise<ToolOutcome> {
     const nsid = METHOD_TOOLS[name]
-    const args = name === 'notify' ? { title: params?.title, text: params?.text } : name === 'web_search' ? { query: params?.query, count: params?.count } : { url: params?.url, maxChars: params?.maxChars }
+    const args =
+      name === 'notify'
+        ? { title: params?.title, text: params?.text }
+        : name === 'web_search'
+          ? { query: params?.query, count: params?.count }
+          : name === 'eval_propose'
+            ? { run: params?.run, summary: params?.summary }
+            : { url: params?.url, maxChars: params?.maxChars }
     const r = await callMethod(this, nsid, args, toolCallId, policy, signal, approve)
     if (r.calls.length) this.nestedCalls.set(toolCallId, r.calls)
     if (r.error !== undefined) return { text: r.error.replace(/^denied: /, 'Not allowed: '), isError: true }
@@ -1310,6 +1323,10 @@ export class AgentStore {
     if (name === 'web_fetch') {
       const head = `${v.title ? `# ${v.title}\n` : ''}URL: ${v.url}${v.status && v.status >= 400 ? `\nStatus: ${v.status}` : ''}\n\n`
       return { text: untrusted(v.url, head + v.text + (v.truncated ? '\n\n[cut short]' : '')), isError: false }
+    }
+    if (name === 'eval_propose') {
+      const applied = Array.isArray(v?.applied) ? v.applied.join(', ') : 'changes'
+      return { text: `Applied from run ${v?.run ?? args.run}: ${applied}.`, isError: false }
     }
     return { text: v?.note ?? 'sent', isError: false }
   }

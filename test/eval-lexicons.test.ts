@@ -85,3 +85,48 @@ test('a check is a gate unless it says advisory', () => {
   assert.equal(defs.check.properties.gate, undefined)
   assert.equal(defs.check.properties.advisory.default, false)
 })
+
+test('machine steps, expanded fork changes and run verdicts validate', async () => {
+  const { checkCase } = await import('../src/evals.ts')
+  const lex = lexicons()
+  const t = '2026-11-25T00:00:00.000Z'
+  const cid = 'bafyreibrgkb7siifd7dst6bbsnjg6sns4phhdqpyvf2dhfwnjj4ndknn6m'
+  const machineCase = {
+    $type: 'ai.languid.eval.case',
+    name: 'Memory Machine eval',
+    steps: [
+      {
+        machine: { rkey: 'memory', thread: 'chat1', afterMessage: 'm1' },
+        checks: [{ id: 'updated', grader: { $type: 'ai.languid.eval.defs#recordCheck', collection: 'ai.languid.memory.block', rkey: 'owner', op: 'exists' } }],
+      },
+    ],
+    createdAt: t,
+  }
+  checkCase(machineCase, 'machine-case', lex)
+  assert.throws(() => checkCase({ $type: 'ai.languid.eval.case', name: 'empty-step', steps: [{}], createdAt: t }, 'empty-step', lex), /turns or a machine/)
+  assert.throws(
+    () => checkCase({ $type: 'ai.languid.eval.case', name: 'both', steps: [{ turns: ['hi'], machine: { rkey: 'm' } }], createdAt: t }, 'both', lex),
+    /both turns and a machine/,
+  )
+  assert.throws(
+    () => checkCase({ $type: 'ai.languid.eval.case', name: 'unnamed', steps: [{ machine: {} }], createdAt: t }, 'unnamed', lex),
+    /rkey or name/,
+  )
+  lex.assertValidRecord('ai.languid.eval.run', {
+    $type: 'ai.languid.eval.run',
+    target: { harness: 'languid', version: 'abc1234', model: 'radius/cheap' },
+    cases: [{ $type: 'com.atproto.repo.strongRef', uri: 'at://did:plc:abc/ai.languid.eval.case/pin-block', cid }],
+    trials: 3,
+    status: 'completed',
+    verdict: 'candidate-pass',
+    changes: {
+      systemPrompt: 'Be brief.',
+      reasoning: 'low',
+      blocks: [{ label: 'style', value: 'Short answers.', description: 'Style rules', pinned: true }],
+      machines: [{ rkey: 'memory', goal: 'Extract durable facts only.' }],
+    },
+    summary: { cases: 1, passAll: 1000, passAny: 1000, mean: 1000, passed: true },
+    createdAt: t,
+    finishedAt: t,
+  })
+})

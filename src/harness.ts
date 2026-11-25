@@ -205,10 +205,14 @@ export class Harness extends AgentStore {
     if (excluded) specs = specs.filter((s) => !excluded.has(s.name))
     // Desktop tools only when one of the agent's computers has desktop control.
     if (!this.hasDesktop()) specs = specs.filter((s) => !s.desktop)
-    // web_search, web_fetch and notify only where the service provides them and the policy shows their method.
+    // web_search, web_fetch, notify and eval_propose only where the service provides them and the policy shows their method.
     specs = specs.filter((s) => {
       const nsid = METHOD_TOOLS[s.name]
       if (!nsid) return true
+      if (s.name === 'eval_propose') {
+        if (!this.evalHost?.applyChange) return false
+        return visible(this.policy(), nsid, { collection: true, repos: ['self'] })
+      }
       if (!(s.name === 'notify' ? this.notifyHost : this.webHost)) return false
       return visible(this.policy(), nsid, { collection: false, repos: ['network'] })
     })

@@ -401,6 +401,22 @@ export const TOOL_SPECS: Spec[] = [
     ),
   },
   {
+    name: 'eval_propose',
+    executor: 'harness',
+    locks: false,
+    description:
+      'Propose applying the exact changes (system prompt, model, reasoning, memory blocks, or Machine edits) verified by a completed eval run. ' +
+      'Run your proposed changes through ai.languid.eval.startRun (ideally with gate: true) first, then call eval_propose with that run\'s URI or rkey and a short summary. ' +
+      'Your owner sees the service-verified eval results and chooses whether to apply the change.',
+    parameters: obj(
+      {
+        run: str('URI or rkey of a completed ai.languid.eval.run that tested the proposed changes'),
+        summary: str('Short explanation (1-2 sentences) of what changed and why'),
+      },
+      ['run', 'summary'],
+    ),
+  },
+  {
     name: 'feedback_share',
     executor: 'harness',
     locks: false,
@@ -449,6 +465,7 @@ export const METHOD_TOOLS: Record<string, string> = {
   web_search: 'ai.languid.web.search',
   web_fetch: 'ai.languid.web.fetch',
   notify: 'ai.languid.notify.send',
+  eval_propose: 'ai.languid.eval.proposeChange',
 }
 
 /** Tools whose individual methods can ask for owner approval while they execute. */

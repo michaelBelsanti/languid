@@ -2,7 +2,7 @@
   "rules": {
     "correctness/noUnusedVariables": 18,
     "suspicious/noEmptyBlockStatements": 265,
-    "suspicious/noExplicitAny": 1510
+    "suspicious/noExplicitAny": 1504
   },
   "files": {
     "packages/pi-languid/index.ts": {
@@ -94,7 +94,7 @@
     },
     "src/evals.ts": {
       "suspicious/noEmptyBlockStatements": 2,
-      "suspicious/noExplicitAny": 48
+      "suspicious/noExplicitAny": 46
     },
     "src/factory.ts": {
       "suspicious/noExplicitAny": 13
@@ -135,7 +135,7 @@
     },
     "src/machines.ts": {
       "suspicious/noEmptyBlockStatements": 4,
-      "suspicious/noExplicitAny": 29
+      "suspicious/noExplicitAny": 28
     },
     "src/main.ts": {
       "suspicious/noEmptyBlockStatements": 6,
@@ -174,7 +174,7 @@
       "suspicious/noExplicitAny": 1
     },
     "src/methods.ts": {
-      "suspicious/noExplicitAny": 25
+      "suspicious/noExplicitAny": 23
     },
     "src/migrate.ts": {
       "suspicious/noExplicitAny": 1
@@ -260,7 +260,7 @@
     },
     "src/server.ts": {
       "suspicious/noEmptyBlockStatements": 33,
-      "suspicious/noExplicitAny": 190
+      "suspicious/noExplicitAny": 189
     },
     "src/service-auth.ts": {
       "suspicious/noExplicitAny": 3

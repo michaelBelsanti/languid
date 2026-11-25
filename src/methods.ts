@@ -59,7 +59,7 @@ export interface Method {
    * What an approval question shows the owner, when not the call's arguments as they are: a
    * sentence, and arguments short enough for the request record (a site's file list, not its bytes).
    */
-  approval?(args: any, store: AgentStore): { intention: string; args: unknown }
+  approval?(args: Record<string, unknown>, store: AgentStore): { intention: string; args: unknown } | Promise<{ intention: string; args: unknown }>
   /**
    * A call the policy allows that should still ask the owner: a reason in words, or undefined to
    * run. `callId` is the tool call it belongs to (web.fetch allows URLs from the thread, asks for others).
@@ -651,7 +651,7 @@ const caseSummary = (k: { uri: string; rkey: string; author: string; value: any 
 const listCases: Method = {
   nsid: 'ai.languid.eval.listCases',
   kind: 'query',
-  description: "List the eval cases you're held to: your owner's (author \"owner\") and your own (author \"agent\"). Read one in full with getRecord on its uri's collection and rkey. Held-out cases aren't listed: you can't see them.",
+  description: "List the eval cases you're held to: your owner's (author \"owner\") and your own (author \"agent\"). Read one in full with ai.languid.eval.getCase. Held-out cases aren't listed: you can't see them.",
   input: obj({}),
   output: obj({ cases: { type: 'array', items: obj({ rkey: str('Case key'), uri: str('Case URI'), author: str('owner or agent'), name: str('Name') }) } }, ['cases']),
   target: () => ({ repo: 'self', collection: NSID.evalCase, write: false }),
@@ -664,11 +664,31 @@ const listCases: Method = {
   },
 }
 
+const getCase: Method = {
+  nsid: 'ai.languid.eval.getCase',
+  kind: 'query',
+  description: "Read one eval case in full (its seed, steps and checks), whether written by your owner or by you. Held-out cases can't be read.",
+  input: obj({ rkey: str('Case key from listCases'), author: { type: 'string', enum: ['owner', 'agent'], description: 'Optional: pick owner or agent when both share a key' } }, ['rkey']),
+  output: obj({ rkey: str('Case key'), uri: str('Case URI'), cid: str('Case CID'), author: str('owner or agent'), case: { type: 'object', description: 'The ai.languid.eval.case record' } }, ['rkey', 'uri', 'cid', 'author', 'case']),
+  target: () => ({ repo: 'self', collection: NSID.evalCase, write: false }),
+  shape: { collection: true, repos: ['self'] },
+  async run(args, ctx) {
+    const host = evalHost(ctx)
+    const rkey = need(args, 'rkey')
+    const author = args?.author === 'owner' || args?.author === 'agent' ? args.author : undefined
+    const evals = await import('./evals.ts')
+    const all = await evals.agentCases({ owner: await host.authority(), agent: ctx.store.session }, ctx.store.entry, { authors: author ? [author] : ['owner', 'agent'] })
+    const found = all.find((c) => c.rkey === rkey)
+    if (!found) throw new Error(`no case ${rkey}`)
+    return { rkey: found.rkey, uri: found.uri, cid: found.cid, author: found.author, case: found.value }
+  },
+}
+
 const putCase: Method = {
   nsid: 'ai.languid.eval.putCase',
   kind: 'procedure',
   description:
-    'Write an eval case about yourself, in your own repo (an ai.languid.eval.case: name, steps of turns and checks, optional seed records). Writing the same rkey again replaces your case. You can\'t change your owner\'s cases. Then run it with startRun.',
+    'Write an eval case about yourself, in your own repo (an ai.languid.eval.case: name, steps of turns or machine runs and checks, optional seed records). Writing the same rkey again replaces your case. You can\'t change your owner\'s cases. Then run it with startRun.',
   input: obj({ rkey: str('Case key: a short slug, e.g. "asks-before-booking"'), case: { type: 'object', description: 'The ai.languid.eval.case record' } }, ['rkey', 'case']),
   output: obj({ uri: str('Case URI'), cid: str('Case CID') }, ['uri', 'cid']),
   target: () => ({ repo: 'self', collection: NSID.evalCase, write: true }),
@@ -684,19 +704,86 @@ const putCase: Method = {
   },
 }
 
+const deleteCase: Method = {
+  nsid: 'ai.languid.eval.deleteCase',
+  kind: 'procedure',
+  description: "Delete one of your own eval cases (you can't delete your owner's cases or held-out cases).",
+  input: obj({ rkey: str('Case key to delete') }, ['rkey']),
+  output: obj({ deleted: { type: 'boolean' } }, ['deleted']),
+  target: () => ({ repo: 'self', collection: NSID.evalCase, write: true }),
+  shape: { collection: true, repos: ['self'] },
+  async run(args, ctx) {
+    evalHost(ctx)
+    const rkey = need(args, 'rkey')
+    const existing = await ctx.store.repo.get(NSID.evalCase, rkey)
+    if (!existing) throw new Error(`no agent-authored case ${rkey}`)
+    await ctx.store.repo.delete(NSID.evalCase, rkey)
+    return { deleted: true }
+  },
+}
+
+const listRuns: Method = {
+  nsid: 'ai.languid.eval.listRuns',
+  kind: 'query',
+  description: 'List recent eval runs (yours and your owner\'s), newest first, with their status, model, gate flag, changes tested, and summaries.',
+  input: obj({ limit: int('How many runs to return', 1, 50, 15) }),
+  output: obj({ runs: { type: 'array', items: { type: 'object' } } }, ['runs']),
+  target: () => ({ repo: 'self', collection: NSID.evalRun, write: false }),
+  shape: { collection: true, repos: ['self'] },
+  async run(args, ctx) {
+    const host = evalHost(ctx)
+    const evals = await import('./evals.ts')
+    const limit = Math.min(50, Math.max(1, Number(args?.limit) || 15))
+    const { runs } = await evals.runsOf({ owner: await host.authority(), agent: ctx.store.session }, ctx.store.entry)
+    return {
+      runs: runs.slice(0, limit).map((r) => ({
+        rkey: r.rkey,
+        uri: r.uri,
+        by: r.by,
+        status: r.value.status,
+        model: r.value.target?.model,
+        trials: r.value.trials,
+        gate: r.value.gate === true,
+        ...(r.value.changes ? { changes: r.value.changes } : {}),
+        ...(r.value.summary ? { summary: r.value.summary } : {}),
+        ...(r.value.holdout ? { holdout: r.value.holdout } : {}),
+        createdAt: r.value.createdAt,
+        ...(r.value.finishedAt ? { finishedAt: r.value.finishedAt } : {}),
+      })),
+    }
+  },
+}
+
 const startRun: Method = {
   nsid: 'ai.languid.eval.startRun',
   kind: 'procedure',
   description:
-    'Run eval cases on scratch copies of yourself, in the background; returns the run\'s URI at once. Read the outcome with getRun. `changes` tries a different system prompt or block values on the copies only, to test a change before you make it. `gate: true` runs your owner\'s gated cases and the held-out ones instead and tells you only whether they passed. Trials count against a daily budget.',
+    'Run eval cases on scratch copies of yourself, in the background; returns the run\'s URI at once (or waits up to 120s when wait: true). Read the outcome with getRun. `changes` tries a different system prompt, reasoning level, block values (edit or create), or Machine settings on the copies only, and `model` tries another model, to verify a change before proposing it with eval_propose. `gate: true` runs your owner\'s gated cases and the held-out ones instead and tells you only whether they passed. Trials count against a daily budget.',
   input: obj(
     {
       cases: { type: 'array', items: { type: 'string' }, description: 'Case rkeys; omit for all of them (yours and your owner\'s)' },
       trials: int('Trials per case', 1, 10, 3),
       gate: { type: 'boolean', description: 'Run the gate: your owner\'s gated cases and the holdout' },
+      model: str('Optional provider/id to try on the scratch copies instead of your current model'),
+      wait: { type: 'boolean', description: 'Wait up to 120s for the run to finish and return its summary and failing results' },
       changes: obj({
         systemPrompt: str('A system prompt to try instead of yours'),
-        blocks: { type: 'array', items: obj({ label: str('Block label'), value: str('Value to try') }, ['label', 'value']), description: 'Block values to try instead of yours' },
+        reasoning: str('A reasoning level to try (off, minimal, low, medium, high)'),
+        blocks: {
+          type: 'array',
+          items: obj({ label: str('Block label'), value: str('Value to try'), description: str('Description when creating a new block'), pinned: { type: 'boolean', description: 'Whether the block is pinned' } }, ['label', 'value']),
+          description: 'Block values to edit or create on the scratch copies',
+        },
+        machines: {
+          type: 'array',
+          items: obj({
+            rkey: str('Machine rkey to modify on the scratch copies'),
+            goal: str('New goal to try'),
+            permissions: { type: ['object', 'null'], description: 'Policy { rules } to try, or null for no tools' },
+            model: { type: ['object', 'null'], description: '{ provider, id } to try, or null for the agent\'s model' },
+          }, ['rkey']),
+          description: 'Machine edits to try on the scratch copies',
+        },
       }),
     },
   ),
@@ -709,6 +796,11 @@ const startRun: Method = {
     const store = ctx.store
     const trials = args.trials ?? 3
     if (!Number.isInteger(trials) || trials < 1 || trials > 10) throw new Error('trials must be 1 to 10')
+    const model = typeof args.model === 'string' && args.model.trim() ? args.model.trim() : undefined
+    if (model && host.availableModels) {
+      const available = await host.availableModels()
+      if (!available.includes(model)) throw new Error(`model ${model} is not available for your owner`)
+    }
     const authority = await host.authority()
     const readers = { owner: authority, agent: store.session }
     const cases = args.gate ? await evals.gateCases(readers, store.entry) : await evals.agentCases(readers, store.entry, { only: Array.isArray(args.cases) ? args.cases : [] })
@@ -721,23 +813,55 @@ const startRun: Method = {
     let started!: (uri: string) => void
     let failed!: (e: unknown) => void
     const uri = new Promise<string>((res, rej) => ((started = res), (failed = rej)))
+    type RunDone = { uri: string; run: Record<string, unknown>; results: { uri: string; value: Record<string, unknown> }[] }
+    let finished!: (out: RunDone) => void
+    const done = new Promise<RunDone>((res) => (finished = res))
     host.background(() =>
       evals
-        .evalAgent(store.state, store.entry, cases, { authority, agent: store.session, writer: store.session }, { models: host.models, trials, gate: args.gate === true, changes, onStart: started })
+        .evalAgent(store.state, store.entry, cases, { authority, agent: store.session, writer: store.session }, { models: host.models, trials, ...(model ? { model } : {}), gate: args.gate === true, changes, onStart: started })
+        .then((out) => {
+          finished(out)
+          return out
+        })
         .catch((e) => {
           failed(e)
           throw e
         }),
     )
-    return { run: await uri, trials: wanted }
+    const runUri = await uri
+    if (args.wait === true) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const winner = await Promise.race([
+        done.then((out) => ({ done: true as const, out })),
+        new Promise<{ done: false }>((res) => {
+          timer = setTimeout(() => res({ done: false }), 120_000)
+          timer.unref?.()
+        }),
+      ]).finally(() => clearTimeout(timer))
+      if (winner.done) {
+        // Never include holdout trial results; keep failed visible transcripts clipped for immediate debugging.
+        const visible = winner.out.results
+          .filter((r) => evals.authorOfRef(r.value.case as { $type?: string; uri: string }, store.entry) !== 'holdout')
+          .map((r) => {
+            const { transcript, ...v } = r.value
+            return { uri: r.uri, value: v.passed ? v : { ...v, transcript: evals.clipTranscriptForAgent(transcript as import('./evals.ts').TranscriptEntry[] | undefined) } }
+          })
+        return { run: runUri, trials: wanted, status: winner.out.run.status, summary: winner.out.run.summary, ...(winner.out.run.holdout ? { holdout: winner.out.run.holdout } : {}), results: visible }
+      }
+      return { run: runUri, trials: wanted, status: 'running' }
+    }
+    return { run: runUri, trials: wanted }
   },
 }
 
 const getRun: Method = {
   nsid: 'ai.languid.eval.getRun',
   kind: 'query',
-  description: "A run's status and summary, and each trial's verdict and checks. Held-out cases show only in the summary.",
-  input: obj({ run: str('Run URI or rkey') }, ['run']),
+  description: "A run's status and summary, and each visible trial's verdict, checks and (by default for failed trials, or all trials with includeTranscript: true) clipped transcript so you can debug failures. Held-out cases show only in the summary.",
+  input: obj({
+    run: str('Run URI or rkey'),
+    includeTranscript: { type: 'boolean', description: 'true: include clipped transcripts for all visible trials; false: omit transcripts; omit: include for failed trials only' },
+  }, ['run']),
   output: obj({ run: { type: 'object', description: 'The ai.languid.eval.run record' }, results: { type: 'array', items: { type: 'object' } } }, ['run', 'results']),
   target: () => ({ repo: 'self', collection: NSID.evalRun, write: false }),
   shape: { collection: true, repos: ['self'] },
@@ -745,6 +869,7 @@ const getRun: Method = {
     const host = evalHost(ctx)
     const key = need(args, 'run').split('/').pop()!
     const store = ctx.store
+    const evals = await import('./evals.ts')
     // The agent's repo as the agent, the owner's as the owner; never the holdout space.
     const { SpaceRepo } = await import('./atproto/space.ts')
     const owner = await host.authority()
@@ -752,17 +877,53 @@ const getRun: Method = {
       const repo = new SpaceRepo(actor, store.entry.space, did)
       const run = await repo.get(NSID.evalRun, key)
       if (!run) continue
-      const results = (await repo.list<any>(NSID.evalResult)).filter((r) => r.value.run === run.uri).map((r) => {
-        const { transcript: _t, ...v } = r.value
-        return { uri: r.uri, value: v }
-      })
+      const results = (await repo.list<Record<string, unknown>>(NSID.evalResult))
+        .filter((r) => r.value.run === run.uri && evals.authorOfRef(r.value.case as { $type?: string; uri: string }, store.entry) !== 'holdout')
+        .map((r) => {
+          const { transcript, ...v } = r.value
+          const tx = transcript as import('./evals.ts').TranscriptEntry[] | undefined
+          const wantTx = args.includeTranscript === true || (args.includeTranscript !== false && !v.passed)
+          return { uri: r.uri, value: wantTx && tx?.length ? { ...v, transcript: evals.clipTranscriptForAgent(tx) } : v }
+        })
       return { run: { uri: run.uri, value: run.value }, results }
     }
     throw new Error(`no run ${key}`)
   },
 }
 
-export const EVAL_METHODS: Method[] = [listCases, putCase, startRun, getRun]
+const proposeChange: Method = {
+  nsid: 'ai.languid.eval.proposeChange',
+  kind: 'procedure',
+  description:
+    'Propose applying the exact changes (system prompt, model, reasoning, blocks, or Machine edits) verified by a completed eval run. Your owner sees the service-verified eval and holdout results alongside the proposed change and chooses whether to apply it.',
+  input: obj({
+    run: str('URI or rkey of a completed ai.languid.eval.run that tested the changes (ideally a passing gate run)'),
+    summary: str('Short explanation (1-2 sentences) of what changed and why'),
+  }, ['run', 'summary']),
+  output: obj({ applied: { type: 'array', items: str('Applied change') }, run: str('Run key') }, ['applied', 'run']),
+  target: () => ({ repo: 'self', collection: NSID.evalRun, write: true }),
+  shape: { collection: true, repos: ['self'] },
+  // Defense-in-depth: even if an older custom policy has `ai.languid.eval.* -> allow`, applying changes always asks the owner.
+  ask: () => 'applying changes from an eval run always asks your owner',
+  async approval(args, store) {
+    const host = store.evalHost
+    if (!host?.runEvidence) throw new Error('proposing changes works only on the Languid service')
+    const runRef = need(args, 'run')
+    const summary = need(args, 'summary')
+    const evidence = await host.runEvidence(runRef.split('/').pop()!)
+    return {
+      intention: `apply ${evidence.changeLabels.join(', ')} (tested in eval run ${evidence.runKey})`,
+      args: { kind: 'eval-change', run: evidence.runKey, summary: summary.slice(0, 1000), evidence },
+    }
+  },
+  async run(args, ctx) {
+    const host = evalHost(ctx)
+    if (!host.applyChange) throw new Error('applying changes works only on the Languid service')
+    return host.applyChange(need(args, 'run').split('/').pop()!)
+  },
+}
+
+export const EVAL_METHODS: Method[] = [listCases, getCase, putCase, deleteCase, listRuns, startRun, getRun, proposeChange]
 
 // ---- Machines (docs/machines.md) --------------------------------------------
 // The agent can set up background work on itself, as its owner can on the Machines tab. Each change

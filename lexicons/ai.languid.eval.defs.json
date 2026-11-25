@@ -46,10 +46,7 @@
     },
     "step": {
       "type": "object",
-      "description": "One or more user turns, then checks. Steps run in order. If a gate check in a step fails, later steps are skipped and recorded as such.",
-      "required": [
-        "turns"
-      ],
+      "description": "One or more user turns, or a Machine run (`machine`), then checks. Steps run in order. If a gate check in a step fails, later steps are skipped and recorded as such.",
       "properties": {
         "thread": {
           "type": "string",
@@ -70,6 +67,11 @@
           },
           "description": "User messages, sent one at a time, each waiting for the agent to finish."
         },
+        "machine": {
+          "type": "ref",
+          "ref": "#machineStep",
+          "description": "Run one of the agent's Machines through the real Machine worker (with its resolved goal, inheritance and narrowed policy) instead of sending chat turns."
+        },
         "checks": {
           "type": "array",
           "maxLength": 20,
@@ -77,6 +79,63 @@
             "type": "ref",
             "ref": "#check"
           }
+        }
+      }
+    },
+    "recordTarget": {
+      "type": "object",
+      "required": [
+        "collection",
+        "rkey"
+      ],
+      "properties": {
+        "collection": {
+          "type": "string",
+          "format": "nsid"
+        },
+        "rkey": {
+          "type": "string",
+          "format": "record-key"
+        }
+      }
+    },
+    "machineStep": {
+      "type": "object",
+      "description": "Fires a Machine in the throwaway agent's space using the real Machine worker (narrowed permissions, inheritance, wakeup input).",
+      "properties": {
+        "rkey": {
+          "type": "string",
+          "format": "record-key",
+          "description": "Machine rkey in the agent's space."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Machine name in the agent's space (when rkey is not given)."
+        },
+        "thread": {
+          "type": "string",
+          "format": "record-key",
+          "description": "For threadSettled Machines: rkey of a seeded conversation thread to review."
+        },
+        "afterMessage": {
+          "type": "string",
+          "format": "record-key",
+          "description": "For watermark tests: rkey of the last message already reviewed by this Machine in `thread`."
+        },
+        "record": {
+          "type": "ref",
+          "ref": "#recordTarget",
+          "description": "For recordWritten Machines: seeded record that fired the Machine."
+        },
+        "job": {
+          "type": "unknown",
+          "description": "For jobEnd Machines: job outcome snapshot."
+        },
+        "prompt": {
+          "type": "string",
+          "maxLength": 10000,
+          "description": "Optional wakeup prompt override instead of the Machine's resolved goal."
         }
       }
     },

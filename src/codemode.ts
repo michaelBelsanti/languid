@@ -95,7 +95,7 @@ function sandboxTool(m: Method, store: AgentStore, getPolicy: () => Policy, call
       }
       const callSignal = signal ? AbortSignal.any([signal, ctx.signal]) : ctx.signal
       if (effect === 'approve') {
-        const shown = m.approval?.(args ?? {}, store) ?? { intention: describeCall(req), args }
+        const shown = (await m.approval?.((args ?? {}) as Record<string, unknown>, store)) ?? { intention: describeCall(req), args }
         const n = ++asked.n
         const ok = await store.approveScriptCall(callId, n, m.nsid, shown.intention, shown.args, callSignal, approve)
         if (ok !== true) {
