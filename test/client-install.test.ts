@@ -44,6 +44,8 @@ test('Windows installer verifies before extraction and records the same installa
   assert.ok(ps1.indexOf('Get-FileHash') < ps1.indexOf('& tar -xzf'))
   assert.match(ps1, /client-install\.json/); assert.match(ps1, /\$Swapped -and -not \$Committed/)
   assert.doesNotMatch(ps1, /@(VERSION|SHA256|REVISION|SERVICE|TARBALL)@/)
+  // A bare `npx` resolves to npx.ps1, which the default execution policy refuses (r-jt6iaa).
+  assert.doesNotMatch(ps1, /&\s+(npx|npm|pnpm|node)\b/)
 })
 test('Unix installer takes --join, --name and LANGUID_JOIN_CODE, and joins with the code in the environment', { skip: process.platform === 'win32' }, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-install-join-'))

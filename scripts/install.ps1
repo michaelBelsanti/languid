@@ -176,7 +176,11 @@ function Install-Languid {
     }
   }
   $script:LanguidStep = 'check'
-  if (-not (Get-Command npx -ErrorAction SilentlyContinue)) { Fail 'needs npx, which comes with Node: https://nodejs.org' }
+  # npx.cmd, never a bare `npx`: PowerShell prefers npx.ps1, which a PC's default execution policy
+  # (Restricted) refuses to run (problem report r-jt6iaa). The one beside our Node first.
+  $script:Npx = Join-Path (Split-Path $script:NodeExe) 'npx.cmd'
+  if (-not (Test-Path $script:Npx)) { $script:Npx = (Get-Command npx.cmd -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
+  if (-not $script:Npx) { Fail 'needs npx, which comes with Node: https://nodejs.org' }
 
   $script:LanguidStep = 'download'
   New-Item -ItemType Directory -Force -Path (Split-Path $App), $Bin | Out-Null
@@ -210,13 +214,13 @@ function Install-Languid {
     Say 'installing its dependencies…'
     Push-Location $App
     try {
-      $pnpm = (& node -p "require('./package.json').packageManager.split('@')[1]")
+      $pnpm = (& $script:NodeExe -p "require('./package.json').packageManager.split('@')[1]")
       if ($LASTEXITCODE -ne 0) { Fail 'could not read the pinned package manager' }
       $env:NPM_CONFIG_UPDATE_NOTIFIER = 'false'
       # Its output goes in the installer's output, for a problem report; npx's warnings on stderr mustn't stop the script.
       $ErrorActionPreference = 'Continue'
       try {
-        $out = & npx --yes "pnpm@$pnpm" install --frozen-lockfile --ignore-scripts --reporter=silent 2>&1
+        $out = & $script:Npx --yes "pnpm@$pnpm" install --frozen-lockfile --ignore-scripts --reporter=silent 2>&1
         $ok = $LASTEXITCODE -eq 0
       } finally { $ErrorActionPreference = 'Stop' }
       foreach ($line in @($out)) { if ("$line") { Say "$line" } }
@@ -264,6 +268,15 @@ function Install-Languid {
     Say "added $Bin to your PATH"
   }
   if (-not (($env:Path -split ';') -contains $Bin)) { $env:Path = "$env:Path;$Bin" }
+  # Our own Node goes on the user's PATH too (last, so it never shadows another), so node and npx
+  # work in new terminals and for MCP servers your agents start with npx.
+  if ($script:NodeExe -like "$OwnNode\*") {
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if (-not (($userPath -split ';') -contains $OwnNode)) {
+      [Environment]::SetEnvironmentVariable('Path', ($(if ($userPath) { "$userPath;" } else { '' }) + $OwnNode), 'User')
+      Say "added $OwnNode to your PATH"
+    }
+  }
 
   if (-not $first) {
     Write-Host 'updated'
