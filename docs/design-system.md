@@ -6,7 +6,7 @@ The tokens live in `src/web.ts` (`SCALE`, `TOKENS_LIGHT`, `TOKENS_DARK`, `FOOT_A
 
 ## Four rules
 
-1. **The shell is state.** An agent's state is drawn with the snail's shell, never with colour. Idle is the spiral, faint and still. Running draws the spiral outward and loops. Done is the whole shell. Needs you is the shell with its head up. Failed or stopped is a plain X.
+1. **The shell is state.** An agent's state is drawn with the snail's shell, never with colour. Idle is the spiral, faint and still. Running turns the whole spiral steadily about its own centre; with reduced motion it stands still. Done is the whole shell. Needs you is the shell with its head up. Failed or stopped is a plain X.
 2. **A question means you.** Anything waiting on the owner (an approval, the Inbox count, the message box when the agent is asking) shows the asking icon, a question mark that starts as a curl of shell (`ICON_NEEDS_YOU`). In a list of agents, the one waiting shows its shell with the head up. Neither is ever red.
 3. **Ink and paper.** No colour, no shadows, no tinted cards, no gradients. Space separates things; hairlines divide rows. The only filled surface is the block under code, commands and diffs.
 4. **Fast.** The name is slow; the interface isn't. Every transition is 120ms ease-out or less. Hovers are instant and never change an element's size. Nothing fades, pulses or lingers. The running spiral is the only loop.

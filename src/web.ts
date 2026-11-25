@@ -145,7 +145,8 @@ const FOOT_AND_SHELL = [
   '.app-top{border-bottom:0;background:var(--bg)}',
   // The shell: idle, running, done, needs you, failed.
   '.shell{height:15px;width:auto;flex:none;overflow:visible;color:var(--fg)}.shell path{vector-effect:non-scaling-stroke;stroke-width:1.5px}',
-  '.shell.running path{stroke-dasharray:100;animation:wind 1.6s ease-in-out infinite alternate}@keyframes wind{from{stroke-dashoffset:64}to{stroke-dashoffset:0}}',
+  // Running turns the whole spiral about its centre, which is the centre of its square box, so nothing is cut short and it never rewinds.
+  '.shell.running{animation:turn 2s linear infinite}@keyframes turn{to{transform:rotate(1turn)}}',
 
   '.app-nav .shell{width:15px}.app-nav .shell.waiting{width:auto}',
   // A submitted form's button (forms.js): the running spiral and what it's doing, at the same size, until the next page.
@@ -292,7 +293,7 @@ const FOOT_AND_SHELL = [
   'button:hover,button:active{border-width:1px}',
   '#log>*,details[open].tool .io,details[open].calls>.list{animation:none}',
   ':is(details.tool,details.calls)>summary .dot,.approval{transition-duration:.12s}',
-  '@media (prefers-reduced-motion:reduce){.shell.running path{animation:none;stroke-dashoffset:0}}',
+  '@media (prefers-reduced-motion:reduce){.shell.running{animation:none}}',
 ].join('')
 
 /**
@@ -824,7 +825,7 @@ const STYLE = [
   'form.composer .mic:hover{background:var(--tint);color:var(--fg)}form.composer .mic:disabled{cursor:default;color:var(--faint);background:transparent}',
   'form.composer .mic svg{width:18px;height:18px}form.composer .mic>svg+svg,form.composer .mic[aria-pressed=true]>svg:first-child{display:none}form.composer .mic[aria-pressed=true]>svg+svg{display:block}',
   'form.composer .mic[aria-pressed=true],form.composer .mic[aria-pressed=true]:hover{background:var(--fg);color:var(--bg)}',
-  // While the agent works, Stop shows the shell winding; pointing at it (or focusing it) shows the square it does.
+  // While the agent works, Stop shows the shell turning; pointing at it (or focusing it) shows the square it does.
   'form.composer .send.stop .shell{width:auto;height:17px;color:inherit}form.composer .send.stop>svg:not(.shell),form.composer .send.stop:is(:hover,:focus-visible)>.shell{display:none}form.composer .send.stop:is(:hover,:focus-visible)>svg:not(.shell){display:block}',
   // Sending while the agent works: Send beside Stop, and the message waits under the chat, dashed, until the next step takes it.
   'form.composer .send+.stop{margin-left:var(--s-2)}',
@@ -1284,13 +1285,17 @@ export type AgentState = 'idle' | 'running' | 'done' | 'waiting' | 'failed'
 const STATE_LABEL: Record<AgentState, string> = { idle: 'Idle', running: 'Running', done: 'Done', waiting: 'Needs you', failed: 'Failed' }
 const SPIRAL_D = SNAIL.match(/d="([^"]+)"/)![1]
 
-/** The glyph for a state: the shell's centre dot when idle, the spiral (drawing itself while running), the shell with its head up when it needs you, and an X when it failed. */
+/**
+ * The glyph for a state: the spiral (faint when idle, turning while running), the shell with its head up when it needs you, and an X when it failed.
+ * The spiral is r = 3.5 + 1.75θ about (26, 35) out to r = 19, so running gets the square box on that centre and the svg itself can turn.
+ */
 export function shellGlyph(state: AgentState): string {
   const svg = (box: string, inner: string) =>
     `<svg class="shell ${state}" viewBox="${box}" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${STATE_LABEL[state]}">${inner}</svg>`
-  const spiral = `<path pathLength="100" d="${SPIRAL_D}"/>`
+  const spiral = `<path d="${SPIRAL_D}"/>`
   if (state === 'failed') return svg('8 19 31 37', '<path d="M13 27 L34 48 M34 27 L13 48"/>')
   if (state === 'waiting') return svg('8 19 50 37', `${spiral}<path d="M26 54 H44 Q53 54 53 45 C53 39 50 35 49 30"/><path d="M53 45 C53 39 56 35 57 31"/>`)
+  if (state === 'running') return svg('7 16 38 38', spiral)
   return svg('8 19 31 37', spiral)
 }
 
@@ -2112,7 +2117,7 @@ const WELCOME_STYLE = [
   // While the agent is made (a few seconds): the snail, winding, and its name.
   '.wl-wake{align-items:center;text-align:center}.wl-wake h1{font-size:clamp(1.8rem,4vw,2.4rem);margin-top:1.75rem}',
   '.wl-snail{width:5.5rem;height:auto;color:var(--fg)}.wl-snail path{vector-effect:non-scaling-stroke;stroke-width:2.5px}',
-  '.wl-snail .spiral{stroke-dasharray:100;animation:wind 1.6s ease-in-out infinite alternate}',
+  '.wl-snail .spiral{stroke-dasharray:100;animation:wind 1.6s ease-in-out infinite alternate}@keyframes wind{from{stroke-dashoffset:64}to{stroke-dashoffset:0}}',
   '@media (prefers-reduced-motion:reduce){.wl-snail .spiral{animation:none}}',
 ].join('')
 
