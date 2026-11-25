@@ -16,7 +16,7 @@ test('stable releases validate strict versions, full revisions/checksums and saf
   assert.equal(releaseUrl('http://127.0.0.1:1234/'), 'http://127.0.0.1:1234')
   const rendered = renderClientInstaller('@VERSION@ @REVISION@ @SHA256@ @TARBALL@ @SERVICE@', 'https://example.test', release)
   assert.ok(rendered.includes(release.revision)); assert.doesNotMatch(rendered, /@[A-Z]+@/)
-  assert.ok(publishedClientRelease()?.tarball.endsWith(publishedClientRelease()!.revision)); assert.ok(!publishedClientRelease()?.tarball.endsWith('/main'))
+  assert.ok(publishedClientRelease()?.tarball.endsWith(`/archive/${publishedClientRelease()!.revision}.tar.gz`), 'explicit .tar.gz: a bare /archive/<rev> is a zip for Windows'); assert.ok(!publishedClientRelease()?.tarball.endsWith('/main'))
 })
 test('the service image includes its published client release manifest', () => {
   const allowlist = fs.readFileSync(new URL('../.dockerignore', import.meta.url), 'utf8')

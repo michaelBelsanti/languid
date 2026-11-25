@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { newerVersion, parseClientRelease, releaseUrl } from '../src/client-release.ts'
+import { archiveUrl, newerVersion, parseClientRelease, releaseUrl } from '../src/client-release.ts'
 const root = new URL('../', import.meta.url)
 process.chdir(fileURLToPath(root))
 const [version, ref = 'origin/main', ...extra] = process.argv.slice(2)
@@ -18,7 +18,7 @@ if (fs.existsSync(manifest)) {
   if (!newerVersion(version, old.version)) throw new Error(`release version must be newer than ${old.version}; never rewrite a published version`)
 }
 const source = releaseUrl(process.env.LANGUID_SOURCE_URL ?? 'https://tangled.org/cameron.stream/languid')
-const url = `${source}/archive/${revision}`
+const url = archiveUrl(source, revision)
 const response = await fetch(url, { signal: AbortSignal.timeout(60_000) })
 if (!response.ok) throw new Error(`archive download failed: HTTP ${response.status}`)
 const archive = new Uint8Array(await response.arrayBuffer())

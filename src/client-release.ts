@@ -22,11 +22,19 @@ export function releaseUrl(raw: string): string {
   if (url.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) throw new Error('client releases require HTTPS (except localhost)')
   return raw.replace(/\/$/, '')
 }
+/**
+ * The release archive for a revision. Always the explicit `.tar.gz`: tangled.org picks the format of a
+ * bare `/archive/<rev>` from the User-Agent and sends Windows PowerShell a zip, whose hash never
+ * matches the manifest (problem report r-wai6fb, 2026-11-25).
+ */
+export function archiveUrl(source: string, revision: string): string {
+  return `${releaseUrl(source)}/archive/${revision}.tar.gz`
+}
 export function publishedClientRelease(): DownloadableRelease | undefined {
   try {
     const release = parseClientRelease(JSON.parse(fs.readFileSync(new URL('../client-release.json', import.meta.url), 'utf8')))
     const source = releaseUrl(process.env.LANGUID_SOURCE_URL ?? 'https://tangled.org/cameron.stream/languid')
-    const tarball = releaseUrl(process.env.LANGUID_SOURCE_TARBALL ?? `${source}/archive/${release.revision}`)
+    const tarball = releaseUrl(process.env.LANGUID_SOURCE_TARBALL ?? archiveUrl(source, release.revision))
     return { ...release, tarball }
   } catch { return undefined }
 }
