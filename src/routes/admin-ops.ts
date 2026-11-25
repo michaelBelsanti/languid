@@ -8,6 +8,7 @@ import { TELEMETRY_RECIPIENT } from '../telemetry.ts'
 import { notFoundPage, sentence, simplePage } from '../web.ts'
 import type { OpsMessages } from '../messages.ts'
 import type { PageCtx, Route } from './ctx.ts'
+import { formPage } from './form-page.ts'
 
 type FeedbackInbox = ReturnType<typeof feedbackInbox>
 
@@ -89,13 +90,10 @@ export function adminOpsRoutes(ctx: PageCtx, deps: AdminOpsDeps): Route[] {
       const messages = await opsMessages.all()
       return adminMessagesPage({ messages, dismissed: opsMessages.dismissals(), owners, from: reads.ops()?.handle, ...(notice ? { notice } : {}) })
     }
-    if (req.method === 'POST') {
-      if (!ctx.logins!.sameOrigin(req.headers.origin)) return writePage(req, res, simplePage(403, 'Not from here', "<p>This request didn't come from this service's own page.</p>"))
-      if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
-      const form = new URLSearchParams(await readText(req, 64 * 1024))
-      const action = form.get('action')
-      try {
-        if (action === 'send') {
+    return formPage(ctx, req, res, {
+      maxBody: 64 * 1024,
+      actions: {
+        send: async (form) => {
           const to = form.get('to') || undefined
           const state = reads.view()
           if (to && !state.owners?.[to] && state.owner?.did !== to) return writePage(req, res, await view({ text: 'Pick someone who has signed up.', error: true }))
@@ -105,19 +103,20 @@ export function adminOpsRoutes(ctx: PageCtx, deps: AdminOpsDeps): Route[] {
           const m = await opsMessages.send({ title, body, ...(to ? { to } : {}) })
           log(`messages: sent ${m.rkey} to ${to ?? 'everyone'}`)
           return writePage(req, res, await view({ text: to ? `Sent to ${state.owners?.[to]?.handle ?? state.owner?.handle ?? to}.` : 'Sent to everyone.' }))
-        }
-        if (action === 'delete') {
+        },
+        delete: async (form) => {
           await opsMessages.remove(form.get('message') ?? '')
           return writePage(req, res, await view({ text: 'Deleted.' }))
-        }
-      } catch (e: any) {
-        log(`messages: ${action} failed: ${e?.stack ?? e}`)
-        return writePage(req, res, await view({ text: sentence(e?.message ?? 'That failed. Try again.'), error: true }))
-      }
-      return writePage(req, res, await view({ text: 'Pick Send or Delete.', error: true }))
-    }
-    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the form on the page.</p>'))
-    return writePage(req, res, await view())
+        },
+      },
+      onError: async (e, action) => {
+        log(`messages: ${action} failed: ${e instanceof Error ? e.stack : String(e)}`)
+        return writePage(req, res, await view({ text: sentence(e instanceof Error ? e.message : 'That failed. Try again.'), error: true }))
+      },
+      otherwise: async () => writePage(req, res, await view({ text: 'Pick Send or Delete.', error: true })),
+      otherMethods: 'Use the form on the page.',
+      render: async () => writePage(req, res, await view()),
+    })
   }
 
   return [

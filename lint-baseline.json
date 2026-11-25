@@ -2,7 +2,7 @@
   "rules": {
     "correctness/noUnusedVariables": 18,
     "suspicious/noEmptyBlockStatements": 265,
-    "suspicious/noExplicitAny": 1513
+    "suspicious/noExplicitAny": 1511
   },
   "files": {
     "packages/pi-languid/index.ts": {
@@ -215,7 +215,7 @@
       "suspicious/noExplicitAny": 1
     },
     "src/routes/admin-ops.ts": {
-      "suspicious/noExplicitAny": 2
+      "suspicious/noExplicitAny": 1
     },
     "src/routes/admin.ts": {
       "suspicious/noExplicitAny": 4
@@ -230,7 +230,7 @@
       "suspicious/noExplicitAny": 3
     },
     "src/routes/notifications.ts": {
-      "suspicious/noExplicitAny": 2
+      "suspicious/noExplicitAny": 1
     },
     "src/routes/notify.ts": {
       "suspicious/noExplicitAny": 2
