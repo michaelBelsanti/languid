@@ -143,6 +143,12 @@ const ROWS: Row[] = [
   ["POST","/inbox","out",303,"/"],
   ["POST","/inbox","owner",303,"/inbox?error=No+such+agent."],
   ["POST","/inbox","other",303,"/inbox?error=No+such+agent."],
+  ["GET","/feedback","out",303,"/"],
+  ["GET","/feedback","owner",404,"Languid"],
+  ["GET","/feedback","other",404,"Languid"],
+  ["POST","/feedback","out",303,"/"],
+  ["POST","/feedback","owner",404,"Languid"],
+  ["POST","/feedback","other",404,"Languid"],
   ["GET","/settings/tools","out",303,"/"],
   ["GET","/settings/tools","owner",303,"/"],
   ["GET","/settings/tools","other",303,"/"],
@@ -243,4 +249,46 @@ test('each path is answered by the same handler: status, and redirect, page titl
   const got: Row[] = []
   for (const [method, p, who] of ROWS) got.push([method, p, who, ...(await call(method, p, who))])
   assert.deepEqual(got, ROWS)
+})
+
+/** The paths src/routes/*.ts match on: string literals in each `match:`, with `${X}` constants resolved. */
+function routeModulePaths(): { file: string; path: string; prefix: boolean }[] {
+  const dir = path.join(import.meta.dirname, '..', 'src', 'routes')
+  const constants = new Map<string, string>()
+  for (const f of fs.readdirSync(path.join(dir, '..'), { recursive: true }) as string[]) {
+    if (!f.endsWith('.ts')) continue
+    for (const m of fs.readFileSync(path.join(dir, '..', f), 'utf8').matchAll(/export const ([A-Z_]+_PATH) = '([^']+)'/g)) constants.set(m[1], m[2])
+  }
+  const out: { file: string; path: string; prefix: boolean }[] = []
+  for (const file of fs.readdirSync(dir).filter((f) => f.endsWith('.ts')).sort()) {
+    for (const line of fs.readFileSync(path.join(dir, file), 'utf8').split('\n')) {
+      if (!/\bmatch: \(url\) =>/.test(line)) continue
+      for (const m of line.matchAll(/url\.pathname(?: === |\.startsWith\()(?:'([^']+)'|`([^`]+)`|([A-Z_]+_PATH))/g)) {
+        const raw = m[1] ?? m[2] ?? `\${${m[3]}}`
+        const resolved = raw.replace(/\$\{([A-Z_]+_PATH)\}/g, (_, name: string) => constants.get(name) ?? assert.fail(`${file}: unknown ${name}`))
+        out.push({ file, path: resolved, prefix: m[0].includes('startsWith') })
+      }
+    }
+  }
+  return out
+}
+
+test('every path a src/routes/ module matches has rows above, for every viewer', () => {
+  const paths = routeModulePaths()
+  assert.ok(paths.length >= 15, `found only ${paths.length} route paths; is the match: pattern still parsed?`)
+  const missing: string[] = []
+  for (const { file, path: p, prefix } of paths) {
+    for (const who of ['out', 'owner', 'other'] as Who[]) {
+      const hit = ROWS.some(([, rowPath, rowWho]) => rowWho === who && (prefix ? rowPath.startsWith(p) && rowPath !== p.replace(/\/$/, '') : rowPath.split('?')[0] === p))
+      if (!hit) missing.push(`${file}: ${p}${prefix ? '…' : ''} (${who})`)
+    }
+  }
+  assert.deepEqual(missing, [])
+})
+
+test('the rows pin an unknown path and have no duplicates', () => {
+  assert.ok(ROWS.some(([method, p, , status]) => method === 'GET' && p === '/nope' && status === 404))
+  const seen = new Set<string>()
+  const dupes = ROWS.map(([m, p, w]) => `${m} ${p} ${w}`).filter((k) => seen.has(k) || !seen.add(k))
+  assert.deepEqual(dupes, [])
 })
