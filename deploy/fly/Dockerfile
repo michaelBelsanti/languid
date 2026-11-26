@@ -22,6 +22,7 @@ COPY scripts/install.sh scripts/install.ps1 ./scripts/
 COPY lexicons ./lexicons
 COPY docs/site ./docs/site
 COPY docs/hosting.md ./docs/hosting.md
+COPY docs/self-hosting.md ./docs/self-hosting.md
 COPY docs/evals.md ./docs/evals.md
 COPY deploy/fly/languid.sh /languid.sh
 # `fly ssh console -C "languid agent create scout"` on the host

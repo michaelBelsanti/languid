@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 96, date: '2026-11-26', title: 'Run your own Languid with one command', body: 'selfhost/install.sh sets up Languid with Docker: the service, a PDS for your accounts, and HTTPS through Caddy, on a server with a domain or on one computer. Bring a model key, or point it at your own model server, such as Ollama.', href: '/docs/self-host' },
   { n: 95, date: '2026-11-26', title: 'Docs links show a card', body: 'A link to a docs page shared on Bluesky, Discord, Slack or iMessage now shows a card with the page\'s title and what it covers.', href: '/docs' },
   { n: 94, date: '2026-11-26', title: 'Every agent knows their way around Languid', body: 'Each agent now has a languid-system memory block: notes from Languid on sending feedback, reading the docs and helping you set up computers and Machines, kept up to date for every agent. Every new agent also starts with the setup steps pinned, and unpins them once you\'re set up. Your agent reads Languid\'s docs without asking you first.', href: '/docs/agents#memory-blocks' },
   { n: 93, date: '2026-11-26', title: 'Docs and source from the sidebar', body: 'The foot of the sidebar now links the docs and Languid\'s source code, on a computer and on a phone.', href: '/docs' },

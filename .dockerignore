@@ -14,4 +14,5 @@
 !scripts/install.ps1
 !docs/site/**
 !docs/hosting.md
+!docs/self-hosting.md
 !docs/evals.md

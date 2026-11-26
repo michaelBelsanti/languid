@@ -1,6 +1,6 @@
 # Hosting languid on Fly.io
 
-A hosted setup keeps agents running while your own computers are off. This guide sets one up on [Fly.io](https://fly.io) with three apps, all built from the repo root with configs in `deploy/fly/`. The configs are the ones [languid.ai](https://languid.ai) runs; change the app names, domains and region to your own. (The build context is filtered by `/.dockerignore`, an allowlist.)
+For the one-command Docker setup on any server or computer, see [Self-host](self-hosting.md). A hosted setup keeps agents running while your own computers are off. This guide sets one up on [Fly.io](https://fly.io) with three apps, all built from the repo root with configs in `deploy/fly/`. The configs are the ones [languid.ai](https://languid.ai) runs; change the app names, domains and region to your own. (The build context is filtered by `/.dockerignore`, an allowlist.)
 
 | config | role | public? |
 |---|---|---|

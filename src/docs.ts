@@ -46,7 +46,8 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'turn', title: 'A turn, step by step', section: 'Developers', file: 'docs/site/turn.md', description: 'What happens between Send and the answer: which machine does each part, what is written where, and what has to stay running.' },
   { slug: 'records', title: 'Records', section: 'Developers', file: 'docs/site/records.md', description: "The ai.languid.* records that hold an agent's state, and where each one lives." },
   { slug: 'evals', title: 'Evals', section: 'Developers', file: 'docs/evals.md', description: 'How standards work underneath: the case format, graders, runs, the gate, and every trial kept as training data.' },
-  { slug: 'self-host', title: 'Self-host', section: 'Developers', file: 'docs/hosting.md', description: 'Run your own Languid on Fly.io: the PDS, the service and runners.' },
+  { slug: 'self-host', title: 'Self-host', section: 'Developers', file: 'docs/self-hosting.md', description: 'Run your own Languid with one command, on a server with a domain or on this computer.' },
+  { slug: 'self-host-fly', title: 'Host on Fly.io', section: 'Developers', file: 'docs/hosting.md', description: 'The setup languid.ai runs: the PDS, the service and runners on Fly.io, with Tailscale.' },
 ]
 
 const href = (p: DocPage) => (p.slug ? `/docs/${p.slug}` : '/docs')
