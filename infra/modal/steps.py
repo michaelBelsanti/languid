@@ -23,6 +23,9 @@ PI_AI = "1.6.1"
 
 image = (
     modal.Image.from_registry("node:22-slim", add_python="3.12")
+    # The service spawns `work` from Modal's JS client, which sends the call's arguments as CBOR;
+    # without cbor2 every call fails before the function starts.
+    .pip_install("cbor2")
     .workdir("/app")
     .run_commands(
         "echo '{\"type\":\"module\",\"private\":true}' > package.json",
