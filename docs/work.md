@@ -42,6 +42,26 @@ the item. Completing is refused if the lease lapsed or the thread's head moved (
 and the item runs again. That's safe for model steps, whose output is written only when they finish.
 Tool calls stay at-most-once.
 
+## Remote steps
+
+`src/remote-steps.ts` lets the service hand a step's model call to a worker on Modal instead of making
+it in its own process. Only Machine runs and schedule wakeups go (latency `soon`, no streaming); chat
+and task threads stay in-process. Everything around the call stays on the service: it compiles the
+transcript, resolves the provider's auth for that one request (an owner's key or ChatGPT sign-in
+leaves only as that request's credentials), runs every wrapper of the call (metering, strict tools)
+and writes the reply. Tool calls never go to these workers.
+
+- **Claim and complete.** The worker (`src/step-worker.ts`) long-polls `ai.languid.step.claim`, which
+  leases the oldest waiting step to it (`src/leases.ts`), runs `advance()` on it and posts the reply to
+  `ai.languid.step.complete`. Both take the shared `LANGUID_STEP_SECRET` as a bearer token.
+- **Scale to zero.** The service spawns a worker (`infra/modal/steps.py`, app `languid-steps`) when a
+  step is waiting and no worker has room. A worker runs up to 16 steps at once and exits after 30 idle
+  seconds. No container stays warm.
+- **Fallback.** A step no worker claims within 45 seconds, whose worker lapsed (10 minutes), or whose
+  worker couldn't run it, runs in-process as before. A late reply is refused.
+- **Switch.** Off unless `LANGUID_REMOTE_STEPS=modal`, `LANGUID_STEP_SECRET` and the Modal token are set
+  on the host. Unset `LANGUID_REMOTE_STEPS` to go back to in-process steps.
+
 ## Index
 
 `src/work-index.ts` keeps, per agent, which threads are unfinished and how far the service has read the

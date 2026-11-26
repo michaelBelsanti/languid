@@ -80,6 +80,7 @@ import type { McpFetch, McpTool as RemoteTool } from './mcp-client.ts'
 import { LATEST_NEWS, NEWS_COOKIE, NEWS_PATH, newsPage, newsUnread } from './news-page.ts'
 import { recordUsage } from './usage.ts'
 import { applyStripeEvent, isActive, PLANS, stripeConfig, subscriptionEventOwner, verifyStripeSignature, type BillingEntry } from './billing.ts'
+import { POLL_MS, RemoteSteps, spawnModalStepWorker, workerAuthorized } from './remote-steps.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoApprove, type AutoVerdict } from './auto-approve.ts'
@@ -285,6 +286,10 @@ export interface ServeOptions {
   telegram?: boolean
   /** Cloud sandboxes (sandboxes.ts). Defaults to Modal when MODAL_TOKEN_ID and MODAL_TOKEN_SECRET are set; tests pass a fake. */
   sandboxes?: SandboxProvider
+  /** Model steps on remote workers (remote-steps.ts). Defaults to Modal when LANGUID_REMOTE_STEPS=modal and LANGUID_STEP_SECRET are set. */
+  remoteSteps?: RemoteSteps
+  /** The secret remote step workers present. Defaults to LANGUID_STEP_SECRET. */
+  stepSecret?: string
   /** How long a run waits for the owner's answer (default APPROVAL_TIMEOUT_MS; tests shorten it). */
   approvalTimeoutMs?: number
   /** Sail deferred-completion reconciliation interval in ms; false disables automatic polling. */
@@ -482,6 +487,13 @@ export function createService(opts: ServeOptions) {
   const feedbackTriage = new FeedbackTriageJournal(() => opsSpace.open())
   const approvalTimeout = opts.approvalTimeoutMs ?? APPROVAL_TIMEOUT_MS
   const getModels = opts.models ?? createModels
+  // Remote steps (remote-steps.ts): Machine and schedule steps' model calls on Modal workers, with the
+  // in-process call as the fallback. LANGUID_REMOTE_STEPS unset (the default): everything runs here.
+  const stepSecret = opts.stepSecret ?? process.env.LANGUID_STEP_SECRET
+  const remoteSteps: RemoteSteps | undefined =
+    opts.remoteSteps ?? (process.env.LANGUID_REMOTE_STEPS === 'modal' && stepSecret && modalConfigured() ? new RemoteSteps({ spawn: spawnModalStepWorker(), log }) : undefined)
+  if (remoteSteps) log('remote steps: on (Modal)')
+  const remote = <T extends Models>(m: T): T => (remoteSteps ? remoteSteps.wrap(m) : m)
   const chatgpt = opts.chatgpt ?? new ChatGPTConnections()
   const claude = opts.claude ?? new ClaudeConnections()
   const openrouter = opts.openrouter ?? new OpenRouterConnections()
@@ -501,8 +513,8 @@ export function createService(opts: ServeOptions) {
     saveState(state)
   }
   const ownerModels = async (did: string): Promise<Models> => {
-    const host = await getModels()
-    const owner = await chatgpt.runtime(did)
+    const host = remote(await getModels())
+    const owner = remote(await chatgpt.runtime(did))
     for (const k of keyConnections) await k.apply(did, owner)
     // Preserve pi credentials for the installation owner, never for invited owners.
     const install = () => did === peekState().owner?.did
@@ -3721,6 +3733,32 @@ export function createService(opts: ServeOptions) {
     }
     const ok = hub.result(key, String(input.id ?? ''), input)
     return ok ? send(200, {}) : send(404, { error: 'JobNotFound', message: 'no such job (it may have timed out)' })
+  }
+
+  const STEP_METHODS = new Set(['claim', 'complete'].map((m) => `/xrpc/ai.languid.step.${m}`))
+  /** Remote step workers (remote-steps.ts, step-worker.ts): claim a step, post its reply. Shared-secret auth. */
+  async function stepWorkerRequest(nsid: string, req: http.IncomingMessage, send: (status: number, body: unknown) => void, ip: string) {
+    if (!remoteSteps || !workerAuthorized(req.headers.authorization, stepSecret)) {
+      if (req.headers.authorization) limit('authFailures', ip)
+      return send(401, { error: 'AuthRequired', message: 'unknown worker secret' })
+    }
+    let input: Record<string, unknown> | undefined
+    try {
+      input = await readJson(req, nsid === 'ai.languid.step.complete' ? 8 * 1024 * 1024 : 4 * 1024)
+    } catch (e) {
+      const err = e as { status?: number; error?: string; message?: string }
+      return send(err.status ?? 400, { error: err.error ?? 'InvalidRequest', message: err.message })
+    }
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return send(400, { error: 'InvalidRequest', message: 'expected a JSON object' })
+    if (nsid === 'ai.languid.step.claim') {
+      const worker = typeof input.worker === 'string' ? input.worker.slice(0, 100) : 'worker'
+      const closed = new AbortController()
+      req.socket.once('close', () => closed.abort())
+      return send(200, (await remoteSteps.claim(worker, POLL_MS, closed.signal)) ?? {})
+    }
+    const lease = String(input.lease ?? '')
+    const ok = typeof input.error === 'string' ? remoteSteps.fail(lease, input.error) : remoteSteps.complete(lease, input.message)
+    return ok ? send(200, {}) : send(409, { error: 'LeaseGone', message: 'the lease lapsed or is unknown; the step runs elsewhere' })
   }
 
   /** A runner's background job ended. Only the agent whose call started it, on that computer, takes the report. */
@@ -8773,6 +8811,7 @@ export function createService(opts: ServeOptions) {
       log(`problem report ${id}: ${ev.method}`)
       return send(200, { id })
     }
+    if (STEP_METHODS.has(url.pathname) && req.method === 'POST') return stepWorkerRequest(url.pathname.slice(6), req, send, ip)
     if (RUNNER_METHODS.has(url.pathname) && req.method === 'POST') {
       return runnerRequest(url.pathname.slice(6), req, res, send, ip)
     }

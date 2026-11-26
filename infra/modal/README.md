@@ -40,3 +40,15 @@ fly secrets unset LANGUID_INKLING_BASE_URL LANGUID_INKLING_API_KEY -a languid-ni
 - **The `vllm/vllm-openai:inkling-2-small` image** ships a FlashInfer whose `_get_allocation_prop` takes a handle type that Inkling's multicast memory doesn't pass. The image build patches that one line.
 - **Modal GPUs.** Multi-GPU B200 machines went unscheduled for over an hour, while B300 came in about a minute. After a crash, Modal waits up to an hour before the next container. `modal app stop inkling` followed by a deploy starts fresh. The server exits as soon as vLLM dies, so crashes show up fast.
 - **B300:2 also runs**, at about 290 tok/s for one request and 2,500 tok/s across 32. But its KV cache holds only about 138k tokens, roughly one long agent at a time.
+
+# Step workers
+
+`steps.py`, app `languid-steps`: the remote step workers ([../../docs/work.md](../../docs/work.md#remote-steps)). CPU only (0.125 core, 512 MiB), at most 4 containers, none kept warm. The service spawns `work` when a Machine or schedule step is waiting; each worker exits after 30 idle seconds.
+
+```sh
+just secrets modal                        # the Modal secret languid-steps (LANGUID_STEP_SECRET, LANGUID_STEP_HOST)
+modal deploy infra/modal/steps.py         # after changing src/step.ts or src/step-worker.ts
+modal run infra/modal/steps.py::smoke     # one model-free step through the image
+```
+
+Redeploy when `src/step.ts`, `src/step-worker.ts` or pi's version changes: the image copies those two files and pins pi.

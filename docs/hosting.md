@@ -33,6 +33,7 @@ Never in the repo, never in records. One source holds every value: a Bitwarden S
 | `*_API_KEY` (`OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `RADIUS_API_KEY`, …) | service | model provider keys |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | service | optional: selling credit and plans on `/billing` (see [Credit and billing](#credit-and-billing)) |
 | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | service | optional: cloud sandboxes on Modal |
+| `LANGUID_STEP_SECRET`, `LANGUID_REMOTE_STEPS` | service | optional: Machine and schedule steps on Modal workers ([work.md](work.md#remote-steps)); `just secrets modal` copies the secret to the Modal secret `languid-steps`, and `LANGUID_REMOTE_STEPS=modal` turns it on |
 | `LANGUID_SERVICE_URL`, `LANGUID_JOIN_CODE` | runners | set by hand per runner (see [Runners on Fly](#6-runners-on-fly)); a plain code works once, a reusable one (`--uses`) for many runners |
 
 To add or change a key without it passing through anyone else: `just secrets set OPENROUTER_API_KEY` (it asks for the value without echoing it, or reads it from a pipe).

@@ -2,7 +2,7 @@
 # Languid's hosted secrets: Bitwarden Secrets Manager is the source, Fly and Modal get copies.
 #   secrets.sh setup                               install bws and store this machine's access token (once per machine)
 #   secrets.sh pds|host|runner <app> [--dry-run]   stage the keys that app needs on Fly (they take effect on the next deploy)
-#   secrets.sh modal [--dry-run]                   set the Modal secret inkling-api-key (INKLING_API_KEY)
+#   secrets.sh modal [--dry-run]                   set the Modal secrets inkling-api-key (INKLING_API_KEY) and languid-steps (LANGUID_STEP_SECRET)
 #   secrets.sh check [app]                         key names in Bitwarden, hosted.env and Fly (default languid-nimbus)
 #   secrets.sh import [--from-fly <app>]           copy hosted.env (and inkling-modal.key), or an app's Fly-only keys, into Bitwarden
 #   secrets.sh set KEY < value | unset KEY ...     change one secret in the source
@@ -108,7 +108,7 @@ stage() {
   role="$1"; app="${2:?usage: secrets.sh $1 <app> [--dry-run]}"; dry="${3:-}"
   case "$role" in
     pds) pattern='PDS_JWT_SECRET|PDS_ADMIN_PASSWORD|PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX' ;;
-    host) pattern='PDS_ADMIN_PASSWORD|LANGUID_SERVER_TOKEN|LANGUID_SECRET_KEY|TS_AUTHKEY|STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET|LANGUID_INKLING_BASE_URL|LANGUID_PROVIDER_DIAGNOSTICS|MODAL_TOKEN_ID|MODAL_TOKEN_SECRET|LANGUID_VAPID_PUBLIC_KEY|LANGUID_VAPID_PRIVATE_KEY|COMAIL_DID|COMAIL_FROM|[A-Z0-9_]+_API_KEY' ;;
+    host) pattern='PDS_ADMIN_PASSWORD|LANGUID_SERVER_TOKEN|LANGUID_SECRET_KEY|TS_AUTHKEY|STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET|LANGUID_INKLING_BASE_URL|LANGUID_PROVIDER_DIAGNOSTICS|MODAL_TOKEN_ID|MODAL_TOKEN_SECRET|LANGUID_STEP_SECRET|LANGUID_REMOTE_STEPS|LANGUID_VAPID_PUBLIC_KEY|LANGUID_VAPID_PRIVATE_KEY|COMAIL_DID|COMAIL_FROM|[A-Z0-9_]+_API_KEY' ;;
     runner) pattern='TS_AUTHKEY' ;;
   esac
   load
@@ -128,17 +128,27 @@ stage() {
 modal_push() {
   load
   line=$(printf '%s\n' "$secrets" | grep '^INKLING_API_KEY=' || true)
-  [ -n "$line" ] || die "no INKLING_API_KEY in $source"
+  step=$(printf '%s\n' "$secrets" | grep '^LANGUID_STEP_SECRET=' || true)
+  [ -n "$line$step" ] || die "no INKLING_API_KEY or LANGUID_STEP_SECRET in $source"
   if [ "${1:-}" = --dry-run ]; then
-    echo "would set Modal secret inkling-api-key from $source: INKLING_API_KEY"
-    return
+    [ -n "$line" ] && echo "would set Modal secret inkling-api-key from $source: INKLING_API_KEY"
+    [ -n "$step" ] && echo "would set Modal secret languid-steps from $source: LANGUID_STEP_SECRET, LANGUID_STEP_HOST"
+    return 0
   fi
   modal=$(command -v modal || echo "$HOME/.local/bin/modal")
   # modal wants a regular file, not a pipe: a 0600 file in a private dir, removed on exit
   tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT INT TERM
-  (umask 077; printf '%s' "${line#*=}" | jq -R '{INKLING_API_KEY: .}' > "$tmp/modal.json")
-  "$modal" secret create inkling-api-key --from-json "$tmp/modal.json" --force >/dev/null
-  echo "set Modal secret inkling-api-key from $source: INKLING_API_KEY"
+  if [ -n "$line" ]; then
+    (umask 077; printf '%s' "${line#*=}" | jq -R '{INKLING_API_KEY: .}' > "$tmp/modal.json")
+    "$modal" secret create inkling-api-key --from-json "$tmp/modal.json" --force >/dev/null
+    echo "set Modal secret inkling-api-key from $source: INKLING_API_KEY"
+  fi
+  if [ -n "$step" ]; then
+    # Remote step workers (infra/modal/steps.py) call back to the service here.
+    (umask 077; printf '%s' "${step#*=}" | jq -R --arg host "${LANGUID_STEP_HOST:-https://languid.ai}" '{LANGUID_STEP_SECRET: ., LANGUID_STEP_HOST: $host}' > "$tmp/steps.json")
+    "$modal" secret create languid-steps --from-json "$tmp/steps.json" --force >/dev/null
+    echo "set Modal secret languid-steps from $source: LANGUID_STEP_SECRET, LANGUID_STEP_HOST"
+  fi
 }
 
 check() {
