@@ -43,10 +43,19 @@ export const FAVICON =
 
 /** Add to Home Screen: the snail in ink on paper, and the manifest that names the app and its colours. */
 export const APP_ICON = fs.readFileSync(new URL('./icons/app-icon.png', import.meta.url))
-export const APP_MANIFEST = JSON.stringify({
-  name: 'Languid', short_name: 'Languid', start_url: '/', scope: '/', display: 'standalone',
-  icons: [{ src: '/icon.png', sizes: '512x512', type: 'image/png', purpose: 'any' }],
-})
+// Chrome on Android paints an installed app's system bars from the manifest's theme_color alone, and white without one
+// (a white strip under the composer in dark mode, Cameron, 2026-11-26). A manifest can't follow the colour scheme, so the
+// server picks it per request from the Sec-CH-Prefers-Color-Scheme hint that pages ask for (COLOR_SCHEME_HINT).
+export const appManifest = (dark: boolean) => {
+  const color = dark ? '#131210' : '#faf9f6'
+  return JSON.stringify({
+    name: 'Languid', short_name: 'Languid', start_url: '/', scope: '/', display: 'standalone',
+    theme_color: color, background_color: color,
+    icons: [{ src: '/icon.png', sizes: '512x512', type: 'image/png', purpose: 'any' }],
+  })
+}
+/** The client hint that tells the server the phone's light or dark theme when Chrome fetches the manifest. */
+export const COLOR_SCHEME_HINT = 'Sec-CH-Prefers-Color-Scheme'
 
 /** The favicon's address carries a hash of it, so browsers that cached an older icon fetch this one. */
 const FAVICON_HREF = `/favicon.svg?v=${crypto.createHash('sha256').update(FAVICON).digest('hex').slice(0, 10)}`
@@ -1058,6 +1067,8 @@ function headers(formAction = "'self'", script: boolean | 'only' = false, microp
     'x-frame-options': 'DENY',
     'cross-origin-opener-policy': 'same-origin',
     'permissions-policy': microphone ? 'microphone=(self)' : 'microphone=()',
+    // So the manifest's colours can match the phone's theme (appManifest).
+    'accept-ch': COLOR_SCHEME_HINT,
   }
 }
 

@@ -750,12 +750,23 @@ test('M9: createAgent deletes newly created PDS account if openAgentSpace fails'
 })
 
 test('pages link the home-screen manifest and icon, and the CSP lets the manifest load', async () => {
-  const { page, APP_MANIFEST, APP_ICON } = await import('../src/web.ts')
+  const { page, appManifest, APP_ICON } = await import('../src/web.ts')
   const p = page(200, 'Languid', '<p>x</p>', { app: true })
   assert.match(String(p.body), /<link rel="manifest" href="\/manifest.webmanifest">/)
   assert.match(String(p.body), /<link rel="apple-touch-icon" href="\/icon.png">/)
   assert.match(String(p.headers['content-security-policy']), /manifest-src 'self'/)
-  const m = JSON.parse(APP_MANIFEST)
+  // Chrome on Android colours the installed app's navigation bar from theme_color (white without it), so pages ask for the
+  // colour-scheme hint and the manifest's colours match the page background in each theme.
+  assert.equal(p.headers['accept-ch'], 'Sec-CH-Prefers-Color-Scheme')
+  const body = String(p.body)
+  for (const dark of [false, true]) {
+    const m = JSON.parse(appManifest(dark))
+    const meta = body.match(new RegExp(`<meta name="theme-color" content="(#[0-9a-f]+)" media="\\(prefers-color-scheme:${dark ? 'dark' : 'light'}\\)">`))
+    assert.ok(meta, 'the page has a theme-color for this scheme')
+    assert.equal(m.theme_color, meta[1])
+    assert.equal(m.background_color, meta[1])
+  }
+  const m = JSON.parse(appManifest(false))
   assert.equal(m.display, 'standalone')
   assert.equal(m.icons[0].src, '/icon.png')
   assert.equal(APP_ICON.subarray(1, 4).toString(), 'PNG')
