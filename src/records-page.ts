@@ -110,7 +110,7 @@ export function recordsIndexPage(v: IndexView): Page {
     .map(({ repo, collections, error }) => {
       const rows = collections.length
         ? `<ul class="rows">${collections
-            .map((c) => `<li><a href="${navHref(v.agent, repo, c.nsid)}"><span class="k">${esc(c.nsid)}</span>${c.count === undefined ? '' : `<span class="n">${n(c.count)}</span>`}</a></li>`)
+            .map((c) => `<li><a href="${navHref(v.agent, repo, c.nsid)}"><span class="k">${esc(c.nsid).replaceAll('.', '.<wbr>')}</span>${c.count === undefined ? '' : `<span class="n">${n(c.count)}</span>`}</a></li>`)
             .join('')}</ul>`
         : `<p class="none">${error ? esc(error) : 'No records yet.'}</p>`
       return (
@@ -138,7 +138,7 @@ export interface RepoView extends Base {
 export function repoPage(v: RepoView): Page {
   const rows = v.collections.length
     ? `<ul class="rows">${v.collections
-        .map((c) => `<li><a href="${navHref(v.agent, v.repo, c.nsid)}"><span class="k">${esc(c.nsid)}</span>${c.count === undefined ? '' : `<span class="n">${n(c.count)}</span>`}</a></li>`)
+        .map((c) => `<li><a href="${navHref(v.agent, v.repo, c.nsid)}"><span class="k">${esc(c.nsid).replaceAll('.', '.<wbr>')}</span>${c.count === undefined ? '' : `<span class="n">${n(c.count)}</span>`}</a></li>`)
         .join('')}</ul>`
     : `<p class="none">No records yet.</p>`
   return shell(

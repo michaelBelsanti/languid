@@ -111,8 +111,8 @@ const CSS =
   '.filters a[aria-current]{border-color:var(--fg);color:var(--fg)}' +
   '.runs{margin:1rem 0 0;padding:0;list-style:none;max-width:46rem}' +
   '.runs li{display:grid;gap:.3rem;padding:.85rem 0;border-top:1px solid var(--hair);font-size:.9rem;text-indent:0}.runs li::before{content:none}' +
-  '.run-head{display:flex;gap:.25rem 1rem;flex-wrap:wrap;align-items:baseline}' +
-  '.run-head .what{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+  '.run-head{display:flex;gap:.25rem 1rem;align-items:baseline}' +
+  '.run-head .what{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
   '.run-head .what a{color:var(--fg);text-decoration:none}.run-head .what a:hover{text-decoration:underline}' +
   '.run-head time{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap;font-size:.82rem}' +
   '.run-meta{display:flex;gap:.25rem .9rem;flex-wrap:wrap;font-size:.82rem;color:var(--muted);font-variant-numeric:tabular-nums}' +

@@ -146,7 +146,7 @@ const CSS =
   '.muted{color:var(--muted)}' +
   '.field{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.4rem 0}' +
   '.num label{display:block;margin:.8rem 0 .2rem;font-weight:500;font-size:.92rem}' +
-  '.num input{width:10rem}' +
+  '.num input{width:10rem}.num input[type=number]{width:11rem;max-width:100%}' +
   '.num small,.choice small{display:block;color:var(--muted);font-size:.85rem;margin-top:.2rem}' +
   '.choice{display:flex;gap:.6rem;align-items:flex-start;margin:.5rem 0;cursor:pointer}' +
   '.choice input{flex:none;width:auto;margin:.3rem 0 0;accent-color:var(--green)}' +
@@ -709,7 +709,7 @@ export function agentSettingsPage(v: SettingsView): Page {
 
   return page(
     200,
-    `${shown} · Languid`,
+    `Settings · Languid`,
     KIT_CSS +
     CSS +
       AGENT_HEAD('settings') +

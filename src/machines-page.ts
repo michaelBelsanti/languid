@@ -384,7 +384,7 @@ export function machinePage(v: MachineView): Page {
   }
 
   const danger = v.confirm
-    ? `<div class="m-ask"><span>Delete ${esc(m.value.name)} for good?</span><form method="post" action="${at}">${hidden('action', 'delete')}<button class="k-quiet">Delete</button></form><a class="k-quiet" href="${at}">Keep</a></div>`
+    ? `<div class="m-ask"><span>Delete ${esc(m.value.name)} for good?</span><a class="k-quiet" href="${at}">Keep</a><form method="post" action="${at}">${hidden('action', 'delete')}<button class="k-quiet">Delete</button></form></div>`
     : `<a class="k-quiet" href="${at}?delete=1#delete">Delete ${esc(m.value.name)}</a>`
 
   return page(

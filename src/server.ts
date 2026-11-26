@@ -6688,7 +6688,14 @@ export function createService(opts: ServeOptions) {
       filter,
       ...(shown.length > runs.length ? { older: runs.at(-1)!.rkey } : {}),
       month,
-      threads: new Map(h.threads.map((t) => [t.rkey, t.value.title])),
+      // The name the sidebar shows; a placeholder title ("run 2026-11-26T20:55") is no name at all.
+      threads: (() => {
+        const names = new Map(h.threadList({ runs: true, archived: true }).map((t) => [t.rkey, t.name]))
+        return new Map(h.threads.flatMap((t) => {
+          const name = names.get(t.rkey) ?? t.value.title
+          return /^(run|thread|chat) \d{4}-\d\d-\d\dT/.test(name) ? [] : [[t.rkey, name] as [string, string]]
+        }))
+      })(),
       machines: new Map(h.recordsOf<Machine>(NSID.machine).map((m) => [m.rkey, m.value.name])),
       modelName,
       zone,

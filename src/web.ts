@@ -373,10 +373,12 @@ const SYSTEM = [
   // Labels: one style for section labels, table heads and eyebrows.
   '.app-nav h2,.owners th,.tbl th,table.sum th,.label,.eyebrow{font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}',
   // Controls: one height, one text size, pills.
-  'body :is(button:not([class]):not([data-verdict]):not([data-copy]),button.small,button.yes,button[data-approve],form.signin>button,form.signup button,.feedback .row button){display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);font-size:var(--t-sm);line-height:1;border-radius:var(--r-pill)}',
+  'body :is(button:not([class]):not([data-verdict]):not([data-copy]),button.small,button.k-primary,button.yes,button[data-approve],form.signin>button,form.signup button,.feedback .row button){display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);font-size:var(--t-sm);line-height:1;border-radius:var(--r-pill)}',
   // The small pills, approvals' Allow and Deny among them, at the small control height. The repeated :not only lifts this rule
   // over the one above, whose bare-button selector carries three pseudo-classes.
   'body :is(button.small,.approval .buttons button,.feedback .row button):not([data-control]):not([data-control]){height:var(--control-sm);padding:0 var(--s-3)}',
+  // A small pill beside a field takes the field's height, so the row lines up.
+  'body :has(>:is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select))>button.small:not([data-control]):not([data-control]):not([data-control]){height:var(--control);padding:0 var(--s-4)}',
   'body .approval .buttons button:not([data-control]):not([data-control]){padding:0 var(--s-4);font-size:var(--t-sm);border-radius:var(--r-pill)}',
   // Allow and Deny lead on the first line; Always allow and Allow all follow quietly on a line of their own.
   'body .approval .buttons{flex-wrap:wrap}body .approval .buttons:has([data-approve=always],[data-approve=all],input[value=always])::before{content:"";order:2;flex-basis:100%;height:0}',
@@ -670,7 +672,7 @@ const STYLE = [
     // keeps its place with the mark and Docs hidden (the sidebar has both), so the rules under each line up.
     'body.wide>header .mark{visibility:hidden}body.wide>header nav{visibility:hidden}' +
     // Whose threads these are, and which of its computers are up.
-    '.thread-panel .agent-card{display:flex;flex-direction:column;padding:0 .65rem;margin:0 0 1.5rem}' +
+    '.thread-panel .agent-card:not(.agent-row){display:flex;flex-direction:column;padding:0 .65rem;margin:0 0 1.5rem}' +
     '.thread-panel .agent-card b{font-size:.95rem;font-weight:550;color:var(--fg);letter-spacing:0}' +
     '.thread-panel .agent-card .handle{font-size:.76rem;color:var(--faint)}' +
     '.thread-panel .agent-card a.settings{font-size:.76rem;color:var(--muted);text-decoration:none;margin-top:.15rem}.thread-panel .agent-card a.settings:hover{color:var(--fg)}' +
@@ -1778,7 +1780,7 @@ export function newAgentPage(error?: string): Page {
     `<h1>New agent</h1><p class="lede">Name your new agent. You can change the display name later.</p>` +
       (error ? `<p class="notice error" role="alert">${esc(error)}</p>` : '') +
       `<form class="new" id="new-agent" method="post" action="/agents/new" style="display:flex;gap:var(--s-2);max-width:26rem">` +
-      `<input id="new-name" name="name" placeholder="name" aria-label="New agent’s name" autocomplete="off" spellcheck="false" required style="flex:1;min-width:0"><button>Make</button></form>`,
+      `<input id="new-name" name="name" placeholder="For example, Scout" aria-label="New agent’s name" autocomplete="off" spellcheck="false" required style="flex:1;min-width:0"><button class="k-primary">Make agent</button></form>`,
     { app: true },
   )
 }
