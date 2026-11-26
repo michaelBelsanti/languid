@@ -194,11 +194,11 @@ Never beats always, and anything no rule covers asks.
 
 ### Skip the questions
 
-**Allow all** under **Permissions** in the browser chat, or `--yes` on `languid run`, skips the questions for that chat or run. **Commands it may never run** are still refused.
+**Allow all** under **Permissions** in the browser chat, `/permissions allow` in pi, or `--yes` on `languid run`, skips the questions. **Permissions** in the chat and `/permissions` in pi set the same thing, saved on your agent; `--yes` (and `--languid-yes` for pi) is for that run only. **Commands it may never run** are still refused.
 
 ## Auto
 
-Choose **Auto** under **Permissions** in the browser chat, and a classifier model approves calls that are reversible and match what you asked for. Everything else comes to you in the chat and your [Inbox](/inbox).
+Choose **Auto** under **Permissions** in the browser chat, or type `/auto` in pi, and a classifier model approves calls that are reversible and match what you asked for. Everything else comes to you: in pi as the usual question, in the browser chat, and in your [Inbox](/inbox). It's saved on your agent, so pi and the browser follow the same setting; the status line in pi says **auto** while it's on, and `/auto off` goes back to asking first. For one headless run, use `languid run --auto`: what Auto doesn't approve waits in your Inbox.
 
 Your rules decide first: a call they allow runs, and a call they deny is refused.
 

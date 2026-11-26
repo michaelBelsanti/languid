@@ -4,6 +4,7 @@
 //   blip | ○ clipper (seen 2h ago) · new thread     (hollow amber dot: it isn't)
 //   blip | 2 of 3 computers online · "…"
 //   blip on ollama/lfm3:latest | ● clipper · …        (turns run on a local model, --languid-local or /model)
+//   blip | ● clipper · auto · "…"                    (permissions: auto or allow all; ask first shows nothing)
 //
 // Whether the agent's computer is up comes first: when its runner is down, tool calls wait
 // with nothing else on screen to say why. The dot says it, so there's no "online" or "offline".
@@ -24,6 +25,8 @@ export interface StatusInput {
   thread?: Pick<ThreadInfo, 'title' | 'preview' | 'messages'> & { name?: string; named?: boolean }
   /** A model outside the service this session's turns run on ("provider/id"). */
   local?: string
+  /** The session's permissions mode; "ask" (the default) isn't shown. */
+  approval?: 'ask' | 'auto' | 'allow'
   now?: number
 }
 
@@ -32,7 +35,8 @@ const PREVIEW_CHARS = 40
 export function statusLine(input: StatusInput, paint: Paint = (_c, t) => t): string {
   const who = input.local ? `${input.agent}${paint('muted', ' on ')}${paint('warning', input.local)}` : input.agent
   const head = `${who}${paint('muted', ' | ')}${computerPart(input, paint)}`
-  return [head, threadPart(input.thread)].filter(Boolean).join(paint('muted', ' · '))
+  const mode = input.approval === 'auto' ? paint('success', 'auto') : input.approval === 'allow' ? paint('warning', 'allow all') : undefined
+  return [head, mode, threadPart(input.thread)].filter(Boolean).join(paint('muted', ' · '))
 }
 
 function computerPart({ computer, computers, runners, now = Date.now() }: StatusInput, paint: Paint): string {

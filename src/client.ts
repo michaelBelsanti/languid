@@ -59,7 +59,12 @@ export interface AgentInfo {
   usage?: { input: number; output: number; cacheRead: number; cacheWrite: number; totalTokens: number }
   computers: string[]
   threads: { rkey: string; title: string }[]
+  /** The permissions mode saved on the agent; absent on older services (then "ask"). */
+  approval?: ApprovalMode
 }
+
+/** What computer tool calls that change things do: ask the owner, Auto's check, or run unasked. */
+export type ApprovalMode = 'ask' | 'auto' | 'allow'
 
 export type RunEvent =
   | { seq: number; type: 'text'; text: string }
@@ -162,6 +167,8 @@ export interface RecordedCall {
   computer?: string
   needsApproval: boolean
   blocked?: string
+  /** Set when the session's mode decided the call: Auto's verdict, or "allowed" under Allow all. */
+  auto?: { approved: boolean; reason: string; rule?: string }
 }
 
 export type OwnerSummary = { did: string; handle: string; createdAt: string; budgetUsd?: number; spentUsd: number; model?: { provider: string; model: string }; agents?: string[] }
@@ -434,8 +441,8 @@ export class LanguidClient {
     return this.post<{ thread: string; title: string }>('ai.languid.thread.rename', { thread, title })
   }
 
-  async recordMessage(thread: string, message: UserMessage | AssistantMessage | ToolResultMessage, session: Session = {}) {
-    return this.post<{ calls?: RecordedCall[] }>('ai.languid.message.record', { thread, message, via: this.via, ...session })
+  async recordMessage(thread: string, message: UserMessage | AssistantMessage | ToolResultMessage, session: Session = {}, approval?: ApprovalMode) {
+    return this.post<{ calls?: RecordedCall[] }>('ai.languid.message.record', { thread, message, via: this.via, ...session, ...(approval ? { approval } : {}) })
   }
 
   executeTool(callId: string, tool: string, args: unknown, approved = false) {
@@ -654,6 +661,11 @@ export class LanguidClient {
 
   revokeAppPassword(name: string) {
     return this.post<{ ok: true }>(APP_PASSWORD_NSIDS.revoke, { name })
+  }
+
+  /** Save the agent's permissions mode, shared with the web chat's Permissions menu. */
+  setApproval(approval: ApprovalMode) {
+    return this.post<{ approval: ApprovalMode }>('ai.languid.agent.setApproval', { approval })
   }
 
   setModel(provider: string, model: string) {

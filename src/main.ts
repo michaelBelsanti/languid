@@ -242,8 +242,9 @@ const COMMANDS: Record<string, string[]> = {
     'languid agent list',
   ],
   run: [
-    'languid run <agent> [prompt…] [-c | --thread rkey] [--computer name] [--yes]',
+    'languid run <agent> [prompt…] [-c | --thread rkey] [--computer name] [--yes | --auto]',
     '    one headless run; prompt from arguments or stdin; new thread unless -c (latest) or --thread',
+    '    bash/edit/write: denied, --yes runs them all, --auto runs what the prompt asked for after Auto\'s check (the rest waits in the Inbox)',
   ],
   serve: [
     'languid serve [--host 127.0.0.1] [--port 2590] [--url public-url] [--tailnet]   run the languid service',
@@ -1339,6 +1340,7 @@ async function main() {
       computer: { type: 'string' },
       continue: { type: 'boolean', short: 'c', default: false },
       yes: { type: 'boolean', default: false },
+      auto: { type: 'boolean', default: false },
       logs: { type: 'boolean', default: false },
       apply: { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
@@ -1475,6 +1477,8 @@ async function main() {
       }
       if (!prompt) throw new UsageError('missing <prompt> (pass it as arguments or on stdin)', 'run')
       if (values.continue && values.thread) throw new UsageError('use --continue or --thread, not both', 'run')
+      if (values.yes && values.auto) throw new UsageError('use --yes or --auto, not both', 'run')
+      if (values.auto && !remote) throw new UsageError('--auto needs the service (its classifier checks each call); start one or sign in', 'run')
       // Relative paths resolve in this directory when the run's computer is the one this CLI runs on.
       const cwd = values.computer && values.computer === computerName(state) ? process.cwd() : undefined
       // A running service owns the agent's records: run there (ai.languid.agent.run) instead of here.
@@ -1484,7 +1488,8 @@ async function main() {
         const result = await client.runToCompletion(prompt, {
           thread: values.thread,
           continue: values.continue || undefined,
-          approveWrites: values.yes,
+          // --auto: Auto's check approves what the prompt asked for; the rest waits in the web Inbox.
+          ...(values.auto ? { approval: 'auto' as const } : { approveWrites: values.yes }),
           computer: values.computer,
           cwd,
           onEvent: (e) => {

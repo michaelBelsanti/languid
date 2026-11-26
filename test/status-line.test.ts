@@ -17,6 +17,13 @@ test('status line names a local model the session runs on', () => {
   assert.equal(statusLine({ agent: 'blip', computers: ['clipper'], runners, local: 'ollama/lfm3:latest', now }), 'blip on ollama/lfm3:latest | ● clipper')
 })
 
+test('status line shows the permissions mode unless it is Ask first', () => {
+  const runners = [{ name: 'clipper', online: true }]
+  assert.equal(statusLine({ agent: 'blip', computers: ['clipper'], runners, thread, approval: 'auto', now }), 'blip | ● clipper · auto · new thread')
+  assert.equal(statusLine({ agent: 'blip', computers: ['clipper'], runners, approval: 'allow', now }), 'blip | ● clipper · allow all')
+  assert.equal(statusLine({ agent: 'blip', computers: ['clipper'], runners, approval: 'ask', now }), 'blip | ● clipper')
+})
+
 test('status line says when an offline computer was last seen', () => {
   const runners = [{ name: 'clipper', online: false, lastSeenAt: '2026-11-14T09:30:00Z' }]
   assert.equal(statusLine({ agent: 'blip', computers: ['clipper'], runners, now }), 'blip | ○ clipper (seen 2h ago)')

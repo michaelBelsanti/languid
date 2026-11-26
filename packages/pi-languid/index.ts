@@ -19,7 +19,9 @@
 //     find, ls) with one extra argument, `computer`. The service records each call
 //     and a runner on that computer executes it with pi's implementation. Without
 //     --languid, the built-ins run locally as usual.
-//   - approval: pi asks before computer changes and individual XRPC methods that require approval.
+//   - approval: pi asks before computer changes and individual XRPC methods that require approval,
+//     unless the agent's permissions mode (/permissions, shared with the web chat) is Auto, where the
+//     service's classifier approves what the owner asked for, or Allow all.
 //   - compaction: the service compacts the thread (summary records) before model
 //     calls that would overflow. pi's own compaction (/compact, its threshold and
 //     overflow recovery) is routed to the service, so pi never summarizes its cache.
@@ -29,7 +31,7 @@ import path from 'node:path'
 import { getAgentDir, keyHint, rawKeyHint, truncateToVisualLines, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent'
 import { moveRules } from '../../src/approvals.ts'
 import { SNAIL_BRAILLE } from '../../src/banner.ts'
-import { LanguidClient, type RecordedCall, type ServiceModel, type ThreadInfo } from '../../src/client.ts'
+import { LanguidClient, type ApprovalMode, type RecordedCall, type ServiceModel, type ThreadInfo } from '../../src/client.ts'
 import { CONNECTION_IDS, connectDevice, connectHint, connectionId, connectionLine, KEY_PAGES } from '../../src/connect.ts'
 import { createAssistantMessageEventStream, type AssistantMessageEventStream } from '@earendil-works/pi-ai'
 import { formatApprovalPrompt, formatStreamToolApprovalPrompt } from '../../src/pi-approval.ts'
@@ -99,7 +101,7 @@ export default function languid(pi: ExtensionAPI) {
   pi.registerFlag('languid', { description: 'Attach to a languid agent by name', type: 'string' })
   pi.registerFlag('computer', { description: 'languid: the computer the agent works on (a computer name)', type: 'string' })
   pi.registerFlag('languid-yes', {
-    description: 'Run languid computer tools without asking (required for bash/edit/write in print mode)',
+    description: 'Run languid computer tools without asking, for this session (Allow all; /permissions saves a mode)',
     type: 'boolean',
     default: false,
   })
@@ -136,6 +138,8 @@ export default function languid(pi: ExtensionAPI) {
   const pairKey = (computer: string, tool: string) => `${computer} ${tool}`
   /** Approval questions are asked one at a time, so an answer can cover the calls queued behind it. */
   let asking: Promise<unknown> = Promise.resolve()
+  /** The session's permissions mode: the agent's saved one, or Allow all with --languid-yes. */
+  let approvalMode: ApprovalMode = 'ask'
 
   /** The status line's inputs: the agent's computers, and the current thread as the service lists it. */
   let agentComputers: string[] = []
@@ -167,7 +171,7 @@ export default function languid(pi: ExtensionAPI) {
       const shown = thread ? threadInfo : { title: '', name: '', named: false, preview: '', messages: 0 }
       ctx.ui.setStatus(
         'languid',
-        statusLine({ agent, computer, computers: agentComputers, runners, thread: shown, local: localModel?.id }, (color, text) => theme.fg(color, text)),
+        statusLine({ agent, computer, computers: agentComputers, runners, thread: shown, local: localModel?.id, approval: approvalMode }, (color, text) => theme.fg(color, text)),
       )
     } finally {
       refreshing = false
@@ -266,6 +270,7 @@ export default function languid(pi: ExtensionAPI) {
     approved.clear()
     sessionAllowed.clear()
     alwaysHere.clear()
+    approvalMode = 'ask'
     clearInterval(statusTimer)
     statusTimer = undefined
     agentComputers = []
@@ -289,7 +294,8 @@ export default function languid(pi: ExtensionAPI) {
           const commands = [
             ['/threads', 'switch conversations'],
             ['/model', 'choose a model'],
-            ['/approvals', 'manage permissions'],
+            ['/permissions', 'ask first, auto or allow all'],
+            ['/approvals', 'tools that always run'],
           ].map(([command, description]) =>
             theme.fg('text', command.padEnd(12)) + theme.fg('muted', description),
           ).join('\n')
@@ -529,6 +535,7 @@ export default function languid(pi: ExtensionAPI) {
     client = c
     agent = name
     selectedAgent = info
+    approvalMode = pi.getFlag('languid-yes') ? 'allow' : (info.approval ?? 'ask')
     await importLocalApprovals(c, name, ctx)
     thread = t && info.threads.some((th) => th.rkey === t) ? t : undefined
     computer = typeof wanted === 'string' && wanted ? wanted : undefined
@@ -666,7 +673,7 @@ export default function languid(pi: ExtensionAPI) {
     const msg = event.message as any
     if (msg.role !== 'user' && msg.role !== 'assistant' && msg.role !== 'toolResult') return
     try {
-      const res = await client.recordMessage(await ensureThread(ctx), msg, session())
+      const res = await client.recordMessage(await ensureThread(ctx), msg, session(), approvalMode)
       for (const call of res.calls ?? []) calls.set(call.callId, call)
       if (msg.role === 'user' && !threadInfo?.preview) {
         threadStale = true
@@ -682,7 +689,8 @@ export default function languid(pi: ExtensionAPI) {
     const call = calls.get(event.toolCallId)
     if (!call) return { block: true, reason: 'this tool call was not recorded by the languid service' }
     if (call.blocked) return { block: true, reason: call.blocked }
-    if (!call.needsApproval || (pi.getFlag('languid-yes') && event.toolName !== 'feedback_share')) {
+    // The service applied Auto or Allow all when it recorded the call (needsApproval is then false).
+    if (!call.needsApproval || (approvalMode === 'allow' && event.toolName !== 'feedback_share')) {
       approved.add(event.toolCallId)
       return
     }
@@ -708,7 +716,7 @@ export default function languid(pi: ExtensionAPI) {
       return
     }
     if (!ctx.hasUI) return { block: true, reason: 'needs approval; rerun with --languid-yes, or allow it in an interactive session' }
-    const what = String(tool === 'bash' ? input.command : input.path)
+    const what = String(tool === 'bash' ? input.command : input.path) + autoNote(call)
     const turn = asking.then(async () => {
       if (allowed()) return true // an earlier answer covered this call
       const ONCE = 'Yes'
@@ -734,6 +742,49 @@ export default function languid(pi: ExtensionAPI) {
     asking = turn.catch(() => {})
     if (!(await turn)) return { block: true, reason: 'the owner denied this tool call' }
     approved.add(event.toolCallId)
+  })
+
+  /** Save the agent's permissions mode, shared with the web chat, and use it from the next call. */
+  async function setMode(mode: ApprovalMode, ctx: ExtensionContext) {
+    if (!client || !agent) return ctx.ui.notify('not attached; start pi with --languid <agent>', 'info')
+    const c = client
+    try {
+      await c.setApproval(mode)
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      const reason = /MethodNotImplemented|not implemented/i.test(message) ? 'the service needs an update for this' : message
+      return ctx.ui.notify(`languid: could not change permissions: ${reason}`, 'error')
+    }
+    if (client !== c) return
+    approvalMode = mode
+    void refreshStatus(ctx)
+    ctx.ui.notify(`languid: ${agent} ${MODE_HELP[mode]} Saved on ${agent}, so the web chat uses it too.`, 'info')
+  }
+
+  pi.registerCommand('permissions', {
+    description: 'languid: when the agent changes things on your computers: ask first, auto or allow all',
+    getArgumentCompletions: (prefix: string) => {
+      const items = MODES.filter((m) => m.startsWith(prefix.trim().toLowerCase())).map((m) => ({ value: m, label: m }))
+      return items.length ? items : null
+    },
+    handler: async (args, ctx) => {
+      if (!client || !agent) return ctx.ui.notify('not attached; start pi with --languid <agent>', 'info')
+      const typed = args.trim().toLowerCase()
+      if (typed) {
+        const mode = typed === 'allow all' ? 'allow' : (MODES as readonly string[]).includes(typed) ? (typed as ApprovalMode) : undefined
+        if (!mode) return ctx.ui.notify(`languid: use ${MODES.join(', ')}`, 'warning')
+        return setMode(mode, ctx)
+      }
+      const options = MODES.map((m) => `${MODE_LABEL[m]}${m === approvalMode ? '  ← now' : ''}: ${MODE_HELP[m]}`)
+      const picked = await ctx.ui.select(`${agent}: when it runs bash, edit or write`, options)
+      const mode = picked === undefined ? undefined : MODES[options.indexOf(picked)]
+      if (mode && mode !== approvalMode) await setMode(mode, ctx)
+    },
+  })
+
+  pi.registerCommand('auto', {
+    description: 'languid: turn Auto permissions on ("/auto off" goes back to asking first)',
+    handler: async (args, ctx) => setMode(/^(off|no|ask)$/i.test(args.trim()) ? 'ask' : 'auto', ctx),
   })
 
   pi.registerCommand('approvals', {
@@ -851,6 +902,24 @@ export default function languid(pi: ExtensionAPI) {
       )
     },
   })
+}
+
+const MODES = ['ask', 'auto', 'allow'] as const satisfies readonly ApprovalMode[]
+const MODE_LABEL: Record<ApprovalMode, string> = { ask: 'Ask first', auto: 'Auto', allow: 'Allow all' }
+const MODE_HELP: Record<ApprovalMode, string> = {
+  ask: 'asks before each bash, edit and write.',
+  auto: 'runs what you asked for after a quick check, on your credit. Deleting, pushing, sending, spending and secrets still ask.',
+  allow: 'runs bash, edit and write without asking.',
+}
+
+/** Why Auto asked about a call anyway, as a line under the question. */
+function autoNote(call: RecordedCall): string {
+  const a = call.auto
+  if (!a || a.approved) return ''
+  if (a.reason === 'no_credit') return '\n(Auto needs credit; add more on Billing)'
+  if (a.reason === 'hard_rule') return '\n(Auto always asks about this)'
+  if (a.reason === 'error') return "\n(Auto couldn't check this one)"
+  return '\n(Auto left this one to you)'
 }
 
 /** `upstream` with a model error that a sign-in would fix pointing at the command (src/connect.ts). */

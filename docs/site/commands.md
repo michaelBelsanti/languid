@@ -113,6 +113,8 @@ See [MCP tools](tools.md). Turn on their tools in [Settings → Tools](/agent/se
 | `/threads new` | Start a new thread |
 | `/rename` | Name this thread |
 | `/compact` | Summarize the thread's older messages now. See [Long threads](agents.md#long-threads) |
+| `/permissions` | Ask first, [Auto](computers.md#auto) or Allow all, for `bash`, `edit` and `write`. Saved on your agent, like **Permissions** in the browser chat |
+| `/auto` | Turn on [Auto](computers.md#auto). `/auto off` goes back to asking first |
 | `/approvals` | List the rules for [what runs without asking](computers.md#what-runs-without-asking), and remove them |
 | `/languid` | Show your agent, its thread and its computers |
 | `/languid blocks` | Show its [memory](/agent/memory) blocks |

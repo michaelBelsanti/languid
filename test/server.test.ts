@@ -468,6 +468,30 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
     } finally { await coldSvc.close() }
   }
 
+  // ---- permissions mode: saved on the agent; pi sends it when recording, and the service applies it ----
+  assert.equal((await client.describe()).approval, 'ask')
+  await assert.rejects(client.setApproval('deny' as 'ask'), /approval must be/)
+  assert.deepEqual(await client.setApproval('auto'), { approval: 'auto' })
+  assert.equal((await client.describe()).approval, 'auto')
+  const modes = await client.createThread('modes')
+  await client.recordMessage(modes, { role: 'user', content: 'tidy up', timestamp: Date.now() })
+  const allowAll = await client.recordMessage(modes, assistant([
+    { type: 'toolCall', id: 'm1', name: 'bash', arguments: { call_intention: 'Test the tool', command: 'true' } },
+  ]), {}, 'allow')
+  assert.deepEqual([allowAll.calls?.[0].needsApproval, allowAll.calls?.[0].auto], [false, { approved: true, reason: 'allowed' }])
+  // Auto's hard rules ask, without the classifier: deleting is always the owner's call.
+  const hard = await client.recordMessage(modes, assistant([
+    { type: 'toolCall', id: 'm2', name: 'bash', arguments: { call_intention: 'Test the tool', command: 'rm -rf /tmp/nothing-here' } },
+  ]), {}, 'auto')
+  assert.equal(hard.calls?.[0].needsApproval, true)
+  assert.equal(hard.calls?.[0].auto?.approved, false)
+  // Without a mode (older clients) calls ask as before, whatever is saved.
+  const plain = await client.recordMessage(modes, assistant([
+    { type: 'toolCall', id: 'm3', name: 'bash', arguments: { call_intention: 'Test the tool', command: 'true' } },
+  ]))
+  assert.deepEqual([plain.calls?.[0].needsApproval, plain.calls?.[0].auto], [true, undefined])
+  await client.setApproval('ask')
+
   // ---- removing a computer revokes its runner ----
   assert.deepEqual(await client.removeComputer('box'), { removedFrom: 1, hadRunner: true })
   await assert.rejects(runnerDone, /no longer accepts this runner/)

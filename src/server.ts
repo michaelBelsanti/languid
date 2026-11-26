@@ -1591,6 +1591,37 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
+   * Auto mode's check of one call (src/auto-approve.ts), for a run and for pi alike: hard rules,
+   * then the classifier, given the owner's latest message in the thread (a task's parent thread).
+   * Bills the check to the owner and logs the verdict to ops. `label` prefixes the log line.
+   */
+  async function autoCheck(h: AgentStore, owner: string, th: string, call: { tool: string; argumentsJson: string }, label: string): Promise<AutoVerdict> {
+    const name = h.entry.name
+    let v: AutoVerdict
+    if (autoRefusal(reads.view(), owner)) v = { decision: 'inbox', reason: 'no_credit', latencyMs: 0 }
+    else {
+      // A task does what the thread that started it asked: what the owner said there is the request.
+      const asked = h.threads.find((t) => t.rkey === th)?.value.parent?.thread ?? th
+      const latest = h.messages.findLast((m) => m.value.thread === asked && m.value.role === 'user' && m.value.author === owner)
+      const request = latest ? latest.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n') : ''
+      v = await autoApprove({ tool: call.tool, argumentsJson: call.argumentsJson, request })
+    }
+    let charged = 0
+    if (v.usage && (v.usage.input || v.usage.output)) {
+      try {
+        const state = readState()
+        charged = chargeCheck(state, owner, name, v.usage).charged
+        saveState(state)
+      } catch (e: any) {
+        log(`${label}: auto check not billed: ${e?.message ?? e}`)
+      }
+    }
+    ops.event({ level: v.reason === 'error' ? 'warn' : 'info', kind: 'auto_approval', subject: h.entry.agent.did, message: autoOpsMessage(call.tool, v, charged) })
+    log(`${label}: auto ${v.decision} ${call.tool} (${v.reason}${v.rule ? `:${v.rule}` : ''}${v.error ? `: ${v.error}` : ''}, ${v.latencyMs}ms)`)
+    return v
+  }
+
+  /**
    * Start a run on a thread that has none: the agent answers it on its own while clients poll getRun.
    * The caller has reserved the owner's model stream (`release` gives it back) and made sure no run
    * is active on the thread. With `resume`, the run goes on from a reply whose calls all have
@@ -1695,28 +1726,7 @@ export function createService(opts: ServeOptions) {
      * owner should be asked. Bills the check to the owner and logs the verdict to ops.
      */
     const autoReview = async (call: { callId: string; tool: string; argumentsJson: string }): Promise<boolean> => {
-      const owner = run.owner
-      let v: AutoVerdict
-      if (autoRefusal(reads.view(), owner)) v = { decision: 'inbox', reason: 'no_credit', latencyMs: 0 }
-      else {
-        // A task does what the thread that started it asked: what the owner said there is the request.
-        const asked = h.threads.find((t) => t.rkey === th)?.value.parent?.thread ?? th
-        const latest = h.messages.findLast((m) => m.value.thread === asked && m.value.role === 'user' && m.value.author === owner)
-        const request = latest ? latest.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n') : ''
-        v = await autoApprove({ tool: call.tool, argumentsJson: call.argumentsJson, request })
-      }
-      let charged = 0
-      if (v.usage && (v.usage.input || v.usage.output)) {
-        try {
-          const state = readState()
-          charged = chargeCheck(state, owner, name, v.usage).charged
-          saveState(state)
-        } catch (e: any) {
-          log(`run ${run.id}: auto check not billed: ${e?.message ?? e}`)
-        }
-      }
-      ops.event({ level: v.reason === 'error' ? 'warn' : 'info', kind: 'auto_approval', subject: h.entry.agent.did, message: autoOpsMessage(call.tool, v, charged) })
-      log(`run ${run.id}: auto ${v.decision} ${call.tool} (${v.reason}${v.rule ? `:${v.rule}` : ''}${v.error ? `: ${v.error}` : ''}, ${v.latencyMs}ms)`)
+      const v = await autoCheck(h, run.owner, th, call, `run ${run.id}`)
       if (v.decision !== 'approved') return false
       tally.note('auto', call.tool)
       push({ type: 'decision', id: call.callId, approved: true, reason: 'approved by Auto' })
@@ -2499,6 +2509,8 @@ export function createService(opts: ServeOptions) {
         computers: [...s.computers.keys()],
         machines: [...s.computers.keys()], // for clients from before the rename
         threads: s.threads.map((t) => ({ rkey: t.rkey, title: t.value.title })),
+        // The permissions mode saved on the agent (the chat's Permissions menu, pi's /permissions).
+        approval: s.config.approval ?? 'ask',
       }
     },
     // The agent's threads, most recently active first (pi's /threads).
@@ -3048,6 +3060,15 @@ export function createService(opts: ServeOptions) {
       log(`${caller.handle ?? caller.did} set ${s.entry.name}'s rules on ${computer}: ${JSON.stringify(next)}`)
       return { computer, rules: s.rulesFor(computer) }
     },
+    // Save the agent's permissions mode: the same setting as the chat's Permissions menu and Settings.
+    'ai.languid.agent.setApproval': async ({ agent, approval }, caller) => {
+      if (approval !== 'ask' && approval !== 'allow' && approval !== 'auto') throw invalid('approval must be "ask", "allow" or "auto"')
+      if (caller.via === 'app' && approval !== 'ask') throw new XrpcHttpError(403, 'OwnerSessionRequired', 'only the owner can let tools run unasked')
+      const s = await store(agent, caller.did)
+      if ((s.config.approval ?? 'ask') !== approval) await withLock(s.entry.name, () => s.updateConfig({ approval: approval === 'ask' ? undefined : approval }))
+      log(`${caller.handle ?? caller.did} set ${s.entry.name}'s permissions to ${approval}`)
+      return { approval }
+    },
     // Replace the agent's script rules; null (or the default's own rules) goes back to the default.
     'ai.languid.agent.setPolicy': async ({ agent, policy }, caller) => {
       let next: ReturnType<typeof parsePolicy> | undefined
@@ -3144,13 +3165,20 @@ export function createService(opts: ServeOptions) {
     },
     // Record one finished message. For an assistant message, also records its tool calls and
     // returns where each will run and whether it needs the owner's approval.
-    'ai.languid.message.record': async ({ agent, thread, message, computer, cwd, via }, caller) => {
+    // `approval` is the client's permissions mode for this session (pi's /permissions): with "auto"
+    // the service runs Auto's check on each call that would ask, after recording; with "allow" none
+    // ask. Absent (older clients), or from an app, calls ask as they always have.
+    'ai.languid.message.record': async ({ agent, thread, message, computer, cwd, via, approval }, caller) => {
+      if (approval !== undefined && approval !== 'ask' && approval !== 'allow' && approval !== 'auto') throw invalid('approval must be "ask", "allow" or "auto"')
+      if (caller.via === 'app' && (approval === 'allow' || approval === 'auto')) {
+        throw new XrpcHttpError(403, 'OwnerSessionRequired', 'apps record with approval "ask" only')
+      }
       const s = await store(agent, caller.did)
       const th = requireThread(s, thread)
       busyThread(s, th)
       if (!message || typeof message !== 'object') throw invalid('message is required')
       const sender = senderOf(caller, via)
-      return withLock(s.entry.name, async () => {
+      const recorded = await withLock(s.entry.name, async () => {
         busyThread(s, th)
         if (message.role === 'user') {
           if (typeof message.content !== 'string' && !Array.isArray(message.content)) throw invalid('message.content must be a string or list')
@@ -3176,12 +3204,25 @@ export function createService(opts: ServeOptions) {
                 machine: recorded?.value.assignedComputer, // for clients from before the rename
                 needsApproval: !blocked && rule?.effect === 'ask',
                 blocked,
+                argumentsJson: recorded?.value.argumentsJson ?? '{}',
               }
             }),
           }
         } else throw invalid(`unsupported message role ${message.role}`)
         return {}
       })
+      if (!('calls' in recorded) || !recorded.calls) return recorded
+      // Auto and Allow all apply to computer tools (bash, edit, write) and asking MCP calls, as in a
+      // run. Sharing feedback is always the owner's own yes, and Auto never approves MCP calls
+      // (its hard rules). The check reads the recorded arguments, never the client's.
+      const calls = await Promise.all(recorded.calls.map(async ({ argumentsJson, ...call }) => {
+        if (!call.needsApproval || call.tool === 'feedback_share' || approval === undefined || approval === 'ask') return call
+        if (approval === 'allow') return { ...call, needsApproval: false, auto: { approved: true, reason: 'allowed' } }
+        const v = await autoCheck(s, caller.did, th, { tool: call.tool, argumentsJson }, `${s.entry.name} pi`)
+        const approved = v.decision === 'approved'
+        return { ...call, needsApproval: !approved, auto: { approved, reason: v.reason, ...(v.rule ? { rule: v.rule } : {}) } }
+      }))
+      return { calls }
     },
     // Execute a recorded tool call. Computer tools that change things need approved: true.
     'ai.languid.tool.execute': async ({ agent, callId, tool, args, approved }, caller) => {
