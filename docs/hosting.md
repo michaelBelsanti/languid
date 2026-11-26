@@ -236,6 +236,8 @@ Dev (`dev/compose.yaml`) and hosted (`deploy/fly/pds.Dockerfile`) pin the same i
 
 To go back: restore the snapshot into a new volume, pin the old digest again, and redeploy the PDS and the old code. Anything written after the snapshot is lost. Rehearse each upgrade on the dev stack with existing data first.
 
+Record every Spaces rename or workaround the new image needs in [context/spaces-compat.md](context/spaces-compat.md), and run its checklist.
+
 ## Day to day
 
 The `justfile` at the repo root has recipes for languid.ai's apps (`just` lists them); set `host_app`, `runner_app` and `pds_app` at its top to yours. Deploys refuse to run from anything but a clean, committed `main`.

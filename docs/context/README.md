@@ -10,6 +10,7 @@ Code and git history are the ground truth for *how* things work. These pages hol
 | --- | --- |
 | [rules.md](rules.md) | Always. How to work in this repo: velocity, git, checks, deploys, money, secrets, showing results. |
 | [architecture.md](architecture.md) | Touching data, storage, privacy, infra, the harness or the PDS. |
+| [spaces-compat.md](spaces-compat.md) | Bumping the PDS image, calling a Spaces method, or preparing for the Spaces beta. |
 | [product.md](product.md) | Changing features: models and credit, tasks, Machines, approvals, search, notifications, voice, inference API. |
 | [onboarding.md](onboarding.md) | Changing sign-up, the welcome flow, Home or first-agent setup. |
 | [ops.md](ops.md) | Logging, telemetry, feedback, admin pages, problem reports, health. |
