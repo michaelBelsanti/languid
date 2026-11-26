@@ -69,7 +69,6 @@ export function adminControlRoutes(ctx: PageCtx, deps: AdminControlDeps): Route[
           cloud: cloudKeys.length,
           cloudAwake: cloudKeys.filter((k) => hub.online(k)).length,
           tasks: state.tasks?.length ?? 0,
-          pickups: state.pickups?.length ?? 0,
           version: languidVersion(),
           bootedAt,
         },

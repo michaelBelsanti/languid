@@ -57,7 +57,7 @@ test('the page shows the panels and no message text', () => {
     usage: state.usage,
     events: [],
     runs: [],
-    live: { activeRuns: 2, approvalsWaiting: 1, computersOnline: 1, computers: 3, cloud: 2, cloudAwake: 0, tasks: 0, pickups: 0, version: 'abcdef123456', bootedAt: now.getTime() - 3_600_000 },
+    live: { activeRuns: 2, approvalsWaiting: 1, computersOnline: 1, computers: 3, cloud: 2, cloudAwake: 0, tasks: 0, version: 'abcdef123456', bootedAt: now.getTime() - 3_600_000 },
     now,
     window: 1,
   })

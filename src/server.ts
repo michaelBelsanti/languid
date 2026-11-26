@@ -41,7 +41,7 @@ import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type
 import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
 import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, aboutSettled, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ChatIntent, type ComputerNode, type Message, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
-import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, type PendingPickup, type PendingTask, type State } from './state.ts'
+import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
@@ -331,8 +331,8 @@ export type RunEvent =
 
 /**
  * A message the owner sent while the thread's run was going, held until the run's next model
- * request: until then the owner can edit or remove it. Lives in memory with the run; a restart
- * hands it to the run that picks the thread up (PendingPickup.queued).
+ * request: until then the owner can edit or remove it. Lives in memory with the run; on a restart
+ * it's written into the thread (interruptRuns), where the recovered run finds it.
  */
 interface Queued {
   id: string
@@ -357,8 +357,8 @@ interface Run {
   resumed?: boolean
   startedAt: string
   finishedAt?: string
-  /** How to start it again if a restart cuts it off (interruptRuns notes it, the next boot resumes it). */
-  pickup?: PendingPickup
+  /** The client the run came from (`web`, `discord`, `api`…): tasks and MCP watches it starts carry it on. */
+  via?: string
   /** Queued messages the run ended without taking (stopped, failed): the chat puts them back in the composer. */
   unsent?: { id: string; text: string }[]
 }
@@ -371,7 +371,6 @@ interface Run {
 export type ApprovalMode = 'deny' | 'allow' | 'ask' | 'auto'
 const APPROVAL_MODES: readonly string[] = ['deny', 'allow', 'ask', 'auto']
 /** How long a fresh boot waits before resuming cut-off runs, so computers can reconnect first. */
-const PICKUP_DELAY_MS = Number(process.env.LANGUID_PICKUP_DELAY_MS ?? 8000)
 
 /** A rule "Always allow" saves: a bash command by its leading words, a computer tool, or an ATProto service. */
 export interface AlwaysRule {
@@ -1152,7 +1151,7 @@ export function createService(opts: ServeOptions) {
           park: (from, p) => {
             const run = runs.activeFor(entry.name, from.thread)
             const approval: ApprovalMode = (run ? runs.controls(run.id)?.mode?.() : undefined) ?? 'deny'
-            return mcpTaskWatch.park({ agent: entry.name, owner: entry.owner ?? installOwner(state), thread: from.thread, call: from.call, approval, via: run?.pickup?.via ?? 'agent' }, p)
+            return mcpTaskWatch.park({ agent: entry.name, owner: entry.owner ?? installOwner(state), thread: from.thread, call: from.call, approval, via: run?.via ?? 'agent' }, p)
           },
         })
         st.messenger = {
@@ -1666,8 +1665,7 @@ export function createService(opts: ServeOptions) {
     const run: Run = o.run ?? { id: crypto.randomUUID(), agent: name, owner: caller.did, thread: th, status: 'running', events: [], startedAt: new Date().toISOString() }
     run.status = 'running'
     if (o.resume) run.resumed = true
-    if (o.durable) run.pickup = undefined
-    else if (threadDriver(h, th) === 'chat') run.pickup = { agent: name, owner: caller.did, thread: th, approval, via: typeof via === 'string' && via ? via : 'api', ...(typeof o.computer === 'string' && o.computer ? { computer: o.computer } : {}) }
+    run.via = typeof via === 'string' && via ? via : 'api'
     runs.start(run)
     runs.prune(MAX_RUNS_KEPT)
     const push = (e: NewRunEvent) => run.events.push({ seq: run.events.length, ...e } as RunEvent)
@@ -1694,7 +1692,6 @@ export function createService(opts: ServeOptions) {
         if (!runs.isCurrent(run) || stopped) return
         if (o.durable) await h.setChatApproval(th, m)
         approval = m
-        if (run.pickup) run.pickup.approval = m
       }),
     })
     /**
@@ -1868,7 +1865,7 @@ export function createService(opts: ServeOptions) {
    * again, for a call that needs the owner's yes). Refused while the thread has a run, or when it
    * has nothing to pick up.
    */
-  async function resumeRun(caller: Caller, agent: unknown, thread: unknown, approval: ApprovalMode, via: string, computer?: unknown, legacy = false) {
+  async function resumeRun(caller: Caller, agent: unknown, thread: unknown, approval: ApprovalMode, via: string, computer?: unknown) {
     const h = await store(agent, caller.did)
     const name = h.entry.name
     const th = requireThread(h, thread)
@@ -1876,7 +1873,6 @@ export function createService(opts: ServeOptions) {
     if (active) return { run: active.id, thread: th, accepted: 'queued' as const, since: active.events.length }
     const intent = h.chatIntent(th)
     if (intent) {
-      if (legacy) throw recoveringThread(th)
       const recovered = await recoverChat(h, intent)
       const live = recovered ?? runs.activeFor(name, th)
       if (!live) {
@@ -1886,7 +1882,7 @@ export function createService(opts: ServeOptions) {
       return { run: live.id, thread: th, accepted: 'started' as const, since: 0 }
     }
     if (threadDriver(h, th) !== 'chat') throw recoveringThread(th)
-    const resumable = () => h.interruptedCalls(th, bootedAt).length || (legacy && (h.canContinue(th) || h.pending(th)))
+    const resumable = () => h.interruptedCalls(th, bootedAt).length
     if (!resumable()) throw new XrpcHttpError(409, 'NothingToResume', 'this thread has nothing to pick up')
     const { model, auth, end } = await reserveModel(caller, h, th)
     const release = once(end)
@@ -1931,48 +1927,6 @@ export function createService(opts: ServeOptions) {
     if (taskEntry(h.entry.name, thread)) return 'task'
     if (h.threads.find((t) => t.rkey === thread)?.value.parent) return 'subagent'
     return 'chat'
-  }
-
-  async function pickUpCutOff(delayMs = PICKUP_DELAY_MS) {
-    let pending: PendingPickup[] = []
-    try {
-      const state = readState()
-      pending = state.pickups ?? []
-      if (!pending.length) return
-      delete state.pickups
-      saveState(state)
-    } catch (e: any) {
-      return log(`could not read runs to pick up: ${e?.message ?? e}`)
-    }
-    for (const p of pending) pickingUp.claim(runKey(p.agent, p.thread))
-    await new Promise((r) => setTimeout(r, delayMs).unref?.())
-    for (const p of pending) {
-      try {
-        const h = await store(p.agent, p.owner)
-        if (h.chatIntent(p.thread) || threadDriver(h, p.thread) !== 'chat') continue
-        const r = await resumeRun({ did: p.owner, via: 'session' }, p.agent, p.thread, p.approval, p.via, p.computer, true)
-        log(`picked up ${p.agent}/${p.thread} after the restart (run ${r.run})`)
-      } catch (e: any) {
-        log(`could not pick up ${p.agent}/${p.thread} after the restart: ${e?.message ?? e}`)
-      } finally {
-        pickingUp.release(runKey(p.agent, p.thread))
-      }
-      // Messages queued before the restart: sent now, joining the run just picked up (or starting one).
-      for (const m of p.queued ?? []) {
-        const caller: Caller = { did: p.owner, via: 'session' }
-        try {
-          await startRun(caller, { agent: p.agent, prompt: m.text, thread: p.thread, via: p.via, computer: p.computer, images: m.images ?? [], from: m.from ?? { did: p.owner, via: p.via } }, p.approval)
-        } catch (e: any) {
-          log(`a message queued on ${p.agent}/${p.thread} before the restart could not start a run (${e?.message ?? e}); saving it in the thread`)
-          try {
-            const h = await store(p.agent, p.owner)
-            await h.persistUser(p.thread, { role: 'user', content: m.text, timestamp: Date.now() }, m.from ?? { did: p.owner, via: p.via })
-          } catch (err: any) {
-            log(`a message queued on ${p.agent}/${p.thread} before the restart was lost: ${err?.message ?? err}`)
-          }
-        }
-      }
-    }
   }
 
   const recoveringThread = (thread: string) => new XrpcHttpError(409, 'ThreadBusy', `a previous run is waiting to resume on thread ${thread}`)
@@ -8262,7 +8216,7 @@ export function createService(opts: ServeOptions) {
       return { text: `The task didn't start: ${e?.message ?? e}`, isError: true }
     }
     const state = readState()
-    state.tasks = [...(state.tasks ?? []), { agent, owner, thread: child.rkey, parent: from.thread, approval, via: parentRun?.pickup?.via ?? 'agent', startedAt: child.value.createdAt }]
+    state.tasks = [...(state.tasks ?? []), { agent, owner, thread: child.rkey, parent: from.thread, approval, via: parentRun?.via ?? 'agent', startedAt: child.value.createdAt }]
     saveState(state)
     log(`${agent}: task ${child.rkey} for call ${from.call} on ${from.thread} (writes: ${approval})`)
     void driveTask(agent, child.rkey)
@@ -9520,9 +9474,10 @@ export function createService(opts: ServeOptions) {
           .then(ensureMaintainerMachines)
           .catch((e) => log(`ops agent not set up: ${e?.message ?? e}`))
       }
-      // Tasks after the runs picked up, so a task already going again isn't started twice.
+      // Every cut-off run resumes from its records: chats from their chat intents, Machine runs from
+      // their open wakeups (the wakeup tick), tasks from the task list (threadDriver says which).
       void discoverChats().catch((e: any) => log(`chat recovery discovery failed: ${e?.message ?? e}`))
-      void pickUpCutOff().then(() => resumeTasks())
+      resumeTasks()
       if (!opts.state) void privatizeFormerlyPublic().catch((e) => log(`privatizing old public records failed: ${e?.message ?? e}`))
       if (opts.ops && opts.telemetry !== false) void followFeedbackDestination().catch((e) => log(`moving shared error reports to the feedback destination failed: ${e?.message ?? e}`))
       resolve(server)
@@ -9534,21 +9489,17 @@ export function createService(opts: ServeOptions) {
     interruptRuns: async (reason: string, ms = 4000) => {
       threadState.shuttingDown = true
       const going = runs.list().filter((r) => r.status === 'running')
-      // Note the chat runs so the next boot picks them up (wakeup runs resume from their own records).
-      const pickups = going.flatMap((r) => {
-        if (!r.pickup || r.id.startsWith('wakeup:')) return []
+      // Each run resumes from its records on the next boot. Messages the owner queued that the run
+      // hadn't taken yet live only in memory: write them into their threads so they aren't lost.
+      const queuedWrites = going.map(async (r) => {
         const q = queues.list(runKey(r.agent, r.thread))
-        return [q.length ? { ...r.pickup, queued: q.map((m) => ({ text: m.text, from: m.from, ...(m.images.length ? { images: m.images } : {}) })) } : r.pickup]
-      })
-      if (pickups.length) {
-        try {
-          const state = readState()
-          state.pickups = [...(state.pickups ?? []), ...pickups]
-          saveState(state)
-        } catch (e: any) {
-          log(`could not note runs to pick up: ${e?.message ?? e}`)
+        const h = loadedStores.get(r.agent)
+        if (!q.length || !h) return
+        for (const m of q) {
+          const content = m.images.length ? [{ type: 'text' as const, text: m.text }, ...m.images.map((i) => ({ type: 'image' as const, data: i.data, mimeType: i.mimeType }))] : m.text
+          await h.persistUser(r.thread, { role: 'user', content, timestamp: Date.now() }, m.from).catch((e: any) => log(`a message queued on ${r.agent}/${r.thread} was lost in the restart: ${e?.message ?? e}`))
         }
-      }
+      })
       ops.event({ level: 'info', kind: 'boot', message: `stopping: ${reason}${going.length ? ` (${going.length} run(s) cut off)` : ''}` })
       const flushed = opts.ops ? ops.flush() : Promise.resolve()
       const writes = going.map((r) => {
@@ -9556,7 +9507,7 @@ export function createService(opts: ServeOptions) {
         const e = Object.assign(new Error(`a run on thread ${r.thread} was cut off: ${reason}`), { name: 'RunLost', stack: undefined })
         return opts.telemetry === false || !reads.agent(r.agent) ? Promise.resolve(undefined) : writeReport(r.agent, errorReport('run', e, { method: r.id.startsWith('wakeup:') ? 'wakeup' : 'ai.languid.agent.run' }))
       })
-      await Promise.race([Promise.all([...writes, flushed]), new Promise((r) => setTimeout(r, ms))])
+      await Promise.race([Promise.all([...writes, ...queuedWrites, flushed]), new Promise((r) => setTimeout(r, ms))])
       return going.length
     },
     /** The ops log (src/ops.ts), for the process's own crash handlers. */

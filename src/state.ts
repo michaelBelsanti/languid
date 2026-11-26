@@ -108,18 +108,6 @@ export interface SessionEntry {
   client?: string
 }
 
-/** A chat run a restart cut off, which the next boot resumes (server.ts pickUpCutOff). */
-export interface PendingPickup {
-  agent: string
-  owner: string
-  thread: string
-  approval: 'deny' | 'allow' | 'ask' | 'auto'
-  via: string
-  computer?: string
-  /** Messages the owner queued that the run hadn't taken yet: sent into the thread when it's picked up. */
-  queued?: { text: string; images?: { data: string; mimeType: string }[]; from?: { did: string; via: string } }[]
-}
-
 /**
  * A task (docs/agents.md) whose result hasn't woken the thread that started it yet. The thread
  * records are the truth (a delivered result is a message with `task`); this is the service's to-do
@@ -142,8 +130,6 @@ export interface PendingTask {
 export interface State {
   /** Host-only active chat admissions: keyed by space and thread. */
   chatAdmissions?: Record<string, { message: string; approval: import('./records.ts').ChatIntent['approval']; released?: string[]; batches?: { reply: string; calls: string[] }[] }>
-  /** On the service host: chat runs the last shutdown cut off, for the next boot to resume. */
-  pickups?: PendingPickup[]
   /** On the service host: balanced and flex inference calls on Sail (sail.ts) by id, without their content. */
   completions?: Record<string, import('./sail.ts').Completion>
   /** On the service host: tasks still to finish or deliver. */

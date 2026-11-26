@@ -2,7 +2,7 @@
   "rules": {
     "correctness/noUnusedVariables": 17,
     "suspicious/noEmptyBlockStatements": 265,
-    "suspicious/noExplicitAny": 1504
+    "suspicious/noExplicitAny": 1500
   },
   "files": {
     "packages/pi-languid/index.ts": {
@@ -260,7 +260,7 @@
     },
     "src/server.ts": {
       "suspicious/noEmptyBlockStatements": 33,
-      "suspicious/noExplicitAny": 189
+      "suspicious/noExplicitAny": 185
     },
     "src/service-auth.ts": {
       "suspicious/noExplicitAny": 3

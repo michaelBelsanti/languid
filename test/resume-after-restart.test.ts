@@ -169,7 +169,6 @@ test('SIGKILL: boot resumes accepted chat only, without repeating tool effects',
   const exited = once(before.child, 'exit')
   before.child.kill('SIGKILL')
   assert.deepEqual(await exited, [null, 'SIGKILL'])
-  assert.equal(loadState().pickups, undefined, 'no graceful shutdown state was written')
 
   const h = await fresh()
   assert.equal(h.chatIntent(pending.thread)?.value.message, pending.message.split('/').at(-1))

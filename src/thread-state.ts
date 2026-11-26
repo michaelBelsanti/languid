@@ -1,8 +1,8 @@
 // Per-thread chat state the service keeps in memory beside its live runs (src/runs.ts): messages
 // queued while a thread has a run, and the work going on for each thread right now (a send, a
 // pickup after a restart, a task starting or delivering, an approval being answered or waited on). Keys are
-// runKey(agent, thread) unless a field says otherwise. Nothing here is durable: a restart notes what
-// it must (the pickups in state) and the records are the truth.
+// runKey(agent, thread) unless a field says otherwise. Nothing here is durable: the records are the
+// truth, and a restart resumes from them.
 
 /** Messages queued on threads with a run, oldest first, at most `max` a thread. */
 export class MessageQueues<Q extends { id: string }> {

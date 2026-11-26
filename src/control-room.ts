@@ -37,9 +37,8 @@ export interface ControlInput {
     /** Cloud sandboxes registered, and how many are running right now. */
     cloud?: number
     cloudAwake?: number
-    /** Tasks still to finish or deliver, and runs a restart cut off waiting to resume. */
+    /** Tasks still to finish or deliver. */
     tasks: number
-    pickups: number
     version?: string
     bootedAt: number
   }
@@ -322,7 +321,7 @@ export function controlRoomPage(v: ControlView): Page {
     stat(String(L.approvalsWaiting), 'approvals waiting', '/inbox') +
     stat(`${L.computersOnline}<span class="muted"> / ${L.computers}</span>`, 'computers online') +
     (L.cloud ? stat(`${L.cloudAwake ?? 0}<span class="muted"> / ${L.cloud}</span>`, 'cloud sandboxes awake') : '') +
-    stat(String(L.tasks + L.pickups), 'tasks and pickups queued') +
+    stat(String(L.tasks), 'tasks queued') +
     stat(pct(hitRate(today.total)), 'cache hit today') +
     stat(usd(today.total.cost), 'provider cost today') +
     stat(usd(today.total.charged - today.total.billed), 'margin today') +

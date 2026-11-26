@@ -20,7 +20,7 @@ When a task's run ends (finished, failed or stopped), `deliverTask` writes its r
 The service guarantees the wakeup:
 
 - `state.tasks` lists every task not yet delivered (agent, owner, both threads, approval, via). An entry is added before `task` returns and removed once the result message is written. A message with `task` is the record of delivery, so a result is never written twice.
-- A restart that cuts a task's run off notes it for pickup like any run (`state.pickups`); after the pickups, `resumeTasks` goes through `state.tasks` and starts every task that isn't running (picking up cut-off calls), or delivers it if it had already ended. A run cut off by shutdown is never reported as ended.
+- After a restart, `resumeTasks` goes through `state.tasks` and starts every task that isn't running (picking up cut-off calls), or delivers it if it had already ended. A run cut off by shutdown is never reported as ended.
 - A task that can't start (no credentials, no credit) is delivered as failed. A wakeup that can't run is still written into the thread, for its next run.
 - A deleted task thread is dropped. The settings page's delete button keeps the threads of tasks not yet delivered.
 
