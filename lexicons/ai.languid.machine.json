@@ -56,12 +56,13 @@
     },
     "recordWritten": {
       "type": "object",
-      "description": "A new record of collection lands in a space the agent can read (its own; for the maintainer's agents also the ops space and shared feedback). Once per record, keyed by the Machine and record URIs; only records created after the Machine.",
+      "description": "A new record of collection lands in a space the agent can read (its own; for the maintainer's agents also the ops space and shared feedback). Once per record, keyed by the Machine and record URIs, or with quietMinutes once per batch; only records created after the Machine.",
       "required": ["type", "collection"],
       "properties": {
         "type": { "type": "string", "const": "recordWritten" },
         "collection": { "type": "string", "format": "nsid", "maxLength": 200 },
-        "match": { "type": "unknown", "description": "Up to 4 top-level field names, each with the text the record's field must equal." }
+        "match": { "type": "unknown", "description": "Up to 4 top-level field names, each with the text the record's field must equal." },
+        "quietMinutes": { "type": "integer", "minimum": 1, "maximum": 1440, "description": "Batch: wait until no new matching record has landed for this many minutes (or the oldest waiting one is 4 times that old), then fire once for all of them." }
       }
     },
     "machineRef": {

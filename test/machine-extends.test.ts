@@ -12,6 +12,7 @@ import {
   MAINTAINER_TEMPLATE,
   OPS_ISSUE_METHOD,
   permissionsFrom,
+  recordBatch,
   recordFires,
   recordKey,
   resolveMachine,
@@ -155,6 +156,39 @@ test('recordWritten fires once per new matching record, keyed by Machine and rec
   assert.ok(s.all(NSID.wakeup).every((x) => x.value.source.uri === m.uri))
 })
 
+test('a batched recordWritten fires once per burst, after quietMinutes or a capped wait', async () => {
+  const s = space()
+  const m = s.put(NSID.machine, 'm', {
+    ...validateMachine({ name: 'Burst', goal: 'Look at them.', trigger: { type: 'recordWritten', collection: 'ai.languid.ops.event', match: { level: 'error' }, quietMinutes: 10 } }, OWNER),
+    createdAt: iso(T0),
+  })
+  assert.equal(m.value.trigger.quietMinutes, 10)
+  for (let i = 0; i < 5; i++) s.put('ai.languid.ops.event', `a${i}`, { level: 'error', message: `a${i}`, createdAt: iso(T0 + 1000 + i * 60_000) })
+  const newest = T0 + 1000 + 4 * 60_000
+  // Still landing: nothing yet.
+  assert.equal((await reconcileWakeups(s.harness(), newest + 9 * 60_000)).length, 0)
+  // Quiet for 10 minutes: one run for all five.
+  const [w, ...rest] = await reconcileWakeups(s.harness(), newest + 10 * 60_000)
+  assert.equal(rest.length, 0)
+  assert.match(w.value.prompt, /^Look at them\.\n\n5 new ai\.languid\.ops\.event records/)
+  assert.ok(w.value.prompt.includes('"a0"') && w.value.prompt.includes('"a4"'))
+  assert.equal(w.value.scheduledFor, iso(newest))
+  await reconcileWakeups(s.harness(), newest + 20 * 60_000)
+  assert.equal(s.all(NSID.wakeup).length, 1, 'the same burst never runs twice')
+  // The next burst holds only what came after.
+  s.put('ai.languid.ops.event', 'b0', { level: 'error', message: 'b0', createdAt: iso(newest + 30 * 60_000) })
+  await reconcileWakeups(s.harness(), newest + 41 * 60_000)
+  const second = s.all(NSID.wakeup).find((x) => x.rkey !== w.rkey)!
+  assert.match(second.value.prompt, /1 new ai\.languid\.ops\.event record since/)
+  assert.ok(!second.value.prompt.includes('"a4"'))
+  // A steady stream still fires once the oldest has waited 4 × quietMinutes.
+  const t = { type: 'recordWritten' as const, collection: 'a.b.c', quietMinutes: 10 }
+  const recs = Array.from({ length: 50 }, (_, i) => ({ uri: `at://x/a.b.c/${i}`, cid: 'c', value: { createdAt: iso(T0 + i * 60_000) } }))
+  assert.equal(recordBatch(t, recs, undefined, T0 + 39 * 60_000), undefined)
+  assert.equal(recordBatch(t, recs.slice(0, 41), undefined, T0 + 40 * 60_000)?.records.length, 41)
+  assert.throws(() => validateTrigger({ type: 'recordWritten', collection: 'a.b.c', quietMinutes: 0 }), /quietMinutes/)
+})
+
 test('recordFires needs a createdAt after the Machine and every match field equal', () => {
   const t = { type: 'recordWritten' as const, collection: 'a.b.c', match: { kind: 'bug' } }
   const r = (value: any) => ({ uri: 'at://x/a.b.c/1', cid: 'c', value })
@@ -175,7 +209,8 @@ test('ops_issue: only for maintainer agents, and only where the Machine’s own 
   const feedback = { inbox: true, opsLog: true, issues: true }
   const tools = machineToolNames(policy, feedback)
   assert.ok(tools.includes('ops_issue'))
-  assert.ok(!tools.some((t) => /^block_(?!read)|notify|web_/.test(t)), 'no memory edits, messages or web')
+  assert.ok(!tools.some((t) => /^block_(?!read)|web_/.test(t)), 'no memory edits or web')
+  assert.ok(tools.includes('notify'), 'may tell the owner about a serious new problem')
   assert.equal(toolEffect(policy, 'ops_issue', feedback), 'allow')
   // Not a maintainer agent: no tool. A Machine whose rules don't name it: no tool.
   assert.ok(!machineToolNames(policy, { inbox: true }).includes('ops_issue'))

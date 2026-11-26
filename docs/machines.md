@@ -52,7 +52,11 @@ The policy floor still refuses generic record writes to `ai.languid.*`.
   feedback shared with Languid (`ai.languid.telemetry.feedback`, read across every sharing agent's
   telemetry space). `match` (up to 4 top-level fields) keeps only records whose fields equal the
   given text, like `{ level: "error" }`. Once per record: key sha256 of `[machine.uri, record.uri]`, so
-  a record rewritten under the same key (an ops event whose count goes up) never fires again. No
+  a record rewritten under the same key (an ops event whose count goes up) never fires again. With
+  `quietMinutes` (1 to 1440) it batches instead: one run for every matching record newer than the
+  newest one the Machine's last run covered (its wakeup's `scheduledFor`), once none has landed for
+  that many minutes or the oldest has waited 4 times that (`recordBatch`), never more than a day
+  back. The key is the batch's newest record, and the prompt lists the newest 25 records (12 KB). No
   backfill: only records whose `createdAt` is at or after the Machine's. The wakeup's subject is the
   record, and its prompt is the goal followed by the record's JSON (12 KB at most), labeled untrusted.
   Listings come from `listWakeupInputs`, outside the agent lock, through the store's
@@ -89,9 +93,12 @@ inherits from it. The form keeps `extends`, and keeps a recordWritten trigger as
 
 On the ops agent (ops.<handle domain>), `ensureMaintainerMachines` makes, once at boot, a template
 **Languid maintainer** (no trigger; rules: read records and `ai.languid.ops.putIssue`, nothing
-else; Inkling 2 Small) and two children, both made off: **Triage** (recordWritten on shared
-feedback, 30 a day) and **Error triage** (recordWritten on `ai.languid.ops.event` with
-`match: { level: "error" }`, 20 a day). They write `ai.languid.ops.issue` records (lexicon in
+else, plus `notify` for new serious problems; Inkling 2 Small) and two children: **Triage**
+(recordWritten on shared feedback, 30 a day, made off) and **Error triage** (recordWritten on
+`ai.languid.ops.event` with `match: { level: "error" }` and `quietMinutes: 10`, 12 a day, made on:
+Cameron, 2026-11-26). Error triage investigates each burst with `ops_log`, files or updates issues
+and notifies the owner about a new serious problem. A family made before that is brought up to date
+once at boot (while Error triage's trigger isn't batched yet). They write `ai.languid.ops.issue` records (lexicon in
 `lexicons/`, `src/ops-issues.ts`) to the ops space with the maintainer tool `ops_issue`
 (list, create, update; title, area, severity, summary, sources as strong refs, duplicateOf,
 status). `ops_issue` is offered only to the installation owner's agents, and in a Machine run only

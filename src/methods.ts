@@ -948,13 +948,13 @@ const triggerSchema: Schema = {
     'When it runs. { type: "threadSettled", quietMinutes } after a conversation of yours goes quiet (default 30 minutes); ' +
     '{ type: "schedule", startsAt, intervalSeconds? } once at startsAt (ISO time with a timezone), or every intervalSeconds (60 or more) from it; ' +
     '{ type: "jobEnd" } when one of your background jobs finishes; ' +
-    '{ type: "recordWritten", collection, match? } once for each new record of that collection in your space (made after the Machine), optionally only those whose top-level text fields equal match. ' +
+    '{ type: "recordWritten", collection, match? } once for each new record of that collection in your space (made after the Machine), optionally only those whose top-level text fields equal match; { type: "recordWritten", collection, match?, quietMinutes } instead runs once for a burst of them, after quietMinutes (1-1440) with none new. ' +
     'null: a template that never runs on its own; Machines that extend it do.',
   properties: {
     type: { type: 'string', enum: ['threadSettled', 'schedule', 'jobEnd', 'recordWritten'] },
     collection: str('recordWritten: the collection NSID to watch'),
     match: { type: 'object', description: 'recordWritten: up to 4 top-level fields and the text each must equal' },
-    quietMinutes: int('threadSettled: minutes of quiet', 1, 10080, 30),
+    quietMinutes: int('threadSettled: minutes of quiet (default 30); recordWritten: batch, minutes with no new record (1-1440)', 1, 10080, 30),
     startsAt: str('schedule: first run, ISO time with a timezone'),
     intervalSeconds: int('schedule: seconds between runs; omit to run once', 60, 31622400),
   },

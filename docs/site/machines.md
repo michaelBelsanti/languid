@@ -9,7 +9,7 @@ Add, turn on or turn off Machines on [Machines](/agent/machines). Start with **M
 - **After a conversation goes quiet:** 30 minutes by default.
 - **On a schedule:** once, or every so often.
 - **When a job finishes.**
-- **On new items:** once per new item your agent can read, such as shared feedback for Languid's own agents. Only your agent sets this one up.
+- **On new items:** once per new item your agent can read, such as shared feedback for Languid's own agents. With quiet minutes set, the Machine waits until new items stop arriving and runs once for all of them. Only your agent sets this one up.
 
 **Daily limit:** 50 runs a day by default.
 

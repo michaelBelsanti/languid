@@ -414,7 +414,7 @@ export type MachineTrigger =
   /** A background job ends. */
   | { $type?: 'ai.languid.machine#jobEnd'; type: 'jobEnd' }
   /** A new record of `collection` lands in a space the agent can read; `match` filters on its top-level text fields. */
-  | { $type?: 'ai.languid.machine#recordWritten'; type: 'recordWritten'; collection: string; match?: Record<string, string> }
+  | { $type?: 'ai.languid.machine#recordWritten'; type: 'recordWritten'; collection: string; match?: Record<string, string>; quietMinutes?: number }
 
 /**
  * A background worker on one agent: each firing runs the agent on `goal` in a thread of its own,

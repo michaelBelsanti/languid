@@ -11,7 +11,7 @@ import { REMOTE_OK } from './remote-steps.ts'
 import { advance, directLane } from './step.ts'
 import { MANAGED_MARKUP } from './owners.ts'
 import type { WorkIndex } from './work-index.ts'
-import { jobKey, jobPrompt, loadTemplates, migrateLegacy, recordFires, recordKey, recordPrompt, resolveMachine, runsToday, settledConversations, settledKey, type WatchedRecord } from './machines.ts'
+import { batchPrompt, jobKey, jobPrompt, loadTemplates, migrateLegacy, recordBatch, recordFires, recordKey, recordPrompt, resolveMachine, runsToday, settledConversations, settledKey, type WatchedRecord } from './machines.ts'
 import { NSID, now, type Machine, type Message, type Schedule, type StrongRef, type Thread, type ToolJob, type Wakeup } from './records.ts'
 
 export const ref = (r: SpaceRecord): StrongRef => ({ uri: r.uri, cid: r.cid })
@@ -259,7 +259,18 @@ export async function reconcileWakeups(h: Harness, time = Date.now(), listing?: 
     const extra = { title: m.value.name, ...(eff.model ? { model: { provider: eff.model.provider, id: eff.model.id } } : {}) }
     if (trigger.type === 'recordWritten') {
       const records = (watched?.get(trigger.collection) ?? []).filter((r) => recordFires(trigger, r, m.value.createdAt))
-      for (const r of records.sort((a, b) => String(a.value.createdAt).localeCompare(String(b.value.createdAt)))) {
+      records.sort((a, b) => new Date(a.value.createdAt).toISOString().localeCompare(new Date(b.value.createdAt).toISOString()))
+      if (trigger.quietMinutes) {
+        // Batched: one run for every record since the last run's newest, once they go quiet.
+        const mine = wakeups.filter((w) => w.value.source.uri === m.uri)
+        const after = mine.reduce<string | undefined>((a, w) => (!a || w.value.scheduledFor > a ? w.value.scheduledFor : a), undefined)
+        const batch = recordBatch(trigger, records, after, time)
+        if (!batch) continue
+        const newest = batch.records[batch.records.length - 1]
+        await materialize(recordKey(m.uri, newest.uri), m, 'machine', batch.at, batchPrompt(goal, trigger.collection, batch.records), { ...extra, subject: { uri: newest.uri, cid: newest.cid } })
+        continue
+      }
+      for (const r of records) {
         if (left <= 0) break
         if (await materialize(recordKey(m.uri, r.uri), m, 'machine', new Date(r.value.createdAt).toISOString(), recordPrompt(goal, trigger.collection, r), { ...extra, subject: { uri: r.uri, cid: r.cid } })) left--
       }

@@ -36,6 +36,7 @@ import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, estimateReservati
 import { backfillCandidates, suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
+import { AuthStreaks } from './auth-streaks.ts'
 import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
 import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
@@ -129,7 +130,7 @@ import { DESKTOP_TOOLS } from './desktop.ts'
 import { listWakeupInputs, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog, type RecordWatch } from './wakeups.ts'
 import { issueAction } from './ops-issues.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
-import { blockChanges, suggestedMachine, extendsProblem, maintainerMachines, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, migrateLegacy, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
+import { blockChanges, suggestedMachine, extendsProblem, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_GOAL, ERROR_TRIAGE_TRIGGER, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, migrateLegacy, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { machineUsage, USAGE_DAYS } from './usage.ts'
 import { chatKind, runKey, Runs, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { ThreadState } from './thread-state.ts'
@@ -512,6 +513,11 @@ export function createService(opts: ServeOptions) {
     prefs.recentModels = pushRecent(prefs.recentModels, value)
     saveState(state)
   }
+  // One owner's calls to one provider refused on sign-in several times in a row: one ops error, so
+  // Error triage on the ops agent hears about it (auth-streaks.ts). No content, just the owner and provider.
+  const authStreaks = new AuthStreaks((owner, provider, count, message) =>
+    ops.event({ level: 'error', kind: 'model-auth', subject: owner, message: `${provider} refused sign-in ${count} times in a row: ${message}` }),
+  )
   const ownerModels = async (did: string): Promise<Models> => {
     const host = remote(await getModels())
     // Renewal wraps the remote steps too: a worker's refused token is renewed here and the step retried.
@@ -522,7 +528,7 @@ export function createService(opts: ServeOptions) {
     // The owner's own ChatGPT runtime lists no speed models of its own: add them (codex-speeds.ts).
     const models = codexSpeeds(withOwnerChatGPT(host, owner, () => install() && !owner.hasConfiguredAuth(CODEX), () => ownKeys(did)))
     // Everyone else is offered only the models they may run (LANGUID_GUEST_MODELS, or their own connections).
-    return new Proxy(models, {
+    return authStreaks.watch(new Proxy(models, {
       get(target, prop) {
         const v = Reflect.get(target, prop, target)
         if (prop !== 'getAvailable' || typeof v !== 'function') return v
@@ -532,7 +538,7 @@ export function createService(opts: ServeOptions) {
           return list.filter((m: any) => ownerFunded(did, m) || onLanguidKeys(m))
         }
       },
-    })
+    }), did)
   }
   const stores = new Map<string, Promise<Harness>>()
   /** The stores that have loaded, for what must be read without waiting (the sidebar's Inbox count). */
@@ -663,13 +669,24 @@ export function createService(opts: ServeOptions) {
     const h = await store(OPS_AGENT, owner.did)
     const { parent, children } = maintainerMachines({ provider: INKLING.slice(0, INKLING.indexOf('/')), id: INKLING.slice(INKLING.indexOf('/') + 1) })
     const names = new Set([parent.name, ...children('at://x/ai.languid.machine/x').map((c) => c.name)])
-    if ((await withLock(OPS_AGENT, () => migrated(h))).some((m) => names.has(m.value.name))) return
+    const existing = await withLock(OPS_AGENT, () => migrated(h))
+    if (existing.some((m) => names.has(m.value.name))) {
+      // Made before Error triage was batched and on (Cameron, 2026-11-26): bring it up to date once.
+      // Later changes (switching it off, a new goal) are left alone, since the trigger is batched then.
+      const triage = existing.find((m) => m.value.name === 'Error triage' && m.value.trigger?.type === 'recordWritten' && !m.value.trigger.quietMinutes)
+      if (!triage) return
+      const template = existing.find((m) => m.value.name === parent.name && !m.value.trigger)
+      if (template) await updateMachine(h, template.rkey, { goal: parent.goal, permissions: parent.permissions }, owner.did)
+      await updateMachine(h, triage.rkey, { goal: ERROR_TRIAGE_GOAL, trigger: ERROR_TRIAGE_TRIGGER, dailyRuns: ERROR_TRIAGE_DAILY_RUNS, enabled: true }, owner.did)
+      log('ops agent: Error triage now runs once per burst of errors and may notify; switched on')
+      return
+    }
     // Inkling 2 Small when the owner can run it; otherwise the agent's own model.
     const make = (input: any) => createMachine(h, input, owner.did).catch(() => createMachine(h, { ...input, model: undefined }, owner.did))
     const made = (await make(parent)).machine
     if (!made) return
     for (const c of children(made.uri)) await make(c).catch((e: any) => log(`ops agent: Machine "${c.name}" not made: ${e?.message ?? e}`))
-    log(`ops agent: made the ${parent.name} template with Triage and Error triage (off)`)
+    log(`ops agent: made the ${parent.name} template with Triage (off) and Error triage (on)`)
   }
   function telemetryOf(agent: string): Promise<AgentTelemetry> {
     let t = telemetries.get(agent)
