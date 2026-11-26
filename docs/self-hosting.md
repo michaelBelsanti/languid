@@ -38,7 +38,7 @@ The installer asks for the domain, an email for HTTPS certificates, a model and 
 3. creates your account, `<name>.<domain>`, and a first agent, `scout`;
 4. prints the address and your password, once. Save the password in a password manager.
 
-Open `https://<domain>` and sign in with your handle. Invite others from [/admin](/admin): see [Owners, invites and credit](hosting.md#owners-invites-and-credit).
+Open `https://<domain>` and sign in with your handle. Invite others from `/admin`: see [Owners, invites and credit](hosting.md#owners-invites-and-credit).
 
 **Back up `selfhost/.env`.** Its PLC rotation key controls every account's identity, and identities on the public PLC directory can't be deleted.
 
