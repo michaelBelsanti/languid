@@ -64,6 +64,8 @@ export interface SettingsView {
   serviceRules?: PolicyRule[]
   /** How many task threads it has: tasks' and one-off ones, which thread lists leave out. */
   taskThreads?: number
+  /** Threads the owner archived, newest first: restored or deleted from the Threads tab. */
+  archivedThreads?: { rkey: string; name: string; updatedAt: string; archivedAt: string }[]
   /** Its MCP servers (Tools tab); undefined hides the cards' contents. */
   mcp?: McpView
   /** Its error reports and whether they're shared; undefined if they couldn't be read. */
@@ -119,7 +121,7 @@ export const SETTINGS_LIMITS = {
 /** The settings page's tabs, each a few cards; save handlers send the owner back to a card's tab. */
 export const SETTINGS_TABS = [
   { id: 'general', label: 'General', sections: ['name', 'handle', 'app-passwords', 'model', 'instructions'] },
-  { id: 'threads', label: 'Threads', sections: ['long-threads', 'jobs', 'tasks'] },
+  { id: 'threads', label: 'Threads', sections: ['archived', 'long-threads', 'jobs', 'tasks'] },
   { id: 'computers', label: 'Computers', sections: ['computers', 'rules'] },
   { id: 'tools', label: 'Tools', sections: ['mcp', 'mcp-local'] },
   { id: 'permissions', label: 'Permissions', sections: ['approval', 'services', 'writes', 'scripts'] },
@@ -336,6 +338,29 @@ export function agentSettingsPage(v: SettingsView): Page {
           `<p><button class="small">Delete ${threadsWord}</button></p>`,
       ) +
       `</section>`
+    : ''
+
+  // ---- archived threads: restore, or delete for good (confirmed in the row, FORMS_JS)
+  const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+  const archived = v.archivedThreads ?? []
+  const archivedCard = archived.length
+    ? `<section class="card" id="archived"><h2>Archived threads</h2>` +
+      `<ul class="k-list">` +
+      archived
+        .map(
+          (t) =>
+            `<li class="k-row"><span class="k-main"><span class="k-title">${esc(t.name)}</span>` +
+            `<span class="k-sub">Archived ${day(t.archivedAt)} · last message ${day(t.updatedAt)}</span>` +
+            `<span class="k-sub k-ask">Delete this thread for good? ${esc(shown)}'s memory stays.</span></span>` +
+            `<span class="k-do"><button type="button" class="k-quiet" data-ask>Delete</button>` +
+            form('restore-thread', `${hidden('thread', t.rkey)}<button class="small">Restore</button>`) +
+            `</span>` +
+            `<span class="k-do k-ask"><button type="button" class="k-quiet" data-cancel>Cancel</button>` +
+            form('delete-thread', `${hidden('thread', t.rkey)}<button class="small k-primary">Delete</button>`) +
+            `</span></li>`,
+        )
+        .join('') +
+      `</ul></section>`
     : ''
 
   // ---- computers and always-allow rules
@@ -665,6 +690,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     instructions: promptCard,
     'long-threads': compactionCard,
     jobs: jobsCard,
+    archived: archivedCard,
     tasks: tasksCard,
     computers: computersCard,
     rules: rulesCard,

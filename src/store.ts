@@ -1072,7 +1072,7 @@ export class AgentStore {
    * Every thread, most recently active first, with enough to tell them apart in a picker. Machine runs' threads (those a
    * wakeup made) are left out unless `runs`: they live under Machines and Activity.
    */
-  threadList(o: { runs?: boolean } = {}) {
+  threadList(o: { runs?: boolean; archived?: boolean } = {}) {
     const raw = (m: Rec<Message>) =>
       m.value.parts
         .filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text')
@@ -1100,9 +1100,63 @@ export class AgentStore {
           updatedAt: msgs.at(-1)?.value.createdAt ?? t.value.createdAt,
           messages: msgs.length,
           preview,
+          // Archived, and nothing said since: lists leave it out unless asked for archived ones.
+          archived: !!t.value.archivedAt && t.value.archivedAt >= (msgs.at(-1)?.value.createdAt ?? ''),
+          ...(t.value.archivedAt ? { archivedAt: t.value.archivedAt } : {}),
         }
       })
+      .filter((t) => o.archived || !t.archived)
       .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
+  }
+
+  /** Archive a thread (lists leave it out until something new is said in it), or bring it back. */
+  async setThreadArchived(rkey: string, archived: boolean) {
+    const thread = this.threads.find((t) => t.rkey === rkey)
+    if (!thread) throw new Error(`unknown thread ${rkey}`)
+    const { archivedAt: _was, ...rest } = thread.value
+    const value: Thread = archived ? { ...rest, archivedAt: now() } : rest
+    const { uri, cid } = await this.repo.put(NSID.thread, rkey, { ...value })
+    const rec: Rec<Thread> = { ...thread, uri, cid, value }
+    this.remember([rec])
+    return rec
+  }
+
+  /**
+   * The listed threads (archived ones too) whose name or messages contain every word of `query`,
+   * newest first, each with a short excerpt around the first match in a message. Reads only what
+   * the store already holds in memory: no index of message text is kept anywhere.
+   */
+  searchThreads(query: string, limit = 30) {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8)
+    const list = this.threadList({ archived: true })
+    if (!words.length) return list.filter((t) => !t.archived).slice(0, limit).map((t) => ({ ...t, excerpt: '' }))
+    const texts = new Map<string, string[]>()
+    for (const m of this.messages) {
+      const text = stripTempPaths(m.value.parts.filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text').map((p) => p.text).join(' '))
+      if (!text) continue
+      const xs = texts.get(m.value.thread)
+      if (xs) xs.push(text)
+      else texts.set(m.value.thread, [text])
+    }
+    const out: (ReturnType<AgentStore['threadList']>[number] & { excerpt: string })[] = []
+    for (const t of list) {
+      const msgs = texts.get(t.rkey) ?? []
+      const hay = (t.name + '\n' + msgs.join('\n')).toLowerCase()
+      if (!words.every((w) => hay.includes(w))) continue
+      let excerpt = ''
+      if (!words.every((w) => t.name.toLowerCase().includes(w))) {
+        for (const text of msgs) {
+          const i = text.toLowerCase().indexOf(words.find((w) => text.toLowerCase().includes(w)) ?? '\0')
+          if (i < 0) continue
+          const start = Math.max(0, i - 40)
+          excerpt = (start ? '…' : '') + text.slice(start, i + 80).replace(/\s+/g, ' ').trim() + (i + 80 < text.length ? '…' : '')
+          break
+        }
+      }
+      out.push({ ...t, excerpt })
+      if (out.length >= limit) break
+    }
+    return out
   }
 
   /** A thread's latest words, as Home shows them: the agent's last reply with text, else its last message's text. */

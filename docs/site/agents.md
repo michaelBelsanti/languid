@@ -35,6 +35,8 @@ A thread is one conversation: each pi session, browser chat, and Discord channel
 - **Threads run at the same time.** Your agent can work in one while you talk in another.
 - **One turn at a time per thread.** Messages you send while your agent works wait under the chat; edit or remove them until the next step. **Stop** ends the run and puts waiting messages back in the message box.
 - **Named for you.** A new chat gets a short title from its first message, written by Inkling 2 Small on your credit. Turn off **Auto-title chats** in [Settings → Models](/settings/models) to keep the first message as its name, and use `/rename` to name one yourself.
+- **Find any thread.** **Search threads** in the sidebar, or `⌘K` (`Ctrl+K`), searches the names and messages of your agent's threads, archived ones too. If nothing matches, Enter starts a new thread with what you typed.
+- **Archive.** The archive button beside a thread's name hides it from the list, with **Undo** for a few seconds. A new message in it brings it back. Restore or delete archived threads under **Settings → Threads** on the agent's page; deleting can't be undone, and your agent's memory stays.
 - **Pick up anywhere.** In pi, `/threads` lists every thread, from any computer or the browser; `/threads new` starts one.
 
 Memory carries across threads.
@@ -45,7 +47,7 @@ Memory carries across threads.
 - **Copy:** use the button beside 👍 and 👎 on any reply.
 - **Drafts:** what you type and don't send stays in that thread's message box, in this browser, until you send it.
 - **Background tabs:** the tab's title says **Done**, **Needs you**, **Stopped** or **Failed** when something happens while you're looking elsewhere.
-- **Keyboard:** `/` goes to the message box, `⌘⇧O` (`Ctrl+Shift+O`) starts a new thread, `Enter` sends and `Shift+Enter` adds a line. On a question, `⌘Enter` (`Ctrl+Enter`) allows and `Esc` denies.
+- **Keyboard:** `/` goes to the message box, `⌘K` (`Ctrl+K`) searches threads, `⌘⇧O` (`Ctrl+Shift+O`) starts a new thread, `Enter` sends and `Shift+Enter` adds a line. On a question, `⌘Enter` (`Ctrl+Enter`) allows and `Esc` denies.
 
 ## Images
 

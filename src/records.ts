@@ -338,6 +338,8 @@ export interface Thread {
   model?: { provider: string; id: string; reasoning?: string }
   /** A one-off thread the service deletes once its run ends (a memory correction). Never listed. */
   ephemeral?: boolean
+  /** When the owner archived it: lists leave it out until a message newer than this arrives. */
+  archivedAt?: string
   /** false: the owner turned idle compaction off for this thread. */
   idleCompaction?: boolean
   /**

@@ -65,6 +65,11 @@ Cameron's decisions (2026-11-19/20):
 - Owners talk to agents on Telegram (Cameron asked 2026-11-24). Two ways, same code (src/telegram/): Languid's shared bot (host env `TELEGRAM_BOT_TOKEN`), which an owner links to one agent with a one-time `t.me/<bot>?start=<code>` link (15 minutes, `/agent` switches agents); or an owner's own BotFather bot (token pasted on /telegram, sealed at rest, claimed with the same kind of code). A bot answers only the linked Telegram account.
 - Webhooks only, no polling: `/telegram/hook/<languid|bot id>`, checked by the secret token header. Each DM, group or forum topic is a Languid thread (via "telegram"); groups answer only mentions and replies. Images go through the normal chat path. Approvals use inline buttons through the same answerCall as the web chat. `send_message` reaches Telegram with `to: "telegram"` or `telegram:<chat>`. Docs: /docs/telegram.
 
+## Threads: search and archive
+
+- **Archive, not delete, from the sidebar** (Cameron, 2026-11-26): archive takes effect at once with Undo; delete exists only for archived threads, on the agent's Settings → Threads, confirmed in the row. An archived thread comes back on its own when a newer message lands in it (`archivedAt` on the thread record).
+- **The switcher (⌘K) searches message text, current agent only** (Cameron, 2026-11-26). Today it scans the messages the host already holds in memory (`AgentStore.searchThreads`); no index of message text is written anywhere. Cameron wants **semantic search** later, which needs an embeddings index: where it lives and how it stays derived from the PDS and private is **not decided**.
+
 ## Other features
 
 - **Voice messages** (v155): composer mic → Whisper large v3 on Together, billed at cost + 5% (`src/transcribe.ts`). Also `ai.languid.voice.transcribe`.

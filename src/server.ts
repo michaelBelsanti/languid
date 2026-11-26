@@ -1277,6 +1277,13 @@ export function createService(opts: ServeOptions) {
     if (typeof v !== 'string' || !REASONING_LEVELS.includes(v)) throw invalid(`reasoning is one of ${REASONING_LEVELS.join(', ')}`)
     return v
   }
+  /** Delete an archived thread and everything in it, unless a run is going or picking up there. */
+  const deleteArchivedThread = (h: Harness, rkey: string) =>
+    withLock(h.entry.name, async () => {
+      if (runs.busy(h.entry.name, rkey) || pickingUp.has(runKey(h.entry.name, rkey))) throw new XrpcHttpError(409, 'ThreadBusy', 'stop the run in this thread first')
+      await h.deleteThread(rkey)
+      await h.retireChatIntent(rkey)
+    })
   const requireThread = (s: Harness, thread: unknown) => {
     if (typeof thread !== 'string' || !s.threads.some((t) => t.rkey === thread)) throw invalid(`unknown thread ${thread}`)
     return thread
@@ -5220,6 +5227,10 @@ export function createService(opts: ServeOptions) {
    *   POST resume {thread, computer?, approval?}
    *                                         pick up a thread a restart cut off (resumeRun)
    *   POST threads/rename {thread, title}   name a thread
+   *   POST threads/archive {thread, archived}
+   *                                         archive a thread, or bring it back
+   *   POST threads/delete {thread}          delete an archived thread
+   *   GET  threads/search?q=                threads whose name or messages match, for the switcher
    *   GET  runs/<id>?since=n                its events, as agent.getRun
    *   POST runs/<id>/mode {approval}       ask or allow for the rest of the run; allow answers yes to what waits
    *   POST runs/<id>/approve {id, approved, always?}
@@ -5271,6 +5282,14 @@ export function createService(opts: ServeOptions) {
         const pending = (reads.view().tasks ?? []).filter((t) => t.agent === name && t.parent === th).length
         const live = runs.activeFor(name, th)
         return send(200, { pending, run: live?.id ?? '' })
+      }
+      // The thread switcher: this agent's threads whose name or messages match q (recent ones for an empty q).
+      if (req.method === 'GET' && rest.length === 2 && rest[0] === 'threads' && rest[1] === 'search') {
+        own()
+        const q = (url.searchParams.get('q') ?? '').slice(0, 200)
+        const h = await store(name, caller.did)
+        const threads = h.searchThreads(q).map((t) => ({ thread: t.rkey, name: t.name, updatedAt: t.updatedAt, archived: t.archived, excerpt: t.excerpt }))
+        return send(200, { threads })
       }
       // An image sent in one of this agent's threads, by its blob CID (or an older image's sha256).
       if (req.method === 'GET' && rest.length === 2 && rest[0] === 'images') {
@@ -5415,6 +5434,27 @@ export function createService(opts: ServeOptions) {
         const rec = await withLock(h.entry.name, () => h.renameThread(th, clean))
         log(`chat: ${who.handle} named ${name}'s thread ${th} "${rec.value.title}"`)
         return send(200, { thread: th, title: rec.value.title })
+      }
+      if (req.method === 'POST' && rest.length === 2 && rest[0] === 'threads' && rest[1] === 'archive') {
+        own()
+        const { thread, archived } = await readJson(req, MAX_BODY.register)
+        if (typeof archived !== 'boolean') throw invalid('archived must be true or false')
+        const h = await store(name, caller.did)
+        const th = requireThread(h, thread)
+        await withLock(h.entry.name, () => h.setThreadArchived(th, archived))
+        log(`chat: ${who.handle} ${archived ? 'archived' : 'restored'} ${name}'s thread ${th}`)
+        return send(200, { thread: th, archived })
+      }
+      // Only an archived thread can be deleted, and not while a run is going in it.
+      if (req.method === 'POST' && rest.length === 2 && rest[0] === 'threads' && rest[1] === 'delete') {
+        own()
+        const { thread } = await readJson(req, MAX_BODY.register)
+        const h = await store(name, caller.did)
+        const th = requireThread(h, thread)
+        if (!h.threads.find((t) => t.rkey === th)?.value.archivedAt) throw invalid('archive the thread before deleting it')
+        await deleteArchivedThread(h, th)
+        log(`chat: ${who.handle} deleted ${name}'s thread ${th}`)
+        return send(200, { thread: th, deleted: true })
       }
       if (req.method === 'POST' && rest.length === 2 && rest[0] === 'evals' && rest[1] === 'save') {
         // 👍/👎 under a reply: that moment, saved as a case in the owner's repo in the agent's space
@@ -6108,6 +6148,24 @@ export function createService(opts: ServeOptions) {
           log(`${who.handle} set ${name}'s idle compaction to ${JSON.stringify(idle)} from settings`)
           return back({ text: on ? 'Saved: quiet conversations are compacted.' : "Saved: quiet conversations aren't compacted." }, 'long-threads')
         }
+        if (action === 'restore-thread' || action === 'delete-thread') {
+          const th = requireThread(h, form.get('thread'))
+          const title = h.threadList({ archived: true }).find((t) => t.rkey === th)?.name ?? 'the thread'
+          if (action === 'restore-thread') {
+            await withLock(h.entry.name, () => h.setThreadArchived(th, false))
+            log(`${who.handle} restored ${name}'s thread ${th} from settings`)
+            return back({ text: `Restored “${title}”.` }, 'archived')
+          }
+          if (!h.threads.find((t) => t.rkey === th)?.value.archivedAt) return back({ text: 'Archive the thread before deleting it.', error: true }, 'archived')
+          try {
+            await deleteArchivedThread(h, th)
+          } catch (e) {
+            if (!(e instanceof XrpcHttpError) || e.status !== 409) throw e
+            return back({ text: 'Stop the run in that thread before deleting it.', error: true }, 'archived')
+          }
+          log(`${who.handle} deleted ${name}'s thread ${th} from settings`)
+          return back({ text: `Deleted “${title}”.` }, 'archived')
+        }
         if (action === 'delete-tasks') {
           if (form.get('confirm') !== 'yes') return back({ text: 'Not deleted: tick the box to confirm.', error: true }, 'tasks')
           let deleted = 0
@@ -6481,6 +6539,7 @@ export function createService(opts: ServeOptions) {
         writeRules: h.policy().rules.filter(isWriteRule),
         serviceRules: h.policy().rules.filter(isServiceRule),
         taskThreads: h.taskThreads().length,
+        archivedThreads: h.threadList({ archived: true }).filter((t) => t.archived).map((t) => ({ rkey: t.rkey, name: t.name, updatedAt: t.updatedAt, archivedAt: t.archivedAt ?? t.updatedAt })),
         ...(url.searchParams.get('tab') === 'tools' ? { mcp: await mcpView(h, who.did, computers) } : {}),
         ...(telemetry ? { telemetry } : {}),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
@@ -6554,7 +6613,7 @@ export function createService(opts: ServeOptions) {
     const [wakeups, messages] = await Promise.all([h.repo.list<Wakeup>(NSID.wakeup), h.repo.list<Message>(NSID.message)])
     h.remember([...wakeups])
     const pending = new Set(pendingWakeups(wakeups, messages).map((w) => w.uri))
-    const threadNames = new Map(h.threadList({ runs: true }).map((t) => [t.rkey, t.name]))
+    const threadNames = new Map(h.threadList({ runs: true, archived: true }).map((t) => [t.rkey, t.name]))
     const runOf = (m: SpaceRecord<Machine>, w: SpaceRecord<Wakeup>) => {
       const status = (!pending.has(w.uri) ? 'done' : parked(h, w.value.thread) ? 'waiting' : 'pending') as 'done' | 'waiting' | 'pending'
       const sourceTitle = w.value.sourceThread ? threadNames.get(w.value.sourceThread) : undefined

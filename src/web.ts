@@ -299,7 +299,7 @@ const FOOT_AND_SHELL = [
   'article.docs .note{border-color:var(--hair)}.cmd .copy.done{color:var(--fg)}',
   '.docs-toc a{border-radius:999px}.docs-toc a.on{background:var(--tint2);font-weight:400}',
   // Fast: no settling, fades or slow colour changes, and hovers are instant and never change size.
-  'a,button,.app-nav a.item,.app-nav .gear,form.composer .pill,form.composer .send,form.composer .opt,.feedback,.feedback>button,.threads .rename,.tile{transition:none!important}',
+  'a,button,.app-nav a.item,.app-nav .gear,form.composer .pill,form.composer .send,form.composer .opt,.feedback,.feedback>button,.threads .rename,.threads .archive,.tile{transition:none!important}',
   'button:hover,button:active{border-width:1px}',
   '#log>*,details[open].tool .io,details[open].calls>.list{animation:none}',
   ':is(details.tool,details.calls)>summary .dot,.approval{transition-duration:.12s}',
@@ -414,7 +414,10 @@ const SYSTEM = [
   // height that's left, and the account keeps to the bottom. Every row has Home's shape, and nothing nests.
   '.app-nav>*{flex:none}.app-nav>.nest{display:contents}.app-nav .nest>:not(.threads){flex:none}',
   '.app-nav .nest a.item .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}',
-  '.app-nav .nest a.item.new{height:auto;border:0;font-size:inherit}',
+  '.app-nav .nest a.item:is(.new,.find){height:auto;border:0;font-size:inherit}',
+  // Search threads, under New thread: the shortcut at the right, on a computer.
+  '.app-nav .nest a.item.find kbd{margin-left:auto;font:inherit;font-size:var(--t-xs);color:var(--faint)}@media(hover:none){.app-nav .nest a.item.find kbd{display:none}}',
+  '.app-nav .nest .threads li.more a{padding:0;display:inline;color:var(--muted);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em;white-space:normal}.app-nav .nest .threads li.more a:hover{background:none;color:var(--fg)}',
   '.app-nav .nest>.threads{flex:1 1 0;min-height:0;overflow-y:auto;display:block;margin:0 -.75rem var(--s-2);padding:0 .75rem}',
   '.app-nav .nest .threads li{position:relative}.app-nav .nest .threads li.group{display:none}',
   // A thread's name lines up with the Threads label above it, and its age sits at the right, faint, until the pencil takes its place.
@@ -423,9 +426,29 @@ const SYSTEM = [
   '.app-nav .nest .threads .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}',
   '.app-nav .nest .threads time{flex:none;margin-left:auto;font-size:var(--t-xs);color:var(--faint);font-variant-numeric:tabular-nums}',
   '.app-nav .nest .threads li:is(:hover,:focus-within) time{visibility:hidden}',
-  '@media(hover:none){.app-nav .nest .threads a{padding-right:2.1rem}}',
-  '.app-nav .nest .threads li.more{padding:.42rem .6rem;font-size:var(--t-xs);color:var(--faint)}',
+  '@media(hover:none){.app-nav .nest .threads a{padding-right:3.9rem}}.app-nav .nest .threads li:is(:hover,:focus-within) a{padding-right:3.9rem}',
+  '.app-nav .nest .threads li.more{margin:var(--s-1) 0 0;padding:.42rem .6rem;font-size:var(--t-xs);color:var(--faint)}',
   '.app-nav .nav-foot{margin-top:auto;padding-top:var(--s-1);border-top:1px solid var(--hair)}',
+  // Undo after archiving a thread, at the foot of the list.
+  '.app-nav .nav-undo{display:flex;align-items:center;gap:var(--s-2);margin:0 0 var(--s-2);padding:var(--s-2) 0 0 .6rem;border-top:1px solid var(--hair);font-size:var(--t-sm);color:var(--ink2)}',
+  '.app-nav .nav-undo span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.app-nav .nav-undo button{flex:none;height:var(--control-sm)}',
+  // The thread switcher (⌘K): a panel over a light dim; on a phone it takes the screen.
+  '.find-dlg{width:min(36rem,calc(100% - 2rem));max-height:min(32rem,calc(100% - 8rem));margin:12vh auto auto;padding:0;border:1px solid var(--line);border-radius:var(--r-panel);background:var(--bg);color:var(--fg);overflow:hidden;flex-direction:column}',
+  '.find-dlg[open]{display:flex}.find-dlg::backdrop{background:rgba(0,0,0,.28)}',
+  '.find-q{display:flex;align-items:center;gap:var(--s-2);margin:0;padding:var(--s-2) var(--s-2) var(--s-2) var(--s-4);border-bottom:1px solid var(--hair)}.find-q svg{flex:none;width:1rem;height:1rem;color:var(--muted)}',
+  '.find-dlg .find-q input{flex:1;min-width:0;height:var(--control)!important;padding:0!important;border:0!important;border-radius:0!important;outline:0!important;box-shadow:none!important;background:none!important;font:inherit;font-size:var(--t-md);color:var(--fg)}',
+  '.find-dlg .find-q input::-webkit-search-cancel-button{display:none}',
+  '.find-dlg .find-x{flex:none;height:var(--control-sm)!important;padding:0 var(--s-2)!important;border:0!important;background:none!important;color:var(--faint);font-size:var(--t-xs)}.find-dlg .find-x:hover{color:var(--fg)}.find-x .c{display:none}',
+  '.find-none{margin:0;padding:var(--s-3) var(--s-4) 0;color:var(--muted);font-size:var(--t-sm)}',
+  '.find-list{flex:1;min-height:0;overflow-y:auto;list-style:none;margin:0;padding:var(--s-2)}.find-list li{margin:0;padding:0;text-indent:0}.find-list li::before{content:none}',
+  '.find-list a{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;column-gap:var(--s-3);padding:.45rem var(--s-3);border-radius:var(--r-block);color:var(--fg);text-decoration:none;font-size:var(--t-sm)}',
+  '.find-list a:hover,.find-list [aria-selected=true] a{background:var(--tint2);color:var(--fg)}',
+  '.find-list .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.find-list b{font-weight:var(--w-strong)}',
+  '.find-list .m{display:flex;align-items:baseline;gap:var(--s-2);font-size:var(--t-xs);color:var(--faint);white-space:nowrap;font-variant-numeric:tabular-nums}',
+  '.find-list .tag{color:var(--muted)}.find-list .x{grid-column:1/-1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--t-xs);color:var(--muted)}.find-list .x b{color:var(--fg);font-weight:var(--w-medium)}',
+  '.find-foot{display:flex;gap:var(--s-4);margin:0;padding:var(--s-2) var(--s-4);border-top:1px solid var(--hair);font-size:var(--t-xs);color:var(--faint)}',
+  '@media(hover:none){.find-foot{display:none}.find-x .k{display:none}.find-x .c{display:inline}}',
+  '@media(max-width:47.99rem){.find-dlg{width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;border-radius:0;padding-top:env(safe-area-inset-top,0px)}.find-dlg .find-x{font-size:var(--t-sm)}.find-list a{min-height:2.75rem;align-content:center}}',
   // Settings sits at the foot over the avatar, a row like Home's; the dot says What's new has something.
   '.app-nav .nav-foot>a.item{margin:0 0 .1rem}.app-nav .nav-foot>a.item .dot{margin-left:auto}',
   // The account Settings page: a sub-nav in groups at the left, the section at the right; on phones the sub-nav scrolls sideways above it.
@@ -627,10 +650,11 @@ const STYLE = [
   '.thread-nav .threads{grid-template-columns:minmax(0,1fr)}',
   '.threads li{padding:0;text-indent:0;position:relative}.threads li::before{content:none}.threads a{display:block;padding:.4rem 2.1rem .4rem .65rem;border-radius:6px;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
   '.threads a:hover{background:var(--tint);color:var(--fg)}.threads li.on a{color:var(--fg);background:var(--tint)}',
-  '.threads .rename{position:absolute;right:.2rem;top:50%;transform:translateY(-50%);width:1.75rem;height:1.75rem;display:grid;place-items:center;padding:0;border:0;border-radius:6px;background:none;color:var(--muted);cursor:pointer;opacity:0;transition:opacity .12s}',
-  '.threads li:hover .rename,.threads .rename:focus-visible{opacity:1}.threads .rename:hover{background:var(--hair);color:var(--fg)}.threads .rename svg{width:.95rem;height:.95rem}',
+  '.threads :is(.rename,.archive){position:absolute;right:.2rem;top:50%;transform:translateY(-50%);width:1.75rem;height:1.75rem;display:grid;place-items:center;padding:0;border:0;border-radius:6px;background:none;color:var(--muted);cursor:pointer;opacity:0;transition:opacity .12s}',
+  '.threads li:hover :is(.rename,.archive),.threads :is(.rename,.archive):focus-visible{opacity:1}.threads :is(.rename,.archive):hover{background:var(--hair);color:var(--fg)}.threads :is(.rename,.archive) svg{width:.95rem;height:.95rem}',
+  '.threads .rename{right:2rem}.threads li:has(.rename-input) .archive{display:none}',
   '.threads .rename-input{width:100%;font:inherit;padding:.4rem .65rem;border:1px solid var(--green);border-radius:6px;background:var(--bg);color:var(--fg);outline:none}',
-  '@media(hover:none){.threads .rename{opacity:.6}}',
+  '@media(hover:none){.threads :is(.rename,.archive){opacity:.6}}',
   // On a wide window the threads sit in a panel down the left, and the chat centers in what's left.
   // Narrower, they fold back into the list above the chat.
   '.thread-panel{display:none}',
@@ -1284,6 +1308,213 @@ export const NAV_JS = String.raw`(() => {
   }
   setInterval(() => { if (!document.hidden) retime() }, 30000)
   document.addEventListener('visibilitychange', () => { if (!document.hidden) retime() })
+
+  // The agent's threads: archive from the sidebar, and the switcher (⌘K) that searches them all.
+  const nestBase = () => document.querySelector('.app-nav [data-find][data-base]')?.dataset.base || ''
+  const call = async (path, body) => {
+    const r = await fetch(nestBase() + path, body
+      ? { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify(body) }
+      : { credentials: 'same-origin', headers: { accept: 'application/json' } })
+    const j = await r.json().catch(() => ({}))
+    if (!r.ok) throw new Error(j.message ? j.message.charAt(0).toUpperCase() + j.message.slice(1) : 'That didn’t work. Try again.')
+    return j
+  }
+  // Archive: the row goes at once, and the foot of the list offers Undo for a few seconds.
+  let bar = null
+  const clearBar = () => { if (bar) { clearTimeout(bar.timer); bar.el.remove(); bar = null } }
+  const showBar = (text, onUndo) => {
+    clearBar()
+    const el = document.createElement('div')
+    el.className = 'nav-undo'
+    el.setAttribute('role', 'status')
+    const msg = el.appendChild(document.createElement('span'))
+    msg.textContent = text
+    if (onUndo) {
+      const b = el.appendChild(document.createElement('button'))
+      b.type = 'button'
+      b.textContent = 'Undo'
+      b.addEventListener('click', async () => {
+        b.disabled = true
+        try { await onUndo(); clearBar() } catch (err) { msg.textContent = err.message; b.disabled = false }
+      })
+    }
+    const threads = document.querySelector('.app-nav .nest .threads')
+    ;(threads ? threads.parentElement : document.querySelector('.app-nav .nav-foot'))?.after(el)
+    bar = { el, timer: setTimeout(clearBar, 8000) }
+  }
+  document.addEventListener('click', async (e) => {
+    const b = e.target.closest?.('.app-nav .threads button.archive')
+    if (!b) return
+    e.preventDefault()
+    const li = b.closest('li')
+    const list = li.parentElement
+    const next = li.nextElementSibling
+    const name = li.querySelector('.t')?.textContent || 'the thread'
+    b.disabled = true
+    try {
+      await call('/threads/archive', { thread: b.dataset.thread, archived: true })
+    } catch (err) {
+      b.disabled = false
+      return showBar(err.message)
+    }
+    li.remove()
+    showBar('Archived “' + name + '”.', async () => {
+      await call('/threads/archive', { thread: b.dataset.thread, archived: false })
+      list.insertBefore(li, next && next.parentElement === list ? next : null)
+      b.disabled = false
+    })
+  })
+
+  // The switcher: thread names and what was said in them, newest first. Nothing typed lists recent threads.
+  // Built from text nodes only (node(), above): names and excerpts never go in as markup.
+  // The text with each word it matched in bold.
+  const marked = (cls, text, words) => {
+    const e = node('span', cls)
+    const lower = text.toLowerCase()
+    let at = 0
+    while (at < text.length) {
+      let best = -1
+      let len = 0
+      for (const w of words) {
+        const i = lower.indexOf(w, at)
+        if (i >= 0 && (best < 0 || i < best)) { best = i; len = w.length }
+      }
+      if (best < 0) break
+      if (best > at) e.append(text.slice(at, best))
+      e.append(node('b', '', text.slice(best, best + len)))
+      at = best + len
+    }
+    e.append(text.slice(at))
+    return e
+  }
+  let dlg = null
+  let picked = 0
+  let seq = 0
+  let timer = 0
+  const options = () => [...dlg.querySelectorAll('[role=option]')]
+  const pick = (i) => {
+    const all = options()
+    if (!all.length) return
+    picked = (i + all.length) % all.length
+    all.forEach((o, n) => o.setAttribute('aria-selected', n === picked ? 'true' : 'false'))
+    all[picked].scrollIntoView({ block: 'nearest' })
+    dlg.querySelector('input').setAttribute('aria-activedescendant', all[picked].id)
+  }
+  const render = (threads, q) => {
+    const base = dlg.dataset.base
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+    const list = dlg.querySelector('.find-list')
+    const none = dlg.querySelector('.find-none')
+    list.replaceChildren()
+    const add = (href, ...parts) => {
+      const li = list.appendChild(node('li'))
+      li.setAttribute('role', 'option')
+      li.id = 'find-' + list.children.length
+      const a = li.appendChild(node('a'))
+      a.href = href
+      a.tabIndex = -1
+      a.append(...parts)
+    }
+    for (const t of threads) {
+      const meta = node('span', 'm')
+      if (t.archived) meta.append(node('span', 'tag', 'Archived'))
+      const time = meta.appendChild(node('time', '', ago(t.updatedAt) || ''))
+      time.dateTime = t.updatedAt
+      const parts = [marked('t', t.name, words), meta]
+      if (t.excerpt) parts.push(marked('x', t.excerpt, words))
+      add(base + '?thread=' + encodeURIComponent(t.thread), ...parts)
+    }
+    none.hidden = !!threads.length
+    none.textContent = q ? 'No threads match.' : 'No threads yet.'
+    if (!threads.length && q.trim()) add(base + '?new&text=' + encodeURIComponent(q.trim()), node('span', 't', 'New thread: “' + q.trim() + '”'))
+    picked = 0
+    pick(0)
+  }
+  const search = (q) => {
+    const n = ++seq
+    call('/threads/search?q=' + encodeURIComponent(q))
+      .then((j) => { if (n === seq && dlg.open) render(j.threads || [], q) })
+      .catch((err) => { if (n === seq && dlg.open) { const none = dlg.querySelector('.find-none'); none.textContent = err.message; none.hidden = false } })
+  }
+  const go = (newTab) => {
+    const a = options()[picked]?.querySelector('a')
+    if (!a) return
+    if (newTab) window.open(a.href, '_blank', 'noopener')
+    else location.href = a.href
+  }
+  const buildFind = () => {
+    const d = node('dialog', 'find-dlg')
+    d.setAttribute('aria-label', 'Search threads')
+    const form = d.appendChild(node('form', 'find-q'))
+    form.method = 'dialog'
+    const ns = 'http://www.w3.org/2000/svg'
+    const svg = form.appendChild(document.createElementNS(ns, 'svg'))
+    for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'aria-hidden': 'true' })) svg.setAttribute(k, v)
+    const lens = svg.appendChild(document.createElementNS(ns, 'circle'))
+    for (const [k, v] of Object.entries({ cx: '11', cy: '11', r: '6' })) lens.setAttribute(k, v)
+    svg.appendChild(document.createElementNS(ns, 'path')).setAttribute('d', 'm15.5 15.5 4 4')
+    const field = form.appendChild(node('input'))
+    for (const [k, v] of Object.entries({ type: 'search', name: 'q', placeholder: 'Search threads', 'aria-label': 'Search threads', role: 'combobox', 'aria-controls': 'find-list', 'aria-expanded': 'true', 'aria-autocomplete': 'list', autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'go' })) field.setAttribute(k, v)
+    const close = form.appendChild(node('button', 'find-x'))
+    close.type = 'submit'
+    close.value = 'close'
+    close.append(node('span', 'k', 'Esc'), node('span', 'c', 'Cancel'))
+    const none = d.appendChild(node('p', 'find-none'))
+    none.hidden = true
+    const list = d.appendChild(node('ul', 'find-list'))
+    list.id = 'find-list'
+    list.setAttribute('role', 'listbox')
+    list.setAttribute('aria-label', 'Threads')
+    const foot = d.appendChild(node('p', 'find-foot'))
+    foot.append(node('span', '', '↑↓ move'), node('span', '', '↵ open'), node('span', '', '⌘↵ new tab'))
+    document.body.appendChild(d)
+    const input = d.querySelector('input')
+    input.addEventListener('input', () => {
+      clearTimeout(timer)
+      timer = setTimeout(() => search(input.value), 120)
+    })
+    input.addEventListener('keydown', (e) => {
+      if (e.isComposing) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); pick(picked + (e.key === 'ArrowDown' ? 1 : -1)) }
+      else if (e.key === 'Enter') { e.preventDefault(); go(e.metaKey || e.ctrlKey) }
+    })
+    // A click on the dim around it closes it.
+    d.addEventListener('click', (e) => { if (e.target === d) d.close() })
+    return d
+  }
+  const openFind = () => {
+    const base = nestBase()
+    if (!base) return false
+    if (!dlg) dlg = buildFind()
+    if (dlg.open) { dlg.querySelector('input').select(); return true }
+    dlg.dataset.base = base
+    const input = dlg.querySelector('input')
+    input.value = ''
+    dlg.querySelector('.find-list').replaceChildren()
+    dlg.querySelector('.find-none').hidden = true
+    if (navOpen()?.checked) setOpen(false)
+    dlg.showModal()
+    input.focus()
+    search('')
+    return true
+  }
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[data-find]')
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
+    if (openFind()) e.preventDefault()
+  })
+  document.addEventListener('keydown', (e) => {
+    if ((e.key === 'k' || e.key === 'K') && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && !e.isComposing) {
+      if (openFind()) e.preventDefault()
+    }
+  })
+  // A link to ?find (the sidebar row without this script, or a bookmark) opens the switcher here.
+  const here = new URL(location.href)
+  if (here.searchParams.has('find')) {
+    here.searchParams.delete('find')
+    history.replaceState(history.state, '', here.pathname + (here.searchParams.toString() ? '?' + here.searchParams : '') + here.hash)
+    openFind()
+  }
 })()`
 export const NAV_JS_HREF = `/nav.js?v=${crypto.createHash('sha256').update(NAV_JS).digest('hex').slice(0, 10)}`
 
@@ -1386,6 +1617,21 @@ export const FORMS_JS = String.raw`(() => {
     }
     // A download or a response that doesn't leave the page: give the button back after a while.
     setTimeout(() => reset(form), 20000)
+  })
+  // A row's Delete asks first, in the row itself: the question and Cancel, then the real button (KIT_CSS .k-ask).
+  document.addEventListener('click', (e) => {
+    const ask = e.target.closest?.('[data-ask]')
+    const cancel = e.target.closest?.('[data-cancel]')
+    const row = (ask || cancel)?.closest('.k-row')
+    if (!row) return
+    row.classList.toggle('asking', !!ask)
+    row.querySelector(ask ? '.k-do.k-ask button:not([data-cancel])' : '[data-ask]')?.focus()
+  })
+  document.addEventListener('keydown', (e) => {
+    const row = e.key === 'Escape' && e.target.closest?.('.k-row.asking')
+    if (!row) return
+    row.classList.remove('asking')
+    row.querySelector('[data-ask]')?.focus()
   })
   addEventListener('pageshow', (e) => { if (e.persisted) for (const f of document.querySelectorAll('form[data-busy]')) reset(f) })
   // The browser's time zone: remembered for pages that show times, and the start for a time zone
@@ -3075,6 +3321,10 @@ const ICON_COMPUTER = icon('<rect x="4.5" y="5.5" width="15" height="10" rx="1.5
 const ICON_CHECK = icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>')
 const ICON_RENAME = icon('<path d="M5 19h3.5L18 9.5a2.1 2.1 0 0 0-3-3L5.5 16z"/><path d="M13.5 8l2.5 2.5"/>')
 const ICON_PLUS = icon('<path d="M12 5.5v13M5.5 12h13"/>')
+/** Archive: a box with its lid. */
+const ICON_ARCHIVE = icon('<rect x="4" y="5" width="16" height="4" rx="1"/><path d="M5.5 9v9a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9M10 13h4"/>')
+/** Search: a lens. */
+const ICON_SEARCH = icon('<circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4 4"/>')
 const ICON_IMAGE = icon('<rect x="4" y="5" width="16" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M19.5 15.5 15 11l-8 8"/>')
 const ICON_CHEVRON = icon('<path d="M10 7l5 5-5 5"/>')
 /** Memory: a notebook. Records: a stack of them. Evals: a flask. Schedules: a clock. */
@@ -3116,15 +3366,19 @@ export function agentNest(agent: string, threads: { rkey: string; name: string; 
   const on = (rkey: string) => (rkey === thread ? ' class="on"' : '')
   const renameButton = (t: { rkey: string; name: string }) =>
     `<button type="button" class="rename" data-thread="${esc(t.rkey)}" data-name="${esc(t.name)}" aria-label="Rename thread: ${esc(t.name)}" title="Rename">${ICON_RENAME}</button>`
+  const archiveButton = (t: { rkey: string; name: string }) =>
+    `<button type="button" class="archive" data-thread="${esc(t.rkey)}" aria-label="Archive thread: ${esc(t.name)}" title="Archive">${ICON_ARCHIVE}</button>`
   const threadItem = (t: { rkey: string; name: string; updatedAt: string }) =>
     `<li${on(t.rkey)}><a href="${threadHref(t.rkey)}"${t.rkey === thread ? ' aria-current="page"' : ''} title="${esc(t.name)}">` +
-    `<span class="t">${esc(t.name)}</span><time datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time></a>${renameButton(t)}</li>`
+    `<span class="t">${esc(t.name)}</span><time datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time></a>${renameButton(t)}${archiveButton(t)}</li>`
   const fresh = thread === undefined
+  const older = threads.length - PANEL_THREADS
   return (
     `<a class="item new${fresh ? ' on' : ''}" href="${base}?new"${fresh ? ' aria-current="page"' : ''}>${ICON_PLUS}New thread</a>` +
+    `<a class="item find" href="${base}?find" data-find data-base="${esc(base)}" aria-haspopup="dialog">${ICON_SEARCH}Search threads<kbd>⌘K</kbd></a>` +
     NEST_SPLIT +
     `<ul class="threads">${threads.slice(0, PANEL_THREADS).map(threadItem).join('')}` +
-    (threads.length > PANEL_THREADS ? `<li class="more">${threads.length - PANEL_THREADS} older threads aren't listed.</li>` : '') +
+    (older > 0 ? `<li class="more"><a href="${base}?find" data-find>Search ${older} older thread${older === 1 ? '' : 's'}</a></li>` : '') +
     `</ul>`
   )
 }
@@ -5186,6 +5440,16 @@ export const CHAT_JS = String.raw`(() => {
     b.appendChild(svg)
     return b
   }
+  // The sidebar's archive button for a thread listed here (nav.js archives it).
+  function archiveButton(rkey, name) {
+    const b = el('button', 'archive')
+    b.type = 'button'
+    b.dataset.thread = rkey
+    b.title = 'Archive'
+    b.setAttribute('aria-label', 'Archive thread: ' + name)
+    b.insertAdjacentHTML('afterbegin', ${JSON.stringify(ICON_ARCHIVE)})
+    return b
+  }
 
   // The bar over the chat names the open thread; its name opens to a text field, as in the lists.
   const bar = document.querySelector('.thread-bar')
@@ -5266,6 +5530,7 @@ export const CHAT_JS = String.raw`(() => {
       }
       li.appendChild(a)
       li.appendChild(renameButton(rkey, preview))
+      if (list.closest('.app-nav')) li.appendChild(archiveButton(rkey, preview))
       const first = list.querySelector('li.new')
       let after = first
       if (list.closest('.app-nav')) {
@@ -5361,6 +5626,18 @@ export const CHAT_JS = String.raw`(() => {
 
   for (const m of log.querySelectorAll('.msg.assistant')) render(m, m.textContent)
 
+  // A new thread opened with words to start from (the switcher's "New thread: …"): they go in the box.
+  const startText = new URL(location.href).searchParams.get('text')
+  if (startText !== null) {
+    const u = new URL(location.href)
+    u.searchParams.delete('text')
+    history.replaceState(history.state, '', u.pathname + (u.searchParams.toString() ? '?' + u.searchParams : '') + u.hash)
+    if (!input.value && !thread) {
+      input.value = startText.slice(0, 20000)
+      grow()
+      canSend()
+    }
+  }
   // What was typed and not sent comes back when the thread is opened again.
   if (!input.value) {
     let saved = null

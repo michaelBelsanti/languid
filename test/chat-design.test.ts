@@ -229,7 +229,7 @@ test('the sidebar is flat and keeps still: one row shape, no Agent heading, the 
   // Up to 100 threads in one list, no "N more" toggle, and a count of the rest.
   assert.doesNotMatch(panel, /more-threads|<details/)
   assert.equal((panel.match(/<li( class="on")?><a href=/g) ?? []).length, 100)
-  assert.match(panel, /<li class="more">20 older threads aren't listed\.<\/li><\/ul>$/)
+  assert.match(panel, /<li class="more"><a href="\/agents\/scout\?find" data-find>Search 20 older threads<\/a><\/li><\/ul>$/)
   // The thread list takes the height that's left and scrolls on its own; nothing nests.
   assert.match(html, /\.app-nav>\.nest\{display:contents\}/)
   assert.match(html, /\.app-nav \.nest>\.threads\{flex:1 1 0;min-height:0;overflow-y:auto/)
@@ -250,7 +250,7 @@ test('the sidebar is the agent card, Home, Machines, New thread and threads, wit
   const nav = appNav({ handle: 'me.test', agents, path: '/agents/scout', creditUsd: 4.5, admin: true, news: true, nest, inbox: 2, notices: 3, machines: 2 })
   // The agent card first, then the agent's own rows: Home (decisions counted), Machines (on counted), New thread, Threads.
   assert.ok(nav.indexOf('class="agent-row agent-card"') < nav.indexOf('href="/"'))
-  assert.match(nav, /<\/details><\/div><a class="item" href="\/"><svg[^]*?Home<span class="state count" title="2 waiting on you">[^]*?2<\/span><\/a><a class="item" href="\/agents\/scout\/machines"><svg[^]*?Machines<span class="n" title="2 on">2<\/span><\/a><div class="nest" id="nav-nest"><a class="item new" href="\/agents\/scout\?new">[^<]*<svg[^]*?New thread<\/a><\/div><h2>Threads<\/h2><div class="nest"><ul class="threads">/)
+  assert.match(nav, /<\/details><\/div><a class="item" href="\/"><svg[^]*?Home<span class="state count" title="2 waiting on you">[^]*?2<\/span><\/a><a class="item" href="\/agents\/scout\/machines"><svg[^]*?Machines<span class="n" title="2 on">2<\/span><\/a><div class="nest" id="nav-nest"><a class="item new" href="\/agents\/scout\?new">[^<]*<svg[^]*?New thread<\/a><a class="item find" href="\/agents\/scout\?find" data-find data-base="\/agents\/scout" aria-haspopup="dialog"><svg[^]*?Search threads<kbd>⌘K<\/kbd><\/a><\/div><h2>Threads<\/h2><div class="nest"><ul class="threads">/)
   assert.doesNotMatch(nav, /href="\/inbox"/)
   // Machines is marked on every Machines page; the agent's name isn't, there.
   for (const path of ['/agents/scout/machines', '/agents/scout/machines/abc']) {

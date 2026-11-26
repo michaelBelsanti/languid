@@ -27,6 +27,11 @@ export const KIT_CSS =
   '.k-row .k-meta{flex:none;font-size:var(--t-sm);color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}' +
   '.k-row .k-chev{flex:none;width:1rem;height:1rem;color:var(--faint)}' +
   '.k-row .k-av{flex:none;width:2rem;height:2rem;display:grid;place-items:center;border:var(--hairline) solid var(--line);border-radius:50%;font-size:var(--t-sm);color:var(--muted)}.k-row img.k-av{border:0;object-fit:cover;background:var(--tint)}' +
+  // A row's actions: at its right end, quiet text first and the main one last, so the main action is always in the same place.
+  // A row asking to confirm (data-ask, FORMS_JS) swaps its line and actions for the question and Cancel, then the action.
+  '.k-row .k-do{flex:none;display:flex;align-items:center;gap:var(--s-3)}.k-row .k-do form{margin:0}' +
+  '.app-body>main button.k-quiet[data-cancel]:hover{color:var(--fg)}' +
+  '.k-row .k-ask,.k-row.asking .k-do:not(.k-ask),.k-row.asking .k-sub:not(.k-ask){display:none}.k-row.asking .k-do.k-ask{display:flex}.k-row.asking .k-sub.k-ask{display:block;color:var(--fg);white-space:normal}' +
   '.k-empty{margin:0;padding:var(--s-4) var(--s-2);border-top:var(--hairline) solid var(--hair);border-bottom:var(--hairline) solid var(--hair);color:var(--muted);font-size:var(--t-sm)}' +
   // Label and value rows; a value can hold a small form.
   '.k-kv{margin:0;border-top:var(--hairline) solid var(--hair)}' +
