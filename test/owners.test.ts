@@ -248,7 +248,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const usageHtml = await (await fetch(`${url}/usage?days=7`, { headers: { cookie: session } })).text()
   assert.ok(usageHtml.includes('robin.languid.test'), 'the sidebar says who is signed in')
   assert.match(usageHtml, /<span class="bal" title="Credit">\$10\.00<\/span>/, 'the sidebar shows credit left')
-  assert.match(usageHtml, /<h1>Usage<\/h1>/)
+  assert.match(usageHtml, /<h1(?: class="dup")?>Usage<\/h1>/)
   assert.match(usageHtml, /Credit left<\/span><span class="num">\$10\.00/)
   assert.match(usageHtml, /No model calls in the last 7 days/)
 
@@ -335,7 +335,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   const ownerRes = await fetch(`${url}/admin/owners/robin.languid.test`, { headers: { cookie: aliceCookie } })
   assert.equal(ownerRes.status, 200)
   const ownerHtml = await ownerRes.text()
-  assert.match(ownerHtml, /<h1>robin\.languid\.test<\/h1>/)
+  assert.match(ownerHtml, /<h1(?: class="dup")?>robin\.languid\.test<\/h1>/)
   assert.match(ownerHtml, /Model spend/)
   assert.match(ownerHtml, /Daily run counts/)
   assert.match(adminHtml, /href="\/admin\/owners\/robin\.languid\.test"/)
@@ -388,7 +388,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.ok(grants.some((g) => g.source === 'admin' && g.did === made.did && g.usd === 5))
 
   // Credit: off until Stripe is configured, then packs, and the webhook grants what was paid.
-  assert.match(await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text(), /<h1>Billing<\/h1>[\s\S]*aren't metered[\s\S]*Not on sale yet/)
+  assert.match(await (await fetch(`${url}/billing`, { headers: { cookie: session } })).text(), /<h1(?: class="dup")?>Billing<\/h1>[\s\S]*aren't metered[\s\S]*Not on sale yet/)
   assert.equal((await fetch(`${url}/stripe/webhook`, { method: 'POST', body: '{}' })).status, 404)
   process.env.STRIPE_SECRET_KEY = 'sk_test_x'
   process.env.STRIPE_WEBHOOK_SECRET = 'whsec_x'

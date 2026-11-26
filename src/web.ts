@@ -363,7 +363,8 @@ const CHAT = [
  */
 const SYSTEM = [
   // Type: display sizes for headings and names, four text sizes for the rest, no 550s.
-  `.app-body>main h1{font-size:var(--d-xl);line-height:1.05;margin:var(--s-3) 0 var(--s-3)}`,
+  // Page titles: one size everywhere.
+  `.app-body>main h1{font-size:var(--d-lg);line-height:1.1;margin:var(--s-3) 0 var(--s-3)}`,
   `.app-body>main h2,.app-body>main .card h2{font-family:${DISPLAY};font-weight:var(--w-regular);font-size:var(--d-md);line-height:1.2;margin:var(--s-7) 0 var(--s-3)}`,
   `.app-body>main .card h2{margin-top:0}`,
   `.app-body>main h3{font-size:var(--t-md);font-weight:var(--w-strong);margin:var(--s-5) 0 var(--s-2)}`,
@@ -373,10 +374,13 @@ const SYSTEM = [
   // Labels: one style for section labels, table heads and eyebrows.
   '.app-nav h2,.owners th,.tbl th,table.sum th,.label,.eyebrow{font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}',
   // Controls: one height, one text size, pills.
-  'body :is(button:not([class]):not([data-verdict]):not([data-copy]),button.small,button.k-primary,button.yes,button[data-approve],form.signin>button,form.signup button,.feedback .row button){display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);font-size:var(--t-sm);line-height:1;border-radius:var(--r-pill)}',
+  'body :is(button:not([class]):not([data-verdict]):not([data-copy]),button.small,button.k-primary,button.k-danger-go,button.yes,button[data-approve],form.signin>button,form.signup button,.feedback .row button){display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);font-size:var(--t-sm);line-height:1;border-radius:var(--r-pill)}',
   // The small pills, approvals' Allow and Deny among them, at the small control height. The repeated :not only lifts this rule
   // over the one above, whose bare-button selector carries three pseudo-classes.
   'body :is(button.small,.approval .buttons button,.feedback .row button):not([data-control]):not([data-control]){height:var(--control-sm);padding:0 var(--s-3)}',
+  // Remove and delete: quiet text everywhere; the last step of a delete is the one red button (as in KIT_CSS, for pages without it).
+  '.app-body>main button.k-quiet{border:0;padding:0;height:auto;background:none;color:var(--muted);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em}.app-body>main button.k-quiet:hover{background:none;color:var(--red)}',
+  '.app-body>main button.k-danger-go{background:var(--red);border-color:var(--red);color:var(--bg)}.app-body>main button.k-danger-go:hover{background:var(--red);color:var(--bg);opacity:.86}',
   // A small pill beside a field takes the field's height, so the row lines up.
   'body :has(>:is(input:not([type=hidden]):not([type=checkbox]):not([type=radio]),select))>button.small:not([data-control]):not([data-control]):not([data-control]){height:var(--control);padding:0 var(--s-4)}',
   'body .approval .buttons button:not([data-control]):not([data-control]){padding:0 var(--s-4);font-size:var(--t-sm);border-radius:var(--r-pill)}',
@@ -466,12 +470,19 @@ const SYSTEM = [
   '.set-pane{min-width:0}.app-body>main .set-pane>h1:first-child{margin-top:0;font-size:var(--d-lg)}',
   // Page titles on a phone: about 32px, so a title doesn't take a sixth of the screen.
   '@media(max-width:47.99rem){.app-body>main h1{font-size:2rem}}',
+  // One title per page: on a computer the heading, with the top bar's name hidden; on a phone the top bar's name, with the heading kept for screen readers.
+  '@media(min-width:48rem){.app-top.titled .app-crumb{visibility:hidden}}',
+  '@media(max-width:47.99rem){.app-body>main h1.dup{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}.app-body>main h1.dup+:is(p,.lede){margin-top:0}}',
   '@media(max-width:47.99rem){.settings-shell{display:block}.set-nav{position:static;flex-direction:row;align-items:center;gap:2px;margin:0 calc(var(--s-4) * -1) var(--s-4);padding:0 var(--s-4) var(--s-2);overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--hair)}.set-nav::-webkit-scrollbar{display:none}.app-body>main .set-nav h2{display:none}.set-nav a{flex:none}.set-nav a.finish{margin:0}.set-nav a.finish::after{margin-left:.1rem}.app-body>main .set-pane>h1:first-child{font-size:var(--d-md)}}',
   // An agent's page: its name and handle, then the tab rail over its six pages (Foot and shell tabs: Comfortaa over a hairline, the current one underlined in ink).
   '.agent-head{margin:0 0 var(--s-3)}.app-body>main .agent-head h1{margin:0;font-size:var(--d-md);line-height:1.2}',
   '.agent-head .meta{margin:var(--s-1) 0 0;font-size:var(--t-xs);color:var(--muted)}',
   '.tab-rail{display:flex;gap:var(--s-5);margin:0 0 var(--s-5);border-bottom:1px solid var(--hair);overflow-x:auto;scrollbar-width:none}.tab-rail::-webkit-scrollbar{display:none}',
   `.tab-rail a{flex:none;padding:0 0 var(--s-2);margin-bottom:-1px;border-bottom:2px solid transparent;font-family:${DISPLAY};font-size:var(--t-md);color:var(--muted);text-decoration:none;white-space:nowrap}`,
+  // A rail that scrolls sideways fades at the edge that has more (NAV_JS sets data-more).
+  ':is(.tab-rail,nav.tabs,.set-nav)[data-more=r]{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 2.5rem),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 2.5rem),transparent)}',
+  ':is(.tab-rail,nav.tabs,.set-nav)[data-more=l]{-webkit-mask-image:linear-gradient(90deg,transparent,#000 2.5rem);mask-image:linear-gradient(90deg,transparent,#000 2.5rem)}',
+  ':is(.tab-rail,nav.tabs,.set-nav)[data-more=lr]{-webkit-mask-image:linear-gradient(90deg,transparent,#000 2.5rem,#000 calc(100% - 2.5rem),transparent);mask-image:linear-gradient(90deg,transparent,#000 2.5rem,#000 calc(100% - 2.5rem),transparent)}',
   '.tab-rail a:hover{color:var(--fg)}.tab-rail a[aria-current]{color:var(--fg);border-bottom-color:var(--fg)}.tab-rail a:focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}',
   // The agent switcher: the current agent's row opens a menu of every agent, a check by the current one, and New agent.
   // The agent's row: its name opens its page, and the small button at the right opens the switcher (agents only). One row, two targets.
@@ -492,6 +503,9 @@ const SYSTEM = [
   '.app-nav .switch>summary svg{width:15px;height:15px}.app-nav .switch>summary:hover{color:var(--fg)}',
   '.app-nav .switch>summary::-webkit-details-marker{display:none}.app-nav .switch>summary:hover{background:var(--tint)}.app-nav .switch[open]>summary{background:var(--tint2)}',
   '.app-nav .switch>summary:focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
+  // The agent card is one control: no box inside it for the page you're on or under the pointer; the card's edge darkens instead.
+  '.app-nav .agent-card :is(.agent-name,.agent-name[aria-current],.agent-name:hover,.switch>summary:hover,.switch[open]>summary){background:none}',
+  '.app-nav .agent-card:has(.agent-name:hover,.switch>summary:hover,.switch[open]){border-color:var(--muted)}',
   `.app-nav .switch .name{flex:0 1 auto;min-width:0;font-family:${DISPLAY};font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`,
   '.app-nav .switch .state{margin-left:auto;font-size:.72rem;color:var(--fg);white-space:nowrap}',
   '.app-nav .switch .menu{position:absolute;left:0;right:0;top:calc(100% + .25rem);z-index:6;max-height:min(24rem,70vh);overflow-y:auto;padding:.3rem;border:1px solid var(--fg);border-radius:14px;background:var(--bg)}',
@@ -1290,6 +1304,28 @@ export const NAV_JS = String.raw`(() => {
       fresh.click()
     }
   })
+  // Rails that scroll sideways: the current item in view, and a fade at each edge with more past it.
+  // This script runs from the sidebar, before the page's main part is parsed.
+  const rails = () => { for (const rail of document.querySelectorAll('.tab-rail, nav.tabs, .set-nav')) {
+    const more = () => {
+      const l = rail.scrollLeft > 2
+      const r = rail.scrollLeft + rail.clientWidth < rail.scrollWidth - 2
+      const v = (l ? 'l' : '') + (r ? 'r' : '')
+      if (v) rail.dataset.more = v
+      else delete rail.dataset.more
+    }
+    const cur = rail.querySelector('[aria-current]')
+    if (cur && rail.scrollWidth > rail.clientWidth) {
+      const a = cur.getBoundingClientRect()
+      const b = rail.getBoundingClientRect()
+      if (a.right > b.right || a.left < b.left) rail.scrollLeft += a.left - b.left - (b.width - a.width) / 2
+    }
+    more()
+    rail.addEventListener('scroll', more, { passive: true })
+    addEventListener('resize', more)
+  } }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', rails)
+  else rails()
   // The sidebar's times were right when the page was made: keep them right while it stays open.
   const ago = (iso) => {
     const t = Date.parse(iso)
@@ -1852,6 +1888,11 @@ export function page(
     // The sidebar's agents and account are the signed-in owner's: the server fills APP_NAV in as it sends the page.
     const crumb = title.replace(/ · Languid$/, '') || 'Home'
     const isHome = crumb === 'Languid' || crumb === 'Home'
+    // The page names itself once: a heading that says what the top bar says is the title on a computer, and the top bar's
+    // name is the title on a phone (STYLE, .titled and h1.dup).
+    const first = /<h1(\s[^>]*)?>([^]*?)<\/h1>/.exec(main)
+    const dup = !!first && !first[1]?.includes('class=') && first[2].replace(/<[^>]*>/g, '').trim().toLowerCase() === crumb.trim().toLowerCase()
+    if (dup && first) main = main.slice(0, first.index) + `<h1 class="dup"${first[1] ?? ''}>${first[2]}</h1>` + main.slice(first.index + first[0].length)
     return {
       status,
       headers: { ...headers(opts.formAction, opts.script ?? 'only', opts.microphone), ...opts.headers },
@@ -1860,7 +1901,7 @@ export function page(
         `<body class="app"><input type="checkbox" id="nav-open" class="nav-state" aria-hidden="true">` +
         `<aside class="app-nav" aria-label="Languid"><a class="mark" href="/">${LOGO}<b>Languid</b></a>${APP_NAV}</aside>` +
         `<label for="nav-open" class="nav-scrim" aria-hidden="true"></label>` +
-        `<div class="app-body"><header class="app-top"><label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
+        `<div class="app-body"><header class="app-top${dup ? ' titled' : ''}"><label for="nav-open" class="nav-toggle" role="button" tabindex="0" aria-label="Menu" aria-expanded="false">${NAV_MENU}</label>` +
         `<a class="mark app-mark" href="/">${LOGO}<b>Languid</b></a>` +
         `<b class="app-crumb${isHome ? ' is-home' : ''}">${esc(isHome ? 'Home' : crumb)}</b>` +
         `<a class="m-inbox" href="/" hidden aria-label="Waiting on you"></a>${opts.nav ? `<nav>${opts.nav}</nav>` : ''}</header>` +

@@ -137,10 +137,14 @@ export function evalsPage(v: EvalsView): Page {
     `<p class="muted">Add one with 👍 or 👎 under a reply, or with <code>languid eval add ${esc(v.agent)} &lt;case.json&gt;</code>. The gate counts only yours and the held-out ones.</p>` +
     (visible.length ? `<ul class="rows">${visible.map(caseRow).join('')}</ul>` : '<p>No standards yet.</p>') +
     (held.length ? `<p class="muted">Held out, so ${esc(v.agent)} can't read ${held.length === 1 ? 'this one' : 'these'}:</p><ul class="rows">${held.map(caseRow).join('')}</ul>` : '<p class="muted">No held-out standards.</p>') +
-    `<div class="field">` +
-    form('run', `<label for="trials">Trials per standard</label><input type="number" id="trials" name="trials" min="1" max="10" value="3"> <button class="small"${visible.length ? '' : ' disabled'}>Check all</button>`) +
-    form('gate', `<button class="small"${visible.length || held.length ? '' : ' disabled'}>Run the gate</button>`) +
-    `</div><p class="muted">Runs spend model credit.</p></section>`
+    // Checking needs something to check: no standards, no buttons.
+    (visible.length || held.length
+      ? `<div class="field">` +
+        (visible.length ? form('run', `<label for="trials">Trials per standard</label><input type="number" id="trials" name="trials" min="1" max="10" value="3"> <button class="small">Check all</button>`) : '') +
+        form('gate', `<button class="small">Run the gate</button>`) +
+        `</div><p class="muted">Runs spend model credit.</p>`
+      : '') +
+    `</section>`
 
   const runRow = (r: EvalRunRow) =>
     `<li><span class="what"><a href="${action}?run=${encodeURIComponent(r.rkey)}">${esc(when(r.createdAt))}</a>` +

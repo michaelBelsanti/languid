@@ -90,12 +90,16 @@ Settings and app pages are lists to scan. Each fact gets a row; words go only wh
 - **Label/value list.** A 10rem muted label and its value; a value can hold a small inline form. Stacks on phones.
 - **Status tag.** A small pill with a shape: a filled dot for on, a ring for off, a cross in red text for broken. Never colour alone. Show a tag only when the state needs the owner; a healthy row needs none.
 - **Next step.** One ink-outlined box with one line and its filled button, for the single thing the owner should do next (link an account, sign in).
-- **Option tiles.** Two ways to do one thing, side by side, each with a Comfortaa title, one line and its control.
+- **Option tiles.** Two ways to do one thing, side by side, each with a Comfortaa title, one line and its control. A lone option has no tile around it. Setup steps never sit in a bordered box (Cameron, 2026-11-26).
 - **Fold-away steps.** Setup that most people skip sits in a `<details>`, as numbered steps with a short form at the end.
 - **Activity log.** Time, then what happened. Errors alone use red text.
 - **Danger.** Remove and unlink sit last, under a hairline, as a quiet text button.
 - **Row actions.** At the row's right end, on one line: quiet text actions first, the main one last, so the main action is always in the same place (`.k-do` in `src/ui-kit.ts`). A confirm replaces the row's line and actions in place: the question, then Cancel (or Keep), then the action (`.k-ask`, `data-ask`/`data-cancel`). Never Delete before Cancel (Cameron, 2026-11-26: "buttons here are inconsistently placed").
 - **Control rows.** A pill beside a field is the field's height (`--control`), never the small height.
+- **Remove and delete** (Cameron, 2026-11-26): quiet text (`k-quiet`) wherever they appear. The last step of a delete, after the question, is the one red filled button (`k-danger-go`). Red is never an outline.
+- **One title per page** (Cameron, 2026-11-26): a page heading that says what the top bar says is the title on a computer (the top bar's name hides), and the top bar's name is the title on a phone (the heading stays for screen readers). `page()` marks it (`h1.dup`, `.app-top.titled`). Page titles are one size, `--d-lg`.
+- **Sub-nav.** Sections inside a page (account Settings, an agent's Settings) are pills, never a second underlined rail. A rail that scrolls sideways shows the current item and fades at an edge with more past it.
+- **One composer** (Cameron, 2026-11-26): Home and the chat use the same box: one row that grows, + at the left, Send at the right (faint until there's text). Home shows the model as a pill under it.
 - **Docs steps.** A numbered list in the docs is a sequence, drawn by `article.docs>ol` in `src/web.ts`: each number in a hairline ring in Comfortaa, the rings joined by a hairline, the step's first line on the ring's centre, and its commands at full text width under it. Write steps as a plain Markdown numbered list; use one only for a real sequence.
 - **Docs tables.** Hairline rows kept to the text column, the first column in ink and as narrow as it can be. On a phone each row folds (`src/docs.ts` picks how): three columns with a short last one (option, what it does, example) put the option and example on one line and the description under them; two columns with a short first one stay side by side; anything else stacks its cells.
 

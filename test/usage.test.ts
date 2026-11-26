@@ -38,7 +38,7 @@ test('the page: credit, totals, a bar a day, breakdowns and the latest calls', (
   recordUsage(state, 'did:x', call(now.toISOString(), 'scout', 'openrouter/deepseek/deepseek-v4-flash', 0.5))
   recordUsage(state, 'did:x', call(now.toISOString(), 'gardener', 'anthropic/claude-sonnet-5-5', 0, { cost: 0.2, ownKey: true }))
   const html = usagePage({ range: 7, summary: summarizeUsage(state, 'did:x', 7), credit: { left: 4.5, budget: 5 }, agentNames: { scout: 'Scout the First' }, markupPct: 5 }).body
-  assert.match(html, /<h1>Usage<\/h1>/)
+  assert.match(html, /<h1(?: class="dup")?>Usage<\/h1>/)
   assert.match(html, /href="\/usage\?days=7" aria-current="page"/)
   assert.match(html, /Credit left<\/span><span class="num">\$4\.50/)
   assert.match(html, /href="\/billing">Add credit/)

@@ -26,8 +26,8 @@ const opts = { agent: 'scout', name: 'Scout' }
 test('Home greets the owner by the time of day, over one big box for the agent the sidebar shows', () => {
   const html = homeMain(view(), opts)
   assert.match(html, /<div class="greet"><svg class="logo"[^]*?<\/svg><h1 data-greet>Evening, Cameron<\/h1><\/div><form class="ask" method="post" action="\/home" data-base="\/agents\/scout" data-approval="ask">/)
-  assert.match(html, /<input type="hidden" name="agent" value="scout"><textarea name="text" rows="2" aria-label="Message" placeholder="What should Scout work on\?" required/)
-  assert.match(html, /<a class="model" href="\/agents\/scout\/settings#model"[^>]*>Inkling 2 Small<\/a><button class="go" aria-label="Send"/)
+  assert.match(html, /<input type="hidden" name="agent" value="scout"><div class="ask-box"><div class="tray" hidden><\/div><label class="plus"[^]*?<\/label><textarea name="text" rows="1" aria-label="Message" placeholder="What should Scout work on\?" required/)
+  assert.match(html, /<button class="go" aria-label="Send"[^]*?<\/button><\/div><div class="bar"><a class="model" href="\/agents\/scout\/settings#model"[^>]*>Inkling 2 Small<\/a><\/div>/)
   // No approval cards, no Continue block, no section labels.
   assert.doesNotMatch(html, /class="approval"|class="last"|Start something new|class="hd"/)
   assert.doesNotMatch(html, /things? needs? you/)

@@ -179,9 +179,10 @@ const CSS =
   '.modes{display:grid;gap:.4rem;margin:.4rem 0}' +
   '.mode{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;justify-content:space-between}.mode small{color:var(--muted);font-size:.85rem}' +
   // The Settings tab's own sections: smaller than the agent's tab rail, and they scroll sideways on a phone instead of wrapping.
-  'nav.tabs{display:flex;gap:0 1.25rem;margin:0;border-bottom:1px solid var(--hair);overflow-x:auto;scrollbar-width:none}nav.tabs::-webkit-scrollbar{display:none}' +
-  'nav.tabs a{flex:none;padding:.4rem 0;margin-bottom:-1px;border-bottom:2px solid transparent;color:var(--muted);text-decoration:none;font-size:var(--t-sm);white-space:nowrap}' +
-  'nav.tabs a:hover{color:inherit}nav.tabs a[aria-current]{color:inherit;border-bottom-color:currentColor}' +
+  // The sections of Settings: pills, as in account Settings, so they don't read as a second tab rail.
+  'nav.tabs{display:flex;gap:2px;margin:0;overflow-x:auto;scrollbar-width:none}nav.tabs::-webkit-scrollbar{display:none}' +
+  'nav.tabs a{flex:none;padding:.3rem .7rem;border-radius:var(--r-pill);color:var(--ink2);text-decoration:none;font-size:var(--t-sm);white-space:nowrap}' +
+  'nav.tabs a:hover{background:var(--tint);color:var(--fg)}nav.tabs a[aria-current]{background:var(--tint2);color:var(--fg)}' +
   '.handle-domain{color:var(--muted)}' +
   '.mcp-tools{list-style:none;padding:0;margin:.5rem 0}' +
   '.mcp-tools li{display:flex;flex-wrap:wrap;gap:var(--s-2) var(--s-3);align-items:center;justify-content:space-between;padding:var(--s-3) 0;border-bottom:var(--hairline) solid var(--hair);text-indent:0;padding-left:0}' +
@@ -335,7 +336,7 @@ export function agentSettingsPage(v: SettingsView): Page {
       form(
         'delete-tasks',
         `<label class="choice"><input type="checkbox" name="confirm" value="yes" required><span>Delete ${threadsWord} and every message, tool call and result in them<small>This can't be undone.</small></span></label>` +
-          `<p><button class="small">Delete ${threadsWord}</button></p>`,
+          `<p><button class="small k-danger-go">Delete ${threadsWord}</button></p>`,
       ) +
       `</section>`
     : ''
@@ -356,7 +357,7 @@ export function agentSettingsPage(v: SettingsView): Page {
             form('restore-thread', `${hidden('thread', t.rkey)}<button class="small">Restore</button>`) +
             `</span>` +
             `<span class="k-do k-ask"><button type="button" class="k-quiet" data-cancel>Cancel</button>` +
-            form('delete-thread', `${hidden('thread', t.rkey)}<button class="small k-primary">Delete</button>`) +
+            form('delete-thread', `${hidden('thread', t.rkey)}<button class="small k-danger-go">Delete</button>`) +
             `</span></li>`,
         )
         .join('') +
@@ -441,7 +442,7 @@ export function agentSettingsPage(v: SettingsView): Page {
           (r) =>
             `<li><span class="what"><code>${esc(serviceLabel(r.service!))}</code>${r.effect === 'approve' ? '<span class="tag">asks first</span>' : '<span class="tag on">allowed</span>'}` +
             `<small>${r.service === 'pds' ? `Authenticated XRPC calls to ${esc(shown)}’s own PDS` : `Authenticated XRPC calls as ${esc(v.handle)} (${esc(r.service!)})`}</small></span>` +
-            form('service-remove', hidden('rule', JSON.stringify(r)) + `<button class="small">Remove</button>`) +
+            form('service-remove', hidden('rule', JSON.stringify(r)) + `<button class="k-quiet">Remove</button>`) +
             `</li>`,
         )
         .join('') +
@@ -469,7 +470,7 @@ export function agentSettingsPage(v: SettingsView): Page {
           (r) =>
             `<li><span class="what"><code>${esc(r.collection!)}${r.rkey ? `/${esc(r.rkey)}` : ''}</code>${r.effect === 'approve' ? '<span class="tag">asks first</span>' : '<span class="tag on">allowed</span>'}` +
             `<small>Create, replace and delete ${r.rkey ? 'that record' : 'these records'} ${whereLabel(r)}</small></span>` +
-            form('write-remove', hidden('rule', JSON.stringify(r)) + `<button class="small">Remove</button>`) +
+            form('write-remove', hidden('rule', JSON.stringify(r)) + `<button class="k-quiet">Remove</button>`) +
             `</li>`,
         )
         .join('') +
@@ -552,7 +553,7 @@ export function agentSettingsPage(v: SettingsView): Page {
         (t.count > t.recent.length ? `<p class="muted">The latest ${t.recent.length} of ${n(t.count)}.</p>` : '') +
         ''
       : `<p class="muted">No errors so far.</p>`
-    const clear = t.recent.length || fb.length ? form('telemetry-clear', `<button class="small">Delete all reports and feedback</button>`) : ''
+    const clear = t.recent.length || fb.length ? form('telemetry-clear', `<button class="k-quiet">Delete all reports and feedback</button>`) : ''
     reportsCard =
       `<section class="card" id="errors"><h2>Error reports</h2>` +
       `<p class="muted">What failed and where, with secrets removed, and feedback ${esc(v.agent)} sends. Never your messages, prompts or tool output.</p>` +
@@ -677,7 +678,7 @@ export function agentSettingsPage(v: SettingsView): Page {
     `<p class="muted">Stops every run and deactivates ${esc(shown)}’s account. The handle stays taken. After ${DELETE_GRACE_DAYS} days, the account and everything in it are deleted for good.</p>` +
     form(
       'delete',
-      `<div class="field"><input name="confirm" placeholder="${esc(v.handle)}" aria-label="Type ${esc(v.handle)} to confirm" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="small">Delete ${esc(shown)}</button></div>` +
+      `<div class="field"><input name="confirm" placeholder="${esc(v.handle)}" aria-label="Type ${esc(v.handle)} to confirm" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="small k-danger-go">Delete ${esc(shown)}</button></div>` +
         `<p class="muted">Type <b>${esc(v.handle)}</b> to confirm.</p>`,
     ) +
     `</section>`

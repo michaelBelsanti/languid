@@ -77,7 +77,7 @@ const CSS =
   '.app-body>main a.cm-docs{font-size:var(--t-sm);color:var(--muted)}.app-body>main a.cm-docs:hover{color:var(--fg)}' +
   // Add a computer: the command, then the other ways as rows. With no computers yet, a card with the steps.
   '.cm-add .cmd{max-width:none;margin:var(--s-3) 0 0}.cm-add .k-tip code,.k-steps code{font-size:.92em}' +
-  '.cm-first{padding:var(--s-5);border:var(--hairline) solid var(--fg);border-radius:var(--r-block)}' +
+  '.cm-first{padding:0}' +
   '.cm-lede{margin:0 0 var(--s-3)}.cm-lede b{display:block;font-weight:var(--w-medium);font-size:var(--t-md)}.cm-lede span{font-size:var(--t-sm);color:var(--muted)}' +
   '.cm-first .k-steps{margin:var(--s-4) 0 0}' +
   // The notice, folded to one muted line; More opens the full wording.
@@ -93,10 +93,10 @@ const CSS =
   'summary.cm-way{list-style:none;cursor:pointer}summary.cm-way::-webkit-details-marker{display:none}' +
   '.cm-reuse[open] .k-chev{transform:rotate(90deg)}.cm-reuse .k-chev{transition:transform .15s}' +
   '.cm-reuse form.k-form{max-width:24rem;margin:0;padding:var(--s-1) var(--s-2) var(--s-4)}' +
-  '.cm-invite{margin:var(--s-5) 0 0;padding:var(--s-4) var(--s-5);border:var(--hairline) solid var(--line);border-radius:var(--r-block)}' +
+  '.cm-invite{margin:var(--s-5) 0 0}' +
   '.app-body>main .cm-invite h3{margin:0 0 var(--s-2);font-size:var(--t-md);font-weight:var(--w-medium)}' +
   '.cm-invite p{margin:var(--s-3) 0 0;font-size:var(--t-sm);color:var(--muted)}.cm-invite .cmd{max-width:none;margin:var(--s-2) 0 0}' +
-  '@media(max-width:47.99rem){.k-row .k-meta:has(+.k-tag){display:none}.cm-first{padding:var(--s-4)}.cm-invite{padding:var(--s-4)}}' +
+  '@media(max-width:47.99rem){.k-row .k-meta:has(+.k-tag){display:none}}' +
   '</style>'
 
 const hidden = (name: string, value: string) => `<input type="hidden" name="${esc(name)}" value="${esc(value)}">`
@@ -187,7 +187,7 @@ function tokensSection(tokens: JoinToken[], zone: string): string {
       const sub = [uses, `Ends ${shortWhen(t.expiresAt, zone)}`].join(' · ')
       return (
         `<li><div class="k-row"><span class="k-main"><span class="k-title">${esc(labelText(t.labels) || 'No labels')}</span><span class="k-sub">${esc(sub)}</span></span>` +
-        `<form method="post" action="/computers">${hidden('action', 'revoke')}${hidden('id', t.id)}<button class="small" title="Computers can no longer join with this code. Ones that joined stay.">Revoke</button></form></div></li>`
+        `<form method="post" action="/computers">${hidden('action', 'revoke')}${hidden('id', t.id)}<button class="k-quiet" title="Computers can no longer join with this code. Ones that joined stay.">Revoke</button></form></div></li>`
       )
     })
     .join('')

@@ -87,11 +87,12 @@ export function notifyPage(v: NotifyView): Page {
       ) + `<span class="k-note" id="push-status" role="status" hidden></span>`
   }
 
+  // Channels this server can't offer aren't listed.
   const channels = kv([
     ['Discord', discord],
     ['Telegram', telegram],
-    ['Email', email],
-    ['Browser', browser],
+    ...(e.configured ? [['Email', email] as [string, string]] : []),
+    ...(p.configured ? [['Browser', browser] as [string, string]] : []),
   ])
 
   const zone = v.zone ?? 'UTC'

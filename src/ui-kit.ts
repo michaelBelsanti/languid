@@ -8,7 +8,7 @@ export const KIT_CSS =
   '<style>' +
   // Head: the title, one line under it, and the page's own actions on the right.
   '.k-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:var(--s-3) var(--s-5);margin:0 0 var(--s-6)}' +
-  '.app-body>main .k-head h1{margin:0;font-size:var(--d-md);line-height:1.2}.k-head p{margin:var(--s-2) 0 0;color:var(--muted);font-size:var(--t-md)}' +
+  '.app-body>main .k-head h1{margin:0;font-size:var(--d-lg);line-height:1.1}.k-head p{margin:var(--s-2) 0 0;color:var(--muted);font-size:var(--t-md)}' +
   '.k-head .k-acts{display:flex;flex-wrap:wrap;gap:var(--s-2)}' +
   '.k-crumb{margin:0 0 var(--s-2);font-size:var(--t-sm);color:var(--muted)}.k-crumb a{color:inherit}' +
   // Sections: a small label, with an action at its right end.
@@ -51,6 +51,8 @@ export const KIT_CSS =
   // Option tiles: two ways to do one thing, side by side.
   '.k-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(17rem,1fr));gap:var(--s-4);max-width:46rem;margin:0 0 var(--s-6)}' +
   '.k-opt{display:flex;flex-direction:column;gap:var(--s-3);padding:var(--s-4) var(--s-5);border:var(--hairline) solid var(--line);border-radius:var(--r-block)}' +
+  // A lone option isn't a choice: no tile around it.
+  '.k-opts>.k-opt:only-child{padding:0;border:0}' +
   '.app-body>main .k-opt h3{margin:0;font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;font-size:var(--d-sm);font-weight:var(--w-regular)}' +
   '.k-opt>p{margin:0;font-size:var(--t-sm);color:var(--muted)}' +
   '.k-opt form{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-2);margin:0}.k-opt form select{flex:1 1 9rem;min-width:0}' +
@@ -63,6 +65,8 @@ export const KIT_CSS =
   '.app-body>main a.k-btn{display:inline-flex;align-items:center;gap:var(--s-2);height:var(--control);padding:0 var(--s-4);border:var(--hairline) solid var(--muted);border-radius:var(--r-pill);font-size:var(--t-sm);line-height:1;color:var(--fg);text-decoration:none;white-space:nowrap}' +
   '.app-body>main a.k-btn:hover{border-color:var(--fg);background:var(--tint2)}' +
   '.app-body>main :is(a.k-btn,button).k-primary{background:var(--fg);border-color:var(--fg);color:var(--bg)}.app-body>main :is(a.k-btn,button).k-primary:hover{background:var(--fg);color:var(--bg);opacity:.86}' +
+  // The last step of a delete, after the question: the one red button.
+  '.app-body>main button.k-danger-go,.app-body>main .danger button.k-danger-go{background:var(--red);border-color:var(--red);color:var(--bg)}.app-body>main button.k-danger-go:hover,.app-body>main .danger button.k-danger-go:hover{background:var(--red);color:var(--bg);opacity:.86}' +
   '.app-body>main button.k-quiet{border:0;padding:0;height:auto;background:none;color:var(--muted);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em}.app-body>main button.k-quiet:hover{background:none;color:var(--red)}' +
   '.k-notice{max-width:46rem;margin:0 0 var(--s-5);padding:var(--s-2) var(--s-4);border-left:2px solid var(--fg);font-size:var(--t-sm)}.k-notice.error{border-color:var(--red);color:var(--red)}' +
   // Activity: time, then what happened.

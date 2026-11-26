@@ -117,7 +117,7 @@ test('owners send feedback from /feedback, saved with their agent', { skip: skip
   // App pages carry the megaphone the box opens from; the fallback page is one box and Send, saying it shares.
   let html = await (await fetch(`${url}/feedback?from=${encodeURIComponent(`${from}?thread=t1`)}`, { headers: { cookie } })).text()
   assert.match(html, /<a class="item" href="\/feedback\?from=%2Ffeedback" data-feedback aria-haspopup="dialog" aria-expanded="false" aria-current="page">/)
-  assert.match(html, /<h1>Send feedback<\/h1>/)
+  assert.match(html, /<h1(?: class="dup")?>Send feedback<\/h1>/)
   assert.match(html, new RegExp(`name="from" value="${re(from)}"`))
   assert.match(html, new RegExp(`Sending also shares ${entry.name}’s feedback with Languid\\.`))
   assert.doesNotMatch(html, /name="agent"|name="kind"|name="share"/)

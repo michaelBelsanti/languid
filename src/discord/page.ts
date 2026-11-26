@@ -43,11 +43,11 @@ const CSS =
   '.k-list label.k-row{cursor:pointer;margin:0}.k-row input[type=checkbox]{flex:none;margin:0}.k-row .k-tag{flex:none}' +
   '.dc-save{margin:var(--s-3) 0 0}' +
   // Token and agent fields: control height, block corners; the token in monospace.
-  '.app-body>main input.dc-token{width:100%;max-width:28rem;height:var(--control);padding:0 var(--s-3);border-radius:var(--r-block);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--t-sm)}' +
-  '.app-body>main select.dc-agent{height:var(--control);padding-top:0;padding-bottom:0;border-radius:var(--r-block);font-size:var(--t-sm)}' +
+  '.app-body>main input.dc-token{width:100%;max-width:28rem;height:var(--control);padding:0 var(--s-3);border-radius:var(--r-pill);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:var(--t-sm)}' +
+  '.app-body>main select.dc-agent{height:var(--control);padding-top:0;padding-bottom:0;border-radius:var(--r-pill);font-size:var(--t-sm)}' +
   '.app-body>main .k-inline input.dc-token{flex:1 1 14rem}.k-inline button,.k-kv dd form button{height:var(--control)}' +
   // Setup: a card of three numbered steps joined by a line.
-  '.dc-card{max-width:46rem;margin:0 0 var(--s-6);padding:var(--s-5) var(--s-5) var(--s-5);border:var(--hairline) solid var(--line);border-radius:var(--r-block)}' +
+  '.dc-card{max-width:46rem;margin:0 0 var(--s-6)}' +
   '.app-body>main .dc-card h2{margin:0 0 var(--s-5);font-size:var(--d-sm)}' +
   '.dc-steps{list-style:none;counter-reset:d;margin:0;padding:0}' +
   '.dc-steps>li{counter-increment:d;position:relative;display:grid;justify-items:start;gap:var(--s-1);margin:0;padding:0 0 var(--s-5) 2.75rem;text-indent:0}.dc-steps>li:last-child{padding-bottom:0}' +

@@ -74,15 +74,21 @@ export const HOME_STYLE =
   '.home .greet .logo{height:1.6rem;width:auto;flex:none;color:var(--fg)}' +
   '.app-body>main .home .greet h1{margin:0;font-size:var(--d-lg);line-height:1.15;text-align:center}' +
   // The box: the biggest thing on the page.
-  '.home .ask{display:flex;flex-direction:column;gap:var(--s-2);padding:var(--s-3) var(--s-3) var(--s-2) var(--s-4);border:1px solid var(--line);border-radius:20px;background:var(--bg)}' +
-  '.home .ask:focus-within{border-color:var(--fg)}' +
-  '.home .ask textarea{all:unset;display:block;min-height:3em;max-height:16rem;overflow-y:auto;field-sizing:content;font-size:var(--t-md);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}.home .ask textarea::placeholder{color:var(--faint)}' +
-  '.home .ask .tray{display:flex;flex-wrap:wrap;gap:var(--s-2)}.home .ask .tray span{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-3);border:1px solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--ink2)}' +
-  '.home .ask .bar{display:flex;align-items:center;gap:var(--s-2)}' +
-  '.home .ask .plus{display:grid;place-items:center;width:var(--control-sm);height:var(--control-sm);border-radius:50%;color:var(--ink2);cursor:pointer}.home .ask .plus:hover{background:var(--tint2);color:var(--fg)}.home .ask .plus svg{width:17px;height:17px}' +
+  '.home .ask{display:flex;flex-direction:column;gap:var(--s-2)}' +
+  '.home .ask .ask-box{display:flex;flex-wrap:wrap;align-items:flex-end;gap:0 var(--s-1);padding:var(--s-1);border:1px solid var(--line);border-radius:var(--r-pill);background:var(--bg);cursor:text}' +
+  '.home .ask .ask-box.tall{border-radius:var(--r-panel)}.home .ask .ask-box:focus-within{border-color:var(--muted)}' +
+  '.home .ask textarea{all:unset;flex:1;min-width:0;align-self:center;min-height:1.5em;max-height:16rem;padding:.3rem var(--s-2);overflow-y:auto;field-sizing:content;font-size:var(--t-md);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;caret-color:var(--fg)}.home .ask textarea::placeholder{color:var(--faint)}' +
+  // Empty, it stays one row: a long question trails off instead of wrapping.
+  '.home .ask textarea:placeholder-shown{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+  '.home .ask .ask-box.multi textarea{order:-1;flex-basis:100%}.home .ask .ask-box.multi .tray{order:-2}' +
+  '.home .ask .tray{flex-basis:100%;display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-1) var(--s-1) var(--s-2)}.home .ask .tray[hidden]{display:none}.home .ask .tray span{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-3);border:1px solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--ink2)}' +
+  '.home .ask .bar{display:flex;align-items:center;gap:var(--s-2);padding:0 var(--s-1)}' +
+  '.home .ask .plus{flex:none;margin:0;display:grid;place-items:center;width:var(--control);height:var(--control);border:1px solid var(--line);border-radius:50%;color:var(--muted);cursor:pointer}.home .ask .plus:hover{background:var(--tint2);color:var(--fg)}.home .ask .plus svg{width:16px;height:16px}' +
   '.home .ask .plus input{display:none}' +
   '.home .ask .model{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-3);border:1px solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--ink2);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:14rem}.home .ask .model:hover{border-color:var(--fg);color:var(--fg)}' +
-  '.home .ask .bar .go:not([data-control]):not([data-control]){margin-left:auto;display:grid;place-items:center;width:2rem;height:2rem;padding:0;border:0;border-radius:50%;background:var(--fg);color:var(--bg)}.home .ask .bar .go:hover{opacity:.86}.home .ask .go svg{width:16px;height:16px}' +
+  '.home .ask .ask-box .go:not([data-control]):not([data-control]){flex:none;margin-left:auto;display:grid;place-items:center;width:var(--control);height:var(--control);padding:0;border:0;border-radius:50%;background:var(--fg);color:var(--bg)}.home .ask .ask-box .go:hover{opacity:.86}.home .ask .go svg{width:16px;height:16px}' +
+  // Empty: Send waits, faint, as in the chat.
+  '.home .ask .ask-box:has(textarea:placeholder-shown):not(:has(.tray:not([hidden]))) .go:not([data-control]):not([data-control]){background:var(--tint);color:var(--faint)}' +
   '.home .ask .error{margin:0;font-size:var(--t-sm)}' +
   // Decisions waiting: one quiet line under the box.
   '.home .needs{display:flex;align-items:center;justify-content:center;gap:var(--s-2);margin:var(--s-3) 0 0;font-size:var(--t-sm);color:var(--ink2);text-decoration:none}.home .needs:hover{color:var(--fg)}' +
@@ -128,7 +134,7 @@ export const HOME_STYLE =
     '.home{justify-content:flex-start;min-height:0;padding-top:var(--s-6)}' +
     // A greeting that wraps reads from the snail, not centred away from it.
     '.app-body>main .home .greet h1{font-size:2rem;text-align:left}.home .greet .logo{height:1.3rem}' +
-    '.home .ask .bar .go:not([data-control]):not([data-control]){width:2.5rem;height:2.5rem}.home .ask .plus{width:2.5rem;height:2.5rem}' +
+    '.home .ask .ask-box .go:not([data-control]):not([data-control]){width:2.5rem;height:2.5rem}.home .ask .plus{width:2.5rem;height:2.5rem}' +
     '.step .body{padding-left:var(--s-4)}' +
   '}' +
   '</style>'
@@ -207,11 +213,12 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
   const ask =
     `<form class="ask" method="post" action="/home" data-base="${esc(base)}" data-approval="${v.approval ?? 'ask'}">` +
     `<input type="hidden" name="action" value="send"><input type="hidden" name="agent" value="${esc(o.agent)}">` +
-    `<textarea name="text" rows="2" aria-label="Message" placeholder="What should ${esc(o.name)} work on?" required maxlength="20000"${o.draft ? ' autofocus' : ''}>${esc(o.draft ?? '')}</textarea>` +
-    `<div class="tray" hidden></div>` +
-    `<div class="bar"><label class="plus" title="Add an image" hidden>${PLUS}<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple aria-label="Add an image"></label>` +
-    (v.model ? `<a class="model" href="${base}/settings#model" title="${esc(o.name)}’s model">${esc(v.model)}</a>` : '') +
+    // The chat's box: one row that grows, + at the left, Send at the right (filled once there's text); the model under it.
+    `<div class="ask-box"><div class="tray" hidden></div>` +
+    `<label class="plus" title="Add an image" hidden>${PLUS}<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple aria-label="Add an image"></label>` +
+    `<textarea name="text" rows="1" aria-label="Message" placeholder="What should ${esc(o.name)} work on?" required maxlength="20000"${o.draft ? ' autofocus' : ''}>${esc(o.draft ?? '')}</textarea>` +
     `<button class="go" aria-label="Send" title="Send">${UP}</button></div>` +
+    (v.model ? `<div class="bar"><a class="model" href="${base}/settings#model" title="${esc(o.name)}’s model">${esc(v.model)}</a></div>` : '') +
     (o.sendError ? `<p class="error" role="alert">${esc(o.sendError)}</p>` : '') +
     `</form>`
 
@@ -280,6 +287,17 @@ export const HOME_JS = String.raw`(() => {
   const plus = form.querySelector('.plus')
   const files = plus && plus.querySelector('input')
   let picked = []
+  // As in the chat: text past one row takes the width, and the pill squares up once it's taller than a row.
+  const card = form.querySelector('.ask-box')
+  const fit = () => {
+    card.classList.remove('multi')
+    if (box.scrollHeight > 40) card.classList.add('multi')
+    card.classList.toggle('tall', card.offsetHeight > 56)
+  }
+  box.addEventListener('input', fit)
+  fit()
+  document.fonts?.ready.then(fit)
+  card.addEventListener('click', (e) => { if (!e.target.closest('button, label, a')) box.focus() })
   box.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault()
@@ -290,6 +308,7 @@ export const HOME_JS = String.raw`(() => {
     a.addEventListener('click', (e) => {
       e.preventDefault()
       box.value = a.dataset.draft
+      fit()
       box.focus()
       box.setSelectionRange(box.value.length, box.value.length)
     })

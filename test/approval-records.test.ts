@@ -156,7 +156,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   // The Inbox lists it, linked to its thread, and its Deny answers it.
   const cookie = `languid_session=${ownerWeb}`
   const inbox = await (await fetch(`${url}/inbox`, { headers: { cookie } })).text()
-  assert.match(inbox, /<h1>Inbox<\/h1>/)
+  assert.match(inbox, /<h1(?: class="dup")?>Inbox<\/h1>/)
   assert.ok(inbox.includes(`/agents/${entry.agent.handle}?thread=${second.thread}`), 'it links to the thread')
   assert.ok(inbox.includes(asked2.request), 'it names the request')
   assert.match(inbox, /href="\/" aria-current="page">[\s\S]*?class="state count"[^>]*>[\s\S]*?1<\/span>/, "the sidebar's Home row counts it")
@@ -175,7 +175,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   assert.equal((await fresh()).approvalOf(asked2.request.split('/').pop())!.value.approved, false)
   assert.equal((await fresh()).approvalOf(asked2.request.split('/').pop())!.value.via, 'web')
   const emptyInbox = await (await fetch(`${url}/inbox`, { headers: { cookie } })).text()
-  assert.match(emptyInbox, /<h1>Inbox<\/h1>/)
+  assert.match(emptyInbox, /<h1(?: class="dup")?>Inbox<\/h1>/)
   assert.doesNotMatch(emptyInbox, /Nothing waits on you|<ul class="inbox">/)
 
   // ---- a script's record write the policy asks about: "allow" runs it, "deny" says no one was asked ----

@@ -72,7 +72,7 @@ export function webSearchSection(s: SearchSettingsView): string {
               `<li><span>${esc(x.name)} <span class="muted">· ends ${esc(s.own[x.id]!.hint)} · added ${esc(s.own[x.id]!.addedAt.slice(0, 10))}</span></span><span>` +
               form('search-key-test', `${hidden('provider', x.id)}<button>Test</button>`, '') +
               ' ' +
-              form('search-key-remove', `${hidden('provider', x.id)}<button>Remove</button>`, '') +
+              form('search-key-remove', `${hidden('provider', x.id)}<button class="k-quiet">Remove</button>`, '') +
               `</span></li>`,
           )
           .join('')}</ul>`

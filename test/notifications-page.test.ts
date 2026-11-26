@@ -22,7 +22,7 @@ test('Notifications is one list of rows: sender, subject, a plain line and the t
 
 test('a message opens on its own, as Markdown, with Archive (or Move back when archived)', () => {
   const html = String(notificationPage(msgs[0], { archived: false, from: 'ops.languid.ai' }).body)
-  assert.match(html, /<h1>The service stalled<\/h1><div class="body"><p>Blocked for <strong>12 s<\/strong>\. See <a href="\/admin\/control">control<\/a>\.<\/p>/)
+  assert.match(html, /<h1(?: class="dup")?>The service stalled<\/h1><div class="body"><p>Blocked for <strong>12 s<\/strong>\. See <a href="\/admin\/control">control<\/a>\.<\/p>/)
   assert.match(html, /value="archive">[^]*?<button>Archive<\/button>/)
   assert.match(String(notificationPage(msgs[0], { archived: true }).body), /value="restore">[^]*?Move back to Notifications/)
   assert.doesNotMatch(String(notificationPage({ ...msgs[0], body: '<script>x</script>' }, { archived: false }).body), /<script>x/)

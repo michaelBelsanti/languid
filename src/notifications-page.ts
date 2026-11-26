@@ -23,7 +23,7 @@ const STYLE =
   // Its buttons undo the app's pill buttons; the repeated :not lifts them over that rule's bare-button selector.
   '.nt{max-width:46rem;padding-top:var(--s-2)}' +
   '.nt-head{display:flex;justify-content:flex-end;gap:var(--s-4);margin:0 0 var(--s-2);font-size:var(--t-xs)}' +
-  '.nt-head a{color:var(--muted);text-decoration:none}.nt-head a:hover{color:var(--fg)}.nt-head .back{margin-right:auto}' +
+  '.nt-head a{color:var(--muted);text-decoration:none}.nt-head a:hover{color:var(--fg)}.nt-head .back{margin-right:auto}.nt-head span.back{color:var(--muted)}' +
   '.nt-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--hair)}' +
   '.nt-list li{position:relative;padding:0;text-indent:0;border-bottom:1px solid var(--hair)}.nt-list li::before{content:none}' +
   '.nt-list a.row{display:grid;grid-template-columns:.5rem 7rem minmax(0,1fr) auto;align-items:baseline;gap:var(--s-3);padding:var(--s-3) var(--s-2);color:var(--fg);text-decoration:none;font-size:var(--t-sm)}' +
@@ -77,7 +77,7 @@ export function notificationsPage(v: { messages: InboxMessage[]; read: (rkey: st
       : ''
   const head = v.archived
     ? `<div class="nt-head"><a class="back" href="${NOTIFICATIONS_PATH}">← Notifications</a></div>`
-    : `<div class="nt-head"><a class="back" href="/inbox">Approvals</a>${clear}<a href="${NOTIFICATIONS_PATH}?archived">Archived${v.archivedCount ? ` (${v.archivedCount})` : ''}</a><a href="/settings/notifications">Settings</a></div>`
+    : `<div class="nt-head"><span class="back">Messages from Languid</span>${clear}<a href="${NOTIFICATIONS_PATH}?archived">Archived${v.archivedCount ? ` (${v.archivedCount})` : ''}</a><a href="/settings/notifications">Settings</a></div>`
   const body = v.messages.length
     ? `<ul class="nt-list">${v.messages.map(row).join('')}</ul>`
     : `<p class="nt-empty">${v.archived ? 'Nothing archived.' : 'No notifications.'}</p>`
