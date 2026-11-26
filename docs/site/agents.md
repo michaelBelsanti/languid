@@ -43,6 +43,9 @@ Memory carries across threads.
 
 - **Speak:** tap the mic in the message box. Your words appear as text you can edit before you send.
 - **Copy:** use the button beside 👍 and 👎 on any reply.
+- **Drafts:** what you type and don't send stays in that thread's message box, in this browser, until you send it.
+- **Background tabs:** the tab's title says **Done**, **Needs you**, **Stopped** or **Failed** when something happens while you're looking elsewhere.
+- **Keyboard:** `/` goes to the message box, `⌘⇧O` (`Ctrl+Shift+O`) starts a new thread, `Enter` sends and `Shift+Enter` adds a line. On a question, `⌘Enter` (`Ctrl+Enter`) allows and `Esc` denies.
 
 ## Images
 

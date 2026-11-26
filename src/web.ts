@@ -1247,6 +1247,43 @@ export const NAV_JS = String.raw`(() => {
     if (sw && sw.open) { sw.open = false; sw.querySelector('summary')?.focus(); return }
     if (navOpen()?.checked) { setOpen(false); toggles()[0]?.focus() }
   })
+  // Shortcuts: / goes to the message box, ⌘⇧O (Ctrl+Shift+O) starts a new thread.
+  const typing = (t) => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
+  document.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.defaultPrevented) return
+    if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !typing(e.target)) {
+      const box = [...document.querySelectorAll('textarea[name=text]')].find((b) => b.getClientRects().length && !b.disabled)
+      if (!box) return
+      e.preventDefault()
+      box.focus()
+      box.setSelectionRange(box.value.length, box.value.length)
+    } else if ((e.key === 'o' || e.key === 'O') && e.shiftKey && (e.metaKey || e.ctrlKey) && !e.altKey) {
+      const fresh = document.querySelector('.app-nav a.item.new')
+      if (!fresh) return
+      e.preventDefault()
+      fresh.click()
+    }
+  })
+  // The sidebar's times were right when the page was made: keep them right while it stays open.
+  const ago = (iso) => {
+    const t = Date.parse(iso)
+    if (!t) return null
+    const s = Math.max(0, (Date.now() - t) / 1000)
+    if (s < 60) return 'now'
+    if (s < 3600) return Math.floor(s / 60) + 'm'
+    if (s < 86400) return Math.floor(s / 3600) + 'h'
+    if (s < 7 * 86400) return Math.floor(s / 86400) + 'd'
+    const d = new Date(t)
+    return d.toLocaleDateString('en-US', d.getFullYear() === new Date().getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' })
+  }
+  const retime = () => {
+    for (const t of document.querySelectorAll('.app-nav ul.threads time[datetime]')) {
+      const text = ago(t.dateTime)
+      if (text && t.textContent !== text) t.textContent = text
+    }
+  }
+  setInterval(() => { if (!document.hidden) retime() }, 30000)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) retime() })
 })()`
 export const NAV_JS_HREF = `/nav.js?v=${crypto.createHash('sha256').update(NAV_JS).digest('hex').slice(0, 10)}`
 
@@ -3285,6 +3322,21 @@ export const CHAT_JS = String.raw`(() => {
   let tasksPending = Number(root.dataset.tasks || 0)
   let working = null
   let failures = 0
+  // The unsent text of each thread (and of a new one), kept in this browser until it is sent.
+  function draftKey() { return 'languid:draft:' + (root.dataset.agent || base) + ':' + (thread || 'new') }
+  function saveDraft() {
+    try {
+      const text = input.value
+      if (text.trim()) localStorage.setItem(draftKey(), text)
+      else localStorage.removeItem(draftKey())
+    } catch { /* Storage blocked or full: the draft just isn't kept. */ }
+  }
+  // In a tab you aren't looking at, the title says when the agent finished or needs you.
+  const pageTitle = document.title
+  function attention(text) {
+    if (document.hidden) document.title = text + ' · ' + pageTitle
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) document.title = pageTitle })
   // The browser's time zone: Machine cards show times in it, and the Machines tab starts from it.
   const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || '' } catch { return '' } })()
   if (tz && !/(?:^|;\s*)languid_tz=/.test(document.cookie)) document.cookie = 'languid_tz=' + encodeURIComponent(tz) + '; Path=/; Max-Age=31536000; SameSite=Lax'
@@ -4624,7 +4676,7 @@ export const CHAT_JS = String.raw`(() => {
       }
       endCall(d, e.isError ? 'failed' : 'done')
     } else if (e.type === 'approval') {
-      if (!byId('.approval', e.id)) add(approvalNode(e))
+      if (!byId('.approval', e.id)) { add(approvalNode(e)); attention('Needs you') }
     } else if (e.type === 'decision') {
       const box = byId('.approval', e.id)
       if (box) answered(box, e.approved, e.reason)
@@ -4735,6 +4787,7 @@ export const CHAT_JS = String.raw`(() => {
     if (status.textContent === 'Reconnecting') status.textContent = ''
     if (st.stopped || unsent.length) status.textContent = (st.stopped ? 'Stopped' : '') + (unsent.length ? (st.stopped ? '. ' : '') + 'Your queued ' + (unsent.length === 1 ? 'message is' : 'messages are') + ' back in the box' : '')
     if (st.status === 'error') add(el('p', 'error', upper(st.error || 'the run failed.')))
+    attention(st.status === 'error' ? 'Failed' : st.stopped ? 'Stopped' : 'Done')
     input.focus()
     watchTasks()
   }
@@ -5096,6 +5149,12 @@ export const CHAT_JS = String.raw`(() => {
         root.dataset.thread = thread
         history.replaceState(null, '', base + '?thread=' + encodeURIComponent(thread))
         listThread(thread, text || 'Image')
+      } else {
+        const time = document.querySelector('.app-nav ul.threads li.on time')
+        if (time) {
+          time.dateTime = new Date().toISOString()
+          time.textContent = 'now'
+        }
       }
       status.textContent = ''
       followRun()
@@ -5268,6 +5327,7 @@ export const CHAT_JS = String.raw`(() => {
     input.style.height = ''
     input.style.height = Math.min(input.scrollHeight, 224) + 'px'
     input.style.overflowY = input.scrollHeight > 224 ? 'auto' : 'hidden'
+    saveDraft()
   }
   input.addEventListener('input', () => {
     grow()
@@ -5300,6 +5360,22 @@ export const CHAT_JS = String.raw`(() => {
   })
 
   for (const m of log.querySelectorAll('.msg.assistant')) render(m, m.textContent)
+
+  // What was typed and not sent comes back when the thread is opened again.
+  if (!input.value) {
+    let saved = null
+    try { saved = localStorage.getItem(draftKey()) } catch { /* Storage blocked: start empty. */ }
+    if (saved) {
+      input.value = saved
+      grow()
+      canSend()
+    }
+  }
+  // On a computer, the box is ready to type in.
+  if (matchMedia('(pointer: fine)').matches && document.activeElement === document.body) {
+    input.focus({ preventScroll: true })
+    input.setSelectionRange(input.value.length, input.value.length)
+  }
 
   if (run) {
     followRun()
