@@ -11,7 +11,7 @@ These calls ask first, unless a saved rule allows or denies them.
 | `bash`, `edit`, `write` on a computer | [Settings → Computers](/agent/settings?tab=computers#rules) ([What runs without asking](computers.md#choose-what-runs-without-asking)) |
 | [MCP tools](tools.md) set to ask | [Settings → Tools](/agent/settings?tab=tools#mcp) |
 | Record writes and service calls from your agent's scripts | [Settings → Records](/agent/settings?tab=records#writes): Record writes, [Authenticated services](/agent/settings?tab=records#services) |
-| `web.fetch` of a URL no search or owner message gave | none |
+| `web.fetch` of a URL no search or owner message gave (a site you named, such as delve.town, opens its front page without asking) | none |
 | Sharing an error report | none |
 
 - **Approve:** the call runs and the run goes on.
