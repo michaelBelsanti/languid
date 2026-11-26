@@ -1,0 +1,23 @@
+# HTTPS for a self-hosted Languid (compose.yaml). Certificates come from Let's Encrypt; handles
+# (<name>.<domain>) get theirs on first visit, only for accounts the PDS says exist (/tls-check).
+{
+	email {$ACME_EMAIL}
+	on_demand_tls {
+		ask http://pds:3000/tls-check
+	}
+}
+
+{$LANGUID_DOMAIN}, www.{$LANGUID_DOMAIN}, sites.{$LANGUID_DOMAIN} {
+	reverse_proxy languid:2590
+}
+
+pds.{$LANGUID_DOMAIN} {
+	reverse_proxy pds:3000
+}
+
+*.{$LANGUID_DOMAIN} {
+	tls {
+		on_demand
+	}
+	reverse_proxy pds:3000
+}

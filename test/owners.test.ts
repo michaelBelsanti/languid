@@ -569,3 +569,10 @@ test('an OpenAI-compatible endpoint from the environment becomes a provider; mod
   fs.writeFileSync(src, JSON.stringify({ providers: { local: { baseUrl: 'http://mine' } } }))
   assert.equal(JSON.parse(fs.readFileSync(mergedModelsPath({}, src, env)!, 'utf8')).providers.local.baseUrl, 'http://mine')
 })
+
+test('LANGUID_DEFAULT_MODEL names a default without limiting the service keys', async () => {
+  const { installDefaultModel, houseModels } = await import('../src/owners.ts')
+  assert.deepEqual(installDefaultModel({ LANGUID_DEFAULT_MODEL: 'local/qwen3:8b' }), { provider: 'local', model: 'qwen3:8b' })
+  assert.equal(installDefaultModel({ LANGUID_DEFAULT_MODEL: 'nonsense' }), undefined)
+  assert.deepEqual(houseModels({ LANGUID_DEFAULT_MODEL: 'local/qwen3:8b' }), [])
+})

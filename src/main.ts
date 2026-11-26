@@ -1589,8 +1589,19 @@ async function main() {
       // Keep the published space type in step with the code, so a renamed or new collection is covered
       // by sign-in grants without anyone remembering to run publish-lexicon after a deploy.
       if (state.owner) {
+        // The PDS may still be starting (a compose stack starts both at once): try for about two minutes.
+        const publish = async (lexicon: Parameters<typeof publishLexicon>[2] & {}) => {
+          for (let attempt = 1; ; attempt++) {
+            try {
+              return await publishLexicon(state, false, lexicon)
+            } catch (err) {
+              if (attempt >= 8) throw err
+              await new Promise((r) => setTimeout(r, Math.min(30_000, 2_000 * 2 ** (attempt - 1))).unref())
+            }
+          }
+        }
         for (const lexicon of [spaceAgentLexicon(), spaceOwnerLexicon()]) {
-          publishLexicon(state, false, lexicon).then(
+          publish(lexicon).then(
             (r) => r.changed && console.log(`published the space type ${r.record.id}: ${r.record.defs.main.collections.length} collections`),
             (err) => console.log(c.yellow(`could not publish the space type ${lexicon.id}: ${err instanceof Error ? err.message : err}`)),
           )

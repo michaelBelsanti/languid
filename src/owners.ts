@@ -134,6 +134,17 @@ export function guestDefaultModel(env: NodeJS.ProcessEnv = process.env): ModelRe
   return v && slash > 0 ? { provider: v.slice(0, slash), model: v.slice(slash + 1) } : undefined
 }
 
+/**
+ * The model new agents get when their owner hasn't picked one and no house model applies:
+ * LANGUID_DEFAULT_MODEL, as provider/model. Unlike LANGUID_GUEST_MODEL it limits nothing, so a
+ * self-hosted install can name a sensible default and still run any model on its keys.
+ */
+export function installDefaultModel(env: NodeJS.ProcessEnv = process.env): ModelRef | undefined {
+  const v = env.LANGUID_DEFAULT_MODEL?.trim()
+  const slash = v?.indexOf('/') ?? -1
+  return v && slash > 0 ? { provider: v.slice(0, slash), model: v.slice(slash + 1) } : undefined
+}
+
 /** Why `did` may not call `model` now, or undefined if they may. */
 export function budgetRefusal(state: StateView, did: string, model: { provider?: string; id?: string; cost?: { input: number; output: number } }, ownerFunded = false): string | undefined {
   if (ownerFunded) return undefined

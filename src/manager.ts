@@ -21,6 +21,7 @@ import { type Account, type AgentEntry, type State, saveState, updateState } fro
 import { BLOCK_READ_HINT, BLOCKS_INTRO, COMPUTERS_INTRO, toolDefinitionRecords } from './tools.ts'
 import type { AgentView, StateView } from './state-access.ts'
 import { sameSpaceUri, spaceDidOf } from './space-uri.ts'
+import { installDefaultModel } from './owners.ts'
 
 export const DEFAULT_MODEL = { provider: 'anthropic', model: 'claude-haiku-5-5' }
 
@@ -435,7 +436,7 @@ export async function createAgent(
 
   // Private state in the agent space, authored by the agent.
   const repo = new SpaceRepo(agentSession, space)
-  const model = opts.model ?? DEFAULT_MODEL
+  const model = opts.model ?? installDefaultModel() ?? DEFAULT_MODEL
   const config: AgentConfig = {
     ...model,
     systemPrompt: DEFAULT_SYSTEM_PROMPT,

@@ -1,0 +1,87 @@
+# Languid on this computer only, with no domain: a private PLC directory, the Spaces PDS and the
+# languid service, all on 127.0.0.1. Handles end in .test and DIDs never leave this computer.
+# For trying it out; for real use, run it on a server with a domain (compose.yaml).
+# Set up with ./selfhost/install.sh --local. See docs/self-hosting.md.
+#
+#   http://127.0.0.1:2590   the service (sign in here)
+#   http://localhost:2593   the PDS
+name: languid-local
+
+services:
+  plc:
+    build:
+      context: ../dev/plc
+      dockerfile_inline: |
+        FROM node:22-alpine
+        WORKDIR /plc
+        COPY package.json package-lock.json ./
+        RUN npm ci --omit=dev --no-audit --no-fund
+        COPY plc.cjs ./
+        RUN mkdir /state && chown node:node /state
+        USER node
+        CMD ["node", "plc.cjs"]
+    restart: unless-stopped
+    environment:
+      PLC_PORT: "2582"
+      PLC_JOURNAL: /state/plc-ops.jsonl
+    volumes:
+      - plc_data:/state
+
+  pds:
+    build:
+      context: ..
+      dockerfile: deploy/fly/pds.Dockerfile
+    restart: unless-stopped
+    depends_on: [plc]
+    environment:
+      # The PDS puts http://localhost:<port> in DID documents, so it listens on that same port, and
+      # the service shares its network (below) so localhost means the same thing to both and the browser.
+      PDS_HOSTNAME: localhost
+      PDS_PORT: "2593"
+      PDS_DEV_MODE: "true"
+      PDS_DATA_DIRECTORY: /pds
+      PDS_BLOBSTORE_DISK_LOCATION: /pds/blocks
+      PDS_DID_PLC_URL: http://plc:2582
+      PDS_SERVICE_HANDLE_DOMAINS: .test
+      PDS_INVITE_REQUIRED: "true"
+      PDS_CRAWLERS: ""
+      LOG_ENABLED: "true"
+      # Languid's space types (ai.languid.*) are published in the installation owner's repo on this
+      # PDS. Pointing lexicon resolution at the owner keeps sign-in working without languid.ai's DNS;
+      # install.sh sets it once the owner exists. It applies to every NSID this PDS resolves.
+      PDS_LEXICON_AUTHORITY_DID: ${PDS_LEXICON_AUTHORITY_DID:-}
+      PDS_JWT_SECRET: ${PDS_JWT_SECRET:?run ./selfhost/install.sh --local first}
+      PDS_ADMIN_PASSWORD: ${PDS_ADMIN_PASSWORD:?}
+      PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX: ${PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX:?}
+    # So the service (sharing this network) can reach a model server on this computer, like Ollama.
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    ports:
+      - "127.0.0.1:2593:2593"
+      - "127.0.0.1:2590:2590"
+    volumes:
+      - pds_data:/pds
+
+  languid:
+    build:
+      context: ..
+      dockerfile: deploy/fly/Dockerfile
+    restart: unless-stopped
+    network_mode: service:pds
+    env_file: [languid.env]
+    environment:
+      LANGUID_ROLE: host
+      LANGUID_HOME: /data/languid
+      LANGUID_PDS: http://localhost:2593
+      LANGUID_PLC: http://plc:2582
+      LANGUID_PDS_ADMIN_PASSWORD: ${PDS_ADMIN_PASSWORD:?}
+      LANGUID_SERVER_TOKEN: ${LANGUID_SERVER_TOKEN:?}
+      LANGUID_URL: http://127.0.0.1:2590
+    volumes:
+      - languid_data:/data
+    depends_on: [pds]
+
+volumes:
+  plc_data:
+  pds_data:
+  languid_data:

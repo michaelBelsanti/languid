@@ -8,3 +8,4 @@ dev/plc/node_modules/
 .letta/
 .claude/
 __pycache__/
+selfhost/languid.env
