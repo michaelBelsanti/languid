@@ -106,7 +106,7 @@ export const takesLock = (spec: Spec) => spec.executor === 'harness' && spec.loc
 export const BLOCKS_INTRO =
   'Your pinned blocks appear below in <pinned_blocks>, in full. They are recompiled every turn, so they always show the current value, including edits you made earlier in this conversation. Keep them current: record what you learn about your owner, yourself, and ongoing work using the block tools.'
 export const BLOCK_READ_HINT =
-  "Blocks listed under <unpinned_blocks> are shown by label only. To read one, call block_read (or xrpc getRecord). Pin a block with block_pin only if you need it every turn; reading it once doesn't need pinning. Everything else in your space (threads, messages, tool results) can be looked up with xrpc; see <xrpc>."
+  "Blocks listed under <unpinned_blocks> are shown by label only. A label or description that fits the question means the note exists: read that block before you answer, and before you say you don't know. To read one, call block_read (or xrpc getRecord). Pin a block with block_pin only if you need it every turn; reading it once doesn't need pinning. Everything else in your space (threads, messages, tool results) can be looked up with xrpc; see <xrpc>."
 /** The system prompt's sentence about computer tools. */
 export const COMPUTERS_INTRO = "You can act on your owner's computers (listed in <computers>) with the computer tools."
 /** What the context says when one of the agent's computers has desktop control (src/desktop.ts). */
@@ -115,6 +115,11 @@ export const DESKTOP_INTRO =
   'Prefer shell and file tools when they can do the job; use the desktop for apps that have no other way in. Your owner may be using that computer: say what you are about to do, and never type passwords or approve payments.'
 /** Earlier versions of those sentences, and what replaces each. */
 export const PROMPT_MIGRATIONS: [string, string][] = [
+  // Before agents were told to read a matching unpinned block before answering (Nov 26).
+  [
+    "Blocks listed under <unpinned_blocks> are shown by label only. To read one, call block_read (or xrpc getRecord). Pin a block with block_pin only if you need it every turn; reading it once doesn't need pinning. Everything else in your space (threads, messages, tool results) can be looked up with xrpc; see <xrpc>.",
+    BLOCK_READ_HINT,
+  ],
   ['Blocks listed under <available_blocks> are not loaded; use block_load to read one.', BLOCK_READ_HINT],
   [
     "Blocks listed under <available_blocks> are not loaded; read one with the xrpc tool: `return await tools.com_atproto_repo_getRecord({ collection: 'ai.languid.memory.block', rkey: '<label>' })`. Everything else in your space (threads, messages, tool results) can be looked up the same way; see <xrpc>.",

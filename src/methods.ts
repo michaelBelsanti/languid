@@ -1098,11 +1098,35 @@ export function urlFromThread(store: AgentStore, url: string, callId?: string): 
   if (store.searchedUrls.has(key)) return true
   const thread = callId ? store.threadOfCall(callId) : undefined
   if (!thread) return false
+  // A site's front page the owner named without a scheme ("look up delve.town") opens too.
+  const host = siteRoot(url)
   for (const m of store.messages) {
     if (m.value.thread !== thread || m.value.role !== 'user' || m.value.author !== store.entry.owner) continue
-    for (const p of m.value.parts as any[]) if (p?.type === 'text' && typeof p.text === 'string' && urlsIn(p.text).some((u) => sameUrlKey(u) === key)) return true
+    for (const p of m.value.parts as any[]) {
+      if (p?.type !== 'text' || typeof p.text !== 'string') continue
+      if (urlsIn(p.text).some((u) => sameUrlKey(u) === key)) return true
+      if (host && namesHost(p.text, host)) return true
+    }
   }
   return false
+}
+
+/** The host of an http(s) URL that is only a site's front page (no path, query or credentials). */
+function siteRoot(raw: string): string | undefined {
+  try {
+    const u = new URL(raw)
+    if ((u.protocol !== 'https:' && u.protocol !== 'http:') || u.username || u.password || u.port || u.search || (u.pathname !== '/' && u.pathname !== '')) return undefined
+    return u.hostname.toLowerCase().replace(/^www\./, '')
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether text names `host` (or www.host) as a bare domain, as a whole word. */
+export function namesHost(text: string, host: string): boolean {
+  if (!host.includes('.')) return false
+  const esc = host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(^|[^\\w.@/-])(www\\.)?${esc}(?![\\w-]|\\.\\w)`, 'i').test(text)
 }
 
 const webFetchMethod: Method = {

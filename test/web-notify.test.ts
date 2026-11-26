@@ -372,3 +372,17 @@ test('own search keys: sealed, checked, free, and open to outside callers', asyn
   const gone = await fetch(`${url}/xrpc/ai.languid.web.search?q=snails`, { headers: { authorization: 'Bearer tok' } })
   assert.equal(gone.status, 501)
 })
+
+test('web fetch: a front page the owner named as a bare domain counts as theirs', async () => {
+  const { namesHost } = await import('../src/methods.ts')
+  assert.equal(namesHost('can you look up delve.town?', 'delve.town'), true)
+  assert.equal(namesHost('see www.delve.town', 'delve.town'), true)
+  assert.equal(namesHost('Delve.Town, please', 'delve.town'), true)
+  // Not a different host that merely contains it, nor a path or an email address.
+  assert.equal(namesHost('try evil-delve.town', 'delve.town'), false)
+  assert.equal(namesHost('try delve.town.evil.com', 'delve.town'), false)
+  assert.equal(namesHost('https://x.com/delve.town', 'delve.town'), false)
+  assert.equal(namesHost('mail me@delve.town', 'delve.town'), false)
+  assert.equal(namesHost('a.delve.town', 'delve.town'), false)
+  assert.equal(namesHost('localhost', 'localhost'), false)
+})

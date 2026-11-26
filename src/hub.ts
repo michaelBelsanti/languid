@@ -97,6 +97,9 @@ export interface Waker {
 
 /** How long a woken computer's runner has to connect. */
 const WAKE_MS = 120_000
+/** A runner seen this recently that isn't connected now gets RECONNECT_WAIT_MS to come back before a call fails. */
+const RECONNECT_RECENT_MS = 30 * 60_000
+const RECONNECT_WAIT_MS = 15_000
 
 export class RunnerHub implements RunnerPool {
   private conns = new Map<string, Conn>()
@@ -220,8 +223,16 @@ export class RunnerHub implements RunnerPool {
       if (!this.online(name)) return { output: `computer ${this.label(name)} didn't start in time; try again`, isError: true }
     }
     if (!this.online(name)) {
+      // Seen lately: a laptop waking from sleep or a runner restarting reconnects within seconds, so give it a moment.
+      const last = this.conns.get(name)?.lastSeen
+      if (last && Date.now() - last < RECONNECT_RECENT_MS) {
+        const until = Date.now() + RECONNECT_WAIT_MS
+        while (!this.online(name) && Date.now() < until) await new Promise((r) => setTimeout(r, 300))
+      }
+    }
+    if (!this.online(name)) {
       const seen = this.lastSeen(name)
-      return { output: `computer ${this.label(name)} is offline${seen ? ` (last seen ${seen})` : ''}`, isError: true }
+      return { output: `computer ${this.label(name)} is offline${seen ? ` (last seen ${seen})` : ''}: its runner isn't connected. If your owner is using it, it may be asleep or reconnecting; try again in a minute.`, isError: true }
     }
     const c = this.conn(name)
     return new Promise((resolve) => {
