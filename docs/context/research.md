@@ -29,3 +29,14 @@ See [computers.md](computers.md).
 ## Pricing
 
 See [product.md](product.md#models-and-credit) and [../economics.md](../economics.md).
+
+## Agents on the owner's own PDS (2026-11-26)
+
+Cameron's pricing rule makes agents free when Languid doesn't host the account. Since 2026-12-01 an account the owner already has, on any PDS with Spaces, can run as an agent (`linked`), and those don't use up a free agent (`src/agent-tier.ts`). Cameron says "own PDS" agents may mean more than that; **not decided**. Findings:
+
+- Best reading: Languid creates and runs the agent, but the account lives on a PDS it doesn't run, usually the owner's. Two ways to make the account: Languid creates it with an invite code the owner pastes (best fit), or the owner creates it and signs Languid in as it (what `linked` does today).
+- What assumes one PDS (`state.pds`, about 50 places): account creation (admin-minted invites), password sign-in, delete and purge (admin rights Languid won't have elsewhere), handle changes and the handle domain.
+- Auth: OAuth as the agent works; a sealed password works when Languid made the account. App passwords with Spaces are untested.
+- Money: Languid then saves only the account's hosting, which is close to nothing; it still runs the dispatcher, wakeups, bots and runners. "Free" fits "charge only for what a self-hoster lacks" only if the per-agent fee is framed as hosting.
+- Abuse: unlimited free agents on a throwaway PDS. The cap on all agents stays; decide hosted or not from the PDS in the agent's DID document.
+- Open for Cameron: own PDS = one the owner runs, or any PDS that isn't Languid's? Who creates the account? Is the fee for hosting or for the service's work? What does delete mean for an account Languid doesn't host?

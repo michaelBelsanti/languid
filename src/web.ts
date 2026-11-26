@@ -2050,7 +2050,11 @@ export function appsPage(mcpUrl: string): Page {
 }
 
 /** New agent, on its own page (the switcher's last row): a name, and Make. */
-export function newAgentPage(error?: string, self?: { handle: string; running?: string }): Page {
+export function newAgentPage(error?: string, self?: { handle: string; running?: string }, refused?: { error: string; message: string }): Page {
+  // At the cap: say so, with no forms. Out of free agents on Languid: say so in place of the name form;
+  // running their own account as an agent is still open.
+  if (refused?.error === 'AgentLimit') return page(200, 'New agent · Languid', `<h1>New agent</h1><p class="notice">${esc(sentence(refused.message).replace(/([^.])$/, '$1.'))}</p>`, { app: true })
+  if (refused) return page(200, 'New agent · Languid', `<h1>New agent</h1><p class="notice">${esc(refused.message)}</p>` + (self ? selfAgentSection(self) : ''), { app: true })
   return page(
     200,
     'New agent · Languid',

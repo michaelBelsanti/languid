@@ -48,6 +48,7 @@ import { type Connection, pushRecent } from './model-groups.ts'
 import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, PACE_APPROVAL, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ToolApproval, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, updateState, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
+import { agentRefusal, FREE_HOSTED_AGENTS, hostedAgentsOf, sameHost } from './agent-tier.ts'
 import { moveRules } from './approvals.ts'
 import { bashCommand, parseCommands, RULE_TOOLS, suggestCommand, type ComputerRules } from './permissions.ts'
 import { hashToken, RunnerHub } from './hub.ts'
@@ -5745,6 +5746,13 @@ export function createService(opts: ServeOptions) {
     }
   }
 
+  /** Why the owner may not make another agent here now, if they may not. The installation owner never hits a limit. */
+  function newAgentRefusal(did: string, state: StateView = reads.view(), hostedHere = true) {
+    if (did === installOwner(state)) return undefined
+    const deletedCount = Object.values(state.deletedAgents ?? {}).filter((a) => a.owner === did).length
+    return agentRefusal({ hosted: hostedAgentsOf(state, did).length, total: agentsOf(state, did).length + deletedCount, free: FREE_HOSTED_AGENTS, max: MAX_AGENTS_PER_OWNER, hostedHere })
+  }
+
   /** Make an agent for an owner: its account on this PDS, its space under the owner's own DID. The CLI and the Home page both come here. */
   function makeAgent(caller: { did: string; handle?: string }, name: string, model?: { provider: string; model: string }, makeOpts?: { skipRateLimit?: boolean }) {
     if (!makeOpts?.skipRateLimit) {
@@ -5760,10 +5768,9 @@ export function createService(opts: ServeOptions) {
     return withLock(`agent.create:${caller.did}`, () => withLock(name, async () => {
       const state = readState()
       const own = caller.did === installOwner(state)
-      const deletedCount = Object.values(state.deletedAgents ?? {}).filter((a) => a.owner === caller.did).length
-      if (!own && agentsOf(state, caller.did).length + deletedCount >= MAX_AGENTS_PER_OWNER) {
-        throw new XrpcHttpError(403, 'AgentLimit', `you have ${MAX_AGENTS_PER_OWNER} agents, the most this service allows`)
-      }
+      // One agent on this PDS free (src/agent-tier.ts); the cap on all of them guards the PLC directory.
+      const refused = newAgentRefusal(caller.did, state)
+      if (refused) throw new XrpcHttpError(refused.status, refused.error, refused.message)
       if (Object.hasOwn(state.agents, name) || (state.deletedAgents && Object.hasOwn(state.deletedAgents, name))) {
         throw new XrpcHttpError(409, 'AgentNameTaken', `the agent name "${name}" is taken on this service`)
       }
@@ -5811,11 +5818,9 @@ export function createService(opts: ServeOptions) {
       const existing = Object.values(state.agents).find((a) => a.self && a.agent.did === caller.did)
       if (existing) return existing.name
       if (!protocol?.agent) throw new XrpcHttpError(400, 'SignInOff', 'this service has sign-in off, so it cannot act as your account')
-      const own = caller.did === installOwner(state)
-      const deletedCount = Object.values(state.deletedAgents ?? {}).filter((a) => a.owner === caller.did).length
-      if (!own && agentsOf(state, caller.did).length + deletedCount >= MAX_AGENTS_PER_OWNER) {
-        throw new XrpcHttpError(403, 'AgentLimit', `you have ${MAX_AGENTS_PER_OWNER} agents, the most this service allows`)
-      }
+      // The owner's own account: counts toward the cap, never uses up a free agent (src/agent-tier.ts).
+      const refused = newAgentRefusal(caller.did, state, false)
+      if (refused) throw new XrpcHttpError(refused.status, refused.error, refused.message)
       // Its name is its key here and its space's key on the owner's PDS; the handle stays theirs.
       const base = selfAgentName(caller.handle)
       let name = base
@@ -5865,8 +5870,9 @@ export function createService(opts: ServeOptions) {
     if (!protocol?.agent) throw new LoginError(400, "this service has sign-in off, so it can't act as another account")
     const name = await withLock(`agent.create:${ownerDid}`, async () => {
       const st = readState()
-      const deletedCount = Object.values(st.deletedAgents ?? {}).filter((a) => a.owner === ownerDid).length
-      if (ownerDid !== installOwner(st) && agentsOf(st, ownerDid).length + deletedCount >= MAX_AGENTS_PER_OWNER) throw new LoginError(403, `You have ${MAX_AGENTS_PER_OWNER} agents, the most this service allows.`)
+      // An account they own uses up a free agent only when it lives on this service's PDS (src/agent-tier.ts).
+      const refused = newAgentRefusal(ownerDid, st, !!agent.pds && sameHost(agent.pds, st.pds))
+      if (refused) throw new LoginError(refused.status, sentence(refused.message).replace(/([^.])$/, '$1.'))
       const base = selfAgentName(agent.handle)
       let n = base
       for (let i = 2; Object.hasOwn(st.agents, n) || Object.hasOwn(st.deletedAgents ?? {}, n); i++) n = `${base.slice(0, 28).replace(/-+$/, '')}-${i}`
@@ -10428,7 +10434,7 @@ export function createService(opts: ServeOptions) {
       }
       const error = takeNotice(who.did, '/agents/new', 'error', url.searchParams.get('error')?.slice(0, 200), req.method === 'GET')
       const running = Object.values(reads.view().agents).find((a) => a.self && a.agent.did === who.did)
-      return writePage(req, res, newAgentPage(error, selfAgentOffer(who) ? { handle: who.handle, ...(running ? { running: running.name } : {}) } : undefined))
+      return writePage(req, res, newAgentPage(error, selfAgentOffer(who) ? { handle: who.handle, ...(running ? { running: running.name } : {}) } : undefined, newAgentRefusal(who.did)))
     }
     // The welcome page's handle check: whether a handle is free here, and a nearby one when it isn't.
     if (url.pathname === '/agents/available' && req.method === 'GET' && logins) {
