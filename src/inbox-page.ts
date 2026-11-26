@@ -37,6 +37,8 @@ const CSS =
   '.inbox{list-style:none;margin:var(--s-4) 0 0;padding:0;display:flex;flex-direction:column;gap:var(--s-4)}' +
   '.inbox .approval .where{margin:0 0 .45rem;font-size:var(--t-xs);color:var(--muted)}.inbox .approval .where a{color:inherit}' +
   '.inbox .approval .buttons form{margin:0}' +
+  // Deny is quiet text beside Allow, as in the chat.
+  'body .approval .buttons button.no:not([data-control]):not([data-control]){border-color:transparent;background:none;color:var(--muted)}body .approval .buttons button.no:hover{color:var(--fg)}' +
     '.inbox li{padding:0;text-indent:0}.inbox li::before{content:none}' +
   '.inbox .said{margin:.5rem 0;padding:.5rem .75rem;border-left:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere}' +
   '.inbox .ask-form{display:flex;flex-direction:column;gap:.4rem;max-width:32rem;margin:.75rem 0 0}' +
@@ -120,7 +122,7 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
         `<li><div class="approval ccard"><p class="need">${ICON_NEEDS_YOU}Proposed change</p>` +
         `<p class="where">${where} · <time datetime="${esc(a.createdAt)}">${esc(ago(a.createdAt, o.now))}</time></p>` +
         evidence +
-        `<div class="buttons">${form(a, 'allow', 'Apply change', 'yes')}${form(a, 'deny', 'Decline')}</div></div></li>`
+        `<div class="buttons">${form(a, 'allow', 'Apply change', 'yes')}${form(a, 'deny', 'Decline', 'no')}</div></div></li>`
       )
     }
     const always = a.always?.service ? form(a, 'always', `Always allow <code>${esc(serviceDisplay(a.always.service))}</code>`) : a.always?.mcp ? form(a, 'always', 'Always allow') : ''
@@ -130,7 +132,7 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
       `<p class="q">${esc(a.agentName)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +
       `<p class="sub">${a.mcp ? mcpSub(a.mcp) : `${esc(a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}`}</p>` +
       argsHtml(a.tool, a.arguments) +
-      `<div class="buttons">${form(a, 'allow', 'Allow', 'yes')}${always}${form(a, 'deny', 'Deny')}</div></div></li>`
+      `<div class="buttons">${form(a, 'allow', 'Allow', 'yes')}${always}${form(a, 'deny', 'Deny', 'no')}</div></div></li>`
     )
   }
   return CSS + `<ul class="inbox">${items.map(row).join('')}</ul>`

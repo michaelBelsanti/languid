@@ -1109,6 +1109,13 @@ export class AgentStore {
       .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0))
   }
 
+  /** A thread's name as lists show it (an owner's name, else its first words); undefined for a thread with neither. */
+  threadName(rkey: string): string | undefined {
+    const listed = this.threadList({ runs: true, archived: true }).find((t) => t.rkey === rkey)?.name
+    const name = listed ?? this.threads.find((t) => t.rkey === rkey)?.value.title
+    return name && !/^(run|thread|chat) \d{4}-\d\d-\d\dT/.test(name) ? name : undefined
+  }
+
   /** Archive a thread (lists leave it out until something new is said in it), or bring it back. */
   async setThreadArchived(rkey: string, archived: boolean) {
     const thread = this.threads.find((t) => t.rkey === rkey)

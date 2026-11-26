@@ -4909,7 +4909,7 @@ export function createService(opts: ServeOptions) {
             agent: name,
             agentName: displayNameOf(state.agents[name]),
             thread: r.value.thread,
-            threadTitle: h.threads.find((t) => t.rkey === r.value.thread)?.value.title,
+            threadTitle: h.threadName(r.value.thread),
             ...(r.value.machine ? { machine: { rkey: r.value.machine.uri.slice(r.value.machine.uri.lastIndexOf('/') + 1), name: h.recordsOf<Machine>(NSID.machine).find((m) => m.uri === r.value.machine!.uri)?.value.name } } : {}),
             tool: r.value.method ?? r.value.tool,
             arguments: r.value.arguments,
