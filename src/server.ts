@@ -72,6 +72,7 @@ import { alertFileStore, Health } from './health.ts'
 import { observeRest } from './discord/gateway.ts'
 import { CLIENT_HEADER, parseClient, parseRetried, RETRIED_HEADER } from './client-retry.ts'
 import { OpsMessages } from './messages.ts'
+import { SystemNote } from './system-note.ts'
 import { type PendingApproval } from './inbox-page.ts'
 import { AgentMcp, McpCredentials, McpHost, type McpCallInfo } from './mcp-host.ts'
 import { checkMcpUrl, guardedMcpFetch } from './mcp-net.ts'
@@ -464,6 +465,23 @@ export function createService(opts: ServeOptions) {
   })
   /** Messages from Languid in owners' Inboxes (src/messages.ts), kept in the ops space. */
   const opsMessages = new OpsMessages(() => opsSpace.open(), log)
+  /** The languid-system block's text (src/system-note.ts): edited on /admin/system, kept in the ops space, the code's text until then. */
+  const systemNote = new SystemNote(() => opsSpace.open(), () => languidSystemMemory({ origin: serviceOrigin() }), log)
+  const systemBlock = () => ({ origin: serviceOrigin(), description: SYSTEM_DESCRIPTION, value: systemNote.current() })
+  /** Give every loaded agent the text now in force, one at a time; agents not loaded get it when they load. */
+  const pushSystemNote = async () => {
+    let n = 0
+    for (const [name, st] of [...loadedStores]) {
+      try {
+        st.system = systemBlock()
+        await st.syncSystemBlock()
+        n++
+      } catch (e) {
+        log(`system note: couldn't update ${name}: ${e instanceof Error ? e.message : e}`)
+      }
+    }
+    return n
+  }
   // Stall signals (src/health.ts): ops events, and a note in the installation owner's Inbox at most hourly.
   const health = new Health({
     event: (ev) => ops.event(ev),
@@ -1061,7 +1079,8 @@ export function createService(opts: ServeOptions) {
         const st = new Harness(state, entry, await agentSession(state, entry), models)
         st.chatProof = chatProof(recoverySecret, entry.space, entry.agent.did)
         // Notes from Languid every agent carries, synced into the agent's space on load (records.ts).
-        st.system = { origin: serviceOrigin(), description: SYSTEM_DESCRIPTION, value: languidSystemMemory({ origin: serviceOrigin() }) }
+        await systemNote.load()
+        st.system = systemBlock()
         st.chatAdmission = (thread, { message, approval }, op) => {
           const state = readState()
           const key = chatAdmissionKey(entry.space, thread)
@@ -8929,7 +8948,7 @@ export function createService(opts: ServeOptions) {
     ...usageRoutes(pageCtx, { agentsOf }),
     ...adminControlRoutes(pageCtx, { runs, hub, health, ops, bootedAt }),
     ...feedbackRoutes(pageCtx, { agentsOf, submitFeedback, shareFeedback, isShared: async (a) => !!(await (await telemetryOf(a)).existingSharing())?.share }),
-    ...adminOpsRoutes(pageCtx, { ops, opsMessages, feedbackItems, triageFeedback, maintainerDids, sharedWith }),
+    ...adminOpsRoutes(pageCtx, { ops, opsMessages, systemNote, pushSystemNote, feedbackItems, triageFeedback, maintainerDids, sharedWith }),
     ...adminRoutes(pageCtx, { agentsOf, afterBilling, deleteTestOwners, funnel, sandboxes, ops, opsSpace, ownerByHandle, sharesUsage, visits }),
   ]
 

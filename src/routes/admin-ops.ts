@@ -1,12 +1,13 @@
-// The installation owner's ops pages: /admin/logs, /admin/feedback and /admin/messages.
+// The installation owner's ops pages: /admin/logs, /admin/feedback, /admin/messages and /admin/system.
 import type http from 'node:http'
-import { adminFeedbackPage, adminLogsPage, adminMessagesPage } from '../admin.ts'
+import { adminFeedbackPage, adminLogsPage, adminMessagesPage, adminSystemPage } from '../admin.ts'
 import { type feedbackInbox, type SharedAgent, triageFilter } from '../feedback-triage.ts'
 import { opsAuthority } from '../manager.ts'
 import { KINDS, LEVELS, type OpsLog } from '../ops.ts'
 import { TELEMETRY_RECIPIENT } from '../telemetry.ts'
 import { notFoundPage, sentence, simplePage } from '../web.ts'
 import type { OpsMessages } from '../messages.ts'
+import type { SystemNote } from '../system-note.ts'
 import type { PageCtx, Route } from './ctx.ts'
 import { formPage } from './form-page.ts'
 
@@ -16,6 +17,9 @@ type FeedbackInbox = ReturnType<typeof feedbackInbox>
 export interface AdminOpsDeps {
   ops: OpsLog
   opsMessages: OpsMessages
+  /** The languid-system block's text, and pushing a change to the agents loaded now (how many it reached). */
+  systemNote: SystemNote
+  pushSystemNote: () => Promise<number>
   feedbackItems: FeedbackInbox['items']
   triageFeedback: FeedbackInbox['triage']
   maintainerDids: () => string[]
@@ -24,7 +28,7 @@ export interface AdminOpsDeps {
 
 export function adminOpsRoutes(ctx: PageCtx, deps: AdminOpsDeps): Route[] {
   const { readState, reads, log, webSession, pageLimit, tooMany, readText, writePage, seeOther, issueNotice, takeNotice } = ctx
-  const { ops, opsMessages, feedbackItems, triageFeedback, maintainerDids, sharedWith } = deps
+  const { ops, opsMessages, systemNote, pushSystemNote, feedbackItems, triageFeedback, maintainerDids, sharedWith } = deps
 
   /** `/admin/logs`: the ops events, for the installation owner only (everyone else gets not-found). */
   async function adminLogsRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
@@ -119,7 +123,47 @@ export function adminOpsRoutes(ctx: PageCtx, deps: AdminOpsDeps): Route[] {
     })
   }
 
+  /** `/admin/system`: edit the languid-system block every agent carries, see its versions, restore one. Installation owner only. */
+  async function adminSystemRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = ctx.logins ? webSession(req.headers.cookie) : undefined
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    const install = reads.installOwner()
+    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
+    const view = async (notice?: { text: string; error?: boolean }) => {
+      await systemNote.load(true)
+      return adminSystemPage({ text: systemNote.current(), builtIn: systemNote.isBuiltIn(), history: systemNote.history(), ...(notice ? { notice } : {}) })
+    }
+    const saved = async (text: string | undefined, what: string) => {
+      if (!reads.view().ops) await opsAuthority(readState)
+      await systemNote.save(text, who.did)
+      const n = await pushSystemNote()
+      log(`system note: ${what}, pushed to ${n} loaded agents`)
+      return writePage(req, res, await view({ text: `${what}. ${n} agent${n === 1 ? '' : 's'} running now ${n === 1 ? 'has' : 'have'} it; the rest get it when they next load.` }))
+    }
+    return formPage(ctx, req, res, {
+      maxBody: 64 * 1024,
+      actions: {
+        save: async (form) => saved(form.get('text') ?? '', 'Saved'),
+        builtIn: async () => saved(undefined, 'Back to the built-in text'),
+        restore: async (form) => {
+          const v = systemNote.history().find((x) => x.rkey === form.get('version'))
+          if (!v) return writePage(req, res, await view({ text: 'That version is gone.', error: true }))
+          return saved(v.builtIn ? undefined : v.text, 'Restored')
+        },
+      },
+      onError: async (e, action) => {
+        log(`system note: ${action} failed: ${e instanceof Error ? e.stack : String(e)}`)
+        return writePage(req, res, await view({ text: sentence(e instanceof Error ? e.message : 'That failed. Try again.'), error: true }))
+      },
+      otherwise: async () => writePage(req, res, await view({ text: 'Pick Save.', error: true })),
+      otherMethods: 'Use the form on the page.',
+      render: async () => writePage(req, res, await view()),
+    })
+  }
+
   return [
+    { match: (url) => url.pathname === '/admin/system', handle: adminSystemRequest },
     { match: (url) => url.pathname === '/admin/logs', handle: adminLogsRequest },
     { match: (url) => url.pathname === '/admin/feedback', handle: adminFeedbackRequest },
     { match: (url) => url.pathname === '/admin/messages', handle: adminMessagesRequest },

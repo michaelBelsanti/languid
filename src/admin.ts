@@ -8,6 +8,7 @@ import QRCode from 'qrcode'
 import { FUNNEL_SINCE, type FunnelEvent, type FunnelRow, type FunnelTime } from './funnel.ts'
 import { messageBody } from './inbox-page.ts'
 import { MESSAGE_LIMITS, type InboxMessage } from './messages.ts'
+import { SYSTEM_NOTE_LIMIT, type SystemNoteVersion } from './system-note.ts'
 import { KINDS, LEVELS, RETENTION_DAYS, type OpsEvent } from './ops.ts'
 import type { CreditGrant } from './billing.ts'
 import type { FeedbackItem } from './telemetry.ts'
@@ -211,7 +212,7 @@ export function adminPage(v: AdminView): Page {
     'Admin · Languid',
     ADMIN_CSS +
       `<h1>Admin</h1>` +
-      `<p><a href="/admin/control">Control room</a> · <a href="/admin/logs">Logs</a> · <a href="/admin/feedback">Feedback</a> · <a href="/admin/messages">Messages</a></p>` +
+      `<p><a href="/admin/control">Control room</a> · <a href="/admin/logs">Logs</a> · <a href="/admin/feedback">Feedback</a> · <a href="/admin/messages">Messages</a> · <a href="/admin/system">Agent notes</a></p>` +
       `<p class="muted">Invited owners and their spend on the service's model keys. Their own ChatGPT or Anthropic keys don't count.</p>` +
       notice +
       invite +
@@ -518,6 +519,54 @@ export function adminMessagesPage(v: AdminMessagesView): Page {
       `<p><button>Send</button></p></form>` +
       `<h2>Sent</h2>` +
       sent,
+    { path: '/admin', app: true },
+  )
+}
+
+export interface AdminSystemView {
+  /** The text every agent's languid-system block holds now. */
+  text: string
+  /** Whether that is the built-in text (no edit saved, or the last save went back to it). */
+  builtIn: boolean
+  history: SystemNoteVersion[]
+  notice?: { text: string; error?: boolean }
+}
+
+/** `/admin/system`: the languid-system block every agent carries, its versions, and going back to one. */
+export function adminSystemPage(v: AdminSystemView): Page {
+  const notice = v.notice ? `<p class="notice${v.notice.error ? ' error' : ''}" role="${v.notice.error ? 'alert' : 'status'}">${esc(v.notice.text)}</p>` : ''
+  const when = (iso: string) => `${esc(iso.replace('T', ' ').slice(0, 16))} UTC`
+  const versions = v.history.length
+    ? `<ul class="sent">` +
+      v.history
+        .map(
+          (h, i) =>
+            `<li><small>${when(h.createdAt)}${i === 0 ? ' · in force' : ''}</small>` +
+            (h.builtIn
+              ? `<p>Back to the built-in text.</p>`
+              : `<details><summary>${esc((h.text ?? '').length.toLocaleString('en-US'))} characters</summary><pre>${esc(h.text ?? '')}</pre></details>`) +
+            (i === 0 ? '' : `<form method="post" action="/admin/system">${hidden('action', 'restore')}${hidden('version', h.rkey)}<button class="small">Restore</button></form>`) +
+            `</li>`,
+        )
+        .join('') +
+      `</ul>`
+    : `<p class="muted">No edits yet. Every agent has the built-in text.</p>`
+  return page(
+    200,
+    'Agent notes · Admin · Languid',
+    ADMIN_CSS +
+      '<style>.compose label{display:block;margin:.75rem 0 .25rem}.compose textarea{width:100%;max-width:48rem;box-sizing:border-box;min-height:28rem;font:inherit;font-family:var(--mono,ui-monospace,monospace);font-size:.875rem}.compose .row{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}' +
+      '.sent{list-style:none;padding:0}.sent li{padding:.75rem 0;border-bottom:1px solid var(--line)}.sent li::before{content:none}.sent small{color:var(--muted)}.sent p{margin:.25rem 0}.sent pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.8125rem}.sent form{margin:.25rem 0 0}</style>' +
+      `<h1>Agent notes</h1>` +
+      `<p><a href="/admin">Admin</a></p>` +
+      `<p class="muted">The <code>languid-system</code> memory block every agent carries: how to reach the ops desk, send feedback, read the docs and help owners set up. Agents read it every turn unless they unpin it, and can't edit it. A save reaches the agents running now at once and the rest when they next load. ${v.builtIn ? 'This is the built-in text.' : 'This text was edited here.'}</p>` +
+      notice +
+      `<form method="post" action="/admin/system" class="compose">${hidden('action', 'save')}` +
+      `<label for="sys-text">Text</label><textarea id="sys-text" name="text" maxlength="${SYSTEM_NOTE_LIMIT}" required>${esc(v.text)}</textarea>` +
+      `<p class="row"><button>Save for every agent</button></p></form>` +
+      (v.builtIn ? '' : `<form method="post" action="/admin/system">${hidden('action', 'builtIn')}<button class="small">Go back to the built-in text</button></form>`) +
+      `<h2>Versions</h2>` +
+      versions,
     { path: '/admin', app: true },
   )
 }

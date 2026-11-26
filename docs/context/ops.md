@@ -6,7 +6,7 @@ Rule (Cameron, 2026-11-19): Languid bugs always go to the ops log. He wants tele
 
 - A dedicated ops account, `ops.languid.ai`, holds a private ops space (`ai.languid.space.ops/self`) that the installation owner reads. Code: `src/ops.ts`.
 - Records: `ai.languid.ops.event` (kinds include `computer`, `report`, `auto_approval`, `compaction`, `stall`, `client-retry`, `client`), `ai.languid.ops.funnel`, `ai.languid.ops.visit`, `ai.languid.ops.message`/`messageRead`.
-- Admin pages (installation owner only): /admin, /admin/logs, /admin/control, /admin/feedback, /admin/messages, /admin/owners/<handle>.
+- Admin pages (installation owner only): /admin, /admin/logs, /admin/control, /admin/feedback, /admin/messages, /admin/system (the languid-system block every agent carries), /admin/owners/<handle>.
 
 ## Ops agent
 
