@@ -7,3 +7,4 @@ dev/plc/node_modules/
 .env.*
 .letta/
 .claude/
+__pycache__/

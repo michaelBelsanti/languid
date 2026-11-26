@@ -224,6 +224,7 @@ export class RemoteSteps {
     if (this.spawning || t - this.lastSpawn < 5_000) return
     this.lastSpawn = t
     this.stats.spawns++
+    this.opts.log?.(`remote step: starting a worker (${busy} waiting or running)`)
     this.spawning = this.opts.spawn()
       .catch((e) => {
         this.stats.spawnFailures++
@@ -285,6 +286,7 @@ export class RemoteSteps {
     if (typeof r === 'string') return false
     p.lease = undefined
     this.byLease.delete(lease)
+    this.opts.log?.(`remote step: ${message.stopReason} from ${r.worker} after ${((this.now() - p.queuedAt) / 1000).toFixed(1)}s`)
     p.resolve(message)
     return true
   }
