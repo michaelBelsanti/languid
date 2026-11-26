@@ -94,6 +94,8 @@ Settings and app pages are lists to scan. Each fact gets a row; words go only wh
 - **Fold-away steps.** Setup that most people skip sits in a `<details>`, as numbered steps with a short form at the end.
 - **Activity log.** Time, then what happened. Errors alone use red text.
 - **Danger.** Remove and unlink sit last, under a hairline, as a quiet text button.
+- **Row actions.** At the row's right end, on one line: quiet text actions first, the main one last, so the main action is always in the same place (`.k-do` in `src/ui-kit.ts`). A confirm replaces the row's line and actions in place: the question, then Cancel (or Keep), then the action (`.k-ask`, `data-ask`/`data-cancel`). Never Delete before Cancel (Cameron, 2026-11-26: "buttons here are inconsistently placed").
+- **Control rows.** A pill beside a field is the field's height (`--control`), never the small height.
 - **Docs steps.** A numbered list in the docs is a sequence, drawn by `article.docs>ol` in `src/web.ts`: each number in a hairline ring in Comfortaa, the rings joined by a hairline, the step's first line on the ring's centre, and its commands at full text width under it. Write steps as a plain Markdown numbered list; use one only for a real sequence.
 - **Docs tables.** Hairline rows kept to the text column, the first column in ink and as narrow as it can be. On a phone each row folds (`src/docs.ts` picks how): three columns with a short last one (option, what it does, example) put the option and example on one line and the description under them; two columns with a short first one stay side by side; anything else stacks its cells.
 
