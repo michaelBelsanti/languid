@@ -78,10 +78,35 @@ export function flatRate(model: { provider?: string; id?: string }, env: NodeJS.
 }
 
 /**
+ * A self-hosted OpenAI-compatible endpoint (Ollama, vLLM, LM Studio, llama.cpp, a proxy), from the
+ * environment, as a models.json provider: LANGUID_OPENAI_BASE_URL (such as http://ollama:11434/v1),
+ * LANGUID_OPENAI_MODELS (comma-separated ids, required), LANGUID_OPENAI_API_KEY (optional) and
+ * LANGUID_OPENAI_PROVIDER (the provider name, `local` by default). Its models are `local/<id>` and cost
+ * nothing to meter. The key is referenced by name, so it's never written to the merged file.
+ */
+export function compatibleProvider(env: NodeJS.ProcessEnv = process.env): { name: string; provider: Record<string, unknown> } | undefined {
+  const baseUrl = env.LANGUID_OPENAI_BASE_URL?.trim()
+  const ids = (env.LANGUID_OPENAI_MODELS ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+  if (!baseUrl || !ids.length) return undefined
+  const name = env.LANGUID_OPENAI_PROVIDER?.trim() || 'local'
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) throw new Error(`LANGUID_OPENAI_PROVIDER must be lowercase letters, digits and dashes: ${name}`)
+  return {
+    name,
+    provider: {
+      baseUrl,
+      api: 'openai-completions',
+      // pi needs a key to list a provider's models; a local server ignores the dummy one.
+      apiKey: env.LANGUID_OPENAI_API_KEY?.trim() ? '$LANGUID_OPENAI_API_KEY' : 'none',
+      models: ids.map((id) => ({ id, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } })),
+    },
+  }
+}
+
+/**
  * pi's models.json (if there is one) with EXTRA_MODELS added, written to a private temp file; the
  * owner's own entries win. Undefined when the file can't be read as JSON: then pi's file is used as is.
  */
-export function mergedModelsPath(extra = EXTRA_MODELS, source = path.join(getAgentDir(), 'models.json')): string | undefined {
+export function mergedModelsPath(extra = EXTRA_MODELS, source = path.join(getAgentDir(), 'models.json'), env: NodeJS.ProcessEnv = process.env): string | undefined {
   let config: { providers?: Record<string, { models?: { id: string }[] }> } = {}
   try {
     if (fs.existsSync(source)) config = JSON.parse(fs.readFileSync(source, 'utf8'))
@@ -94,6 +119,9 @@ export function mergedModelsPath(extra = EXTRA_MODELS, source = path.join(getAge
     const have = new Set((entry.models ??= []).map((m) => m.id))
     for (const m of models) if (!have.has(m.id as string)) entry.models.push(m as { id: string })
   }
+  // The environment's endpoint, unless models.json already defines a provider by that name.
+  const compatible = compatibleProvider(env)
+  if (compatible && !providers[compatible.name]) (providers as Record<string, unknown>)[compatible.name] = compatible.provider
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-models-'))
   const file = path.join(dir, 'models.json')
   fs.writeFileSync(file, JSON.stringify(config), { mode: 0o600 })

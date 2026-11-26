@@ -546,3 +546,26 @@ test('Inkling on our own GPUs is served from that URL and costs nobody anything'
     delete process.env.LANGUID_INKLING_API_KEY
   }
 })
+
+test('an OpenAI-compatible endpoint from the environment becomes a provider; models.json still wins', async () => {
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const { compatibleProvider, mergedModelsPath } = await import('../src/models.ts')
+  assert.equal(compatibleProvider({ LANGUID_OPENAI_BASE_URL: 'http://ollama:11434/v1' }), undefined)
+  const env = { LANGUID_OPENAI_BASE_URL: 'http://ollama:11434/v1', LANGUID_OPENAI_MODELS: 'qwen3:8b, llama3.3' }
+  const local = compatibleProvider(env)!
+  assert.equal(local.name, 'local')
+  assert.equal(local.provider.apiKey, 'none')
+  assert.deepEqual((local.provider.models as { id: string }[]).map((m) => m.id), ['qwen3:8b', 'llama3.3'])
+  assert.equal(compatibleProvider({ ...env, LANGUID_OPENAI_API_KEY: 'sk-secret', LANGUID_OPENAI_PROVIDER: 'vllm' })!.provider.apiKey, '$LANGUID_OPENAI_API_KEY')
+  assert.throws(() => compatibleProvider({ ...env, LANGUID_OPENAI_PROVIDER: 'Bad Name' }))
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'models-test-'))
+  const missing = path.join(dir, 'missing.json')
+  const out = JSON.parse(fs.readFileSync(mergedModelsPath({}, missing, { ...env, LANGUID_OPENAI_API_KEY: 'sk-secret' })!, 'utf8'))
+  assert.equal(out.providers.local.baseUrl, 'http://ollama:11434/v1')
+  assert.ok(!JSON.stringify(out).includes('sk-secret'))
+  const src = path.join(dir, 'models.json')
+  fs.writeFileSync(src, JSON.stringify({ providers: { local: { baseUrl: 'http://mine' } } }))
+  assert.equal(JSON.parse(fs.readFileSync(mergedModelsPath({}, src, env)!, 'utf8')).providers.local.baseUrl, 'http://mine')
+})
