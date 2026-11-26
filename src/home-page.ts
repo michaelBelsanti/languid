@@ -126,7 +126,8 @@ export const HOME_STYLE =
   '.chips a{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-3);border:1px solid var(--line);border-radius:999px;font-size:var(--t-sm);text-decoration:none;color:var(--ink2);background:var(--bg)}.chips a:hover{border-color:var(--fg);color:var(--fg)}' +
   '@media (max-width:47.99rem){' +
     '.home{justify-content:flex-start;min-height:0;padding-top:var(--s-6)}' +
-    '.app-body>main .home .greet h1{font-size:2rem}.home .greet .logo{height:1.3rem}' +
+    // A greeting that wraps reads from the snail, not centred away from it.
+    '.app-body>main .home .greet h1{font-size:2rem;text-align:left}.home .greet .logo{height:1.3rem}' +
     '.home .ask .bar .go:not([data-control]):not([data-control]){width:2.5rem;height:2.5rem}.home .ask .plus{width:2.5rem;height:2.5rem}' +
     '.step .body{padding-left:var(--s-4)}' +
   '}' +
