@@ -60,6 +60,7 @@ services:
     env_file: [languid.env]
     environment:
       LANGUID_ROLE: host
+      LANGUID_SELFHOST: "1"
       LANGUID_HOME: /data/languid
       LANGUID_PDS: https://pds.${LANGUID_DOMAIN}
       LANGUID_PDS_ADMIN_PASSWORD: ${PDS_ADMIN_PASSWORD:?}

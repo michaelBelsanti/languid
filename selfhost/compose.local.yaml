@@ -71,6 +71,7 @@ services:
     env_file: [languid.env]
     environment:
       LANGUID_ROLE: host
+      LANGUID_SELFHOST: "1"
       LANGUID_HOME: /data/languid
       LANGUID_PDS: http://localhost:2593
       LANGUID_PLC: http://plc:2582

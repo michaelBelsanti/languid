@@ -2029,7 +2029,7 @@ export function landingPage(
         ? `<section class="start"><h2>Prefer the terminal?</h2><div class="cmd"><pre><code>${esc(install)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>${COPY_INNER}</button></div>` +
           `<p>Install and sign in, then run <code>languid</code> to meet your first agent.</p></section>`
         : '') +
-      `<footer class="foot"><p>Languid is early alpha, and your agents run on a server Cameron operates for now. Keep sensitive data out.</p>` +
+      `<footer class="foot"><p>${officialService() ? 'Languid is early alpha, and your agents run on a server Cameron operates for now. Keep sensitive data out.' : `Languid is early alpha. This is a self-hosted install at ${esc(new URL(origin).host)}.`}</p>` +
       `<p class="links"><a href="/docs">Docs</a><a href="/llms.txt">llms.txt</a>` +
       (SOURCE_URL ? `<span><a href="${esc(SOURCE_URL)}">Source code</a> · AGPL</span>` : '') +
       `</p></footer><script src="${DOCS_JS_HREF}" defer></script>`,
@@ -2742,7 +2742,22 @@ export const SOURCE_URL: string | undefined = 'https://tangled.org/cameron.strea
  * Who hands out invites, by Bluesky handle: the landing page and the not-invited page point there.
  * A service run by someone else changes it, or sets it to undefined to leave the line out.
  */
-export const INVITES_FROM: string | undefined = 'cameron.stream'
+export const INVITES_FROM: string | undefined = process.env.LANGUID_INVITES_FROM?.trim() || (officialService() ? 'cameron.stream' : undefined)
+
+/**
+ * Whether this is languid.ai itself (or a dev checkout) rather than someone's self-hosted install,
+ * whose pages shouldn't name Cameron. selfhost/ sets LANGUID_SELFHOST=1; otherwise a public URL other
+ * than languid.ai's counts as self-hosted.
+ */
+function officialService(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.LANGUID_SELFHOST === '1') return false
+  try {
+    const host = new URL(env.LANGUID_URL?.trim() || 'https://languid.ai').hostname
+    return host === 'languid.ai' || host === '127.0.0.1' || host === 'localhost'
+  } catch {
+    return true
+  }
+}
 
 const bluesky = (handle: string) => `<a href="https://bsky.app/profile/${esc(handle)}">${esc(handle)}</a>`
 
