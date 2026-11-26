@@ -30,6 +30,14 @@ test +files:
     ./dev/stack up --quiet
     LANGUID_REQUIRE_STACK=1 node --env-file=.dev/stack.env --test {{files}}
 
+# `just check` in a Modal sandbox (no local Docker or CPU): just check-modal [test files]
+check-modal *files:
+    node scripts/modal-check.ts {{files}}
+
+# Eval cases in a Modal sandbox, with the providers' keys from the secrets source: just eval-modal xai/grok-4.7 [--trials 1] [case.json]
+eval-modal model *args:
+    deploy/secrets.sh run -- node scripts/modal-check.ts --eval --model {{model}} {{args}}
+
 # Run eval cases on a model, within the dev stack's eval agent: just eval xai/grok-4.7 [--trials 5] [evals/cases/pin-block.json]
 eval model *args:
     node scripts/eval.ts --model {{model}} {{args}}

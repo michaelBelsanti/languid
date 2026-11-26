@@ -190,6 +190,8 @@ just eval <provider/model> [--trials n] [case.json | dir…]
 
 This runs `scripts/eval.ts` within one standing agent, `evals`, which is made the first time with its state in `.dev/evals`. Later runs reuse it, so no new accounts are made. See its runs with `LANGUID_HOME=.dev/evals node src/cli.ts eval list evals`.
 
+`just eval-modal <provider/model> [same args]` runs the same thing in a Modal sandbox with a fresh dev stack, so nothing runs on your computer. The providers' `*_API_KEY`s from the secrets source go along as an ephemeral secret for that sandbox; ChatGPT-plan models aren't available there. The sandbox's `evals` agent is new each run, so its runs aren't kept.
+
 ## Borrowed
 
 - **tau-bench**: grade the final state, not the transcript; pass^k.
