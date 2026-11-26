@@ -58,6 +58,8 @@ Your plan's usage limits apply.
 
 GPT-6.2 Sol and GPT-6.2 Astra also come in Fast and Ultrafast versions, such as `gpt-6.2-sol-ultrafast`. They answer faster and use up your plan's limits faster. Ultrafast needs a Pro plan.
 
+If OpenAI stops accepting your sign-in early, for example after you sign out of ChatGPT everywhere or change your plan, Languid renews it and tries the call again. If that fails too, the error says so and Model connections shows the sign-in as expired: choose **Connect ChatGPT** to sign in again. Signing in to ChatGPT inside pi on your own computer doesn't change the sign-in your agent uses.
+
 ### Grok plan
 
 Works with SuperGrok or X Premium.

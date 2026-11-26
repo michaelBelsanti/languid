@@ -36,7 +36,7 @@ import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, estimateReservati
 import { backfillCandidates, suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
-import { ChatGPTConnections, CODEX, withOwnerChatGPT, XAI } from './chatgpt.ts'
+import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI } from './chatgpt.ts'
 import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
 import { isVia, now, NSID, onboardingMemory, aboutAnswers, aboutSettled, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ChatIntent, type ComputerNode, type Message, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
@@ -514,7 +514,8 @@ export function createService(opts: ServeOptions) {
   }
   const ownerModels = async (did: string): Promise<Models> => {
     const host = remote(await getModels())
-    const owner = remote(await chatgpt.runtime(did))
+    // Renewal wraps the remote steps too: a worker's refused token is renewed here and the step retried.
+    const owner = renewingChatGPT(remote(await chatgpt.runtime(did)), did, chatgpt)
     for (const k of keyConnections) await k.apply(did, owner)
     // Preserve pi credentials for the installation owner, never for invited owners.
     const install = () => did === peekState().owner?.did
@@ -7347,6 +7348,7 @@ export function createService(opts: ServeOptions) {
       const form = (action: string, label: string) => `<form method="post" action="/settings/models"><input type="hidden" name="action" value="${action}"><button>${label}</button></form>`
       let gpt = '<p>Use your ChatGPT plan.</p>'
       if (connection.status === 'connected') gpt += '<p>Connected.</p>' + form('disconnect', 'Disconnect ChatGPT')
+      else if (connection.status === 'expired') gpt += '<p role="alert">Your ChatGPT sign-in has expired. Connect again to keep using your plan.</p>' + form('connect', 'Connect ChatGPT') + form('disconnect', 'Disconnect ChatGPT')
       else if (connection.status === 'pending') gpt += (connection.code
         ? `<p>Enter this on <a href="${esc(connection.url!)}" target="_blank" rel="noopener noreferrer">OpenAI’s device page</a>:</p><pre><code>${esc(connection.code)}</code></pre>`
         : '<p>Requesting a code from OpenAI…</p>') + '<p>Expires in 15 minutes. <a href="/settings/models">Check connection</a></p>' + form('disconnect', 'Cancel')

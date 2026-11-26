@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { Api, AssistantMessage, CredentialStore, Model } from '@earendil-works/pi-ai'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { ChatGPTConnections, CODEX, withOwnerChatGPT } from '../src/chatgpt.ts'
 import { hashToken } from '../src/hub.ts'
@@ -123,4 +124,66 @@ test('website connection requires a web session and same-origin form; no secrets
   assert.doesNotMatch(html, /OWNER_SECRET|REFRESH_SECRET/)
   await post('http://127.0.0.1:2590', 'disconnect')
   assert.equal((await connections.status('alice')).status, 'disconnected')
+})
+
+test('a ChatGPT token OpenAI refuses early is renewed and the call made once more; a dead login says to reconnect', async () => {
+  const { createAssistantMessageEventStream } = await import('@earendil-works/pi-ai')
+  const { renewingChatGPT, RECONNECT_MESSAGE } = await import('../src/chatgpt.ts')
+  // An in-memory store and a runtime that refreshes by the clock, as pi does.
+  type Stored = { type: 'oauth'; access: string; refresh: string; expires: number }
+  let stored: Stored = { type: 'oauth', access: 'OLD', refresh: 'R1', expires: Date.now() + 86_400_000 }
+  const store = {
+    read: async () => stored,
+    list: async () => [{ providerId: CODEX, type: 'oauth' }],
+    modify: async (_p: string, fn: (c: Stored) => Promise<Stored | undefined>) => { const next = await fn(stored); if (next !== undefined) stored = next; return stored },
+  } as unknown as CredentialStore
+  let refreshWorks = true
+  let accepted = 'NEW'
+  const sent: string[] = []
+  const reply = (access: string) => {
+    const s = createAssistantMessageEventStream()
+    const base = { role: 'assistant', content: [], api: 'openai-codex-responses', provider: CODEX, model: 'test-codex', usage: {}, timestamp: 0 } as unknown as AssistantMessage
+    queueMicrotask(() => {
+      s.push({ type: 'start', partial: base })
+      if (access === accepted) s.push({ type: 'done', reason: 'stop', message: { ...base, stopReason: 'stop' } })
+      else s.push({ type: 'error', reason: 'error', error: { ...base, stopReason: 'error', errorMessage: access === '' ? 'OAuth refresh failed for openai-codex' : 'Your authentication token has expired. Please try refreshing it.' } })
+      s.end()
+    })
+    return s
+  }
+  const runtime = {
+    listCredentials: async () => [{ providerId: CODEX, type: 'oauth' }],
+    streamSimple: (model: { provider: string }) => {
+      if (model.provider !== CODEX) return 'other'
+      if (Date.now() >= stored.expires) {
+        if (!refreshWorks) return reply('')
+        stored = { ...stored, access: 'NEW', refresh: 'R2', expires: Date.now() + 86_400_000 }
+      }
+      sent.push(stored.access)
+      return reply(stored.access)
+    },
+  } as unknown as ModelRuntime
+  const connections = new ChatGPTConnections(async () => runtime, () => store)
+  await connections.runtime('alice')
+  const models = renewingChatGPT(runtime, 'alice', connections)
+  assert.equal(models.streamSimple({ provider: 'openrouter' } as Model<Api>, { messages: [] }), 'other')
+
+  let result = await models.streamSimple(codex as Model<Api>, { messages: [] }).result()
+  assert.equal(result.stopReason, 'stop')
+  assert.deepEqual(sent, ['OLD', 'NEW'])
+  assert.equal(stored.refresh, 'R2')
+  assert.deepEqual(await connections.status('alice'), { status: 'connected' })
+
+  // The refresh token is dead too: one retry, then a message that says what to do.
+  stored = { ...stored, access: 'STALE' }
+  refreshWorks = false
+  sent.length = 0
+  const events: string[] = []
+  const s = models.streamSimple(codex as Model<Api>, { messages: [] })
+  for await (const e of s) events.push(e.type)
+  result = await s.result()
+  assert.deepEqual(events, ['start', 'error'])
+  assert.equal(result.errorMessage, RECONNECT_MESSAGE)
+  assert.deepEqual(sent, ['STALE'])
+  assert.deepEqual(await connections.status('alice'), { status: 'expired' })
 })

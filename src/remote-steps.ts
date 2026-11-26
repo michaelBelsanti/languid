@@ -314,7 +314,7 @@ function isReply(m: unknown): m is AssistantMessage {
 }
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-function failed(model: Model<Api>, e: unknown): AssistantMessage {
+export function failed(model: Model<Api>, e: unknown): AssistantMessage {
   return {
     role: 'assistant',
     content: [],

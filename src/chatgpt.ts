@@ -4,7 +4,8 @@
 import crypto from 'node:crypto'
 import path from 'node:path'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
-import type { Models } from '@earendil-works/pi-ai'
+import { createAssistantMessageEventStream, type Api, type AssistantMessage, type AssistantMessageEvent, type Context, type CredentialStore, type Model, type Models } from '@earendil-works/pi-ai'
+import { failed } from './remote-steps.ts'
 import { SealedCredentialStore } from './sealed-credentials.ts'
 import { home } from './state.ts'
 
@@ -12,7 +13,7 @@ export const CODEX = 'openai-codex'
 export const XAI = 'xai'
 export type Subscription = typeof CODEX | typeof XAI
 const TTL = 15 * 60_000
-export type Connection = { status: 'disconnected' | 'pending' | 'connected' | 'error'; code?: string; url?: string }
+export type Connection = { status: 'disconnected' | 'pending' | 'connected' | 'expired' | 'error'; code?: string; url?: string }
 type Flow = { controller: AbortController; timer: NodeJS.Timeout; view: Connection; done: Promise<void> }
 
 /** Never render an arbitrary provider URL as a trusted approval link. */
@@ -33,11 +34,54 @@ export class ChatGPTConnections {
   private flows = new Map<string, Flow>()
   /** Which subscriptions each owner has a stored login for, known once their runtime is open. */
   private stored = new Map<string, Set<string>>()
+  /** Owners whose ChatGPT sign-in OpenAI refused and couldn't be renewed: they must connect again. */
+  private expired = new Set<string>()
+  private stores = new Map<string, CredentialStore>()
   private factory: (did: string) => Promise<ModelRuntime>
-  constructor(factory: (did: string) => Promise<ModelRuntime> = (did) => ModelRuntime.create({
-    credentials: new SealedCredentialStore(path.join(home(), 'model-auth', crypto.createHash('sha256').update(did).digest('hex'), 'auth.json')),
-    modelsPath: null,
-  })) { this.factory = factory }
+  private storeFor: (did: string) => CredentialStore
+  constructor(
+    factory?: (did: string) => Promise<ModelRuntime>,
+    storeFor: (did: string) => CredentialStore = (did) =>
+      new SealedCredentialStore(path.join(home(), 'model-auth', crypto.createHash('sha256').update(did).digest('hex'), 'auth.json')),
+  ) {
+    this.storeFor = storeFor
+    this.factory = factory ?? ((did) => ModelRuntime.create({ credentials: this.store(did), modelsPath: null }))
+  }
+
+  /** The owner's credential store: one per owner, shared by their runtime and token renewal. */
+  private store(did: string) {
+    let store = this.stores.get(did)
+    if (!store) this.stores.set(did, (store = this.storeFor(did)))
+    return store
+  }
+
+  /** The access token the owner's stored login holds now, to tell a refused token from a renewed one. */
+  async accessToken(did: string, provider: Subscription = CODEX): Promise<string | undefined> {
+    const c = await this.store(did).read(provider)
+    return c?.type === 'oauth' ? c.access : undefined
+  }
+
+  /**
+   * OpenAI can revoke a ChatGPT access token before its stated expiry (a sign-out elsewhere, a plan
+   * or limit change), and pi refreshes only by the clock, so the refused token would be sent until
+   * then. Mark the stored login expired, unless it has changed since `refused` was sent: the next
+   * call then refreshes it with the refresh token, under the store's lock. False when there's no
+   * login to renew.
+   */
+  async expire(did: string, refused: string | undefined, provider: Subscription = CODEX): Promise<boolean> {
+    let found = false
+    await this.store(did).modify(provider, async (c) => {
+      if (c?.type !== 'oauth') return undefined
+      found = true
+      return c.access === refused && c.expires > 0 ? { ...c, expires: 0 } : undefined
+    })
+    return found
+  }
+
+  /** Remember that the owner's login can't be renewed, until they connect again. */
+  markExpired(did: string, provider: Subscription = CODEX) {
+    this.expired.add(`${provider} ${did}`)
+  }
 
   runtime(did: string) {
     let runtime = this.runtimes.get(did)
@@ -61,7 +105,8 @@ export class ChatGPTConnections {
     const flow = this.flows.get(`${provider} ${did}`)
     if (flow) return { ...flow.view }
     const credentials = await (await this.runtime(did)).listCredentials()
-    return { status: credentials.some((c) => c.providerId === provider) ? 'connected' : 'disconnected' }
+    if (!credentials.some((c) => c.providerId === provider)) return { status: 'disconnected' }
+    return { status: this.expired.has(`${provider} ${did}`) ? 'expired' : 'connected' }
   }
 
   async start(did: string, provider: Subscription = CODEX) {
@@ -97,6 +142,7 @@ export class ChatGPTConnections {
       },
     }, { agentName: 'languid' }).then(() => {
       flow.view = { status: 'connected' }
+      this.expired.delete(key)
       this.stored.get(did)?.add(provider)
     }, () => {
       // Provider errors can contain token responses. Never expose or log them.
@@ -114,6 +160,7 @@ export class ChatGPTConnections {
       this.flows.delete(key)
     }
     await (await this.runtime(did)).logout(provider)
+    this.expired.delete(key)
     this.stored.get(did)?.delete(provider)
   }
 
@@ -153,6 +200,83 @@ export function withOwnerChatGPT(host: Models, owner: Models, useHostCodex: () =
         const source = sourceFor(provider)
         return Reflect.get(source, prop, source).apply(source, args)
       }
+    },
+  })
+}
+
+/** OpenAI's replies to a ChatGPT access token it no longer accepts, and pi's when renewing it fails. */
+const REFUSED = /authentication token|token (?:has )?expired|token_expired|token.{0,20}invalidated|unauthorized|\b401\b/i
+const RENEW_FAILED = /OAuth refresh failed for openai-codex/
+export const RECONNECT_MESSAGE = 'Your ChatGPT sign-in has expired and couldn’t be renewed. Connect ChatGPT again under Settings, Model connections.'
+
+const refused = (m: AssistantMessage | undefined) => m?.stopReason === 'error' && REFUSED.test(m.errorMessage ?? '')
+
+/**
+ * `models` (the owner's runtime) with ChatGPT calls that OpenAI refuses for a stale token renewed and
+ * made once more, as Codex itself does on a 401. When renewing fails too, the error says to connect
+ * ChatGPT again, and the settings page shows the login as expired.
+ */
+export function renewingChatGPT<T extends Models>(models: T, did: string, connections: ChatGPTConnections): T {
+  const friendly = (m: AssistantMessage): AssistantMessage => {
+    if (m.stopReason !== 'error' || !(RENEW_FAILED.test(m.errorMessage ?? '') || refused(m))) return m
+    connections.markExpired(did)
+    return { ...m, errorMessage: RECONNECT_MESSAGE }
+  }
+  type Call = (model: Model<Api>, context: Context, options?: object) => AsyncIterable<AssistantMessageEvent>
+  const stream = (call: Call) =>
+    (model: Model<Api>, context: Context, options?: object) => {
+      if (model?.provider !== CODEX) return call(model, context, options)
+      const out = createAssistantMessageEventStream()
+      void (async () => {
+        try {
+          const sent = await connections.accessToken(did)
+          for (let attempt = 0; ; attempt++) {
+            // Hold events until the first one past `start`: a refused token fails before any content.
+            const held: AssistantMessageEvent[] = []
+            let retry = false
+            let passing = false
+            for await (const e of call(model, context, options)) {
+              if (passing) {
+                out.push(e.type === 'error' ? { ...e, error: friendly(e.error) } : e)
+                continue
+              }
+              if (e.type === 'start') {
+                held.push(e)
+                continue
+              }
+              if (e.type === 'error' && attempt === 0 && e.reason === 'error' && refused(e.error) && await connections.expire(did, sent)) {
+                retry = true
+                break
+              }
+              passing = true
+              for (const h of held) out.push(h)
+              out.push(e.type === 'error' ? { ...e, error: friendly(e.error) } : e)
+            }
+            if (!retry) {
+              if (!passing) for (const h of held) out.push(h)
+              break
+            }
+          }
+        } catch (e) {
+          out.push({ type: 'error', reason: 'error', error: failed(model, e) })
+        }
+        out.end()
+      })()
+      return out
+    }
+  return new Proxy(models, {
+    get(target, prop) {
+      const v = Reflect.get(target, prop, target)
+      if (typeof v !== 'function') return v
+      if (prop === 'stream' || prop === 'streamSimple') return stream((m, c, o) => v.call(target, m, c, o))
+      if (prop === 'complete' || prop === 'completeSimple') {
+        const s = stream((m, c, o) => Reflect.get(target, prop === 'complete' ? 'stream' : 'streamSimple', target).call(target, m, c, o))
+        return async (model: Model<Api>, context: Context, options?: object) => {
+          if (model?.provider !== CODEX) return v.call(target, model, context, options)
+          return (s(model, context, options) as ReturnType<typeof createAssistantMessageEventStream>).result()
+        }
+      }
+      return v.bind(target)
     },
   })
 }
