@@ -456,7 +456,13 @@ const SYSTEM = [
   '@media(hover:none){.find-foot{display:none}.find-x .k{display:none}.find-x .c{display:inline}}',
   '@media(max-width:47.99rem){.find-dlg{width:100%;max-width:none;height:100%;max-height:none;margin:0;border:0;border-radius:0;padding-top:env(safe-area-inset-top,0px)}.find-dlg .find-x{font-size:var(--t-sm)}.find-list a{min-height:2.75rem;align-content:center}}',
   // Settings sits at the foot over the avatar, a row like Home's; the dot says What's new has something.
-  '.app-nav .nav-links{display:flex;gap:var(--s-4);margin:var(--s-1) 0 var(--s-2);padding:0 .6rem;font-size:var(--t-xs)}.app-nav .nav-links a{display:inline-flex;align-items:center;min-height:1.75rem;color:var(--muted);text-decoration:none}.app-nav .nav-links a:hover{color:var(--fg)}',
+  // Docs at the foot: one row, its two links each taking hover on their own.
+  '.app-nav .docs-row{position:relative;margin:0 0 .1rem}.app-nav .docs-row>a.item{margin:0}',
+  '.app-nav .docs-row>a.src{position:absolute;right:.6rem;top:50%;transform:translateY(-50%);font-size:var(--t-xs);color:var(--faint);text-decoration:none}.app-nav .docs-row>a.src:hover{color:var(--fg);text-decoration:underline}',
+  // The thread list fades where it's cut off (NAV_JS sets data-more on it as it scrolls).
+  '.app-nav .nest>.threads[data-more=b]{-webkit-mask-image:linear-gradient(#000 calc(100% - 2rem),transparent);mask-image:linear-gradient(#000 calc(100% - 2rem),transparent)}',
+  '.app-nav .nest>.threads[data-more=t]{-webkit-mask-image:linear-gradient(transparent,#000 1.5rem);mask-image:linear-gradient(transparent,#000 1.5rem)}',
+  '.app-nav .nest>.threads[data-more=tb]{-webkit-mask-image:linear-gradient(transparent,#000 1.5rem,#000 calc(100% - 2rem),transparent);mask-image:linear-gradient(transparent,#000 1.5rem,#000 calc(100% - 2rem),transparent)}',
   '.app-nav .nav-foot>a.item{margin:0 0 .1rem}.app-nav .nav-foot>a.item .dot{margin-left:auto}',
   // The account Settings page: a sub-nav in groups at the left, the section at the right; on phones the sub-nav scrolls sideways above it.
   '.settings-shell{display:grid;grid-template-columns:11rem minmax(0,1fr);gap:var(--s-6);align-items:start}',
@@ -1327,6 +1333,20 @@ export const NAV_JS = String.raw`(() => {
   } }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', rails)
   else rails()
+  // The sidebar's thread list: a fade at the top or bottom where more threads are out of sight.
+  const list = document.querySelector('.app-nav .nest>.threads')
+  if (list) {
+    const edge = () => {
+      const t = list.scrollTop > 2
+      const b = list.scrollTop + list.clientHeight < list.scrollHeight - 2
+      const v = (t ? 't' : '') + (b ? 'b' : '')
+      if (v) list.dataset.more = v
+      else delete list.dataset.more
+    }
+    edge()
+    list.addEventListener('scroll', edge, { passive: true })
+    addEventListener('resize', edge)
+  }
   // The sidebar's times were right when the page was made: keep them right while it stays open.
   const ago = (iso) => {
     const t = Date.parse(iso)
@@ -1773,8 +1793,8 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
     `<div class="nav-foot">` +
     item('/notifications', NAV_BELL, 'Notifications').replace('</a>', v.notices ? `<span class="n" title="${v.notices} unread">${v.notices}</span></a>` : '</a>') +
     `<a class="item" href="${esc(feedbackHref(v.path))}" data-feedback aria-haspopup="dialog" aria-expanded="false"${v.path === '/feedback' ? ' aria-current="page"' : ''}>${ICON_FEEDBACK}Send feedback</a>${settings}` +
-    // The docs and the code, one quiet line over who's signed in.
-    `<p class="nav-links"><a href="/docs" target="_blank" rel="noopener">Docs${ICON_EXTERNAL}</a>${SOURCE_URL ? `<a href="${esc(SOURCE_URL)}" target="_blank" rel="noopener">Source${ICON_EXTERNAL}</a>` : ''}</p>` +
+    // The docs, a row like the others, with the source code at its right end (like Search threads' ⌘K).
+    `<div class="docs-row"><a class="item" href="/docs" target="_blank" rel="noopener">${NAV_DOCS}Docs</a>${SOURCE_URL ? `<a class="src" href="${esc(SOURCE_URL)}" target="_blank" rel="noopener">Source</a>` : ''}</div>` +
     `${accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd })}</div>` +
     `<script src="${NAV_JS_HREF}"></script>`
   )
