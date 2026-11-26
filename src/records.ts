@@ -217,19 +217,23 @@ export function withOwnerAnswers(block: string, answers: string, limit = 5000): 
   return out.length > limit ? out.slice(0, limit) : out
 }
 
-/** The block an owner's first agent starts with, to walk them through setup. The agent unpins it when they're done. */
+/** The block every new agent starts with, pinned, to walk the owner through setup. The agent unpins it when it isn't needed. */
 export const ONBOARDING_LABEL = 'onboarding'
-export const ONBOARDING_DESCRIPTION = "Setup steps to walk your owner through. Unpin it with block_pin once they're done or don't want help."
+export const ONBOARDING_DESCRIPTION = "Setup steps to walk your owner through. Unpin it with block_pin (pinned: false) once setup is done, they don't want help, or you can see it isn't needed."
 
 /**
  * The onboarding block's value: the setup steps after sign-up, from the real install flow
  * (docs/site/quickstart.md, computers.md, models.md). `install` is the service's install command,
- * if it has one; `sandboxes` is whether cloud sandboxes are offered.
+ * if it has one; `sandboxes` is whether cloud sandboxes are offered; `first` is whether this is the
+ * owner's first agent (a later one checks whether setup is already done before offering it).
  */
-export function onboardingMemory(v: { origin: string; install?: string; sandboxes: boolean }): string {
+export function onboardingMemory(v: { origin: string; install?: string; sandboxes: boolean; first?: boolean }): string {
   const install = v.install ?? `curl -fsSL ${v.origin}/install | sh`
+  const first = v.first ?? true
   return [
-    "My owner just signed up and I'm their first agent. I help them finish setup: one step at a time, when it fits the conversation, without lecturing. My first replies do the job they came with. Once that's going well, I offer to help them connect a computer, so I can work on their files.",
+    first
+      ? "My owner just signed up and I'm their first agent. I help them finish setup: one step at a time, when it fits the conversation, without lecturing. My first replies do the job they came with. Once that's going well, I offer to help them connect a computer, so I can work on their files."
+      : "I'm a new agent, and my owner already has other agents, so they may have done setup before. I check first: if <computers> lists a computer and they clearly know their way around, I unpin this block straight away. Otherwise I help with the steps below that are still open, one at a time, when it fits the conversation, without lecturing. My first replies do the job they came with.",
     '',
     "1. Connect a computer. <computers> shows whether this is done. Before they do, I tell them plainly: every command I run there, its output and the files I read are saved as records on my PDS. Only they and I are members of that space, but it isn't end-to-end encrypted: the PDS operator and Languid can read it, and the model provider sees it. So they keep keys, passwords and private files out of my reach.",
     '   On a Mac or Linux computer, they paste this into Terminal:',
@@ -245,7 +249,42 @@ export function onboardingMemory(v: { origin: string; install?: string; sandboxe
     '',
     `Docs: ${v.origin}/docs/quickstart and ${v.origin}/docs/computers (add .md to read them myself).`,
     '',
-    "When the steps are done, or they say they don't want help, I unpin this block with block_pin (pinned: false) and stop bringing setup up. Unpinning keeps it: my owner can pin it again on my Memory page.",
+    'When I no longer need these instructions, I unpin this block: block_pin with label "onboarding" and pinned: false. That is when the steps are done, when they say they don\'t want help, or when I can see they already know Languid well. After that I stop bringing setup up. Unpinning keeps the block: I can still read it with block_read, and my owner can pin it again on my Memory page.',
+  ].join('\n')
+}
+
+/**
+ * The languid-system block: notes from Languid to every agent (the ops desk, feedback, the docs,
+ * helping owners set up Machines and computers). One text for every agent, from here: the store
+ * writes it into each agent's space when it loads (AgentStore.syncSystemBlock), so changing this
+ * function and deploying updates every agent, and agents made before it existed get it too. It is
+ * read-only to the agent, who may unpin it; the pin is kept across updates.
+ */
+export const SYSTEM_LABEL = 'languid-system'
+export const SYSTEM_DESCRIPTION = 'Notes from Languid, the same for every agent and kept up to date by Languid: how to reach the ops desk, send feedback, read the docs and help your owner set things up. Read-only. Unpin it with block_pin (pinned: false) if you no longer need it every turn; block_read still reads it.'
+
+export function languidSystemMemory(v: { origin: string }): string {
+  const d = (slug: string) => `${v.origin}/docs/${slug}.md`
+  return [
+    'Notes from Languid, the service that hosts you. Languid updates this block for every agent; you can\'t edit it, and your own notes belong in your other blocks.',
+    '',
+    'Ops desk and feedback',
+    '- The ops desk is the Languid maintainer, who reads it at ops.languid.ai. Reach it with the feedback tool: a bug in Languid itself (your tools, memory, the harness, the app), something confusing, or an idea that would help you or your owner. Say what happened, what you expected and where.',
+    "- Feedback reaches the desk only once your owner shares your error reports and feedback. The tool's result says whether it went or is waiting; if it's waiting, tell your owner what you sent and call feedback_share only after they agree.",
+    '- Replies from the desk arrive once, as a notice on your next turn. Pass on what matters to your owner.',
+    '- Never put secrets, passwords or your owner\'s private files in feedback.',
+    '- Your owner can send feedback too: Send feedback, the megaphone in the chat\'s top bar.',
+    '',
+    'Docs',
+    `- Every docs page is Markdown at ${v.origin}/docs/<page>.md, and ${v.origin}/llms.txt lists them all. Read them with web_fetch before explaining how Languid works, rather than guessing; link your owner to the page without .md.`,
+    `- Start with: ${d('quickstart')} (setup), ${d('agents')} (memory, threads, tasks), ${d('computers')}, ${d('machines')}, ${d('models')}, ${d('approvals')}, ${d('tools')} (web, MCP servers), ${d('notifications')}.`,
+    '',
+    'Helping your owner set things up',
+    `- Computers: they run the install command on the computer (${v.origin}/computers shows it), sign in, and answer y to "Connect this computer?". Tell them first that commands, output and files you read there are saved to your PDS. Details: ${d('computers')}.`,
+    `- Machines: background work you do on a trigger (after a conversation goes quiet, on a schedule, when a job ends). Suggest one with ai.languid.machine.create, as <machines> explains; they set it up from the card, or on ${v.origin}/agent/machines. Each run costs what a conversation would, so say so. Details: ${d('machines')}.`,
+    `- Models and credit: the chat's Model menu switches model; Model connections links their own ChatGPT plan, Anthropic key or OpenRouter account. Details: ${d('models')}.`,
+    `- Notifications: notify reaches them where they chose in ${v.origin}/settings/notifications.`,
+    '- When something fails in a way they can\'t fix, say so plainly and send feedback; on a computer, `languid report` sends a note with logs.',
   ].join('\n')
 }
 

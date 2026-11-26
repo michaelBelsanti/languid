@@ -366,7 +366,7 @@ export async function createAgent(
     owner?: { did: string; handle: string; call: PdsCall }
     /** What the owner block starts with: what the owner said they use Languid for (ownerProfileMemory). */
     ownerAbout?: string
-    /** The onboarding block's value (onboardingMemory), for an owner's first agent only. */
+    /** The onboarding block's value (onboardingMemory), pinned for the agent to walk the owner through setup. */
     onboarding?: string
   } = {},
 ): Promise<AgentEntry> {

@@ -40,7 +40,7 @@ import { AuthStreaks } from './auth-streaks.ts'
 import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
 import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
-import { isVia, now, NSID, onboardingMemory, aboutAnswers, aboutSettled, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ChatIntent, type ComputerNode, type Message, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
+import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, aboutSettled, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ChatIntent, type ComputerNode, type Message, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, type PendingPickup, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
 import { moveRules } from './approvals.ts'
@@ -1060,6 +1060,8 @@ export function createService(opts: ServeOptions) {
         const models = meteredModels(await ownerModels(entry.owner ?? installOwner(state)), entry.owner ?? installOwner(state), readState, saveState, log, (m) => ownerFunded(entry.owner ?? installOwner(state), m), entry.name)
         const st = new Harness(state, entry, await agentSession(state, entry), models)
         st.chatProof = chatProof(recoverySecret, entry.space, entry.agent.did)
+        // Notes from Languid every agent carries, synced into the agent's space on load (records.ts).
+        st.system = { origin: serviceOrigin(), description: SYSTEM_DESCRIPTION, value: languidSystemMemory({ origin: serviceOrigin() }) }
         st.chatAdmission = (thread, { message, approval }, op) => {
           const state = readState()
           const key = chatAdmissionKey(entry.space, thread)
@@ -4918,9 +4920,10 @@ export function createService(opts: ServeOptions) {
       let entry
       try {
         const profile = await ownerProfileOf(caller.did)
-        // An owner's first agent walks them through setup (onboardingMemory), then unpins the block.
-        const first = !own && 'origin' in signIn && agentsOf(state, caller.did).length === 0
-        const onboarding = first ? onboardingMemory({ origin: signIn.origin, install: installCommand(signIn.origin), sandboxes: !!sandboxes }) : undefined
+        // Every new agent walks their owner through setup (onboardingMemory), then unpins the block;
+        // an owner's later agents check whether setup is done first.
+        const first = agentsOf(state, caller.did).length === 0
+        const onboarding = !own && 'origin' in signIn ? onboardingMemory({ origin: signIn.origin, install: installCommand(signIn.origin), sandboxes: !!sandboxes, first }) : undefined
         entry = await createAgent(state, name, {
           model: model ?? (await defaultModelFor(caller.did, state)),
           owner,

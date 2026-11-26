@@ -1079,8 +1079,21 @@ const webSearchMethod: Method = {
   },
 }
 
-/** Whether `url` came from this thread: a search result, or something the owner wrote in it. */
+/** Whether `url` is one of this service's own docs pages (/docs, /docs/<page>[.md], /llms.txt), with no query to carry anything out. */
+export function ownDocsUrl(store: AgentStore, url: string): boolean {
+  const origin = store.system?.origin
+  if (!origin) return false
+  try {
+    const u = new URL(url)
+    return u.origin === new URL(origin).origin && !u.search && !u.username && !u.password && /^\/(?:docs(?:\/[a-z0-9-]+(?:\.md)?)?|llms\.txt)$/.test(u.pathname)
+  } catch {
+    return false
+  }
+}
+
+/** Whether `url` came from this thread (a search result, or something the owner wrote in it), or is one of Languid's own docs pages. */
 export function urlFromThread(store: AgentStore, url: string, callId?: string): boolean {
+  if (ownDocsUrl(store, url)) return true
   const key = sameUrlKey(url)
   if (store.searchedUrls.has(key)) return true
   const thread = callId ? store.threadOfCall(callId) : undefined

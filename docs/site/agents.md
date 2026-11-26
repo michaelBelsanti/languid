@@ -60,7 +60,7 @@ Your agent sees images only on a [model](models.md) that reads them; otherwise t
 
 ## Memory blocks
 
-A block is a labelled piece of text your agent keeps and edits. A new agent has three:
+A block is a labelled piece of text your agent keeps and edits. A new agent has these:
 
 | block | what it's for | pinned |
 |---|---|---|
@@ -68,7 +68,10 @@ A block is a labelled piece of text your agent keeps and edits. A new agent has 
 | `owner` | what your agent knows about you | yes |
 | `notes` | longer-lived facts not needed every turn | no |
 
-Your first agent also has `onboarding`: the setup steps, starting with connecting a [computer](computers.md). Your agent unpins it when you finish or skip setup.
+Two more start pinned:
+
+- `onboarding`: the setup steps, starting with connecting a [computer](computers.md). Your agent unpins it when you finish or skip setup, or right away when you've set up Languid with another agent.
+- `languid-system`: notes from Languid on reaching the Languid maintainer, sending feedback, reading these docs and helping you set up computers and [Machines](machines.md). Languid keeps it up to date for every agent, and your agent can't edit it. Your agent can unpin it to save context.
 
 - **Pinned:** your agent sees the whole block every turn, in every thread.
 - **Unpinned:** your agent sees the label and description, and reads the block when needed, saving context.

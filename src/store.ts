@@ -29,6 +29,7 @@ import { XrpcError, type Session } from './atproto/xrpc.ts'
 import { tid } from './atproto/tid.ts'
 import {
   NSID,
+  SYSTEM_LABEL,
   now,
   type AgentConfig,
   type Block,
@@ -330,6 +331,12 @@ export class AgentStore {
   private mcpApproved = new Set<string>()
   /** URLs this agent's searches returned lately (sameUrlKey form): web_fetch opens these without asking. */
   searchedUrls = new Set<string>()
+  /**
+   * The languid-system block every agent of this service carries (records.ts languidSystemMemory),
+   * and the service's origin, whose docs web_fetch reads without asking. Set by the service; unset
+   * (local use, evals) nothing is synced.
+   */
+  system?: { origin: string; description: string; value: string }
   /** Remember URLs a search returned, keeping the newest 2000. */
   noteSearched(urls: string[]) {
     for (const u of urls) {
@@ -422,6 +429,7 @@ export class AgentStore {
     await this.trustConfig()
     await this.migrateConfig()
     await this.migrateBlocks()
+    await this.syncSystemBlock()
     await this.migrateComputers(of<ComputerNode>(NSID.legacyMachine))
     await this.trustControlRecords()
     await this.trustSignedRecords()
@@ -444,6 +452,23 @@ export class AgentStore {
     if (!rec || rec.value.subject) return
     const value = rec.value.value.replace(/^My owner's handle is \S+?\.(?:\s+|$)/, '')
     await this.exclusive(() => this.writeBlock({ ...rec.value, value, subject: this.entry.owner }))
+  }
+
+  /**
+   * Bring the languid-system block to the service's current text: created pinned when missing (agents
+   * made before it existed get it here), rewritten when Languid changed it. The agent's pin is kept,
+   * so an agent who unpinned it stays unpinned. Writes nothing when it is already current.
+   */
+  async syncSystemBlock() {
+    const sys = this.system
+    if (!sys) return
+    const rec = this.blocks.get(SYSTEM_LABEL)
+    const limit = Math.max(5000, sys.value.length)
+    const v = rec?.value
+    if (v && v.value === sys.value && v.description === sys.description && v.readOnly && v.limit === limit && !v.subject) return
+    await this.exclusive(() =>
+      this.writeBlock({ label: SYSTEM_LABEL, description: sys.description, value: sys.value, limit, readOnly: true, pinned: this.blocks.get(SYSTEM_LABEL)?.value.pinned ?? true, updatedAt: now() }),
+    )
   }
 
   /**
@@ -2054,8 +2079,10 @@ export class AgentStore {
 
   renderSystemPrompt(session: SessionOptions = {}, thread?: string): string {
     const blocks = [...this.blocks.values()].map((r) => r.value)
-    const pinned = blocks.filter((b) => b.pinned)
-    const unpinned = blocks.filter((b) => !b.pinned)
+    // A Machine run works on its goal, not with the owner: Languid's notes stay listed, not shown in full.
+    const shown = (b: Block) => b.pinned && !(session.machine && b.label === SYSTEM_LABEL)
+    const pinned = blocks.filter(shown)
+    const unpinned = blocks.filter((b) => !shown(b))
     const esc = (s: string) => s.replace(/"/g, '&quot;')
     // Most stable first, so a change late in the prompt leaves the provider's cached prefix before it:
     // the instructions and fixed notes, then memory (changes when the agent edits a block), then what

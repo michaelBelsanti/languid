@@ -1,8 +1,8 @@
-// The onboarding block an owner's first agent starts with: the setup steps, and how it ends. No dev stack needed.
+// The onboarding block every new agent starts with, and the languid-system block's text. No dev stack needed.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { onboardingMemory, ONBOARDING_DESCRIPTION } from '../src/records.ts'
+import { onboardingMemory, ONBOARDING_DESCRIPTION, languidSystemMemory, SYSTEM_DESCRIPTION } from '../src/records.ts'
 
 test('the onboarding block walks through connecting a computer, then unpins itself', () => {
   const v = onboardingMemory({ origin: 'https://languid.ai', install: 'curl -fsSL https://languid.ai/install | sh', sandboxes: true })
@@ -11,9 +11,31 @@ test('the onboarding block walks through connecting a computer, then unpins itse
   assert.match(v, /languid computer setup/)
   assert.match(v, /cloud sandbox/)
   assert.match(v, /https:\/\/languid\.ai\/docs\/computers/)
-  assert.match(v, /block_pin/)
+  assert.match(v, /block_pin with label "onboarding" and pinned: false/, 'says exactly how to unpin')
+  assert.match(v, /first agent/)
   assert.match(ONBOARDING_DESCRIPTION, /block_pin/)
   assert.ok(v.length <= 5000, 'fits the block limit')
   assert.doesNotMatch(onboardingMemory({ origin: 'https://x.test', sandboxes: false }), /sandbox/, 'no sandbox where none is offered')
   assert.match(onboardingMemory({ origin: 'https://x.test', sandboxes: false }), /curl -fsSL https:\/\/x\.test\/install \| sh/)
+})
+
+test('a later agent checks whether setup is done before offering it', () => {
+  const v = onboardingMemory({ origin: 'https://languid.ai', sandboxes: true, first: false })
+  assert.doesNotMatch(v, /first agent/)
+  assert.match(v, /already has other agents/)
+  assert.match(v, /unpin this block straight away/)
+  assert.ok(v.length <= 5000, 'fits the block limit')
+})
+
+test('the languid-system block covers the ops desk, feedback, docs and setup', () => {
+  const v = languidSystemMemory({ origin: 'https://languid.ai' })
+  assert.match(v, /ops desk/i)
+  assert.match(v, /feedback tool/)
+  assert.match(v, /feedback_share/)
+  assert.match(v, /https:\/\/languid\.ai\/docs\/<page>\.md/)
+  assert.match(v, /https:\/\/languid\.ai\/llms\.txt/)
+  assert.match(v, /ai\.languid\.machine\.create/)
+  assert.match(v, /https:\/\/languid\.ai\/docs\/machines\.md/)
+  assert.match(SYSTEM_DESCRIPTION, /block_pin \(pinned: false\)/)
+  assert.ok(v.length <= 5000, `fits the block limit (${v.length})`)
 })
