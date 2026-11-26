@@ -15,6 +15,7 @@
 import type { AgentTool, ThinkingLevel } from '@earendil-works/pi-agent-core'
 import { clampThinkingLevel, createInitialSystemMessage, normalizeContext, PI_ATTRIBUTION, validateToolArguments, type AssistantMessage, type Model, type Models, type Tool, type ToolCall, type ToolResultMessage } from '@earendil-works/pi-ai'
 import { MANAGED_MARKUP } from './owners.ts'
+import { REMOTE_OK } from './remote-steps.ts'
 import { advance, directLane, StepError, type Lane } from './step.ts'
 import { explainToolError, FailureTally, invalidFields, REPEAT_STOP, REPEAT_WARN, repeatWarning, ToolLoopError, type FailureKind, type ToolFailure, type ToolLoop } from './tool-failures.ts'
 import type { Session } from './atproto/xrpc.ts'
@@ -349,7 +350,7 @@ export class Harness extends AgentStore {
                 { role: 'user', content: summaryPrompt(chunk, summary, opts.instructions), timestamp: Date.now() },
               ],
             } as any,
-            { maxTokens: summaryMaxTokens(model), signal: opts.signal } as any,
+            { maxTokens: summaryMaxTokens(model), signal: opts.signal, [REMOTE_OK]: 'now' } as any,
           )
           .result()
         if (res.stopReason === 'error' || res.stopReason === 'aborted') throw new Error(`compaction failed: ${res.errorMessage ?? res.stopReason}`)
@@ -402,7 +403,7 @@ export class Harness extends AgentStore {
     let res: AssistantMessage
     try {
       res = await this.models
-        .streamSimple(model, normalizeContext({ messages } as any), { reasoning: level === 'off' ? undefined : level, identity: { attribution: PI_ATTRIBUTION }, signal: opts.signal } as any)
+        .streamSimple(model, normalizeContext({ messages } as any), { reasoning: level === 'off' ? undefined : level, identity: { attribution: PI_ATTRIBUTION }, signal: opts.signal, [REMOTE_OK]: 'now' } as any)
         .result()
     } catch (e) {
       if (opts.signal?.aborted) throw e
@@ -633,7 +634,7 @@ export class ThreadTurn {
               context: normalizeContext({ messages } as any),
               reasoning: level,
               signal,
-              options: { identity: { attribution: PI_ATTRIBUTION }, transport: 'auto' },
+              options: { identity: { attribution: PI_ATTRIBUTION }, transport: 'auto', [REMOTE_OK]: 'now' },
               onEvent: (e) => {
                 if (e.type === 'text_delta') hooks().onTextDelta?.(e.delta)
                 else if (e.type === 'thinking_delta') hooks().onThinkingDelta?.(e.delta)

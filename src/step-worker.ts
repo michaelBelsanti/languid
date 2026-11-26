@@ -13,7 +13,10 @@ import { streamSimple } from '@earendil-works/pi-ai/compat'
 import { advance, directLane, StepError } from './step.ts'
 import type { StepJob } from './remote-steps.ts'
 
-const IDLE_MS = Number(process.env.LANGUID_STEP_IDLE_MS ?? 30_000)
+/** Idle time before the worker stops: long enough to carry a chat from one turn to the next. */
+const IDLE_MS = Number(process.env.LANGUID_STEP_IDLE_MS ?? 120_000)
+/** How often a streamed step's events go back to the service. */
+const FLUSH_MS = 100
 /** Stop taking steps after this long, so one container never runs for hours. */
 const MAX_LIFE_MS = 25 * 60_000
 /** Mirrors WORKER_SLOTS and LEASE_MS in remote-steps.ts. */
@@ -53,15 +56,53 @@ export async function work(o: WorkerOptions): Promise<number> {
 
   const run = async (lease: string, job: StepJob) => {
     const { maxTokens, reasoning, ...options } = job.options ?? {}
+    // The service drops a streamed step it no longer wants (the owner pressed stop): stop the call too.
+    const stop = new AbortController()
+    let pending: Record<string, unknown>[] = []
+    let flushing: Promise<void> | undefined
+    const flush = () => {
+      if (flushing || !pending.length || stop.signal.aborted) return
+      const batch = pending
+      pending = []
+      flushing = call('events', { lease, events: batch })
+        .then(() => undefined, (e) => {
+          log(`events refused, stopping the step: ${errorText(e)}`)
+          stop.abort()
+        })
+        .finally(() => {
+          flushing = undefined
+        })
+    }
+    const ticker = job.stream ? setInterval(flush, FLUSH_MS) : undefined
+    const onEvent = job.stream
+      ? (e: Record<string, unknown>) => {
+          if (e.type === 'done' || e.type === 'error') return
+          // Each event carries the whole message so far; the service needs only the change.
+          const { partial, ...rest } = e
+          pending.push(e.type === 'start' ? { ...rest, partial } : rest)
+        }
+      : undefined
     let message: unknown
     try {
       const step = await advance(
-        { thread: '', latency: 'soon', model: job.model, context: job.context, maxTokens: typeof maxTokens === 'number' ? maxTokens : undefined, reasoning: typeof reasoning === 'string' ? reasoning : undefined, options, signal: AbortSignal.timeout(STEP_TIMEOUT_MS) },
+        {
+          thread: '',
+          latency: 'soon',
+          model: job.model,
+          context: job.context,
+          maxTokens: typeof maxTokens === 'number' ? maxTokens : undefined,
+          reasoning: typeof reasoning === 'string' ? reasoning : undefined,
+          options,
+          signal: AbortSignal.any([AbortSignal.timeout(STEP_TIMEOUT_MS), stop.signal]),
+          ...(onEvent ? { onEvent } : {}),
+        },
         lanes,
         0,
       )
       message = step.message
     } catch (e) {
+      clearInterval(ticker)
+      if (stop.signal.aborted) return
       if (e instanceof StepError) message = e.output
       else {
         log(`step failed: ${errorText(e)}`)
@@ -69,8 +110,11 @@ export async function work(o: WorkerOptions): Promise<number> {
         return
       }
     }
+    clearInterval(ticker)
+    await flushing
+    if (stop.signal.aborted) return
     try {
-      await call('complete', { lease, message })
+      await call('complete', { lease, message, ...(pending.length ? { events: pending } : {}) })
       ran++
     } catch (e) {
       log(`complete refused: ${errorText(e)}`)

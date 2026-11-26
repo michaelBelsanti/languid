@@ -5,6 +5,7 @@
 
 import type { Models } from '@earendil-works/pi-ai'
 import { INKLING } from './models.ts'
+import { REMOTE_OK } from './remote-steps.ts'
 import { stripTempPaths } from './thread-names.ts'
 
 /** The model that writes titles: the house Inkling 2 Small. */
@@ -63,7 +64,7 @@ export async function suggestTitle(
     const prompt = `First message:\n${text.slice(0, 4000)}` + (reply ? `\n\nReply:\n${reply.slice(0, 2000)}` : '')
     const signal = AbortSignal.timeout(o.timeoutMs ?? 20_000)
     const res = await models
-      .streamSimple(model, { systemPrompt: SYSTEM, messages: [{ role: 'user', content: prompt, timestamp: Date.now() }] } as any, { maxTokens: TITLE_MAX_TOKENS, reasoning: 'off', signal } as any)
+      .streamSimple(model, { systemPrompt: SYSTEM, messages: [{ role: 'user', content: prompt, timestamp: Date.now() }] } as any, { maxTokens: TITLE_MAX_TOKENS, reasoning: 'off', signal, [REMOTE_OK]: 'now' } as any)
       .result()
     if (res.stopReason === 'error' || res.stopReason === 'aborted') return miss(`${res.stopReason}: ${res.errorMessage ?? 'no message'}`)
     const title = cleanTitle(res.content.filter((c: any) => c.type === 'text').map((c: any) => c.text).join(''))

@@ -45,21 +45,30 @@ Tool calls stay at-most-once.
 ## Remote steps
 
 `src/remote-steps.ts` lets the service hand a step's model call to a worker on Modal instead of making
-it in its own process. Only Machine runs and schedule wakeups go (latency `soon`, no streaming); chat
-and task threads stay in-process. Everything around the call stays on the service: it compiles the
+it in its own process. Every agent step goes: chat turns, task threads and subagents (latency `now`),
+Machine runs and schedule wakeups (`soon`), and compaction and thread titles. The inference API and
+judge calls in evals stay in-process. Everything around the call stays on the service: it compiles the
 transcript, resolves the provider's auth for that one request (an owner's key or ChatGPT sign-in
 leaves only as that request's credentials), runs every wrapper of the call (metering, strict tools)
 and writes the reply. Tool calls never go to these workers.
 
 - **Claim and complete.** The worker (`src/step-worker.ts`) long-polls `ai.languid.step.claim`, which
   leases the oldest waiting step to it (`src/leases.ts`), runs `advance()` on it and posts the reply to
-  `ai.languid.step.complete`. Both take the shared `LANGUID_STEP_SECRET` as a bearer token.
+  `ai.languid.step.complete`. All three calls take the shared `LANGUID_STEP_SECRET` as a bearer token.
+- **Streaming.** A `now` step's events (text and thinking deltas, without the running message) go back
+  in batches every 100 ms on `ai.languid.step.events`, so chat streams as before. When the owner
+  stops a reply, the service drops the lease, the next batch is refused and the worker stops the call.
+- **No cold starts for chat.** A `now` step goes to a worker only when one is already polling for work.
+  Otherwise it runs in-process and a worker is started for the steps after it (the rest of the turn's
+  tool loop, the next message). A `soon` step waits for a worker.
 - **Scale to zero.** The service spawns a worker (`infra/modal/steps.py`, app `languid-steps`) when a
-  step is waiting and no worker has room. A worker runs up to 16 steps at once and exits after 30 idle
-  seconds. No container stays warm.
+  step is waiting and no worker has room. A worker runs up to 16 steps at once and exits after two idle
+  minutes, so a conversation keeps one between messages. Nothing is kept warm beyond that.
 - **Fallback.** A step no worker claims within 45 seconds, whose worker lapsed (10 minutes), or whose
-  worker couldn't run it, runs in-process as before. A late reply is refused. If a worker fails to start,
-  steps run in-process for five minutes without waiting.
+  worker couldn't run it, runs in-process as before; a `now` step waits at most 5 seconds. A late reply is
+  refused. A streamed step that fails partway is recorded as a failed reply rather than run again, so
+  its text isn't said twice. If a worker fails to start, or one was started and never polled, steps run
+  in-process for five minutes without waiting.
 - **Switch.** Off unless `LANGUID_REMOTE_STEPS=modal`, `LANGUID_STEP_SECRET` and the Modal token are set
   on the host. Unset `LANGUID_REMOTE_STEPS` to go back to in-process steps.
 

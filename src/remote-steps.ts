@@ -11,14 +11,19 @@
 // since nothing is written until the step completes. Tool calls never go to these workers.
 //
 // Off unless LANGUID_REMOTE_STEPS=modal and LANGUID_STEP_SECRET are set. Only calls marked with
-// REMOTE_OK go remote: Machine runs and schedule wakeups (latency `soon`), which don't stream.
+// REMOTE_OK go remote: every agent step (chat turns, task threads, subagents, Machine runs, schedule
+// wakeups) and compaction and titles. A `now` step (someone is watching) streams its text back in
+// small batches, and goes remote only when a worker is already polling, so nobody waits out a cold
+// start: otherwise it runs here and a worker starts for the steps after it. A `soon` step waits for a
+// worker, up to CLAIM_WAIT_MS.
 
 import crypto from 'node:crypto'
 import { createAssistantMessageEventStream, type Api, type AssistantMessage, type AssistantMessageEvent, type Context, type Model, type Models, type ModelsSimpleStreamOptions } from '@earendil-works/pi-ai'
 import { Leases } from './leases.ts'
 
-/** The option a caller sets on a model call that may run on a remote worker. Stripped before the call. */
+/** The option a caller sets on a model call that may run on a remote worker: its latency. Stripped before the call. */
 export const REMOTE_OK = 'languidRemoteOk'
+export type RemoteLatency = 'now' | 'soon'
 /** How long a step waits to be claimed before it runs in-process. Covers a cold start. */
 export const CLAIM_WAIT_MS = 45_000
 /** How long a worker holds a step. A step past it runs again (in-process). */
@@ -27,6 +32,8 @@ export const LEASE_MS = 10 * 60_000
 export const POLL_MS = 20_000
 /** How long steps run in-process after a worker failed to start. */
 export const PAUSE_MS = 5 * 60_000
+/** How long a `now` step waits for the polling worker it was handed to (it only goes to one that's polling). */
+export const NOW_CLAIM_WAIT_MS = 5_000
 /** Steps one worker runs at once: they mostly wait on the provider. */
 export const WORKER_SLOTS = 16
 
@@ -36,7 +43,12 @@ export interface StepJob {
   context: Context
   /** Provider options without callbacks or signals: apiKey, headers, env, maxTokens, reasoning, transport… */
   options: Record<string, unknown>
+  /** Send the stream's events back as they come (`events`), not only the reply. */
+  stream?: boolean
 }
+
+/** A streamed event as a worker sends it: `partial` left out, except on `start`. */
+export type WireEvent = { type: string; [k: string]: unknown }
 
 interface Pending {
   id: string
@@ -47,6 +59,8 @@ interface Pending {
   local: () => void
   timer?: NodeJS.Timeout
   lease?: string
+  /** Where a streamed step's events go. */
+  onEvent?: (e: WireEvent) => void
 }
 
 export interface RemoteStepsOptions {
@@ -79,6 +93,7 @@ export class RemoteSteps {
   /** After a failed spawn, steps run here until then. */
   private pausedUntil = 0
   private lastSpawn = 0
+  private lastPoll = 0
   private opts: RemoteStepsOptions
   private now: () => number
   readonly stats = { remote: 0, local: 0, spawns: 0, spawnFailures: 0 }
@@ -105,20 +120,28 @@ export class RemoteSteps {
             this.stats.local++
             return v.call(target, model, context, rest)
           }
-          const { [REMOTE_OK]: _, ...rest } = options as Record<string, unknown>
-          return this.stream(target, model, context, rest as ModelsSimpleStreamOptions)
+          const { [REMOTE_OK]: latency, ...rest } = options as Record<string, unknown>
+          return this.stream(target, model, context, rest as ModelsSimpleStreamOptions, latency === 'now' ? 'now' : 'soon')
         }
       },
     })
   }
 
   /** A pi event stream whose message comes from a worker, or from `models` if none takes it. */
-  private stream(models: Models, model: Model<Api>, context: Context, options: ModelsSimpleStreamOptions) {
+  private stream(models: Models, model: Model<Api>, context: Context, options: ModelsSimpleStreamOptions, latency: RemoteLatency) {
     const out = createAssistantMessageEventStream()
     const signal = options.signal
     const local = () => {
       this.stats.local++
       pipe(models.streamSimple(model, context, options))
+    }
+    let start: AssistantMessage | undefined
+    let forwarded = false
+    const onEvent = (e: WireEvent) => {
+      if (e.type === 'done' || e.type === 'error') return
+      if (e.type === 'start') start = e.partial as AssistantMessage
+      forwarded = true
+      out.push({ ...e, partial: start ?? failed(model, '') } as AssistantMessageEvent)
     }
     const pipe = (s: AsyncIterable<AssistantMessageEvent>) => {
       void (async () => {
@@ -129,6 +152,12 @@ export class RemoteSteps {
         }
         out.end()
       })()
+    }
+    // Someone is watching: no waiting for a cold worker. Run here, and have one ready for the next step.
+    if (latency === 'now' && !this.waiters.length) {
+      local()
+      this.ensureWorker()
+      return out
     }
     void (async () => {
       let job: StepJob
@@ -144,6 +173,7 @@ export class RemoteSteps {
           model: JSON.parse(JSON.stringify(requestModel)),
           context: JSON.parse(JSON.stringify(context)),
           options: plain({ ...options, apiKey: options.apiKey ?? auth.auth.apiKey, headers, ...(env ? { env } : {}) }),
+          ...(latency === 'now' ? { stream: true } : {}),
         }
       } catch (e) {
         this.opts.log?.(`remote step: preparing failed, running here: ${errorText(e)}`)
@@ -151,9 +181,14 @@ export class RemoteSteps {
       }
       let message: AssistantMessage | undefined
       try {
-        message = await this.submit(job, signal)
+        message = await this.submit(job, signal, latency === 'now' ? onEvent : undefined, latency === 'now' ? NOW_CLAIM_WAIT_MS : undefined)
       } catch (e) {
         out.push({ type: 'error', reason: 'aborted', error: { ...failed(model, e), stopReason: 'aborted' } })
+        return out.end()
+      }
+      if (message === undefined && forwarded) {
+        // Half a reply is already on the page: running it again here would say it twice.
+        out.push({ type: 'error', reason: 'error', error: failed(model, new Error('the step worker stopped partway through the reply')) })
         return out.end()
       }
       if (message === undefined) return local()
@@ -171,11 +206,12 @@ export class RemoteSteps {
    * Queue a job for a worker. Resolves with the reply, or undefined when it should run here instead
    * (unclaimed in time, or its worker lapsed). Rejects only when `signal` aborts.
    */
-  submit(job: StepJob, signal?: AbortSignal): Promise<AssistantMessage | undefined> {
+  submit(job: StepJob, signal?: AbortSignal, onEvent?: (e: WireEvent) => void, claimWaitMs = this.opts.claimWaitMs ?? CLAIM_WAIT_MS): Promise<AssistantMessage | undefined> {
     return new Promise((resolve, reject) => {
       const p: Pending = {
         id: crypto.randomUUID(),
         job,
+        onEvent,
         queuedAt: this.now(),
         resolve: (m) => {
           this.forget(p)
@@ -192,9 +228,15 @@ export class RemoteSteps {
         reject(signal.reason)
       }, { once: true })
       p.timer = setTimeout(() => {
-        if (!p.lease) this.opts.log?.(`remote step: not claimed in ${Math.round((this.opts.claimWaitMs ?? CLAIM_WAIT_MS) / 1000)}s, running here`)
+        if (!p.lease) {
+          // A worker was started and never asked for work (it crashed on start): stop sending steps
+          // its way for a while, so each one doesn't wait out the timeout.
+          const silent = this.lastSpawn && this.lastPoll < this.lastSpawn
+          this.opts.log?.(`remote step: not claimed in ${Math.round(claimWaitMs / 1000)}s, running here${silent ? `; no worker has polled since the last start, pausing remote steps for ${PAUSE_MS / 60_000} minutes` : ''}`)
+          if (silent) this.pausedUntil = this.now() + PAUSE_MS
+        }
         p.local()
-      }, this.opts.claimWaitMs ?? CLAIM_WAIT_MS)
+      }, claimWaitMs)
       p.timer.unref?.()
       const waiter = this.waiters.shift()
       if (waiter) return waiter(p)
@@ -241,6 +283,7 @@ export class RemoteSteps {
   /** A worker asks for a step: the oldest queued, leased to it. Waits up to `waitMs` for one. */
   async claim(worker: string, waitMs = POLL_MS, signal?: AbortSignal): Promise<{ lease: string; job: StepJob } | undefined> {
     this.workers.set(worker, { seenAt: this.now() })
+    this.lastPoll = this.now()
     const take = (p: Pending) => {
       const lease = this.leases.claim(p.id, worker, p.id, this.opts.leaseMs ?? LEASE_MS)!
       p.lease = lease.id
@@ -273,10 +316,22 @@ export class RemoteSteps {
     })
   }
 
-  /** A worker's reply. False if the lease is unknown or lapsed (the step ran or will run elsewhere). */
-  complete(lease: string, message: unknown): boolean {
+  /**
+   * A streamed step's events so far, in order. False if the lease is gone (aborted, lapsed): the
+   * worker stops the call.
+   */
+  events(lease: string, events: unknown): boolean {
     const p = this.byLease.get(lease)
     if (!p) return false
+    if (Array.isArray(events) && p.onEvent) for (const e of events) if (e && typeof e === 'object' && typeof (e as WireEvent).type === 'string') p.onEvent(e as WireEvent)
+    return true
+  }
+
+  /** A worker's reply. False if the lease is unknown or lapsed (the step ran or will run elsewhere). */
+  complete(lease: string, message: unknown, events?: unknown): boolean {
+    const p = this.byLease.get(lease)
+    if (!p) return false
+    if (events !== undefined) this.events(lease, events)
     if (!isReply(message)) {
       this.opts.log?.('remote step: worker sent something other than a reply, running here')
       p.local()

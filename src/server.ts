@@ -3813,7 +3813,7 @@ export function createService(opts: ServeOptions) {
     return ok ? send(200, {}) : send(404, { error: 'JobNotFound', message: 'no such job (it may have timed out)' })
   }
 
-  const STEP_METHODS = new Set(['claim', 'complete'].map((m) => `/xrpc/ai.languid.step.${m}`))
+  const STEP_METHODS = new Set(['claim', 'events', 'complete'].map((m) => `/xrpc/ai.languid.step.${m}`))
   /** Remote step workers (remote-steps.ts, step-worker.ts): claim a step, post its reply. Shared-secret auth. */
   async function stepWorkerRequest(nsid: string, req: http.IncomingMessage, send: (status: number, body: unknown) => void, ip: string) {
     if (!remoteSteps || !workerAuthorized(req.headers.authorization, stepSecret)) {
@@ -3822,7 +3822,7 @@ export function createService(opts: ServeOptions) {
     }
     let input: Record<string, unknown> | undefined
     try {
-      input = await readJson(req, nsid === 'ai.languid.step.complete' ? 8 * 1024 * 1024 : 4 * 1024)
+      input = await readJson(req, nsid === 'ai.languid.step.claim' ? 4 * 1024 : 8 * 1024 * 1024)
     } catch (e) {
       const err = e as { status?: number; error?: string; message?: string }
       return send(err.status ?? 400, { error: err.error ?? 'InvalidRequest', message: err.message })
@@ -3835,7 +3835,12 @@ export function createService(opts: ServeOptions) {
       return send(200, (await remoteSteps.claim(worker, POLL_MS, closed.signal)) ?? {})
     }
     const lease = String(input.lease ?? '')
-    const ok = typeof input.error === 'string' ? remoteSteps.fail(lease, input.error) : remoteSteps.complete(lease, input.message)
+    const ok =
+      nsid === 'ai.languid.step.events'
+        ? remoteSteps.events(lease, input.events)
+        : typeof input.error === 'string'
+          ? remoteSteps.fail(lease, input.error)
+          : remoteSteps.complete(lease, input.message, input.events)
     return ok ? send(200, {}) : send(409, { error: 'LeaseGone', message: 'the lease lapsed or is unknown; the step runs elsewhere' })
   }
 

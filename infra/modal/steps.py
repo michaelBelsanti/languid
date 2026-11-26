@@ -1,8 +1,8 @@
 # Remote step workers for Languid (src/remote-steps.ts, src/step-worker.ts).
 #
-# The service spawns `work` when Machine or schedule steps are waiting. Each call runs one Node worker
+# The service spawns `work` when agent steps are waiting. Each call runs one Node worker
 # that claims steps from the service, runs advance() on each and posts the replies back, then exits
-# once it has been idle for 30 seconds. Nothing stays warm: no min containers, no GPUs.
+# once it has been idle for two minutes. Nothing stays warm beyond that: no min containers, no GPUs.
 #
 # The worker is TypeScript; Modal Functions are Python, so this is a thin shim around `node`.
 #

@@ -1071,7 +1071,7 @@ export async function performMachine(h: MachineHost, wakeup: SpaceRecord<Wakeup>
   if (!tools.length) {
     const abort = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(60_000)])
     abort.throwIfAborted()
-    const step = await advance({ thread, latency: 'soon', model: h.model(thread), context: { messages: h.compileTranscript(thread, [], session) }, maxTokens: 1024, signal: abort, options: { [REMOTE_OK]: true } }, lanesOf(h), MANAGED_MARKUP)
+    const step = await advance({ thread, latency: 'soon', model: h.model(thread), context: { messages: h.compileTranscript(thread, [], session) }, maxTokens: 1024, signal: abort, options: { [REMOTE_OK]: 'soon' } }, lanesOf(h), MANAGED_MARKUP)
     if (step.next !== 'done') throw new Error('wakeup worker does not execute tools')
     await h.persistAssistant(thread, step.message, {}, { wakeup: ref(wakeup) })
     return 'done'
@@ -1191,7 +1191,7 @@ export async function performMachine(h: MachineHost, wakeup: SpaceRecord<Wakeup>
     }
     // One step (src/step.ts): a model call through a lane, then its output written here.
     const step = await advance(
-      { thread, latency: 'soon', model: h.model(thread), context: { messages: h.compileTranscript(thread, tools, session) }, maxTokens: 4096, reasoning: h.reasoning?.(thread), signal: abort, options: { [REMOTE_OK]: true } },
+      { thread, latency: 'soon', model: h.model(thread), context: { messages: h.compileTranscript(thread, tools, session) }, maxTokens: 4096, reasoning: h.reasoning?.(thread), signal: abort, options: { [REMOTE_OK]: 'soon' } },
       lanesOf(h),
       MANAGED_MARKUP,
     )

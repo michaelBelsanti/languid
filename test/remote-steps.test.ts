@@ -45,7 +45,7 @@ function fakeModels() {
   }
 }
 
-/** The service's two worker endpoints, as server.ts serves them. */
+/** The service's worker endpoints, as server.ts serves them. */
 async function serve(steps: RemoteSteps, secret: string) {
   const server = http.createServer(async (req, res) => {
     const send = (status: number, body: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
@@ -54,7 +54,12 @@ async function serve(steps: RemoteSteps, secret: string) {
     for await (const c of req) body += c
     const input = JSON.parse(body)
     if (req.url === '/xrpc/ai.languid.step.claim') return send(200, (await steps.claim(input.worker, 300)) ?? {})
-    const ok = typeof input.error === 'string' ? steps.fail(input.lease, input.error) : steps.complete(input.lease, input.message)
+    const ok =
+      req.url === '/xrpc/ai.languid.step.events'
+        ? steps.events(input.lease, input.events)
+        : typeof input.error === 'string'
+          ? steps.fail(input.lease, input.error)
+          : steps.complete(input.lease, input.message, input.events)
     return send(ok ? 200 : 409, {})
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
@@ -183,4 +188,112 @@ test("the Modal worker image pins the service's pi version", async () => {
   const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   const py = fs.readFileSync(new URL('../infra/modal/steps.py', import.meta.url), 'utf8')
   assert.equal(py.match(/^PI_AI = "([^"]+)"/m)?.[1], pkg.dependencies['@earendil-works/pi-ai'])
+})
+
+/** A model call that streams `words` as text deltas, one every `gapMs`, then finishes. */
+const wordsStream = (words: string[], gapMs: number, signal?: AbortSignal) => {
+  const s = createAssistantMessageEventStream()
+  const partial = reply('')
+  void (async () => {
+    s.push({ type: 'start', partial } as AssistantMessageEvent)
+    for (const w of words) {
+      if (signal?.aborted) {
+        s.push({ type: 'error', reason: 'aborted', error: reply('', { stopReason: 'aborted' }) } as AssistantMessageEvent)
+        return s.end()
+      }
+      s.push({ type: 'text_delta', contentIndex: 0, delta: w, partial } as AssistantMessageEvent)
+      await new Promise((r) => setTimeout(r, gapMs))
+    }
+    const message = reply(words.join(''))
+    s.push({ type: 'done', reason: 'stop', message } as AssistantMessageEvent)
+    s.end()
+  })()
+  return s
+}
+
+test('a `now` step with no worker polling runs here at once, and starts a worker for the next', async () => {
+  let spawns = 0
+  const steps = new RemoteSteps({ spawn: async () => void spawns++ })
+  const { models, local } = fakeModels()
+  const t = Date.now()
+  const step = await advance({ thread: 't', latency: 'now', model: { provider: 'p', id: 'm' }, context: { messages: [] }, options: { [REMOTE_OK]: 'now' } }, [directLane(steps.wrap(models), 0)], 0)
+  assert.equal(step.message.content[0].text, 'local')
+  assert.ok(Date.now() - t < 50)
+  assert.equal(local.length, 1)
+  assert.equal(spawns, 1)
+})
+
+test('a `now` step goes to a polling worker and streams its text back as it comes', async () => {
+  const secret = 'x'
+  const steps = new RemoteSteps({ spawn: async () => undefined })
+  const s = await serve(steps, secret)
+  const worker = work({ host: s.host, secret, idleMs: 0, log: () => undefined, stream: ((_m: unknown, _c: unknown, o: { signal?: AbortSignal }) => wordsStream(['Hel', 'lo ', 'there'], 120, o.signal)) as unknown as Stream })
+  try {
+    // Wait until the worker is polling.
+    while (!steps.status().workers) await new Promise((r) => setTimeout(r, 5))
+    await new Promise((r) => setTimeout(r, 20))
+    const { models, local } = fakeModels()
+    const deltas: { text: string; at: number }[] = []
+    const step = await advance(
+      { thread: 't', latency: 'now', model: { provider: 'p', id: 'm' }, context: { messages: [] }, options: { [REMOTE_OK]: 'now' }, onEvent: (e) => e.type === 'text_delta' && deltas.push({ text: e.delta, at: Date.now() }) },
+      [directLane(steps.wrap(models), 0)],
+      0,
+    )
+    assert.equal(step.message.content[0].text, 'Hello there')
+    assert.equal(local.length, 0)
+    assert.deepEqual(deltas.map((d) => d.text), ['Hel', 'lo ', 'there'])
+    // Streamed, not all at the end.
+    assert.ok(deltas[2].at - deltas[0].at >= 100, `deltas came ${deltas[2].at - deltas[0].at}ms apart`)
+  } finally {
+    await worker
+    s.server.close()
+  }
+})
+
+test('stopping a streamed step stops the call on the worker', async () => {
+  const secret = 'x'
+  const steps = new RemoteSteps({ spawn: async () => undefined })
+  const s = await serve(steps, secret)
+  let aborted = false
+  const worker = work({
+    host: s.host,
+    secret,
+    idleMs: 0,
+    log: () => undefined,
+    stream: ((_m: unknown, _c: unknown, o: { signal?: AbortSignal }) => {
+      o.signal?.addEventListener('abort', () => (aborted = true))
+      return wordsStream(Array.from({ length: 40 }, () => 'word '), 50, o.signal)
+    }) as unknown as Stream,
+  })
+  try {
+    while (!steps.status().workers) await new Promise((r) => setTimeout(r, 5))
+    await new Promise((r) => setTimeout(r, 20))
+    const { models } = fakeModels()
+    const ac = new AbortController()
+    const done = advance(
+      { thread: 't', latency: 'now', model: { provider: 'p', id: 'm' }, context: { messages: [] }, signal: ac.signal, options: { [REMOTE_OK]: 'now' }, onEvent: (e) => e.type === 'text_delta' && ac.abort() },
+      [directLane(steps.wrap(models), 0)],
+      0,
+    )
+    await assert.rejects(done)
+    const t = Date.now()
+    while (!aborted && Date.now() - t < 2000) await new Promise((r) => setTimeout(r, 20))
+    assert.ok(aborted, 'the worker stopped its model call')
+  } finally {
+    await worker
+    s.server.close()
+  }
+})
+
+test('a worker that starts but never polls pauses remote steps after one wait', async () => {
+  let spawns = 0
+  const steps = new RemoteSteps({ spawn: async () => void spawns++, claimWaitMs: 30 })
+  const { models, local } = fakeModels()
+  const lanes = [directLane(steps.wrap(models), 0)]
+  await advance({ thread: 't', latency: 'soon', model: { provider: 'p', id: 'm' }, context: { messages: [] }, options: { [REMOTE_OK]: 'soon' } }, lanes, 0)
+  const t = Date.now()
+  await advance({ thread: 't', latency: 'soon', model: { provider: 'p', id: 'm' }, context: { messages: [] }, options: { [REMOTE_OK]: 'soon' } }, lanes, 0)
+  assert.ok(Date.now() - t < 25, 'the second step did not wait')
+  assert.equal(local.length, 2)
+  assert.equal(spawns, 1)
 })
