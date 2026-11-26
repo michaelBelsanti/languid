@@ -32,7 +32,7 @@ export const EXTRA_MODELS: Record<string, Record<string, unknown>[]> = {
       contextWindow: 1_048_576,
       maxTokens: 65_536,
       cost: { input: 0.3, output: 1, cacheRead: 0.03, cacheWrite: 0 },
-      ...selfHostedInkling(),
+      ...(selfHostedInkling() ?? modalInkling()),
     },
   ],
 }
@@ -51,6 +51,25 @@ export function selfHostedInkling(env: NodeJS.ProcessEnv = process.env): { baseU
   if (!baseUrl || !key) return undefined
   // The server's --max-model-len (infra/modal/inkling.py), not the model's 1M.
   return { baseUrl, headers: { Authorization: `Bearer ${key}` }, contextWindow: 131_072 }
+}
+
+/**
+ * Inkling 2 Small on Modal's pay-per-token shared Model API (Cameron, 2026-11-26: off Together, so
+ * hosted credit isn't spent at Together). When LANGUID_MODAL_INFERENCE_URL and MODAL_INFERENCE_API_KEY
+ * (a Modal proxy token, `wk-….ws-…`) are set, the house Inkling keeps its provider and id but is
+ * served from Modal. Modal's price is Together's ($0.30 in, $1.00 out, $0.03 cached per million), so
+ * the cost above and what owners pay stay the same. Unset either to go back to Together.
+ */
+export function modalInkling(env: NodeJS.ProcessEnv = process.env): { baseUrl: string; headers: Record<string, string> } | undefined {
+  const baseUrl = env.LANGUID_MODAL_INFERENCE_URL?.trim()
+  const key = env.MODAL_INFERENCE_API_KEY?.trim()
+  if (!baseUrl || !key) return undefined
+  return { baseUrl, headers: { Authorization: `Bearer ${key}` } }
+}
+
+/** Where the house Inkling is served from, for logs and diagnostics. */
+export function inklingRoute(env: NodeJS.ProcessEnv = process.env): 'self-hosted' | 'modal' | 'together' {
+  return selfHostedInkling(env) ? 'self-hosted' : modalInkling(env) ? 'modal' : 'together'
 }
 
 /** Whether calls to `model` are paid for at a flat rate (our own GPUs), so are free to whoever makes them. */

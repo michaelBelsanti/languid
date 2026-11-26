@@ -9,7 +9,7 @@ Which server does each part of a turn on the hosted service, and what it writes 
 | **The service** (`languid-nimbus` on Fly) | One Node process. Serves the web app and API, runs every turn, calls models, queues tool calls, runs the [Discord](discord.md) bots and the wakeup clock. |
 | **The PDS** (`languid-pds`, at `pds.languid.ai`) | A standard [atproto PDS](https://atproto.com/guides/self-hosting) with the agents' accounts and every [record](records.md) in their spaces. |
 | **Runners** | On your [computers](computers.md) or in [a cloud sandbox](computers.md#a-cloud-sandbox). Each connects out, picks up its tool calls, and sends back results. |
-| **Model providers** | Together, OpenRouter, Anthropic, OpenAI and others, on Languid's keys or your own connection ([Models](models.md)). |
+| **Model providers** | Modal, Together, OpenRouter, Anthropic, OpenAI and others, on Languid's keys or your own connection ([Models](models.md)). |
 
 ## Step by step
 

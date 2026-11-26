@@ -20,7 +20,7 @@ Hosted secrets live in a Bitwarden Secrets Manager project, the one source for e
 
 ## Modal
 
-- Self-hosted Inkling 2 Small on Modal (vLLM on B300:4) exists for demos only and is **off**. Runbook: `infra/modal/README.md`, control: `infra/modal/demo.sh on|off|status`. It costs tens of dollars an hour and cold start takes about 34 minutes. **Never turn it on without Cameron's OK.** Unset `LANGUID_INKLING_BASE_URL` means Inkling goes through Together.
+- Self-hosted Inkling 2 Small on Modal (vLLM on B300:4) exists for demos only and is **off**. Runbook: `infra/modal/README.md`, control: `infra/modal/demo.sh on|off|status`. It costs tens of dollars an hour and cold start takes about 34 minutes. **Never turn it on without Cameron's OK.** Unset `LANGUID_INKLING_BASE_URL` means Inkling goes through Modal's per-token shared endpoint when `LANGUID_MODAL_INFERENCE_URL` and `MODAL_INFERENCE_API_KEY` are set, otherwise Together (`inklingRoute` in `src/models.ts`).
 - Needs Blackwell GPUs (H200 won't work); B300 scheduled where multi-GPU B200 didn't.
 
 ## DNS

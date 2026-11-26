@@ -10,8 +10,9 @@
 ## Models and credit
 
 - Managed (resold) inference is in, at about 5% markup (OpenRouter-style), for people without their own keys (2026-11-17). BYOK (ChatGPT plan, OpenRouter, provider keys) stays.
-- Hosted credit is spendable **only** on Inkling 2 Small on Together (Cameron, 2026-11-23). Every other model needs the owner's own key.
-- Default model for new agents, and the fallback for unavailable models: **Inkling 2 Small**, served through Together. Never show "(unavailable)" models in the picker. Models are thread-scoped; the agent's model is the default.
+- Hosted credit is spendable **only** on Inkling 2 Small (Cameron, 2026-11-23). Every other model needs the owner's own key.
+- Hosted Inkling 2 Small is served by **Modal's pay-per-token shared Model API**, not Together (Cameron, 2026-11-26: "Let's do per token for now"; stop spending at Together). Shared endpoint `languid-inkling` in Modal (no idle cost, billed per token), host env `LANGUID_MODAL_INFERENCE_URL` plus secret `MODAL_INFERENCE_API_KEY` (a Modal proxy token). Modal's price equals Together's ($0.30 in, $1.00 out, $0.03 cached per million), so the price cap (list +5%) and owners' prices are unchanged. The model keeps its id `together/thinkingmachines/Inkling-2-Small` so stored agent settings keep working. Fallback to Together is manual: remove the env line or the secret and deploy. Modal has no Whisper and no Tev1, so voice transcription and the Auto judge stay on Together.
+- Default model for new agents, and the fallback for unavailable models: **Inkling 2 Small**, served through Modal (above). Never show "(unavailable)" models in the picker. Models are thread-scoped; the agent's model is the default.
 - Model spend is called **credit**, never "budget". Billing lives at /billing. Custom credit amounts are $10-$500.
 - Model plan connections: ChatGPT and Grok (xAI device sign-in) on the Model connections page (`src/chatgpt.ts`). xAI may refuse some SuperGrok plans for third-party use; an xAI API key fallback isn't built.
 - **No Claude plan login.** Anthropic forbids third-party apps from using Claude Pro/Max logins, so there is no "Connect Claude" button; use an Anthropic API key.

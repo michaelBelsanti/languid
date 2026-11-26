@@ -507,6 +507,19 @@ test('extra models are added to pi models.json without overriding the owner own 
   assert.equal(mergedModelsPath(extra, src), undefined)
 })
 
+test('Inkling on Modal per token is served from Modal and still metered; our own GPUs win', async () => {
+  const { modalInkling, inklingRoute, flatRate } = await import('../src/models.ts')
+  const modal = { LANGUID_MODAL_INFERENCE_URL: 'https://modal.example/v1', MODAL_INFERENCE_API_KEY: 'wk-1.ws-2' }
+  assert.equal(modalInkling({}), undefined)
+  assert.equal(modalInkling({ LANGUID_MODAL_INFERENCE_URL: 'https://modal.example/v1' }), undefined)
+  assert.deepEqual(modalInkling(modal), { baseUrl: 'https://modal.example/v1', headers: { Authorization: 'Bearer wk-1.ws-2' } })
+  assert.equal(inklingRoute({}), 'together')
+  assert.equal(inklingRoute(modal), 'modal')
+  assert.equal(inklingRoute({ ...modal, LANGUID_INKLING_BASE_URL: 'https://gpu.example/v1', LANGUID_INKLING_API_KEY: 'k' }), 'self-hosted')
+  // Billed like Together: not flat rate.
+  assert.equal(flatRate({ provider: 'together', id: 'thinkingmachines/Inkling-2-Small' }, modal), false)
+})
+
 test('Inkling on our own GPUs is served from that URL and costs nobody anything', async () => {
   const { meteredModels } = await import('../src/owners.ts')
   const { selfHostedInkling, flatRate } = await import('../src/models.ts')
