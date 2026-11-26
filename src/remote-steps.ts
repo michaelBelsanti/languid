@@ -25,6 +25,8 @@ export const CLAIM_WAIT_MS = 45_000
 export const LEASE_MS = 10 * 60_000
 /** The longest one claim waits for a step before answering empty. */
 export const POLL_MS = 20_000
+/** How long steps run in-process after a worker failed to start. */
+export const PAUSE_MS = 5 * 60_000
 /** Steps one worker runs at once: they mostly wait on the provider. */
 export const WORKER_SLOTS = 16
 
@@ -74,6 +76,8 @@ export class RemoteSteps {
   /** Workers seen recently, by id, with when they last polled. */
   private workers = new Map<string, { seenAt: number }>()
   private spawning?: Promise<void>
+  /** After a failed spawn, steps run here until then. */
+  private pausedUntil = 0
   private lastSpawn = 0
   private opts: RemoteStepsOptions
   private now: () => number
@@ -96,6 +100,11 @@ export class RemoteSteps {
         if (prop !== 'streamSimple' || typeof v !== 'function') return v
         return (model: Model<Api>, context: Context, options?: ModelsSimpleStreamOptions) => {
           if (!(options as Record<string, unknown> | undefined)?.[REMOTE_OK]) return v.call(target, model, context, options)
+          if (this.now() < this.pausedUntil) {
+            const { [REMOTE_OK]: _, ...rest } = options as Record<string, unknown>
+            this.stats.local++
+            return v.call(target, model, context, rest)
+          }
           const { [REMOTE_OK]: _, ...rest } = options as Record<string, unknown>
           return this.stream(target, model, context, rest as ModelsSimpleStreamOptions)
         }
@@ -218,7 +227,10 @@ export class RemoteSteps {
     this.spawning = this.opts.spawn()
       .catch((e) => {
         this.stats.spawnFailures++
-        this.opts.log?.(`remote step: starting a worker failed: ${e?.message ?? e}`)
+        this.opts.log?.(`remote step: starting a worker failed, running steps here for ${PAUSE_MS / 60_000} minutes: ${errorText(e)}`)
+        // Don't make steps wait out the claim timeout for a worker that isn't coming.
+        this.pausedUntil = this.now() + PAUSE_MS
+        if (!this.workers.size) for (const p of [...this.queue]) p.local()
       })
       .finally(() => {
         this.spawning = undefined

@@ -58,7 +58,8 @@ and writes the reply. Tool calls never go to these workers.
   step is waiting and no worker has room. A worker runs up to 16 steps at once and exits after 30 idle
   seconds. No container stays warm.
 - **Fallback.** A step no worker claims within 45 seconds, whose worker lapsed (10 minutes), or whose
-  worker couldn't run it, runs in-process as before. A late reply is refused.
+  worker couldn't run it, runs in-process as before. A late reply is refused. If a worker fails to start,
+  steps run in-process for five minutes without waiting.
 - **Switch.** Off unless `LANGUID_REMOTE_STEPS=modal`, `LANGUID_STEP_SECRET` and the Modal token are set
   on the host. Unset `LANGUID_REMOTE_STEPS` to go back to in-process steps.
 

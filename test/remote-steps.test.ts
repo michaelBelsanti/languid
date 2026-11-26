@@ -134,11 +134,16 @@ test('a step no worker claims runs in-process', async () => {
 })
 
 test('a failed spawn falls back too', async () => {
-  const steps = new RemoteSteps({ spawn: async () => { throw new Error('no modal') }, claimWaitMs: 30 })
+  const steps = new RemoteSteps({ spawn: async () => { throw new Error('no modal') }, claimWaitMs: 10_000 })
   const { models } = fakeModels()
   const step = await advance({ thread: 't', latency: 'soon', model: { provider: 'p', id: 'm' }, context: { messages: [] }, options: { [REMOTE_OK]: true } }, [directLane(steps.wrap(models), 0)], 0)
   assert.equal(step.message.content[0].text, 'local')
   assert.equal(steps.stats.spawnFailures, 1)
+  // Paused: the next step doesn't wait for a worker at all.
+  const t = Date.now()
+  await advance({ thread: 't', latency: 'soon', model: { provider: 'p', id: 'm' }, context: { messages: [] }, options: { [REMOTE_OK]: true } }, [directLane(steps.wrap(models), 0)], 0)
+  assert.ok(Date.now() - t < 25)
+  assert.equal(steps.stats.spawns, 1)
 })
 
 test('a lapsed lease runs the step here and refuses the late reply', async () => {
