@@ -23,6 +23,14 @@ Over the thread's messages since its latest summary, skipping failed replies:
 Each verdict carries its `head`, the newest record it rests on. A newer record means it must be
 worked out again. Machine and schedule runs have latency `soon`; everything else is `now`.
 
+## Who resumes a thread
+
+`threadDriver()` in `src/server.ts` is the one answer, everywhere a run starts, is noted for pick-up or
+is resumed after a restart. It goes by what the records say is unfinished, not by the kind of thread:
+a wakeup whose run hasn't finished is the Machine's (the wakeup tick resumes it), an undelivered task
+is the task driver's, a subagent's thread is its task's, and everything else is the owner's chat
+(its chat intent resumes it). A Machine thread whose run has finished is the owner's to chat in.
+
 ## One step
 
 `advance()` in `src/step.ts` takes a thread's compiled context and makes at most one model call. It

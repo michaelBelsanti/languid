@@ -248,3 +248,63 @@ test('SIGKILL: boot resumes accepted chat only, without repeating tool effects',
   assert.equal(duplicate.accepted, 'duplicate')
   assert.equal(duplicate.message, pending.message)
 })
+
+test('a chat turn in a Machine thread whose run finished is recovered like any chat', { skip: skipWithoutStack(up), timeout: 45_000 }, async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-machinechat-'))
+  process.env.LANGUID_HOME = home
+  const { loadState, saveState } = await import('../src/state.ts')
+  const { createAgent, ensureOwner, agentSession, deleteAccount } = await import('../src/manager.ts')
+  const { Harness } = await import('../src/harness.ts')
+  const { NSID } = await import('../src/records.ts')
+  const { ref } = await import('../src/wakeups.ts')
+  const { createService } = await import('../src/server.ts')
+  const { LanguidClient } = await import('../src/client.ts')
+  const faux = fauxProvider({ tokensPerSecond: 10000 })
+  const model = faux.getModel()
+  const models = createModels()
+  models.setProvider(faux.provider)
+  const sfx = crypto.randomBytes(3).toString('hex')
+  const state = loadState()
+  const owner = await ensureOwner(state, `mch${sfx}.test`)
+  const entry = await createAgent(state, `c${sfx}`, { model: { provider: model.provider, model: model.id } })
+  const configured = loadState()
+  configured.preferences = { ...configured.preferences, [owner.did]: { autoTitle: false } }
+  saveState(configured)
+  const token = crypto.randomBytes(16).toString('hex')
+  let svc: Awaited<ReturnType<typeof createService>> | undefined
+  t.after(async () => {
+    await svc?.close().catch(() => undefined)
+    for (const did of [entry.agent.did, ...Object.values(loadState().authorities ?? {}).map((a) => a.did), owner.did]) await deleteAccount(pds, did)
+    fs.rmSync(home, { recursive: true, force: true })
+  })
+
+  // A Machine ran in this thread and finished: its last reply names its wakeup.
+  const h = new Harness(loadState(), entry, await agentSession(loadState(), entry), models)
+  await h.load()
+  const thread = (await h.newThread('machine run')).rkey
+  await h.repo.put(NSID.wakeup, `w${sfx}`, {
+    $type: NSID.wakeup,
+    source: { uri: `at://${entry.agent.did}/${NSID.machine}/m${sfx}`, cid: 'bafyreid27zk7lbis4zw5fz4podbvbs4fc5ivwji3dmrwa6zggnj4bnd57u' },
+    kind: 'machine',
+    scheduledFor: '2026-11-26T00:00:00.000Z',
+    prompt: 'check things',
+    thread,
+    createdAt: '2026-11-26T00:00:00.000Z',
+  })
+  const wakeup = (await h.repo.get(NSID.wakeup, `w${sfx}`))!
+  h.remember([wakeup])
+  await h.persistAssistant(thread, fauxAssistantMessage('checked'), {}, { wakeup: ref(wakeup) })
+
+  // The owner chats in it; the reply never comes before a restart would cut it off.
+  let asked!: () => void
+  const reached = new Promise<void>((r) => (asked = r))
+  faux.setResponses([() => { asked(); return new Promise<never>(() => undefined) }])
+  svc = createService({ host: '127.0.0.1', port: 0, token, models: async () => models, discord: false, wakeups: false, telemetry: false, limits: false })
+  const port = ((await svc.listen()).address() as import('node:net').AddressInfo).port
+  const client = new LanguidClient(`http://127.0.0.1:${port}`, token, entry.name)
+  await client.run('what happened here', { thread, approval: 'deny' })
+  await reached
+  // The turn carries a chat intent, so a restart (graceful or not) resumes it like any chat.
+  const intents = await h.repo.list(NSID.chatIntent)
+  assert.ok(intents.some((r) => r.rkey === thread), 'a chat intent marks the turn for recovery')
+})

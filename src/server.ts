@@ -1508,7 +1508,7 @@ export function createService(opts: ServeOptions) {
           const had = thread.model
           if (picked && (had?.id !== picked.id || had?.provider !== picked.provider || had?.reasoning !== picked.reasoning)) await h.setThreadModel(th, picked)
           const content = images.length ? [{ type: 'text' as const, text }, ...images.map((i) => ({ type: 'image' as const, data: i.data, mimeType: i.mimeType }))] : text
-          const chat = !active && !input.task && !thread.parent && !thread.ephemeral && !h.wakeupOf(th)
+          const chat = !active && !input.task && !thread.ephemeral && threadDriver(h, th) === 'chat'
             ? { approval, from: runSession.from, ...(runSession.computer ? { computer: runSession.computer } : {}), ...(runSession.cwd ? { cwd: runSession.cwd } : {}) }
             : undefined
           const sent = await h.persistUser(th, { role: 'user', content, timestamp: Date.now() }, runSession.from, clientMessageId as string | undefined, { task: input.task, chat })
@@ -1648,7 +1648,7 @@ export function createService(opts: ServeOptions) {
     run.status = 'running'
     if (o.resume) run.resumed = true
     if (o.durable) run.pickup = undefined
-    else if (!taskEntry(name, th) && !h.wakeupOf(th)) run.pickup = { agent: name, owner: caller.did, thread: th, approval, via: typeof via === 'string' && via ? via : 'api', ...(typeof o.computer === 'string' && o.computer ? { computer: o.computer } : {}) }
+    else if (threadDriver(h, th) === 'chat') run.pickup = { agent: name, owner: caller.did, thread: th, approval, via: typeof via === 'string' && via ? via : 'api', ...(typeof o.computer === 'string' && o.computer ? { computer: o.computer } : {}) }
     runs.start(run)
     runs.prune(MAX_RUNS_KEPT)
     const push = (e: NewRunEvent) => run.events.push({ seq: run.events.length, ...e } as RunEvent)
@@ -1866,7 +1866,7 @@ export function createService(opts: ServeOptions) {
       }
       return { run: live.id, thread: th, accepted: 'started' as const, since: 0 }
     }
-    if (h.wakeupOf(th) || taskEntry(name, th) || h.threads.find((t) => t.rkey === th)?.value.parent) throw recoveringThread(th)
+    if (threadDriver(h, th) !== 'chat') throw recoveringThread(th)
     const resumable = () => h.interruptedCalls(th, bootedAt).length || (legacy && (h.canContinue(th) || h.pending(th)))
     if (!resumable()) throw new XrpcHttpError(409, 'NothingToResume', 'this thread has nothing to pick up')
     const { model, auth, end } = await reserveModel(caller, h, th)
@@ -1895,6 +1895,25 @@ export function createService(opts: ServeOptions) {
    * to. Waits a moment first, for computers to reconnect. A thread that can't be picked up (no
    * credit, nothing left to do) stays as it is, and the chat offers to continue it.
    */
+  /**
+   * Who carries a thread's unfinished work on, after a restart too. One answer, from the thread's
+   * records and the task list, used everywhere a run starts, is noted for pick-up or is resumed:
+   * - `machine`: a Machine or schedule run whose wakeup hasn't finished; the wakeup tick resumes it.
+   * - `task`: a task not yet delivered; driveTask resumes it and delivers its result.
+   * - `subagent`: a subagent's thread; its task drives it.
+   * - `chat`: anything else, the owner's conversation; its chat intent (or pick-up) resumes it.
+   * It goes by what is unfinished, not by what kind of thread it is: once a Machine's run has finished,
+   * its thread is the owner's to chat in and is resumed like any chat (2026-11-26: a deploy cut off a
+   * chat turn in a finished Machine thread and nothing picked it up).
+   */
+  function threadDriver(h: Harness, thread: string): 'machine' | 'task' | 'subagent' | 'chat' {
+    const wakeups = h.recordsOf<Wakeup>(NSID.wakeup).filter((w) => w.value.thread === thread)
+    if (wakeups.length && pendingWakeups(wakeups, h.messages.filter((m) => m.value.thread === thread)).length) return 'machine'
+    if (taskEntry(h.entry.name, thread)) return 'task'
+    if (h.threads.find((t) => t.rkey === thread)?.value.parent) return 'subagent'
+    return 'chat'
+  }
+
   async function pickUpCutOff(delayMs = PICKUP_DELAY_MS) {
     let pending: PendingPickup[] = []
     try {
@@ -1911,7 +1930,7 @@ export function createService(opts: ServeOptions) {
     for (const p of pending) {
       try {
         const h = await store(p.agent, p.owner)
-        if (h.chatIntent(p.thread) || h.wakeupOf(p.thread) || taskEntry(p.agent, p.thread) || h.threads.find((t) => t.rkey === p.thread)?.value.parent) continue
+        if (h.chatIntent(p.thread) || threadDriver(h, p.thread) !== 'chat') continue
         const r = await resumeRun({ did: p.owner, via: 'session' }, p.agent, p.thread, p.approval, p.via, p.computer, true)
         log(`picked up ${p.agent}/${p.thread} after the restart (run ${r.run})`)
       } catch (e: any) {
@@ -3880,9 +3899,15 @@ export function createService(opts: ServeOptions) {
     if (!input || typeof input !== 'object' || Array.isArray(input)) return send(400, { error: 'InvalidRequest', message: 'expected a JSON object' })
     if (nsid === 'ai.languid.step.claim') {
       const worker = typeof input.worker === 'string' ? input.worker.slice(0, 100) : 'worker'
+      // Workers keep their connection alive across polls: take the listener off again, or they pile up on the socket.
       const closed = new AbortController()
-      req.socket.once('close', () => closed.abort())
-      return send(200, (await remoteSteps.claim(worker, POLL_MS, closed.signal)) ?? {})
+      const onClose = () => closed.abort()
+      req.socket.once('close', onClose)
+      try {
+        return send(200, (await remoteSteps.claim(worker, POLL_MS, closed.signal)) ?? {})
+      } finally {
+        req.socket.off('close', onClose)
+      }
     }
     const lease = String(input.lease ?? '')
     const ok =
