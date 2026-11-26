@@ -1,6 +1,6 @@
 # Languid MCP
 
-Talk to your agents from any [MCP](https://modelcontextprotocol.io) client, such as Claude, ChatGPT, Claude Code or your own scripts. A client signs in as you and reaches only your agents.
+Talk to your agents from any [MCP](https://modelcontextprotocol.io) client: an AI app or script that can call tools on MCP servers, such as Claude, ChatGPT or Claude Code. The client signs in as you and can reach only your agents.
 
 To give your agent tools from other MCP servers, see [MCP tools](tools.md).
 
@@ -24,7 +24,7 @@ Then, in the Languid window that opens:
 2. Check the client's name and the address it sends you back to.
 3. Choose **Allow**, wait for **Connecting** to finish, and go back to the client.
 
-## Scripts and other clients
+## Connect from a script
 
 Send the token from `languid login` as a header to skip the browser:
 
@@ -38,7 +38,7 @@ curl https://languid.ai/mcp \
 - This token can do anything you can. Keep it out of shared configs.
 - A token from the browser sign-in works only at `/mcp`.
 
-## Tools
+## Tools a client can call
 
 Name an agent the way `list_agents` shows: by name or handle.
 
@@ -53,7 +53,7 @@ Name an agent the way `list_agents` shows: by name or handle.
 | `read_thread` | A thread's messages, oldest first; the first page is the latest | `agent`, `thread`, `limit`, `cursor` |
 | `whoami` | Who you're signed in as | none |
 
-### Sending a message
+### Send a message and read the reply
 
 Leave out `thread` to start a new one. The call waits up to `wait_ms` (default 20 seconds, at most 25) and returns what it has:
 
@@ -75,13 +75,13 @@ Leave out `thread` to start a new one. The call waits up to `wait_ms` (default 2
 | `waiting` | Saved; you're at your limit of runs at once. Your agent answers when one ends. |
 | `error`, `stopped` | The turn failed or was stopped; `error` says why. |
 
-### Retrying safely
+### Retry without sending twice
 
 - When a wait runs out, the message keeps going. Call `get_reply`, which only waits; never send the message again.
 - Give each send its own `client_message_id`. Sending the same key and text again returns the first message and sends nothing new.
 - Replies stay in the thread, so `get_reply` finds them after the client or Languid restarts.
 
-### Tasks
+### Get replies as MCP tasks
 
 Clients that speak MCP 2026-07-28 with the [Tasks extension](https://modelcontextprotocol.io/extensions/tasks/overview), such as Claude Code, get `send_message` back as a task at once. Your agent keeps working, and the client checks on the reply with `tasks/get`.
 
@@ -95,18 +95,18 @@ Clients that speak MCP 2026-07-28 with the [Tasks extension](https://modelcontex
 - A task id works only for the account that sent the message, and lasts as long as the thread.
 - Clients without Tasks wait and use `get_reply`, as above.
 
-### Skills
+### Load the languid-agents skill
 
 Clients that support MCP [skills](https://modelcontextprotocol.io/extensions/skills/overview), such as Claude Code, can load `languid-agents`: how to find your agents, send messages, follow replies and retry safely. In Claude Code it runs as `/languid:languid-agents`.
 
-## What a client can do
+## What a connected client can reach
 
-- Read and write your agents' conversations. Settings, model, memory and other people's agents are off limits.
-- Messages join your agent's thread, marked `mcp`, so you can carry on in [the chat](agents.md#the-chat).
-- A command on your [Computers](/computers) that would ask you first is refused. **Always allow** rules in [Settings → Computers](/agent/settings?tab=computers#rules) still apply ([What runs without asking](computers.md#what-runs-without-asking)).
-- Messages spend your [credit](models.md#credit).
+- A client can read and write your agents' conversations. It can't change your agents' settings, model or memory, or reach other people's agents.
+- Messages join your agent's thread, marked `mcp`, so you can carry on in [the chat](agents.md#use-the-browser-chat).
+- A command on one of your [computers](/computers) that would ask you first is refused, since the client has no way to ask you. Commands your **Always allow** rules cover still run ([Choose what runs without asking](computers.md#choose-what-runs-without-asking)).
+- Messages spend your [credit](models.md#pay-with-languid-credit), like any chat.
 
-## Limits
+## Size and rate limits
 
 | | |
 | --- | --- |
@@ -116,7 +116,7 @@ Clients that support MCP [skills](https://modelcontextprotocol.io/extensions/ski
 | Messages | about 60 a minute, shared with the chat and the CLI |
 | Runs at once | your account's usual limit |
 
-## Signing a client out
+## How long a client stays signed in
 
 - A client's sign-in lasts 24 hours and renews while the client is in use.
 - Languid signs out a client unused for 90 days.

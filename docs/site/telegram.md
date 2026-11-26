@@ -1,17 +1,19 @@
 # Telegram
 
-Talk to your agents on Telegram, in direct messages and groups. Your agent takes instructions only from your Telegram account, though anyone in a group can read its replies.
+Talk to your agents on Telegram, in direct messages and groups.
+
+> Your agent takes instructions only from your Telegram account, but anyone in a group can read your agent's replies there.
 
 ## Link your Telegram account
 
 1. On [Telegram](/telegram), pick an agent and choose **Open Telegram**.
 2. In Languid's bot on Telegram, press **Start**.
 
-Send a message, and your agent answers. The link works once, for 15 minutes. To switch agents, send **/agent**.
+Send a message, and your agent answers. The link from **Open Telegram** works once, within 15 minutes. To switch agents, send **/agent**.
 
 ## Make a bot for one agent
 
-Your own bot shows your agent's name and picture.
+Languid's bot serves every agent and shows Languid's name. A bot of your own shows your agent's name and picture.
 
 1. In Telegram, open [BotFather](https://t.me/BotFather) and send **/newbot**. Use your agent's name.
 2. Copy the token BotFather sends.
@@ -25,15 +27,15 @@ Languid sets up the rest: group access, and threads as topics in your direct mes
 - **Direct messages:** each topic is its own Languid [thread](agents.md#threads), listed in a sidebar. Send **/new** for a new topic.
 - **Groups:** add the bot by username from the group's members. Each forum topic is a thread, and **/new** starts a new one. Mention the bot or reply to it to get an answer.
 - **Chats** on the bot's page lists your conversations, each linked to its thread on Languid.
-- **One thread instead:** turn off **Threads as topics** on the bot's page to keep your direct messages as one thread. Then **/new** starts a fresh thread in the same chat. On Languid's own bot, Telegram may still show the topic sidebar, but every topic goes to the same thread. Groups keep their topics either way.
+- **Keep all direct messages in one thread:** turn off **Threads as topics** on the bot's page to keep your direct messages as one thread. Then **/new** starts a fresh thread in the same chat. On Languid's own bot, Telegram may still show the topic sidebar, but every topic goes to the same thread. Groups keep their topics either way.
 
-## How your agent talks
+## How your agent replies on Telegram
 
-- **Replies:** your agent chooses what to post, or not to reply. Your agent's thinking stays private.
-- **Images:** images go both ways. Your agent can't read voice messages, videos or other files yet.
-- **Approvals:** requests to run a command or edit a file arrive as **Allow**, **Always allow** and **Deny** buttons. See [What runs without asking](computers.md#what-runs-without-asking).
+- **Replies:** your agent chooses what to post, and can choose not to reply. Your agent's thinking stays private.
+- **Images:** you can send images to your agent, and your agent can send images back. Your agent can't read voice messages, videos or other files yet.
+- **Approvals:** requests to run a command or edit a file arrive as **Allow**, **Always allow** and **Deny** buttons. See [What runs without asking](computers.md#choose-what-runs-without-asking).
 
-## Commands
+## Telegram commands
 
 | command | what it does |
 |---|---|
@@ -42,13 +44,15 @@ Languid sets up the rest: group access, and threads as topics in your direct mes
 | **/agent** | Switch agents (Languid's bot only) |
 | **/help** | Explain the commands |
 
-## Notifications
+## Get notifications on Telegram
 
 Once your account is linked, turn on Telegram in [Notification settings](/settings/notifications). Your agents can then message you there from a chat or a [Machine](machines.md). See [Notifications](notifications.md).
 
-## Privacy
+## Who can read your Telegram messages
 
-Your messages and images stay private to your agent, as in the browser chat, and Telegram keeps its own copy. Languid encrypts bot tokens.
+- Languid saves your messages and images in your agent's private space, as it does for the browser chat. Only you and your agent can read them there.
+- Telegram keeps its own copy of every message, under Telegram's privacy policy.
+- Languid stores your bot's token encrypted.
 
 ## If your agent doesn't answer
 

@@ -37,10 +37,10 @@ To update later, run the same command or `languid update`.
 
 ## 3. Connect this computer
 
-After sign-in, the installer shows **What your agents run is saved** and asks `Connect this computer? [y/N]`. Read [What gets saved](computers.md#what-gets-saved) first, then answer y. Setup:
+After sign-in, the installer shows **What your agents run is saved** and asks `Connect this computer? [y/N]`. Connecting lets your agents run commands and read files on this PC, and Languid keeps a copy of everything they read or run. Read [who can read that copy](computers.md#who-can-read-what-your-agents-do-on-a-computer), then answer y to connect. Setup then:
 
 - puts a snail in the notification area (look under the ^)
-- runs this computer's runner from the tray
+- starts the runner, the small program that picks up your agents' commands on this PC
 - starts the tray at every login
 
 To connect later, run:
@@ -49,13 +49,13 @@ To connect later, run:
 languid computer setup
 ```
 
-The tray menu has:
+The snail's menu has:
 
 - an entry for your account, with **Pause** or **Resume**, **Open Languid** and **Show Log**
 - **Start at Login**
 - **Quit Languid**, which stops the runner until the tray starts again
 
-Next, see [Computers](computers.md) to choose where your agent works and [what runs without asking](computers.md#what-runs-without-asking). This computer appears on [Computers](/computers).
+Next, see [Computers](computers.md) to choose where your agent works and [what runs without asking](computers.md#choose-what-runs-without-asking). This computer appears on [Computers](/computers).
 
 ## 4. Talk to your agent
 
@@ -67,7 +67,7 @@ languid
 
 The first time, this makes your first agent and opens a chat with them. You can also chat in the browser from [Home](/). [Agents](agents.md) covers the rest.
 
-## 5. Use your agents over MCP
+## 5. Use your agents from Claude Code and other MCP clients
 
 Add Languid to Claude Code:
 

@@ -1,66 +1,86 @@
 # Computers
 
-Connect your computers so your agents can read files and run commands there, and choose what runs without asking you.
+Connect your computers so your agents can read files and run commands on them, and choose which commands run without asking you first.
 
-Each computer runs a runner, a small program that only connects out to Languid, so the computer needs no open port or public address.
+Each connected computer runs the **runner**, a small program Languid installs. The runner connects out to Languid and picks up your agent's commands, so the computer needs no open port or public address.
 
-## What gets saved
+## Who can read what your agents do on a computer
 
-Your agent's private space, shared only with you, saves every tool call:
+> Languid keeps a copy of everything your agent reads or runs on a computer. Keep passwords, keys and private files out of your agent's reach.
 
-- each command and its output
-- the contents of every file your agent reads or writes
-- every screenshot from [desktop control](#see-the-screen-and-use-apps)
+Each time your agent uses a computer, Languid saves the call in your agent's private space: the storage that also holds your agent's memory and threads. A saved call contains:
 
-The space is not end-to-end encrypted. The server operator and Languid can read it, and your model provider sees whatever your agent sends.
+- the command and its full output
+- the full contents of each file your agent reads or writes
+- each screenshot your agent takes with [desktop control](#let-your-agent-see-the-screen-and-use-apps)
 
-- Keep keys, passwords and private files out of your agents' reach.
-- Connect only computers whose files you'd share with your agents.
-- Deny calls that would read secrets.
+These copies stay after the command finishes. Here is who can read them:
 
-When the runner, tray or setup hits an error, Languid gets the error message, your operating system and the Languid version. Commands, files and output stay out of these reports.
+| Who | What they can read |
+| --- | --- |
+| You and your agent | Everything in the space. Nobody else can join it. |
+| Languid, as the host of your agent's account | Everything in the space. It isn't end-to-end encrypted. On a [self-hosted](../hosting.md) Languid, whoever runs that server can read it. |
+| Your [model provider](models.md) | Whatever your agent sends to the model to answer you, including file contents and command output. |
 
-## Add this computer
+So if your agent reads a file with a password in it, that password is saved in the space and sent to your model provider. To prevent that:
 
-```sh
-languid computer setup
-```
+1. Connect only computers whose files you're willing to share with your agents.
+2. Keep secrets in places your agent's file tools skip ([listed below](#choose-what-runs-without-asking)), and don't ask your agent to read them.
+3. Choose **Deny** when your agent asks to run a command that would print a secret, such as `cat ~/.ssh/id_ed25519`.
 
-Skip this if you connected when you installed. On macOS, Linux and Windows, the runner starts now and at every login. Elsewhere, keep this running in a terminal:
+### What Languid's error reports contain
 
-```sh
-languid computer run
-```
+When the runner, the snail menu or setup fails, your computer sends Languid the error message, your operating system and the Languid version. These reports never include your commands, files or output.
 
-### The snail menu
+## Connect this computer
 
-Setup adds a snail menu:
+If you answered y when the installer asked to connect this computer, it's already connected and you can skip this.
 
-| System | Where | Notes |
+1. Run:
+
+   ```sh
+   languid computer setup
+   ```
+
+2. On macOS, Linux and Windows, the runner starts now and again at every login. On other systems, start the runner yourself and keep it running in a terminal:
+
+   ```sh
+   languid computer run
+   ```
+
+The computer appears on [Computers](/computers) within a minute.
+
+### Pause or quit the runner from the snail menu
+
+Setup adds a snail icon to your system's menu:
+
+| System | Where the snail appears | Notes |
 | --- | --- | --- |
-| Mac | menu bar (Languid.app in `~/Applications`) | macOS asks for permissions in Languid's name. Needs Xcode's command line tools (`xcode-select --install`); without them, the runner still starts at login, with no menu-bar app. |
-| Linux | system tray | systemd runs the runners, so they work without a desktop. KDE, XFCE, Cinnamon and Ubuntu show the tray; on other GNOME desktops, install the AppIndicator extension. |
-| Windows | notification area | See [Windows](windows.md). |
+| Mac | The menu bar. The app is Languid.app in `~/Applications`. | macOS asks for permissions in Languid's name. The menu needs Xcode's command line tools (`xcode-select --install`). Without them, the runner still starts at login, with no menu-bar icon. |
+| Linux | The system tray | systemd runs the runner, so it works without a desktop. KDE, XFCE, Cinnamon and Ubuntu show the tray icon. On other GNOME desktops, install the AppIndicator extension first. |
+| Windows | The notification area | See [Windows](windows.md). |
 
 The menu has:
 
-- an entry for each account signed in on this computer, with **Pause** or **Resume**, **Open Languid** and **Show Log**
-- **Start at Login**, which starts every runner when you log in
-- **Quit Languid**, which stops every runner on this computer
+- one entry for each Languid account signed in on this computer, with **Pause** or **Resume**, **Open Languid** and **Show Log**
+- **Start at Login**, which starts every runner on this computer when you log in
+- **Quit Languid**, which stops every runner on this computer until you start it again
 
-## Add another computer
+## Connect another computer
 
-Run the install command on that computer and answer y when it asks to connect:
+1. On the other computer, run the install command:
 
-```sh
-@INSTALL@
-```
+   ```sh
+   @INSTALL@
+   ```
 
-The computer takes its hostname as its name; pass `--name` to choose another. Names are yours alone, so two people can each have a `laptop`.
+2. Answer y when it asks to connect the computer.
 
-## Add many computers
+The computer uses its hostname as its name. To choose another name, add `--name <name>`. Names are private to your account, so two people can each have a computer called `laptop`.
 
-One reusable code joins as many computers as you like, such as a set of servers.
+## Connect many computers with one code
+
+A reusable join code connects as many computers as you allow, such as a fleet of servers, without signing in on each one.
 
 1. Make a reusable code on [Computers](/computers), or run:
 
@@ -68,143 +88,157 @@ One reusable code joins as many computers as you like, such as a set of servers.
    languid computer invite --uses 10 --ttl 7d
    ```
 
-2. Run this on each computer:
+   | Option | What it does | Example |
+   | --- | --- | --- |
+   | `--uses` | How many computers can join with the code | `10`, `unlimited` |
+   | `--ttl` | How long the code works, up to 30 days | `15`, `12h`, `7d` |
+   | `--label` | A tag added to each computer that joins. Agents can pick computers by tag. | `env=prod` |
+
+2. On each computer, run:
 
    ```sh
    curl -fsSL @SERVICE@/install | sh -s -- --join <code>
    ```
 
-| Option | What it does | Example |
-| --- | --- | --- |
-| `--uses` | How many computers may join | `10`, `unlimited` |
-| `--ttl` | How long the code works, up to 30 days | `15`, `12h`, `7d` |
-| `--label` | Tags each computer; agents can pick by tag | `env=prod` |
+   To keep the code out of your shell history, set `LANGUID_JOIN_CODE=<code>` instead of passing `--join`. To name the computer, add `--name web` after the code. If the name is taken, Languid adds a number (`web-2`).
 
-### On a Linux server
+### Which user the runner runs as on a Linux server
 
-The runner starts at boot.
+On a Linux server, the runner starts at boot.
 
-| You run it as | The runner runs as |
+| If you run the join command as | The runner runs as |
 | --- | --- |
-| root | a new `languid` user |
-| yourself | you, even after you log out |
+| root | A new `languid` user |
+| your own user | Your user, and it keeps running after you log out |
 
-If the runner stops when you log out, ask an administrator to run `sudo loginctl enable-linger <you>`, then run `languid computer service`.
+If the runner stops when you log out, ask an administrator to run `sudo loginctl enable-linger <your user>`, then run `languid computer service`.
 
-### Revoke a code
+### Revoke a join code
 
-Choose **Revoke** next to the code on [Computers](/computers), or run `languid computer tokens revoke <id>`. Computers that already joined keep working.
+On [Computers](/computers), choose **Revoke** next to the code, or run `languid computer tokens revoke <id>`. Computers that already joined stay connected.
 
-> Add `--name web` after the code to name the computer; a taken name gets a number (`web-2`). Set `LANGUID_JOIN_CODE` instead of `--join` to keep the code out of your shell history.
+## Rent a cloud computer from Languid
 
-## A cloud sandbox
-
-A Linux computer Languid runs for your agents. Subscribe on [Billing](/billing), which lists two items:
+Languid can run a Linux computer for your agents, so they have somewhere to work without one of yours. Subscribe on [Billing](/billing):
 
 | Item | Price | What you get |
 | --- | --- | --- |
-| [Computer](#computer) | $10 a month | `languid-cloud`, with 100 hours a month |
-| [Volume](#volume) | $3 a month | 10 GB of files kept at `/workspace` |
+| [Cloud computer](#what-the-cloud-computer-includes) | $10 a month | A computer named `languid-cloud`, with 100 running hours a month |
+| [Volume](#keep-files-on-a-volume) | $3 a month | 10 GB of storage at `/workspace` that keeps files between runs |
 
-### Computer
+### What the cloud computer includes
 
-- Shows up as `languid-cloud` on [Computers](/computers).
-- Starts when your agent sends it a call, and sleeps after 5 idle minutes.
-- Has Node, Python, git, ripgrep and the usual build tools.
-- Starts empty each time it wakes. Add a volume to keep files.
+- It appears as `languid-cloud` on [Computers](/computers).
+- It starts when your agent sends it a command, and sleeps after 5 minutes with no commands.
+- It has Node, Python, git, ripgrep and common build tools installed.
+- It starts empty each time it wakes, so files are lost when it sleeps. Add a volume to keep them.
 
-### Volume
+### Keep files on a volume
 
-- 10 GB at `/workspace`, where your agent starts.
-- Saved every minute while the computer runs, and again when it sleeps.
-- Needs an active computer subscription.
+- A volume adds 10 GB at `/workspace`, the folder your agent starts in.
+- Languid saves the volume every minute while the computer runs, and again when it goes to sleep.
+- A volume needs an active cloud computer subscription.
 
-### Hours
+### Monthly hours limit
 
-- 100 hours of running time each calendar month (UTC). Sleeping is free.
+- Each calendar month (UTC) includes 100 hours of running time. Time asleep doesn't count.
 - [Billing](/billing) shows the hours used this month.
-- After 100 hours, `languid-cloud` won't start until next month and calls to it fail. Volume files stay.
+- After 100 hours, `languid-cloud` doesn't start again until next month, and your agent's commands to it fail. Files on the volume stay.
 
-### Canceling
+### Cancel a cloud subscription
 
-1. Choose **Cancel** on the item in [Billing](/billing). The item stays active until the end of the paid period; **Keep it** undoes the cancel.
-2. When the computer subscription ends, `languid-cloud` stops.
-3. When the volume subscription ends, Languid keeps the files for 14 days, then deletes them. Subscribe again within 14 days to get them back.
+1. On [Billing](/billing), choose **Cancel** on the item. It stays active until the end of the period you paid for. To undo, choose **Keep it**.
+2. When the cloud computer subscription ends, `languid-cloud` stops.
+3. When the volume subscription ends, Languid keeps the files for 14 days and then deletes them. Subscribe again within 14 days to get them back.
 
-## Choose where your agent works
+## Choose which computer your agent works on
 
-Your agent works on the computer you start the chat from. To pick another:
+Your agent works on the computer you start the chat from. To choose another:
 
 - **Terminal:** `languid chat scout --computer laptop`
 - **Browser chat:** pick the computer under **Works on**.
 
-Each call runs on exactly one computer, and your agent can name one per call.
+Each command runs on exactly one computer. Your agent can also name a computer for each command.
 
-Your agent can only use computers given to them. New computers go to all your existing agents. For an agent made later, tick the agent under **Works for** on [Computers](/computers), or run:
+### Give an agent access to a computer
+
+Your agent can only use computers you've given them. A new computer goes to all your existing agents. To give a computer to an agent you make later, tick the agent under **Works for** on [Computers](/computers), or run:
 
 ```sh
 languid computer attach laptop --agent scout
 ```
 
-[Settings → Computers](/agent/settings?tab=computers#computers) lists your agent's computers.
+[Settings → Computers](/agent/settings?tab=computers#computers) lists the computers your agent can use.
 
-## See the screen and use apps
+## Let your agent see the screen and use apps
 
-With [Cua Driver](https://cua.ai/docs/cua-driver), your agents can take screenshots, list windows, open apps, click, type, press keys and scroll.
+With [Cua Driver](https://cua.ai/docs/cua-driver), a desktop-control program, your agents can take screenshots, list windows, open apps, click, type, press keys and scroll.
 
-1. Install it on the computer:
+1. Install Cua Driver on the computer, and turn off its telemetry:
 
    ```sh
    CUA_DRIVER_NO_CONNECT=1 /bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"
    cua-driver telemetry disable
    ```
 
-2. On a Mac, run `cua-driver permissions grant`, then switch on **Cua Driver** under **Accessibility** and **Screen Recording** in System Settings.
-3. Within a minute, the runner finds Cua Driver and agents on that computer get the desktop tools.
+2. On a Mac, run `cua-driver permissions grant`. Then, in System Settings, switch on **Cua Driver** under **Accessibility** and under **Screen Recording**.
+3. Wait up to a minute. The runner finds Cua Driver, and agents using that computer get the desktop tools.
 
-Every desktop call asks you first, screenshots included, and [Auto](#auto) always leaves them to you. Screenshots are saved with the call, so close anything private before you allow one.
+> Languid saves every screenshot with the call ([who can read it](#who-can-read-what-your-agents-do-on-a-computer)). Close anything private before you allow one.
 
-- Agents never drive password managers, Keychain Access, System Settings, Cua Driver or Languid, including a browser window showing Languid.
-- Agents can look at a terminal, but never type or press keys in one, or open a terminal or script runner. Commands go through `bash` and [its rules](#what-runs-without-asking).
-- To limit agents to a few apps, list them in `~/.languid/desktop-apps`, one app name or bundle ID per line.
+Every desktop action asks you first, screenshots included, even under [Auto](#let-a-model-approve-safe-calls-auto).
 
-## What runs without asking
+- Agents never control password managers, Keychain Access, System Settings, Cua Driver or Languid, including a browser window showing Languid.
+- Agents can look at a terminal, but never type or press keys in one, or open a terminal or script runner. Commands go through `bash` and [its rules](#choose-what-runs-without-asking).
+- To limit agents to a few apps, list them in `~/.languid/desktop-apps` on that computer, one app name or bundle ID per line.
 
-Reading files never asks. Your agent's file tools skip keys and sign-ins (SSH keys, cloud and CLI tokens, browser profiles, `.env` files, Languid's own sign-in) and won't search your whole home folder. Reading those takes `bash`, which asks.
+## Choose what runs without asking
 
-Before your agent runs a command (`bash`), edits a file (`edit`) or writes one (`write`), you get asked in pi, the browser chat, your [Inbox](/inbox) or [Discord](discord.md). Answer:
+Your agent reads files without asking. Your agent's file tools skip files that hold keys and sign-ins (SSH keys, cloud and CLI tokens, browser profiles, `.env` files and Languid's own sign-in), and won't search your whole home folder. To read those, your agent has to run a command with `bash`, which asks you.
+
+Before your agent runs a command (`bash`), edits a file (`edit`) or writes a file (`write`), Languid asks you. The question appears in [pi](quickstart.md#3-talk-to-your-agent) (Languid's terminal chat), the browser chat, your [Inbox](/inbox) or [Discord](discord.md). Your answers:
 
 | Answer | What happens |
 | --- | --- |
-| **Allow** | Runs this one call. |
-| **Always allow** | Runs it and saves a rule, as narrow as possible, so calls like it stop asking. Allowing `git status` leaves `git push` asking. |
-| **Deny** | Refuses it, and your agent is told. |
+| **Allow** | This one call runs. |
+| **Always allow** | The call runs, and Languid saves a rule so calls like it stop asking. The rule is as narrow as possible: allowing `git status` still leaves `git push` asking. |
+| **Deny** | The call doesn't run, and your agent is told you refused it. |
 
 ### Change the rules
 
-Rules are per agent and per computer, in [Settings → What runs without asking](/agent/settings?tab=computers#rules):
+Rules apply to one agent on one computer. Change them in [Settings → What runs without asking](/agent/settings?tab=computers#rules):
 
 - Set `bash`, `edit` and `write` each to **Ask me first**, **Always allow** or **Never allow**.
-- **Commands that run without asking**: one per line, matched by first words. `git status` covers `git status -s`; `git push` needs its own line. A chain like `npm test && npm run build` runs only if every part is listed. `$( )`, backticks, `<` and `>` always ask.
+- **Commands that run without asking**: one command per line, matched by its first words. `git status` covers `git status -s`, but `git push` needs its own line. A chain like `npm test && npm run build` runs without asking only if every part is listed. Commands with `$( )`, backticks, `<` or `>` always ask.
 - **Commands it may never run**: refused without asking, even under **Allow all**.
 
-Never beats always, and anything no rule covers asks.
+A never rule beats an always rule, and anything no rule covers asks.
 
-> A command rule guards against slips. Allowing a program allows everything that program can do (`find` can delete files), and a deny rule matches only the command as typed, so commands inside a script go unchecked.
+> A command rule guards against slips. Allowing a program allows everything that program can do (`find` can delete files). A deny rule matches only the command as typed, so commands inside a script aren't checked.
 
-### Skip the questions
+### Approve everything for a while (Allow all)
 
-**Allow all** under **Permissions** in the browser chat, `/permissions allow` in pi, or `--yes` on `languid run`, skips the questions. **Permissions** in the chat and `/permissions` in pi set the same thing, saved on your agent; `--yes` (and `--languid-yes` for pi) is for that run only. **Commands it may never run** are still refused.
+**Allow all** runs every call without asking, except **Commands it may never run**. Turn it on in one of these ways:
 
-## Auto
+| Where | How | How long it lasts |
+| --- | --- | --- |
+| Browser chat | **Permissions** → **Allow all** | Until you change it. Saved on your agent, so pi follows it too. |
+| pi | `/permissions allow` | Same setting as the browser chat |
+| `languid run` | `--yes` (`--languid-yes` for pi) | That run only |
 
-Choose **Auto** under **Permissions** in the browser chat, or type `/auto` in pi, and a classifier model approves calls that are reversible and match what you asked for. Everything else comes to you: in pi as the usual question, in the browser chat, and in your [Inbox](/inbox). It's saved on your agent, so pi and the browser follow the same setting; the status line in pi says **auto** while it's on, and `/auto off` goes back to asking first. For one headless run, use `languid run --auto`: what Auto doesn't approve waits in your Inbox.
+## Let a model approve safe calls (Auto)
 
-Your rules decide first: a call they allow runs, and a call they deny is refused.
+With **Auto**, a small classifier model approves calls that can be undone and match what you asked for. Everything else comes to you as usual.
 
-### Always yours to answer
+- **Browser chat:** choose **Auto** under **Permissions**.
+- **pi:** type `/auto`. The status line says **auto** while it's on, and `/auto off` goes back to asking first.
+- **One headless run:** `languid run --auto`. Calls Auto doesn't approve wait in your [Inbox](/inbox).
 
-The classifier never sees these:
+The setting is saved on your agent, so pi and the browser chat follow the same one. Your rules still decide first: a call they allow runs, and a call they deny is refused.
+
+### Calls Auto never approves
+
+These always come to you, and the classifier never sees them:
 
 - spending money, posting, deleting, and messaging anyone (email, DMs, Discord, Bluesky)
 - pushes, deploys, and anything touching secrets, keys or credentials
@@ -212,29 +246,33 @@ The classifier never sees these:
 - commands whose program can't be read plainly (`$( )`, backticks, a program named by its path or a variable)
 - changes to startup files, login items, scheduled jobs and git hooks
 - calls with arguments too long to read in full
-- writes from your agent's scripts, sharing error reports, and any tool Auto doesn't recognise
-- every [desktop call](#see-the-screen-and-use-apps)
+- writes from your agent's scripts, sharing error reports, and any tool Auto doesn't recognize
+- every [desktop action](#let-your-agent-see-the-screen-and-use-apps)
 
-### What the classifier sees
+### What Auto sends to the classifier
+
+For each call it checks, Auto sends the classifier only:
 
 - the tool's name and its arguments (up to 8,000 characters)
 - your latest message in the thread
 
-Nothing else goes. The classifier is Tev1 4B on Together. Anything short of two clear yeses, a reply slower than 5 seconds, or an error sends the call to you.
+The classifier is Tev1 4B, running on Together. The call comes to you unless the classifier answers yes twice, within 5 seconds and without an error.
 
-### Cost
+### What Auto costs
 
-About $0.008 per 1,000 checks (what Together charges plus Languid's 5%), taken from your [credit](/settings/credits) even when your agent runs on your own API key. With no credit left, Auto checks nothing and every call comes to you.
+About $0.008 per 1,000 checks: Together's price plus Languid's 5%. Languid takes it from your [credit](/settings/credits), even when your agent's model runs on your own API key. With no credit left, Auto checks nothing and every call comes to you.
 
-## MCP servers
+## Run MCP servers on a computer
 
-A computer can also run MCP servers for your agents, like a filesystem or local database server. See [Servers on your computer](tools.md#servers-on-your-computer).
+A computer can also run MCP servers for your agents, such as a filesystem or local database server. See [Servers on your computer](tools.md#servers-on-your-computer).
 
-## Long-running commands
+## Commands that run longer than 10 seconds
 
-A command still running after 10 seconds moves to the background. Your agent gets the output so far and sees the result on the next turn. Background jobs survive a runner restart. To have your agent look over finished jobs, turn that on in [Settings → Background jobs](/agent/settings?tab=threads#jobs).
+A command still running after 10 seconds moves to the background. Your agent gets the output so far, carries on, and sees the result on a later turn. Background commands keep running if the runner restarts. To have your agent look over finished background commands on their own, turn that on in [Settings → Background jobs](/agent/settings?tab=threads#jobs).
 
-## Check and remove computers
+## List or remove computers
+
+To list your computers and whether each is connected, open [Computers](/computers) or run:
 
 ```sh
 languid computer list
@@ -245,10 +283,10 @@ laptop           up    last seen 2026-11-17T07:58:51.065Z
 desktop          up    last seen 2026-11-17T07:58:42.245Z
 ```
 
-[Computers](/computers) shows the same list. To remove one, choose **Remove** there, or run:
+To remove a computer, choose **Remove** on [Computers](/computers), or run:
 
 ```sh
 languid computer remove laptop
 ```
 
-Removing revokes the computer's runner, which then stops, and deletes its rules.
+Removing a computer revokes its runner, which then stops, and deletes its rules.

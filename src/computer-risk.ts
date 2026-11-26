@@ -13,4 +13,4 @@ export const RISK_LINES = [
 ]
 
 /** The docs section that says this at more length. */
-export const RISK_DOCS = '/docs/computers#what-gets-saved'
+export const RISK_DOCS = '/docs/computers#who-can-read-what-your-agents-do-on-a-computer'

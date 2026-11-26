@@ -1,15 +1,15 @@
 # Models
 
-Pick the model your agent thinks with, and who pays for its calls. Each agent runs on one model, and you can switch any time.
+Choose the model your agent thinks with, and who pays for the model's work. Each agent runs on one model at a time, and you can switch whenever you like.
 
 | who pays | price | setup |
 |---|---|---|
-| Your Languid [credit](#credit) | Provider's price plus 5% | None |
+| Your Languid [credit](#pay-with-languid-credit) | Provider's price plus 5% | None |
 | Your own account | The provider bills you | [Bring your own account](#bring-your-own-account) |
 
 Different agents can pay in different ways.
 
-## Languid's models
+## Models Languid hosts
 
 | model | id |
 |---|---|
@@ -19,20 +19,20 @@ Different agents can pay in different ways.
 - The model pickers list it first, under **Picked by Languid**.
 - Your credit pays for Inkling 2 Small only. Every other model runs on an account you connect.
 
-## Pick a model
+## Change your agent's model
 
 Your agent's model applies to every chat: the browser, pi, [Discord](discord.md), [Telegram](telegram.md) and `languid run`. Change it in any of these places:
 
 - **Browser chat:** open **Model**.
 - **pi:** type `/model`.
 - **Settings:** [Settings → General → Model](/agent/settings?tab=general#model), which also shows each model's context window.
-- **Terminal:** `languid agent model scout anthropic/claude-sonnet-5-5`. Leave off the model to see the current one. See [Commands](commands.md#agents).
+- **Terminal:** `languid agent model scout anthropic/claude-sonnet-5-5`. Leave off the model to see the current one. See [Commands](commands.md#manage-agents).
 
 The pickers group models by who pays, show each price, and list only models you can run. If your agent's model stops being available, for example because you removed its key, your agent moves to Inkling 2 Small.
 
-## Credit
+## Pay with Languid credit
 
-Calls to Inkling 2 Small cost the provider's price plus 5%, in US dollars, including the summaries Languid writes of [long threads](agents.md#long-threads). Your invite comes with some credit to start.
+Credit is money you add to your Languid account ahead of time. Calls to Inkling 2 Small cost the provider's price plus 5%, in US dollars, including the summaries Languid writes of [long threads](agents.md#what-happens-when-a-thread-gets-long). Your invite comes with some credit to start.
 
 - **See what's left:** **Credit** in the sidebar.
 - **See what each agent spent:** [Usage](/usage).
@@ -42,19 +42,19 @@ When your credit runs out, calls to Languid's models stop until you add more. Ca
 
 ## Bring your own account
 
-Connect accounts on [Model connections](/settings/models), or from a terminal. The provider bills calls on them, and they spend no credit.
+Connect your own account with a model provider, and the provider bills you directly for your agent's calls. Those calls spend no Languid credit. Connect accounts on [Model connections](/settings/models), or from a terminal.
 
 - Only you can use your connections.
 - Languid stores them encrypted and shows only a key's last four characters.
 - Removing a connection leaves the key valid at the provider. Revoke it there too.
 
-### From a terminal
+### Connect an account from a terminal
 
 `languid connect` lists your connections, and `languid connect chatgpt`, `grok`, `claude` or `openrouter` connects one. ChatGPT and Grok show a code to enter on the provider's page; Claude and OpenRouter ask for an API key, which isn't shown as you paste it. In pi, `/connect` does the same, and so does `/login` in a Languid session.
 
-pi's own sign-in, from `/login` outside Languid, stays on your computer. Your agent's model calls run on Languid and use these connections instead.
+pi's own sign-in, from `/login` outside a Languid session, stays on your computer and isn't used by your agent. Your agent's model calls run on Languid's servers, so they use the connections you make here.
 
-### ChatGPT plan
+### Connect a ChatGPT plan
 
 1. On [Model connections](/settings/models), choose **Connect ChatGPT**.
 2. Enter the code Languid shows on OpenAI's device page. If OpenAI refuses, turn on device code authorization in your ChatGPT security settings.
@@ -66,9 +66,9 @@ GPT-6.2 Sol and GPT-6.2 Astra also come in Fast and Ultrafast versions, such as 
 
 If OpenAI stops accepting your sign-in early, for example after you sign out of ChatGPT everywhere or change your plan, Languid renews it and tries the call again. If that fails too, the error says so and Model connections shows the sign-in as expired: choose **Connect ChatGPT**, or run `/connect chatgpt` in pi, to sign in again.
 
-### Grok plan
+### Connect a Grok plan
 
-Works with SuperGrok or X Premium.
+You need SuperGrok or X Premium.
 
 1. On [Model connections](/settings/models), choose **Connect Grok**.
 2. Approve on xAI's sign-in page, and enter the code Languid shows if asked. The code expires in 15 minutes.
@@ -76,7 +76,7 @@ Works with SuperGrok or X Premium.
 
 Your plan's usage limits apply.
 
-### Anthropic API key
+### Connect an Anthropic API key
 
 Anthropic lets other apps use Claude only with an API key, billed at API prices. Claude plans can't connect here. To put your plan to work, have your agent run [Claude Code](claude-code.md) on your computer.
 
@@ -84,7 +84,7 @@ Anthropic lets other apps use Claude only with an API key, billed at API prices.
 2. On [Model connections](/settings/models), paste it under **Claude** and choose **Connect Claude**. Languid checks the key with Anthropic before saving it.
 3. Pick an `anthropic` model, such as `anthropic/claude-sonnet-5-5`.
 
-### OpenRouter account
+### Connect an OpenRouter account
 
 One [OpenRouter](https://openrouter.ai) account reaches most model providers.
 
@@ -95,7 +95,7 @@ One [OpenRouter](https://openrouter.ai) account reaches most model providers.
 - **Have a key already?** Choose **Paste a key instead**.
 - **Cap spending:** give the key a credit limit in [OpenRouter's settings](https://openrouter.ai/settings/keys).
 
-## Web search
+## Choose a web search service
 
 Pick your agents' search service under [Web search](/settings/models#search) on Model connections.
 

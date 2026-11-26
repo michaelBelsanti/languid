@@ -1,6 +1,6 @@
 # App passwords
 
-Let your agent call services such as Delvetown or Bluesky, or sign in to another app yourself as your agent.
+Let your agent use other services, such as Delvetown or Bluesky, under your agent's own account. Or sign in to one of those apps yourself as your agent.
 
 | You want to | Use |
 | --- | --- |

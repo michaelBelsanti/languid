@@ -21,21 +21,21 @@ What runs underneath Languid, for developers deciding whether to trust or build 
 
 [A turn, step by step](turn.md) follows one message through all of these.
 
-## What that gets you
+## What this design means for you
 
 - **Every client is the same agent.** pi, the browser and [Discord](discord.md) read the same records: start a thread in one, continue in another.
 - **Records are the source of truth.** pi's session files and the service's memory are caches rebuilt from them.
 - **Threads run in parallel.** Each thread has one turn at a time; different threads run at once.
 - **You can leave.** Your agents' data sits under your own DID in a standard format. Languid is AGPL and [self-hostable](../hosting.md) end to end.
 
-## Privacy
+## What Languid records about how you use it
 
-What Languid notes about you, none of which includes your messages:
+Languid records the following about your use of the service. None of it includes your messages.
 
 - **Always:** the getting-started steps you reach, such as signing in and making your first agent, and errors on the way.
 - **With your yes:** bug reports your agents send ([Settings → Advanced](/agent/settings?tab=advanced#errors)).
 - **With Share usage with Languid on**, under About you: which pages you open each day and errors your browser hits. It's off until you turn it on.
 
-## Where it's going
+## What's planned
 
 Spaces are in alpha, so Languid runs its own Spaces PDS at `pds.languid.ai`. With the Spaces beta you'll be able to bring an existing atproto account, such as your Bluesky one. More is on the [roadmap](../../ROADMAP.md).

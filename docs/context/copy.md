@@ -12,7 +12,48 @@
 - UI copy: cut sentences the reader lacks the context to care about.
 - README and list links (Cameron, 2026-11-24): put the link on a relevant word or phrase inside the bold lead-in (**[Memory](...) you own.**), never as a trailing link at the end of the item.
 
-## Docs rule
+## Docs style guide
+
+Cameron, 2026-11-26: "All documentation has to be extremely clear." A reader who skims one heading and its first sentence must come away with the right answer. These rules adapt the [Google](https://developers.google.com/style) and [Microsoft](https://learn.microsoft.com/style-guide/) developer style guides and [Diátaxis](https://diataxis.fr) to Languid. The copy rules above still apply to every docs page.
+
+### Before you write
+
+- **Name the reader and the job.** Each page is one Diátaxis type: a *tutorial* (Quick start, Windows: one guided path), a *how-to* (most pages: get a task done), *reference* (Commands, Records, API tables: look something up) or *explanation* (How it works, A turn: understand why). Don't mix them on one page: link out instead.
+- **Answer the reader's real question.** Write down what they would type into a search box ("who can see the files my agent reads?") and make sure the page answers it in plain words near the top of a section.
+
+### Headings
+
+- **A heading says what the section answers or lets you do, on its own.** Someone reading only the table of contents must know what is there. Use a task ("Add another computer", "Cancel a cloud subscription") or the reader's question in statement form ("Who can read what your agents do"). Never a bare noun that could mean several things ("Settings", "Privacy", "Cost", "Limits", "Auto") or a vague phrase whose subject is missing ("What gets saved": saved where, by whom, and why would I care?).
+- Name the feature as the UI does, and add what it does when the name alone doesn't say: "Let a model approve safe calls (Auto)".
+- Sentence case, no ending punctuation, no "the" at the start unless needed, no links in headings.
+- Renaming a heading changes its anchor. Fix every link to it: `just test test/docs-links.test.ts` lists the broken ones in the docs and in `src/`.
+
+### Sentences and paragraphs
+
+- **Subject and consequence first.** Lead with who does what and what it means for the reader, then the detail. "Languid keeps a copy of every command your agent runs, and Languid can read it" beats "Your agent's private space, shared only with you, saves every tool call."
+- **Say who.** Avoid agentless passives ("is saved", "is sent", "gets checked") unless the actor truly doesn't matter. Name Languid, your agent, your computer, the runner, or the model provider.
+- **Say where.** When something is stored or sent, name the place (your agent's private space, your computer, the model provider) and who can read it there.
+- **Spell out risk plainly.** If a setting can expose data or cost money, the first sentence says so, and the next says what to do about it.
+- **Define a term the first time a page uses it**, in the same sentence or the next: "the runner, a small program Languid installs on your computer". Use one name per thing across all pages (credit, not budget; computer, not machine or node; thread, not conversation or chat session). A Languid feature name (Machine, Standard, Auto, pi) is defined or linked on first use on every page.
+- **One idea per paragraph**, two or three sentences at most. Short sentences: aim for under 25 words. Cut asides in parentheses unless they define something.
+- **Concrete over abstract.** Use the real number, path, button label or command: "sleeps after 5 idle minutes", **Pause**, `~/.languid/mcp.json`.
+- Present tense, second person ("you"), active voice. Avoid "simply", "just", "easy", "please", and "may" when you mean "can".
+
+### Procedures and lists
+
+- Steps go in a numbered list, one action per step, in the order the reader does them. Start each step with the verb, and put where before what: "On [Billing](/billing), choose **Cancel**."
+- Put prerequisites ("You need:") before the first step, and the result ("Your agent can now…") after the last.
+- Use bullets for unordered facts and tables for anything compared along the same columns. Keep list items parallel in grammar.
+- UI labels are **bold**, exactly as the UI spells them. Commands, paths, flags and values are `code`.
+- A warning is a `>` quote placed before the step it applies to, never after.
+
+### Links and checks
+
+- Link each page, setting and concept the first time a page names it. Put the link on the words that name it, never "click here" or a bare URL.
+- Developer-only internals (records, DIDs, lexicons, XRPC) stay on the Developers pages.
+- `test/docs-links.test.ts` must pass. Read the rendered page at phone width after a big edit.
+
+### Every page
 
 Every page has one intended audience and one purpose. Every piece of text answers only what that reader came for; anything else is cut or becomes a link. No filler, marketing ledes or asides. Before editing a page, name its audience and intent and check each sentence against them. /docs/models is titled "Models"; /docs/mcp is "Languid MCP" (Claude and ChatGPT are only example clients).
 

@@ -8153,7 +8153,7 @@ export function createService(opts: ServeOptions) {
   }
 
   /**
-   * MCP Tasks (docs/mcp.md#tasks): a task is one sent message. Its id is the message id with a MAC
+   * MCP Tasks (docs/mcp.md#get-replies-as-mcp-tasks): a task is one sent message. Its id is the message id with a MAC
    * binding it to the caller, so nothing is stored: status and result are read from the thread's
    * records and the run answering it, the same as get_reply.
    */

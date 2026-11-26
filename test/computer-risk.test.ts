@@ -25,8 +25,8 @@ test('the notice comes before the commands that connect a computer', () => {
   assert.ok(home.indexOf(esc(RISK_TITLE)) > home.indexOf('Connect this computer'), "Home, in the Connect this computer step")
 })
 
-test('the docs say what gets saved, and the CLI links there', () => {
+test('the docs say what gets saved and who can read it, and the CLI links there', () => {
   const md = fs.readFileSync(new URL('../docs/site/computers.md', import.meta.url), 'utf8')
-  assert.match(md, /^## What gets saved$/m)
+  assert.match(md, /^## Who can read what your agents do on a computer$/m)
   assert.match(md, /end-to-end encrypted/)
 })

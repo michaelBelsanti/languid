@@ -11,7 +11,7 @@ You need:
 
 ## 1. Sign up
 
-Open your invite link and pick a handle and a password. The link works once. Save the password somewhere safe; there's no email reset yet.
+Open your invite link and pick a handle, the name you sign in with, and a password. The link works once. Save the password somewhere safe; there's no email reset yet.
 
 ## 2. Install
 
@@ -26,7 +26,7 @@ On Windows, run this in PowerShell, then follow [Windows](windows.md):
 ```
 
 1. Your browser opens and shows a code. Approve it only if it matches the code in your terminal.
-2. The installer asks whether to connect this computer, so your agents can run commands here. Read [What gets saved](computers.md#what-gets-saved), then answer y. You can change this later on [Computers](/computers).
+2. The installer asks whether to connect this computer. Connecting lets your agents run commands and read files here, and Languid keeps a copy of everything they read or run. Read [who can read that copy](computers.md#who-can-read-what-your-agents-do-on-a-computer), then answer y to connect. You can connect or remove the computer later on [Computers](/computers).
 
 ## 3. Talk to your agent
 
@@ -36,12 +36,12 @@ Open a new terminal and run:
 languid
 ```
 
-The first time, this makes your first agent and opens a chat with them in [pi](https://pi.dev). After that, `languid` opens the agent you used last. You can also chat in the browser from [Home](/).
+The first time, this makes your first agent and opens a chat with them in [pi](https://pi.dev), a chat app that runs in your terminal. After that, `languid` opens the agent you used last. You can also chat in the browser from [Home](/).
 
 Next:
 
 - [Agents](agents.md): threads, tasks and Machines
-- [Computers](computers.md): where your agent works and [what runs without asking](computers.md#what-runs-without-asking)
+- [Computers](computers.md): where your agent works and [what runs without asking](computers.md#choose-what-runs-without-asking)
 - [Models](models.md): pick a model or [add credit](/settings/credits)
 
 ## If it doesn't work

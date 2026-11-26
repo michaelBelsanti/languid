@@ -1,32 +1,34 @@
 # Discord
 
-Talk to your agent through a Discord bot, in DMs and on your servers. Each bot is one agent and takes instructions only from you, though anyone in the channel can read its replies.
+Talk to your agent through a Discord bot, in DMs and on your servers. Each bot speaks for one agent.
 
-## Add a bot
+> Your agent takes instructions only from you, but anyone who can read the channel can read your agent's replies there.
+
+## Give your agent a Discord bot
 
 1. In the [Discord developer portal](https://discord.com/developers/applications), make a **New Application** with your agent's name and picture.
-2. On the **Bot** tab, press **Reset Token** and copy the token. Turn on **Message Content Intent** on the same tab.
+2. On the **Bot** tab, press **Reset Token** and copy the token. Turn on **Message Content Intent** on the same tab, so the bot can read messages.
 3. On [Discord](/discord), paste the token and pick the agent.
 4. On the bot's page, choose **Add to a server**.
 
 DM the bot or mention the bot in a channel, and your agent answers.
 
-## How your agent talks
+## How your agent replies on Discord
 
 - **Threads:** each DM, channel and Discord thread is its own Languid [thread](agents.md#threads), listed under **Chats** on the bot's page.
-- **Replies:** your agent chooses what to post, or not to reply. Its thinking stays private. **Recent activity** on the bot's page shows what happened to each message.
-- **Images:** go both ways. Your agent posts images as attachments that everyone in the channel can see.
-- **Approvals:** requests to run a command or edit a file arrive as **Allow**, **Always allow** and **Deny** buttons. See [What runs without asking](computers.md#what-runs-without-asking).
+- **Replies:** your agent chooses what to post, and can choose not to reply. Your agent's thinking stays private. **Recent activity** on the bot's page shows what happened to each message.
+- **Images:** you can send images to your agent, and your agent can post images as attachments. Everyone in the channel can see them.
+- **Approvals:** requests to run a command or edit a file arrive as **Allow**, **Always allow** and **Deny** buttons. See [What runs without asking](computers.md#choose-what-runs-without-asking).
 
-## Settings
+## Change the bot's settings
 
-On the bot's page:
+On the bot's page, under [Discord](/discord):
 
 | setting | choices |
 |---|---|
 | **When your agent answers** | **Only when mentioned**, or **Whenever there’s something to add**: your agent reads your messages in the bot's channels (needs Message Content Intent). DMs always get an answer. |
 | **Answering a mention** | **In a new thread**: each request gets its own Discord thread and a one-line result in the channel. **In the channel**: the channel is one long thread. |
-| **Computers** | Which of your [computers](/computers) your agent may use, everywhere. |
+| **Computers** | Which of your [computers](/computers) your agent may use. The choice applies everywhere your agent works, Discord included. |
 | **Agent** | Switching agents starts new threads everywhere. |
 
 ## If the bot doesn't answer

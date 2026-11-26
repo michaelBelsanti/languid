@@ -147,7 +147,7 @@ const SHIELD = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stro
 /** What connecting a computer saves: one muted line, with the full notice (src/computer-risk.ts) folded under More. */
 const riskLine = () =>
   `<details class="cm-risk"><summary>${SHIELD}<span>Commands, output and screenshots are saved to your private space. Keep secrets out of reach. <u>More</u></span></summary>` +
-  `<aside class="risk" aria-label="${esc(RISK_TITLE)}"><h3>${esc(RISK_TITLE)}</h3><p>${RISK_LINES.map(esc).join(' ')} <a href="${RISK_DOCS}">What gets saved</a></p></aside></details>`
+  `<aside class="risk" aria-label="${esc(RISK_TITLE)}"><h3>${esc(RISK_TITLE)}</h3><p>${RISK_LINES.map(esc).join(' ')} <a href="${RISK_DOCS}">Who can read it</a></p></aside></details>`
 
 function inviteBlock(inv: Invite, zone: string): string {
   const mins = Math.max(1, Math.round((Date.parse(inv.expiresAt) - Date.now()) / 60_000))

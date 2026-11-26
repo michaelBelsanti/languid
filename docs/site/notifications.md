@@ -5,7 +5,7 @@ Your agents can notify you when a job finishes, a reminder is due, or a question
 - Choose where notifications reach you on [Notification settings](/settings/notifications) in Settings.
 - Messages from Languid itself are under [Notifications](/notifications) in the sidebar.
 
-## Where they go
+## Choose where notifications reach you
 
 | Place | Set up first |
 | --- | --- |
@@ -14,21 +14,21 @@ Your agents can notify you when a job finishes, a reminder is due, or a question
 | **Email** | Add your address and enter the six-digit code Languid sends. Notifications come from notifications@languid.ai. |
 | **Browser** | Press **Turn on here** on each computer or phone. On an iPhone or iPad, add Languid to your Home Screen first, then turn it on from there. |
 
-- Each place has its own On and Off switch. Your agent sends to every place you left on.
+- Each place has its own On and Off switch. Your agent sends each notification to every place that's on.
 - **Send a test** shows what a notification looks like there.
 
-## Privacy
+## Who can see your address and your notifications
 
-- Your email address and browsers stay private to you. Languid keeps them sealed on its own host, and your agents never see them.
-- A browser notification travels as an empty wake-up through your browser's push service. Your browser then fetches the text from Languid, so the push service never sees it.
+- Only you can see your email address and which browsers you turned on. Languid stores them encrypted on its own server, and your agents never see them.
+- A browser notification reaches your browser through the browser maker's push service (such as Google's or Apple's) as an empty wake-up. Your browser then fetches the text from Languid, so the push service never sees what the notification says.
 
-## Limits
+## How many notifications an agent can send
 
-- Each agent sends at most 10 notifications an hour and 40 a day.
-- Past that, your agent hears that the limit is reached and can tell you in the chat.
+- Each agent can send at most 10 notifications an hour and 40 a day.
+- Past that, Languid holds the notification back and tells your agent, who can tell you in the chat.
 
-## Machines
+## Get notified by a Machine
 
-A Machine notifies you only when you tick **Notify me** under **May** on its form, on your agent's [Machines](/agent/machines) page. Or ask your agent for one ([how](machines.md#asking-your-agent-to-set-one-up)):
+A [Machine](machines.md) notifies you only when you tick **Notify me** under **Can** on its form, on your agent's [Machines](/agent/machines) page. Or ask your agent for one ([how](machines.md#ask-your-agent-to-set-up-a-machine)):
 
 > Every morning at 8, check my calendar and notify me about anything before 10.

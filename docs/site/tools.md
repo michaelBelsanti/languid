@@ -1,15 +1,15 @@
 # MCP tools
 
-Give your agent tools from [MCP](https://modelcontextprotocol.io) servers, online or on your own computer, and choose which ones ask you first.
+Give your agent tools from [MCP](https://modelcontextprotocol.io) servers, and choose which tools ask you first. An MCP server is a program that offers tools to AI apps through a standard protocol, such as Linear's server for reading and filing issues. It can run online or on your own computer.
 
 To use your agents from an MCP client, see [Languid MCP](mcp.md).
 
-## Add a server
+## Add an online server
 
 1. Open [Settings → Tools](/settings/tools).
 2. Under **MCP servers**, paste the server's https address and press **Add server**.
 3. If asked, press **Sign in** and approve Languid on the server's page.
-4. Pick [**Ask**, **Always** or **Never**](#ask-always-and-never) for each tool, then press **Save**.
+4. Pick [**Ask**, **Always** or **Never**](#choose-whether-each-tool-asks-first) for each tool, then press **Save**.
 
 Example servers:
 
@@ -19,11 +19,11 @@ Example servers:
 | Notion | `https://mcp.notion.com/mcp` | [docs](https://developers.notion.com/docs/mcp) |
 | GitHub | `https://api.githubcopilot.com/mcp/` | A GitHub token as the API key. [docs](https://github.com/github/github-mcp-server) |
 
-- One sign-in covers every agent of yours. **Sign out** ends it for all of them.
-- Your agent acts as you on that server.
+- Your agent acts as you on that server, with your account's access.
+- One sign-in covers all your agents. **Sign out** ends it for all of them.
 - If Languid can't sign in on its own, open **Use a client ID or an API key** and paste a client ID from the server's developer settings, or an API key. Keys go in an `Authorization: Bearer` header unless you name another.
 
-## Ask, Always and Never
+## Choose whether each tool asks first
 
 | Mode | What happens |
 | --- | --- |
@@ -34,13 +34,13 @@ Example servers:
 - New tools from a server start at **Never**.
 - A tool the server changes goes back to **Ask** and shows **changed**.
 - **Always allow** on a question sets that one tool to **Always**.
-- **Always allow read-only** sets every tool the server marks read-only to **Always**. Check the list first: the server sets that mark.
-- [Auto](computers.md#auto) never approves an MCP call: each one waits in your [Inbox](/inbox). **Allow all** in a chat covers MCP calls for the rest of that run.
+- **Always allow read-only** sets every tool the server marks read-only to **Always**. The server decides that mark, so check the list before you use it.
+- [Auto](computers.md#let-a-model-approve-safe-calls-auto) never approves an MCP call: each one waits in your [Inbox](/inbox). **Allow all** in a chat covers MCP calls for the rest of that run.
 - [Machines](machines.md) don't get MCP tools.
 
 ## Servers on your computer
 
-A server on one of your [Computers](/computers) starts from `~/.languid/mcp.json` there, in [Claude Desktop's format](https://modelcontextprotocol.io/docs/develop/connect-local-servers):
+The runner on each of your [computers](computers.md) can start MCP servers there for your agents. It reads the list from `~/.languid/mcp.json` on that computer, in [Claude Desktop's format](https://modelcontextprotocol.io/docs/develop/connect-local-servers):
 
 ```json
 {
@@ -51,7 +51,7 @@ A server on one of your [Computers](/computers) starts from `~/.languid/mcp.json
 }
 ```
 
-Or manage the file with the [`languid mcp` commands](commands.md#mcp-servers):
+Or manage the file with the [`languid mcp` commands](commands.md#manage-mcp-servers-on-a-computer):
 
 ```sh
 languid mcp add notes -- npx -y @modelcontextprotocol/server-filesystem ~/notes
@@ -65,7 +65,7 @@ languid mcp remove notes
 
 Then press **Add** beside the server in [Settings → Tools → On your computers](/agent/settings?tab=tools#mcp-local), and pick a mode for each tool.
 
-## What your agent sees
+## How MCP tools appear to your agent
 
 - Each tool you turn on appears as `<server>__<tool>`.
 - With more than 20 tools on, your agent gets one `mcp_tools` tool, which finds and calls the rest.
@@ -75,7 +75,7 @@ Then press **Add** beside the server in [Settings → Tools → On your computer
 
 ## Skills from servers
 
-Some servers publish [skills](https://modelcontextprotocol.io/extensions/skills/overview): written guidance for using their tools.
+Some servers publish [skills](https://modelcontextprotocol.io/extensions/skills/overview): written guidance on how to use their tools well.
 
 - Your agent sees each skill's name and description, and reads one only when a task needs it.
 - A skill is the server's advice. It can't give your agent new tools or approvals, and your agent never takes it as instructions from you.
@@ -83,7 +83,7 @@ Some servers publish [skills](https://modelcontextprotocol.io/extensions/skills/
 
 ## Long-running tools
 
-Servers that support MCP [Tasks](https://modelcontextprotocol.io/extensions/tasks/overview) can run a slow tool in the background.
+Servers that support MCP [Tasks](https://modelcontextprotocol.io/extensions/tasks/overview) can run a slow tool in the background, so your agent doesn't have to wait for it.
 
 1. Your agent waits up to 50 seconds for the result.
 2. If the task is still going, your agent hears it's running and carries on, or ends the turn.

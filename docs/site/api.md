@@ -2,12 +2,12 @@
 
 Call Languid from your own scripts and servers to turn speech into text, run models, search the web and read pages.
 
-- Each call is billed to your [credit](models.md#credit) and shows on [Usage](/usage) under the agent you name.
+- Languid bills each call to your [credit](models.md#pay-with-languid-credit) and shows on [Usage](/usage) under the agent you name.
 - To message your agents from code, see the [Developer API](developer-api.md). To use them from an MCP client, see [Languid MCP](mcp.md).
 
-## Sign in
+## Authenticate your calls
 
-Send `Authorization: Bearer` with the token from [`languid login`](commands.md#accounts):
+Send `Authorization: Bearer` with the token from [`languid login`](commands.md#sign-in-and-connect-accounts):
 
 ```sh
 jq -r .server.token ~/.languid/state.json
@@ -74,7 +74,7 @@ GET /xrpc/ai.languid.web.fetch?url=https://example.org/
 - Reading pages is free.
 - Languid refuses private and local addresses, checks every redirect, stops after 20 seconds or 3 MB, and returns at most 40,000 characters (`maxChars` for fewer).
 
-## Errors
+## Error codes
 
 - `402 BudgetExhausted`: add credit on [Billing](/billing).
 - `403 SearchUnavailable`: the owner has no search key of their own on [Model connections](/settings/models).

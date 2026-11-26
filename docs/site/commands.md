@@ -2,7 +2,7 @@
 
 Every `languid` command an owner uses. `languid --help` lists them all, including self-hosting commands.
 
-## Updates
+## Update Languid
 
 | command | what it does |
 |---|---|
@@ -14,9 +14,9 @@ Every `languid` command an owner uses. `languid --help` lists them all, includin
 - Installed before 1.1.0? Run the [Quickstart](quickstart.md) install command once. Git checkouts are never overwritten.
 - The web app updates when you reload it.
 
-## Chat
+## Chat with an agent
 
-See [Agents and memory](agents.md#the-chat) and [Threads](agents.md#threads).
+See [Agents and memory](agents.md#use-the-browser-chat) and [Threads](agents.md#threads).
 
 | command | what it does |
 |---|---|
@@ -31,7 +31,7 @@ See [Agents and memory](agents.md#the-chat) and [Threads](agents.md#threads).
 - Anything after the agent's name in `languid chat` goes to pi: `languid chat scout -c` continues the last pi session in this folder.
 - Calls that need your approval: pick **Allow once**, **Always allow** (outside services) or **Deny** in pi, or answer in your [Inbox](/inbox). Closing pi cancels them.
 
-## Agents
+## Manage agents
 
 See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passwords](app-passwords.md).
 
@@ -45,9 +45,9 @@ See [Make an agent](agents.md#make-an-agent), [Models](models.md) and [App passw
 | `languid agent app-password create <agent> <name>` | Create an app password and print it once (in your own terminal) |
 | `languid agent app-password revoke <agent> <name>` | [Revoke an app password](app-passwords.md#review-or-revoke-a-password) |
 
-## Permissions
+## Set what runs without asking
 
-The same rules as [Settings → Computers](/agent/settings?tab=computers#rules). See [What runs without asking](computers.md#what-runs-without-asking) and [Approvals for apps](approvals.md).
+The same rules as [Settings → Computers](/agent/settings?tab=computers#rules). See [Choose what runs without asking](computers.md#choose-what-runs-without-asking) and [Approvals for apps](approvals.md).
 
 | command | what it does |
 |---|---|
@@ -59,7 +59,7 @@ The same rules as [Settings → Computers](/agent/settings?tab=computers#rules).
 | `languid permissions write <agent> <collection>` | Let scripts write one kind of data. Add `--rkey`, `--repo`, `--ask` or `--remove` |
 | `languid permissions policy <agent> [file\|-] [--default]` | Print, replace or reset the full script rules as JSON |
 
-## Computers
+## Manage computers
 
 See [Computers](computers.md), or manage them on [Computers](/computers).
 
@@ -71,7 +71,7 @@ See [Computers](computers.md), or manage them on [Computers](/computers).
 | `languid computer remove <name>` | Remove a computer and revoke its runner |
 | `languid computer run` | Start this computer's runner by hand |
 
-## MCP servers
+## Manage MCP servers on a computer
 
 See [MCP tools](tools.md). Turn on their tools in [Settings → Tools](/agent/settings?tab=tools#mcp-local).
 
@@ -82,7 +82,7 @@ See [MCP tools](tools.md). Turn on their tools in [Settings → Tools](/agent/se
 | `languid mcp remove <name>` | Stop offering a server |
 | `languid mcp import [--yes]` | Copy servers from Claude Desktop, Claude Code, Cursor and VS Code, after you say yes |
 
-## Accounts
+## Sign in and connect accounts
 
 | command | what it does |
 |---|---|
@@ -92,29 +92,31 @@ See [MCP tools](tools.md). Turn on their tools in [Settings → Tools](/agent/se
 | `languid account list` | Every account signed in on this computer |
 | `languid account use <handle>` | Switch to another signed-in account |
 | `languid --as <handle> <command>` | Run one command as another account, without switching |
-| `languid connect` | Your [model connections](models.md#from-a-terminal): ChatGPT, Grok, Claude, OpenRouter |
+| `languid connect` | Your [model connections](models.md#connect-an-account-from-a-terminal): ChatGPT, Grok, Claude, OpenRouter |
 | `languid connect <chatgpt\|grok\|claude\|openrouter>` | Connect one: a code for ChatGPT and Grok, an API key for Claude and OpenRouter |
 | `languid disconnect <name>` | Disconnect one |
 
-## Problems
+## Report a problem
 
 | command | what it does |
 |---|---|
 | `languid report ["what went wrong"]` | Send Languid a problem report from this computer |
 | `languid report --logs` | The same, with this computer's Languid logs if you say yes |
 
-## In pi
+## Commands inside pi
+
+Type these in a pi chat, the terminal chat that `languid` opens.
 
 | command | what it does |
 |---|---|
-| `/model` | Pick your agent's [model](models.md#pick-a-model) |
+| `/model` | Pick your agent's [model](models.md#change-your-agents-model) |
 | `/connect [name]` | Connect ChatGPT, Grok, Claude or OpenRouter for your agents. `/login` does the same here |
 | `/threads` | Open any of your agent's [threads](agents.md#threads), from any computer |
 | `/threads new` | Start a new thread |
 | `/rename` | Name this thread |
-| `/compact` | Summarize the thread's older messages now. See [Long threads](agents.md#long-threads) |
-| `/permissions` | Ask first, [Auto](computers.md#auto) or Allow all, for `bash`, `edit` and `write`. Saved on your agent, like **Permissions** in the browser chat |
-| `/auto` | Turn on [Auto](computers.md#auto). `/auto off` goes back to asking first |
-| `/approvals` | List the rules for [what runs without asking](computers.md#what-runs-without-asking), and remove them |
-| `/languid` | Show your agent, its thread and its computers |
-| `/languid blocks` | Show its [memory](/agent/memory) blocks |
+| `/compact` | Summarize the thread's older messages now. See [Long threads](agents.md#what-happens-when-a-thread-gets-long) |
+| `/permissions` | Ask first, [Auto](computers.md#let-a-model-approve-safe-calls-auto) or Allow all, for `bash`, `edit` and `write`. Saved on your agent, like **Permissions** in the browser chat |
+| `/auto` | Turn on [Auto](computers.md#let-a-model-approve-safe-calls-auto). `/auto off` goes back to asking first |
+| `/approvals` | List the rules for [what runs without asking](computers.md#choose-what-runs-without-asking), and remove them |
+| `/languid` | Show your agent, this thread and your agent's computers |
+| `/languid blocks` | Show your agent's [memory](/agent/memory) blocks |

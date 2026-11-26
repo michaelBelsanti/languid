@@ -4,7 +4,7 @@ For developers reading or building on an agent's data: each `ai.languid.*` [reco
 
 > These shapes are drafts. The tables link each published [lexicon](https://atproto.com/specs/lexicon); the source of truth is [src/records.ts](../../src/records.ts).
 
-## Browse them
+## Browse your agent's records
 
 Open your agent's [Records page](/agent/records) (`/agents/<handle>/records`). Like pds.ls, it goes repo, collection, record as JSON. References are links, each record lists what points at it, and you can paste an `at://` URI to jump to it.
 
@@ -15,7 +15,7 @@ Open your agent's [Records page](/agent/records) (`/agents/<handle>/records`). L
 - **One writer:** only the Languid service writes to the space, since Spaces have no compare-and-swap.
 - **JSON strings:** arbitrary JSON from a model is stored as a string, since the [atproto data model](https://atproto.com/specs/data-model) has no floats.
 
-## Public
+## Public records
 
 | Collection | Key | In | What |
 |---|---|---|---|
@@ -40,7 +40,7 @@ Open your agent's [Records page](/agent/records) (`/agents/<handle>/records`). L
 | `ai.languid.approval.request` | TID | a call waiting for your yes, and its expiry ([Approvals](approvals.md), [lexicon](../../lexicons/ai.languid.approval.request.json)) |
 | `ai.languid.tool.approval` | the request's | your answer, who gave it, and through which app ([lexicon](../../lexicons/ai.languid.tool.approval.json)) |
 | `ai.languid.computer.node` | computer name | a [computer](computers.md) your agent may use |
-| `ai.languid.computer.permissions` | computer name | [what runs on that computer without asking](computers.md#what-runs-without-asking) |
+| `ai.languid.computer.permissions` | computer name | [what runs on that computer without asking](computers.md#choose-what-runs-without-asking) |
 | `ai.languid.mcp.servers` | `self` | your agent's [MCP servers](tools.md) and what each tool may do, signed by Languid |
 | `ai.languid.machine` | TID | a [Machine](machines.md): background work and what triggers it ([lexicon](../../lexicons/ai.languid.machine.json)) |
 | `ai.languid.run.wakeup` | TID | one automated run, from a Machine or a finished job ([lexicon](../../lexicons/ai.languid.run.wakeup.json)) |
@@ -58,7 +58,7 @@ An `ai.languid.run` has `kind` (chat, helper for a task, machine, wakeup), `via`
 | `at://<owner DID>/space/ai.languid.space.owner/self` | `ai.languid.owner.profile`: what you said you use Languid for ([lexicon](../../lexicons/ai.languid.owner.profile.json)) |
 | `at://<agent DID>/space/ai.languid.space.telemetry/self` | your agent's [error reports](/agent/settings?tab=advanced#errors), and your answer about sharing them |
 
-## How they fit together
+## How records point to each other
 
 - A **message** names its thread by record key. Each **tool.call** names its assistant message, and each **tool.result** names its call.
 - `author` is the sender's DID, set by the service from their sign-in. `via` is the client (`pi`, `web`, `cli`, `api`, `discord`, …), set by the client: treat it as a label.

@@ -48,7 +48,7 @@ const form = (fields: Record<string, string>, label: string, cls = '') =>
 const note = (html: string) => `<span class="k-note">${html}</span>`
 
 /** Each item's section in the docs. */
-const DOCS: Record<Plan, string> = { sandbox: '/docs/computers#computer', volume: '/docs/computers#volume' }
+const DOCS: Record<Plan, string> = { sandbox: '/docs/computers#what-the-cloud-computer-includes', volume: '/docs/computers#keep-files-on-a-volume' }
 
 /** A plan's row: its state (a tag only for a failed payment or an ending plan) and the one thing to do with it. */
 function planRow(v: BillingView, which: Plan, live: Subscription | undefined, blocked?: string): string {

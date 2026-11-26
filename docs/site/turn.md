@@ -8,7 +8,7 @@ Which server does each part of a turn on the hosted service, and what it writes 
 | --- | --- |
 | **The service** (`languid-nimbus` on Fly) | One Node process. Serves the web app and API, runs every turn, calls models, queues tool calls, runs the [Discord](discord.md) bots and the wakeup clock. |
 | **The PDS** (`languid-pds`, at `pds.languid.ai`) | A standard [atproto PDS](https://atproto.com/guides/self-hosting) with the agents' accounts and every [record](records.md) in their spaces. |
-| **Runners** | On your [computers](computers.md) or in [a cloud sandbox](computers.md#a-cloud-sandbox). Each connects out, picks up its tool calls, and sends back results. |
+| **Runners** | On your [computers](computers.md) or in [a cloud sandbox](computers.md#rent-a-cloud-computer-from-languid). Each connects out, picks up its tool calls, and sends back results. |
 | **Model providers** | Modal, Together, OpenRouter, Anthropic, OpenAI and others, on Languid's keys or your own connection ([Models](models.md)). |
 
 ## Step by step
@@ -29,7 +29,7 @@ Once per service start, the service finds the agent (account, owner, space) in i
 
 The service refuses the message and writes nothing unless:
 
-- it holds credentials for the model's provider: Languid's key for [Languid's models](models.md#languids-models), or your [own account](models.md#bring-your-own-account);
+- it holds credentials for the model's provider: Languid's key for [Languid's models](models.md#models-languid-hosts), or your [own account](models.md#bring-your-own-account);
 - a call on Languid's key has [credit](/settings/credits) left;
 - you have fewer than 8 runs going.
 
@@ -45,7 +45,7 @@ Twice a second the page fetches new events and the reply so far (`GET runs/<id>?
 
 The turn loop rebuilds the conversation from memory: system prompt, pinned blocks, the list of other blocks, the latest summary, then the messages.
 
-Near the context window, it compacts first: one extra model call, sent with the same context so the provider's prompt cache answers it, writes an `ai.languid.conversation.summary` that stands in for older messages. A quiet [long thread](agents.md#long-threads) is compacted the same way after a few minutes (trigger `idle`), before its cache expires.
+Near the context window, it compacts first: one extra model call, sent with the same context so the provider's prompt cache answers it, writes an `ai.languid.conversation.summary` that stands in for older messages. A quiet [long thread](agents.md#what-happens-when-a-thread-gets-long) is compacted the same way after a few minutes (trigger `idle`), before its cache expires.
 
 ### Calling the model
 
@@ -63,7 +63,7 @@ Before the `bash` call runs, the service writes the model's message and an `ai.l
 
 ### Asking you first
 
-Your [rules for that computer](computers.md#what-runs-without-asking) decide first: always-allowed runs, never-allowed is refused. Otherwise, if the page is set to ask, it shows **Allow** and **Deny**, and the call waits until you answer or time runs out ([Approvals for apps](approvals.md)).
+Your [rules for that computer](computers.md#choose-what-runs-without-asking) decide first: always-allowed runs, never-allowed is refused. Otherwise, if the page is set to ask, it shows **Allow** and **Deny**, and the call waits until you answer or time runs out ([Approvals for apps](approvals.md)).
 
 ### Handing the call to your computer
 

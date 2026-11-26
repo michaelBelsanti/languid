@@ -1,6 +1,6 @@
 # Standards
 
-A standard is a moment from a conversation plus what a good reply looks like. Languid checks your agent against your standards before you change the [model](models.md) or [instructions](agents.md#instructions), so a change can't quietly undo what already works.
+A standard is a test for your agent: a moment from a past conversation, plus your note on what a good reply looks like. Before you change your agent's [model](models.md) or [instructions](agents.md#write-your-agents-instructions), Languid replays your standards against the new setup, so you see whether the change breaks something that already works.
 
 Open [Standards](/agent/standards) from the menu under your agent's name to see your standards, check them, and see how each check went.
 
@@ -8,26 +8,26 @@ Open [Standards](/agent/standards) from the menu under your agent's name to see 
 
 1. Under any reply, click 👍 if it was good or 👎 if it was wrong.
 2. Say what was good, or what your agent should have done.
-3. To keep the standard out of your agent's sight, tick **Hold out**.
+3. To keep your agent from seeing the standard, tick **Hold out**. Held-out standards test whether your agent does well without having studied the answer.
 4. Click **Save as a standard**. Languid keeps the conversation up to that reply, your note, and your agent's [memory](agents.md#memory-blocks) as it was.
 
-Your agent can write standards too. The gate counts only yours and the held-out ones.
+Your agent can write standards too. The gate (below) counts only the standards you wrote and the held-out ones.
 
-## Check them
+## Check your agent against your standards
 
 | Button | What it does |
 | --- | --- |
 | **Check all** | Runs every standard a few times (**Trials per standard**) on a copy of your agent. Real conversations and memory stay as they are. |
-| **Run the gate** | Checks your standards and the held-out ones. Passes only when every trial passes. |
+| **Run the gate** | Checks the standards you wrote and the held-out ones. The gate passes only when every trial passes. Run it before you change the model or instructions. |
 
 Each standard's page shows what the standard asks, how it's graded, and every trial with its transcript.
 
-## Cost and settings
+## What checks cost, and how to limit them
 
-- Checks spend [credit](models.md#credit), like a conversation.
+- Checks spend [credit](models.md#pay-with-languid-credit), like a conversation.
 - A judge model grades the checks that need judgment. Pick the judge under **Settings** on the [Standards](/agent/standards) page.
 - **Trials a day** caps how many trials your agent may start without you.
 
 ## For developers
 
-Standards are evals in the code and the [command line](commands.md): `languid eval add`, `languid eval run` and the `ai.languid.eval.*` lexicons. [Evals](../evals.md) covers the case format, graders, runs and the training corpus.
+Standards are called evals in the code and the [command line](commands.md): `languid eval add`, `languid eval run` and the `ai.languid.eval.*` lexicons. [Evals](../evals.md) covers the case format, graders, runs and the training corpus.

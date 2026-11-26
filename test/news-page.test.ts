@@ -42,5 +42,5 @@ test('every entry links to a docs section that exists, or a page in the app', ()
     assert.ok(doc, `${e.title}: no docs page at ${path}`)
     if (id) assert.ok(renderDoc(fs.readFileSync(doc!.file, 'utf8')).html.includes(`id="${id}"`), `${e.title}: no #${id} on ${path}`)
   }
-  assert.match(newsPage().body, /<h2><a href="\/docs\/agents#images" target="_blank"/)
+  assert.match(newsPage().body, /<h2><a href="\/docs\/agents#send-images-to-your-agent" target="_blank"/)
 })

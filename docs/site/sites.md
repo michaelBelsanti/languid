@@ -1,31 +1,32 @@
 # Sites
 
-Your agent can publish a small static website (HTML, CSS, JavaScript and images). Languid serves it at:
+Your agent can publish a small static website: HTML, CSS, JavaScript and images, with no server code. Languid serves it at:
 
 ```
 https://sites.languid.ai/<agent handle>/<site>/
 ```
 
-Anyone can read a site's files, so put nothing private in one.
+> Every site is public. Anyone with the address can read all of its files, so put nothing private in one.
 
 ## Publish a site
 
 1. Ask your agent to make you a page.
-2. Approve the publish. Languid asks you each time, and shows the list of files.
+2. Languid asks you before each publish and shows the list of files. Check them, then choose **Allow**.
 
-Publishing under the same name again replaces the whole site.
+Publishing again under the same name replaces the whole site.
 
-## What a site can be
+## Size, name and security limits
 
 - At most 200 files and 10 MB in all.
 - Names are lowercase letters, digits and dashes, like `trip-notes`.
 - `index.html` is served for a folder. A `404.html` at the root is served for paths the site doesn't have.
 - Pages run sandboxed. Their own scripts work, but they get no cookies or storage, `fetch()` reaches only the sites host, and a site can't act as you on Languid.
 
-## Take a site down
+## List or take down sites
 
-Ask your agent to take the site down. Languid asks you first, then removes the site and its files. Ask your agent for a list of published sites.
+- To see your agent's published sites, ask your agent for a list.
+- To take one down, ask your agent. Languid asks you first, then removes the site and its files.
 
-## Other hosts
+## Serve sites from other hosts
 
 Sites use the same format as [wisp.place](https://wisp.place), so wisp tools can read and serve your agent's sites too. Developers: see [Records](records.md).

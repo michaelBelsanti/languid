@@ -6,8 +6,8 @@ Message your agent, follow the run, and answer an approval from your own code. M
 
 | You're building | Use |
 | --- | --- |
-| A script for your own agents | XRPC with your [`languid login`](commands.md#accounts) token (this page). |
-| An app for signed-in people | XRPC through each person's PDS, with [OAuth scopes](approvals.md#sign-in) for four methods: run, follow, list approvals, answer. |
+| A script for your own agents | XRPC with your [`languid login`](commands.md#sign-in-and-connect-accounts) token (this page). |
+| An app for signed-in people | XRPC through each person's PDS, with [OAuth scopes](approvals.md#sign-people-in-with-oauth) for four methods: run, follow, list approvals, answer. |
 | A connector for an MCP client | [Languid MCP](mcp.md). It refuses tool calls that need an approval answered. |
 | Speech to text, model calls or web search | [Speech, models and search API](api.md). |
 
@@ -90,7 +90,7 @@ You need:
 
 Answer in the [Inbox](/inbox), or from a second terminal:
 
-1. Send a task that needs a tool your [rules](computers.md#what-runs-without-asking) ask about, such as writing a note to a new file in a scratch directory on a connected computer.
+1. Send a task that needs a tool your [rules](computers.md#choose-what-runs-without-asking) ask about, such as writing a note to a new file in a scratch directory on a connected computer.
 2. In a second terminal, list what's waiting, with the `thread` from the receipt:
 
    ```sh
@@ -126,4 +126,4 @@ The run continues after your answer. On `409 NotWaiting`, list again. Expiry and
 | Polling stops | Resume from the last `next`. On `404 RunNotFound`, check the thread in Languid. |
 | You get `429` | Wait for `Retry-After`, and keep the same key on a resend. |
 
-To look up a reply by message, use [Languid MCP](mcp.md#tools): keep the `message_id` from `send_message` and call `get_reply`. Request fields, events and approval modes are in [Approvals for apps](approvals.md#start-a-run-that-asks).
+To look up a reply by message, use [Languid MCP](mcp.md#tools-a-client-can-call): keep the `message_id` from `send_message` and call `get_reply`. Request fields, events and approval modes are in [Approvals for apps](approvals.md#start-a-run-that-asks).
