@@ -9026,7 +9026,13 @@ export function createService(opts: ServeOptions) {
       if (retry) return tooMany(res, retry)
       const origin = 'origin' in signIn ? signIn.origin : opts.url ?? DEFAULT_SERVICE
       // Loaded on the first docs request, so the CLI (which imports this file) never loads marked.
-      const { docAt, docMarkdown, docsPage, llmsTxt } = await import('./docs.ts')
+      const { docAt, docCard, docCardAt, docMarkdown, docsPage, llmsTxt } = await import('./docs.ts')
+      const card = docCardAt(url.pathname)
+      if (card) {
+        const png = await docCard(card, origin)
+        res.writeHead(200, { 'content-type': 'image/png', 'content-length': png.length, 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' })
+        return res.end(req.method === 'HEAD' ? undefined : png)
+      }
       const found = docAt(url.pathname)
       if (url.pathname === '/llms.txt' || found?.markdown) {
         res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' })

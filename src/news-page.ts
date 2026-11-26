@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 95, date: '2026-11-26', title: 'Docs links show a card', body: 'A link to a docs page shared on Bluesky, Discord, Slack or iMessage now shows a card with the page\'s title and what it covers.', href: '/docs' },
   { n: 94, date: '2026-11-26', title: 'Every agent knows their way around Languid', body: 'Each agent now has a languid-system memory block: notes from Languid on sending feedback, reading the docs and helping you set up computers and Machines, kept up to date for every agent. Every new agent also starts with the setup steps pinned, and unpins them once you\'re set up. Your agent reads Languid\'s docs without asking you first.', href: '/docs/agents#memory-blocks' },
   { n: 93, date: '2026-11-26', title: 'Docs and source from the sidebar', body: 'The foot of the sidebar now links the docs and Languid\'s source code, on a computer and on a phone.', href: '/docs' },
   { n: 92, date: '2026-11-26', title: 'One message box, one title, one way to delete', body: 'Home now uses the same message box as a chat. Each page shows its title once: in the page on a computer, in the top bar on a phone. Remove and Delete are quiet text everywhere, and the last step of a delete is the one red button. Settings sections are pills, rails that scroll fade at the edge, and the setup boxes on Discord, Telegram and Computers lost their borders.', href: '/docs/agents#the-chat' },

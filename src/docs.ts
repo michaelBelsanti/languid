@@ -62,6 +62,24 @@ export function docAt(pathname: string): { doc: DocPage; markdown: boolean } | u
   return doc && { doc, markdown: !!m[2] }
 }
 
+/** The docs page whose link card is at a path (`/docs/machines.png`, `/docs/index.png` for /docs). */
+export function docCardAt(pathname: string): DocPage | undefined {
+  const m = /^\/docs\/([a-z-]+)\.png$/.exec(pathname)
+  if (!m) return undefined
+  const slug = m[1] === 'index' ? '' : m[1]
+  return DOC_PAGES.find((p) => p.slug === slug)
+}
+
+const cardHref = (p: DocPage) => `/docs/${p.slug || 'index'}.png`
+const cardTitle = (p: DocPage) => (p.slug ? p.title : 'Languid docs')
+const cardSection = (p: DocPage) => (p.slug ? p.section : 'Docs')
+
+/** A page's link card, as PNG. */
+export async function docCard(doc: DocPage, origin: string): Promise<Buffer> {
+  const { cardPng } = await import('./og-image.ts')
+  return cardPng({ title: cardTitle(doc), section: cardSection(doc), description: doc.description, address: `${new URL(origin).host}${href(doc)}` })
+}
+
 const sources = new Map<string, string>()
 const read = (file: string) => {
   let s = sources.get(file)
@@ -207,7 +225,13 @@ export function docsPage(doc: DocPage, origin: string): Page {
       (next ? `<a href="${href(next)}">Next: ${esc(next.title)}</a>` : '<span></span>') +
       `<a href="${mdHref(doc)}" class="muted">This page as Markdown</a></p>` +
       `</article><script src="${DOCS_JS_HREF}" defer></script>`,
-    { path, script: true, bodyClass: 'docs', headers: { link: `<${mdHref(doc)}>; rel="alternate"; type="text/markdown"` } },
+    {
+      path,
+      script: true,
+      bodyClass: 'docs',
+      share: { title: doc.slug ? `${doc.title} · Languid docs` : 'Languid docs', description: doc.description, url: `${origin}${path}`, image: `${origin}${cardHref(doc)}`, imageAlt: `${cardTitle(doc)}: ${doc.description}` },
+      headers: { link: `<${mdHref(doc)}>; rel="alternate"; type="text/markdown"` },
+    },
   )
 }
 
