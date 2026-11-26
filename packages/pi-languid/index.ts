@@ -295,7 +295,7 @@ export default function languid(pi: ExtensionAPI) {
             ['/threads', 'switch conversations'],
             ['/model', 'choose a model'],
             ['/permissions', 'ask first, auto or allow all'],
-            ['/approvals', 'tools that always run'],
+            ['/approvals', 'what runs without asking'],
           ].map(([command, description]) =>
             theme.fg('text', command.padEnd(12)) + theme.fg('muted', description),
           ).join('\n')
@@ -762,7 +762,7 @@ export default function languid(pi: ExtensionAPI) {
   }
 
   pi.registerCommand('permissions', {
-    description: 'languid: when the agent changes things on your computers: ask first, auto or allow all',
+    description: 'languid: Ask first, Auto or Allow all, for commands and file changes',
     getArgumentCompletions: (prefix: string) => {
       const items = MODES.filter((m) => m.startsWith(prefix.trim().toLowerCase())).map((m) => ({ value: m, label: m }))
       return items.length ? items : null
@@ -775,8 +775,8 @@ export default function languid(pi: ExtensionAPI) {
         if (!mode) return ctx.ui.notify(`languid: use ${MODES.join(', ')}`, 'warning')
         return setMode(mode, ctx)
       }
-      const options = MODES.map((m) => `${MODE_LABEL[m]}${m === approvalMode ? '  ← now' : ''}: ${MODE_HELP[m]}`)
-      const picked = await ctx.ui.select(`${agent}: when it runs bash, edit or write`, options)
+      const options = MODES.map((m) => `${MODE_LABEL[m]}${m === approvalMode ? '  ← now' : ''}: ${agent} ${MODE_HELP[m]}`)
+      const picked = await ctx.ui.select(`Permissions for ${agent}: commands and file changes`, options)
       const mode = picked === undefined ? undefined : MODES[options.indexOf(picked)]
       if (mode && mode !== approvalMode) await setMode(mode, ctx)
     },
@@ -907,9 +907,9 @@ export default function languid(pi: ExtensionAPI) {
 const MODES = ['ask', 'auto', 'allow'] as const satisfies readonly ApprovalMode[]
 const MODE_LABEL: Record<ApprovalMode, string> = { ask: 'Ask first', auto: 'Auto', allow: 'Allow all' }
 const MODE_HELP: Record<ApprovalMode, string> = {
-  ask: 'asks before each bash, edit and write.',
-  auto: 'runs what you asked for after a quick check, on your credit. Deleting, pushing, sending, spending and secrets still ask.',
-  allow: 'runs bash, edit and write without asking.',
+  ask: 'asks you every time.',
+  auto: 'goes ahead with steps you asked for that are easy to undo, and asks you before spending money, posting, deleting, sending messages or touching secrets. Each check uses a little credit.',
+  allow: 'never asks.',
 }
 
 /** Why Auto asked about a call anyway, as a line under the question. */

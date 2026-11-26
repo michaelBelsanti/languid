@@ -462,7 +462,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   assert.deepEqual(await client.allowTool('box', 'bash'), [{ computer: 'box', tool: 'bash' }])
   assert.match(
     await (await page()).text(),
-    /<div class="rules" data-rules><div class="menu-label">Always allowed<\/div><div class="rule" data-computer="box" data-tool="bash"><span><code>bash<\/code> on box<\/span><button type="button" class="rule-remove" aria-label="Ask before bash on box again">Ask again<\/button><\/div><\/div>/,
+    /<div class="rules" data-rules><div class="menu-label">Runs without asking<\/div><div class="rule" data-computer="box" data-tool="bash"><span>Commands on box<\/span><button type="button" class="rule-remove" aria-label="Ask before bash on box again">Ask again<\/button><\/div><\/div>/,
   )
   // `languid run` without --yes has no one to ask, but the saved rule still lets the call run.
   const viaRun = path.join(dir, 'always-run')

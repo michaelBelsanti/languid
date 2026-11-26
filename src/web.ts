@@ -3421,6 +3421,8 @@ const ICON_SEND = icon('<path d="M12 19V5.5M6.5 11 12 5.5l5.5 5.5"/>')
 const ICON_MIC = icon('<rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M6 11.5a6 6 0 0 0 12 0M12 17.5v3"/>')
 const ICON_STOP = icon('<rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" stroke="none"/>')
 const ICON_MODEL = icon('<path d="M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6z"/><path d="M18 16.5c.2 1.1.8 1.7 1.9 1.9-1.1.2-1.7.8-1.9 1.9-.2-1.1-.8-1.7-1.9-1.9 1.1-.2 1.7-.8 1.9-1.9z"/>')
+/** What a saved always-allow rule lets run, in the Permissions menu's words. */
+const RULE_WORDS: Record<string, string> = { bash: 'Commands', edit: 'File edits', write: 'New files' }
 const ICON_SHIELD = icon('<path d="M12 3.8l6.5 2.6v5.1c0 4-2.8 7-6.5 8.7-3.7-1.7-6.5-4.7-6.5-8.7V6.4z"/><path d="M12 9v3.5"/><circle cx="12" cy="15.4" r=".8" fill="currentColor" stroke="none"/>')
 const ICON_COMPUTER = icon('<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>')
 const ICON_CHECK = icon('<path d="M5 12.5l4.5 4.5L19 7.5"/>')
@@ -3597,22 +3599,22 @@ export function chatPage(v: ChatView): Page {
       `title="Whether ${esc(shown)} asks before bash, edit and write">${ICON_SHIELD}<b>Permissions</b><span>${modeLabel}</span>${ICON_CHEVRON}</button>`
     : ''
   const rules = v.alwaysAllowed ?? []
-  // A saved rule, as chat.js's ruleNode draws one.
+  // A saved rule, as chat.js's ruleNode draws one: what it lets run, in words, and where.
   const ruleRow = (r: { computer: string; tool: string }) =>
-    `<div class="rule" data-computer="${esc(r.computer)}" data-tool="${esc(r.tool)}"><span><code>${esc(r.tool)}</code> on ${esc(r.computer)}</span>` +
+    `<div class="rule" data-computer="${esc(r.computer)}" data-tool="${esc(r.tool)}"><span>${esc(RULE_WORDS[r.tool] ?? r.tool)} on ${esc(r.computer)}</span>` +
     `<button type="button" class="rule-remove" aria-label="${esc(`Ask before ${r.tool} on ${r.computer} again`)}">Ask again</button></div>`
   const approvalMenu = v.computers.length
     ? `<div class="menu" id="approval-menu" role="listbox" aria-label="Permissions" hidden>` +
-      `<div class="menu-head"><b>Permissions</b><span>for bash, edit and write</span></div>` +
-      option('ask', 'Ask first', mode === 'ask', '', 'you allow each one') +
-      option('allow', 'Allow all', mode === 'allow', '', 'they run without asking') +
-      option('auto', 'Auto', mode === 'auto', '', v.autoApproval === 'no_credit' ? 'needs credit' : 'a classifier checks each') +
+      `<div class="menu-head"><b>Permissions</b><span>commands and file changes</span></div>` +
+      option('ask', 'Ask first', mode === 'ask', '', 'asks every time') +
+      option('allow', 'Allow all', mode === 'allow', '', 'never asks') +
+      option('auto', 'Auto', mode === 'auto', '', v.autoApproval === 'no_credit' ? 'needs credit' : 'asks before risky steps') +
       `<p class="menu-note">${
         v.autoApproval === 'no_credit'
-          ? 'Auto needs credit. Add credit on Billing and Auto checks each request; until then, they come to your Inbox.'
-          : `Auto: A classifier model reviews each request and approves the ones that are reversible and match what you asked for. Spending money, posting, deleting and sending messages always come to your Inbox. Each check costs a small amount of credit, ${esc(checkPrice())}.`
+          ? `Auto needs credit. Add some on Billing; until then, ${esc(shown)} asks you every time.`
+          : `Auto: ${esc(shown)} goes ahead with steps you asked for that are easy to undo, and asks you before spending money, posting, deleting or sending messages. Each check uses a little credit, ${esc(checkPrice())}.`
       }</p>` +
-      `<div class="rules" data-rules${rules.length ? '' : ' hidden'}><div class="menu-label">Always allowed</div>${rules.map(ruleRow).join('')}</div>` +
+      `<div class="rules" data-rules${rules.length ? '' : ' hidden'}><div class="menu-label">Runs without asking</div>${rules.map(ruleRow).join('')}</div>` +
       `</div>`
     : ''
   return page(
@@ -3661,6 +3663,7 @@ const PLUS_TITLE = 'Add an image, choose the model and more'
  */
 export const CHAT_JS = String.raw`(() => {
   'use strict'
+  const RULE_WORDS = ${JSON.stringify(RULE_WORDS)}
   const root = document.getElementById('chat')
   if (!root) return
   const base = root.dataset.base || '/agents/' + encodeURIComponent(root.dataset.agent)
@@ -4166,8 +4169,7 @@ export const CHAT_JS = String.raw`(() => {
     const row = el('div', 'rule')
     row.dataset.computer = r.computer
     row.dataset.tool = r.tool
-    const what = el('span')
-    what.append(el('code', null, r.tool), document.createTextNode(' on ' + r.computer))
+    const what = el('span', null, (RULE_WORDS[r.tool] || r.tool) + ' on ' + r.computer)
     const remove = el('button', 'rule-remove', 'Ask again')
     remove.type = 'button'
     remove.setAttribute('aria-label', 'Ask before ' + r.tool + ' on ' + r.computer + ' again')

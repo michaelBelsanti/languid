@@ -423,12 +423,12 @@ export function agentSettingsPage(v: SettingsView): Page {
     `<label class="choice"><input type="radio" name="approval" value="${value}"${value === mode ? ' checked' : ''}><span>${label}<small>${help}</small></span></label>`
   const approvalCard =
     `<section class="card" id="approval"><h2>When ${esc(shown)} changes things</h2>` +
-    `<p class="muted">For <code>bash</code>, <code>edit</code> and <code>write</code> on your computers. The chat’s Permissions menu sets the same thing.</p>` +
+    `<p class="muted">Commands and file changes on your computers. The chat’s Permissions menu and <code>/permissions</code> in pi set the same thing.</p>` +
     form(
       'approval',
-      modeChoice('ask', 'Ask first', 'You allow each one.') +
-        modeChoice('allow', 'Allow all', 'They run without asking.') +
-        modeChoice('auto', 'Auto', 'A classifier checks each one, on your credit. Spending, posting, deleting and sending still ask you.') +
+      modeChoice('ask', 'Ask first', `${esc(shown)} asks you every time.`) +
+        modeChoice('allow', 'Allow all', `${esc(shown)} never asks.`) +
+        modeChoice('auto', 'Auto', `${esc(shown)} goes ahead with steps you asked for that are easy to undo, and asks you before spending money, posting, deleting or sending messages. Each check uses a little credit.`) +
         `<p><button class="small">Save</button></p>`,
     ) +
     `</section>`

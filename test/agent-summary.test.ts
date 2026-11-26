@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { agentSummary, type AgentSummary } from '../packages/pi-languid/agent-summary.ts'
+import { agentSummary, tokenCount, type AgentSummary } from '../packages/pi-languid/agent-summary.ts'
 
 test('agent summary shows the selected identity and actual resource counts', () => {
   const info: AgentSummary = { name: 'blip', handle: 'blip.example', blocks: [], computers: ['clipper', 'cumulus'] }
@@ -16,6 +16,13 @@ test('agent summary displays total recorded tokens, including a known zero', () 
   assert.equal(agentSummary(info).details, '0 blocks · 0 computers · 0 recorded tokens')
   delete info.usage
   assert.equal(agentSummary(info).details, '0 blocks · 0 computers', 'an older server is unavailable, not zero')
+})
+
+test('large token counts read in millions and billions', () => {
+  assert.deepEqual(
+    [999_999, 1_000_000, 1_249_000, 9_960_000, 416_259_492, 999_600_000, 1_200_000_000, 25_000_000_000].map(tokenCount),
+    ['999,999', '1M', '1.2M', '10M', '416M', '1B', '1.2B', '25B'],
+  )
 })
 
 test('agent summary uses singular labels', () => {
