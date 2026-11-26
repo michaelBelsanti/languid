@@ -1006,6 +1006,9 @@ const STYLE = [
   '@media(min-width:48rem){' +
     'body.docs{margin-left:16rem}' +
     'body.docs>header .mark{visibility:hidden}' +
+    // The panel is fixed, so the bar keeps its line level with the panel's by staying put on scroll.
+    'body.docs>header{position:sticky;top:0;z-index:3;height:calc(var(--bar-h,3.5rem) + 1px);background:var(--bg);border-bottom:1px solid var(--hair)}body.docs>hr{display:none}' +
+    'article.docs :is(h2,h3)[id]{scroll-margin-top:calc(var(--bar-h,3.5rem) + 1.5rem)}' +
     '.docs-pages{display:none}' +
     '.docs-panel{display:flex;flex-direction:column;position:fixed;top:0;left:0;bottom:0;width:16rem;z-index:4;padding:0 .75rem 1rem;overflow-y:auto;border-right:1px solid var(--hair);background:var(--bg);color:var(--muted)}' +
     '.docs-panel>.mark{font-size:.82rem;padding:0 .65rem;height:var(--bar-h,3.5rem);flex:none;align-self:flex-start}' +
