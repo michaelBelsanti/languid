@@ -57,6 +57,8 @@ export interface MachinesView {
   blank?: boolean
   /** What New Machine starts from instead of a template, such as a Machine Home suggested. */
   template?: Partial<Machine>
+  /** Show New Machine (its own page) instead of the list. */
+  creating?: boolean
   notice?: Notice
 }
 
@@ -317,13 +319,13 @@ export function machinesPage(v: MachinesView): Page {
           : { ...MEMORY_MACHINE, dailyRuns: DEFAULT_DAILY_RUNS })
   const starts =
     `<p class="starts" aria-label="Start from">` +
-    `<a href="${b}/machines#new"${start === 'memory' ? ' aria-current="true"' : ''}>Memory</a>` +
-    `<a href="${b}/machines?start=consolidator#new"${start === 'consolidator' ? ' aria-current="true"' : ''}>Memory consolidator</a>` +
-    `<a href="${b}/machines?start=case-writer#new"${start === 'case-writer' ? ' aria-current="true"' : ''}>Case writer</a>` +
-    `<a href="${b}/machines?start=fixer#new"${start === 'fixer' ? ' aria-current="true"' : ''}>Fixer</a>` +
-    `<a href="${b}/machines?start=gatekeeper#new"${start === 'gatekeeper' ? ' aria-current="true"' : ''}>Gatekeeper</a>` +
-    `<a href="${b}/machines?start=model-scout#new"${start === 'model-scout' ? ' aria-current="true"' : ''}>Model scout</a>` +
-    `<a href="${b}/machines?start=blank#new"${start === 'blank' ? ' aria-current="true"' : ''}>Blank</a>` +
+    `<a href="${b}/machines?new"${start === 'memory' ? ' aria-current="true"' : ''}>Memory</a>` +
+    `<a href="${b}/machines?new&#38;start=consolidator"${start === 'consolidator' ? ' aria-current="true"' : ''}>Memory consolidator</a>` +
+    `<a href="${b}/machines?new&#38;start=case-writer"${start === 'case-writer' ? ' aria-current="true"' : ''}>Case writer</a>` +
+    `<a href="${b}/machines?new&#38;start=fixer"${start === 'fixer' ? ' aria-current="true"' : ''}>Fixer</a>` +
+    `<a href="${b}/machines?new&#38;start=gatekeeper"${start === 'gatekeeper' ? ' aria-current="true"' : ''}>Gatekeeper</a>` +
+    `<a href="${b}/machines?new&#38;start=model-scout"${start === 'model-scout' ? ' aria-current="true"' : ''}>Model scout</a>` +
+    `<a href="${b}/machines?new&#38;start=blank"${start === 'blank' ? ' aria-current="true"' : ''}>Blank</a>` +
     `</p>`
   return page(
     200,
@@ -332,17 +334,19 @@ export function machinesPage(v: MachinesView): Page {
       CSS +
       AGENT_HEAD('machines') +
       notice(v.notice) +
-      `<div id="list">` +
-      section(
-        'Machines',
-        (ordered.length ? `<ul class="k-list">${ordered.map(row).join('')}</ul>` : `<p class="k-empty">None yet.</p>`) +
-          `<p class="k-tip">Each run works in a thread of its own while you’re away.</p>`,
-        `<a href="#new">New Machine</a>`,
-      ) +
-      `</div><section class="k-sec" id="new"><div class="k-head m-new-head"><div><h2>New Machine</h2><p>Start from a template, then change anything.</p></div></div>` +
-      starts +
-      machineForm(v, `${b}/machines`, template, 'Add Machine') +
-      `</section>`,
+      (v.creating
+        ? `<section class="k-sec" id="new"><p class="k-crumb"><a href="${b}/machines">Machines</a></p><div class="k-head m-new-head"><div><h2>New Machine</h2><p>Start from a template, then change anything.</p></div></div>` +
+          starts +
+          machineForm(v, `${b}/machines`, template, 'Add Machine') +
+          `</section>`
+        : `<div id="list">` +
+          section(
+            'Machines',
+            (ordered.length ? `<ul class="k-list">${ordered.map(row).join('')}</ul>` : `<p class="k-empty">None yet. A Machine runs on a schedule or when something happens, in a thread of its own.</p>`) +
+              (ordered.length ? `<p class="k-tip">Each run works in a thread of its own while you’re away.</p>` : '') +
+              `<p class="m-new"><a class="k-btn k-primary" href="${b}/machines?new">New Machine</a></p>`,
+          ) +
+          `</div>`),
     { path: `${b}/machines`, app: true },
   )
 }

@@ -747,7 +747,9 @@ const STYLE = [
   '.task-link{margin:.5rem 0 0;font-size:.85rem}',
   '.msg.assistant{font-size:var(--t-md);line-height:1.6}',
   // While a run works, one quiet line holds the place the reply will land: a breathing dot and what the agent is doing. Never partial tokens.
-  '.msg.working{display:flex;align-items:center;gap:.55rem;color:var(--muted);font-size:.92rem}',
+  // Working: the running shell and one muted line, close under what was just said and close over the box.
+  '.msg.working{display:flex;align-items:center;gap:var(--s-2);color:var(--muted);font-size:var(--t-sm)}.msg.working .shell{width:auto;height:15px;flex:none;color:var(--fg)}',
+  '#log>.msg.working,#log>.msg.user+.msg.working{margin-top:calc(var(--s-2) * -1)}#log:has(>.msg.working:last-child){margin-bottom:var(--s-3)}',
   '.msg.working .pip{width:7px;height:7px;border-radius:50%;background:var(--green);animation:breathe 2.8s ease-in-out infinite}',
   '#log>.feedback{margin:calc(var(--s-2) * -1) 0 0 -.375rem;display:flex;flex-wrap:wrap;gap:var(--s-1);align-items:center}',
   '.feedback>button{width:var(--control-sm);height:var(--control-sm);display:inline-grid;place-items:center;border:0;border-radius:var(--r-pill);background:none;color:var(--muted);cursor:pointer;padding:0}',
@@ -5046,7 +5048,7 @@ export const CHAT_JS = String.raw`(() => {
     if (working?.parentNode === log) return
     working = el('div', 'msg assistant working')
     working.setAttribute('role', 'status')
-    working.appendChild(el('span', 'pip')).setAttribute('aria-hidden', 'true')
+    working.insertAdjacentHTML('afterbegin', ${JSON.stringify(shellGlyph('running').replace(/ role="img" aria-label="[^"]*"/, ' aria-hidden="true"'))})
     working.appendChild(el('span', null, agentName + ' is working'))
     add(working)
   }

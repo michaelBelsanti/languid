@@ -189,7 +189,7 @@ function jobStep(agent: string, label: string, open: boolean, done: boolean): st
   return (
     `<details class="step${done ? ' done' : ''}"${open ? ' open' : ''}><summary><span class="ck">${done ? CHECK : ''}</span><span class="t">Give ${esc(label)} a job</span><span class="go">Show</span></summary>` +
     `<div class="body"><p>A job runs on a schedule or after each conversation, while you're away.</p>` +
-    `<div class="chips"><a href="${b}?start=consolidator#new">Review memory every day</a><a href="${b}#new">Tidy memory after each chat</a><a href="${b}?start=blank#new">Something else</a></div>` +
+    `<div class="chips"><a href="${b}?start=consolidator#new">Review memory every day</a><a href="${b}?new">Tidy memory after each chat</a><a href="${b}?start=blank#new">Something else</a></div>` +
     `</div></details>`
   )
 }

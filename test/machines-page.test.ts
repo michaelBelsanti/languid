@@ -60,9 +60,11 @@ test('Machines pages render source thread, changed blocks, No changes, and closi
   const listHtml = machinesPage({ ...common, machines: [machine] }).body
   assert.ok(listHtml.includes('<a class="k-row" href="/agents/scout/machines/mk">'), listHtml)
   assert.match(listHtml, /<span class="k-meta">Nov 19, 10:30 AM<\/span>/)
-  assert.match(listHtml, /Memory consolidator/)
+  // The tab is the list: New Machine is a page of its own.
+  assert.doesNotMatch(listHtml, /name="name" required/)
+  assert.match(listHtml, /<a class="k-btn k-primary" href="\/agents\/scout\/machines\?new">New Machine<\/a>/)
 
-  const consolidatorHtml = machinesPage({ ...common, machines: [], start: 'consolidator' }).body
+  const consolidatorHtml = machinesPage({ ...common, machines: [], start: 'consolidator', creating: true }).body
   assert.match(consolidatorHtml, /name="name" required maxlength="200" value="Memory consolidator"/)
   assert.match(consolidatorHtml, /name="when" value="schedule" checked/)
   assert.match(consolidatorHtml, /name="editMemory" checked/)
@@ -169,7 +171,9 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   assert.equal(status, 200)
   assert.match(html, /<a href="[^"]+\/machines" aria-current="page">Machines<\/a>/)
   assert.match(html, /None yet\./)
-  // The form starts from Memory; Blank starts empty.
+  assert.doesNotMatch(html, /name="name" required/, 'the tab is the list')
+  // New Machine, a page of its own, starts from Memory; Blank starts empty.
+  html = (await view(`${list}?new`)).html
   assert.match(html, /name="name" required maxlength="200" value="Memory"/)
   assert.match(html, /name="editMemory" checked/)
   assert.match((await view(`${list}?start=blank`)).html, /name="name" required maxlength="200" value=""/)

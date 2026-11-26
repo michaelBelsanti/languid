@@ -165,6 +165,7 @@ test('improvement Machine templates validate, Fixer only fires on failing baseli
     zone: 'UTC',
     now: nowMs,
     start: 'fixer',
+    creating: true,
   })
   assert.match(page.body, /Case writer/)
   assert.match(page.body, /Fixer/)

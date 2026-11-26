@@ -6761,6 +6761,8 @@ export function createService(opts: ServeOptions) {
     const back = (notice: { text: string; error?: boolean }, to = path, anchor?: string, headers: Record<string, string> = {}) => {
       issueNotice(who.did, to, notice.error ? 'error' : 'done', notice.text)
       const q = new URLSearchParams(notice.error ? { error: notice.text } : { done: notice.text })
+      // A problem with New Machine goes back to New Machine.
+      if (anchor === 'new' && !rkey) q.set('new', '')
       res.writeHead(303, { location: `${to}?${q}${anchor ? `#${anchor}` : ''}`, 'cache-control': 'no-store', ...headers })
       res.end()
     }
@@ -6876,14 +6878,16 @@ export function createService(opts: ServeOptions) {
     if (rawStart === 'suggested') {
       const q = url.searchParams
       const template = suggestedMachine({ name: q.get('name') ?? '', goal: q.get('goal') ?? '', every: q.get('every') ?? '', hour: q.get('hour'), weekday: q.get('weekday') }, zone, Date.now())
-      return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), start: 'blank', template }))
+      return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), start: 'blank', template, creating: true }))
     }
     // Anything else, including old ?start=keeper links, starts from Memory.
     const start =
       rawStart === 'blank' || rawStart === 'consolidator' || rawStart === 'case-writer' || rawStart === 'fixer' || rawStart === 'gatekeeper' || rawStart === 'model-scout'
         ? rawStart
         : 'memory'
-    return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), start }))
+    // New Machine is a page of its own (?new, or a template link); the tab itself is the list.
+    const creating = url.searchParams.has('new') || rawStart !== null
+    return writePage(req, res, machinesPage({ ...common, machines: machines.map(summary), start, creating }))
   }
 
   /** Resolves with the run once it has ended (or is gone), checking once a second. */
