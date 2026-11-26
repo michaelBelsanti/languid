@@ -156,7 +156,7 @@ export function budgetRefusal(state: StateView, did: string, model: { provider?:
   const left = budgetLeft(state, did)
   if (left === undefined) return undefined
   const spent = state.owners![did].spentUsd ?? 0
-  if (left <= 0) return `you've used your $${state.owners![did].budgetUsd} of model calls on this service ($${spent.toFixed(2)} spent)`
+  if (left <= 0) return `you've used your $${state.owners![did].budgetUsd} of Languid credit ($${spent.toFixed(2)} spent); add credit on Billing (/billing), or connect your own key on Model connections (/settings/models)`
   // A model with no price (a subscription login, say) can't be metered.
   if (!model.cost || (model.cost.input === 0 && model.cost.output === 0)) return 'that model has no price this service can meter, so it is not available to accounts with a budget'
   return undefined

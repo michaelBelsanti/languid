@@ -14,6 +14,12 @@ First jobs (v238, from usage research: recurring jobs are what stick, and agent 
 
 Open gaps: Machine messages reaching owners outside the app, time zones for schedules, letting the first onboarding Machine skip approval.
 
+## First model and credit
+
+A new owner's first chat needs no BYOK (checked 2026-11-26). Sign-up is invite-only; /admin invites carry $5 of credit by default (`budgetUsd`), and `defaultModelFor` gives every new agent the first house model, Inkling 2 Small (`LANGUID_HOUSE_MODELS` in `deploy/fly/host.toml`), unless the invite names a model. The welcome flow and /agents/new pick no model themselves. An invite made with no budget is unlimited; one made with $0 refuses the first call. Copy presents Inkling and credit first and own keys as an optional upgrade (Home's tools step, Model connections lede, landing, /docs/models); the out-of-credit refusal names Billing and Model connections.
+
+A new agent's first-turn prompt is about 11k tokens by chars/4 (system text ~4.9k: xrpc method list ~2.4k, languid-system ~0.75k, onboarding ~0.7k; 22 tool definitions ~6.1k). `test/first-turn-size.test.ts` fails above 15k.
+
 ## First-agent memory
 
 - Every new agent gets a pinned `onboarding` block (`onboardingMemory` in `src/records.ts`; Cameron, 2026-11-26, it used to be first agents only): connect a computer, sandbox, what runs without asking, model, get to know the owner. The first replies do the job first and setup later. A later agent checks whether setup is already done and unpins at once if so. The block says exactly how to unpin (`block_pin`, pinned false); no deletion. Keep it matched to docs/site/quickstart.md and computers.md. Existing agents were not backfilled.

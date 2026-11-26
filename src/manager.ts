@@ -227,13 +227,13 @@ export async function ensureOwner(state: State, handle: string): Promise<Account
   return state.owner
 }
 
-const DEFAULT_SYSTEM_PROMPT = `You are an agent with your own atproto identity. Your state (blocks, messages, tool calls and results) is stored as records in your private space, so it persists across sessions and hosts.
+export const DEFAULT_SYSTEM_PROMPT = `You are an agent with your own atproto identity. Your state (blocks, messages, tool calls and results) is stored as records in your private space, so it persists across sessions and hosts.
 
 ${BLOCKS_INTRO} ${BLOCK_READ_HINT}
 
 ${COMPUTERS_INTRO} Prefer reading and listing before changing anything, keep shell commands non-interactive, and say what you are about to do before doing anything destructive.`
 
-function initialBlocks(name: string, agentDid: string, ownerDid: string, ownerAbout = '', onboarding?: string): Block[] {
+export function initialBlocks(name: string, agentDid: string, ownerDid: string, ownerAbout = '', onboarding?: string): Block[] {
   const t = now()
   const setup: Block[] = onboarding
     ? [{ label: ONBOARDING_LABEL, description: ONBOARDING_DESCRIPTION, value: onboarding, limit: 5000, readOnly: false, pinned: true, subject: ownerDid, updatedAt: t }]

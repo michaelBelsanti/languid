@@ -179,7 +179,7 @@ function toolsStep(v: HomeView, open: boolean, done: boolean): string {
     `<p>In Claude Code:</p>${cmd(`claude mcp add --transport http languid ${v.mcpUrl}`)}</div>` +
     `<div class="tool"><h3>Discord ${mark(t.discord)}<a href="/discord">${t.discord ? 'Manage' : 'Add a bot'}</a></h3><p>Talk to your agents in your servers and DMs.</p></div>` +
     `<div class="tool"><h3>Telegram ${mark(t.telegram)}<a href="/telegram">${t.telegram ? 'Manage' : 'Connect'}</a></h3><p>Talk to your agents in Telegram chats and groups.</p></div>` +
-    `<div class="tool"><h3>Your model plans ${mark(t.models.length > 0, esc(t.models.join(', ')))}<a href="/settings/models">${t.models.length ? 'Manage' : 'Connect'}</a></h3><p>Use your ChatGPT or Grok plan, or a Claude or OpenRouter key.</p></div>` +
+    `<div class="tool"><h3>Your model plans ${mark(t.models.length > 0, esc(t.models.join(', ')))}<a href="/settings/models">${t.models.length ? 'Manage' : 'Connect'}</a></h3><p>Optional. Your agent already runs on Inkling 2 Small with your Languid credit. Bring your ChatGPT or Grok plan, or a Claude or OpenRouter key, to use other models.</p></div>` +
     `</div></details>`
   )
 }

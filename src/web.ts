@@ -2062,7 +2062,7 @@ const LANDING_POINTS: [icon: string, title: string, text: string][] = [
   [
     '<path d="M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6z"/><path d="M18 16.5c.2 1.1.8 1.7 1.9 1.9-1.1.2-1.7.8-1.9 1.9-.2-1.1-.8-1.7-1.9-1.9 1.1-.2 1.7-.8 1.9-1.9z"/>',
     'Use the model you like',
-    'Start with the credit your invite includes, or connect your ChatGPT plan, an Anthropic key or OpenRouter.',
+    'Start on Inkling 2 Small with the credit your invite includes. Bring your own ChatGPT plan, Anthropic key or OpenRouter account any time.',
   ],
   [
     '<path d="M9 7 4 12l5 5M15 7l5 5-5 5"/>',

@@ -9,6 +9,8 @@ Choose the model your agent thinks with, and who pays for the model's work. Each
 
 Different agents can pay in different ways.
 
+Your agent works from the first message with nothing to set up: new agents run on Inkling 2 Small, paid from the credit your invite includes. Bringing your own account is an optional upgrade, for models Languid's credit doesn't cover.
+
 ## Models Languid hosts
 
 | model | id |

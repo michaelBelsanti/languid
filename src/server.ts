@@ -7643,7 +7643,9 @@ export function createService(opts: ServeOptions) {
         `<h2>Chats</h2><form method="post" action="/settings/models"><input type="hidden" name="action" value="auto-title">` +
         `<label class="check"><input type="checkbox" name="autoTitle"${titled ? ' checked' : ''}> Auto-title chats</label>` +
         `<p class="muted">Name new threads from their first message, with Inkling 2 Small on your credit.</p><p><button>Save</button></p></form>`
-      return writePage(req, res, page(status, 'Model connections · Languid', `<h1>Model connections</h1><h2>ChatGPT</h2>${gpt}<h2>Grok</h2>${grok}<h2>Claude</h2>${cl}<h2>OpenRouter</h2>${or}${search}${chats}`, { app: true, settings: true, headers: connection.status === 'pending' || grokConnection.status === 'pending' ? { refresh: '3; url=/settings/models' } : {} }))
+      // Languid's credit runs Inkling from the first message; connections are an optional upgrade.
+      const lede = houseModels()[0] === INKLING ? `<p class="lede">Your agents run on Inkling 2 Small with your Languid credit, with nothing to set up. Connect your own plan or key to use other models: the provider bills those calls, and they spend no credit.</p>` : ''
+      return writePage(req, res, page(status, 'Model connections · Languid', `<h1>Model connections</h1>${lede}<h2>ChatGPT</h2>${gpt}<h2>Grok</h2>${grok}<h2>Claude</h2>${cl}<h2>OpenRouter</h2>${or}${search}${chats}`, { app: true, settings: true, headers: connection.status === 'pending' || grokConnection.status === 'pending' ? { refresh: '3; url=/settings/models' } : {} }))
     }
     /** The Web search section's forms. Each answers with a notice above the section. */
     const searchSettings = async (action: string, form: URLSearchParams) => {

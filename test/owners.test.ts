@@ -470,7 +470,7 @@ test('metered models refuse calls past the budget and add up what calls cost, pl
   // Over budget: refused before any call.
   assert.throws(() => m.streamSimple(priced as any, {} as any), BudgetError)
   assert.equal(calls, 2)
-  assert.match(budgetRefusal(state, 'did:x', priced)!, /used your \$1 of model calls/)
+  assert.match(budgetRefusal(state, 'did:x', priced)!, /used your \$1 of Languid credit.*\/billing/)
   // A model with no price can't be metered, so budgeted owners can't use it.
   state.owners['did:x'].budgetUsd = 100
   assert.match(budgetRefusal(state, 'did:x', { cost: { input: 0, output: 0 } })!, /no price/)
