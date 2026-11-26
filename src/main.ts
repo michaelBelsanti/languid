@@ -28,6 +28,7 @@ import { JobManager } from './jobs.ts'
 import { createService, localClientUrl } from './server.ts'
 import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient } from './client.ts'
+import { CONNECTION_IDS, connectDevice, connectionId, connectionLine, KEY_PAGES } from './connect.ts'
 import { connectivityGuidance, requireChatService } from './service-health.ts'
 import { languidVersion, scrub } from './telemetry.ts'
 import { clientUpdateNotice, installedClient } from './client-update.ts'
@@ -221,6 +222,11 @@ const COMMANDS: Record<string, string[]> = {
     'languid login [handle] [--url service-url]    sign in with your atproto account (opens a browser; languid.ai unless --url)',
     'languid logout [handle]                       end a sign-in (default: the current account)',
     'languid whoami                                who this computer is signed in as, and their agents',
+  ],
+  connect: [
+    'languid connect [chatgpt|grok|claude|openrouter]   connect a model account for your agents (no name: list them)',
+    '    ChatGPT and Grok: approve a code on the provider\'s page; Claude and OpenRouter: paste an API key (or pipe it in)',
+    'languid disconnect <chatgpt|grok|claude|openrouter>   disconnect it',
   ],
   account: [
     'languid account list                          the accounts signed in here; * marks the current one',
@@ -1608,6 +1614,10 @@ async function main() {
     case 'account':
       return accountCommand(state, rest)
 
+    case 'connect':
+    case 'disconnect':
+      return connectCommand(state, cmd, rest)
+
     case 'whoami': {
       const { url, token } = activeServer(state)
       if (!url || !token) throw new Error('not signed in; run: languid login')
@@ -1993,6 +2003,88 @@ async function main() {
     default:
       throw new UsageError(`unknown command "${cmd}"`)
   }
+}
+
+/** `languid connect` and `languid disconnect`: the owner's model connections on the service (src/connect.ts). */
+async function connectCommand(state: ReturnType<typeof loadState>, cmd: string, rest: string[]) {
+  const { url, token } = activeServer(state)
+  if (!url || !token) throw new UsageError('not signed in; run: languid login', cmd)
+  const client = clientFromState(state, '')
+  if (!rest[0]) {
+    if (cmd === 'disconnect') throw new UsageError(`which one? ${CONNECTION_IDS.join(', ')}`, cmd)
+    for (const conn of await client.listConnections()) console.log(`${conn.status === 'connected' ? c.green('●') : c.dim('○')} ${connectionLine(conn)}  ${c.dim(`languid connect ${conn.id}`)}`)
+    return console.log(c.dim(`Your agents use these, whichever computer they work on. Also on ${new URL('/settings/models', url)}`))
+  }
+  const id = connectionId(rest[0])
+  if (!id) throw new UsageError(`unknown account "${rest[0]}"; use one of ${CONNECTION_IDS.join(', ')}`, cmd)
+  if (cmd === 'disconnect') {
+    const conn = await client.removeConnection(id)
+    return console.log(connectionLine(conn))
+  }
+  const current = (await client.listConnections()).find((x) => x.id === id)!
+  if (current.kind === 'device') {
+    if (current.status === 'connected') console.log(c.dim(`${current.name} is connected; signing in again replaces it.`))
+    const controller = new AbortController()
+    const stop = () => controller.abort()
+    process.once('SIGINT', stop)
+    try {
+      const conn = await connectDevice(client, id, (code, page) => {
+        console.log(`Open ${c.cyan(page)} and enter this code:\n\n  ${c.bold(code)}\n`)
+        console.log(c.dim('Waiting for you to approve it (up to 15 minutes; Ctrl-C cancels)…'))
+      }, { signal: controller.signal })
+      if (conn.status === 'connected') return console.log(c.green(`Connected ${conn.name}.`) + c.dim(` Pick one of its models with: languid agent model <agent> <provider/id>`))
+      if (conn.status === 'error') {
+        process.exitCode = 1
+        return console.log(c.red(`${conn.name} didn't connect.`) + (id === 'chatgpt' ? ' The code may have expired, or device-code sign-in is off in ChatGPT\'s security settings.' : ' The code may have expired, or the sign-in was declined.'))
+      }
+      process.exitCode = 1
+      return console.log(c.dim(`Cancelled; ${conn.name} is not connected.`))
+    } finally {
+      process.off('SIGINT', stop)
+    }
+  }
+  let key: string
+  if (process.stdin.isTTY) {
+    console.log(`Create a key at ${c.cyan(KEY_PAGES[id]!)}, then paste it here. It's sent to Languid only, and isn't shown.`)
+    key = await readSecret(`${current.name} API key: `)
+  } else key = await readStdin()
+  if (!key.trim()) throw new UsageError('no key given', cmd)
+  const conn = await client.setConnectionKey(id, key.trim())
+  console.log(c.green(`Connected ${conn.name}`) + c.dim(conn.hint ? ` with the key ending ${conn.hint}.` : '.'))
+}
+
+/** A line typed at the terminal without echoing it. */
+function readSecret(prompt: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const stdin = process.stdin
+    process.stdout.write(prompt)
+    let typed = ''
+    const done = (err?: Error) => {
+      stdin.setRawMode(false)
+      stdin.pause()
+      stdin.off('data', onData)
+      process.stdout.write('\n')
+      if (err) reject(err)
+      else resolve(typed)
+    }
+    const onData = (chunk: Buffer) => {
+      for (const ch of chunk.toString('utf8')) {
+        if (ch === '\r' || ch === '\n') return done()
+        if (ch === '\u0003') return done(new Error('cancelled'))
+        if (ch === '\u007f' || ch === '\b') typed = typed.slice(0, -1)
+        else if (ch >= ' ') typed += ch
+      }
+    }
+    stdin.setRawMode(true)
+    stdin.resume()
+    stdin.on('data', onData)
+  })
+}
+
+async function readStdin(): Promise<string> {
+  let text = ''
+  for await (const chunk of process.stdin) text += chunk
+  return text
 }
 
 async function computerCommand(state: ReturnType<typeof loadState>, rest: string[], values: any) {

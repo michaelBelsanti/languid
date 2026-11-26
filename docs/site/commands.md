@@ -92,6 +92,9 @@ See [MCP tools](tools.md). Turn on their tools in [Settings → Tools](/agent/se
 | `languid account list` | Every account signed in on this computer |
 | `languid account use <handle>` | Switch to another signed-in account |
 | `languid --as <handle> <command>` | Run one command as another account, without switching |
+| `languid connect` | Your [model connections](models.md#from-a-terminal): ChatGPT, Grok, Claude, OpenRouter |
+| `languid connect <chatgpt\|grok\|claude\|openrouter>` | Connect one: a code for ChatGPT and Grok, an API key for Claude and OpenRouter |
+| `languid disconnect <name>` | Disconnect one |
 
 ## Problems
 
@@ -105,6 +108,7 @@ See [MCP tools](tools.md). Turn on their tools in [Settings → Tools](/agent/se
 | command | what it does |
 |---|---|
 | `/model` | Pick your agent's [model](models.md#pick-a-model) |
+| `/connect [name]` | Connect ChatGPT, Grok, Claude or OpenRouter for your agents. `/login` does the same here |
 | `/threads` | Open any of your agent's [threads](agents.md#threads), from any computer |
 | `/threads new` | Start a new thread |
 | `/rename` | Name this thread |

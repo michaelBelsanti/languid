@@ -29,7 +29,9 @@ import path from 'node:path'
 import { getAgentDir, keyHint, rawKeyHint, truncateToVisualLines, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent'
 import { moveRules } from '../../src/approvals.ts'
 import { SNAIL_BRAILLE } from '../../src/banner.ts'
-import { LanguidClient, type RecordedCall, type ThreadInfo } from '../../src/client.ts'
+import { LanguidClient, type RecordedCall, type ServiceModel, type ThreadInfo } from '../../src/client.ts'
+import { CONNECTION_IDS, connectDevice, connectHint, connectionId, connectionLine, KEY_PAGES } from '../../src/connect.ts'
+import { createAssistantMessageEventStream, type AssistantMessageEventStream } from '@earendil-works/pi-ai'
 import { formatApprovalPrompt, formatStreamToolApprovalPrompt } from '../../src/pi-approval.ts'
 import { loadState, savedLogins, type State } from '../../src/state.ts'
 import { callIntention, PI_TOOLS, TOOL_SPECS, withoutIntention, type PiToolName } from '../../src/tools.ts'
@@ -390,6 +392,123 @@ export default function languid(pi: ExtensionAPI) {
     }
   }
 
+  /**
+   * Model calls go through the service: its models, as provider "languid". A model error that a sign-in
+   * would fix (an expired ChatGPT login, say) gets the command that fixes it.
+   */
+  function registerLanguidProvider(baseUrl: string, models: ServiceModel[]) {
+    pi.registerProvider('languid', {
+      name: 'languid',
+      baseUrl,
+      apiKey: 'languid', // unused: the service authenticates with the owner token and calls the model with its own keys
+      api: 'languid' as any,
+      streamSimple: (model, _context, options) => {
+        if (!client || !thread) throw new Error('not attached to a languid agent')
+        const upstream = client.streamModel(model, thread, { ...session(), tools: LANGUID_TOOLS, reasoning: options?.reasoning, identity: options?.identity, signal: options?.signal })
+        return withConnectHints(upstream, model.id)
+      },
+      models: models.map((m) => ({
+        id: `${m.provider}/${m.id}`,
+        name: `${m.name} (languid)`,
+        reasoning: m.reasoning,
+        input: m.input,
+        cost: m.cost,
+        contextWindow: m.contextWindow,
+        maxTokens: m.maxTokens,
+      })),
+    })
+  }
+
+  // pi picks a model before session_start attaches, and warns "No models available" when it finds
+  // none: with no local sign-in, that's every Languid session. A stand-in model until attach
+  // registers the service's quiets it; attach then selects the agent's model.
+  if (process.argv.some((a) => a === '--languid' || a.startsWith('--languid='))) {
+    registerLanguidProvider('http://localhost', [{
+      provider: 'languid', id: 'connecting', name: 'Languid', reasoning: false, input: ['text'],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 200_000, maxTokens: 32_000,
+    } as ServiceModel])
+  }
+
+  /** The owner's model connections, refreshed into the model list once one changes. */
+  async function refreshModels() {
+    if (!client) return
+    registerLanguidProvider(client.url, await client.listModels())
+  }
+
+  /**
+   * /connect: sign in to a model account on the service (src/connect.ts), the one the agent's model
+   * calls use, not pi's own on this computer.
+   */
+  async function connectFlow(args: string, ctx: ExtensionContext) {
+    if (!client) return ctx.ui.notify('not attached; start pi with --languid <agent>', 'info')
+    const c = client
+    const all = await c.listConnections()
+    let id = args.trim() ? connectionId(args) : undefined
+    if (args.trim() && !id) return ctx.ui.notify(`languid: no account called "${args.trim()}"; use ${CONNECTION_IDS.join(', ')}`, 'warning')
+    if (!id) {
+      const options = all.map((x) => connectionLine(x))
+      const picked = await ctx.ui.select('Connect a model account for your agents (on Languid, not pi on this computer)', options)
+      if (picked === undefined) return
+      id = all[options.indexOf(picked)]?.id
+      if (!id) return
+    }
+    const current = all.find((x) => x.id === id)!
+    if (current.kind === 'device') {
+      if (current.status === 'connected' && !(await ctx.ui.confirm(`${current.name} is connected`, 'Sign in again? This replaces the current sign-in.'))) return
+      const controller = new AbortController()
+      try {
+        const conn = await connectDevice(c, id, (code, url) => {
+          ctx.ui.notify(`languid: open ${url} and enter ${code}`, 'info')
+          if (ctx.hasUI) ctx.ui.setStatus('languid-connect', ctx.ui.theme.fg('accent', `${current.name}: enter ${code} at ${url}`))
+        }, { signal: controller.signal })
+        if (conn.status === 'connected') {
+          await refreshModels().catch(() => undefined)
+          return ctx.ui.notify(`languid: connected ${conn.name}. /model lists its models.`, 'info')
+        }
+        if (conn.status === 'error') return ctx.ui.notify(`languid: ${conn.name} didn't connect. The code may have expired${id === 'chatgpt' ? ', or device-code sign-in is off in ChatGPT\'s security settings' : ', or the sign-in was declined'}.`, 'error')
+        return ctx.ui.notify(`languid: ${conn.name} is not connected (timed out)`, 'warning')
+      } finally {
+        if (ctx.hasUI) ctx.ui.setStatus('languid-connect', undefined)
+      }
+    }
+    const key = await ctx.ui.input(`Paste your ${current.name} API key (from ${KEY_PAGES[id]}). It's kept on Languid, not in this chat.`, '')
+    if (!key?.trim()) return
+    try {
+      const conn = await c.setConnectionKey(id, key.trim())
+      await refreshModels().catch(() => undefined)
+      ctx.ui.notify(`languid: connected ${conn.name}${conn.hint ? ` with the key ending ${conn.hint}` : ''}. /model lists its models.`, 'info')
+    } catch (e) {
+      ctx.ui.notify(`languid: ${current.name} didn't connect: ${(e as Error).message}`, 'error')
+    }
+  }
+
+  pi.registerCommand('connect', {
+    description: 'languid: connect ChatGPT, Grok, Claude or OpenRouter for your agents',
+    getArgumentCompletions: (prefix: string) => {
+      const items = CONNECTION_IDS.filter((id) => id.startsWith(prefix.trim().toLowerCase())).map((id) => ({ value: id, label: id }))
+      return items.length ? items : null
+    },
+    handler: (args, ctx) => connectFlow(args, ctx),
+  })
+
+  // pi's own /login signs in pi on this computer. In a Languid session the agent's model calls go
+  // through the service and never see that sign-in, so /login there runs /connect instead. pi
+  // handles /login before extension commands, so it's caught at the Enter key.
+  let unsubscribeLogin: (() => void) | undefined
+  function interceptLogin(ctx: ExtensionContext) {
+    unsubscribeLogin?.()
+    unsubscribeLogin = undefined
+    if (!ctx.hasUI || typeof ctx.ui.onTerminalInput !== 'function') return
+    unsubscribeLogin = ctx.ui.onTerminalInput((data) => {
+      if (data !== '\r' || !client || localModel) return undefined
+      const m = /^\/login(?:\s+(.*))?$/.exec(ctx.ui.getEditorText().trim())
+      if (!m) return undefined
+      ctx.ui.setEditorText('')
+      void connectFlow(m[1] ?? '', ctx).catch((e) => ctx.ui.notify(`languid: ${e.message}`, 'error'))
+      return { consume: true }
+    })
+  }
+
   async function attach(name: string, ctx: ExtensionContext) {
     const state = loadState()
     const c = clientForAgent(state, name)
@@ -418,25 +537,7 @@ export default function languid(pi: ExtensionAPI) {
     pi.setActiveTools(LANGUID_TOOLS)
 
     // Model calls go through the service: offer its models as provider "languid" and select the agent's.
-    pi.registerProvider('languid', {
-      name: 'languid',
-      baseUrl: c.url,
-      apiKey: 'languid', // unused: the service authenticates with the owner token and calls the model with its own keys
-      api: 'languid' as any,
-      streamSimple: (model, _context, options) => {
-        if (!client || !thread) throw new Error('not attached to a languid agent')
-        return client.streamModel(model, thread, { ...session(), tools: LANGUID_TOOLS, reasoning: options?.reasoning, identity: options?.identity, signal: options?.signal })
-      },
-      models: models.map((m) => ({
-        id: `${m.provider}/${m.id}`,
-        name: `${m.name} (languid)`,
-        reasoning: m.reasoning,
-        input: m.input,
-        cost: m.cost,
-        contextWindow: m.contextWindow,
-        maxTokens: m.maxTokens,
-      })),
-    })
+    registerLanguidProvider(c.url, models)
     agentModel = `${info.model.provider}/${info.model.id}`
     const local = pi.getFlag('languid-local')
     if (typeof local === 'string' && local) {
@@ -473,6 +574,7 @@ export default function languid(pi: ExtensionAPI) {
     if (ctx.hasUI) ctx.ui.setStatus('languid', ctx.ui.theme.fg('muted', `connecting to ${name}…`))
     try {
       await attach(name, ctx)
+      interceptLogin(ctx)
     } catch (e: any) {
       detach()
       disableTools()
@@ -482,7 +584,11 @@ export default function languid(pi: ExtensionAPI) {
     }
   })
 
-  pi.on('session_shutdown', async () => detach())
+  pi.on('session_shutdown', async () => {
+    unsubscribeLogin?.()
+    unsubscribeLogin = undefined
+    detach()
+  })
 
   // The agent's model is its config record. Choosing a languid/* model saves it there. Choosing a
   // model from pi's own config (/model, Ctrl+P, --languid-local) runs this session's turns on it,
@@ -745,4 +851,23 @@ export default function languid(pi: ExtensionAPI) {
       )
     },
   })
+}
+
+/** `upstream` with a model error that a sign-in would fix pointing at the command (src/connect.ts). */
+function withConnectHints(upstream: AssistantMessageEventStream, modelId: string): AssistantMessageEventStream {
+  const out = createAssistantMessageEventStream()
+  const provider = modelId.split('/')[0]
+  void (async () => {
+    try {
+      for await (const e of upstream) {
+        const hint = e.type === 'error' ? connectHint(e.error.errorMessage ?? '', provider) : undefined
+        out.push(e.type === 'error' && hint && !(e.error.errorMessage ?? '').includes(hint)
+          ? { ...e, error: { ...e.error, errorMessage: `${e.error.errorMessage} Run ${hint} to sign in again.` } }
+          : e)
+      }
+    } finally {
+      out.end()
+    }
+  })()
+  return out
 }

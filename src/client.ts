@@ -1,3 +1,4 @@
+import type { ConnectionId, ProviderConnection } from './connect.ts'
 import { APP_PASSWORD_NSIDS, type AppPasswordInfo, type CreatedAppPassword } from './app-passwords.ts'
 // Client for the languid service (src/server.ts). Holds no agent credentials:
 // only the service URL and the owner's bearer token.
@@ -293,6 +294,26 @@ export class LanguidClient {
   }
   private post<T>(nsid: string, body: Record<string, unknown> = {}, signal?: AbortSignal) {
     return xrpc<T>(this.url, nsid, { body: { agent: this.agent, ...body }, headers: this.headers, ledger: this.ledger, signal })
+  }
+
+  /** The owner's model connections (src/connect.ts): ChatGPT, Grok, Claude, OpenRouter. */
+  async listConnections() {
+    return (await this.get<{ connections: ProviderConnection[] }>('ai.languid.connection.list')).connections
+  }
+
+  /** Start a ChatGPT or Grok device sign-in; the answer carries the code once the provider sends it. */
+  async startConnection(provider: ConnectionId) {
+    return (await this.post<{ connection: ProviderConnection }>('ai.languid.connection.start', { provider })).connection
+  }
+
+  /** Save a Claude or OpenRouter API key on the service, once the provider accepts it. */
+  async setConnectionKey(provider: ConnectionId, key: string) {
+    return (await this.post<{ connection: ProviderConnection }>('ai.languid.connection.setKey', { provider, key })).connection
+  }
+
+  /** Disconnect a plan, remove a key, or cancel a sign-in in progress. */
+  async removeConnection(provider: ConnectionId) {
+    return (await this.post<{ connection: ProviderConnection }>('ai.languid.connection.remove', { provider })).connection
   }
 
   describe() {

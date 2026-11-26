@@ -36,7 +36,7 @@ import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, estimateReservati
 import { backfillCandidates, suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
-import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI } from './chatgpt.ts'
+import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
 import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
 import { isVia, now, NSID, onboardingMemory, aboutAnswers, aboutSettled, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ChatIntent, type ComputerNode, type Message, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
@@ -2558,6 +2558,29 @@ export function createService(opts: ServeOptions) {
     return { did: caller.did, handle: caller.handle, via: caller.via, agents: agentsOf(state, caller.did), ...budget }
   }
 
+  // The owner's model connections, as Model connections (/settings/models) shows them, for
+  // `languid connect` and pi's /connect. ChatGPT and Grok sign in with the provider's device code;
+  // Claude and OpenRouter take an API key. Never returns a credential, only a key's last characters.
+  const connectionList = async (did: string) => {
+    const plan = (c: SubscriptionConnection) => ({ status: c.status, ...(c.status === 'pending' && c.code && c.url ? { code: c.code, url: c.url } : {}) })
+    const key = (c: ReturnType<typeof claude.status>) => (c.status === 'connected' ? { status: c.status, hint: c.hint } : { status: c.status })
+    return [
+      { id: 'chatgpt', name: 'ChatGPT', kind: 'device', ...plan(await chatgpt.status(did, CODEX)) },
+      { id: 'grok', name: 'Grok', kind: 'device', ...plan(await chatgpt.status(did, XAI)) },
+      { id: 'claude', name: 'Claude', kind: 'key', ...key(claude.status(did)) },
+      { id: 'openrouter', name: 'OpenRouter', kind: 'key', ...key(openrouter.status(did)) },
+    ]
+  }
+  const connectionId = (v: unknown) => {
+    if (v !== 'chatgpt' && v !== 'grok' && v !== 'claude' && v !== 'openrouter') throw invalid('provider must be chatgpt, grok, claude or openrouter')
+    return v
+  }
+  const connectionLimit = (did: string) => {
+    const retry = limit('signIn', did)
+    if (retry) throw new XrpcHttpError(429, 'RateLimitExceeded', `too many sign-ins; try again in ${retry}s`)
+  }
+  queries['ai.languid.connection.list'] = async (_input, caller) => ({ connections: await connectionList(caller.did) })
+
   // Inviting owners and setting their budgets: the installation owner only.
   const requireInstallOwner = (caller: Caller) => {
     if (caller.did !== reads.installOwner()) throw new XrpcHttpError(403, 'Forbidden', 'only the installation owner can do this')
@@ -3373,6 +3396,43 @@ export function createService(opts: ServeOptions) {
       sailReconciling = undefined
     })
     return sailReconciling
+  }
+  // Start a ChatGPT or Grok sign-in: the answer carries the device code once the provider sends it.
+  // Poll ai.languid.connection.list until it says connected, expired or error.
+  procedures['ai.languid.connection.start'] = async (input, caller) => {
+    const id = connectionId(input?.provider)
+    if (id !== 'chatgpt' && id !== 'grok') throw invalid(`${id} connects with an API key; use ai.languid.connection.setKey`)
+    connectionLimit(caller.did)
+    const provider = id === 'chatgpt' ? CODEX : XAI
+    await chatgpt.start(caller.did, provider)
+    // The code comes from the provider within a second or two; answer as soon as it's here.
+    for (let i = 0; i < 40; i++) {
+      const c = await chatgpt.status(caller.did, provider)
+      if (c.status !== 'pending' || c.code) break
+      await new Promise((r) => setTimeout(r, 250))
+    }
+    return { connection: (await connectionList(caller.did)).find((c) => c.id === id) }
+  }
+  // Save a Claude or OpenRouter API key, after the provider accepts it.
+  procedures['ai.languid.connection.setKey'] = async (input, caller) => {
+    const id = connectionId(input?.provider)
+    if (id !== 'claude' && id !== 'openrouter') throw invalid(`${id} signs in with a device code; use ai.languid.connection.start`)
+    if (typeof input?.key !== 'string') throw invalid('key must be a string')
+    connectionLimit(caller.did)
+    try {
+      await (id === 'claude' ? claude : openrouter).save(caller.did, input.key, await chatgpt.runtime(caller.did))
+    } catch (e) {
+      if (e instanceof KeyError) throw invalid(e.message)
+      throw e
+    }
+    return { connection: (await connectionList(caller.did)).find((c) => c.id === id) }
+  }
+  // Disconnect a plan or remove a key, or cancel a sign-in in progress.
+  procedures['ai.languid.connection.remove'] = async (input, caller) => {
+    const id = connectionId(input?.provider)
+    if (id === 'chatgpt' || id === 'grok') await chatgpt.disconnect(caller.did, id === 'chatgpt' ? CODEX : XAI)
+    else await (id === 'claude' ? claude : openrouter).remove(caller.did, await chatgpt.runtime(caller.did))
+    return { connection: (await connectionList(caller.did)).find((c) => c.id === id) }
   }
   procedures['ai.languid.model.complete'] = async (input, caller) => {
     const agent = ownAgent(input?.agent, caller)

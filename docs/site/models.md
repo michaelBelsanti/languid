@@ -42,11 +42,17 @@ When your credit runs out, calls to Languid's models stop until you add more. Ca
 
 ## Bring your own account
 
-Connect accounts on [Model connections](/settings/models). The provider bills calls on them, and they spend no credit.
+Connect accounts on [Model connections](/settings/models), or from a terminal. The provider bills calls on them, and they spend no credit.
 
 - Only you can use your connections.
 - Languid stores them encrypted and shows only a key's last four characters.
 - Removing a connection leaves the key valid at the provider. Revoke it there too.
+
+### From a terminal
+
+`languid connect` lists your connections, and `languid connect chatgpt`, `grok`, `claude` or `openrouter` connects one. ChatGPT and Grok show a code to enter on the provider's page; Claude and OpenRouter ask for an API key, which isn't shown as you paste it. In pi, `/connect` does the same, and so does `/login` in a Languid session.
+
+pi's own sign-in, from `/login` outside Languid, stays on your computer. Your agent's model calls run on Languid and use these connections instead.
 
 ### ChatGPT plan
 
@@ -58,7 +64,7 @@ Your plan's usage limits apply.
 
 GPT-6.2 Sol and GPT-6.2 Astra also come in Fast and Ultrafast versions, such as `gpt-6.2-sol-ultrafast`. They answer faster and use up your plan's limits faster. Ultrafast needs a Pro plan.
 
-If OpenAI stops accepting your sign-in early, for example after you sign out of ChatGPT everywhere or change your plan, Languid renews it and tries the call again. If that fails too, the error says so and Model connections shows the sign-in as expired: choose **Connect ChatGPT** to sign in again. Signing in to ChatGPT inside pi on your own computer doesn't change the sign-in your agent uses.
+If OpenAI stops accepting your sign-in early, for example after you sign out of ChatGPT everywhere or change your plan, Languid renews it and tries the call again. If that fails too, the error says so and Model connections shows the sign-in as expired: choose **Connect ChatGPT**, or run `/connect chatgpt` in pi, to sign in again.
 
 ### Grok plan
 
