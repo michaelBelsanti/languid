@@ -285,4 +285,39 @@ test('a Memory reviews a settled conversation, parks on the owner, and goes on o
   // The same conversation doesn't run again.
   assert.equal((await reconcileWakeups(h, Date.parse(t0) + 3600_000)).length, 0)
   assert.equal((await client.listWakeups()).wakeups.length, 1)
+
+  // A Machine's script calls a service the owner hasn't approved. A script can't wait for an answer,
+  // so the call doesn't run, and the owner gets one "Always allow" in the Inbox for later runs.
+  const script = "return await tools.ai_languid_xrpc_call({ nsid: 'app.bsky.feed.getFeed', service: 'feeds.invalid', auth: 'none', params: { feed: 'x' } })"
+  const study = async (name: string) => {
+    const results: string[] = []
+    faux.setResponses([
+      () => fauxAssistantMessage([fauxToolCall('xrpc', { call_intention: 'Read the feed', code: script })], { stopReason: 'toolUse' }),
+      (context) => {
+        results.push(JSON.stringify(context.messages.at(-1)))
+        return fauxAssistantMessage([fauxText('Done.')])
+      },
+    ])
+    await client.createMachine({ name, goal: 'Study the feed.', trigger: { type: 'schedule', startsAt: new Date(Date.now() - 60_000).toISOString() }, permissions: { rules: [{ method: 'ai.languid.xrpc.call', effect: 'allow' }] } })
+    await svc.tickWakeups()
+    assert.equal(results.length, 1, logs.join('\n'))
+    return results[0]
+  }
+  const first = await study('Feed study')
+  assert.match(first, /need your owner’s approval first\. They were asked in their Inbox/)
+  const [feedAsk] = await client.listApprovals()
+  assert.ok(feedAsk, logs.join('\n'))
+  assert.equal(feedAsk.always?.service, 'did:web:feeds.invalid')
+  assert.ok(feedAsk.machine)
+  const inbox2 = await (await fetch(`${url}/inbox`, { headers: { cookie: `languid_session=${ownerWeb}` } })).text()
+  const card = inbox2.slice(inbox2.indexOf(feedAsk.uri) - 2000, inbox2.indexOf(feedAsk.uri) + 2000)
+  assert.match(card, /Always allow <code>feeds\.invalid<\/code>/)
+  assert.ok(!card.includes('value="allow"'), 'no Allow that would mean nothing: the call is over')
+  // Allowed: the service is saved, and the next run's call goes out without asking.
+  await client.answerApproval(feedAsk.uri, true, { via: 'test' })
+  assert.equal((await client.listApprovals()).length, 0)
+  assert.ok((await client.getPermissions()).policy.rules.some((r) => r.service === 'did:web:feeds.invalid' && r.effect === 'allow'))
+  const second = await study('Feed study 2')
+  assert.doesNotMatch(second, /approval/)
+  assert.equal((await client.listApprovals()).length, 0)
 })

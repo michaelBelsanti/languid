@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto'
 import type { Tool } from '@earendil-works/pi-ai'
 import type { SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
+import type { ScriptApproval } from './store.ts'
 import { runScript, visibleMethods } from './codemode.ts'
 import { decide, narrow, parsePolicy, visible, type Effect, type Policy, type PolicyRule } from './policy.ts'
 import { NSID, now, type AgentConfig, type Machine, type MachineTrigger, type Message, type Schedule, type StrongRef, type ToolCall, type Wakeup } from './records.ts'
@@ -1061,8 +1062,10 @@ export type MachineOutcome = 'done' | 'parked'
  * on, up to MAX_STEPS model calls in all and DEADLINE_MS this go. The reply that calls no tools
  * names the wakeup and completes the run. A Machine without tools is today's schedule worker: one
  * bounded call, no tools. Throws on a model failure; the run stays pending.
+ * `approveScript` decides a script's method calls that ask (a script can't park mid-way): the
+ * service's hook follows the agent's saved mode and otherwise puts the question in the Inbox.
  */
-export async function performMachine(h: MachineHost, wakeup: SpaceRecord<Wakeup>, machine: SpaceRecord<Machine> | undefined, signal?: AbortSignal): Promise<MachineOutcome> {
+export async function performMachine(h: MachineHost, wakeup: SpaceRecord<Wakeup>, machine: SpaceRecord<Machine> | undefined, signal?: AbortSignal, approveScript?: (callId: string) => ScriptApproval): Promise<MachineOutcome> {
   const thread = wakeup.value.thread
   const policy = machinePolicy(h.policy(), machine?.value)
   const tools = machineTools(policy, h.feedback)
@@ -1173,7 +1176,7 @@ export async function performMachine(h: MachineHost, wakeup: SpaceRecord<Wakeup>
         } else {
           const r =
             c.value.tool === 'xrpc'
-              ? await runScript(h as unknown as import('./store.ts').AgentStore, args?.code, abort, h.turnRecords(c.value.callId), c.value.callId, policy)
+              ? await runScript(h as unknown as import('./store.ts').AgentStore, args?.code, abort, h.turnRecords(c.value.callId), c.value.callId, policy, approveScript?.(c.value.callId))
               : await h.executeTool(c.value.tool, c.value.callId, args, abort, policy)
           await result(r.text, r.isError)
         }

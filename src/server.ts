@@ -63,7 +63,7 @@ import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwne
 import { atprotoSigningKey, guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { parseServiceTarget, serviceLabel } from './atproto/service-proxy.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
-import { decide, DEFAULT_POLICY, isServiceRule, isWriteRule, parsePolicy, serviceRule, writeRule, XRPC_CALL_METHOD } from './policy.ts'
+import { decide, DEFAULT_POLICY, isServiceRule, isWriteRule, parsePolicy, serviceRule, writeRule, XRPC_CALL_METHOD, type PolicyRequest } from './policy.ts'
 import { SITE_HEADERS, SiteHost, sitesHostname } from './sites.ts'
 import { DiscordBots } from './discord/bots.ts'
 import { TelegramBots } from './telegram/bots.ts'
@@ -130,7 +130,7 @@ import { DESKTOP_TOOLS } from './desktop.ts'
 import { listWakeupInputs, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog, type RecordWatch } from './wakeups.ts'
 import { issueAction } from './ops-issues.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
-import { blockChanges, suggestedMachine, extendsProblem, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_GOAL, ERROR_TRIAGE_TRIGGER, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, migrateLegacy, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
+import { blockChanges, suggestedMachine, extendsProblem, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_GOAL, ERROR_TRIAGE_TRIGGER, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, machineRulesEffect, migrateLegacy, NEVER_EXPIRES, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { machineUsage, USAGE_DAYS } from './usage.ts'
 import { chatKind, runKey, Runs, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { ThreadState } from './thread-state.ts'
@@ -813,7 +813,7 @@ export function createService(opts: ServeOptions) {
               const startedAt = new Date().toISOString()
               let failure: unknown
               try {
-                if (machineKey) outcome = await withRunTally(tally, () => performMachine(h, w, machine, wakeupAbort.signal), { machine: machineKey })
+                if (machineKey) outcome = await withRunTally(tally, () => performMachine(h, w, machine, wakeupAbort.signal, machineScriptApproval(h, machine)), { machine: machineKey })
                 else await withRunTally(tally, () => performWakeup(h, w, wakeupAbort.signal))
               } catch (e) {
                 failure = e
@@ -2085,7 +2085,7 @@ export function createService(opts: ServeOptions) {
     return writeCallRequest(h, rec, call, always, expires, n, n === undefined && needsApproval(rec.value.tool))
   }
 
-  function writeCallRequest(h: Harness, rec: SpaceRecord<ToolCall>, call: { tool: string; argumentsJson: string; assignedComputer?: string }, always: AlwaysRule | undefined, expires: number, n?: number, attest = false) {
+  function writeCallRequest(h: Harness, rec: SpaceRecord<ToolCall>, call: { tool: string; argumentsJson: string; assignedComputer?: string }, always: AlwaysRule | undefined, expires: number, n?: number, attest = false, machine?: SpaceRecord<Machine>) {
     let intention: unknown
     try {
       intention = JSON.parse(call.argumentsJson)?.call_intention
@@ -2099,6 +2099,7 @@ export function createService(opts: ServeOptions) {
       ...(typeof intention === 'string' ? { intention } : {}),
       ...(call.assignedComputer ? { computer: call.assignedComputer } : {}),
       ...(always ? { always } : {}),
+      ...(machine ? { machine: { uri: machine.uri, cid: machine.cid } } : {}),
       ...((() => {
         const mcp = h.mcp?.decide(call.tool, call.argumentsJson)?.mcp
         return mcp ? { mcp } : {}
@@ -2107,6 +2108,44 @@ export function createService(opts: ServeOptions) {
       createdAt: now(),
     }
     return h.writeApprovalRequest(value, attest)
+  }
+
+  /**
+   * How a Machine run's script settles a method call that asks. A script can't stop and wait for an
+   * answer the way a parked tool call does, so: the agent's saved mode "Allow all" runs it; a call to
+   * an ATProto service the owner hasn't approved doesn't run, and the owner finds "Always allow
+   * <service>" in the Inbox (once per Machine and service), after which later runs make it; anything
+   * else that asks can't run in a Machine.
+   */
+  function machineScriptApproval(h: Harness, machine: SpaceRecord<Machine> | undefined) {
+    return (callId: string): ScriptApproval => async (n, method, argumentsJson) => {
+      if (h.config.approval === 'allow') return true
+      const service = alwaysRuleFor(method, argumentsJson)?.service
+      const rec = h.getCall(callId)
+      if (!service || !machine || !rec) return 'it needs your owner’s yes each time, which a Machine run can’t wait for'
+      const label = serviceLabel(service)
+      // Approving the service only helps if the Machine's own permissions (and its ancestors') don't ask too.
+      let req: PolicyRequest | undefined
+      try {
+        const a = JSON.parse(argumentsJson)
+        req = { method: XRPC_CALL_METHOD, repo: 'network', service, xrpc: typeof a?.nsid === 'string' ? a.nsid : undefined, write: a?.method === 'POST' || a?.body !== undefined }
+      } catch {
+        req = undefined
+      }
+      if (!req || machineRulesEffect(machinePolicy(h.policy(), machine.value), req) !== 'allow') {
+        return `this Machine’s permissions ask before calling ${label}, which a run can’t wait for; your owner can change them on the Machine’s page`
+      }
+      const open = h.approvalRequests().some((r) => r.value.machine?.uri === machine.uri && r.value.n !== undefined && r.value.always?.service === service && h.requestOpen(r))
+      if (!open) {
+        try {
+          await writeCallRequest(h, rec, { tool: method, argumentsJson }, { service }, Date.parse(NEVER_EXPIRES), n, false, machine)
+        } catch (e) {
+          log(`${h.entry.name}: Machine ask about ${label} not written: ${e instanceof Error ? e.message : String(e)}`)
+          return `calls to ${label} need your owner’s approval, and the request to them could not be written`
+        }
+      }
+      return `calls to ${label} need your owner’s approval first. ${open ? 'They have already been asked' : 'They were asked'} in their Inbox; a Machine run can’t wait for the answer, so this call did not run. Once they allow ${label}, later runs can call it`
+    }
   }
 
   /**
@@ -2136,6 +2175,16 @@ export function createService(opts: ServeOptions) {
       )
       mcpTaskWatch.wake(h.entry.name)
       return {}
+    }
+    if (req.value.machine && req.value.n !== undefined && req.value.always?.service) {
+      // A Machine script's call to a service (machineScriptApproval): the call is over, so the only
+      // yes that means anything is for later runs. Allow saves the service, as Always allow does.
+      const service = req.value.always.service
+      await answering.during(requestUri, async () => {
+        if (approved) await allowService(h, service)
+        await h.writeApproval(req, { request: { uri: req.uri, cid: req.cid }, call: req.value.call, approved, ...(approved ? { always: true } : {}), by: o.by, via: o.via, createdAt: now() })
+      })
+      return approved ? { rule: { tool: req.value.method ?? req.value.tool, service } } : {}
     }
     if (req.value.machine) {
       // A Machine run parked on it: the answer is the record, and the next sweep goes on from it.
@@ -4985,6 +5034,7 @@ export function createService(opts: ServeOptions) {
             arguments: r.value.arguments,
             ...(r.value.computer ? { computer: r.value.computer } : {}),
             ...(r.value.always ? { always: r.value.always } : {}),
+            ...(r.value.machine && r.value.n !== undefined && r.value.always?.service ? { laterRuns: true } : {}),
             ...(r.value.mcp ? { mcp: r.value.mcp } : {}),
             ...(r.value.elicitation ? { elicitation: r.value.elicitation } : {}),
             createdAt: r.value.createdAt,

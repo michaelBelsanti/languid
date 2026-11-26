@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 97, date: '2026-11-26', title: 'Machines can read new services after one yes', body: 'A Machine run that calls an ATProto service you haven\'t approved, such as reading a Bluesky feed, used to fail every time with nothing for you to answer. Now your Inbox offers Always allow for that service, and later runs call it without asking. With Allow all on your agent, runs make those calls right away.', href: '/docs/machines' },
   { n: 96, date: '2026-11-26', title: 'Run your own Languid with one command', body: 'selfhost/install.sh sets up Languid with Docker: the service, a PDS for your accounts, and HTTPS through Caddy, on a server with a domain or on one computer. Bring a model key, or point it at your own model server, such as Ollama.', href: '/docs/self-host' },
   { n: 95, date: '2026-11-26', title: 'Docs links show a card', body: 'A link to a docs page shared on Bluesky, Discord, Slack or iMessage now shows a card with the page\'s title and what it covers.', href: '/docs' },
   { n: 94, date: '2026-11-26', title: 'Every agent knows their way around Languid', body: 'Each agent now has a languid-system memory block: notes from Languid on sending feedback, reading the docs and helping you set up computers and Machines, kept up to date for every agent. Every new agent also starts with the setup steps pinned, and unpins them once you\'re set up. Your agent reads Languid\'s docs without asking you first.', href: '/docs/agents#memory-blocks' },

@@ -39,7 +39,7 @@ export interface ApprovalRequestView {
   arguments: string
   intention?: string
   computer?: string
-  always?: { command?: string }
+  always?: { command?: string; service?: string; mcp?: boolean }
   /** A Machine run's ask: the Machine. It waits with no run. */
   machine?: { uri: string; cid: string }
   expiresAt: string

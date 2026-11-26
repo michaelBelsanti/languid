@@ -25,6 +25,8 @@ export interface PendingApproval {
   mcp?: { server: string; tool: string; where: string; local?: boolean }
   /** A Machine's ask: the Machine (its record key and name) whose run waits on it, with no time limit. */
   machine?: { rkey: string; name?: string }
+  /** A Machine script's call to a service, already over: the only yes is for later runs ("Always allow"). */
+  laterRuns?: boolean
   /** An MCP server's question about the call (src/mcp-elicit.ts): a form to fill, or a link to open. */
   elicitation?: { mode: 'form' | 'url'; message: string; schema?: string; url?: string }
   createdAt: string
@@ -132,7 +134,7 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
       `<p class="q">${esc(a.agentName)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +
       `<p class="sub">${a.mcp ? mcpSub(a.mcp) : `${esc(a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}`}</p>` +
       argsHtml(a.tool, a.arguments) +
-      `<div class="buttons">${form(a, 'allow', 'Allow', 'yes')}${always}${form(a, 'deny', 'Deny', 'no')}</div></div></li>`
+      `<div class="buttons">${a.laterRuns && a.always?.service ? form(a, 'always', `Always allow <code>${esc(serviceDisplay(a.always.service))}</code>`, 'yes') : `${form(a, 'allow', 'Allow', 'yes')}${always}`}${form(a, 'deny', 'Deny', 'no')}</div></div></li>`
     )
   }
   return CSS + `<ul class="inbox">${items.map(row).join('')}</ul>`
