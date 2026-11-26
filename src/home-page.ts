@@ -85,7 +85,8 @@ export const HOME_STYLE =
   '.home .ask .bar{display:flex;align-items:center;gap:var(--s-2);padding:0 var(--s-1)}' +
   '.home .ask .plus{flex:none;margin:0;display:grid;place-items:center;width:var(--control);height:var(--control);border:1px solid var(--line);border-radius:50%;color:var(--muted);cursor:pointer}.home .ask .plus:hover{background:var(--tint2);color:var(--fg)}.home .ask .plus svg{width:16px;height:16px}' +
   '.home .ask .plus input{display:none}' +
-  '.home .ask .model{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-3);border:1px solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--ink2);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:14rem}.home .ask .model:hover{border-color:var(--fg);color:var(--fg)}' +
+  // The model as the chat shows it under its box: quiet text that lights up on hover.
+  '.home .ask .model{display:inline-flex;align-items:center;height:24px;margin-top:var(--s-1);padding:0 var(--s-2);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:14rem}.home .ask .model:hover{background:var(--tint2);color:var(--fg)}' +
   '.home .ask .ask-box .go:not([data-control]):not([data-control]){flex:none;margin-left:auto;display:grid;place-items:center;width:var(--control);height:var(--control);padding:0;border:0;border-radius:50%;background:var(--fg);color:var(--bg)}.home .ask .ask-box .go:hover{opacity:.86}.home .ask .go svg{width:16px;height:16px}' +
   // Empty: Send waits, faint, as in the chat.
   '.home .ask .ask-box:has(textarea:placeholder-shown):not(:has(.tray:not([hidden]))) .go:not([data-control]):not([data-control]){background:var(--tint);color:var(--faint)}' +

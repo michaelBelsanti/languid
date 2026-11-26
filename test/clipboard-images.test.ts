@@ -31,7 +31,7 @@ function harness() {
   const attachFile = new Element()
   const revoked: string[] = []
   let nextUrl = 0
-  const source = CHAT_JS.slice(CHAT_JS.indexOf('  // Images pasted or dropped'), CHAT_JS.indexOf('  // One round button'))
+  const source = CHAT_JS.slice(CHAT_JS.indexOf('  // Images pasted or dropped'), CHAT_JS.indexOf('  // Mic and Send sit side by side'))
   const api = vm.runInNewContext(source + '\n;({ pending: () => pending })', {
     input, form, status, canSend() {}, upper: (s: string) => s,
     el: (_tag: string, cls = '', text = '') => Object.assign(new Element(), { className: cls, textContent: text }),

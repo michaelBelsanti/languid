@@ -185,27 +185,29 @@ test('a question about a call on a computer offers Always allow, and saved rules
   assert.match(html, /<div class="rules" data-rules><div class="menu-label">Runs without asking<\/div><div class="rule" data-computer="b&#60;x" data-tool="edit"><span>File edits on b&#60;x<\/span>/)
 })
 
-test('the composer is a narrow pill: + leads it, one round button ends it, and it squares up when it grows', () => {
+test('the composer is a narrow pill: + leads it, Mic and Send end it, and it squares up when it grows', () => {
   const html = String(chatPage({ ...view, voice: true }).body)
   assert.match(html, /<div class="card" id="card"><div class="tray" id="tray" hidden><\/div><button type="button" class="plus" id="plus" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu"[^>]*>[^]*?<\/button><input type="file" id="attach-file" accept="image\/png,image\/jpeg,image\/gif,image\/webp" multiple hidden><textarea/)
-  // The bar holds only the mic, Send and Stop; chat.js shows one of them at a time.
+  // The bar holds only the mic, Send and Stop: the mic beside Send, and Stop in Send's place during a run.
   assert.match(html, /<div class="bar"><button type="button" id="mic" class="mic"[^]*?<button type="submit" class="send"[^]*?<button type="button" id="stop" class="send stop"[^]*?<\/button><\/div><\/div>/)
   assert.match(html, /form\.composer \.card\{[^}]*border-radius:var\(--r-pill\)/)
   assert.match(html, /form\.composer \.card\.tall\{border-radius:var\(--r-panel\)\}/)
   assert.match(html, /form\.composer \.plus\.allow::after\{/)
 })
 
-test('the + menu holds Add image, then the model, computer and permissions rows that open their menus', () => {
+test('the + menu holds Add image and permissions; the model and computer sit in a line under the box', () => {
   const html = String(chatPage({ ...view, computers: [{ name: 'box', online: true }] }).body)
-  const plus = html.match(/<div class="menu plus-menu" id="plus-menu" role="menu"[^>]*hidden>([^]*?)<\/div><div class="menu" id="model-menu"/)
-  assert.ok(plus, 'the + menu sits before the other menus')
+  const plus = html.match(/<div class="menu plus-menu" id="plus-menu" role="menu"[^>]*hidden>([^]*?)<\/div><div class="ctx">([^]*?)<\/div><div class="menu" id="model-menu"/)
+  assert.ok(plus, 'the + menu, then the line under the box, then the other menus')
   const rows = [...plus![1].matchAll(/<button type="button" role="menuitem" class="row" id="([a-z]+)"[^>]*>[^]*?<b>([^<]+)<\/b>/g)].map((m) => [m[1], m[2]])
-  assert.deepEqual(rows, [['attach', 'Add image'], ['model', 'Model'], ['computer', 'Computer'], ['approval', 'Permissions']])
+  assert.deepEqual(rows, [['attach', 'Add image'], ['approval', 'Permissions']])
+  assert.deepEqual([...plus![2].matchAll(/<button type="button" class="ctx-btn" id="([a-z]+)"/g)].map((m) => m[1]), ['model', 'computer'])
   assert.doesNotMatch(html, /class="pill"/)
-  // Without computers, only Add image and Model.
+  // Without computers, the + menu is Add image alone and the line holds only the model.
   const bare = String(chatPage({ ...view, computers: [] }).body)
   assert.doesNotMatch(bare, /id="computer"|id="approval"/)
-  assert.match(bare, /role="menuitem" class="row" id="model"/)
+  assert.match(bare, /<div class="ctx"><button type="button" class="ctx-btn" id="model"/)
+  assert.match(bare, /<b>Add image<\/b><\/button><\/div><div class="ctx">/)
 })
 
 test('a reply row carries a copy button beside 👍/👎, outside the pill button rule', () => {

@@ -355,6 +355,12 @@ const CHAT = [
   // One round button at the end: Mic while there's nothing to send, Send once there is, Stop while a run goes.
   'form.composer :is(.send,.mic){width:var(--control);height:var(--control);margin:0}',
   'form.composer .mic{border:1px solid var(--line)}form.composer .mic:hover{border-color:var(--line)}',
+  // The line under the box: the model and the computer as quiet text buttons, each opening its menu.
+  'form.composer .ctx{display:flex;align-items:center;gap:var(--s-1);min-width:0;margin:var(--s-1) 0 0}form.composer .ctx:empty{display:none}',
+  'form.composer .ctx-btn{display:inline-flex;align-items:center;gap:var(--s-1);min-width:0;height:24px;margin:0;padding:0 var(--s-2);border:0;border-radius:var(--r-pill);background:transparent;color:var(--muted);font:inherit;font-size:var(--t-xs);white-space:nowrap;cursor:pointer}',
+  'form.composer .ctx-btn:hover,form.composer .ctx-btn[aria-expanded=true]{background:var(--tint2);color:var(--fg)}form.composer .ctx-btn:disabled{opacity:.5;cursor:default}',
+  'form.composer .ctx-btn svg{width:14px;height:14px;flex:none}form.composer .ctx-btn>svg:last-child{width:10px;height:10px;transform:rotate(90deg)}',
+  'form.composer .ctx-btn span{min-width:0;overflow:hidden;text-overflow:ellipsis}form.composer .ctx-btn .pill-note{flex:none}form.composer .ctx-btn .pill-note::before{content:"· "}',
   '@media (prefers-reduced-motion:reduce){.msg .fresh{animation:none}}',
 ].join('')
 
@@ -3528,8 +3534,8 @@ export function chatPage(v: ChatView): Page {
   // The model, computer and permissions are rows in the + menu, each opening its own menu. A row's first
   // span is its current choice (chat.js's setChoice writes it).
   const modelPill =
-    `<button type="button" role="menuitem" class="row" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" data-value="${esc(current)}"${byValue.get(current)?.image ? ' data-image' : ''} ` +
-    `data-reasoning="${esc(v.reasoning ?? 'off')}" title="Model">${ICON_MODEL}<b>Model</b><span>${esc(currentName)}</span>` +
+    `<button type="button" class="ctx-btn" id="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="model-menu" data-value="${esc(current)}"${byValue.get(current)?.image ? ' data-image' : ''} ` +
+    `data-reasoning="${esc(v.reasoning ?? 'off')}" title="Model">${ICON_MODEL}<span>${esc(currentName)}</span>` +
     `<span class="pill-note"${byValue.get(current)?.levels && v.reasoning && v.reasoning !== 'off' ? '' : ' hidden'}>${esc(REASONING_LABEL[v.reasoning ?? 'off'] ?? '')}</span>${ICON_CHEVRON}</button>`
   const favorites = new Set(v.favoriteModels ?? [])
   const modelRow = (m: Listed, extra = false) => {
@@ -3580,8 +3586,8 @@ export function chatPage(v: ChatView): Page {
     `</div>`
   // Where computer tools run: "any" lets the service place each call; chat.js remembers the choice per agent.
   const computerPill = v.computers.length
-    ? `<button type="button" role="menuitem" class="row" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value="" ` +
-      `title="Where tools run">${ICON_COMPUTER}<b>Computer</b><span>Any computer</span>${ICON_CHEVRON}</button>`
+    ? `<button type="button" class="ctx-btn" id="computer" aria-haspopup="listbox" aria-expanded="false" aria-controls="computer-menu" data-value="" ` +
+      `title="Where tools run">${ICON_COMPUTER}<span>Any computer</span>${ICON_CHEVRON}</button>`
     : ''
   const computerMenu = v.computers.length
     ? `<div class="menu" id="computer-menu" role="listbox" aria-label="Works on" hidden>` +
@@ -3638,15 +3644,17 @@ export function chatPage(v: ChatView): Page {
       `<form class="composer" id="composer"><div class="activity"><span id="status" role="status"></span></div>` +
       `<div class="wrap">` +
       `<div class="card" id="card"><div class="tray" id="tray" hidden></div>` +
-      `<button type="button" class="plus" id="plus" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu" aria-label="Add an image, or choose the model${v.computers.length ? ', computer and permissions' : ''}" title="${PLUS_TITLE}">${ICON_PLUS}</button><input type="file" id="attach-file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>` +
+      `<button type="button" class="plus" id="plus" aria-haspopup="menu" aria-expanded="false" aria-controls="plus-menu" aria-label="Add an image${v.computers.length ? ', or set permissions' : ''}" title="${PLUS_TITLE}">${ICON_PLUS}</button><input type="file" id="attach-file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>` +
       `<textarea name="text" rows="1" aria-label="Message" placeholder="Message ${esc(shown)}…" required></textarea>` +
       `<div class="bar">` +
       (v.voice ? `<button type="button" id="mic" class="mic" aria-label="Speak" aria-pressed="false" title="Speak, then click again to turn it into text" hidden>${ICON_MIC}${ICON_STOP}</button>` : '') +
       `<button type="submit" class="send" aria-label="Send" title="Send (Enter). Shift+Enter starts a new line.">${ICON_SEND}</button>` +
       `<button type="button" id="stop" class="send stop" aria-label="Stop" title="Stop the run" hidden>${shellGlyph('running').replace('role="img"', 'aria-hidden="true"')}${ICON_STOP}</button></div></div>` +
       `<div class="menu plus-menu" id="plus-menu" role="menu" aria-label="Add and choose" hidden>` +
-      `<button type="button" role="menuitem" class="row" id="attach" title="You can also paste or drop images">${ICON_IMAGE}<b>Add image</b></button><hr>` +
-      `${modelPill}${computerPill}${approvalPill}</div>` +
+      `<button type="button" role="menuitem" class="row" id="attach" title="You can also paste or drop images">${ICON_IMAGE}<b>Add image</b></button>` +
+      `${approvalPill ? `<hr>${approvalPill}` : ''}</div>` +
+      // Under the box, one quiet line: the model, and the computer where tools run, each opening its own menu.
+      `<div class="ctx">${modelPill}${computerPill}</div>` +
       `${modelMenu}${computerMenu}${approvalMenu}</div></form></div>` +
       `<noscript><p class="error">The chat needs JavaScript. <code>languid chat ${esc(v.agent)}</code> works from a terminal.</p></noscript>` +
       `<script src="${CHAT_JS_HREF}" defer></script>`,
@@ -3655,7 +3663,7 @@ export function chatPage(v: ChatView): Page {
 }
 
 /** What + says on hover, and what chat.js puts back when Allow all is turned off. */
-const PLUS_TITLE = 'Add an image, choose the model and more'
+const PLUS_TITLE = 'Add an image and more'
 
 /**
  * The chat page's script: sends messages, polls the run, shows text, tool calls and approvals as they
@@ -4064,7 +4072,7 @@ export const CHAT_JS = String.raw`(() => {
     return true
   }
 
-  // The + button opens one menu: Add image, and rows that open the model, computer and permissions menus.
+  // The + button opens one menu: Add image, and a row that opens the permissions menu.
   // Arrow keys move through it, Enter picks, Escape or a click elsewhere closes it.
   const plus = document.getElementById('plus')
   const plusMenu = document.getElementById('plus-menu')
@@ -4471,8 +4479,8 @@ export const CHAT_JS = String.raw`(() => {
     input.focus()
   })
 
-  // One round button ends the composer: the mic while there's nothing to send (and voice works here),
-  // Send once there's text or an image (dim while empty if there's no mic), and Stop while a run goes.
+  // Mic and Send sit side by side: the mic whenever voice works here, Send faint until there's text or an
+  // image. While a run goes, Stop takes Send's place until there's something to queue.
   const mic = document.getElementById('mic')
   let busyNow = false
   let sending = false
@@ -4480,10 +4488,9 @@ export const CHAT_JS = String.raw`(() => {
   let listening = false
   const canSend = () => {
     const empty = !input.value.trim() && !pending.length
-    const showMic = micOn && !busyNow && (empty || listening || mic.disabled)
-    if (mic) mic.hidden = !showMic
+    if (mic) mic.hidden = !micOn
     // While a run goes, Stop stays; Send joins it once there's something to queue.
-    sendButton.hidden = showMic || (busyNow && empty)
+    sendButton.hidden = busyNow && empty
     sendButton.disabled = empty || sending
     stopButton.hidden = !run
   }
