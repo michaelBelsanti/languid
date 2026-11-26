@@ -176,8 +176,8 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
       const refusal = budgetRefusal(readState(), did, model as any)
       if (refusal) throw new BudgetError(refusal)
     }
-    const machine = usageTag.getStore()?.machine
-    const tally = usageTag.getStore()?.run
+    // What the call is for (run, Machine, source), as it is now: the result arrives later.
+    const tag = usageTag.getStore()
     const stream = models.streamSimple(model, context, options)
     const done: Promise<any> | undefined = typeof (stream as any)?.result === 'function' ? stream.result() : undefined
     done
@@ -204,10 +204,8 @@ export function meteredModels(models: Models, did: string, readState: () => Stat
           // An owner without a budget entry (the installation owner) isn't charged.
           charged: o ? charged : 0,
           ...(ownKey ? { ownKey: true } : {}),
-          ...(machine ? { machine } : {}),
-        })
+        }, { tag })
         saveState(state)
-        tally?.addCall({ model: `${model.provider}/${model.id}`, input: usage.input ?? 0, output: usage.output ?? 0, cached: usage.cacheRead ?? 0, cost, charged: o ? charged : 0, ownKey })
       })
       .catch((e) => log(`metering a model call for ${did} failed: ${e?.message ?? e}`))
     return stream

@@ -1,10 +1,35 @@
-// `/usage`: what an owner's model calls used. Credit left, spend per day, and where it went: by
-// agent, by model, and the latest calls. Plain HTML, no script; the chart is a row of bars.
+// `/usage`: what spent an owner's credit, when, and why. Credit left, spend per day, what ran with
+// nobody chatting, and where it went: by source (chats, tasks, Machines, schedules, Languid's own
+// background work), by Machine, agent and model, the costliest runs, and the latest calls. Plain
+// HTML, no script; the chart is a row of bars.
 
 import { esc, page, type Page } from './web.ts'
-import type { UsageCall, UsageSummary, UsageTotals } from './usage.ts'
+import { UNATTENDED, type TopRun, type UsageCall, type UsageSource, type UsageSummary, type UsageTotals } from './usage.ts'
 
-export const USAGE_RANGES = [7, 30, 90] as const
+/** Days: 1 is today (UTC). */
+export const USAGE_RANGES = [1, 7, 30, 90] as const
+const rangeName = (d: number) => (d === 1 ? 'Today' : `${d} days`)
+const rangeSpan = (d: number) => (d === 1 ? 'today' : `last ${d} days`)
+
+/** What each source is called on the page. */
+export const SOURCE_LABELS: Record<UsageSource, string> = {
+  chat: 'Chats',
+  task: 'Tasks',
+  machine: 'Machines',
+  schedule: 'Scheduled wakeups',
+  pi: 'Command line',
+  compaction: 'Chat summaries',
+  idle: 'Summaries of quiet chats',
+  title: 'Chat titles',
+  backfill: 'Titles for earlier chats',
+  home: 'Home suggestions',
+  auto: 'Auto approval checks',
+  voice: 'Voice messages',
+  search: 'Web search',
+  api: 'Apps',
+  eval: 'Standards checks',
+  other: 'Other',
+}
 
 export interface UsageView {
   range: number
@@ -15,6 +40,12 @@ export interface UsageView {
   agentNames: Record<string, string>
   /** Languid's markup on its own keys, as a percentage. */
   markupPct: number
+  /** `agent/rkey` → the Machine's name, for Machines whose agent is loaded. */
+  machineNames?: Record<string, string>
+  /** The owner's time zone, for run times. */
+  zone?: string
+  /** The cloud sandbox and volume, when the owner has either. */
+  sandbox?: { active: boolean; usd: number; hours: number; included: number; volume?: { active: boolean; usd: number } }
 }
 
 const CSS =
@@ -52,10 +83,16 @@ const CSS =
   '.usage td.name{width:40%;min-width:9rem}' +
   '.usage td.name b{display:block;font-weight:var(--w-regular);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:20rem}' +
   '.usage .share{display:block;height:3px;margin-top:6px;background:var(--hair);border-radius:2px;overflow:hidden}.usage .share i{display:block;height:100%;background:var(--fg)}' +
-  '.usage .agent{font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif}' +
+  '.usage .agent{font-family:Comfortaa,"Libre Franklin",system-ui,sans-serif;white-space:nowrap}' +
   '.usage .muted{color:var(--muted)}.usage .when{white-space:nowrap;color:var(--muted)}' +
   '.usage .model{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:14rem}' +
   '.usage .tag{margin-left:var(--s-2)}' +
+  '.usage .alone{margin:var(--s-5) 0 0;padding:var(--s-3) var(--s-4);border:var(--hairline) solid var(--hair);border-radius:var(--r-md);font-size:var(--t-sm);line-height:1.5}' +
+  '.usage .alone b{font-weight:var(--w-medium)}' +
+  '.usage td.name small{display:block;color:var(--muted);font-size:var(--t-xs)}' +
+  '.usage tr.sub td.name b{padding-left:var(--s-4);color:var(--muted)}' +
+  '.usage h3{margin:var(--s-5) 0 var(--s-2);font-size:var(--t-sm);font-weight:var(--w-medium);color:var(--muted)}' +
+  '.usage td a{color:var(--fg)}' +
   '.usage .empty{padding:var(--s-6) 0;color:var(--muted);border-top:var(--hairline) solid var(--hair)}' +
   '.usage .foot{margin-top:var(--s-6);font-size:var(--t-xs);color:var(--muted)}' +
   '@media (max-width:40rem){.usage .stats{grid-template-columns:1fr 1fr}.usage .stat:nth-child(3){padding-left:0;border-left:0}.usage .stat:nth-child(n+3){border-top:var(--hairline) solid var(--hair)}' +
@@ -122,34 +159,140 @@ function chart(v: UsageView): string {
   )
 }
 
-function breakdown(title: string, rows: { name: string; label: string; cls: string; totals: UsageTotals }[], total: UsageTotals): string {
+type Row = { name: string; label: string; cls: string; totals: UsageTotals; hint?: string; sub?: boolean }
+
+function breakdown(title: string, rows: Row[], total: UsageTotals, aside = ''): string {
   if (!rows.length) return ''
   const paid = total.charged > 0
   const share = (t: UsageTotals) => (paid ? (total.charged ? t.charged / total.charged : 0) : total.input + total.output ? (t.input + t.output) / (total.input + total.output) : 0)
   return (
-    `<h2>${esc(title)}</h2><table><thead><tr><th></th><th class="n">Calls</th><th class="n hide-sm">Tokens</th><th class="n">${paid ? 'Spent' : 'Cost'}</th></tr></thead><tbody>` +
+    `<h2>${esc(title)}${aside ? `<span>${esc(aside)}</span>` : ''}</h2><table><thead><tr><th></th><th class="n">Calls</th><th class="n hide-sm">In</th><th class="n hide-sm">Out</th><th class="n hide-sm">Cached</th><th class="n">${paid ? 'Spent' : 'Cost'}</th></tr></thead><tbody>` +
     rows
       .map(
         (r) =>
-          `<tr><td class="name"><b class="${r.cls}" title="${esc(r.name)}">${esc(r.label)}</b><span class="share"><i style="width:${(share(r.totals) * 100).toFixed(1)}%"></i></span></td>` +
+          `<tr${r.sub ? ' class="sub"' : ''}><td class="name"><b class="${r.cls}" title="${esc(r.name)}">${esc(r.label)}</b>${r.hint ? `<small>${esc(r.hint)}</small>` : ''}${r.sub ? '' : `<span class="share"><i style="width:${(share(r.totals) * 100).toFixed(1)}%"></i></span>`}</td>` +
           `<td class="n">${r.totals.calls.toLocaleString('en-US')}</td>` +
-          `<td class="n hide-sm">${tokens(r.totals.input + r.totals.output)}</td>` +
-          `<td class="n">${paid && !r.totals.charged && r.totals.cost ? '<span class="muted">Your key</span>' : usd(paid ? r.totals.charged : r.totals.cost)}</td></tr>`,
+          `<td class="n hide-sm">${tokens(r.totals.input)}</td>` +
+          `<td class="n hide-sm">${tokens(r.totals.output)}</td>` +
+          `<td class="n hide-sm">${tokens(r.totals.cached)}</td>` +
+          `<td class="n">${spentText(r.totals, paid)}</td></tr>`,
       )
       .join('') +
     '</tbody></table>'
   )
 }
 
+/** A row's money: what they paid, "Your key" when it ran on theirs, or the cost when nothing was paid at all. */
+const spentText = (t: UsageTotals, paid: boolean) => (paid && !t.charged && t.cost ? '<span class="muted">Your key</span>' : usd(paid ? t.charged : t.cost))
+
+/** Why it spent: each source, its Machines under Machines. */
+function bySource(v: UsageView): string {
+  const s = v.summary
+  const rows: Row[] = []
+  for (const src of s.bySource) {
+    rows.push({ name: src.name, label: SOURCE_LABELS[src.name] ?? src.name, cls: '', totals: src.totals, ...(UNATTENDED.has(src.name) ? { hint: 'Nobody chatting' } : {}) })
+    if (src.name === 'machine') {
+      for (const m of s.byMachine) rows.push({ name: `${m.agent}/${m.machine}`, label: machineLabel(v, m.agent, m.machine), cls: '', totals: m.totals, sub: true })
+    }
+  }
+  return breakdown('What spent it', rows, s.total)
+}
+
+const machineLabel = (v: UsageView, agent: string, rkey: string) => `${v.machineNames?.[`${agent}/${rkey}`] ?? 'Machine'} · ${v.agentNames[agent] ?? agent}`
+
+/** The line people look for first: what ran while nobody was chatting. */
+function alone(v: UsageView): string {
+  const s = v.summary
+  const paid = s.total.charged > 0
+  const amount = (t: UsageTotals) => (paid ? t.charged : t.cost)
+  if (!s.unattended.calls) return `<p class="alone"><b>Nothing ran with nobody chatting</b> ${esc(rangeSpan(v.range))}: no Machines, scheduled wakeups or summaries of quiet chats.</p>`
+  const parts = s.bySource.filter((x) => UNATTENDED.has(x.name) && x.totals.calls).map((x) => `${SOURCE_LABELS[x.name]} ${usd(amount(x.totals))}`)
+  return `<p class="alone"><b>${usd(amount(s.unattended))} ran with nobody chatting</b> ${esc(rangeSpan(v.range))}: ${esc(parts.join(', '))}.</p>`
+}
+
+/** A day in the owner's zone, as a key and a label. */
+function zoneDay(iso: string, zone: string): { key: string; label: string } {
+  const d = new Date(iso)
+  try {
+    return { key: new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(d), label: d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: zone }) }
+  } catch {
+    return { key: iso.slice(0, 10), label: dayLabel(iso.slice(0, 10)) }
+  }
+}
+
+function clock(iso: string, zone: string): string {
+  try {
+    return new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone })
+  } catch {
+    return iso.slice(11, 16)
+  }
+}
+
+const VIA: Record<string, string> = { discord: 'Discord', telegram: 'Telegram', mcp: 'MCP', cli: 'Command line', api: 'App', app: 'App', memory: 'Memory correction' }
+
+/** Runs come from these sources; a run is one of them. */
+const RUN_LABELS: Partial<Record<UsageSource, string>> = { chat: 'Chat', task: 'Task', machine: 'Machine', schedule: 'Scheduled wakeup' }
+
+/** What started a run, in words. */
+function runSourceText(v: UsageView, r: TopRun): string {
+  if (r.source === 'machine' && r.machine) return v.machineNames?.[`${r.agent}/${r.machine}`] ? `Machine: ${v.machineNames[`${r.agent}/${r.machine}`]}` : 'Machine'
+  if (r.source === 'chat' && r.via && VIA[r.via]) return `Chat from ${VIA[r.via]}`
+  return RUN_LABELS[r.source] ?? SOURCE_LABELS[r.source] ?? 'Run'
+}
+
+/** The costliest runs, a few a day, newest day first. */
+function costliest(v: UsageView): string {
+  const zone = v.zone ?? 'UTC'
+  const runs = v.summary.runs
+  if (!runs.length) return ''
+  const days = new Map<string, { label: string; runs: TopRun[] }>()
+  for (const r of runs) {
+    const d = zoneDay(r.at, zone)
+    const day = days.get(d.key) ?? { label: d.label, runs: [] }
+    day.runs.push(r)
+    days.set(d.key, day)
+  }
+  const ordered = [...days].sort(([a], [b]) => (a < b ? 1 : -1)).slice(0, 14)
+  const row = (r: TopRun) => {
+    const agent = encodeURIComponent(r.agent)
+    return (
+      `<tr><td class="when">${esc(clock(r.at, zone))}</td>` +
+      `<td><a class="agent" href="/agents/${agent}/activity">${esc(v.agentNames[r.agent] ?? r.agent)}</a></td>` +
+      `<td><a href="/agents/${agent}?thread=${encodeURIComponent(r.thread)}">${esc(runSourceText(v, r))}</a>${r.status === 'error' ? ' <span class="muted">· failed</span>' : ''}</td>` +
+      `<td class="hide-sm"><div class="model" title="${esc(r.model)}">${esc(shortModel(r.model))}</div></td>` +
+      `<td class="n hide-sm">${tokens(r.input)} / ${tokens(r.output)}${r.cached ? ` <span class="muted">(${tokens(r.cached)} cached)</span>` : ''}</td>` +
+      `<td class="n">${r.charged ? usd(r.charged) : r.ownKey ? '<span class="muted">Your key</span>' : usd(r.cost)}</td></tr>`
+    )
+  }
+  return (
+    `<h2>Costliest runs<span>up to 5 a day, ${esc(zone === 'UTC' ? 'UTC' : zone.replace(/_/g, ' '))}</span></h2>` +
+    ordered
+      .map(([, d]) => `<h3>${esc(d.label)}</h3><table><thead><tr><th>Time</th><th>Agent</th><th>Started by</th><th class="hide-sm">Model</th><th class="n hide-sm">In / out</th><th class="n">Cost</th></tr></thead><tbody>${d.runs.map(row).join('')}</tbody></table>`)
+      .join('')
+  )
+}
+
+/** The cloud sandbox and volume: monthly plans, paid by card, not from credit. */
+function sandbox(v: UsageView): string {
+  const sb = v.sandbox
+  if (!sb) return ''
+  const rows = [
+    `<tr><td class="name"><b>Cloud sandbox</b><small>${sb.active ? `${usd(sb.usd)} a month by card, spends no credit` : 'Not subscribed now'}</small></td><td class="n">${sb.hours < 0.1 && sb.hours > 0 ? 'under 0.1' : sb.hours.toFixed(1)} of ${sb.included} hours</td><td class="n hide-sm">this month</td></tr>`,
+    ...(sb.volume ? [`<tr><td class="name"><b>Sandbox volume</b><small>${sb.volume.active ? `${usd(sb.volume.usd)} a month by card, spends no credit` : 'Not subscribed now'}</small></td><td class="n">10 GB</td><td class="n hide-sm"></td></tr>`] : []),
+  ]
+  return `<h2>Cloud sandbox<span><a href="/billing">Billing</a></span></h2><table><tbody>${rows.join('')}</tbody></table>`
+}
+
 function recent(calls: UsageCall[], names: Record<string, string>, now: number): string {
   if (!calls.length) return ''
   return (
-    `<h2>Latest calls</h2><table><thead><tr><th>When</th><th>Agent</th><th class="hide-sm">Model</th><th class="n hide-sm">In / out</th><th class="n">Cost</th></tr></thead><tbody>` +
+    `<h2>Latest calls</h2><table><thead><tr><th>When</th><th>Agent</th><th>For</th><th class="hide-sm">Model</th><th class="n hide-sm">In / out</th><th class="n">Cost</th></tr></thead><tbody>` +
     calls
       .map(
         (c) =>
           `<tr><td class="when" title="${esc(c.at.replace('T', ' ').slice(0, 19))} UTC">${esc(ago(c.at, now))}</td>` +
           `<td><span class="agent">${esc(names[c.agent] ?? c.agent ?? '')}</span></td>` +
+          `<td>${esc(SOURCE_LABELS[c.source ?? 'other'] ?? 'Other')}</td>` +
           `<td class="hide-sm"><div class="model" title="${esc(c.model)}">${esc(shortModel(c.model))}</div></td>` +
           `<td class="n hide-sm">${tokens(c.input)} / ${tokens(c.output)}</td>` +
           `<td class="n">${c.ownKey ? '<span class="muted">Your key</span>' : usd(c.charged || c.cost)}</td></tr>`,
@@ -161,23 +304,26 @@ function recent(calls: UsageCall[], names: Record<string, string>, now: number):
 
 export function usagePage(v: UsageView, now = Date.now()): Page {
   const s = v.summary
-  const range = `<nav class="range" aria-label="Period">${USAGE_RANGES.map((d) => `<a href="/usage?days=${d}"${d === v.range ? ' aria-current="page"' : ''}>${d} days</a>`).join('')}</nav>`
+  const range = `<nav class="range" aria-label="Period">${USAGE_RANGES.map((d) => `<a href="/usage?days=${d}"${d === v.range ? ' aria-current="page"' : ''}>${rangeName(d)}</a>`).join('')}</nav>`
   const credit = v.credit
     ? `<div class="stat"><span class="label">Credit left</span><span class="num">${usd(v.credit.left)}</span><small>of ${usd(v.credit.budget)} · <a href="/billing">Add credit</a></small></div>`
     : `<div class="stat"><span class="label">Credit</span><span class="num">No limit</span><small>&nbsp;</small></div>`
   const stats =
-    `<section class="stats" aria-label="Last ${v.range} days">` +
+    `<section class="stats" aria-label="${esc(rangeName(v.range))}">` +
     credit +
-    `<div class="stat"><span class="label">Spent</span><span class="num">${usd(s.total.charged)}</span><small>last ${v.range} days</small></div>` +
+    `<div class="stat"><span class="label">Spent</span><span class="num">${usd(s.total.charged)}</span><small>${rangeSpan(v.range)}</small></div>` +
     `<div class="stat"><span class="label">Calls</span><span class="num">${s.total.calls.toLocaleString('en-US')}</span><small>${s.byAgent.length} agent${s.byAgent.length === 1 ? '' : 's'}</small></div>` +
-    `<div class="stat"><span class="label">Tokens</span><span class="num">${tokens(s.total.input + s.total.output)}</span><small>${tokens(s.total.input)} in · ${tokens(s.total.output)} out</small></div>` +
+    `<div class="stat"><span class="label">Tokens</span><span class="num">${tokens(s.total.input + s.total.output)}</span><small>${tokens(s.total.input)} in · ${tokens(s.total.output)} out · ${tokens(s.total.cached)} cached</small></div>` +
     '</section>'
   const body = s.total.calls
-    ? chart(v) +
+    ? alone(v) +
+      (v.range > 1 ? chart(v) : '') +
+      bySource(v) +
       breakdown('By agent', s.byAgent.map((a) => ({ name: a.name, label: v.agentNames[a.name] ?? a.name, cls: 'agent', totals: a.totals })), s.total) +
       breakdown('By model', s.byModel.map((m) => ({ name: m.name, label: shortModel(m.name), cls: '', totals: m.totals })), s.total) +
+      costliest(v) +
       recent(s.recent.slice(0, 20), v.agentNames, now)
-    : `<p class="empty">No model calls in the last ${v.range} days.</p>`
+    : `<p class="empty">No model calls ${v.range === 1 ? 'today' : `in the last ${v.range} days`}.</p>`
   return page(
     200,
     'Usage · Languid',
@@ -185,7 +331,8 @@ export function usagePage(v: UsageView, now = Date.now()): Page {
       `<div class="usage"><div class="head"><h1>Usage</h1>${range}</div>` +
       stats +
       body +
-      `<p class="foot">On Languid's keys, the provider's price plus ${v.markupPct}%.</p></div>`,
+      sandbox(v) +
+      `<p class="foot">On Languid's keys, the provider's price plus ${v.markupPct}%. On your own key, Languid charges nothing. Days run midnight to midnight UTC.</p></div>`,
     { path: '/usage', app: true, settings: true },
   )
 }

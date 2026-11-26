@@ -288,14 +288,14 @@ export function chargeSearch(state: State, did: string, agent: string, provider:
   const o = state.owners?.[did]
   const charged = o && !ownKey ? managedPrice(cost) : 0
   if (ownKey) {
-    recordUsage(state, did, { at: now.toISOString(), agent, model: `search/${provider.id}`, input: 0, output: 0, cached: 0, cost, charged: 0, ownKey: true })
+    recordUsage(state, did, { at: now.toISOString(), agent, model: `search/${provider.id}`, input: 0, output: 0, cached: 0, cost, charged: 0, ownKey: true }, { fallback: 'search' })
     return 0
   }
   if (o) {
     o.spentUsd = (o.spentUsd ?? 0) + charged
     o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
   }
-  recordUsage(state, did, { at: now.toISOString(), agent, model: `search/${provider.id}`, input: 0, output: 0, cached: 0, cost, charged })
+  recordUsage(state, did, { at: now.toISOString(), agent, model: `search/${provider.id}`, input: 0, output: 0, cached: 0, cost, charged }, { fallback: 'search' })
   return charged
 }
 

@@ -61,6 +61,6 @@ export function chargeTranscription(state: State, did: string, agent: string, se
     o.spentUsd = (o.spentUsd ?? 0) + charged
     o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
   }
-  recordUsage(state, did, { at: now.toISOString(), agent, model: TRANSCRIBE_MODEL, input: 0, output: 0, cached: 0, cost, charged })
+  recordUsage(state, did, { at: now.toISOString(), agent, model: TRANSCRIBE_MODEL, input: 0, output: 0, cached: 0, cost, charged, source: 'voice' })
   return charged
 }

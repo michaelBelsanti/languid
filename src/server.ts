@@ -80,7 +80,7 @@ import { clientMetadataDocument } from './mcp-oauth.ts'
 import { isMcpName, MAX_SERVERS as MAX_MCP_SERVERS, MCP_MODES, modeOf, slugFor, toolHash, type McpMode, type McpServerSetting } from './mcp-config.ts'
 import type { McpFetch, McpTool as RemoteTool } from './mcp-client.ts'
 import { LATEST_NEWS, NEWS_COOKIE, NEWS_PATH, newsPage, newsUnread } from './news-page.ts'
-import { recordUsage } from './usage.ts'
+import { recordRun, recordUsage, runSource, withSource } from './usage.ts'
 import { applyStripeEvent, isActive, PLANS, stripeConfig, subscriptionEventOwner, verifyStripeSignature, type BillingEntry } from './billing.ts'
 import { POLL_MS, RemoteSteps, spawnModalStepWorker, workerAuthorized } from './remote-steps.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
@@ -841,8 +841,8 @@ export function createService(opts: ServeOptions) {
               const startedAt = new Date().toISOString()
               let failure: unknown
               try {
-                if (machineKey) outcome = await withRunTally(tally, () => performMachine(h, w, machine, wakeupAbort.signal, machineScriptApproval(h, machine)), { machine: machineKey })
-                else await withRunTally(tally, () => performWakeup(h, w, wakeupAbort.signal))
+                if (machineKey) outcome = await withRunTally(tally, () => performMachine(h, w, machine, wakeupAbort.signal, machineScriptApproval(h, machine)), { machine: machineKey, source: 'machine' })
+                else await withRunTally(tally, () => performWakeup(h, w, wakeupAbort.signal), { source: 'schedule' })
               } catch (e) {
                 failure = e
                 throw e
@@ -964,7 +964,7 @@ export function createService(opts: ServeOptions) {
       // Busy right now: try again next sweep.
       if (!end) return void idleTried.delete(runKey(name, thread))
       try {
-        const r = await h.compact(thread, { trigger: 'idle', signal: wakeupAbort.signal })
+        const r = await withSource('idle', () => h.compact(thread, { trigger: 'idle', signal: wakeupAbort.signal }))
         idleRetry.delete(name)
         log(r.compacted ? `idle compaction of ${name}'s thread ${thread}: ${r.tokensBefore} -> ${r.tokensAfter} tokens (${r.via})` : `idle compaction of ${name}'s thread ${thread} skipped: ${r.reason}`)
       } catch (e: any) {
@@ -1572,7 +1572,7 @@ export function createService(opts: ServeOptions) {
     if (reads.preferences(owner)?.autoTitle === false) return undefined
     if (h.messages.filter((m) => m.value.thread === th && m.value.role === 'user').length !== 1) return undefined
     const name = h.entry.name
-    return suggestTitle(h.models, text, { onMiss: (why) => log(`auto-titling ${name}/${th} got nothing: ${why}`) })
+    return withSource('title', () => suggestTitle(h.models, text, { onMiss: (why) => log(`auto-titling ${name}/${th} got nothing: ${why}`) }))
       .then(async (title) => {
         if (!title) return
         const rec = await withLock(name, () => h.exclusive(() => h.autoTitleThread(th, title)))
@@ -1597,7 +1597,7 @@ export function createService(opts: ServeOptions) {
     for (const c of todo) {
       if (stores.get(name) === undefined) return
       let why: string | undefined
-      const title = await suggestTitle(h.models, c.message, { reply: c.reply, onMiss: (r) => (why = r) })
+      const title = await withSource('backfill', () => suggestTitle(h.models, c.message, { reply: c.reply, onMiss: (r) => (why = r) }))
       if (!title) {
         if (why) {
           log(`title backfill ${name} stopped at ${c.thread}: ${why}`)
@@ -1618,6 +1618,17 @@ export function createService(opts: ServeOptions) {
 
   /** Write a run's record in the background; one that can't be written is logged and dropped. */
   function writeRunRecord(h: Harness, rec: RunRecord) {
+    // Its day's costliest runs are kept on the owner's usage too, for the Usage page.
+    try {
+      const owner = h.entry.owner ?? reads.installOwner()
+      if (owner) {
+        const state = readState()
+        recordRun(state, owner, h.entry.name, rec)
+        saveState(state)
+      }
+    } catch (e) {
+      log(`${h.entry.name}: run for ${rec.thread} not added to usage: ${e instanceof Error ? e.message : e}`)
+    }
     void h.writeRun(rec).catch((e: any) => log(`${h.entry.name}: run record for ${rec.thread} not written: ${e?.message ?? e}`))
   }
 
@@ -1877,7 +1888,7 @@ export function createService(opts: ServeOptions) {
         // A task's run ended: its result wakes the thread that started it (deliverTask).
         if (taskEntry(name, th)) void deliverTask(name, th)
       }
-    })())
+    })(), { source: runSource(chatKind(via)) })
     return run
   }
 
@@ -3409,8 +3420,8 @@ export function createService(opts: ServeOptions) {
       } as const
       const result =
         force === false
-          ? ((await s.compactIfNeeded(th, undefined, opts.contextWindow)) ?? { compacted: false, reason: 'below the threshold' })
-          : await s.compact(th, { ...opts, force: true })
+          ? ((await withSource('compaction', () => s.compactIfNeeded(th, undefined, opts.contextWindow))) ?? { compacted: false, reason: 'below the threshold' })
+          : await withSource('compaction', () => s.compact(th, { ...opts, force: true }))
       if (result.compacted) log(`compacted ${s.entry.name} thread ${th} (${opts.trigger})`)
       return result
     },
@@ -3635,7 +3646,7 @@ export function createService(opts: ServeOptions) {
       o.spentUsd = (o.spentUsd ?? 0) + charged
       o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
     }
-    recordUsage(state, caller.did, { at: new Date().toISOString(), agent, model: `together/${id}`, input: u?.input ?? 0, output: u?.output ?? 0, cached: u?.cacheRead ?? 0, cost, charged })
+    recordUsage(state, caller.did, { at: new Date().toISOString(), agent, model: `together/${id}`, input: u?.input ?? 0, output: u?.output ?? 0, cached: u?.cacheRead ?? 0, cost, charged, source: 'api' })
     saveState(state)
     log(`ai.languid.model.complete ${agent} together/${id} ${r.stopReason}`)
     return {
@@ -4107,11 +4118,12 @@ export function createService(opts: ServeOptions) {
       }
       const notices = await s.turnNotices(thread)
       messages = s.compileTranscript(thread, tools, { ...sessionOf(s, input), ...(notices.length ? { notices } : {}) })
-      stream = s.models.streamSimple(model, { messages } as any, {
+      const [m, msgs] = [model, messages]
+      stream = withSource('pi', () => s.models.streamSimple(m, { messages: msgs } as any, {
         signal: abort.signal,
         reasoning: typeof input.reasoning === 'string' ? input.reasoning : undefined,
         identity: input.identity,
-      } as any)
+      } as any))
     } catch (e: any) {
       if (e instanceof BudgetError) return send(402, { error: 'BudgetExhausted', message: e.message })
       if (e instanceof XrpcHttpError) return send(e.status, { error: e.error, message: e.message })
@@ -5085,7 +5097,7 @@ export function createService(opts: ServeOptions) {
       .map((b) => `${b.value.label}: ${b.value.value}`)
       .join('\n')
     const owner = ownerProfiles.get(did)
-    void writeSuggestions(h.models, { agent: name, memory, titles: threads.slice(0, 12).map((t) => t.name), ...(owner && aboutAnswers(owner) ? { owner: ownerProfileMemory(owner) } : {}) })
+    void withSource('home', () => writeSuggestions(h.models, { agent: name, memory, titles: threads.slice(0, 12).map((t) => t.name), ...(owner && aboutAnswers(owner) ? { owner: ownerProfileMemory(owner) } : {}) }))
       .then((items) => homeSuggestionCache.set(key, { day, ...(items ? { items } : {}) }))
       .catch(() => homeSuggestionCache.set(key, { day }))
     return fallback
@@ -6505,7 +6517,7 @@ export function createService(opts: ServeOptions) {
           let started!: (uri: string) => void
           let failed!: (e: unknown) => void
           const uri = new Promise<string>((ok, no) => ((started = ok), (failed = no)))
-          void evals
+          void withSource('eval', () => evals
             .evalAgent(readState(), h.entry, cases, { authority: readers.owner, agent: h.session, writer: readers.owner }, {
               models: h.models,
               trials: CHECK_TRIALS,
@@ -6513,7 +6525,7 @@ export function createService(opts: ServeOptions) {
               ...(change.model ? { model: change.model } : {}),
               ...(change.systemPrompt !== undefined ? { changes: { systemPrompt: change.systemPrompt } } : {}),
               onStart: started,
-            })
+            }))
             .catch((e) => {
               failed(e)
               log(`standards check for ${name} failed: ${e?.message ?? e}`)
@@ -7268,8 +7280,8 @@ export function createService(opts: ServeOptions) {
           let started!: (uri: string) => void
           let failed!: (e: unknown) => void
           const uri = new Promise<string>((ok, no) => ((started = ok), (failed = no)))
-          void evals
-            .evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials, gate, onStart: started })
+          void withSource('eval', () => evals
+            .evalAgent(readState(), h.entry, cases, { authority: owner, agent: h.session, writer: owner }, { models: h.models, trials, gate, onStart: started }))
             .catch((e) => {
               failed(e)
               log(`eval run for ${name} failed: ${e?.message ?? e}`)
@@ -8928,7 +8940,18 @@ export function createService(opts: ServeOptions) {
     ...notifyRoutes(pageCtx, { pendingNotices, discord, telegram, channelDeps, serviceOrigin, agentsOf }),
     ...notificationsRoutes(pageCtx, { opsMessages }),
     ...inboxRoutes(pageCtx, { store, answerApproval, ownerApprovals }),
-    ...usageRoutes(pageCtx, { agentsOf }),
+    ...usageRoutes(pageCtx, {
+      agentsOf,
+      machineNames: (agent) => {
+        const h = loadedStores.get(agent)
+        return h && new Map(h.recordsOf<Machine>(NSID.machine).map((m) => [m.rkey, m.value.name]))
+      },
+      sandbox: (state, did) => {
+        const b = state.billing?.[did]
+        if (!b?.sandbox && !b?.volume) return undefined
+        return { active: isActive(b.sandbox), usd: PLANS.sandbox.usd, hours: sandboxHours(b), included: INCLUDED_HOURS, ...(b.volume ? { volume: { active: isActive(b.volume), usd: PLANS.volume.usd } } : {}) }
+      },
+    }),
     ...adminControlRoutes(pageCtx, { runs, hub, health, ops, bootedAt }),
     ...feedbackRoutes(pageCtx, { agentsOf, submitFeedback, shareFeedback, isShared: async (a) => !!(await (await telemetryOf(a)).existingSharing())?.share }),
     ...adminOpsRoutes(pageCtx, { ops, opsMessages, systemNote, pushSystemNote, feedbackItems, triageFeedback, maintainerDids, sharedWith }),

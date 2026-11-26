@@ -257,7 +257,7 @@ export function chargeCheck(state: State, did: string, agent: string, usage: { i
     o.spentUsd = (o.spentUsd ?? 0) + charged
     o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
   }
-  recordUsage(state, did, { at: now.toISOString(), agent, model: AUTO_MODEL, input: usage.input, output: usage.output, cached: 0, cost, charged })
+  recordUsage(state, did, { at: now.toISOString(), agent, model: AUTO_MODEL, input: usage.input, output: usage.output, cached: 0, cost, charged, source: 'auto' })
   return { cost, charged }
 }
 

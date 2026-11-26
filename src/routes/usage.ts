@@ -1,8 +1,9 @@
-// /usage: the signed-in owner's model calls over the last 7, 30 or 90 days.
+// /usage: what spent the signed-in owner's credit, when and why, over today or the last 7, 30 or 90 days.
+// /billing/usage leads there too.
 import type http from 'node:http'
 import { MANAGED_MARKUP } from '../owners.ts'
 import { displayNameOf } from '../state.ts'
-import { USAGE_RANGES, usagePage } from '../usage-page.ts'
+import { USAGE_RANGES, usagePage, type UsageView } from '../usage-page.ts'
 import { summarizeUsage } from '../usage.ts'
 import { simplePage } from '../web.ts'
 import type { StateView } from '../state-access.ts'
@@ -11,13 +12,17 @@ import type { PageCtx, Route } from './ctx.ts'
 /** What /usage needs from createService besides PageCtx. */
 export interface UsageDeps {
   agentsOf: (state: StateView, did: string) => string[]
+  /** An agent's Machines, rkey → name, when its records are loaded already (no reads from its space). */
+  machineNames?: (agent: string) => Map<string, string> | undefined
+  /** The owner's cloud sandbox and volume, when they have either. */
+  sandbox?: (state: StateView, did: string) => UsageView['sandbox']
 }
 
 export function usageRoutes(ctx: PageCtx, deps: UsageDeps): Route[] {
-  const { reads, signedInPage, writePage } = ctx
+  const { reads, signedInPage, writePage, zoneOf, seeOther } = ctx
   const { agentsOf } = deps
 
-  /** `/usage`: the signed-in owner's model calls over the last 7, 30 or 90 days. */
+  /** `/usage`: what spent the signed-in owner's credit over today or the last 7, 30 or 90 days. */
   function usageRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = signedInPage(req, res, ip)
     if (!who) return
@@ -27,12 +32,19 @@ export function usageRoutes(ctx: PageCtx, deps: UsageDeps): Route[] {
     const state = reads.view()
     const o = state.owners?.[who.did]
     const summary = summarizeUsage(state, who.did, range)
-    const agentNames = Object.fromEntries([...new Set([...agentsOf(state, who.did), ...summary.byAgent.map((a) => a.name)])].filter((n) => state.agents[n]).map((n) => [n, displayNameOf(state.agents[n])]))
+    const named = new Set([...agentsOf(state, who.did), ...summary.byAgent.map((a) => a.name), ...summary.runs.map((r) => r.agent)])
+    const agentNames = Object.fromEntries([...named].filter((n) => state.agents[n]).map((n) => [n, displayNameOf(state.agents[n])]))
+    const machineNames: Record<string, string> = {}
+    for (const agent of new Set([...summary.byMachine.map((m) => m.agent), ...summary.runs.filter((r) => r.machine).map((r) => r.agent)])) {
+      for (const [rkey, name] of deps.machineNames?.(agent) ?? []) machineNames[`${agent}/${rkey}`] = name
+    }
     const credit = o?.budgetUsd === undefined ? undefined : { left: Math.max(0, o.budgetUsd - (o.spentUsd ?? 0)), budget: o.budgetUsd }
-    return writePage(req, res, usagePage({ range, summary, credit, agentNames, markupPct: Math.round(MANAGED_MARKUP * 100) }))
+    const sandbox = deps.sandbox?.(state, who.did)
+    return writePage(req, res, usagePage({ range, summary, credit, agentNames, markupPct: Math.round(MANAGED_MARKUP * 100), machineNames, zone: zoneOf(req), ...(sandbox ? { sandbox } : {}) }))
   }
 
   return [
     { match: (url) => url.pathname === '/usage', handle: usageRequest },
+    { match: (url) => url.pathname === '/billing/usage', handle: (url, _req, res) => seeOther(res, `/usage${url.search}`) },
   ]
 }

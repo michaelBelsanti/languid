@@ -90,7 +90,7 @@ export function billingPage(v: BillingView): Page {
     ? `<p class="k-empty">Your calls on this service's keys aren't metered.</p>`
     : kv([
         ['Left', `<span class="bl-big">${money(v.credit.left)}</span>${note(`of ${money(v.credit.budget)}`)}`],
-        ['Spent', `<span>${money(v.credit.spent)}</span><a class="k-note" href="/usage">Usage</a>`],
+        ['Spent', `<span>${money(v.credit.spent)}</span><a class="k-note" href="/usage">See what spent it</a>`],
         [
           'Add credit',
           v.stripe

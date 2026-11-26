@@ -39,10 +39,20 @@ The pickers group models by who pays, show each price, and list only models you 
 Credit is money you add to your Languid account ahead of time. Using Inkling 2 Small costs the provider's price plus 5%, in US dollars, including the summaries Languid writes of [long threads](agents.md#what-happens-when-a-thread-gets-long). Your invite comes with some credit to start.
 
 - **See what's left:** **Credit** in the sidebar.
-- **See what each agent spent:** [Usage](/usage).
+- **See what spent it:** [Usage](/usage), also linked from Billing.
 - **Add more:** on [Billing](/billing), choose $10, $25, $50 or any whole amount from $10 to $500. You pay by card through Stripe. Billing lists every payment under **Credit history**.
 
 When your credit runs out, agents on Languid's models stop answering until you add more. Agents on your own accounts keep working.
+
+### What spent your credit
+
+[Usage](/usage) shows today or the last 7, 30 or 90 days:
+
+- **What ran with nobody chatting:** one line with what Machines, scheduled wakeups and summaries of quiet chats spent, so nothing spends without you seeing it.
+- **What spent it:** chats, tasks, each Machine, scheduled wakeups, the command line, apps, and the small calls Languid makes for you: chat titles, summaries of long threads, Home suggestions, Auto's checks, voice messages and web search.
+- **By agent and by model:** calls, tokens in, out and cached, and what you paid. Calls on your own key show **Your key** and cost no credit.
+- **Costliest runs:** up to five a day, in your time zone, with the agent, what started each run, the model, tokens and cost. Each links to its thread and the agent's Activity.
+- **Cloud sandbox:** hours used this month. The sandbox and volume are monthly plans paid by card, and spend no credit.
 
 ## Bring your own account
 

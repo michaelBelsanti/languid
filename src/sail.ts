@@ -114,7 +114,7 @@ export function chargeInference(state: State, did: string, agent: string, model:
     o.spentUsd = (o.spentUsd ?? 0) + charged
     o.providerCostUsd = (o.providerCostUsd ?? 0) + cost
   }
-  recordUsage(state, did, { at: now.toISOString(), agent, model: `sail/${model}`, input: u.inputTokens, output: u.outputTokens, cached: u.cachedTokens, cost, charged })
+  recordUsage(state, did, { at: now.toISOString(), agent, model: `sail/${model}`, input: u.inputTokens, output: u.outputTokens, cached: u.cachedTokens, cost, charged, source: 'api' })
   return charged
 }
 

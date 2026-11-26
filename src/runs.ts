@@ -11,7 +11,7 @@
 // withRunTally, and every metered call (src/owners.ts) adds itself to the tally it finds there.
 // Records are kept: they are the agent's history. About 1 KB each.
 
-import { usageTag } from './usage.ts'
+import { usageTag, type UsageSource } from './usage.ts'
 import { scrub } from './telemetry.ts'
 
 export type RunKind = 'chat' | 'helper' | 'machine' | 'wakeup'
@@ -104,8 +104,8 @@ export class RunTally {
 /** The tally of the run this code is part of, if any. */
 export const currentRun = (): RunTally | undefined => usageTag.getStore()?.run
 
-/** Run `fn` with `tally` as the current run's, keeping what else the tag says (a Machine). */
-export function withRunTally<T>(tally: RunTally, fn: () => T, extra: { machine?: string } = {}): T {
+/** Run `fn` with `tally` as the current run's, keeping what else the tag says (a Machine), its spending counted to `source`. */
+export function withRunTally<T>(tally: RunTally, fn: () => T, extra: { machine?: string; source?: UsageSource } = {}): T {
   return usageTag.run({ ...usageTag.getStore(), ...extra, run: tally }, fn)
 }
 
