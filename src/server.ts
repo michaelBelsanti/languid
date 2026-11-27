@@ -1064,7 +1064,7 @@ export function createService(opts: ServeOptions) {
 
   function store(agent: unknown, owner: string | null): Promise<Harness> {
     if (typeof agent !== 'string' || !agent) throw invalid('agent is required')
-    const agents = readState().agents
+    const agents = reads.view().agents
     const known = Object.hasOwn(agents, agent) ? agents[agent] : undefined
     if (owner !== null && (!known || known.owner !== owner)) throw new XrpcHttpError(404, 'AgentNotFound', `no agent named "${agent}"`)
     let s = stores.get(agent)
