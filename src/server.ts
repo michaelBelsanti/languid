@@ -2559,7 +2559,7 @@ export function createService(opts: ServeOptions) {
         did: s.entry.agent.did,
         handle: s.entry.agent.handle,
         space: s.entry.space,
-        model: { provider: s.config.provider, id: s.config.model },
+        model: { provider: s.config.provider, id: s.config.model, reasoning: s.config.reasoning ?? DEFAULT_REASONING },
         blocks: [...s.blocks.values()].map((b) => b.value),
         usage: s.usageTotals(),
         computers: [...s.computers.keys()],
@@ -3414,8 +3414,14 @@ export function createService(opts: ServeOptions) {
       if (result.compacted) log(`compacted ${s.entry.name} thread ${th} (${opts.trigger})`)
       return result
     },
-    'ai.languid.agent.setModel': async ({ agent, provider, model }, caller) => {
+    // `reasoning` alone (no provider or model) saves only how hard the agent's model reasons (pi's thinking level).
+    'ai.languid.agent.setModel': async ({ agent, provider, model, reasoning: level }, caller) => {
       const s = await store(agent, caller.did)
+      const reasoning = reasoningOf(level)
+      if (provider === undefined && model === undefined && reasoning !== undefined) {
+        await withLock(s.entry.name, () => s.setReasoning(reasoning))
+        return { model: { provider: s.config.provider, id: s.config.model, reasoning } }
+      }
       if (typeof provider !== 'string' || typeof model !== 'string') throw invalid('provider and model are required')
       if (!provider || !model || provider.length > 64 || model.length > 160 || !/^[A-Za-z0-9._-]+$/.test(provider) || !/^[A-Za-z0-9._:/@-]+$/.test(model)) {
         throw invalid('invalid provider or model')
@@ -3426,7 +3432,8 @@ export function createService(opts: ServeOptions) {
       }
       return withLock(s.entry.name, async () => {
         await s.setModel(provider, model)
-        return { model: { provider, id: model } }
+        if (reasoning !== undefined) await s.setReasoning(reasoning)
+        return { model: { provider, id: model, reasoning: s.config.reasoning ?? DEFAULT_REASONING } }
       })
     },
   }

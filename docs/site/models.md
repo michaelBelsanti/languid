@@ -30,6 +30,8 @@ Your agent's model applies to every chat: the browser, pi, [Discord](discord.md)
 - **Settings:** [Settings → General → Model](/agent/settings?tab=general#model), which also shows each model's context window.
 - **Terminal:** `languid agent model scout anthropic/claude-sonnet-5-5`. Leave off the model to see the current one. See [Commands](commands.md#manage-agents).
 
+How hard the model thinks (its reasoning level) is saved with it. In pi, the thinking level shows beside the model; changing it there saves it for the browser chat too.
+
 The pickers group models by who pays, show each price, and list only models you can run. If your agent's model stops being available, for example because you removed its key, your agent moves to Inkling 2 Small.
 
 ## Pay with Languid credit

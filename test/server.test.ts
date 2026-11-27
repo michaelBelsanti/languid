@@ -492,6 +492,12 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   assert.deepEqual([plain.calls?.[0].needsApproval, plain.calls?.[0].auto], [true, undefined])
   await client.setApproval('ask')
 
+  // ---- reasoning: pi reads the agent's level from describe and saves its thinking level back ----
+  assert.equal((await client.describe()).model.reasoning, 'medium')
+  await client.setReasoning('high')
+  assert.equal((await client.describe()).model.reasoning, 'high')
+  await assert.rejects(client.setReasoning('loud'), /reasoning is one of/)
+
   // ---- removing a computer revokes its runner ----
   assert.deepEqual(await client.removeComputer('box'), { removedFrom: 1, hadRunner: true })
   await assert.rejects(runnerDone, /no longer accepts this runner/)

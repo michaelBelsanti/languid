@@ -53,7 +53,8 @@ export interface AgentInfo {
   did: string
   handle: string
   space: string
-  model: { provider: string; id: string }
+  /** reasoning: how hard the model thinks (absent on older services). */
+  model: { provider: string; id: string; reasoning?: string }
   blocks: Block[]
   /** Recorded assistant and compaction usage across retained threads; absent on older services. */
   usage?: { input: number; output: number; cacheRead: number; cacheWrite: number; totalTokens: number }
@@ -670,5 +671,10 @@ export class LanguidClient {
 
   setModel(provider: string, model: string) {
     return this.post('ai.languid.agent.setModel', { provider, model })
+  }
+
+  /** Save how hard the agent's model reasons, shared with the web chat and Settings. */
+  setReasoning(reasoning: string) {
+    return this.post('ai.languid.agent.setModel', { reasoning })
   }
 }

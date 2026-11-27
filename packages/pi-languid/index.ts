@@ -138,6 +138,18 @@ export default function languid(pi: ExtensionAPI) {
   const pairKey = (computer: string, tool: string) => `${computer} ${tool}`
   /** Approval questions are asked one at a time, so an answer can cover the calls queued behind it. */
   let asking: Promise<unknown> = Promise.resolve()
+  /** Set while pi's thinking level is being set to the agent's, so that isn't saved back as a choice. */
+  let applyingReasoning = false
+  /** pi's thinking level, set to how hard the agent's model reasons (its config); pi clamps it to what the model supports. */
+  function applyReasoning(level: string | undefined) {
+    if (!level) return
+    applyingReasoning = true
+    try {
+      pi.setThinkingLevel((level === 'max' ? 'xhigh' : level) as Parameters<typeof pi.setThinkingLevel>[0])
+    } finally {
+      applyingReasoning = false
+    }
+  }
   /** The session's permissions mode: the agent's saved one, or Allow all with --languid-yes. */
   let approvalMode: ApprovalMode = 'ask'
 
@@ -557,7 +569,11 @@ export default function languid(pi: ExtensionAPI) {
     } else {
       const model = ctx.modelRegistry.find('languid', agentModel)
       if (!model) ctx.ui.notify(`languid: the service can't call ${agentModel} (no credentials for ${info.model.provider} there); pick another with /model`, 'warning')
-      else await pi.setModel(model)
+      else {
+        await pi.setModel(model)
+        // After the model: pi sets a level of its own when the model changes.
+        applyReasoning(info.model.reasoning)
+      }
     }
 
     agentComputers = info.computers
@@ -629,6 +645,18 @@ export default function languid(pi: ExtensionAPI) {
       agentModel = event.model.id
     } catch (e: any) {
       ctx.ui.notify(`languid: could not save model: ${e.message}`, 'error')
+    }
+  })
+
+  // Choosing a thinking level (Shift+Tab, /settings) saves it as how hard the agent's model reasons,
+  // as the web chat's reasoning menu does. A session on a local model keeps its level to itself.
+  pi.on('thinking_level_select', async (event, ctx) => {
+    if (!client || applyingReasoning || localModel || ctx.model?.provider !== 'languid' || !ctx.model.reasoning) return
+    const c = client
+    try {
+      await c.setReasoning(event.level)
+    } catch (e) {
+      ctx.ui.notify(`languid: could not save the reasoning level: ${e instanceof Error ? e.message : String(e)}`, 'error')
     }
   })
 
