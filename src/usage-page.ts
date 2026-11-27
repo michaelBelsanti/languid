@@ -23,7 +23,7 @@ export const SOURCE_LABELS: Record<UsageSource, string> = {
   title: 'Chat titles',
   backfill: 'Titles for earlier chats',
   home: 'Home suggestions',
-  auto: 'Auto approval checks',
+  auto: 'Auto’s checks',
   voice: 'Voice messages',
   search: 'Web search',
   api: 'Apps',
@@ -142,7 +142,7 @@ function chart(v: UsageView): string {
   const bars = v.summary.days
     .map((d, i) => {
       const value = values[i]
-      const title = `${dayLabel(d.day)}: ${m.show(value)}${d.totals.calls ? `, ${d.totals.calls} call${d.totals.calls === 1 ? '' : 's'}` : ''}`
+      const title = `${dayLabel(d.day)}: ${m.show(value)}${d.totals.calls ? `, ${d.totals.calls} request${d.totals.calls === 1 ? '' : 's'}` : ''}`
       return value > 0
         ? `<span class="d" title="${esc(title)}"><i style="height:${Math.max(1.5, (value / max) * 100).toFixed(2)}%"></i></span>`
         : `<span class="d none" title="${esc(title)}"><i></i></span>`
@@ -166,7 +166,7 @@ function breakdown(title: string, rows: Row[], total: UsageTotals, aside = ''): 
   const paid = total.charged > 0
   const share = (t: UsageTotals) => (paid ? (total.charged ? t.charged / total.charged : 0) : total.input + total.output ? (t.input + t.output) / (total.input + total.output) : 0)
   return (
-    `<h2>${esc(title)}${aside ? `<span>${esc(aside)}</span>` : ''}</h2><table><thead><tr><th></th><th class="n">Calls</th><th class="n hide-sm">In</th><th class="n hide-sm">Out</th><th class="n hide-sm">Cached</th><th class="n">${paid ? 'Spent' : 'Cost'}</th></tr></thead><tbody>` +
+    `<h2>${esc(title)}${aside ? `<span>${esc(aside)}</span>` : ''}</h2><table><thead><tr><th></th><th class="n">Requests</th><th class="n hide-sm">In</th><th class="n hide-sm">Out</th><th class="n hide-sm">Reused</th><th class="n">${paid ? 'Spent' : 'Cost'}</th></tr></thead><tbody>` +
     rows
       .map(
         (r) =>
@@ -260,12 +260,12 @@ function costliest(v: UsageView): string {
       `<td><a class="agent" href="/agents/${agent}/activity">${esc(v.agentNames[r.agent] ?? r.agent)}</a></td>` +
       `<td><a href="/agents/${agent}?thread=${encodeURIComponent(r.thread)}">${esc(runSourceText(v, r))}</a>${r.status === 'error' ? ' <span class="muted">· failed</span>' : ''}</td>` +
       `<td class="hide-sm"><div class="model" title="${esc(r.model)}">${esc(shortModel(r.model))}</div></td>` +
-      `<td class="n hide-sm">${tokens(r.input)} / ${tokens(r.output)}${r.cached ? ` <span class="muted">(${tokens(r.cached)} cached)</span>` : ''}</td>` +
+      `<td class="n hide-sm">${tokens(r.input)} / ${tokens(r.output)}${r.cached ? ` <span class="muted">(${tokens(r.cached)} reused)</span>` : ''}</td>` +
       `<td class="n">${r.charged ? usd(r.charged) : r.ownKey ? '<span class="muted">Your key</span>' : usd(r.cost)}</td></tr>`
     )
   }
   return (
-    `<h2>Costliest runs<span>up to 5 a day, ${esc(zone === 'UTC' ? 'UTC' : zone.replace(/_/g, ' '))}</span></h2>` +
+    `<h2>What cost most each day<span>up to 5 a day, ${esc(zone === 'UTC' ? 'UTC' : zone.replace(/_/g, ' '))}</span></h2>` +
     ordered
       .map(([, d]) => `<h3>${esc(d.label)}</h3><table><thead><tr><th>Time</th><th>Agent</th><th>Started by</th><th class="hide-sm">Model</th><th class="n hide-sm">In / out</th><th class="n">Cost</th></tr></thead><tbody>${d.runs.map(row).join('')}</tbody></table>`)
       .join('')
@@ -286,7 +286,7 @@ function sandbox(v: UsageView): string {
 function recent(calls: UsageCall[], names: Record<string, string>, now: number): string {
   if (!calls.length) return ''
   return (
-    `<h2>Latest calls</h2><table><thead><tr><th>When</th><th>Agent</th><th>For</th><th class="hide-sm">Model</th><th class="n hide-sm">In / out</th><th class="n">Cost</th></tr></thead><tbody>` +
+    `<h2>Latest requests</h2><table><thead><tr><th>When</th><th>Agent</th><th>For</th><th class="hide-sm">Model</th><th class="n hide-sm">In / out</th><th class="n">Cost</th></tr></thead><tbody>` +
     calls
       .map(
         (c) =>
@@ -312,8 +312,8 @@ export function usagePage(v: UsageView, now = Date.now()): Page {
     `<section class="stats" aria-label="${esc(rangeName(v.range))}">` +
     credit +
     `<div class="stat"><span class="label">Spent</span><span class="num">${usd(s.total.charged)}</span><small>${rangeSpan(v.range)}</small></div>` +
-    `<div class="stat"><span class="label">Calls</span><span class="num">${s.total.calls.toLocaleString('en-US')}</span><small>${s.byAgent.length} agent${s.byAgent.length === 1 ? '' : 's'}</small></div>` +
-    `<div class="stat"><span class="label">Tokens</span><span class="num">${tokens(s.total.input + s.total.output)}</span><small>${tokens(s.total.input)} in · ${tokens(s.total.output)} out · ${tokens(s.total.cached)} cached</small></div>` +
+    `<div class="stat"><span class="label">Requests</span><span class="num">${s.total.calls.toLocaleString('en-US')}</span><small>${s.byAgent.length} agent${s.byAgent.length === 1 ? '' : 's'}</small></div>` +
+    `<div class="stat"><span class="label">Tokens</span><span class="num">${tokens(s.total.input + s.total.output)}</span><small>${tokens(s.total.input)} in · ${tokens(s.total.output)} out · ${tokens(s.total.cached)} reused</small></div>` +
     '</section>'
   const body = s.total.calls
     ? alone(v) +
@@ -323,7 +323,7 @@ export function usagePage(v: UsageView, now = Date.now()): Page {
       breakdown('By model', s.byModel.map((m) => ({ name: m.name, label: shortModel(m.name), cls: '', totals: m.totals })), s.total) +
       costliest(v) +
       recent(s.recent.slice(0, 20), v.agentNames, now)
-    : `<p class="empty">No model calls ${v.range === 1 ? 'today' : `in the last ${v.range} days`}.</p>`
+    : `<p class="empty">Nothing used a model ${v.range === 1 ? 'today' : `in the last ${v.range} days`}.</p>`
   return page(
     200,
     'Usage · Languid',
@@ -332,7 +332,7 @@ export function usagePage(v: UsageView, now = Date.now()): Page {
       stats +
       body +
       sandbox(v) +
-      `<p class="foot">On Languid's keys, the provider's price plus ${v.markupPct}%. On your own key, Languid charges nothing. Days run midnight to midnight UTC.</p></div>`,
+      `<p class="foot">Tokens are the pieces of text a model reads and writes, and what it charges by; reused text the model read before costs less. Languid's models cost the provider's price plus ${v.markupPct}%. On your own key, Languid charges nothing. Days go from midnight to midnight UTC.</p></div>`,
     { path: '/usage', app: true, settings: true },
   )
 }

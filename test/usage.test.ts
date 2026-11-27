@@ -52,7 +52,7 @@ test('the page: credit, totals, a bar a day, breakdowns and the latest calls', (
   assert.match(html, /Your key/)
   assert.doesNotMatch(html.replace(/<script src="\/forms\.js[^"]*" defer><\/script>/, ""), /<script/, "no script but the shared forms.js")
   const empty = usagePage({ range: 30, summary: summarizeUsage({} as any, 'did:x', 30), agentNames: {}, markupPct: 5 }).body
-  assert.match(empty, /No model calls in the last 30 days/)
+  assert.match(empty, /Nothing used a model in the last 30 days/)
   assert.match(empty, /No limit/)
 })
 
@@ -145,10 +145,10 @@ test('the page says what ran with nobody chatting, why it spent, and the costlie
   assert.match(html, /What spent it/)
   assert.match(html, /Morning digest · Scout/)
   assert.match(html, /Nobody chatting/)
-  assert.match(html, /Costliest runs<span>up to 5 a day, America\/Denver/)
+  assert.match(html, /What cost most each day<span>up to 5 a day, America\/Denver/)
   assert.match(html, /href="\/agents\/scout\/activity"/)
   assert.match(html, /href="\/agents\/scout\?thread=th1">Machine: Morning digest<\/a>/)
-  assert.match(html, /800 cached/)
+  assert.match(html, /800 reused/)
   assert.match(view(1), /href="\/usage\?days=1" aria-current="page">Today/)
   assert.doesNotMatch(view(1), /per day/, 'no chart for one day')
   const quiet = {} as State

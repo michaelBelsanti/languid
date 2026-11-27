@@ -250,7 +250,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.match(usageHtml, /<span class="bal" title="Credit">\$10\.00<\/span>/, 'the sidebar shows credit left')
   assert.match(usageHtml, /<h1(?: class="dup")?>Usage<\/h1>/)
   assert.match(usageHtml, /Credit left<\/span><span class="num">\$10\.00/)
-  assert.match(usageHtml, /No model calls in the last 7 days/)
+  assert.match(usageHtml, /Nothing used a model in the last 7 days/)
 
   // Budgets: listed, changed, removed.
   const list = await admin.listOwners()
