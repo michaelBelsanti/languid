@@ -5,7 +5,7 @@
 // that is deleted afterward. Plain forms; memory.js adds correcting a selection and following the run.
 
 import crypto from 'node:crypto'
-import type { Block } from './records.ts'
+import { ONBOARDING_LABEL, SYSTEM_LABEL, type Block } from './records.ts'
 import { AGENT_HEAD, agentBase, esc, page, type Page } from './web.ts'
 
 type Notice = { text: string; error?: boolean }
@@ -208,19 +208,25 @@ export function memoryPage(v: MemoryView): Page {
     `<p class="row"><button>Send correction</button><span class="status" role="status"></span></p>` +
     `</form></details>`
 
+  // Languid's own blocks carry descriptions written for the agent (with tool names); the owner reads these instead.
+  const OWNER_DESCRIPTIONS: Record<string, string> = {
+    [ONBOARDING_LABEL]: `Setup steps ${v.agent} walks you through. ${v.agent} unpins this block once setup is done, or when you don’t want help.`,
+    [SYSTEM_LABEL]: `Notes from Languid, the same for every agent: how to reach Languid, send feedback, read the docs and help you set things up. Languid keeps it up to date. Unpinned, ${v.agent} still reads it when needed.`,
+  }
   const block = (b: Block) => {
+    const description = OWNER_DESCRIPTIONS[b.label] ?? b.description
     const used = b.limit > 0 ? Math.min(100, Math.round((b.value.length / b.limit) * 100)) : 0
     const updated = day(b.updatedAt)
     const text = b.value ? `<div class="text">${esc(b.value)}</div>` : `<div class="text empty">Nothing written yet.</div>`
     return (
       `<li id="block-${esc(b.label)}" data-label="${esc(b.label)}">` +
-      `<div class="bh"><h3>${esc(b.label)}</h3>${b.readOnly ? '<span class="tag" title="Read only: ${esc(v.agent)} can read this block and can’t change it">read-only</span>' : ''}` +
+      `<div class="bh"><h3>${esc(b.label)}</h3>${b.readOnly ? `<span class="tag" title="Read only: ${esc(v.agent)} can read this block and can’t change it">read-only</span>` : ''}` +
       `<form method="post" action="${action}">${hidden('action', 'pin')}${hidden('label', b.label)}${hidden('pinned', b.pinned ? 'off' : 'on')}` +
       (b.pinned
         ? `<button title="${esc(v.agent)} stops seeing ${esc(b.label)} every turn, and reads the block when needed">${ICON_UNPIN}Unpin</button>`
         : `<button title="${esc(v.agent)} sees ${esc(b.label)} in full at the start of every turn">${ICON_PIN}Pin</button>`) +
       `</form></div>` +
-      (b.description ? `<p class="desc">${esc(b.description)}</p>` : '') +
+      (description ? `<p class="desc">${esc(description)}</p>` : '') +
       `<p class="meta"><span>${n(b.value.length)} of ${n(b.limit)} characters</span>` +
       `<span class="meter" role="img" aria-label="${used}% full"><i style="width:${used}%"></i></span>` +
       (updated ? `<span>Updated ${esc(updated)}</span>` : '') +

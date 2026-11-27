@@ -52,6 +52,10 @@ A Machine can do only what your agent may do, and only what you allow under **Ca
 
 With nothing allowed, a run can only write a note in its thread. Runs never use your [computers](computers.md), chat on [Discord](discord.md) or start [tasks](agents.md#tasks). When a run needs your OK, it waits in your [Inbox](/inbox) and carries on once you answer. That includes using a service you haven't approved yet, such as reading a Bluesky feed. **Always allow** there lets later runs use that service without asking. If your agent's permissions are set to **Allow all**, runs use such services without asking.
 
+## Answer many runs waiting on the same thing
+
+When several runs of one Machine wait on the same request, your [Inbox](/inbox) shows one card that says how many runs wait on it, such as "7 runs are waiting on this". **Allow** or **Deny** on that card answers all of them. On [Machines](/agent/machines), the Machine's row shows how many of its runs wait on you.
+
 ## What a Machine costs
 
 A Machine uses your agent's model unless you pick another. [Credit](/settings/credits) covers [Inkling 2 Small](models.md#models-languid-hosts); other models need [your own account](models.md#bring-your-own-account). Each run and its cost shows on [Activity](/agent/activity).
