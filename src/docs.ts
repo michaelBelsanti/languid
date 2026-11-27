@@ -2,6 +2,7 @@
 // shell with the site's pages down the left. Every page is also served as its Markdown
 // (/docs/<slug>.md), and /llms.txt lists them all, so agents can read the docs as easily as people.
 
+import { highlight } from './highlight.ts'
 import fs from 'node:fs'
 import { Marked, type Tokens } from 'marked'
 import { TURN_MAP_HTML } from './docs-turn.ts'
@@ -146,7 +147,7 @@ function safeHref(raw: string | null | undefined): string | undefined {
   return undefined
 }
 
-/** The Markdown as HTML for the docs shell: ids on headings, copy buttons on one-line commands. */
+/** The Markdown as HTML for the docs shell: ids on headings, copy buttons on every code block, highlighted code. */
 export function renderDoc(md: string): { html: string; title: string; headings: { id: string; text: string }[] } {
   let title = ''
   const headings: { id: string; text: string }[] = []
@@ -166,7 +167,8 @@ export function renderDoc(md: string): { html: string; title: string; headings: 
       code({ text, lang }: Tokens.Code) {
         if ((lang === 'sh' || lang === 'bash' || lang === 'powershell') && !text.includes('\n') && !text.includes('#'))
           return `<div class="cmd"><pre><code>${esc(text)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>${COPY_INNER}</button></div>`
-        return `<pre><code>${esc(text)}</code></pre>`
+        // Every other block: highlighted, with a Copy button in its corner (docs.js reveals it).
+        return `<div class="code-block"><pre><code>${highlight(text, lang)}</code></pre><button type="button" class="copy" aria-label="Copy code" hidden>${COPY_INNER}</button></div>`
       },
       table(token: Tokens.Table) {
         const cell = (c: Tokens.TableCell, tag: string) => `<${tag}>${this.parser.parseInline(c.tokens)}</${tag}>`

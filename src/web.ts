@@ -978,6 +978,15 @@ const STYLE = [
   'article.docs ol>li>p:first-child{margin-top:0;line-height:1.65rem}article.docs ol>li>p:last-child{margin-bottom:0}article.docs ol>li .cmd,article.docs ol>li>pre{margin:.6rem 0 0}',
   'article.docs :not(pre)>code{padding:.08em .35em;border-radius:5px;background:var(--code);font-size:.88em}',
   'article.docs>pre{margin:.75rem 0;padding:.85rem 1rem;border:1px solid var(--hair);border-radius:12px;background:var(--code);font-size:.85rem;overflow-x:auto}',
+  // A code block: highlighted mono on the code fill, Copy in the top-right corner over the code, as in chat.
+  'article.docs .code-block{position:relative;max-width:44rem;margin:.75rem 0;border:1px solid var(--hair);border-radius:var(--r-block);background:var(--code)}',
+  'article.docs .code-block pre{margin:0;padding:.85rem 1rem;background:none;border-radius:0;font-size:.85rem;line-height:1.55;white-space:pre;overflow-x:auto}',
+  'article.docs .code-block .copy{all:unset;position:absolute;top:.4rem;right:.4rem;display:inline-flex;align-items:center;height:1.75rem;padding:0 .65rem;border-radius:var(--r-pill);background:var(--code);font-size:.8125rem;line-height:1;color:var(--muted);cursor:pointer;white-space:nowrap}',
+  'article.docs .code-block .copy:hover{color:var(--fg);box-shadow:inset 0 0 0 1px var(--fg)}article.docs .code-block .copy:focus-visible{outline:1.5px solid var(--fg);outline-offset:2px}article.docs .code-block .copy.done{color:var(--fg)}',
+  'article.docs ol>li .code-block{margin:.6rem 0 0}',
+  // Highlighting (src/highlight.ts) in ink only: keywords by weight, strings and values a step quieter, comments quietest.
+  'article.docs .code-block code{color:var(--ink2)}.tk-k{color:var(--fg);font-weight:var(--w-strong)}.tk-p{color:var(--fg)}',
+  '.tk-s,.tk-n,.tk-v,.tk-f{color:var(--muted)}.tk-c{color:var(--faint);font-style:italic}',
   'article.docs .note{max-width:44rem;margin:1rem 0;padding:.7rem 1.1rem;border:1px solid rgb(var(--amber-rgb)/.35);border-radius:14px;font-size:.9rem;color:var(--muted)}',
   'article.docs .note>:first-child{margin-top:0}article.docs .note>:last-child{margin-bottom:0}',
   // A command: one line of mono on a quiet surface, and a copy button docs.js reveals.
@@ -2868,11 +2877,11 @@ export const installCommandWindows = (origin: string): string | undefined => (SO
 /** The docs pages' script: copy buttons on the commands, and the panel marking the section in view. */
 export const DOCS_JS = String.raw`(() => {
   'use strict'
-  for (const button of document.querySelectorAll('.cmd .copy')) {
+  for (const button of document.querySelectorAll('.cmd .copy, .code-block .copy')) {
     button.hidden = false
     let timer
     button.addEventListener('click', async () => {
-      const code = button.closest('.cmd').querySelector('code')
+      const code = button.closest('.cmd, .code-block').querySelector('code')
       try {
         await navigator.clipboard.writeText(code.textContent)
         button.classList.add('done')
