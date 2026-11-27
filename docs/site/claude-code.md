@@ -2,6 +2,8 @@
 
 Let your agent hand work to Claude Code on one of your computers, on your own Claude plan.
 
+For the other direction, Claude Code sending slow work to your agent, see [Hand off long jobs from Claude Code](claude-code-handoff.md).
+
 Anthropic lets other apps use Claude only with an [API key](models.md#connect-an-anthropic-api-key), billed for each use. Claude Code, Anthropic's coding tool, can use your Claude plan. So your agent runs Claude Code as a command on a [computer](computers.md) you connected, where you signed in to Claude Code yourself. Your plan's usage limits apply. Languid never sees your Claude sign-in and doesn't bill the usage.
 
 ## Set up Claude Code on a computer
