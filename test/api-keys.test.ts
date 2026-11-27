@@ -71,7 +71,7 @@ test('an owner creates a key on Settings, signs in with it, and revokes it', { s
     act: async () => {
       throw new Error('not used')
     },
-    forget: async () => {},
+    forget: async () => undefined,
   }
   const port = await freePort()
   const url = `http://127.0.0.1:${port}`
@@ -80,7 +80,7 @@ test('an owner creates a key on Settings, signs in with it, and revokes it', { s
   await svc.listen()
   t.after(async () => {
     await svc.close()
-    await deleteAccount(pds, state.owner!.did).catch(() => {})
+    await deleteAccount(pds, state.owner!.did).catch(() => undefined)
     fs.rmSync(process.env.LANGUID_HOME!, { recursive: true, force: true })
   })
 
