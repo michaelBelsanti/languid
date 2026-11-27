@@ -20,7 +20,7 @@ import crypto from 'node:crypto'
 import http from 'node:http'
 import path from 'node:path'
 import { getSupportedThinkingLevels, type AssistantMessage, type Model, type Models, type ToolResultMessage, type UserMessage } from '@earendil-works/pi-ai'
-import { DEFAULT_REASONING, Harness } from './harness.ts'
+import { DEFAULT_REASONING, Harness, type MachineRun } from './harness.ts'
 import { IDLE_LIMITS, idleCompactionDue, idleSettings } from './compaction.ts'
 import { APP_PASSWORD_NAME_HELP, APP_PASSWORD_NSIDS, APP_PASSWORD_OPERATIONS, appPasswordName, manageAppPasswords, type AppPasswordOperation } from './app-passwords.ts'
 import { adoptOpsAgent, agentSession, checkHandle, createAccount, createAgent, DELETE_GRACE_DAYS, deactivateAgent, deleteAccount, handleDomain, installationAuthority, isOpsAgent, knownAccounts, moveHandle, normalizeAgentName, OPS_AGENT, OPS_AGENT_KEPT, opsAuthority, purgeDeletedAgents, resolveHandle } from './manager.ts'
@@ -131,7 +131,7 @@ import { DESKTOP_TOOLS } from './desktop.ts'
 import { listWakeupInputs, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog, type RecordWatch } from './wakeups.ts'
 import { issueAction } from './ops-issues.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
-import { blockChanges, suggestedMachine, extendsProblem, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_GOAL, ERROR_TRIAGE_TRIGGER, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, migrateLegacy, NEVER_EXPIRES, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
+import { blockChanges, suggestedMachine, extendsProblem, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_GOAL, ERROR_TRIAGE_TRIGGER, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { machineUsage, USAGE_DAYS } from './usage.ts'
 import { chatKind, runKey, Runs, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { ThreadState } from './thread-state.ts'
@@ -782,6 +782,22 @@ export function createService(opts: ServeOptions) {
   let lastPurge = 0
   /** Machine runs going on in the background (src/machines.ts). */
   const machineRuns = new Set<Promise<void>>()
+  /** Machine runs started by the sweep, by run id (a hand-ticked sweep waits for them). */
+  const machineRunIds = new Set<string>()
+  /** Resolves once the run has ended or is waiting on the owner's answer. */
+  const settledRun = (id: string) =>
+    new Promise<void>((resolve) => {
+      const check = () => {
+        const r = runs.get(id)
+        // Waiting: its question is asked (the approval event follows the request's write).
+        if (!r || r.status !== 'running' || (runs.approvalsWaiting(id) > 0 && r.events.at(-1)?.type === 'approval')) {
+          if (!r || r.status !== 'running') machineRunIds.delete(id)
+          return resolve()
+        }
+        setTimeout(check, 20).unref?.()
+      }
+      check()
+    })
   async function tickWakeups() {
     if (ticking) return ticking
     // Parked MCP tasks are polled beside the sweep, never holding it up.
@@ -821,12 +837,29 @@ export function createService(opts: ServeOptions) {
             const w = pending.find((p) => !runs.busy(name, p.value.thread) && !(p.value.kind === 'machine' && parked(h, p.value.thread)))
             // Reserve only a real step, with no await between the check and the reservation.
             if (!w) return undefined
+            // A Machine run is a run like any conversation's (launchMachine): it reserves its thread itself.
+            if (w.value.kind === 'machine') return { h, w, id: undefined }
             const id = `wakeup:${crypto.randomUUID()}`
             runs.start({ id, agent: name, owner: h.entry.owner, thread: w.value.thread, status: 'running', events: [], startedAt: new Date().toISOString() })
             return { h, w, id }
           })
           if (!claimed) continue
           const { h, w, id } = claimed
+          if (!id) {
+            try {
+              const run = await launchMachine(h, w)
+              if (run) {
+                wakeupRetry.delete(name)
+                machineRunIds.add(run.id)
+              }
+            } catch (e) {
+              const failures = (wakeupRetry.get(name)?.failures ?? 0) + 1
+              wakeupRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
+              log(`wakeup for ${name} remains pending: ${e instanceof Error ? e.message : String(e)}`)
+              if (failures === 1) reportError(name, 'wakeup', e)
+            }
+            continue
+          }
           const failed = (e: any) => {
             const failures = (wakeupRetry.get(name)?.failures ?? 0) + 1
             wakeupRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
@@ -900,8 +933,9 @@ export function createService(opts: ServeOptions) {
           if (failures === 1) reportError(name, 'wakeup', e)
         }
       }
-      // Ticked by hand (tests): finish this sweep's Machine runs and idle compactions before returning.
-      if (opts.wakeups === false) await Promise.all([...machineRuns, ...idleRuns])
+      // Ticked by hand (tests): let this sweep's Machine runs finish, or reach a question for the owner
+      // (which waits as long as it takes), and finish idle compactions, before returning.
+      if (opts.wakeups === false) await Promise.all([...machineRuns, ...idleRuns, ...[...machineRunIds].map(settledRun)])
     })().finally(() => { ticking = undefined })
     return ticking
   }
@@ -1682,7 +1716,7 @@ export function createService(opts: ServeOptions) {
     h: Harness,
     caller: Caller,
     th: string,
-    o: { model: ReturnType<Harness['model']>; auth: { source?: string }; approval: ApprovalMode; via: unknown; runSession: SessionOptions; release: () => void; resume?: boolean; run?: Run; title?: Promise<void>; computer?: unknown; durable?: boolean },
+    o: { model: ReturnType<Harness['model']>; auth: { source?: string }; approval: ApprovalMode; via: unknown; runSession: SessionOptions; release: () => void; resume?: boolean; run?: Run; title?: Promise<void>; computer?: unknown; durable?: boolean; machine?: { run: MachineRun; key: string; record?: SpaceRecord<Machine> } },
   ): Run {
     const { model, auth, via, runSession } = o
     // Runs an app or an MCP client started don't get the owner's standing allow rules (approve, below).
@@ -1733,6 +1767,11 @@ export function createService(opts: ServeOptions) {
     const ask = (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }) =>
       new Promise<boolean | string>((resolve) => {
         if (stopped) return resolve(false)
+        // Asked already (before a restart, or by the run that came before): the owner's answer stands,
+        // and an open question is waited on, not asked twice.
+        const prior = priorRequest(h, call.callId)
+        const priorAnswer = prior && h.approvalOf(prior.rkey)
+        if (priorAnswer) return resolve(priorAnswer.value.approved ? true : false)
         let request: string | undefined
         const answer = (approved: boolean, reason?: string) => {
           if (!approvals.has(call.callId)) return
@@ -1765,7 +1804,7 @@ export function createService(opts: ServeOptions) {
         approvals.set(call.callId, answer)
         tally.note('asked', call.tool)
         const always = alwaysRuleFor(call.tool, call.argumentsJson, call.assignedComputer)
-        void writeRequest(h, call, always, expires)
+        void (prior && h.requestOpen(prior) ? Promise.resolve(prior) : writeRequest(h, call, always, expires, o.machine?.record))
           .catch((e: any) => {
             log(`run ${run.id}: approval request for ${call.callId} not written: ${e?.message ?? e}`)
             return undefined
@@ -1852,13 +1891,15 @@ export function createService(opts: ServeOptions) {
       if (left.length) run.unsent = left.map((m) => ({ id: m.id, text: m.text }))
       turn.hooks = {}
     }
-    log(`run ${run.id} started for ${name} on thread ${th} (${model.provider}/${model.id}, ${auth.source}, writes: ${approval})`)
+    log(`run ${run.id} started for ${name} on thread ${th} (${model.provider}/${model.id}, ${auth.source}, writes: ${approval}${o.machine ? `, Machine ${o.machine.key}` : ''})`)
     withRunTally(tally, () => void (async () => {
       try {
         let resume = !!o.resume
         let title = o.title
         for (;;) {
-          const answered = await turn.run({ ...runSession, durableChat: o.durable }, { resume })
+          // A Machine run works its wakeup until a reply names it; messages after that are a conversation.
+          const machine = o.machine && pendingWakeups([o.machine.run.wakeup], h.liveMessages(th)).length ? o.machine.run : undefined
+          const answered = await turn.run({ ...runSession, durableChat: o.durable }, { resume, machine })
           resume = false
           if (answered && !stopped && title && !h.pending(th) && !queues.count(key)) {
             await Promise.race([title, new Promise((r) => setTimeout(r, TITLE_WAIT_MS).unref?.())])
@@ -1893,12 +1934,50 @@ export function createService(opts: ServeOptions) {
         runs.dropControls(run.id)
         log(`run ${run.id} ${stopped ? 'stopped' : run.status}${run.error ? `: ${run.error}` : ''}`)
         const outcome: RunOutcome = stopped ? 'stopped' : run.status === 'error' ? 'error' : tally.unanswered ? 'waiting' : 'done'
-        writeRunRecord(h, runRecord(tally, { kind: chatKind(via), ...(typeof via === 'string' && via ? { via } : {}), thread: th, model: `${model.provider}/${model.id}`, status: outcome, error: run.error, startedAt, finishedAt: run.finishedAt }))
+        writeRunRecord(h, runRecord(tally, { kind: o.machine ? 'machine' : chatKind(via), ...(o.machine ? { machine: o.machine.key } : typeof via === 'string' && via ? { via } : {}), thread: th, model: `${model.provider}/${model.id}`, status: outcome, error: run.error, startedAt, finishedAt: run.finishedAt }))
         // A task's run ended: its result wakes the thread that started it (deliverTask).
         if (taskEntry(name, th)) void deliverTask(name, th)
       }
-    })(), { source: runSource(chatKind(via), via) })
+    })(), o.machine ? { machine: o.machine.key, source: 'machine' } : { source: runSource(chatKind(via), via) })
     return run
+  }
+
+  /**
+   * Start a Machine run (src/machines.ts) as a run like any conversation's, in the turn loop every
+   * run uses (ThreadTurn): its own tools under its narrowed policy, asking the owner exactly as a chat
+   * does (an approval card in the thread and the Inbox, waiting until answered). Undefined when its
+   * thread already has a run. Throws when it can't start (no credentials, budget, limits).
+   */
+  async function launchMachine(h: Harness, w: SpaceRecord<Wakeup>): Promise<Run | undefined> {
+    const name = h.entry.name
+    const th = w.value.thread
+    const machines = h.recordsOf<Machine>(NSID.machine)
+    const own = machines.find((m) => m.uri === w.value.source.uri)
+    // With what it inherits, read now: a parent's rules changed since the firing apply to this run.
+    const machine = own && { ...own, value: resolveMachine(own, machines).machine }
+    const key = w.value.source.uri.slice(w.value.source.uri.lastIndexOf('/') + 1)
+    if (limit('model', h.entry.owner)) throw new Error('owner model rate limit reached')
+    // As a chat turn: the model must have credentials, and Languid's credit pays only for its picks.
+    const model = h.model(th)
+    const auth = await h.models.getAuth(model).catch(() => undefined)
+    if (!auth) throw new Error(`no credentials for ${model.provider}`)
+    const refusal = budgetRefusal(reads.view(), h.entry.owner, model, ownerFunded(h.entry.owner, model))
+    if (refusal) throw new Error(refusal)
+    const end = limiter ? limiter.startStream(h.entry.owner) : () => undefined
+    if (!end) throw new Error('owner model concurrency limit reached')
+    const release = once(end)
+    let launched = false
+    try {
+      return await withLock(name, async () => {
+        if (runs.busy(name, th) || threadState.stopping) return undefined
+        const policy = machinePolicy(h.policy(), machine?.value)
+        const run = launchRun(h, { did: h.entry.owner, via: 'session' }, th, { model, auth, approval: 'ask', via: 'machine', runSession: {}, release, machine: { run: { wakeup: w, policy, maxSteps: MAX_STEPS }, key, ...(own ? { record: own } : {}) } })
+        launched = true
+        return run
+      })
+    } finally {
+      if (!launched) release()
+    }
   }
 
   /**
@@ -2088,7 +2167,16 @@ export function createService(opts: ServeOptions) {
    * Write the ai.languid.approval.request for a call that asks. A script's method call comes as
    * `<callId>.<n>`: its request points at the script's own tool.call, with `n` and `method`.
    */
-  async function writeRequest(h: Harness, call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }, always: AlwaysRule | undefined, expires: number) {
+  /** The request already written for a call (or a script's nth ask, `<callId>.<n>`). */
+  function priorRequest(h: Harness, callId: string) {
+    const rec = h.getCall(callId)
+    if (rec) return h.requestFor(rec.rkey)
+    const dot = callId.lastIndexOf('.')
+    const parent = dot > 0 ? h.getCall(callId.slice(0, dot)) : undefined
+    return parent ? h.requestFor(parent.rkey, Number(callId.slice(dot + 1))) : undefined
+  }
+
+  async function writeRequest(h: Harness, call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }, always: AlwaysRule | undefined, expires: number, machine?: SpaceRecord<Machine>) {
     let rec = h.getCall(call.callId)
     let n: number | undefined
     const dot = call.callId.lastIndexOf('.')
@@ -2097,7 +2185,7 @@ export function createService(opts: ServeOptions) {
       n = Number(call.callId.slice(dot + 1))
     }
     if (!rec) return undefined
-    return writeCallRequest(h, rec, call, always, expires, n, n === undefined && needsApproval(rec.value.tool))
+    return writeCallRequest(h, rec, call, always, expires, n, n === undefined && needsApproval(rec.value.tool), machine)
   }
 
   function writeCallRequest(h: Harness, rec: SpaceRecord<ToolCall>, call: { tool: string; argumentsJson: string; assignedComputer?: string }, always: AlwaysRule | undefined, expires: number, n?: number, attest = false, machine?: SpaceRecord<Machine>) {
@@ -2182,8 +2270,10 @@ export function createService(opts: ServeOptions) {
       mcpTaskWatch.wake(h.entry.name)
       return {}
     }
-    if (req.value.machine) {
-      // A Machine run parked on it: the answer is the record, and the next sweep goes on from it.
+    // A live run waits on it (a Machine's or a chat's, the same): answered below, like any run's.
+    // With no live run (a restart stopped the Machine run that asked), the answer is the record, and
+    // the next sweep goes on from it.
+    if (req.value.machine && !approvalWaiters.run(requestUri)) {
       // "Always allow" on a script's call to a service also saves the service for later runs.
       const service = o.always ? req.value.always?.service : undefined
       if (o.always && !approved) throw invalid('always goes with approved: true')

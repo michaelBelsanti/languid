@@ -1242,10 +1242,10 @@ export async function performMachine(h: MachineHost, wakeup: SpaceRecord<Wakeup>
   }
 }
 
-function stepLimitMessage(model: any) {
+export function stepLimitMessage(model: any, steps = MAX_STEPS) {
   return {
     role: 'assistant',
-    content: text(`Stopped: this run used its ${MAX_STEPS} steps.`),
+    content: text(`Stopped: this run used its ${steps} steps.`),
     api: model?.api,
     provider: model?.provider,
     model: model?.id,

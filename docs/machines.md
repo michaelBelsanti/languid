@@ -154,13 +154,17 @@ for self-improvement loops backed by Standards (`docs/evals.md`):
 
 ## Approvals
 
-A call whose rule is `approve` writes a standard `ai.languid.approval.request` with `machine` set
-and `expiresAt` far off (they wait until answered). The run **parks**: nothing is held in memory;
-the thread stays pending (a tool call with no result) and the sweep skips it. When the
-`ai.languid.tool.approval` answer appears (`ai.languid.approval.answer`, Discord, the web), the
-next sweep resumes the thread: the call runs if allowed, or gets a "declined" error result. Other
-threads carry on. `ai.languid.approval.list` lists Machine requests with `machine` and no `run`.
-xrpc scripts in a Machine run can't ask: a method needing approval is denied.
+A Machine run is a run like any conversation's, in the one turn loop every run uses (`ThreadTurn`
+in `src/harness.ts`, started by `launchMachine` in `src/server.ts`): its tools are only what its
+narrowed policy grants, and a call whose rule is `approve` asks the owner exactly as a chat does.
+The question is a standard `ai.languid.approval.request` (with `machine` set, so the Inbox lists it
+under its Machine), shown in the thread and the Inbox, and the run waits until it's answered,
+however long that takes (Cameron, 2026-11-26: "if a conversation hits an approval, it should just
+wait in the inbox"). A script's asks (an unapproved service, say) work the same way. While it waits,
+the run gives the owner's model stream back. If a restart stops the run, the request stays open and
+the sweep leaves the thread alone; once it's answered, the next sweep starts the run again, which
+settles the reply's open calls with the answer (and reuses an open question rather than asking
+twice) and goes on.
 
 ## Schedules and wakeOnJobEnd
 

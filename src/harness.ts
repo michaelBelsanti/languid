@@ -33,7 +33,11 @@ import {
   summaryPrompt,
   type CompactionSettings,
 } from './compaction.ts'
-import { NSID, now, type Summary } from './records.ts'
+import { NSID, now, type StrongRef, type Summary, type Wakeup } from './records.ts'
+import type { SpaceRecord } from './atproto/space.ts'
+import { machineTools, stepLimitMessage, toolEffect } from './machines.ts'
+import { pendingWakeups } from './wakeups.ts'
+import type { Policy } from './policy.ts'
 import type { AgentEntry, State } from './state.ts'
 import { AgentStore, type SessionOptions, type StoreHooks } from './store.ts'
 import { strictModels } from './strict-tools.ts'
@@ -194,6 +198,48 @@ export class Harness extends AgentStore {
   override compileTranscript(thread: string, tools: Tool[] = this.agentTools(thread), session: SessionOptions = {}) {
     // AgentTool also carries execute callbacks: only the serializable definition belongs in context.
     return super.compileTranscript(thread, tools.map(({ name, description, parameters }) => ({ name, description, parameters })), session)
+  }
+
+  /**
+   * A Machine run's tools (src/machines.ts machineTools): only what its narrowed policy grants, each
+   * run under that policy. Asking the owner goes through the same hook as any conversation.
+   */
+  machineAgentTools(policy: Policy): AgentTool[] {
+    return machineTools(policy, this.feedback).map(
+      (t): AgentTool => ({
+        name: t.name,
+        label: t.name,
+        description: t.description,
+        parameters: t.parameters as AgentTool['parameters'],
+        executionMode: t.name.startsWith('block_') ? 'sequential' : 'parallel',
+        execute: async (toolCallId: string, params: unknown, signal?: AbortSignal) => {
+          const r = await this.executeTool(t.name, toolCallId, params, signal, policy)
+          const content = r.content?.length ? r.content : [{ type: 'text' as const, text: r.text }]
+          return { content, details: r.details ?? {}, isError: r.isError } as Awaited<ReturnType<AgentTool['execute']>>
+        },
+      }),
+    )
+  }
+
+  /**
+   * Whether a call may run in a Machine run: what its policy says (deny, ask, allow), and an ask goes
+   * to the owner exactly as in any conversation (the thread's approve hook). Undefined: it may run.
+   */
+  async checkMachineCall(toolCallId: string, toolName: string, policy: Policy): Promise<string | undefined> {
+    const blocked = this.callProblem(toolCallId, toolName)
+    if (blocked) return blocked
+    const effect = toolEffect(policy, toolName, this.feedback)
+    if (effect === 'deny') return `Not run: this Machine may not use ${toolName}.`
+    if (effect !== 'approve') return undefined
+    const rec = this.getCall(toolCallId)
+    // Asked already, before a restart: the owner's answer stands.
+    const asked = rec && this.requestFor(rec.rkey)
+    const answer = asked && this.approvalOf(asked.rkey)
+    if (answer) return answer.value.approved ? undefined : 'Declined: your owner said no to this call. It did not run.'
+    const approve = rec && this.hooksFor(rec.value.thread).approve
+    if (!rec || !approve) return `${toolName} needs your owner's yes, and this run can't ask`
+    const ok = await approve(rec.value)
+    return ok === true ? undefined : typeof ok === 'string' ? ok : 'the owner denied this tool call'
   }
 
   /** The tools a turn in `thread` is offered; without a thread, every tool. Discord tools only where they apply (threadToolSpecs). */
@@ -489,6 +535,17 @@ const errorResult = (text: string) => ({ content: [{ type: 'text' as const, text
  * A thread runs one turn at a time. Each model call is a step (src/step.ts) through a lane; the
  * reply and its calls are written, the calls run, their results are written, and it goes round.
  */
+/** A Machine run worked by a ThreadTurn: its wakeup, its narrowed policy and how many replies it may make. */
+export interface MachineRun {
+  wakeup: SpaceRecord<Wakeup>
+  policy: Policy
+  maxSteps: number
+}
+
+/** A Machine run's output cap per reply. */
+const MACHINE_MAX_TOKENS = 4096
+const ref = (r: SpaceRecord): StrongRef => ({ uri: r.uri, cid: r.cid })
+
 export class ThreadTurn {
   readonly thread: string
   private h: Harness
@@ -511,6 +568,8 @@ export class ThreadTurn {
   /** The tools the current run offers. */
   private tools: AgentTool<any>[] = []
   private controller?: AbortController
+  /** Set while the turn works a Machine run: its wakeup, its narrowed policy and its step limit. */
+  private machine?: MachineRun
 
   constructor(h: Harness, thread: string) {
     this.h = h
@@ -544,11 +603,13 @@ export class ThreadTurn {
    * With `resume`, it also goes on from a reply whose calls all have results but that nothing
    * answered yet (a run cut off by a restart, once its calls are closed).
    */
-  async run(options: SessionOptions = {}, { resume = false }: { resume?: boolean } = {}): Promise<boolean> {
+  async run(options: SessionOptions = {}, { resume = false, machine }: { resume?: boolean; machine?: MachineRun } = {}): Promise<boolean> {
     if (this.active) throw new Error(`thread ${this.thread} already has a turn running`)
     this.h.requireComputer(options.computer)
     this.active = true
-    this.options = options
+    this.machine = machine
+    // A Machine run is a conversation like any other, working on its goal under its own policy.
+    this.options = machine ? { ...options, machine: { policy: machine.policy } } : options
     this.steps = 0
     this.aborted = false
     this.failed = new FailureTally()
@@ -558,11 +619,12 @@ export class ThreadTurn {
     try {
       // Which tools apply can change between turns (a Discord channel starts talking in this thread).
       await this.h.prepareMcp()
-      this.tools = this.h.agentTools(this.thread)
+      this.tools = machine ? this.h.machineAgentTools(machine.policy) : this.h.agentTools(this.thread)
       await this.deliver()
       const notices = await this.h.turnNotices(this.thread)
-      if (notices.length) this.options = { ...options, notices }
-      while (this.h.pending(this.thread) || (resume && this.h.canContinue(this.thread))) {
+      if (notices.length) this.options = { ...this.options, notices }
+      if (machine) await this.settleOpenCalls()
+      while (this.h.pending(this.thread) || this.machineDue() || (resume && this.h.canContinue(this.thread))) {
         resume = false
         if (this.steps >= MAX_TURNS_PER_RUN) return false
         this.lastAssistant = undefined
@@ -592,7 +654,45 @@ export class ThreadTurn {
       this.h.threadHooks.delete(this.thread)
       this.active = false
       this.controller = undefined
+      this.machine = undefined
     }
+  }
+
+  /**
+   * Calls the thread's latest reply made that have no result (a restart cut the run off, or the owner
+   * answered a question since): checked and run like any call, so an answer given in the Inbox runs.
+   */
+  private async settleOpenCalls() {
+    const h = this.h
+    const last = h.liveMessages(this.thread).at(-1)
+    if (!last || last.value.role !== 'assistant') return
+    const open = h.calls.filter((c) => c.value.message === last.rkey && !h.results.some((r) => r.value.call === c.rkey)).sort((a, b) => a.value.index - b.value.index)
+    if (!open.length) return
+    const calls: ToolCall[] = open.map((c) => {
+      let args: ToolCall['arguments'] = {}
+      try {
+        args = JSON.parse(c.value.argumentsJson)
+      } catch {
+        // Unreadable arguments: checked as empty, so validation explains what's missing.
+      }
+      return { type: 'toolCall', id: c.value.callId, name: c.value.tool, arguments: args }
+    })
+    this.controller = new AbortController()
+    if (this.aborted) this.controller.abort()
+    await this.runCalls({ stopReason: 'toolUse' } as AssistantMessage, calls, this.controller.signal)
+  }
+
+  /**
+   * A Machine run has work left: no reply names its wakeup yet, and the thread isn't waiting on calls
+   * (an unanswered question, or calls a restart cut off, which are settled first).
+   */
+  private machineDue(): boolean {
+    const m = this.machine
+    if (!m) return false
+    const live = this.h.liveMessages(this.thread)
+    if (!pendingWakeups([m.wakeup], live).length) return false
+    const last = live.at(-1)
+    return !last || last.value.role !== 'assistant' || last.value.stopReason !== 'toolUse' || this.h.canContinue(this.thread)
   }
 
   private async settle() {
@@ -615,6 +715,14 @@ export class ThreadTurn {
     try {
       while (true) {
         await this.deliver()
+        const m = this.machine
+        // A Machine run's step limit: close the run with a note of it, so it doesn't go round again.
+        if (m && h.liveMessages(this.thread).filter((x) => x.value.role === 'assistant' && x.value.stopReason !== 'error').length >= m.maxSteps) {
+          const note = stepLimitMessage(h.model(this.thread), m.maxSteps) as unknown as AssistantMessage
+          this.lastAssistant = note
+          await h.persistAssistant(this.thread, note, this.options, { wakeup: ref(m.wakeup) })
+          return
+        }
         await h.compactIfNeeded(this.thread, signal, this.options.contextWindow)
         const live = h.liveMessages(this.thread)
         // The provider caches this request's prompt from now: idle compaction counts its quiet from here.
@@ -629,12 +737,15 @@ export class ThreadTurn {
           const step = await advance(
             {
               thread: this.thread,
-              latency: 'now',
+              // A Machine run has no one waiting on it: it can wait for a worker (src/remote-steps.ts).
+              latency: m ? 'soon' : 'now',
               model,
               context: normalizeContext({ messages } as any),
               reasoning: level,
+              // A Machine with no tools makes one short reply, as schedules did; one with tools gets room to work.
+              ...(m ? { maxTokens: this.tools.length ? MACHINE_MAX_TOKENS : 1024 } : {}),
               signal,
-              options: { identity: { attribution: PI_ATTRIBUTION }, transport: 'auto', [REMOTE_OK]: 'now' },
+              options: { identity: { attribution: PI_ATTRIBUTION }, transport: 'auto', [REMOTE_OK]: m ? 'soon' : 'now' },
               onEvent: (e) => {
                 if (e.type === 'text_delta') hooks().onTextDelta?.(e.delta)
                 else if (e.type === 'thinking_delta') hooks().onThinkingDelta?.(e.delta)
@@ -650,9 +761,11 @@ export class ThreadTurn {
         }
         Object.assign(message, { thinkingLevel: level })
         this.lastAssistant = message
-        await h.persistAssistant(this.thread, message, this.options, { contextEnd: this.contextEnd })
-        if (message.stopReason === 'error' || message.stopReason === 'aborted') return
         const calls = message.content.filter((c): c is ToolCall => c.type === 'toolCall')
+        const failed = message.stopReason === 'error' || message.stopReason === 'aborted'
+        // The reply that calls nothing completes a Machine run: it names the wakeup.
+        await h.persistAssistant(this.thread, message, this.options, { contextEnd: this.contextEnd, ...(m && !failed && !calls.length ? { wakeup: ref(m.wakeup) } : {}) })
+        if (failed) return
         if (calls.length) await this.runCalls(message, calls, signal)
         // One call failed the same way REPEAT_STOP times: end the run rather than ask again.
         if (this.loop) throw this.loop
@@ -723,7 +836,7 @@ export class ThreadTurn {
         return fail(call, explainToolError(tool, text, { routed: routed() }), 'invalid', invalidFields(text))
       }
       try {
-        const reason = await this.h.checkToolCall(call.id, call.name)
+        const reason = this.machine ? await this.h.checkMachineCall(call.id, call.name, this.machine.policy) : await this.h.checkToolCall(call.id, call.name)
         if (signal.aborted) return fail(call, 'Operation aborted', 'aborted')
         if (reason) return fail(call, reason, 'blocked')
         return { tool, args }

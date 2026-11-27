@@ -1,7 +1,7 @@
 // Scheduled wakeups end to end: the CLI and XRPC create them (as schedule Machines), the service
 // fires them on time, disabled ones stay silent, and two agents are served by one sweep. Then a
-// Memory Machine reviews a settled conversation, asks before editing memory, parks, and
-// goes on once answered. Real Spaces PDS, faux inference.
+// Memory Machine reviews a settled conversation, asks before editing memory, waits in the Inbox, and
+// goes on once answered, through the same turn loop as a chat. Real Spaces PDS, faux inference.
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import crypto from 'node:crypto'
@@ -229,7 +229,7 @@ test('a Memory reviews a settled conversation, parks on the owner, and goes on o
   await h.load()
   assert.equal((await reconcileWakeups(h, Date.parse(t0) + 61_000)).length, 1)
 
-  // The run asks before editing memory, and parks.
+  // The run asks before editing memory, and waits for the answer, as any conversation does.
   const seen: any[] = []
   faux.setResponses([
     (context: any) => {
@@ -257,7 +257,7 @@ test('a Memory reviews a settled conversation, parks on the owner, and goes on o
   assert.equal(asked.thread, w.value.thread)
   assert.equal(asked.tool, 'block_append')
   assert.equal(asked.machine?.uri, machine.uri)
-  assert.equal(asked.run, undefined)
+  assert.ok(asked.run, 'a live run waits with the question, as in a chat')
   assert.equal(asked.expiresAt, '9999-12-31T23:59:59.000Z')
   // The Inbox lists it under its Machine, linked there and to the run's thread, and the sidebar counts it.
   const inbox = await (await fetch(`${url}/inbox`, { headers: { cookie: `languid_session=${ownerWeb}` } })).text()
@@ -287,7 +287,7 @@ test('a Memory reviews a settled conversation, parks on the owner, and goes on o
   assert.equal((await client.listWakeups()).wakeups.length, 1)
 
   // A Machine's script calls a service the owner hasn't approved: like a conversation, the run
-  // parks with the question in the Inbox, and goes on once answered, running the script again.
+  // waits with the question in the Inbox, and goes on once answered.
   const script = "return await tools.ai_languid_xrpc_call({ nsid: 'app.bsky.feed.getFeed', service: 'feeds.invalid', auth: 'none', params: { feed: 'x' } })"
   const results: string[] = []
   const study = async (name: string) => {
