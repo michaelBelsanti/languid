@@ -151,3 +151,4 @@ One thing per slide, in one sentence of plain text. No subtitles or secondary li
 - **No colour for state.** The shell, the asking icon, the check and the X replace green, amber and red, and read the same in both themes.
 - **No snail decoration.** The mark appears whole, as the logo or an empty state.
 - **No slow motion.** Changes land in 120ms.
+- **No time pressure.** No elapsed timers, countdowns or "worked for 1m 12s" on agent work. Say what the agent is doing, never how long it's taking (Cameron, 2026-11-27: "We never add time pressure").
