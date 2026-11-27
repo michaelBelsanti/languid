@@ -1,14 +1,15 @@
 # Self-host Languid
 
-Run your own Languid with one command: the service, a PDS for your accounts, and HTTPS. You need Docker and nothing else: no Fly, Modal, Tailscale or Stripe account. Bring a model key, or point Languid at a model server you run, such as Ollama.
+Run your own Languid with one command: the service, a PDS for your accounts, and everything they need. No Fly, Modal, Tailscale or Stripe account. Bring a model key, or use a model server you run, such as Ollama.
 
-| | On a server with a domain | On this computer |
+| | On this computer | On a server with a domain |
 |---|---|---|
-| Command | `./selfhost/install.sh` | `./selfhost/install.sh --local` |
-| Who can use it | anyone you invite | only this computer |
-| Address | `https://<domain>` | `http://127.0.0.1:2590` |
-| Handles | `you.<domain>` | `you.test` |
-| Identities | on the public PLC directory (permanent) | on a private directory, kept on this computer |
+| Command | `languid server start` | `./selfhost/install.sh` |
+| Needs | Node 22.18 or newer (the [Languid CLI](site/computers.md)) | Docker, a domain, ports 80 and 443 |
+| Who can use it | only this computer | anyone you invite |
+| Address | `http://127.0.0.1:2590` | `https://<domain>` |
+| Handles | `you.test` | `you.<domain>` |
+| Identities | on a private directory, kept on this computer | on the public PLC directory (permanent) |
 
 [Host on Fly.io](hosting.md) covers the setup languid.ai runs, with runners, Tailscale and Fly volumes.
 
@@ -56,15 +57,30 @@ Caddy gets every certificate from Let's Encrypt by itself.
 ## On this computer
 
 ```sh
+languid server start --open
+```
+
+This runs all of Languid on this computer with no Docker: the service, a PDS and a private identity directory, each listening on 127.0.0.1 only, so nobody else can reach them. The first start installs the PDS (about 30 seconds); after that it starts in a few seconds. It prints your handle (`<your user name>.test`) and your password, and makes a first agent, `scout`.
+
+- **Models**: an Ollama on this computer is found by itself, and a new agent starts on one of its models (one already loaded, else the smallest). Model logins pi has on this computer work too. Add provider keys in `~/.languid/server/languid.env`.
+- **Linux tray**: **Languid on This Computer** in the tray menu starts and stops it and opens it.
+- **Commands**: `languid server stop`, `restart`, `status`, `logs`, and `password` (prints the password again).
+- **Data**: `~/.languid/server`. Back up `secrets.env` there along with the rest of the folder.
+
+A crashed part restarts by itself. Running from the [Languid CLI](site/computers.md) on macOS and Windows should work the same way, but hasn't been tested there yet.
+
+### With Docker
+
+```sh
 git clone https://tangled.org/cameron.stream/languid && cd languid
 ./selfhost/install.sh --local
 ```
 
-Everything listens on 127.0.0.1 only, so nobody else can reach it. Use it to try Languid, or to keep agents fully private on one computer. It works wherever Docker does: Linux, and macOS or Windows with Docker Desktop. On Apple Silicon the PDS runs under emulation, so it starts more slowly.
+The same stack in containers, on 127.0.0.1. It works wherever Docker does: Linux, and macOS or Windows with Docker Desktop. On Apple Silicon the PDS runs under emulation, so it starts more slowly.
 
 ## Models
 
-Set models in `selfhost/languid.env`, then apply with `docker compose up -d` in `selfhost/`.
+Set models in `~/.languid/server/languid.env` and run `languid server restart`; with Docker, in `selfhost/languid.env`, then `docker compose up -d` in `selfhost/`.
 
 - **A provider key**: any key pi supports, by its usual name: `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `GEMINI_API_KEY` and others.
 - **Your own model server** (Ollama, vLLM, LM Studio, llama.cpp, or any OpenAI-compatible URL):
@@ -83,7 +99,7 @@ Owners can also connect their own ChatGPT, Grok, Anthropic or OpenRouter account
 
 ## Options
 
-All optional, in `selfhost/languid.env`:
+All optional, in `languid.env`:
 
 | setting | does |
 |---|---|
@@ -92,7 +108,7 @@ All optional, in `selfhost/languid.env`:
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | sell credit on /billing ([Credit and billing](hosting.md#credit-and-billing)) |
 | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | cloud sandboxes on Modal |
 
-## Day to day
+## Day to day with Docker
 
 Run these in `selfhost/`:
 

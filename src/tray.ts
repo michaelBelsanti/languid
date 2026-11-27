@@ -10,7 +10,9 @@ import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { Bus, Variant, variant } from './dbus.ts'
+import { view as serverView } from './local-server.ts'
 
 export const TRAY_NAME = 'ai.languid.Tray'
 const ITEM_PATH = '/StatusNotifierItem'
@@ -246,11 +248,43 @@ export interface MenuActions {
   open: (url: string) => void
   toggleLogin: () => void
   quit: () => void
+  /** Start or stop `languid server` (src/local-server.ts). */
+  server?: (start: boolean) => void
+}
+
+/** `languid server` as the menu shows it: undefined until it has been started once. */
+export interface ServerView {
+  phase: 'stopped' | 'installing' | 'starting' | 'creating the owner' | 'ready' | 'stopping' | 'failed'
+  error?: string
+  url: string
+  log: string
+}
+
+/** The server's line in the menu. */
+export function serverLine(v: ServerView): string {
+  switch (v.phase) {
+    case 'ready': return `Running at ${new URL(v.url).host}`
+    case 'stopped': return 'Stopped'
+    case 'failed': return `Didn't start: ${(v.error ?? 'see the log').slice(0, 80)}`
+    default: return `${v.phase[0].toUpperCase()}${v.phase.slice(1)}…`
+  }
+}
+
+/** The "Languid on this computer" submenu: the server's state, Start or Stop, Open, Show Log. */
+function serverItems(v: ServerView | undefined, act: MenuActions): MenuItem[] {
+  if (!act.server) return []
+  const server = act.server
+  if (!v) return [{ label: 'Run Languid on This Computer', action: () => server(true) }, { separator: true }]
+  const sub: MenuItem[] = [{ label: serverLine(v), enabled: false }]
+  if (v.phase === 'ready') sub.push({ label: 'Open Languid', action: () => act.open(v.url) })
+  sub.push(v.phase === 'stopped' || v.phase === 'failed' ? { label: 'Start', action: () => server(true) } : { label: 'Stop', enabled: v.phase !== 'stopping', action: () => server(false) })
+  sub.push({ label: 'Show Log', action: () => act.open(v.log) })
+  return [{ label: 'Languid on This Computer', children: sub }, { label: serverLine(v), enabled: false }, { separator: true }]
 }
 
 /** The menu, the same as Languid.app's (refresh() in mac/Languid.swift). */
-export function buildMenu(views: RunnerView[], startsAtLogin: boolean, act: MenuActions, now = Date.now()): MenuItem[] {
-  const items: MenuItem[] = []
+export function buildMenu(views: RunnerView[], startsAtLogin: boolean, act: MenuActions, now = Date.now(), server?: ServerView): MenuItem[] {
+  const items: MenuItem[] = [...serverItems(server, act)]
   if (!views.length) items.push({ label: 'No runners. Run: languid computer setup', enabled: false })
   for (const { runner, status, lastCall } of views) {
     const running = status === 'starting' || status === 'connected' || status === 'reconnecting'
@@ -411,6 +445,13 @@ export async function runTray(opts: TrayOptions): Promise<boolean> {
       refresh()
     },
     open: openDetached,
+    server: (on) => {
+      // In the background: a first start installs the PDS and takes a minute; the menu follows server.json.
+      spawn(process.execPath, [fileURLToPath(new URL('./cli.ts', import.meta.url)), 'server', on ? 'start' : 'stop'], { detached: true, stdio: 'ignore' })
+        .on('error', (e) => opts.report?.(e))
+        .unref()
+      setTimeout(refresh, 1000)
+    },
     toggleLogin: () => {
       const on = !login
       const units = runners.map((r) => r.unit)
@@ -436,7 +477,7 @@ export async function runTray(opts: TrayOptions): Promise<boolean> {
     for (const r of runners) readNew(r)
     views = runners.map((r) => ({ runner: r, status: runnerStatus(states.get(r.unit), logStatus.get(r.unit)), lastCall: lastCalls.get(r.unit) }))
     login = runners.length > 0 && runners.every((r) => states.get(r.unit)?.UnitFileState === 'enabled')
-    const items = buildMenu(views, login, actions)
+    const items = buildMenu(views, login, actions, Date.now(), serverView())
     const next = menuLayout(items)
     const nextShape = JSON.stringify(next.root)
     const running = views.some((v) => v.status === 'starting' || v.status === 'connected' || v.status === 'reconnecting')

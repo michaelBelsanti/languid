@@ -170,3 +170,24 @@ test('D-Bus input stays within bounds', () => {
   str.writeUInt32LE(0xffffffff, 0)
   assert.throws(() => new Reader(str).read('s'), /truncated/)
 })
+
+test('the tray offers languid server: Run once, then its state, Start or Stop, Open when ready', async () => {
+  const { buildMenu, serverLine } = await import('../src/tray.ts')
+  const calls: string[] = []
+  const act = { togglePause: () => undefined, open: (u: string) => calls.push(`open ${u}`), toggleLogin: () => undefined, quit: () => undefined, server: (on: boolean) => calls.push(on ? 'start' : 'stop') }
+  const fresh = buildMenu([], false, act, 0, undefined)
+  assert.equal(fresh[0].label, 'Run Languid on This Computer')
+  fresh[0].action!()
+  const ready = buildMenu([], false, act, 0, { phase: 'ready', url: 'http://127.0.0.1:2590', log: '/tmp/server.log' })
+  assert.deepEqual(ready[0].children!.map((i) => i.label), ['Running at 127.0.0.1:2590', 'Open Languid', 'Stop', 'Show Log'])
+  ready[0].children![1].action!()
+  ready[0].children![2].action!()
+  const stopped = buildMenu([], false, act, 0, { phase: 'stopped', url: 'http://127.0.0.1:2590', log: '/tmp/server.log' })
+  assert.deepEqual(stopped[0].children!.map((i) => i.label), ['Stopped', 'Start', 'Show Log'])
+  assert.equal(serverLine({ phase: 'installing', url: 'http://127.0.0.1:2590', log: '' }), 'Installing…')
+  assert.match(serverLine({ phase: 'failed', error: 'port 2590 on 127.0.0.1 is in use', url: 'http://127.0.0.1:2590', log: '' }), /^Didn't start: port 2590/)
+  assert.deepEqual(calls, ['start', 'open http://127.0.0.1:2590', 'stop'])
+  // Without a server action (an older caller), the menu is as before.
+  const plain = { togglePause: () => undefined, open: () => undefined, toggleLogin: () => undefined, quit: () => undefined }
+  assert.deepEqual(buildMenu([], false, plain).map((i) => i.label), ['No runners. Run: languid computer setup', 'Start at Login', 'Quit Languid'])
+})

@@ -1312,7 +1312,7 @@ async function serverCommand(rest: string[], values: { name?: string; open?: boo
       if (first && o) console.log(`\nYour password (also: languid server password):\n\n  ${o.password}\n`)
       if (values.open) {
         const [cmd, ...args] = browserOpener()
-        spawn(cmd, [...args, ls.SERVICE_URL], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref()
+        spawn(cmd, [...args, ls.SERVICE_URL], { detached: true, stdio: 'ignore' }).on('error', () => undefined).unref()
       }
       return
     }

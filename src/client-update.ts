@@ -85,6 +85,12 @@ export async function clientUpdateCommand(args: string[], root = CLIENT_ROOT): P
       if (child.error) throw child.error
       if (child.status !== 0) throw new Error(`installer failed (${child.signal ?? child.status}); see its output above`)
       console.log(`Updated to ${release.version}. Reopen terminal chats to use it.`)
+      // A running `languid server` would keep the old code: restart it on the new one.
+      const { running } = await import('./local-server.ts')
+      if (running()) {
+        console.log('Restarting languid server on the new release.')
+        spawnSync(process.execPath, [path.join(root, 'src', 'cli.ts'), 'server', 'restart'], { stdio: 'inherit', env: process.env })
+      }
       return 0
     } finally { fs.rmSync(temporary, { recursive: true, force: true }) }
   } catch (e: any) { console.error(`languid update: ${e.message}`); return 1 }

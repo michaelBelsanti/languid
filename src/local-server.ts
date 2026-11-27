@@ -259,7 +259,7 @@ export async function supervise(opts: { ownerName?: string; log?: (s: string) =>
     for (const part of ['service', 'pds', 'plc'] as Part[]) await stopChild(children[part])
     try {
       fs.rmSync(p('server.json'))
-    } catch {}
+    } catch { /* already gone, or nothing to do */ }
   }
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.once(sig, () => void stopAll().finally(() => process.exit(0)))
 
@@ -389,7 +389,7 @@ function pick(env: NodeJS.ProcessEnv, keys: string[]): Record<string, string> {
 function rotate(file: string) {
   try {
     if (fs.statSync(file).size > 10 * 1024 * 1024) fs.renameSync(file, file + '.1')
-  } catch {}
+  } catch { /* already gone, or nothing to do */ }
 }
 
 function stopChild(child: ChildProcess | undefined, ms = 10_000): Promise<void> {
@@ -398,7 +398,7 @@ function stopChild(child: ChildProcess | undefined, ms = 10_000): Promise<void> 
     const timer = setTimeout(() => {
       try {
         child.kill('SIGKILL')
-      } catch {}
+      } catch { /* already gone, or nothing to do */ }
     }, ms)
     child.once('exit', () => (clearTimeout(timer), resolve()))
     try {
@@ -429,7 +429,7 @@ export async function start(opts: { ownerName?: string; onPhase?: (phase: Phase)
     fs.mkdirSync(p('logs'), { recursive: true })
     try {
       fs.rmSync(p('server.json'))
-    } catch {}
+    } catch { /* already gone, or nothing to do */ }
     rotate(p('logs', 'server.log'))
     const out = fs.openSync(p('logs', 'server.log'), 'a', 0o600)
     const args = [cli, 'server', 'run', ...(opts.ownerName ? ['--name', opts.ownerName] : [])]
@@ -457,14 +457,14 @@ export async function stop(): Promise<boolean> {
   if (!pids.length) {
     try {
       fs.rmSync(p('server.json'))
-    } catch {}
+    } catch { /* already gone, or nothing to do */ }
     return false
   }
   // The supervisor stops its children in order; on Windows signals can't be caught, so stop each one.
   const kill = (pid: number, sig: NodeJS.Signals) => {
     try {
       process.kill(pid, sig)
-    } catch {}
+    } catch { /* already gone, or nothing to do */ }
   }
   if (process.platform === 'win32') for (const pid of pids) kill(pid, 'SIGTERM')
   else kill(info.pid, 'SIGTERM')
@@ -473,8 +473,18 @@ export async function stop(): Promise<boolean> {
   for (const pid of pids.filter(alive)) kill(pid, 'SIGKILL')
   try {
     fs.rmSync(p('server.json'))
-  } catch {}
+  } catch { /* already gone, or nothing to do */ }
   return true
+}
+
+/** The server as the trays show it: undefined until it has been started once. */
+export function view(): { phase: Phase | 'stopped'; error?: string; url: string; log: string } | undefined {
+  if (!fs.existsSync(p('secrets.env'))) return undefined
+  const info = readInfo()
+  const log = p('logs', 'server.log')
+  if (info && alive(info.pid)) return { phase: info.phase, ...(info.error ? { error: info.error } : {}), url: SERVICE_URL, log }
+  if (info?.phase === 'failed') return { phase: 'failed', ...(info.error ? { error: info.error } : {}), url: SERVICE_URL, log }
+  return { phase: 'stopped', url: SERVICE_URL, log }
 }
 
 /** The last lines of each log, for `languid server logs`. */
