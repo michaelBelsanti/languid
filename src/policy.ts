@@ -22,6 +22,8 @@ export interface PolicyRule {
   service?: string
   /** Inner XRPC method NSID glob, for ai.languid.xrpc.call. */
   xrpc?: string
+  /** true: matches only unauthenticated GET queries (ai.languid.xrpc.call with auth "none"). */
+  public?: boolean
   effect: Effect
 }
 
@@ -52,6 +54,8 @@ export interface PolicyRequest {
   write: boolean
   /** A write aimed at a repo that isn't the agent's own (its space or its public repo). */
   foreign?: boolean
+  /** An unauthenticated GET query (ai.languid.xrpc.call with auth "none"): no identity sent, nothing written. */
+  public?: boolean
 }
 
 export interface Decision {
@@ -75,6 +79,13 @@ export const BUILTIN_RULES: PolicyRule[] = [
   { method: 'ai.languid.notify.send', effect: 'allow' },
   { method: XRPC_CALL_METHOD, effect: 'approve' },
 ]
+
+/**
+ * Public reads every agent makes without asking: unauthenticated GET queries (auth "none") to
+ * Bluesky's public AppView. No identity goes with them and nothing is written; the agent's owner
+ * asked for this (blip, 2026-11-26). A rule of the owner's naming the service decides instead.
+ */
+export const PUBLIC_READ_RULES: PolicyRule[] = ['did:web:public.api.bsky.app', 'did:web:api.bsky.app'].map((service) => ({ method: XRPC_CALL_METHOD, service, public: true, effect: 'allow' }))
 
 /**
  * Default policy: read repos, edit own blocks, rename own conversation threads, run evals on itself,
@@ -103,6 +114,8 @@ export const DEFAULT_POLICY: Policy = {
     { method: 'ai.languid.machine.*', repo: 'self', collection: 'ai.languid.machine', effect: 'approve' },
     // The web (src/web-search.ts): searching is allowed; web.fetch asks first for URLs that didn't come
     // from a search or the owner. Notifying the owner on their own channels is allowed (rate limited).
+    // Unauthenticated reads of Bluesky's public AppView go before the rule that asks about every service.
+    ...PUBLIC_READ_RULES,
     ...BUILTIN_RULES,
   ],
 }
@@ -119,7 +132,12 @@ export function askInsteadOfAllow<T>(policy: T): T {
 
 export function withBuiltins(policy: Policy): Policy {
   const missing = BUILTIN_RULES.filter((b) => !policy.rules.some((r) => glob(r.method, b.method.replace('*', 'search')) || glob(b.method, r.method)))
-  return missing.length ? { ...policy, rules: [...policy.rules, ...missing] } : policy
+  let rules = missing.length ? [...policy.rules, ...missing] : policy.rules
+  // The public reads go before the first rule that would decide any xrpc.call, unless one of the owner's names that service.
+  const reads = PUBLIC_READ_RULES.filter((p) => !rules.some((r) => r.service !== undefined && glob(r.method, XRPC_CALL_METHOD) && (r.service === p.service || glob(r.service, p.service!))))
+  const at = rules.findIndex((r) => glob(r.method, XRPC_CALL_METHOD) && r.service === undefined && r.xrpc === undefined && !r.public)
+  if (reads.length && at >= 0) rules = [...rules.slice(0, at), ...reads, ...rules.slice(at)]
+  return rules === policy.rules ? policy : { ...policy, rules }
 }
 
 /**
@@ -180,6 +198,7 @@ function matches(rule: PolicyRule, req: PolicyRequest): boolean {
   if (rule.rkey !== undefined && (req.rkey === undefined || !glob(rule.rkey, req.rkey))) return false
   if (rule.service !== undefined && (req.service === undefined || !glob(rule.service, req.service))) return false
   if (rule.xrpc !== undefined && (req.xrpc === undefined || !glob(rule.xrpc, req.xrpc))) return false
+  if (rule.public && !req.public) return false
   return true
 }
 
@@ -268,6 +287,8 @@ export function parsePolicy(value: unknown): Policy {
       if (r.repo !== undefined) rule.repo = r.repo
       if (r.service !== undefined) rule.service = r.service
       if (r.xrpc !== undefined) rule.xrpc = r.xrpc
+      if (r.public !== undefined && typeof r.public !== 'boolean') throw new Error(`${at}.public must be true or false`)
+      if (r.public) rule.public = true
       return rule
     }),
   }
@@ -298,7 +319,7 @@ export function writeRule(collection: string, rkey: string, where: string, effec
 
 /** A rule the settings page's "Authenticated services" card made and lists: one service DID (or "pds"). */
 export function isServiceRule(r: PolicyRule): boolean {
-  return r.method === XRPC_CALL_METHOD && r.service !== undefined && r.xrpc === undefined && r.effect !== 'deny'
+  return r.method === XRPC_CALL_METHOD && r.service !== undefined && r.xrpc === undefined && !r.public && r.effect !== 'deny'
 }
 
 /** An authenticated-service rule from the card's or CLI's input. Throws, with a sentence for the owner, on anything off. */

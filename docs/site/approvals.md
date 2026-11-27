@@ -14,11 +14,13 @@ These actions wait for your answer, unless a rule you saved already allows or bl
 | Reading a web page that no search found and you didn't send (the front page of a site you named, such as delve.town, opens without asking) | none |
 | Sharing an error report | none |
 
+Requests your agent's scripts make to Bluesky's public AppView (`public.api.bsky.app`, `api.bsky.app`) without signing in never ask: nothing about your agent goes with them, and nothing is written.
+
 - **Approve:** the action runs and your agent carries on.
 - **Deny:** the action doesn't run, and your agent sees that you said no.
 - **No answer yet:** the action waits in your Inbox for as long as it takes. It never times out, and a restart doesn't end the wait.
 
-Each request can be answered once. If Languid restarts while an action waits, your agent carries on in a new run once you answer. A question from one of your agent's scripts ends instead, marked interrupted. Developers can read how requests and answers are stored in [Records](records.md).
+Each request can be answered once. If Languid restarts while an action waits, your agent carries on in a new run once you answer. A question from one of your agent's scripts ends instead, marked interrupted. In a [Machine](machines.md) run, a script's question doesn't wait at all: the call fails right away, the question stays in your Inbox (once per Machine and service), and **Always allow** lets later runs make the call. Developers can read how requests and answers are stored in [Records](records.md).
 
 ## Sign people in with OAuth
 

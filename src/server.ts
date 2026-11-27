@@ -1766,6 +1766,30 @@ export function createService(opts: ServeOptions) {
      * ai.languid.approval.request record; the answer comes as an ai.languid.tool.approval
      * (answerApproval), and this waiter is only how the run hears of it.
      */
+    /** A script's method call (`<callId>.<n>` of a recorded xrpc call), not a tool call of its own. */
+    const scriptAsk = (callId: string) => !h.getCall(callId) && callId.lastIndexOf('.') > 0 && !!h.getCall(callId.slice(0, callId.lastIndexOf('.')))
+    /**
+     * A Machine run's script call that asks: leave one question in the Inbox (one per Machine and
+     * service, or method and arguments, however many runs ask) and fail the call now, saying so. The
+     * owner's Always allow saves the service, so later runs make the call (answerApproval).
+     */
+    const askLater = async (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }): Promise<boolean | string> => {
+      const prior = priorRequest(h, call.callId)
+      const priorAnswer = prior && h.approvalOf(prior.rkey)
+      if (priorAnswer) return priorAnswer.value.approved ? true : 'your owner said no'
+      const always = alwaysRuleFor(call.tool, call.argumentsJson, call.assignedComputer)
+      const machineUri = o.machine?.record?.uri
+      const same = (r: SpaceRecord<ApprovalRequest>) =>
+        r.value.machine?.uri === machineUri && (r.value.method ?? r.value.tool) === call.tool &&
+        (always?.service ? r.value.always?.service === always.service : r.value.arguments === call.argumentsJson)
+      const open = machineUri ? h.approvalRequests().find((r) => same(r) && h.requestOpen(r)) : undefined
+      if (!open) {
+        await writeRequest(h, call, always, approvalExpiry(), o.machine?.record).catch((e: unknown) => log(`run ${run.id}: approval request for ${call.callId} not written: ${e instanceof Error ? e.message : String(e)}`))
+        tally.note('asked', call.tool)
+      }
+      const service = always?.service ? ` Always allow there saves ${always.service.replace(/^did:web:/, '')}, and later runs make this call without asking.` : ''
+      return `${open ? 'your owner was already asked' : 'your owner was asked'} in their Inbox, and a Machine run can't wait inside a script, so this call didn't run.${service} Don't retry it in this run.`
+    }
     const ask = (call: { callId: string; tool: string; argumentsJson: string; assignedComputer?: string }) =>
       new Promise<boolean | string>((resolve) => {
         if (stopped) return resolve(false)
@@ -1882,7 +1906,9 @@ export function createService(opts: ServeOptions) {
         // started goes by its mode (asking, or refusing when there's no one to ask).
         if (rule.effect === 'allow' && standingRules) return true
         if (approval === 'allow') return true
-        if (approval === 'auto') return (await autoReview(call)) ? true : ask(call)
+        if (approval === 'auto') return (await autoReview(call)) ? true : o.machine && scriptAsk(call.callId) ? askLater(call) : ask(call)
+        // A Machine's script can't wait on the owner: its sandbox has a time limit and they may be away for hours.
+        if (approval === 'ask' && o.machine && scriptAsk(call.callId)) return askLater(call)
         // Nobody said no: the client started the run with nobody to ask. Say so, rather than "the owner denied it".
         return approval === 'ask' ? ask(call) : NO_ONE_ASKED
       },

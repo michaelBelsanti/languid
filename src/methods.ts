@@ -1218,7 +1218,7 @@ const xrpcCallMethod: Method = {
   description:
     'Call an XRPC query (GET) or procedure (POST) as your own atproto account on any ATProto service (for example Delvetown "api.delve.town", Bluesky "api.bsky.app", or Bluesky Chat "api.bsky.chat"), or directly on your own PDS (omit `service` or pass "pds", e.g. com.atproto.sync.getRepoStatus). ' +
     'Remote services authenticate through your PDS with `atproto-proxy` by default (pass `auth: "service-auth"` for services that expect a direct service-auth JWT, or `auth: "none"` for unauthenticated GET queries to public XRPC hosts like "public.api.bsky.app" or when you prefer not to send your identity). Always pass `service` for AppView/app methods like town.delve.*, app.bsky.*, or chat.bsky.*. ' +
-    'Calling a service your owner has not approved yet asks them first (including with `auth: "none"`); once they approve a service, both GET and POST calls to it run without asking. ' +
+    'Calling a service your owner has not approved yet asks them first (including with `auth: "none"`); once they approve a service, both GET and POST calls to it run without asking. Unauthenticated GET queries (`auth: "none"`) to Bluesky\'s public AppView ("public.api.bsky.app", "api.bsky.app") never ask. ' +
     'Use the com.atproto.repo.* methods for repo reads and writes; account, credential, identity and ai.languid.* methods are refused.',
   input: obj(
     {
@@ -1239,7 +1239,7 @@ const xrpcCallMethod: Method = {
     if (target.kind === 'pds' && auth !== undefined) throw new Error('auth applies only to remote services (omit auth when calling your own PDS)')
     if (auth === 'none' && (httpMethod !== 'GET' || args?.body !== undefined)) throw new Error('auth "none" only supports GET queries without a body')
     xrpcParamsOf(args)
-    return { repo: 'network', service: target.canonical, xrpc: nsid, write: httpMethod === 'POST' }
+    return { repo: 'network', service: target.canonical, xrpc: nsid, write: httpMethod === 'POST', ...(auth === 'none' && httpMethod === 'GET' && target.kind === 'remote' ? { public: true } : {}) }
   },
   shape: { collection: false, service: true, repos: ['network'] },
   approval(args, store) {

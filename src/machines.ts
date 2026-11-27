@@ -1149,6 +1149,9 @@ export function machineInput(
       )
     }
   }
-  lines.push(o.tools ? "When you're done, reply with a short note of what you did. Nobody reads this thread live." : 'No tools or new permissions are granted.')
+  lines.push(o.tools
+    ? "When you're done, reply with a short note of what you did. Nobody reads this thread live. " +
+      'If a Languid tool, an approval or this run fails because of Languid itself and you have the feedback tool, file one bug report (exact error, what you expected, where) even if the goal says to stay quiet or only to note the error; quiet means not notifying your owner. Don\'t file a failure again that you already reported in an earlier run.'
+    : 'No tools or new permissions are granted.')
   return lines.join('\n\n')
 }

@@ -177,3 +177,25 @@ test('ai.languid.* floor, writeRule, store guards, and NSID authority validation
   await assert.rejects(AgentStore.prototype.putOtherRecord.call({} as any, 'Ai.languid.agent.config', 'self', {}, false), /written only by languid/)
   await assert.rejects(AgentStore.prototype.deleteOtherRecord.call({} as any, 'AI.LANGUID.memory.block', 'notes'), /written only by languid/)
 })
+
+test('unauthenticated GETs to Bluesky\'s public AppView never ask; signed-in calls and other hosts still do', async () => {
+  const { narrow, withBuiltins, XRPC_CALL_METHOD } = await import('../src/policy.ts')
+  const { methodByNsid } = await import('../src/methods.ts')
+  const m = methodByNsid.get(XRPC_CALL_METHOD)!
+  const agent = { did: 'did:plc:a', handle: 'a.test' }
+  const req = (args: Record<string, unknown>) => ({ method: XRPC_CALL_METHOD, ...m.target(args, agent) })
+  const p = withBuiltins(DEFAULT_POLICY)
+  const feed = { nsid: 'app.bsky.feed.getFeed', service: 'public.api.bsky.app', auth: 'none', params: { feed: 'x' } }
+  assert.equal(decide(p, req(feed)).effect, 'allow')
+  assert.equal(decide(p, req({ ...feed, service: 'api.bsky.app' })).effect, 'allow')
+  assert.equal(decide(p, req({ ...feed, auth: undefined })).effect, 'approve', 'signed in: sends the agent\'s identity')
+  assert.equal(decide(p, req({ ...feed, service: 'api.delve.town' })).effect, 'approve')
+  assert.equal(decide(p, req({ nsid: 'app.bsky.feed.like', service: 'public.api.bsky.app', body: {} })).effect, 'approve')
+  // A Machine allowed to call services gets it too; one that isn't doesn't.
+  assert.equal(decide(narrow(p, [{ method: XRPC_CALL_METHOD, effect: 'allow' }]), req(feed)).effect, 'allow')
+  assert.equal(decide(narrow(p, []), req(feed)).effect, 'deny')
+  // An owner's own rule for the service decides instead.
+  const denied = withBuiltins(parsePolicy({ rules: [{ method: XRPC_CALL_METHOD, service: 'did:web:public.api.bsky.app', effect: 'deny' }, ...DEFAULT_POLICY.rules] }))
+  assert.equal(decide(denied, req(feed)).effect, 'deny')
+  assert.equal(parsePolicy({ rules: [{ method: XRPC_CALL_METHOD, public: true, effect: 'allow' }] }).rules[0].public, true)
+})

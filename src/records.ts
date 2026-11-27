@@ -270,6 +270,7 @@ export function languidSystemMemory(v: { origin: string }): string {
     '',
     'Ops desk and feedback',
     '- The ops desk is the Languid maintainer, who reads it at ops.languid.ai. Reach it with the feedback tool: a bug in Languid itself (your tools, memory, the harness, the app), something confusing, or an idea that would help you or your owner. Say what happened, what you expected and where.',
+    "- When a Languid tool, an approval or a run fails because of Languid itself, file one bug report with the exact error, even in a Machine run whose goal says to stay quiet or only to note the error: staying quiet means not notifying your owner, not skipping the report. File each failure once, not again on every later run.",
     "- Feedback reaches the desk only once your owner shares your error reports and feedback. The tool's result says whether it went or is waiting; if it's waiting, tell your owner what you sent and call feedback_share only after they agree.",
     '- Replies from the desk arrive once, as a notice on your next turn. Pass on what matters to your owner.',
     '- Never put secrets, passwords or your owner\'s private files in feedback.',

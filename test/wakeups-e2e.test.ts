@@ -286,8 +286,9 @@ test('a Memory reviews a settled conversation, parks on the owner, and goes on o
   assert.equal((await reconcileWakeups(h, Date.parse(t0) + 3600_000)).length, 0)
   assert.equal((await client.listWakeups()).wakeups.length, 1)
 
-  // A Machine's script calls a service the owner hasn't approved: like a conversation, the run
-  // waits with the question in the Inbox, and goes on once answered.
+  // A Machine's script calls a service the owner hasn't approved. A script can't wait on the owner
+  // (its sandbox has a time limit), so the call fails at once saying the owner was asked, and the
+  // question waits in the Inbox.
   const script = "return await tools.ai_languid_xrpc_call({ nsid: 'app.bsky.feed.getFeed', service: 'feeds.invalid', auth: 'none', params: { feed: 'x' } })"
   const results: string[] = []
   const study = async (name: string) => {
@@ -299,12 +300,14 @@ test('a Memory reviews a settled conversation, parks on the owner, and goes on o
         return fauxAssistantMessage([fauxText('Done.')])
       },
     ])
-    const { machine: m } = await client.createMachine({ name, goal: 'Study the feed.', trigger: { type: 'schedule', startsAt: new Date(Date.now() - 60_000).toISOString() }, permissions: { rules: [{ method: 'ai.languid.xrpc.call', effect: 'allow' }] } })
+    const m = (await client.createMachine({ name, goal: 'Study the feed.', trigger: { type: 'schedule', startsAt: new Date(Date.now() - 60_000).toISOString(), intervalSeconds: 3600 }, permissions: { rules: [{ method: 'ai.languid.xrpc.call', effect: 'allow' }] } })).machine
     await svc.tickWakeups()
+    for (let i = 0; i < 100 && !results.length; i++) await new Promise((r) => setTimeout(r, 50))
     return m
   }
   const feedMachine = await study('Feed study')
-  assert.equal(results.length, 0, 'parked: the model has not seen a result')
+  assert.equal(results.length, 1, logs.join('\n'))
+  assert.match(results[0], /your owner was asked in their Inbox/)
   const [feedAsk] = await client.listApprovals()
   assert.ok(feedAsk, logs.join('\n'))
   assert.equal(feedAsk.always?.service, 'did:web:feeds.invalid')
@@ -312,15 +315,10 @@ test('a Memory reviews a settled conversation, parks on the owner, and goes on o
   assert.equal(feedAsk.expiresAt, '9999-12-31T23:59:59.000Z')
   const inbox2 = await (await fetch(`${url}/inbox`, { headers: { cookie: `languid_session=${ownerWeb}` } })).text()
   assert.match(inbox2.slice(inbox2.indexOf(feedAsk.uri)), /Always allow <code>feeds\.invalid<\/code>/)
-  assert.equal((await client.listMachines()).machines.find((m) => m.uri === feedMachine.uri)?.lastRun?.status, 'waiting')
-  await svc.tickWakeups()
-  assert.equal(results.length, 0, 'swept again while waiting: nothing happens')
-  // Always allow: the service is saved, the script runs again and its call goes out.
+  assert.equal((await client.listApprovals()).length, 1)
+  // Always allow: the service is saved for later runs.
   await client.answerApproval(feedAsk.uri, true, { always: true, via: 'test' })
   assert.ok((await client.getPermissions()).policy.rules.some((r) => r.service === 'did:web:feeds.invalid' && r.effect === 'allow'))
-  await svc.tickWakeups()
-  assert.equal(results.length, 1, logs.join('\n'))
-  assert.doesNotMatch(results[0], /approval|owner/)
   assert.equal((await client.listApprovals()).length, 0)
   // Later runs don't ask.
   await study('Feed study 2')
