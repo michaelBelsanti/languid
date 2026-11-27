@@ -48,8 +48,13 @@ const FLOW_COOKIE = 'languid_login'
 export const SESSION_COOKIE = 'languid_session'
 /** The browser's other signed-in accounts: their session tokens, dot-separated (see the account menu). */
 export const ACCOUNTS_COOKIE = 'languid_accounts'
-const LOGIN_TTL_MS = 10 * 60_000
+/** How long a sign-in link lasts. Long enough to make an account at a PDS, check email for a code and come back. */
+const LOGIN_TTL_MS = 30 * 60_000
 const MAX_PENDING = 200
+/** A browser opened a terminal's sign-in link that has run out, or was already used. */
+const LINK_GONE = 'this sign-in link timed out. Go back to the window where you typed languid login, and a new link opens by itself. You can also use Languid here on the web, with nothing to install.'
+/** The terminal asked about a sign-in that has run out (the CLI starts a new one by itself). */
+const POLL_GONE = 'this sign-in timed out; start a new one'
 const HANDLE = /^(did:(plc|web):[a-zA-Z0-9._:%-]+|[a-zA-Z0-9][a-zA-Z0-9.-]{1,252})$/
 
 /** The OAuth half that talks to the owner's PDS; replaced by a fake in tests. */
@@ -255,6 +260,8 @@ interface Login {
   code: string
   /** Who's signing in. Empty for a CLI login started without one, until the browser says. */
   handle: string
+  /** CLI login: the account the terminal named when it started (empty: the browser says), restored when the link is opened again. */
+  named?: string
   createdAt: number
   /** Set when the browser opens the login URL; the callback and approval must carry it as a cookie. */
   browser?: string
@@ -396,10 +403,10 @@ export class Logins {
     if (dropped) this.save()
   }
 
-  private get(id: unknown) {
+  private get(id: unknown, gone = LINK_GONE) {
     this.sweep()
     const l = typeof id === 'string' ? this.pending.get(id) : undefined
-    if (!l) throw new LoginError(404, 'this sign-in link is unknown or has expired; start again with: languid login')
+    if (!l) throw new LoginError(404, gone)
     return l
   }
 
@@ -435,7 +442,7 @@ export class Logins {
     const h = handle === undefined || handle === null || handle === '' ? '' : parseHandle(handle)
     this.reserve()
     const secret = rand()
-    const l: Login = { id: rand(16), kind: 'cli', secretHash: sha(secret), code: userCode(), handle: h, createdAt: Date.now(), status: 'pending' }
+    const l: Login = { id: rand(16), kind: 'cli', secretHash: sha(secret), code: userCode(), handle: h, named: h, createdAt: Date.now(), status: 'pending' }
     this.pending.set(l.id, l)
     this.save()
     return {
@@ -444,6 +451,8 @@ export class Logins {
       code: l.code,
       url: `${this.origin}/oauth/login?flow=${l.id}`,
       expiresAt: new Date(l.createdAt + LOGIN_TTL_MS).toISOString(),
+      /** Seconds the link lasts: the CLI counts them on its own clock, which can differ from this one. */
+      expiresIn: LOGIN_TTL_MS / 1000,
     }
   }
 
@@ -495,8 +504,18 @@ export class Logins {
    */
   async browse(id: unknown, session?: { did: string; handle: string }): Promise<Page> {
     const l = this.get(id)
-    if (l.kind !== 'cli' || l.status !== 'pending' || l.browser) throw new LoginError(409, 'this sign-in link was already opened; start again with: languid login')
+    if (l.kind !== 'cli') throw new LoginError(404, LINK_GONE)
+    if (l.status === 'approved') return simplePage(200, 'Signed in', '<p>Your terminal is signed in. You can close this tab.</p>', { 'cache-control': 'no-store' })
+    if (l.status === 'denied') throw new LoginError(410, LINK_GONE)
+    // Opening the link again starts the browser part over, in whichever browser opened it last. A
+    // link checker or preview that fetched it first (mail scanners, chat previews, SmartScreen) then
+    // doesn't use it up, and neither does a second click. Opening it grants nothing: the browser
+    // still signs in at the PDS, and the owner still checks the code.
     l.browser = rand()
+    l.did = undefined
+    l.state = undefined
+    l.status = 'pending'
+    if (l.named !== undefined) l.handle = l.named
     this.save()
     const bind = { 'set-cookie': this.setCookie(l.browser, LOGIN_TTL_MS / 1000), 'cache-control': 'no-store' }
     if (session && this.allowed(session.did) && (!l.handle || l.handle === session.handle || l.handle === session.did)) {
@@ -613,7 +632,7 @@ export class Logins {
 
   /** The CLI's poll: pending until the owner approves, then the session token (once). */
   poll(id: unknown, secret: unknown) {
-    const l = this.get(id)
+    const l = this.get(id, POLL_GONE)
     if (l.kind !== 'cli' || typeof secret !== 'string' || !same(sha(secret), l.secretHash)) throw new LoginError(403, 'wrong login secret')
     if (l.status === 'denied') {
       this.pending.delete(l.id)
@@ -628,6 +647,7 @@ export class Logins {
 
   /** A page for a failed browser step. */
   static errorPage(e: LoginError): Page {
-    return simplePage(e.status, 'Sign-in failed', `<p>${esc(sentence(e.message))}</p><p><a href="/">Sign in again</a></p>`)
+    const gone = e.message === LINK_GONE
+    return simplePage(e.status, gone ? 'This link timed out' : 'Sign-in failed', `<p>${esc(sentence(e.message))}</p><p><a href="/">${gone ? 'Sign in on the web' : 'Sign in again'}</a></p>`)
   }
 }

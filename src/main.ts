@@ -796,26 +796,28 @@ async function loginCommand(state: ReturnType<typeof loadState>, handleArg: stri
       throw error
     })
     const data: any = await res.json().catch(() => ({}))
-    if (!res.ok) throw new Error(data.message ?? `${p}: HTTP ${res.status}`)
+    if (!res.ok) throw Object.assign(new Error(data.message ?? `${p}: HTTP ${res.status}`), { status: res.status })
     return data
   }
-  const started = await post('/oauth/login/start', handle ? { handle } : {})
-  const loginUrl = validateBrowserLoginUrl(started.url, url, opts)
-  console.log(`Open this to sign in${handle ? ` as ${c.bold(handle)}` : ''}:\n\n  ${c.cyan(loginUrl)}\n`)
-  console.log(`Then approve only if the page shows this code: ${c.bold(started.code)}\n`)
   const opener = browserOpener()
-  if (process.stdout.isTTY && !process.env.LANGUID_NO_BROWSER) {
-    try {
-      const child = spawn(opener[0], [...opener.slice(1), loginUrl], { stdio: 'ignore', detached: true })
-      child.on('error', () => {})
-      child.unref()
-    } catch {}
-  }
-  const until = Date.parse(started.expiresAt)
-  while (Date.now() < until) {
-    await new Promise((r) => setTimeout(r, 2000))
-    const r = await post('/oauth/login/poll', { login: started.login, secret: started.secret })
-    if (r.status === 'pending') continue
+  // A link that runs out before the owner gets to it is replaced by a new one, printed and opened
+  // again, a few times: someone new to a terminal shouldn't have to know to run the command again.
+  for (let link = 1; link <= LOGIN_LINKS; link++) {
+    const started = await post('/oauth/login/start', handle ? { handle } : {})
+    const loginUrl = validateBrowserLoginUrl(started.url, url, opts)
+    if (link === 1) console.log(`Open this link in your browser to sign in${handle ? ` as ${c.bold(handle)}` : ''}:\n\n  ${c.cyan(loginUrl)}\n`)
+    else console.log(`\n${c.yellow('That link timed out, so here is a new one.')} Open it in your browser:\n\n  ${c.cyan(loginUrl)}\n`)
+    console.log(`Then approve only if the page shows this code: ${c.bold(started.code)}`)
+    console.log(c.dim("If no browser window opens, copy the link into your browser's address bar.\n"))
+    if (process.stdout.isTTY && !process.env.LANGUID_NO_BROWSER) {
+      try {
+        const child = spawn(opener[0], [...opener.slice(1), loginUrl], { stdio: 'ignore', detached: true })
+        child.on('error', () => {})
+        child.unref()
+      } catch {}
+    }
+    const r = await pollLogin(started, (body) => post('/oauth/login/poll', body))
+    if (r.status === 'expired') continue
     if (r.status === 'denied') throw new Error(r.message)
     const fresh = loadState() // `languid serve` may have written state meanwhile
     // Keep the account this replaces, to switch back to; a renewed account keeps the agent it opens.
@@ -825,7 +827,42 @@ async function loginCommand(state: ReturnType<typeof loadState>, handleArg: stri
     console.log(`signed in as ${r.handle} ${c.dim(r.did)} until ${r.expiresAt.slice(0, 10)}`)
     return offerComputerSetup()
   }
-  throw new Error('the sign-in was not completed in time; run languid login again')
+  throw new Error(`the sign-in links timed out before anyone used them. Run languid login again when you're ready, or use Languid in your browser at ${url}`)
+}
+
+/** How many sign-in links `languid login` makes, one after another, before giving up. */
+export const LOGIN_LINKS = 3
+
+/**
+ * Wait for the owner to finish one sign-in link. The link's lifetime is measured on this computer's
+ * clock from when the service made it (`expiresIn`): the two clocks can disagree. A link the service no
+ * longer has (it ran out) is `expired`, and so is one past its time. While the service restarts (a
+ * deploy) or the network drops, keep waiting.
+ */
+export async function pollLogin(
+  started: { login: string; secret: string; expiresIn?: number; expiresAt?: string },
+  poll: (body: { login: string; secret: string }) => Promise<any>,
+  opts: { every?: number; now?: () => number } = {},
+): Promise<{ status: 'expired' } | { status: 'denied'; message: string } | { status: 'done'; did: string; handle: string; token: string; expiresAt: string }> {
+  const now = opts.now ?? Date.now
+  const every = opts.every ?? 2000
+  const lifetime = typeof started.expiresIn === 'number' ? started.expiresIn * 1000 : Math.max(60_000, Date.parse(started.expiresAt ?? '') - now() || 0)
+  const until = now() + lifetime
+  while (now() < until) {
+    await new Promise((r) => setTimeout(r, every))
+    let r: any
+    try {
+      r = await poll({ login: started.login, secret: started.secret })
+    } catch (e: any) {
+      if (e?.status === 404 || e?.status === 410) return { status: 'expired' }
+      if (typeof e?.status === 'number' && e.status < 500 && e.status !== 429) throw e
+      continue // the service is restarting or the network dropped: keep waiting
+    }
+    if (r.status === 'pending') continue
+    if (r.status === 'denied') return { status: 'denied', message: r.message ?? 'the sign-in was denied' }
+    return r
+  }
+  return { status: 'expired' }
 }
 
 /**

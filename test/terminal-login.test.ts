@@ -92,7 +92,8 @@ test('a terminal signs in without naming an account', async (t) => {
   child.stderr.on('data', add)
   const exited = new Promise<number | null>((resolve) => child.on('exit', resolve))
   while (!/code: (\S+)/.test(out)) await new Promise((r) => setTimeout(r, 50))
-  assert.match(out, /Open this to sign in:/)
+  assert.match(out, /Open this link in your browser to sign in:/)
+  assert.match(out, /copy the link into your browser/)
   const link = out.match(/(http:\/\/127\.0\.0\.1:\d+\/oauth\/login\?flow=\S+)/)![1]
   const code = out.match(/code: (\S+)/)![1]
 
@@ -166,6 +167,67 @@ test('a terminal signs in without naming an account', async (t) => {
   assert.equal((await fetch(s4.url, { redirect: 'manual', headers: { cookie: aliceWeb } })).status, 200)
   // A malformed handle is still refused when one is given.
   assert.equal((await post('/oauth/login/start', { handle: 'not a handle' })).status, 400)
+
+  // The link lasts 30 minutes, and says so in seconds for the terminal's own clock.
+  const s5 = (await post('/oauth/login/start', { handle: bob.handle })).body
+  assert.equal(s5.expiresIn, 1800)
+  assert.ok(Math.abs(Date.parse(s5.expiresAt) - Date.now() - 1800_000) < 60_000)
+  // Opening the link doesn't use it up: a link checker or preview that fetched it first, or a second
+  // click, leaves it working in the browser that opened it last.
+  const scanner = await fetch(s5.url, { redirect: 'manual' })
+  assert.equal(scanner.status, 302)
+  const person = await fetch(s5.url, { redirect: 'manual' })
+  assert.equal(person.status, 302)
+  assert.equal((await callback(scanner, flowCookie(scanner))).status, 400, 'the earlier opener is no longer bound to it')
+  const p5 = await callback(person, flowCookie(person))
+  assert.equal(p5.status, 200)
+  assert.ok((await p5.text()).includes(s5.code))
+  assert.equal((await form('/oauth/login/decide', { flow: s5.login, decision: 'approve' }, flowCookie(person))).status, 200)
+  // Opened after approval: the page says the terminal is signed in.
+  const late = await fetch(s5.url, { redirect: 'manual' })
+  assert.equal(late.status, 200)
+  assert.match(await late.text(), /Your terminal is signed in/)
+  assert.equal((await post('/oauth/login/poll', { login: s5.login, secret: s5.secret })).body.did, bob.did)
+  // Once collected, or run out: the browser is told in plain words what to do, and the terminal gets a 404 to start a new one.
+  const gone = await fetch(s5.url, { redirect: 'manual' })
+  assert.equal(gone.status, 404)
+  const goneHtml = await gone.text()
+  assert.match(goneHtml, /This sign-in link timed out\. Go back to the window where you typed languid login/)
+  assert.match(goneHtml, /<a href="\/">Sign in on the web<\/a>/)
+  const polled = await post('/oauth/login/poll', { login: s5.login, secret: s5.secret })
+  assert.equal(polled.status, 404)
+  assert.match(polled.body.message, /timed out/)
+})
+
+test('pollLogin: a link that runs out is expired, and a restart or network drop is waited out', async () => {
+  const { pollLogin, LOGIN_LINKS } = await import('../src/main.ts')
+  assert.ok(LOGIN_LINKS >= 2, 'a timed-out link is replaced at least once')
+  const started = { login: 'l', secret: 's', expiresIn: 60 }
+  const http = (status: number) => Object.assign(new Error(`HTTP ${status}`), { status })
+  // The service no longer has the link (run out, or restarted without it): a new one is needed.
+  assert.deepEqual(await pollLogin(started, async () => Promise.reject(http(404)), { every: 1 }), { status: 'expired' })
+  // A deploy (connection refused, 502) or rate limit in the middle: keep polling until it's approved.
+  const answers: (() => Promise<any>)[] = [
+    () => Promise.reject(new Error('fetch failed')),
+    () => Promise.reject(http(502)),
+    () => Promise.reject(http(429)),
+    async () => ({ status: 'pending' }),
+    async () => ({ status: 'done', did: 'did:plc:x', handle: 'x.test', token: 't', expiresAt: '2027-01-01T00:00:00Z' }),
+  ]
+  const done = await pollLogin(started, () => answers.shift()!(), { every: 1 })
+  assert.equal(done.status, 'done')
+  assert.equal(answers.length, 0)
+  assert.deepEqual(await pollLogin(started, async () => ({ status: 'denied', message: 'no' }), { every: 1 }), { status: 'denied', message: 'no' })
+  // A wrong secret is a real error.
+  await assert.rejects(pollLogin(started, async () => Promise.reject(http(403)), { every: 1 }), /HTTP 403/)
+  // The deadline counts on this computer's clock from expiresIn, whatever the service's clock says.
+  let t = 0
+  const ticking = await pollLogin({ login: 'l', secret: 's', expiresIn: 60, expiresAt: '1970-01-01T00:00:00Z' }, async () => {
+    t += 30_000
+    return { status: 'pending' }
+  }, { every: 1, now: () => t })
+  assert.deepEqual(ticking, { status: 'expired' })
+  assert.equal(t, 60_000)
 })
 
 test('validateBrowserLoginUrl and browserOpener reject unsafe URLs and avoid shell launchers (H10)', async () => {

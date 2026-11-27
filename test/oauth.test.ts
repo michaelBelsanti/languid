@@ -132,8 +132,6 @@ test('sign-in gives a session scoped to its owner', { skip: skipWithoutStack(up)
   assert.equal(a.page.headers.get('referrer-policy'), 'same-origin')
   assert.equal((await post('/oauth/login/poll', { login: a.started.login, secret: a.started.secret })).body.status, 'pending')
   assert.equal((await post('/oauth/login/poll', { login: a.started.login, secret: 'wrong' })).status, 403)
-  // The login link works once.
-  assert.equal((await fetch(a.started.url, { redirect: 'manual' })).status, 409)
   // Approval must come from the browser that signed in, on this origin.
   assert.equal((await decide(a.flow, 'languid_login=someone-else', url)).status, 403)
   assert.equal((await decide(a.flow, a.cookie, 'https://evil.example')).status, 403)
