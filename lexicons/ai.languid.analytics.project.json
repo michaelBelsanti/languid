@@ -1,0 +1,23 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.analytics.project",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "A pointer to one owner's product analytics project, kept by the service in its private ops space so the list of projects rebuilds from the PDS. The record key is the project id. The project's events, event types and rollups live in the project's own space (spaceType ai.languid.space.analytics), owned by the owner, where the ops account writes them.",
+      "record": {
+        "type": "object",
+        "required": ["id", "owner", "name", "key", "space", "createdAt"],
+        "properties": {
+          "id": { "type": "string", "maxLength": 32 },
+          "owner": { "type": "string", "format": "did" },
+          "name": { "type": "string", "maxLength": 200, "maxGraphemes": 60 },
+          "key": { "type": "string", "maxLength": 64, "description": "The public project key (lpk_...): write-only, safe in a web page." },
+          "space": { "type": "string", "maxLength": 512, "description": "The project's space: at://<owner>/space/ai.languid.space.analytics/<id>." },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}

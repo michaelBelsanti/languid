@@ -175,7 +175,7 @@ export function productAnalyticsRoutes(ctx: PageCtx, deps: ProductAnalyticsDeps)
       const status = (e as { status?: number })?.status
       if (status === 400 || status === 413) return sendJson(res, status, { type: 'validation_error', code: 'invalid_payload', detail: errText(e) })
       log(`analytics: ${req.method} ${url.pathname} failed: ${errText(e)}`)
-      return sendJson(res, 500, { type: 'server_error', code: 'failed', detail: errText(e) })
+      return sendJson(res, 503, { type: 'server_error', code: 'unavailable', detail: `Languid couldn’t read your analytics just now (${errText(e)}). Try again shortly.` })
     }
   }
 

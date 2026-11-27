@@ -13,6 +13,7 @@ Code and git history are the ground truth for *how* things work. These pages hol
 | [spaces-compat.md](spaces-compat.md) | Bumping the PDS image, calling a Spaces method, or preparing for the Spaces beta. |
 | [product.md](product.md) | Changing features: models and credit, tasks, Machines, approvals, search, notifications, voice, inference API. |
 | [onboarding.md](onboarding.md) | Changing sign-up, the welcome flow, Home or first-agent setup. |
+| [analytics-dx.md](analytics-dx.md) | Changing product analytics for owners' apps (projects, capture API, browser script, the Product analytics docs tab): what mirrors PostHog and what differs. |
 | [ops.md](ops.md) | Logging, telemetry, feedback, admin pages, problem reports, health. |
 | [computers.md](computers.md) | Desktop apps, the runner, Linux/Windows/Mac trays, connecting computers. |
 | [copy.md](copy.md) | Writing any user-facing text: UI, docs, What's new, README, slides, marketing. |

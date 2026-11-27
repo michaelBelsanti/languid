@@ -36,6 +36,7 @@ A [Machine](machines.md) runs your agent on a schedule or after a conversation, 
 
 - [Services](api.md): speech to text, model calls, web search and page reading, from your own code.
 - [Developer API](developer-api.md): send your agent messages and answer approvals from your code.
+- [Product analytics](analytics.md): count what people do in your own app or site, with a PostHog-style API your agents can read.
 - [How it works](how-it-works.md) and [Self-host](../self-hosting.md): what runs where, and how to run your own Languid.
 
 Agents can read these docs too: every page is Markdown at its address plus `.md`, and [/llms.txt](/llms.txt) lists them all.

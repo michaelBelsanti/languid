@@ -18,7 +18,15 @@ export interface DocPage {
   section: string
   /** The Markdown, relative to the repo root. */
   file: string
+  /** The docs tab it's under: Languid itself (absent), or Product analytics. */
+  tab?: 'analytics'
 }
+
+/** The docs tabs, across the top of the sidebar: each lists only its own pages. */
+export const DOC_TABS: { tab: DocPage['tab']; title: string; href: string }[] = [
+  { tab: undefined, title: 'Languid', href: '/docs' },
+  { tab: 'analytics', title: 'Product analytics', href: '/docs/analytics' },
+]
 
 export const DOC_PAGES: DocPage[] = [
   { slug: '', title: 'Overview', section: 'Get started', file: 'docs/site/index.md', description: 'What Languid is, and where to start for what you want to do.' },
@@ -52,6 +60,14 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'evals', title: 'Evals', section: 'Developers', file: 'docs/evals.md', description: 'How standards work underneath: the case format, graders, runs, the gate, and every trial kept as training data.' },
   { slug: 'self-host', title: 'Self-host', section: 'Developers', file: 'docs/self-hosting.md', description: 'Run your own Languid with one command, on a server with a domain or on this computer.' },
   { slug: 'self-host-fly', title: 'Host on Fly.io', section: 'Developers', file: 'docs/hosting.md', description: 'The setup languid.ai runs: the PDS, the service and runners on Fly.io, with Tailscale.' },
+  { slug: 'analytics', title: 'Overview', section: 'Product analytics', tab: 'analytics', file: 'docs/site/analytics.md', description: 'Count what people do in your own app or site, with a PostHog-style API and your events in a private space you own.' },
+  { slug: 'analytics-quickstart', title: 'Quick start', section: 'Product analytics', tab: 'analytics', file: 'docs/site/analytics-quickstart.md', description: 'Make a project, paste the snippet, and see your first event in five minutes.' },
+  { slug: 'analytics-events', title: 'Define events', section: 'Product analytics', tab: 'analytics', file: 'docs/site/analytics-events.md', description: 'Choose the events and properties a project saves, and what happens to events you haven\'t defined.' },
+  { slug: 'analytics-privacy', title: 'Privacy and consent', section: 'Product analytics', tab: 'analytics', file: 'docs/site/analytics-privacy.md', description: 'Ask people for consent, what Languid saves about them, where it lives, and how to tell your users.' },
+  { slug: 'analytics-posthog', title: 'Coming from PostHog', section: 'Product analytics', tab: 'analytics', file: 'docs/site/analytics-posthog.md', description: 'Move from PostHog: what stays the same, what to change, and what Languid doesn\'t do.' },
+  { slug: 'analytics-js', title: 'JavaScript (web)', section: 'Analytics reference', tab: 'analytics', file: 'docs/site/analytics-js.md', description: 'The browser script: init options and every method.' },
+  { slug: 'analytics-node', title: 'Node.js', section: 'Analytics reference', tab: 'analytics', file: 'docs/site/analytics-node.md', description: 'Send events from a server with the one-file Node.js client.' },
+  { slug: 'analytics-api', title: 'HTTP API', section: 'Analytics reference', tab: 'analytics', file: 'docs/site/analytics-api.md', description: 'Send events, read counts and funnels, and define events over HTTP.' },
 ]
 
 const href = (p: DocPage) => (p.slug ? `/docs/${p.slug}` : '/docs')
@@ -196,13 +212,16 @@ export function docsPage(doc: DocPage, origin: string): Page {
   const key = `${doc.slug}\n${origin}`
   let r = rendered.get(key)
   if (!r) rendered.set(key, (r = renderDoc(docMarkdown(doc, origin))))
-  const sections = [...new Set(DOC_PAGES.map((p) => p.section))]
+  const pages = DOC_PAGES.filter((p) => p.tab === doc.tab)
+  const sections = [...new Set(pages.map((p) => p.section))]
+  const tabs = `<nav class="docs-tabs" aria-label="Docs tabs">${DOC_TABS.map((t) => `<a href="${t.href}"${t.tab === doc.tab ? ' aria-current="page"' : ''}>${esc(t.title)}</a>`).join('')}</nav>`
   const list = (current: boolean) =>
+    tabs +
     sections
       .map(
         (s) =>
           `<p class="toc-head">${esc(s)}</p><ul>` +
-          DOC_PAGES.filter((p) => p.section === s)
+          pages.filter((p) => p.section === s)
             .map((p) =>
               p === doc
                 ? `<li><a href="${href(p)}" class="on" aria-current="page">${esc(p.title)}</a>` +
@@ -216,8 +235,8 @@ export function docsPage(doc: DocPage, origin: string): Page {
           `</ul>`,
       )
       .join('')
-  const i = DOC_PAGES.indexOf(doc)
-  const next = DOC_PAGES[i + 1]
+  const i = pages.indexOf(doc)
+  const next = pages[i + 1]
   const path = href(doc)
   return page(
     200,

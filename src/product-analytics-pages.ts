@@ -11,7 +11,7 @@ import { COPY_INNER, DOCS_JS_HREF, esc, page } from './web.ts'
 const STYLE =
   '<style>' +
   '.pa-pick{display:flex;flex-wrap:wrap;gap:var(--s-2);align-items:center;margin:0 0 var(--s-3)}.pa-pick label{font-size:var(--t-sm);color:var(--muted)}' +
-  '.pa-pick select{width:auto;max-width:14rem;margin:0}' +
+  '.pa-pick select{width:auto;min-width:6rem;max-width:12rem;margin:0}' +
   '.pa-tbl{overflow-x:auto;max-width:46rem}.pa-tbl table{border-collapse:collapse;width:100%;font-size:var(--t-sm)}' +
   '.pa-tbl th{text-align:left;font-size:var(--t-xs);font-weight:var(--w-medium);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:var(--s-2);border-bottom:var(--hairline) solid var(--hair);white-space:nowrap}' +
   '.pa-tbl td{padding:var(--s-2);border-bottom:var(--hairline) solid var(--hair);font-variant-numeric:tabular-nums;white-space:nowrap}.pa-tbl td.wrap{white-space:normal}' +
@@ -21,7 +21,7 @@ const STYLE =
   '.pa-code{max-width:46rem}.pa-code pre{white-space:pre-wrap;word-break:break-all}' +
   '.pa-define textarea{width:100%;min-height:6rem;font-family:var(--mono,ui-monospace,monospace);font-size:var(--t-sm);border-radius:var(--r-block);padding:var(--s-2) var(--s-3)}' +
   '.pa-define .pa-check{display:flex;gap:var(--s-2);align-items:center}.pa-define .pa-check input{width:auto;height:auto;margin:0;accent-color:var(--fg)}' +
-  '.k-log>li code{font-size:var(--t-xs)}' +
+  '.k-log>li code{font-size:var(--t-xs)}.pa-types .k-title,.pa-types .k-sub{white-space:normal}' +
   '</style>'
 
 const num = (n: number) => n.toLocaleString('en-US')
@@ -138,7 +138,7 @@ export function projectPage(v: ProjectView): Page {
         `</tbody></table></div><p class="k-tip">A person counts at a step after doing every step before it, in order, within the last ${f.days} days.</p>`)
 
   const typeRows =
-    `<ul class="k-list">` +
+    `<ul class="k-list pa-types">` +
     v.types.map((x) => {
       const props = Object.entries(x.props).map(([k, pt]) => `${esc(k)} (${esc(PROP_TEXT(pt))})`).join('; ')
       const remove = x.name.startsWith('$')

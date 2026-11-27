@@ -993,6 +993,9 @@ const STYLE = [
   // The site's pages: a fixed panel on a wide window, a fold at the top of the page on a narrow one.
   '.docs-toc{font-size:.85rem}',
   '.docs-toc .toc-head{margin:1.1rem 0 .4rem;padding:0 .65rem;font-size:.72rem;font-weight:500;color:var(--faint)}.docs-toc .toc-head:first-child{margin-top:0}',
+  // The docs tabs (src/docs.ts DOC_TABS): pills over the page list, the current one in ink.
+  '.docs-toc .docs-tabs{display:flex;gap:.3rem;margin:0 0 1.1rem}.docs-toc .docs-tabs a{flex:1 1 auto;display:block;text-align:center;padding:.3rem .6rem;border:1px solid var(--line);border-radius:999px;font-size:.78rem;color:var(--muted);white-space:nowrap}' +
+  '.docs-toc .docs-tabs a:hover{background:var(--tint);color:var(--fg)}.docs-toc .docs-tabs a[aria-current]{border-color:var(--fg);color:var(--fg);font-weight:500}.docs-toc .docs-tabs+.toc-head{margin-top:0}',
   '.docs-toc ul{display:grid;gap:.1rem;margin:0;padding:0;list-style:none}.docs-toc li{margin:0;padding:0;text-indent:0}.docs-toc li::before{content:none}',
   '.docs-toc a{display:block;padding:.38rem .65rem;border-radius:6px;color:var(--fg);text-decoration:none}',
   '.docs-toc a:hover{background:var(--tint);color:var(--fg)}.docs-toc a.on{background:var(--hair);font-weight:500}',
