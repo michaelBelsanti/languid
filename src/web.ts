@@ -1006,6 +1006,9 @@ const STYLE = [
   '.docs-panel{display:none}',
   'article.docs{max-width:60rem;margin:0 auto;padding:2rem 1.5rem 1rem}',
   'article.docs a{text-decoration-color:color-mix(in srgb,currentColor 40%,transparent);text-underline-offset:.15em}',
+  // Hover and keyboard focus: body links go ink with a full-strength, thicker underline; sidebar items take the current item's background.
+  'article.docs a:is(:hover,:focus-visible){color:var(--fg);text-decoration-color:currentColor;text-decoration-thickness:var(--stroke)}',
+  '.docs-toc a:not(.on):is(:hover,:focus-visible){background:var(--hair)}.docs-toc a.sub:is(:hover,:focus-visible){background:none;color:var(--fg)}.docs-toc a:focus-visible{outline:var(--stroke) solid var(--fg);outline-offset:-1.5px}',
   'article.docs h1{margin:0;max-width:44rem;font-size:clamp(1.6rem,2.6vw,2rem);font-weight:600;line-height:1.2;letter-spacing:-.03em}',
   '@media(min-width:48rem){' +
     'body.docs{margin-left:16rem}' +
@@ -2037,8 +2040,8 @@ export function landingPage(
   return page(
     attempt.status ?? 200,
     'Languid',
-    `<section class="hero" id="sign-in"><p class="lede">An open agent platform on atproto.</p>` +
-      `<h1>Agents for the Atmosphere</h1>${form}` +
+    `<section class="hero" id="sign-in"><p class="lede">For Bluesky and the other apps built on atproto.</p>` +
+      `<h1>An AI agent for the Atmosphere</h1>${form}` +
       (INVITES_FROM ? `<p class="invite">New here? Ask ${bluesky(INVITES_FROM)} on Bluesky for an invite.</p>` : '') +
       `</section>` +
       `<figure class="scene" aria-hidden="true">${LANDING_SCENE}</figure>` +
@@ -2059,6 +2062,21 @@ export function landingPage(
 
 /** What Languid is, one line each, from Cameron's intro. Icons on the Foot and shell grid. */
 const LANDING_POINTS: [icon: string, title: string, text: string][] = [
+  [
+    '<circle cx="12" cy="12" r="7.5"/><path d="M4.5 12h15M12 4.5c2 2.1 3 4.6 3 7.5s-1 5.4-3 7.5c-2-2.1-3-4.6-3-7.5s1-5.4 3-7.5z"/>',
+    'An agent for the Atmosphere',
+    'Your agent has their own atproto account and handle, and reads and posts on Bluesky and other atproto apps under that account.',
+  ],
+  [
+    '<path d="M12 4.5 19.5 8.5 12 12.5 4.5 8.5z"/><path d="M4.5 12.5 12 16.5l7.5-4M4.5 16 12 20l7.5-4"/>',
+    'Context from all your apps',
+    'Languid is built to read your data from many apps through one atproto account, with atproto Spaces opening on December 1. Your agent\'s memory already lives in a private space you own.',
+  ],
+  [
+    '<circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2.5"/>',
+    'Big jobs in the background',
+    'Machines run on a schedule and tell you when the work is done, so large jobs can wait their turn. Languid is built to run that work when compute costs less.',
+  ],
   [
     '<circle cx="8.5" cy="15.5" r="3.5"/><path d="M11 13l7.5-7.5M15.5 8.5 17.5 10.5"/>',
     'Own your data',
