@@ -73,11 +73,11 @@ Each address can send 240 requests a minute, and each project takes 6,000 reques
 
 ## Sign in to read your projects
 
-Reading counts and funnels, and defining events, needs your Languid sign-in key in an `Authorization: Bearer` header. The CLI saves it when you run `languid login`; the [Developer API](developer-api.md#send-a-message-and-follow-the-run) shows where to find it. In a browser where you're signed in to Languid, these URLs work without the header.
+Reading counts and funnels, and defining events, needs a Languid API key in an `Authorization: Bearer` header. Make one on [Settings → API keys](/settings/api-keys) ([Get an API key](developer-api.md#get-an-api-key)). In a browser where you're signed in to Languid, these URLs work without the header.
 
 ```sh
-export LANGUID_TOKEN="$(jq -er '.server.token' "${LANGUID_HOME:-$HOME/.languid}/state.json")"
-curl -H "Authorization: Bearer $LANGUID_TOKEN" @SERVICE@/api/analytics/projects
+export LANGUID_API_KEY='paste-your-key-here'
+curl -H "Authorization: Bearer $LANGUID_API_KEY" @SERVICE@/api/analytics/projects
 ```
 
 > Keep your sign-in key private: anyone who has it can do anything you can. The project key is the only key that goes in a web page.

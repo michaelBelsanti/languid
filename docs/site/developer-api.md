@@ -1,135 +1,303 @@
 # Developer API
 
-Send your agent a message from your own code, watch the reply arrive, and approve or deny the actions your agent asks about.
+The Developer API lets your own code send your agent a message, read the reply as your agent writes it, and answer the actions your agent asks you to approve.
 
-Each method is a URL under `/xrpc/` on Languid. Methods that only read use GET with URL parameters; methods that change something use POST with a JSON body. A **run** is one stretch of work by your agent, from your message to the finished reply.
+You need an agent, an API key, and any language that can make an HTTPS request. The examples use curl, JavaScript (Node.js 18 or later) and Python 3.
 
-## Choose how to connect
+## How requests work
 
-| You're building | Use |
+Every request is an ordinary HTTPS request that sends and receives JSON. There is no library to install.
+
+- **Address.** Each method has a name, such as `ai.languid.agent.run`. Its URL is `@SERVICE@/xrpc/` followed by that name: `@SERVICE@/xrpc/ai.languid.agent.run`.
+- **GET or POST.** Methods that only read use GET, with their inputs in the URL (`?run=…&since=0`). Methods that change something use POST, with a JSON body and a `Content-Type: application/json` header.
+- **Sign-in.** Every request sends your API key in an `Authorization: Bearer <key>` header.
+- **Why `/xrpc/`.** XRPC is the name the [AT Protocol](how-it-works.md), the open network Languid is built on, gives this request style. To you it's plain HTTP: curl, `fetch` and Python's `requests` all work.
+
+Four words come up on this page:
+
+| Word | What it is |
 | --- | --- |
-| A script for your own agents | The methods on this page, signed in with the key from [`languid login`](commands.md#sign-in-and-connect-accounts). |
-| An app other people sign in to | The same methods, sent through each person's own account server after they [sign in with OAuth](approvals.md#sign-people-in-with-oauth). Apps can use four of them: send a message, follow the reply, list waiting approvals, answer one. |
-| A connector for an MCP client | [Languid MCP](mcp.md). Actions that need your OK don't run from an MCP client, so allow them ahead of time in Languid. |
-| Speech to text, model calls or web search | [Speech, models and search API](api.md). |
+| Thread | One conversation with your agent, as in the chat sidebar. |
+| Run | One stretch of work by your agent, from your message to the finished reply. A run can include commands, file edits and several messages. |
+| Approval | An action your agent wants to take that waits for your OK, such as a command on your computer. |
+| Message key | An ID you make up for each message (`clientMessageId`), so a message you send twice by mistake arrives once. |
 
-## Send a message and follow the run
+## Get an API key
 
-You need:
+> Anyone with your API key can do anything you can in Languid, including spending your credit. Keep it on your own computer or server, out of web pages, shared files and chats.
 
-- an agent and a [signed-in CLI](quickstart.md)
-- Node.js 22 or later, and [`jq`](https://jqlang.org)
-- for a self-hosted Languid, its URL and a sign-in key for it
-
-> Keep your sign-in key private: anyone who has it can do anything you can. Use a private terminal with shell tracing off.
-
-1. Save this as `follow.mjs`:
-
-   ```js
-   import { setTimeout as sleep } from 'node:timers/promises'
-
-   const { LANGUID_URL, LANGUID_TOKEN, AGENT } = process.env
-   const [clientMessageId, prompt, thread] = process.argv.slice(2)
-   if (!LANGUID_URL || !LANGUID_TOKEN || !AGENT || !clientMessageId || !prompt) {
-     throw new Error('Set LANGUID_URL, LANGUID_TOKEN and AGENT. Pass a message key, a prompt, and optionally a thread ID.')
-   }
-
-   async function xrpc(method, { query, body } = {}) {
-     const url = new URL(`/xrpc/${method}`, LANGUID_URL)
-     if (query) url.search = new URLSearchParams(query).toString()
-     const headers = { Authorization: `Bearer ${LANGUID_TOKEN}` }
-     if (body) headers['Content-Type'] = 'application/json'
-     const response = await fetch(url, {
-       method: body ? 'POST' : 'GET', headers, body: body && JSON.stringify(body),
-       signal: AbortSignal.timeout(15_000),
-     })
-     if (!response.ok) {
-       const retryAfter = response.headers.get('Retry-After')
-       throw new Error(`HTTP ${response.status}: ${await response.text()}` +
-         (retryAfter ? ` (Retry-After: ${retryAfter})` : ''))
-     }
-     return response.json()
-   }
-
-   const receipt = await xrpc('ai.languid.agent.run', {
-     body: { agent: AGENT, prompt, thread, clientMessageId, approval: 'ask', via: 'example-script' },
-   })
-   console.error(JSON.stringify(receipt))
-   if (!receipt.run) {
-     throw new Error('The message already exists. Open its thread to check the reply.')
-   }
-
-   let since = receipt.since
-   for (;;) {
-     const state = await xrpc('ai.languid.agent.getRun', { query: { run: receipt.run, since } })
-     for (const event of state.events) {
-       if (event.type === 'text') console.log(event.text)
-       if (event.type === 'approval') console.error('Approval:', event.tool, event.request ?? '(list pending approvals)')
-     }
-     since = state.next
-     if (state.status !== 'running') {
-       if (state.stopped || state.status === 'error') throw new Error(state.error ?? 'Run stopped or failed')
-       break
-     }
-     await sleep(500)
-   }
-   ```
-
-2. Run it with the sign-in key the CLI saved when you ran `languid login`. Replace `scout` with your agent's name.
+1. Open [Settings → API keys](/settings/api-keys).
+2. In **Name**, enter what will use the key, such as `Nightly report`.
+3. Select **Create key**, and copy the key. Languid shows it once.
+4. Save it in an environment variable in your terminal:
 
    ```sh
-   export LANGUID_URL=@SERVICE@
-   export AGENT=scout
-   state_file="${LANGUID_HOME:-$HOME/.languid}/state.json"
-   message_key="$(node -e 'console.log(require("node:crypto").randomUUID())')"
-   LANGUID_TOKEN="$(jq -er '.server.token' "$state_file")" \
-     node follow.mjs "$message_key" 'Give me three ideas for naming a snail.'
+   export LANGUID_API_KEY='paste-your-key-here'
    ```
 
-3. The receipt has the `thread`, `message` and `run` IDs. To follow up, pass a new message key and the `thread` ID as the third argument.
+Each key lasts a year. To stop a key working, select **Revoke** beside it on [Settings → API keys](/settings/api-keys).
+
+The key that [`languid login`](commands.md#sign-in-and-connect-accounts) saves on your computer works the same way, for as long as the CLI stays signed in. On a self-hosted Languid, make the key on your own Languid's Settings and use its address in place of `@SERVICE@`.
+
+## Make your first request
+
+This request asks Languid who the key belongs to. It's a quick way to check that the key works.
+
+```sh
+curl @SERVICE@/xrpc/ai.languid.session.get \
+  -H "Authorization: Bearer $LANGUID_API_KEY"
+```
+
+Languid answers with your account and the names of your agents:
+
+```json
+{ "did": "did:plc:4f2…", "handle": "you.bsky.social", "via": "session", "agents": ["scout"] }
+```
+
+Use one of the names in `agents` wherever a request asks for `agent`. If you get `401 AuthRequired` instead, the key is mistyped, revoked or expired: make a new one.
+
+## Send your agent a message
+
+`ai.languid.agent.run` sends a message, and your agent starts working on it right away.
+
+```sh
+curl @SERVICE@/xrpc/ai.languid.agent.run \
+  -H "Authorization: Bearer $LANGUID_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "agent": "scout",
+    "prompt": "Give me three ideas for naming a snail.",
+    "clientMessageId": "my-first-message-1",
+    "approval": "ask"
+  }'
+```
+
+Languid answers as soon as it has the message, before your agent replies:
+
+```json
+{ "run": "a04b7288-9a98-43e5-927d-37e65d054fa0", "thread": "3n2js7khmj2aq", "accepted": "started", "since": 0, "message": "at://…" }
+```
+
+| Field you send | Meaning |
+| --- | --- |
+| `agent` | Your agent's name. Required. |
+| `prompt` | Your message. |
+| `clientMessageId` | A new message key for each message. A random UUID works. |
+| `thread` | The `thread` from an earlier answer, to continue that conversation. Leave it out to start a new thread. |
+| `approval` | What happens when your agent wants to do something that needs your OK: `"ask"` waits for you, `"deny"` doesn't run it. See [Approvals for apps](approvals.md#start-a-run-that-asks) for `"allow"` and `"auto"`. |
+| `via` | Your script's name, shown with the message in Languid. |
+
+Keep `run` to read the reply, and `thread` to send a follow-up.
+
+## Read the reply as it arrives
+
+`ai.languid.agent.getRun` returns what your agent has done so far in a run. Ask for it every half second or so until `status` is no longer `running`.
+
+```sh
+curl --get @SERVICE@/xrpc/ai.languid.agent.getRun \
+  -H "Authorization: Bearer $LANGUID_API_KEY" \
+  --data-urlencode 'run=a04b7288-9a98-43e5-927d-37e65d054fa0' \
+  --data-urlencode 'since=0'
+```
+
+```json
+{
+  "run": "a04b7288-…",
+  "thread": "3n2js7khmj2aq",
+  "status": "running",
+  "events": [
+    { "seq": 0, "type": "text", "text": "Here are three names for a snail:\n\n1. Shelly…" }
+  ],
+  "next": 1
+}
+```
+
+- **`events`** lists what happened, in order: `text` is your agent's reply, `tool_call` and `tool_result` are actions your agent took and what came back, and `approval` means an action is waiting for your OK.
+- **`next`** is where to pick up. Send it as `since` on your next request, so you get only the new events.
+- **`status`** is `running`, `done` or `error`. When it's `error`, `error` says what went wrong.
+- **`partial`**, while it's there, is the reply your agent is writing right now, before it becomes a `text` event. Show it if you want the reply to appear word by word.
+
+## Put it together in a script
+
+Each script sends one message and prints the reply as it arrives. Run them with your agent's name in `AGENT`.
+
+### JavaScript
+
+Save this as `ask.mjs`, then run `AGENT=scout node ask.mjs "Give me three ideas for naming a snail."`
+
+```js
+const BASE = process.env.LANGUID_URL ?? '@SERVICE@'
+const KEY = process.env.LANGUID_API_KEY
+const AGENT = process.env.AGENT
+
+async function call(method, { query, body } = {}) {
+  const url = new URL(`/xrpc/${method}`, BASE)
+  if (query) url.search = new URLSearchParams(query)
+  const res = await fetch(url, {
+    method: body ? 'POST' : 'GET',
+    headers: { Authorization: `Bearer ${KEY}`, ...(body && { 'Content-Type': 'application/json' }) },
+    body: body && JSON.stringify(body),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(`${res.status} ${data.error}: ${data.message}`)
+  return data
+}
+
+const sent = await call('ai.languid.agent.run', {
+  body: {
+    agent: AGENT,
+    prompt: process.argv[2] ?? 'Hello!',
+    clientMessageId: crypto.randomUUID(),
+    approval: 'ask',
+    via: 'ask.mjs',
+  },
+})
+console.error(`Thread ${sent.thread}`)
+
+let since = sent.since
+for (;;) {
+  const run = await call('ai.languid.agent.getRun', { query: { run: sent.run, since } })
+  for (const event of run.events) {
+    if (event.type === 'text') console.log(event.text)
+    if (event.type === 'approval') console.error(`Waiting for your OK on ${event.tool}. Answer in your Inbox.`)
+  }
+  since = run.next
+  if (run.status === 'error') throw new Error(run.error ?? 'The run failed')
+  if (run.status === 'done') break
+  await new Promise((resolve) => setTimeout(resolve, 500))
+}
+```
+
+### Python
+
+Install `requests` (`pip install requests`), save this as `ask.py`, then run `AGENT=scout python3 ask.py "Give me three ideas for naming a snail."`
+
+```python
+import os, sys, time, uuid
+import requests
+
+BASE = os.environ.get("LANGUID_URL", "@SERVICE@")
+KEY = os.environ["LANGUID_API_KEY"]
+AGENT = os.environ["AGENT"]
+
+def call(method, query=None, body=None):
+    url = f"{BASE}/xrpc/{method}"
+    headers = {"Authorization": f"Bearer {KEY}"}
+    if body is None:
+        res = requests.get(url, params=query, headers=headers, timeout=30)
+    else:
+        res = requests.post(url, json=body, headers=headers, timeout=30)
+    if not res.ok:
+        err = res.json() if res.headers.get("content-type", "").startswith("application/json") else {}
+        raise RuntimeError(f"{res.status_code} {err.get('error')}: {err.get('message', res.text)}")
+    return res.json()
+
+sent = call("ai.languid.agent.run", body={
+    "agent": AGENT,
+    "prompt": sys.argv[1] if len(sys.argv) > 1 else "Hello!",
+    "clientMessageId": str(uuid.uuid4()),
+    "approval": "ask",
+    "via": "ask.py",
+})
+print(f"Thread {sent['thread']}", file=sys.stderr)
+
+since = sent["since"]
+while True:
+    run = call("ai.languid.agent.getRun", query={"run": sent["run"], "since": since})
+    for event in run["events"]:
+        if event["type"] == "text":
+            print(event["text"])
+        elif event["type"] == "approval":
+            print(f"Waiting for your OK on {event['tool']}. Answer in your Inbox.", file=sys.stderr)
+    since = run["next"]
+    if run["status"] == "error":
+        raise RuntimeError(run.get("error", "The run failed"))
+    if run["status"] == "done":
+        break
+    time.sleep(0.5)
+```
+
+To continue the conversation, add `thread` with the ID the script printed to the body of `ai.languid.agent.run`.
 
 ## Answer an approval
 
-Answer in the [Inbox](/inbox), or from a second terminal:
+When your agent wants to do something your [rules](computers.md#choose-what-runs-without-asking) say to ask about, such as running a command on your computer, the run waits. You can answer in the [Inbox](/inbox), or from code in two steps.
 
-1. Send your agent a task that your [rules](computers.md#choose-what-runs-without-asking) make ask first, such as writing a note to a new file in a scratch folder on a connected computer.
-2. In a second terminal, list what's waiting, with the `thread` from the receipt:
-
-   ```sh
-   LANGUID_URL=@SERVICE@
-   AGENT=scout
-   THREAD='paste-thread-id'
-   state_file="${LANGUID_HOME:-$HOME/.languid}/state.json"
-   TOKEN="$(jq -er '.server.token' "$state_file")"
-   curl -fsS --get "$LANGUID_URL/xrpc/ai.languid.approval.list" \
-     -H "Authorization: Bearer $TOKEN" \
-     --data-urlencode "agent=$AGENT" --data-urlencode "thread=$THREAD" | jq .
-   ```
-
-3. Check the tool and arguments, and paste the matching `uri` into `REQUEST`. This **denies** the call; set `approved` to `true` to run it.
+1. List what's waiting for your agent. Add `thread` to see one thread only.
 
    ```sh
-   REQUEST='paste-approval-request-uri'
-   jq -n --arg agent "$AGENT" --arg request "$REQUEST" \
-     '{agent: $agent, request: $request, approved: false}' |
-     curl -fsS "$LANGUID_URL/xrpc/ai.languid.approval.answer" \
-       -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-       --data-binary @-
+   curl --get @SERVICE@/xrpc/ai.languid.approval.list \
+     -H "Authorization: Bearer $LANGUID_API_KEY" \
+     --data-urlencode 'agent=scout'
    ```
 
-Your agent carries on after your answer. If you get `409 NotWaiting`, the request was already answered or expired: list again. Expiry and Always allow are in [Approvals for apps](approvals.md).
+   Each item has the action (`tool`), its details (`arguments`), your agent's reason (`intention`) and its ID (`uri`):
 
-## Resume polling and retry safely
+   ```json
+   { "approvals": [{
+     "uri": "at://did:plc:…/ai.languid.approval.request/3n2mivd4nlscu",
+     "tool": "bash",
+     "arguments": "{\"call_intention\":\"Delete old drafts\",\"command\":\"rm drafts/*.md\"}",
+     "intention": "Delete old drafts",
+     "computer": "laptop",
+     "run": "a04b7288-…"
+   }] }
+   ```
 
-| If | Do |
-| --- | --- |
-| The send times out | Send again with the same `clientMessageId`. If Languid already has the message, `accepted` is `duplicate`, nothing is sent twice, and `run` may be empty. |
-| `accepted` is `queued` | Your agent was already working in that thread, and your message joins that run. Follow the returned run from `since`; your message ID marks your part. |
-| Polling stops | Resume from the last `next`. On `404 RunNotFound`, check the thread in Languid. |
-| You get `429` | Wait for `Retry-After`, and keep the same key on a resend. |
+2. Check the action, then send your answer with its `uri` as `request`. `"approved": true` lets it run; `false` stops it.
 
-To look up a reply by message, use [Languid MCP](mcp.md#tools-a-client-can-call): keep the `message_id` from `send_message` and call `get_reply`. Request fields, events and approval modes are in [Approvals for apps](approvals.md#start-a-run-that-asks).
+   ```sh
+   curl @SERVICE@/xrpc/ai.languid.approval.answer \
+     -H "Authorization: Bearer $LANGUID_API_KEY" \
+     -H 'Content-Type: application/json' \
+     -d '{"agent": "scout", "request": "at://did:plc:…/ai.languid.approval.request/3n2mivd4nlscu", "approved": true}'
+   ```
 
-## Read these docs from code
+Your agent carries on as soon as you answer, and the run's next events show the result. To allow a kind of action from then on, see [Save an Always allow rule](approvals.md#save-an-always-allow-rule).
 
-Every docs page is also Markdown at its address plus `.md`, such as `/docs/machines.md`. [/llms.txt](/llms.txt) lists every page, so an agent or script can read the docs as easily as a person.
+## Handle errors
+
+When a request fails, Languid answers with an HTTP status code and a JSON body that names the error and says what happened:
+
+```json
+{ "error": "AgentNotFound", "message": "no agent named \"scot\"" }
+```
+
+Check `error` in your code; `message` is for people and can change.
+
+| Status and `error` | What it means | What to do |
+| --- | --- | --- |
+| `400 InvalidRequest` | A field is missing or has the wrong type. | Read `message`, fix the request, and send it again. |
+| `401 AuthRequired` | The key is missing, mistyped, revoked or expired. | Check the `Authorization` header, or make a new key on [Settings → API keys](/settings/api-keys). |
+| `402 BudgetExhausted` | Your credit ran out, so your agent can't reply. | Add credit on [Billing](/billing). |
+| `404 AgentNotFound` | None of your agents has that name. | Use a name from `ai.languid.session.get`. |
+| `404 RunNotFound` | The run ID is wrong, or Languid restarted and no longer has the run. | Open the thread in Languid to see the reply. |
+| `409 NotWaiting` | The approval was already answered or expired. | List approvals again. |
+| `429 RateLimitExceeded`, `TooManyRuns` or `QueueFull` | Too many requests, runs or waiting messages at once. | Wait the number of seconds in the `Retry-After` header, or until a run finishes, then try again. |
+| `500` and up | Something went wrong in Languid. | Try again in a few seconds. If it keeps happening, [send feedback](/feedback). |
+
+## Send a message again safely
+
+If a request times out or your connection drops, you can't tell whether Languid got your message. Send it again with the **same** `clientMessageId`:
+
+- If Languid already has the message, `accepted` is `"duplicate"`, and your agent doesn't get it twice. `run` can be empty: read the reply in the thread.
+- If your agent is still working in that thread, `accepted` is `"queued"`. Your message joins the run in progress: read it from `since`.
+- If reading a run stops partway, start again from the last `next` you got. Nothing is lost.
+
+## Which methods to use
+
+| Method | Type | What it does |
+| --- | --- | --- |
+| `ai.languid.session.get` | GET | Who the key belongs to, and your agents' names. |
+| `ai.languid.agent.run` | POST | Send your agent a message. |
+| `ai.languid.agent.getRun` | GET | Read what your agent has done in a run so far. |
+| `ai.languid.approval.list` | GET | List actions waiting for your OK. |
+| `ai.languid.approval.answer` | POST | Allow or deny one waiting action. |
+
+Building something else?
+
+- **An app other people sign in to:** the same methods, sent through each person's own account. See [Approvals for apps](approvals.md#sign-people-in-with-oauth).
+- **A connector for Claude, ChatGPT or another MCP client:** use [Languid MCP](mcp.md). Your API key works there too.
+- **Speech to text, model calls or web search without an agent:** see [Services](api.md). Your API key works there too.
+
+Every docs page is also Markdown at its address plus `.md`, such as `/docs/developer-api.md`, and [/llms.txt](/llms.txt) lists them all, so your own agent can read these docs.

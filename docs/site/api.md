@@ -11,10 +11,10 @@ Languid also offers a [cloud computer](computers.md#rent-a-cloud-computer-from-l
 
 ## Sign in
 
-Every request sends your sign-in key in an `Authorization: Bearer` header. The key is the one `languid login` saved ([Commands](commands.md#sign-in-and-connect-accounts)):
+Every request sends an API key in an `Authorization: Bearer` header. Make one on [Settings → API keys](/settings/api-keys) ([Get an API key](developer-api.md#get-an-api-key)):
 
 ```sh
-jq -r .server.token ~/.languid/state.json
+curl @SERVICE@/xrpc/ai.languid.session.get -H "Authorization: Bearer $LANGUID_API_KEY"
 ```
 
 > Anyone with this key can do anything you can. Keep it on your server and out of shared files.

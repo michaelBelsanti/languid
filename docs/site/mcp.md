@@ -26,11 +26,11 @@ Then, in the Languid window that opens:
 
 ## Connect from a script
 
-Send the sign-in key that `languid login` saved, as a header, to skip the browser:
+Send an API key from [Settings → API keys](/settings/api-keys) as a header to skip the browser:
 
 ```sh
 curl https://languid.ai/mcp \
-  -H "Authorization: Bearer $(jq -r .server.token ~/.languid/state.json)" \
+  -H "Authorization: Bearer $LANGUID_API_KEY" \
   -H 'Content-Type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```

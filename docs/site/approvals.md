@@ -45,11 +45,7 @@ Each request can be answered once. If Languid restarts while an action waits, yo
 | Start runs with `approval` set to `"ask"` or `"deny"` | `403 OwnerSessionRequired` |
 | See requests from runs on Languid | Requests from pi are hidden from apps, and answering one gets `403 OwnerSessionRequired`. Answer those in pi or the [Inbox](/inbox). |
 
-Scripts you run yourself send `Authorization: Bearer` with the token from [`languid login`](commands.md#sign-in-and-connect-accounts):
-
-```sh
-jq -r .server.token ~/.languid/state.json
-```
+Scripts you run yourself send `Authorization: Bearer` with an API key from [Settings → API keys](/settings/api-keys) ([Get an API key](developer-api.md#get-an-api-key)).
 
 ## Start a run that asks
 

@@ -79,10 +79,10 @@ claude mcp add --transport http languid @SERVICE@/mcp
 
 Then type `/mcp` in Claude Code and pick `languid` to sign in. Any [MCP](https://modelcontextprotocol.io) client works with `@SERVICE@/mcp`; [Languid MCP](mcp.md) covers Claude, ChatGPT and the tools.
 
-A script can skip the browser and use the sign-in key that `languid login` saved:
+A script can skip the browser with an API key from [Settings → API keys](/settings/api-keys):
 
 ```powershell
-$token = (Get-Content "$HOME\.languid\state.json" -Raw | ConvertFrom-Json).server.token
+$token = 'paste-your-api-key-here'
 Invoke-RestMethod @SERVICE@/mcp -Method Post -Headers @{ Authorization = "Bearer $token" } -ContentType 'application/json' -Body '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 

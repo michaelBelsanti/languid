@@ -41,7 +41,7 @@ Languid lists every event it saves about its own users at [What we collect](/wha
 
 ```js
 const res = await fetch('@SERVICE@/api/analytics/projects/<project id>/event-types', {
-  headers: { Authorization: `Bearer ${process.env.LANGUID_TOKEN}` },
+  headers: { Authorization: `Bearer ${process.env.LANGUID_API_KEY}` },
 })
 const { results } = await res.json()
 const rows = results.map((t) =>
