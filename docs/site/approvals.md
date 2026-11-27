@@ -16,7 +16,7 @@ These calls ask first, unless a saved rule allows or denies them.
 
 - **Approve:** the call runs and the run goes on.
 - **Deny:** your agent gets an error result saying you denied the call.
-- **No answer in 5 minutes:** denied with "no answer in time".
+- **No answer yet:** the call waits in your Inbox, however long it takes. Nothing times out, and a restart doesn't end the wait.
 
 The question is an `ai.languid.approval.request` record ([lexicon](../../lexicons/ai.languid.approval.request.json)); the answer is an `ai.languid.tool.approval` ([lexicon](../../lexicons/ai.languid.tool.approval.json)) under the same record key, so one answer at most ([Records](records.md)). A waiting tool call survives a restart under a new run; a script's own question ends as interrupted.
 

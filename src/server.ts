@@ -292,7 +292,7 @@ export interface ServeOptions {
   remoteSteps?: RemoteSteps
   /** The secret remote step workers present. Defaults to LANGUID_STEP_SECRET. */
   stepSecret?: string
-  /** How long a run waits for the owner's answer (default APPROVAL_TIMEOUT_MS; tests shorten it). */
+  /** How long a run waits for the owner's answer. Unset (the default): until they answer, as every run does. Tests set it. */
   approvalTimeoutMs?: number
   /** Sail deferred-completion reconciliation interval in ms; false disables automatic polling. */
   sailReconcileMs?: number | false
@@ -399,7 +399,6 @@ export function alwaysRuleFor(tool: string, argumentsJson: string, computer?: st
 }
 
 /** How long a run waits for the owner to answer an approval before denying the call. */
-const APPROVAL_TIMEOUT_MS = 5 * 60_000
 /** Why a run that denies changes refused one: no one was asked. */
 const NO_ONE_ASKED = 'no one was asked: this run was started with changes denied (approval "deny"); start it with approval "ask" or "allow"'
 /** What a call the owner never answered gets as its result. */
@@ -503,7 +502,19 @@ export function createService(opts: ServeOptions) {
       .catch((e) => log(`tool loop alert not sent: ${e?.message ?? e}`))
   }
   const feedbackTriage = new FeedbackTriageJournal(() => opsSpace.open())
-  const approvalTimeout = opts.approvalTimeoutMs ?? APPROVAL_TIMEOUT_MS
+  // An approval waits for the owner in the Inbox until they answer, however long that takes (Cameron,
+  // 2026-11-26: "if a conversation hits an approval, it should just wait in the inbox"). A restart
+  // doesn't end the wait: the request stays open, and answering it resumes the thread from records.
+  const approvalTimeout = opts.approvalTimeoutMs
+  const approvalExpiry = () => (approvalTimeout ? Date.now() + approvalTimeout : Date.parse(NEVER_EXPIRES))
+  /** A timer for a request's expiry, or none when it waits until answered (setTimeout can't hold years). */
+  const expiryTimer = (at: number, fire: () => void) => {
+    const ms = at - Date.now()
+    if (ms > 2 ** 31 - 1) return undefined
+    const t = setTimeout(fire, Math.max(0, ms))
+    t.unref?.()
+    return t
+  }
   const getModels = opts.models ?? createModels
   // Remote steps (remote-steps.ts): Machine and schedule steps' model calls on Modal workers, with the
   // in-process call as the fallback. LANGUID_REMOTE_STEPS unset (the default): everything runs here.
@@ -1715,15 +1726,26 @@ export function createService(opts: ServeOptions) {
           if (request) approvalWaiters.dropRun(request)
           tally.note(approved ? 'approved' : reason === 'no answer in time' ? 'no_answer' : 'denied', call.tool)
           push({ type: 'decision', id: call.callId, approved, ...(reason ? { reason } : {}) })
-          resolve(approved ? true : reason === 'no answer in time' ? NO_ANSWER : reason === NOT_NOW ? NOT_NOW_ANSWER : false)
+          const outcome = approved ? true : reason === 'no answer in time' ? NO_ANSWER : reason === NOT_NOW ? NOT_NOW_ANSWER : false
+          // Take a model stream again before going on (queued behind the owner's other runs).
+          if (stream || stopped || !limiter) return resolve(outcome)
+          void limiter.waitStream(run.owner).then((end) => {
+            if (end && stopped) end()
+            else if (end) stream = end
+            resolve(outcome)
+          })
         }
+        // A question can wait for hours: give the owner's model stream back meanwhile, so their other
+        // chats and Machines aren't held up by one waiting on them.
+        stream?.()
+        stream = undefined
         // Unref'd: a process on its way out (a restart) doesn't wait on a question; its record outlives it.
-        const timer = setTimeout(() => answer(false, 'no answer in time'), approvalTimeout)
-        timer.unref?.()
+        const expires = approvalExpiry()
+        const timer = expiryTimer(expires, () => answer(false, 'no answer in time'))
         approvals.set(call.callId, answer)
         tally.note('asked', call.tool)
         const always = alwaysRuleFor(call.tool, call.argumentsJson, call.assignedComputer)
-        void writeRequest(h, call, always, Date.now() + approvalTimeout)
+        void writeRequest(h, call, always, expires)
           .catch((e: any) => {
             log(`run ${run.id}: approval request for ${call.callId} not written: ${e?.message ?? e}`)
             return undefined
@@ -2290,9 +2312,8 @@ export function createService(opts: ServeOptions) {
         void continueParked(h, run, outcomes, approvedCalls, stopped, toolReply)
       })
       approvalWaiters.addRun(req.uri, { run: run.id, callId })
-      const timer = setTimeout(() => approvals.get(callId)?.(false, 'no answer in time'), Math.max(0, Date.parse(req.value.expiresAt) - Date.now()))
-      timer.unref?.()
-      timers.push(timer)
+      const timer = expiryTimer(Date.parse(req.value.expiresAt), () => approvals.get(callId)?.(false, 'no answer in time'))
+      if (timer) timers.push(timer)
       push({ type: 'tool_call', id: callId, tool: c.value.tool, arguments: c.value.argumentsJson, computer: c.value.assignedComputer, machine: c.value.assignedComputer })
       push({ type: 'approval', id: callId, tool: c.value.tool, arguments: c.value.argumentsJson, computer: c.value.assignedComputer, machine: c.value.assignedComputer, ...(req.value.always ? { always: req.value.always } : {}), request: req.uri })
     }
@@ -3974,7 +3995,7 @@ export function createService(opts: ServeOptions) {
       if (n > 32) return 'too many approval requests in one tool execution'
       if (Buffer.byteLength(argumentsJson) > 100_000) return 'the arguments are too large to save for approval'
       if (signal.aborted || !current()) return 'the execution stopped'
-      const expires = Date.now() + approvalTimeout
+      const expires = approvalExpiry()
       const always = alwaysRuleFor(tool, argumentsJson)
       const rec = await writeCallRequest(h, call, { tool, argumentsJson }, always, expires, n).catch((e: any) => {
         log(`${h.entry.name}: could not write tool approval request: ${e?.message ?? e}`)
@@ -3992,8 +4013,7 @@ export function createService(opts: ServeOptions) {
           resolve(approved)
         }
         const stop = () => finish('the execution stopped')
-        const timer = setTimeout(() => finish(NO_ANSWER), expires - Date.now())
-        timer.unref?.()
+        const timer = expiryTimer(expires, () => finish(NO_ANSWER))
         signal.addEventListener('abort', stop, { once: true })
         approvalWaiters.addStream(rec.uri, (approved) => {
           if (signal.aborted || !current()) return stop()

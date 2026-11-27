@@ -237,7 +237,7 @@ export default function languid(pi: ExtensionAPI) {
                 const serviceName = service ? (service === 'pds' ? 'its PDS' : service.startsWith('did:web:') ? service.slice('did:web:'.length) : service) : undefined
                 const alwaysChoice = serviceName ? `Always allow ${serviceName}` : undefined
                 const choices = alwaysChoice ? ['Deny', 'Allow once', alwaysChoice] : ['Deny', 'Allow once']
-                const picked = await ctx.ui.select(formatStreamToolApprovalPrompt({ agent: who, tool: question.tool, args }), choices, { signal: waiting, timeout })
+                const picked = await ctx.ui.select(formatStreamToolApprovalPrompt({ agent: who, tool: question.tool, args }), choices, { signal: waiting, ...(timeout < 2 ** 31 - 1 ? { timeout } : {}) })
                 if (alwaysChoice && picked === alwaysChoice) return { approved: true, always: true }
                 return picked === 'Allow once'
               })

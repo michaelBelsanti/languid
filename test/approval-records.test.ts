@@ -118,7 +118,7 @@ test('approvals are records, answered over XRPC, and outlive a restart', { skip:
   assert.equal(open.intention, 'Make a file')
   assert.deepEqual(open.always, { command: 'touch' })
   assert.equal(open.run, started.run)
-  assert.ok(Date.parse(open.expiresAt) > Date.now())
+  assert.equal(open.expiresAt, '9999-12-31T23:59:59.000Z', 'it waits in the Inbox until answered: no timeout')
   assert.match(open.call.uri, new RegExp(`/${NSID.toolCall}/`))
   assert.deepEqual(await client.listApprovals('some-other-thread'), [])
   // Someone else's agent: not found, and nothing answered.
