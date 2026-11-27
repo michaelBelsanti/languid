@@ -5415,7 +5415,8 @@ export function createService(opts: ServeOptions) {
         displayNames: Object.fromEntries(names.map((n) => [n, displayNameOf(state.agents[n])])),
       }))
     }
-    writePage(req, res, landingPage(signIn))
+    const cancelled = req.method === 'GET' && new URL(req.url ?? '/', 'http://x').searchParams.get('signin') === 'cancelled'
+    writePage(req, res, landingPage(signIn, cancelled ? { note: 'Sign-in cancelled.' } : {}))
   }
 
   /** Messages the chat page shows of a thread, at most. */
@@ -8949,7 +8950,7 @@ export function createService(opts: ServeOptions) {
           return page(await logins.startWeb(handle, req.headers.origin, form.get('next') ?? undefined))
         } catch (e) {
           // Back to the form, with the reason and what was typed.
-          if (e instanceof LoginError) return page(landingPage(signIn, { error: e.message, handle: typed, status: e.status }))
+          if (e instanceof LoginError) return page(landingPage(signIn, { error: e.message, handle: typed, status: e.status, notInvited: e.code === 'not-invited' }))
           throw e
         }
       }
@@ -9014,6 +9015,12 @@ export function createService(opts: ServeOptions) {
       const err = e instanceof LoginError ? e : e instanceof XrpcHttpError ? new LoginError(e.status, e.message) : undefined
       if (!err) log(`${url.pathname} failed: ${e?.stack ?? e}`)
       const shown = err ?? new LoginError(500, 'sign-in failed on the service; see its log')
+      // Back from the PDS: cancelling there returns to the landing page with a neutral note, and any
+      // other failure shows on the landing page, ready to sign in again.
+      if (url.pathname === '/oauth/callback' && 'origin' in signIn) {
+        if (shown.code === 'cancelled') return seeOther(res, '/?signin=cancelled')
+        return page(landingPage(signIn, { error: err ? shown.message : "sign-in didn't finish because of a problem on Languid's side. Try again in a minute.", status: shown.status }))
+      }
       return browser ? page(Logins.errorPage(shown)) : send(shown.status, { error: 'LoginFailed', message: shown.message })
     }
   }

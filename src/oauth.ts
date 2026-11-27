@@ -61,6 +61,8 @@ const HANDLE = /^(did:(plc|web):[a-zA-Z0-9._:%-]+|[a-zA-Z0-9][a-zA-Z0-9.-]{1,252
 export interface OAuthProtocol {
   metadata(): unknown
   authorize(handle: string, state: string): Promise<URL>
+  /** The DID a handle names, or null when it names no account. Optional: without it, sign-in goes straight to the PDS. */
+  resolve?(handle: string): Promise<string | null>
   callback(params: URLSearchParams): Promise<{ did: string; state: string | null }>
   /** Make calls as a signed-in owner on their PDS, within the scope they granted. Fails with LoginError 401 when their sign-in has lapsed. */
   act(did: string): Promise<PdsCall>
@@ -70,11 +72,17 @@ export interface OAuthProtocol {
 
 export class LoginError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  /** What kind of failure, where a page shows it differently: cancelled at the PDS, a handle that names nobody, or an account not invited here. */
+  code?: 'cancelled' | 'not-found' | 'not-invited'
+  constructor(status: number, message: string, code?: LoginError['code']) {
     super(message)
     this.status = status
+    if (code) this.code = code
   }
 }
+
+/** What a sign-in form shows for a handle that names no account. */
+export const handleNotFound = (handle: string) => `We couldn't find ${handle}. Check the spelling, including the part after the dot.`
 
 /**
  * The origin atproto OAuth can use for a service URL, or why it can't. Authorization servers fetch
@@ -206,6 +214,14 @@ export function atprotoProtocol(opts: { origin: string; loopback: boolean; dir: 
   return {
     metadata: () => client.clientMetadata,
     authorize: (handle, state) => client.authorize(handle, { state, scope: OAUTH_SCOPE }),
+    // The same resolver the OAuth client uses (the service's PDS resolves any handle).
+    async resolve(handle) {
+      const r = await fetch(`${opts.resolver}/xrpc/com.atproto.identity.resolveHandle?handle=${encodeURIComponent(handle)}`, { signal: AbortSignal.timeout(5000) })
+      if (r.status === 400) return null
+      if (!r.ok) throw new Error(`resolveHandle: HTTP ${r.status}`)
+      const did = ((await r.json()) as { did?: unknown }).did
+      return typeof did === 'string' ? did : null
+    },
     async callback(params) {
       const { session, state } = await client.callback(params)
       return { did: session.did, state: state ?? null }
@@ -464,6 +480,25 @@ export class Logins {
     if (!this.sameOrigin(originHeader)) throw new LoginError(403, "this sign-in didn't come from this service's own page")
     const h = parseHandle(handle)
     this.reserve()
+    // Before the trip to the PDS: a handle that names nobody, or an account this service won't let in,
+    // gets its answer here, before anyone types a password on their PDS. A resolver that's down falls
+    // through to the PDS as before.
+    if (this.protocol.resolve) {
+      let did: string | null | undefined
+      try {
+        did = h.startsWith('did:') ? h : await this.protocol.resolve(h)
+      } catch {
+        did = undefined
+      }
+      if (did === null) {
+        this.emit({ type: 'failed', kind: 'web', handle: h, reason: `${h} resolves to no account` })
+        throw new LoginError(400, handleNotFound(h), 'not-found')
+      }
+      if (did && !this.allowed(did)) {
+        this.emit({ type: 'failed', kind: 'web', handle: h, did, reason: `${did} is not invited to this Languid service` })
+        throw new LoginError(403, `There's no Languid account for ${h} yet.`, 'not-invited')
+      }
+    }
     const l: Login = { id: rand(16), kind: 'web', secretHash: '', code: '', handle: h, createdAt: Date.now(), status: 'pending', browser: rand(), state: rand(), next: returnPath(next) }
     let to: URL
     try {
@@ -471,7 +506,8 @@ export class Logins {
     } catch (e: any) {
       const reason = `could not start sign-in for ${h}: ${e?.message ?? e}`
       this.emit({ type: 'failed', kind: 'web', handle: h, reason })
-      throw new LoginError(400, reason)
+      if (/resolve/i.test(String(e?.message ?? e))) throw new LoginError(400, handleNotFound(h), 'not-found')
+      throw new LoginError(400, `We couldn't open the sign-in page for ${h}. Try again in a minute.`)
     }
     this.pending.set(l.id, l)
     this.save()
@@ -572,21 +608,25 @@ export class Logins {
     this.sweep()
     const browser = cookie(cookieHeader, FLOW_COOKIE)
     const l = browser ? [...this.pending.values()].find((p) => p.browser && same(p.browser, browser)) : undefined
+    // Cancelled at the PDS: nothing failed, so the browser goes back with a neutral note.
+    if (params.get('error') === 'access_denied') {
+      if (l?.status === 'pending') this.fail(l, 'cancelled at the PDS')
+      throw new LoginError(400, 'sign-in cancelled', 'cancelled')
+    }
     if (!l || l.status !== 'pending') {
       this.emit({ type: 'failed', kind: l?.kind ?? 'web', handle: l?.handle ?? '', reason: l ? `came back to a sign-in that was ${l.status}` : 'came back to a sign-in this service no longer had' })
-      throw new LoginError(400, 'this sign-in could not be matched to one started from this browser; start it again')
+      throw new LoginError(400, 'this sign-in timed out or was started in another browser. Sign in again.')
     }
     let result
     try {
       result = await this.protocol.callback(params)
     } catch (e: any) {
-      const reason = `sign-in failed: ${e?.message ?? e}`
-      this.fail(l, reason)
-      throw new LoginError(400, reason)
+      this.fail(l, `sign-in failed: ${e?.message ?? e}`)
+      throw new LoginError(400, "sign-in didn't finish. Try again.")
     }
     if (!result.state || !l.state || !same(result.state, l.state)) {
       this.fail(l, 'sign-in could not be verified')
-      throw new LoginError(400, l.reason!)
+      throw new LoginError(400, "sign-in didn't finish. Try again.")
     }
     const clearFlow = this.setCookie('', 0)
     if (!this.allowed(result.did)) {

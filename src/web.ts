@@ -2021,7 +2021,7 @@ export function page(
       `${PRELOAD}<style>${STYLE}${opts.style ?? ''}</style>${opts.wide || opts.bodyClass ? `<body class="${opts.wide ? 'wide' : esc(opts.bodyClass!)}">` : ''}` +
       `<header><a class="mark" href="/">${LOGO}` +
       `<span><b>Languid</b><span class="path">${esc(opts.path ?? '/')}</span></span></a><nav>${opts.nav ?? NAV}</nav></header><hr>` +
-      `<main>${main}</main>${opts.footer === false ? '' : '<footer>Languid · Slow language since 2024</footer>'}</html>`,
+      `<main>${main}</main>${opts.footer === false ? '' : '<footer>Languid · <a href="/">Home</a> · <a href="/docs">Docs</a></footer>'}</html>`,
   }
 }
 
@@ -2042,7 +2042,7 @@ export function setHandleExample(domain: string) {
  */
 export function landingPage(
   signIn: { origin: string } | { reason: string } | { elsewhere: string },
-  attempt: { error?: string; handle?: string; status?: number; add?: boolean } = {},
+  attempt: { error?: string; handle?: string; status?: number; add?: boolean; note?: string; notInvited?: boolean } = {},
 ): Page {
   let form: string
   let formAction: string | undefined
@@ -2054,7 +2054,8 @@ export function landingPage(
     // origin (or http on a loopback dev stack).
     formAction = signIn.origin.startsWith('http:') ? "'self' https: http:" : "'self' https:"
     form =
-      (attempt.error ? `<p class="error" role="alert">${esc(sentence(attempt.error))}</p>` : '') +
+      (attempt.error ? `<p class="error" role="alert">${esc(sentence(attempt.error))}${attempt.notInvited && !INVITES_FROM ? ' Ask whoever runs this service for an invite.' : ''}</p>` : '') +
+      (attempt.note ? `<p class="note" role="status">${esc(attempt.note)}</p>` : '') +
       `<form class="signin" method="post" action="/oauth/web/start">` +
       `<input name="handle" aria-label="Your atproto handle" placeholder="you${esc(handleExample)}" value="${esc(attempt.handle ?? '')}" ` +
       `autocomplete="username" autocapitalize="none" spellcheck="false" required>` +
@@ -2077,7 +2078,11 @@ export function landingPage(
     'Languid',
     `<section class="hero" id="sign-in"><p class="lede">For Bluesky and the other apps built on atproto.</p>` +
       `<h1>An AI agent for the Atmosphere</h1>${form}` +
-      (INVITES_FROM ? `<p class="invite">New here? Ask ${bluesky(INVITES_FROM)} on Bluesky for an invite.</p>` : '') +
+      // How a new person gets in (src/server.ts signupRequest): an invite link makes a new account on this
+      // service's PDS, with a handle and password. Any other account, Bluesky's included, gets in only once invited.
+      (INVITES_FROM
+        ? `<p class="invite">New here? Languid is invite-only for now. Ask ${bluesky(INVITES_FROM)} on Bluesky for an invite link: it makes you a ${esc(handleExample.slice(1))} account with a handle and password. A Bluesky account signs in only once it's invited.</p>`
+        : '') +
       `</section>` +
       `<figure class="scene" aria-hidden="true">${LANDING_SCENE}</figure>` +
       `<section class="points" aria-label="What Languid is">${LANDING_POINTS.map(
@@ -2159,6 +2164,7 @@ const LANDING_STYLE = [
   '.hero form.signin input{flex:1;min-width:0;height:var(--control);font-size:var(--t-sm)}',
   '.hero .error{margin:var(--s-4) 0 0;padding:var(--s-1) var(--s-3);border-left:var(--stroke) solid var(--red)}',
   '.hero .invite{margin:0;font-size:var(--t-sm);color:var(--muted)}',
+  '.hero .note{margin:var(--s-4) 0 0;padding:var(--s-1) var(--s-3);border-left:var(--stroke) solid var(--line)}',
   '.scene{margin:clamp(2rem,6vw,4rem) 0 0;color:var(--fg)}',
   '.scene svg{display:block;width:100%;height:auto}',
   '.scene :is(path,circle){stroke-width:1.5px;vector-effect:non-scaling-stroke}',
@@ -2975,10 +2981,10 @@ export function notInvitedPage(who: { handle: string; did: string }, extra: Reco
     403,
     'Languid',
     `<h2>Not invited</h2>` +
-      `<p><b>${esc(who.handle)}</b> isn't on this service's invite list.</p>` +
+      `<p><b>${esc(who.handle)}</b> doesn't have a Languid account yet. Languid is invite-only for now.</p>` +
       (INVITES_FROM
-        ? `<p>Ask ${bluesky(INVITES_FROM)} on Bluesky, with this DID:</p>`
-        : `<p>Send this DID to whoever runs the service:</p>`) +
+        ? `<p>Ask ${bluesky(INVITES_FROM)} on Bluesky for an invite, and send this account ID:</p>`
+        : `<p>Send this account ID to whoever runs the service:</p>`) +
       `<pre><code>${esc(who.did)}</code></pre>` +
       `<p><a href="/">Back</a></p>`,
     { headers: extra },

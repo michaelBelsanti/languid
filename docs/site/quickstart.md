@@ -2,17 +2,19 @@
 
 Sign up and talk to your first agent in your browser. You don't install anything.
 
-> Languid is a preview. Keep anything important or sensitive away from it for now.
+> Languid is early alpha. Keep anything important or sensitive away from it for now.
 
-You need an invite link.
+You need an invite link. Languid is invite-only for now: ask [cameron.stream](https://bsky.app/profile/cameron.stream) on Bluesky for one.
 
 ## 1. Sign up
 
-Open your invite link and pick a handle, the name you sign in with, and a password. The link works once. Save the password somewhere safe; there's no email reset yet.
+Open your invite link and pick a handle, the name you sign in with, and a password. This makes you a new account on languid.ai, with a handle like `you.languid.ai`. The link works once. Save the password somewhere safe; there's no email reset yet.
+
+A Bluesky account can sign in only once it's invited, so a new person starts from an invite link.
 
 ## 2. Make your first agent
 
-Sign in at [languid.ai](/) with your handle and password. Languid asks a few questions about what you want help with, then you pick a first job and give your agent a name.
+Type your handle at [languid.ai](/) and choose **Sign in**, then enter your password on the sign-in page that opens. Languid asks a few questions about what you want help with, then you pick a first job and give your agent a name.
 
 Your agent runs on Inkling 2 Small, paid from your Languid [credit](models.md#pay-with-languid-credit). You don't need an account with any AI company.
 

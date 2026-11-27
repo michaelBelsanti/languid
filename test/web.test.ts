@@ -45,7 +45,7 @@ test('landing page and web sign-in', async (t) => {
   const oauth = {
     metadata: () => ({ client_id: 'fake' }),
     authorize: async (handle: string, st: string) => {
-      if (handle === 'nobody.test') throw new Error('handle not found')
+      if (handle === 'nobody.test') throw new Error('Failed to resolve identity: nobody.test')
       handles.set(st, handle)
       return new URL(`https://pds.invalid/oauth/authorize?state=${st}`)
     },
@@ -121,7 +121,8 @@ test('landing page and web sign-in', async (t) => {
   assert.doesNotMatch(landingHtml, /<script>/)
   assert.match(landing.headers.get('content-security-policy')!, /script-src 'self'/)
   // Someone without an invite is told where to ask for one.
-  assert.match(landingHtml, /New here\? Ask <a href="https:\/\/bsky\.app\/profile\/cameron\.stream">cameron\.stream<\/a> on Bluesky for an invite/)
+  assert.match(landingHtml, /New here\? Languid is invite-only for now\. Ask <a href="https:\/\/bsky\.app\/profile\/cameron\.stream">cameron\.stream<\/a> on Bluesky for an invite link/)
+  assert.match(landingHtml, /A Bluesky account signs in only once it's invited\./)
   // Versioned by content, so a changed icon replaces cached ones.
   const iconHref = landingHtml.match(/<link rel="icon" href="(\/favicon\.svg\?v=[0-9a-f]{10})" type="image\/svg\+xml">/)?.[1]
   assert.ok(iconHref, 'favicon link carries a content hash')
@@ -184,7 +185,9 @@ test('landing page and web sign-in', async (t) => {
   // A handle the PDS side can't start a sign-in for.
   const unknown = await startWeb('nobody.test')
   assert.equal(unknown.status, 400)
-  assert.match(await unknown.text(), /Could not start sign-in for nobody\.test: handle not found/)
+  const unknownHtml = await unknown.text()
+  assert.match(unknownHtml, /We couldn&#39;t find nobody\.test\. Check the spelling, including the part after the dot\./)
+  assert.match(unknownHtml, /value="nobody\.test"/)
 
   // Alice signs in: no code to confirm, a session cookie, and back to /.
   const a = await signIn(alice)
@@ -250,11 +253,37 @@ test('landing page and web sign-in', async (t) => {
   const m = await signIn(mallory)
   assert.equal(m.back.status, 403)
   const mHtml = await m.back.text()
-  assert.match(mHtml, /invite list/)
-  assert.match(mHtml, /Ask <a href="https:\/\/bsky\.app\/profile\/cameron\.stream">cameron\.stream<\/a> on Bluesky, with this DID/)
+  assert.match(mHtml, /doesn't have a Languid account yet/)
+  assert.match(mHtml, /Ask <a href="https:\/\/bsky\.app\/profile\/cameron\.stream">cameron\.stream<\/a> on Bluesky for an invite, and send this account ID/)
   assert.ok(mHtml.includes(mallory.did))
   assert.ok(!m.back.headers.getSetCookie().some((c) => c.startsWith('languid_session=')))
   assert.equal(Object.values(loadState().sessions!).filter((s) => s.did === mallory.did).length, 0)
+
+  // Cancelling at the PDS goes back to the landing page with a neutral note.
+  const toCancel = await startWeb(alice.handle)
+  const cancelSt = new URL(toCancel.headers.get('location')!).searchParams.get('state')!
+  const cancelled = await fetch(`${url}/oauth/callback?error=access_denied&state=${cancelSt}`, { redirect: 'manual', headers: { cookie: toCancel.headers.get('set-cookie')!.split(';')[0] } })
+  assert.equal(cancelled.status, 303)
+  assert.equal(cancelled.headers.get('location'), '/?signin=cancelled')
+  assert.match(await (await fetch(`${url}/?signin=cancelled`)).text(), /<p class="note" role="status">Sign-in cancelled\.<\/p>/)
+  // Any other failure coming back shows on the landing page.
+  const stale = await fetch(`${url}/oauth/callback?state=nope&code=x`, { redirect: 'manual' })
+  assert.equal(stale.status, 400)
+  assert.match(await stale.text(), /class="hero"[\s\S]*timed out or was started in another browser/)
+
+  // With a resolver, a handle not invited here is told so before anyone goes to their PDS.
+  ;(oauth as any).resolve = async (h: string) => [alice, bob, mallory].find((p) => p.handle === h)?.did ?? null
+  const early = await startWeb(mallory.handle)
+  assert.equal(early.status, 403)
+  const earlyHtml = await early.text()
+  assert.match(earlyHtml, /There&#39;s no Languid account for mallory\.test yet\./)
+  assert.match(earlyHtml, /invite-only for now/)
+  assert.ok(!early.headers.get('location'))
+  const ghost = await startWeb('ghost.test')
+  assert.equal(ghost.status, 400)
+  assert.match(await ghost.text(), /We couldn&#39;t find ghost\.test/)
+  assert.equal((await startWeb(alice.handle)).status, 303, 'an invited account still goes to its PDS')
+  delete (oauth as any).resolve
 
   // A listed DID can sign in too; with no agents yet, Home is the full-screen welcome to a first agent.
   const b = await signIn(bob)
