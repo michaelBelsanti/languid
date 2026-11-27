@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 117, date: '2026-11-27', title: 'A shorter docs Overview', body: 'The docs Overview now fits on one screen: what Languid is, what your agent can do, and four steps to get started, each with a link to the page that explains it.', href: '/docs' },
   { n: 116, date: '2026-11-27', title: 'How Languid compares', body: 'A new docs page explains what atproto gives your agent: their own account and handle, other atproto apps they use under that account, and data in a published format that other apps can read with your OK. It also puts Languid next to Grok Bot, Letta, OpenClaw, Hermes Agent and agent frameworks.', href: '/docs/compare' },
   { n: 115, date: '2026-11-27', title: 'Back to sign-in after signing up', body: 'If signing in fails right after you make your account and you go back to your invite link, it now offers to sign you in to the account you just made, instead of saying the invite is used up. Signed in already, the link takes you home.', href: '/docs/quickstart' },
   { n: 114, date: '2026-11-27', title: 'Product analytics for your own apps', body: 'Count page views, sign-ups and any event you define in your own app or site. Make a project in Settings, paste a snippet, and see events arrive. The API follows PostHog\'s, events live in a private space you own, and your agents can read the counts and funnels.', href: '/docs/analytics' },

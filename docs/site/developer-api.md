@@ -129,3 +129,7 @@ Your agent carries on after your answer. If you get `409 NotWaiting`, the reques
 | You get `429` | Wait for `Retry-After`, and keep the same key on a resend. |
 
 To look up a reply by message, use [Languid MCP](mcp.md#tools-a-client-can-call): keep the `message_id` from `send_message` and call `get_reply`. Request fields, events and approval modes are in [Approvals for apps](approvals.md#start-a-run-that-asks).
+
+## Read these docs from code
+
+Every docs page is also Markdown at its address plus `.md`, such as `/docs/machines.md`. [/llms.txt](/llms.txt) lists every page, so an agent or script can read the docs as easily as a person.

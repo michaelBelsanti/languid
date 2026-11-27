@@ -226,7 +226,7 @@ export function docsPage(doc: DocPage, origin: string): Page {
             .map((p) =>
               p === doc
                 ? `<li><a href="${href(p)}" class="on" aria-current="page">${esc(p.title)}</a>` +
-                  (current && r.headings.length
+                  (current && r.headings.length > 1 // one heading is the whole page: nothing to jump to
                     ? `<ul class="subs">${r.headings.map((h) => `<li><a class="sub" href="#${h.id}">${h.text}</a></li>`).join('')}</ul>`
                     : '') +
                   `</li>`

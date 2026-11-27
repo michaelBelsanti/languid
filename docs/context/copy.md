@@ -98,13 +98,26 @@ If a sentence fails any check, rewrite it before you commit. When Cameron correc
 - Developer-only internals (records, DIDs, lexicons, XRPC) stay on the Developers pages.
 - `test/docs-links.test.ts` must pass. Read the rendered page at phone width after a big edit.
 
+### Overview and landing pages (Cameron, 2026-11-27)
+
+These apply to /docs and every other page that introduces a product or a tab. They come from a [survey of docs front pages](https://claude.ai/artifact/AZhyST51MoqsY7PQQeEpbC) modeled on Modal, Cloudflare Workers, Bun, Obsidian Help and Linear's Concepts page.
+
+- **Open with one sentence that says what the thing is.** "Languid runs AI agents for you." Nothing else shares the first paragraph except, at most, one more sentence of the same kind.
+- **List capabilities as one short list of verbs.** Four or five bullets, one line each, each linking the page that explains it, with the link on the verb phrase.
+- **Let order carry meaning.** Number steps in the order a new reader does them. When a page explains several concepts, order them so each builds on the last.
+- **Keep reference facts off overview pages.** Limits, prices, model names and provider lists live one click down, on the page that owns them.
+- **Fit on one screen.** An overview ends within about 800 px at desktop width and hands off with a single Next link. A page that short gets no in-page headings in the sidebar (the sidebar lists a page's headings only when it has two or more).
+- **No decoration.** No hero, illustration, icon grid, card grid or logo wall. Plain headings, bullets and numbered lists.
+
+Every docs page starts like an overview: its first sentence says what the page's subject is or does, and its first screen tells the reader whether they are on the right page.
+
 ### Every page
 
 Every page has one intended audience and one purpose. Every piece of text answers only what that reader came for; anything else is cut or becomes a link. No filler, marketing ledes or asides. Before editing a page, name its audience and intent and check each sentence against them. /docs/models is titled "Models"; /docs/mcp is "Languid MCP" (Claude and ChatGPT are only example clients).
 
 Scannable and linked (Cameron, 2026-11-24): short sections, bullets, tables and numbered steps over paragraphs, and every page links each page, setting and concept it names the first time it names it. Link settings as [Settings → Tools](/agent/settings?tab=tools#mcp): `/agent/<page>` sends the reader to the agent they last opened. `test/docs-links.test.ts` fails on any docs link, or /docs link in `src/`, that lands on no page or heading.
 
-Docs structure (Cameron, 2026-11-24): sections Get started, Your agent, Computers and tools, Talk to your agent, Accounts and services, Services (one page per standalone service, Cameron 2026-11-27), Developers (`DOC_PAGES` in `src/docs.ts`). `/docs` is an Overview that routes to each section; Quick start is `/docs/quickstart`. Pages that name internals (records, DIDs, lexicons) go in Developers.
+Docs structure (Cameron, 2026-11-24): sections Get started, Your agent, Computers and tools, Talk to your agent, Accounts and services, Services (one page per standalone service, Cameron 2026-11-27), Developers (`DOC_PAGES` in `src/docs.ts`). `/docs` is a one-screen Overview: what Languid is, what your agent can do, and four steps to get started (see Overview and landing pages above); Quick start is `/docs/quickstart`. Pages that name internals (records, DIDs, lexicons) go in Developers.
 
 ## What's new
 
