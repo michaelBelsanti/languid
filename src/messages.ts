@@ -170,10 +170,10 @@ export class OpsMessages {
     return this.change(owner, rkey, (archived, read) => { archived.add(rkey); read.add(rkey) })
   }
 
-  /** Archive every message the owner sees now, read and hidden, in one write. Returns how many it archived. */
-  async dismissAll(owner: string, since?: string): Promise<number> {
+  /** Archive every message the owner sees now (or those `only` picks), read and hidden, in one write. Returns how many it archived. */
+  async dismissAll(owner: string, since?: string, only?: (m: InboxMessage) => boolean): Promise<number> {
     await this.load()
-    const keys = this.visible(owner, since).map((m) => m.rkey)
+    const keys = this.visible(owner, since).filter((m) => !only || only(m)).map((m) => m.rkey)
     if (!keys.length) return 0
     const archived = new Set(this.reads.get(owner) ?? [])
     const read = new Set(this.opened.get(owner) ?? [])

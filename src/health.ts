@@ -4,8 +4,8 @@
 // agent's lock, requests slower than 5s, CPU busy and steal from /proc/stat (Linux only), Discord
 // reply latency and Discord API trouble, and clients that had to retry (src/client-retry.ts). When
 // one crosses its threshold it writes one ops event of kind "stall", at most once per signal per five
-// minutes, and tells the installation owner at most once an hour. Numbers, methods and DIDs only:
-// never prompts, messages or arguments.
+// minutes. Numbers, methods and DIDs only: never prompts, messages or arguments. The service passes
+// no `alert`: stalls go to ops only, never to a person's Inbox (Cameron, 2026-11-27).
 //
 // The hour between notes outlives a restart (HealthOptions.lastAlert), and a blocked loop in the
 // first minute after boot is logged but not sent: starting up always blocks for a few seconds on a

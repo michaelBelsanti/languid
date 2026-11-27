@@ -69,7 +69,8 @@ import { SITE_HEADERS, SiteHost, sitesHostname } from './sites.ts'
 import { DiscordBots } from './discord/bots.ts'
 import { TelegramBots } from './telegram/bots.ts'
 import { maybeProfileBoot } from './boot-profile.ts'
-import { alertFileStore, Health } from './health.ts'
+import { StallProfiler } from './stall-profile.ts'
+import { BOOT_GRACE_MS, Health } from './health.ts'
 import { observeRest } from './discord/gateway.ts'
 import { CLIENT_HEADER, parseClient, parseRetried, RETRIED_HEADER } from './client-retry.ts'
 import { OpsMessages } from './messages.ts'
@@ -504,17 +505,20 @@ export function createService(opts: ServeOptions) {
     }
     return n
   }
-  // Stall signals (src/health.ts): ops events, and a note in the installation owner's Inbox at most hourly.
-  const health = new Health({
-    event: (ev) => ops.event(ev),
-    // Survives restarts, so a run of deploys can't send a note each (src/health.ts).
-    lastAlert: opts.state ? undefined : alertFileStore(path.join(home(), 'health-alert.json')),
-    alert: (text) => {
-      const to = reads.installOwner()
-      if (!to || !reads.ops()) return
-      void opsMessages.send({ title: 'The service stalled', body: `${text}\n\nThe numbers are on the control room (/admin/control); every stall is in /admin/logs?kind=stall.`, to }).catch((e) => log(`stall alert not sent: ${e?.message ?? e}`))
-    },
-  })
+  // Stall signals (src/health.ts): ops events only, on /admin/control and /admin/logs?kind=stall. They
+  // used to send the installation owner an Inbox note at most hourly, which filled Cameron's
+  // Notifications (2026-11-27: "A _lot_ of these"); service health belongs to ops, not a person's Inbox.
+  const health = new Health({ event: (ev) => ops.event(ev) })
+  // Archive the stall notes sent before that, once they're loaded (a no-op when there are none).
+  const STALL_TITLE = 'The service stalled'
+  setTimeout(() => {
+    const to = reads.installOwner()
+    if (!to || !reads.ops()) return
+    opsMessages
+      .dismissAll(to, undefined, (m) => m.title === STALL_TITLE && m.to === to)
+      .then((n) => n && log(`archived ${n} old stall notes`))
+      .catch((e) => log(`old stall notes not archived: ${e?.message ?? e}`))
+  }, 30_000).unref?.()
   // A run stopped by a repeating tool failure: a note in the installation owner's Inbox, at most hourly.
   let toolLoopAlertAt = 0
   const toolLoopAlert = (agent: string, tool: string, count: number, model: string) => {
@@ -9708,6 +9712,14 @@ export function createService(opts: ServeOptions) {
         void analytics.seed()
         ops.event({ level: 'info', kind: 'boot', message: `started${process.env.FLY_MACHINE_ID ? ` on ${process.env.FLY_MACHINE_ID}` : ''}` })
         void ops.flush()
+        // Name what blocks the loop (src/stall-profile.ts), from after boot's own busy minute.
+        if (!opts.state) {
+          const t = setTimeout(() => {
+            const profiler = new StallProfiler({ dir: home(), log, report: (message) => ops.event({ level: 'warn', kind: 'stall', message: `profile: ${message}` }) })
+            profiler.start().catch((e) => log(`stall profile not started: ${e?.message ?? e}`))
+          }, BOOT_GRACE_MS)
+          t.unref?.()
+        }
         if (reads.owner()) void backfillSignIns().catch((e) => log(`funnel: sign-in backfill failed: ${e?.message ?? e}`))
         // The ops agent and its Machines are the maintainer's tools for languid.ai; a self-hosted
         // install (selfhost/, languid server) doesn't get them, so nothing runs on its keys unasked.
