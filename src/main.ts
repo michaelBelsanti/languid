@@ -246,6 +246,10 @@ const COMMANDS: Record<string, string[]> = {
     '    one headless run; prompt from arguments or stdin; new thread unless -c (latest) or --thread',
     '    commands and file changes don\'t run unless you add --yes (runs them all) or --auto (runs safe steps you asked for and sends the rest to your Inbox)',
   ],
+  server: [
+    'languid server start [--name n] [--open]      run all of Languid on this computer, no Docker: the service, a PDS and a private directory, on 127.0.0.1',
+    'languid server stop | restart | status [--json] | logs | password    stop it, restart it, see whether it runs, its logs, or the owner\'s password',
+  ],
   serve: [
     'languid serve [--host 127.0.0.1] [--port 2590] [--url public-url] [--tailnet]   run the languid service',
     '    --url (or LANGUID_URL): the address computers and clients use; --tailnet: listen on this node\'s tailnet address',
@@ -1288,6 +1292,56 @@ function printPermissions(name: string, p: Awaited<ReturnType<LanguidClient['get
   console.log(c.dim('change them with languid permissions tool|command|service|write|policy, or on the settings page'))
 }
 
+/** `languid server …`: the whole stack on this computer (src/local-server.ts). */
+async function serverCommand(rest: string[], values: { name?: string; open?: boolean; json?: boolean }) {
+  const ls = await import('./local-server.ts')
+  const sub = rest[0] ?? 'status'
+  const say = (info: { phase: string; error?: string }) => {
+    if (info.phase === 'failed') throw new Error(`languid server failed: ${info.error ?? 'see languid server logs'}`)
+    const o = ls.owner()
+    console.log(`Languid is running at ${c.cyan(ls.SERVICE_URL)}${o ? ` · sign in as ${c.bold(o.handle)}` : ''}`)
+  }
+  switch (sub) {
+    case 'run':
+      return ls.supervise({ ...(values.name ? { ownerName: values.name } : {}) })
+    case 'start': {
+      const first = !ls.owner()
+      const info = await ls.start({ ...(values.name ? { ownerName: values.name } : {}), onPhase: (ph) => ph !== 'ready' && ph !== 'failed' && console.log(c.dim(`${ph}…`)) })
+      say(info)
+      const o = ls.owner()
+      if (first && o) console.log(`\nYour password (also: languid server password):\n\n  ${o.password}\n`)
+      if (values.open) {
+        const [cmd, ...args] = browserOpener()
+        spawn(cmd, [...args, ls.SERVICE_URL], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref()
+      }
+      return
+    }
+    case 'stop':
+      console.log((await ls.stop()) ? 'languid server stopped' : 'languid server is not running')
+      return
+    case 'restart':
+      await ls.stop()
+      return say(await ls.start({ onPhase: (ph) => ph !== 'ready' && ph !== 'failed' && console.log(c.dim(`${ph}…`)) }))
+    case 'status': {
+      const info = ls.running()
+      const o = ls.owner()
+      if (values.json) return console.log(JSON.stringify({ running: !!info, phase: info?.phase ?? 'stopped', error: info?.error, url: ls.SERVICE_URL, owner: o?.handle, dir: ls.serverDir() }))
+      if (!info) return console.log(`languid server is not running${o ? ` (owner ${o.handle}; start it with: languid server start)` : ''}`)
+      if (info.phase === 'ready') return say(info)
+      return console.log(`languid server: ${info.phase}${info.error ? `: ${info.error}` : ''}`)
+    }
+    case 'logs':
+      return console.log(ls.logs() || 'no logs yet')
+    case 'password': {
+      const o = ls.owner()
+      if (!o) throw new Error('no owner yet: start the server first (languid server start)')
+      return console.log(o.password)
+    }
+    default:
+      throw new UsageError(`unknown server command "${sub}"`, 'server')
+  }
+}
+
 async function main() {
   const argv = takeAs(process.argv.slice(2))
   // Requests to the service report tries it didn't answer (src/client-retry.ts); `serve` is the service.
@@ -1539,6 +1593,9 @@ async function main() {
       await harness.prompt(thread, prompt, { computer: values.computer, cwd })
       return
     }
+
+    case 'server':
+      return serverCommand(rest, values)
 
     case 'serve': {
       const port = Number(values.port ?? 2590)

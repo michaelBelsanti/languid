@@ -9499,9 +9499,12 @@ export function createService(opts: ServeOptions) {
         ops.event({ level: 'info', kind: 'boot', message: `started${process.env.FLY_MACHINE_ID ? ` on ${process.env.FLY_MACHINE_ID}` : ''}` })
         void ops.flush()
         if (reads.owner()) void backfillSignIns().catch((e) => log(`funnel: sign-in backfill failed: ${e?.message ?? e}`))
-        void ensureOpsAgent()
-          .then(ensureMaintainerMachines)
-          .catch((e) => log(`ops agent not set up: ${e?.message ?? e}`))
+        // The ops agent and its Machines are the maintainer's tools for languid.ai; a self-hosted
+        // install (selfhost/, languid server) doesn't get them, so nothing runs on its keys unasked.
+        if (process.env.LANGUID_SELFHOST !== '1')
+          void ensureOpsAgent()
+            .then(ensureMaintainerMachines)
+            .catch((e) => log(`ops agent not set up: ${e?.message ?? e}`))
       }
       // Every cut-off run resumes from its records: chats from their chat intents, Machine runs from
       // their open wakeups (the wakeup tick), tasks from the task list (threadDriver says which).
