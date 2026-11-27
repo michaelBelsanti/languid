@@ -1,7 +1,7 @@
 // One authoritative dispatcher, replaceable observers, no durable queue status.
 // A work item is a wakeup with no successful assistant message naming its URI + CID.
 // Machines (src/machines.ts) fire through here too: each firing is a wakeup of kind "machine".
-// The tool-free worker below runs old schedule and job wakeups; Machine wakeups go to performMachine.
+// The tool-free worker below runs old schedule and job wakeups; Machine wakeups are runs in the turn loop (launchMachine in src/server.ts).
 import { createHash } from 'node:crypto'
 import type { SpaceOp, SpaceRecord, SpaceRepo } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'

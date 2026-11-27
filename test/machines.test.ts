@@ -10,14 +10,10 @@ import {
   machineToolNames,
   machineTools,
   mayOf,
-  MAX_STEPS,
   MEMORY_CONSOLIDATOR,
   MEMORY_MACHINE,
   memoryConsolidator,
   migrateLegacy,
-  NEVER_EXPIRES,
-  parked,
-  performMachine,
   permissionsFrom,
   runNote,
   settledKey,
@@ -284,102 +280,7 @@ test('Machines with tools may send feedback, the maintainer\'s may read the inbo
   assert.equal(toolEffect(machinePolicy(DEFAULT_POLICY, {}), 'feedback', maintainer), 'deny')
 })
 
-test('a Machine run sends feedback through executeTool', async () => {
-  const x = host([{ stopReason: 'toolUse', content: [{ type: 'toolCall', id: 'f', name: 'feedback', arguments: { call_intention: 'Report the bug', kind: 'bug', text: 'it broke' } }] }, done], undefined)
-  x.h.feedback = {}
-  assert.equal(await performMachine(x.h, x.wakeup as any, x.machineRec as any), 'done')
-  assert.deepEqual(x.ran, ['feedback:f'])
-  assert.equal(x.requests.length, 0, 'nobody is asked')
-})
-
-/** A harness for the worker: records in memory, a scripted model, block tools that note their calls. */
-function host(responses: any[], permissions = permissionsFrom({ editMemory: true, askMemory: true })) {
-  const messages: any[] = []
-  const calls: any[] = []
-  const results: any[] = []
-  const requests: any[] = []
-  const answers = new Map<string, any>()
-  const ran: string[] = []
-  let n = 0
-  const key = () => String(++n).padStart(4, '0')
-  const machineRec = { uri: 'at://space/ai.languid.machine/mk', cid: 'cidM', rkey: 'mk', collection: NSID.machine, value: { ...machine(), permissions } }
-  const wakeup = { uri: 'at://space/ai.languid.run.wakeup/w', cid: 'cidW', rkey: 'w', collection: NSID.wakeup, value: { source: { uri: machineRec.uri, cid: 'cidM' }, kind: 'machine', scheduledFor: iso(T0), prompt: 'Keep.', thread: 'th', createdAt: iso(T0) } }
-  let modelCalls = 0
-  const h: any = {
-    config: {},
-    calls,
-    results,
-    policy: () => DEFAULT_POLICY,
-    model: () => ({ provider: 'faux', id: 'f' }),
-    models: { streamSimple: () => ({ result: async () => { modelCalls++; const r = responses.shift(); assert.ok(r, 'no more scripted responses'); return r } }) },
-    compileTranscript: () => [],
-    liveMessages: (th: string) => messages.filter((m) => m.value.thread === th && m.value.stopReason !== 'error'),
-    async persistAssistant(thread: string, msg: any, _s: any, extra: any = {}) {
-      const rec = { uri: `at://space/m/${key()}`, cid: 'c', rkey: key(), value: { thread, role: 'assistant', stopReason: msg.stopReason, ...(extra.wakeup ? { wakeup: extra.wakeup } : {}) } }
-      messages.push(rec)
-      for (const [index, tc] of msg.content.filter((c: any) => c.type === 'toolCall').entries()) {
-        calls.push({ uri: `at://space/c/${tc.id}`, cid: 'c', rkey: `call-${tc.id}`, value: { thread, message: rec.rkey, callId: tc.id, index, tool: tc.name, argumentsJson: JSON.stringify(tc.arguments) } })
-      }
-    },
-    async persistToolResult(thread: string, msg: any) {
-      results.push({ value: { thread, call: calls.find((c) => c.value.callId === msg.toolCallId).rkey, output: msg.content[0].text, isError: msg.isError } })
-    },
-    async executeTool(name: string, id: string) {
-      ran.push(`${name}:${id}`)
-      return { text: 'appended', isError: false }
-    },
-    requestFor: (callRkey: string) => requests.find((r) => r.value.call.uri.endsWith(`/${callRkey.replace('call-', '')}`)),
-    approvalOf: (rkey: string) => answers.get(rkey),
-    async writeApprovalRequest(value: any) {
-      requests.push({ uri: `at://space/req/${requests.length}`, cid: 'r', rkey: `req${requests.length}`, value })
-    },
-    turnRecords: () => new Set(),
-  }
-  return { h, wakeup, machineRec, requests, answers, ran, results, messages, modelCalls: () => modelCalls }
-}
-const toolCall = (id: string, name = 'block_append') => ({ type: 'toolCall', id, name, arguments: { call_intention: 'Note it down', label: 'notes', text: 'x' } })
-const done = { stopReason: 'stop', content: [{ type: 'text', text: 'Noted.' }] }
-
-test('a call that asks parks the run with no deadline; the answer resumes it from records', async () => {
-  const x = host([{ stopReason: 'toolUse', content: [toolCall('a')] }, done])
-  assert.equal(await performMachine(x.h, x.wakeup as any, x.machineRec as any), 'parked')
-  assert.equal(x.requests.length, 1)
-  assert.equal(x.requests[0].value.expiresAt, NEVER_EXPIRES)
-  assert.equal(x.requests[0].value.machine.uri, x.machineRec.uri)
-  assert.equal(x.requests[0].value.intention, 'Note it down')
-  assert.ok(parked(x.h, 'th'))
-  // Swept again before an answer: still parked, no model call, nothing ran, no second request.
-  assert.equal(await performMachine(x.h, x.wakeup as any, x.machineRec as any), 'parked')
-  assert.equal(x.modelCalls(), 1)
-  assert.equal(x.requests.length, 1)
-  assert.deepEqual(x.ran, [])
-  x.answers.set('req0', { value: { approved: true } })
-  assert.ok(!parked(x.h, 'th'))
-  assert.equal(await performMachine(x.h, x.wakeup as any, x.machineRec as any), 'done')
-  assert.deepEqual(x.ran, ['block_append:a'])
-  const final = x.messages.at(-1)
-  assert.deepEqual(final.value.wakeup, { uri: x.wakeup.uri, cid: x.wakeup.cid }, 'only the last reply completes the wakeup')
-  assert.equal(x.messages.filter((m) => m.value.wakeup).length, 1)
-})
-
-test('a declined call gets an error result and the run goes on; denied tools never run', async () => {
-  const x = host([{ stopReason: 'toolUse', content: [toolCall('a'), toolCall('b', 'bash')] }, done])
-  assert.equal(await performMachine(x.h, x.wakeup as any, x.machineRec as any), 'parked')
-  assert.match(x.results.find((r) => r.value.call === 'call-b').value.output, /may not use bash/)
-  x.answers.set('req0', { value: { approved: false } })
-  assert.equal(await performMachine(x.h, x.wakeup as any, x.machineRec as any), 'done')
-  assert.deepEqual(x.ran, [])
-  assert.match(x.results.find((r) => r.value.call === 'call-a').value.output, /Declined/)
-})
-
-test('a run stops after MAX_STEPS model calls, across goes', async () => {
-  const many = Array.from({ length: MAX_STEPS }, (_, i) => ({ stopReason: 'toolUse', content: [toolCall(`c${i}`)] }))
-  const x = host(many, permissionsFrom({ editMemory: true }))
-  assert.equal(await performMachine(x.h, x.wakeup as any, x.machineRec as any), 'done')
-  assert.equal(x.modelCalls(), MAX_STEPS)
-  assert.equal(x.ran.length, MAX_STEPS)
-  assert.match(JSON.stringify(x.messages.at(-1).value), /wakeup/)
-})
+// The run itself (asks, answers, denials, the step limit, resuming) is the turn loop's: test/machine-turn.test.ts.
 
 test('an open run on a thread blocks a second run for the same Machine until it finishes', async () => {
   const s = space()

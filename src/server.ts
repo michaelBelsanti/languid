@@ -131,7 +131,7 @@ import { DESKTOP_TOOLS } from './desktop.ts'
 import { listWakeupInputs, pendingWakeups, performWakeup, reconcileWakeups, ref, type OpLog, type RecordWatch } from './wakeups.ts'
 import { issueAction } from './ops-issues.ts'
 import { indexAgent, WorkIndex } from './work-index.ts'
-import { blockChanges, suggestedMachine, extendsProblem, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_GOAL, ERROR_TRIAGE_TRIGGER, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, opsStarterMachines, parked, performMachine, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
+import { blockChanges, suggestedMachine, extendsProblem, maintainerMachines, ERROR_TRIAGE_DAILY_RUNS, ERROR_TRIAGE_GOAL, ERROR_TRIAGE_TRIGGER, resolveMachine, type WatchedRecord, DEFAULT_DAILY_RUNS, JOB_REVIEW_GOAL, machineEdits, MEMORY_MACHINE, mayOf, machinePolicy, migrateLegacy, MAX_STEPS, NEVER_EXPIRES, opsStarterMachines, parked, permissionsFrom, runNote, runsToday, validateMachine, type MachineCardFields } from './machines.ts'
 import { machineUsage, USAGE_DAYS } from './usage.ts'
 import { chatKind, runKey, Runs, RunTally, runRecord, runTotals, withRunTally, type RunOutcome, type RunRecord } from './runs.ts'
 import { ThreadState } from './thread-state.ts'
@@ -866,65 +866,45 @@ export function createService(opts: ServeOptions) {
             log(`wakeup for ${name} remains pending: ${e?.message ?? e}`)
             if (failures === 1) reportError(name, 'wakeup', e)
           }
-          const work = async () => {
+          // An old schedule's wakeup (not yet a Machine): one tool-free reply (performWakeup).
+          try {
+            if (limit('model', h.entry.owner)) throw new Error('owner model rate limit reached')
+            const end = limiter ? limiter.startStream(h.entry.owner) : () => undefined
+            if (!end) throw new Error('owner model concurrency limit reached')
+            const tally = new RunTally()
+            const startedAt = new Date().toISOString()
+            let failure: unknown
             try {
-              if (limit('model', h.entry.owner)) throw new Error('owner model rate limit reached')
-              const own = w.value.kind === 'machine' ? h.recordsOf<Machine>(NSID.machine).find((m) => m.uri === w.value.source.uri) : undefined
-              // With what it inherits, read now: a parent's rules changed since the firing apply to this run.
-              const machine = own && { ...own, value: resolveMachine(own, h.recordsOf<Machine>(NSID.machine)).machine }
-              if (w.value.kind === 'machine') {
-                // As a chat turn: the model must have credentials, and Languid's credit pays only for its picks.
-                const model = h.model(w.value.thread)
-                if (!(await h.models.getAuth(model.provider as any).catch(() => undefined))) throw new Error(`no credentials for ${model.provider}`)
-                const refusal = budgetRefusal(reads.view(), h.entry.owner, model, ownerFunded(h.entry.owner, model))
-                if (refusal) throw new Error(refusal)
-              }
-              const end = limiter ? limiter.startStream(h.entry.owner) : () => {}
-              if (!end) throw new Error('owner model concurrency limit reached')
-              let outcome = 'done'
-              const machineKey = w.value.kind === 'machine' ? w.value.source.uri.slice(w.value.source.uri.lastIndexOf('/') + 1) : undefined
-              const tally = new RunTally()
-              const startedAt = new Date().toISOString()
-              let failure: unknown
-              try {
-                if (machineKey) outcome = await withRunTally(tally, () => performMachine(h, w, machine, wakeupAbort.signal, machineScriptApproval(h, machine)), { machine: machineKey, source: 'machine' })
-                else await withRunTally(tally, () => performWakeup(h, w, wakeupAbort.signal), { source: 'schedule' })
-              } catch (e) {
-                failure = e
-                throw e
-              } finally {
-                end()
-                let model = ''
-                try {
-                  const m = h.model(w.value.thread)
-                  model = `${m.provider}/${m.id}`
-                } catch {}
-                writeRunRecord(h, runRecord(tally, {
-                  kind: machineKey ? 'machine' : 'wakeup',
-                  thread: w.value.thread,
-                  ...(machineKey ? { machine: machineKey } : {}),
-                  model,
-                  status: failure !== undefined ? (wakeupAbort.signal.aborted ? 'stopped' : 'error') : outcome === 'parked' ? 'waiting' : 'done',
-                  ...(failure !== undefined ? { error: failure } : {}),
-                  startedAt,
-                }))
-              }
-              wakeupRetry.delete(name)
-              log(outcome === 'parked' ? `machine run ${w.rkey} for ${name} waits on the owner` : `wakeup ${w.rkey} completed for ${name}`)
-            } catch (e: any) {
-              failed(e)
+              await withRunTally(tally, () => performWakeup(h, w, wakeupAbort.signal), { source: 'schedule' })
+            } catch (e) {
+              failure = e
+              throw e
             } finally {
-              runs.remove(id)
-              runs.release(name, w.value.thread)
+              end()
+              let model = ''
+              try {
+                const m = h.model(w.value.thread)
+                model = `${m.provider}/${m.id}`
+              } catch {
+                // No model to name: the record says so by leaving it empty.
+              }
+              writeRunRecord(h, runRecord(tally, {
+                kind: 'wakeup',
+                thread: w.value.thread,
+                model,
+                status: failure !== undefined ? (wakeupAbort.signal.aborted ? 'stopped' : 'error') : 'done',
+                ...(failure !== undefined ? { error: failure } : {}),
+                startedAt,
+              }))
             }
+            wakeupRetry.delete(name)
+            log(`wakeup ${w.rkey} completed for ${name}`)
+          } catch (e) {
+            failed(e)
+          } finally {
+            runs.remove(id)
+            runs.release(name, w.value.thread)
           }
-          // A Machine run can take minutes: it goes on in the background, so other agents' wakeups
-          // don't wait for it. Its thread stays claimed (runs) until it ends.
-          if (w.value.kind === 'machine') {
-            const p = work()
-            machineRuns.add(p)
-            void p.finally(() => machineRuns.delete(p))
-          } else await work()
         } catch (e: any) {
           if (e instanceof XrpcError && (e.error === 'SpaceDeleted' || e.error === 'SpaceNotFound')) workIndex.purge(reads.agent(name)?.space ?? '')
           const failures = (wakeupRetry.get(name)?.failures ?? 0) + 1
@@ -1971,7 +1951,7 @@ export function createService(opts: ServeOptions) {
       return await withLock(name, async () => {
         if (runs.busy(name, th) || threadState.stopping) return undefined
         const policy = machinePolicy(h.policy(), machine?.value)
-        const run = launchRun(h, { did: h.entry.owner, via: 'session' }, th, { model, auth, approval: 'ask', via: 'machine', runSession: {}, release, machine: { run: { wakeup: w, policy, maxSteps: MAX_STEPS }, key, ...(own ? { record: own } : {}) } })
+        const run = launchRun(h, { did: h.entry.owner, via: 'session' }, th, { model, auth, approval: h.config.approval === 'allow' || h.config.approval === 'auto' ? h.config.approval : 'ask', via: 'machine', runSession: {}, release, machine: { run: { wakeup: w, policy, maxSteps: MAX_STEPS }, key, ...(own ? { record: own } : {}) } })
         launched = true
         return run
       })
@@ -2211,35 +2191,6 @@ export function createService(opts: ServeOptions) {
       createdAt: now(),
     }
     return h.writeApprovalRequest(value, attest)
-  }
-
-  /**
-   * How a Machine run's script settles a method call that asks, the way a conversation does: the
-   * agent's saved mode "Allow all" runs it; otherwise the question waits in the Inbox (with "Always
-   * allow" for a service) and the run parks. Once answered, the run goes on and the script runs
-   * again from the start, finding this call's answer by its place among the script's asks (`n`).
-   */
-  function machineScriptApproval(h: Harness, machine: SpaceRecord<Machine> | undefined) {
-    return (callId: string, park: () => void): ScriptApproval => async (n, method, argumentsJson) => {
-      const rec = h.getCall(callId)
-      const prior = rec && h.requestFor(rec.rkey, n)
-      if (prior) {
-        const answer = h.approvalOf(prior.rkey)
-        if (answer) return answer.value.approved ? true : 'your owner said no'
-        park()
-        return 'waiting for your owner'
-      }
-      if (h.config.approval === 'allow') return true
-      if (!rec || !machine) return 'it needs your owner’s yes, which this run can’t ask for'
-      try {
-        await writeCallRequest(h, rec, { tool: method, argumentsJson }, alwaysRuleFor(method, argumentsJson), Date.parse(NEVER_EXPIRES), n, false, machine)
-      } catch (e) {
-        log(`${h.entry.name}: Machine ask about ${method} not written: ${e instanceof Error ? e.message : String(e)}`)
-        return 'it needs your owner’s yes, and the question to them could not be written'
-      }
-      park()
-      return 'waiting for your owner'
-    }
   }
 
   /**

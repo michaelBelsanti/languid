@@ -1,31 +1,24 @@
 // Machines (docs/machines.md): owner-made background workers on one agent. A Machine is a record
 // (ai.languid.machine) with a goal, a trigger, a model, permissions and a daily cap. Firing it
 // materializes an ai.languid.run.wakeup (kind "machine", src/wakeups.ts) with a thread of its own;
-// this file's worker runs the agent on the goal there, with only the tools the Machine's permissions
-// leave after the agent's own policy. Like every wakeup, the run is done when a successful assistant
-// message names the wakeup; until then the records are the whole state, so a run picks up where it
-// left off after a restart, and a call waiting on the owner parks the run without holding anything.
+// the run is a conversation like any other, in the one turn loop every run uses (ThreadTurn in
+// src/harness.ts), with only the tools the Machine's permissions leave after the agent's own policy.
+// Like every wakeup, the run is done when a successful assistant message names the wakeup; until
+// then the records are the whole state, so a run picks up where it left off after a restart.
 
-import { MANAGED_MARKUP } from './owners.ts'
-import { currentRun } from './runs.ts'
-import { REMOTE_OK } from './remote-steps.ts'
-import { advance, directLane, type Lane } from './step.ts'
 import { createHash } from 'node:crypto'
 import type { Tool } from '@earendil-works/pi-ai'
 import type { SpaceRecord } from './atproto/space.ts'
 import { tid } from './atproto/tid.ts'
-import type { ScriptApproval } from './store.ts'
-import { runScript, visibleMethods } from './codemode.ts'
+import { visibleMethods } from './codemode.ts'
 import { decide, narrow, parsePolicy, visible, type Effect, type Policy, type PolicyRule } from './policy.ts'
 import { NSID, now, type AgentConfig, type Machine, type MachineTrigger, type Message, type Schedule, type StrongRef, type Thread, type ToolCall, type Wakeup } from './records.ts'
-import { intentionProblem, METHOD_TOOLS, piTools } from './tools.ts'
+import { METHOD_TOOLS, piTools } from './tools.ts'
 
 export const DEFAULT_DAILY_RUNS = 50
 export const DEFAULT_QUIET_MINUTES = 30
-/** Model calls one run may make, across restarts and parked approvals. */
+/** Replies one run may make, across restarts. */
 export const MAX_STEPS = 8
-/** How long one go at a run may take before it stops and waits for the next sweep. */
-export const DEADLINE_MS = 3 * 60_000
 /** A Machine's approval requests wait until answered; requests need an expiry, so it's this. */
 export const NEVER_EXPIRES = '9999-12-31T23:59:59.000Z'
 
@@ -1017,230 +1010,45 @@ export async function migrateLegacy(h: MigrationHost, schedules?: SpaceRecord<Sc
   return made
 }
 
-// ---- the worker -------------------------------------------------------------------------------
+// ---- waiting on the owner ---------------------------------------------------------------------
+// Machine runs go through the one turn loop every run uses (ThreadTurn in src/harness.ts, started by
+// launchMachine in src/server.ts). What's here is what the sweep needs to leave a waiting run alone.
 
-/** What the worker needs of a harness (the service's, or a test's). */
-export interface MachineHost {
-  config: AgentConfig
+/** What `parked` reads of a harness. */
+export interface ParkedHost {
   calls: SpaceRecord<ToolCall>[]
   results: { value: { call: string } }[]
-  policy(): Policy
-  model(thread?: string): any
-  reasoning?(thread?: string): string
-  models: { streamSimple(model: any, context: any, options: any): { result(): Promise<any> } }
-  compileTranscript(thread: string, tools: Tool[], session: any): any[]
   liveMessages(thread: string): SpaceRecord<Message>[]
-  persistAssistant(thread: string, msg: any, session?: any, extra?: { wakeup?: StrongRef; contextEnd?: string }): Promise<unknown>
-  persistToolResult(thread: string, msg: any): Promise<unknown>
-  executeTool(name: string, toolCallId: string, params: any, signal?: AbortSignal, policy?: Policy): Promise<{ text: string; isError: boolean }>
   requestFor(callRkey: string, n?: number): SpaceRecord<{ machine?: StrongRef }> | undefined
   approvalOf(requestRkey: string): SpaceRecord<{ approved: boolean }> | undefined
-  writeApprovalRequest(value: any, attest?: boolean): Promise<unknown>
   /** Every approval request, for a script's asks (one per method call that asks, by `n`). */
   approvalRequests?(): SpaceRecord<{ call: StrongRef; n?: number; expiresAt: string }>[]
-  turnRecords(toolCallId: string): Set<string>
-  /** Set when the agent can send feedback (and, with inbox, read the maintainer's). */
-  feedback?: MachineFeedback
-  /** Set when the service provides evals (for eval_propose evidence and applying approved changes). */
-  evalHost?: import('./store.ts').EvalHost
-  /** Notes the agent hasn't been told yet (src/store.ts), taken once. */
-  takeNotices?(): Promise<string[]>
-  /** Where model calls go (src/step.ts). Absent: the model's own provider, at the price cap. */
-  lanes?: Lane[]
 }
 
-const lanesOf = (h: MachineHost): Lane[] => h.lanes ?? [directLane(h.models, MANAGED_MARKUP)]
-
 /** The calls of the thread's latest reply that have no result yet. */
-function openCalls(h: MachineHost, thread: string): SpaceRecord<ToolCall>[] {
+function openCalls(h: ParkedHost, thread: string): SpaceRecord<ToolCall>[] {
   const last = h.liveMessages(thread).at(-1)
   if (!last || last.value.role !== 'assistant') return []
   return h.calls.filter((c) => c.value.message === last.rkey && !h.results.some((r) => r.value.call === c.rkey)).sort((a, b) => a.value.index - b.value.index)
 }
 
 /** A script's asks inside a call (by `n`) that have no answer yet. */
-function scriptWaits(h: Pick<MachineHost, 'approvalOf' | 'approvalRequests'>, c: SpaceRecord<ToolCall>): boolean {
+function scriptWaits(h: ParkedHost, c: SpaceRecord<ToolCall>): boolean {
   return (h.approvalRequests?.() ?? []).some((r) => r.value.n !== undefined && r.value.call.uri === c.uri && !h.approvalOf(r.rkey))
 }
 
-/** Whether the run waits on the owner: a call of its latest reply (or one of its script's method calls) asked, and has no answer yet. */
-export function parked(h: Pick<MachineHost, 'calls' | 'results' | 'liveMessages' | 'requestFor' | 'approvalOf' | 'approvalRequests'>, thread: string): boolean {
-  return openCalls(h as MachineHost, thread).some((c) => {
+/**
+ * Whether the thread waits on the owner: a call of its latest reply (or one of its script's method
+ * calls) asked, and has no answer yet. A restart stopped the run that asked; the answer starts it again.
+ */
+export function parked(h: ParkedHost, thread: string): boolean {
+  return openCalls(h, thread).some((c) => {
     const r = h.requestFor(c.rkey)
     return (!!r && !h.approvalOf(r.rkey)) || scriptWaits(h, c)
   })
 }
 
 const text = (s: string) => [{ type: 'text' as const, text: s }]
-
-export type MachineOutcome = 'done' | 'parked'
-
-/**
- * One go at a Machine run, from where its records leave off: settle the latest reply's calls (run
- * what's allowed, ask about what needs the owner and park, answer denials), then let the model go
- * on, up to MAX_STEPS model calls in all and DEADLINE_MS this go. The reply that calls no tools
- * names the wakeup and completes the run. A Machine without tools is today's schedule worker: one
- * bounded call, no tools. Throws on a model failure; the run stays pending.
- * `approveScript` decides a script's method calls that ask: the service's hook follows the agent's
- * saved mode, and otherwise asks in the Inbox and calls `park`, and the run waits like any other.
- */
-export async function performMachine(h: MachineHost, wakeup: SpaceRecord<Wakeup>, machine: SpaceRecord<Machine> | undefined, signal?: AbortSignal, approveScript?: (callId: string, park: () => void) => ScriptApproval): Promise<MachineOutcome> {
-  const thread = wakeup.value.thread
-  const policy = machinePolicy(h.policy(), machine?.value)
-  const tools = machineTools(policy, h.feedback)
-  const notices = (await h.takeNotices?.()) ?? []
-  const session = { machine: { policy }, ...(notices.length ? { notices } : {}) }
-  if (!tools.length) {
-    const abort = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(60_000)])
-    abort.throwIfAborted()
-    const step = await advance({ thread, latency: 'soon', model: h.model(thread), context: { messages: h.compileTranscript(thread, [], session) }, maxTokens: 1024, signal: abort, options: { [REMOTE_OK]: 'soon' } }, lanesOf(h), MANAGED_MARKUP)
-    if (step.next !== 'done') throw new Error('wakeup worker does not execute tools')
-    await h.persistAssistant(thread, step.message, {}, { wakeup: ref(wakeup) })
-    return 'done'
-  }
-  const abort = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(DEADLINE_MS)])
-  for (;;) {
-    abort.throwIfAborted()
-    // Settle the latest reply's calls, in order.
-    let waiting = false
-    for (const c of openCalls(h, thread)) {
-      const result = (s: string, isError: boolean) => h.persistToolResult(thread, { role: 'toolResult', toolCallId: c.value.callId, toolName: c.value.tool, content: text(s), isError, timestamp: Date.now() })
-      const asked = h.requestFor(c.rkey)
-      // A script that asked waits for every answer, then runs again from the start (src/server.ts machineScriptApproval).
-      if (scriptWaits(h, c)) {
-        waiting = true
-        continue
-      }
-      let effect: Effect
-      if (asked) {
-        const answer = h.approvalOf(asked.rkey)
-        if (!answer) {
-          waiting = true
-          continue
-        }
-        currentRun()?.note(answer.value.approved ? 'approved' : 'denied', c.value.tool)
-        if (!answer.value.approved) {
-          await result('Declined: your owner said no to this call. It did not run.', true)
-          continue
-        }
-        effect = 'allow'
-      } else effect = toolEffect(policy, c.value.tool, h.feedback)
-      if (effect === 'deny') {
-        await result(`Not run: this Machine may not use ${c.value.tool}.`, true)
-        continue
-      }
-      if (effect === 'approve') {
-        let parsed: Record<string, unknown> = {}
-        try {
-          parsed = JSON.parse(c.value.argumentsJson) as Record<string, unknown>
-        } catch {}
-        if (c.value.tool === 'eval_propose') {
-          const runRef = typeof parsed?.run === 'string' ? parsed.run.trim() : ''
-          const summary = typeof parsed?.summary === 'string' ? parsed.summary.trim() : ''
-          if (!runRef || !summary) {
-            await result('run and summary are required.', true)
-            continue
-          }
-          if (!h.evalHost?.runEvidence) {
-            await result('proposing changes works only on the Languid service.', true)
-            continue
-          }
-          let evidence: import('./evals.ts').RunEvidence
-          try {
-            evidence = await h.evalHost.runEvidence(runRef.split('/').pop()!)
-          } catch (e: unknown) {
-            await result(`Cannot propose change: ${e instanceof Error ? e.message : String(e)}`, true)
-            continue
-          }
-          await h.writeApprovalRequest({
-            thread,
-            call: ref(c),
-            tool: c.value.tool,
-            arguments: JSON.stringify({ kind: 'eval-change', run: evidence.runKey, summary: summary.slice(0, 1000), evidence }),
-            intention: `apply ${evidence.changeLabels.join(', ')} (tested in eval run ${evidence.runKey})`,
-            ...(machine ? { machine: ref(machine) } : {}),
-            expiresAt: NEVER_EXPIRES,
-            createdAt: now(),
-          }, true)
-          currentRun()?.note('asked', c.value.tool)
-          waiting = true
-          continue
-        }
-        const intention = parsed?.call_intention
-        await h.writeApprovalRequest({
-          thread,
-          call: ref(c),
-          tool: c.value.tool,
-          arguments: c.value.argumentsJson,
-          ...(typeof intention === 'string' ? { intention } : {}),
-          ...(machine ? { machine: ref(machine) } : {}),
-          expiresAt: NEVER_EXPIRES,
-          createdAt: now(),
-        }, true)
-        currentRun()?.note('asked', c.value.tool)
-        waiting = true
-        continue
-      }
-      let args: any = {}
-      try {
-        args = JSON.parse(c.value.argumentsJson)
-      } catch {}
-      const missing = intentionProblem(c.value.tool, args)
-      if (missing) {
-        await result(missing, true)
-        continue
-      }
-      currentRun()?.tool()
-      try {
-        if (c.value.tool === 'eval_propose') {
-          if (!h.evalHost?.applyChange) throw new Error('applying changes works only on the Languid service')
-          const runKey = String(args?.run ?? '').split('/').pop()!
-          const applied = await h.evalHost.applyChange(runKey)
-          await result(`Applied from run ${applied.run}: ${applied.applied.join(', ')}.`, false)
-        } else {
-          // A script method call that asks parks the run: the hook writes the request and stops the
-          // script, which leaves no result, so the call runs again once the owner answers.
-          const stop = new AbortController()
-          let parks = false
-          const approve = approveScript?.(c.value.callId, () => {
-            parks = true
-            stop.abort()
-          })
-          const r =
-            c.value.tool === 'xrpc'
-              ? await runScript(h as unknown as import('./store.ts').AgentStore, args?.code, AbortSignal.any([abort, stop.signal]), h.turnRecords(c.value.callId), c.value.callId, policy, approve)
-              : await h.executeTool(c.value.tool, c.value.callId, args, abort, policy)
-          if (parks) {
-            currentRun()?.note('asked', c.value.tool)
-            waiting = true
-            continue
-          }
-          await result(r.text, r.isError)
-        }
-      } catch (e: any) {
-        abort.throwIfAborted()
-        await result(`Error: ${e?.message ?? e}`, true)
-      }
-    }
-    if (waiting) return 'parked'
-    const steps = h.liveMessages(thread).filter((m) => m.value.role === 'assistant').length
-    if (steps >= MAX_STEPS) {
-      // Out of steps: close the run with a note of it, so it doesn't go round again.
-      await h.persistAssistant(thread, stepLimitMessage(h.model(thread)), {}, { wakeup: ref(wakeup) })
-      return 'done'
-    }
-    // One step (src/step.ts): a model call through a lane, then its output written here.
-    const step = await advance(
-      { thread, latency: 'soon', model: h.model(thread), context: { messages: h.compileTranscript(thread, tools, session) }, maxTokens: 4096, reasoning: h.reasoning?.(thread), signal: abort, options: { [REMOTE_OK]: 'soon' } },
-      lanesOf(h),
-      MANAGED_MARKUP,
-    )
-    if (typeof step.next === 'object') throw new Error('deferred answers are not supported for Machine runs yet')
-    const final = step.next === 'done'
-    await h.persistAssistant(thread, step.message, {}, final ? { wakeup: ref(wakeup) } : {})
-    if (final) return 'done'
-  }
-}
 
 export function stepLimitMessage(model: any, steps = MAX_STEPS) {
   return {

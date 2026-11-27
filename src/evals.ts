@@ -17,7 +17,7 @@ import { tid } from './atproto/tid.ts'
 import { XrpcError, type Session } from './atproto/xrpc.ts'
 import { runScript } from './codemode.ts'
 import { Harness } from './harness.ts'
-import { jobPrompt, performMachine, recordPrompt, resolveMachine } from './machines.ts'
+import { jobPrompt, MAX_STEPS, machinePolicy, recordPrompt, resolveMachine } from './machines.ts'
 import { isRateLimit, Limiter, runPool } from './pool.ts'
 import { agentSpaceRef, openAgentSpace } from './manager.ts'
 import { METHODS } from './methods.ts'
@@ -403,7 +403,7 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
     let c0: number
     let r0: number
     if (step.machine) {
-      // Real Machine step: resolve the Machine (including inheritance), materialize a wakeup and run performMachine.
+      // Real Machine step: resolve the Machine (including inheritance), materialize a wakeup and run it in the turn loop.
       const ms = step.machine
       const allMachines = h.recordsOf<Machine>(NSID.machine)
       const target = ms.rkey
@@ -517,7 +517,9 @@ export async function runTrial(h: Harness, c: EvalCase, opts: TrialOptions = {})
       const timer = setTimeout(() => ((limit = 'timeout'), controller.abort()), seconds * 1000)
       const watch = setInterval(() => h.calls.length - c0 > maxCalls && ((limit = 'timeout'), controller.abort()), 250)
       try {
-        await performMachine(h, wRec!, { ...target, value: resolved.machine }, controller.signal)
+        // The same turn loop as every run, with the Machine's tools and policy.
+        controller.signal.addEventListener('abort', () => h.abort(tKey), { once: true })
+        await h.turn(tKey).run({}, { machine: { wakeup: wRec!, policy: machinePolicy(h.policy(), resolved.machine), maxSteps: MAX_STEPS } })
       } catch (e: unknown) {
         if (!limit) ((status = 'error'), (error = e instanceof Error ? e.message : String(e)))
       } finally {

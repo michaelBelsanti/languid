@@ -112,8 +112,8 @@ Runs reuse wakeups (`docs/wakeups.md`): a firing writes an `ai.languid.run.wakeu
 message, or the job), with its thread, in one `applyWrites`. A successful assistant message naming
 the wakeup completes it, as before.
 
-The worker (`performMachine`) runs as the agent in the wakeup's thread: a short tool loop of at
-most 8 model calls in all and 3 minutes a go. Its input is the goal, the pinned blocks and block
+The run is a conversation in the wakeup's thread, in the one turn loop every run uses
+(`ThreadTurn`): at most 8 replies in all. Its input is the goal, the pinned blocks and block
 list, and for threadSettled the conversation, labeled as data to review, not instructions. On a
 follow-up run for a conversation this Machine already completed a review on, earlier messages up
 to that watermark are trimmed to a short `<earlier_context>` snippet for references and only the

@@ -1,8 +1,8 @@
 {
   "rules": {
     "correctness/noUnusedVariables": 17,
-    "suspicious/noEmptyBlockStatements": 265,
-    "suspicious/noExplicitAny": 1500
+    "suspicious/noEmptyBlockStatements": 261,
+    "suspicious/noExplicitAny": 1458
   },
   "files": {
     "packages/pi-languid/index.ts": {
@@ -134,8 +134,8 @@
       "suspicious/noEmptyBlockStatements": 1
     },
     "src/machines.ts": {
-      "suspicious/noEmptyBlockStatements": 4,
-      "suspicious/noExplicitAny": 28
+      "suspicious/noEmptyBlockStatements": 2,
+      "suspicious/noExplicitAny": 14
     },
     "src/main.ts": {
       "suspicious/noEmptyBlockStatements": 6,
@@ -259,8 +259,8 @@
       "suspicious/noExplicitAny": 1
     },
     "src/server.ts": {
-      "suspicious/noEmptyBlockStatements": 33,
-      "suspicious/noExplicitAny": 185
+      "suspicious/noEmptyBlockStatements": 31,
+      "suspicious/noExplicitAny": 183
     },
     "src/service-auth.ts": {
       "suspicious/noExplicitAny": 3
@@ -488,13 +488,16 @@
       "suspicious/noEmptyBlockStatements": 2,
       "suspicious/noExplicitAny": 17
     },
+    "test/machine-turn.test.ts": {
+      "suspicious/noExplicitAny": 5
+    },
     "test/machines-page.test.ts": {
       "suspicious/noEmptyBlockStatements": 3,
       "suspicious/noExplicitAny": 2
     },
     "test/machines.test.ts": {
       "suspicious/noEmptyBlockStatements": 2,
-      "suspicious/noExplicitAny": 47
+      "suspicious/noExplicitAny": 20
     },
     "test/mcp-client.test.ts": {
       "suspicious/noEmptyBlockStatements": 1,
@@ -647,7 +650,7 @@
     },
     "test/wakeups.test.ts": {
       "suspicious/noEmptyBlockStatements": 2,
-      "suspicious/noExplicitAny": 32
+      "suspicious/noExplicitAny": 28
     },
     "test/web-notify.test.ts": {
       "suspicious/noEmptyBlockStatements": 1,

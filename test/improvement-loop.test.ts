@@ -182,7 +182,7 @@ test('improvement Machine templates validate, Fixer only fires on failing baseli
   assert.ok(clipped[0].calls![0].output!.length <= 601)
 })
 
-test('Machine evals run performMachine with narrowed tools, watermarks, and ForkChanges on Machines/blocks', { skip: !up && 'dev PDS not running' }, async (t) => {
+test('Machine evals run in the turn loop with narrowed tools, watermarks, and ForkChanges on Machines/blocks', { skip: !up && 'dev PDS not running' }, async (t) => {
   process.env.LANGUID_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-impr-'))
   const { loadState } = await import('../src/state.ts')
   const { createAgent, ensureOwner, agentSession, deleteAccount, installationAuthority } = await import('../src/manager.ts')
@@ -317,7 +317,7 @@ test('agent debugging methods (getCase, deleteCase, listRuns, getRun transcripts
   const { SpaceRepo } = await import('../src/atproto/space.ts')
   const { Harness } = await import('../src/harness.ts')
   const { runScript } = await import('../src/codemode.ts')
-  const { performMachine } = await import('../src/machines.ts')
+  const { MAX_STEPS, machinePolicy } = await import('../src/machines.ts')
   const evals = await import('../src/evals.ts')
 
   const sfx = crypto.randomBytes(3).toString('hex')
@@ -345,7 +345,9 @@ test('agent debugging methods (getCase, deleteCase, listRuns, getRun transcripts
   const holdout = await evals.openHoldout(owner, entry)
   await new SpaceRepo(owner, holdout).put(NSID.evalCase, 'secret-case', say('topsecret'))
 
-  const h = new Harness(state, entry, agent, models)
+  // The owner, through the run's approve hook (the Inbox, on the service): the asks are noted, and answered yes.
+  const asked: { tool: string; argumentsJson: string }[] = []
+  const h = new Harness(state, entry, agent, models, { approve: async (call: { tool: string; argumentsJson: string }) => (asked.push(call), true) })
   await h.load()
   const appliedChanges: string[] = []
   const runEvidenceFor = async (runKey: string) => {
@@ -414,10 +416,10 @@ test('agent debugging methods (getCase, deleteCase, listRuns, getRun transcripts
   assert.equal(listed.runs.length, 2)
   assert.equal(listed.runs[0].uri, cand.run)
 
-  // Fixer Machine run calls eval_propose:
-  // 1) Invalid run (no changes) returns immediate error without parking.
-  // 2) Valid passing gate run parks an approval request with service-verified evidence.
-  // 3) Owner approves -> next performMachine applies the exact systemPrompt and completes!
+  // Fixer Machine run calls eval_propose, in the turn loop every run uses:
+  // 1) An invalid run (no changes) errors at once, asking nobody.
+  // 2) A valid passing gate run asks the owner with the service-verified evidence card.
+  // 3) The owner says yes: the exact systemPrompt is applied and the run completes.
   const fixerTemplate = improvementTemplate('fixer')
   const fixerVal = validateMachine(fixerTemplate, entry.owner)
   await h.repo.put(NSID.machine, 'fixer', { $type: NSID.machine, ...fixerVal })
@@ -440,34 +442,20 @@ test('agent debugging methods (getCase, deleteCase, listRuns, getRun transcripts
   faux.setResponses([
     call('eval_propose', { run: failed.run, summary: 'Bogus no-change proposal' }),
     call('eval_propose', { run: cand.run, summary: 'Updated instructions so both standards pass.' }),
+    fauxAssistantMessage([fauxText('Applied the verified instructions change.')]),
   ])
-  const firstOutcome = await performMachine(h, wRec!, fixerRec)
-  assert.equal(firstOutcome, 'parked')
-  // Only one approval request was written (the invalid one errored immediately without parking!).
-  const reqs = h.approvalRequests().filter((r) => r.value.thread === wThread)
-  assert.equal(reqs.length, 1)
-  const payload = parseChangeProposal(reqs[0].value.tool, reqs[0].value.arguments)
+  assert.equal(h.config.systemPrompt !== 'Always include hello.', true, 'live prompt unchanged until owner approves')
+  await h.turn(wThread).run({}, { machine: { wakeup: wRec!, policy: machinePolicy(h.policy(), fixerRec.value), maxSteps: MAX_STEPS } })
+  // Only one question reached the owner (the invalid proposal errored without asking), with its evidence.
+  assert.equal(asked.length, 1)
+  const payload = parseChangeProposal(asked[0].tool, asked[0].argumentsJson)
   assert.ok(payload)
   assert.equal(payload.evidence.gatePassed, true)
   assert.equal(payload.evidence.summary?.passedCases, 1)
   assert.equal(payload.evidence.holdout?.passedCases, 1)
   assert.equal(payload.evidence.changes.systemPrompt, 'Always include hello.')
-  assert.equal(h.config.systemPrompt !== 'Always include hello.', true, 'live prompt unchanged until owner approves')
-
-  // Owner approves in Inbox -> next sweep resumes Fixer, applies exact change, and finishes.
-  await h.repo.put(NSID.toolApproval, reqs[0].rkey, {
-    $type: NSID.toolApproval,
-    request: { uri: reqs[0].uri, cid: reqs[0].cid },
-    approved: true,
-    by: entry.owner,
-    via: 'web',
-    createdAt: '2026-11-25T00:01:00.000Z',
-  })
-  await h.load()
-  faux.setResponses([fauxAssistantMessage([fauxText('Applied the verified instructions change.')])])
-  const finalOutcome = await performMachine(h, wRec!, fixerRec)
-  assert.equal(finalOutcome, 'done')
   assert.equal(h.config.systemPrompt, 'Always include hello.')
   assert.deepEqual(appliedChanges, ['instructions'])
+  assert.ok(h.liveMessages(wThread).some((m) => m.value.wakeup?.uri === wRec!.uri), 'the closing reply names the wakeup')
   assert.ok(wRef.uri)
 })

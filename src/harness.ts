@@ -230,7 +230,9 @@ export class Harness extends AgentStore {
     if (blocked) return blocked
     const effect = toolEffect(policy, toolName, this.feedback)
     if (effect === 'deny') return `Not run: this Machine may not use ${toolName}.`
-    if (effect !== 'approve') return undefined
+    // Method tools (eval_propose, web_*, notify) ask through their method, as in any conversation,
+    // so the owner sees the method's own card (an eval proposal's evidence, say).
+    if (effect !== 'approve' || METHOD_TOOLS[toolName]) return undefined
     const rec = this.getCall(toolCallId)
     // Asked already, before a restart: the owner's answer stands.
     const asked = rec && this.requestFor(rec.rkey)
