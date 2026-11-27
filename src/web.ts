@@ -336,8 +336,8 @@ const CHAT = [
   // Text past one line takes the whole width, over the buttons (chat.js marks it .multi).
   'form.composer .card.multi textarea{order:-1;flex-basis:100%;padding-left:var(--s-2)}form.composer .card.multi .tray{order:-2}',
   'form.composer .tray{flex-basis:100%;margin:var(--s-1) var(--s-1) var(--s-2)}',
-  'form.composer .plus{position:relative;flex:none;width:var(--control);height:var(--control);padding:0;margin:0;border:1px solid var(--line);border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:transparent;color:var(--muted);cursor:pointer}',
-  'form.composer .plus:hover,form.composer .plus[aria-expanded=true]{background:var(--tint2);color:var(--fg);border-color:var(--line)}form.composer .plus svg{width:16px;height:16px}',
+  'form.composer .plus{position:relative;flex:none;width:var(--control);height:var(--control);padding:0;margin:0;border:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;background:transparent;color:var(--muted);cursor:pointer}',
+  'form.composer .plus:hover,form.composer .plus[aria-expanded=true]{background:var(--tint2);color:var(--fg)}form.composer .plus svg{width:16px;height:16px}',
   // Allow all is out of sight in the + menu, so a dot on + says it is on.
   'form.composer .plus.allow::after{content:"";position:absolute;top:0;right:0;width:8px;height:8px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 2px var(--bg)}',
   // The + menu: Add image, then a row each for the model, the computer and permissions, which open their own menus.
@@ -354,7 +354,8 @@ const CHAT = [
   'form.composer .bar{flex:none;margin:0 0 0 auto;gap:.15rem}',
   // One round button at the end: Mic while there's nothing to send, Send once there is, Stop while a run goes.
   'form.composer :is(.send,.mic){width:var(--control);height:var(--control);margin:0}',
-  'form.composer .mic{border:1px solid var(--line)}form.composer .mic:hover{border-color:var(--line)}',
+  // + and Mic are bare icons, a soft round tint on hover; Send is the only round shape that shows (Cameron, 2026-11-27, D).
+  'form.composer .mic{border:0}',
   // The line under the box: the model and the computer as quiet text buttons, each opening its menu.
   'form.composer .ctx{display:flex;align-items:center;gap:var(--s-1);min-width:0;margin:var(--s-1) 0 0}form.composer .ctx:empty{display:none}',
   'form.composer .ctx-btn{display:inline-flex;align-items:center;gap:var(--s-1);min-width:0;height:24px;margin:0;padding:0 var(--s-2);border:0;border-radius:var(--r-pill);background:transparent;color:var(--muted);font:inherit;font-size:var(--t-xs);white-space:nowrap;cursor:pointer}',

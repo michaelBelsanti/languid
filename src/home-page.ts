@@ -86,7 +86,7 @@ export const HOME_STYLE =
   '.home .ask .ask-box.multi textarea{order:-1;flex-basis:100%}.home .ask .ask-box.multi .tray{order:-2}' +
   '.home .ask .tray{flex-basis:100%;display:flex;flex-wrap:wrap;gap:var(--s-2);margin:var(--s-1) var(--s-1) var(--s-2)}.home .ask .tray[hidden]{display:none}.home .ask .tray span{display:inline-flex;align-items:center;height:var(--control-sm);padding:0 var(--s-3);border:1px solid var(--line);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--ink2)}' +
   '.home .ask .bar{display:flex;align-items:center;gap:var(--s-2);padding:0 var(--s-1)}' +
-  '.home .ask .plus{flex:none;margin:0;display:grid;place-items:center;width:var(--control);height:var(--control);border:1px solid var(--line);border-radius:50%;color:var(--muted);cursor:pointer}.home .ask .plus:hover{background:var(--tint2);color:var(--fg)}.home .ask .plus svg{width:16px;height:16px}' +
+  '.home .ask .plus{flex:none;margin:0;display:grid;place-items:center;width:var(--control);height:var(--control);border:0;border-radius:50%;color:var(--muted);cursor:pointer}.home .ask .plus:hover{background:var(--tint2);color:var(--fg)}.home .ask .plus svg{width:16px;height:16px}' +
   '.home .ask .plus input{display:none}' +
   // The model as the chat shows it under its box: quiet text that lights up on hover.
   '.home .ask .bar{position:relative}' +
