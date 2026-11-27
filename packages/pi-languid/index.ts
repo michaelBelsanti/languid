@@ -35,6 +35,7 @@ import { LanguidClient, type ApprovalMode, type RecordedCall, type ServiceModel,
 import { CONNECTION_IDS, connectDevice, connectHint, connectionId, connectionLine, KEY_PAGES } from '../../src/connect.ts'
 import { createAssistantMessageEventStream, type AssistantMessageEventStream } from '@earendil-works/pi-ai'
 import { formatApprovalPrompt, formatStreamToolApprovalPrompt } from '../../src/pi-approval.ts'
+import { recordWhenFree } from '../../src/pi-busy.ts'
 import { loadState, savedLogins, type State } from '../../src/state.ts'
 import { callIntention, PI_TOOLS, TOOL_SPECS, withoutIntention, type PiToolName } from '../../src/tools.ts'
 import { footerLine, statusLine } from './status.ts'
@@ -701,7 +702,22 @@ export default function languid(pi: ExtensionAPI) {
     const msg = event.message as any
     if (msg.role !== 'user' && msg.role !== 'assistant' && msg.role !== 'toolResult') return
     try {
-      const res = await client.recordMessage(await ensureThread(ctx), msg, session(), approvalMode)
+      const c = client
+      const th = await ensureThread(ctx)
+      // A run on the service (a finished task's result being answered) may hold the thread: wait for it
+      // instead of dropping what was typed (src/pi-busy.ts). Only user turns wait; pi's own turns can't race.
+      const res = msg.role !== 'user'
+        ? await c.recordMessage(th, msg, session(), approvalMode)
+        : await recordWhenFree(() => c.recordMessage(th, msg, session(), approvalMode), {
+            getRun: (run, since) => c.getRun(run, since),
+            onWait: () => {
+              if (ctx.hasUI) ctx.ui.setStatus('languid-wait', ctx.ui.theme.fg('muted', `${agent ?? 'your agent'} is answering something else in this thread; your message goes next…`))
+            },
+            onRunEnd: (_st, text) => {
+              if (ctx.hasUI) ctx.ui.setStatus('languid-wait', undefined)
+              if (text) ctx.ui.notify(`languid: ${agent ?? 'your agent'} answered first (a finished task, most likely):\n${text.length > 1200 ? text.slice(0, 1200) + '…' : text}`, 'info')
+            },
+          }).finally(() => { if (ctx.hasUI) ctx.ui.setStatus('languid-wait', undefined) })
       for (const call of res.calls ?? []) calls.set(call.callId, call)
       if (msg.role === 'user' && !threadInfo?.preview) {
         threadStale = true

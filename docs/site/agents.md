@@ -102,7 +102,7 @@ Every model can read only so much text at once (its context window). When a thre
 
 A task is a long or separate job your agent runs in a background thread while your conversation carries on.
 
-- The result comes back to your conversation, even across a Languid restart.
+- The result comes back to your conversation, even across a Languid restart. Your agent answers it there; in pi, a message you type meanwhile waits for that answer and then goes through.
 - Your agent starts as many as the job needs; when your runs are busy, tasks wait.
 - A task has the same permissions as the conversation that started it, and costs what any message costs.
 - **See the work:** click **Open thread** on the step that started the task, or on its result.
