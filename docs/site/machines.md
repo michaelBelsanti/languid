@@ -50,7 +50,7 @@ A Machine can do only what your agent may do, and only what you allow under **Ca
 - **Search the web**, reading only pages its own searches found
 - **Notify me**, where you chose in [Notification settings](/settings/notifications) (see [Notifications](notifications.md))
 
-With nothing allowed, a run can only write a note in its thread. Runs never use your [computers](computers.md), chat on [Discord](discord.md) or start [tasks](agents.md#tasks). When a run needs your OK, it waits in your [Inbox](/inbox). A run's call to an ATProto service you haven't approved, such as reading a Bluesky feed, can't wait in the middle of a script: it doesn't run, and your Inbox offers **Always allow** for that service, so later runs can call it. If your agent's permissions are set to **Allow all**, runs make those calls without asking.
+With nothing allowed, a run can only write a note in its thread. Runs never use your [computers](computers.md), chat on [Discord](discord.md) or start [tasks](agents.md#tasks). When a run needs your OK, it waits in your [Inbox](/inbox). That includes a call to an ATProto service you haven't approved, such as reading a Bluesky feed: the run waits, and goes on once you answer. **Always allow** there lets later runs call that service without asking. If your agent's permissions are set to **Allow all**, runs make those calls without asking.
 
 ## What a Machine costs
 
