@@ -25,7 +25,10 @@ dependencies:
     - gzip
     - which
     - diffutils
+    - tini
 
 steps:
   - name: "Check"
-    command: "bash scripts/ci-check.sh"
+    # tini -s reaps orphaned processes, which the step's PID 1 here doesn't: the job tests wait for
+    # killed process groups to go away.
+    command: "tini -s -- bash scripts/ci-check.sh"
