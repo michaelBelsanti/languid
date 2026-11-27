@@ -22,7 +22,7 @@ export interface DocPage {
 
 export const DOC_PAGES: DocPage[] = [
   { slug: '', title: 'Overview', section: 'Get started', file: 'docs/site/index.md', description: 'What Languid is, and where to start for what you want to do.' },
-  { slug: 'quickstart', title: 'Quick start', section: 'Get started', file: 'docs/site/quickstart.md', description: 'Install the CLI, sign in, and talk to your first agent.' },
+  { slug: 'quickstart', title: 'Quick start', section: 'Get started', file: 'docs/site/quickstart.md', description: 'Sign up, make your first agent, and talk to them in your browser. Nothing to install.' },
   { slug: 'windows', title: 'Windows', section: 'Get started', file: 'docs/site/windows.md', description: 'Set up Languid on a Windows PC: make your account, install the CLI and tray, connect the computer, and use Languid MCP.' },
   { slug: 'agents', title: 'Agents and memory', section: 'Your agent', file: 'docs/site/agents.md', description: 'What an agent is: threads, memory blocks, pinning, and instructions.' },
   { slug: 'models', title: 'Models', section: 'Your agent', file: 'docs/site/models.md', description: "Choose an agent's model: Languid's hosted models on your credit, or your own ChatGPT or Grok plan, Anthropic key or OpenRouter account." },

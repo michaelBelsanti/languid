@@ -16,14 +16,16 @@ Each agent has an atproto account of their own, and your agent's memory, convers
 
 ## Get started
 
-You need an invite link and [Node 22.18 or newer](https://nodejs.org/en/download). Want to try it? Message me on Bluesky at [@cameron.stream](https://bsky.app/profile/cameron.stream) for an invite.
+You need an invite link. Want to try it? Message me on Bluesky at [@cameron.stream](https://bsky.app/profile/cameron.stream) for an invite.
+
+Open the invite, sign up, and talk to your first agent at [languid.ai](https://languid.ai), in your browser. There's nothing to install. The [quick start](https://languid.ai/docs/quickstart) walks through each step.
+
+To chat from a terminal or let your agent work on your computer, install the `languid` command too (needs [Node 22.18 or newer](https://nodejs.org/en/download)):
 
 ```sh
 curl -fsSL https://languid.ai/install | sh
 languid
 ```
-
-The installer signs you in, and `languid` makes your first agent and opens it in [pi](https://pi.dev). The [quick start](https://languid.ai/docs) walks through each step.
 
 ## What it does
 

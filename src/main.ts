@@ -830,6 +830,10 @@ async function loginCommand(state: ReturnType<typeof loadState>, handleArg: stri
   throw new Error(`the sign-in links timed out before anyone used them. Run languid login again when you're ready, or use Languid in your browser at ${url}`)
 }
 
+type LoginDone = { status: 'done'; did: string; handle: string; token: string; expiresAt: string }
+/** What the service answers to the CLI's poll (`/oauth/login/poll`). */
+export type LoginPollReply = { status: 'pending' } | { status: 'denied'; message?: string } | LoginDone
+
 /** How many sign-in links `languid login` makes, one after another, before giving up. */
 export const LOGIN_LINKS = 3
 
@@ -841,21 +845,22 @@ export const LOGIN_LINKS = 3
  */
 export async function pollLogin(
   started: { login: string; secret: string; expiresIn?: number; expiresAt?: string },
-  poll: (body: { login: string; secret: string }) => Promise<any>,
+  poll: (body: { login: string; secret: string }) => Promise<LoginPollReply>,
   opts: { every?: number; now?: () => number } = {},
-): Promise<{ status: 'expired' } | { status: 'denied'; message: string } | { status: 'done'; did: string; handle: string; token: string; expiresAt: string }> {
+): Promise<{ status: 'expired' } | { status: 'denied'; message: string } | LoginDone> {
   const now = opts.now ?? Date.now
   const every = opts.every ?? 2000
   const lifetime = typeof started.expiresIn === 'number' ? started.expiresIn * 1000 : Math.max(60_000, Date.parse(started.expiresAt ?? '') - now() || 0)
   const until = now() + lifetime
   while (now() < until) {
     await new Promise((r) => setTimeout(r, every))
-    let r: any
+    let r: LoginPollReply
     try {
       r = await poll({ login: started.login, secret: started.secret })
-    } catch (e: any) {
-      if (e?.status === 404 || e?.status === 410) return { status: 'expired' }
-      if (typeof e?.status === 'number' && e.status < 500 && e.status !== 429) throw e
+    } catch (e) {
+      const status = (e as { status?: unknown } | undefined)?.status
+      if (status === 404 || status === 410) return { status: 'expired' }
+      if (typeof status === 'number' && status < 500 && status !== 429) throw e
       continue // the service is restarting or the network dropped: keep waiting
     }
     if (r.status === 'pending') continue

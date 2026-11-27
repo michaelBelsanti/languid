@@ -2044,7 +2044,7 @@ export function landingPage(
       ).join('')}</section>` +
       (install
         ? `<section class="start"><h2>Prefer the terminal?</h2><div class="cmd"><pre><code>${esc(install)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>${COPY_INNER}</button></div>` +
-          `<p>Install and sign in, then run <code>languid</code> to meet your first agent.</p></section>`
+          `<p>Optional: install the <code>languid</code> command to chat from a terminal and let your agent work on your computer. Everything else works in the browser.</p></section>`
         : '') +
       `<footer class="foot"><p>${officialService() ? 'Languid is early alpha. Keep sensitive data out.' : `Languid is early alpha. This is a self-hosted install at ${esc(new URL(origin).host)}.`}</p>` +
       `<p class="links"><a href="/docs">Docs</a><a href="/llms.txt">llms.txt</a>` +
@@ -2064,7 +2064,7 @@ const LANDING_POINTS: [icon: string, title: string, text: string][] = [
   [
     '<path d="M5 6.5c0-1.1.9-2 2-2h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H10l-4 3.5v-3.5H7a2 2 0 0 1-2-2z"/>',
     'Talk to your agent anywhere',
-    'Use your terminal, the browser, Discord, Claude or ChatGPT. Each one reaches the same agent, with the same memory.',
+    'Chat in your browser, with nothing to install. Discord, Telegram, Claude, ChatGPT and your terminal reach the same agent, with the same memory.',
   ],
   [
     '<path d="M12.6 12.4c-.5.3-1.2 0-1.2-.7 0-1 1.2-1.6 2.2-1.1 1.4.6 1.5 2.6.4 3.6-1.6 1.4-4.3.8-5.1-1.2-.9-2.4.9-4.9 3.4-5.2 3.2-.4 5.7 2.3 5.4 5.4-.3 3.3-3.4 5.6-6.6 5.2"/>',
@@ -2737,7 +2737,7 @@ export function signupDonePage(handle: string, origin: string): Page {
       `<form class="signin" method="post" action="/oauth/web/start">` +
       `<input name="handle" aria-label="Your atproto handle" value="${esc(handle)}" autocomplete="username" readonly>` +
       `<button>Sign in</button></form></section>` +
-      `<p>Then <a href="/docs/quickstart">set up a terminal</a>.</p>`,
+      `<p>Then make your first agent and talk with them here in your browser. There's nothing to install.</p>`,
     { formAction: toPds(origin), path: '/signup' },
   )
 }

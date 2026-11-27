@@ -89,7 +89,7 @@ test('landing page and web sign-in', async (t) => {
     const started = await startWeb(who.handle)
     assert.equal(started.status, 303)
     const flow = started.headers.get('set-cookie')!
-    assert.match(flow, /^languid_login=[^;]+; Path=\/oauth; Max-Age=600; HttpOnly; SameSite=Lax$/)
+    assert.match(flow, /^languid_login=[^;]+; Path=\/oauth; Max-Age=1800; HttpOnly; SameSite=Lax$/)
     const st = new URL(started.headers.get('location')!).searchParams.get('state')!
     const flowCookie = flow.split(';')[0]
     const back = await fetch(`${url}/oauth/callback?state=${st}&code=x`, { redirect: 'manual', headers: { cookie: flowCookie } })

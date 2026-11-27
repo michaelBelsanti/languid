@@ -8,6 +8,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
+import type { LoginPollReply } from '../src/main.ts'
 
 const freePort = () =>
   new Promise<number>((resolve) => {
@@ -207,7 +208,7 @@ test('pollLogin: a link that runs out is expired, and a restart or network drop 
   // The service no longer has the link (run out, or restarted without it): a new one is needed.
   assert.deepEqual(await pollLogin(started, async () => Promise.reject(http(404)), { every: 1 }), { status: 'expired' })
   // A deploy (connection refused, 502) or rate limit in the middle: keep polling until it's approved.
-  const answers: (() => Promise<any>)[] = [
+  const answers: (() => Promise<LoginPollReply>)[] = [
     () => Promise.reject(new Error('fetch failed')),
     () => Promise.reject(http(502)),
     () => Promise.reject(http(429)),

@@ -2,6 +2,8 @@
 
 Set up Languid on a Windows PC: make your account, install the `languid` command and the tray, and connect this computer to your agents.
 
+You only need this page to let your agent work on your PC or to chat from PowerShell. To talk to your agent, sign up and use the browser, with nothing to install: see the [Quick start](quickstart.md).
+
 > Windows support is new and lightly tested. Languid is a preview, so keep anything important or sensitive away from it.
 
 You need:
@@ -97,5 +99,7 @@ Anyone with that key can do anything you can, so keep it out of shared files.
 | `another installer is running` | Wait for the other install to finish. If none is running, delete the lock file the message names and try again. |
 | No snail in the notification area | Look under the ^ first: Windows hides new icons there. If it isn't there, run `languid computer tray`. The tray's own log, `%LOCALAPPDATA%\Languid\Logs\tray.log`, says whether it started and why it stopped. |
 | `runner started but not connected yet` | Wait a minute and check [Computers](/computers): the first start can be slow while Windows scans the new files. If it stays offline, run `languid report "runner won't connect" --logs`. |
+| The browser says **This link timed out** | Go back to PowerShell: it prints a new link and opens it in your browser. If you closed PowerShell, run `@LOGIN@` again. You can keep using Languid in the browser meanwhile. |
+| No browser opens to sign in | Copy the link PowerShell prints into your browser's address bar. |
 | You've been signed out | Sign-ins last 30 days. Run `@LOGIN@` to sign in again. |
 | Something else failed | The installer sends Languid the failed step and the error, then asks whether to send its output too. Later, run `languid report "what happened"` to tell Languid more, with your logs if you say yes. |
