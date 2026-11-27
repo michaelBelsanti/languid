@@ -15,7 +15,7 @@
 
 import { createHash } from 'node:crypto'
 import type { Batch } from './client.ts'
-import { type Collections, errText, type EventType, type Registry } from './registry.ts'
+import { type Collections, errText, type EventType, type Registry, rkeyOf } from './registry.ts'
 
 /** What the step needs of a space (SpaceRepo fits). */
 export interface AnalyticsStore {
@@ -59,7 +59,7 @@ const MAX_VALUES = 100
 /** Ops read in one run at most; past it, a full rebuild. */
 const MAX_OPS = 50_000
 
-export const rollupKey = (day: string, type: string) => `${day}_${type}`
+export const rollupKey = (day: string, type: string) => `${day}_${rkeyOf(type)}`
 const subjectHash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16)
 const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 
@@ -137,10 +137,10 @@ export class RollupStep {
     const earliest = [...days].sort()[0]
     // firstSeen: keep what's older than every batch still kept, replay the rest.
     for (const t of this.o.registry.list().filter((t) => t.once)) {
-      const r = await store.get<FirstSeen>(nsid.firstSeen, t.name)
+      const r = await store.get<FirstSeen>(nsid.firstSeen, rkeyOf(t.name))
       if (!r) continue
       const keep = earliest ? r.value.subjects.filter((s) => s.at.slice(0, 10) < earliest) : r.value.subjects
-      await store.put(nsid.firstSeen, t.name, { ...r.value, subjects: keep, updatedAt: new Date(this.o.clock()).toISOString() })
+      await store.put(nsid.firstSeen, rkeyOf(t.name), { ...r.value, subjects: keep, updatedAt: new Date(this.o.clock()).toISOString() })
     }
     for (const r of await store.list<Rollup>(nsid.rollup)) if (days.has(r.value.day)) await store.delete(nsid.rollup, r.rkey)
     await this.apply(store, batches)
@@ -158,7 +158,7 @@ export class RollupStep {
     const firstOf = async (t: EventType) => {
       let f = firsts.get(t.name)
       if (!f) {
-        const rec = (await store.get<FirstSeen>(nsid.firstSeen, t.name))?.value ?? { type: t.name, subjects: [], updatedAt: '' }
+        const rec = (await store.get<FirstSeen>(nsid.firstSeen, rkeyOf(t.name)))?.value ?? { type: t.name, subjects: [], updatedAt: '' }
         f = { rec, by: new Map(rec.subjects.map((s) => [s.subject, s.at])), changed: false }
         firsts.set(t.name, f)
       }
@@ -225,7 +225,7 @@ export class RollupStep {
     for (const f of firsts.values()) {
       if (!f.changed) continue
       const subjects = [...f.by].map(([subject, at]) => ({ subject, at })).sort((a, b) => a.at.localeCompare(b.at))
-      await store.put(nsid.firstSeen, f.rec.type, { type: f.rec.type, subjects, updatedAt: at })
+      await store.put(nsid.firstSeen, rkeyOf(f.rec.type), { type: f.rec.type, subjects, updatedAt: at })
     }
   }
 
@@ -249,10 +249,10 @@ export class RollupStep {
       }
     }
     for (const t of registry.list().filter((t) => t.once)) {
-      const r = await store.get<FirstSeen>(nsid.firstSeen, t.name)
+      const r = await store.get<FirstSeen>(nsid.firstSeen, rkeyOf(t.name))
       if (!r) continue
       const keep = r.value.subjects.filter((s) => s.at.slice(0, 10) >= cutoff(t.name))
-      if (keep.length !== r.value.subjects.length) await store.put(nsid.firstSeen, t.name, { ...r.value, subjects: keep, updatedAt: new Date(now).toISOString() })
+      if (keep.length !== r.value.subjects.length) await store.put(nsid.firstSeen, rkeyOf(t.name), { ...r.value, subjects: keep, updatedAt: new Date(now).toISOString() })
     }
     const closeBefore = dayOf(now - OPEN_DAYS * DAY_MS)
     for (const r of await store.list<Rollup>(nsid.rollup)) {

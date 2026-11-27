@@ -51,8 +51,10 @@ export function collections(ns: string) {
 }
 export type Collections = ReturnType<typeof collections>
 
-const NAME = /^[a-z][a-z0-9_]{0,30}(\.[a-z][a-z0-9_]{0,30}){1,3}$/
-const PROP_NAME = /^[a-z][a-zA-Z0-9]{0,31}$/
+// Names: lowercase words joined by dots or underscores (signup.completed, user_signed_up). A leading $
+// is kept for the built-in types an app gets ($pageview), as PostHog names them.
+const NAME = /^\$?[a-z][a-z0-9_]{0,40}(\.[a-z][a-z0-9_]{0,30}){0,3}$/
+const PROP_NAME = /^[a-z][a-zA-Z0-9_]{0,31}$/
 const ENUM_VALUE = /^[a-z0-9][a-z0-9_.-]{0,39}$/
 const SEGMENT = '(?:[a-z][a-z0-9-]{0,23}|:[a-z][a-z0-9]{0,15})'
 const ROUTE = new RegExp(`^/(?:${SEGMENT}(?:/${SEGMENT}){0,7})?$`)
@@ -61,7 +63,7 @@ const VERSION = /^[0-9A-Za-z][0-9A-Za-z.+-]{0,39}$/
 /** Problems with an event type's definition; empty when it's fine. */
 export function definitionErrors(t: EventType): string[] {
   const out: string[] = []
-  if (!NAME.test(t.name ?? '')) out.push(`name "${t.name}" must be lowercase words joined by dots`)
+  if (!NAME.test(t.name ?? '') || t.name.length > 64) out.push(`name "${t.name}" must be lowercase words joined by dots or underscores, at most 64 characters`)
   if (!t.description?.trim()) out.push(`${t.name}: needs a description`)
   if (t.class !== 'essential' && t.class !== 'usage') out.push(`${t.name}: class must be essential or usage`)
   if (!['did', 'pseudonym', 'none'].includes(t.subject)) out.push(`${t.name}: subject must be did, pseudonym or none`)
@@ -73,7 +75,7 @@ export function definitionErrors(t: EventType): string[] {
   const props = Object.entries(t.props ?? {})
   if (props.length > 8) out.push(`${t.name}: at most 8 props`)
   for (const [k, p] of props) {
-    if (!PROP_NAME.test(k)) out.push(`${t.name}: prop name "${k}" must be a short camelCase word`)
+    if (!PROP_NAME.test(k)) out.push(`${t.name}: prop name "${k}" must be a short camelCase or snake_case word`)
     if (!(PROP_TYPES as readonly string[]).includes(p?.type)) out.push(`${t.name}.${k}: type must be one of ${PROP_TYPES.join(', ')}`)
     if (p?.type === 'enum' && (!p.values?.length || p.values.length > 50 || !p.values.every((v) => ENUM_VALUE.test(v)))) out.push(`${t.name}.${k}: an enum needs 1 to 50 short lowercase values`)
   }
@@ -98,10 +100,17 @@ export function propError(p: PropType, v: unknown): string | undefined {
   }
 }
 
+/** An event type's name as a record key: a leading $ (not allowed in keys) becomes ~. */
+export const rkeyOf = (name: string) => name.replace(/^\$/, '~')
+
 /** The registry: event types by name, each checked once. */
 export class Registry {
-  readonly types: ReadonlyMap<string, EventType>
+  private map: ReadonlyMap<string, EventType>
   constructor(types: EventType[]) {
+    this.map = Registry.build(types)
+  }
+
+  private static build(types: EventType[]): Map<string, EventType> {
     const map = new Map<string, EventType>()
     for (const t of types) {
       const errors = definitionErrors(t)
@@ -109,7 +118,16 @@ export class Registry {
       if (map.has(t.name)) throw new Error(`analytics: event type ${t.name} is defined twice`)
       map.set(t.name, t)
     }
-    this.types = map
+    return map
+  }
+
+  get types(): ReadonlyMap<string, EventType> {
+    return this.map
+  }
+
+  /** Swap in a new list of types (an app defined or removed one). Throws, changing nothing, if one is bad. */
+  replace(types: EventType[]) {
+    this.map = Registry.build(types)
   }
 
   get(name: string) {

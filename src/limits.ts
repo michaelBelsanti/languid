@@ -38,6 +38,10 @@ export const DEFAULT_LIMITS = {
   createAgent: { burst: 10, perMinute: 2 },
   /** Per owner DID: feedback sent from /feedback. */
   feedback: { burst: 10, perMinute: 2 },
+  /** Per client address: product analytics events sent to /i/v0/e/ and /batch/ (src/routes/product-analytics.ts). A busy site's visitors each have their own address. */
+  captureIp: { burst: 120, perMinute: 240 },
+  /** Per analytics project: every capture request with its key, from anywhere. */
+  captureKey: { burst: 2000, perMinute: 6000 },
   /** Per runner: polls and results. */
   runner: { burst: 300, perMinute: 600 },
 } satisfies Record<string, Bucket>

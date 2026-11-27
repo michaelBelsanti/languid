@@ -11,7 +11,7 @@
 // its count.
 
 import { createHmac } from 'node:crypto'
-import { type Collections, collections, errText, type EventType, noop, type PropValue, Registry, typeRecord } from './registry.ts'
+import { type Collections, collections, errText, type EventType, noop, type PropValue, Registry, rkeyOf, typeRecord } from './registry.ts'
 import { type AnalyticsStore, RollupStep } from './rollup.ts'
 
 const FLUSH_MS = 30_000
@@ -48,8 +48,13 @@ export interface AnalyticsOptions {
   types: EventType[]
   /** Pseudonyms are keyed from this; keep it secret and stable. */
   secret: string
-  /** Whether a person agreed to usage events. */
+  /** Whether a person agreed to usage events (track's `consent` option, when given, wins). */
   consent: (did: string) => boolean
+  /**
+   * What identifies a person: a DID (Languid's own events), or any ID an app gives (`id`, an app's
+   * distinct ID), which is only ever kept as its pseudonym.
+   */
+  ids?: 'did' | 'id'
   /** Names this process in its batches. */
   writer?: string
   log?: (line: string) => void
@@ -110,24 +115,46 @@ export class Analytics {
     this.timer = undefined
   }
 
-  /** Record an event. Never throws; says why when it refuses or drops one. */
-  track(name: string, did: string | undefined, props: Record<string, unknown> = {}): TrackResult {
+  /** Check an event against the registry without recording it: the reason it would be refused, or undefined. */
+  problem(name: string, did: string | undefined, props: Record<string, unknown> = {}): string | undefined {
+    const checked = this.registry.check(name, props)
+    if (!checked.ok) return checked.reason
+    if ((checked.type.subject !== 'none' || checked.type.class === 'usage') && !this.validId(did)) return this.idProblem(name)
+  }
+
+  private validId(id: string | undefined): id is string {
+    if (typeof id !== 'string') return false
+    return this.opts.ids === 'id' ? id.length > 0 && id.length <= 200 : id.startsWith('did:')
+  }
+
+  private idProblem(name: string) {
+    return this.opts.ids === 'id' ? `${name} needs a distinct_id of 1 to 200 characters` : `${name} needs the person's DID`
+  }
+
+  /**
+   * Record an event. Never throws; says why when it refuses or drops one. `at` is when it happened
+   * (now when absent); `consent` says whether the person agreed to usage events, in place of the
+   * service-wide check.
+   */
+  track(name: string, did: string | undefined, props: Record<string, unknown> = {}, opts: { at?: string; consent?: boolean } = {}): TrackResult {
     try {
       const checked = this.registry.check(name, props)
       if (!checked.ok) return this.refuse(checked.reason)
       const { type } = checked
       if (type.subject !== 'none' || type.class === 'usage') {
-        if (typeof did !== 'string' || !did.startsWith('did:')) return this.refuse(`${name} needs the person's DID`)
+        if (!this.validId(did)) return this.refuse(this.idProblem(name))
       }
-      if (type.class === 'usage' && !this.opts.consent(did!)) return { ok: true, dropped: 'consent' }
-      const subject = type.subject === 'did' ? did : type.subject === 'pseudonym' ? pseudonym(this.key, did!) : undefined
+      if (type.class === 'usage' && !(opts.consent ?? this.opts.consent(did!))) return { ok: true, dropped: 'consent' }
+      // An app's IDs are never kept as given: a type with subject did keeps the pseudonym too.
+      const subject = type.subject === 'did' && this.opts.ids !== 'id' ? did : type.subject !== 'none' ? pseudonym(this.key, did!) : undefined
       if (type.once) {
         let s = this.seen.get(name)
         if (!s) this.seen.set(name, (s = new Set()))
         if (s.has(subject!)) return { ok: true, dropped: 'once' }
         s.add(subject!)
       }
-      const t = this.clock()
+      const t = opts.at ? Date.parse(opts.at) : this.clock()
+      if (!Number.isFinite(t)) return this.refuse(`${name}: timestamp must be an ISO date`)
       const at = new Date(t).toISOString()
       const ev: StoredEvent = { type: name, ...(subject ? { subject } : {}), props: checked.props, at }
       if (type.fold) {
@@ -158,6 +185,8 @@ export class Analytics {
 
   private refuse(reason: string): TrackResult {
     if (!this.warned.has(reason)) {
+      // An app's events come from anywhere: the reasons logged once each stay bounded.
+      if (this.warned.size >= 1000) this.warned.clear()
       this.warned.add(reason)
       this.log(`analytics: refused: ${reason}`)
     }
@@ -171,12 +200,12 @@ export class Analytics {
       const have = new Map((await store.list(this.nsid.eventType)).map((r) => [r.rkey, JSON.stringify(r.value)]))
       for (const t of this.registry.list()) {
         const rec = typeRecord(t)
-        const before = have.get(t.name)
+        const before = have.get(rkeyOf(t.name))
         if (before && sameRecord(before, rec)) continue
-        await store.put(this.nsid.eventType, t.name, rec)
+        await store.put(this.nsid.eventType, rkeyOf(t.name), rec)
       }
       for (const t of this.registry.list().filter((t) => t.once)) {
-        const r = await store.get<{ subjects?: { subject: string }[] }>(this.nsid.firstSeen, t.name)
+        const r = await store.get<{ subjects?: { subject: string }[] }>(this.nsid.firstSeen, rkeyOf(t.name))
         const s = this.seen.get(t.name) ?? new Set<string>()
         for (const f of r?.value?.subjects ?? []) s.add(f.subject)
         this.seen.set(t.name, s)

@@ -145,6 +145,8 @@ import { computerEvent, errorEvent, OpsLog, opsLogText, OpsSpace, reportEvent } 
 import { Analytics } from './analytics/index.ts'
 import { ANALYTICS_NS, funnelAnalytics, LANGUID_EVENTS } from './analytics-events.ts'
 import { analyticsRoutes } from './routes/analytics.ts'
+import { productAnalyticsRoutes } from './routes/product-analytics.ts'
+import { Projects } from './analytics-projects.ts'
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import type { PageCtx, Route } from './routes/ctx.ts'
@@ -466,6 +468,14 @@ export function createService(opts: ServeOptions) {
     secret: process.env.LANGUID_SECRET_KEY || opts.token,
     consent: (did) => reads.preferences(did)?.telemetry === true,
     writer: process.env.FLY_MACHINE_ID ?? 'service',
+    log,
+  })
+  /** Product analytics for owners' own apps (src/analytics-projects.ts): each project a private space of its owner's, written by the ops account. */
+  const projects = new Projects({
+    ops: () => opsSpace.open(),
+    writer: () => opsAuthority(readState),
+    ownerActor: (did) => ownerActor(did),
+    secret: process.env.LANGUID_SECRET_KEY || opts.token,
     log,
   })
   // Which threads have work left, and how far each space's op log was read: pointers only (docs/work.md#index).
@@ -9037,6 +9047,14 @@ export function createService(opts: ServeOptions) {
     ...feedbackRoutes(pageCtx, { agentsOf, submitFeedback, shareFeedback, isShared: async (a) => !!(await (await telemetryOf(a)).existingSharing())?.share }),
     ...adminOpsRoutes(pageCtx, { ops, opsMessages, systemNote, pushSystemNote, feedbackItems, triageFeedback, maintainerDids, sharedWith }),
     ...analyticsRoutes(pageCtx, { analytics }),
+    ...productAnalyticsRoutes(pageCtx, {
+      projects,
+      bearerOwner: (req) => {
+        const c = authenticate(req.headers.authorization, req)
+        return c && c !== 'token-elsewhere' ? c.did : undefined
+      },
+      origin: () => serviceOrigin(),
+    }),
     ...adminRoutes(pageCtx, { agentsOf, afterBilling, deleteTestOwners, funnel, sandboxes, ops, opsSpace, ownerByHandle, sharesUsage, visits }),
   ]
 
@@ -9643,7 +9661,7 @@ export function createService(opts: ServeOptions) {
         }
       })
       ops.event({ level: 'info', kind: 'boot', message: `stopping: ${reason}${going.length ? ` (${going.length} run(s) cut off)` : ''}` })
-      const flushed = opts.ops ? Promise.all([ops.flush(), analytics.flush({ final: true })]) : Promise.resolve()
+      const flushed = opts.ops ? Promise.all([ops.flush(), analytics.flush({ final: true }), projects.flushAll()]) : Promise.resolve()
       const writes = going.map((r) => {
         log(`run ${r.id} for ${r.agent} cut off: ${reason}`)
         const e = Object.assign(new Error(`a run on thread ${r.thread} was cut off: ${reason}`), { name: 'RunLost', stack: undefined })

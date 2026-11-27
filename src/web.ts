@@ -1823,7 +1823,7 @@ export function settingsNav(path: string, o: { admin?: boolean; news?: boolean; 
     `<nav class="set-nav" aria-label="Settings">` +
     (o.setup ? `<a class="finish" href="/?setup=show">Finish setup</a>` : '') +
     `<h2>Account</h2>${a('/profile', 'About you')}${a('/settings/notifications', 'Notifications')}` +
-    `<h2>Connections</h2>${a('/settings/models', 'Models')}${a('/computers', 'Computers')}${a('/discord', 'Discord')}${a('/telegram', 'Telegram')}${a('/settings/apps', 'Apps')}` +
+    `<h2>Connections</h2>${a('/settings/models', 'Models')}${a('/computers', 'Computers')}${a('/discord', 'Discord')}${a('/telegram', 'Telegram')}${a('/settings/apps', 'Apps')}${a('/analytics', 'Product analytics')}` +
     `<h2>Money</h2>${a('/usage', 'Usage')}${a('/billing', 'Billing')}` +
     `<h2>Languid</h2>${a('/whats-new', 'What’s new', o.news ? '<span class="dot" title="Something new since you last looked"></span>' : '')}` +
     `<a href="/docs"${NEW_TAB}>Docs${ICON_EXTERNAL}</a>${o.admin ? a('/admin', 'Admin') : ''}` +

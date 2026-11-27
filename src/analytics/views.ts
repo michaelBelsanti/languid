@@ -73,3 +73,30 @@ export function funnel(firsts: FirstSeen[], steps: string[]): { cohorts: FunnelC
   }
   return { cohorts: [...cohorts].sort((a, b) => b[0].localeCompare(a[0])).map(([week, reached]) => ({ week, reached })), total }
 }
+
+/**
+ * A funnel over any event types, from saved events: a subject counts at a step when it did that
+ * step after every step before it, in order (each step's first time after the step before). Events
+ * with no subject don't count. Returns how many subjects reached each step.
+ */
+export function eventFunnel(events: { type: string; subject?: string; at: string }[], steps: string[]): number[] {
+  const reached = steps.map(() => 0)
+  if (!steps.length) return reached
+  const bySubject = new Map<string, { type: string; at: string }[]>()
+  for (const e of events) {
+    if (!e.subject || !steps.includes(e.type)) continue
+    const list = bySubject.get(e.subject) ?? []
+    list.push(e)
+    bySubject.set(e.subject, list)
+  }
+  for (const list of bySubject.values()) {
+    list.sort((a, b) => a.at.localeCompare(b.at))
+    let i = 0
+    for (const e of list) {
+      if (e.type !== steps[i]) continue
+      reached[i]++
+      if (++i === steps.length) break
+    }
+  }
+  return reached
+}

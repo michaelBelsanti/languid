@@ -3,6 +3,6 @@
 // move to its own package later. Languid's own event types are in src/analytics-events.ts.
 
 export { Analytics, type AnalyticsOptions, type Batch, pseudonym, pseudonymKey, type StoredEvent, type TrackResult } from './client.ts'
-export { collections, type Collections, definitionErrors, errText, type EventClass, type EventType, propError, type PropType, Registry, type SubjectKind, typeRecord } from './registry.ts'
+export { collections, type Collections, definitionErrors, errText, type EventClass, type EventType, propError, type PropType, type PropValue, Registry, rkeyOf, type SubjectKind, typeRecord } from './registry.ts'
 export { type AnalyticsStore, type FirstSeen, type Rollup, rollupKey, RollupStep } from './rollup.ts'
-export { dayRange, funnel, type FunnelCohort, type Series, series, weekOf } from './views.ts'
+export { dayRange, eventFunnel, funnel, type FunnelCohort, type Series, series, weekOf } from './views.ts'
