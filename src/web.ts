@@ -2125,11 +2125,6 @@ const LANDING_POINTS: [icon: string, title: string, text: string][] = [
     'Chat in your browser, with nothing to install. Discord, Telegram, Claude, ChatGPT and your terminal reach the same agent, with the same memory.',
   ],
   [
-    '<path d="M12.6 12.4c-.5.3-1.2 0-1.2-.7 0-1 1.2-1.6 2.2-1.1 1.4.6 1.5 2.6.4 3.6-1.6 1.4-4.3.8-5.1-1.2-.9-2.4.9-4.9 3.4-5.2 3.2-.4 5.7 2.3 5.4 5.4-.3 3.3-3.4 5.6-6.6 5.2"/>',
-    'See what your agent remembers',
-    'Read your agent\'s memory in the browser, fix mistakes, and choose what stays in mind.',
-  ],
-  [
     '<rect x="4.5" y="5.5" width="15" height="10" rx="1.5"/><path d="M2.5 19h19"/>',
     'Works on your computers',
     'Connect a computer with one command and your agent can run tasks there. Your agent can also work in a cloud sandbox.',
@@ -2170,7 +2165,7 @@ const LANDING_STYLE = [
   '.scene svg{display:block;width:100%;height:auto}',
   '.scene :is(path,circle){stroke-width:1.5px;vector-effect:non-scaling-stroke}',
   '.scene .thin{stroke-width:1px}.scene .dots{stroke-width:1.75px;stroke-dasharray:0 6}',
-  '.points{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:var(--s-7) var(--s-6);margin:var(--s-7) 0 0;padding-top:var(--s-7);border-top:var(--hairline) solid var(--hair)}',
+  '.points{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s-7) var(--s-6);margin:var(--s-7) 0 0;padding-top:var(--s-7);border-top:var(--hairline) solid var(--hair)}',
   '.point svg{width:28px;height:28px;color:var(--fg)}',
   `.point h2{margin:var(--s-3) 0 var(--s-2);font-family:${DISPLAY};font-weight:var(--w-regular);font-size:var(--d-sm);line-height:1.2}`,
   '.point p{margin:0;color:var(--ink2);font-size:var(--t-md);max-width:34ch}',
@@ -2182,7 +2177,9 @@ const LANDING_STYLE = [
   '.foot{margin:clamp(4rem,10vw,6rem) 0 0;padding-top:var(--s-5);border-top:var(--hairline) solid var(--hair);display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--s-3) var(--s-6);font-size:var(--t-sm);color:var(--muted);text-align:left}',
   '.foot p{margin:0}.foot .links{display:flex;flex-wrap:wrap;gap:var(--s-5)}',
   '.foot a{color:var(--muted)}.foot a:hover{color:var(--fg)}',
-  '@media (max-width:40rem){body.landing{padding:1rem 1rem 2rem}.points{gap:var(--s-6)}}',
+  // Eight points: four across on a wide screen, two on a tablet, one on a phone, so no row is left half empty.
+  '@media (min-width:56rem){.points{grid-template-columns:repeat(4,minmax(0,1fr))}}',
+  '@media (max-width:40rem){body.landing{padding:1rem 1rem 2rem}.points{gap:var(--s-6);grid-template-columns:1fr}}',
 ].join('')
 
 /** What connecting a computer exposes, shown before every command or button that connects one. */

@@ -5,11 +5,11 @@ Languid is an AI agent for the Atmosphere, the network of apps built on atproto,
 With Languid, your agent can:
 
 - [Talk with you](quickstart.md#3-talk-to-your-agent) on languid.ai, in a terminal, on Discord or Telegram, or in an MCP app such as Claude.
-- [Use Atmosphere apps](app-passwords.md#let-your-agent-use-a-service-directly) such as Bluesky under their own account. Languid is built to read your data from more apps through atproto Spaces, which opens on December 1.
+- [Use Atmosphere apps](app-passwords.md#let-your-agent-use-a-service-directly) such as Bluesky under their own account.
 - [Remember you](agents.md#memory-blocks) across every thread, in notes you can read and edit.
 - [Run commands](computers.md) on computers you connect.
 - [Use tools](tools.md) from services such as Linear, Notion and GitHub.
-- [Take on big jobs](machines.md) in the background, on a schedule, and tell you when the work is done. Languid is built to run waiting work when compute costs less.
+- [Take on big jobs](machines.md) in the background, on a schedule, and tell you when the work is done.
 
 ## Get started
 
