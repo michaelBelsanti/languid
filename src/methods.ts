@@ -945,7 +945,7 @@ const machineName = (store: AgentStore, rkey: unknown) => {
 const triggerSchema: Schema = {
   type: ['object', 'null'],
   description:
-    'When it runs. { type: "threadSettled", quietMinutes } after a conversation of yours goes quiet (default 30 minutes); ' +
+    'When it runs. { type: "threadSettled", quietMinutes } after a conversation of yours goes quiet (default 30 minutes), skipping conversations waiting on your owner (wait_for_owner) unless includeAwaiting is true; ' +
     '{ type: "schedule", startsAt, intervalSeconds? } once at startsAt (ISO time with a timezone), or every intervalSeconds (60 or more) from it; ' +
     '{ type: "jobEnd" } when one of your background jobs finishes; ' +
     '{ type: "recordWritten", collection, match? } once for each new record of that collection in your space (made after the Machine), optionally only those whose top-level text fields equal match; { type: "recordWritten", collection, match?, quietMinutes } instead runs once for a burst of them, after quietMinutes (1-1440) with none new. ' +
@@ -954,6 +954,7 @@ const triggerSchema: Schema = {
     type: { type: 'string', enum: ['threadSettled', 'schedule', 'jobEnd', 'recordWritten'] },
     collection: str('recordWritten: the collection NSID to watch'),
     match: { type: 'object', description: 'recordWritten: up to 4 top-level fields and the text each must equal' },
+    includeAwaiting: { type: 'boolean', description: 'threadSettled: also run on conversations waiting on your owner' },
     quietMinutes: int('threadSettled: minutes of quiet (default 30); recordWritten: batch, minutes with no new record (1-1440)', 1, 10080, 30),
     startsAt: str('schedule: first run, ISO time with a timezone'),
     intervalSeconds: int('schedule: seconds between runs; omit to run once', 60, 31622400),

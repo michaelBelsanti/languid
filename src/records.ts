@@ -387,6 +387,12 @@ export interface Thread {
    * v210 blocked the call instead). An ordinary thread otherwise, kept like any other; lists leave it out.
    */
   parent?: { thread: string; call: string; wake?: boolean }
+  /**
+   * The agent's reply needs the owner (a question, a decision, something only they can do): set by
+   * the agent's wait_for_owner tool. It holds until the owner writes in the thread after `since`
+   * (awaitingOwner, src/machines.ts); nothing clears the field itself.
+   */
+  awaiting?: { since: string; need: string }
 }
 
 export type MessagePart =
@@ -449,7 +455,7 @@ export interface Wakeup {
 /** When a Machine fires (docs/machines.md). */
 export type MachineTrigger =
   /** A conversation whose last message is a finished assistant reply, quiet for `quietMinutes`. */
-  | { $type?: 'ai.languid.machine#threadSettled'; type: 'threadSettled'; quietMinutes: number }
+  | { $type?: 'ai.languid.machine#threadSettled'; type: 'threadSettled'; quietMinutes: number; /** Also run on threads waiting on the owner (Thread.awaiting), which are skipped otherwise. */ includeAwaiting?: boolean }
   /** UTC-anchored, as old schedules: once at startsAt, or every intervalSeconds from it. */
   | { $type?: 'ai.languid.machine#schedule'; type: 'schedule'; startsAt: string; intervalSeconds?: number }
   /** A background job ends. */

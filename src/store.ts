@@ -62,7 +62,7 @@ import { labelText } from './enroll.ts'
 import { noRunners, type RunnerPool } from './hub.ts'
 import { loadImage, IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
 import type { JobReport } from './jobs.ts'
-import { machineInput, machinePolicy, machinesContext, machineToolNames, resolveMachine } from './machines.ts'
+import { awaitingOwner, machineInput, machinePolicy, machinesContext, machineToolNames, resolveMachine } from './machines.ts'
 import type { ToolContent } from './runner.ts'
 import type { AgentEntry, State } from './state.ts'
 import { sameUrlKey, untrusted, type FetchedPage, type SearchResult } from './web-search.ts'
@@ -1064,6 +1064,27 @@ export class AgentStore {
     return rec
   }
 
+  /** Mark a thread as waiting on the owner (Thread.awaiting) until they next write in it. */
+  async markAwaiting(rkey: string, need: string) {
+    const thread = this.threads.find((t) => t.rkey === rkey)
+    if (!thread) throw new Error(`unknown thread ${rkey}`)
+    const value: Thread = { ...thread.value, awaiting: { since: now(), need } }
+    const { uri, cid } = await this.repo.put(NSID.thread, rkey, { ...value })
+    const rec: Rec<Thread> = { ...thread, uri, cid, value }
+    this.remember([rec])
+    return rec
+  }
+
+  /** The threads waiting on the owner now (awaitingOwner), leaving out archived ones. */
+  awaitingThreads(): string[] {
+    return this.threads.filter((t) => t.value.awaiting && !t.value.archivedAt && this.awaiting(t.rkey)).map((t) => t.rkey)
+  }
+
+  /** What the agent needs from the owner in this thread, while it waits on them (awaitingOwner). */
+  awaiting(rkey: string): string | undefined {
+    return awaitingOwner(this.threads.find((t) => t.rkey === rkey), this.messages, this.entry.owner)
+  }
+
   /** Give a thread its own model, or (undefined) let it use the agent's again. */
   async setThreadModel(rkey: string, model: { provider: string; id: string; reasoning?: string } | undefined) {
     const thread = this.threads.find((t) => t.rkey === rkey)
@@ -1128,6 +1149,8 @@ export class AgentStore {
           // Archived, and nothing said since: lists leave it out unless asked for archived ones.
           archived: !!t.value.archivedAt && t.value.archivedAt >= (msgs.at(-1)?.value.createdAt ?? ''),
           ...(t.value.archivedAt ? { archivedAt: t.value.archivedAt } : {}),
+          // The agent asked the owner something here and they haven't answered (wait_for_owner).
+          ...(t.value.awaiting && awaitingOwner(t, msgs, this.entry.owner) ? { awaiting: true } : {}),
         }
       })
       .filter((t) => o.archived || !t.archived)
@@ -1243,6 +1266,14 @@ export class AgentStore {
     }
     if (name === 'task') return this.runTask(toolCallId, params)
     if (name === 'dismiss') return { text: 'dismissed: no answer will be sent', isError: false }
+    if (name === 'wait_for_owner') {
+      const thread = this.callsById.get(toolCallId)?.value.thread
+      const need = typeof params?.need === 'string' ? params.need.replace(/\s+/g, ' ').trim().slice(0, 200) : ''
+      if (!thread) return { text: 'unknown tool call', isError: true }
+      if (!need) return { text: 'need is required: say what you need from your owner', isError: true }
+      await this.markAwaiting(thread, need)
+      return { text: 'Marked: this conversation shows Needs you until your owner writes in it. Ask your question now and end your turn.', isError: false }
+    }
     if (name === 'ops_log') {
       if (!this.feedback?.opsLog) return { text: 'Only the Languid maintainer\'s agents can read the ops log.', isError: true }
       try {

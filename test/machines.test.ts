@@ -114,6 +114,23 @@ test('a settled conversation fires once per last message, coalesced, and only af
   assert.equal(s.all(NSID.wakeup).length, 2)
 })
 
+test('a conversation waiting on the owner does not settle until they answer, unless the Machine asks for those too', async () => {
+  const s = space()
+  s.put(NSID.machine, 'mk', machine())
+  s.put(NSID.machine, 'all', machine({ trigger: { type: 'threadSettled', quietMinutes: 30, includeAwaiting: true } }))
+  s.put(NSID.message, '0001', ask('plan', T0 + 60_000))
+  s.put(NSID.message, '0002', reply('plan', T0 + 120_000))
+  s.put(NSID.thread, 'plan', { title: 'Plan', createdAt: iso(T0), awaiting: { since: iso(T0 + 110_000), need: 'pick a date' } })
+  const quiet = T0 + 120_000 + 30 * 60_000
+  await reconcileWakeups(s.harness(), quiet)
+  assert.deepEqual(s.all(NSID.wakeup).map((w) => w.value.source.uri.split('/').pop()), ['all'])
+  // The owner answers and the agent replies: now it settles for both.
+  s.put(NSID.message, '0003', ask('plan', quiet + 60_000))
+  s.put(NSID.message, '0004', reply('plan', quiet + 120_000))
+  await reconcileWakeups(s.harness(), quiet + 120_000 + 30 * 60_000)
+  assert.equal(s.all(NSID.wakeup).filter((w) => w.value.source.uri.endsWith('/mk')).length, 1)
+})
+
 test('dailyRuns caps what a Machine starts each UTC day; the rest wait for tomorrow', async () => {
   const s = space()
   s.put(NSID.machine, 'mk', machine({ dailyRuns: 2 }))

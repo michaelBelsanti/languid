@@ -11,7 +11,7 @@ import { REMOTE_OK } from './remote-steps.ts'
 import { advance, directLane } from './step.ts'
 import { MANAGED_MARKUP } from './owners.ts'
 import type { WorkIndex } from './work-index.ts'
-import { batchPrompt, jobKey, jobPrompt, loadTemplates, migrateLegacy, recordBatch, recordFires, recordKey, recordPrompt, resolveMachine, runsToday, settledConversations, settledKey, type WatchedRecord } from './machines.ts'
+import { awaitingOwner, batchPrompt, jobKey, jobPrompt, loadTemplates, migrateLegacy, recordBatch, recordFires, recordKey, recordPrompt, resolveMachine, runsToday, settledConversations, settledKey, type WatchedRecord } from './machines.ts'
 import { NSID, now, type Machine, type Message, type Schedule, type StrongRef, type Thread, type ToolJob, type Wakeup } from './records.ts'
 
 export const ref = (r: SpaceRecord): StrongRef => ({ uri: r.uri, cid: r.cid })
@@ -287,6 +287,8 @@ export async function reconcileWakeups(h: Harness, time = Date.now(), listing?: 
       for (const { message, settledAt } of settledConversations(messages.filter((x) => !automated.has(x.value.thread)), automated, quiet, m.value.createdAt, time)) {
         if (left <= 0) break
         if (openSourceThreads.has(`${m.uri}|${message.value.thread}`)) continue
+        // A reply that asked the owner something isn't a finished conversation: leave it until they answer.
+        if (!trigger.includeAwaiting && awaitingOwner(threads.find((t) => t.rkey === message.value.thread), messages, h.entry.owner)) continue
         if (await materialize(settledKey(m.uri, message.uri), m, 'machine', settledAt, goal, { ...extra, subject: ref(message), sourceThread: message.value.thread })) left--
       }
     } else if (trigger.type === 'jobEnd') {

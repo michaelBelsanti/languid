@@ -6,7 +6,7 @@ Add, turn on or turn off Machines on [Machines](/agent/machines). Start with **M
 
 ## When a Machine runs
 
-- **After a conversation goes quiet:** 30 minutes after the last message, by default.
+- **After a conversation goes quiet:** 30 minutes after the last message, by default. A conversation where your agent is waiting on your answer doesn't count until you reply, unless your agent sets the Machine to include those.
 - **On a schedule:** once, or every so often.
 - **When a background command finishes** on one of your [computers](computers.md#commands-that-run-longer-than-10-seconds).
 - **On new items:** once per new item your agent can read, such as shared feedback for Languid's own agents. With quiet minutes set, the Machine waits until new items stop arriving and runs once for all of them. Only your agent sets this one up.

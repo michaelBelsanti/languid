@@ -4393,6 +4393,14 @@ export function createService(opts: ServeOptions) {
         state = 'running'
         thread ??= c.thread
       }
+      // A reply that asked the owner something waits on them with no run going (wait_for_owner).
+      if (state === 'idle') {
+        const asking = loadedStores.get(name)?.awaitingThreads().find((t) => !runs.busy(name, t))
+        if (asking) {
+          state = 'waiting'
+          thread = asking
+        }
+      }
       if (state === 'idle') {
         let last: Run | undefined
         for (const r of runs.list()) if (r.agent === name && (!last || r.startedAt > last.startedAt)) last = r

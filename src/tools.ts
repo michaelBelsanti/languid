@@ -269,6 +269,14 @@ export const TOOL_SPECS: Spec[] = [
     parameters: obj({ reason: str('Why no answer is needed, in a few words') }, ['reason']),
   },
   {
+    name: 'wait_for_owner',
+    executor: 'harness',
+    description:
+      'Mark this conversation as waiting on your owner. Call it when your reply asks them a question, needs their decision, or needs something only they can do before you can go on; then end your turn with that question. ' +
+      'The conversation shows Needs you until they write in it again, and Machines that run when a conversation goes quiet leave it alone until then. Don\'t call it for an optional offer ("want me to…?") that you can go on without.',
+    parameters: obj({ need: str('What you need from them, in a few words, such as "pick a launch date"') }, ['need']),
+  },
+  {
     name: 'discord_channels',
     executor: 'harness',
     locks: false,
@@ -480,7 +488,7 @@ export const asksForMethods = (tool: string) => tool === 'xrpc' || Object.hasOwn
 export const DISCORD_TOOLS = new Set(['send_message', 'dismiss', 'discord_channels'])
 
 /** Tools a task's thread never gets: no tasks of its own, no messages out. */
-export const HELPER_EXCLUDED = new Set(['task', 'send_message', 'dismiss', 'discord_channels'])
+export const HELPER_EXCLUDED = new Set(['task', 'send_message', 'dismiss', 'discord_channels', 'wait_for_owner'])
 
 /** Tools only the Languid maintainer's own agents are offered (the harness has a feedback inbox). */
 export const MAINTAINER_TOOLS = new Set(['feedback_inbox', 'feedback_triage', 'ops_log', 'ops_issue'])

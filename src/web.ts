@@ -440,7 +440,8 @@ const SYSTEM = [
   '.app-nav .nest .threads a:hover{background:var(--tint);color:var(--fg)}.app-nav .nest .threads li.on a{background:var(--tint2);font-weight:500}',
   '.app-nav .nest .threads .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}',
   '.app-nav .nest .threads time{flex:none;margin-left:auto;font-size:var(--t-xs);color:var(--faint);font-variant-numeric:tabular-nums}',
-  '.app-nav .nest .threads li:is(:hover,:focus-within) time{visibility:hidden}',
+  '.app-nav .nest .threads .need{flex:none;margin-left:auto;font-size:var(--t-xs);color:var(--fg);white-space:nowrap}',
+  '.app-nav .nest .threads li:is(:hover,:focus-within) :is(time,.need){visibility:hidden}',
   '@media(hover:none){.app-nav .nest .threads a{padding-right:3.9rem}}.app-nav .nest .threads li:is(:hover,:focus-within) a{padding-right:3.9rem}',
   '.app-nav .nest .threads li.more{margin:var(--s-1) 0 0;padding:.42rem .6rem;font-size:var(--t-xs);color:var(--faint)}',
   '.app-nav .nav-foot{margin-top:auto;padding-top:var(--s-1);border-top:1px solid var(--hair)}',
@@ -2988,7 +2989,7 @@ export interface ChatView {
   /** The agent's permissions mode (its config's approval); absent, ask. */
   approval?: 'ask' | 'allow' | 'auto'
   computers: { name: string; online: boolean }[]
-  threads: { rkey: string; title: string; name: string; preview: string; updatedAt: string }[]
+  threads: { rkey: string; title: string; name: string; preview: string; updatedAt: string; awaiting?: boolean }[]
   /** The thread shown, or undefined for a new one. */
   thread?: string
   items: ChatItem[]
@@ -3477,7 +3478,7 @@ export const NEST_SPLIT = '<!--languid:threads-->'
  * The current agent's part of the sidebar: New thread, then (after NEST_SPLIT) its latest threads, which scroll on their own.
  * thread is the one shown, on the chat page; undefined there means a new one, and null means no thread is open (another page).
  */
-export function agentNest(agent: string, threads: { rkey: string; name: string; updatedAt: string }[], thread?: string | null, now = Date.now()): string {
+export function agentNest(agent: string, threads: { rkey: string; name: string; updatedAt: string; awaiting?: boolean }[], thread?: string | null, now = Date.now()): string {
   const base = agentBase(agent)
   const threadHref = (rkey: string) => `${base}?thread=${encodeURIComponent(rkey)}`
   const on = (rkey: string) => (rkey === thread ? ' class="on"' : '')
@@ -3485,9 +3486,12 @@ export function agentNest(agent: string, threads: { rkey: string; name: string; 
     `<button type="button" class="rename" data-thread="${esc(t.rkey)}" data-name="${esc(t.name)}" aria-label="Rename thread: ${esc(t.name)}" title="Rename">${ICON_RENAME}</button>`
   const archiveButton = (t: { rkey: string; name: string }) =>
     `<button type="button" class="archive" data-thread="${esc(t.rkey)}" aria-label="Archive thread: ${esc(t.name)}" title="Archive">${ICON_ARCHIVE}</button>`
-  const threadItem = (t: { rkey: string; name: string; updatedAt: string }) =>
+  const threadItem = (t: { rkey: string; name: string; updatedAt: string; awaiting?: boolean }) =>
     `<li${on(t.rkey)}><a href="${threadHref(t.rkey)}"${t.rkey === thread ? ' aria-current="page"' : ''} title="${esc(t.name)}">` +
-    `<span class="t">${esc(t.name)}</span><time datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time></a>${renameButton(t)}${archiveButton(t)}</li>`
+    `<span class="t">${esc(t.name)}</span>` +
+    // Waiting on the owner's answer says so where the time would be.
+    (t.awaiting ? '<span class="need">Needs you</span>' : `<time datetime="${esc(t.updatedAt)}">${ago(t.updatedAt, now)}</time>`) +
+    `</a>${renameButton(t)}${archiveButton(t)}</li>`
   const fresh = thread === undefined
   const older = threads.length - PANEL_THREADS
   return (

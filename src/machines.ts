@@ -17,7 +17,7 @@ import { tid } from './atproto/tid.ts'
 import type { ScriptApproval } from './store.ts'
 import { runScript, visibleMethods } from './codemode.ts'
 import { decide, narrow, parsePolicy, visible, type Effect, type Policy, type PolicyRule } from './policy.ts'
-import { NSID, now, type AgentConfig, type Machine, type MachineTrigger, type Message, type Schedule, type StrongRef, type ToolCall, type Wakeup } from './records.ts'
+import { NSID, now, type AgentConfig, type Machine, type MachineTrigger, type Message, type Schedule, type StrongRef, type Thread, type ToolCall, type Wakeup } from './records.ts'
 import { intentionProblem, METHOD_TOOLS, piTools } from './tools.ts'
 
 export const DEFAULT_DAILY_RUNS = 50
@@ -393,7 +393,8 @@ export function validateTrigger(t: any): MachineTrigger {
   if (type === 'threadSettled') {
     const q = t.quietMinutes ?? DEFAULT_QUIET_MINUTES
     if (!Number.isSafeInteger(q) || q < 1 || q > 10080) throw new Error('quietMinutes must be a whole number from 1 to 10080')
-    return { $type: TRIGGER_TYPES.threadSettled, type, quietMinutes: q }
+    if (t.includeAwaiting !== undefined && typeof t.includeAwaiting !== 'boolean') throw new Error('includeAwaiting must be true or false')
+    return { $type: TRIGGER_TYPES.threadSettled, type, quietMinutes: q, ...(t.includeAwaiting ? { includeAwaiting: true } : {}) }
   }
   if (type === 'schedule') {
     if (typeof t.startsAt !== 'string' || !Number.isFinite(Date.parse(t.startsAt))) throw new Error('startsAt must be an ISO timestamp')
@@ -894,6 +895,17 @@ export const utcDay = (time: number) => new Date(Math.floor(time / 86_400_000) *
 export function runsToday(machine: { uri: string }, wakeups: SpaceRecord<Wakeup>[], time: number): number {
   const day = utcDay(time)
   return wakeups.filter((w) => w.value.source.uri === machine.uri && w.value.createdAt >= day).length
+}
+
+/**
+ * Whether a thread is waiting on its owner: the agent marked it (Thread.awaiting) and the owner hasn't
+ * written in it since. Returns what the agent needs from them, or undefined.
+ */
+export function awaitingOwner(thread: { rkey: string; value: Thread } | undefined, messages: Iterable<{ value: Message }>, owner: string): string | undefined {
+  const a = thread?.value.awaiting
+  if (!thread || !a) return undefined
+  for (const { value: m } of messages) if (m.thread === thread.rkey && m.role === 'user' && m.author === owner && m.createdAt > a.since) return undefined
+  return a.need
 }
 
 /** The last message of each conversation that is a finished reply, quiet long enough, settled after `since`. */
