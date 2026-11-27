@@ -63,11 +63,11 @@ languid server start --open
 This runs all of Languid on this computer with no Docker: the service, a PDS and a private identity directory, each listening on 127.0.0.1 only, so nobody else can reach them. The first start installs the PDS (about 30 seconds); after that it starts in a few seconds. It prints your handle (`<your user name>.test`) and your password, and makes a first agent, `scout`.
 
 - **Models**: an Ollama on this computer is found by itself, and a new agent starts on one of its models (one already loaded, else the smallest). Model logins pi has on this computer work too. Add provider keys in `~/.languid/server/languid.env`.
-- **Linux tray**: **Languid on This Computer** in the tray menu starts and stops it and opens it.
+- **Menu bar and tray**: **Languid on This Computer** in the Mac menu bar (the snail) or the Linux tray starts it, stops it, opens it and copies your password. On a Mac, **Start at Login** in that menu starts it when you log in.
 - **Commands**: `languid server stop`, `restart`, `status`, `logs`, and `password` (prints the password again).
 - **Data**: `~/.languid/server`. Back up `secrets.env` there along with the rest of the folder.
 
-A crashed part restarts by itself. Running from the [Languid CLI](site/computers.md) on macOS and Windows should work the same way, but hasn't been tested there yet.
+A crashed part restarts by itself. It runs the same way on Linux and macOS; Windows hasn't been tested yet.
 
 ### With Docker
 

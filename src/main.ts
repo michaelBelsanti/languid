@@ -18,7 +18,7 @@ import { Harness } from './harness.ts'
 import type { FeedbackSink } from './store.ts'
 import { createModels } from './models.ts'
 import { runnerPlist, runnerService } from './launch-agent.ts'
-import { appPath, ensureMacApp, installAppRunner, runnersDir, snailPaths } from './mac-app.ts'
+import { appPath, ensureMacApp, installAppRunner, installAppServer, runnersDir, snailPaths } from './mac-app.ts'
 import { errorEvent } from './ops.ts'
 import { agentSession, checkAgentName, createAgent, deleteAccount, restoreAgent, ensureOwner, findOrphans, handleDomain, installationAuthority, rehandle } from './manager.ts'
 import { migrateAuthority } from './migrate.ts'
@@ -1310,6 +1310,12 @@ async function serverCommand(rest: string[], values: { name?: string; open?: boo
       say(info)
       const o = ls.owner()
       if (first && o) console.log(`\nYour password (also: languid server password):\n\n  ${o.password}\n`)
+      // On a Mac, Languid.app's menu bar snail stops, starts and opens it (not when the app itself asked).
+      if (process.platform === 'darwin' && !process.env.LANGUID_FROM_APP) {
+        const r = await installAppServer(ROOT, { node: process.execPath, cli: path.join(ROOT, 'src/cli.ts'), home: home(), path: process.env.PATH ?? '/usr/bin:/bin:/usr/sbin:/sbin' }).catch((e: Error) => ({ error: e.message }))
+        if ('error' in r) console.log(c.dim(`no menu bar item: ${r.error}`))
+        else console.log(c.dim(`${r.built ? `built ${appPath()}; ` : ''}Languid on This Computer in the menu bar stops, starts and opens it`))
+      }
       if (values.open) {
         const [cmd, ...args] = browserOpener()
         spawn(cmd, [...args, ls.SERVICE_URL], { detached: true, stdio: 'ignore' }).on('error', () => undefined).unref()

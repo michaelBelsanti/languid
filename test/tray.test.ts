@@ -101,6 +101,16 @@ test('the tray menu matches Languid.app', () => {
   assert.deepEqual(buildMenu([], false, act).map((i) => i.label), ['No runners. Run: languid computer setup', 'Start at Login', 'Quit Languid'])
 })
 
+test('Languid.app offers the server like the Linux tray', () => {
+  const swift = fs.readFileSync(path.join(ROOT, 'mac/Languid.swift'), 'utf8')
+  const tray = fs.readFileSync(path.join(ROOT, 'src/tray.ts'), 'utf8')
+  for (const label of ['Run Languid on This Computer', 'Languid on This Computer', 'Open Languid', 'Show Log', "Didn't start: ", 'Running at ']) {
+    assert.ok(swift.includes(label) && tray.includes(label), label)
+  }
+  // The app reads server.json and the owner the way src/local-server.ts writes them.
+  for (const key of ['"/secrets.env"', '"/server.json"', '"/home/state.json"', '"/logs/server.log"']) assert.ok(swift.includes(key), key)
+})
+
 test('the tray icon is the site snail', () => {
   const segs = snailSegments(snailPaths(ROOT))
   assert.ok(segs.length > 50)

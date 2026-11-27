@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 109, date: '2026-11-27', title: 'Languid on your Mac, from the menu bar', body: 'On a Mac, the snail in the menu bar now has Languid on This Computer: start, stop and open your own Languid, copy your password, and start it when you log in. Run languid update, then languid server start once.', href: '/docs/self-host#on-this-computer' },
   { n: 108, date: '2026-11-27', title: 'Threads that need you say so', body: 'When your agent\'s reply asks you something it can\'t go on without, the thread shows Needs you in the sidebar until you answer, and Machines that run after a conversation goes quiet wait for your reply instead of treating the question as the end.', href: '/docs/agents#threads' },
   { n: 107, date: '2026-11-27', title: 'A docs front page that explains Languid', body: 'The docs Overview now explains Languid from top to bottom: your agent, memory, models, where you talk to your agent, where your agent works, and scheduled work, each with a link to more.', href: '/docs' },
   { n: 106, date: '2026-11-27', title: 'Services in the docs', body: 'Speech to text, running a model, web search and reading a page each have their own docs page now, under a new Services section, with prices, limits and examples.', href: '/docs/api' },
