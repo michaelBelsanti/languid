@@ -62,7 +62,7 @@ export async function rest(token: string, method: string, path: string, body?: u
 
 /** Close codes after which reconnecting won't help. */
 const FATAL: Record<number, string> = {
-  4004: 'Discord refused the bot token',
+  4004: 'Discord didn\'t accept the bot token',
   4010: 'invalid shard',
   4011: 'sharding required',
   4012: 'invalid API version',

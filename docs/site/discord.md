@@ -37,7 +37,7 @@ Check **Health** on the bot's page first.
 
 | symptom | fix |
 |---|---|
-| Hears only DMs and mentions | Turn on Message Content Intent in the developer portal, then paste the token again under **Token** on the bot's page. |
+| Answers only DMs and mentions | Turn on Message Content Intent in the developer portal, then paste the token again under **Token** on the bot's page. |
 | No answer in a private channel | In the channel's settings, under **Permissions**, add the bot. |
 | Can't open threads | Choose **Add to a server** again to grant Create Public Threads. |
 | Sends text but no images | Give the bot **Attach Files** in that channel. |

@@ -144,7 +144,7 @@ export async function clientFor(f: McpFetch, as: AuthServerMeta, o: { metadataUr
     }),
   })
   if ((r.status !== 201 && r.status !== 200) || typeof r.json?.client_id !== 'string') {
-    throw new OAuthError(`the authorization server refused to register Languid (${r.status}${r.json?.error ? `: ${String(r.json.error_description ?? r.json.error).slice(0, 200)}` : ''})`)
+    throw new OAuthError(`Languid couldn't register with the server's sign-in service (${r.status}${r.json?.error ? `: ${String(r.json.error_description ?? r.json.error).slice(0, 200)}` : ''})`)
   }
   return { clientId: r.json.client_id, ...(typeof r.json.client_secret === 'string' ? { clientSecret: r.json.client_secret } : {}), via: 'dcr' }
 }
@@ -208,7 +208,7 @@ async function tokenRequest(f: McpFetch, as: AuthServerMeta, form: Record<string
   else body.set('client_id', client.clientId)
   const r = await fetchJson(f, as.token_endpoint, { method: 'POST', headers, body: body.toString() })
   if (r.status !== 200 || typeof r.json?.access_token !== 'string') {
-    throw new OAuthError(`the authorization server refused (${r.status}${r.json?.error ? `: ${String(r.json.error_description ?? r.json.error).slice(0, 200)}` : ''})`)
+    throw new OAuthError(`the server's sign-in service returned an error (${r.status}${r.json?.error ? `: ${String(r.json.error_description ?? r.json.error).slice(0, 200)}` : ''})`)
   }
   const j = r.json
   if (j.token_type && String(j.token_type).toLowerCase() !== 'bearer') throw new OAuthError(`unsupported token type ${String(j.token_type).slice(0, 20)}`)

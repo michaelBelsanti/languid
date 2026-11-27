@@ -30,4 +30,4 @@ Each standard's page shows what the standard asks, how it's graded, and every tr
 
 ## For developers
 
-Standards are called evals in the code and the [command line](commands.md): `languid eval add`, `languid eval run` and the `ai.languid.eval.*` lexicons. [Evals](../evals.md) covers the case format, graders, runs and the training corpus.
+In the code and the [command line](commands.md), standards are called evals (`languid eval add`, `languid eval run`). [Evals](../evals.md) covers the case format, graders, runs and the training corpus.

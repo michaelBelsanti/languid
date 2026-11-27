@@ -319,7 +319,7 @@ export class TelegramBots {
     try {
       me = await this.api(token, 'getMe')
     } catch (err) {
-      if (err instanceof TelegramError && (err.status === 401 || err.status === 404)) throw new UserError('Telegram refused that token. Send /token to BotFather for a fresh one.')
+      if (err instanceof TelegramError && (err.status === 401 || err.status === 404)) throw new UserError('Telegram didn\'t accept that token. Send /token to BotFather for a fresh one.')
       throw err
     }
     if (this.shared && me.id === this.shared.id) throw new UserError("That's Languid's own bot.")

@@ -404,10 +404,10 @@ export function agentSettingsPage(v: SettingsView): Page {
         `</div>` +
         `<div class="num"><label for="allow-${esc(c.computer)}">Commands that run without asking</label>` +
         `<textarea class="code" id="allow-${esc(c.computer)}" name="allowCommands" rows="3" spellcheck="false" placeholder="git status&#10;npm test">${esc(c.rules.allowCommands.join('\n'))}</textarea>` +
-        `<small>One per line, matched by first words: <code>git status</code> covers <code>git status -s</code>, not <code>git push</code>. Chains need every part listed; <code>$( )</code>, backticks and redirects always ask. Allowing a program allows everything it can do.</small></div>` +
+        `<small>One per line, matched by first words: <code>git status</code> covers <code>git status -s</code>; <code>git push</code> needs its own line. Chains need every part listed; <code>$( )</code>, backticks and redirects always ask. Allowing a program allows everything it can do.</small></div>` +
         `<div class="num"><label for="deny-${esc(c.computer)}">Commands ${esc(shown)} may never run</label>` +
         `<textarea class="code" id="deny-${esc(c.computer)}" name="denyCommands" rows="3" spellcheck="false" placeholder="rm -rf&#10;git push --force">${esc(c.rules.denyCommands.join('\n'))}</textarea>` +
-        `<small>Refused even under "Allow all". Matches the command as typed, not what a script runs.</small></div>` +
+        `<small>These never run, even under "Allow all". Each line matches only the command as typed: commands inside a script aren't checked.</small></div>` +
         `<p><button class="small">Save rules for ${esc(c.computer)}</button></p>`,
     ) +
     `</div>`

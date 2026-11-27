@@ -27,9 +27,9 @@ See [Agents and memory](agents.md#use-the-browser-chat) and [Threads](agents.md#
 | `languid run <agent> -c <prompt>` | The same, continuing the latest thread |
 
 - `languid run` reads stdin when you give no prompt: `languid run scout -c <<< "and the tests?"`
-- `languid run` refuses `bash`, `edit` and `write` unless you add `--yes`. `--yes` never approves calls to services that need your approval.
+- `languid run` can't stop to ask you, so commands (`bash`) and file changes (`edit`, `write`) don't run unless you add `--yes`. `--yes` never approves using an outside service that needs your OK.
 - Anything after the agent's name in `languid chat` goes to pi: `languid chat scout -c` continues the last pi session in this folder.
-- Calls that need your approval: pick **Allow once**, **Always allow** (outside services) or **Deny** in pi, or answer in your [Inbox](/inbox). Closing pi cancels them.
+- When pi asks for your OK, pick **Allow once**, **Always allow** (outside services) or **Deny** in pi, or answer in your [Inbox](/inbox). Closing pi cancels them.
 
 ## Manage agents
 
@@ -55,7 +55,7 @@ The same rules as [Settings → Computers](/agent/settings?tab=computers#rules).
 | `languid permissions tool <agent> <computer> bash\|edit\|write ask\|allow\|deny` | Make a tool ask first, run without asking, or never run |
 | `languid permissions command <agent> <computer> allow\|deny\|remove <command…>` | Allow or deny a bash command by its first words |
 | `languid permissions reset <agent> <computer>` | Ask before every `bash`, `edit` and `write` there again |
-| `languid permissions service <agent> <service>` | Approve an outside service (such as `api.delve.town`) for signed-in calls. Add `--ask` or `--remove` |
+| `languid permissions service <agent> <service>` | Approve an outside service (such as `api.delve.town`) so your agent can use it signed in. Add `--ask` or `--remove` |
 | `languid permissions write <agent> <collection>` | Let scripts write one kind of data. Add `--rkey`, `--repo`, `--ask` or `--remove` |
 | `languid permissions policy <agent> [file\|-] [--default]` | Print, replace or reset the full script rules as JSON |
 
@@ -115,8 +115,8 @@ Type these in a pi chat, the terminal chat that `languid` opens.
 | `/threads new` | Start a new thread |
 | `/rename` | Name this thread |
 | `/compact` | Summarize the thread's older messages now. See [Long threads](agents.md#what-happens-when-a-thread-gets-long) |
-| `/permissions` | Ask first, [Auto](computers.md#let-a-model-approve-safe-calls-auto) or Allow all, for `bash`, `edit` and `write`. Saved on your agent, like **Permissions** in the browser chat |
-| `/auto` | Turn on [Auto](computers.md#let-a-model-approve-safe-calls-auto). `/auto off` goes back to asking first |
+| `/permissions` | Ask first, [Auto](computers.md#let-a-model-approve-safe-actions-auto) or Allow all, for `bash`, `edit` and `write`. Saved on your agent, like **Permissions** in the browser chat |
+| `/auto` | Turn on [Auto](computers.md#let-a-model-approve-safe-actions-auto). `/auto off` goes back to asking first |
 | `/approvals` | List the rules for [what runs without asking](computers.md#choose-what-runs-without-asking), and remove them |
 | `/languid` | Show your agent, this thread and your agent's computers |
 | `/languid blocks` | Show your agent's [memory](/agent/memory) blocks |

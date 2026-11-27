@@ -26,7 +26,7 @@ Then, in the Languid window that opens:
 
 ## Connect from a script
 
-Send the token from `languid login` as a header to skip the browser:
+Send the sign-in key that `languid login` saved, as a header, to skip the browser:
 
 ```sh
 curl https://languid.ai/mcp \
@@ -35,8 +35,8 @@ curl https://languid.ai/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-- This token can do anything you can. Keep it out of shared configs.
-- A token from the browser sign-in works only at `/mcp`.
+- Anyone with this key can do anything you can. Keep it out of shared files.
+- A key from the browser sign-in works only at `/mcp`.
 
 ## Tools a client can call
 
@@ -103,7 +103,7 @@ Clients that support MCP [skills](https://modelcontextprotocol.io/extensions/ski
 
 - A client can read and write your agents' conversations. It can't change your agents' settings, model or memory, or reach other people's agents.
 - Messages join your agent's thread, marked `mcp`, so you can carry on in [the chat](agents.md#use-the-browser-chat).
-- A command on one of your [computers](/computers) that would ask you first is refused, since the client has no way to ask you. Commands your **Always allow** rules cover still run ([Choose what runs without asking](computers.md#choose-what-runs-without-asking)).
+- A command on one of your [computers](/computers) that would ask you first doesn't run, since the client has no way to ask you. Commands your **Always allow** rules cover still run ([Choose what runs without asking](computers.md#choose-what-runs-without-asking)).
 - Messages spend your [credit](models.md#pay-with-languid-credit), like any chat.
 
 ## Size and rate limits
@@ -112,7 +112,7 @@ Clients that support MCP [skills](https://modelcontextprotocol.io/extensions/ski
 | --- | --- |
 | A message | 16,000 characters |
 | A reply returned | 32,000 characters; longer ones come back cut, with `truncated` |
-| Waiting in one call | 25 seconds |
+| Waiting in one request | 25 seconds |
 | Messages | about 60 a minute, shared with the chat and the CLI |
 | Runs at once | your account's usual limit |
 

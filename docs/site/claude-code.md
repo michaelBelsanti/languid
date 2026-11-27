@@ -2,7 +2,7 @@
 
 Let your agent hand work to Claude Code on one of your computers, on your own Claude plan.
 
-Anthropic lets other apps use Claude only with an [API key](models.md#connect-an-anthropic-api-key), billed per call. Claude Code, Anthropic's coding tool, can use your Claude plan. So your agent runs Claude Code as a command on a [computer](computers.md) you connected, where you signed in to Claude Code yourself. Your plan's usage limits apply. Languid never sees your Claude sign-in and doesn't bill the usage.
+Anthropic lets other apps use Claude only with an [API key](models.md#connect-an-anthropic-api-key), billed for each use. Claude Code, Anthropic's coding tool, can use your Claude plan. So your agent runs Claude Code as a command on a [computer](computers.md) you connected, where you signed in to Claude Code yourself. Your plan's usage limits apply. Languid never sees your Claude sign-in and doesn't bill the usage.
 
 ## Set up Claude Code on a computer
 
@@ -39,7 +39,7 @@ cd ~/code/app && claude -p "Fix the failing test in test/auth.test.ts" --output-
 
 Two separate sets of rules apply: Claude Code's own, and Languid's.
 
-**Claude Code's rules.** With `-p`, Claude Code can't ask you anything, so it refuses any tool its settings don't allow. Give it what the task needs:
+**Claude Code's rules.** With `-p`, Claude Code can't ask you anything, so any tool its settings don't allow just doesn't run. Give it what the task needs:
 
 - `--allowedTools "Read,Edit,Bash(npm test)"` allows those tools for one run.
 - `--permission-mode acceptEdits` lets it edit files.

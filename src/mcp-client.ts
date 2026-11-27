@@ -612,7 +612,7 @@ export class HttpMcpClient {
     const session = res.headers.get('mcp-session-id') ?? undefined
     if (res.status === 401 || res.status === 403) {
       await res.body?.cancel().catch(() => {})
-      throw new McpError('auth', res.status === 401 ? `${hostOf(this.url)} needs you to sign in` : `${hostOf(this.url)} refused access (403)`, { status: res.status, wwwAuthenticate: res.headers.get('www-authenticate') ?? undefined })
+      throw new McpError('auth', res.status === 401 ? `${hostOf(this.url)} needs you to sign in` : `${hostOf(this.url)} returned 403: Languid has no access`, { status: res.status, wwwAuthenticate: res.headers.get('www-authenticate') ?? undefined })
     }
     if (res.status >= 300 && res.status < 400) {
       await res.body?.cancel().catch(() => {})

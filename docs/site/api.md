@@ -72,7 +72,7 @@ GET /xrpc/ai.languid.web.fetch?url=https://example.org/
 
 - You get the page as text, with `url` (after redirects), `status`, `title`, `contentType`, `text` and `truncated`.
 - Reading pages is free.
-- Languid refuses private and local addresses, checks every redirect, stops after 20 seconds or 3 MB, and returns at most 40,000 characters (`maxChars` for fewer).
+- Languid doesn't fetch private or local addresses. It checks every redirect, stops after 20 seconds or 3 MB, and returns at most 40,000 characters (`maxChars` for fewer).
 
 ## Error codes
 

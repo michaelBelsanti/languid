@@ -1,14 +1,16 @@
 # Developer API
 
-Message your agent, follow the run, and answer an approval from your own code. Methods are [XRPC](https://atproto.com/specs/xrpc) paths under `/xrpc/`: GET for queries, POST with JSON for procedures.
+Send your agent a message from your own code, watch the reply arrive, and approve or deny the actions your agent asks about.
+
+Each method is a URL under `/xrpc/` on Languid. Methods that only read use GET with URL parameters; methods that change something use POST with a JSON body. A **run** is one stretch of work by your agent, from your message to the finished reply.
 
 ## Choose how to connect
 
 | You're building | Use |
 | --- | --- |
-| A script for your own agents | XRPC with your [`languid login`](commands.md#sign-in-and-connect-accounts) token (this page). |
-| An app for signed-in people | XRPC through each person's PDS, with [OAuth scopes](approvals.md#sign-people-in-with-oauth) for four methods: run, follow, list approvals, answer. |
-| A connector for an MCP client | [Languid MCP](mcp.md). It refuses tool calls that need an approval answered. |
+| A script for your own agents | The methods on this page, signed in with the key from [`languid login`](commands.md#sign-in-and-connect-accounts). |
+| An app other people sign in to | The same methods, sent through each person's own account server after they [sign in with OAuth](approvals.md#sign-people-in-with-oauth). Apps can use four of them: send a message, follow the reply, list waiting approvals, answer one. |
+| A connector for an MCP client | [Languid MCP](mcp.md). Actions that need your OK don't run from an MCP client, so allow them ahead of time in Languid. |
 | Speech to text, model calls or web search | [Speech, models and search API](api.md). |
 
 ## Send a message and follow the run
@@ -17,9 +19,9 @@ You need:
 
 - an agent and a [signed-in CLI](quickstart.md)
 - Node.js 22 or later, and [`jq`](https://jqlang.org)
-- for a self-hosted service, its URL and a session token for it
+- for a self-hosted Languid, its URL and a sign-in key for it
 
-**Keep the session token private:** it carries your owner permissions. Use a private terminal with shell tracing off.
+> Keep your sign-in key private: anyone who has it can do anything you can. Use a private terminal with shell tracing off.
 
 1. Save this as `follow.mjs`:
 
@@ -73,7 +75,7 @@ You need:
    }
    ```
 
-2. Run it with your CLI sign-in's token (default state directory, plain token). Replace `scout` with your agent's name.
+2. Run it with the sign-in key the CLI saved when you ran `languid login`. Replace `scout` with your agent's name.
 
    ```sh
    export LANGUID_URL=@SERVICE@
@@ -90,7 +92,7 @@ You need:
 
 Answer in the [Inbox](/inbox), or from a second terminal:
 
-1. Send a task that needs a tool your [rules](computers.md#choose-what-runs-without-asking) ask about, such as writing a note to a new file in a scratch directory on a connected computer.
+1. Send your agent a task that your [rules](computers.md#choose-what-runs-without-asking) make ask first, such as writing a note to a new file in a scratch folder on a connected computer.
 2. In a second terminal, list what's waiting, with the `thread` from the receipt:
 
    ```sh
@@ -115,14 +117,14 @@ Answer in the [Inbox](/inbox), or from a second terminal:
        --data-binary @-
    ```
 
-The run continues after your answer. On `409 NotWaiting`, list again. Expiry and Always allow are in [Approvals for apps](approvals.md).
+Your agent carries on after your answer. If you get `409 NotWaiting`, the request was already answered or expired: list again. Expiry and Always allow are in [Approvals for apps](approvals.md).
 
 ## Resume polling and retry safely
 
 | If | Do |
 | --- | --- |
-| The send times out | Resend with the same `clientMessageId`. If already recorded, `accepted` is `duplicate` and `run` may be empty. |
-| `accepted` is `queued` | Follow the returned run from `since`. Other messages share it; your message ID marks yours. |
+| The send times out | Send again with the same `clientMessageId`. If Languid already has the message, `accepted` is `duplicate`, nothing is sent twice, and `run` may be empty. |
+| `accepted` is `queued` | Your agent was already working in that thread, and your message joins that run. Follow the returned run from `since`; your message ID marks your part. |
 | Polling stops | Resume from the last `next`. On `404 RunNotFound`, check the thread in Languid. |
 | You get `429` | Wait for `Retry-After`, and keep the same key on a resend. |
 

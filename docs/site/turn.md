@@ -27,7 +27,7 @@ Once per service start, the service finds the agent (account, owner, space) in i
 
 ### Checks, before anything is saved
 
-The service refuses the message and writes nothing unless:
+The message fails with an error, and nothing is saved, unless:
 
 - it holds credentials for the model's provider: Languid's key for [Languid's models](models.md#models-languid-hosts), or your [own account](models.md#bring-your-own-account);
 - a call on Languid's key has [credit](/settings/credits) left;
@@ -63,7 +63,7 @@ Before the `bash` call runs, the service writes the model's message and an `ai.l
 
 ### Asking you first
 
-Your [rules for that computer](computers.md#choose-what-runs-without-asking) decide first: always-allowed runs, never-allowed is refused. Otherwise, if the page is set to ask, it shows **Allow** and **Deny**, and the call waits until you answer or time runs out ([Approvals for apps](approvals.md)).
+Your [rules for that computer](computers.md#choose-what-runs-without-asking) decide first: an always-allowed action runs, and a never-allowed one doesn't. Otherwise, if the page is set to ask, it shows **Allow** and **Deny**, and the call waits until you answer or time runs out ([Approvals for apps](approvals.md)).
 
 ### Handing the call to your computer
 

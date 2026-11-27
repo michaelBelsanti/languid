@@ -8,7 +8,7 @@ Each connected computer runs the **runner**, a small program Languid installs. T
 
 > Languid keeps a copy of everything your agent reads or runs on a computer. Keep passwords, keys and private files out of your agent's reach.
 
-Each time your agent uses a computer, Languid saves the call in your agent's private space: the storage that also holds your agent's memory and threads. A saved call contains:
+Each thing your agent does on a computer, such as running a command or editing a file, is an **action**. Languid saves every action in your agent's private space: the storage that also holds your agent's memory and threads. A saved action contains:
 
 - the command and its full output
 - the full contents of each file your agent reads or writes
@@ -184,9 +184,9 @@ With [Cua Driver](https://cua.ai/docs/cua-driver), a desktop-control program, yo
 2. On a Mac, run `cua-driver permissions grant`. Then, in System Settings, switch on **Cua Driver** under **Accessibility** and under **Screen Recording**.
 3. Wait up to a minute. The runner finds Cua Driver, and agents using that computer get the desktop tools.
 
-> Languid saves every screenshot with the call ([who can read it](#who-can-read-what-your-agents-do-on-a-computer)). Close anything private before you allow one.
+> Languid saves every screenshot ([who can read it](#who-can-read-what-your-agents-do-on-a-computer)). Close anything private before you allow one.
 
-Every desktop action asks you first, screenshots included, even under [Auto](#let-a-model-approve-safe-calls-auto).
+Every desktop action asks you first, screenshots included, even under [Auto](#let-a-model-approve-safe-actions-auto).
 
 - Agents never control password managers, Keychain Access, System Settings, Cua Driver or Languid, including a browser window showing Languid.
 - Agents can look at a terminal, but never type or press keys in one, or open a terminal or script runner. Commands go through `bash` and [its rules](#choose-what-runs-without-asking).
@@ -200,9 +200,9 @@ Before your agent runs a command (`bash`), edits a file (`edit`) or writes a fil
 
 | Answer | What happens |
 | --- | --- |
-| **Allow** | This one call runs. |
-| **Always allow** | The call runs, and Languid saves a rule so calls like it stop asking. The rule is as narrow as possible: allowing `git status` still leaves `git push` asking. |
-| **Deny** | The call doesn't run, and your agent is told you refused it. |
+| **Allow** | This one action runs. |
+| **Always allow** | The action runs, and Languid saves a rule so actions like it stop asking. The rule is as narrow as possible: allowing `git status` still leaves `git push` asking. |
+| **Deny** | The action doesn't run. Your agent sees that you said no. |
 
 ### Change the rules
 
@@ -210,7 +210,7 @@ Rules apply to one agent on one computer. Change them in [Settings → What runs
 
 - Set `bash`, `edit` and `write` each to **Ask me first**, **Always allow** or **Never allow**.
 - **Commands that run without asking**: one command per line, matched by its first words. `git status` covers `git status -s`, but `git push` needs its own line. A chain like `npm test && npm run build` runs without asking only if every part is listed. Commands with `$( )`, backticks, `<` or `>` always ask.
-- **Commands it may never run**: refused without asking, even under **Allow all**.
+- **Commands it may never run**: these never run, and you aren't asked. This holds even under **Allow all**.
 
 A never rule beats an always rule, and anything no rule covers asks.
 
@@ -218,7 +218,7 @@ A never rule beats an always rule, and anything no rule covers asks.
 
 ### Approve everything for a while (Allow all)
 
-**Allow all** runs every call without asking, except **Commands it may never run**. Turn it on in one of these ways:
+**Allow all** runs every action without asking, except **Commands it may never run**. Turn it on in one of these ways:
 
 | Where | How | How long it lasts |
 | --- | --- | --- |
@@ -226,41 +226,41 @@ A never rule beats an always rule, and anything no rule covers asks.
 | pi | `/permissions allow` | Same setting as the browser chat |
 | `languid run` | `--yes` (`--languid-yes` for pi) | That run only |
 
-## Let a model approve safe calls (Auto)
+## Let a model approve safe actions (Auto)
 
-With **Auto**, a small classifier model approves calls that can be undone and match what you asked for. Everything else comes to you as usual.
+With **Auto**, a small AI model checks each action before it runs. When the action can be undone and matches what you asked for, it runs without asking you. Everything else asks you as usual.
 
 - **Browser chat:** choose **Auto** under **Permissions**.
 - **pi:** type `/auto`. The status line says **auto** while it's on, and `/auto off` goes back to asking first.
-- **One headless run:** `languid run --auto`. Calls Auto doesn't approve wait in your [Inbox](/inbox).
+- **One `languid run` command:** add `--auto`. Actions Auto doesn't approve wait in your [Inbox](/inbox).
 
-The setting is saved on your agent, so pi and the browser chat follow the same one. Your rules still decide first: a call they allow runs, and a call they deny is refused.
+The setting is saved on your agent, so pi and the browser chat follow the same one. Your rules still come first: an action they allow runs, and an action they block doesn't run.
 
-### Calls Auto never approves
+### Actions Auto never approves
 
-These always come to you, and the classifier never sees them:
+These always ask you, and Auto never sends them to the checking model:
 
 - spending money, posting, deleting, and messaging anyone (email, DMs, Discord, Bluesky)
 - pushes, deploys, and anything touching secrets, keys or credentials
 - network requests (`curl`, `wget`, `git clone` and the like), since a request can carry your files out
 - commands whose program can't be read plainly (`$( )`, backticks, a program named by its path or a variable)
 - changes to startup files, login items, scheduled jobs and git hooks
-- calls with arguments too long to read in full
-- writes from your agent's scripts, sharing error reports, and any tool Auto doesn't recognize
+- actions too long to read in full
+- data your agent's scripts save to your account, sharing error reports, and any tool Auto doesn't recognize
 - every [desktop action](#let-your-agent-see-the-screen-and-use-apps)
 
-### What Auto sends to the classifier
+### What Auto sends to the checking model
 
-For each call it checks, Auto sends the classifier only:
+For each action it checks, Auto sends only:
 
-- the tool's name and its arguments (up to 8,000 characters)
+- the tool your agent wants to use, such as `bash`, and exactly what it would run or change (up to 8,000 characters)
 - your latest message in the thread
 
-The classifier is Tev1 4B, running on Together. The call comes to you unless the classifier answers yes twice, within 5 seconds and without an error.
+The checking model is Tev1 4B, hosted by Together. The action runs only if the model says yes twice, within 5 seconds. Otherwise, or if anything goes wrong, Languid asks you.
 
 ### What Auto costs
 
-About $0.008 per 1,000 checks: Together's price plus Languid's 5%. Languid takes it from your [credit](/settings/credits), even when your agent's model runs on your own API key. With no credit left, Auto checks nothing and every call comes to you.
+About $0.008 per 1,000 checks: Together's price plus Languid's 5%. Languid takes it from your [credit](/settings/credits), even when your agent's model runs on your own API key. With no credit left, Auto stops checking and every action asks you.
 
 ## Run MCP servers on a computer
 

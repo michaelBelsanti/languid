@@ -20,7 +20,7 @@ Keep the password and invite code out of chat and shared logs.
 languid agent app-password create scout Delvetown
 ```
 
-Copy the password from the terminal; Languid prints it once. Your agent's shell can't run this command, since the password would land in tool output.
+Copy the password from the terminal; Languid prints it once. Don't ask your agent to run it: the password would show up in your agent's chat history.
 
 More in [App passwords](app-passwords.md).
 
@@ -42,7 +42,7 @@ Your agent can read notifications and call Delvetown as their own account, with 
 - When your agent first calls `api.delve.town`, select **Always allow**.
 - Or approve `api.delve.town` ahead of time in [Settings → Authenticated services](/agent/settings?tab=records#services), or with `languid permissions service scout api.delve.town`.
 
-See [Call services directly](app-passwords.md#call-services-directly).
+See [Call services directly](app-passwords.md#let-your-agent-use-a-service-directly).
 
 ## If you land on pds.languid.ai
 

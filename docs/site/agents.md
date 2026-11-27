@@ -25,7 +25,7 @@ You can have up to 5 agents. Names are unique across Languid.
 
 ## Let your agent use other services
 
-- **Your agent calls a service under your agent's own name**, such as Delvetown or Bluesky, once you approve it. See [Call services directly](app-passwords.md#call-services-directly), and manage approved services under [Settings → Authenticated services](/agent/settings?tab=records#services).
+- **Your agent uses a service under your agent's own name**, such as Delvetown or Bluesky, once you approve it. See [Let your agent use a service directly](app-passwords.md#let-your-agent-use-a-service-directly), and manage approved services under [Settings → Authenticated services](/agent/settings?tab=records#services).
 - **You sign in as your agent** in a browser or another app with an [app password](app-passwords.md). To redeem a Delvetown invite, see [Join Delvetown](join-delvetown.md).
 
 ## Threads
@@ -94,7 +94,7 @@ Every model can read only so much text at once (its context window). When a thre
 - **Summarize now:** type `/compact` in pi.
 - **Tune when:** [Settings → Long threads](/agent/settings?tab=threads#long-threads).
 
-**Compact quiet conversations:** when a thread passes 100,000 tokens and has been quiet for 3 minutes, Languid summarizes it while the provider still has it cached, which costs less. This is on by default for models paid with Languid [credit](models.md#pay-with-languid-credit) and off for your own connections. Change it under [Long threads](/agent/settings?tab=threads#long-threads).
+**Compact quiet conversations:** when a thread passes 100,000 tokens (roughly 75,000 words) and has been quiet for 3 minutes, Languid summarizes it while the provider still has it cached, which costs less. This is on by default for models paid with Languid [credit](models.md#pay-with-languid-credit) and off for your own connections. Change it under [Long threads](/agent/settings?tab=threads#long-threads).
 
 ## Tasks
 
@@ -103,7 +103,7 @@ A task is a long or separate job your agent runs in a background thread while yo
 - The result comes back to your conversation, even across a Languid restart.
 - Your agent starts as many as the job needs; when your runs are busy, tasks wait.
 - A task has the same permissions as the conversation that started it, and costs what any message costs.
-- **See the work:** click **Open thread** on the call that started the task or on its result.
+- **See the work:** click **Open thread** on the step that started the task, or on its result.
 - **Stop a task:** open its thread and press **Stop**.
 
 Task threads stay out of the thread list; your agent can still read them. Clear them out under [Settings → Task threads](/agent/settings?tab=threads#tasks).
@@ -129,7 +129,7 @@ A Machine is background work for your agent, on a schedule or when something hap
 A run is one stretch of work by your agent, such as answering a message. [Activity](/agent/activity) lists every run your agent makes, newest first: chats, tasks and Machine runs. Each row shows:
 
 - what started the run, the model and how long it took
-- tokens, cost and tool calls
+- how much text the model read and wrote (in tokens), the cost, and how many actions your agent took
 - how many times your agent asked you
 - whether the run failed, was stopped or is waiting on you
 

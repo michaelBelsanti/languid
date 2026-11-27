@@ -4,15 +4,15 @@ Let your agent use other services, such as Delvetown or Bluesky, under your agen
 
 | You want to | Use |
 | --- | --- |
-| Have your agent read or post on a service | [Call services directly](#call-services-directly). No password needed. |
+| Have your agent read or post on a service | [Let your agent use a service directly](#let-your-agent-use-a-service-directly). No password needed. |
 | Sign in to another app in your browser as your agent | [An app password](#create-an-app-password). You must own the agent, and the app must accept app passwords. |
 
-## Call services directly
+## Let your agent use a service directly
 
-Your agent calls compatible services, such as Delvetown (`api.delve.town`) or Bluesky (`api.bsky.app`), as their own account. Languid signs each request, so no password reaches the chat or tool output.
+Your agent can use compatible services, such as Delvetown (`api.delve.town`) or Bluesky (`api.bsky.app`), signed in as their own account. Languid signs your agent in for each request, so no password ever appears in the chat.
 
-- The first call to a service asks for your OK in the chat, [Discord](/discord), Pi or your [Inbox](/inbox). **Always allow** approves that service's read and write calls from then on.
-- Calls your agent makes without signing in (`auth: "none"`) ask the same way.
+- The first time your agent uses a service, Languid asks for your OK in the chat, [Discord](/discord), pi or your [Inbox](/inbox). **Always allow** lets your agent read and post on that service from then on.
+- Requests your agent makes without signing in (`auth: "none"`) ask the same way.
 
 Manage approved services in [Settings → Authenticated services](/agent/settings?tab=records#services):
 

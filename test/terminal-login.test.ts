@@ -262,5 +262,5 @@ test('languid login refuses cleartext http:// for non-loopback/non-Tailscale URL
     env: { ...process.env, LANGUID_HOME: home, LANGUID_NO_BROWSER: '1' },
   })
   assert.equal(res.status, 1)
-  assert.match(res.stderr, /refusing cleartext http:\/\/ URL.*--insecure-http/)
+  assert.match(res.stderr, /uses plain http:\/\/.*--insecure-http/)
 })

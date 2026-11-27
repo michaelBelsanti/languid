@@ -86,7 +86,7 @@ export function validateServiceUrl(rawUrl: string, opts: { insecureHttp?: boolea
   if (!parsed.hostname) throw new Error(`service URL has no host: ${rawUrl}`)
   if (parsed.protocol === 'https:') return parsed
   if (isLoopbackOrTailnetHost(parsed.hostname) || opts.insecureHttp) return parsed
-  throw new Error(`refusing cleartext http:// URL (${parsed.origin}) for non-loopback, non-Tailscale host; use https:// or pass --insecure-http`)
+  throw new Error(`${parsed.origin} uses plain http://, which Languid only allows for this computer or your Tailscale network. Use https://, or pass --insecure-http`)
 }
 
 /**
@@ -111,13 +111,13 @@ export function validateBrowserLoginUrl(rawUrl: unknown, serviceUrl: string, opt
     throw new Error(`invalid service URL: ${serviceUrl}`)
   }
   if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && (isLoopbackOrTailnetHost(parsed.hostname) || opts.insecureHttp))) {
-    throw new Error(`refusing to open login URL with disallowed scheme or cleartext host: ${parsed.origin}`)
+    throw new Error(`didn't open the sign-in link: ${parsed.origin} isn't https://`)
   }
   if (parsed.username || parsed.password) {
-    throw new Error('refusing to open login URL with embedded credentials')
+    throw new Error('didn\'t open the sign-in link: it has a username or password in it')
   }
   if (parsed.origin === 'null' || parsed.origin !== expected.origin) {
-    throw new Error(`refusing to open login URL whose origin (${parsed.origin}) does not match the service (${expected.origin})`)
+    throw new Error(`didn't open the sign-in link: it points to ${parsed.origin}, and your Languid is ${expected.origin}`)
   }
   const canonical = parsed.href
   if (/[\x00-\x1f\x7f\s]/.test(canonical)) throw new Error('service returned an unsafe login URL')
@@ -244,7 +244,7 @@ const COMMANDS: Record<string, string[]> = {
   run: [
     'languid run <agent> [prompt…] [-c | --thread rkey] [--computer name] [--yes | --auto]',
     '    one headless run; prompt from arguments or stdin; new thread unless -c (latest) or --thread',
-    '    commands and file changes: refused by default, --yes runs them all, --auto runs safe steps you asked for and sends the rest to your Inbox',
+    '    commands and file changes don\'t run unless you add --yes (runs them all) or --auto (runs safe steps you asked for and sends the rest to your Inbox)',
   ],
   serve: [
     'languid serve [--host 127.0.0.1] [--port 2590] [--url public-url] [--tailnet]   run the languid service',

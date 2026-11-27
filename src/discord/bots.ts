@@ -226,7 +226,7 @@ export class DiscordBots {
     try {
       ;[user, app] = await Promise.all([rest(token, 'GET', '/users/@me'), rest(token, 'GET', '/oauth2/applications/@me')])
     } catch (e) {
-      if (e instanceof DiscordError && e.status === 401) throw new UserError('Discord refused that token. Reset it on the Bot tab and paste the new one.')
+      if (e instanceof DiscordError && e.status === 401) throw new UserError('Discord didn\'t accept that token. Reset it on the Bot tab and paste the new one.')
       throw e
     }
     const discordOwner: string | undefined = app.team ? app.team.owner_user_id : app.owner?.id

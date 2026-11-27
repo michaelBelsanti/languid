@@ -39,7 +39,46 @@ Cameron, 2026-11-26: "All documentation has to be extremely clear." A reader who
 - **Concrete over abstract.** Use the real number, path, button label or command: "sleeps after 5 idle minutes", **Pause**, `~/.languid/mcp.json`.
 - Present tense, second person ("you"), active voice. Avoid "simply", "just", "easy", "please", and "may" when you mean "can".
 
-### Procedures and lists
+### Plain words (Cameron, 2026-11-26)
+
+Cameron has corrected jargon in the docs many times ("'It refuses' is also jargon … the docs are littered with garbage like that"). He doesn't want a linter for this; the writer is responsible. Every sentence a person reads, in the docs or the app, must pass this section, developer pages included.
+
+**Say what happens, then what the reader does.** Describe the outcome the reader sees, in the words they'd use to describe it to a friend. If something doesn't work, say what doesn't happen and what to do about it.
+
+**Software doesn't have feelings or intentions.** Don't give Languid, a server, a client, a rule or a model human verbs: *refuses*, *declines*, *insists*, *hears*, *is told*, *wants*, *knows*, *complains*, *is happy to*. Say what actually happens: the command doesn't run, the request fails with an error, the message isn't sent. (Your agent is the exception: agents do think, decide and answer, and are "they".)
+
+**Use the reader's words, never ours.** Words from the code, the protocol or the AI field don't appear in user copy: *classifier*, *procedure*, *query* (as an API term), *record*, *lexicon*, *DID*, *PDS*, *XRPC*, *payload*, *invoke*, *instantiate*, *idempotent*, *endpoint*, *scope*, *truncated*, *cache*, *surface*, *tool call*, *run* (as a noun, without defining it), *context* (say "what the model can read at once"), *token* (say "sign-in key", or define it). On Developers pages, a protocol term may appear when the reader has to type it (a header name, a method path), and is explained in plain words the first time.
+
+**Name the thing, not the category.** "Commands, file edits and screenshots" beats "tool calls". "The model that checks each action" beats "a classifier".
+
+| Before (don't) | After (do) |
+| --- | --- |
+| Languid MCP refuses tool calls that need an approval answered. | From an MCP client, actions that need your OK don't run. Allow them ahead of time in Languid, or use Languid itself. |
+| `languid run` refuses `bash`, `edit` and `write` unless you add `--yes`. | `languid run` can't stop to ask you, so commands and file changes don't run unless you add `--yes`. |
+| A small classifier model approves calls that can be undone. | A small AI model checks each action, and lets it run when it can be undone and matches what you asked for. |
+| Methods are XRPC paths under `/xrpc/`: GET for queries, POST with JSON for procedures. | Each method is a URL under `/xrpc/`. Methods that only read use GET; methods that change something use POST with a JSON body. |
+| The call is refused, and your agent is told. | The command doesn't run. Your agent sees that you said no. |
+| If OpenAI refuses, turn on device code authorization. | If OpenAI shows an error, turn on device code authorization. |
+| A server hears you dismissed it. | Languid tells the server you dismissed it. |
+| What gets saved | Who can read what your agents do on a computer |
+| The bot hears only DMs and mentions | The bot answers DMs and mentions only |
+
+### Before you ship any copy
+
+Read every changed sentence once, slowly, as a new user who has never seen the code, and check:
+
+1. **Could a new user explain this sentence back to you?** If a word would need explaining, replace it or define it right there.
+2. **Does it say what the reader sees and what they should do?** Not what the code does internally.
+3. **Does any software "refuse", "decline", "hear", "insist", "want" or "know"?** Rewrite it as what happens.
+4. **Is there a word from the code, the protocol or AI research?** (See the list above.) Replace it.
+5. **Does every heading make sense alone in the table of contents?**
+6. **Is the subject named?** No "is saved", "is sent" without saying by whom and where.
+7. **Is the agent ever "it"?** Use their name, "your agent" or "they".
+8. **Is there a contrast ("X, not Y", "instead of", "rather than")?** Say the positive thing only.
+
+If a sentence fails any check, rewrite it before you commit. When Cameron corrects a phrase, add it to the before/after table.
+
+### Steps and lists
 
 - Steps go in a numbered list, one action per step, in the order the reader does them. Start each step with the verb, and put where before what: "On [Billing](/billing), choose **Cancel**."
 - Put prerequisites ("You need:") before the first step, and the result ("Your agent can now…") after the last.

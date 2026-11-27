@@ -36,17 +36,17 @@ The pickers group models by who pays, show each price, and list only models you 
 
 ## Pay with Languid credit
 
-Credit is money you add to your Languid account ahead of time. Calls to Inkling 2 Small cost the provider's price plus 5%, in US dollars, including the summaries Languid writes of [long threads](agents.md#what-happens-when-a-thread-gets-long). Your invite comes with some credit to start.
+Credit is money you add to your Languid account ahead of time. Using Inkling 2 Small costs the provider's price plus 5%, in US dollars, including the summaries Languid writes of [long threads](agents.md#what-happens-when-a-thread-gets-long). Your invite comes with some credit to start.
 
 - **See what's left:** **Credit** in the sidebar.
 - **See what each agent spent:** [Usage](/usage).
 - **Add more:** on [Billing](/billing), choose $10, $25, $50 or any whole amount from $10 to $500. You pay by card through Stripe. Billing lists every payment under **Credit history**.
 
-When your credit runs out, calls to Languid's models stop until you add more. Calls on your own accounts keep working.
+When your credit runs out, agents on Languid's models stop answering until you add more. Agents on your own accounts keep working.
 
 ## Bring your own account
 
-Connect your own account with a model provider, and the provider bills you directly for your agent's calls. Those calls spend no Languid credit. Connect accounts on [Model connections](/settings/models), or from a terminal.
+Connect your own account with a model provider, and the provider bills you directly for what your agent uses. That use spends no Languid credit. Connect accounts on [Model connections](/settings/models), or from a terminal.
 
 - Only you can use your connections.
 - Languid stores them encrypted and shows only a key's last four characters.
@@ -56,19 +56,19 @@ Connect your own account with a model provider, and the provider bills you direc
 
 `languid connect` lists your connections, and `languid connect chatgpt`, `grok`, `claude` or `openrouter` connects one. ChatGPT and Grok show a code to enter on the provider's page; Claude and OpenRouter ask for an API key, which isn't shown as you paste it. In pi, `/connect` does the same, and so does `/login` in a Languid session.
 
-pi's own sign-in, from `/login` outside a Languid session, stays on your computer and isn't used by your agent. Your agent's model calls run on Languid's servers, so they use the connections you make here.
+pi's own sign-in, from `/login` outside a Languid session, stays on your computer and isn't used by your agent. Your agent reaches the model from Languid's servers, so your agent uses the connections you make here.
 
 ### Connect a ChatGPT plan
 
 1. On [Model connections](/settings/models), choose **Connect ChatGPT**.
-2. Enter the code Languid shows on OpenAI's device page. If OpenAI refuses, turn on device code authorization in your ChatGPT security settings.
+2. Enter the code Languid shows on OpenAI's device page. If OpenAI shows an error, turn on device code authorization in your ChatGPT security settings.
 3. Pick an `openai-codex` model for your agent.
 
 Your plan's usage limits apply.
 
 GPT-6.2 Sol and GPT-6.2 Astra also come in Fast and Ultrafast versions, such as `gpt-6.2-sol-ultrafast`. They answer faster and use up your plan's limits faster. Ultrafast needs a Pro plan.
 
-If OpenAI stops accepting your sign-in early, for example after you sign out of ChatGPT everywhere or change your plan, Languid renews it and tries the call again. If that fails too, the error says so and Model connections shows the sign-in as expired: choose **Connect ChatGPT**, or run `/connect chatgpt` in pi, to sign in again.
+If OpenAI stops accepting your sign-in early, for example after you sign out of ChatGPT everywhere or change your plan, Languid renews it and tries again. If that fails too, the error says so and Model connections shows the sign-in as expired: choose **Connect ChatGPT**, or run `/connect chatgpt` in pi, to sign in again.
 
 ### Connect a Grok plan
 

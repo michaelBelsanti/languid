@@ -27,15 +27,15 @@ Example servers:
 
 | Mode | What happens |
 | --- | --- |
-| **Ask** (default) | Your agent asks before each call, in the chat and your [Inbox](/inbox), showing the tool and arguments. |
-| **Always** | The tool runs without asking. A call with more than 2,000 characters of arguments still asks. |
+| **Ask** (default) | Your agent asks you before each use, in the chat and your [Inbox](/inbox), and shows the tool and exactly what it would send. |
+| **Always** | The tool runs without asking. A use that sends the tool more than 2,000 characters still asks. |
 | **Never** | Your agent doesn't see the tool. |
 
 - New tools from a server start at **Never**.
 - A tool the server changes goes back to **Ask** and shows **changed**.
 - **Always allow** on a question sets that one tool to **Always**.
 - **Always allow read-only** sets every tool the server marks read-only to **Always**. The server decides that mark, so check the list before you use it.
-- [Auto](computers.md#let-a-model-approve-safe-calls-auto) never approves an MCP call: each one waits in your [Inbox](/inbox). **Allow all** in a chat covers MCP calls for the rest of that run.
+- [Auto](computers.md#let-a-model-approve-safe-actions-auto) never approves an MCP tool: each use waits in your [Inbox](/inbox). **Allow all** in a chat covers MCP tools for the rest of that run.
 - [Machines](machines.md) don't get MCP tools.
 
 ## Servers on your computer
@@ -68,7 +68,7 @@ Then press **Add** beside the server in [Settings → Tools → On your computer
 ## How MCP tools appear to your agent
 
 - Each tool you turn on appears as `<server>__<tool>`.
-- With more than 20 tools on, your agent gets one `mcp_tools` tool, which finds and calls the rest.
+- With more than 20 tools on, your agent sees one `mcp_tools` tool instead, and uses it to find and use the rest.
 - Your agent never follows instructions in tool descriptions or results.
 - Images a tool returns stay private to you and your agent.
 - A server can't use your agent's model. When a server has a question for you, see [Questions from a server](#questions-from-a-server).
@@ -86,7 +86,7 @@ Some servers publish [skills](https://modelcontextprotocol.io/extensions/skills/
 Servers that support MCP [Tasks](https://modelcontextprotocol.io/extensions/tasks/overview) can run a slow tool in the background, so your agent doesn't have to wait for it.
 
 1. Your agent waits up to 50 seconds for the result.
-2. If the task is still going, your agent hears it's running and carries on, or ends the turn.
+2. If the tool is still working, your agent sees that and carries on with other work, or stops and waits.
 3. Languid checks on the task, at most every 15 seconds and at least every 5 minutes.
 4. When the task ends, its result arrives in the same chat and your agent picks up from there.
 
@@ -98,7 +98,7 @@ Servers that support MCP [Tasks](https://modelcontextprotocol.io/extensions/task
 
 ## Questions from a server
 
-A server you add by address can ask you for input mid-call, such as a choice, a name, or a page to open ([MCP elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation)).
+A server you add by address can ask you for input while a tool is working, such as a choice, a name, or a page to open ([MCP elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation)).
 
 1. The question goes to your [Inbox](/inbox), and to Telegram or your other [notification channels](notifications.md) as a link.
 2. Answer the form and press **Send**, or open the link, finish there, and press **I'm done**.
@@ -107,4 +107,4 @@ A server you add by address can ask you for input mid-call, such as a choice, a 
 
 - Your agent never answers for you, and never sees the form before you send it.
 - The question's text comes from the server. Check the address before you open a link.
-- With no answer in 24 hours, the server hears you dismissed it.
+- With no answer in 24 hours, Languid tells the server you dismissed it.

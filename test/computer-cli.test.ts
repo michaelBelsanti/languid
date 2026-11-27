@@ -66,15 +66,15 @@ test('computer join accepts LANGUID_JOIN_CODE and enforces HTTPS unless loopback
   // Cleartext http:// for a non-loopback, non-Tailscale host is refused even when LANGUID_JOIN_CODE is set.
   const cleartextEnv = run(['computer', 'join', 'http://example.com', '--name', 'fly'], { LANGUID_JOIN_CODE: 'secret-code' })
   assert.equal(cleartextEnv.status, 1)
-  assert.match(cleartextEnv.stderr, /refusing cleartext http:\/\/ URL.*--insecure-http/)
+  assert.match(cleartextEnv.stderr, /uses plain http:\/\/.*--insecure-http/)
 
   // Cleartext http:// is also refused when code is passed positionally.
   const cleartextArg = run(['computer', 'join', 'http://example.com', 'secret-code', '--name', 'fly'])
   assert.equal(cleartextArg.status, 1)
-  assert.match(cleartextArg.stderr, /refusing cleartext http:\/\/ URL.*--insecure-http/)
+  assert.match(cleartextArg.stderr, /uses plain http:\/\/.*--insecure-http/)
 
   // Omitting positional code with LANGUID_JOIN_CODE set passes arg + URL validation for loopback/Tailscale.
   const envJoin = run(['computer', 'join', 'http://127.0.0.1:1', '--name', 'fly', '--yes'], { LANGUID_JOIN_CODE: 'secret-code' })
   assert.equal(envJoin.status, 1)
-  assert.doesNotMatch(envJoin.stderr, /usage: computer join|refusing cleartext/)
+  assert.doesNotMatch(envJoin.stderr, /usage: computer join|uses plain http/)
 })

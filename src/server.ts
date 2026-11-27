@@ -2785,7 +2785,7 @@ export function createService(opts: ServeOptions) {
     const results = await (opts.webSearch ?? webSearch)(provider, query, count, process.env, fetch, signal, own).catch((e: any) => {
       if (e instanceof SearchError && e.status === 400) throw invalid(e.message)
       log(`search for ${agent} on ${provider.backing ? `languid (${provider.backing})` : provider.id}${own ? ' (own key)' : ''} failed: ${e?.message ?? e}`)
-      throw new XrpcHttpError(502, 'SearchFailed', own && e instanceof SearchError && (e.status === 401 || e.status === 403) ? `${provider.name} refused your own key; check it under Web search on Model connections (/settings/models)` : 'the search failed; try again')
+      throw new XrpcHttpError(502, 'SearchFailed', own && e instanceof SearchError && (e.status === 401 || e.status === 403) ? `${provider.name} didn't accept your own key; check it under Web search on Model connections (/settings/models)` : 'the search failed; try again')
     })
     const state = readState()
     chargeSearch(state, owner, agent, provider, new Date(), !!own, results.length)
@@ -6068,7 +6068,7 @@ export function createService(opts: ServeOptions) {
         return { text: `Key not saved: ${e.message}.`, error: true }
       }
       const p = await mcpHost().probe(owner, s.url, AbortSignal.timeout(15_000))
-      return p.status === 'ok' ? { text: `Key saved. ${s.slug} has ${p.tools.length} tools.` } : { text: `Key saved, but ${s.slug} still refuses: ${p.message}`, error: true }
+      return p.status === 'ok' ? { text: `Key saved. ${s.slug} has ${p.tools.length} tools.` } : { text: `Key saved, but ${s.slug} still returns an error: ${p.message}`, error: true }
     }
     if (action === 'mcp-signout') {
       mcpHost().signOut(owner, s.url)
@@ -8489,7 +8489,7 @@ export function createService(opts: ServeOptions) {
       description:
         'Send a message to one of your agents and wait up to wait_ms for its reply. Leave out thread to start a new one. ' +
         'If the reply isn\'t finished (status "working" or "waiting"), call get_reply with the returned message_id; never send the same text again to retry. ' +
-        'Reuse client_message_id only for an identical send. Tool calls that need your approval on a computer are refused.',
+        'Reuse client_message_id only for an identical send. Commands on the owner\'s computers that would ask first don\'t run from MCP; the owner can allow them in Languid.',
       inputSchema: {
         type: 'object',
         properties: {

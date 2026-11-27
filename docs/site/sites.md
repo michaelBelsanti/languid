@@ -20,7 +20,7 @@ Publishing again under the same name replaces the whole site.
 - At most 200 files and 10 MB in all.
 - Names are lowercase letters, digits and dashes, like `trip-notes`.
 - `index.html` is served for a folder. A `404.html` at the root is served for paths the site doesn't have.
-- Pages run sandboxed. Their own scripts work, but they get no cookies or storage, `fetch()` reaches only the sites host, and a site can't act as you on Languid.
+- Pages can run their own scripts. They can't use cookies or browser storage, can load data only from `sites.languid.ai`, and can't act as you on Languid.
 
 ## List or take down sites
 
