@@ -13,13 +13,18 @@ engine: "nixery"
 dependencies:
   nixpkgs:
     - nodejs_22
-    - pnpm
     - bash
     - coreutils
     - gnused
     - gnutar
     - crane
     - git
+    - gnugrep
+    - gawk
+    - findutils
+    - gzip
+    - which
+    - diffutils
 
 steps:
   - name: "Check"

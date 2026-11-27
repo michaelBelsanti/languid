@@ -7,8 +7,11 @@
 # CI_PDS_ROOT points at an image already unpacked (to try this on a computer without crane);
 # CI_PDS_PORT and CI_PLC_PORT move the stack off the default ports.
 set -euo pipefail
+export CI=true
 cd "$(dirname "$0")/.."
 repo=$PWD
+# CI may run with HOME unset or /, which tests that scrub the home directory from reports can't tell apart.
+if [[ -z ${HOME:-} || $HOME == / ]]; then export HOME=$repo/.dev/home; mkdir -p "$HOME"; fi
 pds_port=${CI_PDS_PORT:-2583}
 plc_port=${CI_PLC_PORT:-2582}
 step() { printf '\n== %s (%ss)\n' "$1" "$SECONDS"; }
@@ -54,7 +57,10 @@ pds_pid=$!
 trap 'kill $plc_pid $pds_pid 2>/dev/null || true' EXIT
 
 step 'install'
-pnpm install --frozen-lockfile --reporter=silent
+# The pnpm in package.json's packageManager, from npm: Nix's is a newer major, and the standalone
+# binary pnpm would switch to can't run on Nix.
+pnpm=$(node -p "require('./package.json').packageManager")
+npx --yes "$pnpm" install --frozen-lockfile --reporter=silent
 
 for i in $(seq 1 60); do
   node -e "Promise.all(['http://127.0.0.1:$pds_port/xrpc/_health', 'http://127.0.0.1:$plc_port/_health'].map((u) => fetch(u, { signal: AbortSignal.timeout(2000) }).then((r) => { if (!r.ok) throw 0 }))).then(() => process.exit(0), () => process.exit(1))" && break
@@ -65,7 +71,10 @@ done
 step 'typecheck'
 npx tsc -p .
 step 'lint'
-node scripts/lint-ratchet.ts
+# Biome's glibc binary can't run on Nix; its static musl build can (the launcher takes BIOME_BINARY).
+biome=$(node -p "require('@biomejs/biome/package.json').version")
+npm install --prefix .dev/biome --no-save --no-audit --no-fund --silent --force "@biomejs/cli-linux-x64-musl@$biome"
+BIOME_BINARY=$repo/.dev/biome/node_modules/@biomejs/cli-linux-x64-musl/biome node scripts/lint-ratchet.ts
 step 'test'
 LANGUID_REQUIRE_STACK=1 npm test
 step 'done'
