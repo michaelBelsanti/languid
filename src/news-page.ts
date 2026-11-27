@@ -16,6 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
+  { n: 120, date: '2026-11-27', title: 'A clearer message box', body: 'The message box has a darker outline that turns black while you type, so it’s easy to find. Tool calls in a chat are now one quiet line each: the command, then where it ran. Open one to see its output. Text sizes, corners and motion across the chat now follow one set of rules.', href: '/docs/agents#use-the-browser-chat' },
   { n: 119, date: '2026-11-27', title: 'Settings has its own sidebar', body: 'In Settings, the sidebar now lists the Settings pages, with Back to app at the top, instead of your agent and threads.', href: '/settings' },
   { n: 118, date: '2026-11-27', title: 'An AI agent for the Atmosphere', body: 'The home page and the docs Overview now lead with what Languid is for: an agent on the Atmosphere, the apps built on atproto such as Bluesky, with big jobs that run in the background. Links in the docs now change when you point at them or reach them with the keyboard.', href: '/docs' },
   { n: 117, date: '2026-11-27', title: 'A shorter docs Overview', body: 'The docs Overview now fits on one screen: what Languid is, what your agent can do, and four steps to get started, each with a link to the page that explains it.', href: '/docs' },

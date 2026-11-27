@@ -50,7 +50,7 @@ Section labels, table heads and eyebrows: `--t-xs`, medium, uppercase, 0.08em tr
 ## Space, shape, size
 
 - Spacing steps `--s-1` … `--s-7`: 4 · 8 · 12 · 16 · 24 · 32 · 48px. Rows pad `--s-3`; sections open with `--s-7`.
-- Chat: a 40rem column (`body.wide` 43rem with `--s-5` gutters) centered in the space right of the sidebar; the top bar's hairline runs from the sidebar to the window edge. Turns are `--s-4` apart, with `--s-2` more where the speaker changes; paragraphs and lists `--s-3`. Reactions are `--control-sm` pills `--s-1` apart, `--s-2` under their reply, icons on the text edge. The composer's controls are `--control` tall inside `--s-1` of padding, `--s-3` above it and `--s-4` below.
+- Chat: a 40rem column (`body.wide` 43rem with `--s-5` gutters) centered in the space right of the sidebar; the top bar has no hairline under it, only its paper background (Cameron, 2026-11-24). Turns are `--s-4` apart, with `--s-2` more where the speaker changes; paragraphs and lists `--s-3`. Reactions are `--control-sm` pills `--s-1` apart, `--s-2` under their reply, icons on the text edge. The composer's controls are `--control` tall inside `--s-1` of padding, `--s-3` above it and `--s-5` below. The box is a Field: a 1px `--muted` outline that turns ink while you type, no fill and no fade behind it (Cameron, 2026-11-27).
 - Radii: `--r-pill` (999px) for controls, badges and nav items; `--r-block` (12px) for code and diffs; `--r-panel` (18px) for the message box, menus and the owner's own messages.
 - Every button, input and select is `--control` (32px) or `--control-sm` (28px) tall, in `--t-sm`.
 - Strokes: `--hairline` (1px) for dividers and control edges; `--stroke` (1.5px) for icons, glyphs and focus rings.
@@ -65,6 +65,7 @@ Everything in the app is one of these.
 - **Label.** The uppercase style above.
 - **Badge.** A 22px pill, 1px line, `--t-xs` text, a gap after what it describes.
 - **Block.** Code, commands and diffs: `--code` fill and `--r-block`. Preformatted blocks get a copy button: the copy icon plus the word "Copy", which becomes the check plus "Copied".
+- **Tool line.** A folded tool call in the chat is one muted line with no fill: the check (or X, or an empty ring while running), the command in `--t-xs` monospace, then the tool and computer. Opening it shows the call and its output as a Block (Cameron, 2026-11-27).
 - **Glyph.** Shell states, the asking icon, check, X and the icon set.
 
 Tabs are Comfortaa labels over a hairline rail; the chosen tab gets a 2px ink underline. On a phone the rail scrolls sideways; it never wraps. Switches are a thin pill with a round knob.

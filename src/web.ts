@@ -152,7 +152,7 @@ const FOOT_AND_SHELL = [
   '.app-nav h2{font-weight:500;letter-spacing:.08em;text-transform:uppercase;font-size:.66rem;color:var(--muted)}',
   '.app-nav a.item{border-radius:999px}.app-nav a.item:hover{background:var(--tint)}.app-nav a.item[aria-current]{background:var(--tint2);font-weight:400}',
   `.app-nav a.agent .name{font-family:${DISPLAY};font-size:1rem;overflow:hidden;text-overflow:ellipsis}`,
-  '.app-nav a.agent .state{margin-left:auto;font-size:.72rem;color:var(--muted)}.app-nav a.agent.waiting .state{color:var(--fg)}',
+  '.app-nav a.agent .state{margin-left:auto;font-size:var(--t-xs);color:var(--muted)}.app-nav a.agent.waiting .state{color:var(--fg)}',
   '.app-nav .row a.item.agent{padding-right:2.2rem}.app-nav .row:hover a.agent .state{visibility:hidden}',
   '.app-top{border-bottom:0;background:var(--bg)}',
   // The shell: idle, running, done, needs you, failed.
@@ -258,8 +258,8 @@ const FOOT_AND_SHELL = [
   '.approval{border:0;border-radius:0;padding:0;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}',
   '.approval .need{display:flex;align-items:center;gap:.45rem;margin:0 0 .45rem;font-size:.85rem}.approval .need svg{width:22px;height:22px;flex:none;margin:-2px -2px -2px -4px}',
   '.app-nav a.item .dot{margin-left:auto;width:7px;height:7px;border-radius:50%;background:var(--fg);flex:none}',
-  '.app-nav a.item .n{margin-left:auto;font-size:.72rem;color:var(--muted);font-variant-numeric:tabular-nums}',
-  '.app-nav .state.count{margin-left:auto;display:inline-flex;align-items:center;gap:.2rem;font-size:.72rem}.app-nav .state.count svg{width:17px;height:17px;color:var(--fg)}',
+  '.app-nav a.item .n{margin-left:auto;font-size:var(--t-xs);color:var(--muted);font-variant-numeric:tabular-nums}',
+  '.app-nav .state.count{margin-left:auto;display:inline-flex;align-items:center;gap:.2rem;font-size:var(--t-xs)}.app-nav .state.count svg{width:17px;height:17px;color:var(--fg)}',
   '.needs svg{width:24px;height:24px;flex:none;margin-left:-4px}',
   '.app-nav a.item svg:not(.shell){width:17px;height:17px;color:var(--ink2)}',
   // The external-link glyph after Docs: small and quiet, at the icons' line weight for its size; at the row's end in the sidebar.
@@ -272,7 +272,7 @@ const FOOT_AND_SHELL = [
   '.approval .buttons .yes::after{content:"⌘↵";margin-left:.45rem;font-size:.72em;opacity:.6}',
   '.approval .buttons [data-approve=no]{border-color:transparent;color:var(--muted)}.approval .buttons [data-approve=no]::after{content:"esc";margin-left:.4rem;font-size:.72em;opacity:.6}',
   // The composer.
-  'form.composer .card{border-radius:18px;box-shadow:none}form.composer .card:has(textarea:focus-visible){outline:0;border-color:var(--muted)}form.composer textarea{caret-color:var(--fg)}',
+  'form.composer .card{border-radius:18px;box-shadow:none}form.composer .card:has(textarea:focus-visible){outline:0;border-color:var(--fg)}form.composer textarea{caret-color:var(--fg)}',
   'form.composer .pill{border-radius:999px}form.composer .pill:hover,form.composer .pill[aria-expanded=true]{background:var(--tint2);border-color:transparent}',
   'form.composer #approval[data-value=allow],form.composer #approval[data-value=allow] svg{color:var(--fg)}',
   'form.composer .send:hover{background:var(--fg);color:var(--bg);opacity:.86}',
@@ -314,10 +314,11 @@ const FOOT_AND_SHELL = [
  * words fade in. And the composer is one compact row: text, then its controls and Send.
  */
 const CHAT = [
-  // Words: streamed text fades in as it arrives (chat.js wraps the new part in .fresh).
-  '.msg .fresh{animation:fresh .6s ease-out both}@keyframes fresh{from{opacity:0}}',
-  // Calls: a tinted row, smaller and quieter than the words around it.
-  '#log>:is(details.tool,details.calls){padding:.55rem .85rem;border-radius:var(--r-block);background:var(--box);font-size:var(--t-sm)}',
+  // A folded call is one muted line (check, command, tool and computer); only its opened output is a Block.
+  '#log>:is(details.tool,details.calls){padding:0;border-radius:0;background:none;font-size:var(--t-sm)}',
+  '#log :is(details.tool,details.calls)>summary{display:flex;align-items:baseline;gap:var(--s-1);min-width:0}#log :is(details.tool,details.calls)>summary .latest{display:flex;align-items:baseline;gap:var(--s-2);min-width:0}',
+  '#log :is(details.tool,details.calls)>summary .what{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#log :is(details.tool,details.calls)>summary .what code{font-size:var(--t-xs);color:var(--muted)}',
+  '#log :is(details.tool,details.calls)>summary .tool-name{flex:none;margin:0}#log details.calls>summary .count{flex:none;margin:0;color:var(--faint)}',
   '#log>:is(details.tool,details.calls)>summary .dot{left:0}',
   '#log>details.tool .io{margin-left:17px}',
   // Questions: an outlined card in full ink, with its label up top.
@@ -362,8 +363,7 @@ const CHAT = [
   'form.composer .ctx-btn:hover,form.composer .ctx-btn[aria-expanded=true]{background:var(--tint2);color:var(--fg)}form.composer .ctx-btn:disabled{opacity:.5;cursor:default}',
   'form.composer .ctx-btn svg{width:14px;height:14px;flex:none}form.composer .ctx-btn>svg:last-child{width:10px;height:10px;transform:rotate(90deg)}',
   'form.composer .ctx-btn span{min-width:0;overflow:hidden;text-overflow:ellipsis}form.composer .ctx-btn .pill-note{flex:none}form.composer .ctx-btn .pill-note::before{content:"· "}',
-  '@media (prefers-reduced-motion:reduce){.msg .fresh{animation:none}}',
-].join('')
+  ].join('')
 
 /**
  * The components, on the scale above, over whatever each page's older rules said. One control
@@ -520,7 +520,7 @@ const SYSTEM = [
   '.app-nav .agent-name{flex:1;min-width:0;display:flex;align-items:center;gap:.55rem;height:2.1rem;padding:0 .6rem;border-radius:var(--r-pill);color:var(--fg);text-decoration:none}',
   '.app-nav .agent-name:hover{background:var(--tint);color:var(--fg)}.app-nav .agent-name[aria-current]{background:var(--tint2)}.app-nav .agent-name:focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
   `.app-nav .agent-name .name{flex:0 1 auto;min-width:0;font-family:${DISPLAY};font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`,
-  '.app-nav .agent-name .state{margin-left:auto;font-size:.72rem;color:var(--fg);white-space:nowrap}',
+  '.app-nav .agent-name .state{margin-left:auto;font-size:var(--t-xs);color:var(--fg);white-space:nowrap}',
   '.app-nav .switch{position:static}',
   '.app-nav .switch>summary{list-style:none;display:grid;place-items:center;width:2.1rem;height:2.1rem;border-radius:var(--r-pill);cursor:pointer;color:var(--muted)}',
   '.app-nav .switch>summary svg{width:15px;height:15px}.app-nav .switch>summary:hover{color:var(--fg)}',
@@ -530,12 +530,12 @@ const SYSTEM = [
   '.app-nav .agent-card :is(.agent-name,.agent-name[aria-current],.agent-name:hover,.switch>summary:hover,.switch[open]>summary){background:none}',
   '.app-nav .agent-card:has(.agent-name:hover,.switch>summary:hover,.switch[open]){border-color:var(--muted)}',
   `.app-nav .switch .name{flex:0 1 auto;min-width:0;font-family:${DISPLAY};font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`,
-  '.app-nav .switch .state{margin-left:auto;font-size:.72rem;color:var(--fg);white-space:nowrap}',
-  '.app-nav .switch .menu{position:absolute;left:0;right:0;top:calc(100% + .25rem);z-index:6;max-height:min(24rem,70vh);overflow-y:auto;padding:.3rem;border:1px solid var(--fg);border-radius:14px;background:var(--bg)}',
+  '.app-nav .switch .state{margin-left:auto;font-size:var(--t-xs);color:var(--fg);white-space:nowrap}',
+  '.app-nav .switch .menu{position:absolute;left:0;right:0;top:calc(100% + .25rem);z-index:6;max-height:min(24rem,70vh);overflow-y:auto;padding:.3rem;border:1px solid var(--fg);border-radius:var(--r-panel);background:var(--bg)}',
   '.app-nav .switch .menu hr{margin:.3rem .4rem;border:0;border-top:1px solid var(--hair)}',
-  '.app-nav .switch :is(.acct,.act){box-sizing:border-box;width:100%;display:flex;align-items:center;gap:.55rem;padding:.42rem .55rem;border-radius:10px;font-size:.84rem;color:var(--fg);text-decoration:none}',
+  '.app-nav .switch :is(.acct,.act){box-sizing:border-box;width:100%;display:flex;align-items:center;gap:.55rem;padding:.42rem .55rem;border-radius:var(--r-pill);font-size:var(--t-sm);color:var(--fg);text-decoration:none}',
   '.app-nav .switch :is(.acct,.act):hover{background:var(--tint2);color:var(--fg)}.app-nav .switch :is(.acct,.act):focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
-  '.app-nav .switch .acct .name{font-size:.95rem}.app-nav .switch .acct>svg:not(.shell){width:15px;height:15px;flex:none;margin-left:auto;color:var(--fg)}.app-nav .switch .acct .state+svg{margin-left:0}',
+  '.app-nav .switch .acct .name{font-size:var(--t-md)}.app-nav .switch .acct>svg:not(.shell){width:15px;height:15px;flex:none;margin-left:auto;color:var(--fg)}.app-nav .switch .acct .state+svg{margin-left:0}',
   '.app-nav .switch .act svg{width:15px;height:15px;flex:none;color:var(--muted)}.app-nav .switch .acct[aria-current]{font-weight:500}',
   // A section after the wordmark, like /docs, is part of the lockup: same face and size, quieter.
   `.mark .path{font-family:${DISPLAY};font-size:var(--d-sm);font-weight:var(--w-regular);color:var(--faint);margin-left:.35rem}`,
@@ -609,17 +609,17 @@ const STYLE = [
   '@media(hover:none){.app-nav .gear{opacity:.7}}',
   '.app-nav .empty-note{margin:.2rem .6rem;color:var(--muted);font-size:.82rem}',
   // The account menu: who's signed in, opening upward over the sidebar.
-  '.app-nav .who{position:relative;padding-top:.5rem;font-size:.8rem;color:var(--muted)}',
+  '.app-nav .who{position:relative;padding-top:.5rem;font-size:var(--t-xs);color:var(--muted)}',
   '.app-nav .who summary{list-style:none;display:flex;align-items:center;gap:.55rem;padding:.4rem .6rem;border-radius:999px;cursor:pointer;color:var(--fg)}',
   '.app-nav .who summary::-webkit-details-marker{display:none}.app-nav .who summary:hover,.app-nav .who[open] summary{background:var(--tint2)}',
   // Open, a clear layer over the page closes it on a click anywhere outside: it's part of the summary, so no script.
   ".app-nav .who[open] summary::before{content:'';position:fixed;inset:0;z-index:4;cursor:default}",
   '.app-nav .who .handle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}',
   '.app-nav .who svg{width:15px;height:15px;flex:none;color:var(--muted)}',
-  '.app-nav .who .avatar{flex:none;width:1.4rem;height:1.4rem;display:grid;place-items:center;border:1px solid var(--fg);border-radius:50%;font-size:.68rem;font-weight:500;color:var(--fg)}',
-  '.app-nav .who .menu{position:absolute;left:0;right:0;bottom:calc(100% + .25rem);z-index:5;padding:.3rem;border:1px solid var(--fg);border-radius:14px;background:var(--bg)}',
+  '.app-nav .who .avatar{flex:none;width:1.4rem;height:1.4rem;display:grid;place-items:center;border:1px solid var(--fg);border-radius:50%;font-size:var(--t-xs);font-weight:500;color:var(--fg)}',
+  '.app-nav .who .menu{position:absolute;left:0;right:0;bottom:calc(100% + .25rem);z-index:5;padding:.3rem;border:1px solid var(--fg);border-radius:var(--r-panel);background:var(--bg)}',
   '.app-nav .who .menu form{margin:0}.app-nav .who .menu hr{margin:.3rem .4rem;border:0;border-top:1px solid var(--hair)}',
-  '.app-nav .who :is(.acct,.act){all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:.55rem;padding:.42rem .55rem;border-radius:10px;font-size:.84rem;color:var(--fg);cursor:pointer;text-decoration:none}',
+  '.app-nav .who :is(.acct,.act){all:unset;box-sizing:border-box;width:100%;display:flex;align-items:center;gap:.55rem;padding:.42rem .55rem;border-radius:var(--r-pill);font-size:var(--t-sm);color:var(--fg);cursor:pointer;text-decoration:none}',
   '.app-nav .who :is(button.acct,.act):hover{background:var(--tint2)}.app-nav .who :is(button.acct,.act):focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
   '.app-nav .who .acct.current{cursor:default;font-weight:500}.app-nav .who .acct.current svg{color:var(--fg)}',
   '.app-nav .who summary{position:relative}.app-nav .who .bal{flex:none;color:var(--muted);font-variant-numeric:tabular-nums}.app-nav .who .bal.out{color:var(--fg);font-weight:600}',
@@ -764,7 +764,7 @@ const STYLE = [
   // Working: the running shell and one muted line, close under what was just said and close over the box.
   '.msg.working{display:flex;align-items:center;gap:var(--s-2);color:var(--muted);font-size:var(--t-sm)}.msg.working .shell{width:auto;height:15px;flex:none;color:var(--fg)}',
   '#log>.msg.working,#log>.msg.user+.msg.working{margin-top:calc(var(--s-2) * -1)}#log:has(>.msg.working:last-child){margin-bottom:var(--s-3)}',
-  '.msg.working .pip{width:7px;height:7px;border-radius:50%;background:var(--green);animation:breathe 2.8s ease-in-out infinite}',
+  '.msg.working .pip{width:7px;height:7px;border-radius:50%;background:var(--green)}',
   '#log>.feedback{margin:calc(var(--s-2) * -1) 0 0 -.375rem;display:flex;flex-wrap:wrap;gap:var(--s-1);align-items:center}',
   '.feedback>button{width:var(--control-sm);height:var(--control-sm);display:inline-grid;place-items:center;border:0;border-radius:var(--r-pill);background:none;color:var(--muted);cursor:pointer;padding:0}',
   '.feedback>button:hover,.feedback>button:focus-visible{background:var(--tint);color:var(--fg)}',
@@ -801,16 +801,15 @@ const STYLE = [
   'details.tool,details.calls{font-size:.9rem;color:var(--muted)}',
   'details.tool>summary,details.calls>summary{list-style:none;cursor:pointer;position:relative;padding-left:17px;overflow-wrap:anywhere}',
   'details.tool>summary::-webkit-details-marker,details.calls>summary::-webkit-details-marker{display:none}',
-  ':is(details.tool,details.calls)>summary .dot{position:absolute;left:0;top:.55em;width:7px;height:7px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint);transition:background .6s ease,box-shadow .6s ease}',
-  ':is(details.tool,details.calls).live>summary .dot{animation:breathe 2.8s ease-in-out infinite}',
+  ':is(details.tool,details.calls)>summary .dot{position:absolute;left:0;top:.55em;width:7px;height:7px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint)}',
   ':is(details.tool,details.calls):not(.live)>summary .call-running{display:none}',
   ':is(details.tool,details.calls).ok>summary .dot{background:var(--muted);box-shadow:none;animation:none}',
   ':is(details.tool,details.calls).err>summary .dot{background:var(--red);box-shadow:none;animation:none}',
   // Two lines: what the call is for, then the tool and where it ran, quieter and all in one face.
   'details.tool .what,details.calls .what{display:block;color:var(--fg)}',
-  'details.tool .tool-name,details.calls .tool-name{font-size:.76rem;line-height:1.35;color:var(--faint);white-space:nowrap}',
+  'details.tool .tool-name,details.calls .tool-name{font-size:var(--t-xs);line-height:1.35;color:var(--faint);white-space:nowrap}',
   ':is(details.tool,details.calls) .tool-name code{font-family:inherit;font-size:inherit}',
-  ':is(details.tool,details.calls) .what code{font-size:.92em}',
+  ':is(details.tool,details.calls) .what code{font-size:var(--t-sm)}',
   // A run of calls in a row folds into one line: the latest call, and how many there were. Open, the
   // line gives way to the count, and every call is listed under it, each still opening on its own.
   'details.calls>summary .count{font-size:.76rem;color:var(--faint);white-space:nowrap;margin-left:.15rem}',
@@ -823,9 +822,9 @@ const STYLE = [
   'details.calls[open]>summary .count::after{transform:translateY(0) rotate(-135deg)}',
   'details.calls>.list{display:flex;flex-direction:column;gap:.7rem;margin:.7rem 0 0 3px;padding-left:14px;border-left:1px solid var(--hair)}',
   'details[open].calls>.list{animation:settle .5s cubic-bezier(.2,.7,.2,1)}',
-  'details.tool .io{margin:.5rem 0 0 17px;border-radius:14px;background:var(--code);border:1px solid var(--hair);overflow:hidden}',
+  'details.tool .io{margin:.5rem 0 0 17px;border-radius:var(--r-block);background:var(--code);border:1px solid var(--hair);overflow:hidden}',
   'details[open].tool .io{animation:settle .5s cubic-bezier(.2,.7,.2,1)}',
-  'details.tool pre{margin:0;padding:.6rem .8rem;background:none;border-radius:0;font-size:.8rem;white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow-y:auto}',
+  'details.tool pre{margin:0;padding:.6rem .8rem;background:none;border-radius:0;font-size:var(--t-xs);white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow-y:auto}',
   'details.tool pre.args{color:var(--fg);border-bottom:1px solid var(--hair)}',
   'details.tool pre.out:empty{display:none}',
   'details.tool pre.args:has(+pre.out:empty){border-bottom:0}',
@@ -833,8 +832,8 @@ const STYLE = [
   '.approval{position:relative;border-radius:22px;padding:1rem 1rem .9rem;background:var(--glass);backdrop-filter:blur(20px) saturate(140%);-webkit-backdrop-filter:blur(20px) saturate(140%);' +
     'border:1px solid rgb(var(--amber-rgb)/.35);box-shadow:inset 0 1px 0 var(--hi),0 0 40px rgb(var(--amber-rgb)/.08);transition:border-color .6s ease}',
   '.approval .q{margin:0;font-weight:550}',
-  '.approval .sub{margin:.1rem 0 0;font-size:.82rem;color:var(--muted)}',
-  '.approval pre{margin:.75rem 0 0;padding:.6rem .8rem;border-radius:12px;background:var(--code);font-size:.8rem;white-space:pre-wrap;overflow-wrap:anywhere}',
+  '.approval .sub{margin:.1rem 0 0;font-size:var(--t-sm);color:var(--muted)}',
+  '.approval pre{margin:.75rem 0 0;padding:.6rem .8rem;border-radius:var(--r-block);background:var(--code);font-size:var(--t-xs);white-space:pre-wrap;overflow-wrap:anywhere}',
   '.approval .buttons{display:flex;gap:.5rem;margin-top:.85rem}',
   // A diff of what a call changes in a file: the file and counts, then lines on green or red.
   `.diff{font-family:${MONO};font-size:.78rem;line-height:1.5;color:var(--fg);max-height:24rem;overflow:auto}`,
@@ -862,23 +861,22 @@ const STYLE = [
   '.resume button:hover{background:none;color:var(--fg);text-decoration-color:currentColor}.resume button:disabled{color:var(--muted)}',
   '.approval:has(.answer){border-color:var(--hair);box-shadow:inset 0 1px 0 var(--hi)}',
   // A paper-like composer, with space for local notices only when needed.
-  'form.composer{position:sticky;bottom:0;z-index:2;margin:0 calc(var(--s-4) * -1);padding:var(--s-3) var(--s-4) var(--s-4);background:linear-gradient(to bottom,transparent,var(--bg) var(--s-3))}',
+  'form.composer{position:sticky;bottom:0;z-index:2;margin:0 calc(var(--s-4) * -1);padding:var(--s-3) var(--s-4) var(--s-5);background:var(--bg)}',
   'form.composer .activity{margin:0 .4rem .6rem;font-size:.85rem;color:var(--muted);overflow-wrap:anywhere}',
   'form.composer .activity:has(#status:empty){display:none}',
   'form.composer .activity button{padding:0;border:0;background:none;color:var(--fg);font:inherit;text-decoration:underline;cursor:pointer}',
-  '@keyframes breathe{0%,100%{opacity:.35}50%{opacity:1}}',
   'form.composer .wrap{position:relative}',
 
   'form.composer .card{position:relative;overflow:hidden;border-radius:16px;padding:1.1rem .8rem .75rem 1.1rem;background:var(--glass);cursor:text;' +
-    'border:1px solid var(--hair);box-shadow:var(--shadow);transition:border-color .2s ease}',
-  'form.composer .card:focus-within{border-color:var(--muted)}',
+    'border:1px solid var(--muted);box-shadow:var(--shadow);transition:border-color .12s ease-out}',
+  'form.composer .card:focus-within{border-color:var(--fg)}',
   // The card is the text box, so typing rings the card, not the textarea inside it.
   'form.composer .card:has(textarea:focus-visible){outline:2px solid var(--green);outline-offset:-1px}',
   'body.wide form.composer textarea:focus-visible{outline:0}',
 
   'form.composer textarea{display:block;width:100%;font:inherit;font-size:1.03rem;line-height:1.5;height:1.5em;max-height:14rem;overflow-y:hidden;resize:none;padding:0 .4rem 0 0;border:0;outline:0;background:transparent;color:var(--fg);caret-color:var(--green)}',
   // The caret sits at the start of the line; the placeholder starts a hair after it, so the two never overlap.
-  'form.composer textarea{padding-left:2px}form.composer textarea::placeholder{color:var(--faint);text-indent:3px}',
+  'form.composer textarea{padding-left:2px}form.composer textarea::placeholder{color:var(--muted);text-indent:3px}',
   'form.composer .bar{display:flex;align-items:center;gap:.4rem;margin-top:.75rem;min-width:0}',
   // Pills open menus; the global bevelled-button look doesn't apply here.
   'form.composer .pill{display:inline-flex;align-items:center;gap:.45rem;height:2rem;flex:0 1 auto;min-width:0;margin:0;padding:0 .8rem;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--muted);font:inherit;font-size:.78rem;cursor:pointer;transition:background .2s ease,opacity .2s ease}',

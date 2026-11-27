@@ -324,3 +324,16 @@ test('the megaphone opens a feedback box that sends JSON and stays on the page',
   assert.match(html, /\.fb-pop\{position:fixed/)
   assert.match(html, /@media\(max-width:47\.99rem\)\{\.fb-pop\.sheet\{/)
 })
+
+test('the composer is an outlined field with nothing behind it, and a folded call is one muted line', () => {
+  const html = String(chatPage(view).body)
+  assert.match(html, /form\.composer\{position:sticky;bottom:0;[^}]*background:var\(--bg\)\}/)
+  assert.doesNotMatch(html, /linear-gradient\(to bottom,transparent,var\(--bg\)/)
+  assert.match(html, /border:1px solid var\(--muted\);box-shadow:var\(--shadow\);transition:border-color \.12s ease-out\}/)
+  assert.match(html, /form\.composer \.card:focus-within\{border-color:var\(--fg\)\}/)
+  assert.match(html, /#log>:is\(details\.tool,details\.calls\)\{padding:0;border-radius:0;background:none;/)
+  // Nothing pulses or fades in the chat; the running shell is the only loop.
+  assert.doesNotMatch(html, /breathe|@keyframes fresh/)
+  assert.match(html, /\.app-nav \.who \.menu\{[^}]*border-radius:var\(--r-panel\)/)
+  assert.match(html, /details\.tool \.io\{[^}]*border-radius:var\(--r-block\)/)
+})
