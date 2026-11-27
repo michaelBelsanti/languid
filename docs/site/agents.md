@@ -61,12 +61,12 @@ Your agent sees images only on a [model](models.md) that reads them; otherwise t
 
 ## Memory blocks
 
-A memory block is a labelled piece of text your agent keeps, reads and edits on their own, such as what they know about you. A new agent has these:
+A memory block is a labelled piece of text that your agent reads and edits, such as notes about you. A new agent has these:
 
 | block | what it's for | pinned |
 |---|---|---|
 | `persona` | who your agent is and how they work | yes |
-| `owner` | what your agent knows about you | yes |
+| `owner` | notes about you | yes |
 | `notes` | longer-lived facts not needed every turn | no |
 
 Two more start pinned:
@@ -86,7 +86,7 @@ To add something, tell your agent: "Remember that I deploy from a worktree." To 
 Instructions are your agent's system prompt: text the model reads at the start of every turn, before the pinned blocks. Edit them under [Settings → Instructions](/agent/settings?tab=general#instructions).
 
 - **Instructions** say how your agent behaves.
-- **Memory blocks** hold what your agent knows. Your agent updates them.
+- **Memory blocks** hold facts and notes. Your agent updates them.
 
 ## What happens when a thread gets long
 

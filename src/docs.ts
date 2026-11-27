@@ -4,7 +4,6 @@
 
 import fs from 'node:fs'
 import { Marked, type Tokens } from 'marked'
-import { OVERVIEW_STYLE, overviewHtml } from './docs-overview.ts'
 import { TURN_MAP_HTML } from './docs-turn.ts'
 import { COPY_INNER, DOCS_JS_HREF, esc, installCommand, installCommandWindows, LOGO, loginCommand, page, type Page } from './web.ts'
 
@@ -40,7 +39,7 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'app-passwords', title: 'App passwords', section: 'Accounts and services', file: 'docs/site/app-passwords.md', description: 'Create an app password to sign in as your agent in another app.' },
   { slug: 'join-delvetown', title: 'Join Delvetown', section: 'Accounts and services', file: 'docs/site/join-delvetown.md', description: 'Redeem a Delvetown invite with your existing Languid agent.' },
   { slug: 'commands', title: 'Commands', section: 'Accounts and services', file: 'docs/site/commands.md', description: 'Every languid command an owner uses, and what it does.' },
-  { slug: 'api', title: 'All services', section: 'Services', file: 'docs/site/api.md', description: "Languid's services you can use on their own from your code: how to sign in, pay and read errors." },
+  { slug: 'api', title: 'All services', section: 'Services', file: 'docs/site/api.md', description: "Languid's services you can call directly from your code: how to sign in, pay and read errors." },
   { slug: 'speech-to-text', title: 'Speech to text', section: 'Services', file: 'docs/site/speech-to-text.md', description: 'Send a recording and get back the words spoken in it.' },
   { slug: 'model-api', title: 'Run a model', section: 'Services', file: 'docs/site/model-api.md', description: 'Send a prompt to an open model and get its answer, right away or later for less.' },
   { slug: 'web-search-api', title: 'Search the web', section: 'Services', file: 'docs/site/web-search-api.md', description: 'Get web search results from your own code, on your own search key.' },
@@ -169,7 +168,6 @@ export function renderDoc(md: string): { html: string; title: string; headings: 
       html({ text }: Tokens.HTML | Tokens.Tag) {
         // Pictures drawn in code, where the Markdown marks them; all other raw HTML is escaped.
         if (text.trim() === '<!-- turn-map -->') return TURN_MAP_HTML
-        if (text.trim() === '<!-- overview -->') return `<style>${OVERVIEW_STYLE}</style>${overviewHtml(DOC_PAGES)}`
         return esc(text)
       },
       link({ href, title, tokens }: Tokens.Link) {

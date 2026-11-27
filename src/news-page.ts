@@ -16,7 +16,7 @@ export interface NewsEntry {
 }
 
 export const NEWS: NewsEntry[] = [
-  { n: 107, date: '2026-11-27', title: 'A docs front page that shows the whole picture', body: 'The docs Overview now shows where you talk to your agent, what your agent is made of, and where your agent works, then a card for each section with its pages.', href: '/docs' },
+  { n: 107, date: '2026-11-27', title: 'A docs front page that explains Languid', body: 'The docs Overview now explains Languid from top to bottom: your agent, memory, models, where you talk to your agent, where your agent works, and scheduled work, each with a link to more.', href: '/docs' },
   { n: 106, date: '2026-11-27', title: 'Services in the docs', body: 'Speech to text, running a model, web search and reading a page each have their own docs page now, under a new Services section, with prices, limits and examples.', href: '/docs/api' },
   { n: 105, date: '2026-11-27', title: 'Plainer permission settings', body: 'In your agent\'s Settings, under Permissions, Authenticated services is now Services your agent signs in to, and Record writes is now Data scripts can save, each with a plain description of what it allows.', href: '/agent/settings?tab=permissions#services' },
   { n: 104, date: '2026-11-26', title: 'See what spent your credit', body: 'Usage now shows what ran with nobody chatting, and what spent your credit: chats, tasks, each Machine, scheduled wakeups, and the small requests Languid makes to a model for you, like chat titles and summaries. It lists the work that cost most each day, in your time zone, with links to each thread, and your cloud sandbox hours. Open it from Billing or the sidebar.', href: '/docs/models#what-spent-your-credit' },

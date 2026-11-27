@@ -49,6 +49,10 @@ Cameron has corrected jargon in the docs many times ("'It refuses' is also jargo
 
 **Use the reader's words, never ours.** Words from the code, the protocol or the AI field don't appear in user copy: *classifier*, *procedure*, *query* (as an API term), *record*, *lexicon*, *DID*, *PDS*, *XRPC*, *payload*, *invoke*, *instantiate*, *idempotent*, *endpoint*, *scope*, *truncated*, *cache*, *surface*, *tool call*, *run* (as a noun, without defining it), *context* (say "what the model can read at once"), *token* (say "sign-in key", or define it). On Developers pages, a protocol term may appear when the reader has to type it (a header name, a method path), and is explained in plain words the first time.
 
+**State facts** (Cameron, 2026-11-27: "'What they think with' is more garbage doc slop"). Describe what a thing is or does in concrete terms: names, numbers, places. No cute or poetic phrasing about agents or features ("what they think with", "what they keep across threads", "work they do on their own", "the brain behind"). Agents may be "they", but a description still states facts: "Model: Inkling, or your ChatGPT, Grok, Claude or OpenRouter account"; "Memory: text blocks your agent reads and edits"; "Machines: runs on a schedule or after a conversation".
+
+**Overviews stay plain and linear** (Cameron, 2026-11-27: the card-grid Overview was "too flashy"). A page that introduces the product reads top to bottom in short sections with plain headings and links out. No card grids, maps or decoration on docs pages unless they explain something words can't.
+
 **Name the thing, not the category.** "Commands, file edits and screenshots" beats "tool calls". "The model that checks each action" beats "a classifier".
 
 | Before (don't) | After (do) |
@@ -62,6 +66,7 @@ Cameron has corrected jargon in the docs many times ("'It refuses' is also jargo
 | A server hears you dismissed it. | Languid tells the server you dismissed it. |
 | What gets saved | Who can read what your agents do on a computer |
 | The bot hears only DMs and mentions | The bot answers DMs and mentions only |
+| Model: what they think with | Model: Inkling, or your ChatGPT, Grok, Claude or OpenRouter account |
 
 ### Before you ship any copy
 
@@ -73,8 +78,9 @@ Read every changed sentence once, slowly, as a new user who has never seen the c
 4. **Is there a word from the code, the protocol or AI research?** (See the list above.) Replace it.
 5. **Does every heading make sense alone in the table of contents?**
 6. **Is the subject named?** No "is saved", "is sent" without saying by whom and where.
-7. **Is the agent ever "it"?** Use their name, "your agent" or "they".
-8. **Is there a contrast ("X, not Y", "instead of", "rather than")?** Say the positive thing only.
+7. **Is any description a metaphor instead of a fact?** Replace it with what the thing is.
+8. **Is the agent ever "it"?** Use their name, "your agent" or "they".
+9. **Is there a contrast ("X, not Y", "instead of", "rather than")?** Say the positive thing only.
 
 If a sentence fails any check, rewrite it before you commit. When Cameron corrects a phrase, add it to the before/after table.
 

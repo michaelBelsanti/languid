@@ -1,6 +1,6 @@
 # Models
 
-Choose the model your agent thinks with, and who pays for the model's work. Each agent runs on one model at a time, and you can switch whenever you like.
+Choose which AI model your agent runs on, and who pays for it. Each agent runs on one model at a time, and you can switch whenever you like.
 
 | who pays | price | setup |
 |---|---|---|
