@@ -187,6 +187,8 @@ export class Projects {
   private o: ProjectsOptions
   private clock: () => number
   private loading?: Promise<Map<string, Project>>
+  /** The list once read, for known(). */
+  private loaded?: Map<string, Project>
   private live = new Map<string, Live>()
   private writerActor?: Promise<Actor>
 
@@ -204,6 +206,7 @@ export class Projects {
         const p = r.value
         if (p && typeof p.key === 'string' && typeof p.owner === 'string' && typeof p.space === 'string') map.set(r.rkey, { id: r.rkey, owner: p.owner, name: String(p.name ?? r.rkey), key: p.key, space: p.space, createdAt: String(p.createdAt ?? '') })
       }
+      this.loaded = map
       return map
     })().catch((e: unknown) => {
       this.loading = undefined
@@ -240,9 +243,18 @@ export class Projects {
     return undefined
   }
 
-  /** Whether the owner has any project (their agents get the analytics tool). */
-  async has(owner: string): Promise<boolean> {
-    return (await this.list(owner)).length > 0
+  /**
+   * Whether the owner has a project, as far as this process has read (their agents get the analytics
+   * tool). The first call starts reading the list and says no.
+   */
+  known(owner: string): boolean {
+    if (!owner) return false
+    if (!this.loaded) {
+      this.all().catch(() => undefined)
+      return false
+    }
+    for (const p of this.loaded.values()) if (p.owner === owner) return true
+    return false
   }
 
   /** Make a project: its space under the owner, the ops account as its writer, and a pointer in the ops space. */
@@ -488,6 +500,41 @@ export class Projects {
   async flushAll(): Promise<void> {
     await Promise.all([...this.live.values()].map((l) => l.analytics.flush({ final: true }).catch(() => undefined)))
   }
+}
+
+/** The product_analytics tool's answer (src/tools.ts), as text for an agent. */
+export async function analyticsReport(projects: Projects, owner: string, input: Record<string, unknown>): Promise<string> {
+  const list = await projects.list(owner)
+  if (!list.length) return 'Your owner has no analytics projects. They can make one at /analytics in Languid.'
+  const report = typeof input.report === 'string' ? input.report : 'projects'
+  const days = typeof input.days === 'number' ? input.days : undefined
+  const want = typeof input.project === 'string' ? input.project.trim().toLowerCase() : ''
+  if (report === 'projects') {
+    const out: string[] = []
+    for (const p of list) {
+      const t = await projects.trends(p, { days: days ?? 30 })
+      out.push(`Project ${p.name} (id ${p.id}), totals for the last ${t.days} days:`)
+      for (const x of t.types) out.push(`- ${x.name}: ${t.totals[x.name] ?? 0} (${x.class === 'usage' ? 'with consent only' : 'always saved'}; ${x.description}${Object.keys(x.props).length ? ` Properties: ${Object.entries(x.props).map(([k, v]) => `${k} ${v.type === 'enum' ? `(${v.values.join('|')})` : `(${v.type})`}`).join(', ')}.` : ''})`)
+    }
+    return out.join('\n')
+  }
+  const p = want ? list.find((x) => x.id === want || x.name.toLowerCase() === want) : list.length === 1 ? list[0] : undefined
+  if (!p) return `Name a project: ${list.map((x) => `${x.name} (${x.id})`).join(', ')}`
+  if (report === 'trends') {
+    const event = typeof input.event === 'string' ? input.event : undefined
+    const t = await projects.trends(p, { event, days: days ?? 30, split: typeof input.split === 'string' ? input.split : undefined })
+    if (event && t.event !== event) return `${p.name} has no event ${event}. Its events: ${t.types.map((x) => x.name).join(', ')}`
+    const lines = t.series.rows.filter((r) => r.total).map((r) => `${r.day}: ${r.total} events, ${r.unique} people${t.split ? ` (${Object.entries(r.split).map(([k, n]) => `${k} ${n}`).join(', ')})` : ''}`)
+    return `${t.event} in ${p.name}, last ${t.days} days (UTC; days with none left out):\n${lines.join('\n') || 'No events.'}`
+  }
+  if (report === 'funnel') {
+    const steps = Array.isArray(input.steps) ? input.steps.filter((s): s is string => typeof s === 'string') : []
+    if (steps.length < 2) return 'Give two steps or more, in order.'
+    const f = await projects.funnel(p, { steps, days })
+    if (f.steps.length < steps.length) return `Not events in ${p.name}: ${steps.filter((s) => !f.steps.some((x) => x.event === s)).join(', ')}`
+    return `Funnel in ${p.name}, last ${f.days} days:\n${f.steps.map((s, i) => `${i + 1}. ${s.event}: ${s.count} people${i ? ` (${f.steps[i - 1].count ? Math.round((s.count / f.steps[i - 1].count) * 100) : 0}% of the step before)` : ''}`).join('\n')}`
+  }
+  return 'report must be projects, trends or funnel'
 }
 
 const ID = 'abcdefghijklmnopqrstuvwxyz234567'

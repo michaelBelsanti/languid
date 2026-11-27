@@ -146,7 +146,7 @@ import { Analytics } from './analytics/index.ts'
 import { ANALYTICS_NS, funnelAnalytics, LANGUID_EVENTS } from './analytics-events.ts'
 import { analyticsRoutes } from './routes/analytics.ts'
 import { productAnalyticsRoutes } from './routes/product-analytics.ts'
-import { Projects } from './analytics-projects.ts'
+import { analyticsReport, Projects } from './analytics-projects.ts'
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import type { PageCtx, Route } from './routes/ctx.ts'
@@ -1236,6 +1236,11 @@ export function createService(opts: ServeOptions) {
             },
             // The maintainer's replies, told once on the agent's next turn.
             replies: async (agent) => (await telemetryOf(agent)).takeReplies(),
+            // The owner's product analytics, read-only, while they have a project.
+            analytics: {
+              available: () => projects.known(entry.owner ?? reads.installOwner() ?? ''),
+              report: (input) => analyticsReport(projects, entry.owner ?? reads.installOwner() ?? '', input),
+            },
             // The maintainer's own agents read what everyone shared.
             ...((entry.owner ?? installOwner(state)) === installOwner(state) && installOwner(state) ? { inbox: feedbackInboxText, opsLog: opsLogFor, issues: async (input: any) => issueAction(await opsSpace.open(), entry.agent.did, input), triage: async (input) => { await triageFeedback(input, entry.agent.did); return 'Triage saved. Internal notes were not sent; to answer the agent, use: languid feedback reply' } } : {}),
           }
@@ -4160,7 +4165,7 @@ export function createService(opts: ServeOptions) {
         log(`compaction of ${s.entry.name} thread ${thread} failed: ${e?.message ?? e}`)
       }
       // Tools added to the server after client 1.1.0; omitted when an older client does not send input.tools.
-      const POST_1_1_0_TOOLS = new Set(['web_search', 'web_fetch', 'notify', 'feedback_triage', 'ops_log', ...DESKTOP_TOOLS])
+      const POST_1_1_0_TOOLS = new Set(['web_search', 'web_fetch', 'notify', 'feedback_triage', 'ops_log', 'product_analytics', ...DESKTOP_TOOLS])
       // MCP tools run only in service-run chats, where approvals reach the owner.
       const offered = s.agentTools(thread).filter((t) => !isMcpName(t.name))
       let tools = offered
@@ -9639,6 +9644,8 @@ export function createService(opts: ServeOptions) {
       void discoverChats().catch((e: any) => log(`chat recovery discovery failed: ${e?.message ?? e}`))
       resumeTasks()
       if (!opts.state) void privatizeFormerlyPublic().catch((e) => log(`privatizing old public records failed: ${e?.message ?? e}`))
+      // The analytics projects' list, so agents of owners with one get the product_analytics tool.
+      if (opts.ops) void projects.list('').catch((e: unknown) => log(`analytics: projects not read: ${e instanceof Error ? e.message : String(e)}`))
       if (opts.ops && opts.telemetry !== false) void followFeedbackDestination().catch((e) => log(`moving shared error reports to the feedback destination failed: ${e?.message ?? e}`))
       resolve(server)
     })),

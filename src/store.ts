@@ -112,6 +112,8 @@ export interface FeedbackSink {
   replies?(agent: string): Promise<string[]>
   /** Issues in the ops space (src/ops-issues.ts issueAction), as text: only on the maintainer's own agents. */
   issues?(input: any): Promise<string>
+  /** The owner's product analytics (src/analytics-projects.ts analyticsReport), read-only: offered while the owner has a project. */
+  analytics?: { available(): boolean; report(input: Record<string, unknown>): Promise<string> }
 }
 
 /**
@@ -1282,6 +1284,14 @@ export class AgentStore {
         return { text: await this.feedback.opsLog({ mode: str(params?.mode), level: str(params?.level), kind: str(params?.kind), since, limit: Number(params?.limit) || undefined, stack: params?.stack === true }), isError: false }
       } catch (e: any) {
         return { text: `ops log not read: ${e?.message ?? e}`, isError: true }
+      }
+    }
+    if (name === 'product_analytics') {
+      if (!this.feedback?.analytics) return { text: 'Product analytics is off on this service.', isError: true }
+      try {
+        return { text: await this.feedback.analytics.report(params ?? {}), isError: false }
+      } catch (e: unknown) {
+        return { text: `analytics not read: ${e instanceof Error ? e.message : String(e)}`, isError: true }
       }
     }
     if (name === 'ops_issue') {

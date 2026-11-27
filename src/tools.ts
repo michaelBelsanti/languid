@@ -389,6 +389,26 @@ export const TOOL_SPECS: Spec[] = [
     ),
   },
   {
+    name: 'product_analytics',
+    executor: 'harness',
+    locks: false,
+    description:
+      "Read your owner's product analytics: the events their own apps and sites send to their Languid analytics projects. Read-only. " +
+      'report "projects" lists each project with its events and their totals; "trends" gives one event\'s count and unique people per day (UTC), optionally split by a property; "funnel" counts how many people did each step in order. ' +
+      'People are only pseudonymous codes, and properties are closed values (words from a list, numbers, page patterns), so there is nothing personal to read.',
+    parameters: obj(
+      {
+        report: { type: 'string', enum: ['projects', 'trends', 'funnel'], description: 'projects (default), trends or funnel' },
+        project: str('Project id or name (the only project when omitted)'),
+        event: str('trends: the event name'),
+        split: str('trends: a property to split counts by'),
+        steps: { type: 'array', items: { type: 'string' }, description: 'funnel: two or more event names, in order' },
+        days: { type: 'number', description: 'How many days back, up to today (default 30; funnels at most 90)' },
+      },
+      [],
+    ),
+  },
+  {
     name: 'ops_issue',
     executor: 'harness',
     locks: false,

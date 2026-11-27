@@ -7,7 +7,7 @@ import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import type { AnalyticsStore, Batch } from '../src/analytics/index.ts'
-import { PROJECT_COLLECTION, PROJECT_SPACE_TYPE, Projects, routeOf } from '../src/analytics-projects.ts'
+import { analyticsReport, PROJECT_COLLECTION, PROJECT_SPACE_TYPE, Projects, routeOf } from '../src/analytics-projects.ts'
 import { parseProps, snippet } from '../src/product-analytics-pages.ts'
 
 function memStore(): AnalyticsStore & { data: Map<string, Map<string, unknown>> } {
@@ -131,6 +131,13 @@ test('product analytics: defining checks the rules, and counts and funnels read 
   assert.equal(t.totals.paid, 2)
   const f = await projects.funnel(p, { steps: ['opened_app', 'started_trial', 'paid'] })
   assert.deepEqual(f.steps.map((s) => s.count), [3, 2, 1])
+  // What an agent reads with product_analytics.
+  assert.equal(projects.known('did:plc:owner'), true)
+  assert.equal(projects.known('did:plc:nobody'), false)
+  assert.match(await analyticsReport(projects, 'did:plc:owner', {}), /Project App \(id [a-z2-7]+\)[^]*- opened_app: 3/)
+  assert.match(await analyticsReport(projects, 'did:plc:owner', { report: 'funnel', steps: ['opened_app', 'started_trial', 'paid'] }), /3\. paid: 1 people \(50% of the step before\)/)
+  assert.match(await analyticsReport(projects, 'did:plc:owner', { report: 'trends', event: 'opened_app', days: 7 }), /2026-11-27: 3 events, 3 people/)
+  assert.match(await analyticsReport(projects, 'did:plc:nobody', {}), /no analytics projects/)
   assert.equal(await projects.undefine(p, 'paid'), true)
   assert.equal((await projects.capture(p, [ev('paid', 'a')])).rejected[0].error.code, 'unknown_event')
   await assert.rejects(projects.undefine(p, '$pageview'), /built in/)
@@ -163,7 +170,8 @@ test('product analytics: the Node client batches to /batch/ and reports what was
     })
   })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
-  const { Languid } = (await import('../src/analytics-sdk/node.mjs')) as { Languid: new (k: string, o: object) => { capture(m: object): void; shutdown(): Promise<void> } }
+  const sdkPath = '../src/analytics-sdk/node.mjs'
+  const { Languid } = (await import(sdkPath)) as { Languid: new (k: string, o: object) => { capture(m: object): void; shutdown(): Promise<void> } }
   const errors: string[] = []
   const client = new Languid('lpk_test', { host: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, flushAt: 100, onError: (e: Error) => errors.push(e.message) })
   client.capture({ distinctId: 'u1', event: 'signed_up', properties: { plan: 'pro' }, consent: true })
