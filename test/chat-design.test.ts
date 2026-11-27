@@ -170,8 +170,8 @@ test('a turn folds its work into one line; what comes after its last call is the
   // Words on the way get no feedback; the reply does.
   assert.doesNotMatch(html, /data-message="n1"/)
   assert.match(html, /<\/details><div class="msg assistant">Found it\.<\/div><div class="feedback" data-message="r1">/)
-  // A turn that ended on a failure, with nothing said, opens its fold.
-  assert.match(html, /<details class="work err" open><summary><span class="dot" role="img" aria-label="failed">/)
+  // A turn that ended on a failure stays folded: failures happen all the time.
+  assert.match(html, /<details class="work ok"><summary><span class="dot" role="img" aria-label="done">.*?<span class="count">1 step · <span class="fails">1 failed/s)
   assert.equal(html.match(/<details class="work/g)?.length, 2)
 })
 

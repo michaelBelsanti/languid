@@ -3499,16 +3499,16 @@ const callWhat = (c: ChatCall) => callIntention(c.arguments) ?? callSummary(c.to
  * many steps. Open, what it said on the way and every call hang off a hairline. chat.js keeps it current
  * (refreshWork). No clock: Languid never adds time pressure.
  */
-function workHtml(steps: WorkStep[], agent: string, live: boolean, open: boolean): string {
+function workHtml(steps: WorkStep[], agent: string, live: boolean): string {
   const calls = steps.flatMap((s) => ('calls' in s ? s.calls : []))
   const fails = calls.filter((c) => c.isError).length
   const running = calls.findLast((c) => c.activity === 'running')
   const what = live ? (running ? callWhat(running) : calls.some((c) => c.activity === 'awaiting') ? 'Waiting for you' : `${agent} is working`) : 'Done'
-  const state = live ? 'live' : open ? 'err' : 'ok'
-  const label = live ? 'running' : open ? 'failed' : 'done'
+  const state = live ? 'live' : 'ok'
+  const label = live ? 'running' : 'done'
   const trail = steps.map((s) => ('calls' in s ? repeatedFailures(s.calls).map(repeatHtml).join('') : `<div class="msg assistant note">${esc(s.text)}</div>`)).join('')
   return (
-    `<details class="work ${state}"${open ? ' open' : ''}><summary><span class="dot" role="img" aria-label="${label}"></span>` +
+    `<details class="work ${state}"><summary><span class="dot" role="img" aria-label="${label}"></span>` +
     shellGlyph('running').replace(/ role="img" aria-label="[^"]*"/, ' aria-hidden="true"') +
     `<span class="what">${esc(what)}</span><span class="count">${calls.length} ${calls.length === 1 ? 'step' : 'steps'}${fails ? ` · <span class="fails">${fails} failed</span>` : ''}</span></summary>` +
     `<div class="trail">${trail}</div></details>`
@@ -3517,8 +3517,8 @@ function workHtml(steps: WorkStep[], agent: string, live: boolean, open: boolean
 
 /**
  * A transcript, turn by turn. Each turn's work (everything up to its last call) folds into one line; what
- * the agent said after its last call is the reply, the only thing with 👍/👎 and copy. A turn that went
- * wrong opens its fold, so a failure never hides.
+ * the agent said after its last call is the reply, the only thing with 👍/👎 and copy. Failures happen
+ * all the time: the fold counts them and stays closed (Cameron, 2026-11-27).
  */
 function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: string) => string = () => '', agent = 'Your agent', active = false): string {
   const running = new Map(live.map((c) => [c.id, c]))
@@ -3539,9 +3539,8 @@ function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: strin
     const said = steps.slice(lastCall + 1) as { text: string; rkey?: string }[]
     if (work.length) {
       const calls = work.flatMap((s) => ('calls' in s ? s.calls : []))
-      const wrong = errors.length > 0 || (!liveTurn && !said.length && !!calls[calls.length - 1]?.isError)
       // A Machine set up from one of these calls follows the fold (machineLineHtml).
-      html += workHtml(work, agent, liveTurn, wrong) + calls.map((c) => after(c.id)).join('')
+      html += workHtml(work, agent, liveTurn) + calls.map((c) => after(c.id)).join('')
     }
     said.forEach((s, i) => {
       html += `<div class="msg assistant">${esc(s.text)}</div>` + (i === said.length - 1 && s.rkey ? feedbackHtml(s.rkey) : '')
@@ -5364,16 +5363,11 @@ export const CHAT_JS = String.raw`(() => {
   function finish(st) {
     clearRunActivity()
     run = ''
-    // The fold settles on Done. A turn that went wrong opens it, so a failure never hides.
+    // The fold settles on Done, closed even when steps failed: failures happen all the time.
     const w = currentWork()
     if (w) {
-      const calls = [...w.querySelectorAll('details.tool')]
-      let replied = false
-      for (let n = w.nextElementSibling; n; n = n.nextElementSibling) if (n.matches('.msg.assistant:not(.working)')) replied = true
-      const wrong = st.status === 'error' || (!replied && calls.length > 0 && calls[calls.length - 1].classList.contains('err'))
       w.classList.remove('live')
-      w.classList.add(wrong ? 'err' : 'ok')
-      if (wrong) w.open = true
+      w.classList.add('ok')
       refreshWork(w)
     }
     // Queued messages the run didn't take go back in the box, with their images, to send or change.
