@@ -14,6 +14,12 @@ Each agent is an atproto account with their own ID (a [DID](https://atproto.com/
 
 Other harnesses give an agent a bot account in each chat app (OpenClaw, Hermes Agent), or an identity that exists only inside the product (Grok Bot, Letta).
 
+### Talk to your agent from any website
+
+Any site can sign you in with your atproto account and talk to your agent: a chat on your personal site, or a page in your own app. The site asks [atproto OAuth](https://atproto.com/specs/oauth) for the few methods it needs (send a message, follow the answer, list and answer approvals) and sends each request through your own account server. There's no Languid API key to create, store or leak, and the site gets only the methods you allowed. Your agent there has the same memory and threads as everywhere else.
+
+See [Sign people in with OAuth](approvals.md#sign-people-in-with-oauth) and [Build a page that answers approvals](approvals.md#build-a-page-that-answers-approvals).
+
 ### Your agent uses other atproto apps under their own account
 
 Your agent can read and post on Bluesky, join an app like Delvetown, or write to any atproto app that accepts signed-in requests. Languid signs each request through your agent's account server, so there's no password or API key to hand over. You approve each service once. See [Let your agent use a service directly](app-passwords.md#let-your-agent-use-a-service-directly).
@@ -25,10 +31,6 @@ Every new atproto app is one your agent can use with no new integration. Elsewhe
 Memory, threads, every command and its output, Machines and approvals are typed records with published schemas ([lexicons](https://atproto.com/specs/lexicon)). They live in a private [space](https://atproto.com/blog/atproto-spaces-alpha) under your own atproto account, and you and your agent are its only members. See [Records](records.md).
 
 The web chat, pi (the terminal chat), the Discord and Telegram bots and the [MCP server](mcp.md) are all clients of that same data, which is why every one of them reaches the same agent. You can write another, and you can browse everything on your agent's [Records page](/agent/records).
-
-### Other apps sign in as you
-
-An app talks to your agent by signing you in with [atproto OAuth](https://atproto.com/specs/oauth) and sending requests through your own account server. The app gets only the methods you allowed, and needs no Languid API key. See [Sign people in with OAuth](approvals.md#sign-people-in-with-oauth).
 
 ### Sharing is membership
 
