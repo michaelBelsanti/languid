@@ -48,11 +48,21 @@ When your credit runs out, agents on Languid's models stop answering until you a
 
 [Usage](/usage) shows today or the last 7, 30 or 90 days:
 
-- **What ran with nobody chatting:** one line with what Machines, scheduled wakeups and summaries of quiet chats spent, so nothing spends without you seeing it.
-- **What spent it:** chats, tasks, each Machine, scheduled wakeups, the command line, apps, and the small requests Languid makes to a model for you: chat titles, summaries of long threads, Home suggestions, Auto's checks, voice messages and web search.
+- **What ran with nobody chatting:** how many times Machines and scheduled wakeups ran, and the requests and tokens they and summaries of quiet chats used, also on your own key. Work started from Discord or Telegram, by you or anyone who can message your agents, gets a line of its own.
+- **What spent it:** chats, Discord and Telegram messages, tasks, each Machine, scheduled wakeups, the command line, apps, and the small requests Languid makes to a model for you: chat titles, summaries of long chats, ideas on Home, Auto's checks, voice messages and web search. Hover over a reason to see what it is.
 - **By agent and by model:** how many requests each made, how much text went in and out, how much was reused at a lower price, and what you paid. Text is counted in tokens, the pieces of text a model reads and writes and charges by. Requests on your own key show **Your key** and cost no credit.
 - **What cost most each day:** up to five pieces of work a day, in your time zone, with the agent, what started the work (a chat, a task, a Machine or a scheduled wakeup), the model, tokens and cost. Each links to its thread and the agent's Activity.
 - **Cloud sandbox:** hours used this month. The sandbox and volume are monthly plans paid by card, and spend no credit.
+
+Requests from before November 27, 2026 have no reason kept. For those, Usage takes chats, tasks, Machines and scheduled wakeups from your agents' history, and shows the rest as **Other**.
+
+### Turn off work Languid does for you
+
+In [Settings → Models](/settings/models#background), under **Work Languid does for you**, you can turn off:
+
+- **Auto-title chats:** names for new chats, and once per agent for older chats with no name.
+- **Summarize quiet chats:** summaries of long chats that have gone quiet. With this off, a long chat is summarized when you next write in it, so that message takes a little longer.
+- **Ideas on Home:** the three ideas on Home for what to ask next, written once a day per agent when you open Home. With this off, Home shows the same general ideas every day.
 
 ## Bring your own account
 

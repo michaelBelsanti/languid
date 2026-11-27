@@ -61,6 +61,11 @@ test('a new thread is titled from its first message before its run ends, and onl
   await finish(first.run)
   assert.deepEqual(await thread(first.thread).then((x) => ({ title: x.title, named: x.named })), { title: 'Weekend hike planning', named: true })
   assert.equal(titler.state.callCount, 1)
+  // Usage says why each request happened: the title, and the chat.
+  const why = loadState().usage?.[state.owner!.did]?.sources ?? {}
+  const today = Object.values(why).at(-1) ?? {}
+  assert.ok(today.title?.calls, `a title source: ${JSON.stringify(why)}`)
+  assert.ok(today.chat?.calls, 'a chat source')
 
   // A second message in that thread: no new title.
   faux.setResponses([fauxAssistantMessage([fauxText('Ok.')])])

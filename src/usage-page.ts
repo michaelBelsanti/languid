@@ -4,7 +4,7 @@
 // HTML, no script; the chart is a row of bars.
 
 import { esc, page, type Page } from './web.ts'
-import { UNATTENDED, type TopRun, type UsageCall, type UsageSource, type UsageSummary, type UsageTotals } from './usage.ts'
+import { CHANNELS, UNATTENDED, type TopRun, type UsageCall, type UsageSource, type UsageSummary, type UsageTotals } from './usage.ts'
 
 /** Days: 1 is today (UTC). */
 export const USAGE_RANGES = [1, 7, 30, 90] as const
@@ -14,6 +14,8 @@ const rangeSpan = (d: number) => (d === 1 ? 'today' : `last ${d} days`)
 /** What each source is called on the page. */
 export const SOURCE_LABELS: Record<UsageSource, string> = {
   chat: 'Chats',
+  discord: 'Discord messages',
+  telegram: 'Telegram messages',
   task: 'Tasks',
   machine: 'Machines',
   schedule: 'Scheduled wakeups',
@@ -22,7 +24,7 @@ export const SOURCE_LABELS: Record<UsageSource, string> = {
   idle: 'Summaries of quiet chats',
   title: 'Chat titles',
   backfill: 'Titles for earlier chats',
-  home: 'Home suggestions',
+  home: 'Ideas on Home',
   auto: 'Auto’s checks',
   voice: 'Voice messages',
   search: 'Web search',
@@ -30,6 +32,31 @@ export const SOURCE_LABELS: Record<UsageSource, string> = {
   eval: 'Standards checks',
   other: 'Other',
 }
+
+/** What each source is and when it happens: the tooltip on its row. */
+export const SOURCE_HELP: Record<UsageSource, string> = {
+  chat: 'Your agent answering messages you send in Languid, pi or an app.',
+  discord: 'Your agent answering messages in Discord, from you or anyone who can message them there.',
+  telegram: 'Your agent answering messages in Telegram, from you or anyone who can message them there.',
+  task: 'Work your agent handed to a helper while answering you.',
+  machine: 'Machines running on their schedule or trigger, with nobody chatting.',
+  schedule: 'Wakeups your agent set for later, which run with nobody chatting.',
+  pi: 'pi on your computer, using your agent’s model.',
+  compaction: 'Summaries of long chats, written when a chat gets too long for the model to read at once.',
+  idle: 'Summaries Languid writes of long chats that have gone quiet, so the next message is quicker and cheaper. Turn them off in Settings.',
+  title: 'A short name for each new chat, written from its first message. Turn titles off in Settings.',
+  backfill: 'Names for older chats that had none, written once per agent. Turn titles off in Settings.',
+  home: 'The three ideas on Home for what to ask next, written once a day per agent when you open Home. Turn them off in Settings.',
+  auto: 'The quick check before an action runs when your agent is on Auto.',
+  voice: 'Turning your voice messages into text.',
+  search: 'Web searches made outside a chat.',
+  api: 'Apps using Languid’s models through your account.',
+  eval: 'Checking your agent against their standards.',
+  other: 'Requests from before Languid kept a reason for each one, outside chats, tasks, Machines and scheduled wakeups.',
+}
+
+/** Where the switches for Languid's own background work are. */
+export const BACKGROUND_SETTINGS = '/settings/models#background'
 
 export interface UsageView {
   range: number
@@ -88,7 +115,8 @@ const CSS =
   '.usage .model{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:14rem}' +
   '.usage .tag{margin-left:var(--s-2)}' +
   '.usage .alone{margin:var(--s-5) 0 0;padding:var(--s-3) var(--s-4);border:var(--hairline) solid var(--hair);border-radius:var(--r-md);font-size:var(--t-sm);line-height:1.5}' +
-  '.usage .alone b{font-weight:var(--w-medium)}' +
+  '.usage .alone b{font-weight:var(--w-medium)}.usage .alone p{margin:0}.usage .alone p+p{margin-top:var(--s-2)}.usage .alone p:last-child{color:var(--muted);font-size:var(--t-xs)}.usage .alone a{color:var(--fg)}' +
+  '.usage .note{margin:var(--s-3) 0 0;font-size:var(--t-xs);color:var(--muted)}.usage .note a{color:var(--fg)}' +
   '.usage td.name small{display:block;color:var(--muted);font-size:var(--t-xs)}' +
   '.usage tr.sub td.name b{padding-left:var(--s-4);color:var(--muted)}' +
   '.usage h3{margin:var(--s-5) 0 var(--s-2);font-size:var(--t-sm);font-weight:var(--w-medium);color:var(--muted)}' +
@@ -159,7 +187,7 @@ function chart(v: UsageView): string {
   )
 }
 
-type Row = { name: string; label: string; cls: string; totals: UsageTotals; hint?: string; sub?: boolean }
+type Row = { name: string; label: string; cls: string; totals: UsageTotals; hint?: string; sub?: boolean; title?: string }
 
 function breakdown(title: string, rows: Row[], total: UsageTotals, aside = ''): string {
   if (!rows.length) return ''
@@ -170,7 +198,7 @@ function breakdown(title: string, rows: Row[], total: UsageTotals, aside = ''): 
     rows
       .map(
         (r) =>
-          `<tr${r.sub ? ' class="sub"' : ''}><td class="name"><b class="${r.cls}" title="${esc(r.name)}">${esc(r.label)}</b>${r.hint ? `<small>${esc(r.hint)}</small>` : ''}${r.sub ? '' : `<span class="share"><i style="width:${(share(r.totals) * 100).toFixed(1)}%"></i></span>`}</td>` +
+          `<tr${r.sub ? ' class="sub"' : ''}><td class="name"><b class="${r.cls}" title="${esc(r.title ?? r.name)}">${esc(r.label)}</b>${r.hint ? `<small>${esc(r.hint)}</small>` : ''}${r.sub ? '' : `<span class="share"><i style="width:${(share(r.totals) * 100).toFixed(1)}%"></i></span>`}</td>` +
           `<td class="n">${r.totals.calls.toLocaleString('en-US')}</td>` +
           `<td class="n hide-sm">${tokens(r.totals.input)}</td>` +
           `<td class="n hide-sm">${tokens(r.totals.output)}</td>` +
@@ -190,24 +218,62 @@ function bySource(v: UsageView): string {
   const s = v.summary
   const rows: Row[] = []
   for (const src of s.bySource) {
-    rows.push({ name: src.name, label: SOURCE_LABELS[src.name] ?? src.name, cls: '', totals: src.totals, ...(UNATTENDED.has(src.name) ? { hint: 'Nobody chatting' } : {}) })
+    const hint = UNATTENDED.has(src.name) ? 'Nobody chatting' : CHANNELS.has(src.name) ? 'You or others' : undefined
+    rows.push({ name: src.name, label: SOURCE_LABELS[src.name] ?? src.name, cls: '', totals: src.totals, title: SOURCE_HELP[src.name], ...(hint ? { hint } : {}) })
     if (src.name === 'machine') {
       for (const m of s.byMachine) rows.push({ name: `${m.agent}/${m.machine}`, label: machineLabel(v, m.agent, m.machine), cls: '', totals: m.totals, sub: true })
     }
   }
-  return breakdown('What spent it', rows, s.total)
+  return breakdown('What spent it', rows, s.total) + `<p class="note">Hover over a reason to see what it is. Turn off summaries of quiet chats, chat titles and ideas on Home in <a href="${BACKGROUND_SETTINGS}">Settings</a>.</p>`
 }
 
 const machineLabel = (v: UsageView, agent: string, rkey: string) => `${v.machineNames?.[`${agent}/${rkey}`] ?? 'Machine'} · ${v.agentNames[agent] ?? agent}`
 
-/** The line people look for first: what ran while nobody was chatting. */
+/** How much a source did: runs (when known), requests, tokens, and money when any was spent. */
+function activity(v: UsageView, name: UsageSource, t: UsageTotals): string {
+  const runs = v.summary.runsKnown && (name === 'machine' || name === 'schedule' || CHANNELS.has(name)) ? v.summary.runCounts[name] ?? 0 : undefined
+  const money = t.charged > 0 ? usd(t.charged) : t.cost > 0 ? `${usd(t.cost)} at the provider` : undefined
+  return [
+    ...(runs !== undefined ? [`${runs.toLocaleString('en-US')} run${runs === 1 ? '' : 's'}`] : []),
+    `${t.calls.toLocaleString('en-US')} request${t.calls === 1 ? '' : 's'}`,
+    `${tokens(t.input + t.output)} tokens`,
+    ...(money ? [money] : []),
+  ].join(', ')
+}
+
+const dateLabel = (iso: string, zone: string) => {
+  try {
+    return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: zone })
+  } catch {
+    return iso.slice(0, 16).replace('T', ' ')
+  }
+}
+
+/**
+ * The line people look for first: what ran while nobody was chatting, counted by what it did (runs,
+ * requests, tokens) so work on their own key shows too. It says "nothing" only when run records were
+ * read, and says how far back Languid's own background work is known.
+ */
 function alone(v: UsageView): string {
   const s = v.summary
-  const paid = s.total.charged > 0
-  const amount = (t: UsageTotals) => (paid ? t.charged : t.cost)
-  if (!s.unattended.calls) return `<p class="alone"><b>Nothing ran with nobody chatting</b> ${esc(rangeSpan(v.range))}: no Machines, scheduled wakeups or summaries of quiet chats.</p>`
-  const parts = s.bySource.filter((x) => UNATTENDED.has(x.name) && x.totals.calls).map((x) => `${SOURCE_LABELS[x.name]} ${usd(amount(x.totals))}`)
-  return `<p class="alone"><b>${usd(amount(s.unattended))} ran with nobody chatting</b> ${esc(rangeSpan(v.range))}: ${esc(parts.join(', '))}.</p>`
+  const by = (names: ReadonlySet<UsageSource>) => s.bySource.filter((x) => names.has(x.name) && x.totals.calls)
+  const lines: string[] = []
+  const unattended = by(UNATTENDED)
+  const runsAlone = (s.runCounts.machine ?? 0) + (s.runCounts.schedule ?? 0)
+  if (unattended.length) {
+    lines.push(`<b>With nobody chatting</b> ${esc(rangeSpan(v.range))}: ${unattended.map((x) => `${esc(SOURCE_LABELS[x.name])}: ${esc(activity(v, x.name, x.totals))}`).join('; ')}.`)
+  } else if (s.runsKnown && !runsAlone) {
+    lines.push(`<b>Nothing ran with nobody chatting</b> ${esc(rangeSpan(v.range))}: no Machine runs, scheduled wakeups or summaries of quiet chats.`)
+  } else if (s.runsKnown) {
+    lines.push(`<b>With nobody chatting</b> ${esc(rangeSpan(v.range))}: ${runsAlone.toLocaleString('en-US')} Machine run${runsAlone === 1 ? '' : 's'} and scheduled wakeups, which used no model.`)
+  } else {
+    lines.push(`<b>No requests from Machines, scheduled wakeups or summaries of quiet chats</b> ${esc(rangeSpan(v.range))}.`)
+  }
+  const channels = by(CHANNELS)
+  if (channels.length) lines.push(`<b>Started from outside Languid</b>, by you or anyone who can message your agents: ${channels.map((x) => `${esc(SOURCE_LABELS[x.name])}: ${esc(activity(v, x.name, x.totals))}`).join('; ')}.`)
+  if (s.sourcesSince) lines.push(`Languid has kept a reason for every request since ${esc(dateLabel(s.sourcesSince, v.zone ?? 'UTC'))}. Before that, chats, tasks, Machines and scheduled wakeups come from your agents’ history, and the rest shows as Other.`)
+  lines.push(`Turn off summaries of quiet chats, chat titles and ideas on Home in <a href="${BACKGROUND_SETTINGS}">Settings</a>.`)
+  return `<div class="alone">${lines.map((l) => `<p>${l}</p>`).join('')}</div>`
 }
 
 /** A day in the owner's zone, as a key and a label. */
@@ -231,7 +297,7 @@ function clock(iso: string, zone: string): string {
 const VIA: Record<string, string> = { discord: 'Discord', telegram: 'Telegram', mcp: 'MCP', cli: 'Command line', api: 'App', app: 'App', memory: 'Memory correction' }
 
 /** Runs come from these sources; a run is one of them. */
-const RUN_LABELS: Partial<Record<UsageSource, string>> = { chat: 'Chat', task: 'Task', machine: 'Machine', schedule: 'Scheduled wakeup' }
+const RUN_LABELS: Partial<Record<UsageSource, string>> = { chat: 'Chat', discord: 'Discord message', telegram: 'Telegram message', task: 'Task', machine: 'Machine', schedule: 'Scheduled wakeup' }
 
 /** What started a run, in words. */
 function runSourceText(v: UsageView, r: TopRun): string {

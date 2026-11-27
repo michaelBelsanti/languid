@@ -72,7 +72,7 @@ test('numbers read the way people say them', () => {
 })
 
 test('every call says why it spent: from the call, the code around it, or a fallback; runs add it up', async () => {
-  const { usageTag, withSource, recordRun } = await import('../src/usage.ts')
+  const { usageTag, withSource } = await import('../src/usage.ts')
   const { RunTally, runRecord, withRunTally } = await import('../src/runs.ts')
   const state = {} as State
   const at = '2026-11-17T10:00:00Z'
@@ -104,18 +104,45 @@ test('every call says why it spent: from the call, the code around it, or a fall
   assert.equal(s.unattended.calls, 3, 'the Machine, the summary of a quiet chat and the scheduled wakeup')
   assert.equal(Number(s.unattended.charged.toFixed(2)), 0.62)
 
-  // Runs: a day's costliest few are kept; empty runs aren't.
+  // Runs from the agents' history: each day's costliest few; empty runs aren't listed.
   const rec = (charged: number, kind: RunKind = 'chat') => {
     const t = new RunTally()
     t.addCall({ model: 'm', input: 10, output: 5, cached: 0, cost: charged / 1.05, charged })
-    return runRecord(t, { kind, thread: `t${charged}`, model: 'm', status: 'done', startedAt: at, finishedAt: at })
+    return { agent: 'scout', value: runRecord(t, { kind, thread: `t${charged}`, model: 'm', status: 'done', startedAt: at, finishedAt: at }) }
   }
-  for (const c of [0.1, 0.9, 0.3, 0.2, 0.5, 0.4, 0.05]) recordRun(state, 'did:x', 'scout', rec(c, c === 0.9 ? 'machine' : 'chat'))
-  recordRun(state, 'did:x', 'scout', runRecord(new RunTally(), { kind: 'chat', thread: 'empty', model: 'm', status: 'error', startedAt: at, finishedAt: at }))
-  const runs = state.usage!['did:x'].runs!['2026-11-17']
-  assert.deepEqual(runs.map((r: TopRun) => r.charged), [0.9, 0.5, 0.4, 0.3, 0.2])
-  assert.equal(runs[0].source, 'machine')
-  assert.equal(summarizeUsage(state, 'did:x', 7, new Date('2026-11-17T12:00:00Z')).runs.length, 5)
+  const history = [0.1, 0.9, 0.3, 0.2, 0.5, 0.4, 0.05].map((c) => rec(c, c === 0.9 ? 'machine' : 'chat'))
+  history.push({ agent: 'scout', value: runRecord(new RunTally(), { kind: 'chat', thread: 'empty', model: 'm', status: 'error', startedAt: at, finishedAt: at }) })
+  const withRuns = summarizeUsage(state, 'did:x', 7, new Date('2026-11-17T12:00:00Z'), history)
+  assert.deepEqual(withRuns.runs.map((r: TopRun) => r.charged), [0.9, 0.5, 0.4, 0.3, 0.2])
+  assert.equal(withRuns.runs[0].source, 'machine')
+  assert.equal(withRuns.runCounts.chat, 7)
+  assert.ok(withRuns.runsKnown)
+})
+
+test('before reasons were kept, the agents\' run history says why; Discord runs are their own reason', async () => {
+  const { RunTally, runRecord } = await import('../src/runs.ts')
+  // 30 requests on Nov 10, kept before reasons were: a Machine run, a scheduled wakeup and a Discord chat cover 26 of them.
+  const state = { usage: { 'did:x': { days: { '2026-11-10': { blip: { 'xai/grok': { calls: 30, input: 3000, output: 300, cached: 0, cost: 0, charged: 0 } } } }, recent: [] } } } as unknown as State
+  const run = (kind: RunKind, calls: number, extra: { machine?: string; via?: string } = {}) => {
+    const t = new RunTally()
+    for (let i = 0; i < calls; i++) t.addCall({ model: 'xai/grok', input: 100, output: 10, cached: 0, cost: 0, charged: 0, ownKey: true })
+    return { agent: 'blip', value: runRecord(t, { kind, thread: 'th', model: 'xai/grok', status: 'done', startedAt: '2026-11-10T08:00:00Z', finishedAt: '2026-11-10T08:01:00Z', ...extra }) }
+  }
+  const s = summarizeUsage(state, 'did:x', 30, new Date('2026-11-27T12:00:00Z'), [run('machine', 12, { machine: 'm1' }), run('wakeup', 4), run('chat', 10, { via: 'discord' })])
+  const by = Object.fromEntries(s.bySource.map((x) => [x.name, x.totals.calls]))
+  assert.deepEqual(by, { machine: 12, discord: 10, schedule: 4, other: 4 })
+  assert.equal(s.unattended.calls, 16)
+  assert.deepEqual(s.byMachine.map((m) => [m.machine, m.totals.calls]), [['m1', 12]])
+  const html = usagePage({ range: 30, summary: s, agentNames: { blip: 'blip' }, markupPct: 5, machineNames: { 'blip/m1': 'Digest' }, zone: 'UTC' }).body
+  assert.match(html, /<b>With nobody chatting<\/b> last 30 days: Machines: 1 run, 12 requests, 1\.3k tokens; Scheduled wakeups: 1 run, 4 requests, 440 tokens\./)
+  assert.match(html, /Started from outside Languid<\/b>, by you or anyone who can message your agents: Discord messages: 1 run, 10 requests/)
+  assert.match(html, /Turn off summaries of quiet chats, chat titles and ideas on Home in <a href="\/settings\/models#background">Settings/)
+  assert.match(html, /title="The three ideas on Home|title="Machines running on their schedule/)
+  assert.doesNotMatch(html, /Nothing ran/)
+  // Without the history, the page doesn't claim nothing ran.
+  const blind = usagePage({ range: 30, summary: summarizeUsage(state, 'did:x', 30, new Date('2026-11-27T12:00:00Z')), agentNames: {}, markupPct: 5 }).body
+  assert.doesNotMatch(blind, /Nothing ran/)
+  assert.match(blind, /No requests from Machines, scheduled wakeups or summaries of quiet chats/)
 })
 
 test('calls from before sources were kept count as Other, so sources add up to the total', () => {
@@ -127,7 +154,6 @@ test('calls from before sources were kept count as Other, so sources add up to t
 })
 
 test('the page says what ran with nobody chatting, why it spent, and the costliest runs in the owner\'s zone', async () => {
-  const { recordRun } = await import('../src/usage.ts')
   const { RunTally, runRecord } = await import('../src/runs.ts')
   const state = {} as State
   const now = new Date()
@@ -137,11 +163,11 @@ test('the page says what ran with nobody chatting, why it spent, and the costlie
   recordUsage(state, 'did:x', call(at, 'scout', 'm', 0.2, { source: 'chat' }))
   const t = new RunTally()
   t.addCall({ model: 'openrouter/deepseek/deepseek-v4-flash', input: 1200, output: 300, cached: 800, cost: 0.38, charged: 0.4 })
-  recordRun(state, 'did:x', 'scout', runRecord(t, { kind: 'machine', machine: 'm1', thread: 'th1', model: 'm', status: 'done', startedAt: at, finishedAt: at }))
+  const history = [{ agent: 'scout', value: runRecord(t, { kind: 'machine', machine: 'm1', thread: 'th1', model: 'm', status: 'done', startedAt: at, finishedAt: at }) }]
   const view = (range: number, extra: object = {}) =>
-    usagePage({ range, summary: summarizeUsage(state, 'did:x', range), agentNames: { scout: 'Scout' }, markupPct: 5, machineNames: { 'scout/m1': 'Morning digest' }, zone: 'America/Denver', ...extra }).body
+    usagePage({ range, summary: summarizeUsage(state, 'did:x', range, new Date(), history), agentNames: { scout: 'Scout' }, markupPct: 5, machineNames: { 'scout/m1': 'Morning digest' }, zone: 'America/Denver', ...extra }).body
   const html = view(7)
-  assert.match(html, /\$0\.50 ran with nobody chatting<\/b> last 7 days: Machines \$0\.40, Summaries of quiet chats \$0\.10\./)
+  assert.match(html, /<b>With nobody chatting<\/b> last 7 days: Machines: 1 run, 1 request, 1\.1k tokens, \$0\.40; Summaries of quiet chats: 1 request, 1\.1k tokens, \$0\.10\./)
   assert.match(html, /What spent it/)
   assert.match(html, /Morning digest · Scout/)
   assert.match(html, /Nobody chatting/)
@@ -153,7 +179,7 @@ test('the page says what ran with nobody chatting, why it spent, and the costlie
   assert.doesNotMatch(view(1), /per day/, 'no chart for one day')
   const quiet = {} as State
   recordUsage(quiet, 'did:x', call(at, 'scout', 'm', 0.2, { source: 'chat' }))
-  assert.match(usagePage({ range: 7, summary: summarizeUsage(quiet, 'did:x', 7), agentNames: {}, markupPct: 5 }).body, /Nothing ran with nobody chatting/)
+  assert.match(usagePage({ range: 7, summary: summarizeUsage(quiet, 'did:x', 7, new Date(), []), agentNames: {}, markupPct: 5 }).body, /Nothing ran with nobody chatting/)
   const sb = view(30, { sandbox: { active: true, usd: 10, hours: 3.25, included: 100, volume: { active: false, usd: 3 } } })
   assert.match(sb, /Cloud sandbox<span>/)
   assert.match(sb, /3\.3 of 100 hours/)

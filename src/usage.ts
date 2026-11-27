@@ -15,14 +15,18 @@ import type { StateView } from './state-access.ts'
  * kind, and work outside a run (summaries of quiet chats, titles, Home's suggestions, checks, apps)
  * sets its own. `other` is only for calls nothing tagged.
  */
-export const USAGE_SOURCES = ['chat', 'task', 'machine', 'schedule', 'pi', 'compaction', 'idle', 'title', 'backfill', 'home', 'auto', 'voice', 'search', 'api', 'eval', 'other'] as const
+export const USAGE_SOURCES = ['chat', 'discord', 'telegram', 'task', 'machine', 'schedule', 'pi', 'compaction', 'idle', 'title', 'backfill', 'home', 'auto', 'voice', 'search', 'api', 'eval', 'other'] as const
 export type UsageSource = (typeof USAGE_SOURCES)[number]
 
 /** Sources that spend with nobody chatting: what a Machine, a schedule or Languid did on its own. */
 export const UNATTENDED: ReadonlySet<UsageSource> = new Set(['machine', 'schedule', 'idle', 'backfill'])
 
-/** A run's source, from its kind. */
-export const runSource = (kind: RunKind): UsageSource => (kind === 'helper' ? 'task' : kind === 'wakeup' ? 'schedule' : kind)
+/** Sources started by a message from outside Languid, which may be someone other than the owner. */
+export const CHANNELS: ReadonlySet<UsageSource> = new Set(['discord', 'telegram'])
+
+/** A run's source, from its kind and the client that started it. */
+export const runSource = (kind: RunKind, via?: unknown): UsageSource =>
+  kind === 'helper' ? 'task' : kind === 'wakeup' ? 'schedule' : kind === 'chat' && (via === 'discord' || via === 'telegram') ? via : kind
 
 /**
  * What a model call is for, beyond its agent: set around a Machine run, so its calls are counted to
@@ -41,7 +45,7 @@ export const RECENT_CALLS = 50
 /** Totals for one agent and model on one day. `cost` is what the provider charged; `charged` is what the owner paid Languid (0 on their own key). */
 export type UsageTotals = { calls: number; input: number; output: number; cached: number; cost: number; charged: number }
 export type UsageCall = { at: string; agent: string; model: string; input: number; output: number; cached: number; cost: number; charged: number; ownKey?: boolean; machine?: string; source?: UsageSource }
-/** A finished run, kept when it was one of its day's costliest (recordRun). */
+/** A finished run, as the Usage page lists it (from its ai.languid.run record). */
 export type TopRun = {
   at: string
   agent: string
@@ -67,15 +71,20 @@ export type OwnerUsage = {
   machines?: Record<string, Record<string, Record<string, UsageTotals>>>
   /** Day → source → totals: why it spent (also counted in `days`). Calls before sources were kept have none. */
   sources?: Record<string, Partial<Record<UsageSource, UsageTotals>>>
-  /** Day → its costliest runs, costliest first (at most TOP_RUNS a day, for RUN_DAYS days). */
-  runs?: Record<string, TopRun[]>
+  /** When the first call with a source was kept: calls before it have none. */
+  sourcesSince?: string
   /** The latest calls, newest first. */
   recent: UsageCall[]
 }
 
-/** How many of a day's costliest runs are kept, and for how many days. */
+/** When Languid started keeping sources (the release that added them), for usage kept before sourcesSince was. */
+export const SOURCES_SHIPPED = '2026-11-27T00:21:50Z'
+
+/** How many of a day's costliest runs the Usage page lists. */
 export const TOP_RUNS = 5
-export const RUN_DAYS = 30
+
+/** One of an agent's run records, with the agent's name. */
+export type AgentRun = { agent: string; value: RunRecord }
 
 const zero = (): UsageTotals => ({ calls: 0, input: 0, output: 0, cached: 0, cost: 0, charged: 0 })
 const add = (t: UsageTotals, c: Pick<UsageCall, 'input' | 'output' | 'cached' | 'cost' | 'charged'>, calls = 1) => {
@@ -105,6 +114,7 @@ export function recordUsage(state: State, did: string, call: UsageCall, opts: { 
   add(t, call)
   if (machine) add((((u.machines ??= {})[day] ??= {})[call.agent] ??= {})[machine] ??= zero(), call)
   add(((u.sources ??= {})[day] ??= {})[source] ??= zero(), call)
+  u.sourcesSince ??= call.at
   u.recent = [call, ...u.recent].slice(0, RECENT_CALLS)
   const cutoff = new Date(Date.parse(call.at) - USAGE_DAYS * 86_400_000).toISOString().slice(0, 10)
   for (const d of Object.keys(u.days)) if (d < cutoff) delete u.days[d]
@@ -113,33 +123,26 @@ export function recordUsage(state: State, did: string, call: UsageCall, opts: { 
   tag?.run?.addCall(call)
 }
 
-/** Keep a finished run on `did`'s usage if it's among its day's costliest. Runs that used nothing aren't kept. */
-export function recordRun(state: State, did: string, agent: string, r: RunRecord) {
-  if (!r.modelCalls && !r.costUsdMicros && !r.chargedUsdMicros) return
-  const u = ((state.usage ??= {})[did] ??= { days: {}, recent: [] })
-  const run: TopRun = {
+/** A run record as the Usage page lists it. */
+export function topRun(agent: string, r: RunRecord): TopRun {
+  return {
     at: r.startedAt,
     agent,
-    source: runSource(r.kind),
+    source: runSource(r.kind, r.via),
     thread: r.thread,
     ...(r.machine ? { machine: r.machine } : {}),
     ...(r.via ? { via: r.via } : {}),
     model: r.model,
     status: r.status,
     durationMs: r.durationMs,
-    calls: r.modelCalls,
-    input: r.inputTokens,
-    output: r.outputTokens,
-    cached: r.cachedTokens,
-    cost: r.costUsdMicros / 1_000_000,
-    charged: r.chargedUsdMicros / 1_000_000,
+    calls: r.modelCalls ?? 0,
+    input: r.inputTokens ?? 0,
+    output: r.outputTokens ?? 0,
+    cached: r.cachedTokens ?? 0,
+    cost: (r.costUsdMicros ?? 0) / 1_000_000,
+    charged: (r.chargedUsdMicros ?? 0) / 1_000_000,
     ...(r.ownKey ? { ownKey: true } : {}),
   }
-  const runs = (u.runs ??= {})
-  const day = r.startedAt.slice(0, 10)
-  runs[day] = [...(runs[day] ?? []), run].sort(costlier).slice(0, TOP_RUNS)
-  const cutoff = new Date(Date.parse(r.startedAt) - RUN_DAYS * 86_400_000).toISOString().slice(0, 10)
-  for (const d of Object.keys(runs)) if (d < cutoff) delete runs[d]
 }
 
 /** What the owner paid, then what it cost, then tokens: biggest first. */
@@ -172,17 +175,23 @@ export type UsageSummary = {
   byModel: { name: string; totals: UsageTotals }[]
   /** Why it spent. Calls from before sources were kept count as `other`. */
   bySource: { name: UsageSource; totals: UsageTotals }[]
-  /** Machine runs, by `agent/rkey`. */
+  /** Machine runs, by `agent/rkey`: from run records when given, else from usage kept since Machines were counted. */
   byMachine: { agent: string; machine: string; totals: UsageTotals }[]
   /** What spent with nobody chatting (UNATTENDED sources). */
   unattended: UsageTotals
-  /** The costliest runs in range, costliest first. */
+  /** Each day's costliest runs in range (up to TOP_RUNS a day, UTC days), costliest first. Empty without run records. */
   runs: TopRun[]
+  /** Runs in range by source (all of them, from run records): how many there were. */
+  runCounts: Partial<Record<UsageSource, number>>
+  /** Whether run records were read, so the run counts are complete. */
+  runsKnown: boolean
+  /** When sources started being kept, if that's inside the range: before it, only runs say why. */
+  sourcesSince?: string
   recent: UsageCall[]
 }
 
 /** `did`'s usage over the last `days` days: per day, in all, and by agent and by model, biggest first. */
-export function summarizeUsage(state: StateView, did: string, days: number, now = new Date()): UsageSummary {
+export function summarizeUsage(state: StateView, did: string, days: number, now = new Date(), runRecords?: AgentRun[]): UsageSummary {
   const u = state.usage?.[did]
   const range = lastDays(days, now)
   const total = zero()
@@ -207,6 +216,13 @@ export function summarizeUsage(state: StateView, did: string, days: number, now 
   const sources = new Map<string, UsageTotals>()
   const machines = new Map<string, UsageTotals>()
   const unattended = zero()
+  const since = u?.sourcesSince ?? (u?.sources ? SOURCES_SHIPPED : undefined)
+  const runs = (runRecords ?? []).filter((r) => typeof r.value.startedAt === 'string' && r.value.startedAt.slice(0, 10) >= range[0]).map((r) => topRun(r.agent, r.value))
+  const runCounts: Partial<Record<UsageSource, number>> = {}
+  for (const r of runs) runCounts[r.source] = (runCounts[r.source] ?? 0) + 1
+  /** Runs from before sources were kept, by UTC day: they say why for the calls the day has without one. */
+  const untagged = new Map<string, TopRun[]>()
+  for (const r of runs) if (!since || r.at < since) untagged.set(r.at.slice(0, 10), [...(untagged.get(r.at.slice(0, 10)) ?? []), r])
   for (const day of range) {
     const known = zero()
     for (const [source, t] of Object.entries(u?.sources?.[day] ?? {})) {
@@ -217,12 +233,25 @@ export function summarizeUsage(state: StateView, did: string, days: number, now 
       if (UNATTENDED.has(source as UsageSource)) add(unattended, t, t.calls)
     }
     // Calls made before sources were kept: whatever the day's total has that its sources don't.
+    // Runs from then say why for as much of it as they cover; the rest is `other`.
     const dayTotal = perDay[range.indexOf(day)].totals
-    if (dayTotal.calls > known.calls) {
+    const left = { calls: dayTotal.calls - known.calls, input: dayTotal.input - known.input, output: dayTotal.output - known.output, cached: dayTotal.cached - known.cached, cost: Math.max(0, dayTotal.cost - known.cost), charged: Math.max(0, dayTotal.charged - known.charged) }
+    for (const r of untagged.get(day) ?? []) {
+      if (left.calls <= 0) break
+      const take = { calls: Math.min(r.calls, left.calls), input: Math.min(r.input, left.input), output: Math.min(r.output, left.output), cached: Math.min(r.cached, left.cached), cost: Math.min(r.cost, left.cost), charged: Math.min(r.charged, left.charged) }
+      if (!take.calls) continue
+      const s = sources.get(r.source) ?? zero()
+      add(s, take, take.calls)
+      sources.set(r.source, s)
+      if (UNATTENDED.has(r.source)) add(unattended, take, take.calls)
+      for (const k of ['calls', 'input', 'output', 'cached', 'cost', 'charged'] as const) left[k] -= take[k]
+    }
+    if (left.calls > 0) {
       const o = sources.get('other') ?? zero()
-      add(o, { input: dayTotal.input - known.input, output: dayTotal.output - known.output, cached: dayTotal.cached - known.cached, cost: Math.max(0, dayTotal.cost - known.cost), charged: Math.max(0, dayTotal.charged - known.charged) }, dayTotal.calls - known.calls)
+      add(o, left, left.calls)
       sources.set('other', o)
     }
+    if (runRecords) continue
     for (const [agent, byKey] of Object.entries(u?.machines?.[day] ?? {})) {
       for (const [rkey, t] of Object.entries(byKey)) {
         const m = machines.get(`${agent}/${rkey}`) ?? zero()
@@ -231,9 +260,22 @@ export function summarizeUsage(state: StateView, did: string, days: number, now 
       }
     }
   }
-  // Biggest first: what they paid, then what it cost, then how many calls.
+  // Machines from their run records: complete, however long ago they ran.
+  for (const r of runs) {
+    if (r.source !== 'machine' || !r.machine) continue
+    const m = machines.get(`${r.agent}/${r.machine}`) ?? zero()
+    add(m, r, r.calls)
+    machines.set(`${r.agent}/${r.machine}`, m)
+  }
+  // Biggest first: what they paid, then what it cost, then tokens, then how many calls.
   const rank = (m: Map<string, UsageTotals>) =>
-    [...m].map(([name, totals]) => ({ name, totals })).sort((a, b) => b.totals.charged - a.totals.charged || b.totals.cost - a.totals.cost || b.totals.calls - a.totals.calls)
+    [...m].map(([name, totals]) => ({ name, totals })).sort((a, b) => b.totals.charged - a.totals.charged || b.totals.cost - a.totals.cost || b.totals.input + b.totals.output - (a.totals.input + a.totals.output) || b.totals.calls - a.totals.calls)
+  // Each day's costliest few.
+  const perDayRuns = new Map<string, TopRun[]>()
+  for (const r of runs) {
+    if (!r.calls && !r.cost && !r.charged) continue
+    perDayRuns.set(r.at.slice(0, 10), [...(perDayRuns.get(r.at.slice(0, 10)) ?? []), r])
+  }
   return {
     days: perDay,
     total,
@@ -242,7 +284,10 @@ export function summarizeUsage(state: StateView, did: string, days: number, now 
     bySource: rank(sources) as { name: UsageSource; totals: UsageTotals }[],
     byMachine: rank(machines).map(({ name, totals }) => ({ agent: name.slice(0, name.indexOf('/')), machine: name.slice(name.indexOf('/') + 1), totals })),
     unattended,
-    runs: range.flatMap((day) => u?.runs?.[day] ?? []).sort(costlier),
+    runs: [...perDayRuns.values()].flatMap((list) => list.sort(costlier).slice(0, TOP_RUNS)).sort(costlier),
+    runCounts,
+    runsKnown: !!runRecords,
+    ...(since && since.slice(0, 10) > range[0] ? { sourcesSince: since } : {}),
     recent: (u?.recent ?? []).filter((c) => c.at.slice(0, 10) >= range[0]),
   }
 }

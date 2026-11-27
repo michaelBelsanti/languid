@@ -80,7 +80,7 @@ import { clientMetadataDocument } from './mcp-oauth.ts'
 import { isMcpName, MAX_SERVERS as MAX_MCP_SERVERS, MCP_MODES, modeOf, slugFor, toolHash, type McpMode, type McpServerSetting } from './mcp-config.ts'
 import type { McpFetch, McpTool as RemoteTool } from './mcp-client.ts'
 import { LATEST_NEWS, NEWS_COOKIE, NEWS_PATH, newsPage, newsUnread } from './news-page.ts'
-import { recordRun, recordUsage, runSource, withSource } from './usage.ts'
+import { recordUsage, runSource, withSource } from './usage.ts'
 import { applyStripeEvent, isActive, PLANS, stripeConfig, subscriptionEventOwner, verifyStripeSignature, type BillingEntry } from './billing.ts'
 import { POLL_MS, RemoteSteps, spawnModalStepWorker, workerAuthorized } from './remote-steps.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
@@ -904,6 +904,9 @@ export function createService(opts: ServeOptions) {
   const hostedModel = (owner: string, model: { provider: string; id: string }) => !ownerFunded(owner, model) && onLanguidKeys(model)
   async function idleCompaction(name: string) {
     if (idleBusy.has(name) || (idleRetry.get(name)?.after ?? 0) > Date.now()) return
+    // The owner turned summaries of quiet chats off (Settings → Models): don't even look.
+    const owns = reads.agent(name)?.owner ?? reads.installOwner()
+    if (owns && reads.preferences(owns)?.idleSummaries === false) return
     let found: { h: Harness; thread: string } | undefined
     try {
       found = await withLock(name, async () => {
@@ -957,7 +960,8 @@ export function createService(opts: ServeOptions) {
     idleBusy.add(name)
     const p = (async () => {
       const model = h.model(thread)
-      // No credit (or no credentials): skip quietly; the next turn compacts at the threshold as usual.
+      // Turned off, no credit or no credentials: skip quietly; the next turn compacts at the threshold as usual.
+      if (reads.preferences(owner)?.idleSummaries === false) return
       if (budgetRefusal(reads.view(), owner, model, ownerFunded(owner, model))) return
       if (!(await h.models.getAuth(model.provider as any).catch(() => undefined))) return
       const end = limiter ? limiter.startStream(owner) : () => {}
@@ -1618,17 +1622,6 @@ export function createService(opts: ServeOptions) {
 
   /** Write a run's record in the background; one that can't be written is logged and dropped. */
   function writeRunRecord(h: Harness, rec: RunRecord) {
-    // Its day's costliest runs are kept on the owner's usage too, for the Usage page.
-    try {
-      const owner = h.entry.owner ?? reads.installOwner()
-      if (owner) {
-        const state = readState()
-        recordRun(state, owner, h.entry.name, rec)
-        saveState(state)
-      }
-    } catch (e) {
-      log(`${h.entry.name}: run for ${rec.thread} not added to usage: ${e instanceof Error ? e.message : e}`)
-    }
     void h.writeRun(rec).catch((e: any) => log(`${h.entry.name}: run record for ${rec.thread} not written: ${e?.message ?? e}`))
   }
 
@@ -1888,7 +1881,7 @@ export function createService(opts: ServeOptions) {
         // A task's run ended: its result wakes the thread that started it (deliverTask).
         if (taskEntry(name, th)) void deliverTask(name, th)
       }
-    })(), { source: runSource(chatKind(via)) })
+    })(), { source: runSource(chatKind(via), via) })
     return run
   }
 
@@ -5096,6 +5089,8 @@ export function createService(opts: ServeOptions) {
     const fallback = staticSuggestions({ name, ...(answers ? { goal: answers.goal } : {}), ...(first ? { latest: { name: first.name, ago: age === 'now' ? 'just now' : /^\d/.test(age) ? `${age} ago` : age } } : {}) })
     let day = new Date(now).toISOString().slice(0, 10)
     try { day = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date(now)) } catch {}
+    // Turned off: the fixed ideas, with no request to a model.
+    if (reads.preferences(did)?.homeIdeas === false) return fallback
     const key = `${did}\0${h.entry.name}`
     const cached = homeSuggestionCache.get(key)
     if (cached?.day === day) return settle(cached.items, fallback)
@@ -7685,11 +7680,16 @@ export function createService(opts: ServeOptions) {
         own: ownSearchKeys(state, who.did),
         ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
       })
-      const titled = state.preferences?.[who.did]?.autoTitle !== false
+      const prefs = state.preferences?.[who.did]
+      const check = (name: string, on: boolean, label: string, help: string) =>
+        `<label class="check"><input type="checkbox" name="${name}"${on ? ' checked' : ''}> ${label}</label><p class="muted">${help}</p>`
       const chats =
-        `<h2>Chats</h2><form method="post" action="/settings/models"><input type="hidden" name="action" value="auto-title">` +
-        `<label class="check"><input type="checkbox" name="autoTitle"${titled ? ' checked' : ''}> Auto-title chats</label>` +
-        `<p class="muted">Name new threads from their first message, with Inkling 2 Small on your credit.</p><p><button>Save</button></p></form>`
+        `<h2 id="background">Work Languid does for you</h2><p class="muted">Small requests to a model that run without you asking, on your credit or your own key. <a href="/usage">Usage</a> shows what each one spent.</p>` +
+        `<form method="post" action="/settings/models"><input type="hidden" name="action" value="background">` +
+        check('autoTitle', prefs?.autoTitle !== false, 'Auto-title chats', 'Name each new chat from its first message, and name older chats that have no name, once per agent.') +
+        check('idleSummaries', prefs?.idleSummaries !== false, 'Summarize quiet chats', 'Summarize a long chat on Languid’s models once it has gone quiet, so your next message there is quicker and costs less. With this off, a long chat is summarized when you next write in it.') +
+        check('homeIdeas', prefs?.homeIdeas !== false, 'Ideas on Home', 'Write three ideas for what to ask next on Home, once a day per agent when you open Home. With this off, Home shows the same general ideas every day.') +
+        `<p><button>Save</button></p></form>`
       // Languid's credit runs Inkling from the first message; connections are an optional upgrade.
       const lede = houseModels()[0] === INKLING ? `<p class="lede">Your agents run on Inkling 2 Small with your Languid credit, with nothing to set up. Connect your own plan or key to use other models: the provider bills those calls, and they spend no credit.</p>` : ''
       return writePage(req, res, page(status, 'Model connections · Languid', `<h1>Model connections</h1>${lede}<h2>ChatGPT</h2>${gpt}<h2>Grok</h2>${grok}<h2>Claude</h2>${cl}<h2>OpenRouter</h2>${or}${search}${chats}`, { app: true, settings: true, headers: connection.status === 'pending' || grokConnection.status === 'pending' ? { refresh: '3; url=/settings/models' } : {} }))
@@ -7758,12 +7758,14 @@ export function createService(opts: ServeOptions) {
           if (retry) return tooMany(res, retry)
           await chatgpt.start(who.did, XAI)
         } else if (action === 'grok-disconnect') await chatgpt.disconnect(who.did, XAI)
-        else if (action === 'auto-title') {
-          // Auto-titling is the account's, so it lives here rather than on each agent's Settings.
+        else if (action === 'background' || action === 'auto-title') {
+          // Background work is the account's, so it lives here rather than on each agent's Settings.
           const state = readState()
           const prefs = ((state.preferences ??= {})[who.did] ??= {})
-          if (form.get('autoTitle') === 'on') delete prefs.autoTitle
-          else prefs.autoTitle = false
+          for (const key of action === 'auto-title' ? (['autoTitle'] as const) : (['autoTitle', 'idleSummaries', 'homeIdeas'] as const)) {
+            if (form.get(key) === 'on') delete prefs[key]
+            else prefs[key] = false
+          }
           saveState(state)
         } else if (action === 'claude-save') {
           const retry = limit('signIn', who.did)
@@ -8950,6 +8952,14 @@ export function createService(opts: ServeOptions) {
     ...inboxRoutes(pageCtx, { store, answerApproval, ownerApprovals }),
     ...usageRoutes(pageCtx, {
       agentsOf,
+      runs: async (agent, did) => {
+        try {
+          return (await store(agent, did)).runRecords()
+        } catch (e) {
+          log(`usage: runs of ${agent} not read: ${e instanceof Error ? e.message : e}`)
+          return []
+        }
+      },
       machineNames: (agent) => {
         const h = loadedStores.get(agent)
         return h && new Map(h.recordsOf<Machine>(NSID.machine).map((m) => [m.rkey, m.value.name]))
