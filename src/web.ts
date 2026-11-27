@@ -1989,6 +1989,12 @@ export function simplePage(status: number, title: string, body: string, extra: R
   return page(status, 'Languid', `<h2>${esc(title)}</h2>${body}`, { headers: extra, ...(opts.formAction ? { formAction: opts.formAction } : {}) })
 }
 
+let handleExample = '.languid.ai'
+/** The sign-in forms' example handle: you + this service's own handle domain (".test" on `languid server`). */
+export function setHandleExample(domain: string) {
+  handleExample = domain.startsWith('.') ? domain : `.${domain}`
+}
+
 /**
  * The landing page. `signIn` is the service's origin when sign-in is on, or why it is off.
  * `error` and `handle` come back from a failed attempt so the form can be fixed and resent.
@@ -2009,7 +2015,7 @@ export function landingPage(
     form =
       (attempt.error ? `<p class="error" role="alert">${esc(sentence(attempt.error))}</p>` : '') +
       `<form class="signin" method="post" action="/oauth/web/start">` +
-      `<input name="handle" aria-label="Your atproto handle" placeholder="you.languid.ai" value="${esc(attempt.handle ?? '')}" ` +
+      `<input name="handle" aria-label="Your atproto handle" placeholder="you${esc(handleExample)}" value="${esc(attempt.handle ?? '')}" ` +
       `autocomplete="username" autocapitalize="none" spellcheck="false" required>` +
       `<button>Sign in</button></form>`
   } else {
@@ -2651,7 +2657,7 @@ export function aboutYouPage(v: { current?: OwnerProfile; notice?: string; shari
 function terminalHandleForm(flow: string, handle = '', label = 'Continue') {
   return (
     `<form class="signin" method="post" action="/oauth/login/handle"><input type="hidden" name="flow" value="${esc(flow)}">` +
-    `<input name="handle" aria-label="Your atproto handle" placeholder="you.languid.ai" value="${esc(handle)}" ` +
+    `<input name="handle" aria-label="Your atproto handle" placeholder="you${esc(handleExample)}" value="${esc(handle)}" ` +
     `autocomplete="username" autocapitalize="none" spellcheck="false" required>` +
     `<button>${esc(label)}</button></form>`
   )
