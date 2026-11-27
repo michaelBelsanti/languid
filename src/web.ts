@@ -2039,7 +2039,7 @@ export function landingPage(
         ? `<section class="start"><h2>Prefer the terminal?</h2><div class="cmd"><pre><code>${esc(install)}</code></pre><button type="button" class="copy" aria-label="Copy command" hidden>${COPY_INNER}</button></div>` +
           `<p>Install and sign in, then run <code>languid</code> to meet your first agent.</p></section>`
         : '') +
-      `<footer class="foot"><p>${officialService() ? 'Languid is early alpha, and your agents run on a server Cameron operates for now. Keep sensitive data out.' : `Languid is early alpha. This is a self-hosted install at ${esc(new URL(origin).host)}.`}</p>` +
+      `<footer class="foot"><p>${officialService() ? 'Languid is early alpha. Keep sensitive data out.' : `Languid is early alpha. This is a self-hosted install at ${esc(new URL(origin).host)}.`}</p>` +
       `<p class="links"><a href="/docs">Docs</a><a href="/llms.txt">llms.txt</a>` +
       (SOURCE_URL ? `<span><a href="${esc(SOURCE_URL)}">Source code</a> · AGPL</span>` : '') +
       `</p></footer><script src="${DOCS_JS_HREF}" defer></script>`,

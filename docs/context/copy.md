@@ -98,7 +98,7 @@ Every page has one intended audience and one purpose. Every piece of text answer
 
 Scannable and linked (Cameron, 2026-11-24): short sections, bullets, tables and numbered steps over paragraphs, and every page links each page, setting and concept it names the first time it names it. Link settings as [Settings → Tools](/agent/settings?tab=tools#mcp): `/agent/<page>` sends the reader to the agent they last opened. `test/docs-links.test.ts` fails on any docs link, or /docs link in `src/`, that lands on no page or heading.
 
-Docs structure (Cameron, 2026-11-24): sections Get started, Your agent, Computers and tools, Talk to your agent, Accounts and services, Developers (`DOC_PAGES` in `src/docs.ts`). `/docs` is an Overview that routes to each section; Quick start is `/docs/quickstart`. Pages that name internals (records, DIDs, lexicons) go in Developers.
+Docs structure (Cameron, 2026-11-24): sections Get started, Your agent, Computers and tools, Talk to your agent, Accounts and services, Services (one page per standalone service, Cameron 2026-11-27), Developers (`DOC_PAGES` in `src/docs.ts`). `/docs` is an Overview that routes to each section; Quick start is `/docs/quickstart`. Pages that name internals (records, DIDs, lexicons) go in Developers.
 
 ## What's new
 

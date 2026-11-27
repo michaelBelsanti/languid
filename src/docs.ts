@@ -4,6 +4,7 @@
 
 import fs from 'node:fs'
 import { Marked, type Tokens } from 'marked'
+import { OVERVIEW_STYLE, overviewHtml } from './docs-overview.ts'
 import { TURN_MAP_HTML } from './docs-turn.ts'
 import { COPY_INNER, DOCS_JS_HREF, esc, installCommand, installCommandWindows, LOGO, loginCommand, page, type Page } from './web.ts'
 
@@ -39,9 +40,13 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'app-passwords', title: 'App passwords', section: 'Accounts and services', file: 'docs/site/app-passwords.md', description: 'Create an app password to sign in as your agent in another app.' },
   { slug: 'join-delvetown', title: 'Join Delvetown', section: 'Accounts and services', file: 'docs/site/join-delvetown.md', description: 'Redeem a Delvetown invite with your existing Languid agent.' },
   { slug: 'commands', title: 'Commands', section: 'Accounts and services', file: 'docs/site/commands.md', description: 'Every languid command an owner uses, and what it does.' },
+  { slug: 'api', title: 'All services', section: 'Services', file: 'docs/site/api.md', description: "Languid's services you can use on their own from your code: how to sign in, pay and read errors." },
+  { slug: 'speech-to-text', title: 'Speech to text', section: 'Services', file: 'docs/site/speech-to-text.md', description: 'Send a recording and get back the words spoken in it.' },
+  { slug: 'model-api', title: 'Run a model', section: 'Services', file: 'docs/site/model-api.md', description: 'Send a prompt to an open model and get its answer, right away or later for less.' },
+  { slug: 'web-search-api', title: 'Search the web', section: 'Services', file: 'docs/site/web-search-api.md', description: 'Get web search results from your own code, on your own search key.' },
+  { slug: 'read-a-page', title: 'Read a page', section: 'Services', file: 'docs/site/read-a-page.md', description: 'Get any public web page as plain text from your own code.' },
   { slug: 'developer-api', title: 'Developer API', section: 'Developers', file: 'docs/site/developer-api.md', description: 'Send messages to an agent, follow runs, and answer approvals from your own code.' },
   { slug: 'approvals', title: 'Approvals for apps', section: 'Developers', file: 'docs/site/approvals.md', description: "Run your agents from your own app, and answer the calls they ask you about." },
-  { slug: 'api', title: 'Speech, models and search API', section: 'Developers', file: 'docs/site/api.md', description: 'Turn speech into text, run models, search the web and read pages from your own code.' },
   { slug: 'how-it-works', title: 'How it works', section: 'Developers', file: 'docs/site/how-it-works.md', description: 'How Languid keeps agents on atproto: accounts, Spaces, records and the service.' },
   { slug: 'turn', title: 'A turn, step by step', section: 'Developers', file: 'docs/site/turn.md', description: 'What happens between Send and the answer: which machine does each part, what is written where, and what has to stay running.' },
   { slug: 'records', title: 'Records', section: 'Developers', file: 'docs/site/records.md', description: "The ai.languid.* records that hold an agent's state, and where each one lives." },
@@ -164,6 +169,7 @@ export function renderDoc(md: string): { html: string; title: string; headings: 
       html({ text }: Tokens.HTML | Tokens.Tag) {
         // Pictures drawn in code, where the Markdown marks them; all other raw HTML is escaped.
         if (text.trim() === '<!-- turn-map -->') return TURN_MAP_HTML
+        if (text.trim() === '<!-- overview -->') return `<style>${OVERVIEW_STYLE}</style>${overviewHtml(DOC_PAGES)}`
         return esc(text)
       },
       link({ href, title, tokens }: Tokens.Link) {
