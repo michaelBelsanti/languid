@@ -141,8 +141,10 @@ test('mobile chat gives each run state one place and keeps local notices by the 
   const notice = page.locator('form .activity')
   const stop = page.getByRole('button', { name: 'Stop', exact: true })
   const approval = page.locator('.approval .buttons')
-  const group = page.locator('details.calls').last()
-  const latest = group.locator(':scope > summary .latest')
+  // The turn's work folds into one line that says what's happening now.
+  const fold = page.locator('details.work').last()
+  const line = fold.locator(':scope > summary .what')
+  const says = (text: string) => page.waitForFunction((t) => document.querySelector('details.work:last-of-type > summary .what')?.textContent === t, text)
   const input = page.getByRole('textbox', { name: 'Message', exact: true })
   const call = (c: typeof first) => ({ type: 'tool_call', ...c })
   const result = (c: typeof first) => ({ type: 'tool_result', id: c.id, tool: c.tool, output: 'done', isError: false })
@@ -150,16 +152,16 @@ test('mobile chat gives each run state one place and keeps local notices by the 
   const decision = { type: 'decision', id: second.id, approved: true }
 
   await page.goto('http://chat.test/agents/scout?thread=t')
-  await work.waitFor()
-  assert.equal(await work.textContent(), 'scout is working')
-  assert.equal(await work.count(), 1)
+  await says('scout is working')
+  assert.equal(await work.count(), 0, 'the fold says it; no second line')
   assert.equal(await notice.isVisible(), false, 'no duplicate line by the input')
   assert.equal(await stop.isVisible(), true)
   assert.equal(await page.locator('[data-id=old] .dot').getAttribute('aria-label'), 'no result', 'old unfinished calls do not count as live')
 
   events.push(call(first), call(second), result(second))
-  await latest.getByText('Read the draft').waitFor()
-  assert.equal(await latest.getByText('Running').isVisible(), true, 'an older parallel call still shows as running in the collapsed group')
+  await says('Read the draft')
+  assert.match(await page.locator('details.tool[data-id=first]').getAttribute('class') ?? '', /live/, 'an older parallel call still runs inside the fold')
+  assert.equal(await fold.locator(':scope > summary .count').textContent(), '3 steps')
   assert.equal(await work.count(), 0)
   assert.equal(await notice.isVisible(), false)
 
@@ -167,7 +169,7 @@ test('mobile chat gives each run state one place and keeps local notices by the 
   view.run = { id: 'r', since: events.length, calls: [{ ...first, activity: 'running' }], approvals: [] }
   view.items = [{ role: 'assistant', text: '', at: now, calls: [old, first, { ...second, output: 'done' }] }]
   await page.reload()
-  await latest.getByText('Running').waitFor()
+  await says('Read the draft')
   assert.equal(await page.locator('details.tool[data-id=first]').count(), 1)
   assert.equal(await work.count(), 0)
   assert.equal(await notice.isVisible(), false)
@@ -181,16 +183,19 @@ test('mobile chat gives each run state one place and keeps local notices by the 
   assert.equal(await work.count(), 0)
   assert.equal(await notice.isVisible(), false)
   assert.equal(await stop.isVisible(), true)
+  await says('Waiting for you')
   events.push({ ...decision, id: next.id })
-  await latest.getByText('Running').waitFor()
+  await says('Check the links')
+  assert.equal(await approval.count(), 0, 'an answered question goes')
+  assert.match(await page.locator('details.tool[data-id=next] .tool-name').textContent() ?? '', /you allowed$/)
   events.push(result(next))
-  await work.waitFor()
+  await says('scout is working')
 
   offline = true
   await notice.getByText('Reconnecting').waitFor()
   offline = false
   await notice.waitFor({ state: 'hidden' })
-  assert.equal(await work.count(), 1)
+  assert.equal(await line.textContent(), 'scout is working')
 
   await input.fill('Check the appendix too')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
@@ -210,6 +215,8 @@ test('mobile chat gives each run state one place and keeps local notices by the 
   await notice.getByText('Stopped').waitFor()
   assert.equal(await stop.isVisible(), false)
   assert.equal(await work.count(), 0)
+  await says('Done')
+  assert.equal(await page.locator('#log > .msg.assistant:not(.note)', { hasText: 'Done checking.' }).count(), 1, 'what came after the last call is the reply, outside the fold')
   assert.deepEqual(pageErrors, [])
 })
 

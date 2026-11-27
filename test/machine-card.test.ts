@@ -69,8 +69,8 @@ test('approvalHtml draws the card for Machine questions and the generic question
   // Inbox and Discord keep reading the question in words, without the card's fields.
   const detail = callDetail('ai.languid.machine.create', asked('ai.languid.machine.create', weekly).arguments)
   assert.doesNotMatch(detail, /fields|kind/)
-  assert.match(detail, /"runs": "every 7 days from/)
-  assert.match(detail, /"may": "search the web, notify you"/)
+  assert.match(detail, /^runs: every 7 days from/m)
+  assert.match(detail, /^may: search the web, notify you$/m)
 })
 
 test('times read in the owner\'s zone, and cost rounds to what matters', () => {

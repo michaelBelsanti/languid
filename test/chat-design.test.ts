@@ -148,27 +148,31 @@ test('ago reads like a list, not a clock', () => {
   assert.equal(ago('not a date', now), '')
 })
 
-test('calls in a row fold into one line showing the latest; text between them breaks the run', () => {
-  const call = (id: string, intention: string, output?: string) =>
-    ({ id, tool: 'grep', arguments: JSON.stringify({ pattern: 'x', call_intention: intention }), computer: 'box', output })
+test('a turn folds its work into one line; what comes after its last call is the reply, the only one with feedback', () => {
+  const call = (id: string, intention: string, output?: string, isError?: boolean) =>
+    ({ id, tool: 'grep', arguments: JSON.stringify({ pattern: 'x', call_intention: intention }), computer: 'box', output, isError })
   const at = '2026-11-14T00:00:00Z'
   const html = String(chatPage({
     ...view, thread: 't',
     items: [
       { role: 'user', text: 'look around', at },
-      { role: 'assistant', text: '', at, calls: [call('a', 'First look', 'ok')] },
-      { role: 'assistant', text: '', at, calls: [call('b', 'Second look', 'ok'), call('c', 'Latest look', 'ok')] },
-      { role: 'assistant', text: 'Found it.', at, calls: [call('d', 'Alone', 'ok')] },
+      { role: 'assistant', text: 'Looking.', at, rkey: 'n1', calls: [call('a', 'First look', 'ok')] },
+      { role: 'assistant', text: '', at, calls: [call('b', 'Second look', 'Error: connection reset\nmore', true), call('c', 'Latest look', 'ok')] },
+      { role: 'assistant', text: 'Found it.', at, rkey: 'r1', calls: [] },
+      { role: 'user', text: 'again', at },
+      { role: 'assistant', text: '', at, calls: [call('d', 'Broke', 'Error: nope', true)] },
     ],
   }).body)
-  const group = html.match(/<details class="calls ok">.*?<\/div><\/details>(?=<div class="msg)/s)?.[0]
-  assert.ok(group, 'the three calls before the text are one group')
-  assert.match(group, /^<details class="calls ok"><summary><span class="latest"><span class="dot" role="img" aria-label="done"><\/span><span class="what">Latest look<\/span>/)
-  assert.match(group, /<span class="count">3 calls<\/span><\/summary><div class="list"><details class="tool ok" data-id="a">/)
-  assert.match(group, /data-id="b">.*data-id="c">/s)
-  // After the text, a lone call stands on its own.
-  assert.match(html, /<div class="msg assistant">Found it\.<\/div><details class="tool ok" data-id="d">/)
-  assert.equal(html.match(/<details class="calls/g)?.length, 1)
+  const fold = html.match(/<details class="work ok"><summary>.*?<\/details><\/div><\/details>/s)?.[0]
+  assert.ok(fold, 'the first turn folds')
+  assert.match(fold, /<span class="what">Done<\/span><span class="count">3 steps · <span class="fails">1 failed<\/span><\/span><\/summary><div class="trail"><div class="msg assistant note">Looking\.<\/div><details class="tool ok" data-id="a">/)
+  assert.match(fold, /data-id="b">.*<span class="why">connection reset<\/span>.*data-id="c">/s)
+  // Words on the way get no feedback; the reply does.
+  assert.doesNotMatch(html, /data-message="n1"/)
+  assert.match(html, /<\/details><div class="msg assistant">Found it\.<\/div><div class="feedback" data-message="r1">/)
+  // A turn that ended on a failure, with nothing said, opens its fold.
+  assert.match(html, /<details class="work err" open><summary><span class="dot" role="img" aria-label="failed">/)
+  assert.equal(html.match(/<details class="work/g)?.length, 2)
 })
 
 test('a question about a call on a computer offers Always allow, and saved rules are listed under Permissions', () => {

@@ -244,11 +244,11 @@ const FOOT_AND_SHELL = [
   '.empty h2{letter-spacing:0;font-size:2.4rem}',
   '.msg.user{border-radius:18px;background:var(--box)}',
   // A check drawn with borders: the page's CSP allows no data: images, so no masks.
-  ':is(details.tool,details.calls).ok>summary .dot{background:none;box-shadow:none;width:12px;height:12px;top:.4em;left:-3px}',
-  ':is(details.tool,details.calls).ok>summary .dot::before{content:"";position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid var(--fg);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}',
-  ':is(details.tool,details.calls).err>summary .dot{background:none;box-shadow:none;width:11px;height:11px;top:.45em;left:-2px}',
-  ':is(details.tool,details.calls).err>summary .dot::before,:is(details.tool,details.calls).err>summary .dot::after{content:"";position:absolute;left:-1px;right:-1px;top:50%;height:1.5px;margin-top:-.75px;border-radius:1px;background:var(--fg);transform:rotate(45deg)}',
-  ':is(details.tool,details.calls).err>summary .dot::after{transform:rotate(-45deg)}',
+  ':is(details.tool,details.calls,details.work).ok>summary .dot{background:none;box-shadow:none;width:12px;height:12px;top:.4em;left:-3px}',
+  ':is(details.tool,details.calls,details.work).ok>summary .dot::before{content:"";position:absolute;left:4px;top:1px;width:4px;height:8px;border:solid var(--fg);border-width:0 1.5px 1.5px 0;transform:rotate(45deg)}',
+  ':is(details.tool,details.calls,details.work).err>summary .dot{background:none;box-shadow:none;width:11px;height:11px;top:.45em;left:-2px}',
+  ':is(details.tool,details.calls,details.work).err>summary .dot::before,:is(details.tool,details.calls,details.work).err>summary .dot::after{content:"";position:absolute;left:-1px;right:-1px;top:50%;height:1.5px;margin-top:-.75px;border-radius:1px;background:var(--fg);transform:rotate(45deg)}',
+  ':is(details.tool,details.calls,details.work).err>summary .dot::after{transform:rotate(-45deg)}',
   'details.calls>summary .fails{color:var(--fg)}',
   '.md code,.md pre,.md .code-block{background:var(--code)}',
   // A diff without colour: removed lines fade and strike, added lines keep the ink.
@@ -304,7 +304,7 @@ const FOOT_AND_SHELL = [
   'a,button,.app-nav a.item,.app-nav .gear,form.composer .pill,form.composer .send,form.composer .opt,.feedback,.feedback>button,.threads .rename,.threads .archive,.tile{transition:none!important}',
   'button:hover,button:active{border-width:1px}',
   '#log>*,details[open].tool .io,details[open].calls>.list{animation:none}',
-  ':is(details.tool,details.calls)>summary .dot,.approval{transition-duration:.12s}',
+  ':is(details.tool,details.calls,details.work)>summary .dot,.approval{transition-duration:.12s}',
   '@media (prefers-reduced-motion:reduce){.shell.running{animation:none}}',
 ].join('')
 
@@ -319,8 +319,24 @@ const CHAT = [
   '#log :is(details.tool,details.calls)>summary{display:flex;align-items:baseline;gap:var(--s-1);min-width:0}#log :is(details.tool,details.calls)>summary .latest{display:flex;align-items:baseline;gap:var(--s-2);min-width:0}',
   '#log :is(details.tool,details.calls)>summary .what{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#log :is(details.tool,details.calls)>summary .what code{font-size:var(--t-xs);color:var(--muted)}',
   '#log :is(details.tool,details.calls)>summary .tool-name{flex:none;margin:0}#log details.calls>summary .count{flex:none;margin:0;color:var(--faint)}',
-  '#log>:is(details.tool,details.calls)>summary .dot{left:0}',
+  '#log>:is(details.tool,details.calls,details.work)>summary .dot{left:0}',
   '#log>details.tool .io{margin-left:17px}',
+  // A turn's work folds into one line: what the agent is doing now (or Done), then how many steps. Open,
+  // what it said on the way and its calls hang off a hairline, the words in body ink, a size down.
+  '#log>details.work{font-size:var(--t-sm);color:var(--muted)}',
+  '#log details.work>summary{list-style:none;cursor:pointer;position:relative;display:flex;align-items:baseline;gap:var(--s-2);padding-left:17px;min-width:0}',
+  '#log details.work>summary::-webkit-details-marker{display:none}',
+  '#log details.work>summary .what{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}',
+  '#log details.work>summary .count{flex:none;font-size:var(--t-xs);color:var(--faint);white-space:nowrap}',
+  '#log details.work>summary .count .fails{color:var(--fg)}',
+  '#log details.work>summary .count::after{content:"";display:inline-block;width:.38em;height:.38em;margin-left:.45em;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-.2em) rotate(45deg)}',
+  '#log details.work[open]>summary .count::after{transform:translateY(0) rotate(-135deg)}',
+  '#log details.work>summary .shell{display:none;position:absolute;left:-1px;top:.2em;height:13px}',
+  '#log details.work.live>summary .shell{display:block}#log details.work.live>summary .dot{display:none}',
+  '#log details.work>summary:hover .what{text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:.2em}',
+  '#log details.work>.trail{display:flex;flex-direction:column;gap:var(--s-3);margin:var(--s-3) 0 0 5px;padding-left:var(--s-4);border-left:1px solid var(--hair)}',
+  '#log details.work .msg.assistant.note{font-size:15px;line-height:1.55;color:var(--ink2)}',
+  '#log details.tool .tool-name .why{color:var(--muted)}',
   // Questions: an outlined card in full ink, with its label up top.
   // An approval is no card (Foot and shell): space and hairlines above and below.
   '.approval{padding:var(--s-4) 0 var(--s-3);border:0;border-top:1px solid var(--hair);border-bottom:1px solid var(--hair);border-radius:0;background:none}',
@@ -808,10 +824,10 @@ const STYLE = [
   'details.tool,details.calls{font-size:.9rem;color:var(--muted)}',
   'details.tool>summary,details.calls>summary{list-style:none;cursor:pointer;position:relative;padding-left:17px;overflow-wrap:anywhere}',
   'details.tool>summary::-webkit-details-marker,details.calls>summary::-webkit-details-marker{display:none}',
-  ':is(details.tool,details.calls)>summary .dot{position:absolute;left:0;top:.55em;width:7px;height:7px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint)}',
+  ':is(details.tool,details.calls,details.work)>summary .dot{position:absolute;left:0;top:.55em;width:7px;height:7px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--faint)}',
   ':is(details.tool,details.calls):not(.live)>summary .call-running{display:none}',
-  ':is(details.tool,details.calls).ok>summary .dot{background:var(--muted);box-shadow:none;animation:none}',
-  ':is(details.tool,details.calls).err>summary .dot{background:var(--red);box-shadow:none;animation:none}',
+  ':is(details.tool,details.calls,details.work).ok>summary .dot{background:var(--muted);box-shadow:none;animation:none}',
+  ':is(details.tool,details.calls,details.work).err>summary .dot{background:var(--red);box-shadow:none;animation:none}',
   // Two lines: what the call is for, then the tool and where it ran, quieter and all in one face.
   'details.tool .what,details.calls .what{display:block;color:var(--fg)}',
   'details.tool .tool-name,details.calls .tool-name{font-size:var(--t-xs);line-height:1.35;color:var(--faint);white-space:nowrap}',
@@ -954,7 +970,7 @@ const STYLE = [
   'form.composer .mdot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--faint)}',
   'form.composer .mdot.on{background:var(--green)}',
   // Motion is ambient, never needed: with reduced motion the states are the same, just still.
-  '@media (prefers-reduced-motion:reduce){#log>*,details[open].tool .io,details[open].calls>.list,form.composer .menu,:is(details.tool,details.calls).live>summary .dot,details.calls>summary .count::after,.msg.working .pip{animation:none}form.composer *{transition:none}}',
+  '@media (prefers-reduced-motion:reduce){#log>*,details[open].tool .io,details[open].calls>.list,form.composer .menu,:is(details.tool,details.calls,details.work).live>summary .dot,details.calls>summary .count::after,.msg.working .pip{animation:none}form.composer *{transition:none}}',
   // The docs: the chat's palette and panel. A fixed panel down the left on a wide window, with the
   // sections in it; the page itself is a wide column of commands with copy buttons.
   'body.docs{max-width:none;padding:0;background:var(--bg)}',
@@ -3157,6 +3173,11 @@ export function callDetail(tool: string, args: string): string {
     delete rest.kind
     delete rest.fields
   }
+  // Plain values read as themselves: one alone (a URL), or one "name: value" per line. Anything nested stays JSON.
+  const keys = Object.keys(rest)
+  if (keys.length && keys.every((k) => ['string', 'number', 'boolean'].includes(typeof rest[k]))) {
+    return keys.length === 1 ? String(rest[keys[0]]) : keys.map((k) => `${k}: ${rest[k]}`).join('\n')
+  }
   return JSON.stringify(rest, null, 2)
 }
 
@@ -3316,15 +3337,31 @@ export const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).to
  * A call's one-line label: its intention, then the tool and computer; a call without an intention
  * shows its arguments instead. A dot before it shows its state. chat.js builds the same markup.
  */
-function callLabel(tool: string, args: string, computer?: string, state = 'running'): string {
+function callLabel(tool: string, args: string, computer?: string, state = 'running', why?: string): string {
   const intention = callIntention(args)
   const where = computer ? ` · ${esc(computer)}` : ''
   return (
     `<span class="dot" role="img" aria-label="${state}"></span>` +
     (intention ? `<span class="what">${esc(intention)}</span>` : `<span class="what"><code>${esc(callSummary(tool, args))}</code></span>`) +
-    ` <span class="tool-name"><code>${esc(tool)}</code>${where}${(state === 'running' || state === 'needs approval') ? '<span class="call-running" aria-hidden="true"> · Running</span>' : ''}</span>`
+    ` <span class="tool-name">${toolLabel(tool)}${where}${why ? ` · <span class="why">${esc(why)}</span>` : ''}${(state === 'running' || state === 'needs approval') ? '<span class="call-running" aria-hidden="true"> · Running</span>' : ''}</span>`
   )
 }
+
+/** Tools whose names mean nothing to a person, in plain words; any other tool shows its own name. chat.js has the same. */
+export const TOOL_LABEL: Record<string, string> = {
+  xrpc: 'Service call', web_fetch: 'Web page', web_search: 'Web search', send_message: 'Message', notify: 'Notification', task: 'Task',
+  block_read: 'Memory', block_append: 'Memory', block_replace: 'Memory', block_rewrite: 'Memory', block_create: 'Memory', block_pin: 'Memory',
+}
+const toolLabel = (tool: string) => (TOOL_LABEL[tool] ? esc(TOOL_LABEL[tool]) : `<code>${esc(tool)}</code>`)
+
+/** Why a call failed, in one short line, for its folded line. chat.js has the same. */
+export function failReason(output?: string): string {
+  const t = errorHead(output ?? '').split('\n')[0].replace(/^Error:\s*/i, '').trim()
+  return t.length > 60 ? `${t.slice(0, 59)}…` : t
+}
+
+/** Web addresses in a question, without the scheme and cut short: the full address is in the detail under it. chat.js has the same. */
+export const clipUrls = (s: string) => s.replace(/https?:\/\/(\S+)/g, (_, rest: string) => (rest.length > 48 ? `${rest.slice(0, 47)}…` : rest))
 
 /** What a call does: a diff for calls that change a file, else its detail. */
 export function argsHtml(tool: string, args: string, cls?: string): string {
@@ -3341,20 +3378,11 @@ export const taskThread = (tool: string, output?: string) => (tool === 'task' ? 
 function callHtml(c: ChatCall): string {
   const task = taskThread(c.tool, c.output)
   return (
-    `<details class="tool${callState(c)}" data-id="${esc(c.id)}"><summary>${callLabel(c.tool, c.arguments, c.computer, callStateLabel(c))}</summary>` +
+    `<details class="tool${callState(c)}" data-id="${esc(c.id)}"><summary>${callLabel(c.tool, c.arguments, c.computer, callStateLabel(c), c.isError && c.output !== undefined && !c.activity ? failReason(c.output) : undefined)}</summary>` +
     `<div class="io">${argsHtml(c.tool, c.arguments, 'args')}<pre class="out">${c.output === undefined ? '' : esc(clip(c.output))}</pre>` +
     (task ? `<p class="task-link"><a href="?thread=${esc(task)}">Open thread</a></p>` : '') +
     `</div></details>`
   )
-}
-
-/**
- * Calls made one after another, with nothing said between them: one call stands alone; more fold
- * into one line showing the latest running call, or the last call if none are running.
- */
-const failed = (calls: ChatCall[]) => {
-  const n = calls.filter((c) => c.isError).length
-  return n ? ` · <span class="fails">${n} failed</span>` : ''
 }
 
 /** Calls in a row of one tool that failed with the same error, as runs (each run one or more calls). */
@@ -3375,19 +3403,8 @@ function repeatHtml(run: ChatCall[]): string {
   if (run.length === 1) return callHtml(run[0])
   const last = run[run.length - 1]
   return (
-    `<details class="calls err repeat"><summary><span class="latest">${callLabel(last.tool, last.arguments, last.computer, 'failed')}</span>` +
+    `<details class="calls err repeat"><summary><span class="latest">${callLabel(last.tool, last.arguments, last.computer, 'failed', failReason(last.output))}</span>` +
     `<span class="count"><span class="fails">failed ${run.length} times</span></span></summary><div class="list">${run.map(callHtml).join('')}</div></details>`
-  )
-}
-
-function callsHtml(calls: ChatCall[]): string {
-  if (calls.length === 1) return callHtml(calls[0])
-  const runs = repeatedFailures(calls)
-  if (runs.length === 1) return repeatHtml(runs[0])
-  const last = calls.findLast((c) => c.activity === 'running') ?? calls[calls.length - 1]
-  return (
-    `<details class="calls${callState(last)}"><summary><span class="latest">${callLabel(last.tool, last.arguments, last.computer, callStateLabel(last))}</span>` +
-    `<span class="count">${calls.length} calls${failed(calls)}</span></summary><div class="list">${runs.map(repeatHtml).join('')}</div></details>`
   )
 }
 
@@ -3422,8 +3439,8 @@ export function approvalHtml(run: string, agent: string, a: { id: string; tool: 
   const intention = callIntention(a.arguments)
   return (
     `<div class="approval" data-id="${esc(a.id)}" data-run="${esc(run)}"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
-    `<p class="q">${esc(agent)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +
-    `<p class="sub">${a.mcp ? mcpSub(a.mcp) : `${esc(a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}`}</p>` +
+    `<p class="q">${esc(agent)} would like to ${intention ? esc(clipUrls(lowerFirst(intention))) : `run ${esc(a.tool)}`}</p>` +
+    `<p class="sub">${a.mcp ? mcpSub(a.mcp) : `${esc(TOOL_LABEL[a.tool] ?? a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}`}</p>` +
     argsHtml(a.tool, a.arguments) +
     `<div class="buttons"><button type="button" class="yes" data-approve="yes">Allow</button>` +
     (a.always && (a.computer || a.always.service || a.always.mcp) ? alwaysButton(agent, a.tool, a.computer, a.always) : '') +
@@ -3471,39 +3488,89 @@ export function taskResultHtml(t: { thread: string; title: string; outcome: 'fin
   )
 }
 
-/** A transcript: its turns in order, with each run of calls in a row, across turns, folded together. */
-function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: string) => string = () => ''): string {
+/** A step in a turn's work: something the agent said on the way, or calls made in a row. */
+type WorkStep = { text: string } | { calls: ChatCall[] }
+
+/** What a call is for, in its folded line's words. */
+const callWhat = (c: ChatCall) => callIntention(c.arguments) ?? callSummary(c.tool, c.arguments)
+
+/**
+ * A turn's work, folded into one line: while it runs, what the agent is doing now; after, "Done" and how
+ * many steps. Open, what it said on the way and every call hang off a hairline. chat.js keeps it current
+ * (refreshWork). No clock: Languid never adds time pressure.
+ */
+function workHtml(steps: WorkStep[], agent: string, live: boolean, open: boolean): string {
+  const calls = steps.flatMap((s) => ('calls' in s ? s.calls : []))
+  const fails = calls.filter((c) => c.isError).length
+  const running = calls.findLast((c) => c.activity === 'running')
+  const what = live ? (running ? callWhat(running) : calls.some((c) => c.activity === 'awaiting') ? 'Waiting for you' : `${agent} is working`) : 'Done'
+  const state = live ? 'live' : open ? 'err' : 'ok'
+  const label = live ? 'running' : open ? 'failed' : 'done'
+  const trail = steps.map((s) => ('calls' in s ? repeatedFailures(s.calls).map(repeatHtml).join('') : `<div class="msg assistant note">${esc(s.text)}</div>`)).join('')
+  return (
+    `<details class="work ${state}"${open ? ' open' : ''}><summary><span class="dot" role="img" aria-label="${label}"></span>` +
+    shellGlyph('running').replace(/ role="img" aria-label="[^"]*"/, ' aria-hidden="true"') +
+    `<span class="what">${esc(what)}</span><span class="count">${calls.length} ${calls.length === 1 ? 'step' : 'steps'}${fails ? ` · <span class="fails">${fails} failed</span>` : ''}</span></summary>` +
+    `<div class="trail">${trail}</div></details>`
+  )
+}
+
+/**
+ * A transcript, turn by turn. Each turn's work (everything up to its last call) folds into one line; what
+ * the agent said after its last call is the reply, the only thing with 👍/👎 and copy. A turn that went
+ * wrong opens its fold, so a failure never hides.
+ */
+function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: string) => string = () => '', agent = 'Your agent', active = false): string {
   const running = new Map(live.map((c) => [c.id, c]))
   let html = ''
-  let run: ChatCall[] = []
-  const flush = () => {
-    // A Machine set up from one of these calls follows them (machineLineHtml).
-    if (run.length) html += callsHtml(run) + run.map((c) => after(c.id)).join('')
-    run = []
+  let steps: (WorkStep & { rkey?: string })[] = []
+  let errors: string[] = []
+  const pushCalls = (calls: ChatCall[]) => {
+    const prev = steps[steps.length - 1]
+    if (prev && 'calls' in prev) prev.calls.push(...calls)
+    else steps.push({ calls: [...calls] })
+  }
+  const flushTurn = (last: boolean) => {
+    // The active run is authoritative. A running call may be outside the saved transcript window.
+    if (last && running.size) pushCalls([...running.values()])
+    const liveTurn = last && active
+    const lastCall = steps.findLastIndex((s) => 'calls' in s)
+    const work = steps.slice(0, lastCall + 1)
+    const said = steps.slice(lastCall + 1) as { text: string; rkey?: string }[]
+    if (work.length) {
+      const calls = work.flatMap((s) => ('calls' in s ? s.calls : []))
+      const wrong = errors.length > 0 || (!liveTurn && !said.length && !!calls[calls.length - 1]?.isError)
+      // A Machine set up from one of these calls follows the fold (machineLineHtml).
+      html += workHtml(work, agent, liveTurn, wrong) + calls.map((c) => after(c.id)).join('')
+    }
+    said.forEach((s, i) => {
+      html += `<div class="msg assistant">${esc(s.text)}</div>` + (i === said.length - 1 && s.rkey ? feedbackHtml(s.rkey) : '')
+    })
+    html += errors.map((e) => `<p class="error">${esc(e)}</p>`).join('')
+    steps = []
+    errors = []
   }
   for (const item of items) {
-    if (item.role === 'user' && item.task) {
-      flush()
-      html += taskResultHtml(item.task)
-      continue
-    }
     if (item.role === 'user') {
-      flush()
+      flushTurn(false)
+      if (item.task) {
+        html += taskResultHtml(item.task)
+        continue
+      }
       if (item.images?.length) html += `<div class="pics">${item.images.map((src) => `<img src="${esc(src)}" alt="Image sent with the message" loading="lazy">`).join('')}</div>`
       if (item.text) html += `<div class="msg user"><span class="who">${esc(item.from ?? 'You')}</span>${esc(item.text)}</div>`
       continue
     }
-    if (item.text || item.error) flush()
-    if (item.text) html += `<div class="msg assistant">${esc(item.text)}</div>` + (item.rkey ? feedbackHtml(item.rkey) : '')
-    if (item.error) html += `<p class="error">${esc(item.error)}</p>`
-    for (const call of item.calls) {
-      run.push(running.get(call.id) ?? call)
-      running.delete(call.id)
-    }
+    if (item.text) steps.push({ text: item.text, rkey: item.rkey })
+    if (item.error) errors.push(item.error)
+    const calls = item.calls.map((c) => {
+      const now = running.get(c.id) ?? c
+      running.delete(c.id)
+      return now
+    })
+    if (calls.length) pushCalls(calls)
   }
-  // The active run is authoritative. A running call may be outside the saved transcript window.
-  run.push(...running.values())
-  flush()
+  flushTurn(true)
   return html
 }
 
@@ -3601,7 +3668,7 @@ export function chatPage(v: ChatView): Page {
   const welcome = `<section class="empty" aria-label="New thread"><h2>${esc(shown)}</h2><p class="handle">${esc(v.handle)}</p></section>`
   const log =
     (v.hidden ? `<p class="muted">${v.hidden} earlier messages aren't shown.</p>` : '') +
-    (fresh ? welcome : itemsHtml(v.items, v.run?.calls, (call) => (v.machineLines ?? []).filter((m) => m.call === call).map((m) => machineLineHtml(m, base, v.machineCard?.zone ?? 'UTC', v.machineCard?.now ?? Date.now())).join(''))) +
+    (fresh ? welcome : itemsHtml(v.items, v.run?.calls, (call) => (v.machineLines ?? []).filter((m) => m.call === call).map((m) => machineLineHtml(m, base, v.machineCard?.zone ?? 'UTC', v.machineCard?.now ?? Date.now())).join(''), shown, !!v.run)) +
     (v.run ? v.run.approvals.map((a) => approvalHtml(v.run!.id, shown, a, v.machineCard, base)).join('') : '') +
     (v.interrupted ? resumeHtml(shown, v.interrupted === 'pending') : '')
   // The agent's model. The menu opens short: Languid's picks, recent choices and favorites, then the
@@ -4836,8 +4903,19 @@ export const CHAT_JS = String.raw`(() => {
     if (tool === 'feedback' && typeof a.text === 'string') return a.text
     if (tool === 'xrpc' && typeof a.code === 'string') return a.code
     const { call_intention, ...rest } = a
+    const keys = Object.keys(rest)
+    if (keys.length && keys.every((k) => ['string', 'number', 'boolean'].includes(typeof rest[k]))) {
+      return keys.length === 1 ? String(rest[keys[0]]) : keys.map((k) => k + ': ' + rest[k]).join('\n')
+    }
     return JSON.stringify(rest, null, 2)
   }
+  // The same as TOOL_LABEL, failReason and clipUrls in web.ts.
+  const TOOL_LABEL = ${JSON.stringify(TOOL_LABEL)}
+  function failReason(output) {
+    const t = String(output || '').split(/\n\s*Received arguments:/)[0].trim().split('\n')[0].replace(/^Error:\s*/i, '').trim()
+    return t.length > 60 ? t.slice(0, 59) + '…' : t
+  }
+  const clipUrls = (s) => s.replace(/https?:\/\/(\S+)/g, (_, rest) => (rest.length > 48 ? rest.slice(0, 47) + '…' : rest))
 
   // A change to a file, as changeHtml in web.ts draws it: the file and counts, then each hunk's lines.
   const DIFF_KIND = { ' ': 'ctx', '+': 'add', '-': 'del' }
@@ -4878,7 +4956,8 @@ export const CHAT_JS = String.raw`(() => {
     if (!said) what.appendChild(el('code', null, summary(e.tool, e.arguments)))
     s.appendChild(document.createTextNode(' '))
     const name = s.appendChild(el('span', 'tool-name'))
-    name.appendChild(el('code', null, e.tool))
+    if (TOOL_LABEL[e.tool]) name.appendChild(document.createTextNode(TOOL_LABEL[e.tool]))
+    else name.appendChild(el('code', null, e.tool))
     if (e.computer) name.appendChild(document.createTextNode(' · ' + e.computer))
     const running = name.appendChild(el('span', 'call-running', ' · Running'))
     running.setAttribute('aria-hidden', 'true')
@@ -4888,15 +4967,7 @@ export const CHAT_JS = String.raw`(() => {
     return d
   }
 
-  // Calls in a row fold into one line showing the latest, as callsHtml in web.ts draws them. A call
-  // right after another (nothing said between) joins it: the first one gets wrapped when the second comes.
-  function groupNode() {
-    const g = el('details', 'calls')
-    const s = el('summary')
-    s.append(el('span', 'latest'), el('span', 'count'))
-    g.append(s, el('div', 'list'))
-    return g
-  }
+  // A run of calls that failed the same way, as repeatHtml in web.ts draws it: its line follows its latest call.
   function refreshGroup(g) {
     const calls = [...g.querySelectorAll(':scope>.list>details.tool')]
     const last = calls.findLast((c) => c.classList.contains('live')) || calls[calls.length - 1]
@@ -4908,20 +4979,65 @@ export const CHAT_JS = String.raw`(() => {
     if (fails) count.append(' · ', el('span', 'fails', fails + ' failed'))
     for (const c of ['live', 'awaiting', 'ok', 'err']) g.classList.toggle(c, last.classList.contains(c))
   }
-  function addCall(d) {
-    const prev = working && working.parentNode === log ? working.previousElementSibling : log.lastElementChild
-    if (!prev || !(prev.matches('details.calls') || prev.matches('details.tool'))) return add(d)
-    const stick = atBottom()
-    let g = prev
-    if (prev.matches('details.tool')) {
-      g = groupNode()
-      // A call the reader had open stays in view.
-      g.open = prev.open
-      prev.replaceWith(g)
-      g.querySelector('.list').appendChild(prev)
+  // A turn's work folds into one line, as workHtml in web.ts draws it. The fold of the turn in progress
+  // is the last one since the owner last spoke.
+  const turnStart = '.msg.user,.pics,details.task-result'
+  function currentWork() {
+    for (let n = log.lastElementChild; n; n = n.previousElementSibling) {
+      if (n.matches('details.work')) return n
+      if (n.matches(turnStart)) return null
     }
-    g.querySelector('.list').appendChild(d)
-    refreshGroup(g)
+    return null
+  }
+  function workNode() {
+    const w = el('details', 'work live')
+    const s = el('summary')
+    const dot = el('span', 'dot')
+    dot.setAttribute('role', 'img')
+    dot.setAttribute('aria-label', 'running')
+    s.appendChild(dot)
+    s.insertAdjacentHTML('beforeend', ${JSON.stringify(shellGlyph('running').replace(/ role="img" aria-label="[^"]*"/, ' aria-hidden="true"'))})
+    s.append(el('span', 'what'), el('span', 'count'))
+    w.append(s, el('div', 'trail'))
+    return w
+  }
+  // What the line says: while the run goes on, what the agent is doing now; after, Done and how many steps.
+  function refreshWork(w) {
+    if (!w) return
+    const calls = [...w.querySelectorAll('details.tool')]
+    const fails = calls.filter((c) => c.classList.contains('err')).length
+    const live = w.classList.contains('live')
+    const now = calls.findLast((c) => c.classList.contains('live'))
+    const what = w.querySelector(':scope>summary>.what')
+    what.textContent = !live ? 'Done' : now ? now.querySelector(':scope>summary>.what').textContent : calls.some((c) => c.classList.contains('awaiting')) ? 'Waiting for you' : agentName + ' is working'
+    const count = w.querySelector(':scope>summary>.count')
+    count.textContent = calls.length + (calls.length === 1 ? ' step' : ' steps')
+    if (fails) count.append(' · ', el('span', 'fails', fails + ' failed'))
+    w.querySelector(':scope>summary>.dot').setAttribute('aria-label', live ? 'running' : w.classList.contains('err') ? 'failed' : 'done')
+  }
+  // A call joins its turn's fold; what the agent said since the fold was made moves into it, since it
+  // turned out to be said on the way. Whatever it says after its last call stays out: that's the reply.
+  function addCall(d) {
+    const stick = atBottom()
+    let w = currentWork()
+    if (!w) {
+      w = workNode()
+      let first = null
+      for (let n = log.lastElementChild; n && !n.matches(turnStart); n = n.previousElementSibling) if (n.matches('.msg.assistant:not(.working)')) first = n
+      if (first) first.before(w)
+      else add(w)
+    }
+    const trail = w.querySelector(':scope>.trail')
+    for (let n = w.nextElementSibling; n; ) {
+      const next = n.nextElementSibling
+      if (n.matches('.msg.assistant:not(.working)')) {
+        n.classList.add('note')
+        trail.appendChild(n)
+      } else if (n.matches('.feedback')) n.remove()
+      n = next
+    }
+    trail.appendChild(d)
+    refreshWork(w)
     if (stick) window.scrollTo(0, document.body.scrollHeight)
     return d
   }
@@ -4948,8 +5064,8 @@ export const CHAT_JS = String.raw`(() => {
     need.insertAdjacentHTML('afterbegin', ${JSON.stringify(ICON_NEEDS_YOU)})
     box.appendChild(need)
     const said = intention(e.arguments)
-    box.appendChild(el('p', 'q', agentName + ' would like to ' + (said ? lowerFirst(said) : 'run ' + e.tool)))
-    box.appendChild(el('p', 'sub', e.mcp ? (e.mcp.local ? e.mcp.tool + ' · MCP server ' + e.mcp.where : e.mcp.server + ' · ' + e.mcp.tool + ' · acts as you on ' + e.mcp.where) : e.tool + (e.computer ? ' on ' + e.computer : '')))
+    box.appendChild(el('p', 'q', agentName + ' would like to ' + (said ? clipUrls(lowerFirst(said)) : 'run ' + e.tool)))
+    box.appendChild(el('p', 'sub', e.mcp ? (e.mcp.local ? e.mcp.tool + ' · MCP server ' + e.mcp.where : e.mcp.server + ' · ' + e.mcp.tool + ' · acts as you on ' + e.mcp.where) : (TOOL_LABEL[e.tool] || e.tool) + (e.computer ? ' on ' + e.computer : '')))
     box.appendChild(argsNode(e))
     const buttons = el('div', 'buttons')
     const yes = el('button', 'yes', 'Allow')
@@ -5077,8 +5193,13 @@ export const CHAT_JS = String.raw`(() => {
     if (state !== 'no result') call.classList.add(state === 'failed' ? 'err' : 'ok')
     call.querySelector('.dot').setAttribute('aria-label', state)
     call.querySelector('.call-running')?.remove()
+    if (state === 'failed' && !call.querySelector('.tool-name .why')) {
+      const why = failReason(call.querySelector('.out')?.textContent)
+      if (why) call.querySelector('.tool-name')?.append(' · ', el('span', 'why', why))
+    }
     const group = call.closest('details.calls')
     if (group) refreshGroup(group)
+    refreshWork(call.closest('details.work'))
   }
 
   function clearRunActivity() {
@@ -5117,7 +5238,8 @@ export const CHAT_JS = String.raw`(() => {
     } else if (e.type === 'saved') {
       const replies = log.querySelectorAll('.msg.assistant:not(.working)')
       const last = replies[replies.length - 1]
-      if (last && !(last.nextElementSibling && last.nextElementSibling.classList.contains('feedback'))) last.after(feedbackNode(e.message))
+      // Words said on the way (in a fold) get none: only the reply does.
+      if (last && !last.classList.contains('note') && !(last.nextElementSibling && last.nextElementSibling.classList.contains('feedback'))) last.after(feedbackNode(e.message))
     } else if (e.type === 'tool_call') {
       if (!byId('details.tool', e.id)) addCall(callNode(e))
     } else if (e.type === 'tool_result') {
@@ -5136,7 +5258,12 @@ export const CHAT_JS = String.raw`(() => {
       if (!byId('.approval', e.id)) { add(approvalNode(e)); attention('Needs you') }
     } else if (e.type === 'decision') {
       const box = byId('.approval', e.id)
-      if (box) answered(box, e.approved, e.reason)
+      // An answered question goes; its call's line in the fold says what you chose. A Machine card stays.
+      if (box && !box.classList.contains('mcard')) {
+        box.remove()
+        const call = byId('details.tool', e.id)
+        call?.querySelector('.tool-name')?.append(' · you ' + (e.approved ? 'allowed' : 'denied') + (e.reason ? ': ' + e.reason : ''))
+      } else if (box) answered(box, e.approved, e.reason)
     }
   }
 
@@ -5157,6 +5284,14 @@ export const CHAT_JS = String.raw`(() => {
       if (group) groups.add(group)
     }
     for (const group of groups) refreshGroup(group)
+    // Once the turn has a fold, its line says what's happening.
+    const w = currentWork()
+    if (w) {
+      w.classList.add('live')
+      w.classList.remove('ok', 'err')
+      refreshWork(w)
+      return clearPending()
+    }
     if (calls.length || approvals.size) return clearPending()
     if (working?.parentNode === log) return
     working = el('div', 'msg assistant working')
@@ -5229,6 +5364,18 @@ export const CHAT_JS = String.raw`(() => {
   function finish(st) {
     clearRunActivity()
     run = ''
+    // The fold settles on Done. A turn that went wrong opens it, so a failure never hides.
+    const w = currentWork()
+    if (w) {
+      const calls = [...w.querySelectorAll('details.tool')]
+      let replied = false
+      for (let n = w.nextElementSibling; n; n = n.nextElementSibling) if (n.matches('.msg.assistant:not(.working)')) replied = true
+      const wrong = st.status === 'error' || (!replied && calls.length > 0 && calls[calls.length - 1].classList.contains('err'))
+      w.classList.remove('live')
+      w.classList.add(wrong ? 'err' : 'ok')
+      if (wrong) w.open = true
+      refreshWork(w)
+    }
     // Queued messages the run didn't take go back in the box, with their images, to send or change.
     const unsent = (st.unsent || []).filter((u) => queuedPics.has(u.id) || u.text)
     if (unsent.length) {

@@ -66,6 +66,7 @@ Everything in the app is one of these.
 - **Badge.** A 22px pill, 1px line, `--t-xs` text, a gap after what it describes.
 - **Block.** Code, commands and diffs: `--code` fill and `--r-block`. Preformatted blocks get a copy button: the copy icon plus the word "Copy", which becomes the check plus "Copied".
 - **Tool line.** A folded tool call in the chat is one muted line with no fill: the check (or X, or an empty ring while running), the command in `--t-xs` monospace, then the tool and computer. Opening it shows the call and its output as a Block (Cameron, 2026-11-27).
+- **Folded turn.** A turn's work (everything up to its last call: calls and what the agent said on the way) folds into one line: the turning shell and what the agent is doing now while it runs ("Waiting for you" while a question is open), then the check and Done with the step count. Open, the steps hang off a hairline, the words in `--ink2` a size down. What the agent says after its last call is the reply: full ink, outside the fold, and the only thing with 👍/👎 and copy. A turn that ends on a failure opens its fold. A failed call's line says why; tools with internal names show plain words (Web page, Service call). An answered question leaves the log, and its call's line says "you allowed" or "you denied" (Cameron, 2026-11-27, "C").
 - **Glyph.** Shell states, the asking icon, check, X and the icon set.
 
 Tabs are Comfortaa labels over a hairline rail; the chosen tab gets a 2px ink underline. On a phone the rail scrolls sideways; it never wraps. Switches are a thin pill with a round knob.

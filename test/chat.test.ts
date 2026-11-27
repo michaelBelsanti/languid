@@ -276,7 +276,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   // The thread, rendered from its records, escaped.
   const transcript = await (await page(`?thread=${thread}`)).text()
   assert.match(transcript, /<div class="msg user"><span class="who">You<\/span>make &#60;the&#62; file<\/div>/)
-  assert.match(transcript, /<div class="msg assistant">Making it\.<\/div>/)
+  assert.match(transcript, /<div class="msg assistant note">Making it\.<\/div>/, 'said on the way, inside the fold')
   assert.match(
     transcript,
     new RegExp(
@@ -402,7 +402,7 @@ test('owners chat with their agents in the browser', { skip: skipWithoutStack(up
   // It has no label of its own, so the page shows the tool and its command.
   assert.match(
     await (await page(`?thread=${third.thread}`)).text(),
-    /<details class="tool err" data-id="[^"]+"><summary><span class="dot" role="img" aria-label="failed"><\/span><span class="what"><code>touch [^<]*unlabeled<\/code><\/span> <span class="tool-name"><code>bash<\/code> · box<\/span><\/summary>/,
+    /<details class="tool err" data-id="[^"]+"><summary><span class="dot" role="img" aria-label="failed"><\/span><span class="what"><code>touch [^<]*unlabeled<\/code><\/span> <span class="tool-name"><code>bash<\/code> · box · <span class="why">[^<]+<\/span><\/span><\/summary>/,
   )
 
   // ---- allow all ----
