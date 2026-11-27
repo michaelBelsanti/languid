@@ -106,6 +106,9 @@ export interface SessionEntry {
   kind?: 'web' | 'mcp' | 'mcp-refresh'
   /** MCP tokens: the app they were issued to (a key of State.mcpClients). */
   client?: string
+  /** An API key made on Settings → API keys (src/api-keys.ts): its name, and the key's last four characters. */
+  name?: string
+  hint?: string
 }
 
 /**

@@ -51,6 +51,7 @@ import { computerPage, computersPage, type ComputerRow, type Invite } from './co
 import { freeName, inviteId, inviteOpen, MAX_TTL_MINUTES, newJoinCode, parseLabels, parseTtl, parseUses, spendInvite, type InviteEntry, type JoinToken, type Labels } from './enroll.ts'
 import { agentSettingsPage, SETTINGS_LIMITS, tabOf } from './agent-settings.ts'
 import { APP_PASSWORD_JS, APP_PASSWORD_JS_HREF } from './agent-password-page.ts'
+import { API_KEYS_JS, API_KEYS_JS_HREF, apiKeyName, apiKeysPage, createApiKey, listApiKeys, revokeApiKey, API_KEY_NAME_MAX } from './api-keys.ts'
 import { correctionPrompt, MEMORY_JS, memoryPage } from './memory-page.ts'
 import { UNITS, validZone, zonedToIso } from './schedules-page.ts'
 import { machinePage, machinesPage } from './machines-page.ts'
@@ -2797,6 +2798,39 @@ export function createService(opts: ServeOptions) {
     }
   }
   queries[APP_PASSWORD_NSIDS.list] = (input, caller) => agentAppPasswordOperation(input?.agent, caller, 'list')
+
+  /** Settings → API keys' calls: list (GET), create (POST { name }), revoke (DELETE { id }), for the browser's signed-in owner only. */
+  async function apiKeysRequest(req: http.IncomingMessage, res: http.ServerResponse, ip: string, send: (status: number, body: unknown) => void) {
+    const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
+    res.setHeader('cache-control', 'no-store')
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    if (!who) return send(401, { error: 'AuthRequired', message: 'Sign in first.' })
+    if (req.method === 'GET') return send(200, { keys: listApiKeys(reads.view(), who.did) })
+    if (req.method !== 'POST' && req.method !== 'DELETE') return send(405, { error: 'MethodNotAllowed' })
+    if (!logins!.sameOrigin(req.headers.origin)) return send(403, { error: 'Forbidden', message: 'Send this request from Languid.' })
+    if (!/^application\/json(;|$)/i.test(req.headers['content-type'] ?? '')) return send(400, { error: 'InvalidRequest', message: 'Send JSON.' })
+    let input: { name?: unknown; id?: unknown } | undefined
+    try {
+      input = await readJson(req, 2048)
+    } catch {
+      return send(400, { error: 'InvalidRequest', message: 'Send JSON.' })
+    }
+    const state = readState()
+    if (req.method === 'DELETE') {
+      if (!revokeApiKey(state, who.did, input?.id)) return send(404, { error: 'KeyNotFound', message: 'No such key. Reload the page.' })
+      saveState(state)
+      log(`api key revoked: ${who.handle}`)
+      return send(200, { ok: true })
+    }
+    const name = apiKeyName(input?.name)
+    if (!name) return send(400, { error: 'InvalidRequest', message: `Enter a name of up to ${API_KEY_NAME_MAX} characters.` })
+    const made = createApiKey(state, { did: who.did, handle: who.handle }, name)
+    if ('error' in made) return send(400, { error: 'TooManyKeys', message: made.error })
+    saveState(state)
+    log(`api key created: ${who.handle}`)
+    return send(200, { key: made.key, view: made.view })
+  }
 
   async function appPasswordsRequest(segment: string, req: http.IncomingMessage, res: http.ServerResponse, ip: string, send: (status: number, body: unknown) => void) {
     const who = logins && 'origin' in signIn ? webSession(req.headers.cookie) : undefined
@@ -9341,6 +9375,10 @@ export function createService(opts: ServeOptions) {
       })
       return res.end(req.method === 'HEAD' ? undefined : WELCOME_JS)
     }
+    if (url.pathname === API_KEYS_JS_HREF && (req.method === 'GET' || req.method === 'HEAD')) {
+      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=300', 'x-content-type-options': 'nosniff' })
+      return res.end(req.method === 'HEAD' ? undefined : API_KEYS_JS)
+    }
     if (url.pathname === APP_PASSWORD_JS_HREF && (req.method === 'GET' || req.method === 'HEAD')) {
       res.writeHead(200, {
         'content-type': 'text/javascript; charset=utf-8',
@@ -9383,6 +9421,13 @@ export function createService(opts: ServeOptions) {
       const origin = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
       return writePage(req, res, appsPage(`${origin}/mcp`))
     }
+    if (url.pathname === '/settings/api-keys' && (req.method === 'GET' || req.method === 'HEAD')) {
+      const who = signedInPage(req, res, ip)
+      if (!who) return
+      const origin = 'origin' in signIn ? signIn.origin : (opts.url ?? '')
+      return writePage(req, res, apiKeysPage(origin))
+    }
+    if (url.pathname === '/api/keys') return apiKeysRequest(req, res, ip, send)
     if (url.pathname === '/settings/models' || url.pathname === OPENROUTER_CALLBACK) return modelConnectionsRequest(req, res, ip, url)
     if (url.pathname === '/settings/chatgpt') {
       // The page's old address, from when it was only ChatGPT.
