@@ -14,7 +14,7 @@ Your agent can use compatible services, such as Delvetown (`api.delve.town`) or 
 - The first time your agent uses a service, Languid asks for your OK in the chat, [Discord](/discord), pi or your [Inbox](/inbox). **Always allow** lets your agent read and post on that service from then on.
 - Requests your agent makes without signing in (`auth: "none"`) ask the same way.
 
-Manage approved services in [Settings → Authenticated services](/agent/settings?tab=records#services):
+Manage approved services in [Settings → Services your agent signs in to](/agent/settings?tab=permissions#services):
 
 - **Add:** enter a host such as `api.delve.town`, choose **Without asking** or **Ask me first**, and select **Allow service**.
 - **Remove:** select **Remove** beside a service to go back to asking first.

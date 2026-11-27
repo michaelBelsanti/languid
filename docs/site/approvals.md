@@ -10,7 +10,7 @@ These actions wait for your answer, unless a rule you saved already allows or bl
 |---|---|
 | `bash`, `edit`, `write` on a computer | [Settings → Computers](/agent/settings?tab=computers#rules) ([What runs without asking](computers.md#choose-what-runs-without-asking)) |
 | [MCP tools](tools.md) set to ask | [Settings → Tools](/agent/settings?tab=tools#mcp) |
-| Data your agent's scripts save to your account, and their requests to other services | [Settings → Records](/agent/settings?tab=records#writes): Record writes, [Authenticated services](/agent/settings?tab=records#services) |
+| Data your agent's scripts save to your account, and their requests to other services | [Settings → Permissions](/agent/settings?tab=permissions#writes): **Data scripts can save** and [Services your agent signs in to](/agent/settings?tab=permissions#services) |
 | Reading a web page that no search found and you didn't send (the front page of a site you named, such as delve.town, opens without asking) | none |
 | Sharing an error report | none |
 
@@ -154,7 +154,7 @@ Offer it only when the request has `always`. `always: true` approves and saves a
 | `{ "mcp": true }` | That MCP tool | `{ tool, mcp: true }` |
 | `{ "service": … }` | Your agent's signed-in requests to that service | `{ tool, service }` |
 
-The rule also approves any other waiting actions in the run that it covers. Data your agent's scripts save has no `always`: allow it in [Settings → Records](/agent/settings?tab=records#writes).
+The rule also approves any other waiting actions in the run that it covers. Data your agent's scripts save has no `always`: allow it under [Data scripts can save](/agent/settings?tab=permissions#writes).
 
 ## Build a page that answers approvals
 

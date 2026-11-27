@@ -323,7 +323,7 @@ test('owners change an agent\'s settings in the browser', { skip: skipWithoutSta
   assert.match(new URL(r.headers.get('location')!, url).searchParams.get('done')!, /may write app\.bsky\.feed\.post, asking you first/)
   assert.match(r.headers.get('location')!, /#writes$/)
   html = await fresh()
-  assert.match(html, /<code>app\.bsky\.feed\.post<\/code><span class="tag">asks first<\/span><small>Create, replace and delete these records in the public repo/)
+  assert.match(html, /<code>app\.bsky\.feed\.post<\/code><span class="tag">asks first<\/span><small>Create, replace and delete this kind of data on the public account/)
   assert.match(html, /uses custom rules/)
   r = await post({ action: 'write-add', collection: 'ai.languid.agent.config', where: 'self', effect: 'allow' })
   assert.match(new URL(r.headers.get('location')!, url).searchParams.get('error')!, /ai\.languid/)

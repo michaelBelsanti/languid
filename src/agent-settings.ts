@@ -441,7 +441,7 @@ export function agentSettingsPage(v: SettingsView): Page {
         .map(
           (r) =>
             `<li><span class="what"><code>${esc(serviceLabel(r.service!))}</code>${r.effect === 'approve' ? '<span class="tag">asks first</span>' : '<span class="tag on">allowed</span>'}` +
-            `<small>${r.service === 'pds' ? `Authenticated XRPC calls to ${esc(shown)}’s own PDS` : `Authenticated XRPC calls as ${esc(v.handle)} (${esc(r.service!)})`}</small></span>` +
+            `<small>${r.service === 'pds' ? `Signed-in requests to ${esc(shown)}’s own account server` : `Signed-in requests as ${esc(v.handle)} (${esc(r.service!)})`}</small></span>` +
             form('service-remove', hidden('rule', JSON.stringify(r)) + `<button class="k-quiet">Remove</button>`) +
             `</li>`,
         )
@@ -449,8 +449,8 @@ export function agentSettingsPage(v: SettingsView): Page {
       `</ul>`
     : `<p class="muted">None yet. Any other service asks you first.</p>`
   const servicesCard =
-    `<section class="card" id="services"><h2>Authenticated services</h2>` +
-    `<p class="muted">Services your agent can sign in to as <b>${esc(v.handle)}</b> without sharing passwords. Approving a service allows both read and write calls to it.</p>` +
+    `<section class="card" id="services"><h2>Services your agent signs in to</h2>` +
+    `<p class="muted">Services ${esc(shown)} can use while signed in as <b>${esc(v.handle)}</b>. Languid signs ${esc(shown)} in, so no password is shared. Approving a service lets ${esc(shown)} read and post there.</p>` +
     serviceList +
     form(
       'service-add',
@@ -462,14 +462,14 @@ export function agentSettingsPage(v: SettingsView): Page {
     `</section>`
 
   // ---- record writes
-  const whereLabel = (r: PolicyRule) => (r.repo === 'self' ? 'in the private space' : r.repo === 'network' ? 'in the public repo' : 'in the private space and the public repo')
+  const whereLabel = (r: PolicyRule) => (r.repo === 'self' ? 'in the private space' : r.repo === 'network' ? 'on the public account' : 'in the private space and on the public account')
   const writeList = v.writeRules.length
     ? `<ul class="rows">` +
       v.writeRules
         .map(
           (r) =>
             `<li><span class="what"><code>${esc(r.collection!)}${r.rkey ? `/${esc(r.rkey)}` : ''}</code>${r.effect === 'approve' ? '<span class="tag">asks first</span>' : '<span class="tag on">allowed</span>'}` +
-            `<small>Create, replace and delete ${r.rkey ? 'that record' : 'these records'} ${whereLabel(r)}</small></span>` +
+            `<small>Create, replace and delete ${r.rkey ? 'that item' : 'this kind of data'} ${whereLabel(r)}</small></span>` +
             form('write-remove', hidden('rule', JSON.stringify(r)) + `<button class="k-quiet">Remove</button>`) +
             `</li>`,
         )
@@ -477,25 +477,25 @@ export function agentSettingsPage(v: SettingsView): Page {
       `</ul>`
     : `<p class="muted">None.</p>`
   const writesCard =
-    `<section class="card" id="writes"><h2>Record writes</h2>` +
-    `<p class="muted">Collections ${esc(shown)}’s scripts may write. The private space stays private, and the repo at ${esc(v.handle)} is public. Other people’s repos and <code>ai.languid.*</code> are always off limits.</p>` +
+    `<section class="card" id="writes"><h2>Data scripts can save</h2>` +
+    `<p class="muted">Kinds of data ${esc(shown)}’s scripts may create, change and delete. Data in the private space stays private; data on ${esc(v.handle)}’s public account anyone can read. Other people’s accounts and Languid’s own data are always off limits.</p>` +
     writeList +
     form(
       'write-add',
-      `<div class="num"><label for="write-collection">Collection</label><input id="write-collection" name="collection" placeholder="app.bsky.feed.post" spellcheck="false" autocapitalize="off" required>` +
-        `<small>An NSID. <code>*</code> is a wildcard.</small></div>` +
-        `<div class="num"><label for="write-rkey">Record key (optional)</label><input id="write-rkey" name="rkey" placeholder="self" spellcheck="false" autocapitalize="off">` +
-        `<small>Empty for any.</small></div>` +
-        `<div class="field"><select name="where" aria-label="Where"><option value="network">Public repo</option><option value="self">Private space</option><option value="both">Both</option></select>` +
+      `<div class="num"><label for="write-collection">Kind of data</label><input id="write-collection" name="collection" placeholder="app.bsky.feed.post" spellcheck="false" autocapitalize="off" required>` +
+        `<small>Its ID, such as <code>app.bsky.feed.like</code> for Bluesky likes. <code>*</code> matches any.</small></div>` +
+        `<div class="num"><label for="write-rkey">One item’s key (optional)</label><input id="write-rkey" name="rkey" placeholder="self" spellcheck="false" autocapitalize="off">` +
+        `<small>Leave empty for every item.</small></div>` +
+        `<div class="field"><select name="where" aria-label="Where"><option value="network">Public account</option><option value="self">Private space</option><option value="both">Both</option></select>` +
         `<select name="effect" aria-label="Ask first"><option value="approve">Ask me first</option><option value="allow">Without asking</option></select>` +
-        `<button class="small">Allow writes</button></div>`,
+        `<button class="small">Allow</button></div>`,
     ) +
     `</section>`
 
   // ---- script permissions (advanced)
   const policyCard =
     `<section class="card" id="scripts"><details class="advanced"${v.notice?.text.startsWith('Script permissions') ? ' open' : ''}><summary>Script permissions (advanced)</summary>` +
-    `<p class="muted">XRPC methods ${esc(shown)}’s scripts may call. First match wins: <code>allow</code>, <code>approve</code> (ask first) or <code>deny</code>; no match is denied. Account, credential, identity and moderation methods are always denied.</p>` +
+    `<p class="muted">API methods ${esc(shown)}’s scripts may call. First match wins: <code>allow</code>, <code>approve</code> (ask first) or <code>deny</code>; no match is denied. Account, credential, identity and moderation methods are always denied.</p>` +
     `<p>${v.policy === undefined ? `${esc(shown)} uses the default rules.` : `${esc(shown)} uses custom rules.`}</p>` +
     form(
       'policy',
