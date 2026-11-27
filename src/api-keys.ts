@@ -73,7 +73,7 @@ export function apiKeysPage(serviceUrl: string): Page {
     200,
     'API keys · Languid',
     `<h1>API keys</h1><p class="lede">Use an API key to send your agents messages and use Languid’s services from your own code.</p>` +
-      `<section class="card" id="api-keys"><h2>Your keys</h2>` +
+      `<style>${ROWS_STYLE}</style><section id="api-keys"><h2>Your keys</h2>` +
       '<p class="muted">Anyone with a key can do anything you can in Languid. Give each script its own key, so you can revoke one without breaking the others. Keys last a year.</p>' +
       '<p role="status" data-status></p><p class="notice error" role="alert" data-error hidden></p>' +
       '<button type="button" class="small" data-retry hidden>Reload keys</button>' +
@@ -93,6 +93,14 @@ export function apiKeysPage(serviceUrl: string): Page {
     { app: true, settings: true, script: 'only' },
   )
 }
+
+/** The key list: name and dates on the left, Revoke on the right, as Settings → App passwords lays out its rows. */
+const ROWS_STYLE =
+  '#api-keys .rows{list-style:none;padding:0;margin:.5rem 0}' +
+  '#api-keys .rows li{display:flex;flex-wrap:wrap;gap:.25rem .75rem;align-items:center;justify-content:space-between}' +
+  '#api-keys .rows li::before{content:none}#api-keys .rows li{text-indent:0;padding-left:0}' +
+  '#api-keys .rows .what{flex:1 1 16rem;min-width:0}' +
+  '#api-keys .rows .what small{display:block;color:var(--muted);font-size:var(--t-sm)}'
 
 export const API_KEYS_JS = String.raw`(() => {
   const card = document.querySelector('#api-keys');
