@@ -445,6 +445,8 @@ const SYSTEM = [
   '@media(hover:none){.app-nav .nest .threads a{padding-right:3.9rem}}.app-nav .nest .threads li:is(:hover,:focus-within) a{padding-right:3.9rem}',
   '.app-nav .nest .threads li.more{margin:var(--s-1) 0 0;padding:.42rem .6rem;font-size:var(--t-xs);color:var(--faint)}',
   '.app-nav .nav-foot{margin-top:auto;padding-top:var(--s-1);border-top:1px solid var(--hair)}',
+  // On a short screen (a laptop with browser chrome), rows outside the thread list get tighter, so the list keeps room for more threads.
+  '@media(min-width:48rem) and (max-height:760px){.app-nav>a.item,.app-nav .nest>a.item,.app-nav .nest>:not(.threads) a.item,.app-nav .nav-foot a.item{padding-top:.2rem;padding-bottom:.2rem}.app-nav .nav-foot .who{padding-top:.15rem}.app-nav .nav-foot .who summary{padding-top:.25rem;padding-bottom:.25rem}.app-nav .nest .threads a{padding-top:.3rem;padding-bottom:.3rem}.app-nav>.mark{margin-bottom:.4rem}.app-nav h2{margin-top:.6rem}}',
   // Undo after archiving a thread, at the foot of the list.
   '.app-nav .nav-undo{display:flex;align-items:center;gap:var(--s-2);margin:0 0 var(--s-2);padding:var(--s-2) 0 0 .6rem;border-top:1px solid var(--hair);font-size:var(--t-sm);color:var(--ink2)}',
   '.app-nav .nav-undo span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.app-nav .nav-undo button{flex:none;height:var(--control-sm)}',
@@ -526,9 +528,12 @@ const SYSTEM = [
   '.app-nav .switch>summary svg{width:15px;height:15px}.app-nav .switch>summary:hover{color:var(--fg)}',
   '.app-nav .switch>summary::-webkit-details-marker{display:none}.app-nav .switch>summary:hover{background:var(--tint)}.app-nav .switch[open]>summary{background:var(--tint2)}',
   '.app-nav .switch>summary:focus-visible{outline:1.5px solid var(--fg);outline-offset:-1.5px}',
-  // The agent card is one control: no box inside it for the page you're on or under the pointer; the card's edge darkens instead.
-  '.app-nav .agent-card :is(.agent-name,.agent-name[aria-current],.agent-name:hover,.switch>summary:hover,.switch[open]>summary){background:none}',
-  '.app-nav .agent-card:has(.agent-name:hover,.switch>summary:hover,.switch[open]){border-color:var(--muted)}',
+  // The agent card is a split button: the name opens the agent's page, and the switch button, behind a divider, opens the
+  // switcher. Each target lights up on its own, so the switcher's arrows never look like they belong to the name.
+  '.app-nav .agent-card :is(.agent-name,.agent-name[aria-current]){background:none}',
+  '.app-nav .agent-card .agent-name:hover{background:var(--tint)}',
+  '.app-nav .agent-card .switch>summary{position:relative;border-radius:0 9px 9px 0}.app-nav .agent-card .switch>summary::before{content:"";position:absolute;left:0;top:.45rem;bottom:.45rem;border-left:1px solid var(--line)}',
+  '.app-nav .agent-card .switch>summary:hover,.app-nav .agent-card .switch[open]>summary{background:var(--tint2);color:var(--fg)}',
   `.app-nav .switch .name{flex:0 1 auto;min-width:0;font-family:${DISPLAY};font-size:1rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`,
   '.app-nav .switch .state{margin-left:auto;font-size:var(--t-xs);color:var(--fg);white-space:nowrap}',
   '.app-nav .switch .menu{position:absolute;left:0;right:0;top:calc(100% + .25rem);z-index:6;max-height:min(24rem,70vh);overflow-y:auto;padding:.3rem;border:1px solid var(--fg);border-radius:var(--r-panel);background:var(--bg)}',
@@ -650,6 +655,8 @@ const STYLE = [
   'html,body{overscroll-behavior:none}',
   'body.wide>header{font-size:.82rem}body.wide>header .path{display:none}body.wide>header nav a{text-decoration:none;color:var(--muted)}',
   'body.wide>hr{border-top:1px solid var(--hair);margin:1.25rem 0 0}',
+  // A new, empty thread has no title bar, so no rule either: the empty state stands alone.
+  'body.wide:has(.thread-bar[hidden])>hr{border-top-color:transparent}',
   'body.wide :focus-visible{outline:2px solid var(--green);outline-offset:4px}',
   'body.wide>main,#chat{flex:1;display:flex;flex-direction:column}',
   '#chat>#log{flex:1}',

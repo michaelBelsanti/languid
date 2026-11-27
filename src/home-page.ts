@@ -244,7 +244,7 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
     `</form>`
 
   const needs = v.waiting
-    ? `<a class="needs" href="/inbox">${ASKING}${v.waiting === 1 ? '1 thing needs you' : `${v.waiting} things need you`}</a>`
+    ? `<a class="needs" href="/inbox">${ASKING}${v.waiting === 1 ? '1 approval waiting in Inbox' : `${v.waiting} approvals waiting in Inbox`}</a>`
     : ''
 
   const row = (s: Suggestion) =>

@@ -58,6 +58,8 @@ test('the page: credit, totals, a bar a day, breakdowns and the latest calls', (
 
 test('numbers read the way people say them', () => {
   assert.equal(usd(0), '$0')
+  assert.equal(usd(0.00001), 'under $0.0001')
+  assert.equal(usd(0.001), '$0.001')
   assert.equal(usd(0.0016), '$0.0016')
   assert.equal(usd(1234.5), '$1,234.50')
   assert.equal(tokens(950), '950')
@@ -171,7 +173,7 @@ test('the page says what ran with nobody chatting, why it spent, and the costlie
   assert.match(html, /What spent it/)
   assert.match(html, /Morning digest · Scout/)
   assert.match(html, /Nobody chatting/)
-  assert.match(html, /What cost most each day<span>up to 5 a day, America\/Denver/)
+  assert.match(html, /What cost most each day<span>up to 5 a day, costliest first, times in America\/Denver/)
   assert.match(html, /href="\/agents\/scout\/activity"/)
   assert.match(html, /href="\/agents\/scout\?thread=th1">Machine: Morning digest<\/a>/)
   assert.match(html, /800 reused/)

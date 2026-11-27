@@ -59,7 +59,8 @@ test('Machines pages render source thread, changed blocks, No changes, and closi
 
   const listHtml = machinesPage({ ...common, machines: [machine] }).body
   assert.ok(listHtml.includes('<a class="k-row" href="/agents/scout/machines/mk">'), listHtml)
-  assert.match(listHtml, /<span class="k-meta">Nov 19, 10:30 AM<\/span>/)
+  assert.match(listHtml, /<span class="k-meta">Last run Nov 19, 10:30 AM UTC<\/span>/)
+  assert.match(machinesPage({ ...common, machines: [{ ...machine, waiting: 3 }] }).body, />3 runs waiting on you</)
   // The tab is the list: New Machine is a page of its own.
   assert.doesNotMatch(listHtml, /name="name" required/)
   assert.match(listHtml, /<a class="k-btn k-primary" href="\/agents\/scout\/machines\?new">New Machine<\/a>/)
@@ -205,7 +206,7 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
 
   ;({ html } = await view())
   assert.match(html, /After a conversation goes quiet for 30 minutes/)
-  assert.match(html, /Every 2 hours from/)
+  assert.match(html, /Every 2 hours/)
   assert.match(html, /No runs yet/)
 
   // The schedule one runs on the next sweep; its run links to its thread.

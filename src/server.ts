@@ -7063,7 +7063,10 @@ export function createService(opts: ServeOptions) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the forms on the page.</p>'))
     const machines = await machinesOf(h)
     const spent = machineUsage(reads.view(), who.did, name, 30)
-    const summary = (m: (typeof machines)[number]) => ({ ...m, ...(spent.has(m.rkey) ? { charged: spent.get(m.rkey)!.charged } : {}) })
+    // Runs waiting on the owner's answer in the Inbox, per Machine.
+    const waiting = new Map<string, number>()
+    for (const r of pendingRequests(h)) if (r.value.machine && !r.value.elicitation) waiting.set(r.value.machine.uri, (waiting.get(r.value.machine.uri) ?? 0) + 1)
+    const summary = (m: (typeof machines)[number]) => ({ ...m, waiting: waiting.get(m.uri) ?? 0, ...(spent.has(m.rkey) ? { charged: spent.get(m.rkey)!.charged } : {}) })
     const models = (await keepRunnable(h, who.did)).map((m) => ({ value: `${m.provider}/${m.id}`, label: m.name ?? `${m.provider}/${m.id}` }))
     const consume = req.method === 'GET'
     const done = takeNotice(who.did, url.pathname, 'done', url.searchParams.get('done'), consume)

@@ -40,10 +40,28 @@ export function inboxRoutes(ctx: PageCtx, deps: InboxDeps): Route[] {
       if (!known || known.owner !== who.did) return back({ text: 'No such agent.', error: true })
       if (action === 'accept' || action === 'decline' || action === 'cancel') return answerQuestion(form, agent, action, back)
       if (action !== 'allow' && action !== 'always' && action !== 'deny') return back({ text: 'Pick Allow or Deny.', error: true })
+      // One card can stand for several identical requests (src/inbox-page.ts groupApprovals): answer each.
+      const requests = [...new Set(form.getAll('request'))].slice(0, 200)
       try {
-        const out = await answerApproval(await store(agent, who.did), form.get('request'), action !== 'deny', { ...(action === 'always' ? { always: true } : {}), by: who.did, via: 'web' })
-        log(`inbox: ${who.handle} ${action === 'deny' ? 'denied' : action === 'always' ? 'always allowed' : 'approved'} ${form.get('request')} for ${agent}`)
-        const saved = (out as any)?.rule?.service ? `Allowed, and ${serviceLabel((out as any).rule.service)} is now approved.` : action === 'deny' ? 'Denied.' : 'Allowed.'
+        const h = await store(agent, who.did)
+        let out: unknown
+        let answered = 0
+        let first: unknown
+        for (const [i, request] of requests.entries()) {
+          try {
+            const got = await answerApproval(h, request, action !== 'deny', { ...(action === 'always' && i === 0 ? { always: true } : {}), by: who.did, via: 'web' })
+            if (i === 0) out = got
+            answered++
+          } catch (e) {
+            // Answered elsewhere or timed out meanwhile: fine while another in the group still took the answer.
+            if (!(e instanceof XrpcHttpError && e.error === 'NotWaiting')) throw e
+            first ??= e
+          }
+        }
+        if (!answered) throw first ?? new XrpcHttpError(400, 'NotWaiting', 'not waiting')
+        log(`inbox: ${who.handle} ${action === 'deny' ? 'denied' : action === 'always' ? 'always allowed' : 'approved'} ${answered} request(s) ${requests[0]} for ${agent}`)
+        const verb = action === 'deny' ? 'Denied' : 'Allowed'
+        const saved = (out as any)?.rule?.service ? `Allowed, and ${serviceLabel((out as any).rule.service)} is now approved.` : answered > 1 ? `${verb} all ${answered}.` : `${verb}.`
         return back({ text: saved }, form.get('back'))
       } catch (e: any) {
         if (e instanceof XrpcHttpError && e.error === 'NotWaiting') return back({ text: 'That one already has an answer, or its time ran out.', error: true }, form.get('back'))

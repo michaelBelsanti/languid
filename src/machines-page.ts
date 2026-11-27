@@ -33,6 +33,8 @@ export interface MachineSummary extends Row<Machine> {
   last?: MachineRun
   /** What its runs cost the owner over the last 30 days, in dollars. */
   charged?: number
+  /** How many of its runs wait on the owner's answer in the Inbox. */
+  waiting?: number
 }
 
 export interface ModelOption {
@@ -97,6 +99,7 @@ const CSS =
   '.m-new-head{margin:0 0 var(--s-3)}.app-body>main .m-new-head h2{margin:0;font-size:var(--d-sm)}.m-new-head p{margin:var(--s-1) 0 0;font-size:var(--t-sm);color:var(--muted)}' +
   '.starts{display:flex;flex-wrap:wrap;gap:var(--s-2);margin:0 0 var(--s-4);font-size:var(--t-sm)}' +
   '.starts a{display:inline-flex;align-items:center;gap:var(--s-1);height:var(--control-sm);padding:0 var(--s-3);text-decoration:none;border:var(--hairline) solid var(--line);border-radius:var(--r-pill);color:var(--muted);white-space:nowrap}.starts a:hover{border-color:var(--fg);color:var(--fg)}' +
+  '.m-about{margin:calc(-1 * var(--s-2)) 0 var(--s-4);font-size:var(--t-sm);color:var(--muted);max-width:46rem}' +
   '.starts a[aria-current]{border-color:var(--fg);color:var(--fg);background:var(--tint2)}.starts a[aria-current]::before{content:"";width:.4rem;height:.4rem;border-radius:50%;background:currentColor}' +
   // The form: label and value rows, a field to each.
   '.m-form{max-width:46rem;margin:0}.m-form .k-kv>div{align-items:start}.m-form .k-kv dt{padding-top:.6rem}' +
@@ -247,7 +250,7 @@ function machineForm(v: { agentModel: string; models: ModelOption[]; zone: strin
     opt(`${box('readRecords', may.readRecords)}Read what your agent can read`) +
     opt(`${box('searchWeb', may.searchWeb)}Search the web`) +
     opt(`${box('notify', may.notify)}Notify me`) +
-    opt(`${box('runEvals', may.runEvals)}Run standards and write cases`) +
+    opt(`${box('runEvals', may.runEvals)}Run and write Standards (tests of how your agent behaves)`) +
     opt(`${box('proposeChanges', may.proposeChanges)}Propose verified changes (asks you first)`) +
     (may.other ? `<p class="k-note">This Machine also has rules set outside this page. Saving here replaces them.</p>` : '') +
     `</div>`
@@ -292,16 +295,38 @@ export function machinesPage(v: MachinesView): Page {
   // Machines in a loop have no root; list them anyway so none goes missing.
   for (const m of sorted) if (!drawn.has(m.uri)) walk(m)
 
+  // Times in the list are short and in the owner's zone; with none known yet, they say UTC.
+  const at = (t: string | number) => `${shortWhen(new Date(t).toISOString(), v.zone, v.now)}${v.zoneKnown || v.zone !== 'UTC' ? '' : ' UTC'}`
   const row = (m: MachineSummary) => {
     const parent = m.value.extends ? byUri.get(m.value.extends.uri) : undefined
+    const t = m.value.trigger
+    const on = !!t && m.value.enabled === true
+    // A repeating schedule that already started reads as its cadence; the next run goes on the right.
+    let next: number | undefined
+    let fires = firesWhen(t, v.zone)
+    if (t?.type === 'schedule') {
+      const start = Date.parse(t.startsAt)
+      if (t.intervalSeconds && start <= v.now) {
+        const step = t.intervalSeconds * 1000
+        next = start + Math.ceil((v.now - start) / step) * step
+        fires = cadence(t.intervalSeconds)
+      } else if (start > v.now) next = start
+    }
     const sub = [
       ...(m.value.extends ? [parent ? `Inherits from ${parent.value.name}` : 'Inherits from a shared template'] : []),
-      firesWhen(m.value.trigger, v.zone),
+      fires,
       ...(m.value.trigger ? [modelName(m.value.model, v)] : []),
     ].join(' · ')
     const broken = resolveMachine(m, sorted).error
-    const state = broken ? tag('Broken', 'bad') : m.value.trigger && m.value.enabled !== true ? tag('Off') : m.last?.status === 'waiting' ? tag('Waiting on you') : ''
-    const meta = m.last ? shortWhen(m.last.wakeup.value.createdAt, v.zone, v.now) : m.value.trigger ? 'No runs yet' : ''
+    const waiting = m.waiting ?? (m.last?.status === 'waiting' ? 1 : 0)
+    const state = broken
+      ? tag('Broken', 'bad')
+      : waiting
+        ? tag(waiting === 1 ? '1 run waiting on you' : `${waiting} runs waiting on you`)
+        : t && m.value.enabled !== true
+          ? tag('Off')
+          : ''
+    const meta = on && next !== undefined ? `Next run ${at(next)}` : m.last ? `Last run ${at(m.last.wakeup.value.createdAt)}` : t ? 'No runs yet' : ''
     return (
       `<li id="m-${esc(m.rkey)}"><a class="k-row" href="${machineHref(b, m.rkey)}"><span class="k-main"><span class="k-title">${esc(m.value.name)}</span><span class="k-sub">${esc(sub)}</span></span>` +
       `${meta ? `<span class="k-meta">${esc(meta)}</span>` : ''}${state}${CHEVRON}</a></li>`
@@ -317,16 +342,22 @@ export function machinesPage(v: MachinesView): Page {
         : start === 'case-writer' || start === 'fixer' || start === 'gatekeeper' || start === 'model-scout'
           ? improvementTemplate(start, v.now)
           : { ...MEMORY_MACHINE, dailyRuns: DEFAULT_DAILY_RUNS })
+  /** The templates, each with one line saying what it does, shown under the chips for the chosen one. */
+  const TEMPLATES: [key: NonNullable<MachinesView['start']>, label: string, about: string][] = [
+    ['memory', 'Memory', 'After each conversation, saves what is worth remembering to memory.'],
+    ['consolidator', 'Memory consolidator', 'Tidies memory: merges repeated facts, fixes ones that are out of date and unpins what isn’t needed every time.'],
+    ['case-writer', 'Case writer', 'When you save a Standard, checks it and runs it.'],
+    ['fixer', 'Fixer', 'When a Standard fails, finds the cause and suggests a fix for you to approve.'],
+    ['gatekeeper', 'Gatekeeper', 'Every day, runs all your Standards and tells you if anything got worse.'],
+    ['model-scout', 'Model scout', 'Every week, tries another model on your Standards and suggests it if it does better.'],
+    ['blank', 'Blank', 'Starts from an empty form.'],
+  ]
+  const chosen = v.template ? undefined : TEMPLATES.find(([k]) => k === start)
   const starts =
     `<p class="starts" aria-label="Start from">` +
-    `<a href="${b}/machines?new"${start === 'memory' ? ' aria-current="true"' : ''}>Memory</a>` +
-    `<a href="${b}/machines?new&#38;start=consolidator"${start === 'consolidator' ? ' aria-current="true"' : ''}>Memory consolidator</a>` +
-    `<a href="${b}/machines?new&#38;start=case-writer"${start === 'case-writer' ? ' aria-current="true"' : ''}>Case writer</a>` +
-    `<a href="${b}/machines?new&#38;start=fixer"${start === 'fixer' ? ' aria-current="true"' : ''}>Fixer</a>` +
-    `<a href="${b}/machines?new&#38;start=gatekeeper"${start === 'gatekeeper' ? ' aria-current="true"' : ''}>Gatekeeper</a>` +
-    `<a href="${b}/machines?new&#38;start=model-scout"${start === 'model-scout' ? ' aria-current="true"' : ''}>Model scout</a>` +
-    `<a href="${b}/machines?new&#38;start=blank"${start === 'blank' ? ' aria-current="true"' : ''}>Blank</a>` +
-    `</p>`
+    TEMPLATES.map(([k, label, about]) => `<a href="${b}/machines?new${k === 'memory' ? '' : `&#38;start=${k}`}" title="${esc(about)}"${k === start ? ' aria-current="true"' : ''}>${esc(label)}</a>`).join('') +
+    `</p>` +
+    (chosen ? `<p class="m-about">${esc(chosen[2])}</p>` : '')
   return page(
     200,
     `Machines · Languid`,

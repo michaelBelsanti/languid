@@ -30,7 +30,7 @@ export const SOURCE_LABELS: Record<UsageSource, string> = {
   search: 'Web search',
   api: 'Apps',
   eval: 'Standards checks',
-  other: 'Other',
+  other: 'Older requests, reason unknown',
 }
 
 /** What each source is and when it happens: the tooltip on its row. */
@@ -130,7 +130,8 @@ const CSS =
 /** Dollars: cents when it's at least a cent, otherwise enough digits to show it isn't nothing. */
 export function usd(n: number): string {
   if (n === 0) return '$0'
-  if (Math.abs(n) < 0.01) return `$${n.toFixed(4).replace(/0+$/, '')}`
+  if (Math.abs(n) < 0.0001) return 'under $0.0001'
+  if (Math.abs(n) < 0.01) return `$${n.toFixed(4).replace(/0+$/, '').replace(/\.$/, '')}`
   return `$${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
@@ -194,7 +195,7 @@ function breakdown(title: string, rows: Row[], total: UsageTotals, aside = ''): 
   const paid = total.charged > 0
   const share = (t: UsageTotals) => (paid ? (total.charged ? t.charged / total.charged : 0) : total.input + total.output ? (t.input + t.output) / (total.input + total.output) : 0)
   return (
-    `<h2>${esc(title)}${aside ? `<span>${esc(aside)}</span>` : ''}</h2><table><thead><tr><th></th><th class="n">Requests</th><th class="n hide-sm">In</th><th class="n hide-sm">Out</th><th class="n hide-sm">Reused</th><th class="n">${paid ? 'Spent' : 'Cost'}</th></tr></thead><tbody>` +
+    `<h2>${esc(title)}${aside ? `<span>${esc(aside)}</span>` : ''}</h2><table><thead><tr><th></th><th class="n">Requests</th><th class="n hide-sm">In</th><th class="n hide-sm">Out</th><th class="n hide-sm">Reused</th><th class="n">${paid ? 'Spent' : 'Provider price'}</th></tr></thead><tbody>` +
     rows
       .map(
         (r) =>
@@ -319,6 +320,8 @@ function costliest(v: UsageView): string {
     days.set(d.key, day)
   }
   const ordered = [...days].sort(([a], [b]) => (a < b ? 1 : -1)).slice(0, 14)
+  const price = (r: TopRun) => r.charged || r.cost
+  for (const [, d] of ordered) d.runs.sort((a, b) => price(b) - price(a))
   const row = (r: TopRun) => {
     const agent = encodeURIComponent(r.agent)
     return (
@@ -331,7 +334,7 @@ function costliest(v: UsageView): string {
     )
   }
   return (
-    `<h2>What cost most each day<span>up to 5 a day, ${esc(zone === 'UTC' ? 'UTC' : zone.replace(/_/g, ' '))}</span></h2>` +
+    `<h2>What cost most each day<span>up to 5 a day, costliest first, times in ${esc(zone === 'UTC' ? 'UTC' : zone.replace(/_/g, ' '))}</span></h2>` +
     ordered
       .map(([, d]) => `<h3>${esc(d.label)}</h3><table><thead><tr><th>Time</th><th>Agent</th><th>Started by</th><th class="hide-sm">Model</th><th class="n hide-sm">In / out</th><th class="n">Cost</th></tr></thead><tbody>${d.runs.map(row).join('')}</tbody></table>`)
       .join('')
@@ -377,7 +380,8 @@ export function usagePage(v: UsageView, now = Date.now()): Page {
   const stats =
     `<section class="stats" aria-label="${esc(rangeName(v.range))}">` +
     credit +
-    `<div class="stat"><span class="label">Spent</span><span class="num">${usd(s.total.charged)}</span><small>${rangeSpan(v.range)}</small></div>` +
+    // Spent is what Languid charged. Requests on the owner's own keys cost nothing here; the tables show their provider price.
+    `<div class="stat"><span class="label">Spent</span><span class="num">${usd(s.total.charged)}</span><small>${!s.total.charged && s.total.cost ? `${usd(s.total.cost)} at provider price on your own keys, not charged by Languid` : rangeSpan(v.range)}</small></div>` +
     `<div class="stat"><span class="label">Requests</span><span class="num">${s.total.calls.toLocaleString('en-US')}</span><small>${s.byAgent.length} agent${s.byAgent.length === 1 ? '' : 's'}</small></div>` +
     `<div class="stat"><span class="label">Tokens</span><span class="num">${tokens(s.total.input + s.total.output)}</span><small>${tokens(s.total.input)} in · ${tokens(s.total.output)} out · ${tokens(s.total.cached)} reused</small></div>` +
     '</section>'

@@ -64,14 +64,33 @@ const ago = (iso: string, now: number) => {
 }
 
 /**
+ * Waiting calls that ask the same thing (one agent, one tool, the same arguments, computer, server and Machine),
+ * newest first, each with the URIs of every request it stands for. A Machine that runs every hour and waits on the
+ * same call each time shows as one card, and answering it answers them all. Questions from a tool are never merged.
+ */
+export function groupApprovals(items: PendingApproval[]): { item: PendingApproval; uris: string[] }[] {
+  const groups = new Map<string, { item: PendingApproval; uris: string[] }>()
+  for (const a of items) {
+    const key = a.elicitation
+      ? `q\0${a.uri}`
+      : JSON.stringify([a.agent, a.tool, a.arguments, a.computer ?? '', a.mcp?.server ?? '', a.mcp?.tool ?? '', a.machine?.rkey ?? '', a.machine ? '' : a.thread])
+    const g = groups.get(key)
+    if (g) g.uris.push(a.uri)
+    else groups.set(key, { item: a, uris: [a.uri] })
+  }
+  return [...groups.values()]
+}
+
+/**
  * The waiting calls, each with its agent and thread (linked), what it would do, and Allow and Deny,
  * which post `request` and `action` (allow or deny) to `action`.
  */
 export function approvalsList(items: PendingApproval[], o: { action: string; now: number; back?: string }): string {
   if (!items.length) return CSS
   const hidden = (n: string, v: string) => `<input type="hidden" name="${n}" value="${esc(v)}">`
+  const uris = new Map<string, string[]>()
   const form = (a: PendingApproval, act: 'allow' | 'always' | 'deny', inner: string, cls = '') =>
-    `<form method="post" action="${esc(o.action)}">${hidden('request', a.uri)}${hidden('agent', a.agent)}${hidden('action', act)}${o.back ? hidden('back', o.back) : ''}` +
+    `<form method="post" action="${esc(o.action)}">${(uris.get(a.uri) ?? [a.uri]).map((u) => hidden('request', u)).join('')}${hidden('agent', a.agent)}${hidden('action', act)}${o.back ? hidden('back', o.back) : ''}` +
     `<button${cls ? ` class="${cls}"` : ''}>${inner}</button></form>`
   const serviceDisplay = (s: string) => (s === 'pds' ? 'your agent’s own account' : s.startsWith('did:web:') ? s.slice('did:web:'.length) : s)
   /** A server's question: its message (escaped, marked as the server's), then the form or the link. Answers go to /inbox. */
@@ -110,6 +129,8 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
   }
   const row = (a: PendingApproval) => {
     if (a.elicitation) return question(a)
+    const n = uris.get(a.uri)?.length ?? 1
+    const many = n > 1 ? ` · ${a.machine ? `${n} runs are waiting on this` : `asked ${n} times`}` : ''
     const intention = callIntention(a.arguments)
     const base = agentBase(a.agent)
     const thread = `${base}?thread=${encodeURIComponent(a.thread)}`
@@ -119,7 +140,7 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
     const evidence = changeEvidenceHtml(a.tool, a.arguments, base)
     if (evidence) {
       return (
-        `<li><div class="approval ccard"><p class="need">${ICON_NEEDS_YOU}Proposed change</p>` +
+        `<li><div class="approval ccard"><p class="need">${ICON_NEEDS_YOU}Proposed change${many}</p>` +
         `<p class="where">${where} · <time datetime="${esc(a.createdAt)}">${esc(ago(a.createdAt, o.now))}</time></p>` +
         evidence +
         `<div class="buttons">${form(a, 'allow', 'Apply change', 'yes')}${form(a, 'deny', 'Decline', 'no')}</div></div></li>`
@@ -127,7 +148,7 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
     }
     const always = a.always?.service ? form(a, 'always', `Always allow <code>${esc(serviceDisplay(a.always.service))}</code>`) : a.always?.mcp ? form(a, 'always', 'Always allow') : ''
     return (
-      `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you</p>` +
+      `<li><div class="approval"><p class="need">${ICON_NEEDS_YOU}Needs you${many}</p>` +
       `<p class="where">${where} · <time datetime="${esc(a.createdAt)}">${esc(ago(a.createdAt, o.now))}</time></p>` +
       `<p class="q">${esc(a.agentName)} would like to ${intention ? esc(lowerFirst(intention)) : `run ${esc(a.tool)}`}</p>` +
       `<p class="sub">${a.mcp ? mcpSub(a.mcp) : `${esc(a.tool)}${a.computer ? ` on ${esc(a.computer)}` : ''}`}</p>` +
@@ -135,7 +156,9 @@ export function approvalsList(items: PendingApproval[], o: { action: string; now
       `<div class="buttons">${form(a, 'allow', 'Allow', 'yes')}${always}${form(a, 'deny', 'Deny', 'no')}</div></div></li>`
     )
   }
-  return CSS + `<ul class="inbox">${items.map(row).join('')}</ul>`
+  const groups = groupApprovals(items)
+  for (const g of groups) uris.set(g.item.uri, g.uris)
+  return CSS + `<ul class="inbox">${groups.map((g) => row(g.item)).join('')}</ul>`
 }
 
 /** A message's body: paragraphs at blank lines, line breaks kept, web addresses linked. */
