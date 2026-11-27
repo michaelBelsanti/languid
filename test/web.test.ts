@@ -272,7 +272,8 @@ test('landing page and web sign-in', async (t) => {
   assert.match(await stale.text(), /class="hero"[\s\S]*timed out or was started in another browser/)
 
   // With a resolver, a handle not invited here is told so before anyone goes to their PDS.
-  ;(oauth as any).resolve = async (h: string) => [alice, bob, mallory].find((p) => p.handle === h)?.did ?? null
+  const resolving = oauth as typeof oauth & { resolve?: (h: string) => Promise<string | null> }
+  resolving.resolve = async (h: string) => [alice, bob, mallory].find((p) => p.handle === h)?.did ?? null
   const early = await startWeb(mallory.handle)
   assert.equal(early.status, 403)
   const earlyHtml = await early.text()
@@ -283,7 +284,7 @@ test('landing page and web sign-in', async (t) => {
   assert.equal(ghost.status, 400)
   assert.match(await ghost.text(), /We couldn&#39;t find ghost\.test/)
   assert.equal((await startWeb(alice.handle)).status, 303, 'an invited account still goes to its PDS')
-  delete (oauth as any).resolve
+  delete resolving.resolve
 
   // A listed DID can sign in too; with no agents yet, Home is the full-screen welcome to a first agent.
   const b = await signIn(bob)
