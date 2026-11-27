@@ -27,7 +27,10 @@ test('Home greets the owner by the time of day, over one big box for the agent t
   const html = homeMain(view(), opts)
   assert.match(html, /<div class="greet"><svg class="logo"[^]*?<\/svg><h1 data-greet>Evening, Cameron<\/h1><\/div><form class="ask" method="post" action="\/home" data-base="\/agents\/scout" data-approval="ask">/)
   assert.match(html, /<input type="hidden" name="agent" value="scout"><div class="ask-box"><div class="tray" hidden><\/div><label class="plus"[^]*?<\/label><textarea name="text" rows="1" aria-label="Message" placeholder="What should Scout work on\?" required/)
-  assert.match(html, /<button class="go" aria-label="Send"[^]*?<\/button><\/div><div class="bar"><a class="model" href="\/agents\/scout\/settings#model"[^>]*>Inkling 2 Small<\/a><\/div>/)
+  assert.match(html, /<button class="go" aria-label="Send"[^]*?<\/button><\/div><div class="bar"><button type="button" class="model" aria-haspopup="listbox"[^>]*>[^]*?<span>Inkling 2 Small<\/span>/)
+  // The model opens a short menu that switches it in place, with a way to every model in Settings.
+  const picked = homeMain(view({ modelValue: 'languid/inkling', modelChoices: [{ value: 'languid/inkling', name: 'Inkling 2 Small' }, { value: 'xai/grok-4.7', name: 'Grok 4.7' }] }), opts)
+  assert.match(picked, /<div class="model-menu" id="home-models" role="listbox" aria-label="Model" hidden><button type="button" role="option" class="opt" data-value="languid\/inkling" data-label="Inkling 2 Small" aria-selected="true">[^]*?data-value="xai\/grok-4.7" data-label="Grok 4.7" aria-selected="false">[^]*?<a class="all" href="\/agents\/scout\/settings#model">/)
   // No approval cards, no Continue block, no section labels.
   assert.doesNotMatch(html, /class="approval"|class="last"|Start something new|class="hd"/)
   assert.doesNotMatch(html, /things? needs? you/)

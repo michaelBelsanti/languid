@@ -49,8 +49,11 @@ export interface HomeView {
   greeting: string
   /** Three, one of them a Machine (src/home-suggest.ts). */
   suggestions: Suggestion[]
-  /** The agent's model, as the box's pill names it. */
+  /** The agent's model, as the line under the box names it. */
   model?: string
+  /** Its provider/id, and the short list its menu offers (the current model first). */
+  modelValue?: string
+  modelChoices?: { value: string; name: string }[]
   /** The agent's Permissions mode, for images sent from the box. */
   approval?: 'ask' | 'allow' | 'auto'
   /** They asked for plain words (Getting to know you): setup leads with the steps that need no terminal. */
@@ -86,7 +89,16 @@ export const HOME_STYLE =
   '.home .ask .plus{flex:none;margin:0;display:grid;place-items:center;width:var(--control);height:var(--control);border:1px solid var(--line);border-radius:50%;color:var(--muted);cursor:pointer}.home .ask .plus:hover{background:var(--tint2);color:var(--fg)}.home .ask .plus svg{width:16px;height:16px}' +
   '.home .ask .plus input{display:none}' +
   // The model as the chat shows it under its box: quiet text that lights up on hover.
-  '.home .ask .model{display:inline-flex;align-items:center;height:24px;margin-top:var(--s-1);padding:0 var(--s-2);border-radius:var(--r-pill);font-size:var(--t-xs);color:var(--muted);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:14rem}.home .ask .model:hover{background:var(--tint2);color:var(--fg)}' +
+  '.home .ask .bar{position:relative}' +
+  '.home .ask .model:not([data-control]):not([data-control]){display:inline-flex;align-items:center;gap:var(--s-1);height:24px;margin:var(--s-1) 0 0;padding:0 var(--s-2);border:0;border-radius:var(--r-pill);background:transparent;font:inherit;font-size:var(--t-xs);color:var(--muted);white-space:nowrap;max-width:16rem;cursor:pointer}' +
+  '.home .ask .model:hover,.home .ask .model[aria-expanded=true]{background:var(--tint2);color:var(--fg)}.home .ask .model span{overflow:hidden;text-overflow:ellipsis}' +
+  '.home .ask .model svg{width:14px;height:14px;flex:none}.home .ask .model .chev{width:10px;height:10px;transform:rotate(90deg)}' +
+  '.home .ask .model-menu{position:absolute;top:calc(100% + 6px);left:0;z-index:5;min-width:15rem;max-width:calc(100vw - 2rem);padding:var(--s-1);border:1px solid var(--line);border-radius:var(--r-panel);background:var(--bg);animation:grow .12s ease-out;transform-origin:top left}' +
+  '.home .ask .model-menu[hidden]{display:none}' +
+  '.home .ask .model-menu .opt:not([data-control]):not([data-control]){display:flex;align-items:center;gap:var(--s-2);width:100%;height:auto;min-height:var(--control);margin:0;padding:0 var(--s-3);border:0;border-radius:var(--r-pill);background:transparent;color:var(--fg);font:inherit;font-size:var(--t-sm);text-align:left;cursor:pointer}' +
+  '.home .ask .model-menu .opt:is(:hover,:focus-visible){background:var(--tint);outline:0}.home .ask .model-menu .check{width:14px;height:14px;margin-left:auto;visibility:hidden}.home .ask .model-menu .opt[aria-selected=true] .check{visibility:visible}' +
+  '.home .ask .model-menu .all{display:block;margin:var(--s-1) 0 0;padding:var(--s-2) var(--s-3) var(--s-1);border-top:1px solid var(--hair);font-size:var(--t-xs);color:var(--muted);text-decoration:none}.home .ask .model-menu .all:hover{color:var(--fg)}' +
+  '@media (prefers-reduced-motion:reduce){.home .ask .model-menu{animation:none}}' +
   '.home .ask .ask-box .go:not([data-control]):not([data-control]){flex:none;margin-left:auto;display:grid;place-items:center;width:var(--control);height:var(--control);padding:0;border:0;border-radius:50%;background:var(--fg);color:var(--bg)}.home .ask .ask-box .go:hover{opacity:.86}.home .ask .go svg{width:16px;height:16px}' +
   // Empty: Send waits, faint, as in the chat.
   '.home .ask .ask-box:has(textarea:placeholder-shown):not(:has(.tray:not([hidden]))) .go:not([data-control]):not([data-control]){background:var(--tint);color:var(--faint)}' +
@@ -198,6 +210,9 @@ function jobStep(agent: string, label: string, open: boolean, done: boolean): st
 const ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M13 7l5 5-5 5"/></svg>'
 const CLOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><path d="M12 8v4l2.5 2"/></svg>'
 const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>'
+const SPARK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4.5c.6 3.6 2.4 5.4 6 6-3.6.6-5.4 2.4-6 6-.6-3.6-2.4-5.4-6-6 3.6-.6 5.4-2.4 6-6z"/></svg>'
+const CHEV = '<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 7l5 5-5 5"/></svg>'
+const PICKED = '<svg class="check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
 const UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 18.5v-13M6.5 11 12 5.5 17.5 11"/></svg>'
 /** The shell with its head up: something needs you. */
 const ASKING = '<svg class="shell" viewBox="8 19 50 37" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 44a5 5 0 1 1 5-5 10 10 0 1 1-10-10 15 15 0 0 1 15 15"/><path d="M26 54H44Q53 54 53 45C53 39 50 35 49 30M53 45C53 39 56 35 57 31"/></svg>'
@@ -219,7 +234,12 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
     `<label class="plus" title="Add an image" hidden>${PLUS}<input type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple aria-label="Add an image"></label>` +
     `<textarea name="text" rows="1" aria-label="Message" placeholder="What should ${esc(o.name)} work on?" required maxlength="20000"${o.draft ? ' autofocus' : ''}>${esc(o.draft ?? '')}</textarea>` +
     `<button class="go" aria-label="Send" title="Send">${UP}</button></div>` +
-    (v.model ? `<div class="bar"><a class="model" href="${base}/settings#model" title="${esc(o.name)}’s model">${esc(v.model)}</a></div>` : '') +
+    (v.model
+      ? `<div class="bar"><button type="button" class="model" aria-haspopup="listbox" aria-expanded="false" aria-controls="home-models" data-value="${esc(v.modelValue ?? '')}" title="${esc(o.name)}’s model for new threads">${SPARK}<span>${esc(v.model)}</span>${CHEV}</button>` +
+        `<div class="model-menu" id="home-models" role="listbox" aria-label="Model" hidden>` +
+        (v.modelChoices ?? []).map((m) => `<button type="button" role="option" class="opt" data-value="${esc(m.value)}" data-label="${esc(m.name)}" aria-selected="${m.value === v.modelValue}"><span>${esc(m.name)}</span>${PICKED}</button>`).join('') +
+        `<a class="all" href="${base}/settings#model">All models and reasoning</a></div></div>`
+      : '') +
     (o.sendError ? `<p class="error" role="alert">${esc(o.sendError)}</p>` : '') +
     `</form>`
 
@@ -281,6 +301,64 @@ export const HOME_JS = String.raw`(() => {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
     if (tz && !/(?:^|;\s*)languid_tz=/.test(document.cookie)) document.cookie = 'languid_tz=' + encodeURIComponent(tz) + '; Path=/; Max-Age=31536000; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '')
   } catch {}
+  // The model under the box opens a short menu; a pick sets the agent's model for new threads, in place.
+  const pick = document.querySelector('.home form.ask .model')
+  const menu = pick && document.getElementById('home-models')
+  if (pick && menu) {
+    const opts = () => [...menu.querySelectorAll('[role=option]')]
+    const close = (refocus) => {
+      if (menu.hidden) return
+      menu.hidden = true
+      pick.setAttribute('aria-expanded', 'false')
+      if (refocus) pick.focus()
+    }
+    const open = () => {
+      menu.hidden = false
+      pick.setAttribute('aria-expanded', 'true')
+      ;(opts().find((o) => o.getAttribute('aria-selected') === 'true') || opts()[0])?.focus()
+    }
+    pick.addEventListener('click', () => (menu.hidden ? open() : close(true)))
+    menu.addEventListener('mousedown', (ev) => { if (ev.target.closest('button')) ev.preventDefault() })
+    menu.addEventListener('keydown', (ev) => {
+      const all = opts()
+      const i = all.indexOf(document.activeElement)
+      const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[ev.key]
+      if (to !== undefined) { ev.preventDefault(); all[(to + all.length) % all.length]?.focus() }
+      else if (ev.key === 'Escape') { ev.preventDefault(); close(true) }
+      else if (ev.key === 'Tab') close(false)
+    })
+    document.addEventListener('click', (ev) => { if (!menu.contains(ev.target) && !pick.contains(ev.target)) close(false) })
+    menu.addEventListener('click', async (ev) => {
+      const o = ev.target.closest('[role=option]')
+      if (!o) return
+      close(true)
+      const value = o.dataset.value
+      const before = pick.dataset.value
+      if (value === before) return
+      const label = pick.querySelector('span')
+      const was = label.textContent
+      const choose = (v, text) => {
+        pick.dataset.value = v
+        label.textContent = text
+        for (const x of opts()) x.setAttribute('aria-selected', String(x.dataset.value === v))
+      }
+      choose(value, o.dataset.label)
+      const slash = value.indexOf('/')
+      const host = pick.closest('form')
+      try {
+        const r = await fetch(host.dataset.base + '/model', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ provider: value.slice(0, slash), model: value.slice(slash + 1) }) })
+        if (!r.ok) {
+          const j = await r.json().catch(() => ({}))
+          throw new Error(j.message || 'request failed (' + r.status + ')')
+        }
+      } catch (err) {
+        choose(before, was)
+        let p = host.querySelector('.error')
+        if (!p) { p = document.createElement('p'); p.className = 'error'; p.setAttribute('role', 'alert'); host.append(p) }
+        p.textContent = err.message.charAt(0).toUpperCase() + err.message.slice(1)
+      }
+    })
+  }
   const form = document.querySelector('.home form.ask')
   if (!form) return
   const box = form.querySelector('textarea')

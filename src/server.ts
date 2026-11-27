@@ -5100,11 +5100,19 @@ export function createService(opts: ServeOptions) {
     try { if (cookieZone && validZone(decodeURIComponent(cookieZone))) zone = decodeURIComponent(cookieZone) } catch {}
     let suggestions: Suggestion[] = []
     let model: string | undefined
+    let modelValue: string | undefined
+    let modelChoices: { value: string; name: string }[] = []
     let approval: HomeView['approval']
     try {
       const h = await store(agent, did)
       suggestions = homeSuggestions(h, did, zone, now)
-      model = (await keepRunnable(h, did).catch(() => [])).find((m) => m.provider === h.config.provider && m.id === h.config.model)?.name ?? h.config.model
+      const runnable = await keepRunnable(h, did).catch(() => [])
+      model = runnable.find((m) => m.provider === h.config.provider && m.id === h.config.model)?.name ?? h.config.model
+      modelValue = `${h.config.provider}/${h.config.model}`
+      // The menu under Home's box: the current model, Languid's picks and recent choices, as the chat's menu opens short.
+      const named = new Map(runnable.map((m) => [`${m.provider}/${m.id}`, m.name]))
+      const values = [...new Set([modelValue, ...houseModels(), ...(state.preferences?.[did]?.recentModels ?? [])])]
+      modelChoices = values.filter((x) => x === modelValue || named.has(x)).slice(0, 8).map((x) => ({ value: x, name: x === modelValue ? model! : named.get(x)! }))
       approval = h.config.approval
     } catch (e: any) {
       log(`home: ${agent} not read: ${e?.message ?? e}`)
@@ -5129,6 +5137,7 @@ export function createService(opts: ServeOptions) {
         greeting: `${partOfDay(now, zone)}, ${ownerName(handle)}`,
         suggestions,
         ...(model ? { model } : {}),
+        ...(modelValue ? { modelValue, modelChoices } : {}),
         ...(approval ? { approval } : {}),
         ...(aboutAnswers(ownerProfiles.get(did))?.tech === 'plain' ? { plain: true } : {}),
         setupHidden: cookie(req.headers.cookie, SETUP_HIDDEN_COOKIE) !== undefined,
