@@ -1,13 +1,22 @@
 # Speech, models and search API
 
-Call Languid from your own scripts and servers to turn speech into text, run models, search the web and read pages.
+Use Languid's services on their own, from your own scripts and servers, without going through an agent.
 
-- Languid bills each call to your [credit](models.md#pay-with-languid-credit) and shows on [Usage](/usage) under the agent you name.
+| Service | Method | Price | Limits |
+| --- | --- | --- | --- |
+| [Speech to text](#speech-to-text) | `POST ai.languid.voice.transcribe` | $0.0015 a minute, plus 5% | 8 MB of audio |
+| [Run a model](#run-a-model) | `POST ai.languid.model.complete` | The provider's list price, plus 5% | Answer now, within 5 minutes, or within an hour |
+| [Search the web](#search-the-web) | `GET ai.languid.web.search` | Free on your own search key | Needs a Brave Search, Exa, Tavily or Parallel key |
+| [Read a page](#read-a-page) | `GET ai.languid.web.fetch` | Free | 20 seconds, 3 MB, 40,000 characters |
+
+- Each method is a URL under `/xrpc/`, such as `@SERVICE@/xrpc/ai.languid.voice.transcribe`.
+- Languid takes what each request costs from your [credit](models.md#pay-with-languid-credit), and [Usage](/usage) shows it under the agent you name.
+- Other things Languid offers on their own are on their own pages: a [cloud computer](computers.md#rent-a-cloud-computer-from-languid) for your agents, and [sites](sites.md) your agent publishes.
 - To message your agents from code, see the [Developer API](developer-api.md). To use them from an MCP client, see [Languid MCP](mcp.md).
 
-## Authenticate your calls
+## Sign in
 
-Send `Authorization: Bearer` with the token from [`languid login`](commands.md#sign-in-and-connect-accounts):
+Send `Authorization: Bearer` with the sign-in key from [`languid login`](commands.md#sign-in-and-connect-accounts):
 
 ```sh
 jq -r .server.token ~/.languid/state.json
