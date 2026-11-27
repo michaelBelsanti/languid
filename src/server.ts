@@ -1071,6 +1071,8 @@ export function createService(opts: ServeOptions) {
   const installOwner = (state: StateView) => state.owner?.did ?? ''
   /** Set when an owner skips Home's What brings you to Languid? step. */
   const ABOUT_SKIP_COOKIE = 'languid_about_skip'
+  /** The handle a browser just signed up as, so a spent sign-up link sends it back to signing in. */
+  const SIGNED_UP_COOKIE = 'languid_signed_up'
   setAgentHandles((name) => reads.agent(name)?.agent.handle)
   const agentsOf = (state: StateView, did: string) => Object.values(state.agents).filter((a) => a.owner === did).map((a) => a.name)
   /**
@@ -8049,12 +8051,21 @@ export function createService(opts: ServeOptions) {
   async function signupRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const page = (p: Page) => writePage(req, res, p)
     if (!logins || !('origin' in signIn)) return page(simplePage(404, 'No sign-up', `<p>This service doesn't offer sign-up: ${esc('reason' in signIn ? signIn.reason : 'sign-in is off')}.</p>`))
+    // A spent link opened again by the person who just used it (Back after a failed PDS sign-in, a
+    // resubmitted form): signed in goes home, and a browser that made an account here gets its sign-in
+    // step again. Anyone else is told the link is used up.
+    const gone = () => {
+      if (webSession(req.headers.cookie)) return seeOther(res, '/')
+      const made = cookie(req.headers.cookie, SIGNED_UP_COOKIE)
+      const handle = made && Object.values(reads.view().owners ?? {}).find((o) => o.handle === made)?.handle
+      return page(handle ? signupDonePage(handle, (signIn as { origin: string }).origin) : signupGonePage())
+    }
     if (req.method === 'GET' || req.method === 'HEAD') {
       const retry = limit('pages', ip)
       if (retry) return tooMany(res, retry)
       const code = url.searchParams.get('code') ?? ''
       const invite = findOwnerInvite(reads.view(), code)
-      if (!invite) return page(signupGonePage())
+      if (!invite) return gone()
       // A test sign-up comes filled in: a fresh handle and a password to copy for the sign-in step.
       const test = invite.invite.test ? { test: true, handle: `test-${crypto.randomBytes(4).toString('hex').slice(0, 6)}`, password: crypto.randomBytes(9).toString('base64url') } : {}
       return page(signupPage(code, await ownerDomain(), signIn.origin, test))
@@ -8075,7 +8086,7 @@ export function createService(opts: ServeOptions) {
       if (invite && !invite.invite.test && reads.owner()) void funnel.record('sign-up-failed', signupOwner(invite.key), { handle: label.slice(0, 40), detail: scrub(error, 300) })
       return page(signupPage(code, domain, signIn.origin, { error, handle: label, status, test: invite?.invite.test }))
     }
-    if (!findOwnerInvite(reads.view(), code)) return page(signupGonePage())
+    if (!findOwnerInvite(reads.view(), code)) return gone()
     if (!HANDLE_LABEL.test(label) || label.includes('--')) return again('Handles are 3 to 20 characters: a–z, 0–9, and hyphens in the middle.')
     if (password.length < MIN_PASSWORD) return again(`Passwords need at least ${MIN_PASSWORD} characters.`)
     const handle = `${label}${domain}`
@@ -8090,7 +8101,7 @@ export function createService(opts: ServeOptions) {
       // Take the invite first, so two submissions of one link can't both make accounts; put it back if this fails.
       const state = readState()
       const found = findOwnerInvite(state, code)
-      if (!found) return page(signupGonePage())
+      if (!found) return gone()
       if (state.agents[label] || state.deletedAgents?.[label]) return again(`${handle} is taken.`, 409)
       takeOwnerInvite(state, found.key)
       saveState(state)
@@ -8122,12 +8133,19 @@ export function createService(opts: ServeOptions) {
       saveState(after)
       log(`sign-up: ${handle} (${did})${found.invite.test ? ' (test)' : ''}${found.invite.budgetUsd !== undefined ? `, budget $${found.invite.budgetUsd}` : ''}`)
       funnelStep('signed-up', did)
+      // Remembered for a day so this browser coming back to the spent link gets its sign-in step (gone()).
+      const secure = (signIn as { origin: string }).origin.startsWith('https:')
+      const made = `${SIGNED_UP_COOKIE}=${handle}; Path=/signup; Max-Age=86400; HttpOnly; SameSite=Lax${secure ? '; Secure' : ''}`
+      const remember = (p: Page): Page => {
+        const prior = p.headers['set-cookie']
+        return { ...p, headers: { ...p.headers, 'set-cookie': [...(prior === undefined ? [] : Array.isArray(prior) ? prior : [prior]), made] } }
+      }
       // Straight on to signing in at the PDS, rather than a page with one more button to press.
       try {
-        return page(await logins!.startWeb(handle, req.headers.origin))
+        return page(remember(await logins!.startWeb(handle, req.headers.origin)))
       } catch (e: any) {
         log(`sign-in after sign-up as ${handle} didn't start: ${e?.message ?? e}`)
-        return page(signupDonePage(handle, (signIn as { origin: string }).origin))
+        return page(remember(signupDonePage(handle, (signIn as { origin: string }).origin)))
       }
     })
   }

@@ -201,6 +201,18 @@ test('owner invites, sign-up, and budgets', async (t) => {
   // One use.
   assert.equal((await signup({ ...good, handle: 'robin2' })).status, 410)
   assert.equal(pds.accounts.has('robin2.languid.test'), false)
+  // The browser that used the link, coming back to it (Back after a failed sign-in at the PDS), gets
+  // its sign-in step, and once signed in goes home; never "Invite used up".
+  const madeCookie = done.headers.getSetCookie().find((c) => c.startsWith('languid_signed_up='))!.split(';')[0]
+  const reopened = await fetch(`${url}/signup?code=${inv.code}`, { headers: { ...html, cookie: madeCookie } })
+  assert.equal(reopened.status, 201)
+  assert.match(await reopened.text(), /Your account is <b>robin\.languid\.test<\/b>/)
+  const resubmit = await fetch(`${url}/signup`, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', origin: url, cookie: madeCookie }, body: new URLSearchParams({ code: inv.code, ...good }) })
+  assert.equal(resubmit.status, 201)
+  const robinSession = signedIn.headers.get('set-cookie')!.match(/languid_session=[^;]+/)![0]
+  const home = await fetch(`${url}/signup?code=${inv.code}`, { redirect: 'manual', headers: { ...html, cookie: robinSession } })
+  assert.equal(home.status, 303)
+  assert.equal(home.headers.get('location'), '/')
 
   // Two invites racing for one handle: the second gets "taken", and keeps its invite.
   const inv2 = await admin.inviteOwner({ unlimited: true })
