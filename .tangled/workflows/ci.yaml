@@ -1,8 +1,6 @@
-# Typecheck and the tests that don't need the dev stack, on every push and pull request to main.
-#
-# The PDS-backed tests need Docker for the dev stack (PDS + PLC), which this engine doesn't
-# provide, so they skip here. `just check` runs them locally with LANGUID_REQUIRE_STACK=1, where a
-# missing stack is a failure.
+# `just check` on every push and pull request to main: typecheck, lint and every test, against a dev
+# stack (PDS + PLC). This engine has no Docker, so scripts/ci-check.sh runs the stack as plain
+# processes, with the PDS unpacked from the image dev/compose.yaml pins.
 when:
   - event: ["push"]
     branch: ["main"]
@@ -16,11 +14,13 @@ dependencies:
   nixpkgs:
     - nodejs_22
     - pnpm
+    - bash
+    - coreutils
+    - gnused
+    - gnutar
+    - crane
+    - git
 
 steps:
-  - name: "Install"
-    command: "pnpm install --frozen-lockfile"
-  - name: "Typecheck"
-    command: "npx tsc -p ."
-  - name: "Test"
-    command: "npm test"
+  - name: "Check"
+    command: "bash scripts/ci-check.sh"

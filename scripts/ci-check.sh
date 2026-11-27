@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# `just check` in Tangled CI (.tangled/workflows/ci.yaml), which has no Docker. The dev stack runs as
+# two plain processes, as in scripts/modal-check.sh: dev/plc/plc.cjs, and the PDS from the image
+# dev/compose.yaml pins. npm has no installable build of that PDS, so this unpacks the image's files
+# with crane and runs them with the image's own Node through its musl loader: no container needed.
+#
+# CI_PDS_ROOT points at an image already unpacked (to try this on a computer without crane);
+# CI_PDS_PORT and CI_PLC_PORT move the stack off the default ports.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+repo=$PWD
+pds_port=${CI_PDS_PORT:-2583}
+plc_port=${CI_PLC_PORT:-2582}
+step() { printf '\n== %s (%ss)\n' "$1" "$SECONDS"; }
+
+step 'PDS image'
+root=${CI_PDS_ROOT:-$repo/.dev/pds-image}
+if [[ ! -x $root/usr/local/bin/node ]]; then
+  image=$(sed -n 's/^x-pds-image: &pds-image \(.*\)$/\1/p' dev/compose.yaml)
+  [[ -n $image ]] || { echo 'no x-pds-image in dev/compose.yaml'; exit 1; }
+  mkdir -p "$root"
+  crane export --platform linux/amd64 "$image" - | tar -x -C "$root" lib usr app
+fi
+pds_node() { "$root/lib/ld-musl-x86_64.so.1" --library-path "$root/lib:$root/usr/lib:$root/usr/local/lib" "$root/usr/local/bin/node" "$@"; }
+
+step 'dev stack'
+mkdir -p .dev/pds/blobs .dev/plc
+hex() { node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"; }
+cat > .dev/pds.env <<EOF
+PDS_PORT=$pds_port
+PDS_HOSTNAME=localhost
+PDS_DEV_MODE=true
+PDS_DATA_DIRECTORY=$repo/.dev/pds
+PDS_BLOBSTORE_DISK_LOCATION=$repo/.dev/pds/blobs
+PDS_DID_PLC_URL=http://localhost:$plc_port
+PDS_SERVICE_HANDLE_DOMAINS=.test
+PDS_INVITE_REQUIRED=true
+PDS_JWT_SECRET=$(hex)
+PDS_ADMIN_PASSWORD=$(hex)
+PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX=$(hex)
+PDS_CRAWLERS=
+LOG_ENABLED=false
+EOF
+cat > .dev/stack.env <<EOF
+LANGUID_DEV_SLOT=0
+LANGUID_PDS=http://127.0.0.1:$pds_port
+LANGUID_PLC=http://127.0.0.1:$plc_port
+EOF
+(cd dev/plc && npm ci --omit=dev --no-audit --no-fund --silent)
+PLC_PORT=$plc_port PLC_JOURNAL=$repo/.dev/plc/plc-ops.jsonl node dev/plc/plc.cjs > .dev/plc.log 2>&1 &
+plc_pid=$!
+(set -a; . .dev/pds.env; set +a; cd "$root/app/services/pds" && pds_node --enable-source-maps index.ts) > .dev/pds.log 2>&1 &
+pds_pid=$!
+trap 'kill $plc_pid $pds_pid 2>/dev/null || true' EXIT
+
+step 'install'
+pnpm install --frozen-lockfile --reporter=silent
+
+for i in $(seq 1 60); do
+  node -e "Promise.all(['http://127.0.0.1:$pds_port/xrpc/_health', 'http://127.0.0.1:$plc_port/_health'].map((u) => fetch(u, { signal: AbortSignal.timeout(2000) }).then((r) => { if (!r.ok) throw 0 }))).then(() => process.exit(0), () => process.exit(1))" && break
+  if (( i == 60 )); then echo 'dev stack did not come up'; tail -20 .dev/plc.log .dev/pds.log; exit 1; fi
+  sleep 1
+done
+
+step 'typecheck'
+npx tsc -p .
+step 'lint'
+node scripts/lint-ratchet.ts
+step 'test'
+LANGUID_REQUIRE_STACK=1 npm test
+step 'done'
