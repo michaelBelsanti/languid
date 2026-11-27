@@ -18,6 +18,23 @@ The atproto Spaces API is still moving: the alpha renamed methods and fields bet
 | `listSpaces` coverage | Lists only spaces the account is authority of or has written to | Don't rely on it to find an agent's space; the service keeps the ref in state. | `src/manager.ts` | Not a bug, a property to keep in mind |
 | Space type lexicons | The authorization server resolves `ai.languid.space.agent` and `ai.languid.space.owner` to show the `space:` consent screen | The service republishes both at start (`languid admin publish-lexicon` by hand). Without them, sign-in fails. | `src/records.ts` | Permanent |
 
+## Field guide check (2026-11-27)
+
+Nick Gerakines' [AT Protocol Spaces field guide](https://atproto.how/atproto-spaces-field-guide) (first edition, revised 2026-11-26, describes the spec going into the Dec 1 beta; the `bluesky-social/atproto` permissioned-data lexicons stay the source of truth). Compared with what Languid does on origin/main at 76112d4:
+
+| Topic | Guide says | Languid today | Action |
+| --- | --- | --- | --- |
+| Space URI | `at:space/<authority>/<type>/<skey>[/<author>/<collection>/<rkey>]` | Reads both, writes alpha (`SPACE_URI_FORM = 'alpha'`) | Confirms the planned flip at Dec 1 |
+| OAuth authority param | `space:<type>?authority=<did>\|self\|*` (default `self`) | We never set it, so we rely on the default | atproto PR #5953 renamed it to `spaceDid`; the guide still says `authority`. Unaffected while we omit it; check the name before ever adding it |
+| Bare scope collections | A grant with no `collection=` resolves the type's `collections` at check time, so new collections reach existing sessions without re-consent | Owner scope pins `collection=ai.languid.owner.profile` | Dropping the pin lets new owner-space collections (e.g. an analytics consent record) ship by republishing the type lexicon. Test on the beta PDS first |
+| `manage=update` | Also grants `putMembers`, `removeMembers`, `removeWriter`, and can switch a space public; guide recommends confirmation + owner notice | Both owner scopes ask for it | Fine for now; any UI that changes policy or members needs a confirm step |
+| Reading other people's spaces | Credential flow: `getDelegationToken` (60 s, single use), app-generated P-256 key, client attestation JWT, `authorizeSpaceSync` returns a 10–60 min credential; reads use `Authorization: Atproto-Space-Credential`, `Atproto-Space-Audience`, and an HTTP Message Signature | Not implemented. All reads use the repo owner's own session on our PDS | Required for owners or agents on other PDSes (item 8). Bigger work, not started |
+| App must enforce read | An app holding a space credential can show records to anyone; it must check each viewer's `read` flag itself | Pages gate by owner/admin session | Keep that invariant when credential reads land |
+| Deletion | Drop synced data only when re-authorizing answers `SpaceDeleted`; hosts may answer `SpaceNotFound` to hide membership | Work index purges on `SpaceDeleted` or `SpaceNotFound` (server.ts) | Fine on our own PDS (index is rebuildable). For cross-PDS spaces, purge on `SpaceDeleted` only |
+| Sync | No relay. `listWriters` + `listRepoOps`; verify ops against the commit LtHash; op log can be compacted; `notifySpaceUpdate` is best effort, catch up from cursor, full relist after 72 h | `listRepoOps` for analytics rollups with a `listRecords` rebuild; no LtHash check, no notify registration | Fine while everything lives on our PDS. Add LtHash verify + notify when syncing spaces we don't host |
+| Blobs | Serve with `Content-Security-Policy: default-src 'none'; sandbox` and `nosniff`; verify body hash against the CID | Chat images already send both headers | None |
+| Type declaration | `collections` required, no wildcard; `title` (and `title:lang`) shown on the consent screen | Both types publish `title` and explicit `collections` | None |
+
 ## At the December 1 upgrade
 
 Bluesky's [Nov 13 post](https://atproto.com/blog/getting-ready-for-the-spaces-public-beta) says the beta lands in the stock PDS on December 1 and the alpha-to-beta move won't be smooth. The migration plan (not decided) is in [../decisions.md](../decisions.md). Whichever path, re-check:
@@ -30,11 +47,14 @@ Bluesky's [Nov 13 post](https://atproto.com/blog/getting-ready-for-the-spaces-pu
 6. Whether `swapRecord` / `swapCommit` exist yet.
 7. Whether the PDSls patch is still needed (does PDSls read `space` now?) and still applies.
 8. Owners on other PDSes: an owner on a different, updated PDS signs in and gets an agent whose account is on ours. That has never been tested; add a second PDS to the dev stack to try it.
+9. Whether bare `space:` grants pick up new type collections without re-consent on the beta PDS.
+10. The scope param name (`authority` vs `spaceDid`).
 
 ## Log
 
 Add a line per change, newest first.
 
+- 2026-11-27: compared with the atproto.how Spaces field guide; added the field guide check and checklist items 9–10.
 - 2026-11-26: added this page and `test/spaces-compat.test.ts`.
 - 2026-11-18: added the PDSls `uri` patch to the hosted PDS image.
 - 2026-11-13: pinned the 2026-11-12 spaces-alpha image.
