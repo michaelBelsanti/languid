@@ -502,4 +502,11 @@ test('service records turns, compiles context, and runs tools', { skip: skipWith
   assert.deepEqual(await client.removeComputer('box'), { removedFrom: 1, hadRunner: true })
   await assert.rejects(runnerDone, /no longer accepts this runner/)
   assert.deepEqual((await client.describe()).computers, [])
+
+  // ---- every request the service metered says why: chats, tools and pi's model calls alike ----
+  const { untaggedUsage } = await import('../src/usage.ts')
+  assert.equal(untaggedUsage(), 0, 'a metered model call had no reason (src/usage.ts withSource / withRunTally)')
+  const reasons = Object.assign({}, ...Object.values(loadState().usage?.[state.owner!.did]?.sources ?? {}))
+  assert.ok(reasons.pi?.calls, `pi's model calls count as pi: ${Object.keys(reasons)}`)
+  assert.equal(reasons.other, undefined)
 })

@@ -4199,7 +4199,7 @@ export function createService(opts: ServeOptions) {
       if (!auth) throw new XrpcHttpError(400, 'NoCredentials', `no credentials for ${model.provider} on the service host`)
       // Near the context window: summarize older messages first. A failed compaction doesn't block the call.
       try {
-        const c = await s.compactIfNeeded(thread, abort.signal)
+        const c = await withSource('compaction', () => s.compactIfNeeded(thread, abort.signal))
         if (c?.compacted) log(`compacted ${s.entry.name} thread ${thread}: ~${c.tokensBefore} -> ~${c.tokensAfter} tokens`)
       } catch (e: any) {
         log(`compaction of ${s.entry.name} thread ${thread} failed: ${e?.message ?? e}`)

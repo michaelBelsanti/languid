@@ -13,6 +13,7 @@ const rangeSpan = (d: number) => (d === 1 ? 'today' : `last ${d} days`)
 
 /** What each source is called on the page. */
 export const SOURCE_LABELS: Record<UsageSource, string> = {
+  before: 'Before Nov 27 (no reason kept)',
   chat: 'Chats',
   discord: 'Discord messages',
   telegram: 'Telegram messages',
@@ -35,6 +36,7 @@ export const SOURCE_LABELS: Record<UsageSource, string> = {
 
 /** What each source is and when it happens: the tooltip on its row. */
 export const SOURCE_HELP: Record<UsageSource, string> = {
+  before: 'Languid started keeping a reason for each request on Nov 27, 2026 at 00:21 UTC. These earlier requests weren’t part of a chat, task, Machine run or scheduled wakeup in your agents’ history, so their reason is unknown: for example pi on your computer, chat titles and summaries.',
   chat: 'Your agent answering messages you send in Languid, pi or an app.',
   discord: 'Your agent answering messages in Discord, from you or anyone who can message them there.',
   telegram: 'Your agent answering messages in Telegram, from you or anyone who can message them there.',
@@ -52,7 +54,7 @@ export const SOURCE_HELP: Record<UsageSource, string> = {
   search: 'Web searches made outside a chat.',
   api: 'Apps using Languid’s models through your account.',
   eval: 'Checking your agent against their standards.',
-  other: 'Requests from before Languid kept a reason for each one, outside chats, tasks, Machines and scheduled wakeups.',
+  other: 'Requests Languid couldn’t give a reason. This should stay empty; if it isn’t, send feedback.',
 }
 
 /** Where the switches for Languid's own background work are. */
@@ -272,7 +274,7 @@ function alone(v: UsageView): string {
   }
   const channels = by(CHANNELS)
   if (channels.length) lines.push(`<b>Started from outside Languid</b>, by you or anyone who can message your agents: ${channels.map((x) => `${esc(SOURCE_LABELS[x.name])}: ${esc(activity(v, x.name, x.totals))}`).join('; ')}.`)
-  if (s.sourcesSince) lines.push(`Languid has kept a reason for every request since ${esc(dateLabel(s.sourcesSince, v.zone ?? 'UTC'))}. Before that, chats, tasks, Machines and scheduled wakeups come from your agents’ history, and the rest shows as Other.`)
+  if (s.sourcesSince) lines.push(`Languid has kept a reason for every request since ${esc(dateLabel(s.sourcesSince, v.zone ?? 'UTC'))}. Before that, chats, tasks, Machines and scheduled wakeups come from your agents’ history, and the rest shows as “${esc(SOURCE_LABELS.before)}”.`)
   lines.push(`Turn off summaries of quiet chats, chat titles and ideas on Home in <a href="${BACKGROUND_SETTINGS}">Settings</a>.`)
   return `<div class="alone">${lines.map((l) => `<p>${l}</p>`).join('')}</div>`
 }
@@ -361,7 +363,7 @@ function recent(calls: UsageCall[], names: Record<string, string>, now: number):
         (c) =>
           `<tr><td class="when" title="${esc(c.at.replace('T', ' ').slice(0, 19))} UTC">${esc(ago(c.at, now))}</td>` +
           `<td><span class="agent">${esc(names[c.agent] ?? c.agent ?? '')}</span></td>` +
-          `<td>${esc(SOURCE_LABELS[c.source ?? 'other'] ?? 'Other')}</td>` +
+          `<td>${esc(SOURCE_LABELS[c.source ?? 'before'] ?? 'Other')}</td>` +
           `<td class="hide-sm"><div class="model" title="${esc(c.model)}">${esc(shortModel(c.model))}</div></td>` +
           `<td class="n hide-sm">${tokens(c.input)} / ${tokens(c.output)}</td>` +
           `<td class="n">${c.ownKey ? '<span class="muted">Your key</span>' : usd(c.charged || c.cost)}</td></tr>`,

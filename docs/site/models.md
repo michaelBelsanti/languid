@@ -54,7 +54,7 @@ When your credit runs out, agents on Languid's models stop answering until you a
 - **What cost most each day:** up to five pieces of work a day, in your time zone, with the agent, what started the work (a chat, a task, a Machine or a scheduled wakeup), the model, tokens and cost. Each links to its thread and the agent's Activity.
 - **Cloud sandbox:** hours used this month. The sandbox and volume are monthly plans paid by card, and spend no credit.
 
-Requests from before November 27, 2026 have no reason kept. For those, Usage takes chats, tasks, Machines and scheduled wakeups from your agents' history, and shows the rest as **Other**.
+Requests from before November 27, 2026 have no reason kept. For those, Usage takes chats, tasks, Machines and scheduled wakeups from your agents' history, and shows the rest as **Before Nov 27 (no reason kept)**. **Other** is for requests Languid couldn't give a reason, and should stay empty.
 
 ### Turn off work Languid does for you
 

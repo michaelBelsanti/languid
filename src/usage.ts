@@ -15,7 +15,7 @@ import type { StateView } from './state-access.ts'
  * kind, and work outside a run (summaries of quiet chats, titles, Home's suggestions, checks, apps)
  * sets its own. `other` is only for calls nothing tagged.
  */
-export const USAGE_SOURCES = ['chat', 'discord', 'telegram', 'task', 'machine', 'schedule', 'pi', 'compaction', 'idle', 'title', 'backfill', 'home', 'auto', 'voice', 'search', 'api', 'eval', 'other'] as const
+export const USAGE_SOURCES = ['before', 'chat', 'discord', 'telegram', 'task', 'machine', 'schedule', 'pi', 'compaction', 'idle', 'title', 'backfill', 'home', 'auto', 'voice', 'search', 'api', 'eval', 'other'] as const
 export type UsageSource = (typeof USAGE_SOURCES)[number]
 
 /** Sources that spend with nobody chatting: what a Machine, a schedule or Languid did on its own. */
@@ -35,6 +35,10 @@ export const runSource = (kind: RunKind, via?: unknown): UsageSource =>
  */
 export type UsageTag = { machine?: string; run?: RunTally; source?: UsageSource }
 export const usageTag = new AsyncLocalStorage<UsageTag>()
+
+let untagged = 0
+/** How many calls this process recorded with no reason at all (they count as `other`). Tests keep it at 0. */
+export const untaggedUsage = () => untagged
 
 /** Run `fn` with `source` as the reason for what it spends, keeping the rest of the tag. */
 export const withSource = <T>(source: UsageSource, fn: () => T): T => usageTag.run({ ...usageTag.getStore(), source }, fn)
@@ -104,6 +108,7 @@ const add = (t: UsageTotals, c: Pick<UsageCall, 'input' | 'output' | 'cached' | 
 export function recordUsage(state: State, did: string, call: UsageCall, opts: { tag?: UsageTag; fallback?: UsageSource } = {}) {
   const tag = 'tag' in opts ? opts.tag : usageTag.getStore()
   const fallback = opts.fallback ?? 'other'
+  if (!call.source && !tag?.source && !call.machine && !tag?.machine && !opts.fallback) untagged++
   const machine = call.machine ?? tag?.machine
   const source = call.source ?? tag?.source ?? (machine ? 'machine' : fallback)
   call = { ...call, source, ...(machine ? { machine } : {}) }
@@ -247,9 +252,11 @@ export function summarizeUsage(state: StateView, did: string, days: number, now 
       for (const k of ['calls', 'input', 'output', 'cached', 'cost', 'charged'] as const) left[k] -= take[k]
     }
     if (left.calls > 0) {
-      const o = sources.get('other') ?? zero()
+      // Untagged calls on days before reasons were kept (and on the day they started) are from before; after that, `other`.
+      const key = !since || day <= since.slice(0, 10) ? 'before' : 'other'
+      const o = sources.get(key) ?? zero()
       add(o, left, left.calls)
-      sources.set('other', o)
+      sources.set(key, o)
     }
     if (runRecords) continue
     for (const [agent, byKey] of Object.entries(u?.machines?.[day] ?? {})) {

@@ -132,7 +132,7 @@ test('before reasons were kept, the agents\' run history says why; Discord runs 
   }
   const s = summarizeUsage(state, 'did:x', 30, new Date('2026-11-27T12:00:00Z'), [run('machine', 12, { machine: 'm1' }), run('wakeup', 4), run('chat', 10, { via: 'discord' })])
   const by = Object.fromEntries(s.bySource.map((x) => [x.name, x.totals.calls]))
-  assert.deepEqual(by, { machine: 12, discord: 10, schedule: 4, other: 4 })
+  assert.deepEqual(by, { machine: 12, discord: 10, schedule: 4, before: 4 })
   assert.equal(s.unattended.calls, 16)
   assert.deepEqual(s.byMachine.map((m) => [m.machine, m.totals.calls]), [['m1', 12]])
   const html = usagePage({ range: 30, summary: s, agentNames: { blip: 'blip' }, markupPct: 5, machineNames: { 'blip/m1': 'Digest' }, zone: 'UTC' }).body
@@ -147,12 +147,20 @@ test('before reasons were kept, the agents\' run history says why; Discord runs 
   assert.match(blind, /No requests from Machines, scheduled wakeups or summaries of quiet chats/)
 })
 
-test('calls from before sources were kept count as Other, so sources add up to the total', () => {
+test('calls from before reasons were kept count as Before, so reasons add up to the total; untagged calls after that are Other', async () => {
   const state = { usage: { 'did:x': { days: { '2026-11-17': { scout: { m: { calls: 3, input: 30, output: 3, cached: 0, cost: 0.3, charged: 0.315 } } } }, recent: [] } } } as unknown as State
   recordUsage(state, 'did:x', call('2026-11-17T10:00:00Z', 'scout', 'm', 0.1, { source: 'chat' }))
   const s = summarizeUsage(state, 'did:x', 1, new Date('2026-11-17T12:00:00Z'))
-  assert.deepEqual(s.bySource.map((x) => [x.name, x.totals.calls]), [['other', 3], ['chat', 1]])
+  assert.deepEqual(s.bySource.map((x) => [x.name, x.totals.calls]), [['before', 3], ['chat', 1]])
   assert.equal(s.bySource.reduce((n, x) => n + x.totals.calls, 0), s.total.calls)
+  // A day after reasons started: anything without one is Other, and the process counts it.
+  const { untaggedUsage } = await import('../src/usage.ts')
+  const before = untaggedUsage()
+  state.usage!['did:x'].days['2026-11-18'] = { scout: { m: { calls: 2, input: 20, output: 2, cached: 0, cost: 0, charged: 0 } } }
+  recordUsage(state, 'did:x', call('2026-11-18T10:00:00Z', 'scout', 'm', 0))
+  assert.equal(untaggedUsage(), before + 1)
+  const later = summarizeUsage(state, 'did:x', 1, new Date('2026-11-18T12:00:00Z'))
+  assert.deepEqual(later.bySource.map((x) => [x.name, x.totals.calls]), [['other', 3]])
 })
 
 test('the page says what ran with nobody chatting, why it spent, and the costliest runs in the owner\'s zone', async () => {
