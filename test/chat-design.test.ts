@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ago, agentHead, agentNest, APP_NAV, appNav, chatPage, feedbackHtml, NAV_JS, NAV_NEST, settingsNav, type ChatView } from '../src/web.ts'
+import { ago, agentHead, agentNest, APP_NAV, appNav, chatPage, feedbackHtml, NAV_JS, NAV_NEST, settingsNav, settingsSidebar, type ChatView } from '../src/web.ts'
 
 const view: ChatView = {
   agent: 'scout', handle: 'scout.test', model: 'test/model', models: [],
@@ -281,6 +281,16 @@ test('Settings has one sub-nav in groups, Finish setup while setup is not done, 
   assert.doesNotMatch(nav, /\/admin/)
   assert.match(settingsNav('/admin', { admin: true }), /<a href="\/admin" aria-current="page">Admin<\/a>/)
   assert.doesNotMatch(settingsNav('/usage'), /Finish setup/)
+})
+
+test('a Settings page\'s sidebar is Back to app and the Settings groups, with no agent or threads', () => {
+  const side = settingsSidebar({ handle: 'me.test', path: '/usage', news: true })
+  assert.match(side, /<a class="item back" href="\/">[^]*?Back to app<\/a><nav class="set-side" aria-label="Settings"><h2>Account<\/h2>/)
+  assert.match(side, /<a class="item" href="\/usage" aria-current="page">Usage<\/a>/)
+  assert.deepEqual([...side.matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1]), ['Account', 'Connections', 'Money', 'Languid'])
+  assert.doesNotMatch(side, /agent-card|Threads|New thread|\/admin/)
+  assert.match(side, /class="nav-foot"[^]*?me\.test/)
+  assert.match(settingsSidebar({ handle: 'me.test', path: '/profile', setup: true, admin: true }), /<a class="item finish" href="\/\?setup=show">[^]*?<a class="item" href="\/admin">Admin<\/a>/)
 })
 
 test('an agent page has its name, handle and computers, and one tab rail over its six pages', () => {

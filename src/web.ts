@@ -476,6 +476,12 @@ const SYSTEM = [
   '.app-nav .nav-foot>a.item{margin:0 0 .1rem}.app-nav .nav-foot>a.item .dot{margin-left:auto}',
   // The account Settings page: a sub-nav in groups at the left, the section at the right; on phones the sub-nav scrolls sideways above it.
   '.settings-shell{display:grid;grid-template-columns:11rem minmax(0,1fr);gap:var(--s-6);align-items:start}',
+  // A Settings page's sidebar is the Settings nav (settingsSidebar), so on a computer the page drops its own sub-nav.
+  '@media(min-width:48rem){.settings-shell{display:block}.settings-shell>.set-nav{display:none}}',
+  '.app-nav a.item.back{margin:0 0 var(--s-3);color:var(--ink2)}.app-nav a.item.back:hover{color:var(--fg)}',
+  '.app-nav .set-side{display:flex;flex-direction:column;flex:1 1 0;min-height:0;overflow-y:auto;margin:0 -.75rem;padding:0 .75rem var(--s-2)}',
+  '.app-nav .set-side h2{margin:var(--s-4) 0 var(--s-1) .6rem}.app-nav .set-side h2:first-child,.app-nav .set-side a.finish+h2{margin-top:var(--s-1)}',
+  '.app-nav .set-side a.item{flex:none;margin:0 0 .1rem}.app-nav .set-side a.item.finish{margin-bottom:var(--s-1)}',
   '.set-nav{position:sticky;top:calc(3.5rem + var(--s-4));display:flex;flex-direction:column;gap:1px;font-size:var(--t-sm)}',
   '.app-body>main .set-nav h2{margin:var(--s-4) 0 var(--s-1) .6rem;font-family:inherit;font-size:var(--t-xs);font-weight:var(--w-medium);line-height:1.4;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}',
   '.app-body>main .set-nav h2:first-child{margin-top:0}',
@@ -1821,19 +1827,49 @@ export function appNav(v: { handle: string; agents: { name: string; displayName?
   )
 }
 
-/** The account Settings sub-nav, in groups; the page this is marked. Admin only for admins; What's new with its dot; Finish setup while setup isn't done. */
+/** A Settings page in the nav: its address, its label, what follows the label (What's new's dot), and whether it opens in a new tab (Docs). */
+type SettingsLink = { href: string; label: string; extra?: string; ext?: boolean }
+
+/** The account Settings pages, in groups. Admin only for admins; What's new with its dot. */
+function settingsGroups(o: { admin?: boolean; news?: boolean }): [string, SettingsLink[]][] {
+  const l = (href: string, label: string, more: Partial<SettingsLink> = {}): SettingsLink => ({ href, label, ...more })
+  return [
+    ['Account', [l('/profile', 'About you'), l('/settings/notifications', 'Notifications')]],
+    ['Connections', [l('/settings/models', 'Models'), l('/computers', 'Computers'), l('/discord', 'Discord'), l('/telegram', 'Telegram'), l('/settings/apps', 'Apps'), l('/analytics', 'Product analytics')]],
+    ['Money', [l('/usage', 'Usage'), l('/billing', 'Billing')]],
+    ['Languid', [l('/whats-new', 'What’s new', { extra: o.news ? '<span class="dot" title="Something new since you last looked"></span>' : '' }), l('/docs', 'Docs', { ext: true }), ...(o.admin ? [l('/admin', 'Admin')] : [])]],
+  ]
+}
+
+/** The Settings groups as links, the page this is marked; cls is each link's class. */
+function settingsLinks(path: string, o: { admin?: boolean; news?: boolean }, cls = ''): string {
+  const c = cls ? ` class="${cls}"` : ''
+  const link = (k: SettingsLink) =>
+    k.ext
+      ? `<a${c} href="${k.href}"${NEW_TAB}>${k.label}${ICON_EXTERNAL}</a>`
+      : `<a${c} href="${k.href}"${path === k.href || path.startsWith(k.href + '/') ? ' aria-current="page"' : ''}>${k.label}${k.extra ?? ''}</a>`
+  return settingsGroups(o).map(([g, links]) => `<h2>${g}</h2>${links.map(link).join('')}`).join('')
+}
+
+/** The account Settings sub-nav, in groups; the page this is marked. Finish setup while setup isn't done. On a phone it's the rail over the page; on a computer the sidebar (settingsSidebar) has it instead. */
 export function settingsNav(path: string, o: { admin?: boolean; news?: boolean; setup?: boolean } = {}): string {
-  const on = (href: string) => (path === href || path.startsWith(href + '/') ? ' aria-current="page"' : '')
-  const a = (href: string, label: string, extra = '') => `<a href="${href}"${on(href)}>${label}${extra}</a>`
+  return `<nav class="set-nav" aria-label="Settings">${o.setup ? `<a class="finish" href="/?setup=show">Finish setup</a>` : ''}${settingsLinks(path, o)}</nav>`
+}
+
+/**
+ * The sidebar of a Settings page (Cameron, 2026-11-27, "in settings I should not be seeing the thread view"): Back to app,
+ * then the Settings pages in their groups, and at the foot who's signed in. No agent, threads or app rows.
+ */
+export function settingsSidebar(v: { handle: string; path: string; admin?: boolean; news?: boolean; setup?: boolean; creditUsd?: number; accounts?: { did: string; handle: string }[] }): string {
   return (
-    `<nav class="set-nav" aria-label="Settings">` +
-    (o.setup ? `<a class="finish" href="/?setup=show">Finish setup</a>` : '') +
-    `<h2>Account</h2>${a('/profile', 'About you')}${a('/settings/notifications', 'Notifications')}` +
-    `<h2>Connections</h2>${a('/settings/models', 'Models')}${a('/computers', 'Computers')}${a('/discord', 'Discord')}${a('/telegram', 'Telegram')}${a('/settings/apps', 'Apps')}${a('/analytics', 'Product analytics')}` +
-    `<h2>Money</h2>${a('/usage', 'Usage')}${a('/billing', 'Billing')}` +
-    `<h2>Languid</h2>${a('/whats-new', 'What’s new', o.news ? '<span class="dot" title="Something new since you last looked"></span>' : '')}` +
-    `<a href="/docs"${NEW_TAB}>Docs${ICON_EXTERNAL}</a>${o.admin ? a('/admin', 'Admin') : ''}` +
-    `</nav>`
+    `<label for="nav-open" class="nav-close" role="button" tabindex="0" aria-label="Close menu">${NAV_CLOSE}</label>` +
+    `<a class="item back" href="/">${NAV_BACK}Back to app</a>` +
+    `<nav class="set-side" aria-label="Settings">` +
+    (v.setup ? `<a class="item finish" href="/?setup=show">Finish setup<span class="dot"></span></a>` : '') +
+    settingsLinks(v.path, v, 'item') +
+    `</nav>` +
+    `<div class="nav-foot">${accountMenu(v.handle, v.accounts ?? [], { creditUsd: v.creditUsd })}</div>` +
+    `<script src="${NAV_JS_HREF}"></script>`
   )
 }
 
@@ -1890,6 +1926,7 @@ const NAV_CHEVRON = ICON_NAV('<path d="m8 10 4-4 4 4M8 14l4 4 4-4"/>')
 const NAV_CHECK = ICON_NAV('<path d="m5.5 12.5 4 4 9-9"/>')
 const NAV_PLUS = ICON_NAV('<path d="M12 5.5v13M5.5 12h13"/>')
 const NAV_MENU = ICON_NAV('<path d="M4.5 7.5h15M4.5 12h15M4.5 16.5h15"/>')
+const NAV_BACK = ICON_NAV('<path d="M19 12H5.5M11 6.5 5.5 12l5.5 5.5"/>')
 const NAV_CLOSE = ICON_NAV('<path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/>')
 const NAV_PERSON = ICON_NAV('<circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c.8-3.4 3.6-5.5 7-5.5s6.2 2.1 7 5.5"/>')
 const NAV_OUT = ICON_NAV('<path d="M14 4.5H6a.5.5 0 0 0-.5.5v14a.5.5 0 0 0 .5.5h8M10.5 12h9M16.5 8.5 20 12l-3.5 3.5"/>')
