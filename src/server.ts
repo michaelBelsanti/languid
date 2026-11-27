@@ -59,7 +59,7 @@ import { settle, staticSuggestions, writeSuggestions, type Suggestion } from './
 import { ACTIVITY_PAGE_SIZE, activityPage, matches, parseFilter } from './activity-page.ts'
 import { backlinksOf, collectionPage, navHref, recordPage, recordsIndexPage, refTarget, repoOf, repoPage, uriHref, type Listing, type Members, type RecordRow, type RepoRef, type Where } from './records-page.ts'
 import { SpaceRepo, type SpaceRecord } from './atproto/space.ts'
-import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwnerProfile, writeOwnerProfile } from './owner-space.ts'
+import { DELETE_PUBLIC_PROFILES, deletePublicProfile, moveOwnerProfile, readOwnerProfile, writeOwnerConsent, writeOwnerProfile } from './owner-space.ts'
 import { atprotoSigningKey, guardedFetch, resolveRepo, xrpcUrl } from './atproto/identity.ts'
 import { parseServiceTarget, serviceLabel } from './atproto/service-proxy.ts'
 import { ServiceAuth, ServiceAuthError, didDocument as serviceDidDocument, looksLikeJwt, serviceDid } from './service-auth.ts'
@@ -142,6 +142,9 @@ import { CLIENT_ERRORS_JS, CLIENT_ERRORS_PATH, clientErrorEvent } from './client
 import { routeTemplate, Visits } from './visits.ts'
 import { firstSessionOf, Funnel, signupOwner, type FunnelEvent, type FunnelStep } from './funnel.ts'
 import { computerEvent, errorEvent, OpsLog, opsLogText, OpsSpace, reportEvent } from './ops.ts'
+import { Analytics } from './analytics/index.ts'
+import { ANALYTICS_NS, funnelAnalytics, LANGUID_EVENTS } from './analytics-events.ts'
+import { analyticsRoutes } from './routes/analytics.ts'
 import { feedbackInbox, FeedbackTriageJournal, triageFilter } from './feedback-triage.ts'
 import { invalid, notWaiting, XrpcHttpError } from './xrpc-error.ts'
 import type { PageCtx, Route } from './routes/ctx.ts'
@@ -455,6 +458,16 @@ export function createService(opts: ServeOptions) {
     log,
   })
   const ops = new OpsLog(() => opsSpace.open(), log)
+  /** Product analytics (src/analytics/): events checked against the registry, kept in the ops space. */
+  const analytics = new Analytics({
+    namespace: ANALYTICS_NS,
+    store: () => opsSpace.open(),
+    types: LANGUID_EVENTS,
+    secret: process.env.LANGUID_SECRET_KEY || opts.token,
+    consent: (did) => reads.preferences(did)?.telemetry === true,
+    writer: process.env.FLY_MACHINE_ID ?? 'service',
+    log,
+  })
   // Which threads have work left, and how far each space's op log was read: pointers only (docs/work.md#index).
   const workIndex = new WorkIndex(path.join(home(), 'work-index.sqlite'))
   const opLogFor = (name: string): OpLog => ({
@@ -1359,7 +1372,10 @@ export function createService(opts: ServeOptions) {
   let protocol: OAuthProtocol | undefined
 
   /** Where new owners stop (src/funnel.ts): kept in the ops space. */
-  const funnel = new Funnel(() => opsSpace.open(), log)
+  const funnel = new Funnel(() => opsSpace.open(), log, (e) => {
+    const a = funnelAnalytics(e)
+    if (a) analytics.track(a.type, e.owner, a.props)
+  })
   /** Record that an invited owner reached a step. Only owners who signed up with an invite are counted. */
   function funnelStep(step: FunnelStep, did: string | undefined, extra: { detail?: string; at?: string; when?: (mine: FunnelEvent[]) => boolean } = {}) {
     const state = reads.view()
@@ -4715,6 +4731,10 @@ export function createService(opts: ServeOptions) {
       else delete prefs.telemetry
       saveState(state)
       log(`${who.handle} turned usage sharing ${on ? 'on' : 'off'}`)
+      // The choice in their own space too (hybrid analytics, src/analytics/); state stays what the service reads.
+      void ownerActor(who.did)
+        .then((owner) => writeOwnerConsent(owner, analytics.nsid.consent, on, new Date().toISOString()))
+        .catch((e: unknown) => log(`analytics consent of ${who.did} not written to their space: ${e instanceof Error ? e.message : String(e)}`))
       return seeOther(res, '/profile?saved#sharing')
     }
     return seeOther(res, '/about?next=/profile')
@@ -8975,6 +8995,7 @@ export function createService(opts: ServeOptions) {
     ...adminControlRoutes(pageCtx, { runs, hub, health, ops, bootedAt }),
     ...feedbackRoutes(pageCtx, { agentsOf, submitFeedback, shareFeedback, isShared: async (a) => !!(await (await telemetryOf(a)).existingSharing())?.share }),
     ...adminOpsRoutes(pageCtx, { ops, opsMessages, systemNote, pushSystemNote, feedbackItems, triageFeedback, maintainerDids, sharedWith }),
+    ...analyticsRoutes(pageCtx, { analytics }),
     ...adminRoutes(pageCtx, { agentsOf, afterBilling, deleteTestOwners, funnel, sandboxes, ops, opsSpace, ownerByHandle, sharesUsage, visits }),
   ]
 
@@ -8997,7 +9018,10 @@ export function createService(opts: ServeOptions) {
     const route = logins ? routeTemplate(req.method ?? '', url.pathname, req.headers.accept ?? '') : undefined
     if (route) {
       const who = webSession(req.headers.cookie)
-      if (who && sharesUsage(who.did)) visits.note(who.did, who.handle, route)
+      if (who && sharesUsage(who.did)) {
+        visits.note(who.did, who.handle, route)
+        analytics.track('page.viewed', who.did, { route })
+      }
     }
     // An address that keeps presenting wrong tokens gets nothing until its bucket refills.
     const cooling = limiter?.wait('authFailures', ip) ?? 0
@@ -9539,6 +9563,8 @@ export function createService(opts: ServeOptions) {
       if (opts.telegram !== false) void telegram.startAll()
       if (opts.ops) {
         ops.start()
+        analytics.start()
+        void analytics.seed()
         ops.event({ level: 'info', kind: 'boot', message: `started${process.env.FLY_MACHINE_ID ? ` on ${process.env.FLY_MACHINE_ID}` : ''}` })
         void ops.flush()
         if (reads.owner()) void backfillSignIns().catch((e) => log(`funnel: sign-in backfill failed: ${e?.message ?? e}`))
@@ -9576,7 +9602,7 @@ export function createService(opts: ServeOptions) {
         }
       })
       ops.event({ level: 'info', kind: 'boot', message: `stopping: ${reason}${going.length ? ` (${going.length} run(s) cut off)` : ''}` })
-      const flushed = opts.ops ? ops.flush() : Promise.resolve()
+      const flushed = opts.ops ? Promise.all([ops.flush(), analytics.flush({ final: true })]) : Promise.resolve()
       const writes = going.map((r) => {
         log(`run ${r.id} for ${r.agent} cut off: ${reason}`)
         const e = Object.assign(new Error(`a run on thread ${r.thread} was cut off: ${reason}`), { name: 'RunLost', stack: undefined })
@@ -9591,6 +9617,7 @@ export function createService(opts: ServeOptions) {
       threadState.closing = true
       if (chatRecoveryTimer) clearTimeout(chatRecoveryTimer)
       ops.stop()
+      analytics.stop()
       health.stop()
       siteHost.close()
       if (wakeupTimer) clearInterval(wakeupTimer)

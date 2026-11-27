@@ -36,6 +36,8 @@ Languid records the following about your use of the service. None of it includes
 - **With your yes:** bug reports your agents send ([Settings → Advanced](/agent/settings?tab=advanced#errors)).
 - **With Share usage with Languid on**, under About you: which pages you open each day and errors your browser hits. It's off until you turn it on.
 
+The [What we collect](/what-we-collect) page lists every event Languid saves, what each one holds and how long it's kept.
+
 ## What's planned
 
 Spaces are in alpha, so Languid runs its own Spaces PDS at `pds.languid.ai`. With the Spaces beta you'll be able to bring an existing atproto account, such as your Bluesky one. More is on the [roadmap](../../ROADMAP.md).

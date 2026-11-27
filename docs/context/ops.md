@@ -6,7 +6,7 @@ Rule (Cameron, 2026-11-19): Languid bugs always go to the ops log. He wants tele
 
 - A dedicated ops account, `ops.languid.ai`, holds a private ops space (`ai.languid.space.ops/self`) that the installation owner reads. Code: `src/ops.ts`.
 - Records: `ai.languid.ops.event` (kinds include `computer`, `report`, `auto_approval`, `compaction`, `stall`, `client-retry`, `client`), `ai.languid.ops.funnel`, `ai.languid.ops.visit`, `ai.languid.ops.message`/`messageRead`.
-- Admin pages (installation owner only): /admin, /admin/logs, /admin/control, /admin/feedback, /admin/messages, /admin/system (the languid-system block every agent carries), /admin/owners/<handle>.
+- Admin pages (installation owner only): /admin, /admin/logs, /admin/analytics and /admin/analytics/funnel, /admin/control, /admin/feedback, /admin/messages, /admin/system (the languid-system block every agent carries), /admin/owners/<handle>.
 
 ## Ops agent
 
@@ -25,6 +25,19 @@ Rule (Cameron, 2026-11-19): Languid bugs always go to the ops log. He wants tele
 - **Opt-in** (Settings → "Share usage with Languid", default off): daily page visits and browser errors.
 - The funnel only records from about 2026-11-19; earlier sign-ins are backfilled or shown as "not recorded".
 - No log shipper and no third-party analytics.
+
+## Product analytics (src/analytics/)
+
+Decided by Cameron, 2026-11-26 (design: "Analytics on Spaces: design pass" doc): a package inside Languid for now (`src/analytics/`, nothing Languid-specific in it, so it can be extracted), namespace `ai.languid.analytics.*`, hybrid storage, pseudonyms for usage events, rollups kept in the space, essential events always on and usage opt-in. Direction: Languid as one product for building agents that also understand product analytics.
+
+- **Registry.** Event types are code (`src/analytics-events.ts`), seeded at boot as `ai.languid.analytics.eventType` records (key = event name). `track(type, did, props)` refuses unknown types, unknown props and values that don't fit. Prop types are closed (enum, int, bool, route, duration, version): no free text. Flags: `fold` (repeat within 5 min = one event with a count, held until the window ends) and `once` (per subject).
+- **Subjects.** essential: the DID; usage: HMAC-SHA256 pseudonym keyed from `LANGUID_SECRET_KEY` (installation token without it), so rotating the secret unlinks old pseudonyms; none: dropped. Usage events need consent (`state.preferences[did].telemetry`).
+- **Storage.** Events, rollups and registry live in the existing ops space: same account, same reader (the installation owner), already opened by `OpsSpace`; a sibling space would add an account or membership for no gain. `eventBatch` (TID, one per UTC day per write, every 30 s or 200 events, and on shutdown), `rollup` (`<day>_<type>`), `firstSeen` (per once type: who first, when; the funnel reads it), `state` (op log cursor, last prune).
+- **Hybrid consent.** Turning Share usage on or off also writes `ai.languid.analytics.consent` into the owner's own space (`writeOwnerConsent`). Web sign-ins' OAuth scope only covers the profile collection there, so for them the write fails and is logged; state stays what the service reads. **Not decided**: adding the consent collection to `OAUTH_SCOPE` (needs a live consent test on the PDS first).
+- **Rollups.** Hourly from the flush loop: new batches via `listRepoOps` since the saved rev (rebuild from `listRecords` when there's no rev or the log doesn't reach back). Open days (2 days) keep 16-hex subject hashes for exact uniques; closed days hold counts only. Daily: events past their type's retention are removed from batches (rewritten batches are marked `pruned` and not recounted), old `firstSeen` entries go. `/admin/analytics` has "Count new events now" and "Recount every kept day" (rebuild).
+- **Dogfood (2026-11-27).** Funnel steps double-write as essential once events (`Funnel` `onRecord`), page visits as `page.viewed` (usage, route, pseudonym, fold). The old `ai.languid.ops.funnel`/`visit` collections and /admin pages keep working; switch /admin over after a week of matching numbers, then stop the old writes. Not carried: `sign-up-failed` (no DID), onboarding/about screens (free-text details), failure reasons.
+- **Public.** `/what-we-collect` renders the registry; linked from About you → Sharing and docs/site/how-it-works.md.
+- **Later**: retention cohorts, per-subject timeline, an agent query tool, user-held mode, deleting one person's events on request.
 
 ## Control room (/admin/control)
 

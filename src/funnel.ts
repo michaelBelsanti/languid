@@ -79,10 +79,13 @@ export class Funnel {
   /** `open` gives the ops space; `log` reports a step that couldn't be written. */
   private open: () => Promise<SpaceRepo>
   private log: (line: string) => void
+  /** Told each step once it's written (product analytics writes it too: src/analytics-events.ts). */
+  private onRecord?: (event: FunnelEvent) => void
 
-  constructor(open: () => Promise<SpaceRepo>, log: (line: string) => void = () => {}) {
+  constructor(open: () => Promise<SpaceRepo>, log: (line: string) => void = () => {}, onRecord?: (event: FunnelEvent) => void) {
     this.open = open
     this.log = log
+    this.onRecord = onRecord
   }
 
   /** Every step recorded so far, oldest first. Read from the PDS once, then kept up to date here. */
@@ -121,6 +124,7 @@ export class Funnel {
         await repo.put(FUNNEL_COLLECTION, tid(), { ...event })
         events.push(event)
         if (extra.at) events.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+        this.onRecord?.(event)
       } catch (e: any) {
         this.log(`funnel: couldn't record ${step} for ${owner}: ${e?.message ?? e}`)
       }

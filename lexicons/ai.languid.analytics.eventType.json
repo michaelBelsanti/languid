@@ -1,0 +1,114 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.analytics.eventType",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "One entry in the product analytics registry: an event the service may record, what it means, what it may carry and how long it is kept. The record key is the event's name (signup.completed). Events of a type not in the registry, or carrying anything it does not list, are refused. Written by the service into its private ops space from the event types in its code.",
+      "record": {
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "class",
+          "subject",
+          "props",
+          "retentionDays",
+          "since"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 64,
+            "description": "An event type's name, like signup.completed: lowercase words joined by dots."
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1000,
+            "maxGraphemes": 300
+          },
+          "class": {
+            "type": "string",
+            "knownValues": [
+              "essential",
+              "usage"
+            ],
+            "description": "essential: always recorded, and disclosed. usage: only for people who turned on sharing usage."
+          },
+          "subject": {
+            "type": "string",
+            "knownValues": [
+              "did",
+              "pseudonym",
+              "none"
+            ],
+            "description": "Who an event is about: the DID (essential only), a keyed pseudonym of it (HMAC-SHA256 with a service secret), or nobody."
+          },
+          "props": {
+            "type": "array",
+            "maxLength": 8,
+            "items": {
+              "type": "ref",
+              "ref": "#prop"
+            }
+          },
+          "retentionDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3650,
+            "description": "Days raw events are kept. Daily rollups keep only counts and are not deleted."
+          },
+          "fold": {
+            "type": "boolean",
+            "description": "The same event (type, subject and props) within five minutes is one entry with a count."
+          },
+          "once": {
+            "type": "boolean",
+            "description": "Recorded once per subject; repeats are dropped."
+          },
+          "since": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the service began recording it."
+          }
+        }
+      }
+    },
+    "prop": {
+      "type": "object",
+      "required": [
+        "name",
+        "type"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "type": {
+          "type": "string",
+          "knownValues": [
+            "enum",
+            "int",
+            "bool",
+            "route",
+            "duration",
+            "version"
+          ],
+          "description": "Closed on purpose: there is no free-text type, so nothing a person typed can be recorded. route is a path template like /agents/:name; duration is milliseconds; version is a release or commit."
+        },
+        "values": {
+          "type": "array",
+          "maxLength": 50,
+          "items": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "description": "An enum's allowed values."
+        }
+      }
+    }
+  }
+}

@@ -2639,7 +2639,7 @@ export function aboutYouPage(v: { current?: OwnerProfile; notice?: string; shari
   // Share usage with Languid (src/visits.ts, src/client-errors.ts): off until they turn it on.
   const sharing =
     `<section class="sharing" id="sharing"><h2>Sharing</h2><form method="post" action="/profile"><input type="hidden" name="action" value="telemetry">` +
-    `<label class="choice"><input type="checkbox" name="telemetry" value="on"${v.sharing ? ' checked' : ''}><span>Share usage with Languid<small>Shares which pages you open and any errors your browser hits, and never your messages.</small></span></label>` +
+    `<label class="choice"><input type="checkbox" name="telemetry" value="on"${v.sharing ? ' checked' : ''}><span>Share usage with Languid<small>Shares which pages you open and any errors your browser hits, and never your messages. <a href="/what-we-collect">See what Languid collects</a>.</small></span></label>` +
     `<p><button class="small">Save</button></p></form></section>`
   const style =
     '<style>.knows{margin:var(--s-2) 0 var(--s-3);padding:1rem 1.2rem;border-radius:var(--r-block);background:var(--box);white-space:pre-wrap;font-size:var(--t-sm);line-height:1.6;color:var(--ink2)}' +

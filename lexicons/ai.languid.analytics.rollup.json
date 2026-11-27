@@ -1,0 +1,112 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.analytics.rollup",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "One event type's counts on one UTC day, derived from the batches (key <YYYY-MM-DD>_<type>). Rebuildable: delete the rollups and replay the batches still kept.",
+      "record": {
+        "type": "object",
+        "required": [
+          "day",
+          "type",
+          "total",
+          "uniqueSubjects",
+          "counts",
+          "updatedAt"
+        ],
+        "properties": {
+          "day": {
+            "type": "string",
+            "maxLength": 10
+          },
+          "type": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 64,
+            "description": "An event type's name, like signup.completed: lowercase words joined by dots."
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "uniqueSubjects": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "ref",
+              "ref": "#count"
+            },
+            "description": "Events by each value of each enum, bool, route and version prop."
+          },
+          "sums": {
+            "type": "array",
+            "items": {
+              "type": "ref",
+              "ref": "#sum"
+            },
+            "description": "Totals of int and duration props."
+          },
+          "subjects": {
+            "type": "array",
+            "maxLength": 20000,
+            "items": {
+              "type": "string",
+              "maxLength": 16
+            },
+            "description": "Short hashes of the day's subjects, kept only until the day closes (two days later) so late batches count each subject once. Dropped when closed."
+          },
+          "closed": {
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    },
+    "count": {
+      "type": "object",
+      "required": [
+        "prop",
+        "value",
+        "n"
+      ],
+      "properties": {
+        "prop": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "n": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "sum": {
+      "type": "object",
+      "required": [
+        "prop",
+        "sum"
+      ],
+      "properties": {
+        "prop": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "sum": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}

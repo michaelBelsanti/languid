@@ -1,0 +1,32 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.analytics.state",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "description": "Where the analytics rollup step got to: the op log rev it read up to, and when it last pruned.",
+      "record": {
+        "type": "object",
+        "required": [
+          "updatedAt"
+        ],
+        "properties": {
+          "cursor": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The rev of the last op read from the space's op log."
+          },
+          "lastPrune": {
+            "type": "string",
+            "format": "datetime"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}

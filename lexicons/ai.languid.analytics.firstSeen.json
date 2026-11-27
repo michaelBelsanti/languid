@@ -1,0 +1,55 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.analytics.firstSeen",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "When each subject first had a once-per-subject event type (key: the type). Derived from the batches, for funnels and to drop repeats; entries older than the type's retention are pruned.",
+      "record": {
+        "type": "object",
+        "required": [
+          "type",
+          "subjects",
+          "updatedAt"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 64,
+            "description": "An event type's name, like signup.completed: lowercase words joined by dots."
+          },
+          "subjects": {
+            "type": "array",
+            "items": {
+              "type": "ref",
+              "ref": "#first"
+            }
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    },
+    "first": {
+      "type": "object",
+      "required": [
+        "subject",
+        "at"
+      ],
+      "properties": {
+        "subject": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "at": {
+          "type": "string",
+          "format": "datetime"
+        }
+      }
+    }
+  }
+}

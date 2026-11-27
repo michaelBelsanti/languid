@@ -1,0 +1,27 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.analytics.consent",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "description": "A person's own choice about product analytics, kept in their private owner space: whether usage events may be recorded about them. Essential events are always recorded and are listed on the service's What we collect page. The service mirrors it and reads its copy.",
+      "record": {
+        "type": "object",
+        "required": [
+          "usage",
+          "updatedAt"
+        ],
+        "properties": {
+          "usage": {
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}

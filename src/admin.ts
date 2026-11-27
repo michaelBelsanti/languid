@@ -212,7 +212,7 @@ export function adminPage(v: AdminView): Page {
     'Admin · Languid',
     ADMIN_CSS +
       `<h1>Admin</h1>` +
-      `<p><a href="/admin/control">Control room</a> · <a href="/admin/logs">Logs</a> · <a href="/admin/feedback">Feedback</a> · <a href="/admin/messages">Messages</a> · <a href="/admin/system">Agent notes</a></p>` +
+      `<p><a href="/admin/control">Control room</a> · <a href="/admin/logs">Logs</a> · <a href="/admin/analytics">Analytics</a> · <a href="/admin/feedback">Feedback</a> · <a href="/admin/messages">Messages</a> · <a href="/admin/system">Agent notes</a></p>` +
       `<p class="muted">Invited owners and their spend on the service's model keys. Their own ChatGPT or Anthropic keys don't count.</p>` +
       notice +
       invite +

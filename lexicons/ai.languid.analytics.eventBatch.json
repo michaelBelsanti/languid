@@ -1,0 +1,82 @@
+{
+  "lexicon": 1,
+  "id": "ai.languid.analytics.eventBatch",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "Product analytics events one service process recorded on one UTC day, written together (every 30 seconds or 200 events). Each event was checked against the registry (ai.languid.analytics.eventType) before it was written. Kept for the shortest retention of the types in it, then pruned.",
+      "record": {
+        "type": "object",
+        "required": [
+          "writer",
+          "day",
+          "events",
+          "createdAt"
+        ],
+        "properties": {
+          "writer": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The process that wrote it."
+          },
+          "day": {
+            "type": "string",
+            "maxLength": 10,
+            "description": "YYYY-MM-DD, UTC: every event in the batch happened on this day."
+          },
+          "events": {
+            "type": "array",
+            "maxLength": 1000,
+            "items": {
+              "type": "ref",
+              "ref": "#event"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    },
+    "event": {
+      "type": "object",
+      "required": [
+        "type",
+        "props",
+        "at"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "description": "An event type's name, like signup.completed: lowercase words joined by dots."
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "A DID or a pseudonym, as the type says; absent for subject none."
+        },
+        "props": {
+          "type": "unknown",
+          "description": "Prop name to value, each as the registry types it."
+        },
+        "at": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Times it happened, for a folded event."
+        },
+        "lastAt": {
+          "type": "string",
+          "format": "datetime"
+        }
+      }
+    }
+  }
+}

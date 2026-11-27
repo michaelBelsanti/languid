@@ -74,6 +74,16 @@ export async function writeOwnerProfile(owner: Actor, record: Record<string, unk
   await new SpaceRepo(owner, space).put(NSID.ownerProfile, 'self', record)
 }
 
+/**
+ * The owner's product analytics choice (ai.languid.analytics.consent), kept in their own space so the
+ * choice is theirs to read; the service reads its mirror in state. Throws when this sign-in can't
+ * write it (web sign-ins grant only the profile's collection there).
+ */
+export async function writeOwnerConsent(owner: Actor, collection: string, usage: boolean, at: string): Promise<void> {
+  const space = await openOwnerSpace(owner)
+  await new SpaceRepo(owner, space).put(collection, 'self', { usage, updatedAt: at })
+}
+
 /** Whether moving a profile also deletes its public copy (Cameron, Nov 19: yes). */
 export const DELETE_PUBLIC_PROFILES = true
 
