@@ -149,14 +149,6 @@ export async function installAppRunner(executable: string, config: RunnerConfig)
   }
   fs.rmSync(old, { force: true })
 
-  await installAppAgent(executable, { restart: true })
-}
-
-/** Write the app's LaunchAgent and load it; with restart, or when it isn't loaded, (re)start the app. */
-async function installAppAgent(executable: string, opts: { restart: boolean }) {
-  const domain = `gui/${process.getuid!()}`
-  const launchctl = (...args: string[]) => spawnSync('launchctl', args, { encoding: 'utf8' })
-  const loaded = (label: string) => launchctl('print', `${domain}/${label}`).status === 0
   const plist = path.join(os.homedir(), 'Library/LaunchAgents', `${APP_LABEL}.plist`)
   const log = path.join(os.homedir(), 'Library/Logs/languid/app.log')
   fs.mkdirSync(path.dirname(plist), { recursive: true })
@@ -165,35 +157,12 @@ async function installAppAgent(executable: string, opts: { restart: boolean }) {
   fs.closeSync(fs.openSync(log, 'a', 0o600))
   fs.chmodSync(log, 0o600)
   fs.writeFileSync(plist, appPlist(executable, log))
+  // Restart it so it runs this runner too: bootout, wait for launchd to let go, bootstrap.
   if (loaded(APP_LABEL)) {
-    if (!opts.restart) return
-    // bootout, wait for launchd to let go, bootstrap.
     launchctl('bootout', `${domain}/${APP_LABEL}`)
-    for (let i = 0; i < 50 && loaded(APP_LABEL); i++) await new Promise((r) => setTimeout(r, 200))
+    await gone(APP_LABEL)
   }
   launchctl('enable', `${domain}/${APP_LABEL}`)
   const r = launchctl('bootstrap', domain, plist)
   if (r.status !== 0) throw new Error(`launchctl bootstrap ${domain} ${plist} failed: ${(r.stderr || r.stdout).trim()}`)
-}
-
-/** Which CLI runs `languid server`, for Languid.app's "Languid on This Computer" (ServerConfig in mac/Languid.swift). */
-export interface ServerAppConfig { node: string; cli: string; home: string; path: string }
-
-export const serverConfigFile = () => path.join(os.homedir(), 'Library/Application Support/Languid/server.json')
-
-/**
- * After `languid server start` on a Mac: record this CLI for Languid.app, and make sure the app runs
- * a build that has the server's menu, so the menu bar can stop, start and open it. Restarts the app
- * (and so its runners, for a moment) only when it was rebuilt. Returns what it did, or why it couldn't.
- */
-export async function installAppServer(root: string, config: ServerAppConfig): Promise<{ built: boolean; started: boolean } | { error: string }> {
-  fs.mkdirSync(path.dirname(serverConfigFile()), { recursive: true, mode: 0o700 })
-  fs.writeFileSync(serverConfigFile() + '.tmp', JSON.stringify(config, null, 2) + '\n', { mode: 0o600 })
-  fs.renameSync(serverConfigFile() + '.tmp', serverConfigFile())
-  if (spawnSync('launchctl', ['print', `gui/${process.getuid!()}`], { stdio: 'ignore' }).status !== 0) return { error: 'no macOS login session' }
-  const app = ensureMacApp(root)
-  if ('error' in app) return app
-  const wasLoaded = spawnSync('launchctl', ['print', `gui/${process.getuid!()}/${APP_LABEL}`], { stdio: 'ignore' }).status === 0
-  await installAppAgent(app.executable, { restart: app.built })
-  return { built: app.built, started: app.built || !wasLoaded }
 }

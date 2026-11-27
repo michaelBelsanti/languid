@@ -103,19 +103,6 @@ See [MCP tools](tools.md). Turn on their tools in [Settings → Tools](/agent/se
 | `languid report ["what went wrong"]` | Send Languid a problem report from this computer |
 | `languid report --logs` | The same, with this computer's Languid logs if you say yes |
 
-## Run your own server
-
-Run all of Languid on this computer: see [Self-host](../self-hosting.md#on-this-computer).
-
-| command | what it does |
-|---|---|
-| `languid server start` | Start it (the first start installs it). `--open` opens it in the browser |
-| `languid server stop` | Stop it. Your accounts and agents stay |
-| `languid server restart` | Stop it and start it again, for new settings in `~/.languid/server/languid.env` |
-| `languid server status` | Whether it runs, and where |
-| `languid server logs` | The latest lines of each part's log |
-| `languid server password` | Your account's password on it |
-
 ## Commands inside pi
 
 Type these in a pi chat, the terminal chat that `languid` opens.

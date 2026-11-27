@@ -6,9 +6,6 @@
 // touch to the app that started them, so permission prompts and Login Items say "Languid" rather
 // than "node", and a grant lasts as long as this app's signature does, across languid updates.
 //
-// It also starts, stops and opens `languid server` (src/local-server.ts), the whole of Languid on
-// this Mac, as "Languid on This Computer" at the top of the menu, like the Linux tray (src/tray.ts).
-//
 // Built by src/mac-app.ts with swiftc; no Xcode project. `Languid --icon <dir>` renders the icon set.
 
 import AppKit
@@ -263,105 +260,11 @@ final class Runner {
   }
 }
 
-
-// MARK: Languid on this computer (`languid server`, src/local-server.ts)
-
-/** Which CLI runs `languid server`, as `languid server start` wrote it (ServerAppConfig in src/mac-app.ts). */
-struct ServerConfig: Decodable { let node, cli, home, path: String }
-
-let serverConfigFile = NSHomeDirectory() + "/Library/Application Support/Languid/server.json"
-
-/** The server's CLI: the one that last started it, else the first runner's, so the menu can offer it. */
-func loadServerConfig(_ runners: [Config]) -> ServerConfig? {
-  if ownedPrivately(serverConfigFile),
-     let c = FileManager.default.contents(atPath: serverConfigFile).flatMap({ try? JSONDecoder().decode(ServerConfig.self, from: $0) }),
-     [c.node, c.cli, c.home].allSatisfy({ $0.hasPrefix("/") }) {
-    return c
-  }
-  return runners.first.map { ServerConfig(node: $0.node, cli: $0.cli, home: $0.home, path: $0.path) }
-}
-
-func pidAlive(_ pid: Int) -> Bool { pid > 0 && (kill(pid_t(pid), 0) == 0 || errno == EPERM) }
-
-/** The server as the menu shows it: nil until it has been started once (view() in src/local-server.ts). */
-struct ServerView: Equatable {
-  var phase: String // stopped, installing, starting, creating the owner, ready, stopping, failed
-  var error: String?
-  var url: URL
-}
-
-final class LocalServer {
-  let config: ServerConfig
-  var dir: String { config.home + "/server" }
-  var log: String { dir + "/logs/server.log" }
-  /** A `languid server start` or `stop` this app is running. */
-  var busy: Process?
-  var onChange: () -> Void = {}
-
-  init(_ config: ServerConfig) { self.config = config }
-
-  var view: ServerView? {
-    guard FileManager.default.fileExists(atPath: dir + "/secrets.env") else { return nil }
-    let info = readJSON(dir + "/server.json")
-    let url = (info?["url"] as? String).flatMap(URL.init(string:)) ?? URL(string: "http://127.0.0.1:2590")!
-    let phase = info?["phase"] as? String
-    let error = info?["error"] as? String
-    if let pid = info?["pid"] as? Int, pidAlive(pid), let phase { return ServerView(phase: phase, error: error, url: url) }
-    if phase == "failed" { return ServerView(phase: "failed", error: error, url: url) }
-    return ServerView(phase: "stopped", error: nil, url: url)
-  }
-
-  /** The owner's handle and password, from the service's state, once made. */
-  var owner: (handle: String, password: String)? {
-    guard let o = readJSON(dir + "/home/state.json")?["owner"] as? [String: Any],
-          let handle = o["handle"] as? String, let password = o["password"] as? String else { return nil }
-    return (handle, password)
-  }
-
-  /** Run `languid server start|stop`. Starting returns at once: the supervisor goes on by itself. */
-  func run(_ command: String) {
-    guard busy == nil else { return }
-    let p = Process()
-    p.executableURL = URL(fileURLWithPath: config.node)
-    p.arguments = [config.cli, "server", command]
-    p.currentDirectoryURL = URL(fileURLWithPath: NSHomeDirectory())
-    var e = ProcessInfo.processInfo.environment
-    e["LANGUID_HOME"] = config.home
-    e["PATH"] = config.path
-    e["LANGUID_FROM_APP"] = "1" // so `server start` leaves this app be
-    p.environment = e
-    p.standardInput = FileHandle.nullDevice
-    p.standardOutput = FileHandle.nullDevice
-    p.standardError = FileHandle.nullDevice
-    p.terminationHandler = { [weak self] _ in DispatchQueue.main.async { self?.busy = nil; self?.onChange() } }
-    do { try p.run(); busy = p } catch { NSLog("Languid: can't start node at \(config.node)") }
-    onChange()
-  }
-}
-
-/** The server's line in the menu (serverLine in src/tray.ts). */
-func serverLine(_ v: ServerView) -> String {
-  switch v.phase {
-  case "ready": return "Running at \(v.url.host ?? "127.0.0.1"):\(v.url.port ?? 2590)"
-  case "stopped": return "Stopped"
-  case "failed": return "Didn't start: \(String((v.error ?? "see the log").prefix(80)))"
-  default: return v.phase.prefix(1).uppercased() + v.phase.dropFirst() + "…"
-  }
-}
-
 // MARK: The menu
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   let runners = loadConfigs().map(Runner.init)
-  lazy var server: LocalServer? = loadServerConfig(runners.map(\.config)).map(LocalServer.init)
-  /** The server's view at the last refresh, to redraw only when it changes. */
-  var shownServer: ServerView?
-  /** Set by Run Languid on This Computer: when it's ready, show the password and open it. */
-  var welcomePending = false
-  var timer: Timer?
-  /** `Languid --menu`: build the menu and print it, with no menu bar item and no runners. */
-  var headless = false
-  lazy var item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+  let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
   let menu = NSMenu()
   var signals: [DispatchSourceSignal] = []
 
@@ -382,17 +285,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       r.onChange = { [weak self] in self?.refresh() }
       r.start()
     }
-    server?.onChange = { [weak self] in self?.refresh() }
-    if serverAtLogin, let ph = server?.view?.phase, ph == "stopped" || ph == "failed" { server?.run("start") }
-    // server.json changes under us (the supervisor writes it); in .common mode this runs while the menu is open.
-    let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.pollServer() }
-    RunLoop.main.add(t, forMode: .common)
-    timer = t
-    refresh()
-  }
-
-  func pollServer() {
-    guard let s = server, s.view != shownServer else { return }
     refresh()
   }
 
@@ -412,16 +304,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   func refresh() {
-    let sv = server?.view
-    shownServer = sv
-    if !headless { item.button?.appearsDisabled = !runners.contains { [.starting, .connected, .reconnecting].contains($0.status) } && sv?.phase != "ready" }
+    item.button?.appearsDisabled = !runners.contains { [.starting, .connected, .reconnecting].contains($0.status) }
     menu.removeAllItems()
-    if let s = server { addServerItems(s, sv) }
-    if welcomePending, let v = sv, v.phase == "ready" || v.phase == "failed" {
-      welcomePending = false
-      if v.phase == "ready" && !headless { DispatchQueue.main.async { self.welcome() } }
-    }
-    if runners.isEmpty && server == nil { menu.addItem(disabled("No runners. Run: languid computer setup")) }
+    if runners.isEmpty { menu.addItem(disabled("No runners. Run: languid computer setup")) }
     for (i, r) in runners.enumerated() {
       let account = r.account
       let header = NSMenuItem(title: account.handle, action: nil, keyEquivalent: "")
@@ -444,90 +329,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     login.state = startsAtLogin() ? .on : .off
     menu.addItem(login)
     menu.addItem(action("Quit Languid", #selector(quit), key: "q"))
-  }
-
-  /** "Languid on This Computer": its state, Open, Start or Stop, Copy Password, Show Log (serverItems in src/tray.ts). */
-  func addServerItems(_ s: LocalServer, _ v: ServerView?) {
-    guard let v else {
-      let run = action("Run Languid on This Computer", #selector(runServer))
-      run.isEnabled = s.busy == nil
-      menu.addItem(run)
-      if s.busy != nil { menu.addItem(disabled("Starting…")) }
-      menu.addItem(.separator())
-      return
-    }
-    let header = NSMenuItem(title: "Languid on This Computer", action: nil, keyEquivalent: "")
-    header.attributedTitle = NSAttributedString(string: header.title, attributes: [.font: NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)])
-    let sub = NSMenu()
-    sub.autoenablesItems = false
-    if v.phase == "ready" { sub.addItem(action("Open Languid", #selector(openServer))) }
-    if v.phase == "stopped" || v.phase == "failed" {
-      let start = action("Start", #selector(startServer))
-      start.isEnabled = s.busy == nil
-      sub.addItem(start)
-    } else {
-      let stop = action("Stop", #selector(stopServer))
-      stop.isEnabled = v.phase != "stopping" && s.busy == nil
-      sub.addItem(stop)
-    }
-    if s.owner != nil { sub.addItem(action("Copy Password", #selector(copyPassword))) }
-    sub.addItem(action("Show Log", #selector(showServerLog)))
-    sub.addItem(.separator())
-    let login = action("Start at Login", #selector(toggleServerLogin))
-    login.state = serverAtLogin ? .on : .off
-    sub.addItem(login)
-    header.submenu = sub
-    menu.addItem(header)
-    menu.addItem(disabled(s.busy != nil && v.phase == "stopped" ? "Starting…" : serverLine(v)))
-    menu.addItem(.separator())
-  }
-
-  /** After a first start: the handle and password to sign in with, then open it. */
-  func welcome() {
-    guard let s = server, let o = s.owner, let url = s.view?.url else { return }
-    NSApp.activate(ignoringOtherApps: true)
-    let alert = NSAlert()
-    alert.messageText = "Languid is running on this Mac"
-    alert.informativeText = "Sign in as \(o.handle) with this password:\n\n\(o.password)\n\nCopy it again from Languid on This Computer in the menu bar."
-    alert.addButton(withTitle: "Copy Password and Open")
-    alert.addButton(withTitle: "Close")
-    if alert.runModal() == .alertFirstButtonReturn {
-      copy(o.password)
-      if isSafeServiceURL(url) { NSWorkspace.shared.open(url) }
-    }
-  }
-
-  func copy(_ text: String) {
-    NSPasteboard.general.clearContents()
-    NSPasteboard.general.setString(text, forType: .string)
-  }
-
-  /** Whether this app starts the server when it starts (at login, when Start at Login is on too). */
-  var serverAtLogin: Bool {
-    get { UserDefaults.standard.bool(forKey: "serverAtLogin") }
-    set { UserDefaults.standard.set(newValue, forKey: "serverAtLogin") }
-  }
-  @objc func toggleServerLogin() {
-    serverAtLogin.toggle()
-    refresh()
-  }
-
-  @objc func runServer() {
-    welcomePending = true
-    server?.run("start")
-  }
-  @objc func startServer() { server?.run("start") }
-  @objc func stopServer() { server?.run("stop") }
-  @objc func openServer() {
-    guard let u = server?.view?.url, isSafeServiceURL(u) else { return }
-    NSWorkspace.shared.open(u)
-  }
-  @objc func copyPassword() {
-    if let o = server?.owner { copy(o.password) }
-  }
-  @objc func showServerLog() {
-    guard let s = server else { return }
-    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: s.log)])
   }
 
   func disabled(_ s: String) -> NSMenuItem {
@@ -590,50 +391,6 @@ func startThroughLaunchd() -> Never {
     alert.runModal()
   }
   exit(0)
-}
-
-/**
- * `Languid --menu [Title/Sub ...]`: print the menu, choose each item named (a submenu's item after a
- * slash), wait for the server to settle, and print it again. For testing the menu without a screen.
- */
-func menuTest(_ paths: [String]) -> Never {
-  let d = AppDelegate()
-  d.headless = true
-  func dump(_ m: NSMenu, _ depth: Int = 0) {
-    for i in m.items {
-      if i.isSeparatorItem { print(String(repeating: "  ", count: depth) + "---"); continue }
-      let flags = (i.isEnabled ? "" : " (disabled)") + (i.state == .on ? " (on)" : "")
-      print(String(repeating: "  ", count: depth) + i.title + flags)
-      if let sub = i.submenu { dump(sub, depth + 1) }
-    }
-  }
-  func settle() {
-    let until = Date().addingTimeInterval(180)
-    repeat { RunLoop.main.run(until: Date().addingTimeInterval(0.5)) }
-    while Date() < until && (d.server?.busy != nil || !["ready", "stopped", "failed"].contains(d.server?.view?.phase ?? "stopped"))
-  }
-  d.refresh()
-  dump(d.menu)
-  for path in paths {
-    var menu: NSMenu? = d.menu
-    var found: NSMenuItem?
-    for title in path.split(separator: "/").map(String.init) {
-      found = menu?.items.first { $0.title == title }
-      menu = found?.submenu
-    }
-    guard let item = found, let sel = item.action else { print("no item \(path)"); exit(1) }
-    print("> \(path)")
-    NSApp.sendAction(sel, to: item.target, from: item)
-    settle()
-    d.refresh()
-    dump(d.menu)
-  }
-  exit(0)
-}
-
-if CommandLine.arguments.count >= 2 && CommandLine.arguments[1] == "--menu" {
-  _ = NSApplication.shared
-  menuTest(Array(CommandLine.arguments.dropFirst(2)))
 }
 
 if !CommandLine.arguments.contains("--run") { startThroughLaunchd() }

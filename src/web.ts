@@ -2063,7 +2063,7 @@ export function simplePage(status: number, title: string, body: string, extra: R
 }
 
 let handleExample = '.languid.ai'
-/** The sign-in forms' example handle: you + this service's own handle domain (".test" on `languid server`). */
+/** The sign-in forms' example handle: you + this service's own handle domain (".test" on a dev PDS). */
 export function setHandleExample(domain: string) {
   handleExample = domain.startsWith('.') ? domain : `.${domain}`
 }

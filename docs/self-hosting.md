@@ -4,8 +4,8 @@ Run your own Languid with one command: the service, a PDS for your accounts, and
 
 | | On this computer | On a server with a domain |
 |---|---|---|
-| Command | `languid server start` | `./selfhost/install.sh` |
-| Needs | Node 22.18 or newer (the [Languid CLI](site/computers.md)) | Docker, a domain, ports 80 and 443 |
+| Command | `./selfhost/install.sh --local` | `./selfhost/install.sh` |
+| Needs | Docker | Docker, a domain, ports 80 and 443 |
 | Who can use it | only this computer | anyone you invite |
 | Address | `http://127.0.0.1:2590` | `https://<domain>` |
 | Handles | `you.test` | `you.<domain>` |
@@ -57,21 +57,6 @@ Caddy gets every certificate from Let's Encrypt by itself.
 ## On this computer
 
 ```sh
-languid server start --open
-```
-
-This runs all of Languid on this computer with no Docker: the service, a PDS and a private identity directory, each listening on 127.0.0.1 only, so nobody else can reach them. The first start installs the PDS (about 30 seconds); after that it starts in a few seconds. It prints your handle (`<your user name>.test`) and your password, and makes a first agent, `scout`.
-
-- **Models**: an Ollama on this computer is found by itself, and a new agent starts on one of its models (one already loaded, else the smallest). Model logins pi has on this computer work too. Add provider keys in `~/.languid/server/languid.env`.
-- **Menu bar and tray**: **Languid on This Computer** in the Mac menu bar (the snail) or the Linux tray starts it, stops it, opens it and copies your password. On a Mac, **Start at Login** in that menu starts it when you log in.
-- **Commands**: `languid server stop`, `restart`, `status`, `logs`, and `password` (prints the password again).
-- **Data**: `~/.languid/server`. Back up `secrets.env` there along with the rest of the folder.
-
-A crashed part restarts by itself. It runs the same way on Linux and macOS; Windows hasn't been tested yet.
-
-### With Docker
-
-```sh
 git clone https://tangled.org/cameron.stream/languid && cd languid
 ./selfhost/install.sh --local
 ```
@@ -80,7 +65,7 @@ The same stack in containers, on 127.0.0.1. It works wherever Docker does: Linux
 
 ## Models
 
-Set models in `~/.languid/server/languid.env` and run `languid server restart`; with Docker, in `selfhost/languid.env`, then `docker compose up -d` in `selfhost/`.
+Set models in `selfhost/languid.env`, then run `docker compose up -d` in `selfhost/`.
 
 - **A provider key**: any key pi supports, by its usual name: `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `GEMINI_API_KEY` and others.
 - **Your own model server** (Ollama, vLLM, LM Studio, llama.cpp, or any OpenAI-compatible URL):
