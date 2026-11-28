@@ -343,6 +343,20 @@ export class DiscordBots {
     return undefined
   }
 
+  /**
+   * A channel's name as the web thread shows it under a sent message ("#general", "your DMs"),
+   * looked up once per channel; undefined when Discord won't say.
+   */
+  private readonly channelNames = new Map<string, string>()
+  private async channelName(e: DiscordBotEntry, id: string): Promise<string | undefined> {
+    const known = this.channelNames.get(id)
+    if (known) return known
+    const c = await rest(e.token, 'GET', `/channels/${id}`).catch(() => undefined)
+    const name = c?.type === 1 ? 'your DMs' : typeof c?.name === 'string' && c.name ? `#${c.name}` : undefined
+    if (name) this.channelNames.set(id, name)
+    return name
+  }
+
   /** The channels and active threads in the bot's servers. */
   private async places(e: DiscordBotEntry): Promise<{ id: string; name: string; guild: string; thread: boolean }[]> {
     const out: { id: string; name: string; guild: string; thread: boolean }[] = []
@@ -374,7 +388,8 @@ export class DiscordBots {
         if (!channel) continue
         await this.post(b, channel, text, undefined, undefined, attachments)
         this.note(b.appId, 'sent a message')
-        return 'sent'
+        const name = await this.channelName(b, channel)
+        return name ? `Sent on Discord in ${name}.` : 'Sent on Discord.'
       }
       if (attachments.length) throw new Error('this thread has no Discord destination; specify where to send the images')
       return 'sent' // not a Discord conversation: the text call itself is shown where the thread is open
@@ -391,7 +406,8 @@ export class DiscordBots {
         })
       }
       this.note(b.appId, `sent a message to ${place.name}`)
-      return `sent to ${place.name}`
+      this.channelNames.set(place.id, place.name)
+      return `Sent on Discord in ${place.name}.`
     }
     throw new Error(`no Discord channel or thread "${to}" that your bot can reach; see discord_channels`)
   }

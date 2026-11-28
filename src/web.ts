@@ -783,6 +783,8 @@ const STYLE = [
   'details.task-result .why{margin:0;font-size:.9rem;color:var(--muted)}details.task-result .msg.assistant{font-size:.95rem}',
   '.task-link{margin:.5rem 0 0;font-size:.85rem}',
   '.msg.assistant{font-size:var(--t-md);line-height:1.6}',
+  // A message sent on Discord or Telegram (sentHtml): a reply, with one muted line over it saying where it went.
+  '.sent-msg{display:flex;flex-direction:column;gap:var(--s-1)}.sent-to{margin:0;display:flex;align-items:center;gap:var(--s-1);font-size:var(--t-xs);color:var(--muted)}.sent-to svg{width:16px;height:16px;flex:none}',
   // While a run works, one quiet line holds the place the reply will land: a breathing dot and what the agent is doing. Never partial tokens.
   // Working: the running shell and one muted line, close under what was just said and close over the box.
   '.msg.working{display:flex;align-items:center;gap:var(--s-2);color:var(--muted);font-size:var(--t-sm)}.msg.working .shell{width:auto;height:15px;flex:none;color:var(--fg)}',
@@ -3488,6 +3490,31 @@ export function taskResultHtml(t: { thread: string; title: string; outcome: 'fin
   )
 }
 
+/** Sent: a paper plane, over a message the agent sent somewhere else. */
+const ICON_SENT = ICON_NAV('<path d="M19.5 4.5 10 14"/><path d="M19.5 4.5 14 19.5l-4-5.5-5.5-4z"/>')
+
+/**
+ * Where send_message says a message went, for the line over it: "Discord · #general", "Telegram · your
+ * direct messages", or just "Sent" (a result from before results said where). chat.js has the same.
+ */
+export function sentPlace(output: string): string {
+  const t = output.trim()
+  const m = /^Sent on (Discord|Telegram)(?: in (.+?))?\.$/.exec(t)
+  if (m) return m[2] ? `${m[1]} · ${m[2]}` : m[1]
+  const old = /^sent to (.+)$/.exec(t)
+  if (!old) return 'Sent'
+  if (old[1] === 'your owner on Telegram') return 'Telegram · your direct messages'
+  return old[1].startsWith('#') || old[1] === 'your DMs' ? `Discord · ${old[1]}` : old[1]
+}
+
+/** A message the agent sent on Discord or Telegram, shown as a reply with where it went over it. chat.js builds the same. */
+export function sentHtml(c: ChatCall): string {
+  if (c.tool !== 'send_message' || c.output === undefined || c.isError) return ''
+  const text = parseArgs(c.arguments)?.text
+  if (typeof text !== 'string' || !text.trim()) return ''
+  return `<div class="sent-msg" data-id="${esc(c.id)}"><p class="sent-to">${ICON_SENT}<span>${esc(sentPlace(c.output))}</span></p><div class="msg assistant">${esc(text)}</div></div>`
+}
+
 /** A step in a turn's work: something the agent said on the way, or calls made in a row. */
 type WorkStep = { text: string } | { calls: ChatCall[] }
 
@@ -3540,7 +3567,8 @@ function itemsHtml(items: ChatItem[], live: ChatCall[] = [], after: (call: strin
     if (work.length) {
       const calls = work.flatMap((s) => ('calls' in s ? s.calls : []))
       // A Machine set up from one of these calls follows the fold (machineLineHtml).
-      html += workHtml(work, agent, liveTurn) + calls.map((c) => after(c.id)).join('')
+      // Messages sent on Discord or Telegram read as replies after it, with where they went.
+      html += workHtml(work, agent, liveTurn) + calls.map(sentHtml).join('') + calls.map((c) => after(c.id)).join('')
     }
     said.forEach((s, i) => {
       html += `<div class="msg assistant">${esc(s.text)}</div>` + (i === said.length - 1 && s.rkey ? feedbackHtml(s.rkey) : '')
@@ -4915,6 +4943,32 @@ export const CHAT_JS = String.raw`(() => {
     return t.length > 60 ? t.slice(0, 59) + '…' : t
   }
   const clipUrls = (s) => s.replace(/https?:\/\/(\S+)/g, (_, rest) => (rest.length > 48 ? rest.slice(0, 47) + '…' : rest))
+  // As sentPlace and sentHtml in web.ts: a message sent on Discord or Telegram reads as a reply after
+  // its turn's fold (after any sent before it), with where it went over it.
+  function sentPlace(output) {
+    const t = String(output || '').trim()
+    const m = /^Sent on (Discord|Telegram)(?: in (.+?))?\.$/.exec(t)
+    if (m) return m[2] ? m[1] + ' · ' + m[2] : m[1]
+    const old = /^sent to (.+)$/.exec(t)
+    if (!old) return 'Sent'
+    if (old[1] === 'your owner on Telegram') return 'Telegram · your direct messages'
+    return old[1].startsWith('#') || old[1] === 'your DMs' ? 'Discord · ' + old[1] : old[1]
+  }
+  function addSent(d, output) {
+    if (byId('.sent-msg', d.dataset.id)) return
+    const text = d.querySelector('.io>pre.args')?.textContent || ''
+    if (!text.trim()) return
+    const box = el('div', 'sent-msg')
+    box.dataset.id = d.dataset.id
+    const to = el('p', 'sent-to')
+    to.insertAdjacentHTML('afterbegin', ${JSON.stringify(ICON_SENT)})
+    to.appendChild(el('span', null, sentPlace(output)))
+    box.append(to, render(el('div', 'msg assistant'), text))
+    let at = d.closest('details.work')
+    while (at && at.nextElementSibling?.matches('.sent-msg')) at = at.nextElementSibling
+    if (at) at.after(box)
+    else add(box)
+  }
 
   // A change to a file, as changeHtml in web.ts draws it: the file and counts, then each hunk's lines.
   const DIFF_KIND = { ' ': 'ctx', '+': 'add', '-': 'del' }
@@ -5235,7 +5289,7 @@ export const CHAT_JS = String.raw`(() => {
       clearPending()
       fadeIn(add(render(el('div', 'msg assistant'), e.text)), 0)
     } else if (e.type === 'saved') {
-      const replies = log.querySelectorAll('.msg.assistant:not(.working)')
+      const replies = log.querySelectorAll('.msg.assistant:not(.working):not(.sent-msg>.msg)')
       const last = replies[replies.length - 1]
       // Words said on the way (in a fold) get none: only the reply does.
       if (last && !last.classList.contains('note') && !(last.nextElementSibling && last.nextElementSibling.classList.contains('feedback'))) last.after(feedbackNode(e.message))
@@ -5253,6 +5307,7 @@ export const CHAT_JS = String.raw`(() => {
         tasksPending++
       }
       endCall(d, e.isError ? 'failed' : 'done')
+      if (e.tool === 'send_message' && !e.isError) addSent(d, e.output)
     } else if (e.type === 'approval') {
       if (!byId('.approval', e.id)) { add(approvalNode(e)); attention('Needs you') }
     } else if (e.type === 'decision') {

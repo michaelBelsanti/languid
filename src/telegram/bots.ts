@@ -439,7 +439,7 @@ export class TelegramBots {
         if (!place) continue
         await this.post(e, parsePlace(place), text, undefined, undefined, attachments)
         this.note(e.key, `${this.agentLabel(e)} sent a message in ${e.chats?.[place] ?? 'a chat'}.`)
-        return 'sent'
+        return sentOnTelegram(e.chats?.[place], parsePlace(place).chat > 0)
       }
       return 'sent'
     }
@@ -459,7 +459,7 @@ export class TelegramBots {
         })
       }
       this.note(e.key, `${this.agentLabel(e)} sent a message in ${key === String(e.user) ? 'your direct messages' : (e.chats?.[key] ?? 'a chat')}.`)
-      return `sent to ${key === String(e.user) ? 'your owner on Telegram' : (e.chats?.[key] ?? key)}`
+      return key === String(e.user) ? sentOnTelegram(undefined, true) : sentOnTelegram(e.chats?.[key] ?? key, false)
     }
     throw new Error(`no Telegram chat "${to}" that your bot talks in; see discord_channels`)
   }
@@ -969,3 +969,9 @@ function inline(s: string): string {
 
 /** Text in pieces Telegram takes (code fences kept balanced), with room left for HTML marks. */
 export const splitText = (text: string, max = 3800): string[] => splitMessage(text.trim(), max).filter((p) => p.trim())
+
+/** send_message's result, which the web thread also reads to say where a message went (sentPlace in web.ts). */
+function sentOnTelegram(chat: string | undefined, dm: boolean): string {
+  if (chat && chat !== 'Direct messages') return `Sent on Telegram in ${chat}.`
+  return dm ? 'Sent on Telegram in your direct messages.' : 'Sent on Telegram.'
+}

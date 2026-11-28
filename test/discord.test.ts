@@ -216,11 +216,13 @@ test('send_message posts where the thread talks, or to a place the bot can reach
     log: () => {},
   })
 
-  assert.equal(await bots.deliver('scout', 'th1', 'hello from the tool'), 'sent')
-  assert.deepEqual(posted.pop(), { path: '/channels/dm1/messages', body: { content: 'hello from the tool', allowed_mentions: { parse: [] } } })
+  assert.equal(await bots.deliver('scout', 'th1', 'hello from the tool'), 'Sent on Discord.')
+  assert.deepEqual(posted.find((p) => p.path === '/channels/dm1/messages'), { path: '/channels/dm1/messages', body: { content: 'hello from the tool', allowed_mentions: { parse: [] } } })
+  posted.length = 0
   assert.equal(await bots.deliver('scout', 'web-thread', 'not on discord'), 'sent')
   assert.equal(posted.length, 0, 'a thread not on Discord posts nothing')
-  assert.equal(await bots.deliver('scout', 'th2', 'ping', 'dm'), 'sent to your DMs')
+  posted.length = 0
+  assert.equal(await bots.deliver('scout', 'th2', 'ping', 'dm'), 'Sent on Discord in your DMs.')
   assert.equal(posted.at(-1)!.path, '/channels/dmchan/messages')
   assert.equal(state.discordBots!.app1.routes!.dmchan, 'th2', 'replies there come back to the sending thread')
   await assert.rejects(bots.deliver('scout', 'th1', 'x', '#nowhere'), /no Discord channel/)
