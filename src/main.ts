@@ -477,13 +477,18 @@ async function makeAgent(state: ReturnType<typeof loadState>, name: string, mode
 
 /** The signed-in owner's agents, as the service lists them; on the service host, the ones in local state. */
 async function ownerAgents(state: ReturnType<typeof loadState>): Promise<string[]> {
+  return (await ownerAgentsOrUnknown(state)) ?? []
+}
+
+/** ownerAgents, or undefined when the service couldn't say. */
+async function ownerAgentsOrUnknown(state: ReturnType<typeof loadState>): Promise<string[] | undefined> {
   if (state.owner) return Object.keys(state.agents)
   const { url, token } = activeServer(state)
-  if (!url || !token) return []
+  if (!url || !token) return undefined
   try {
     return (await xrpc<{ agents: string[] }>(url, 'ai.languid.session.get', { headers: { authorization: `Bearer ${token}` } })).agents ?? []
   } catch {
-    return []
+    return undefined
   }
 }
 
@@ -520,25 +525,50 @@ async function pickAgent(state: ReturnType<typeof loadState>): Promise<string> {
       const ans = (await rl.question('Make one now? [Y/n] ')).trim().toLowerCase()
       if (ans && ans !== 'y' && ans !== 'yes') throw new UsageError('no agent to talk to; make one with: languid agent create <name>', 'chat')
     }
-    console.log(c.dim('The name becomes the agent\'s handle: a lowercase letter, then letters, digits or dashes.'))
-    for (;;) {
-      const name = (await rl.question('Name: ')).trim()
-      if (!name) continue
-      try {
-        checkAgentName(name)
-      } catch {
-        console.log(c.red('  Use a lowercase letter, then lowercase letters, digits or dashes (up to 31), like scout or night-owl.'))
-        continue
-      }
-      try {
-        const made = await makeAgent(state, name)
-        console.log(`Made ${made.handle} ${c.dim(made.did)}`)
-        return made.name
-      } catch (e: any) {
-        // The service's errors read "nsid: status Code message"; the message is the part worth showing.
-        console.log(c.red(`  ${String(e.message).replace(/^[\w.]+: \d+ \w+ /, '')}`))
-      }
+    return await askNewAgent(state, rl)
+  } finally {
+    rl.close()
+  }
+}
+
+/** Asks for a name until the agent is made, and returns it. */
+async function askNewAgent(state: ReturnType<typeof loadState>, rl: readline.Interface): Promise<string> {
+  console.log(c.dim('The name becomes the agent\'s handle: a lowercase letter, then letters, digits or dashes.'))
+  for (;;) {
+    const name = (await rl.question('Name: ')).trim()
+    if (!name) continue
+    try {
+      checkAgentName(name)
+    } catch {
+      console.log(c.red('  Use a lowercase letter, then lowercase letters, digits or dashes (up to 31), like scout or night-owl.'))
+      continue
     }
+    try {
+      const made = await makeAgent(state, name)
+      console.log(`Made ${made.handle} ${c.dim(made.did)}`)
+      return made.name
+    } catch (e: any) {
+      // The service's errors read "nsid: status Code message"; the message is the part worth showing.
+      console.log(c.red(`  ${String(e.message).replace(/^[\w.]+: \d+ \w+ /, '')}`))
+    }
+  }
+}
+
+/**
+ * Setup before the owner has an agent: a runner with no agent has nothing to run, so offer to make
+ * one first. Without a terminal to ask in, say how to make one instead.
+ */
+async function ensureAgentForSetup(state: ReturnType<typeof loadState>, service: string): Promise<void> {
+  const agents = await ownerAgentsOrUnknown(state)
+  if (!agents || agents.length) return
+  const how = `make one at ${service} or with: languid agent create <name>, then run languid computer setup again`
+  if (!process.stdin.isTTY || !process.stdout.isTTY) throw new Error(`you have no agents yet, and this computer runs tools for your agents; ${how}`)
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout })
+  try {
+    console.log("You don't have an agent yet. This computer runs tools for your agents, so make one first.")
+    const ans = (await rl.question('Make one now? [Y/n] ')).trim().toLowerCase()
+    if (ans && ans !== 'y' && ans !== 'yes') throw new Error(`no agent for this computer to work for; ${how}`)
+    await askNewAgent(state, rl)
   } finally {
     rl.close()
   }
@@ -2424,6 +2454,7 @@ async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
   const client = clientFromState(state, '')
   const login = currentLogin(state)
   if (!login) throw new Error('not signed in; sign in with: languid login')
+  if (!values.agent) await ensureAgentForSetup(state, client.url)
   // This account's registration, or one from setup before accounts had their own, if it's this account's.
   const mine = await client.listComputers()
   const legacy = state.computer?.serviceUrl === client.url && mine.some((m) => m.name === state.computer!.name && !m.legacy) ? state.computer : undefined
