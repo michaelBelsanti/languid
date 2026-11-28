@@ -80,7 +80,7 @@ Set models in `selfhost/languid.env`, then run `docker compose up -d` in `selfho
   Its models show up as `local/<id>`, and calls to them cost no credit. `host.docker.internal` is the computer Docker runs on. Ollama listens only on 127.0.0.1 by default, which containers can't reach: start it with `OLLAMA_HOST=0.0.0.0`, and firewall port 11434 on a public server.
 - **The default model**: `LANGUID_DEFAULT_MODEL=provider/model` is the model new agents get. The installer sets it from your choice.
 
-Owners can also connect their own ChatGPT, Grok, Anthropic or OpenRouter accounts in [Settings → Models](/settings/models).
+Owners can also connect their own ChatGPT, Grok, Anthropic or OpenRouter accounts in [Settings → Models](/settings/models), and their own servers that accept Anthropic's Messages API under **Your own server**. Those servers must use `https://` and a public address unless you set `LANGUID_ALLOW_LOCAL_MODEL_URLS=1`.
 
 ## Options
 
@@ -89,6 +89,7 @@ All optional, in `languid.env`:
 | setting | does |
 |---|---|
 | `LANGUID_HOUSE_MODELS` | comma-separated `provider/model` values: the only models others run on your keys, listed first in pickers |
+| `LANGUID_ALLOW_LOCAL_MODEL_URLS` | `1` lets owners add `http://` and private-network model servers under Your own server in Settings → Models. Leave it off when people you don't trust have accounts |
 | `LANGUID_INVITES_FROM` | a Bluesky handle the landing page sends people to for invites |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | sell credit on /billing ([Credit and billing](hosting.md#credit-and-billing)) |
 | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | cloud sandboxes on Modal |

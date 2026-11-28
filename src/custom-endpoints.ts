@@ -1,0 +1,588 @@
+// Owner-scoped custom model servers that speak Anthropic's Messages API (a self-hosted model behind
+// a gateway, LiteLLM, vLLM's Anthropic route, a company proxy): the "Your own server" connection on
+// the Model connections page. An owner gives a base URL, an API key, how the server wants the key
+// sent, and the model ids; Languid lists those models in the owner's pickers, billed by whoever runs
+// the server, with no Languid credit spent.
+//
+// The request work is pi-ai's anthropic-messages client (streaming, tool_use / tool_result,
+// thinking blocks with signatures, cache_control). Around it, for every call to one of these servers:
+//   - the key goes in the header the owner picked (x-api-key, or Authorization: Bearer), and only there,
+//   - no anthropic-beta header and no Anthropic-only extras (eager tool streaming, threads, strict tools,
+//     1h cache), which other servers reject,
+//   - requests go through the SSRF-guarded fetch (mcp-net.ts): HTTPS only, every address the name
+//     resolves to is public, checked as the socket connects; no redirects; capped response size,
+//   - a server that answers stream: true with plain JSON is turned into the event stream pi expects,
+//   - a request the server rejects over cache_control is sent once more without it,
+//   - calls run on the host, never on remote step workers (which would skip all of the above).
+//
+// Keys are sealed with LANGUID_SECRET_KEY (secrets.ts) like the other model keys, and handed to the
+// owner's runtime as a literal runtime key. Never pass a user's key as a provider config `apiKey` or
+// header: pi resolves those as templates ($ENV reads the host's environment, !cmd runs a command).
+
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import type { Api, AssistantMessageEvent, Model, SimpleStreamOptions, TranscriptContext } from '@earendil-works/pi-ai'
+import { createAssistantMessageEventStream } from '@earendil-works/pi-ai'
+import { streamSimple as anthropicStreamSimple } from '@earendil-works/pi-ai/api/anthropic-messages'
+import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
+import { checkMcpUrl, guardedMcpFetch, UnsafeUrl } from './mcp-net.ts'
+import { failed, REMOTE_OK } from './remote-steps.ts'
+import { canSeal, isSealed, seal, unseal } from './secrets.ts'
+import { home } from './state.ts'
+
+/** Provider ids of owners' own servers start with this: `custom-3f9a1c/my-model`. */
+export const CUSTOM_PREFIX = 'custom-'
+export const isCustomProvider = (provider: string | undefined) => !!provider?.startsWith(CUSTOM_PREFIX)
+
+export type AuthStyle = 'x-api-key' | 'bearer'
+export const ANTHROPIC_VERSION = '2023-06-01'
+export const DEFAULT_CONTEXT = 200_000
+export const DEFAULT_MAX_TOKENS = 8_192
+const MAX_ENDPOINTS = 10
+const MAX_MODELS = 50
+/** Bytes one response may stream before the call fails: far above any real reply. */
+export const MAX_RESPONSE_BYTES = 64 * 1024 * 1024
+
+export interface EndpointModel {
+  id: string
+  name: string
+}
+
+interface Stored {
+  /** Short random id; the provider is `custom-<id>`. */
+  id: string
+  name: string
+  /** The server's root, with no /v1: requests go to `${baseUrl}/v1/messages`. */
+  baseUrl: string
+  auth: AuthStyle
+  key: string
+  hint: string
+  models: EndpointModel[]
+  contextWindow: number
+  maxTokens: number
+  reasoning: boolean
+  images: boolean
+  addedAt: string
+}
+
+/** What pages show about a server: never the key, only its last four characters. */
+export type EndpointView = Omit<Stored, 'key'> & { provider: string }
+
+/** A user-facing reason a server can't be saved; never contains the key. */
+export class EndpointError extends Error {}
+
+export interface EndpointInput {
+  name?: string
+  baseUrl?: string
+  key?: string
+  auth?: string
+  models?: string
+  contextWindow?: string | number
+  maxTokens?: string | number
+  reasoning?: boolean
+  images?: boolean
+}
+
+/** Whether this install lets owners add http:// and private-network servers (self-hosting only). */
+export const allowLocalUrls = (env: NodeJS.ProcessEnv = process.env) => /^(1|true|yes)$/i.test(env.LANGUID_ALLOW_LOCAL_MODEL_URLS ?? '')
+
+/**
+ * The server's root URL from what the owner pasted: with or without a trailing /v1 or /v1/messages,
+ * no query, fragment, user name or password. HTTPS and public names only unless `allowLocal`.
+ */
+export function normalizeBaseUrl(raw: unknown, o: { allowLocal?: boolean; selfOrigins?: string[] } = {}): string {
+  if (typeof raw !== 'string' || !raw.trim()) throw new EndpointError('Give the server’s URL.')
+  let u: URL
+  try {
+    u = new URL(raw.trim())
+  } catch {
+    throw new EndpointError('That isn’t a web address. It should look like https://models.example.com.')
+  }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new EndpointError('The address must start with https://.')
+  if (u.username || u.password) throw new EndpointError('Leave the user name and password out of the address, and paste the key in API key.')
+  if (u.search || u.hash) throw new EndpointError('Leave the ? and # parts out of the address.')
+  let p = u.pathname.replace(/\/+$/, '')
+  p = p.replace(/\/v1\/messages$/i, '').replace(/\/v1$/i, '')
+  const root = `${u.origin}${p}`
+  if (!o.allowLocal) {
+    try {
+      checkMcpUrl(root, { selfOrigins: o.selfOrigins })
+    } catch (e) {
+      if (e instanceof UnsafeUrl) throw new EndpointError(`Languid can’t reach that address: ${e.message}.`)
+      throw e
+    }
+  }
+  return root
+}
+
+/** The headers that carry the key, in the owner's chosen style. */
+export function authHeaders(style: AuthStyle, key: string): Record<string, string> {
+  return style === 'bearer' ? { authorization: `Bearer ${key}` } : { 'x-api-key': key }
+}
+
+/** Every request to the server: the key, the API version, JSON. No anthropic-beta. */
+export function requestHeaders(style: AuthStyle, key: string): Record<string, string> {
+  return { ...authHeaders(style, key), 'anthropic-version': ANTHROPIC_VERSION, 'content-type': 'application/json', accept: 'application/json' }
+}
+
+type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+
+/** A response whose body fails once it passes `max` bytes. */
+function capped(res: Response, max: number): Response {
+  if (!res.body) return res
+  let seen = 0
+  const body = res.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, ctl) {
+        seen += chunk.byteLength
+        if (seen > max) ctl.error(new Error(`the model server sent more than ${Math.round(max / 1024 / 1024)} MB`))
+        else ctl.enqueue(chunk)
+      },
+    }),
+  )
+  return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers })
+}
+
+/** A Messages API reply, as far as this file reads one. */
+export interface Reply {
+  type?: string
+  content?: { type?: string; text?: string; thinking?: string; signature?: string; id?: string; name?: string; input?: unknown }[]
+  usage?: { output_tokens?: number }
+  stop_reason?: string
+  stop_sequence?: string | null
+}
+
+/** One SSE event, as Anthropic writes them. */
+const sse = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+
+/**
+ * A complete Messages API reply as the event stream a stream: true request gets, for servers that
+ * ignore `stream`. Text, thinking and tool_use blocks come through; unknown blocks are passed whole.
+ */
+export function messageToSse(message: Reply): string {
+  const usage = message?.usage ?? {}
+  let out = sse('message_start', { type: 'message_start', message: { ...message, content: [], stop_reason: null, usage: { ...usage, output_tokens: 0 } } })
+  const blocks = Array.isArray(message?.content) ? message.content : []
+  blocks.forEach((b, index) => {
+    if (b?.type === 'text') {
+      out += sse('content_block_start', { type: 'content_block_start', index, content_block: { type: 'text', text: '' } })
+      if (b.text) out += sse('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'text_delta', text: b.text } })
+    } else if (b?.type === 'thinking') {
+      out += sse('content_block_start', { type: 'content_block_start', index, content_block: { type: 'thinking', thinking: '', signature: '' } })
+      if (b.thinking) out += sse('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'thinking_delta', thinking: b.thinking } })
+      if (b.signature) out += sse('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'signature_delta', signature: b.signature } })
+    } else if (b?.type === 'tool_use') {
+      out += sse('content_block_start', { type: 'content_block_start', index, content_block: { type: 'tool_use', id: b.id, name: b.name, input: {} } })
+      out += sse('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(b.input ?? {}) } })
+    } else {
+      out += sse('content_block_start', { type: 'content_block_start', index, content_block: b })
+    }
+    out += sse('content_block_stop', { type: 'content_block_stop', index })
+  })
+  out += sse('message_delta', { type: 'message_delta', delta: { stop_reason: message?.stop_reason ?? 'end_turn', stop_sequence: message?.stop_sequence ?? null }, usage: { output_tokens: usage.output_tokens ?? 0 } })
+  out += sse('message_stop', { type: 'message_stop' })
+  return out
+}
+
+/**
+ * The fetch every request to owners' servers goes through: the SSRF guard (unless `allowLocal`),
+ * capped responses, and plain JSON answers to streaming requests turned into an event stream.
+ */
+export function endpointFetch(o: { allowLocal?: boolean; selfOrigins?: string[]; fetch?: FetchLike; maxBytes?: number } = {}): FetchLike {
+  const guarded = guardedMcpFetch({ selfOrigins: o.selfOrigins })
+  const base: FetchLike =
+    o.fetch ??
+    (o.allowLocal
+      ? (input, init) => fetch(input, { ...init, redirect: 'manual' })
+      : (input, init) => {
+          const headers: Record<string, string> = {}
+          new Headers(init?.headers).forEach((v, k) => {
+            headers[k] = v
+          })
+          const body = init?.body
+          if (body !== undefined && body !== null && typeof body !== 'string') return Promise.reject(new Error('model server requests must have a text body'))
+          return guarded(typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url, { method: init?.method ?? 'GET', headers, body: body ?? undefined, signal: init?.signal ?? undefined })
+        })
+  const max = o.maxBytes ?? MAX_RESPONSE_BYTES
+  return async (input, init) => {
+    const res = capped(await base(input, init), max)
+    let streaming = false
+    if (typeof init?.body === 'string') {
+      try {
+        streaming = JSON.parse(init.body)?.stream === true
+      } catch {
+        streaming = false
+      }
+    }
+    if (!streaming || !res.ok || !/application\/json/i.test(res.headers.get('content-type') ?? '')) return res
+    const text = await res.text()
+    let message: Reply
+    try {
+      message = JSON.parse(text)
+    } catch {
+      return new Response(text, { status: 502, headers: { 'content-type': 'text/plain' } })
+    }
+    if (message?.type === 'error') return new Response(text, { status: 502, headers: { 'content-type': 'application/json' } })
+    return new Response(messageToSse(message), { status: 200, headers: { 'content-type': 'text/event-stream' } })
+  }
+}
+
+/** The error text a server sent, short, without the key. */
+export function errorText(status: number, body: string, key: string): string {
+  let msg = ''
+  try {
+    const j = JSON.parse(body)
+    msg = j?.error?.message ?? j?.message ?? (typeof j?.error === 'string' ? j.error : '') ?? ''
+  } catch {
+    msg = body
+  }
+  msg = String(msg).replace(/\s+/g, ' ').trim()
+  if (key) msg = msg.split(key).join('…')
+  if (msg.length > 300) msg = `${msg.slice(0, 300)}…`
+  return msg ? `${status}: ${msg}` : `${status}`
+}
+
+async function readCapped(res: Response, max = 1_000_000): Promise<string> {
+  const text = await res.text()
+  if (text.length > max) throw new Error('the server sent too much')
+  return text
+}
+
+/**
+ * The models a server lists at GET /v1/models (Anthropic's shape: data[].id and display_name), or
+ * undefined when it lists none or the call fails.
+ */
+export async function discoverModels(root: string, style: AuthStyle, key: string, f: FetchLike): Promise<EndpointModel[] | undefined> {
+  try {
+    const res = await f(`${root}/v1/models?limit=${MAX_MODELS}`, { method: 'GET', headers: requestHeaders(style, key), signal: AbortSignal.timeout(10_000) })
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined)
+      return undefined
+    }
+    const json = JSON.parse(await readCapped(res))
+    const data: unknown[] = Array.isArray(json?.data) ? json.data : []
+    const models = data
+      .filter((m): m is { id: string; display_name?: unknown } => typeof (m as { id?: unknown } | null)?.id === 'string' && validModelId((m as { id: string }).id))
+      .slice(0, MAX_MODELS)
+      .map((m) => ({ id: m.id, name: typeof m.display_name === 'string' && m.display_name.trim() ? m.display_name.trim().slice(0, 100) : m.id }))
+    return models.length ? models : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** One tiny request to check the key and model: undefined when it works, else what went wrong. */
+export async function testCall(root: string, style: AuthStyle, key: string, model: string, f: FetchLike): Promise<string | undefined> {
+  let res: Response
+  try {
+    res = await f(`${root}/v1/messages`, {
+      method: 'POST',
+      headers: requestHeaders(style, key),
+      body: JSON.stringify({ model, max_tokens: 16, messages: [{ role: 'user', content: 'Reply with OK.' }] }),
+      signal: AbortSignal.timeout(30_000),
+    })
+  } catch (caught) {
+    const e = caught as { name?: string; code?: string; message?: string; cause?: { code?: string } } | undefined
+    const why = caught instanceof UnsafeUrl ? caught.message : e?.name === 'TimeoutError' ? 'no answer in 30 seconds' : (e?.cause?.code ?? e?.code ?? e?.message ?? 'no connection')
+    return `couldn’t reach the server (${String(why).slice(0, 200)})`
+  }
+  let body = ''
+  try {
+    body = await readCapped(res)
+  } catch {
+    return 'the server sent too much'
+  }
+  if (!res.ok) return errorText(res.status, body, key)
+  try {
+    const j = JSON.parse(body)
+    if (j?.type === 'error') return errorText(res.status, body, key)
+    if (j?.type !== 'message' && !Array.isArray(j?.content)) return 'the server’s answer isn’t a Messages API reply'
+  } catch {
+    // A server that streams anyway: the call went through.
+    if (!/^event:|^data:/m.test(body)) return 'the server’s answer isn’t a Messages API reply'
+  }
+  return undefined
+}
+
+const validModelId = (id: string) => /^[\x21-\x7e]{1,200}$/.test(id)
+
+/** Model ids from what the owner typed: commas, spaces or new lines between them. */
+export function parseModelIds(raw: string | undefined): string[] {
+  const ids = [...new Set((raw ?? '').split(/[\s,]+/).map((s) => s.trim()).filter(Boolean))]
+  const bad = ids.find((id) => !validModelId(id))
+  if (bad) throw new EndpointError(`“${bad.slice(0, 60)}” isn’t a model id. Ids have no spaces.`)
+  if (ids.length > MAX_MODELS) throw new EndpointError(`List at most ${MAX_MODELS} models.`)
+  return ids
+}
+
+function positiveInt(raw: string | number | undefined, fallback: number, label: string, max: number): number {
+  if (raw === undefined || raw === '') return fallback
+  const n = typeof raw === 'number' ? raw : Number(String(raw).replace(/[_,\s]/g, ''))
+  if (!Number.isInteger(n) || n < 1 || n > max) throw new EndpointError(`${label} must be a whole number from 1 to ${max.toLocaleString('en-US')}.`)
+  return n
+}
+
+/** pi's model entry for one of the server's models. */
+export function modelConfig(e: Stored, m: EndpointModel) {
+  return {
+    id: m.id,
+    name: m.name,
+    api: 'anthropic-messages' as Api,
+    baseUrl: e.baseUrl,
+    reasoning: e.reasoning,
+    input: (e.images ? ['text', 'image'] : ['text']) as ('text' | 'image')[],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: e.contextWindow,
+    maxTokens: e.maxTokens,
+    // Anthropic-only extras off: other servers reject eager tool streaming, threads, strict tools and the 1h cache.
+    compat: {
+      supportsEagerToolInputStreaming: false,
+      supportsLongCacheRetention: false,
+      supportsStrictTools: false,
+      supportsMessageThreads: false,
+      sendSessionAffinityHeaders: false,
+    } as Model<'anthropic-messages'>['compat'],
+  }
+}
+
+const CACHE_REJECTED = /cache_control|cache control/i
+
+/**
+ * pi-ai's Anthropic client for one server: the key in the chosen header only, no anthropic-beta,
+ * requests through `f`, and one more try without cache_control if the server rejects it.
+ */
+export function endpointStream(style: AuthStyle, key: () => string, f: FetchLike) {
+  return (model: Model<Api>, context: TranscriptContext, options?: SimpleStreamOptions) => {
+    const call = (noCache: boolean) => {
+      const headers: Record<string, string | null> = {}
+      for (const [k, v] of Object.entries(options?.headers ?? {})) if (!/^(authorization|x-api-key|anthropic-beta)$/i.test(k)) headers[k] = v
+      // null drops the header from the request, and tells pi-ai to send no betas.
+      headers['anthropic-beta'] = null
+      if (style === 'bearer') headers.authorization = `Bearer ${key()}`
+      const opts = {
+        ...options,
+        apiKey: style === 'x-api-key' ? key() : undefined,
+        headers: headers as Record<string, string>,
+        fetch: f as typeof fetch,
+        ...(noCache ? { cacheRetention: 'none' as const } : {}),
+      }
+      return anthropicStreamSimple(model as Model<'anthropic-messages'>, context as Parameters<typeof anthropicStreamSimple>[1], opts as unknown as SimpleStreamOptions)
+    }
+    const out = createAssistantMessageEventStream()
+    void (async () => {
+      try {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const held: AssistantMessageEvent[] = []
+          let passing = false
+          let retry = false
+          for await (const e of call(attempt > 0)) {
+            if (passing) {
+              out.push(e)
+              continue
+            }
+            if (e.type === 'start') {
+              held.push(e)
+              continue
+            }
+            if (e.type === 'error' && attempt === 0 && e.reason === 'error' && CACHE_REJECTED.test(e.error.errorMessage ?? '')) {
+              retry = true
+              break
+            }
+            passing = true
+            for (const h of held) out.push(h)
+            out.push(e)
+          }
+          if (!retry) {
+            if (!passing) for (const h of held) out.push(h)
+            break
+          }
+        }
+      } catch (e) {
+        out.push({ type: 'error', reason: 'error', error: failed(model, e) })
+      }
+      out.end()
+    })()
+    return out
+  }
+}
+
+/**
+ * `models` with calls to owners' own servers kept off remote step workers: those workers call the
+ * provider directly, without the guard, headers and fallbacks above.
+ */
+export function localCustomCalls<T extends object>(models: T): T {
+  return new Proxy(models, {
+    get(target, prop) {
+      const v = Reflect.get(target, prop, target)
+      if (prop !== 'streamSimple' || typeof v !== 'function') return v
+      return (model: Model<Api>, context: unknown, options?: Record<string, unknown>) => {
+        if (!isCustomProvider(model?.provider) || !options || !(REMOTE_OK in options)) return v.call(target, model, context, options)
+        const { [REMOTE_OK]: _, ...rest } = options
+        return v.call(target, model, context, rest)
+      }
+    },
+  })
+}
+
+export interface CustomEndpointsOptions {
+  dir?: (did: string) => string
+  /** The fetch for calls and checks; defaults to endpointFetch with the guard. */
+  fetch?: FetchLike
+  allowLocal?: boolean
+  /** Languid's own origins: never called. */
+  selfOrigins?: () => string[]
+}
+
+/** Each owner's own Anthropic-compatible servers. */
+export class CustomEndpoints {
+  private cache = new Map<string, Stored[]>()
+  /** What each runtime was last given, so a changed list is registered again. */
+  private applied = new WeakMap<object, string>()
+  private dir: (did: string) => string
+  /** Whether http:// and private-network servers may be added (self-hosting only). */
+  readonly allowLocal: boolean
+  private selfOrigins: () => string[]
+  private fetcher?: FetchLike
+  constructor(o: CustomEndpointsOptions = {}) {
+    this.dir = o.dir ?? ((did) => path.join(home(), 'model-auth', crypto.createHash('sha256').update(did).digest('hex')))
+    this.allowLocal = o.allowLocal ?? allowLocalUrls()
+    this.selfOrigins = o.selfOrigins ?? (() => [])
+    this.fetcher = o.fetch
+  }
+
+  /** Made on first use, so the service's own origins are known by then. */
+  private get f(): FetchLike {
+    return (this.fetcher ??= endpointFetch({ allowLocal: this.allowLocal, selfOrigins: this.selfOrigins() }))
+  }
+
+  private file(did: string) {
+    return path.join(this.dir(did), 'custom-endpoints.json')
+  }
+
+  private read(did: string): Stored[] {
+    const hit = this.cache.get(did)
+    if (hit) return hit
+    let list: Stored[] = []
+    try {
+      list = JSON.parse(fs.readFileSync(this.file(did), 'utf8'))
+    } catch (e) {
+      if ((e as { code?: string }).code !== 'ENOENT') throw e
+    }
+    this.cache.set(did, list)
+    return list
+  }
+
+  private write(did: string, list: Stored[]) {
+    fs.mkdirSync(this.dir(did), { recursive: true, mode: 0o700 })
+    const target = this.file(did)
+    const tmp = `${target}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
+    fs.writeFileSync(tmp, JSON.stringify(list), { mode: 0o600 })
+    fs.renameSync(tmp, target)
+    this.cache.set(did, list)
+  }
+
+  /** The owner's servers, for pages: no keys. */
+  list(did: string): EndpointView[] {
+    return this.read(did).map(({ key: _, ...e }) => ({ ...e, provider: CUSTOM_PREFIX + e.id }))
+  }
+
+  /** pi provider ids of the owner's servers: their calls go on the owner's own key. */
+  providers(did: string): string[] {
+    return this.read(did).map((e) => CUSTOM_PREFIX + e.id)
+  }
+
+  /** The server's name for a provider id, for pickers. */
+  nameOf(did: string, provider: string): string | undefined {
+    return this.read(did).find((e) => CUSTOM_PREFIX + e.id === provider)?.name
+  }
+
+  private register(runtime: ModelRuntime, e: Stored) {
+    const provider = CUSTOM_PREFIX + e.id
+    const key = unseal(e.key)
+    runtime.registerProvider(provider, {
+      name: e.name,
+      baseUrl: e.baseUrl,
+      api: 'anthropic-messages' as Api,
+      models: e.models.map((m) => modelConfig(e, m)),
+      streamSimple: endpointStream(e.auth, () => key, this.f),
+    })
+  }
+
+  /** Give an owner's runtime their servers and keys. Call before routing their calls to it. */
+  async apply(did: string, runtime: ModelRuntime) {
+    const list = this.read(did)
+    const version = JSON.stringify(list.map((e) => [e.id, e.addedAt]))
+    const had = this.applied.get(runtime)
+    if (had === version) return
+    const now = new Set(list.map((e) => CUSTOM_PREFIX + e.id))
+    for (const [id] of had ? (JSON.parse(had) as [string, string][]) : []) {
+      if (!now.has(CUSTOM_PREFIX + id)) await this.forget(runtime, CUSTOM_PREFIX + id)
+    }
+    for (const e of list) {
+      this.register(runtime, e)
+      await runtime.setRuntimeApiKey(CUSTOM_PREFIX + e.id, unseal(e.key))
+    }
+    this.applied.set(runtime, version)
+  }
+
+  private async forget(runtime: ModelRuntime, provider: string) {
+    await runtime.removeRuntimeApiKey(provider).catch(() => undefined)
+    try {
+      runtime.unregisterProvider(provider)
+    } catch {
+      // Already gone from this runtime.
+    }
+  }
+
+  /** Check the server with the owner's key, then store it sealed and add its models to the owner's runtime. */
+  async save(did: string, input: EndpointInput, runtime: ModelRuntime): Promise<EndpointView> {
+    const list = this.read(did)
+    if (list.length >= MAX_ENDPOINTS) throw new EndpointError(`You can add up to ${MAX_ENDPOINTS} servers. Remove one first.`)
+    const name = (input.name ?? '').replace(/\s+/g, ' ').trim()
+    if (!name) throw new EndpointError('Give the server a name, such as Home GPU.')
+    if (name.length > 60) throw new EndpointError('Keep the name under 60 characters.')
+    const baseUrl = normalizeBaseUrl(input.baseUrl, { allowLocal: this.allowLocal, selfOrigins: this.selfOrigins() })
+    const key = (input.key ?? '').trim()
+    if (!key) throw new EndpointError('Paste the server’s API key.')
+    if (key.length > 2000 || /[\s\x00-\x1f\x7f]/.test(key)) throw new EndpointError('That key has spaces or line breaks in it. Paste only the key.')
+    const auth: AuthStyle = input.auth === 'bearer' ? 'bearer' : 'x-api-key'
+    const typed = parseModelIds(input.models)
+    const contextWindow = positiveInt(input.contextWindow, DEFAULT_CONTEXT, 'Context window', 10_000_000)
+    const maxTokens = positiveInt(input.maxTokens, DEFAULT_MAX_TOKENS, 'Max output tokens', 1_000_000)
+    if (!canSeal()) throw new EndpointError('This Languid server has no encryption key set, so it won’t store API keys.')
+    const found = await discoverModels(baseUrl, auth, key, this.f)
+    const models: EndpointModel[] = typed.length ? typed.map((id) => ({ id, name: found?.find((m) => m.id === id)?.name ?? id })) : (found ?? [])
+    if (!models.length) throw new EndpointError('The server doesn’t list its models at /v1/models. Type the model ids in Models.')
+    const problem = await testCall(baseUrl, auth, key, models[0].id, this.f)
+    if (problem) throw new EndpointError(`A test message to ${models[0].id} failed: ${problem}`)
+    const stored: Stored = {
+      id: crypto.randomBytes(3).toString('hex'),
+      name,
+      baseUrl,
+      auth,
+      key: seal(key),
+      hint: key.slice(-4),
+      models,
+      contextWindow,
+      maxTokens,
+      reasoning: !!input.reasoning,
+      images: !!input.images,
+      addedAt: new Date().toISOString(),
+    }
+    if (!isSealed(stored.key)) throw new EndpointError('This Languid server has no encryption key set, so it won’t store API keys.')
+    this.write(did, [...list, stored])
+    await this.apply(did, runtime)
+    return this.list(did).find((e) => e.id === stored.id)!
+  }
+
+  /** Forget one server: off disk, and out of the owner's runtime. */
+  async remove(did: string, id: string, runtime: ModelRuntime): Promise<boolean> {
+    const list = this.read(did)
+    const next = list.filter((e) => e.id !== id)
+    if (next.length === list.length) return false
+    this.write(did, next)
+    await this.apply(did, runtime)
+    return true
+  }
+}

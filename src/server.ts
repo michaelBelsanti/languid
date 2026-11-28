@@ -36,6 +36,8 @@ import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, estimateReservati
 import { backfillCandidates, suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
+import { CustomEndpoints, EndpointError, isCustomProvider, localCustomCalls } from './custom-endpoints.ts'
+import { ownServerSection } from './own-server-section.ts'
 import { AuthStreaks } from './auth-streaks.ts'
 import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
 import { codexSpeeds } from './codex-speeds.ts'
@@ -278,6 +280,8 @@ export interface ServeOptions {
   chatgpt?: ChatGPTConnections
   claude?: ClaudeConnections
   openrouter?: OpenRouterConnections
+  /** Owners' own Anthropic-compatible servers (custom-endpoints.ts). */
+  customEndpoints?: CustomEndpoints
   /**
    * Rate limits (src/limits.ts); false turns them off. The client-address header defaults to
    * LANGUID_CLIENT_IP_HEADER, and LANGUID_RATE_LIMITS=off turns them off.
@@ -556,12 +560,14 @@ export function createService(opts: ServeOptions) {
   const openrouter = opts.openrouter ?? new OpenRouterConnections()
   /** Owners' own API keys, by provider (model-keys.ts), and their SuperGrok / X plan once signed in. */
   const keyConnections = [claude, openrouter]
-  const ownKeys = (did: string) => [...keyConnections.filter((k) => k.has(did)).map((k) => k.provider), ...(chatgpt.has(did, XAI) ? [XAI] : [])]
+  /** Owners' own Anthropic-compatible servers: each is a provider of its own, `custom-<id>`. */
+  const customEndpoints = opts.customEndpoints ?? new CustomEndpoints({ selfOrigins: () => [serviceOrigin(), ...(opts.url ? [opts.url] : []), DEFAULT_SERVICE] })
+  const ownKeys = (did: string) => [...keyConnections.filter((k) => k.has(did)).map((k) => k.provider), ...(chatgpt.has(did, XAI) ? [XAI] : []), ...customEndpoints.providers(did)]
   /** Calls the owner pays for themselves (their ChatGPT plan, their own API keys): no Languid budget. */
   const ownerFunded = (did: string, model: { provider: string }) => model.provider === CODEX || ownKeys(did).includes(model.provider)
   /** Which of the owner's connections pays for a call to this model, for the pickers. */
   const connectionOf = (did: string, model: { provider: string }): Connection =>
-    model.provider === CODEX ? 'chatgpt' : model.provider === XAI && chatgpt.has(did, XAI) ? 'grok' : ownKeys(did).includes(model.provider) ? (`${model.provider}-key` as Connection) : 'languid'
+    model.provider === CODEX ? 'chatgpt' : model.provider === XAI && chatgpt.has(did, XAI) ? 'grok' : isCustomProvider(model.provider) && ownKeys(did).includes(model.provider) ? 'custom' : ownKeys(did).includes(model.provider) ? (`${model.provider}-key` as Connection) : 'languid'
   /** Remembers a model the owner picked, newest first, for the pickers' Recent list. */
   const noteRecentModel = (did: string, value: string) => {
     const state = readState()
@@ -577,8 +583,11 @@ export function createService(opts: ServeOptions) {
   const ownerModels = async (did: string): Promise<Models> => {
     const host = remote(await getModels())
     // Renewal wraps the remote steps too: a worker's refused token is renewed here and the step retried.
-    const owner = renewingChatGPT(remote(await chatgpt.runtime(did)), did, chatgpt)
+    // Calls to the owner's own servers stay on this host (custom-endpoints.ts localCustomCalls).
+    const owner = renewingChatGPT(localCustomCalls(remote(await chatgpt.runtime(did))), did, chatgpt)
     for (const k of keyConnections) await k.apply(did, owner)
+    // On the runtime itself, so it's registered once, not again for every wrapper made per call.
+    await customEndpoints.apply(did, await chatgpt.runtime(did))
     // Preserve pi credentials for the installation owner, never for invited owners.
     const install = () => did === peekState().owner?.did
     // The owner's own ChatGPT runtime lists no speed models of its own: add them (codex-speeds.ts).
@@ -5211,7 +5220,7 @@ export function createService(opts: ServeOptions) {
     const computer = Object.keys(state.runners).some((key) => runnerOwner(state, key) === did)
     const tools =
       Object.values(state.sessions ?? {}).some((x) => x.did === did && (x.kind === 'mcp' || x.kind === 'mcp-refresh')) ||
-      discord.list(did).length > 0 || telegram.list(did).some((b) => b.linked) || chatgpt.has(did, CODEX) || chatgpt.has(did, XAI) || claude.has(did) || openrouter.has(did)
+      discord.list(did).length > 0 || telegram.list(did).some((b) => b.linked) || chatgpt.has(did, CODEX) || chatgpt.has(did, XAI) || claude.has(did) || openrouter.has(did) || customEndpoints.providers(did).length > 0
     const job = names.some((n) => loadedStores.get(n)?.recordsOf<Machine>(NSID.machine).some((m) => m.value.name !== MEMORY_MACHINE.name && m.value.name !== 'Memory keeper'))
     return computer && tools && !!job
   }
@@ -5300,7 +5309,7 @@ export function createService(opts: ServeOptions) {
       .filter(([key]) => runnerOwner(state, key) === did)
       .map(([key, r]) => ({ name: r.name, online: hub.online(key) }))
       .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name))
-    const models = [chatgpt.has(did, CODEX) ? 'ChatGPT plan' : '', chatgpt.has(did, XAI) ? 'Grok plan' : '', claude.has(did) ? 'Claude' : '', openrouter.has(did) ? 'OpenRouter' : ''].filter(Boolean)
+    const models = [chatgpt.has(did, CODEX) ? 'ChatGPT plan' : '', chatgpt.has(did, XAI) ? 'Grok plan' : '', claude.has(did) ? 'Claude' : '', openrouter.has(did) ? 'OpenRouter' : '', ...customEndpoints.list(did).map((e) => e.name)].filter(Boolean)
     const mcp = Object.values(state.sessions ?? {}).some((x) => x.did === did && (x.kind === 'mcp' || x.kind === 'mcp-refresh'))
     return {
       order,
@@ -7780,7 +7789,7 @@ export function createService(opts: ServeOptions) {
   async function modelConnectionsRequest(req: http.IncomingMessage, res: http.ServerResponse, ip: string, url: URL) {
     const who = signedInPage(req, res, ip)
     if (!who) return
-    const view = async (status = 200, claudeError?: string, openrouterError?: string, pasted = false) => {
+    const view = async (status = 200, claudeError?: string, openrouterError?: string, pasted = false, own?: { error: string; input: URLSearchParams }) => {
       const connection = await chatgpt.status(who.did)
       const form = (action: string, label: string) => `<form method="post" action="/settings/models"><input type="hidden" name="action" value="${action}"><button>${label}</button></form>`
       let gpt = '<p>Use your ChatGPT plan.</p>'
@@ -7817,6 +7826,7 @@ export function createService(opts: ServeOptions) {
         `<form method="post" action="/settings/models"><input type="hidden" name="action" value="openrouter-save">` +
         `<label for="openrouter-key">OpenRouter API key</label><input id="openrouter-key" type="password" name="key" autocomplete="off" spellcheck="false" placeholder="sk-or-…" required>` +
         `<p><button>Save key</button></p></form></details>`
+      const mine = ownServerSection({ servers: customEndpoints.list(who.did), allowLocal: customEndpoints.allowLocal, ...(own ? { error: own.error, input: own.input } : {}) })
       const consume = req.method === 'GET'
       const done = takeNotice(who.did, '/settings/models', 'done', url.searchParams.get('done'), consume)
       const error = takeNotice(who.did, '/settings/models', 'error', url.searchParams.get('error'), consume)
@@ -7842,7 +7852,7 @@ export function createService(opts: ServeOptions) {
         `<p><button>Save</button></p></form>`
       // Languid's credit runs Inkling from the first message; connections are an optional upgrade.
       const lede = houseModels()[0] === INKLING ? `<p class="lede">Your agents run on Inkling 2 Small with your Languid credit, with nothing to set up. Connect your own plan or key to use other models: the provider bills those calls, and they spend no credit.</p>` : ''
-      return writePage(req, res, page(status, 'Model connections · Languid', `<h1>Model connections</h1>${lede}<h2>ChatGPT</h2>${gpt}<h2>Grok</h2>${grok}<h2>Claude</h2>${cl}<h2>OpenRouter</h2>${or}${search}${chats}`, { app: true, settings: true, headers: connection.status === 'pending' || grokConnection.status === 'pending' ? { refresh: '3; url=/settings/models' } : {} }))
+      return writePage(req, res, page(status, 'Model connections · Languid', `<h1>Model connections</h1>${lede}<h2>ChatGPT</h2>${gpt}<h2>Grok</h2>${grok}<h2>Claude</h2>${cl}<h2>OpenRouter</h2>${or}<h2 id="own-server">Your own server</h2>${mine}${search}${chats}`, { app: true, settings: true, headers: connection.status === 'pending' || grokConnection.status === 'pending' ? { refresh: '3; url=/settings/models' } : {} }))
     }
     /** The Web search section's forms. Each answers with a notice above the section. */
     const searchSettings = async (action: string, form: URLSearchParams) => {
@@ -7946,7 +7956,31 @@ export function createService(opts: ServeOptions) {
           res.writeHead(303, { location: started.url, 'set-cookie': stateCookie, 'cache-control': 'no-store' })
           return res.end()
         } else if (action === 'openrouter-remove') await openrouter.remove(who.did, await chatgpt.runtime(who.did))
-        else throw invalid('unknown action')
+        else if (action === 'custom-save') {
+          const retry = limit('signIn', who.did)
+          if (retry) return tooMany(res, retry)
+          try {
+            const saved = await customEndpoints.save(who.did, {
+              name: form.get('name') ?? '',
+              baseUrl: form.get('baseUrl') ?? '',
+              key: form.get('key') ?? '',
+              auth: form.get('auth') ?? '',
+              models: form.get('models') ?? '',
+              contextWindow: form.get('contextWindow') ?? '',
+              maxTokens: form.get('maxTokens') ?? '',
+              reasoning: form.get('reasoning') === 'on',
+              images: form.get('images') === 'on',
+            }, await chatgpt.runtime(who.did))
+            log(`${who.handle} added their own model server ${saved.provider} (${saved.models.length} models)`)
+          } catch (e) {
+            if (e instanceof EndpointError) return view(400, undefined, undefined, false, { error: e.message, input: form })
+            throw e
+          }
+          return seeOther(res, '/settings/models#own-server')
+        } else if (action === 'custom-remove') {
+          if (await customEndpoints.remove(who.did, form.get('id') ?? '', await chatgpt.runtime(who.did))) log(`${who.handle} removed one of their own model servers`)
+          return seeOther(res, '/settings/models#own-server')
+        } else throw invalid('unknown action')
         return seeOther(res, '/settings/models')
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>Use the connection form.</p>'))

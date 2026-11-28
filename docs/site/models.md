@@ -66,7 +66,7 @@ In [Settings → Models](/settings/models#background), under **Work Languid does
 
 ## Bring your own account
 
-Connect your own account with a model provider, and the provider bills you directly for what your agent uses. That use spends no Languid credit. Connect accounts on [Model connections](/settings/models), or from a terminal.
+Connect your own account with a model provider, and the provider bills you directly for what your agent uses. That use spends no Languid credit. Connect accounts on [Model connections](/settings/models), or from a terminal. You can also connect [your own model server](#connect-your-own-model-server).
 
 - Only you can use your connections.
 - Languid stores them encrypted and shows only a key's last four characters.
@@ -118,6 +118,30 @@ One [OpenRouter](https://openrouter.ai) account reaches most model providers.
 
 - **Have a key already?** Choose **Paste a key instead**.
 - **Cap spending:** give the key a credit limit in [OpenRouter's settings](https://openrouter.ai/settings/keys).
+
+### Connect your own model server
+
+Use this for a model you host yourself, or a gateway such as LiteLLM, that accepts requests in the format of Anthropic's Messages API (`POST /v1/messages`). Whoever runs the server pays for what your agent uses there, and it spends no Languid credit.
+
+1. On [Model connections](/settings/models#own-server), open **Add a server** under **Your own server**.
+2. Fill in:
+   - **Name:** what the model menus call the server, such as Home GPU.
+   - **Server address:** the address before `/v1/messages`, such as `https://models.example.com`. Pasting it with `/v1` or `/v1/messages` on the end works too.
+   - **API key:** the key your server checks.
+   - **Send the key as:** the `x-api-key` header, as Anthropic does, or an `Authorization: Bearer` header. Pick the one your server reads.
+   - **Model ids:** the ids your server accepts, separated by commas. Leave it empty if the server lists its models at `GET /v1/models`.
+   - **Context window** and **Longest reply:** in tokens. They start at 200,000 and 8,192.
+   - **The models can think before they answer:** turn this on only if the server accepts Anthropic's `thinking` setting.
+   - **The models can read images:** turn this on if the models take images.
+3. Choose **Add server**. Languid sends a short test message to the first model, and saves the server only if the server answers. If the test fails, the page shows the error your server sent.
+4. Pick one of the server's models in the chat's Model menu, under **Your own servers**.
+
+What Languid sends your server:
+
+- Requests to `{address}/v1/messages` with streaming on, the `anthropic-version: 2023-06-01` header and your key, and no `anthropic-beta` header. A server that answers with one JSON reply instead of a stream works too.
+- Your agent's tools as standard `tools`, with `tool_use` and `tool_result` blocks. If your server rejects `cache_control`, Languid sends the request again without it.
+
+On languid.ai, the address must start with `https://` and reach a public internet address. A self-hosted Languid can allow `http://` and addresses on your own network with `LANGUID_ALLOW_LOCAL_MODEL_URLS=1`.
 
 ## Choose a web search service
 

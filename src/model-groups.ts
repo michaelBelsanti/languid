@@ -2,7 +2,7 @@
 // plan, one of their own API keys, or Languid), with Languid's picks and recent choices first.
 
 /** Who pays for a call to this model, for this owner. */
-export type Connection = 'chatgpt' | 'grok' | 'anthropic-key' | 'openrouter-key' | 'languid'
+export type Connection = 'chatgpt' | 'grok' | 'anthropic-key' | 'openrouter-key' | 'custom' | 'languid'
 
 /** The groups, in the order the pickers show them. */
 export const CONNECTIONS: { id: Connection; label: string }[] = [
@@ -10,6 +10,7 @@ export const CONNECTIONS: { id: Connection; label: string }[] = [
   { id: 'grok', label: 'Grok plan' },
   { id: 'anthropic-key', label: 'Your Claude key' },
   { id: 'openrouter-key', label: 'Your OpenRouter key' },
+  { id: 'custom', label: 'Your own servers' },
   { id: 'languid', label: 'Languid' },
 ]
 
@@ -48,6 +49,8 @@ const MAKERS: Record<string, string> = {
 
 /** Who made the model: OpenRouter's ids lead with it (`deepseek/deepseek-v4-flash`), others are the provider. */
 export function makerOf(m: { provider: string; id: string }): string {
+  // An owner's own server (custom-endpoints.ts): its provider id is random, so say whose it is.
+  if (m.provider.startsWith('custom-')) return 'Your server'
   // OpenRouter's "~maker/…" ids are aliases for a maker's latest model: the same maker.
   const key = (m.provider === 'openrouter' && m.id.includes('/') ? m.id.slice(0, m.id.indexOf('/')) : m.provider).replace(/^~/, '')
   return MAKERS[key] ?? key.charAt(0).toUpperCase() + key.slice(1)
