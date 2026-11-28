@@ -34,8 +34,8 @@ test('Home greets the owner by the time of day, over one big box for the agent t
   // No approval cards, no Continue block, no section labels.
   assert.doesNotMatch(html, /class="approval"|class="last"|Start something new|class="hd"/)
   assert.doesNotMatch(html, /things? needs? you/)
-  assert.match(homeMain(view({ waiting: 1 }), opts), /<a class="needs" href="\/inbox"><svg class="shell"[^]*?<\/svg>1 approval waiting in Inbox<\/a>/)
-  assert.match(homeMain(view({ waiting: 4 }), opts), />4 approvals waiting in Inbox<\/a>/)
+  assert.match(homeMain(view({ waiting: 1 }), opts), /<p class="needs"><svg class="shell"[^]*?<\/svg><span>1 approval waiting<\/span><a class="open-inbox" href="\/inbox">Open Inbox<\/a><\/p>/)
+  assert.match(homeMain(view({ waiting: 4 }), opts), />4 approvals waiting<\/span><a class="open-inbox" href="\/inbox">Open Inbox<\/a>/)
   assert.match(homeMain(view(), { ...opts, draft: 'Draft the <post>' }), /autofocus>Draft the &#60;post&#62;<\/textarea>/)
 })
 

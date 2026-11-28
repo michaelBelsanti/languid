@@ -31,7 +31,7 @@ Languid sets up the rest: group access, and threads as topics in your direct mes
 
 ## How your agent replies on Telegram
 
-- **Replies:** your agent chooses what to post, and can choose not to reply. Your agent's thinking stays private.
+- **Replies:** your agent chooses what to post, and can choose not to reply. Your agent's thinking stays private. Each message your agent sends also shows in its Languid thread as a reply, with the chat it went to over it.
 - **Images:** you can send images to your agent, and your agent can send images back. Your agent can't read voice messages, videos or other files yet.
 - **Approvals:** requests to run a command or edit a file arrive as **Allow**, **Always allow** and **Deny** buttons. See [What runs without asking](computers.md#choose-what-runs-without-asking).
 

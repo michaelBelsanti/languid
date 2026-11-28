@@ -43,13 +43,15 @@ After sign-in, the installer shows **What your agents run is saved** and asks `C
 
 - puts a snail in the notification area (look under the ^)
 - starts the runner, the small program that picks up your agents' commands on this PC
-- starts the tray at every login
+- starts the tray at every login, with no window of its own
 
 To connect later, run:
 
 ```powershell
 languid computer setup
 ```
+
+If you don't have an agent yet, setup offers to make one first: this computer runs tools for your agents, so it needs one to work for.
 
 The snail's menu has:
 

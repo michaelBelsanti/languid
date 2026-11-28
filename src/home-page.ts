@@ -104,7 +104,9 @@ export const HOME_STYLE =
   '.home .ask .ask-box:has(textarea:placeholder-shown):not(:has(.tray:not([hidden]))) .go:not([data-control]):not([data-control]){background:var(--tint);color:var(--faint)}' +
   '.home .ask .error{margin:0;font-size:var(--t-sm)}' +
   // Decisions waiting: one quiet line under the box.
-  '.home .needs{display:flex;align-items:center;justify-content:center;gap:var(--s-2);margin:var(--s-3) 0 0;font-size:var(--t-sm);color:var(--ink2);text-decoration:none}.home .needs:hover{color:var(--fg)}' +
+  '.home .needs{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:var(--s-2);margin:var(--s-3) 0 0;font-size:var(--t-sm);color:var(--ink2)}' +
+  // Open Inbox: a Control, the outlined pill (docs/design-system.md).
+  '.home .needs .open-inbox{display:inline-flex;align-items:center;height:var(--control-sm);margin-left:var(--s-1);padding:0 var(--s-4);border:1px solid var(--muted);border-radius:var(--r-pill);color:var(--fg);text-decoration:none}.home .needs .open-inbox:hover{border-color:var(--fg)}' +
   '.home .needs .shell{height:15px;width:auto;flex:none}' +
   // Suggestions: hairline rows, an icon, one line and a muted one under it.
   '.home .sugg{list-style:none;margin:var(--s-5) 0 0;padding:0}' +
@@ -244,7 +246,7 @@ export function homeMain(v: HomeView, o: { agent: string; name: string; notice?:
     `</form>`
 
   const needs = v.waiting
-    ? `<a class="needs" href="/inbox">${ASKING}${v.waiting === 1 ? '1 approval waiting in Inbox' : `${v.waiting} approvals waiting in Inbox`}</a>`
+    ? `<p class="needs">${ASKING}<span>${v.waiting === 1 ? '1 approval waiting' : `${v.waiting} approvals waiting`}</span><a class="open-inbox" href="/inbox">Open Inbox</a></p>`
     : ''
 
   const row = (s: Suggestion) =>
