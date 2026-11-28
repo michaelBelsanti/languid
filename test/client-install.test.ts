@@ -93,8 +93,24 @@ test('Unix installer takes --join, --name and LANGUID_JOIN_CODE, and joins with 
 })
 
 test('the Windows scripts are ASCII: Windows PowerShell 5.1 reads a .ps1 without a BOM as ANSI', () => {
-  for (const f of ['../scripts/install.ps1', '../windows/Languid.ps1']) {
+  for (const f of ['../scripts/install.ps1', '../windows/Languid.ps1', '../windows/Languid.vbs']) {
     const text = fs.readFileSync(new URL(f, import.meta.url), 'utf8')
     assert.doesNotMatch(text, /[^\x00-\x7f]/, f)
   }
+})
+
+test('the Windows tray starts with no console window: the Run key, setup and the installer go through Languid.vbs', async () => {
+  const { windowsTrayCommand } = await import('../src/main.ts')
+  assert.equal(windowsTrayCommand('C:\\Users\\Jo Smith\\AppData\\Local\\Languid\\app'), 'wscript.exe "C:\\Users\\Jo Smith\\AppData\\Local\\Languid\\app\\windows\\Languid.vbs"')
+  const read = (f: string) => fs.readFileSync(new URL(f, import.meta.url), 'utf8')
+  // Window style 0 (hidden), and don't wait: wscript exits and the tray runs on.
+  assert.match(read('../windows/Languid.vbs'), /\.Run "powershell\.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & script & """", 0, False/)
+  assert.match(read('../windows/Languid.vbs'), /"Languid\.ps1"/)
+  const tray = read('../windows/Languid.ps1')
+  assert.match(tray, /\$LoginCommand = "wscript\.exe `"\$\(Join-Path \$PSScriptRoot 'Languid\.vbs'\)`""/)
+  assert.match(tray, /Set-ItemProperty -Path \$RunKey -Name 'Languid' -Value \$LoginCommand/)
+  assert.doesNotMatch(tray, /Value \$cmd|-Value "powershell/)
+  const install = read('../scripts/install.ps1')
+  assert.match(install, /Start-Process -FilePath wscript\.exe/)
+  assert.equal(install.match(/Start-Process[^\n]*Languid\.ps1/g)?.length, 1, 'only the fallback for an older copy starts powershell directly')
 })

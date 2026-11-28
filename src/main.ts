@@ -2505,7 +2505,7 @@ async function setupComputer(state: ReturnType<typeof loadState>, values: any) {
     const config = { label: names.label, node: process.execPath, cli: path.join(ROOT, 'src/cli.ts'), home: home(), log, path: process.env.PATH ?? '' }
     fs.writeFileSync(path.join(dir, 'runners', `${names.label}.json`), JSON.stringify(config, null, 2) + '\n')
     fs.writeFileSync(path.join(dir, 'snail.json'), JSON.stringify(snailPaths(ROOT)))
-    const reg = spawnSync('reg', ['add', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'Languid', '/t', 'REG_SZ', '/d', `powershell.exe ${windowsTrayArgs(ROOT)}`, '/f'], { encoding: 'utf8', windowsHide: true })
+    const reg = spawnSync('reg', ['add', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'Languid', '/t', 'REG_SZ', '/d', windowsTrayCommand(ROOT), '/f'], { encoding: 'utf8', windowsHide: true })
     if (reg.status !== 0) throw new Error(`couldn't add Languid to the login items: ${(reg.stderr || reg.stdout).trim()}`)
     // A tray that's already running picks up the new runner within a few seconds; a second one exits.
     startWindowsTray()
@@ -2678,19 +2678,23 @@ async function startTray(): Promise<string | undefined> {
   }
 }
 
-/** Arguments for powershell.exe that run the Windows tray, as one command line (the Run key's too). */
-function windowsTrayArgs(root: string): string {
-  return `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "${path.join(root, 'windows', 'Languid.ps1')}"`
+/**
+ * The command that starts the Windows tray, the Run key's too: wscript.exe running windows/Languid.vbs,
+ * which starts Languid.ps1 hidden. Started as `powershell.exe -WindowStyle Hidden` directly, the tray
+ * kept a console window open at login (Windows Terminal ignores the flag), and closing it quit the tray.
+ */
+export function windowsTrayCommand(root: string): string {
+  return `wscript.exe "${path.win32.join(root, 'windows', 'Languid.vbs')}"`
 }
 
 /**
- * Starts the Windows tray the way Windows does at login: Start-Process, which gives it a console of
- * its own to hide. (A detached spawn from node gives powershell.exe no console at all.) A tray that's
- * already running makes the new one exit.
+ * Starts the Windows tray the way Windows does at login, through Languid.vbs, from Start-Process so it
+ * outlives this command. (A detached spawn from node never started it.) A tray that's already running
+ * makes the new one exit.
  */
 function startWindowsTray() {
-  const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'Start-Process -WindowStyle Hidden -FilePath powershell.exe -ArgumentList $env:LANGUID_TRAY_ARGS'], {
-    encoding: 'utf8', windowsHide: true, env: { ...process.env, LANGUID_TRAY_ARGS: windowsTrayArgs(ROOT) },
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', 'Start-Process -FilePath wscript.exe -ArgumentList $env:LANGUID_TRAY_ARGS'], {
+    encoding: 'utf8', windowsHide: true, env: { ...process.env, LANGUID_TRAY_ARGS: `"${path.win32.join(ROOT, 'windows', 'Languid.vbs')}"` },
   })
   if (r.error || r.status !== 0) throw new Error(`couldn't start the Languid tray: ${r.error?.message ?? (r.stderr || r.stdout).trim()}`)
 }

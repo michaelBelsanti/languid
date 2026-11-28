@@ -171,6 +171,14 @@ function Add-UserPath([string]$dir) {
 }
 
 # MARK: The install, as a function so a failing step can be reported (and nothing leaks into the session).
+# Starts the tray with no console window: through Languid.vbs (wscript.exe is windowless), or in an
+# older copy without one, through powershell.exe hidden.
+function Start-Tray([string]$dir) {
+  $vbs = Join-Path $dir 'windows\Languid.vbs'
+  if (Test-Path $vbs) { Start-Process -FilePath wscript.exe -ArgumentList @("`"$vbs`"") }
+  else { Start-Process -WindowStyle Hidden -FilePath powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "`"$dir\windows\Languid.ps1`"") }
+}
+
 function Install-Languid {
   if (-not (Get-Command tar -ErrorAction SilentlyContinue)) { Fail 'needs tar, which comes with Windows 10 and later' }
   # Node: this PC's own if it's new enough, else ours (kept from an earlier install, or fetched now).
@@ -289,7 +297,7 @@ function Install-Languid {
     if ($Swapped -and -not $Committed) {
       Remove-Item -Recurse -Force $App -ErrorAction SilentlyContinue
       if (Test-Path $Old) { Move-Item $Old $App }
-      if ($tray) { Start-Process -WindowStyle Hidden -FilePath powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$App\windows\Languid.ps1`"") }
+      if ($tray) { Start-Tray $App }
     }
     $Lock.Dispose()
     Remove-Item -Force $LockPath -ErrorAction SilentlyContinue
@@ -302,7 +310,7 @@ function Install-Languid {
 
   # A computer set up from this install keeps running the old code until the tray restarts it.
   if ($tray) {
-    Start-Process -WindowStyle Hidden -FilePath powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', "`"$App\windows\Languid.ps1`"")
+    Start-Tray $App
     Say 'restarted the Languid tray'
   }
 

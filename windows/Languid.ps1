@@ -3,7 +3,8 @@
 # It runs this computer's runners as its children, one per languid home, each from a config file in
 # %APPDATA%\Languid\runners (written by `languid computer setup`; RunnerConfig in src/mac-app.ts).
 # A runner's stdin is a pipe from here, so it exits when the tray does (LANGUID_APP). Setup starts
-# it, and the HKCU Run key starts it at login. One tray runs per login: a second one exits.
+# it, and the HKCU Run key starts it at login, both through Languid.vbs so no console window opens.
+# One tray runs per login: a second one exits.
 #
 # Windows PowerShell 5.1 and WinForms, which come with Windows: nothing to build or install.
 $ErrorActionPreference = 'Stop'
@@ -28,6 +29,8 @@ $RunnersDir = Join-Path $Root 'runners'
 $RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $ExitRevoked = 3
 $TrayScript = $PSCommandPath
+# What the Run key starts at login: Languid.vbs, which starts this script with no console window.
+$LoginCommand = "wscript.exe `"$(Join-Path $PSScriptRoot 'Languid.vbs')`""
 
 $created = $false
 $mutex = New-Object System.Threading.Mutex($true, 'Local\ai.languid.Tray', [ref]$created)
@@ -246,6 +249,13 @@ function Get-Ago($at) {
 
 function Test-StartsAtLogin { return [bool](Get-ItemProperty -Path $RunKey -Name 'Languid' -ErrorAction SilentlyContinue) }
 
+# Older setups wrote a Run key that starts powershell.exe straight away, which leaves a console
+# window open at login; closing it quits the tray. Point it at Languid.vbs instead.
+try {
+  $old = (Get-ItemProperty -Path $RunKey -Name 'Languid' -ErrorAction SilentlyContinue).Languid
+  if ($old -and $old -ne $LoginCommand) { Set-ItemProperty -Path $RunKey -Name 'Languid' -Value $LoginCommand; Write-TrayLog 'login item now starts Languid.vbs' }
+} catch {}
+
 function Disabled($text) { $i = New-Object System.Windows.Forms.ToolStripMenuItem($text); $i.Enabled = $false; return $i }
 
 function Update-Menu {
@@ -279,8 +289,7 @@ function Update-Menu {
   $login.add_Click({
     if (Test-StartsAtLogin) { Remove-ItemProperty -Path $RunKey -Name 'Languid' }
     else {
-      $cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$TrayScript`""
-      Set-ItemProperty -Path $RunKey -Name 'Languid' -Value $cmd
+      Set-ItemProperty -Path $RunKey -Name 'Languid' -Value $LoginCommand
     }
     Update-Menu
   })
