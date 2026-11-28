@@ -57,7 +57,8 @@ test('Inkling and DeepSeek V4.1 Flash on Together get strict tools too; other To
     assert.equal(bash.parameters.required[0], CALL_INTENTION, id)
     assert.deepEqual(bash.parameters.properties.computer.anyOf[1], { type: 'null' }, id)
   }
-  const other = (await runtime()).getModel('together' as any, 'deepseek-ai/DeepSeek-V4-Pro-0813')!
+  // Any Together model outside STRICT_MODELS. V4-Pro-0813 left the catalog in pi 1.7.0.
+  const other = (await runtime()).getModel('together' as any, 'zai-org/GLM-5.3')!
   const bash = (await payloadFor(other, {})).tools.find((t: any) => t.function.name === 'bash').function
   assert.notEqual(bash.strict, true)
   assert.equal(bash.parameters.required[0], CALL_INTENTION)
