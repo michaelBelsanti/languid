@@ -22,7 +22,7 @@ Working today, on a local dev stack and on the hosted service at [languid.ai](ht
 1. Move the hosted service to the Spaces beta, after Dec 1 (section 1, Hosted service). Time-bound: the alpha PDS has no supported future.
 2. Work items (section 4): pending model turns and tool calls, derived from records, that any worker can claim.
 3. Schedules, as a source of work items.
-4. Easy self-hosting: one image, one command.
+4. Easy self-hosting: the service alone against your own PDS.
 5. Installing the CLI without a checkout.
 
 ## 1. Using it
@@ -52,10 +52,9 @@ Working today, on a local dev stack and on the hosted service at [languid.ai](ht
 - [x] **Hosted service** (Nov 10–13). PDS at `pds.languid.ai` on the real PLC, `name.languid.ai` handles, invite-only with crawlers off; the service public at https://languid.ai. See [docs/hosting.md](docs/hosting.md).
   - [ ] The hosted PDS is the Spaces alpha; volume snapshots are its only backup.
   - [ ] **Move to the Spaces beta** (from Dec 1). Bluesky says the alpha's migration to beta won't be smooth. Proposed in [decisions](docs/decisions.md) (2026-11-14): ask Bluesky for a supported path first; otherwise a new beta PDS beside the alpha one, agents and the installation owner moved by account migration, spaces made again and their records copied one at a time (generalizing `src/migrate.ts`), and invited owners moved on their next sign-in.
-- [ ] **Easy self-hosting.** Self-hosting today needs two apps, wildcard DNS with an ACME challenge, and hand-made secrets. Simplify toward:
-  - one image with the PDS and the service on one volume and one domain, started with `docker compose up` on any VPS, or one Fly app;
-  - Caddy with on-demand TLS (as Bluesky's PDS installer does), so handles need only a wildcard A record;
-  - `languid setup` generating secrets and printing the DNS records to add.
+- [ ] **Easy self-hosting.** Languid doesn't ship a PDS (Cameron, 2026-11-27). `selfhost/install.sh` runs the service in Docker against a Spaces PDS you already run ([docs/self-hosting.md](docs/self-hosting.md)). Still to do:
+  - a published image, so self-hosters don't build one (and without Tailscale);
+  - an existing account as the installation owner, instead of a new one from `languid init`.
 - [ ] **Lexicons.** Record shapes exist only as TypeScript (`src/records.ts`). Needed: JSON lexicon schemas for every `ai.languid.*` record and XRPC method, published with DNS TXT records for each NSID group, and validation on write.
 
 ## 2. Memory

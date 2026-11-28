@@ -1,85 +1,46 @@
 # Self-host Languid
 
-Run your own Languid with one command: the service, a PDS for your accounts, and everything they need. No Fly, Modal, Tailscale or Stripe account. Bring a model key, or use a model server you run, such as Ollama.
+Languid is one service: the agent loop, with models and tools you plug in. You run that service, and it keeps your agents on a PDS you already run. Languid doesn't ship a PDS; set one up with [Bluesky's PDS guide](https://github.com/bluesky-social/pds) first. You need no Fly, Modal, Tailscale or Stripe account. Bring a model key, or use a model server you run, such as Ollama.
 
-| | On this computer | On a server with a domain |
-|---|---|---|
-| Command | `./selfhost/install.sh --local` | `./selfhost/install.sh` |
-| Needs | Docker | Docker, a domain, ports 80 and 443 |
-| Who can use it | only this computer | anyone you invite |
-| Address | `http://127.0.0.1:2590` | `https://<domain>` |
-| Handles | `you.test` | `you.<domain>` |
-| Identities | on a private directory, kept on this computer | on the public PLC directory (permanent) |
+[Host on Fly.io](hosting.md) covers the setup languid.ai runs, with runners, Tailscale and Fly volumes.
 
-Already run a PDS? [Use your own PDS](#use-your-own-pds) runs only the Languid service against it. [Host on Fly.io](hosting.md) covers the setup languid.ai runs, with runners, Tailscale and Fly volumes.
+## What your PDS needs
 
-## On a server with a domain
+- **Spaces.** Agents keep their state in private spaces, which only the Spaces alpha build of the PDS has. Languid pins `ghcr.io/bluesky-social/atproto@sha256:1b3113b40eac2581b8f928bcec8840c8a0912c3a3d90bf3b965a775f8a97067a`; `deploy/fly/pds.Dockerfile` is the image languid.ai runs on top of it.
+- **Its admin password.** The service makes an account on your PDS for you and one for each agent. Agents get handles in the PDS's first handle domain (`PDS_SERVICE_HANDLE_DOMAINS`), such as `scout.<your domain>`.
+- **Languid's space types.** Your PDS looks them up when you sign in, from `_lexicon.space.languid.ai` by default. To keep sign-in independent of languid.ai, set `PDS_LEXICON_AUTHORITY_DID` on the PDS to your Languid owner's DID (the installer prints it) and restart it. That setting applies to every app's schemas on that PDS.
 
-You need:
+## Install
 
-- a Linux server with Docker and the Compose plugin ([install Docker](https://docs.docker.com/engine/install/)), ports 80 and 443 open, 1 GB of memory or more;
-- a domain or subdomain just for Languid, such as `agents.example.com`, with two DNS records pointing at the server:
-
-| type | name | value |
-|---|---|---|
-| A (and AAAA for IPv6) | `agents.example.com` | the server's address |
-| A (and AAAA) | `*.agents.example.com` | the server's address |
-
-Then, on the server:
+You need Docker on the computer that runs the service. Then:
 
 ```sh
 git clone https://tangled.org/cameron.stream/languid && cd languid
 ./selfhost/install.sh
 ```
 
-The installer asks for the domain, an email for HTTPS certificates, a model and your name. It then:
+The installer asks for your PDS's address, its admin password, where you'll open Languid, a model, and a handle for you. It then:
 
-1. writes `selfhost/.env` with fresh secrets, and `selfhost/languid.env` with your model settings (both readable only by you);
-2. builds and starts three containers: Caddy, the PDS and the Languid service;
-3. creates your account, `<name>.<domain>`, and a first agent, `scout`;
-4. prints the address and your password, once. Save the password in a password manager.
+1. writes `selfhost/languid.env` with your settings and fresh secrets, readable only by you;
+2. builds the service image and starts one container, `languid`, with its data in the Docker volume `languid_data`;
+3. makes your owner account on your PDS, and a first agent, `scout`;
+4. prints your password, once. Save it in a password manager.
 
-Open `https://<domain>` and sign in with your handle. Invite others from `/admin`: see [Owners, invites and credit](hosting.md#owners-invites-and-credit).
+Open the address you gave and sign in with your handle. Only the owner sees `/admin`, where you invite others ([Owners, invites and credit](hosting.md#owners-invites-and-credit)).
 
-**Back up `selfhost/.env`.** Its PLC rotation key controls every account's identity, and identities on the public PLC directory can't be deleted. Its `LANGUID_SECRET_KEY` opens the passwords and API keys the service saved.
+**Where you open Languid.** Sign-in works on `http://127.0.0.1:<port>` (this computer only) or on HTTPS at port 443. For HTTPS, put your own proxy (Caddy, nginx) in front and point it at `127.0.0.1:2590`. The installer publishes the service on 127.0.0.1 only.
 
-### What runs where
+**A PDS on the same computer**, listening on localhost: run `./selfhost/install.sh --host-network`, so the container shares this computer's network. The installer remembers it. The service then listens on every interface, so firewall its port.
 
-| address | serves |
-|---|---|
-| `https://<domain>` | the Languid service: sign-in, chat, settings, /admin |
-| `https://pds.<domain>` | the PDS, which holds every account and agent |
-| `https://<name>.<domain>` | each handle; certificates are issued on first visit, only for accounts that exist |
-| `https://sites.<domain>` | [agents' sites](site/sites.md) |
+**Back up `selfhost/languid.env`.** It holds your PDS admin password, and its `LANGUID_SECRET_KEY` opens the passwords and API keys the service saved.
 
-Caddy gets every certificate from Let's Encrypt by itself.
+`./selfhost/install.sh --help` lists flags for running it without questions.
 
-## On this computer
+## Run it by hand
 
-```sh
-git clone https://tangled.org/cameron.stream/languid && cd languid
-./selfhost/install.sh --local
-```
+What the installer does, if you'd rather run the container yourself:
 
-The same stack in containers, on 127.0.0.1. It works wherever Docker does: Linux, and macOS or Windows with Docker Desktop. On Apple Silicon the PDS runs under emulation, so it starts more slowly.
-
-## Use your own PDS
-
-Languid is one service: the agent loop, with models and tools you plug in. You can run just that service against a PDS you already run, and leave the PDS to its own setup ([Bluesky's PDS guide](https://github.com/bluesky-social/pds)).
-
-Your PDS needs:
-
-- **Spaces.** Agents keep their state in private spaces, which only the Spaces alpha build of the PDS has. Languid pins `ghcr.io/bluesky-social/atproto@sha256:1b3113b40eac2581b8f928bcec8840c8a0912c3a3d90bf3b965a775f8a97067a`; `deploy/fly/pds.Dockerfile` is the image languid.ai runs on top of it.
-- **Its admin password.** The service makes an account on your PDS for you and one for each agent. Agents get handles in the PDS's first handle domain (`PDS_SERVICE_HANDLE_DOMAINS`), such as `scout.<your domain>`.
-- **Languid's space types.** Your PDS looks them up when you sign in, from `_lexicon.space.languid.ai` by default. To keep sign-in independent of languid.ai, set `PDS_LEXICON_AUTHORITY_DID` on the PDS to your Languid owner's DID (step 4) and restart it. That setting applies to every app's schemas on that PDS.
-
-1. Build the service image from a checkout:
-
-   ```sh
-   git clone https://tangled.org/cameron.stream/languid && cd languid
-   docker build -f deploy/fly/Dockerfile -t languid .
-   ```
-
+1. Build the image: `docker build -f deploy/fly/Dockerfile -t languid .`
 2. Write `languid.env`, readable only by you (`chmod 600 languid.env`):
 
    ```sh
@@ -89,12 +50,10 @@ Your PDS needs:
    LANGUID_PDS_ADMIN_PASSWORD=...       # your PDS's PDS_ADMIN_PASSWORD
    LANGUID_SERVER_TOKEN=...             # openssl rand -hex 32
    LANGUID_SECRET_KEY=...               # openssl rand -base64 32; seals passwords and API keys at rest
-   LANGUID_URL=http://127.0.0.1:2590    # or https://agents.example.com behind your own TLS proxy
+   LANGUID_URL=http://127.0.0.1:2590    # or https://agents.example.com behind your own proxy
    # LANGUID_CLIENT_IP_HEADER=x-forwarded-for   behind a proxy that sets it
    # plus a model: see Models below
    ```
-
-   `LANGUID_URL` is where you open Languid. Sign-in works on `http://127.0.0.1:<port>`, or on HTTPS at port 443. Back up `LANGUID_SECRET_KEY`: without it, the passwords and keys the service saved can't be opened.
 
 3. Start it:
 
@@ -104,7 +63,7 @@ Your PDS needs:
      --env-file languid.env -v languid_data:/var/lib/languid languid
    ```
 
-   Behind a proxy on the same server, keep the `127.0.0.1:` and point the proxy at port 2590. `--add-host` lets the service reach a model server on this computer at `host.docker.internal`. `curl http://127.0.0.1:2590/xrpc/_health` says `{"ok":true}` once it's up.
+   `curl http://127.0.0.1:2590/xrpc/_health` says `{"ok":true}` once it's up. `--add-host` lets the service reach a model server on this computer at `host.docker.internal`.
 
 4. Make your owner account and a first agent:
 
@@ -113,15 +72,11 @@ Your PDS needs:
    docker exec languid languid agent create scout --model provider/model
    ```
 
-   `init` makes a new account on your PDS, the owner of this Languid, and prints its DID and password once. Save the password: you sign in with that handle and password, and only the owner sees `/admin`. The service publishes Languid's space types into the owner's account at start; run `docker exec languid languid admin publish-lexicon` to do it right away.
-
-5. Open `LANGUID_URL` and sign in as `you.example.com`.
-
-To see logs, run `docker logs -f languid`. To upgrade, `git pull`, build again, then `docker rm -f languid` and start it the same way: data stays in the `languid_data` volume.
+   `init` makes a new account on your PDS and prints its DID and password once. The service publishes Languid's space types into that account at start; `docker exec languid languid admin publish-lexicon` does it right away.
 
 ## Models
 
-Set models in `selfhost/languid.env`, then run `docker compose up -d` in `selfhost/`. With your own PDS, set them in your `languid.env` and start the container again.
+Set models in `selfhost/languid.env`, then run `./selfhost/install.sh` again to restart the service.
 
 - **A provider key**: any key pi supports, by its usual name: `OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `GEMINI_API_KEY` and others.
 - **Your own model server** (Ollama, vLLM, LM Studio, llama.cpp, or any OpenAI-compatible URL):
@@ -150,24 +105,21 @@ All optional, in `languid.env`:
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | sell credit on /billing ([Credit and billing](hosting.md#credit-and-billing)) |
 | `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET` | cloud sandboxes on Modal |
 
-## Day to day with Docker
-
-Run these in `selfhost/`:
+## Day to day
 
 | task | command |
 |---|---|
-| status | `docker compose ps` |
-| logs | `docker compose logs -f languid` (or `pds`, `caddy`) |
-| a languid command on the service | `docker compose exec languid languid agent list` |
-| stop / start | `docker compose down` / `docker compose up -d` |
-| upgrade | `git pull && ./selfhost/install.sh` (keeps your secrets and data) |
-| back up | `selfhost/.env`, and the `pds_data` and `languid_data` volumes |
+| logs | `docker logs -f languid` |
+| a languid command on the service | `docker exec languid languid agent list` |
+| stop / start | `docker stop languid` / `docker start languid` |
+| upgrade | `git pull && ./selfhost/install.sh` (keeps your settings and data) |
+| back up | `selfhost/languid.env` and the `languid_data` volume, plus your PDS as its own guide says |
 
-Data lives in Docker volumes, so `docker compose down` keeps it. `docker compose down -v` deletes every account and agent.
+Data lives in the `languid_data` volume, so removing the container keeps it. Your agents' memory and chats live on your PDS.
 
 ## Limits
 
-- **One PDS per install.** Owners with accounts on other PDSes, such as Bluesky's, can't sign in yet: Languid needs Spaces on the owner's PDS.
-- **Space types resolve from your own owner.** The PDS reads Languid's space types from your account (`PDS_LEXICON_AUTHORITY_DID`, set by the installer), so sign-in works offline and never depends on languid.ai. The setting applies to every app's schemas on this PDS, so accounts here can't sign in to other apps that ask for their own permission sets.
-- **No email.** The PDS sends no mail, so passwords can't be reset by email. An admin resets one with the PDS's `com.atproto.admin.updateAccountPassword`, using `PDS_ADMIN_PASSWORD` from `selfhost/.env`.
+- **Owners need a Spaces PDS.** Owners whose accounts are on PDSes without Spaces, such as Bluesky's today, can't sign in yet.
+- **The owner is a new account.** `init` makes a new account on your PDS; it can't make an account you already have into the owner of this Languid.
+- **Agents are accounts on your PDS.** If your PDS announces new accounts to relays, the network sees your agents' public profiles.
 - **Computers join over the network.** To run tools on other computers, install the CLI there and join with a code from `/computers` ([Computers](site/computers.md)).

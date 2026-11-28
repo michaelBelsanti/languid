@@ -1,31 +1,32 @@
 #!/usr/bin/env bash
-# Set up a self-hosted Languid with Docker: the PDS, the languid service and (with a domain) Caddy for
-# HTTPS. Run it again any time: it keeps the secrets and data it made, rebuilds and restarts.
+# Run the Languid service with Docker against a PDS you already run (one with Spaces). Run it again any
+# time: it keeps its settings and data, rebuilds and restarts.
 #
-#   ./selfhost/install.sh                          asks for a domain, an email and a model
-#   ./selfhost/install.sh --local                  this computer only, no domain (http://127.0.0.1:2590)
-#   ./selfhost/install.sh --domain example.com --email you@example.com --owner you \
-#       --model-key OPENROUTER_API_KEY=sk-... --yes
+#   ./selfhost/install.sh                       asks for your PDS, its admin password, an address and a model
+#   ./selfhost/install.sh --pds https://pds.example.com --owner you.example.com \
+#       --url https://agents.example.com --model-key OPENROUTER_API_KEY=sk-... --yes
 #   ./selfhost/install.sh --openai-url http://host.docker.internal:11434/v1 --openai-models qwen3:8b
+#   ./selfhost/install.sh --host-network        share this computer's network (a PDS on localhost here)
 #
-# It writes selfhost/.env (infrastructure secrets) and selfhost/languid.env (models and options), both
-# mode 0600 and git-ignored. See docs/self-hosting.md.
+# The PDS admin password comes from a prompt, or LANGUID_PDS_ADMIN_PASSWORD in the environment.
+# It writes selfhost/languid.env (mode 0600, git-ignored) and runs one container, `languid`, with its
+# data in the Docker volume languid_data. See docs/self-hosting.md.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-local_mode=0 domain="" email="" owner="" yes=0 model_key="" openai_url="" openai_models="" default_model="" agent="scout"
-usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+pds="" url="" owner="" yes=0 model_key="" openai_url="" openai_models="" default_model="" agent="scout" host_network=0
+usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 while [ $# -gt 0 ]; do
   case "$1" in
-    --local) local_mode=1 ;;
-    --domain) domain=${2:?}; shift ;;
-    --email) email=${2:?}; shift ;;
+    --pds) pds=${2:?}; shift ;;
+    --url) url=${2:?}; shift ;;
     --owner) owner=${2:?}; shift ;;
     --model-key) model_key=${2:?}; shift ;;
     --openai-url) openai_url=${2:?}; shift ;;
     --openai-models) openai_models=${2:?}; shift ;;
     --model) default_model=${2:?}; shift ;;
     --agent) agent=${2:?}; shift ;;
+    --host-network) host_network=1 ;;
     --yes|-y) yes=1 ;;
     -h|--help) usage ;;
     *) echo "unknown option: $1" >&2; usage 1 ;;
@@ -45,55 +46,26 @@ hex() { od -An -tx1 -N32 /dev/urandom | tr -d ' \n'; }
 b64() { head -c 32 /dev/urandom | base64 | tr -d '\n'; }
 
 command -v docker >/dev/null || die "Docker is required: https://docs.docker.com/engine/install/"
-docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is required (the 'docker compose' plugin)"
 
-# ---- settings -------------------------------------------------------------------------------------
-if [ -f .env ]; then
-  say "Using the existing selfhost/.env"
-  # shellcheck disable=SC1091
-  . ./.env
-  case "${COMPOSE_FILE:-}" in compose.local.yaml) local_mode=1 ;; esac
-  domain=${LANGUID_DOMAIN:-$domain}
-  # Installs from before the key existed: add it. Secrets already in state.json stay readable.
-  if ! grep -q '^LANGUID_SECRET_KEY=' .env; then
-    (umask 077; echo "LANGUID_SECRET_KEY=$(b64)" >> .env)
-    say "Added LANGUID_SECRET_KEY to selfhost/.env (back it up with the rest of the file)"
-  fi
-else
-  if [ "$local_mode" = 0 ] && [ -z "$domain" ]; then
-    echo "Languid needs a domain of its own, with DNS records @ and * pointing at this server."
-    echo "(For a quick try on this computer with no domain, run: $0 --local)"
-    ask domain "Domain (e.g. agents.example.com)"
-    [ -n "$domain" ] || die "a domain is required (or use --local)"
-  fi
-  if [ "$local_mode" = 0 ]; then
-    domain=${domain#https://}; domain=${domain%%/*}
-    [ -n "$email" ] || ask email "Email for Let's Encrypt certificates"
-    [ -n "$email" ] || die "an email is required for HTTPS certificates"
-  fi
-  umask 077
-  {
-    echo "# Written by selfhost/install.sh. Keep it safe: these keys control every account on the PDS."
-    if [ "$local_mode" = 1 ]; then
-      echo "COMPOSE_FILE=compose.local.yaml"
-    else
-      echo "COMPOSE_FILE=compose.yaml"
-      echo "LANGUID_DOMAIN=$domain"
-      echo "ACME_EMAIL=$email"
-    fi
-    echo "PDS_JWT_SECRET=$(hex)"
-    echo "PDS_ADMIN_PASSWORD=$(hex)"
-    # The PLC rotation key can rewrite every account's identity: back this file up.
-    echo "PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX=$(hex)"
-    echo "LANGUID_SERVER_TOKEN=$(hex)"
-    # Seals passwords and owners' API keys at rest; without it, Settings won't store API keys.
-    echo "LANGUID_SECRET_KEY=$(b64)"
-  } > .env
-  umask 022
-  say "Wrote selfhost/.env (secrets; back it up)"
+if [ -f .env ] && grep -q '^COMPOSE_FILE=' .env; then
+  die "selfhost/.env is from the old Docker setup with its own PDS, which Languid no longer ships.
+Stop it with: docker compose -p languid down (or -p languid-local). Its data stays in Docker volumes.
+Then see docs/self-hosting.md to run the service against your own PDS."
 fi
 
+# ---- settings -------------------------------------------------------------------------------------
 if [ ! -f languid.env ]; then
+  echo "Languid runs against a PDS you already run. It needs the Spaces alpha build of the PDS and its"
+  echo "admin password: Languid makes your owner account and one account per agent there."
+  [ -n "$pds" ] || ask pds "PDS address (e.g. https://pds.example.com)"
+  [ -n "$pds" ] || die "a PDS address is required"
+  pds=${pds%/}
+  admin=${LANGUID_PDS_ADMIN_PASSWORD:-}
+  if [ -z "$admin" ] && [ -t 0 ]; then read -r -s -p "PDS admin password (PDS_ADMIN_PASSWORD): " admin; echo; fi
+  [ -n "$admin" ] || die "the PDS admin password is required (or set LANGUID_PDS_ADMIN_PASSWORD)"
+  [ -n "$url" ] || ask url "Where you'll open Languid (http://127.0.0.1:<port>, or https:// behind your own proxy)" "http://127.0.0.1:2590"
+  url=${url%/}
+
   if [ -z "$model_key" ] && [ -z "$openai_url" ]; then
     echo
     echo "Which models should agents run on? (You can change this later in selfhost/languid.env.)"
@@ -118,10 +90,18 @@ if [ ! -f languid.env ]; then
   fi
   umask 077
   {
-    echo "# The languid service's settings: model keys and options. Restart after editing:"
-    echo "#   docker compose -f selfhost/compose... up -d   (or rerun ./selfhost/install.sh)"
-    echo "# Any provider pi supports works by its usual key name (OPENROUTER_API_KEY, ANTHROPIC_API_KEY,"
-    echo "# OPENAI_API_KEY, XAI_API_KEY, GEMINI_API_KEY, ...). docs/self-hosting.md lists the options."
+    echo "# The Languid service's settings, written by selfhost/install.sh. Keep it safe and back it up:"
+    echo "# it holds your PDS admin password, and LANGUID_SECRET_KEY opens the passwords and API keys the"
+    echo "# service saves. After editing, run ./selfhost/install.sh again. docs/self-hosting.md lists the options."
+    echo "LANGUID_ROLE=host"
+    echo "LANGUID_SELFHOST=1"
+    echo "LANGUID_PDS=$pds"
+    echo "LANGUID_PDS_ADMIN_PASSWORD=$admin"
+    echo "LANGUID_URL=$url"
+    echo "LANGUID_SERVER_TOKEN=$(hex)"
+    echo "LANGUID_SECRET_KEY=$(b64)"
+    case "$url" in https://*) echo "# Behind a proxy that sets it; rate limits key on the client's address."; echo "LANGUID_CLIENT_IP_HEADER=x-forwarded-for" ;; esac
+    echo "# Any provider pi supports works by its usual key name (OPENROUTER_API_KEY, ANTHROPIC_API_KEY, ...)."
     [ -n "$model_key" ] && echo "$model_key"
     if [ -n "$openai_url" ]; then
       echo "LANGUID_OPENAI_BASE_URL=$openai_url"
@@ -129,64 +109,72 @@ if [ ! -f languid.env ]; then
       echo "# LANGUID_OPENAI_API_KEY="
     fi
     [ -n "$default_model" ] && echo "LANGUID_DEFAULT_MODEL=$default_model"
-    echo "# Make yourself the only one who can sign up, or hand out invites on /admin."
+    true
   } > languid.env
   umask 022
-  say "Wrote selfhost/languid.env"
+  say "Wrote selfhost/languid.env (secrets; back it up)"
+elif ! grep -q '^LANGUID_SECRET_KEY=' languid.env; then
+  (umask 077; echo "LANGUID_SECRET_KEY=$(b64)" >> languid.env)
+  say "Added LANGUID_SECRET_KEY to selfhost/languid.env (back it up with the rest of the file)"
 fi
+
+# --host-network is remembered, so running it again starts the container the same way.
+if [ "$host_network" = 1 ]; then
+  grep -q '^LANGUID_DOCKER_NETWORK=host$' languid.env || echo "LANGUID_DOCKER_NETWORK=host" >> languid.env
+elif grep -q '^LANGUID_DOCKER_NETWORK=host$' languid.env; then
+  host_network=1
+fi
+url=$(sed -n 's/^LANGUID_URL=//p' languid.env | tail -1)
+port=2590
+case "$url" in http://127.0.0.1:*|http://localhost:*) port=${url##*:} ;; esac
 
 # ---- start ----------------------------------------------------------------------------------------
-say "Building and starting (the first build takes a few minutes)"
-docker compose up -d --build
-
-if [ "$local_mode" = 1 ]; then
-  url=http://127.0.0.1:2590 handle_domain=.test
+say "Building the image (the first build takes a few minutes)"
+docker build -q -f ../deploy/fly/Dockerfile -t languid:selfhost .. >/dev/null
+docker rm -f languid >/dev/null 2>&1 || true
+if [ "$host_network" = 1 ]; then
+  net=(--network host -e "PORT=$port")
+  in_port=$port
 else
-  url="https://$domain" handle_domain=".$domain"
+  net=(-p "127.0.0.1:$port:2590" --add-host host.docker.internal:host-gateway)
+  in_port=2590
 fi
+docker run -d --name languid --restart unless-stopped "${net[@]}" \
+  --env-file languid.env -v languid_data:/var/lib/languid languid:selfhost >/dev/null
 
-healthy() { docker compose exec -T languid node -e "fetch('http://127.0.0.1:2590/xrpc/_health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" 2>/dev/null; }
-wait_healthy() {
-  for _ in $(seq 1 90); do healthy && return 0; sleep 2; done
-  die "the service didn't come up; see: docker compose logs languid pds"
-}
+healthy() { docker exec languid node -e "fetch('http://127.0.0.1:$in_port/xrpc/_health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" 2>/dev/null; }
 say "Waiting for the service"
-wait_healthy
+for _ in $(seq 1 60); do healthy && break; sleep 2; done
+healthy || die "the service didn't come up; see: docker logs languid"
 
 # ---- the owner and a first agent ------------------------------------------------------------------
-lang() { docker compose exec -T languid languid "$@"; }
-owner_json=$(docker compose exec -T languid node -e "
+lang() { docker exec languid languid "$@" 2>/dev/null; }
+owner_handle=$(docker exec languid node -e "
   const s = JSON.parse(require('fs').readFileSync(process.env.LANGUID_HOME + '/state.json', 'utf8'))
-  if (s.owner) console.log(JSON.stringify({ handle: s.owner.handle }))" 2>/dev/null || true)
-if [ -z "$owner_json" ]; then
-  [ -n "$owner" ] || ask owner "Your name, for your handle (<name>$handle_domain)" "${USER:-owner}"
-  owner=$(printf '%s' "$owner" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9-')
-  [ -n "$owner" ] || die "pick a name of letters, digits and dashes"
-  [ "$local_mode" = 1 ] || echo "Creating $owner$handle_domain on the public PLC directory (DIDs there are permanent)."
-  init_out=$(lang init "$owner$handle_domain") || die "couldn't create $owner$handle_domain; see: docker compose logs languid pds"
+  if (s.owner) console.log(s.owner.handle)" 2>/dev/null || true)
+if [ -z "$owner_handle" ]; then
+  echo
+  echo "Languid makes a new account on your PDS for you, the owner of this Languid (only the owner sees /admin)."
+  [ -n "$owner" ] || ask owner "Owner handle, in your PDS's handle domain (e.g. you.example.com)"
+  [ -n "$owner" ] || die "an owner handle is required"
+  init_out=$(docker exec languid languid init "$owner" 2>&1) || die "couldn't create $owner: $(printf '%s' "$init_out" | grep -v -i 'experimental\|trace-warnings' | head -3)"
   password=$(printf '%s\n' "$init_out" | sed -n 's/^password //p')
+  did=$(printf '%s\n' "$init_out" | sed -n 's/^owner [^ ]* //p')
+  default_model=$(sed -n 's/^LANGUID_DEFAULT_MODEL=//p' languid.env | tail -1)
   if [ -n "$agent" ]; then
-    lang agent create "$agent" ${default_model:+--model "$default_model"} \
+    lang agent create "$agent" ${default_model:+--model "$default_model"} >/dev/null \
       || echo "Couldn't create the agent $agent yet (no model key?). Make one later at $url."
   fi
-  # The PDS resolves Languid's space types from the owner's repo (compose.yaml), so sign-in never
-  # depends on languid.ai. This must be set before anyone tries to sign in: the PDS caches a failed
-  # lookup for a while. Then restart the service, which reads state.json at start, so it knows its owner.
-  did=$(docker compose exec -T languid node -e "
-    console.log(JSON.parse(require('fs').readFileSync(process.env.LANGUID_HOME + '/state.json', 'utf8')).owner.did)")
-  grep -q '^PDS_LEXICON_AUTHORITY_DID=' .env || echo "PDS_LEXICON_AUTHORITY_DID=$did" >> .env
-  docker compose up -d --force-recreate pds languid >/dev/null 2>&1
-  wait_healthy
-  lang admin publish-lexicon >/dev/null 2>&1 || echo "Couldn't publish the space type yet; the service retries at start (docker compose restart languid)."
+  lang admin publish-lexicon >/dev/null || echo "Couldn't publish Languid's space types yet; the service retries at start (docker restart languid)."
   echo
   say "Languid is running at $url"
-  echo "Sign in as $owner$handle_domain with this password (shown once; save it in a password manager):"
+  echo "Sign in as $owner with this password (shown once; save it in a password manager):"
   echo
   echo "  $password"
   echo
+  echo "To keep sign-in independent of languid.ai, set PDS_LEXICON_AUTHORITY_DID=$did on your PDS and restart it."
 else
   echo
-  say "Languid is running at $url (owner: $(printf '%s' "$owner_json" | sed 's/.*"handle":"\([^"]*\)".*/\1/'))"
+  say "Languid is running at $url (owner: $owner_handle)"
 fi
-[ "$local_mode" = 1 ] || echo "If certificates don't appear, check that DNS for $domain and *.$domain points here, and ports 80 and 443 are open."
-echo "Manage it from selfhost/: docker compose ps | logs -f | down. Upgrade: git pull && ./selfhost/install.sh"
+echo "Logs: docker logs -f languid. Upgrade: git pull && ./selfhost/install.sh"

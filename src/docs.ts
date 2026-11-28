@@ -61,7 +61,7 @@ export const DOC_PAGES: DocPage[] = [
   { slug: 'turn', title: 'A turn, step by step', section: 'Developers', file: 'docs/site/turn.md', description: 'What happens between Send and the answer: which machine does each part, what is written where, and what has to stay running.' },
   { slug: 'records', title: 'Records', section: 'Developers', file: 'docs/site/records.md', description: "The ai.languid.* records that hold an agent's state, and where each one lives." },
   { slug: 'evals', title: 'Evals', section: 'Developers', file: 'docs/evals.md', description: 'How standards work underneath: the case format, graders, runs, the gate, and every trial kept as training data.' },
-  { slug: 'self-host', title: 'Self-host', section: 'Developers', file: 'docs/self-hosting.md', description: 'Run your own Languid with one command, on a server with a domain or on this computer.' },
+  { slug: 'self-host', title: 'Self-host', section: 'Developers', file: 'docs/self-hosting.md', description: 'Run the Languid service with Docker against a PDS you already run.' },
   { slug: 'self-host-fly', title: 'Host on Fly.io', section: 'Developers', file: 'docs/hosting.md', description: 'The setup languid.ai runs: the PDS, the service and runners on Fly.io, with Tailscale.' },
   { slug: 'analytics', title: 'Overview', section: 'Product analytics', tab: 'analytics', file: 'docs/site/analytics.md', description: 'Count what people do in your own app or site, with a PostHog-style API and your events in a private space you own.' },
   { slug: 'analytics-quickstart', title: 'Quick start', section: 'Product analytics', tab: 'analytics', file: 'docs/site/analytics-quickstart.md', description: 'Make a project, paste the snippet, and see your first event in five minutes.' },

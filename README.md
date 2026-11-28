@@ -40,9 +40,9 @@ For what's underneath, read [How it works](https://languid.ai/docs/how-it-works)
 
 ## Run your own
 
-Languid is fully self-hostable: the PDS, the service and the computers that run tools.
+Languid is fully self-hostable: the service and the computers that run tools, against a PDS you run.
 
-- [Self-host](https://languid.ai/docs/self-host): with Docker, or against a PDS you already run
+- [Self-host](https://languid.ai/docs/self-host): the service in Docker, against a PDS you already run
 - [Host on Fly.io](https://languid.ai/docs/self-host-fly)
 - [Develop from a checkout](docs/development.md)
 - [Design](docs/design.md) and [decisions](docs/decisions.md)
