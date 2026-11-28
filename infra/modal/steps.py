@@ -19,7 +19,7 @@ import modal
 # The repo root, locally; in the container this file sits alone in /root, and the image is already built.
 ROOT = pathlib.Path(__file__).resolve().parents[2] if modal.is_local() else pathlib.Path("/")
 # Keep in step with package.json (test/remote-steps.test.ts checks).
-PI_AI = "1.6.1"
+PI_AI = "1.7.0"
 
 image = (
     modal.Image.from_registry("node:22-slim", add_python="3.12")
