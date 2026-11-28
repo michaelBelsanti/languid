@@ -6,7 +6,7 @@ pds_app := "languid-pds"
 # Images build on Depot (--depot=true), never on a builder app in our Fly account: that app keeps a 50 GB disk billed all month.
 label := "git-" + `git rev-parse --short=12 HEAD`
 # The self-host image (deploy/selfhost/Dockerfile) that selfhost/install.sh pulls. Override with LANGUID_IMAGE.
-selfhost_image := env("LANGUID_IMAGE", "ghcr.io/cpfiffer/languid")
+selfhost_image := env("LANGUID_IMAGE", "atcr.io/languid.ai/languid")
 
 # List recipes
 default:
@@ -81,13 +81,13 @@ deploy: _clean check deploy-host restart-local-runner
 deploy-host: _clean _preflight
     deploy/fly/locked.sh fly deploy . -a {{host_app}} --config deploy/fly/host.toml --image-label {{label}} --depot=true
 
-# Build and push the self-host image from origin/main: <image>:git-<commit> and :latest. Needs GHCR_TOKEN in the secrets source (a GitHub token with write:packages; GHCR_USER if it isn't cpfiffer's)
+# Build and push the self-host image from origin/main to ATCR (atproto's container registry), as the Languid account: <image>:git-<commit> and :latest. Needs ATCR_APP_PASSWORD in the secrets source (an app password of LANGUID_BRAND_HANDLE's account)
 publish-image: _clean
     #!/usr/bin/env sh
     set -eu
     image="{{selfhost_image}}"
-    token=$(deploy/secrets.sh get GHCR_TOKEN 2>/dev/null) || { echo "no GHCR_TOKEN in the secrets source: make a GitHub token with write:packages, then: just secrets set GHCR_TOKEN" >&2; exit 1; }
-    user=$(deploy/secrets.sh get GHCR_USER 2>/dev/null || echo cpfiffer)
+    user=$(deploy/secrets.sh get LANGUID_BRAND_HANDLE 2>/dev/null) || { echo "no LANGUID_BRAND_HANDLE in the secrets source" >&2; exit 1; }
+    token=$(deploy/secrets.sh get ATCR_APP_PASSWORD 2>/dev/null) || { echo "no ATCR_APP_PASSWORD in the secrets source: make an app password for $user (Settings → Privacy and security → App passwords), then: just secrets set ATCR_APP_PASSWORD" >&2; exit 1; }
     printf '%s' "$token" | docker login "${image%%/*}" -u "$user" --password-stdin >/dev/null
     docker build -f deploy/selfhost/Dockerfile --build-arg LANGUID_COMMIT="$(git rev-parse --short=12 HEAD)" -t "$image:{{label}}" -t "$image:latest" .
     docker push "$image:{{label}}"
