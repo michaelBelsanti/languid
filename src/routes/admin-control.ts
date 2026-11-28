@@ -9,6 +9,7 @@ import { SANDBOX_COMPUTER } from '../sandboxes.ts'
 import { languidVersion } from '../telemetry.ts'
 import { notFoundPage, simplePage } from '../web.ts'
 import type { PageCtx, Route } from './ctx.ts'
+import { isAdmin } from '../admins.ts'
 
 /** What a kept run shows the control room. */
 interface ControlRoomRun {
@@ -44,7 +45,7 @@ export function adminControlRoutes(ctx: PageCtx, deps: AdminControlDeps): Route[
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     const install = reads.installOwner()
-    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
+    if (!who || !isAdmin(who.did, install)) return writePage(req, res, notFoundPage(url.pathname))
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows numbers.</p>'))
     const state = peekState()
     const { events, fromMemory } = await ops.list()

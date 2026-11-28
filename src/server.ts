@@ -168,6 +168,7 @@ import { discordRoutes } from './routes/discord.ts'
 import { telegramRoutes } from './routes/telegram.ts'
 import { isSpaceUri } from './space-uri.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
+import { isAdmin } from './admins.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
 const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
@@ -2806,7 +2807,7 @@ export function createService(opts: ServeOptions) {
 
   // Inviting owners and setting their budgets: the installation owner only.
   const requireInstallOwner = (caller: Caller) => {
-    if (caller.did !== reads.installOwner()) throw new XrpcHttpError(403, 'Forbidden', 'only the installation owner can do this')
+    if (!isAdmin(caller.did, reads.installOwner())) throw new XrpcHttpError(403, 'Forbidden', 'only the installation owner or an admin can do this')
   }
   const usd = (v: unknown, what: string) => {
     if (v === undefined || v === null) return undefined
@@ -4391,7 +4392,7 @@ export function createService(opts: ServeOptions) {
       // Invite-only: the installation owner, invited owners, owners of existing agents, and allowedDids.
       allowed: (did) => {
         const st = reads.view()
-        return did === installOwner(st) || !!st.owners?.[did] || Object.values(st.agents).some((a) => a.owner === did) || (st.allowedDids ?? []).includes(did)
+        return did === installOwner(st) || isAdmin(did, installOwner(st)) || !!st.owners?.[did] || Object.values(st.agents).some((a) => a.owner === did) || (st.allowedDids ?? []).includes(did)
       },
       mint: (did, handle, kind) => {
         const token = `lgs_${crypto.randomBytes(32).toString('base64url')}`
@@ -4628,7 +4629,7 @@ export function createService(opts: ServeOptions) {
         const names = agentsOf(state, who.did)
         const states = agentStates(names)
         const agents = names.map((name) => ({ name, displayName: displayNameOf(state.agents[name]), handle: state.agents[name].agent.handle, state: states[name].state }))
-        const admin = !!installOwner(state) && who.did === installOwner(state)
+        const admin = isAdmin(who.did, installOwner(state))
         const o = state.owners?.[who.did]
         const creditUsd = o?.budgetUsd === undefined ? undefined : Math.max(0, o.budgetUsd - (o.spentUsd ?? 0))
         const accounts = otherAccounts(req.headers.cookie).map((s) => ({ did: s.did, handle: s.handle }))

@@ -6,6 +6,7 @@ import { DEFAULT_FUNNEL } from '../analytics-events.ts'
 import { adminAnalyticsPage, adminFunnelPage, whatWeCollectPage } from '../analytics-pages.ts'
 import { notFoundPage, simplePage } from '../web.ts'
 import type { PageCtx, Route } from './ctx.ts'
+import { isAdmin } from '../admins.ts'
 
 export interface AnalyticsDeps {
   analytics: Analytics
@@ -22,7 +23,7 @@ export function analyticsRoutes(ctx: PageCtx, deps: AnalyticsDeps): Route[] {
     const retry = pageLimit(ip, who)
     if (retry) return void tooMany(res, retry)
     const install = reads.installOwner()
-    if (!who || !install || who.did !== install) return void writePage(req, res, notFoundPage(url.pathname))
+    if (!who || !isAdmin(who.did, install)) return void writePage(req, res, notFoundPage(url.pathname))
     return who
   }
 

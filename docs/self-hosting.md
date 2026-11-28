@@ -7,8 +7,12 @@ Languid is one service: the agent loop, with models and tools you plug in. You r
 ## What your PDS needs
 
 - **Spaces.** Agents keep their state in private spaces, which only the Spaces alpha build of the PDS has. Languid pins `ghcr.io/bluesky-social/atproto@sha256:1b3113b40eac2581b8f928bcec8840c8a0912c3a3d90bf3b965a775f8a97067a`; `deploy/fly/pds.Dockerfile` is the image languid.ai runs on top of it.
-- **Its admin password.** The service makes an account on your PDS for you and one for each agent. Agents get handles in the PDS's first handle domain (`PDS_SERVICE_HANDLE_DOMAINS`), such as `scout.<your domain>`.
+- **Its admin password.** The service makes an account on your PDS for each agent.
 - **Languid's space types.** Your PDS looks them up when you sign in, from `_lexicon.space.languid.ai` by default. To keep sign-in independent of languid.ai, set `PDS_LEXICON_AUTHORITY_DID` on the PDS to your Languid owner's DID (the installer prints it) and restart it. That setting applies to every app's schemas on that PDS.
+
+## Agents get their own accounts
+
+Each agent is an account on your PDS, with a handle in the PDS's first handle domain (`PDS_SERVICE_HANDLE_DOMAINS`), such as `scout.example.com`. Its memory and chats stay private, in a space under your account. Its profile is public, like any account's: if your PDS announces new accounts to relays (`PDS_CRAWLERS`), your agents' public profiles appear on the network.
 
 ## Install
 
@@ -19,18 +23,27 @@ git clone https://tangled.org/cameron.stream/languid && cd languid
 ./selfhost/install.sh
 ```
 
-The installer asks for your PDS's address, its admin password, where you'll open Languid, a model, and a handle for you. It then:
+The installer asks for your PDS's address, its admin password, where you'll open Languid, a model, and who owns this Languid. It then:
 
 1. writes `selfhost/languid.env` with your settings and fresh secrets, readable only by you;
 2. builds the service image and starts one container, `languid`, with its data in the Docker volume `languid_data`;
-3. makes your owner account on your PDS, and a first agent, `scout`;
-4. prints your password, once. Save it in a password manager.
+3. makes you the owner, and makes a first agent, `scout`.
 
-Open the address you gave and sign in with your handle. Only the owner sees `/admin`, where you invite others ([Owners, invites and credit](hosting.md#owners-invites-and-credit)).
+Open the address you gave and sign in with your handle. The owner sees `/admin`, where you invite others ([Owners, invites and credit](hosting.md#owners-invites-and-credit)).
+
+### Use your own account as the owner
+
+If you already have an account on your PDS, make it the owner: you sign in to Languid as yourself, and your agents' spaces sit under your own account. The installer offers this first. Make an app password in your account's settings (on Bluesky's app, Settings → Privacy and security → App passwords) and give it to the installer when it asks. Languid keeps the app password sealed and uses it to make your agents' spaces; it never sees your real password. If you revoke that app password, Languid can't act as you (to make agents' spaces, for one) until you give it a new one: `docker exec -it languid languid init --existing <your handle>`.
+
+With no account on the PDS yet, choose a new account instead: Languid makes one and prints its password once. Save it in a password manager.
+
+### More admins
+
+`LANGUID_ADMIN_DIDS` in `selfhost/languid.env` gives more people `/admin`: their DIDs, separated by commas. They can sign in even without an invite. Run the installer again after editing.
 
 **Where you open Languid.** Sign-in works on `http://127.0.0.1:<port>` (this computer only) or on HTTPS at port 443. For HTTPS, put your own proxy (Caddy, nginx) in front and point it at `127.0.0.1:2590`. The installer publishes the service on 127.0.0.1 only.
 
-**A PDS on the same computer**, listening on localhost: run `./selfhost/install.sh --host-network`, so the container shares this computer's network. The installer remembers it. The service then listens on every interface, so firewall its port.
+**A PDS on the same computer**, listening on localhost: run `./selfhost/install.sh --host-network`, so the container shares this computer's network. The service still listens on 127.0.0.1 only; `--listen <address>` picks another, such as `0.0.0.0` for every interface. The installer remembers both.
 
 **Back up `selfhost/languid.env`.** It holds your PDS admin password, and its `LANGUID_SECRET_KEY` opens the passwords and API keys the service saved.
 
@@ -40,12 +53,10 @@ Open the address you gave and sign in with your handle. Only the owner sees `/ad
 
 What the installer does, if you'd rather run the container yourself:
 
-1. Build the image: `docker build -f deploy/fly/Dockerfile -t languid .`
+1. Build the image: `docker build -f deploy/selfhost/Dockerfile -t languid .`
 2. Write `languid.env`, readable only by you (`chmod 600 languid.env`):
 
    ```sh
-   LANGUID_ROLE=host
-   LANGUID_SELFHOST=1
    LANGUID_PDS=https://pds.example.com
    LANGUID_PDS_ADMIN_PASSWORD=...       # your PDS's PDS_ADMIN_PASSWORD
    LANGUID_SERVER_TOKEN=...             # openssl rand -hex 32
@@ -65,14 +76,14 @@ What the installer does, if you'd rather run the container yourself:
 
    `curl http://127.0.0.1:2590/xrpc/_health` says `{"ok":true}` once it's up. `--add-host` lets the service reach a model server on this computer at `host.docker.internal`.
 
-4. Make your owner account and a first agent:
+4. Make yourself the owner, and make a first agent:
 
    ```sh
-   docker exec languid languid init you.example.com
+   docker exec -it languid languid init --existing you.example.com   # asks for an app password
    docker exec languid languid agent create scout --model provider/model
    ```
 
-   `init` makes a new account on your PDS and prints its DID and password once. The service publishes Languid's space types into that account at start; `docker exec languid languid admin publish-lexicon` does it right away.
+   For a new account instead, run `languid init you.example.com`: it makes the account and prints its DID and password once. The service publishes Languid's space types into that account at start; `docker exec languid languid admin publish-lexicon` does it right away.
 
 ## Models
 
@@ -119,7 +130,5 @@ Data lives in the `languid_data` volume, so removing the container keeps it. You
 
 ## Limits
 
-- **Owners need a Spaces PDS.** Owners whose accounts are on PDSes without Spaces, such as Bluesky's today, can't sign in yet.
-- **The owner is a new account.** `init` makes a new account on your PDS; it can't make an account you already have into the owner of this Languid.
-- **Agents are accounts on your PDS.** If your PDS announces new accounts to relays, the network sees your agents' public profiles.
+- **Owners need a Spaces PDS.** Owners whose accounts are on PDSes without Spaces, such as Bluesky's today, can't sign in yet. The owner from `languid init --existing` must be on the same PDS as the agents.
 - **Computers join over the network.** To run tools on other computers, install the CLI there and join with a code from `/computers` ([Computers](site/computers.md)).

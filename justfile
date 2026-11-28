@@ -5,6 +5,8 @@ pds_app := "languid-pds"
 # Each image is tagged with the commit it was built from: fly releases -a <app> --image
 # Images build on Depot (--depot=true), never on a builder app in our Fly account: that app keeps a 50 GB disk billed all month.
 label := "git-" + `git rev-parse --short=12 HEAD`
+# The self-host image (deploy/selfhost/Dockerfile) that selfhost/install.sh pulls. Override with LANGUID_IMAGE.
+selfhost_image := env("LANGUID_IMAGE", "ghcr.io/cpfiffer/languid")
 
 # List recipes
 default:
@@ -78,6 +80,19 @@ deploy: _clean check deploy-host restart-local-runner
 # Deploy the languid service (Fly, tailnet only)
 deploy-host: _clean _preflight
     deploy/fly/locked.sh fly deploy . -a {{host_app}} --config deploy/fly/host.toml --image-label {{label}} --depot=true
+
+# Build and push the self-host image from origin/main: <image>:git-<commit> and :latest. Needs GHCR_TOKEN in the secrets source (a GitHub token with write:packages; GHCR_USER if it isn't cpfiffer's)
+publish-image: _clean
+    #!/usr/bin/env sh
+    set -eu
+    image="{{selfhost_image}}"
+    token=$(deploy/secrets.sh get GHCR_TOKEN 2>/dev/null) || { echo "no GHCR_TOKEN in the secrets source: make a GitHub token with write:packages, then: just secrets set GHCR_TOKEN" >&2; exit 1; }
+    user=$(deploy/secrets.sh get GHCR_USER 2>/dev/null || echo cpfiffer)
+    printf '%s' "$token" | docker login "${image%%/*}" -u "$user" --password-stdin >/dev/null
+    docker build -f deploy/selfhost/Dockerfile --build-arg LANGUID_COMMIT="$(git rev-parse --short=12 HEAD)" -t "$image:{{label}}" -t "$image:latest" .
+    docker push "$image:{{label}}"
+    docker push "$image:latest"
+    echo "published $image:{{label}} and :latest"
 
 # Deploy the PDS (rarely needed: it doesn't run languid code)
 deploy-pds: _clean

@@ -3,19 +3,23 @@
 # time: it keeps its settings and data, rebuilds and restarts.
 #
 #   ./selfhost/install.sh                       asks for your PDS, its admin password, an address and a model
-#   ./selfhost/install.sh --pds https://pds.example.com --owner you.example.com \
+#   ./selfhost/install.sh --pds https://pds.example.com --existing --owner you.example.com \
 #       --url https://agents.example.com --model-key OPENROUTER_API_KEY=sk-... --yes
 #   ./selfhost/install.sh --openai-url http://host.docker.internal:11434/v1 --openai-models qwen3:8b
-#   ./selfhost/install.sh --host-network        share this computer's network (a PDS on localhost here)
+#   ./selfhost/install.sh --host-network        share this computer's network (a PDS on localhost here);
+#                         it listens on 127.0.0.1 unless you add --listen <address>
+#   ./selfhost/install.sh --image <ref>         run a published image instead of building one
 #
-# The PDS admin password comes from a prompt, or LANGUID_PDS_ADMIN_PASSWORD in the environment.
-# It writes selfhost/languid.env (mode 0600, git-ignored) and runs one container, `languid`, with its
-# data in the Docker volume languid_data. See docs/self-hosting.md.
+# --existing makes an account you already have on the PDS the owner (asks for an app password, or reads
+# LANGUID_OWNER_APP_PASSWORD); --new-owner makes a new account instead; with neither, it asks. The PDS
+# admin password comes from a prompt, or LANGUID_PDS_ADMIN_PASSWORD. It writes selfhost/languid.env
+# (mode 0600, git-ignored) and runs one container, `languid`, with its data in the volume languid_data.
+# See docs/self-hosting.md.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-pds="" url="" owner="" yes=0 model_key="" openai_url="" openai_models="" default_model="" agent="scout" host_network=0
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+pds="" url="" owner="" yes=0 model_key="" openai_url="" openai_models="" default_model="" agent="scout" host_network=0 listen="" image="${LANGUID_IMAGE:-}" existing=""
+usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$(basename "$0")"; exit "${1:-0}"; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --pds) pds=${2:?}; shift ;;
@@ -27,6 +31,10 @@ while [ $# -gt 0 ]; do
     --model) default_model=${2:?}; shift ;;
     --agent) agent=${2:?}; shift ;;
     --host-network) host_network=1 ;;
+    --listen) listen=${2:?}; shift ;;
+    --image) image=${2:?}; shift ;;
+    --existing) existing=1 ;;
+    --new-owner) existing=0 ;;
     --yes|-y) yes=1 ;;
     -h|--help) usage ;;
     *) echo "unknown option: $1" >&2; usage 1 ;;
@@ -118,31 +126,54 @@ elif ! grep -q '^LANGUID_SECRET_KEY=' languid.env; then
   say "Added LANGUID_SECRET_KEY to selfhost/languid.env (back it up with the rest of the file)"
 fi
 
-# --host-network is remembered, so running it again starts the container the same way.
+# --host-network, --listen and --image are remembered, so running it again starts the container the same way.
+setting() { sed -n "s/^$1=//p" languid.env | tail -1; }
+remember() { # remember KEY VALUE: replace or add a line in languid.env
+  grep -v "^$1=" languid.env > languid.env.new || true
+  echo "$1=$2" >> languid.env.new
+  chmod 600 languid.env.new && mv languid.env.new languid.env
+}
 if [ "$host_network" = 1 ]; then
-  grep -q '^LANGUID_DOCKER_NETWORK=host$' languid.env || echo "LANGUID_DOCKER_NETWORK=host" >> languid.env
-elif grep -q '^LANGUID_DOCKER_NETWORK=host$' languid.env; then
+  [ "$(setting LANGUID_DOCKER_NETWORK)" = host ] || remember LANGUID_DOCKER_NETWORK host
+elif [ "$(setting LANGUID_DOCKER_NETWORK)" = host ]; then
   host_network=1
 fi
+if [ "$host_network" = 1 ]; then
+  # Sharing this computer's network, the service listens on 127.0.0.1 unless told otherwise.
+  if [ -n "$listen" ]; then remember LANGUID_LISTEN_HOST "$listen"
+  elif [ -z "$(setting LANGUID_LISTEN_HOST)" ]; then remember LANGUID_LISTEN_HOST 127.0.0.1
+  fi
+  listen=$(setting LANGUID_LISTEN_HOST)
+fi
+if [ -n "$image" ]; then remember LANGUID_IMAGE "$image"; else image=$(setting LANGUID_IMAGE); fi
 url=$(sed -n 's/^LANGUID_URL=//p' languid.env | tail -1)
 port=2590
 case "$url" in http://127.0.0.1:*|http://localhost:*) port=${url##*:} ;; esac
 
 # ---- start ----------------------------------------------------------------------------------------
-say "Building the image (the first build takes a few minutes)"
-docker build -q -f ../deploy/fly/Dockerfile -t languid:selfhost .. >/dev/null
+if [ -n "$image" ]; then
+  say "Pulling $image"
+  docker pull -q "$image" >/dev/null 2>&1 || docker image inspect "$image" >/dev/null 2>&1 || die "couldn't pull $image"
+else
+  image=languid:selfhost
+  say "Building the image (the first build takes a few minutes)"
+  docker build -q -f ../deploy/selfhost/Dockerfile --build-arg LANGUID_COMMIT="$(git rev-parse --short=12 HEAD 2>/dev/null || true)" -t "$image" .. >/dev/null
+fi
 docker rm -f languid >/dev/null 2>&1 || true
 if [ "$host_network" = 1 ]; then
   net=(--network host -e "PORT=$port")
   in_port=$port
+  [ "$listen" = 0.0.0.0 ] || [ "$listen" = "::" ] || in_host=$listen
 else
-  net=(-p "127.0.0.1:$port:2590" --add-host host.docker.internal:host-gateway)
+  # Inside its own network the service listens everywhere; Docker publishes it on 127.0.0.1 only.
+  net=(-p "127.0.0.1:$port:2590" --add-host host.docker.internal:host-gateway -e LANGUID_LISTEN_HOST=0.0.0.0)
   in_port=2590
 fi
 docker run -d --name languid --restart unless-stopped "${net[@]}" \
-  --env-file languid.env -v languid_data:/var/lib/languid languid:selfhost >/dev/null
+  --env-file languid.env -v languid_data:/var/lib/languid "$image" >/dev/null
 
-healthy() { docker exec languid node -e "fetch('http://127.0.0.1:$in_port/xrpc/_health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" 2>/dev/null; }
+in_host=${in_host:-127.0.0.1}
+healthy() { docker exec languid node -e "fetch('http://$in_host:$in_port/xrpc/_health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))" 2>/dev/null; }
 say "Waiting for the service"
 for _ in $(seq 1 60); do healthy && break; sleep 2; done
 healthy || die "the service didn't come up; see: docker logs languid"
@@ -154,13 +185,36 @@ owner_handle=$(docker exec languid node -e "
   if (s.owner) console.log(s.owner.handle)" 2>/dev/null || true)
 if [ -z "$owner_handle" ]; then
   echo
-  echo "Languid makes a new account on your PDS for you, the owner of this Languid (only the owner sees /admin)."
-  [ -n "$owner" ] || ask owner "Owner handle, in your PDS's handle domain (e.g. you.example.com)"
-  [ -n "$owner" ] || die "an owner handle is required"
-  init_out=$(docker exec languid languid init "$owner" 2>&1) || die "couldn't create $owner: $(printf '%s' "$init_out" | grep -v -i 'experimental\|trace-warnings' | head -3)"
+  if [ -z "$existing" ]; then
+    echo "Who owns this Languid? The owner signs in to it and is the only one who sees /admin."
+    echo "  1) An account you already have on this PDS (recommended; you sign in as yourself)"
+    echo "  2) A new account Languid makes on this PDS"
+    ask choice "Choice" 1
+    [ "$choice" = 2 ] && existing=0 || existing=1
+  fi
+  if [ "$existing" = 1 ]; then
+    [ -n "$owner" ] || ask owner "Your handle on this PDS (e.g. you.example.com)"
+    [ -n "$owner" ] || die "your handle is required"
+    app_password=${LANGUID_OWNER_APP_PASSWORD:-}
+    if [ -z "$app_password" ] && [ -t 0 ]; then
+      read -r -s -p "An app password for $owner (make one in your account's settings): " app_password; echo
+    fi
+    [ -n "$app_password" ] || die "an app password is required (or set LANGUID_OWNER_APP_PASSWORD)"
+    init_out=$(printf '%s' "$app_password" | docker exec -i languid languid init --existing "$owner" 2>&1) \
+      || die "couldn't make $owner the owner: $(printf '%s' "$init_out" | grep -v -i 'experimental\|trace-warnings' | head -3)"
+    unset app_password
+  else
+    [ -n "$owner" ] || ask owner "A handle for your new account, in your PDS's handle domain (e.g. you.example.com)"
+    [ -n "$owner" ] || die "an owner handle is required"
+    init_out=$(docker exec languid languid init "$owner" 2>&1) || die "couldn't create $owner: $(printf '%s' "$init_out" | grep -v -i 'experimental\|trace-warnings' | head -3)"
+  fi
   password=$(printf '%s\n' "$init_out" | sed -n 's/^password //p')
   did=$(printf '%s\n' "$init_out" | sed -n 's/^owner [^ ]* //p')
-  default_model=$(sed -n 's/^LANGUID_DEFAULT_MODEL=//p' languid.env | tail -1)
+  # Restart, so the service starts with its owner (and republishes Languid's space types at start).
+  docker restart languid >/dev/null
+  for _ in $(seq 1 60); do healthy && break; sleep 2; done
+  healthy || die "the service didn't come back; see: docker logs languid"
+  default_model=$(setting LANGUID_DEFAULT_MODEL)
   if [ -n "$agent" ]; then
     lang agent create "$agent" ${default_model:+--model "$default_model"} >/dev/null \
       || echo "Couldn't create the agent $agent yet (no model key?). Make one later at $url."
@@ -168,10 +222,14 @@ if [ -z "$owner_handle" ]; then
   lang admin publish-lexicon >/dev/null || echo "Couldn't publish Languid's space types yet; the service retries at start (docker restart languid)."
   echo
   say "Languid is running at $url"
-  echo "Sign in as $owner with this password (shown once; save it in a password manager):"
-  echo
-  echo "  $password"
-  echo
+  if [ -n "$password" ]; then
+    echo "Sign in as $owner with this password (shown once; save it in a password manager):"
+    echo
+    echo "  $password"
+    echo
+  else
+    echo "Sign in as $owner with your own password."
+  fi
   echo "To keep sign-in independent of languid.ai, set PDS_LEXICON_AUTHORITY_DID=$did on your PDS and restart it."
 else
   echo

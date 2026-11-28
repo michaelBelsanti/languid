@@ -20,7 +20,7 @@ import { createModels } from './models.ts'
 import { runnerPlist, runnerService } from './launch-agent.ts'
 import { appPath, ensureMacApp, installAppRunner, runnersDir, snailPaths } from './mac-app.ts'
 import { errorEvent } from './ops.ts'
-import { agentSession, checkAgentName, createAgent, deleteAccount, restoreAgent, ensureOwner, findOrphans, handleDomain, installationAuthority, rehandle } from './manager.ts'
+import { adoptOwner, agentSession, checkAgentName, createAgent, deleteAccount, restoreAgent, ensureOwner, findOrphans, handleDomain, installationAuthority, rehandle } from './manager.ts'
 import { migrateAuthority } from './migrate.ts'
 import { NSID, spaceAgentLexicon, spaceOwnerLexicon } from './records.ts'
 import { connect, register, RunnerRevoked } from './runner.ts'
@@ -237,7 +237,11 @@ const COMMANDS: Record<string, string[]> = {
     'languid account use [handle]                  switch to another signed-in account (asks which without a handle)',
     '    any command: --as <handle> runs as another signed-in account, without switching',
   ],
-  init: ['languid init [owner-handle]             create the owner account (default: $USER.<PDS handle domain>)'],
+  init: [
+    'languid init [owner-handle]             create the owner account (default: $USER.<PDS handle domain>)',
+    'languid init --existing <handle>        make an account you already have on the PDS the owner, with an app password',
+    '                                        (asked for, or LANGUID_OWNER_APP_PASSWORD, or piped in)',
+  ],
   agent: [
     'languid agent create <name> [--model provider/id]',
     'languid agent model <name> [provider/id]     show or change the model',
@@ -538,6 +542,38 @@ async function pickAgent(state: ReturnType<typeof loadState>): Promise<string> {
   } finally {
     rl.close()
   }
+}
+
+/** An app password: LANGUID_OWNER_APP_PASSWORD, else asked for without echo, else read from a pipe. */
+async function readAppPassword(prompt: string): Promise<string> {
+  if (process.env.LANGUID_OWNER_APP_PASSWORD) return process.env.LANGUID_OWNER_APP_PASSWORD.trim()
+  if (!process.stdin.isTTY) {
+    let text = ''
+    for await (const chunk of process.stdin) text += chunk
+    return text.trim()
+  }
+  process.stderr.write(prompt)
+  process.stdin.setRawMode(true)
+  process.stdin.resume()
+  return await new Promise<string>((resolve) => {
+    let typed = ''
+    const done = (value: string) => {
+      process.stdin.setRawMode(false)
+      process.stdin.pause()
+      process.stdin.off('data', onData)
+      process.stderr.write('\n')
+      resolve(value)
+    }
+    const onData = (buf: Buffer) => {
+      for (const ch of buf.toString('utf8')) {
+        if (ch === '\r' || ch === '\n') return done(typed.trim())
+        if (ch === '\u0003') { done(''); process.exit(130) }
+        if (ch === '\u007f' || ch === '\b') typed = typed.slice(0, -1)
+        else typed += ch
+      }
+    }
+    process.stdin.on('data', onData)
+  })
 }
 
 /** `--as <handle>`: the signed-in account this one command runs as, without switching to it. */
@@ -1392,6 +1428,7 @@ async function main() {
       uses: { type: 'string' },
       limit: { type: 'string' },
       new: { type: 'boolean', default: false },
+      existing: { type: 'boolean', default: false },
       thread: { type: 'string' },
       computer: { type: 'string' },
       continue: { type: 'boolean', short: 'c', default: false },
@@ -1430,6 +1467,19 @@ async function main() {
 
   switch (cmd) {
     case 'init': {
+      if (values.existing) {
+        const handle = rest[0]
+        if (!handle) throw new UsageError('give the handle of your account on the PDS: languid init --existing <handle>', 'init')
+        if (state.owner && state.owner.handle !== handle.replace(/^@/, '').toLowerCase()) {
+          throw new Error(`this installation already has owner ${state.owner.handle} (${state.owner.did}); state is in ${home()}`)
+        }
+        const appPassword = await readAppPassword(`App password for ${handle} (make one in your account's settings): `)
+        if (!appPassword) throw new UsageError('an app password is required (or set LANGUID_OWNER_APP_PASSWORD)', 'init')
+        const owner = await adoptOwner(state, handle, appPassword)
+        console.log(`owner ${owner.handle} ${owner.did}`)
+        console.log(c.dim('sign in with your own handle and password. next: languid agent create <name>'))
+        return
+      }
       const user = (process.env.USER ?? 'owner').toLowerCase().replace(/[^a-z0-9-]/g, '')
       const domain = await handleDomain(state.pds)
       const handle = rest[0] ?? `${user}${domain}`

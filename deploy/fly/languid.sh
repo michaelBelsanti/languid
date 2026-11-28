@@ -2,7 +2,8 @@
 # Run languid in one of two roles (LANGUID_ROLE, set in the fly.toml):
 #   host:   the languid service (`languid serve`). With TS_AUTHKEY it listens only on its tailnet address,
 #           unless LANGUID_URL is https:// (a public address through Fly's proxy): then on every
-#           interface, tailnet included. Without TS_AUTHKEY, on all interfaces (put it behind TLS).
+#           interface, tailnet included. Without TS_AUTHKEY, on all interfaces (put it behind TLS), or on
+#           LANGUID_LISTEN_HOST when set.
 #           State on a volume.
 #   runner: a computer that runs tools for a service. It only dials out to the service (over the
 #           tailnet, or HTTPS): `languid computer join` once, then `computer run`.
@@ -52,7 +53,8 @@ case "${LANGUID_ROLE:-runner}" in
       esac
       exec node src/cli.ts serve --tailnet --port "${PORT:-2590}"
     fi
-    exec node src/cli.ts serve --host 0.0.0.0 --port "${PORT:-2590}"
+    # LANGUID_LISTEN_HOST: 127.0.0.1 when the container shares the computer's network (selfhost --host-network).
+    exec node src/cli.ts serve --host "${LANGUID_LISTEN_HOST:-0.0.0.0}" --port "${PORT:-2590}"
     ;;
   runner)
     # Joined already. State files from before the rename say "machine" instead of "computer".

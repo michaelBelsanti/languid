@@ -12,6 +12,7 @@ import type { OpsLog, OpsSpace } from '../ops.ts'
 import type { SandboxProvider } from '../sandboxes.ts'
 import type { StateView } from '../state-access.ts'
 import type { PageCtx, Route } from './ctx.ts'
+import { isAdmin } from '../admins.ts'
 
 /** What /admin and /admin/owners/<owner> needs from createService besides PageCtx. */
 export interface AdminDeps {
@@ -37,7 +38,7 @@ export function adminRoutes(ctx: PageCtx, deps: AdminDeps): Route[] {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     const install = reads.installOwner()
-    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
+    if (!who || !isAdmin(who.did, install)) return writePage(req, res, notFoundPage(url.pathname))
     const view = async (extra: { notice?: { text: string; error?: boolean }; invite?: AdminView["invite"]; testLink?: string } = {}) => {
       const events = await funnel.list().catch((e: any) => {
         log(`funnel: couldn't read: ${e?.message ?? e}`)
@@ -161,7 +162,7 @@ export function adminRoutes(ctx: PageCtx, deps: AdminDeps): Route[] {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     const install = reads.installOwner()
-    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
+    if (!who || !isAdmin(who.did, install)) return writePage(req, res, notFoundPage(url.pathname))
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows an owner.</p>'))
     let handle: string
     try {

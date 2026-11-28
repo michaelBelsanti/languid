@@ -227,6 +227,29 @@ export async function ensureOwner(state: State, handle: string): Promise<Account
   return state.owner
 }
 
+/**
+ * Make an account that already exists on this installation's PDS its owner (and admin), with an app
+ * password, instead of creating a new account. The app password is kept like an owner password
+ * (sealed with LANGUID_SECRET_KEY): the service signs in as the owner with it to make agents' spaces
+ * and publish Languid's space types.
+ */
+export async function adoptOwner(state: State, handle: string, appPassword: string): Promise<Account> {
+  handle = handle.replace(/^@/, '').toLowerCase()
+  // Run again with a new app password (the old one revoked), it replaces the one kept.
+  if (state.owner && state.owner.handle !== handle) throw new Error(`this installation already has owner ${state.owner.handle} (${state.owner.did})`)
+  if (state.owner?.password === appPassword) return state.owner
+  const did = state.owner?.did ?? (await resolveHandle(state.pds, handle))
+  if (!did) throw new Error(`${handle} isn't a handle ${state.pds} can find`)
+  try {
+    await Session.login(state.pds, did, appPassword)
+  } catch (e) {
+    throw new Error(`couldn't sign in as ${handle} on ${state.pds} (${e instanceof XrpcError ? e.message : String(e)}). The account must be on this PDS; use an app password from its settings.`)
+  }
+  state.owner = { handle, did, password: appPassword }
+  saveState(state)
+  return state.owner
+}
+
 export const DEFAULT_SYSTEM_PROMPT = `You are an agent with your own atproto identity. Your state (blocks, messages, tool calls and results) is stored as records in your private space, so it persists across sessions and hosts.
 
 ${BLOCKS_INTRO} ${BLOCK_READ_HINT}

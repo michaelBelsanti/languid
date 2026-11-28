@@ -53,8 +53,8 @@ Working today, on a local dev stack and on the hosted service at [languid.ai](ht
   - [ ] The hosted PDS is the Spaces alpha; volume snapshots are its only backup.
   - [ ] **Move to the Spaces beta** (from Dec 1). Bluesky says the alpha's migration to beta won't be smooth. Proposed in [decisions](docs/decisions.md) (2026-11-14): ask Bluesky for a supported path first; otherwise a new beta PDS beside the alpha one, agents and the installation owner moved by account migration, spaces made again and their records copied one at a time (generalizing `src/migrate.ts`), and invited owners moved on their next sign-in.
 - [ ] **Easy self-hosting.** Languid doesn't ship a PDS (Cameron, 2026-11-27). `selfhost/install.sh` runs the service in Docker against a Spaces PDS you already run ([docs/self-hosting.md](docs/self-hosting.md)). Still to do:
-  - a published image, so self-hosters don't build one (and without Tailscale);
-  - an existing account as the installation owner, instead of a new one from `languid init`.
+  - [ ] publish the slim image (`deploy/selfhost/Dockerfile`, `just publish-image`) once there's a registry token, and have the installer pull it by default;
+  - [x] an existing account as the installation owner (`languid init --existing`, app password), and more admins with `LANGUID_ADMIN_DIDS`.
 - [ ] **Lexicons.** Record shapes exist only as TypeScript (`src/records.ts`). Needed: JSON lexicon schemas for every `ai.languid.*` record and XRPC method, published with DNS TXT records for each NSID group, and validation on write.
 
 ## 2. Memory

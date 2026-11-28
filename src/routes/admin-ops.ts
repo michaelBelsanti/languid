@@ -10,6 +10,7 @@ import type { OpsMessages } from '../messages.ts'
 import type { SystemNote } from '../system-note.ts'
 import type { PageCtx, Route } from './ctx.ts'
 import { formPage } from './form-page.ts'
+import { isAdmin } from '../admins.ts'
 
 type FeedbackInbox = ReturnType<typeof feedbackInbox>
 
@@ -36,7 +37,7 @@ export function adminOpsRoutes(ctx: PageCtx, deps: AdminOpsDeps): Route[] {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     const install = reads.installOwner()
-    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
+    if (!who || !isAdmin(who.did, install)) return writePage(req, res, notFoundPage(url.pathname))
     if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows logs.</p>'))
     const level = url.searchParams.get('level') ?? undefined
     const kind = url.searchParams.get('kind') ?? undefined
@@ -50,7 +51,7 @@ export function adminOpsRoutes(ctx: PageCtx, deps: AdminOpsDeps): Route[] {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     const install = reads.installOwner()
-    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
+    if (!who || !isAdmin(who.did, install)) return writePage(req, res, notFoundPage(url.pathname))
     const kind = url.searchParams.get('kind') ?? undefined
     let status: string | undefined
     try { status = triageFilter(url.searchParams.get('status') ?? undefined) }
@@ -85,7 +86,7 @@ export function adminOpsRoutes(ctx: PageCtx, deps: AdminOpsDeps): Route[] {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     const install = reads.installOwner()
-    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
+    if (!who || !isAdmin(who.did, install)) return writePage(req, res, notFoundPage(url.pathname))
     const view = async (notice?: { text: string; error?: boolean }) => {
       const state = reads.view()
       const owners = Object.entries(state.owners ?? {}).map(([did, o]) => ({ did, handle: o.handle }))
@@ -129,7 +130,7 @@ export function adminOpsRoutes(ctx: PageCtx, deps: AdminOpsDeps): Route[] {
     const retry = pageLimit(ip, who)
     if (retry) return tooMany(res, retry)
     const install = reads.installOwner()
-    if (!who || !install || who.did !== install) return writePage(req, res, notFoundPage(url.pathname))
+    if (!who || !isAdmin(who.did, install)) return writePage(req, res, notFoundPage(url.pathname))
     const view = async (notice?: { text: string; error?: boolean }) => {
       await systemNote.load(true)
       return adminSystemPage({ text: systemNote.current(), builtIn: systemNote.isBuiltIn(), history: systemNote.history(), ...(notice ? { notice } : {}) })
