@@ -108,3 +108,10 @@ test('pi-languid: /connect is a command, and a Languid session has a model befor
   assert.deepEqual(attached.providers.languid.models.map((m) => m.id), ['languid/connecting'])
   assert.equal(load([]).providers.languid, undefined)
 })
+
+test('own servers print as one line with the model value to pick', async () => {
+  const { serverLine } = await import('../src/connect.ts')
+  const s = { id: 'abc123', name: 'Home GPU', baseUrl: 'https://models.example.com', auth: 'bearer' as const, hint: 'x7Qe', models: [{ id: 'm', name: 'M', value: 'custom-abc123/m' }], contextWindow: 200000, maxTokens: 8192, reasoning: false, images: false }
+  assert.equal(serverLine(s), 'Home GPU (your server): https://models.example.com · key ending x7Qe · custom-abc123/m')
+  assert.match(serverLine({ ...s, models: [...s.models, { id: 'n', name: 'N', value: 'custom-abc123/n' }] }), /· 2 models$/)
+})

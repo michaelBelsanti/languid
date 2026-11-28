@@ -95,6 +95,8 @@ See [MCP tools](tools.md). Turn on their tools in [Settings → Tools](/agent/se
 | `languid connect` | Your [model connections](models.md#connect-an-account-from-a-terminal): ChatGPT, Grok, Claude, OpenRouter |
 | `languid connect <chatgpt\|grok\|claude\|openrouter>` | Connect one: a code for ChatGPT and Grok, an API key for Claude and OpenRouter |
 | `languid disconnect <name>` | Disconnect one |
+| `languid connect server <name> --url <address>` | Add [your own model server](models.md#connect-your-own-model-server), or change a saved one by its name. Add `--models a,b`, `--bearer`, `--context N`, `--max-tokens N`, `--thinking` or `--images` as needed |
+| `languid disconnect server <name>` | Remove one of your own servers |
 
 ## Report a problem
 

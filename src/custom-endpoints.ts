@@ -64,6 +64,8 @@ interface Stored {
   reasoning: boolean
   images: boolean
   addedAt: string
+  /** Set when the owner edits the server. */
+  updatedAt?: string
 }
 
 /** What pages show about a server: never the key, only its last four characters. */
@@ -512,7 +514,7 @@ export class CustomEndpoints {
   /** Give an owner's runtime their servers and keys. Call before routing their calls to it. */
   async apply(did: string, runtime: ModelRuntime) {
     const list = this.read(did)
-    const version = JSON.stringify(list.map((e) => [e.id, e.addedAt]))
+    const version = JSON.stringify(list.map((e) => [e.id, e.updatedAt ?? e.addedAt]))
     const had = this.applied.get(runtime)
     if (had === version) return
     const now = new Set(list.map((e) => CUSTOM_PREFIX + e.id))
@@ -535,15 +537,28 @@ export class CustomEndpoints {
     }
   }
 
-  /** Check the server with the owner's key, then store it sealed and add its models to the owner's runtime. */
-  async save(did: string, input: EndpointInput, runtime: ModelRuntime): Promise<EndpointView> {
+  /** The owner's server with this id, or else with this name (any case). */
+  find(did: string, ref: string): EndpointView | undefined {
+    const r = ref.trim().toLowerCase()
+    const list = this.list(did)
+    return list.find((e) => e.id === r || e.provider === r) ?? list.find((e) => e.name.toLowerCase() === r)
+  }
+
+  /**
+   * Check the server with the owner's key, then store it sealed and add its models to the owner's
+   * runtime. With `id`, change that server instead: an empty key keeps the saved one, and the
+   * provider id stays the same, so threads on its models keep working.
+   */
+  async save(did: string, input: EndpointInput, runtime: ModelRuntime, id?: string): Promise<EndpointView> {
     const list = this.read(did)
-    if (list.length >= MAX_ENDPOINTS) throw new EndpointError(`You can add up to ${MAX_ENDPOINTS} servers. Remove one first.`)
+    const existing = id === undefined ? undefined : list.find((e) => e.id === id)
+    if (id !== undefined && !existing) throw new EndpointError('That server isn’t saved any more. Add it again.')
+    if (!existing && list.length >= MAX_ENDPOINTS) throw new EndpointError(`You can add up to ${MAX_ENDPOINTS} servers. Remove one first.`)
     const name = (input.name ?? '').replace(/\s+/g, ' ').trim()
     if (!name) throw new EndpointError('Give the server a name, such as Home GPU.')
     if (name.length > 60) throw new EndpointError('Keep the name under 60 characters.')
     const baseUrl = normalizeBaseUrl(input.baseUrl, { allowLocal: this.allowLocal, selfOrigins: this.selfOrigins() })
-    const key = (input.key ?? '').trim()
+    const key = (input.key ?? '').trim() || (existing ? unseal(existing.key) : '')
     if (!key) throw new EndpointError('Paste the server’s API key.')
     if (key.length > 2000 || /[\s\x00-\x1f\x7f]/.test(key)) throw new EndpointError('That key has spaces or line breaks in it. Paste only the key.')
     const auth: AuthStyle = input.auth === 'bearer' ? 'bearer' : 'x-api-key'
@@ -557,7 +572,7 @@ export class CustomEndpoints {
     const problem = await testCall(baseUrl, auth, key, models[0].id, this.f)
     if (problem) throw new EndpointError(`A test message to ${models[0].id} failed: ${problem}`)
     const stored: Stored = {
-      id: crypto.randomBytes(3).toString('hex'),
+      id: existing?.id ?? crypto.randomBytes(3).toString('hex'),
       name,
       baseUrl,
       auth,
@@ -568,10 +583,11 @@ export class CustomEndpoints {
       maxTokens,
       reasoning: !!input.reasoning,
       images: !!input.images,
-      addedAt: new Date().toISOString(),
+      addedAt: existing?.addedAt ?? new Date().toISOString(),
+      ...(existing ? { updatedAt: new Date().toISOString() } : {}),
     }
     if (!isSealed(stored.key)) throw new EndpointError('This Languid server has no encryption key set, so it won’t store API keys.')
-    this.write(did, [...list, stored])
+    this.write(did, existing ? list.map((e) => (e.id === existing.id ? stored : e)) : [...list, stored])
     await this.apply(did, runtime)
     return this.list(did).find((e) => e.id === stored.id)!
   }

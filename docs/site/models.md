@@ -136,6 +136,10 @@ Use this for a model you host yourself, or a gateway such as LiteLLM, that accep
 3. Choose **Add server**. Languid sends a short test message to the first model, and saves the server only if the server answers. If the test fails, the page shows the error your server sent.
 4. Pick one of the server's models in the chat's Model menu, under **Your own servers**.
 
+To change a saved server, open **Edit** under its name, change what you need and choose **Save changes**. Leave **API key** empty to keep the saved key. Languid sends the test message again before saving, and the server's models keep their ids, so threads using them carry on.
+
+From a terminal, `languid connect server "Home GPU" --url https://models.example.com --models my-model` adds a server and asks for its key. Add `--bearer` to send the key as `Authorization: Bearer`, and `--context`, `--max-tokens`, `--thinking` or `--images` as needed. The same command with a saved server's name changes it; add `--new-key` to replace the key. `languid disconnect server "Home GPU"` removes it.
+
 What Languid sends your server:
 
 - Requests to `{address}/v1/messages` with streaming on, the `anthropic-version: 2023-06-01` header and your key, and no `anthropic-beta` header. A server that answers with one JSON reply instead of a stream works too.

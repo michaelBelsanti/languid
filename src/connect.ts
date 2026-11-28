@@ -19,6 +19,26 @@ export interface ProviderConnection {
   hint?: string
 }
 
+/** One of the owner's own Anthropic-compatible model servers, as the service reports it. Never the key. */
+export interface OwnServer {
+  id: string
+  name: string
+  baseUrl: string
+  auth: 'x-api-key' | 'bearer'
+  hint: string
+  /** `value` is what a model setting takes: `custom-<id>/<model id>`. */
+  models: { id: string; name: string; value: string }[]
+  contextWindow: number
+  maxTokens: number
+  reasoning: boolean
+  images: boolean
+}
+
+/** "Home GPU (your server): https://… · key ending x7Qe · 2 models" */
+export function serverLine(s: OwnServer): string {
+  return `${s.name} (your server): ${s.baseUrl} · key ending ${s.hint} · ${s.models.length === 1 ? s.models[0].value : `${s.models.length} models`}`
+}
+
 /** What a terminal needs from the service, as LanguidClient does it. */
 export interface ConnectionsApi {
   listConnections(): Promise<ProviderConnection[]>

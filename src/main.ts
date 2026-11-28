@@ -28,7 +28,7 @@ import { JobManager } from './jobs.ts'
 import { createService, localClientUrl } from './server.ts'
 import { tailnetSelf } from './tailscale.ts'
 import { LanguidClient } from './client.ts'
-import { CONNECTION_IDS, connectDevice, connectionId, connectionLine, KEY_PAGES } from './connect.ts'
+import { CONNECTION_IDS, connectDevice, connectionId, connectionLine, KEY_PAGES, serverLine } from './connect.ts'
 import { connectivityGuidance, requireChatService } from './service-health.ts'
 import { languidVersion, scrub } from './telemetry.ts'
 import { clientUpdateNotice, installedClient } from './client-update.ts'
@@ -227,6 +227,10 @@ const COMMANDS: Record<string, string[]> = {
     'languid connect [chatgpt|grok|claude|openrouter]   connect a model account for your agents (no name: list them)',
     '    ChatGPT and Grok: approve a code on the provider\'s page; Claude and OpenRouter: paste an API key (or pipe it in)',
     'languid disconnect <chatgpt|grok|claude|openrouter>   disconnect it',
+    'languid connect server <name> --url <address> [--models a,b] [--bearer] [--context N] [--max-tokens N] [--thinking] [--images]',
+    '    add your own model server that speaks Anthropic\'s Messages API (paste its key, or pipe it in); Languid sends it a test message first',
+    '    with the name of a saved server: change it (--no-thinking, --no-images, --x-api-key turn things back; --new-key asks for a new key)',
+    'languid disconnect server <name>                   remove one of your own servers',
   ],
   account: [
     'languid account list                          the accounts signed in here; * marks the current one',
@@ -1364,6 +1368,16 @@ async function main() {
       port: { type: 'string' },
       host: { type: 'string' },
       url: { type: 'string' },
+      models: { type: 'string' },
+      bearer: { type: 'boolean' },
+      'x-api-key': { type: 'boolean' },
+      'new-key': { type: 'boolean', default: false },
+      context: { type: 'string' },
+      'max-tokens': { type: 'string' },
+      thinking: { type: 'boolean' },
+      'no-thinking': { type: 'boolean' },
+      images: { type: 'boolean' },
+      'no-images': { type: 'boolean' },
       'insecure-http': { type: 'boolean', default: false },
       tailnet: { type: 'boolean', default: false },
       agent: { type: 'string' },
@@ -1676,7 +1690,7 @@ async function main() {
 
     case 'connect':
     case 'disconnect':
-      return connectCommand(state, cmd, rest)
+      return connectCommand(state, cmd, rest, values)
 
     case 'whoami': {
       const { url, token } = activeServer(state)
@@ -2066,15 +2080,19 @@ async function main() {
 }
 
 /** `languid connect` and `languid disconnect`: the owner's model connections on the service (src/connect.ts). */
-async function connectCommand(state: ReturnType<typeof loadState>, cmd: string, rest: string[]) {
+async function connectCommand(state: ReturnType<typeof loadState>, cmd: string, rest: string[], values: ServerFlags = {}) {
   const { url, token } = activeServer(state)
   if (!url || !token) throw new UsageError('not signed in; run: languid login', cmd)
   const client = clientFromState(state, '')
   if (!rest[0]) {
-    if (cmd === 'disconnect') throw new UsageError(`which one? ${CONNECTION_IDS.join(', ')}`, cmd)
-    for (const conn of await client.listConnections()) console.log(`${conn.status === 'connected' ? c.green('●') : c.dim('○')} ${connectionLine(conn)}  ${c.dim(`languid connect ${conn.id}`)}`)
+    if (cmd === 'disconnect') throw new UsageError(`which one? ${CONNECTION_IDS.join(', ')}, or server <name>`, cmd)
+    const { connections, servers } = await client.listConnectionsAndServers()
+    for (const conn of connections) console.log(`${conn.status === 'connected' ? c.green('●') : c.dim('○')} ${connectionLine(conn)}  ${c.dim(`languid connect ${conn.id}`)}`)
+    for (const s of servers) console.log(`${c.green('●')} ${serverLine(s)}  ${c.dim(`languid connect server ${quoteArg(s.name)}`)}`)
+    if (!servers.length) console.log(`${c.dim('○')} Your own server: none  ${c.dim('languid connect server <name> --url <address>')}`)
     return console.log(c.dim(`Your agents use these, whichever computer they work on. Also on ${new URL('/settings/models', url)}`))
   }
+  if (['server', 'own', 'custom'].includes(rest[0].toLowerCase())) return serverCommand(client, cmd, rest.slice(1), values)
   const id = connectionId(rest[0])
   if (!id) throw new UsageError(`unknown account "${rest[0]}"; use one of ${CONNECTION_IDS.join(', ')}`, cmd)
   if (cmd === 'disconnect') {
@@ -2111,6 +2129,48 @@ async function connectCommand(state: ReturnType<typeof loadState>, cmd: string, 
   if (!key.trim()) throw new UsageError('no key given', cmd)
   const conn = await client.setConnectionKey(id, key.trim())
   console.log(c.green(`Connected ${conn.name}`) + c.dim(conn.hint ? ` with the key ending ${conn.hint}.` : '.'))
+}
+
+type ServerFlags = { url?: string; models?: string; bearer?: boolean; 'x-api-key'?: boolean; 'new-key'?: boolean; context?: string; 'max-tokens'?: string; thinking?: boolean; 'no-thinking'?: boolean; images?: boolean; 'no-images'?: boolean }
+
+const quoteArg = (s: string) => (/^[\w.-]+$/.test(s) ? s : `"${s.replace(/"/g, '\\"')}"`)
+
+/** `languid connect server` and `languid disconnect server`: the owner's own Anthropic-compatible servers (src/custom-endpoints.ts). */
+async function serverCommand(client: LanguidClient, cmd: string, rest: string[], v: ServerFlags) {
+  const name = rest.join(' ').trim()
+  if (!name) throw new UsageError(cmd === 'disconnect' ? 'which server? languid disconnect server <name>' : 'give the server a name: languid connect server <name> --url <address>', cmd)
+  const { servers } = await client.listConnectionsAndServers()
+  const existing = servers.find((s) => s.id === name.toLowerCase() || s.name.toLowerCase() === name.toLowerCase())
+  if (cmd === 'disconnect') {
+    if (!existing) throw new UsageError(`no server named ${name}`, cmd)
+    await client.removeServer(existing.id)
+    return console.log(`Removed ${existing.name}. Its key stays valid on the server itself.`)
+  }
+  if (!existing && !v.url) throw new UsageError('give the server\'s address with --url, such as --url https://models.example.com', cmd)
+  if (v.bearer && v['x-api-key']) throw new UsageError('pick one of --bearer and --x-api-key', cmd)
+  const toggle = (on?: boolean, off?: boolean) => (on && off ? undefined : on ? true : off ? false : undefined)
+  let key = ''
+  if (!existing || v['new-key']) {
+    if (process.stdin.isTTY) {
+      console.log("Paste the server's API key. It's sent to Languid only, and isn't shown.")
+      key = await readSecret('API key: ')
+    } else key = await readStdin()
+    if (!key.trim()) throw new UsageError('no key given', cmd)
+  }
+  console.log(c.dim('Sending the server a test message…'))
+  const saved = await client.saveServer({
+    ...(existing ? { server: existing.id } : { name }),
+    ...(v.url ? { baseUrl: v.url } : {}),
+    ...(key.trim() ? { key: key.trim() } : {}),
+    ...(v.bearer ? { auth: 'bearer' } : v['x-api-key'] ? { auth: 'x-api-key' } : {}),
+    ...(v.models !== undefined ? { models: v.models } : {}),
+    ...(v.context ? { contextWindow: v.context } : {}),
+    ...(v['max-tokens'] ? { maxTokens: v['max-tokens'] } : {}),
+    ...(toggle(v.thinking, v['no-thinking']) !== undefined ? { reasoning: toggle(v.thinking, v['no-thinking']) } : {}),
+    ...(toggle(v.images, v['no-images']) !== undefined ? { images: toggle(v.images, v['no-images']) } : {}),
+  })
+  console.log(c.green(`${existing ? 'Saved' : 'Connected'} ${saved.name}.`) + ` Models: ${saved.models.map((m) => m.value).join(', ')}`)
+  console.log(c.dim(`Pick one with: languid agent model <agent> ${saved.models[0]?.value ?? '<provider/id>'}`))
 }
 
 /** A line typed at the terminal without echoing it. */

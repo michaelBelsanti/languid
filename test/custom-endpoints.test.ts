@@ -286,3 +286,106 @@ test('calls to own servers never go to remote step workers', () => {
   assert.deepEqual(calls[0], { maxTokens: 5 })
   assert.deepEqual(calls[1], { [REMOTE_OK]: 'now' })
 })
+
+test('saving with an id changes that server: same provider id, key kept unless a new one is typed, test message sent again', async (t) => {
+  secretKey(t)
+  const srv = await fakeServer(t, { reply: (body) => body.model === 'broken' ? { status: 404, body: '{"type":"error","error":{"message":"no such model"}}' } : { body: JSON.stringify(message([{ type: 'text', text: 'OK' }])) } })
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-custom-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const endpoints = new CustomEndpoints({ dir: (did) => path.join(dir, did), allowLocal: true })
+  const rt = await runtime(t)
+  const first = await endpoints.save('alice', { name: 'Gw', baseUrl: srv.url, key: KEY, models: 'a-model' }, rt)
+  const edited = await endpoints.save('alice', { name: 'Gateway', baseUrl: srv.url, key: '', auth: 'bearer', models: 'b-model', maxTokens: '4096', images: true }, rt, first.id)
+  assert.equal(edited.provider, first.provider)
+  assert.equal(edited.name, 'Gateway')
+  assert.equal(edited.hint, KEY.slice(-4))
+  assert.equal(edited.addedAt, first.addedAt)
+  assert.equal(endpoints.list('alice').length, 1)
+  const sent = srv.seen.filter((s) => s.method === 'POST').at(-1)!
+  assert.equal(sent.body.model, 'b-model')
+  assert.equal(sent.headers.authorization, `Bearer ${KEY}`)
+  assert.equal(rt.getModel(first.provider, 'a-model'), undefined)
+  assert.equal(rt.getModel(first.provider, 'b-model')?.maxTokens, 4096)
+  assert.deepEqual(rt.getModel(first.provider, 'b-model')?.input, ['text', 'image'])
+  // A failed test message leaves the saved server as it was.
+  await assert.rejects(endpoints.save('alice', { name: 'Gateway', baseUrl: srv.url, models: 'broken' }, rt, first.id), /no such model/)
+  assert.deepEqual(endpoints.list('alice')[0].models.map((m) => m.id), ['b-model'])
+  await assert.rejects(endpoints.save('alice', { name: 'X', baseUrl: srv.url, models: 'a' }, rt, 'gone'), /isn’t saved/)
+  assert.equal(endpoints.find('alice', 'gateway')?.id, first.id)
+  assert.equal(endpoints.find('alice', first.provider)?.id, first.id)
+})
+
+test('the Model connections page and the CLI methods add, change and remove a server without showing its key', async (t) => {
+  secretKey(t)
+  const { createService } = await import('../src/server.ts')
+  const { hashToken } = await import('../src/hub.ts')
+  const srv = await fakeServer(t, { models: { data: [{ id: 'inkling-custom', display_name: 'Inkling Custom' }] }, reply: () => ({ body: JSON.stringify(message([{ type: 'text', text: 'OK' }])) }) })
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'languid-custom-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const rt = await runtime(t)
+  const customEndpoints = new CustomEndpoints({ dir: (did) => path.join(dir, did), allowLocal: true })
+  const chatgpt = { runtime: async () => rt, status: async () => ({ status: 'disconnected' }), has: () => false, close: async () => undefined } as unknown as NonNullable<Parameters<typeof createService>[0]['chatgpt']>
+  const web = 'lgs_' + 'c'.repeat(43)
+  const cli = 'lgs_' + 'd'.repeat(43)
+  const expiresAt = new Date(Date.now() + 60_000).toISOString()
+  const sessions = { [hashToken(web)]: { did: 'alice', handle: 'alice.test', kind: 'web', expiresAt }, [hashToken(cli)]: { did: 'alice', handle: 'alice.test', expiresAt } }
+  const service = createService({
+    host: '127.0.0.1', port: 0, token: 'unused', url: 'http://127.0.0.1:2590',
+    state: () => ({ agents: {}, runners: {}, sessions }) as unknown as ReturnType<NonNullable<Parameters<typeof createService>[0]['state']>>,
+    oauth: { metadata: () => ({}), forget: async () => undefined } as unknown as NonNullable<Parameters<typeof createService>[0]['oauth']>,
+    chatgpt, customEndpoints, wakeups: false, limits: false,
+  })
+  const server = await service.listen()
+  t.after(() => service.close())
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const cookie = `languid_session=${web}`
+  const post = (body: Record<string, string>) => fetch(`${base}/settings/models`, {
+    method: 'POST', redirect: 'manual', headers: { cookie, origin: 'http://127.0.0.1:2590', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body),
+  })
+  const page = async () => (await fetch(`${base}/settings/models`, { headers: { cookie } })).text()
+
+  let html = await page()
+  assert.match(html, /<h2 id="own-server">Your own server<\/h2>/)
+  assert.match(html, /<details open><summary>Add a server<\/summary>/)
+  assert.equal((await post({ action: 'custom-save', name: 'Home GPU', baseUrl: `${srv.url}/v1`, key: KEY, auth: 'x-api-key' })).status, 303)
+  const saved = customEndpoints.list('alice')[0]
+  html = await page()
+  assert.match(html, /key ending <code>z9z9<\/code>/)
+  assert.doesNotMatch(html, new RegExp(KEY))
+  assert.ok(html.includes(`<code>${saved.provider}/inkling-custom</code>`))
+  assert.match(html, /<summary>Edit Home GPU<\/summary>/)
+  assert.match(html, /Leave this empty to keep the key ending z9z9/)
+
+  // A failed edit opens that server's form with the error and what was typed.
+  const failed = await post({ action: 'custom-edit', id: saved.id, name: 'Renamed', baseUrl: 'ftp://nope', key: '' })
+  assert.equal(failed.status, 400)
+  html = await failed.text()
+  assert.match(html, /<details open><summary>Edit Home GPU<\/summary><form[^]*?role="alert">The address must start with https/)
+  assert.match(html, /value="Renamed"/)
+  assert.match(html, /<details><summary>Add a server<\/summary>/)
+  assert.equal((await post({ action: 'custom-edit', id: saved.id, name: 'Renamed', baseUrl: srv.url, key: '', auth: 'bearer', models: 'inkling-custom' })).status, 303)
+  assert.equal(customEndpoints.list('alice')[0].name, 'Renamed')
+  assert.equal(customEndpoints.list('alice')[0].provider, saved.provider)
+
+  // The CLI's methods: list with servers, change one by name, remove it.
+  const xrpc = (nsid: string, body?: unknown) => fetch(`${base}/xrpc/${nsid}`, body === undefined
+    ? { headers: { authorization: `Bearer ${cli}` } }
+    : { method: 'POST', headers: { authorization: `Bearer ${cli}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const listed = await xrpc("ai.languid.connection.list")
+  const list = await listed.json()
+  assert.equal(listed.status, 200, JSON.stringify(list))
+  assert.equal(list.servers[0].name, 'Renamed')
+  assert.equal(list.servers[0].hint, 'z9z9')
+  assert.equal(list.servers[0].models[0].value, `${saved.provider}/inkling-custom`)
+  assert.doesNotMatch(JSON.stringify(list), new RegExp(KEY))
+  const changed = await xrpc('ai.languid.connection.saveServer', { server: 'renamed', maxTokens: '2048', reasoning: true })
+  assert.equal(changed.status, 200, await changed.clone().text())
+  const body = await changed.json()
+  assert.equal(body.server.maxTokens, 2048)
+  assert.equal(body.server.reasoning, true)
+  assert.equal(body.server.auth, 'bearer')
+  const missing = await xrpc('ai.languid.connection.saveServer', { server: 'nope' })
+  assert.equal(missing.status, 400)
+  assert.equal((await xrpc('ai.languid.connection.removeServer', { server: 'Renamed' })).status, 200)
+  assert.deepEqual(customEndpoints.list('alice'), [])
+})

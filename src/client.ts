@@ -1,4 +1,4 @@
-import type { ConnectionId, ProviderConnection } from './connect.ts'
+import type { ConnectionId, OwnServer, ProviderConnection } from './connect.ts'
 import { APP_PASSWORD_NSIDS, type AppPasswordInfo, type CreatedAppPassword } from './app-passwords.ts'
 // Client for the languid service (src/server.ts). Holds no agent credentials:
 // only the service URL and the owner's bearer token.
@@ -307,6 +307,21 @@ export class LanguidClient {
   /** The owner's model connections (src/connect.ts): ChatGPT, Grok, Claude, OpenRouter. */
   async listConnections() {
     return (await this.get<{ connections: ProviderConnection[] }>('ai.languid.connection.list')).connections
+  }
+
+  /** The connections, and the owner's own model servers (src/custom-endpoints.ts). Older services send no servers. */
+  async listConnectionsAndServers() {
+    const r = await this.get<{ connections: ProviderConnection[]; servers?: OwnServer[] }>('ai.languid.connection.list')
+    return { connections: r.connections, servers: r.servers ?? [] }
+  }
+
+  /** Add one of the owner's own model servers, or change one (`server`: its id). The service sends it a test message first. */
+  async saveServer(input: Record<string, unknown>) {
+    return (await this.post<{ server: OwnServer }>('ai.languid.connection.saveServer', input)).server
+  }
+
+  async removeServer(server: string) {
+    return (await this.post<{ removed: OwnServer }>('ai.languid.connection.removeServer', { server })).removed
   }
 
   /** Start a ChatGPT or Grok device sign-in; the answer carries the code once the provider sends it. */

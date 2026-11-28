@@ -36,7 +36,7 @@ import { canInfer, chargeInference, DEFAULT_MAX_OUTPUT_TOKENS, estimateReservati
 import { backfillCandidates, suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
-import { CustomEndpoints, EndpointError, isCustomProvider, localCustomCalls } from './custom-endpoints.ts'
+import { CustomEndpoints, EndpointError, type EndpointView, isCustomProvider, localCustomCalls } from './custom-endpoints.ts'
 import { ownServerSection } from './own-server-section.ts'
 import { AuthStreaks } from './auth-streaks.ts'
 import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
@@ -2789,7 +2789,20 @@ export function createService(opts: ServeOptions) {
     const retry = limit('signIn', did)
     if (retry) throw new XrpcHttpError(429, 'RateLimitExceeded', `too many sign-ins; try again in ${retry}s`)
   }
-  queries['ai.languid.connection.list'] = async (_input, caller) => ({ connections: await connectionList(caller.did) })
+  /** One of the owner's own model servers (custom-endpoints.ts), for the CLI. Never the key: its last characters. */
+  const serverView = (e: EndpointView) => ({
+    id: e.id,
+    name: e.name,
+    baseUrl: e.baseUrl,
+    auth: e.auth,
+    hint: e.hint,
+    models: e.models.map((m) => ({ id: m.id, name: m.name, value: `${e.provider}/${m.id}` })),
+    contextWindow: e.contextWindow,
+    maxTokens: e.maxTokens,
+    reasoning: e.reasoning,
+    images: e.images,
+  })
+  queries['ai.languid.connection.list'] = async (_input, caller) => ({ connections: await connectionList(caller.did), servers: customEndpoints.list(caller.did).map(serverView) })
 
   // Inviting owners and setting their budgets: the installation owner only.
   const requireInstallOwner = (caller: Caller) => {
@@ -3712,6 +3725,46 @@ export function createService(opts: ServeOptions) {
     if (id === 'chatgpt' || id === 'grok') await chatgpt.disconnect(caller.did, id === 'chatgpt' ? CODEX : XAI)
     else await (id === 'claude' ? claude : openrouter).remove(caller.did, await chatgpt.runtime(caller.did))
     return { connection: (await connectionList(caller.did)).find((c) => c.id === id) }
+  }
+  // Add one of the owner's own Anthropic-compatible model servers, or change one (`server`: its id or
+  // name). Languid sends the server a test message first. When changing, no key keeps the saved one.
+  procedures['ai.languid.connection.saveServer'] = async (input, caller) => {
+    const text = (k: string) => {
+      const v = input?.[k]
+      if (v !== undefined && v !== null && typeof v !== 'string' && typeof v !== 'number') throw invalid(`${k} must be text`)
+      return v === undefined || v === null ? undefined : String(v)
+    }
+    const ref = text('server')
+    const existing = ref === undefined ? undefined : customEndpoints.find(caller.did, ref)
+    if (ref !== undefined && !existing) throw invalid(`no server named ${ref}`)
+    const models = Array.isArray(input?.models) ? input.models.filter((m: unknown) => typeof m === 'string').join(',') : text('models')
+    connectionLimit(caller.did)
+    const flag = (k: string, was: boolean | undefined) => (input?.[k] === undefined ? !!was : input[k] === true)
+    try {
+      const saved = await customEndpoints.save(caller.did, {
+        name: text('name') ?? existing?.name,
+        baseUrl: text('baseUrl') ?? existing?.baseUrl,
+        key: text('key'),
+        auth: text('auth') ?? existing?.auth,
+        models: models ?? existing?.models.map((m) => m.id).join(','),
+        contextWindow: text('contextWindow') ?? existing?.contextWindow,
+        maxTokens: text('maxTokens') ?? existing?.maxTokens,
+        reasoning: flag('reasoning', existing?.reasoning),
+        images: flag('images', existing?.images),
+      }, await chatgpt.runtime(caller.did), existing?.id)
+      log(`${caller.handle ?? caller.did} ${existing ? 'changed' : 'added'} their own model server ${saved.provider} (${saved.models.length} models)`)
+      return { server: serverView(saved) }
+    } catch (e) {
+      if (e instanceof EndpointError) throw invalid(e.message)
+      throw e
+    }
+  }
+  procedures['ai.languid.connection.removeServer'] = async (input, caller) => {
+    if (typeof input?.server !== 'string') throw invalid('server is the server\'s id or name')
+    const found = customEndpoints.find(caller.did, input.server)
+    if (!found) throw invalid(`no server named ${input.server}`)
+    await customEndpoints.remove(caller.did, found.id, await chatgpt.runtime(caller.did))
+    return { removed: serverView(found) }
   }
   procedures['ai.languid.model.complete'] = async (input, caller) => {
     const agent = ownAgent(input?.agent, caller)
@@ -7956,9 +8009,10 @@ export function createService(opts: ServeOptions) {
           res.writeHead(303, { location: started.url, 'set-cookie': stateCookie, 'cache-control': 'no-store' })
           return res.end()
         } else if (action === 'openrouter-remove') await openrouter.remove(who.did, await chatgpt.runtime(who.did))
-        else if (action === 'custom-save') {
+        else if (action === 'custom-save' || action === 'custom-edit') {
           const retry = limit('signIn', who.did)
           if (retry) return tooMany(res, retry)
+          const editing = action === 'custom-edit' ? (form.get('id') ?? '') : undefined
           try {
             const saved = await customEndpoints.save(who.did, {
               name: form.get('name') ?? '',
@@ -7970,8 +8024,8 @@ export function createService(opts: ServeOptions) {
               maxTokens: form.get('maxTokens') ?? '',
               reasoning: form.get('reasoning') === 'on',
               images: form.get('images') === 'on',
-            }, await chatgpt.runtime(who.did))
-            log(`${who.handle} added their own model server ${saved.provider} (${saved.models.length} models)`)
+            }, await chatgpt.runtime(who.did), editing)
+            log(`${who.handle} ${editing === undefined ? 'added' : 'changed'} their own model server ${saved.provider} (${saved.models.length} models)`)
           } catch (e) {
             if (e instanceof EndpointError) return view(400, undefined, undefined, false, { error: e.message, input: form })
             throw e
