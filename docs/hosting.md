@@ -28,6 +28,7 @@ Never in the repo, never in records. One source holds every value: a Bitwarden S
 | secret | app | what |
 |---|---|---|
 | `PDS_JWT_SECRET`, `PDS_ADMIN_PASSWORD`, `PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX` | PDS | generate them yourself (see Bluesky's PDS docs) |
+| `LANGUID_SECRET_KEY` | service | seals passwords, tokens and owners' API keys at rest (32 bytes, base64: `openssl rand -base64 32`); without it, Settings won't store API keys. Losing it makes the sealed values unreadable |
 | `LANGUID_PDS_ADMIN_PASSWORD` (= `PDS_ADMIN_PASSWORD`), `LANGUID_SERVER_TOKEN` | service | the service creates accounts with the PDS admin password; the server token is the installation's own token (random, 32 bytes or more) |
 | `TS_AUTHKEY` | service, runners | a Tailscale OAuth client secret (below) |
 | `*_API_KEY` (`OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `RADIUS_API_KEY`, …) | service | model provider keys |

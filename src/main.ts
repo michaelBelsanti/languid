@@ -1431,7 +1431,9 @@ async function main() {
       }
       const owner = await ensureOwner(state, handle)
       console.log(`owner ${owner.handle} ${owner.did}`)
-      console.log(c.dim('next: languid agent create <name>'))
+      // Shown once: the owner signs in with it, and state.json keeps it sealed when LANGUID_SECRET_KEY is set.
+      console.log(`password ${owner.password}`)
+      console.log(c.dim('save the password in a password manager; you sign in with it. next: languid agent create <name>'))
       return
     }
 

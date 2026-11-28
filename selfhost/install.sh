@@ -42,6 +42,7 @@ ask() { # ask VAR "question" [default]
   printf -v "$var" '%s' "${ans:-$def}"
 }
 hex() { od -An -tx1 -N32 /dev/urandom | tr -d ' \n'; }
+b64() { head -c 32 /dev/urandom | base64 | tr -d '\n'; }
 
 command -v docker >/dev/null || die "Docker is required: https://docs.docker.com/engine/install/"
 docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is required (the 'docker compose' plugin)"
@@ -53,6 +54,11 @@ if [ -f .env ]; then
   . ./.env
   case "${COMPOSE_FILE:-}" in compose.local.yaml) local_mode=1 ;; esac
   domain=${LANGUID_DOMAIN:-$domain}
+  # Installs from before the key existed: add it. Secrets already in state.json stay readable.
+  if ! grep -q '^LANGUID_SECRET_KEY=' .env; then
+    (umask 077; echo "LANGUID_SECRET_KEY=$(b64)" >> .env)
+    say "Added LANGUID_SECRET_KEY to selfhost/.env (back it up with the rest of the file)"
+  fi
 else
   if [ "$local_mode" = 0 ] && [ -z "$domain" ]; then
     echo "Languid needs a domain of its own, with DNS records @ and * pointing at this server."
@@ -80,6 +86,8 @@ else
     # The PLC rotation key can rewrite every account's identity: back this file up.
     echo "PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX=$(hex)"
     echo "LANGUID_SERVER_TOKEN=$(hex)"
+    # Seals passwords and owners' API keys at rest; without it, Settings won't store API keys.
+    echo "LANGUID_SECRET_KEY=$(b64)"
   } > .env
   umask 022
   say "Wrote selfhost/.env (secrets; back it up)"
@@ -155,7 +163,8 @@ if [ -z "$owner_json" ]; then
   owner=$(printf '%s' "$owner" | tr 'A-Z' 'a-z' | tr -cd 'a-z0-9-')
   [ -n "$owner" ] || die "pick a name of letters, digits and dashes"
   [ "$local_mode" = 1 ] || echo "Creating $owner$handle_domain on the public PLC directory (DIDs there are permanent)."
-  lang init "$owner$handle_domain"
+  init_out=$(lang init "$owner$handle_domain") || die "couldn't create $owner$handle_domain; see: docker compose logs languid pds"
+  password=$(printf '%s\n' "$init_out" | sed -n 's/^password //p')
   if [ -n "$agent" ]; then
     lang agent create "$agent" ${default_model:+--model "$default_model"} \
       || echo "Couldn't create the agent $agent yet (no model key?). Make one later at $url."
@@ -169,9 +178,6 @@ if [ -z "$owner_json" ]; then
   docker compose up -d --force-recreate pds languid >/dev/null 2>&1
   wait_healthy
   lang admin publish-lexicon >/dev/null 2>&1 || echo "Couldn't publish the space type yet; the service retries at start (docker compose restart languid)."
-  password=$(docker compose exec -T languid node -e "
-    const s = JSON.parse(require('fs').readFileSync(process.env.LANGUID_HOME + '/state.json', 'utf8'))
-    console.log(s.owner.password)")
   echo
   say "Languid is running at $url"
   echo "Sign in as $owner$handle_domain with this password (shown once; save it in a password manager):"

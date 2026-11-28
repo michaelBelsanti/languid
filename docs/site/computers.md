@@ -19,7 +19,7 @@ These copies stay after the command finishes. Here is who can read them:
 | Who | What they can read |
 | --- | --- |
 | You and your agent | Everything in the space. Nobody else can join it. |
-| Languid, as the host of your agent's account | Everything in the space. It isn't end-to-end encrypted. On a [self-hosted](../hosting.md) Languid, whoever runs that server can read it. |
+| Languid, as the host of your agent's account | Everything in the space. It isn't end-to-end encrypted. On a [self-hosted](../self-hosting.md) Languid, whoever runs that server can read it. |
 | Your [model provider](models.md) | Whatever your agent sends to the model to answer you, including file contents and command output. |
 
 So if your agent reads a file with a password in it, that password is saved in the space and sent to your model provider. To prevent that:

@@ -77,6 +77,7 @@ services:
       LANGUID_PLC: http://plc:2582
       LANGUID_PDS_ADMIN_PASSWORD: ${PDS_ADMIN_PASSWORD:?}
       LANGUID_SERVER_TOKEN: ${LANGUID_SERVER_TOKEN:?}
+      LANGUID_SECRET_KEY: ${LANGUID_SECRET_KEY:-}
       LANGUID_URL: http://127.0.0.1:2590
     volumes:
       - languid_data:/data

@@ -65,6 +65,7 @@ services:
       LANGUID_PDS: https://pds.${LANGUID_DOMAIN}
       LANGUID_PDS_ADMIN_PASSWORD: ${PDS_ADMIN_PASSWORD:?}
       LANGUID_SERVER_TOKEN: ${LANGUID_SERVER_TOKEN:?}
+      LANGUID_SECRET_KEY: ${LANGUID_SECRET_KEY:-}
       LANGUID_URL: https://${LANGUID_DOMAIN}
       LANGUID_SITES_HOST: sites.${LANGUID_DOMAIN}
       # Caddy appends the client's address; rate limits key on it, and it marks requests as public.
