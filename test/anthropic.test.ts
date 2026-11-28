@@ -140,7 +140,7 @@ test('the Model connections page saves and removes a Claude key without ever sho
     body: new URLSearchParams(body),
   })
   let html = await (await fetch(url, { headers: { cookie } })).text()
-  assert.match(html, /<h2>Claude<\/h2>/)
+  assert.match(html, /<span class=\"k-title\">Claude<\/span>/)
   assert.match(html, /Connect Claude/)
   assert.equal((await post('https://evil.test', { action: 'claude-save', key: KEY })).status, 403)
   assert.equal(claude.has('alice'), false)
@@ -199,7 +199,7 @@ test('OpenRouter connects through its own sign-in (PKCE); the old page address r
   assert.equal(old.headers.get('location'), '/settings/models')
   const html = await (await get('/settings/models')).text()
   assert.match(html, /value="openrouter-connect"><button>Connect OpenRouter<\/button>/)
-  assert.match(html, /<details><summary>Paste a key instead<\/summary>/)
+  assert.match(html, /<details class=\"m-alt\"><summary>Paste a key instead<\/summary>/)
 
   // A code with no sign-in started here is refused, and nothing is asked of OpenRouter.
   assert.equal((await get('/settings/models/openrouter?code=good')).status, 400)
@@ -243,6 +243,6 @@ test('OpenRouter connects through its own sign-in (PKCE); the old page address r
   assert.notEqual(last.code_verifier, challenge)
   assert.equal(alice.keys.get(OPENROUTER), OR_KEY)
   const after = await (await get('/settings/models')).text()
-  assert.match(after, /key ending <code>cd34<\/code>/)
+  assert.match(after, /key ending <code>cd34<\/code>/i)
   assert.doesNotMatch(after, /cd34cd34/)
 })

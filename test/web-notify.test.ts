@@ -354,7 +354,7 @@ test('own search keys: sealed, checked, free, and open to outside callers', asyn
 
   // The settings page shows the key's hint, never the key.
   const html = webSearchSection({ providers: [{ id: 'exa', name: 'Exa', blurb: '', priceUsd: 0.005 }], selected: 'exa', all: SEARCH_PROVIDERS.map((p) => ({ id: p.id, name: p.name, hosted: false })), own: ownSearchKeys(state, me) })
-  assert.match(html, /ends 1234/)
+  assert.match(html, /Key ending <code>1234<\/code>/)
   assert.doesNotMatch(html, /exa-secret/)
   assert.match(html, /search-key-add/)
   assert.match(html, /action="\/settings\/models"/)

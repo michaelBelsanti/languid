@@ -37,7 +37,7 @@ import { backfillCandidates, suggestTitle } from './auto-title.ts'
 import { ClaudeConnections } from './anthropic.ts'
 import { KeyError, OpenRouterConnections } from './model-keys.ts'
 import { CustomEndpoints, EndpointError, type EndpointView, isCustomProvider, localCustomCalls } from './custom-endpoints.ts'
-import { ownServerSection } from './own-server-section.ts'
+import { type KeyStatus, modelsPage } from './models-page.ts'
 import { AuthStreaks } from './auth-streaks.ts'
 import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
 import { codexSpeeds } from './codex-speeds.ts'
@@ -93,7 +93,7 @@ import { autoRefusal, chargeCheck, opsMessage as autoOpsMessage, review as autoA
 import { chargeSearch, checkSearchKey, languidSearch, SEARCH_PROVIDERS, FETCH_MAX_CHARS, FetchError, ownSearchKey, ownSearchKeys, pickableById, providerById, providersFor, removeSearchKey, saveSearchKey, SearchError, SearchKeyError, searchProviderFor, searchRefusal, webFetch, webSearch, type SearchResult } from './web-search.ts'
 import { CHANNELS, deliver, isOn, notice, NotifyLimiter, PendingNotices, removePushDevice, settingsOf, type ChannelDeps } from './notify.ts'
 import { NOTIFY_JS, SW_JS } from './notify-page.ts'
-import { SEARCH_ACTIONS, webSearchSection } from './search-settings.ts'
+import { SEARCH_ACTIONS } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
 import { ago, aboutYouPage, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, settingsSidebar, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep } from './web.ts'
@@ -7844,68 +7844,43 @@ export function createService(opts: ServeOptions) {
     if (!who) return
     const view = async (status = 200, claudeError?: string, openrouterError?: string, pasted = false, own?: { error: string; input: URLSearchParams }) => {
       const connection = await chatgpt.status(who.did)
-      const form = (action: string, label: string) => `<form method="post" action="/settings/models"><input type="hidden" name="action" value="${action}"><button>${label}</button></form>`
-      let gpt = '<p>Use your ChatGPT plan.</p>'
-      if (connection.status === 'connected') gpt += '<p>Connected.</p>' + form('disconnect', 'Disconnect ChatGPT')
-      else if (connection.status === 'expired') gpt += '<p role="alert">Your ChatGPT sign-in has expired. Connect again to keep using your plan.</p>' + form('connect', 'Connect ChatGPT') + form('disconnect', 'Disconnect ChatGPT')
-      else if (connection.status === 'pending') gpt += (connection.code
-        ? `<p>Enter this on <a href="${esc(connection.url!)}" target="_blank" rel="noopener noreferrer">OpenAI’s device page</a>:</p><pre><code>${esc(connection.code)}</code></pre>`
-        : '<p>Requesting a code from OpenAI…</p>') + '<p>Expires in 15 minutes. <a href="/settings/models">Check connection</a></p>' + form('disconnect', 'Cancel')
-      else gpt += (connection.status === 'error' ? '<p role="alert">Couldn’t connect. The code may have expired, or device-code sign-in is off in ChatGPT’s security settings.</p>' : '') + form('connect', 'Connect ChatGPT')
-
       const grokConnection = await chatgpt.status(who.did, XAI)
-      let grok = '<p>Use your SuperGrok or X Premium plan.</p>'
-      if (grokConnection.status === 'connected') grok += '<p>Connected.</p>' + form('grok-disconnect', 'Disconnect Grok')
-      else if (grokConnection.status === 'pending') grok += (grokConnection.code
-        ? `<p>Approve on <a href="${esc(grokConnection.url!)}" target="_blank" rel="noopener noreferrer">xAI’s sign-in page</a>, and enter this code if it asks:</p><pre><code>${esc(grokConnection.code)}</code></pre>`
-        : '<p>Requesting a code from xAI…</p>') + '<p>Expires in 15 minutes. <a href="/settings/models">Check connection</a></p>' + form('grok-disconnect', 'Cancel')
-      else grok += (grokConnection.status === 'error' ? '<p role="alert">Couldn’t connect. The code may have expired, or the sign-in was declined.</p>' : '') + form('grok-connect', 'Connect Grok')
-
-      const key = claude.status(who.did)
-      let cl = ''
-      if (claudeError) cl += `<p role="alert">${esc(claudeError)}</p>`
-      if (key.status === 'connected') cl += `<p>Connected with the key ending <code>${esc(key.hint)}</code>.</p>` + form('claude-remove', 'Remove Claude key')
-      else cl += `<p>Create a key in the <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Claude Console</a> and paste it here.</p>` +
-        `<form method="post" action="/settings/models"><input type="hidden" name="action" value="claude-save">` +
-        `<label for="claude-key">Anthropic API key</label><input id="claude-key" type="password" name="key" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" required>` +
-        `<p><button>Connect Claude</button></p></form>`
-      const ork = openrouter.status(who.did)
-      let or = ''
-      if (openrouterError) or += `<p role="alert">${esc(openrouterError)}</p>`
-      if (ork.status === 'connected') or += `<p>Connected with the key ending <code>${esc(ork.hint)}</code>.</p>` + form('openrouter-remove', 'Remove OpenRouter key')
-      else or += form('openrouter-connect', 'Connect OpenRouter') +
-        `<details${pasted ? ' open' : ''}><summary>Paste a key instead</summary>` +
-        `<p>Create a key in <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">OpenRouter’s settings</a>.</p>` +
-        `<form method="post" action="/settings/models"><input type="hidden" name="action" value="openrouter-save">` +
-        `<label for="openrouter-key">OpenRouter API key</label><input id="openrouter-key" type="password" name="key" autocomplete="off" spellcheck="false" placeholder="sk-or-…" required>` +
-        `<p><button>Save key</button></p></form></details>`
-      const mine = ownServerSection({ servers: customEndpoints.list(who.did), allowLocal: customEndpoints.allowLocal, ...(own ? { error: own.error, input: own.input } : {}) })
       const consume = req.method === 'GET'
       const done = takeNotice(who.did, '/settings/models', 'done', url.searchParams.get('done'), consume)
       const error = takeNotice(who.did, '/settings/models', 'error', url.searchParams.get('error'), consume)
       const state = reads.view()
-      const search = webSearchSection({
-        providers: providersFor(state, who.did).map((p) => ({ id: p.id, name: p.name, blurb: p.blurb, priceUsd: managedPrice(p.priceUsd) })),
-        selected: searchProviderFor(state, who.did)?.id,
-        languidUnavailable: !languidSearch(),
-        creditOut: searchProviderFor(state, who.did)?.id === 'languid' && !!searchRefusal(state, who.did),
-        all: SEARCH_PROVIDERS.map((p) => ({ id: p.id, name: p.name, hosted: !!process.env[p.env]?.trim() })),
-        own: ownSearchKeys(state, who.did),
-        ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
-      })
       const prefs = state.preferences?.[who.did]
-      const check = (name: string, on: boolean, label: string, help: string) =>
-        `<label class="check"><input type="checkbox" name="${name}"${on ? ' checked' : ''}> ${label}</label><p class="muted">${help}</p>`
-      const chats =
-        `<h2 id="background">Work Languid does for you</h2><p class="muted">Small requests to a model that run without you asking, on your credit or your own key. <a href="/usage">Usage</a> shows what each one spent.</p>` +
-        `<form method="post" action="/settings/models"><input type="hidden" name="action" value="background">` +
-        check('autoTitle', prefs?.autoTitle !== false, 'Auto-title chats', 'Name each new chat from its first message, and name older chats that have no name, once per agent.') +
-        check('idleSummaries', prefs?.idleSummaries !== false, 'Summarize quiet chats', 'Summarize a long chat on Languid’s models once it has gone quiet, so your next message there is quicker and costs less. With this off, a long chat is summarized when you next write in it.') +
-        check('homeIdeas', prefs?.homeIdeas !== false, 'Ideas on Home', 'Write three ideas for what to ask next on Home, once a day per agent when you open Home. With this off, Home shows the same general ideas every day.') +
-        `<p><button>Save</button></p></form>`
-      // Languid's credit runs Inkling from the first message; connections are an optional upgrade.
-      const lede = houseModels()[0] === INKLING ? `<p class="lede">Your agents run on Inkling 2 Small with your Languid credit, with nothing to set up. Connect your own plan or key to use other models: the provider bills those calls, and they spend no credit.</p>` : ''
-      return writePage(req, res, page(status, 'Model connections · Languid', `<h1>Model connections</h1>${lede}<h2>ChatGPT</h2>${gpt}<h2>Grok</h2>${grok}<h2>Claude</h2>${cl}<h2>OpenRouter</h2>${or}<h2 id="own-server">Your own server</h2>${mine}${search}${chats}`, { app: true, settings: true, headers: connection.status === 'pending' || grokConnection.status === 'pending' ? { refresh: '3; url=/settings/models' } : {} }))
+      const budget = state.owners?.[who.did]
+      const keyOf = (c: ReturnType<typeof claude.status>): KeyStatus => (c.status === 'connected' ? { status: 'connected', hint: c.hint } : { status: 'disconnected' })
+      const main = modelsPage({
+        chatgpt: connection,
+        grok: grokConnection,
+        claude: keyOf(claude.status(who.did)),
+        openrouter: keyOf(openrouter.status(who.did)),
+        ...(claudeError ? { claudeError } : {}),
+        ...(openrouterError ? { openrouterError } : {}),
+        pasted,
+        servers: customEndpoints.list(who.did),
+        allowLocal: customEndpoints.allowLocal,
+        ...(own ? { serverError: own } : {}),
+        search: {
+          providers: providersFor(state, who.did).map((p) => ({ id: p.id, name: p.name, blurb: p.blurb, priceUsd: managedPrice(p.priceUsd) })),
+          selected: searchProviderFor(state, who.did)?.id,
+          languidUnavailable: !languidSearch(),
+          creditOut: searchProviderFor(state, who.did)?.id === 'languid' && !!searchRefusal(state, who.did),
+          all: SEARCH_PROVIDERS.map((p) => ({ id: p.id, name: p.name, hosted: !!process.env[p.env]?.trim() })),
+          own: ownSearchKeys(state, who.did),
+          ...(error ? { notice: { text: error, error: true } } : done ? { notice: { text: done } } : {}),
+        },
+        background: { autoTitle: prefs?.autoTitle !== false, idleSummaries: prefs?.idleSummaries !== false, homeIdeas: prefs?.homeIdeas !== false },
+        summary: {
+          // Languid's credit runs Inkling from the first message; connections are an optional upgrade.
+          ...(houseModels()[0] === INKLING ? { house: 'Inkling 2 Small' } : {}),
+          ...(budget?.budgetUsd !== undefined ? { creditLeft: Math.max(0, budget.budgetUsd - (budget.spentUsd ?? 0)) } : {}),
+          ...(searchProviderFor(state, who.did) ? { search: searchProviderFor(state, who.did)!.id === 'languid' ? 'Languid, on your credit' : `${searchProviderFor(state, who.did)!.name}, with your key` } : {}),
+        },
+      })
+      return writePage(req, res, page(status, 'Model connections · Languid', main, { app: true, settings: true, headers: connection.status === 'pending' || grokConnection.status === 'pending' ? { refresh: '3; url=/settings/models' } : {} }))
     }
     /** The Web search section's forms. Each answers with a notice above the section. */
     const searchSettings = async (action: string, form: URLSearchParams) => {

@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { type ModelsView, modelsPage } from '../src/models-page.ts'
+
+const base: ModelsView = {
+  chatgpt: { status: 'disconnected' },
+  grok: { status: 'disconnected' },
+  claude: { status: 'disconnected' },
+  openrouter: { status: 'disconnected' },
+  servers: [],
+  allowLocal: false,
+  search: { providers: [], all: [], own: {} },
+  background: { autoTitle: true, idleSummaries: true, homeIdeas: false },
+  summary: { house: 'Inkling 2 Small', creditLeft: 3.2 },
+}
+
+test('Model connections opens with what powers your agents, then one row and one status per connection', () => {
+  const empty = modelsPage(base)
+  assert.match(empty, /<h2>What your agents run on<\/h2>/)
+  assert.match(empty, /Inkling 2 Small, on your Languid credit · <span class="k-note">\$3\.20 of credit left/)
+  assert.match(empty, /None yet\. Connect one below/)
+  assert.match(empty, /Off\. Add a search key below\./)
+  // Setup folds away: no open forms on a fresh page.
+  assert.doesNotMatch(empty, /<details[^>]* open/)
+  assert.doesNotMatch(empty, /k-tag on/)
+
+  const full = modelsPage({
+    ...base,
+    chatgpt: { status: 'connected' },
+    grok: { status: 'pending', code: 'ABCD-1234', url: 'https://accounts.x.ai/device' },
+    claude: { status: 'connected', hint: 'WXYZ' },
+    summary: { search: 'Brave Search, with your key' },
+  })
+  assert.match(full, /ChatGPT plan, Claude key/)
+  assert.match(full, /Brave Search, with your key/)
+  assert.doesNotMatch(full, /Included/)
+  assert.equal(full.match(/k-tag on/g)?.length, 2)
+  assert.match(full, /Enter <code>ABCD-1234<\/code> on <a href="https:\/\/accounts\.x\.ai\/device"/)
+  assert.match(full, /value="grok-disconnect"><button class="k-quiet">Cancel<\/button>/)
+  assert.match(full, /<input type="checkbox" name="homeIdeas">/)
+
+  const expired = modelsPage({ ...base, chatgpt: { status: 'expired' }, claudeError: 'Anthropic didn’t accept that key.' })
+  assert.match(expired, /k-tag bad/)
+  assert.match(expired, /Connect again/)
+  assert.match(expired, /<details class="m-fold" open><summary class="k-row"><span class="k-main"><span class="k-title">Claude/)
+  assert.match(expired, /role="alert">Anthropic didn’t accept that key\./)
+})
