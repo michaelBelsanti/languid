@@ -114,4 +114,19 @@ test('wakeup XRPC scoping, bounded execution, job opt-in and restart recovery', 
   assert.match(JSON.stringify(ctx), /Job succeeded/)
   await svc.tickWakeups()
   assert.equal((await client.listWakeups()).wakeups.length, 3)
+
+  // A Machine run that fails leaves its wakeup open; the next sweeps hold off instead of starting it
+  // again every tick (2026-11-28: a Machine on a provider out of credit ran every 30 seconds for a day).
+  const failedAt = new Date(Date.now() + 1000).toISOString()
+  await repo.create(NSID.toolJob, { thread: interactive, call: 'call3', callId: 'tc3', computer: 'clipper', command: 'echo ok', logPath: '/tmp/log', status: 'exited', exitCode: 0, startedAt: failedAt, finishedAt: failedAt, tail: 'ok' }, 'job_eeff')
+  await new Promise((r) => setTimeout(r, 1100))
+  let failing = 0
+  faux.setResponses([() => { failing++; throw new Error('403 out of credits') }, () => { failing++; throw new Error('403 out of credits') }])
+  await svc.tickWakeups()
+  assert.equal(failing, 1, logs.join('\n'))
+  assert.equal((await client.listWakeups()).pending.length, 1, 'the failed run leaves its wakeup open')
+  await svc.tickWakeups()
+  await svc.tickWakeups()
+  assert.equal(failing, 1, 'a failed Machine run is not started again on the next tick')
+  assert.equal(logs.filter((l) => l.includes('403 out of credits') && l.startsWith('error report')).length <= 1, true)
 })

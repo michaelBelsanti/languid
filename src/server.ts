@@ -799,6 +799,12 @@ export function createService(opts: ServeOptions) {
   let wakeupTimer: ReturnType<typeof setInterval> | undefined
   let ticking: Promise<void> | undefined
   const wakeupRetry = new Map<string, { after: number; failures: number }>()
+  /** Hold the agent's wakeups back after a failure: 1, 2, 4… minutes, at most an hour. Returns the failure count. */
+  const backOffWakeups = (name: string) => {
+    const failures = (wakeupRetry.get(name)?.failures ?? 0) + 1
+    wakeupRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
+    return failures
+  }
   // One bounded item per agent per sweep. The wakeup's thread is the claim: it can't have another
   // run while this one goes, and the agent's other threads carry on. The agent lock covers only the
   // scan (it writes wakeup records), not the model call. A crash loses the claim; only tool-free
@@ -873,13 +879,11 @@ export function createService(opts: ServeOptions) {
           if (!id) {
             try {
               const run = await launchMachine(h, w)
-              if (run) {
-                wakeupRetry.delete(name)
-                machineRunIds.add(run.id)
-              }
+              // The backoff clears when the run finishes (launchRun), not here: a run that fails every
+              // time (a provider out of credit) would otherwise start again on every 30-second tick.
+              if (run) machineRunIds.add(run.id)
             } catch (e) {
-              const failures = (wakeupRetry.get(name)?.failures ?? 0) + 1
-              wakeupRetry.set(name, { failures, after: Date.now() + Math.min(3600000, 30000 * 2 ** Math.min(failures, 7)) })
+              const failures = backOffWakeups(name)
               log(`wakeup for ${name} remains pending: ${e instanceof Error ? e.message : String(e)}`)
               if (failures === 1) reportError(name, 'wakeup', e)
             }
@@ -1948,6 +1952,7 @@ export function createService(opts: ServeOptions) {
             if (o.durable && !threadState.stopping) await h.retireChatIntent(th)
             releaseThread()
             run.status = 'done'
+            if (o.machine) wakeupRetry.delete(name)
             return true
           })
           if (finished) break
@@ -1961,7 +1966,10 @@ export function createService(opts: ServeOptions) {
         })
         if (!stopped) {
           run.error = e?.message ?? String(e)
-          reportError(name, 'run', e, { method: 'ai.languid.agent.run', provider: model.provider, model: model.id })
+          // Its wakeup is still open, so the sweep would start it again on the next tick: back off,
+          // and report only the first failure of a streak.
+          const failures = o.machine ? backOffWakeups(name) : 1
+          if (failures === 1) reportError(name, 'run', e, { method: 'ai.languid.agent.run', provider: model.provider, model: model.id })
           funnelStep('first-chat-failed', caller.did, { detail: `run: ${failureText(e)}`, when: (mine) => mine.some((m) => m.step === 'first-chat' && Date.now() - Date.parse(m.createdAt) < FIRST_CHAT_WINDOW_MS) })
         }
       } finally {
