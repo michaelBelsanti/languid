@@ -42,7 +42,7 @@ import { AuthStreaks } from './auth-streaks.ts'
 import { ChatGPTConnections, CODEX, renewingChatGPT, withOwnerChatGPT, XAI, type Connection as SubscriptionConnection } from './chatgpt.ts'
 import { codexSpeeds } from './codex-speeds.ts'
 import { type Connection, pushRecent } from './model-groups.ts'
-import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, aboutSettled, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ChatIntent, type ComputerNode, type Message, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
+import { isVia, now, NSID, onboardingMemory, languidSystemMemory, SYSTEM_DESCRIPTION, aboutAnswers, aboutSettled, ownerProfileMemory, parseOwnerProfile, withOwnerAnswers, type OwnerProfile, type ApprovalRequest, type ChatIntent, type ComputerNode, type MessagePart, type Schedule, type ToolCall, type Wakeup, type Machine } from './records.ts'
 import { DEFAULT_SERVICE, displayNameOf, getAgent, home, loadState, peekState as peekStateOnDisk, saveState, type PendingTask, type State } from './state.ts'
 import { stateReader, type StateView } from './state-access.ts'
 import { moveRules } from './approvals.ts'
@@ -56,7 +56,7 @@ import { APP_PASSWORD_JS, APP_PASSWORD_JS_HREF } from './agent-password-page.ts'
 import { API_KEYS_JS, API_KEYS_JS_HREF, apiKeyName, apiKeysPage, createApiKey, listApiKeys, revokeApiKey, API_KEY_NAME_MAX } from './api-keys.ts'
 import { correctionPrompt, MEMORY_JS, memoryPage } from './memory-page.ts'
 import { UNITS, validZone, zonedToIso } from './schedules-page.ts'
-import { machinePage, machinesPage } from './machines-page.ts'
+import { listWhen, machinePage, machinesPage, nextScheduledRun } from './machines-page.ts'
 import { HOME_JS, osOf, ownerName, partOfDay, type HomeView } from './home-page.ts'
 import { settle, staticSuggestions, writeSuggestions, type Suggestion } from './home-suggest.ts'
 import { ACTIVITY_PAGE_SIZE, activityPage, matches, parseFilter } from './activity-page.ts'
@@ -6965,7 +6965,11 @@ export function createService(opts: ServeOptions) {
   /** Each Machine with its runs today and its latest run; and every Machine's runs, newest first. */
   async function machinesOf(h: Store) {
     const machines = await withLock(h.entry.name, () => migrated(h))
-    const [wakeups, messages] = await Promise.all([h.repo.list<Wakeup>(NSID.wakeup), h.repo.list<Message>(NSID.message)])
+    // Messages come from the store, which holds them all already. Listing every message from the PDS on
+    // each view made a second copy of the agent's whole history per request; a few quick switch clicks
+    // (each reloading this page) are the likely cause of the host running out of memory on 2026-11-29.
+    const wakeups = await h.repo.list<Wakeup>(NSID.wakeup)
+    const messages = h.messages
     h.remember([...wakeups])
     const pending = new Set(pendingWakeups(wakeups, messages).map((w) => w.uri))
     const threadNames = new Map(h.threadList({ runs: true, archived: true }).map((t) => [t.rkey, t.name]))
@@ -7083,6 +7087,11 @@ export function createService(opts: ServeOptions) {
       if (!/^application\/x-www-form-urlencoded(;|$)/i.test(req.headers['content-type'] ?? '')) return writePage(req, res, simplePage(400, 'Bad request', '<p>Send the form.</p>'))
       const form = new URLSearchParams(await readText(req, 64 * 1024))
       const action = form.get('action') ?? ''
+      const wantsJson = /application\/json/.test(req.headers.accept ?? '')
+      const json = (status: number, body: unknown) => {
+        res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+        res.end(JSON.stringify(body))
+      }
       try {
         if (action === 'save') {
           const when = form.get('when')
@@ -7148,8 +7157,13 @@ export function createService(opts: ServeOptions) {
           return back({ text: 'Added.' }, list, made.machine ? `m-${encodeURIComponent(made.machine.rkey)}` : 'list', tz)
         }
         if ((action === 'on' || action === 'off') && rkey) {
-          await updateMachine(h, rkey, { enabled: action === 'on' }, who.did)
+          const { machine } = await updateMachine(h, rkey, { enabled: action === 'on' }, who.did)
           log(`${who.handle} turned ${action} ${name}'s Machine ${rkey}`)
+          // The switch's background save (FORMS_JS): what the row shows now, and no page to load.
+          if (wantsJson) {
+            const next = machine.value.enabled === true ? nextScheduledRun(machine.value.trigger, Date.now()) : undefined
+            return json(200, { enabled: machine.value.enabled === true, meta: machine.value.enabled !== true ? 'Off' : next !== undefined ? `Next run ${listWhen(next, zone, zoneKnown, Date.now())}` : null })
+          }
           return back({ text: action === 'on' ? 'On.' : 'Off.' }, form.get('back') === 'machine' ? path : list, form.get('back') === 'machine' ? undefined : `m-${encodeURIComponent(rkey)}`)
         }
         if (action === 'delete' && rkey) {
@@ -7160,6 +7174,7 @@ export function createService(opts: ServeOptions) {
         return back({ text: 'Unknown action.', error: true })
       } catch (e: any) {
         if (!(e instanceof XrpcHttpError)) log(`machines ${action} for ${name} failed: ${e?.stack ?? e}`)
+        if (wantsJson) return json(e instanceof XrpcHttpError ? e.status : 500, { error: sentence(e?.message ?? 'That didn’t save. Try again.') })
         return back({ text: sentence(e?.message ?? 'That failed. Try again.'), error: true }, path, rkey ? (action === 'save' ? 'edit' : undefined) : 'new')
       }
     }

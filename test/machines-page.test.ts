@@ -61,14 +61,16 @@ test('Machines pages render source thread, changed blocks, No changes, and closi
   assert.ok(listHtml.includes('<a class="k-title m-open-row" href="/agents/scout/machines/mk">'), listHtml)
   assert.match(listHtml, /<span class="k-meta">Last run Nov 19, 10:30 AM UTC<\/span>/)
   // Each Machine with a trigger has a switch beside its row's link, never inside it.
-  assert.match(listHtml, /<form class="m-sw" method="post" action="\/agents\/scout\/machines\/mk"><input type="hidden" name="action" value="off">/)
+  assert.match(listHtml, /<form class="m-sw" method="post" action="\/agents\/scout\/machines\/mk" data-switch data-no-busy data-name="Memory"><input type="hidden" name="action" value="off">/)
   assert.match(listHtml, /role="switch" aria-checked="true" aria-label="Turn off Memory"/)
   assert.doesNotMatch(listHtml, /<a [^>]*>(?:(?!<\/a>).)*<form/s)
   // Off: the row says so in place of when it runs, muted, and its switch turns it on.
   const offHtml = machinesPage({ ...common, machines: [{ ...machine, value: { ...mVal, enabled: false } }] }).body
   assert.match(offHtml, /class="k-row m-row m-off"/)
   assert.match(offHtml, /<span class="k-meta">Off<\/span>/)
-  assert.doesNotMatch(offHtml, /Next run|Last run/)
+  assert.doesNotMatch(offHtml, /<span class="k-meta">(?:Next|Last) run/)
+  // It keeps what it says while on, for a switch flipped back on in the page.
+  assert.match(offHtml, /data-on="Last run Nov 19, 10:30 AM UTC"/)
   assert.match(offHtml, /aria-checked="false" aria-label="Turn on Memory"/)
   // A template has no switch.
   const tplHtml = machinesPage({ ...common, machines: [{ ...machine, value: { ...mVal, trigger: undefined } }] }).body
@@ -241,6 +243,29 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   assert.match((await view(at)).html, /role="switch" aria-checked="false"/)
   await post({ action: 'on', back: 'list' }, at)
   assert.equal((await machines()).find((m) => m.rkey === morning.rkey)!.value.enabled, true)
+
+  // The switch's background save: JSON in reply, no redirect, and the row's text for its new state.
+  const flip = async (action: string, to = at, cookie = owner) => {
+    const r = await fetch(to, { method: 'POST', redirect: 'manual', headers: { cookie, origin: url, accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ action }) })
+    return { status: r.status, type: r.headers.get('content-type'), body: (await r.json()) as { enabled?: boolean; meta?: string | null; error?: string } }
+  }
+  let f = await flip('off')
+  assert.equal(f.status, 200)
+  assert.match(f.type ?? '', /application\/json/)
+  assert.deepEqual(f.body, { enabled: false, meta: 'Off' })
+  assert.equal((await machines()).find((m) => m.rkey === morning.rkey)!.value.enabled, false)
+  f = await flip('on')
+  assert.equal(f.body.enabled, true)
+  assert.match(f.body.meta ?? '', /^Next run /)
+  assert.equal((await machines()).find((m) => m.rkey === morning.rkey)!.value.enabled, true)
+  // A Machine that isn't there: an error in JSON, not a page.
+  f = await flip('off', `${list}/nope`)
+  assert.equal(f.status, 404)
+  assert.equal(typeof f.body.error, 'string')
+  // The pages allow the fetch (connect-src) and mark the switch for it.
+  const listPage = await fetch(list, { headers: { cookie: owner, accept: 'text/html' } })
+  assert.match(listPage.headers.get('content-security-policy') ?? '', /connect-src 'self'/)
+  assert.match(await listPage.text(), /<form class="m-sw" method="post" action="[^"]+" data-switch data-no-busy data-name="Morning">/)
 
   // Edit: one that asks first before editing memory, with its own daily limit.
   r = await post({ ...keeper, name: 'Keeper', askMemory: 'on', dailyRuns: '3' }, `${list}/${mk.rkey}`)

@@ -1716,6 +1716,60 @@ export const FORMS_JS = String.raw`(() => {
       b.style.minWidth = ''
     }
   }
+  // A switch (form[data-switch], a Machine's on/off) flips at once and saves in the background; the page
+  // doesn't reload. The reply says what the row shows now; a failure flips it back and says so beside it.
+  document.addEventListener('submit', (e) => {
+    const form = e.target
+    if (!(form instanceof HTMLFormElement) || !form.hasAttribute('data-switch') || !window.fetch) return
+    e.preventDefault()
+    const btn = form.querySelector('[role=switch]')
+    const input = form.querySelector('input[name=action]')
+    if (!btn || !input || form.dataset.saving) return
+    const row = form.closest('.m-row')
+    const was = btn.getAttribute('aria-checked') === 'true'
+    const apply = (on, meta) => {
+      btn.setAttribute('aria-checked', String(on))
+      input.value = on ? 'off' : 'on'
+      if (btn.hasAttribute('title')) {
+        const what = (on ? 'Turn off ' : 'Turn on ') + (form.dataset.name || '')
+        btn.title = what
+        btn.setAttribute('aria-label', what)
+      }
+      const lbl = btn.querySelector('.lbl')
+      if (lbl) lbl.textContent = on ? 'On' : 'Off'
+      if (row) {
+        row.classList.toggle('m-off', !on)
+        if (on && meta) row.dataset.on = meta
+        const m = row.querySelector('.k-meta')
+        if (m) m.textContent = on ? row.dataset.on || '' : 'Off'
+      }
+    }
+    const err = form.parentElement && form.parentElement.querySelector('.m-sw-err')
+    if (err) err.remove()
+    const body = new URLSearchParams({ action: was ? 'off' : 'on' })
+    apply(!was)
+    form.dataset.saving = '1'
+    btn.setAttribute('aria-busy', 'true')
+    // getAttribute: the form's own action field (name=action) hides form.action.
+    fetch(form.getAttribute('action') || location.pathname, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' }, body, credentials: 'same-origin' })
+      .then((r) => r.json().catch(() => ({})).then((j) => {
+        if (!r.ok || typeof j.enabled !== 'boolean') throw new Error(j.error || 'That didn’t save. Try again.')
+        apply(j.enabled, j.meta)
+      }))
+      .catch((x) => {
+        apply(was)
+        const note = document.createElement('span')
+        note.className = 'm-sw-err'
+        note.setAttribute('role', 'alert')
+        note.textContent = x && x.message && x.message !== 'Failed to fetch' ? x.message : 'That didn’t save. Try again.'
+        form.insertAdjacentElement('beforebegin', note)
+        setTimeout(() => note.remove(), 6000)
+      })
+      .finally(() => {
+        delete form.dataset.saving
+        btn.removeAttribute('aria-busy')
+      })
+  })
   document.addEventListener('submit', (e) => {
     const form = e.target
     if (!(form instanceof HTMLFormElement) || e.defaultPrevented || form.target === '_blank' || form.hasAttribute('data-no-busy')) return

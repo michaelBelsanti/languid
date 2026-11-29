@@ -96,6 +96,8 @@ const CSS =
   '.m-row a.m-open-row:focus-visible{outline:none}.m-row:has(a.m-open-row:focus-visible){outline:1.5px solid var(--fg);outline-offset:-1.5px}' +
   '.m-row .m-sw{position:relative;z-index:1;flex:none;display:flex;margin:0}.m-row .m-sw-gap{flex:none;width:2.25rem}' +
   '.m-off a.m-open-row{color:var(--muted)}' +
+  // A switch that couldn't save says so beside it, briefly (FORMS_JS).
+  '.m-sw-err{flex:none;font-size:var(--t-sm);color:var(--red)}' +
   // On a phone the name wraps instead of being cut short beside the next run and switch.
   '@media(max-width:47.99rem){.m-row .k-title{white-space:normal;overflow-wrap:anywhere}.m-row .k-meta{white-space:normal;text-align:right;max-width:7.5rem}}' +
   // Recent runs: the time, then a line of what the run did, and the closing note under it.
@@ -277,11 +279,34 @@ function machineForm(v: { agentModel: string; models: ModelOption[]; zone: strin
   )
 }
 
+/** A schedule Machine's next run, as a time, when it has one. */
+export function nextScheduledRun(t: MachineTrigger | undefined, now: number): number | undefined {
+  if (t?.type !== 'schedule') return undefined
+  const start = Date.parse(t.startsAt)
+  if (t.intervalSeconds && start <= now) {
+    const step = t.intervalSeconds * 1000
+    return start + Math.ceil((now - start) / step) * step
+  }
+  return start > now ? start : undefined
+}
+
+/** A short time in the owner's zone, saying UTC when no zone is known yet. */
+export function listWhen(t: string | number, zone: string, zoneKnown: boolean | undefined, now: number): string {
+  return `${shortWhen(new Date(t).toISOString(), zone, now)}${zoneKnown || zone !== 'UTC' ? '' : ' UTC'}`
+}
+
+/**
+ * The switch's form. With scripts (FORMS_JS), it saves in the background and the page doesn't
+ * reload; without them it's a plain form post. data-name labels it again after a flip.
+ */
+const switchForm = (at: string, m: Row<Machine>, extra: string, cls = '') =>
+  `<form${cls ? ` class="${cls}"` : ''} method="post" action="${at}" data-switch data-no-busy data-name="${esc(m.value.name)}">${hidden('action', m.value.enabled === true ? 'off' : 'on')}${extra}`
+
 /** The Machine's switch: a one-button form that turns it on or off. */
 function onOff(at: string, m: Row<Machine>): string {
   const on = m.value.enabled === true
   return (
-    `<form method="post" action="${at}">${hidden('action', on ? 'off' : 'on')}${hidden('back', 'machine')}` +
+    switchForm(at, m, hidden('back', 'machine')) +
     `<button class="k-sw" role="switch" aria-checked="${on}" aria-label="${esc(m.value.name)} on"><span class="lbl">${on ? 'On' : 'Off'}</span><span class="track" aria-hidden="true"></span></button></form>`
   )
 }
@@ -291,7 +316,7 @@ function rowSwitch(at: string, m: Row<Machine>): string {
   const on = m.value.enabled === true
   const what = `${on ? 'Turn off' : 'Turn on'} ${m.value.name}`
   return (
-    `<form class="m-sw" method="post" action="${at}">${hidden('action', on ? 'off' : 'on')}` +
+    switchForm(at, m, '', 'm-sw') +
     `<button class="k-sw" role="switch" aria-checked="${on}" aria-label="${esc(what)}" title="${esc(what)}"><span class="track" aria-hidden="true"></span></button></form>`
   )
 }
@@ -314,22 +339,14 @@ export function machinesPage(v: MachinesView): Page {
   for (const m of sorted) if (!drawn.has(m.uri)) walk(m)
 
   // Times in the list are short and in the owner's zone; with none known yet, they say UTC.
-  const at = (t: string | number) => `${shortWhen(new Date(t).toISOString(), v.zone, v.now)}${v.zoneKnown || v.zone !== 'UTC' ? '' : ' UTC'}`
+  const at = (t: string | number) => listWhen(t, v.zone, v.zoneKnown, v.now)
   const row = (m: MachineSummary) => {
     const parent = m.value.extends ? byUri.get(m.value.extends.uri) : undefined
     const t = m.value.trigger
     const on = !!t && m.value.enabled === true
     // A repeating schedule that already started reads as its cadence; the next run goes on the right.
-    let next: number | undefined
-    let fires = firesWhen(t, v.zone)
-    if (t?.type === 'schedule') {
-      const start = Date.parse(t.startsAt)
-      if (t.intervalSeconds && start <= v.now) {
-        const step = t.intervalSeconds * 1000
-        next = start + Math.ceil((v.now - start) / step) * step
-        fires = cadence(t.intervalSeconds)
-      } else if (start > v.now) next = start
-    }
+    const next = nextScheduledRun(t, v.now)
+    const fires = t?.type === 'schedule' && t.intervalSeconds && Date.parse(t.startsAt) <= v.now ? cadence(t.intervalSeconds) : firesWhen(t, v.zone)
     const sub = [
       ...(m.value.extends ? [parent ? `Inherits from ${parent.value.name}` : 'Inherits from a shared template'] : []),
       fires,
@@ -339,12 +356,14 @@ export function machinesPage(v: MachinesView): Page {
     const waiting = m.waiting ?? (m.last?.status === 'waiting' ? 1 : 0)
     const off = !!t && m.value.enabled !== true
     const state = broken ? tag('Broken', 'bad') : waiting ? tag(waiting === 1 ? '1 run waiting on you' : `${waiting} runs waiting on you`) : ''
-    const meta = off ? 'Off' : on && next !== undefined ? `Next run ${at(next)}` : m.last ? `Last run ${at(m.last.wakeup.value.createdAt)}` : t ? 'No runs yet' : ''
+    // What the row says while on; data-on keeps it for a switch flipped back on in the page.
+    const onMeta = next !== undefined ? `Next run ${at(next)}` : m.last ? `Last run ${at(m.last.wakeup.value.createdAt)}` : t ? 'No runs yet' : ''
+    const meta = off ? 'Off' : on ? onMeta : m.last ? `Last run ${at(m.last.wakeup.value.createdAt)}` : ''
     // The whole row opens the Machine (its link covers the row); the switch sits above that link, in a
     // form of its own, so turning a Machine on or off never opens it. A template has no switch.
     return (
-      `<li id="m-${esc(m.rkey)}"><div class="k-row m-row${off ? ' m-off' : ''}"><span class="k-main"><a class="k-title m-open-row" href="${machineHref(b, m.rkey)}">${esc(m.value.name)}</a><span class="k-sub">${esc(sub)}</span></span>` +
-      `${meta ? `<span class="k-meta">${esc(meta)}</span>` : ''}${state}${t ? rowSwitch(machineHref(b, m.rkey), m) : '<span class="m-sw-gap" aria-hidden="true"></span>'}${CHEVRON}</div></li>`
+      `<li id="m-${esc(m.rkey)}"><div class="k-row m-row${off ? ' m-off' : ''}"${t ? ` data-on="${esc(onMeta)}"` : ''}><span class="k-main"><a class="k-title m-open-row" href="${machineHref(b, m.rkey)}">${esc(m.value.name)}</a><span class="k-sub">${esc(sub)}</span></span>` +
+      `${meta || t ? `<span class="k-meta">${esc(meta)}</span>` : ''}${state}${t ? rowSwitch(machineHref(b, m.rkey), m) : '<span class="m-sw-gap" aria-hidden="true"></span>'}${CHEVRON}</div></li>`
     )
   }
 
@@ -393,7 +412,7 @@ export function machinesPage(v: MachinesView): Page {
               `<p class="m-new"><a class="k-btn k-primary" href="${b}/machines?new">New Machine</a></p>`,
           ) +
           `</div>`),
-    { path: `${b}/machines`, app: true },
+    { path: `${b}/machines`, app: true, script: true },
   )
 }
 
@@ -456,6 +475,6 @@ export function machinePage(v: MachineView): Page {
         : '') +
       `<div id="edit">${section('Settings', machineForm(v, at, m.value, 'Save'))}</div>` +
       `<div class="k-danger" id="delete">${danger}</div>`,
-    { path: at, app: true },
+    { path: at, app: true, script: true },
   )
 }
