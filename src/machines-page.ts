@@ -1,6 +1,6 @@
 // An agent's Machines tab (`/agents/<name>/machines`): a row per Machine (name, when it fires and
-// its model, last run, a tag when it's off or broken) and a form for a new one (from "Memory",
-// "Memory consolidator" or blank). A Machine's own page (`/agents/<name>/machines/<rkey>`) has its
+// its model, its next or last run or "Off", an on/off switch, a tag when it's broken) and a form for
+// a new one (from "Memory", "Memory consolidator" or blank). A Machine's own page (`/agents/<name>/machines/<rkey>`) has its
 // switch, details, recent runs (each linking to its thread), its settings, and delete last.
 // Built on the page kit (src/ui-kit.ts). Plain forms, no script.
 
@@ -90,6 +90,14 @@ const CSS =
   '.sub-crumbs{margin:0;font-size:var(--t-xs);color:var(--muted)}.sub-crumbs a{color:inherit}.app-body>main h2.sub-title{margin:var(--s-1) 0 0;font-size:var(--d-sm)}' +
   '.m-head{margin-top:0;max-width:46rem}.m-head>div:first-child{min-width:0}' +
   '.k-row .k-tag{flex:none}' +
+  // A Machine row: its name's link covers the row; the switch is above it. Off rows are muted.
+  '.m-row{position:relative}.m-row:hover{background:var(--tint)}' +
+  '.m-row a.m-open-row{color:inherit;text-decoration:none}.m-row a.m-open-row::after{content:"";position:absolute;inset:0}' +
+  '.m-row a.m-open-row:focus-visible{outline:none}.m-row:has(a.m-open-row:focus-visible){outline:1.5px solid var(--fg);outline-offset:-1.5px}' +
+  '.m-row .m-sw{position:relative;z-index:1;flex:none;display:flex;margin:0}.m-row .m-sw-gap{flex:none;width:2.25rem}' +
+  '.m-off a.m-open-row{color:var(--muted)}' +
+  // On a phone the name wraps instead of being cut short beside the next run and switch.
+  '@media(max-width:47.99rem){.m-row .k-title{white-space:normal;overflow-wrap:anywhere}.m-row .k-meta{white-space:normal;text-align:right;max-width:7.5rem}}' +
   // Recent runs: the time, then a line of what the run did, and the closing note under it.
   '.m-run{min-width:0}.m-line{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-1) var(--s-3)}.m-line .m-open{margin-left:auto}' +
   '@media(max-width:47.99rem){.k-log>li{grid-template-columns:6rem minmax(0,1fr)}}' +
@@ -278,6 +286,16 @@ function onOff(at: string, m: Row<Machine>): string {
   )
 }
 
+/** A list row's switch: the track alone, since the row says "Off" or when it runs next. */
+function rowSwitch(at: string, m: Row<Machine>): string {
+  const on = m.value.enabled === true
+  const what = `${on ? 'Turn off' : 'Turn on'} ${m.value.name}`
+  return (
+    `<form class="m-sw" method="post" action="${at}">${hidden('action', on ? 'off' : 'on')}` +
+    `<button class="k-sw" role="switch" aria-checked="${on}" aria-label="${esc(what)}" title="${esc(what)}"><span class="track" aria-hidden="true"></span></button></form>`
+  )
+}
+
 export function machinesPage(v: MachinesView): Page {
   const b = base(v.agent)
   const sorted = [...v.machines].sort((x, y) => Number(y.value.enabled === true) - Number(x.value.enabled === true) || y.rkey.localeCompare(x.rkey))
@@ -319,17 +337,14 @@ export function machinesPage(v: MachinesView): Page {
     ].join(' · ')
     const broken = resolveMachine(m, sorted).error
     const waiting = m.waiting ?? (m.last?.status === 'waiting' ? 1 : 0)
-    const state = broken
-      ? tag('Broken', 'bad')
-      : waiting
-        ? tag(waiting === 1 ? '1 run waiting on you' : `${waiting} runs waiting on you`)
-        : t && m.value.enabled !== true
-          ? tag('Off')
-          : ''
-    const meta = on && next !== undefined ? `Next run ${at(next)}` : m.last ? `Last run ${at(m.last.wakeup.value.createdAt)}` : t ? 'No runs yet' : ''
+    const off = !!t && m.value.enabled !== true
+    const state = broken ? tag('Broken', 'bad') : waiting ? tag(waiting === 1 ? '1 run waiting on you' : `${waiting} runs waiting on you`) : ''
+    const meta = off ? 'Off' : on && next !== undefined ? `Next run ${at(next)}` : m.last ? `Last run ${at(m.last.wakeup.value.createdAt)}` : t ? 'No runs yet' : ''
+    // The whole row opens the Machine (its link covers the row); the switch sits above that link, in a
+    // form of its own, so turning a Machine on or off never opens it. A template has no switch.
     return (
-      `<li id="m-${esc(m.rkey)}"><a class="k-row" href="${machineHref(b, m.rkey)}"><span class="k-main"><span class="k-title">${esc(m.value.name)}</span><span class="k-sub">${esc(sub)}</span></span>` +
-      `${meta ? `<span class="k-meta">${esc(meta)}</span>` : ''}${state}${CHEVRON}</a></li>`
+      `<li id="m-${esc(m.rkey)}"><div class="k-row m-row${off ? ' m-off' : ''}"><span class="k-main"><a class="k-title m-open-row" href="${machineHref(b, m.rkey)}">${esc(m.value.name)}</a><span class="k-sub">${esc(sub)}</span></span>` +
+      `${meta ? `<span class="k-meta">${esc(meta)}</span>` : ''}${state}${t ? rowSwitch(machineHref(b, m.rkey), m) : '<span class="m-sw-gap" aria-hidden="true"></span>'}${CHEVRON}</div></li>`
     )
   }
 

@@ -129,4 +129,19 @@ test('wakeup XRPC scoping, bounded execution, job opt-in and restart recovery', 
   await svc.tickWakeups()
   assert.equal(failing, 1, 'a failed Machine run is not started again on the next tick')
   assert.equal(logs.filter((l) => l.includes('403 out of credits') && l.startsWith('error report')).length <= 1, true)
+
+  // Turned off, its waiting run isn't started again, even with the backoff gone (a restart); turned
+  // back on, it is.
+  const waitingOn = (await client.listWakeups()).pending[0]
+  const source = (await client.listWakeups()).wakeups.find((x) => x.uri === waitingOn.uri)!.value.source.uri
+  const machineKey = source.slice(source.lastIndexOf('/') + 1)
+  await client.updateMachine(machineKey, { enabled: false })
+  await svc.close()
+  svc = createService(options)
+  client = new LanguidClient(await urlOf(), token, entry.name)
+  await svc.tickWakeups()
+  assert.equal(failing, 1, 'an off Machine starts none of its waiting runs')
+  await client.updateMachine(machineKey, { enabled: true })
+  await svc.tickWakeups()
+  assert.equal(failing, 2, 'turned back on, its waiting run goes again')
 })

@@ -26,7 +26,9 @@ The policy floor still refuses generic record writes to `ai.languid.*`.
 | `model` | `{ provider, id }`; absent, the agent's model. Languid's credit pays only for Languid's picks, as in chat |
 | `permissions` | `{ rules }`, policy rules as in the agent config. They only **narrow** the agent's policy. Absent: no tools |
 | `dailyRuns` | runs it may start per UTC day, default 50 |
-| `enabled`, `authorizedBy`, `createdAt`, `updatedAt` | |
+| `enabled` | off: it never fires, and runs it had waiting (a failing one's retries included) don't start |
+| `enabledAt` | when it was last turned back on. What came due while it was off (schedule slots, records, conversations, jobs) is skipped, so turning it on starts no catch-up runs |
+| `authorizedBy`, `createdAt`, `updatedAt` | |
 | `madeBy` | `agent` when the agent set it up (the tab says "Set up by <agent>"); absent, the owner did |
 | `migratedFrom` | the old schedule or config it replaced; their occurrences count as its own |
 

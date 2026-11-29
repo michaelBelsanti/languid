@@ -256,9 +256,11 @@ export async function reconcileWakeups(h: Harness, time = Date.now(), listing?: 
     let left = (eff.dailyRuns ?? 50) - runsToday(m, wakeups, time)
     if (left <= 0) continue
     const goal = eff.goal
+    // What came due while it was off doesn't run: it picks up from when it was last turned on.
+    const since = m.value.enabledAt && m.value.enabledAt > m.value.createdAt ? m.value.enabledAt : m.value.createdAt
     const extra = { title: m.value.name, ...(eff.model ? { model: { provider: eff.model.provider, id: eff.model.id } } : {}) }
     if (trigger.type === 'recordWritten') {
-      const records = (watched?.get(trigger.collection) ?? []).filter((r) => recordFires(trigger, r, m.value.createdAt))
+      const records = (watched?.get(trigger.collection) ?? []).filter((r) => recordFires(trigger, r, since))
       records.sort((a, b) => new Date(a.value.createdAt).toISOString().localeCompare(new Date(b.value.createdAt).toISOString()))
       if (trigger.quietMinutes) {
         // Batched: one run for every record since the last run's newest, once they go quiet.
@@ -276,7 +278,7 @@ export async function reconcileWakeups(h: Harness, time = Date.now(), listing?: 
       }
     } else if (trigger.type === 'schedule') {
       const at = dueAt({ prompt: goal, startsAt: trigger.startsAt, intervalSeconds: trigger.intervalSeconds, enabled: true, authorizedBy: m.value.authorizedBy, createdAt: m.value.createdAt }, time)
-      if (!at) continue
+      if (!at || (m.value.enabledAt && at < new Date(m.value.enabledAt).toISOString())) continue
       const sources = [m.value.migratedFrom?.uri, m.uri].filter(Boolean) as string[]
       if (sources.some((u) => seen.has(`${u}|${at}`))) continue
       // A one-off fires once, however often it's edited.
@@ -284,7 +286,7 @@ export async function reconcileWakeups(h: Harness, time = Date.now(), listing?: 
       await materialize(occurrenceKey(ref(m), at), m, 'machine', at, goal, extra)
     } else if (trigger.type === 'threadSettled') {
       const quiet = trigger.quietMinutes ?? 30
-      for (const { message, settledAt } of settledConversations(messages.filter((x) => !automated.has(x.value.thread)), automated, quiet, m.value.createdAt, time)) {
+      for (const { message, settledAt } of settledConversations(messages.filter((x) => !automated.has(x.value.thread)), automated, quiet, since, time)) {
         if (left <= 0) break
         if (openSourceThreads.has(`${m.uri}|${message.value.thread}`)) continue
         // A reply that asked the owner something isn't a finished conversation: leave it until they answer.
@@ -294,7 +296,7 @@ export async function reconcileWakeups(h: Harness, time = Date.now(), listing?: 
     } else if (trigger.type === 'jobEnd') {
       jobs ??= await h.repo.list<ToolJob>(NSID.toolJob)
       const finished = jobs
-        .filter((j) => j.value.status !== 'running' && j.value.finishedAt && Number.isFinite(Date.parse(j.value.finishedAt)) && j.value.finishedAt >= m.value.createdAt)
+        .filter((j) => j.value.status !== 'running' && j.value.finishedAt && Number.isFinite(Date.parse(j.value.finishedAt)) && j.value.finishedAt >= since)
         .sort((a, b) => a.value.finishedAt!.localeCompare(b.value.finishedAt!))
       for (const j of finished) {
         if (left <= 0) break

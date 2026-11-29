@@ -463,6 +463,8 @@ export function validateMachine(input: any, owner: string, existing?: Machine): 
   }
   if (has('enabled')) {
     if (typeof input.enabled !== 'boolean') throw new Error('enabled must be true or false')
+    // Turned back on: it picks up from here, with no runs for what came due while it was off.
+    if (existing && existing.enabled !== true && input.enabled === true) base.enabledAt = now()
     base.enabled = input.enabled
   }
   const t = now()

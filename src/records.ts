@@ -483,6 +483,8 @@ export interface Machine {
   /** Runs it may start per UTC day. */
   dailyRuns: number
   enabled: boolean
+  /** When it was last turned back on: nothing that came due while it was off runs. Absent: on since createdAt. */
+  enabledAt?: string
   authorizedBy: string
   /** "agent": the agent set it up (its owner approved). Absent: the owner did. */
   madeBy?: 'agent'

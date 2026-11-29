@@ -285,3 +285,28 @@ test('the inheritance copy never says "it" or "its"', async () => {
     assert.doesNotMatch(s, contrastive, s)
   }
 })
+
+test('an off Machine never fires, and turned back on it skips what came due while it was off', async () => {
+  const s = space()
+  const hourly = validateMachine({ name: 'Hourly', goal: 'Tick.', trigger: { type: 'schedule', startsAt: iso(T0), intervalSeconds: 3600 }, enabled: false }, OWNER)
+  const m = s.put(NSID.machine, 'h', { ...hourly, createdAt: iso(T0) })
+  const w = s.put(NSID.machine, 'w', { ...validateMachine({ name: 'Watcher', goal: 'Look.', trigger: { type: 'recordWritten', collection: 'ai.languid.ops.event' }, enabled: false }, OWNER), createdAt: iso(T0) })
+  s.put('ai.languid.ops.event', 'e1', { level: 'error', createdAt: iso(T0 + 60_000) })
+  assert.equal((await reconcileWakeups(s.harness(), T0 + 2.5 * 3600_000)).length, 0, 'off: nothing fires')
+  // Turned on at 2:30: the 2:00 slot and the record from while it was off don't run; the 3:00 slot does.
+  const onAt = T0 + 2.5 * 3600_000
+  const on = (r: typeof m) => {
+    const value = validateMachine({ enabled: true }, OWNER, r.value)
+    assert.ok(value.enabledAt, 'turning on records when')
+    s.put(NSID.machine, r.rkey, { ...value, enabledAt: iso(onAt) })
+  }
+  on(m)
+  on(w)
+  assert.equal((await reconcileWakeups(s.harness(), onAt + 60_000)).length, 0, 'no catch-up run on turning on')
+  const e2 = s.put('ai.languid.ops.event', 'e2', { level: 'error', createdAt: iso(onAt + 120_000) })
+  const fired = await reconcileWakeups(s.harness(), T0 + 3 * 3600_000 + 1000)
+  assert.deepEqual(fired.map((x) => x.value.scheduledFor).sort(), [iso(onAt + 120_000), iso(T0 + 3 * 3600_000)])
+  assert.equal(fired.find((x) => x.value.source.uri === w.uri)!.value.subject!.uri, e2.uri)
+  // Turning on again when it's already on doesn't move enabledAt.
+  assert.equal(validateMachine({ enabled: true }, OWNER, { ...hourly, enabled: true }).enabledAt, undefined)
+})

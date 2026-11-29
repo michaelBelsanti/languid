@@ -2,7 +2,7 @@
 
 A Machine is a job your agent does in the background without you asking each time: a goal, plus when to work on it. Each run gets a thread of its own and costs what a conversation of the same length would.
 
-Add, turn on or turn off Machines on [Machines](/agent/machines). Start with **Memory**: after each conversation goes quiet, it keeps your agent's [memory](agents.md#memory-blocks) up to date.
+Add, turn on or turn off Machines on [Machines](/agent/machines): each one has an on/off switch at the end of its row. A Machine that's off doesn't run, and runs it had waiting don't start. When you turn it back on, it runs at its next usual time, with no runs for what it missed while off. Start with **Memory**: after each conversation goes quiet, it keeps your agent's [memory](agents.md#memory-blocks) up to date.
 
 ## When a Machine runs
 

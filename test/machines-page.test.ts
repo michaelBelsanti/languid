@@ -58,8 +58,21 @@ test('Machines pages render source thread, changed blocks, No changes, and closi
   const common = { agent: 'scout', handle: 'scout.languid.ai', agentModel: 'faux/m', models: [], zone: 'UTC', now: Date.parse('2026-11-19T12:00:00Z') }
 
   const listHtml = machinesPage({ ...common, machines: [machine] }).body
-  assert.ok(listHtml.includes('<a class="k-row" href="/agents/scout/machines/mk">'), listHtml)
+  assert.ok(listHtml.includes('<a class="k-title m-open-row" href="/agents/scout/machines/mk">'), listHtml)
   assert.match(listHtml, /<span class="k-meta">Last run Nov 19, 10:30 AM UTC<\/span>/)
+  // Each Machine with a trigger has a switch beside its row's link, never inside it.
+  assert.match(listHtml, /<form class="m-sw" method="post" action="\/agents\/scout\/machines\/mk"><input type="hidden" name="action" value="off">/)
+  assert.match(listHtml, /role="switch" aria-checked="true" aria-label="Turn off Memory"/)
+  assert.doesNotMatch(listHtml, /<a [^>]*>(?:(?!<\/a>).)*<form/s)
+  // Off: the row says so in place of when it runs, muted, and its switch turns it on.
+  const offHtml = machinesPage({ ...common, machines: [{ ...machine, value: { ...mVal, enabled: false } }] }).body
+  assert.match(offHtml, /class="k-row m-row m-off"/)
+  assert.match(offHtml, /<span class="k-meta">Off<\/span>/)
+  assert.doesNotMatch(offHtml, /Next run|Last run/)
+  assert.match(offHtml, /aria-checked="false" aria-label="Turn on Memory"/)
+  // A template has no switch.
+  const tplHtml = machinesPage({ ...common, machines: [{ ...machine, value: { ...mVal, trigger: undefined } }] }).body
+  assert.doesNotMatch(tplHtml, /role="switch"/)
   assert.match(machinesPage({ ...common, machines: [{ ...machine, waiting: 3 }] }).body, />3 runs waiting on you</)
   // The tab is the list: New Machine is a page of its own.
   assert.doesNotMatch(listHtml, /name="name" required/)
@@ -224,7 +237,7 @@ test('owners manage Machines on the Machines tab', { skip: skipWithoutStack(up) 
   assert.equal(r.location.searchParams.get('done'), 'Off.')
   assert.equal((await machines()).find((m) => m.rkey === morning.rkey)!.value.enabled, false)
   ;({ html } = await view())
-  assert.match(html, /<span class="k-tag"><i aria-hidden="true"><\/i>Off<\/span>/)
+  assert.match(html, /<span class="k-meta">Off<\/span>/)
   assert.match((await view(at)).html, /role="switch" aria-checked="false"/)
   await post({ action: 'on', back: 'list' }, at)
   assert.equal((await machines()).find((m) => m.rkey === morning.rkey)!.value.enabled, true)

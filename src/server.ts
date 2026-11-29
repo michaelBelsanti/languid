@@ -864,8 +864,10 @@ export function createService(opts: ServeOptions) {
             adoptAllParked(h)
             const pending = await reconcileWakeups(h, Date.now(), h === before ? listing : undefined, opLog)
             indexAgent(workIndex, h)
-            // The first one that can go: not running already, and not waiting on the owner's answer.
-            const w = pending.find((p) => !runs.busy(name, p.value.thread) && !(p.value.kind === 'machine' && parked(h, p.value.thread)))
+            // A Machine turned off starts none of the runs it had waiting (a failing one's retries included).
+            const off = new Set(h.recordsOf<Machine>(NSID.machine).filter((m) => m.value.enabled !== true).map((m) => m.uri))
+            // The first one that can go: not running already, not waiting on the owner's answer, and its Machine on.
+            const w = pending.find((p) => !runs.busy(name, p.value.thread) && !(p.value.kind === 'machine' && (parked(h, p.value.thread) || off.has(p.value.source.uri))))
             // Reserve only a real step, with no await between the check and the reservation.
             if (!w) return undefined
             // A Machine run is a run like any conversation's (launchMachine): it reserves its thread itself.

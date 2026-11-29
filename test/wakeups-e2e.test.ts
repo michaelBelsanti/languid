@@ -145,15 +145,20 @@ test('wakeups fire on time from the CLI, stay silent when disabled, and serve ev
   await svc.tickWakeups()
   assert.ok(!prompts.some((p) => p.includes('Deleted before running.')))
 
-  // A fresh service rebuilds everything from records: the pending interval runs; disabled and deleted ones don't.
+  // A fresh service rebuilds everything from records. The pending interval waits while its Machine is
+  // off (off means none of its runs start), and runs once it's back on; deleted ones never run.
   await svc.close()
   svc = createService(options)
   url = `http://127.0.0.1:${((await svc.listen()).address() as any).port}`
   ca = new LanguidClient(url, token, a.name)
   cb = new LanguidClient(url, token, b.name)
   await svc.tickWakeups()
+  assert.equal((await cb.listWakeups()).pending.length, 1, 'an off Machine starts none of its waiting runs')
+  assert.equal((await responses(b)).length, 2)
+  await languid('wakeups', 'enable', b.name, recurring.rkey)
+  await svc.tickWakeups()
   assert.equal((await cb.listWakeups()).pending.length, 0, logs.join('\n'))
-  assert.equal((await responses(b)).length, 3)
+  assert.equal((await responses(b)).length, 3, 'back on: the waiting run goes, and nothing missed while off is added')
   assert.ok(!prompts.some((p) => p.includes('Should never run.')))
   assert.ok(!prompts.some((p) => p.includes('Deleted before running.')))
   assert.equal((await ca.listWakeups()).wakeups.length, 2)
