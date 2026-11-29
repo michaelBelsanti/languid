@@ -404,6 +404,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   assert.equal((await fetch(`${url}/stripe/webhook`, { method: 'POST', body: '{}' })).status, 404)
   process.env.STRIPE_SECRET_KEY = 'sk_test_x'
   process.env.STRIPE_WEBHOOK_SECRET = 'whsec_x'
+  process.env.STRIPE_WEBHOOK_SECRET_TEST = 'whsec_sandbox'
   try {
     await adminPost(aliceCookie, { action: 'set', owner: made.did, usd: '3' })
     const creditHtml = await (await fetch(`${url}/settings/credits`, { headers: { cookie: session } })).text() // the old address goes to /billing
@@ -415,6 +416,12 @@ test('owner invites, sign-up, and budgets', async (t) => {
     const hook = (signature: string) => fetch(`${url}/stripe/webhook`, { method: 'POST', headers: { 'stripe-signature': signature, 'content-type': 'application/json' }, body: event })
     assert.equal((await hook(`t=${t},v1=${'0'.repeat(64)}`)).status, 400)
     assert.equal(loadState().owners![made.did].budgetUsd, 3)
+    // The sandbox's endpoint signs with its own secret: acknowledged, never credited.
+    const sandboxSig = (await import('node:crypto')).createHmac('sha256', 'whsec_sandbox').update(`${t}.${event}`).digest('hex')
+    const sandboxed = await hook(`t=${t},v1=${sandboxSig}`)
+    assert.equal(sandboxed.status, 200)
+    assert.deepEqual(await sandboxed.json(), { received: true, ignored: 'sandbox' })
+    assert.equal(loadState().owners![made.did].budgetUsd, 3, 'a sandbox event grants nothing')
     assert.equal((await hook(`t=${t},v1=${sig}`)).status, 200)
     assert.equal((await hook(`t=${t},v1=${sig}`)).status, 200, 'a redelivery is fine')
     assert.equal(loadState().owners![made.did].budgetUsd, 13)
@@ -452,6 +459,7 @@ test('owner invites, sign-up, and budgets', async (t) => {
   } finally {
     delete process.env.STRIPE_SECRET_KEY
     delete process.env.STRIPE_WEBHOOK_SECRET
+    delete process.env.STRIPE_WEBHOOK_SECRET_TEST
   }
 })
 

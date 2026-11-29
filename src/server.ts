@@ -85,7 +85,7 @@ import { isMcpName, MAX_SERVERS as MAX_MCP_SERVERS, MCP_MODES, modeOf, slugFor, 
 import type { McpFetch, McpTool as RemoteTool } from './mcp-client.ts'
 import { LATEST_NEWS, NEWS_COOKIE, NEWS_PATH, newsPage, newsUnread } from './news-page.ts'
 import { recordUsage, runSource, withSource } from './usage.ts'
-import { applyStripeEvent, isActive, PLANS, stripeConfig, subscriptionEventOwner, verifyStripeSignature, type BillingEntry } from './billing.ts'
+import { applyStripeEvent, isActive, PLANS, stripeConfig, stripeWebhookSigner, subscriptionEventOwner, type BillingEntry } from './billing.ts'
 import { POLL_MS, RemoteSteps, spawnModalStepWorker, workerAuthorized } from './remote-steps.ts'
 import { INCLUDED_HOURS, ModalSandboxes, modalConfigured, SANDBOX_COMPUTER, type SandboxProvider } from './sandboxes.ts'
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES } from './images.ts'
@@ -7814,12 +7814,21 @@ export function createService(opts: ServeOptions) {
     if (!stripe) return send(404, { error: 'NotFound' })
     if (req.method !== 'POST') return send(405, { error: 'MethodNotAllowed' })
     const raw = await readText(req, 512 * 1024)
-    if (!verifyStripeSignature(raw, req.headers['stripe-signature'] as string | undefined, stripe.webhookSecret)) return send(400, { error: 'BadSignature' })
+    const signer = stripeWebhookSigner(raw, req.headers['stripe-signature'] as string | undefined, stripe)
+    if (!signer) {
+      log(`stripe webhook: bad signature from ${ip}`)
+      return send(400, { error: 'BadSignature' })
+    }
     let event: any
     try {
       event = JSON.parse(raw)
     } catch {
       return send(400, { error: 'BadJson' })
+    }
+    // The sandbox's endpoint: acknowledge so Stripe stops retrying, but never credit or bill from it.
+    if (signer === 'test') {
+      log(`stripe ${event?.type} ${event?.id}: ignored (sandbox)`)
+      return send(200, { received: true, ignored: 'sandbox' })
     }
     // One at a time, so two deliveries of one event can't both grant.
     const outcome = await withLock('credits', async () => {

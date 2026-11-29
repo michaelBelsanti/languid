@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import test from 'node:test'
-import { applyStripeEvent, createCreditCheckout, creditAmount, grantCredit, grantsOf, verifyStripeSignature } from '../src/billing.ts'
+import { applyStripeEvent, createCreditCheckout, creditAmount, grantCredit, grantsOf, stripeConfig, stripeWebhookSigner, verifyStripeSignature } from '../src/billing.ts'
 
 test('an amount the owner types: whole dollars from $10 to $500', () => {
   assert.equal(creditAmount('37'), 37)
@@ -69,6 +69,20 @@ test('webhook signatures: right secret, fresh timestamp, raw body', () => {
   assert.ok(!verifyStripeSignature(body + ' ', `t=${t},v1=${sig}`, 'whsec_test', t))
   assert.ok(!verifyStripeSignature(body, `t=${t},v1=${sig}`, 'whsec_test', t + 301), 'too old')
   assert.ok(!verifyStripeSignature(body, undefined, 'whsec_test', t))
+})
+
+test('webhook signer: the live secret applies, the sandbox secret is only acknowledged', () => {
+  const body = JSON.stringify(paid())
+  const t = 1_800_000_000
+  const sign = (secret: string) => `t=${t},v1=${crypto.createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`
+  const config = { webhookSecret: 'whsec_live', testWebhookSecret: 'whsec_sandbox' }
+  assert.equal(stripeWebhookSigner(body, sign('whsec_live'), config, t), 'live')
+  assert.equal(stripeWebhookSigner(body, sign('whsec_sandbox'), config, t), 'test')
+  assert.equal(stripeWebhookSigner(body, sign('whsec_other'), config, t), undefined)
+  assert.equal(stripeWebhookSigner(body, sign('whsec_sandbox'), { webhookSecret: 'whsec_live' }, t), undefined, 'no sandbox secret, no sandbox events')
+  assert.equal(stripeConfig({ STRIPE_SECRET_KEY: 'k', STRIPE_WEBHOOK_SECRET: 'w', STRIPE_WEBHOOK_SECRET_TEST: ' s ' })?.testWebhookSecret, 's')
+  assert.equal(stripeConfig({ STRIPE_SECRET_KEY: 'k', STRIPE_WEBHOOK_SECRET: 'w' })?.testWebhookSecret, undefined)
+  assert.equal(stripeConfig({ STRIPE_SECRET_KEY: 'k', STRIPE_WEBHOOK_SECRET_TEST: 's' }), undefined, 'the sandbox secret alone turns nothing on')
 })
 
 test('a checkout session is one pack, paid in dollars, for the owner', async () => {

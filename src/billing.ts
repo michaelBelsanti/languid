@@ -84,7 +84,11 @@ export type CreditGrant = {
   at: string
 }
 
-export type StripeConfig = { secretKey: string; webhookSecret: string; tax?: boolean }
+/**
+ * `testWebhookSecret` is the signing secret of a Stripe sandbox (test-mode) endpoint pointed at the same URL:
+ * its events are acknowledged and ignored, so a sandbox can't grant credit or change plans here.
+ */
+export type StripeConfig = { secretKey: string; webhookSecret: string; testWebhookSecret?: string; tax?: boolean }
 
 /** Stripe's tax code for the credit: electronically supplied services, general. */
 export const CREDIT_TAX_CODE = 'txcd_10000000'
@@ -92,7 +96,10 @@ export const CREDIT_TAX_CODE = 'txcd_10000000'
 export function stripeConfig(env: NodeJS.ProcessEnv = process.env): StripeConfig | undefined {
   const secretKey = env.STRIPE_SECRET_KEY?.trim()
   const webhookSecret = env.STRIPE_WEBHOOK_SECRET?.trim()
-  return secretKey && webhookSecret ? { secretKey, webhookSecret, tax: /^(on|1|true)$/i.test(env.STRIPE_TAX ?? '') } : undefined
+  const testWebhookSecret = env.STRIPE_WEBHOOK_SECRET_TEST?.trim()
+  return secretKey && webhookSecret
+    ? { secretKey, webhookSecret, ...(testWebhookSecret ? { testWebhookSecret } : {}), tax: /^(on|1|true)$/i.test(env.STRIPE_TAX ?? '') }
+    : undefined
 }
 
 /**
@@ -299,6 +306,16 @@ export function verifyStripeSignature(raw: string, header: string | undefined, s
       const got = Buffer.from(v ?? '', 'hex')
       return got.length === expected.length && crypto.timingSafeEqual(got, expected)
     })
+}
+
+/**
+ * Which endpoint signed a webhook delivery: `live` for `webhookSecret` (the events this service applies),
+ * `test` for the sandbox's `testWebhookSecret` (acknowledged, never applied), undefined for neither.
+ */
+export function stripeWebhookSigner(raw: string, header: string | undefined, config: Pick<StripeConfig, 'webhookSecret' | 'testWebhookSecret'>, nowSec = Date.now() / 1000): 'live' | 'test' | undefined {
+  if (verifyStripeSignature(raw, header, config.webhookSecret, nowSec)) return 'live'
+  if (config.testWebhookSecret && verifyStripeSignature(raw, header, config.testWebhookSecret, nowSec)) return 'test'
+  return undefined
 }
 
 /**
