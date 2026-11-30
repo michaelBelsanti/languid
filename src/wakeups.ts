@@ -314,6 +314,7 @@ export async function reconcileWakeups(h: Harness, time = Date.now(), listing?: 
 export async function performWakeup(h: Harness, wakeup: SpaceRecord<Wakeup>, signal?: AbortSignal) {
   const abort = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(60000)])
   abort.throwIfAborted()
+  await h.prepareThread(wakeup.value.thread)
   const messages = h.compileTranscript(wakeup.value.thread, [])
   // One step (src/step.ts), through a lane like every other run.
   const requestAt = Date.now()

@@ -1,0 +1,110 @@
+// Idle threads keep only stubs of their records in memory; hydrate() reads the bodies back from the PDS.
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { AgentStore } from '../src/store.ts'
+import { NSID } from '../src/records.ts'
+
+const T0 = Date.parse('2026-11-30T10:00:00Z')
+const HOUR = 3600_000
+
+/** A store over an in-memory space: records by collection and rkey, read with get() and page() only. */
+function fixture(perThread: Record<string, number>) {
+  const space = new Map<string, Map<string, { rkey: string; cid: string; value: unknown }>>()
+  const put = (collection: string, rkey: string, value: unknown) => {
+    const c = space.get(collection) ?? new Map()
+    c.set(rkey, { rkey, cid: `cid-${rkey}`, value })
+    space.set(collection, c)
+  }
+  const reads = { get: 0, page: 0 }
+  const store = new AgentStore({} as never, { name: 'blip', agent: { did: 'did:plc:agent', handle: 'blip.test' }, space: 'private' } as never, { did: 'did:plc:agent' } as never)
+  store.repo.get = (async (collection: string, rkey: string) => {
+    reads.get++
+    const r = space.get(collection)?.get(rkey)
+    return r ? { uri: `at://x/${collection}/${rkey}`, collection, ...structuredClone(r) } : null
+  }) as never
+  store.repo.page = (async (collection: string, cursor?: string, limit = 500) => {
+    reads.page++
+    const all = [...(space.get(collection)?.values() ?? [])].sort((a, b) => (a.rkey < b.rkey ? 1 : -1)).filter((r) => !cursor || r.rkey < cursor)
+    const records = all.slice(0, limit).map((r) => ({ uri: `at://x/${collection}/${r.rkey}`, collection, ...structuredClone(r) }))
+    return { records, ...(all.length > limit ? { cursor: records.at(-1)!.rkey } : {}) }
+  }) as never
+  let n = 0
+  for (const [thread, count] of Object.entries(perThread)) {
+    store.threads.push({ uri: `at://x/${NSID.thread}/${thread}`, cid: 'c', rkey: thread, value: { createdAt: new Date(T0).toISOString() } } as never)
+    for (let i = 0; i < count; i++) {
+      const rkey = `3k${String(++n).padStart(6, '0')}`
+      const at = new Date(T0 + n * 1000).toISOString()
+      const msg = { thread, role: i % 2 ? 'assistant' : 'user', author: 'did:plc:owner', parts: [{ type: 'text', text: `${thread} says ${'x'.repeat(200)} #${i}` }], stopReason: i % 2 ? 'stop' : undefined, createdAt: at }
+      const call = { thread, message: rkey, callId: `call-${rkey}`, index: 0, tool: 'bash', argumentsJson: JSON.stringify({ command: `echo ${i}` }), createdAt: at }
+      const result = { thread, call: `c${rkey}`, callId: `call-${rkey}`, tool: 'bash', output: `output ${i} ${'y'.repeat(300)}`, isError: false, startedAt: at, finishedAt: at }
+      put(NSID.message, rkey, msg)
+      put(NSID.toolCall, `c${rkey}`, call)
+      put(NSID.toolResult, `r${rkey}`, result)
+      store.messages.push({ uri: `at://x/${NSID.message}/${rkey}`, cid: `cid-${rkey}`, rkey, value: structuredClone(msg) } as never)
+      store.calls.push({ uri: `at://x/${NSID.toolCall}/c${rkey}`, cid: `cid-c${rkey}`, rkey: `c${rkey}`, value: structuredClone(call) } as never)
+      store.results.push({ uri: `at://x/${NSID.toolResult}/r${rkey}`, cid: `cid-r${rkey}`, rkey: `r${rkey}`, value: structuredClone(result) } as never)
+    }
+  }
+  return { store, reads }
+}
+
+test('idle threads become stubs: bodies go, pointers stay; a busy or recently used thread keeps its bodies', () => {
+  const { store } = fixture({ quiet: 4, busy: 4, used: 4 })
+  store.touchThread('used', T0 + 2 * HOUR)
+  const stubbed = store.stubIdle(HOUR, (t) => t === 'busy', T0 + 2 * HOUR)
+  assert.equal(stubbed, 1)
+  assert.deepEqual(store.stubbedThreads(), ['quiet'])
+  const quiet = store.messages.filter((m) => m.value.thread === 'quiet')
+  assert.ok(quiet.every((m) => m.value.role && m.value.createdAt && m.value.author), 'pointers kept')
+  // The first message and first reply keep the start of their text (thread lists preview it); the rest keep none.
+  assert.deepEqual(quiet.map((m) => m.value.parts.length), [1, 1, 0, 0])
+  assert.equal(store.threadList().find((t) => t.rkey === 'quiet')?.preview, `quiet says ${'x'.repeat(200)}`.slice(0, 80))
+  assert.ok(store.calls.filter((c) => c.value.thread === 'quiet').every((c) => c.value.argumentsJson === '' && c.value.callId))
+  assert.ok(store.results.filter((r) => r.value.thread === 'quiet').every((r) => r.value.output === '' && r.value.call))
+  assert.ok(store.messages.filter((m) => m.value.thread !== 'quiet').every((m) => m.value.parts.length === 1), 'the others keep bodies')
+  // A model call on a stubbed thread refuses rather than send empty turns.
+  assert.throws(() => store.compileMessages('quiet'), /hydrate\(\) it first/)
+  assert.equal(store.stubIdle(HOUR, () => false, T0 + 2 * HOUR + 1), 1, 'busy no more: stubbed next time')
+  assert.equal(store.stubIdle(HOUR, () => false, T0 + 3 * HOUR), 1, 'used no more')
+  assert.equal(store.stubIdle(HOUR, () => false, T0 + 4 * HOUR), 0, 'nothing left')
+})
+
+test('hydrate reads a short thread back record by record, and a long one by paging back from the newest', async () => {
+  const { store, reads } = fixture({ short: 3, long: 40, other: 30 })
+  const whole = structuredClone({ m: store.messages, c: store.calls, r: store.results })
+  store.stubIdle(HOUR, () => false, T0 + 2 * HOUR)
+  assert.equal(store.stubbedThreads().length, 3)
+  await Promise.all([store.hydrate('short'), store.hydrate('short')])
+  assert.equal(reads.get, 9, 'one read per record, shared by concurrent calls')
+  assert.equal(reads.page, 0)
+  assert.equal(store.isStubbed('short'), false)
+  await store.hydrate('long')
+  assert.equal(reads.get, 9)
+  assert.ok(reads.page >= 3 && reads.page <= 6, `paged (${reads.page})`)
+  assert.equal(store.isStubbed('long'), false)
+  assert.equal(store.isStubbed('other'), true)
+  type Recs = { value: { thread: string } }[]
+  const byThread = (x: { m: Recs; c: Recs; r: Recs }, t: string) => JSON.stringify([x.m, x.c, x.r].map((l) => l.filter((r) => r.value.thread === t).map((r) => r.value)))
+  assert.equal(byThread({ m: store.messages, c: store.calls, r: store.results }, 'short'), byThread(whole, 'short'))
+  assert.equal(byThread({ m: store.messages, c: store.calls, r: store.results }, 'long'), byThread(whole, 'long'))
+  assert.equal(store.compileMessages('long').length > 0, true)
+  // Hydrated means used just now: not stubbed again until idle again.
+  assert.equal(store.stubIdle(HOUR, () => false, Date.now() + 1000), 0)
+})
+
+test('search reads stubbed threads from the PDS; block calls keep their label; a Machine run brings its source thread', async () => {
+  const { store } = fixture({ chat: 4, run: 2 })
+  // A memory edit in the chat, and a Machine run in "run" that reviews the chat.
+  const call = store.calls.find((c) => c.value.thread === 'chat')!
+  call.value = { ...call.value, tool: 'block_replace', argumentsJson: JSON.stringify({ label: 'human', old: 'secret old text', new: 'secret new text' }) }
+  const reviewed = store.messages.find((m) => m.value.thread === 'chat')!
+  ;(store as never as { otherRecords: Map<string, unknown[]> }).otherRecords.set(NSID.wakeup, [{ uri: 'at://x/w/1', cid: 'c', rkey: 'w1', value: { thread: 'run', kind: 'machine', sourceThread: 'chat', subject: { uri: reviewed.uri, cid: reviewed.cid } } }])
+  store.stubIdle(HOUR, () => false, T0 + 2 * HOUR)
+  assert.deepEqual(JSON.parse(store.calls.find((c) => c.rkey === call.rkey)!.value.argumentsJson), { label: 'human' }, 'the label, not the text')
+  // "#3" is only in a message the stub dropped.
+  assert.deepEqual(store.searchThreads('#3').map((t) => t.rkey), [], 'in memory alone, a stub has no text')
+  assert.deepEqual((await store.searchAllThreads('chat #3')).map((t) => t.rkey), ['chat'])
+  assert.deepEqual(store.stubbedThreads().sort(), ['chat', 'run'])
+  await store.prepareThread('run')
+  assert.deepEqual(store.stubbedThreads(), [], 'the run and the conversation it reviews')
+})

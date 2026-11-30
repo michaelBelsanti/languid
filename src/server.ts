@@ -322,6 +322,8 @@ export interface ServeOptions {
   sailReconcileMs?: number | false
   /** How often to look for approvals the owner wrote outside Languid, in ms (pollApprovals); false: never (tests). */
   approvalPollMs?: number | false
+  /** How long a thread goes unused before only stubs of its records stay in memory (default STUB_IDLE_MS; tests). */
+  stubIdleMs?: number
   /** Speech to text (default transcribe.ts, Whisper on Together); tests pass a fake. */
   transcribe?: (audio: Buffer, mimeType: string) => Promise<{ text: string; seconds: number }>
   /** Web search and fetch (default web-search.ts); tests pass fakes. */
@@ -440,6 +442,8 @@ const SCRIPT_STOPPED = 'the script stopped before your owner answered'
 type NewRunEvent = RunEvent extends infer E ? (E extends RunEvent ? Omit<E, 'seq'> : never) : never
 
 const MAX_RUNS_KEPT = 200
+/** A thread nobody has used for this long keeps only stubs of its records in memory (src/store.ts stubIdle). */
+const STUB_IDLE_MS = 30 * 60_000
 /** How long a run that ends before its new thread's name is written waits for it (src/auto-title.ts). */
 const TITLE_WAIT_MS = 5_000
 
@@ -847,6 +851,15 @@ export function createService(opts: ServeOptions) {
   /** In-memory chat state per thread: queued messages and the work being done on each right now (src/thread-state.ts). */
   const threadState = new ThreadState<Queued>()
   const { queues, sending, pickingUp, drivingTasks, deliveringTasks, answering, approvalWaiters, externalToolCalls } = threadState
+  /**
+   * Keep only stubs of threads nobody used for STUB_IDLE_MS (src/store.ts stubIdle): their bodies are
+   * read back from the PDS when something needs them (hydrate). Never a thread a run, a pickup, a queue
+   * or a question to the owner is holding.
+   */
+  const stubIdleThreads = (h: Harness) => {
+    const name = h.entry.name
+    h.stubIdle(opts.stubIdleMs ?? STUB_IDLE_MS, (t) => runs.busy(name, t) || pickingUp.has(runKey(name, t)) || queues.list(runKey(name, t)).length > 0 || h.turnRunning(t) || parked(h, t))
+  }
   let chatRecoveryTimer: ReturnType<typeof setTimeout> | undefined
   const hub = new RunnerHub(() => peekState().runners)
   const wakeupAbort = new AbortController()
@@ -928,6 +941,7 @@ export function createService(opts: ServeOptions) {
               h.entry.space,
               nextSweepAt({ owner: h.entry.owner, machines: h.recordsOf<Machine>(NSID.machine), wakeups: h.recordsOf<Wakeup>(NSID.wakeup), messages: h.messages, threads: h.threads, legacySchedules: listing.schedules.length, wakeOnJobEnd: h.config.wakeOnJobEnd }, Date.now()),
             )
+            stubIdleThreads(h)
             // A Machine turned off starts none of the runs it had waiting (a failing one's retries included).
             const off = new Set(h.recordsOf<Machine>(NSID.machine).filter((m) => m.value.enabled !== true).map((m) => m.uri))
             // The first one that can go: not running already, not waiting on the owner's answer, and its Machine on.
@@ -1042,6 +1056,8 @@ export function createService(opts: ServeOptions) {
         }
         for (const t of h.threads) {
           const thread = t.rkey
+          // Stubbed: quiet past any provider cache, so not worth summarizing now.
+          if (h.isStubbed(thread)) continue
           let model: Model<any>
           try {
             model = h.model(thread)
@@ -1425,6 +1441,8 @@ export function createService(opts: ServeOptions) {
           }
         }
         await importSavedRules(st)
+        // Threads quiet for a while keep only stubs from the start (a deploy loads every record once).
+        stubIdleThreads(st)
         // Older threads from before auto-titling worked get names once, a little after the load.
         if (!reads.agent(agent)?.titlesBackfilled) setTimeout(() => void backfillTitles(st).catch((e: any) => log(`title backfill ${agent} failed: ${e?.message ?? e}`)), 15_000).unref()
         return st
@@ -1635,6 +1653,9 @@ export function createService(opts: ServeOptions) {
         return { run: active?.id ?? '', thread: seen.value.thread, accepted: 'duplicate' as const, since: active?.events.length ?? 0, message: seen.uri }
       }
     }
+    // A resent message is compared with the first one's text: its thread's records whole first.
+    const prior = keyed ? h.findClientMessage(caller.did, clientMessageId as string) : undefined
+    if (prior) await h.hydrate(prior.value.thread)
     const seen = duplicate()
     if (seen) return seen
 
@@ -1777,6 +1798,7 @@ export function createService(opts: ServeOptions) {
     else {
       // A task does what the thread that started it asked: what the owner said there is the request.
       const asked = h.threads.find((t) => t.rkey === th)?.value.parent?.thread ?? th
+      await h.hydrate(asked)
       const latest = h.messages.findLast((m) => m.value.thread === asked && m.value.role === 'user' && m.value.author === owner)
       const request = latest ? latest.value.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n') : ''
       v = await autoApprove({ tool: call.tool, argumentsJson: call.argumentsJson, request })
@@ -2639,8 +2661,10 @@ export function createService(opts: ServeOptions) {
       approvalWaiters.addRun(req.uri, { run: run.id, callId })
       const timer = expiryTimer(Date.parse(req.value.expiresAt), () => approvals.get(callId)?.(false, 'no answer in time'))
       if (timer) timers.push(timer)
-      push({ type: 'tool_call', id: callId, tool: c.value.tool, arguments: c.value.argumentsJson, computer: c.value.assignedComputer, machine: c.value.assignedComputer })
-      push({ type: 'approval', id: callId, tool: c.value.tool, arguments: c.value.argumentsJson, computer: c.value.assignedComputer, machine: c.value.assignedComputer, ...(req.value.always ? { always: req.value.always } : {}), request: req.uri })
+      // The request keeps its own copy of the arguments: the call record may be a stub (stubIdle).
+      const args = c.value.argumentsJson || req.value.arguments
+      push({ type: 'tool_call', id: callId, tool: c.value.tool, arguments: args, computer: c.value.assignedComputer, machine: c.value.assignedComputer })
+      push({ type: 'approval', id: callId, tool: c.value.tool, arguments: args, computer: c.value.assignedComputer, machine: c.value.assignedComputer, ...(req.value.always ? { always: req.value.always } : {}), request: req.uri })
     }
     runs.setControls(run.id, {
       approvals,
@@ -2665,6 +2689,7 @@ export function createService(opts: ServeOptions) {
     const push = (e: NewRunEvent) => run.events.push({ seq: run.events.length, ...e } as RunEvent)
     let launched = false
     try {
+      await h.hydrate(th)
       for (const [callId, outcome] of outcomes) {
         if (toolReply && threadState.stopping) return
         const call = approvedCalls.get(callId)
@@ -2978,6 +3003,7 @@ export function createService(opts: ServeOptions) {
       const th = requireThread(s, thread)
       // Context is also used to redraw chat history. A fresh store (or an
       // evicted image cache) has blob refs but no bytes until we load them.
+      await s.prepareThread(th)
       await s.loadImages(th)
       return { messages: s.compileTranscript(th, undefined, sessionOf(s, session)) }
     },
@@ -3233,6 +3259,7 @@ export function createService(opts: ServeOptions) {
     respond: (t, answers, signal) => mcpHost().updateTask(t.owner, t.url, t.taskId ?? '', answers, signal),
     retry: async (t, answers, signal) => {
       const h = await store(t.agent, null)
+      await h.hydrate(t.thread)
       const call = h.calls.find((c) => c.rkey === t.call)
       if (!call) throw new Error('the call is gone from the thread')
       if (!h.mcp?.has(call.value.tool)) await h.prepareMcp()
@@ -3242,6 +3269,7 @@ export function createService(opts: ServeOptions) {
     },
     ask: async (t, key, e) => {
       const h = await store(t.agent, null)
+      await h.hydrate(t.thread)
       const call = h.calls.find((c) => c.rkey === t.call)
       if (!call) throw new Error('the call is gone from the thread')
       const rec = await h.writeApprovalRequest(
@@ -3672,6 +3700,7 @@ export function createService(opts: ServeOptions) {
       const s = await store(agent, caller.did)
       const th = requireThread(s, thread)
       busyThread(s, th)
+      await s.prepareThread(th)
       if (!message || typeof message !== 'object') throw invalid('message is required')
       const sender = senderOf(caller, via)
       const recorded = await withLock(s.entry.name, async () => {
@@ -3728,6 +3757,7 @@ export function createService(opts: ServeOptions) {
       const call = s.getCall(callId)
       if (!call) throw invalid(`tool call ${callId} was not recorded; record its assistant message first`)
       if (call.value.tool !== tool) throw invalid(`tool call ${callId} is ${call.value.tool}, not ${tool}`)
+      await s.hydrate(call.value.thread)
       const blocked = s.callProblem(callId, tool)
       if (blocked) return { output: blocked, isError: true }
       if (tool === 'feedback_share' && approved !== true) return { output: 'the owner did not agree to share', isError: true }
@@ -4501,6 +4531,7 @@ export function createService(opts: ServeOptions) {
     if (!call || call.uri !== recorded?.uri || call.cid !== recorded?.cid || !asksForMethods(call.value.tool)) {
       throw invalid('record a method tool call before starting its interactive execution')
     }
+    await h.hydrate(call.value.thread)
     const current = () => !threadState.shuttingDown && h.getCall(callId) === call && h.liveMessages(call.value.thread).at(-1)?.rkey === call.value.message
       && !h.results.some((r) => r.value.call === call.rkey) && !runs.busy(h.entry.name, call.value.thread)
     if (!current()) throw new XrpcHttpError(409, 'ToolNotCurrent', 'this recorded tool call is no longer current')
@@ -4587,6 +4618,7 @@ export function createService(opts: ServeOptions) {
       s = await store(input.agent, caller.did)
       await refreshRunners(s)
       const thread = requireThread(s, input.thread)
+      await s.prepareThread(thread)
       busyThread(s, thread)
       try {
         model = s.model()
@@ -5968,7 +6000,7 @@ export function createService(opts: ServeOptions) {
         own()
         const q = (url.searchParams.get('q') ?? '').slice(0, 200)
         const h = await store(name, caller.did)
-        const threads = h.searchThreads(q).map((t) => ({ thread: t.rkey, name: t.name, updatedAt: t.updatedAt, archived: t.archived, excerpt: t.excerpt }))
+        const threads = (await h.searchAllThreads(q)).map((t) => ({ thread: t.rkey, name: t.name, updatedAt: t.updatedAt, archived: t.archived, excerpt: t.excerpt }))
         return send(200, { threads })
       }
       // An image sent in one of this agent's threads, by its blob CID (or an older image's sha256).
@@ -5981,6 +6013,8 @@ export function createService(opts: ServeOptions) {
           part = m.value.parts.find((p): p is Extract<MessagePart, { type: 'image' }> => p.type === 'image' && AgentStore.imageId(p) === id)
           if (part) break
         }
+        // A stubbed thread's messages keep no parts (stubIdle): look for it on the PDS, newest first.
+        if (!part && h.stubbedThreads().length) part = await h.findImagePart(id)
         const data = part && (await h.imageData(part))
         if (!part || !data) throw new XrpcHttpError(404, 'ImageNotFound', 'no such image')
         const bytes = Buffer.from(data, 'base64')
@@ -6147,6 +6181,7 @@ export function createService(opts: ServeOptions) {
         if (typeof message !== 'string') throw invalid('a message is required')
         const h = await store(name, caller.did)
         const th = requireThread(h, thread)
+        await h.hydrate(th)
         const evals = await import('./evals.ts')
         const { SpaceRepo } = await import('./atproto/space.ts')
         const threadRec = h.threads.find((t) => t.rkey === th)!
@@ -8559,6 +8594,7 @@ export function createService(opts: ServeOptions) {
     const threads = h.threadList()
     const wanted = url.searchParams.get('thread')
     const thread = url.searchParams.has('new') ? undefined : wanted ? requireThread(h, wanted) : threads[0]?.rkey
+    if (thread) await h.prepareThread(thread)
     const r = thread ? runs.activeFor(name, thread) : undefined
     const live = r && r.status === 'running' ? r : undefined
     const approvals = new Map<string, Extract<RunEvent, { type: 'approval' }>>()
@@ -8835,7 +8871,10 @@ export function createService(opts: ServeOptions) {
   async function mcpWaitReply(agent: string, rkey: string, caller: Caller, waitMs: number, signal: AbortSignal) {
     const deadline = Date.now() + waitMs
     for (;;) {
-      const r = mcpReply(await store(agent, caller.did), rkey)
+      const h = await store(agent, caller.did)
+      const sent = h.messages.find((m) => m.rkey === rkey)
+      if (sent) await h.hydrate(sent.value.thread)
+      const r = mcpReply(h, rkey)
       if ((r.status !== 'working' && r.status !== 'waiting') || Date.now() >= deadline || signal.aborted) return r
       await new Promise((resolve) => setTimeout(resolve, Math.min(300, Math.max(0, deadline - Date.now()))))
     }
@@ -8890,7 +8929,9 @@ export function createService(opts: ServeOptions) {
     const entry = mcpAgent(ref.slice(0, at), caller)
     const h = await store(entry.name, caller.did)
     const rkey = ref.slice(at + 1)
-    if (!h.messages.some((m) => m.rkey === rkey && m.value.role === 'user')) throw new McpToolError('Task not found')
+    const sent = h.messages.find((m) => m.rkey === rkey && m.value.role === 'user')
+    if (!sent) throw new McpToolError('Task not found')
+    await h.hydrate(sent.value.thread)
     return { h, rkey }
   }
 
@@ -9045,6 +9086,7 @@ export function createService(opts: ServeOptions) {
       const h = await store(agent, null)
       if (h.messages.some((m) => m.value.task === child) || !h.threads.some((x) => x.rkey === t.parent)) return dropTask(agent, child)
       const r = runs.list().findLast((x) => x.agent === agent && x.thread === child)
+      await h.hydrate(child)
       const reply = lastReply(h, child)
       const title = h.threads.find((x) => x.rkey === child)?.value.title ?? child
       const head = failure
@@ -9261,6 +9303,7 @@ export function createService(opts: ServeOptions) {
         const h = await store(entry.name, caller.did)
         const thread = str(args, 'thread', { required: true, max: 64 })!
         if (!h.threads.some((t) => t.rkey === thread)) throw new McpToolError(`no thread ${thread}; list_threads shows them`)
+        await h.hydrate(thread)
         const limitN = int(args, 'limit', 1, 100, 25)
         const ordered = h.messages
           .filter((m) => m.value.thread === thread)
@@ -10256,6 +10299,8 @@ export function createService(opts: ServeOptions) {
     tickWakeups,
     /** The agents whose records are in memory now (tests). */
     loadedAgents: () => [...stores.keys()],
+    /** An agent's threads kept as stubs now (tests). */
+    stubbedThreads: (agent: string) => loadedStores.get(agent)?.stubbedThreads() ?? [],
     reconcileCompletions,
     listen: () => new Promise<http.Server>((resolve) => server.listen(opts.port, opts.host, () => {
       if (!opts.state) maybeProfileBoot(home(), log)

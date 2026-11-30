@@ -125,6 +125,22 @@ export class SpaceRepo {
   }
 
   /**
+   * One page of a collection's records, newest first (the PDS orders by URI, descending, and rkeys are
+   * TIDs), and the cursor for the page before it. For reading back from the newest without listing all.
+   */
+  async page<T = unknown>(collection: string, cursor?: string, limit = 500): Promise<{ records: SpaceRecord<T>[]; cursor?: string }> {
+    let page: { records?: { collection: string; rkey: string; cid: string; value: T }[]; cursor?: string }
+    try {
+      page = await this.session.call('com.atproto.space.listRecords', { params: { space: this.space, repo: this.repo, collection, cursor, limit } })
+    } catch (e) {
+      if (e instanceof XrpcError && e.error === 'RepoNotFound') return { records: [] }
+      throw e
+    }
+    const records = (page.records ?? []).map((r) => ({ uri: `${this.space}/${this.repo}/${r.collection}/${r.rkey}`, collection: r.collection, rkey: r.rkey, cid: r.cid, value: r.value }))
+    return { records, ...(page.cursor ? { cursor: page.cursor } : {}) }
+  }
+
+  /**
    * List all records, optionally in one collection, sorted by collection then rkey. The order is
    * imposed here: listRecords has no ordering parameter since the Nov 12 alpha.
    */

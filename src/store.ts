@@ -286,6 +286,50 @@ export interface EvalHost {
   applyChange?(runKey: string): Promise<{ applied: string[]; run: string }>
 }
 
+/** A thread with at most this many records to read back has them read one by one; a longer one is paged. */
+const HYDRATE_ONE_BY_ONE = 60
+
+/**
+ * A message without its body: what stubIdle keeps. `head` keeps the start of its text and its image
+ * references (no bytes), for a thread's first message and first reply: thread lists preview the
+ * first, and naming a thread reads both. The rest keep no parts at all.
+ */
+export function stubMessage(v: Message, head = false): Message {
+  const parts: MessagePart[] = []
+  if (head) {
+    let room = STUB_HEAD_CHARS
+    for (const p of v.parts) {
+      if (p.type === 'text' && room > 0) {
+        parts.push({ type: 'text', text: p.text.slice(0, room) })
+        room -= Math.min(room, p.text.length)
+      } else if (p.type === 'image') {
+        const { data: _d, ...ref } = p as typeof p & { data?: string }
+        parts.push(ref)
+      }
+    }
+  }
+  return { ...v, parts }
+}
+/** How much of a head message's text a stub keeps: its thread's first message and first reply, and a Machine run's reply (threadList's preview reads 4000). */
+const STUB_HEAD_CHARS = 4000
+/** A call without its arguments; a memory block call keeps its label and pin (the Machines page lists what a run changed). */
+export function stubCall(v: ToolCall): ToolCall {
+  let argumentsJson = ''
+  if (v.tool.startsWith('block_')) {
+    try {
+      const a = JSON.parse(v.argumentsJson)
+      argumentsJson = JSON.stringify({ label: a?.label, ...(typeof a?.pinned === 'boolean' ? { pinned: a.pinned } : {}) })
+    } catch {
+      // Unreadable arguments: nothing to keep.
+    }
+  }
+  return { ...v, argumentsJson }
+}
+export function stubResult(v: ToolResult): ToolResult {
+  const { content: _c, ...rest } = v
+  return { ...rest, output: '' }
+}
+
 /**
  * How much image data (base64 characters) the process keeps in memory, for all agents together. It
  * was 48 MB per agent, and agents' stores live as long as the process, so agents with screenshots
@@ -479,6 +523,164 @@ export class AgentStore {
     this.hooks = hooks
     this.handles.set(entry.agent.did, entry.agent.handle)
     if (state.owner) this.handles.set(state.owner.did, state.owner.handle)
+  }
+
+  /**
+   * Threads whose message, call and result records are stubs: their bodies (message parts, call
+   * arguments, result output) dropped to save memory, everything else kept. The PDS holds the bodies;
+   * hydrate() reads them back before anything uses them (docs/context/architecture.md, Memory).
+   */
+  private stubbed = new Set<string>()
+  private hydrating = new Map<string, Promise<void>>()
+  /** When each thread's records were last used or written in this process (epoch ms). */
+  private usedAt = new Map<string, number>()
+
+  /** Note that a thread is in use, so stubIdle leaves its bodies alone for a while. */
+  touchThread(thread: string, at = Date.now()) {
+    this.usedAt.set(thread, at)
+  }
+
+  /** Whether a thread's records are stubs right now. */
+  isStubbed(thread: string): boolean {
+    return this.stubbed.has(thread)
+  }
+
+  /** The threads whose records are stubs. */
+  stubbedThreads(): string[] {
+    return [...this.stubbed]
+  }
+
+  /**
+   * Make a thread's records whole again from the PDS, if they are stubs, and mark it in use. Every
+   * path that reads a stored record's body for a thread calls this first. Concurrent calls share one read.
+   */
+  async hydrate(thread: string): Promise<void> {
+    this.touchThread(thread)
+    if (!this.stubbed.has(thread)) return
+    let p = this.hydrating.get(thread)
+    if (!p) {
+      p = this.readBodies(thread).finally(() => this.hydrating.delete(thread))
+      this.hydrating.set(thread, p)
+    }
+    await p
+  }
+
+  /**
+   * hydrate() for a thread about to be compiled for a model or shown: the thread, and the threads a
+   * Machine run in it reviews (compileMessages reads the source conversation, conversationText).
+   */
+  async prepareThread(thread: string): Promise<void> {
+    const sources = new Set<string>([thread])
+    for (const r of this.otherRecords.get(NSID.wakeup) ?? []) {
+      const w = r.value as Wakeup
+      if (w.thread !== thread) continue
+      if (w.sourceThread) sources.add(w.sourceThread)
+      const subject = w.subject?.uri
+      if (subject?.includes(`/${NSID.message}/`)) {
+        const rkey = subject.slice(subject.lastIndexOf('/') + 1)
+        const m = this.messages.find((x) => x.rkey === rkey)
+        if (m) sources.add(m.value.thread)
+      }
+    }
+    await this.hydrateAll(sources)
+  }
+
+  /** An image part in a stubbed thread's messages, by id, read from the PDS page by page and not kept. */
+  async findImagePart(id: string): Promise<Extract<MessagePart, { type: 'image' }> | undefined> {
+    let cursor: string | undefined
+    do {
+      const page = await this.repo.page<Message>(NSID.message, cursor)
+      for (const r of page.records) {
+        if (!this.stubbed.has(r.value.thread)) continue
+        const part = (r.value.parts ?? []).find((p): p is Extract<MessagePart, { type: 'image' }> => p.type === 'image' && AgentStore.imageId(p) === id)
+        if (part) return part
+      }
+      cursor = page.cursor
+    } while (cursor)
+    return undefined
+  }
+
+  /** hydrate() for several threads. */
+  async hydrateAll(threads: Iterable<string>): Promise<void> {
+    await Promise.all([...new Set(threads)].map((t) => this.hydrate(t)))
+  }
+
+  private async readBodies(thread: string) {
+    const wanted = new Map<string, Map<string, Rec<unknown>>>([
+      [NSID.message, new Map(this.messages.filter((m) => m.value.thread === thread).map((r) => [r.rkey, r]))],
+      [NSID.toolCall, new Map(this.calls.filter((c) => c.value.thread === thread).map((r) => [r.rkey, r]))],
+      [NSID.toolResult, new Map(this.results.filter((r) => r.value.thread === thread).map((r) => [r.rkey, r]))],
+    ])
+    const fill = (collection: string, rec: { rkey: string; cid: string; value: unknown }) => {
+      const at = wanted.get(collection)?.get(rec.rkey)
+      if (!at) return
+      at.value = collection === NSID.toolCall ? upgradeToolCall(rec.value as ToolCall) : collection === NSID.toolResult ? upgradeToolResult(rec.value as ToolResult) : rec.value
+      at.cid = rec.cid
+      wanted.get(collection)!.delete(rec.rkey)
+    }
+    const count = [...wanted.values()].reduce((n, m) => n + m.size, 0)
+    if (count <= HYDRATE_ONE_BY_ONE) {
+      // A short thread: read each record.
+      const jobs = [...wanted].flatMap(([collection, recs]) => [...recs.keys()].map((rkey) => ({ collection, rkey })))
+      for (let i = 0; i < jobs.length; i += 8) {
+        const got = await Promise.all(jobs.slice(i, i + 8).map((j) => this.repo.get(j.collection, j.rkey)))
+        got.forEach((r, k) => r && fill(jobs[i + k].collection, r))
+      }
+    } else {
+      // A long one: page back from the newest until its oldest record is passed.
+      for (const [collection, recs] of wanted) {
+        if (!recs.size) continue
+        const oldest = [...recs.keys()].sort()[0]
+        let cursor: string | undefined
+        do {
+          const page = await this.repo.page(collection, cursor)
+          for (const r of page.records) fill(collection, r)
+          cursor = page.cursor
+          if (!recs.size || page.records.some((r) => r.rkey <= oldest)) break
+        } while (cursor)
+      }
+    }
+    // Records the PDS no longer has stay as stubs; nothing reads them as whole.
+    this.stubbed.delete(thread)
+  }
+
+  /**
+   * Drop the bodies of threads nobody has used for `idleMs` (and that `busy` doesn't name: a run, a
+   * turn, calls waiting on the owner). Their records stay as stubs, small enough to keep every agent's
+   * thread list, counts and pointers in memory. Returns how many threads it stubbed.
+   */
+  stubIdle(idleMs: number, busy: (thread: string) => boolean = () => false, at = Date.now()): number {
+    const last = new Map<string, number>()
+    for (const m of this.messages) {
+      const t = Date.parse(m.value.createdAt)
+      if (Number.isFinite(t) && t > (last.get(m.value.thread) ?? 0)) last.set(m.value.thread, t)
+    }
+    const quiet = new Set<string>()
+    for (const t of this.threads) {
+      const thread = t.rkey
+      if (this.stubbed.has(thread) || this.hydrating.has(thread)) continue
+      const used = Math.max(this.usedAt.get(thread) ?? 0, last.get(thread) ?? 0)
+      if (at - used < idleMs || busy(thread)) continue
+      quiet.add(thread)
+    }
+    if (!quiet.size) return 0
+    const heads = new Set<string>()
+    const seen = new Set<string>()
+    for (const m of this.messages) {
+      if (!quiet.has(m.value.thread)) continue
+      const key = `${m.value.thread}|${m.value.role}`
+      // A Machine run's reply: the Machines page shows a line of it.
+      if (m.value.role === 'assistant' && m.value.wakeup) heads.add(m.rkey)
+      if (!seen.has(key)) {
+        seen.add(key)
+        heads.add(m.rkey)
+      }
+    }
+    for (const m of this.messages) if (quiet.has(m.value.thread)) m.value = stubMessage(m.value, heads.has(m.rkey))
+    for (const c of this.calls) if (quiet.has(c.value.thread)) c.value = stubCall(c.value)
+    for (const r of this.results) if (quiet.has(r.value.thread)) r.value = stubResult(r.value)
+    for (const thread of quiet) this.stubbed.add(thread)
+    return quiet.size
   }
 
   async load() {
@@ -1277,12 +1479,38 @@ export class AgentStore {
    * newest first, each with a short excerpt around the first match in a message. Reads only what
    * the store already holds in memory: no index of message text is kept anywhere.
    */
-  searchThreads(query: string, limit = 30) {
+  /**
+   * searchThreads over every thread, stubbed ones too: their messages' text is read from the PDS page by
+   * page for this search only and not kept (stubIdle).
+   */
+  async searchAllThreads(query: string, limit = 30) {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+    if (!words.length || !this.stubbed.size) return this.searchThreads(query, limit)
+    const stubTexts = new Map<string, string[]>()
+    let cursor: string | undefined
+    do {
+      const page = await this.repo.page<Message>(NSID.message, cursor)
+      for (const r of page.records) {
+        if (!this.stubbed.has(r.value.thread)) continue
+        const text = stripTempPaths((r.value.parts ?? []).filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text').map((p) => p.text).join(' '))
+        if (!text) continue
+        const xs = stubTexts.get(r.value.thread)
+        if (xs) xs.unshift(text)
+        else stubTexts.set(r.value.thread, [text])
+      }
+      cursor = page.cursor
+    } while (cursor)
+    return this.searchThreads(query, limit, stubTexts)
+  }
+
+  /** Threads matching every word of `query`, by name and message text; `stubTexts` gives stubbed threads' text (searchAllThreads). */
+  searchThreads(query: string, limit = 30, stubTexts?: Map<string, string[]>) {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8)
     const list = this.threadList({ archived: true })
     if (!words.length) return list.filter((t) => !t.archived).slice(0, limit).map((t) => ({ ...t, excerpt: '' }))
-    const texts = new Map<string, string[]>()
+    const texts = new Map<string, string[]>(stubTexts)
     for (const m of this.messages) {
+      if (stubTexts && this.stubbed.has(m.value.thread)) continue
       const text = stripTempPaths(m.value.parts.filter((p): p is Extract<MessagePart, { type: 'text' }> => p.type === 'text').map((p) => p.text).join(' '))
       if (!text) continue
       const xs = texts.get(m.value.thread)
@@ -2195,6 +2423,7 @@ export class AgentStore {
       grew = false
       for (const t of this.threads) if (t.value.parent && threads.has(t.value.parent.thread) && !threads.has(t.rkey)) threads.add(t.rkey), (grew = true)
     }
+    await this.hydrateAll(threads)
     const messages = this.messages.filter((m) => threads.has(m.value.thread))
     const cids = new Set<string>()
     for (const m of messages) for (const sn of [m.value.context?.system, m.value.context?.tools, m.value.context?.permissions]) if (sn?.blob?.ref?.$link) cids.add(sn.blob.ref.$link)
@@ -2592,6 +2821,8 @@ export class AgentStore {
 
   /** The thread as model messages: its latest summary (if any), then the messages after it. */
   compileMessages(thread: string, attachmentRefs = false): PiMessage[] {
+    // A model call must never see a thread whose bodies are stubs: it would read as empty turns.
+    if (this.stubbed.has(thread)) throw new Error(`thread ${thread}'s records aren't loaded: hydrate() it first`)
     const summary = this.latestSummary(thread)
     const out: PiMessage[] = summary ? [summaryMessage(summary.value.summary, summary.value.messageCount, summary.value.createdAt)] : []
     if (!summary) {

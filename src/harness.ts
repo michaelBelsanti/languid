@@ -353,6 +353,7 @@ export class Harness extends AgentStore {
   }
 
   private async doCompact(thread: string, opts: CompactOptions): Promise<CompactResult> {
+    await this.prepareThread(thread)
     const model = this.model(thread)
     const limits = compactionSettings(this.config, model, opts.contextWindow)
     const tokensBefore = this.contextTokens(thread)
@@ -621,6 +622,8 @@ export class ThreadTurn {
     let failures = 0
     this.h.threadHooks.set(this.thread, this.hooks)
     try {
+      // Its records (and a Machine's source conversation) whole again if they were stubs.
+      await this.h.prepareThread(this.thread)
       // Which tools apply can change between turns (a Discord channel starts talking in this thread).
       await this.h.prepareMcp()
       this.tools = machine ? this.h.machineAgentTools(machine.policy) : this.h.agentTools(this.thread)
