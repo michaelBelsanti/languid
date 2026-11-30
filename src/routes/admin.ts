@@ -3,7 +3,7 @@ import type http from 'node:http'
 import { adminOwnerPage, adminPage, type AdminView, COHORTS, inviteQr } from '../admin.ts'
 import { COMP, grantCredit, isActive, isComp, isPlan } from '../billing.ts'
 import { failedSignups, firstSessionOf, type Funnel, type FunnelEvent, funnelRows } from '../funnel.ts'
-import { findOwnerDid, MAX_INVITE_USES, newOwnerInvite, openInviteUses, ownerSummary, parseDollars } from '../owners.ts'
+import { findOwnerDid, inviteRef, MAX_INVITE_USES, newOwnerInvite, openInviteUses, ownerSummary, parseDollars } from '../owners.ts'
 import { saveState } from '../state.ts'
 import { summarizeUsage } from '../usage.ts'
 import type { Visit, Visits } from '../visits.ts'
@@ -13,6 +13,12 @@ import type { SandboxProvider } from '../sandboxes.ts'
 import type { StateView } from '../state-access.ts'
 import type { PageCtx, Route } from './ctx.ts'
 import { isAdmin } from '../admins.ts'
+import { type AgentActivity, adminSignupsPage, type SignupOwner, signupWindow } from '../signups.ts'
+import type { InboxItem } from '../feedback-triage.ts'
+
+/** The most agents /admin/signups opens to count; past that, an agent is counted only if it's open already. */
+const SIGNUP_AGENTS = 60
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** What /admin and /admin/owners/<owner> needs from createService besides PageCtx. */
 export interface AdminDeps {
@@ -26,12 +32,15 @@ export interface AdminDeps {
   ownerByHandle: (handle: string) => string | undefined
   sharesUsage: (did: string) => boolean
   visits: Visits
+  /** Count an agent's messages and Machines; `open`: open its store if it isn't already. */
+  agentActivity: (name: string, open: boolean) => Promise<AgentActivity>
+  feedbackItems: (o: { limit?: number }) => Promise<InboxItem[]>
 }
 
 export function adminRoutes(ctx: PageCtx, deps: AdminDeps): Route[] {
   const { opts, readState, reads, log, signIn, webSession, pageLimit, tooMany, readText, writePage, takeNotice, seeOtherWithNotice } = ctx
   const MAX_BODY = ctx.maxBody
-  const { agentsOf, afterBilling, deleteTestOwners, funnel, sandboxes, ops, opsSpace, ownerByHandle, sharesUsage, visits } = deps
+  const { agentsOf, afterBilling, deleteTestOwners, funnel, sandboxes, ops, opsSpace, ownerByHandle, sharesUsage, visits, agentActivity, feedbackItems } = deps
 
   async function adminRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
     const who = ctx.logins ? webSession(req.headers.cookie) : undefined
@@ -100,7 +109,8 @@ export function adminRoutes(ctx: PageCtx, deps: AdminDeps): Route[] {
         const uses = Number((form.get('uses') ?? '').trim() || '1')
         if (!Number.isInteger(uses) || uses < 1 || uses > MAX_INVITE_USES) return back(`One link can sign up 1 to ${MAX_INVITE_USES} people.`, true)
         const state = readState()
-        const { code, invite } = newOwnerInvite(state, { ttlDays: days, budgetUsd, uses })
+        const label = (form.get('label') ?? '').trim().slice(0, 60) || undefined
+        const { code, invite } = newOwnerInvite(state, { ttlDays: days, budgetUsd, uses, label })
         saveState(state)
         log(`owner invite made from /admin (expires ${invite.expiresAt}${budgetUsd !== undefined ? `, budget $${budgetUsd}` : ''})`)
         // Shown in this response, never put in a redirect's URL: the code is the invite.
@@ -199,8 +209,64 @@ export function adminRoutes(ctx: PageCtx, deps: AdminDeps): Route[] {
     }))
   }
 
+  /**
+   * `/admin/signups`: owners who signed up in a window and what they did next: invite, funnel steps,
+   * messages and Machines counted from their agents' stores, failed steps, ops errors, feedback.
+   * Counts and times only. Installation owner only.
+   */
+  async function adminSignupsRequest(url: URL, req: http.IncomingMessage, res: http.ServerResponse, ip: string) {
+    const who = ctx.logins ? webSession(req.headers.cookie) : undefined
+    const retry = pageLimit(ip, who)
+    if (retry) return tooMany(res, retry)
+    const install = reads.installOwner()
+    if (!who || !isAdmin(who.did, install)) return writePage(req, res, notFoundPage(url.pathname))
+    if (req.method !== 'GET' && req.method !== 'HEAD') return writePage(req, res, simplePage(405, 'Method not allowed', '<p>This page only shows sign-ups.</p>'))
+    const { since, window } = signupWindow(url.searchParams)
+    const state = reads.view()
+    const cohort = Object.entries(state.owners ?? {})
+      .filter(([, o]) => !o.test && o.createdAt >= since)
+      .sort(([, a], [, b]) => b.createdAt.localeCompare(a.createdAt))
+    const partial: string[] = []
+    const [events, opsEvents, feedback] = await Promise.all([
+      funnel.list().catch((e: unknown) => (log(`funnel: couldn't read: ${errText(e)}`), partial.push('the funnel'), [] as FunnelEvent[])),
+      ops.list().then((x) => x.events).catch((e: unknown) => (log(`signups: ops events: ${errText(e)}`), partial.push('ops events'), [])),
+      feedbackItems({ limit: 500 }).catch((e: unknown) => (log(`signups: feedback: ${errText(e)}`), partial.push('feedback'), [] as InboxItem[])),
+    ])
+    let opened = 0
+    const owners: SignupOwner[] = []
+    for (const [did, o] of cohort) {
+      const names = agentsOf(state, did)
+      const agents = await Promise.all(names.map((n) => agentActivity(n, opened++ < SIGNUP_AGENTS).catch((e: unknown) => {
+        log(`signups: couldn't count ${n}: ${errText(e)}`)
+        return { name: n, loaded: false, messages: 0, threads: 0, via: {}, failedReplies: 0, machines: 0, machinesOn: 0 } satisfies AgentActivity
+      })))
+      const s = ownerSummary(did, o)
+      owners.push({ did, handle: o.handle, createdAt: o.createdAt, ...(o.lastSeenAt ? { lastSeenAt: o.lastSeenAt } : {}), ...(o.invite ? { invite: o.invite } : {}), spentUsd: s.spentUsd, ...(s.budgetUsd !== undefined ? { budgetUsd: s.budgetUsd } : {}), agents })
+    }
+    const subjects = new Set(owners.flatMap((o) => [o.did, ...o.agents.map((a) => a.name), ...o.agents.map((a) => state.agents[a.name]?.agent.did).filter(Boolean)]))
+    const agentNames = new Set(owners.flatMap((o) => o.agents.map((a) => a.name)))
+    const rows = funnelRows(owners.map((o) => ({ did: o.did, handle: o.handle, createdAt: o.createdAt, agents: o.agents.length > 0 })), events)
+    const invites = Object.entries(state.ownerInvites ?? {})
+      .filter(([, v]) => !v.test && Date.parse(v.expiresAt) > Date.now())
+      .map(([key, v]) => ({ ref: inviteRef(key), expiresAt: v.expiresAt, left: v.uses ?? 1, ...(v.label ? { label: v.label } : {}), ...(v.createdAt ? { createdAt: v.createdAt } : {}), ...(v.total ? { total: v.total } : {}), ...(v.budgetUsd !== undefined ? { budgetUsd: v.budgetUsd } : {}) }))
+      .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '') || a.expiresAt.localeCompare(b.expiresAt))
+    return writePage(req, res, adminSignupsPage({
+      since, window, owners, funnel: rows,
+      failed: failedSignups(events).filter((e) => e.createdAt >= since),
+      invites,
+      // An agent's events name it by agent name or DID; keep each one once.
+      events: opsEvents.filter((e) => (e.level === 'error' || e.level === 'warn') && e.subject && subjects.has(e.subject) && (e.lastAt ?? e.createdAt) >= since).map((e) => {
+        const name = Object.values(state.agents).find((a) => a.agent.did === e.subject)?.name
+        return name ? { ...e, subject: name } : e
+      }),
+      feedback: feedback.filter((f) => agentNames.has(f.agent) && f.createdAt >= since).map((f) => ({ agent: f.agent, kind: f.kind, createdAt: f.createdAt })),
+      ...(partial.length ? { partial } : {}),
+    }))
+  }
+
   return [
     { match: (url) => url.pathname === '/admin', handle: adminRequest },
+    { match: (url) => url.pathname === '/admin/signups', handle: adminSignupsRequest },
     { match: (url) => url.pathname.startsWith('/admin/owners/'), handle: adminOwnerRequest },
   ]
 }

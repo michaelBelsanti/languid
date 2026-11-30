@@ -97,7 +97,7 @@ import { SEARCH_ACTIONS } from './search-settings.ts'
 import { audioType, canTranscribe, chargeTranscription, MAX_AUDIO_BYTES, MAX_SECONDS, transcribe, transcribeRefusal } from './transcribe.ts'
 import { publishedClientRelease } from './client-release.ts'
 import { ago, aboutYouPage, setHandleExample, accountPage, FIRST_TASK_MAX, firstJobPrompt, handleFromName, handleShapeOk, isFirstJob, WELCOME_JS, type FirstJob, wakingEnd, wakingHeaders, wakingStart, welcomePage, AGENT_COOKIE, agentBase, agentNest, setAgentHandles, APP_NAV, NAV_NEST, appNav, page, callChange, CHAT_JS, chatPage, DOCS_JS, esc, NAV_JS, FORMS_JS, FAVICON, FONT_FILES, installCommand, installScript, type AgentState, landingPage, notFoundPage, signupDonePage, signupGonePage, sentence, signupPage, simplePage, APP_ICON, appManifest, COLOR_SCHEME_HINT, suggestedAgentBase, type ChatCall, type ChatItem, installCommandWindows, appsPage, newAgentPage, SETTINGS_NAV, settingsNav, settingsSidebar, agentHead, type AgentTab, aboutFlowPage, aboutStateFrom, ABOUT_STEPS, type AboutState, type AboutStep } from './web.ts'
-import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
+import { budgetLeft, budgetRefusal, BudgetError, managedPrice, onLanguidKeys, MAX_INVITE_USES, returnOwnerInvite, takeOwnerInvite, guestDefaultModel, installDefaultModel, houseModels, findOwnerDid, findOwnerInvite, HANDLE_LABEL, inviteRef, meteredModels, MIN_PASSWORD, newOwnerInvite, ownerSummary } from './owners.ts'
 import { hostOrTailnet, RateLimiter, type LimitOptions } from './limits.ts'
 import { chatAdmissionKey, chatProof, chatProofSecret, validChatProof } from './chat-proof.ts'
 import { AgentStore, needsApproval, transcriptKey, type AgentLink, type RunningWork, type Sender, type SessionOptions, type ScriptApproval } from './store.ts'
@@ -169,6 +169,7 @@ import { telegramRoutes } from './routes/telegram.ts'
 import { isSpaceUri } from './space-uri.ts'
 import { AgentTelemetry, clientReport, errorReport, feedbackRecord, replyRecord, scrub, setTelemetryRecipient, TELEMETRY_RECIPIENT, TelemetryError, type ErrorReport, type FeedbackItem, type Source } from './telemetry.ts'
 import { isAdmin } from './admins.ts'
+import type { AgentActivity } from './signups.ts'
 
 /** pi's thinking levels, weakest first: what a reasoning level may be. */
 const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
@@ -6969,6 +6970,27 @@ export function createService(opts: ServeOptions) {
       return {}
     })
   }
+  /**
+   * /admin/signups: what an agent's owner did with it, counted from its store. Never any text: how many
+   * messages they sent (not Machine runs or task results), in how many chats, through which client,
+   * replies that failed, and the Machines they made (the memory Machine every first agent gets left out).
+   */
+  async function agentActivity(name: string, open: boolean): Promise<AgentActivity> {
+    const owner = reads.view().agents[name]?.owner
+    const h = loadedStores.get(name) ?? (open ? await store(name, null) : undefined)
+    if (!h || !owner) return { name, loaded: false, messages: 0, threads: 0, via: {}, failedReplies: 0, machines: 0, machinesOn: 0 }
+    const sent = h.messages.filter((m) => m.value.role === 'user' && m.value.author === owner && !m.value.wakeup && !m.value.task)
+    const via: Record<string, number> = {}
+    for (const m of sent) via[m.value.via ?? 'other'] = (via[m.value.via ?? 'other'] ?? 0) + 1
+    const machines = (await h.repo.list<Machine>(NSID.machine)).filter((m) => h.controlTrusted(m) && m.value.name !== MEMORY_MACHINE.name && m.value.name !== 'Memory keeper')
+    const times = sent.map((m) => m.value.createdAt).sort()
+    return {
+      name, loaded: true, messages: sent.length, threads: new Set(sent.map((m) => m.value.thread)).size, via,
+      ...(times.length ? { firstMessageAt: times[0], lastMessageAt: times.at(-1) } : {}),
+      failedReplies: h.messages.filter((m) => m.value.role === 'assistant' && m.value.stopReason === 'error').length,
+      machines: machines.length, machinesOn: machines.filter((m) => m.value.enabled !== false && m.value.trigger).length,
+    }
+  }
   /** Each Machine with its runs today and its latest run; and every Machine's runs, newest first. */
   async function machinesOf(h: Store) {
     const machines = await withLock(h.entry.name, () => migrated(h))
@@ -8304,6 +8326,7 @@ export function createService(opts: ServeOptions) {
           ...(found.invite.budgetUsd !== undefined ? { budgetUsd: found.invite.budgetUsd, spentUsd: 0 } : {}),
           ...(found.invite.model ? { model: found.invite.model } : {}),
           ...(found.invite.test ? { test: true } : {}),
+          invite: inviteRef(found.key),
         },
       }
       if (found.invite.budgetUsd !== undefined) after.creditGrants = { ...after.creditGrants, [`invite:${did}`]: { did, usd: found.invite.budgetUsd, source: 'invite', at: new Date().toISOString() } }
@@ -9261,7 +9284,7 @@ export function createService(opts: ServeOptions) {
       },
       origin: () => serviceOrigin(),
     }),
-    ...adminRoutes(pageCtx, { agentsOf, afterBilling, deleteTestOwners, funnel, sandboxes, ops, opsSpace, ownerByHandle, sharesUsage, visits }),
+    ...adminRoutes(pageCtx, { agentsOf, afterBilling, deleteTestOwners, funnel, sandboxes, ops, opsSpace, ownerByHandle, sharesUsage, visits, agentActivity, feedbackItems }),
   ]
 
   const dispatch = async (req: http.IncomingMessage, res: http.ServerResponse, send: (status: number, body: unknown) => void) => {

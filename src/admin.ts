@@ -212,7 +212,7 @@ export function adminPage(v: AdminView): Page {
     'Admin · Languid',
     ADMIN_CSS +
       `<h1>Admin</h1>` +
-      `<p><a href="/admin/control">Control room</a> · <a href="/admin/logs">Logs</a> · <a href="/admin/analytics">Analytics</a> · <a href="/admin/feedback">Feedback</a> · <a href="/admin/messages">Messages</a> · <a href="/admin/system">Agent notes</a></p>` +
+      `<p><a href="/admin/signups">Sign-ups</a> · <a href="/admin/control">Control room</a> · <a href="/admin/logs">Logs</a> · <a href="/admin/analytics">Analytics</a> · <a href="/admin/feedback">Feedback</a> · <a href="/admin/messages">Messages</a> · <a href="/admin/system">Agent notes</a></p>` +
       `<p class="muted">Invited owners and their spend on the service's model keys. Their own ChatGPT or Anthropic keys don't count.</p>` +
       notice +
       invite +
@@ -227,6 +227,7 @@ export function adminPage(v: AdminView): Page {
       `<label class="check"><input type="checkbox" name="unlimited" value="on">Unlimited</label>` +
       `<label for="invite-uses">People it signs up</label><input id="invite-uses" type="text" name="uses" inputmode="numeric" value="1">` +
       `<label for="invite-days">Link good for (days)</label><input id="invite-days" type="text" name="days" inputmode="numeric" value="7">` +
+      `<label for="invite-label">Where it's going <span class="muted">(optional, shown on Sign-ups)</span></label><input id="invite-label" type="text" name="label" maxlength="60" placeholder="Bluesky, Nov 30">` +
       `<p><button>Make invite link</button></p></form>` +
       `<p class="muted">${v.openInvites} sign-up${v.openInvites === 1 ? '' : 's'} left on open invites.</p>` +
       `<h2>Test onboarding</h2>` +
@@ -267,7 +268,7 @@ export interface AdminOwnerView {
 }
 
 /** Ops events as /admin/logs shows them. */
-function eventRows(events: OpsEvent[]): string {
+export function eventRows(events: OpsEvent[]): string {
   const at = (s: string) => `<span class="num">${esc(s.replace('T', ' ').slice(5, 19))}</span>`
   return (
     `<div class="owners-wrap"><table class="owners logs"><thead><tr><th>When (UTC)</th><th>Level</th><th>Kind</th><th>What</th></tr></thead><tbody>` +

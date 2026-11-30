@@ -22,7 +22,11 @@ import type { StateView } from './state-access.ts'
 export type ModelRef = { provider: string; model: string }
 /** uses: how many more people the link signs up (absent means one). A meetup gets one link for the room. */
 /** test: it signs up a throwaway test owner (/admin's Test onboarding). */
-export type OwnerInvite = { expiresAt: string; budgetUsd?: number; model?: ModelRef; uses?: number; test?: boolean }
+/** createdAt, total (uses it began with) and label (where it was posted) are kept from 2026-11-30, for /admin/signups. */
+export type OwnerInvite = { expiresAt: string; budgetUsd?: number; model?: ModelRef; uses?: number; test?: boolean; createdAt?: string; total?: number; label?: string }
+
+/** An invite's short name on /admin/signups and in an owner's record: the start of its hash, as failed sign-ups record it (src/funnel.ts). */
+export const inviteRef = (key: string) => key.slice(0, 12)
 
 /** The most people one invite link can sign up. */
 export const MAX_INVITE_USES = 200
@@ -32,12 +36,12 @@ export const HANDLE_LABEL = /^[a-z0-9](?:[a-z0-9-]{1,18})[a-z0-9]$/
 export const MIN_PASSWORD = 10
 
 /** A new invite. Only its hash is kept, so state.json alone can't be used to sign up. */
-export function newOwnerInvite(state: State, opts: { ttlDays?: number; budgetUsd?: number; model?: ModelRef; uses?: number; test?: boolean } = {}) {
+export function newOwnerInvite(state: State, opts: { ttlDays?: number; budgetUsd?: number; model?: ModelRef; uses?: number; test?: boolean; label?: string } = {}) {
   const code = crypto.randomBytes(18).toString('base64url')
   const days = opts.ttlDays ?? 7
   const expiresAt = new Date(Date.now() + days * 86_400_000).toISOString()
   const live = Object.fromEntries(Object.entries(state.ownerInvites ?? {}).filter(([, v]) => Date.parse(v.expiresAt) > Date.now()))
-  const invite: OwnerInvite = { expiresAt, ...(opts.budgetUsd !== undefined ? { budgetUsd: opts.budgetUsd } : {}), ...(opts.model ? { model: opts.model } : {}), ...(opts.uses && opts.uses > 1 ? { uses: opts.uses } : {}), ...(opts.test ? { test: true } : {}) }
+  const invite: OwnerInvite = { expiresAt, ...(opts.budgetUsd !== undefined ? { budgetUsd: opts.budgetUsd } : {}), ...(opts.model ? { model: opts.model } : {}), ...(opts.uses && opts.uses > 1 ? { uses: opts.uses } : {}), ...(opts.test ? { test: true } : {}), createdAt: new Date().toISOString(), total: opts.uses ?? 1, ...(opts.label ? { label: opts.label.slice(0, 60) } : {}) }
   state.ownerInvites = { ...live, [hashToken(code)]: invite }
   return { code, invite }
 }
